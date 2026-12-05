@@ -448,9 +448,10 @@ fn plugins_setup_failed(detail: &str) -> CliError {
 /// the trust store sits in the state directory (doctor.md, "Directories").
 pub(crate) fn plugin_dirs(env: &dyn Env, root: PathBuf) -> Result<slopvac_plugins::Dirs, CliError> {
     let lookup = |name: &str| env.var(name).ok_or(std::env::VarError::NotPresent);
-    let store = slopvac_fs::data_dir_with(&lookup, &std::env::home_dir)
+    let home = || env.home_dir();
+    let store = slopvac_fs::data_dir_with(&lookup, &home)
         .map_err(|e| plugins_setup_failed(&e.to_string()))?;
-    let state = slopvac_fs::state_dir_with(&lookup, &std::env::home_dir)
+    let state = slopvac_fs::state_dir_with(&lookup, &home)
         .map_err(|e| plugins_setup_failed(&e.to_string()))?;
     Ok(slopvac_plugins::Dirs::new(root, store, state))
 }
@@ -500,6 +501,9 @@ fn plugins(
     let config = slopvac_config::Discovery::new(presets)
         .nearest(&cwd)
         .map_err(|e| crate::engine::config_error(&e, &cwd))?;
+    if let Some(("search", search)) = m.subcommand() {
+        return plugin_search(search, offline, env, &cwd, config.as_deref(), out, err_out);
+    }
     with_plugin_runner(offline, env, &cwd, config.as_deref(), |runner, _| {
         slopvac_plugins::run_with_notices(m, runner, out, err_out)
             .map_err(|e| CliError::new(e.code(), e.to_string()))
@@ -590,8 +594,11 @@ pub(crate) fn with_plugin_runner<T>(
     // CI runs `sync` from the lock only (policies.md, 1.4).
     let ci = env.var("CI").is_some();
     let loader = crate::plugin_loader::InstalledPlugins::new(&root, &store_dir, &policy);
+    // Only `plugins search` reads the index cache, and it builds no runner, so the runner
+    // resolves no cache directory (plugin_search).
     let runner = Runner::new(dirs, network, &policy, &revocations, now)
         .with_configured_packs(configured)
+        .with_indexes(index_specs(config))
         .with_core_version(env!("CARGO_PKG_VERSION"))
         .with_loader(&loader)
         .with_trusted_env(trusted_env)
@@ -601,6 +608,95 @@ pub(crate) fn with_plugin_runner<T>(
         None => runner,
     };
     f(&runner, &loader)
+}
+
+/// `slopvac plugins search`. It runs no plugin, so it builds no plugin execution policy and
+/// reads no trust store: a compiled plugins key that does not parse, or a revocation source
+/// that cannot be set up, refuses the default index and still shows the extra indexes
+/// (plugin-index.md, section 5.1). The commands that run plugins keep `with_plugin_runner`.
+/// The credential helper notices go to `err_out`, as they do for the other commands. With no
+/// index selected it sets up nothing: no results, no notice, exit 0 (plugin-index.md).
+fn plugin_search(
+    m: &ArgMatches,
+    offline: bool,
+    env: &dyn Env,
+    cwd: &std::path::Path,
+    config: Option<&slopvac_config::LoadedConfig>,
+    out: &mut dyn std::io::Write,
+    err_out: &mut dyn std::io::Write,
+) -> Result<u8, CliError> {
+    use slopvac_plugins::{index, oci, revoke, sync};
+    let specs = index_specs(config);
+    let index = m.get_one::<String>("index").map(String::as_str);
+    let selected = slopvac_plugins::select_indexes(&specs, index)
+        .map_err(|e| CliError::new(e.code(), e.to_string()))?;
+    if selected.is_empty() {
+        return Ok(0);
+    }
+    let root = config.map_or_else(|| cwd.to_path_buf(), |c| c.root.clone());
+    let offline = offline::project(offline, env, config);
+    let dirs = plugin_dirs(env, root.clone())?;
+    let now = utc_now();
+    let revocations = oci::Reference::parse(revoke::DEFAULT_SOURCE)
+        .ok()
+        .and_then(|source| {
+            revoke::Revocations::with_compiled_root(&dirs.state_dir, source, &now).ok()
+        });
+    let client = oci::Client::new(&root);
+    let network = if offline {
+        sync::Network::Offline
+    } else {
+        sync::Network::Online(&client)
+    };
+    let search = slopvac_plugins::IndexSearch::new(
+        network,
+        revocations.as_ref(),
+        index::IndexKey::compiled().ok(),
+        specs,
+        Some(index::IndexCache::new(index_cache_dir(env)?)),
+        now,
+    );
+    slopvac_plugins::search_with_notices(&search, m, out, err_out)
+        .map_err(|e| CliError::new(e.code(), e.to_string()))
+}
+
+/// The indexes that `plugins search` reads, in search order: the default index unless
+/// `[index] default = false`, then each `[[index.extra]]` entry in config order
+/// (plugin-index.md, section 6). The config loader has already checked the table, so an entry
+/// without a name or a source cannot reach here.
+fn index_specs(
+    config: Option<&slopvac_config::LoadedConfig>,
+) -> Vec<slopvac_plugins::index::IndexSpec> {
+    use slopvac_plugins::index::IndexSpec;
+    // The loader keeps one setting per leaf key, so `[index]` is read as `index.default` and
+    // `index.extra`, never as a table.
+    let value = |key: &str| config.and_then(|c| c.project_value(&["index", key]));
+    let default = value("default")
+        .as_ref()
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(true);
+    let mut specs = Vec::new();
+    if default {
+        specs.push(IndexSpec::default_index());
+    }
+    if let Some(serde_json::Value::Array(extras)) = value("extra") {
+        for extra in &extras {
+            let field = |k: &str| extra.get(k).and_then(serde_json::Value::as_str);
+            if let (Some(name), Some(source)) = (field("name"), field("source")) {
+                specs.push(IndexSpec::extra(name, source));
+            }
+        }
+    }
+    specs
+}
+
+/// The cache of the plugin indexes: `plugin-index` in the per-user cache directory
+/// (policies.md, section 1.8).
+fn index_cache_dir(env: &dyn Env) -> Result<PathBuf, CliError> {
+    let lookup = |name: &str| env.var(name).ok_or(std::env::VarError::NotPresent);
+    slopvac_fs::cache_dir_with(&lookup, &|| env.home_dir())
+        .map(|dir| dir.join("plugin-index"))
+        .map_err(|e| plugins_setup_failed(&e.to_string()))
 }
 
 /// The nearest `slopvac.toml`, which `plugins add` edits, and the extended file that declares
@@ -1303,5 +1399,117 @@ mod plugin_dir_tests {
         });
 
         assert_eq!(found.ok().and_then(Result::ok).as_deref(), Some("p"));
+    }
+
+    /// Only `plugins search` reads the index cache, so the runner of the other commands needs
+    /// no cache directory: with the data and state directories set and no home or cache
+    /// directory known, it still builds.
+    #[test]
+    fn the_runner_needs_no_cache_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let (data, state) = (dir.path().join("data"), dir.path().join("state"));
+        let env = MapEnv::new(
+            &[
+                ("XDG_DATA_HOME", data.to_str().unwrap()),
+                ("XDG_STATE_HOME", state.to_str().unwrap()),
+            ],
+            false,
+        );
+        assert!(index_cache_dir(&env).is_err(), "a cache directory is known");
+
+        let built = with_plugin_runner(true, &env, dir.path(), None, |_, _| Ok(()));
+
+        assert!(
+            built.is_ok(),
+            "{}",
+            built.err().map(|e| e.to_string()).unwrap_or_default()
+        );
+    }
+
+    /// With `[index] default = false` and no extra index, no index is selected: the search
+    /// sets up no directory, so with no home, data, state or cache directory known it still
+    /// has no results, prints nothing and exits 0, online and offline (plugin-index.md).
+    #[test]
+    fn with_no_index_configured_a_search_needs_no_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("slopvac.toml"),
+            "schema_version = 3\n[index]\ndefault = false\n",
+        )
+        .unwrap();
+        let config = slopvac_config::Discovery::new(crate::lint_settings::presets())
+            .nearest(dir.path())
+            .unwrap()
+            .expect("the project config");
+        let env = MapEnv::new(&[], false);
+        assert!(index_cache_dir(&env).is_err(), "a cache directory is known");
+        let matches = cli::command()
+            .try_get_matches_from(["slopvac", "plugins", "search", "acme"])
+            .expect("parses");
+        let search = matches
+            .subcommand_matches("plugins")
+            .and_then(|m| m.subcommand_matches("search"))
+            .expect("a search");
+
+        for offline in [false, true] {
+            let (mut out, mut err) = (Vec::new(), Vec::new());
+            let code = plugin_search(
+                search,
+                offline,
+                &env,
+                dir.path(),
+                Some(&config),
+                &mut out,
+                &mut err,
+            );
+
+            assert_eq!(code.map_err(|e| e.to_string()), Ok(0), "offline: {offline}");
+            assert_eq!(String::from_utf8_lossy(&out), "", "offline: {offline}");
+            assert_eq!(String::from_utf8_lossy(&err), "", "offline: {offline}");
+        }
+    }
+
+    /// `--index acme` with no index configured names an index that does not exist: the search
+    /// refuses with `index-unknown` before it sets up any directory, so with no home known it
+    /// still fails (a `CliError` always exits 2) with nothing on stdout, online and offline (plugin-index.md, I14).
+    #[test]
+    fn with_no_index_configured_a_named_index_is_unknown() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("slopvac.toml"),
+            "schema_version = 3\n[index]\ndefault = false\n",
+        )
+        .unwrap();
+        let config = slopvac_config::Discovery::new(crate::lint_settings::presets())
+            .nearest(dir.path())
+            .unwrap()
+            .expect("the project config");
+        let env = MapEnv::new(&[], false);
+        assert!(index_cache_dir(&env).is_err(), "a cache directory is known");
+        let matches = cli::command()
+            .try_get_matches_from(["slopvac", "plugins", "search", "acme", "--index", "acme"])
+            .expect("parses");
+        let search = matches
+            .subcommand_matches("plugins")
+            .and_then(|m| m.subcommand_matches("search"))
+            .expect("a search");
+
+        for offline in [false, true] {
+            let mut out = Vec::new();
+            let result = plugin_search(
+                search,
+                offline,
+                &env,
+                dir.path(),
+                Some(&config),
+                &mut out,
+                &mut Vec::new(),
+            );
+
+            let err = result.expect_err("an unknown index is refused");
+            assert_eq!(err.code, "index-unknown", "offline: {offline}");
+            assert!(err.message.contains("acme"), "{}", err.message);
+            assert_eq!(String::from_utf8_lossy(&out), "", "offline: {offline}");
+        }
     }
 }

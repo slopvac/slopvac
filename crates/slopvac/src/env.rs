@@ -19,6 +19,11 @@ pub trait Env {
     fn var_is_set(&self, name: &str) -> bool {
         self.var(name).is_some()
     }
+    /// The home directory of the account, which the per-user directories fall back to when
+    /// `HOME` is unset or empty. `None` when it is not known.
+    fn home_dir(&self) -> Option<std::path::PathBuf> {
+        std::env::home_dir()
+    }
 }
 
 /// The real process environment.
@@ -73,5 +78,10 @@ impl Env for MapEnv {
 
     fn stdout_is_terminal(&self) -> bool {
         self.terminal
+    }
+
+    /// A fixed environment knows no account, so only its own `HOME` names a home directory.
+    fn home_dir(&self) -> Option<std::path::PathBuf> {
+        None
     }
 }

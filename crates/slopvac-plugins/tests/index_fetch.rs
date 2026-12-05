@@ -12,7 +12,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use oci_server::{Response, Server};
+use oci_server::{RefusedHelper, Response, Server};
 use rstest::rstest;
 use slopvac_plugins::index::{
     Index, IndexCache, IndexNotice, IndexRead, IndexReader, IndexSpec, MAX_INDEX_BYTES,
@@ -21,6 +21,7 @@ use slopvac_plugins::index::{
 use slopvac_plugins::oci::{Anonymous, Client, Descriptor, MEDIA_MANIFEST, Manifest, OciError};
 use slopvac_plugins::sign::{MEDIA_MINISIG, MEDIA_STATEMENT};
 use slopvac_plugins::sync::Network;
+use slopvac_plugins::{IndexSearch, command, search_with_notices};
 
 const NOW: &str = "2026-12-01T10:00:00Z";
 const EARLIER: &str = "2026-11-30T09:00:00Z";
@@ -148,14 +149,14 @@ fn i21_offline_reads_only_the_caches() {
     assert_eq!(r.notice().unwrap().code(), "offline-network-needed");
 }
 
-#[test]
-fn i22_an_extra_oci_index_ignores_a_signature_next_to_its_document() {
-    let document = one().to_json().into_bytes();
-    let layers = [
-        (MEDIA_PLUGIN_INDEX, document.clone()),
-        (MEDIA_STATEMENT, b"not a statement".to_vec()),
-        (MEDIA_MINISIG, b"not a signature".to_vec()),
-    ];
+/// An OCI artifact whose layers are `layers`, the first one the index document. Gives its
+/// manifest and a registry handler that serves it at the tag `latest`.
+fn oci_index(
+    layers: &[(&str, Vec<u8>)],
+) -> (
+    Manifest,
+    impl Fn(&oci_server::Request) -> Response + Send + Sync + 'static,
+) {
     let manifest = Manifest {
         schema_version: 2,
         media_type: Some(MEDIA_MANIFEST.into()),
@@ -169,8 +170,9 @@ fn i22_an_extra_oci_index_ignores_a_signature_next_to_its_document() {
         annotations: std::collections::BTreeMap::new(),
     };
     let body = serde_json::to_vec(&manifest).unwrap();
+    let document = layers[0].1.clone();
     let doc_digest = manifest.layers[0].digest.to_string();
-    let server = Server::start(move |req| {
+    let handler = move |req: &oci_server::Request| {
         if req.path.ends_with("/manifests/latest") {
             Response::new(200)
                 .header("Content-Type", MEDIA_MANIFEST)
@@ -180,7 +182,20 @@ fn i22_an_extra_oci_index_ignores_a_signature_next_to_its_document() {
         } else {
             Response::new(404)
         }
-    });
+    };
+    (manifest, handler)
+}
+
+#[test]
+fn i22_an_extra_oci_index_ignores_a_signature_next_to_its_document() {
+    let document = one().to_json().into_bytes();
+    let layers = [
+        (MEDIA_PLUGIN_INDEX, document),
+        (MEDIA_STATEMENT, b"not a statement".to_vec()),
+        (MEDIA_MINISIG, b"not a signature".to_vec()),
+    ];
+    let (manifest, handler) = oci_index(&layers);
+    let server = Server::start(handler);
     let source = format!("oci://{}/acme/index", server.registry());
     let dir = private_dir();
     let client = online();
@@ -379,4 +394,43 @@ fn a_fallback_that_cannot_take_the_cache_lock_shows_no_cache() {
         (r.index(), r.notice()),
         (None, Some(IndexNotice::FetchFailed))
     );
+}
+
+// ---- the credential helper notice of a search (policies.md, section 3.5) ----
+
+#[test]
+fn a_search_whose_refused_helper_falls_back_to_anonymous_access_prints_one_notice_and_exits_0() {
+    let (_, handler) = oci_index(&[(MEDIA_PLUGIN_INDEX, one().to_json().into_bytes())]);
+    let server = Server::start(oci_server::with_auth("reg", None, handler));
+    let source = format!("oci://{}/acme/index", server.registry());
+    let dir = private_dir();
+    let client = Client::with_loopback_http_for_tests(Box::new(RefusedHelper("<external>/bin")));
+    let search = IndexSearch::new(
+        Network::Online(&client),
+        None,
+        None,
+        vec![IndexSpec::extra("acme", &source)],
+        Some(IndexCache::new(dir.path())),
+        NOW,
+    );
+    let matches = command()
+        .try_get_matches_from(["plugins", "search", "acme"])
+        .unwrap();
+    let (_, m) = matches.subcommand().unwrap();
+    let (mut out, mut notices) = (Vec::new(), Vec::new());
+    let code = search_with_notices(&search, m, &mut out, &mut notices).unwrap();
+    let (out, notices) = (
+        String::from_utf8(out).unwrap(),
+        String::from_utf8(notices).unwrap(),
+    );
+    assert_eq!(code, 0, "{out}{notices}");
+    assert!(out.contains("acme/acme-style 1.2.0"), "{out}");
+    assert!(!out.contains("notice["), "{out}");
+    let lines: Vec<&str> = notices.lines().collect();
+    assert_eq!(lines.len(), 1, "{notices}");
+    assert!(
+        lines[0].starts_with("notice[credential-helper-anonymous]: "),
+        "{notices}"
+    );
+    assert!(lines[0].contains(&server.registry()), "{notices}");
 }

@@ -32,6 +32,7 @@ const SYNC_MESSAGE: Source = ("slopvac-plugins", "SyncMessage");
 const TRUST_MESSAGE: Source = ("slopvac-plugins", "TrustMessage");
 const RUN_ERROR: Source = ("slopvac-plugins", "RunError");
 const HOST_MESSAGE: Source = ("slopvac-plugins", "HostMessage");
+const SEARCH_NOTICE: Source = ("slopvac-plugins", "SearchNotice");
 const PACK_MESSAGE: Source = ("slopvac-packs", "PackMessage");
 const RULE_CATALOG_NOTICE: Source = ("rule catalog notices", "RuleCatalogNotice");
 const AUTHOR_TEXT: Source = ("plugin authoring", "AuthorText");
@@ -109,6 +110,7 @@ const PACK_MESSAGE_SUBSET: &[&str] = &[
 const RUN_ERROR_SUBSET: &[&str] = &[
     "plugins-trust-inputs-failed",
     "plugins-store-failed",
+    "index-unknown",
     "lock-provenance-downgrade",
     "plugins-add-no-config",
     "plugins-add-inherited",
@@ -205,6 +207,7 @@ fn the_sync_table_lists_every_sync_and_trust_code() {
     expected.extend(subset(PACK_MESSAGE, PACK_MESSAGE_SUBSET));
     expected.extend(subset(RUN_ERROR, RUN_ERROR_SUBSET));
     expected.extend(subset(HOST_MESSAGE, HOST_MESSAGE_SUBSET));
+    expected.extend(whole(SEARCH_NOTICE, &[]));
     assert_eq!(differences("sync-trust", &expected), Vec::<String>::new());
 }
 

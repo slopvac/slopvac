@@ -253,7 +253,7 @@ def test_the_committed_public_key_satisfies_the_release_gate():
     assert signing.PUBKEY == ROOT / "keys" / "slopvac-release.pub"
     signing.require_key(signing.PUBKEY)
     first = signing.PUBKEY.read_text(encoding="utf-8").splitlines()[0]
-    assert first == "untrusted comment: minisign public key D9914BDB4570AC6D"
+    assert first == "untrusted comment: minisign public key 781110D6C6884D0E"
 
 
 def read_signature(artifact: Path) -> list[str]:
