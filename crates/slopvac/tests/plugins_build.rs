@@ -159,6 +159,136 @@ fn blob(layout: &Path, digest: &str) -> Vec<u8> {
     fs::read(layout.join("blobs/sha256").join(hex)).unwrap()
 }
 
+/// The files of the pack layer that the build wrote into `plugin`, by path.
+fn layer_files(plugin: &Path) -> BTreeMap<String, Vec<u8>> {
+    let layout = plugin.join("target/plugin");
+    let index = json(&layout.join("index.json"));
+    let manifest: Value = serde_json::from_slice(&blob(
+        &layout,
+        index["manifests"][0]["digest"].as_str().unwrap(),
+    ))
+    .unwrap();
+    let layer = blob(&layout, manifest["layers"][0]["digest"].as_str().unwrap());
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(layer.as_slice()));
+    let mut seen = BTreeMap::new();
+    for entry in archive.entries().unwrap() {
+        let mut entry = entry.unwrap();
+        let path = entry.path().unwrap().to_string_lossy().into_owned();
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut entry, &mut bytes).unwrap();
+        seen.insert(path, bytes);
+    }
+    seen
+}
+
+/// Make the plugin a code plugin whose `[plugin]` table holds `table`.
+fn make_code(plugin: &Path, table: &str) {
+    let manifest = plugin.join("slopvac-plugin.toml");
+    edit(&manifest, "kind = \"data\"", "kind = \"code\"");
+    let text = fs::read_to_string(&manifest).unwrap();
+    fs::write(&manifest, format!("{text}\n[plugin]\n{table}")).unwrap();
+}
+
+#[test]
+fn build_packs_a_command_at_the_plugin_root() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    make_code(&plugin, "command = \"run\"\n");
+    fs::write(plugin.join("run"), "#!/bin/sh\n").unwrap();
+    sandbox.build("acme").code(0);
+    assert_eq!(
+        layer_files(&plugin).get("run").map(Vec::as_slice),
+        Some(&b"#!/bin/sh\n"[..])
+    );
+}
+
+/// The loader runs every command from the plugin's tree, a name without a slash included, so
+/// the build must pack it or refuse.
+#[test]
+fn build_refuses_a_command_that_it_would_leave_out() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    make_code(&plugin, "command = \".run\"\n");
+    fs::write(plugin.join(".run"), "#!/bin/sh\n").unwrap();
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts("error[plugin-input-excluded]: ")
+        .stderr_has(".run");
+    assert!(!plugin.join("target/plugin").exists());
+}
+
+#[test]
+fn build_refuses_a_command_that_the_plugin_does_not_hold() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    make_code(&plugin, "command = \"run\"\n");
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts("error[plugin-input-missing]: ")
+        .stderr_has("run");
+    assert!(!plugin.join("target/plugin").exists());
+}
+
+const PYTHON_TABLE: &str = "runtime = \"python\"\npython = \"3.12\"\ncommand = \"plugin.py\"\n";
+const WHEEL: &str = "wheels/demo-1.0-py3-none-any.whl";
+
+/// A `pylock.toml` that locks the one wheel [`WHEEL`] with the sha256 `sha`.
+fn pylock(sha: &str) -> String {
+    format!(
+        "lock-version = \"1.0\"\n\n[[packages]]\nname = \"demo\"\nversion = \"1.0\"\n\n[[packages.wheels]]\npath = \"{WHEEL}\"\nhashes = {{ sha256 = \"{sha}\" }}\n"
+    )
+}
+
+/// Sync builds the environment of a Python plugin from the `pylock.toml` and the wheels in
+/// its tree, so the artifact must hold them.
+#[test]
+fn build_refuses_a_python_plugin_without_its_lock() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    make_code(&plugin, PYTHON_TABLE);
+    fs::write(plugin.join("plugin.py"), "print()\n").unwrap();
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts("error[plugin-input-missing]: ")
+        .stderr_has("pylock.toml");
+    assert!(!plugin.join("target/plugin").exists());
+}
+
+#[test]
+fn build_refuses_a_python_plugin_without_a_locked_wheel() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    make_code(&plugin, PYTHON_TABLE);
+    fs::write(plugin.join("plugin.py"), "print()\n").unwrap();
+    fs::write(plugin.join("pylock.toml"), pylock(&"0".repeat(64))).unwrap();
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts("error[plugin-input-missing]: ")
+        .stderr_has(WHEEL);
+    assert!(!plugin.join("target/plugin").exists());
+}
+
+#[test]
+fn build_packs_a_python_plugin_with_its_lock_and_wheels() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    make_code(&plugin, PYTHON_TABLE);
+    fs::write(plugin.join("plugin.py"), "print()\n").unwrap();
+    fs::create_dir_all(plugin.join("wheels")).unwrap();
+    fs::write(plugin.join(WHEEL), b"wheel").unwrap();
+    let sha = sha256(b"wheel");
+    let lock = pylock(sha.strip_prefix("sha256:").unwrap());
+    fs::write(plugin.join("pylock.toml"), &lock).unwrap();
+    sandbox.build("acme").code(0);
+    let files = layer_files(&plugin);
+    assert!(files.contains_key(WHEEL), "{:?}", files.keys());
+    assert!(files.contains_key("pylock.toml"), "{:?}", files.keys());
+}
+
 #[test]
 fn build_writes_a_layout_whose_statement_names_the_plugin_and_the_destination() {
     let sandbox = Sandbox::new();
