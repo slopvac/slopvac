@@ -384,3 +384,69 @@ fn a_signature_whose_metadata_understates_its_size_is_still_capped() {
         .stderr_starts("error[plugin-invalid]: ")
         .stderr_has("larger than the cap");
 }
+
+/// An address on which nothing listens, as the proxy of a run that must not reach the network:
+/// a request that the offline check missed fails fast with a registry error instead of reaching
+/// a real registry.
+fn closed_proxy() -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    drop(listener);
+    url
+}
+
+/// `SLOPVAC_OFFLINE=1` and the project's `[network] offline = true` stop publish before the
+/// push as `--offline` does: the preflight reads the config, and each source reaches the check.
+#[rstest::rstest]
+#[case::environment(&[("SLOPVAC_OFFLINE", "1")], None)]
+#[case::project_config(&[], Some("schema_version = 3\n\n[network]\noffline = true\n"))]
+fn offline_mode_from_the_environment_or_the_config_stops_the_push(
+    #[case] vars: &[(&str, &str)],
+    #[case] config: Option<&str>,
+) {
+    let sandbox = Sandbox::new();
+    let key = Key::primary();
+    sandbox.built_and_signed(&key, &key);
+    sandbox.pin(&key);
+    if let Some(text) = config {
+        fs::write(sandbox.work().join("slopvac.toml"), text).unwrap();
+    }
+    let proxy = closed_proxy();
+    let mut env = vec![
+        ("HTTPS_PROXY", proxy.as_str()),
+        ("ALL_PROXY", proxy.as_str()),
+    ];
+    env.extend_from_slice(vars);
+    let ran = sandbox
+        .slopvac_with(
+            &[
+                "plugins",
+                "publish",
+                "acme",
+                "--to",
+                TO,
+                "--signature",
+                "acme.minisig",
+            ],
+            &env,
+        )
+        .code(2)
+        .stderr_starts("error[offline-network-needed]: ");
+    assert!(ran.out.is_empty(), "{}", ran.out);
+}
+
+/// Publish reads the project config through the strict preflight, so a config that the
+/// preflight refuses stops it before the plugin is read.
+#[test]
+fn a_project_config_that_the_preflight_refuses_stops_publish() {
+    let sandbox = Sandbox::new();
+    let key = Key::primary();
+    sandbox.built_and_signed(&key, &key);
+    fs::write(
+        sandbox.work().join("slopvac.toml"),
+        "[network]\noffline = true\n",
+    )
+    .unwrap();
+    let ran = sandbox.publish(true).code(2);
+    assert!(ran.err.starts_with("error[config-"), "{}", ran.err);
+}
