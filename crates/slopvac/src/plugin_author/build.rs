@@ -174,6 +174,13 @@ fn collect(dir: &Path, cwd: &Path) -> Result<BTreeMap<String, Vec<u8>>, CliError
     Ok(files)
 }
 
+/// The options of one build, as `plugins build` parses them.
+struct Options {
+    destination: Destination,
+    key_id: String,
+    not_before: String,
+}
+
 /// `plugins build [path] --to oci://<host>/<namespace>/<name> --key-id <hex>`.
 pub(super) fn build(
     m: &ArgMatches,
@@ -186,6 +193,28 @@ pub(super) fn build(
         Destination::parse(to).ok_or_else(|| refusal(&AuthorText::DestinationInvalid))?;
     let key_id = key_id(m.get_one::<String>("key-id").map_or("", String::as_str))?;
     let not_before = not_before()?;
+    let options = Options {
+        destination,
+        key_id,
+        not_before,
+    };
+    build_with(&options, dir, cwd, out, &mut || {})
+}
+
+/// Build the plugin in `dir` with `options`. `validated` runs once the plugin has passed the
+/// checks of the load and before the layer is packed, so a test can change the files there.
+fn build_with(
+    options: &Options,
+    dir: &Path,
+    cwd: &Path,
+    out: &mut dyn Write,
+    validated: &mut dyn FnMut(),
+) -> Result<u8, CliError> {
+    let Options {
+        destination,
+        key_id,
+        not_before,
+    } = options;
     let packs = match load(dir, cwd)? {
         Loaded::Plugin(packs) => packs,
         Loaded::Invalid(problem) => return Err(problem),
@@ -202,6 +231,7 @@ pub(super) fn build(
         _ => slopvac_plugins::sync::ARTIFACT_TYPE_CODE,
     };
     refuse_excluded_inputs(manifest)?;
+    validated();
     let files = collect(dir, cwd)?;
     let layout = dir.join(author::LAYOUT_DIR);
     let write_failed = |e: &std::io::Error| {
@@ -222,8 +252,8 @@ pub(super) fn build(
             version: &version,
             namespace: destination.namespace(),
             artifact_type,
-            key_id: &key_id,
-            not_before: &not_before,
+            key_id,
+            not_before,
         },
         layer,
     );
@@ -246,4 +276,93 @@ pub(super) fn build(
         },
     )?;
     Ok(exit::PASS)
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "test code: a panic is a failed test"
+)]
+mod tests {
+    use super::*;
+
+    /// A data plugin from the templates of `plugins new`, in `dir`.
+    fn new_plugin(dir: &Path) {
+        let api = format!(
+            "slopvac_api = {}\n",
+            slopvac_model::ApiVersion::highest_supported().get()
+        );
+        std::fs::create_dir_all(dir.join("categories")).unwrap();
+        std::fs::write(
+            dir.join(slopvac_packs::MANIFEST_FILE),
+            super::super::MANIFEST_TEMPLATE
+                .replace("{id}", "acme")
+                .replace(super::super::TEMPLATE_API_LINE, &api),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("categories/words.json"),
+            super::super::CATEGORY_TEMPLATE,
+        )
+        .unwrap();
+    }
+
+    /// The files of the pack layer in the layout under `dir`.
+    fn layer_files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+        let layout = dir.join(author::LAYOUT_DIR);
+        let read_json = |p: &Path| -> serde_json::Value {
+            serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap()
+        };
+        let blob = |digest: &str| {
+            std::fs::read(
+                layout
+                    .join("blobs/sha256")
+                    .join(digest.strip_prefix("sha256:").unwrap()),
+            )
+            .unwrap()
+        };
+        let index = read_json(&layout.join("index.json"));
+        let manifest: serde_json::Value =
+            serde_json::from_slice(&blob(index["manifests"][0]["digest"].as_str().unwrap()))
+                .unwrap();
+        let layer = blob(manifest["layers"][0]["digest"].as_str().unwrap());
+        let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(layer.as_slice()));
+        let mut seen = BTreeMap::new();
+        for entry in archive.entries().unwrap() {
+            let mut entry = entry.unwrap();
+            let path = entry.path().unwrap().to_string_lossy().into_owned();
+            let mut bytes = Vec::new();
+            std::io::Read::read_to_end(&mut entry, &mut bytes).unwrap();
+            seen.insert(path, bytes);
+        }
+        seen
+    }
+
+    /// A file that changes after the checks of the load cannot reach the layer: the build
+    /// packs the bytes that it validated.
+    #[test]
+    fn a_file_changed_after_validation_does_not_reach_the_layer() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("acme");
+        new_plugin(&dir);
+        let options = Options {
+            destination: Destination::parse("oci://ghcr.io/acme/slopvac-acme").unwrap(),
+            key_id: "0123456789ABCDEF".to_owned(),
+            not_before: "2023-11-14T22:13:20Z".to_owned(),
+        };
+        let category = dir.join("categories/words.json");
+        let validated = std::fs::read(&category).unwrap();
+        let mut out = Vec::new();
+        let code = build_with(&options, &dir, tmp.path(), &mut out, &mut || {
+            // A category that does not load.
+            std::fs::write(&category, "{").unwrap();
+        })
+        .unwrap_or_else(|e| panic!("{}: {}", e.code, e.message));
+        assert_eq!(code, exit::PASS);
+        assert_eq!(
+            layer_files(&dir).get("categories/words.json"),
+            Some(&validated)
+        );
+    }
 }
