@@ -294,7 +294,11 @@ mod tests {
         });
         let built = unsigned(&subject(), pack_layer(&files(&[("a.json", "{}")])).unwrap());
         let _ = built.write_layout(&plugin.join(LAYOUT_DIR), "0.1.0", "oci://r.example/acme/x");
-        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0, "a write outside");
+        assert_eq!(
+            fs::read_dir(&outside).unwrap().count(),
+            0,
+            "a write outside"
+        );
         assert!(plugin.join("moved/plugin/index.json").is_file());
     }
 
