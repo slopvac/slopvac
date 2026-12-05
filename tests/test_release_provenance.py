@@ -3,6 +3,7 @@ from __future__ import annotations
 import fnmatch
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -409,8 +410,118 @@ def test_verify_tag_rejects_a_moved_sdk_tag():
 
 @pytest.mark.parametrize(
     "tag",
-    ["slopvac-plugin-v02.0.0", "slopvac-plugin-v0.2", "plugin-terms-v0.2.0", "slopvac-plugin-0.2.0"],
+    ["slopvac-plugin-v02.0.0", "slopvac-plugin-v0.2", "plugin-terms-0.2.0", "slopvac-plugin-0.2.0"],
 )
 def test_verify_tag_rejects_other_sdk_like_tags(tag):
     with pytest.raises(ValueError, match="not a stable tag"):
         prov.verify_tag(tag, "aaa", remote(""))
+
+
+# plugin-release.yml checks a first-party plugin tag before it signs and pushes.
+def test_verify_tag_accepts_an_unmoved_plugin_tag():
+    tag = "plugin-vendor-terms-v1.2.0"
+    prov.verify_tag(tag, "aaa", remote(f"aaa\trefs/tags/{tag}\n"))
+
+
+def test_verify_tag_rejects_a_moved_plugin_tag():
+    tag = "plugin-terms-v0.2.0"
+    with pytest.raises(ValueError, match="moved to bbb"):
+        prov.verify_tag(tag, "aaa", remote(f"bbb\trefs/tags/{tag}\n"))
+
+
+@pytest.mark.parametrize(
+    "tag",
+    [
+        "plugin-terms-v0.2",
+        "plugin-terms-v0.2.0-rc.1",
+        "plugin-terms-v02.0.0",
+        "plugin--v1.0.0",
+        "plugin-Terms-v1.0.0",
+        "plugin-terms--v1.0.0",
+        "plugins-terms-v1.0.0",
+    ],
+)
+def test_verify_tag_rejects_malformed_plugin_tags(tag):
+    with pytest.raises(ValueError, match="not a stable tag"):
+        prov.verify_tag(tag, "aaa", remote(""))
+
+
+def _plugin(root: Path, name: str, body: str) -> None:
+    directory = root / "plugins" / name
+    directory.mkdir(parents=True)
+    (directory / "slopvac-plugin.toml").write_text(body, encoding="utf-8")
+
+
+def _manifest(plugin_id: str = "terms", version: str = "1.2.0", kind: str = "data", api: str = "1") -> str:
+    return (
+        f'schema_version = 3\nid = "{plugin_id}"\nversion = "{version}"\n'
+        f'slopvac_api = {api}\nkind = "{kind}"\n'
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "environment"),
+    [("data", "plugins-signing"), ("code", "plugins-signing-code")],
+)
+def test_route_plugin_reads_the_tagged_manifest(tmp_path, kind, environment):
+    _plugin(tmp_path, "terms", _manifest(kind=kind))
+    assert prov.route_plugin("plugin-terms-v1.2.0", tmp_path) == prov.PluginRoute(
+        "terms", "1.2.0", kind, environment, 1
+    )
+
+
+def test_route_plugin_splits_a_name_that_holds_a_v(tmp_path):
+    _plugin(tmp_path, "v2-rules", _manifest(plugin_id="v2-rules", version="0.1.0"))
+    routed = prov.route_plugin("plugin-v2-rules-v0.1.0", tmp_path)
+    assert (routed.name, routed.version) == ("v2-rules", "0.1.0")
+
+
+@pytest.mark.parametrize(
+    ("tag", "manifest", "message"),
+    [
+        ("plugin-terms-v1.3.0", _manifest(), "names 1.3.0, but plugins/terms/slopvac-plugin.toml has '1.2.0'"),
+        ("plugin-terms-v1.2.0", _manifest(plugin_id="other"), "id 'other' does not match the tag name 'terms'"),
+        ("plugin-terms-v1.2.0", _manifest(kind="binary"), "kind 'binary' is not data or code"),
+        ("plugin-terms-v1.2.0", _manifest(api="0"), "slopvac_api 0 is not a positive integer"),
+        ("plugin-terms-v1.2.0", _manifest(api="true"), "slopvac_api True is not a positive integer"),
+        ("plugin-terms-v1.2.0", _manifest(api='"1"'), "slopvac_api '1' is not a positive integer"),
+        ("plugin-terms-v1.2.0", "id = ", "does not parse"),
+        ("plugin-terms-v1.2.0-rc.1", _manifest(), "not a plugin tag"),
+        ("v1.2.0", _manifest(), "not a plugin tag"),
+    ],
+)
+def test_route_plugin_refuses_a_tag_the_manifest_does_not_match(tmp_path, tag, manifest, message):
+    _plugin(tmp_path, "terms", manifest)
+    with pytest.raises(ValueError, match=re.escape(message)):
+        prov.route_plugin(tag, tmp_path)
+
+
+@pytest.mark.parametrize("name", ["core", "9lives"])
+def test_route_plugin_refuses_a_name_that_is_no_plugin_id(tmp_path, name):
+    _plugin(tmp_path, name, _manifest(plugin_id=name))
+    with pytest.raises(ValueError, match="is not a first-party plugin id"):
+        prov.route_plugin(f"plugin-{name}-v1.2.0", tmp_path)
+
+
+def test_route_plugin_refuses_a_missing_directory_or_manifest(tmp_path):
+    with pytest.raises(ValueError, match=re.escape("plugins/terms/ is not a directory")):
+        prov.route_plugin("plugin-terms-v1.2.0", tmp_path)
+    (tmp_path / "plugins" / "terms").mkdir(parents=True)
+    with pytest.raises(ValueError, match=re.escape("plugins/terms/slopvac-plugin.toml is missing")):
+        prov.route_plugin("plugin-terms-v1.2.0", tmp_path)
+
+
+def test_route_plugin_refuses_a_linked_directory(tmp_path):
+    _plugin(tmp_path, "real", _manifest())
+    (tmp_path / "plugins" / "terms").symlink_to(tmp_path / "plugins" / "real")
+    with pytest.raises(ValueError, match="is not a directory"):
+        prov.route_plugin("plugin-terms-v1.2.0", tmp_path)
+
+
+def test_route_plugin_prints_github_output_lines(tmp_path, capsys):
+    _plugin(tmp_path, "terms", _manifest(kind="code", api="2"))
+    assert prov.main(["route-plugin", "plugin-terms-v1.2.0", "--root", str(tmp_path)]) == 0
+    assert capsys.readouterr().out == (
+        "name=terms\nversion=1.2.0\nkind=code\n"
+        "environment=plugins-signing-code\nslopvac_api=2\n"
+    )

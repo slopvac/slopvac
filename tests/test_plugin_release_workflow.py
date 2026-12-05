@@ -1,0 +1,638 @@
+"""Structure of plugin-release.yml, the first-party plugin release workflow, and its helper."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = ROOT / ".github" / "workflows" / "plugin-release.yml"
+SCRIPTS = ROOT / "scripts"
+
+
+def _load(name: str):
+    spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+prov = _load("release_provenance")
+helper = _load("plugin_release")
+
+SIGN_JOBS = {"sign-data": "plugins-signing", "sign-code": "plugins-signing-code"}
+PUBLISH_JOBS = ("ruleset", *SIGN_JOBS, "push")
+VERIFY = 'python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"'
+
+
+@pytest.fixture(scope="module")
+def workflow() -> dict:
+    return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+
+
+@pytest.fixture(scope="module")
+def jobs(workflow: dict) -> dict:
+    return workflow["jobs"]
+
+
+def _triggers(workflow: dict) -> dict:
+    # PyYAML reads the bare key `on` as True.
+    return workflow.get("on") or workflow[True]
+
+
+def _step(job: dict, name: str) -> dict:
+    return next(s for s in job["steps"] if s.get("name") == name)
+
+
+def _names(job: dict) -> list[str | None]:
+    return [s.get("name") for s in job["steps"]]
+
+
+def _text(node: object) -> str:
+    return json.dumps(node)
+
+
+def test_only_plugin_tags_and_manual_runs_start_it(workflow: dict) -> None:
+    triggers = _triggers(workflow)
+    assert set(triggers) == {"push", "workflow_dispatch"}
+    assert triggers["push"] == {"tags": ["plugin-*-v*"]}
+    inputs = triggers["workflow_dispatch"]["inputs"]
+    assert set(inputs) == {"tag", "dry-run"}
+    assert inputs["dry-run"]["default"] is True
+
+
+def test_each_job_holds_only_its_own_permissions(workflow: dict, jobs: dict) -> None:
+    assert workflow["permissions"] == {}
+    for job_id, job in jobs.items():
+        want = {"contents": "read"}
+        if job_id == "push":
+            want = {"contents": "read", "packages": "write"}
+        assert job["permissions"] == want, job_id
+
+
+def test_route_build_and_smoke_read_no_secret(jobs: dict) -> None:
+    for job_id in ("route", "build", "smoke"):
+        assert "secrets." not in _text(jobs[job_id]), job_id
+        assert "environment" not in jobs[job_id], job_id
+
+
+def test_the_push_job_holds_the_workflow_token_and_nothing_else(jobs: dict) -> None:
+    push = jobs["push"]
+    assert set(re.findall(r"secrets\.(\w+)", _text(push))) == {"GITHUB_TOKEN"}
+    assert "environment" not in push
+    # Only the publish and the login step see the token; the build before them does not.
+    holders = [s["name"] for s in push["steps"] if "secrets." in _text(s)]
+    assert holders == ["Publish", "Log in to GHCR"]
+    assert _names(push).index("Build slopvac from the tagged commit") < _names(push).index("Publish")
+
+
+def test_only_the_sign_step_reads_the_plugins_key(jobs: dict) -> None:
+    for job_id, job in jobs.items():
+        readers = [s.get("name") for s in job["steps"] if "MINISIGN" in _text(s)]
+        if job_id in SIGN_JOBS:
+            assert readers == ["Sign the statement"], job_id
+            step = _step(job, "Sign the statement")
+            assert step["env"] == {
+                "MINISIGN_PLUGINS_SECRET_KEY": "${{ secrets.MINISIGN_PLUGINS_SECRET_KEY }}"
+            }
+            assert "MINISIGN" not in _text({k: v for k, v in job.items() if k != "steps"})
+        else:
+            assert readers == [], job_id
+
+
+def test_the_ruleset_job_reads_rulesets_with_a_read_only_app_token(jobs: dict) -> None:
+    ruleset = jobs["ruleset"]
+    mint = _step(ruleset, "Mint the ruleset read token")
+    grants = {k: v for k, v in mint["with"].items() if k.startswith("permission-")}
+    assert grants == {"permission-administration": "read"}
+    check = _step(ruleset, "Require an immutable, App-created tag")
+    assert check["run"] == 'python3 scripts/release_ruleset.py check "$TAG" --repo "$REPO"'
+    assert check["env"] == {
+        "TAG": "${{ inputs.tag || github.ref_name }}",
+        "REPO": "${{ github.repository }}",
+        "GH_TOKEN": "${{ steps.ruleset-token.outputs.token }}",
+    }
+
+
+def test_the_signing_environment_follows_the_plugin_kind(jobs: dict) -> None:
+    assert prov.PLUGIN_ENVIRONMENTS == {"data": "plugins-signing", "code": "plugins-signing-code"}
+    for job_id, environment in SIGN_JOBS.items():
+        job = jobs[job_id]
+        # A literal name, so the secret-environment test can check it.
+        assert job["environment"] == environment
+        assert f"needs.route.outputs.environment == '{environment}'" in job["if"]
+        assert job["needs"] == ["route", "ruleset", "build"]
+
+
+def test_the_two_sign_jobs_run_the_same_steps(jobs: dict) -> None:
+    assert jobs["sign-data"]["steps"] == jobs["sign-code"]["steps"]
+    assert jobs["sign-data"]["env"] == jobs["sign-code"]["env"]
+
+
+def test_signing_compares_a_rebuilt_statement_before_it_signs(jobs: dict) -> None:
+    job = jobs["sign-data"]
+    names = _names(job)
+    order = [
+        "Require the tag to still point at the built commit",
+        "Rebuild the plugin layout",
+        "Download the built layout",
+        "Require the same statement as the build",
+        "Sign the statement",
+        "Upload the signature",
+    ]
+    assert [names.index(n) for n in order] == sorted(names.index(n) for n in order)
+    compare = _step(job, "Require the same statement as the build")["run"]
+    assert compare.startswith("cmp -- ") and "statement.json" in compare
+    sign = _step(job, "Sign the statement")["run"]
+    assert "plugin_release.py sign-statement" in sign
+    upload = _step(job, "Upload the signature")["with"]
+    assert upload["path"].endswith("/statement.json.minisig")
+    # The rebuild does not run the plugin's tests, so it needs no other tool.
+    assert "plugins test" not in _text(job) and "plugins validate" not in _text(job)
+
+
+def test_the_build_and_its_rebuild_use_the_same_command(jobs: dict) -> None:
+    build = _step(jobs["build"], "Build the plugin layout")["run"]
+    rebuild = _step(jobs["sign-data"], "Rebuild the plugin layout")["run"]
+    assert build == rebuild
+    assert 'SOURCE_DATE_EPOCH="$(git log -1 --format=%ct HEAD)"' in build
+    assert '--to "oci://$REGISTRY/$NAME" --key-id "$PLUGINS_KEY_ID"' in build
+
+
+def test_the_workflow_names_the_plugins_key_and_registry(workflow: dict) -> None:
+    assert workflow["env"]["REGISTRY"] == "ghcr.io/slopvac/plugins"
+    assert workflow["env"]["PLUGINS_KEY_ID"] == "089DF22CF142CD2B"
+    assert (ROOT / "keys" / "slopvac-plugins.pub").is_file()
+    assert helper.PUBKEY == ROOT / "keys" / "slopvac-plugins.pub"
+
+
+def test_the_build_checks_with_head_and_the_newest_release(jobs: dict) -> None:
+    build = jobs["build"]
+    head = _step(build, "Validate and test with the tagged slopvac")["run"]
+    assert "plugins validate" in head and "plugins test" in head
+    release = _step(build, "Validate and test with the release")
+    assert release["if"] == "${{ steps.release.outputs.tag != '' }}"
+    assert "plugins validate" in release["run"] and "plugins test" in release["run"]
+    skipped = _step(build, "Say that the release leg is skipped")
+    assert skipped["if"] == "${{ steps.release.outputs.tag == '' }}"
+    assert "::notice::" in skipped["run"]
+    install = _step(build, "Install the release")["run"]
+    assert "release_signing.py verify" in install
+    assert install.index("release_signing.py verify") < install.index("tar -xzf")
+    ceiling = _step(build, "Check the plugin's slopvac_api")["run"]
+    assert "plugin_release.py api-ceiling" in ceiling
+    names = _names(build)
+    assert names.index("Check the plugin's slopvac_api") < names.index("Build the plugin layout")
+
+
+def test_a_dry_run_routes_and_builds_only(jobs: dict) -> None:
+    assert "if" not in jobs["route"] and "if" not in jobs["build"]
+    for job_id in PUBLISH_JOBS:
+        assert "needs.route.outputs.publish == 'true'" in jobs[job_id]["if"], job_id
+    # The smoke test runs only after a push.
+    assert jobs["smoke"]["needs"] == ["route", "push"]
+    assert "if" not in jobs["smoke"]
+
+
+def test_jobs_that_sign_or_push_run_only_in_the_slopvac_repository(jobs: dict) -> None:
+    for job_id in PUBLISH_JOBS:
+        assert "github.repository == 'slopvac/slopvac'" in jobs[job_id]["if"], job_id
+
+
+def test_the_push_needs_exactly_the_sign_job_of_the_kind(jobs: dict) -> None:
+    push = jobs["push"]
+    assert push["needs"] == ["route", "sign-data", "sign-code"]
+    condition = " ".join(push["if"].split())
+    assert condition.startswith("${{ !cancelled() && ")
+    assert (
+        "(needs.route.outputs.kind == 'data' && needs.sign-data.result == 'success'"
+        " && needs.sign-code.result == 'skipped')"
+    ) in condition
+    assert (
+        "(needs.route.outputs.kind == 'code' && needs.sign-code.result == 'success'"
+        " && needs.sign-data.result == 'skipped')"
+    ) in condition
+
+
+def test_runs_queue_and_are_never_cancelled(workflow: dict, jobs: dict) -> None:
+    assert workflow["concurrency"] == {
+        "group": "plugin-release-${{ inputs.tag || github.ref_name }}",
+        "cancel-in-progress": False,
+    }
+    assert jobs["push"]["concurrency"] == {
+        "group": "plugin-push-${{ needs.route.outputs.name }}",
+        "cancel-in-progress": False,
+    }
+
+
+# A tag name can move while a job waits for approval; the commit cannot.
+ROUTE_REF = "${{ (github.event_name == 'push' || !inputs.dry-run) && github.sha || inputs.tag }}"
+
+
+def _checkouts(job: dict) -> list[dict]:
+    return [s for s in job["steps"] if str(s.get("uses", "")).startswith("actions/checkout@")]
+
+
+def test_every_job_checks_out_a_commit_hash(jobs: dict) -> None:
+    expected = {
+        "route": ROUTE_REF,
+        "build": "${{ needs.route.outputs.commit }}",
+        **dict.fromkeys(("ruleset", *SIGN_JOBS, "push", "smoke"), "${{ github.sha }}"),
+    }
+    assert set(expected) == set(jobs)
+    for job_id, ref in expected.items():
+        (checkout,) = _checkouts(jobs[job_id])
+        assert checkout["with"]["ref"] == ref, job_id
+        assert checkout["with"]["persist-credentials"] is False, job_id
+
+
+def test_no_checkout_on_the_publishing_path_uses_a_ref_name(jobs: dict) -> None:
+    names = ("github.ref_name", "github.ref }}", "github.ref ||", "github.ref)", "inputs.tag }}")
+    for job_id in (*PUBLISH_JOBS, "build", "smoke"):
+        for checkout in _checkouts(jobs[job_id]):
+            ref = checkout["with"]["ref"]
+            assert not any(name in ref for name in names), (job_id, ref)
+
+
+def test_route_refuses_a_publishing_run_on_another_commit(jobs: dict) -> None:
+    record = _step(jobs["route"], "Record the commit")
+    assert record["env"] == {
+        "PUBLISH": "${{ steps.mode.outputs.publish }}",
+        "SHA": "${{ github.sha }}",
+    }
+    for name in ("Require the commit to be on main", "Require the tag to point at the commit"):
+        assert _step(jobs["route"], name)["if"] == "${{ steps.mode.outputs.publish == 'true' }}"
+    assert "origin/main" in _step(jobs["route"], "Require the commit to be on main")["run"]
+    assert _step(jobs["route"], "Require the tag to point at the commit")["run"] == VERIFY
+
+
+def test_the_tag_must_still_point_at_the_commit_right_before_publish(jobs: dict) -> None:
+    push = jobs["push"]
+    names = _names(push)
+    verify = _step(push, "Require the tag to still point at the built commit")
+    assert verify["env"] == {
+        "TAG": "${{ inputs.tag || github.ref_name }}",
+        "SHA": "${{ github.sha }}",
+    }
+    assert verify["run"] == VERIFY
+    assert names.index(verify["name"]) == names.index("Publish") - 1
+    publish = _step(push, "Publish")["run"]
+    assert "plugins publish" in publish and "--signature" in publish
+    assert "latest" not in _text(push)
+
+
+def test_the_push_reads_the_tag_back_and_exports_the_digest(jobs: dict) -> None:
+    push = jobs["push"]
+    check = _step(push, "Check what the registry serves")
+    assert check["id"] == "pushed"
+    assert 'oras manifest fetch "$REGISTRY/$NAME:$VERSION"' in check["run"]
+    assert "plugin_release.py check-pushed" in check["run"]
+    login = _step(push, "Log in to GHCR")["run"]
+    assert "--password-stdin" in login
+    # The seam for the index job: what was pushed, by digest.
+    assert push["outputs"] == {
+        "name": "${{ needs.route.outputs.name }}",
+        "version": "${{ needs.route.outputs.version }}",
+        "digest": "${{ steps.pushed.outputs.digest }}",
+    }
+
+
+def test_the_smoke_test_syncs_into_an_empty_home(jobs: dict) -> None:
+    smoke = jobs["smoke"]
+    assert smoke["env"]["DIGEST"] == "${{ needs.push.outputs.digest }}"
+    run = _step(smoke, "Sync the pushed version into an empty project")["run"]
+    assert 'scratch="$(mktemp -d "$RUNNER_TEMP/smoke.XXXXXX")"' in run
+    for variable in ("HOME", "SLOPVAC_CACHE_DIR", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"):
+        assert f'{variable}="$scratch/$1/' in run, variable
+    assert '"$bin" plugins add "$NAME" --source "oci://$REGISTRY/$NAME" --version "=$VERSION"' in run
+    assert "lock-digest .slopvac/plugins.lock" in run
+    assert run.rstrip().endswith('"$bin" plugins sync')
+
+
+def test_untrusted_values_reach_the_shell_through_env_only(jobs: dict) -> None:
+    for job_id, job in jobs.items():
+        for step in job["steps"]:
+            assert "${{" not in step.get("run", ""), (job_id, step.get("name"))
+
+
+def test_every_action_is_pinned_by_a_full_sha() -> None:
+    uses = re.findall(r"uses:\s*(\S+)(.*)", WORKFLOW.read_text(encoding="utf-8"))
+    assert uses
+    for action, comment in uses:
+        assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", action), action
+        assert re.fullmatch(r"\s*# v\d+\.\d+\.\d+", comment), action
+
+
+# --- The route and mode steps, run with bash against a fixture checkout.
+
+
+def _checkout(tmp_path: Path) -> Path:
+    (tmp_path / "scripts").mkdir()
+    shutil.copy(SCRIPTS / "release_provenance.py", tmp_path / "scripts")
+    return tmp_path
+
+
+def _plugin(root: Path, name: str, plugin_id: str, version: str, kind: str = "data") -> None:
+    directory = root / "plugins" / name
+    directory.mkdir(parents=True)
+    (directory / "slopvac-plugin.toml").write_text(
+        f'schema_version = 3\nid = "{plugin_id}"\nversion = "{version}"\n'
+        f'slopvac_api = 1\nkind = "{kind}"\n',
+        encoding="utf-8",
+    )
+
+
+def _run_step(root: Path, script: str, env: dict[str, str]) -> subprocess.CompletedProcess:
+    output = root / "out"
+    output.write_text("", encoding="utf-8")
+    return subprocess.run(
+        ["bash", "-c", script],
+        cwd=root,
+        env={
+            **env,
+            "GITHUB_OUTPUT": str(output),
+            # The runner's python3 is newer; use the interpreter running the tests.
+            "PATH": f"{Path(sys.executable).parent}:/usr/bin:/bin",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _route(tmp_path: Path, jobs: dict, tag: str) -> subprocess.CompletedProcess:
+    script = _step(jobs["route"], "Resolve the plugin")["run"]
+    return _run_step(tmp_path, script, {"TAG": tag})
+
+
+def test_a_tag_that_names_the_manifest_routes_to_the_data_environment(tmp_path: Path, jobs: dict) -> None:
+    root = _checkout(tmp_path)
+    _plugin(root, "terms", "terms", "1.2.0")
+    done = _route(root, jobs, "plugin-terms-v1.2.0")
+    assert done.returncode == 0, done.stderr
+    assert (root / "out").read_text(encoding="utf-8") == (
+        "name=terms\nversion=1.2.0\nkind=data\nenvironment=plugins-signing\nslopvac_api=1\n"
+    )
+
+
+def test_a_code_plugin_routes_to_the_code_environment(tmp_path: Path, jobs: dict) -> None:
+    root = _checkout(tmp_path)
+    _plugin(root, "fmt", "fmt", "0.3.1", kind="code")
+    done = _route(root, jobs, "plugin-fmt-v0.3.1")
+    assert done.returncode == 0, done.stderr
+    assert "environment=plugins-signing-code\n" in (root / "out").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("name", "plugin_id", "version", "tag", "message"),
+    [
+        ("terms", "terms", "1.2.0", "plugin-terms-v1.3.0", "names 1.3.0, but plugins/terms/slopvac-plugin.toml has '1.2.0'"),
+        ("terms", "terms", "1.2.0", "plugin-rules-v1.2.0", "plugins/rules/ is not a directory"),
+        ("terms", "words", "1.2.0", "plugin-terms-v1.2.0", "id 'words' does not match the tag name 'terms'"),
+        ("terms", "terms", "1.2.0", "plugin-terms-v1.2", "not a plugin tag"),
+        ("terms", "terms", "1.2.0", "slopvac-plugin-v1.2.0", "not a plugin tag"),
+    ],
+)
+def test_route_refuses_a_tag_the_checkout_does_not_match(
+    tmp_path: Path, jobs: dict, name: str, plugin_id: str, version: str, tag: str, message: str
+) -> None:
+    root = _checkout(tmp_path)
+    _plugin(root, name, plugin_id, version)
+    done = _route(root, jobs, tag)
+    assert done.returncode == 1
+    assert message in done.stderr
+    assert (root / "out").read_text(encoding="utf-8") == ""
+
+
+@pytest.mark.parametrize(
+    ("env", "publish"),
+    [
+        ({"EVENT": "push", "DRY_RUN": "", "INPUT_TAG": "", "REF_TYPE": "tag", "REF_NAME": "plugin-a-v1.0.0"}, "true"),
+        ({"EVENT": "workflow_dispatch", "DRY_RUN": "true", "INPUT_TAG": "plugin-a-v1.0.0", "REF_TYPE": "branch", "REF_NAME": "main"}, "false"),
+        ({"EVENT": "workflow_dispatch", "DRY_RUN": "false", "INPUT_TAG": "plugin-a-v1.0.0", "REF_TYPE": "tag", "REF_NAME": "plugin-a-v1.0.0"}, "true"),
+    ],
+)
+def test_the_mode_step_publishes_only_on_the_tag(tmp_path: Path, jobs: dict, env: dict, publish: str) -> None:
+    done = _run_step(tmp_path, _step(jobs["route"], "Decide whether this run may publish")["run"], env)
+    assert done.returncode == 0, done.stderr
+    assert (tmp_path / "out").read_text(encoding="utf-8") == f"publish={publish}\n"
+
+
+def test_a_real_dispatch_run_off_the_tag_is_refused(tmp_path: Path, jobs: dict) -> None:
+    env = {"EVENT": "workflow_dispatch", "DRY_RUN": "false", "INPUT_TAG": "plugin-a-v1.0.0", "REF_TYPE": "branch", "REF_NAME": "main"}
+    done = _run_step(tmp_path, _step(jobs["route"], "Decide whether this run may publish")["run"], env)
+    assert done.returncode == 1
+    assert "run this workflow on the tag plugin-a-v1.0.0" in done.stderr
+
+
+# --- scripts/plugin_release.py
+
+
+def _release(tag: str, draft: bool = False, pre: bool = False) -> dict:
+    return {"tagName": tag, "isDraft": draft, "isPrerelease": pre}
+
+
+def test_newest_release_takes_the_highest_published_v3() -> None:
+    releases = [
+        _release("v3.1.0"),
+        _release("v3.10.0"),
+        _release("v3.11.0", draft=True),
+        _release("v3.12.0", pre=True),
+        _release("v4.0.0"),
+        _release("v2.9.0"),
+        _release("rc/v3.13.0-rc.1"),
+        _release("slopvac-plugin-v9.0.0"),
+    ]
+    assert helper.newest_release(releases) == "v3.10.0"
+
+
+def test_newest_release_is_none_before_the_first_v3() -> None:
+    assert helper.newest_release([_release("v2.9.0"), _release("rc/v3.0.0-rc.1", pre=True)]) is None
+    assert helper.newest_release([]) is None
+    with pytest.raises(TypeError):
+        helper.newest_release({"tagName": "v3.0.0"})
+
+
+def test_newest_release_prints_an_empty_tag_when_there_is_none(tmp_path: Path, capsys) -> None:
+    releases = tmp_path / "releases.json"
+    releases.write_text("[]", encoding="utf-8")
+    assert helper.main(["newest-release", str(releases)]) == 0
+    assert capsys.readouterr().out == "tag=\n"
+
+
+@pytest.mark.parametrize(("api", "supported"), [(1, [1]), (1, [1, 2]), (2, [2])])
+def test_api_ceiling_accepts_an_api_the_binary_implements(api: int, supported: list) -> None:
+    assert helper.api_ceiling({"slopvac_api": api}, {"slopvac_api": supported}) == max(supported)
+
+
+def test_api_ceiling_refuses_a_manifest_api_that_is_no_integer() -> None:
+    with pytest.raises(TypeError, match="is not an integer"):
+        helper.api_ceiling({"slopvac_api": "1"}, {"slopvac_api": [1]})
+
+
+@pytest.mark.parametrize(
+    ("manifest", "doc", "message"),
+    [
+        ({"slopvac_api": 2}, {"slopvac_api": [1]}, "needs slopvac_api 2, but the binary implements at most 1"),
+        ({"slopvac_api": 1}, {"slopvac_api": []}, "lists no slopvac_api values"),
+        ({"slopvac_api": 1}, {}, "lists no slopvac_api values"),
+        ({"slopvac_api": 1}, {"slopvac_api": [True]}, "lists no slopvac_api values"),
+    ],
+)
+def test_api_ceiling_refuses_a_plugin_above_the_binary(manifest: dict, doc: dict, message: str) -> None:
+    with pytest.raises(ValueError, match=re.escape(message)):
+        helper.api_ceiling(manifest, doc)
+
+
+DEST = "oci://ghcr.io/slopvac/plugins/terms"
+
+
+def _digest(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def _layout(tmp_path: Path) -> tuple[Path, Path, bytes]:
+    """A layout as plugins build writes it, its signature and the manifest publish would push."""
+    layout = tmp_path / "layout"
+    blobs = layout / "blobs" / "sha256"
+    blobs.mkdir(parents=True)
+    config = b"{}"
+    layer = b"layer bytes"
+    built = {
+        "schemaVersion": 2,
+        "mediaType": "application/vnd.oci.image.manifest.v1+json",
+        "artifactType": "application/vnd.slopvac.plugin.data.v1",
+        "config": {"mediaType": "application/vnd.oci.empty.v1+json", "digest": _digest(config), "size": 2},
+        "layers": [
+            {"mediaType": "application/vnd.slopvac.plugin.layer.v1.tar+gzip", "digest": _digest(layer), "size": len(layer)}
+        ],
+        "annotations": {"dev.slopvac.id": "terms", "dev.slopvac.version": "1.2.0"},
+    }
+    manifest = json.dumps(built).encode()
+    (blobs / _digest(manifest).removeprefix("sha256:")).write_bytes(manifest)
+    (layout / "index.json").write_text(
+        json.dumps({"schemaVersion": 2, "manifests": [{"digest": _digest(manifest), "size": len(manifest)}]}),
+        encoding="utf-8",
+    )
+    statement = b'{"id":"terms"}'
+    (layout / "statement.json").write_bytes(statement)
+    signature = tmp_path / "statement.json.minisig"
+    signature.write_bytes(b"untrusted comment: x\nsig\n")
+    pushed = dict(built)
+    pushed["layers"] = [
+        *built["layers"],
+        {"mediaType": helper.MEDIA_STATEMENT, "digest": _digest(statement), "size": len(statement)},
+        {"mediaType": helper.MEDIA_MINISIG, "digest": _digest(signature.read_bytes()), "size": len(signature.read_bytes())},
+    ]
+    return layout, signature, json.dumps(pushed, separators=(",", ":")).encode()
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "published {dest}:1.2.0 as {digest}",
+        "{dest}:1.2.0 already names {digest}; nothing to push",
+    ],
+)
+def test_check_pushed_accepts_the_manifest_publish_reported(tmp_path: Path, line: str) -> None:
+    layout, signature, served = _layout(tmp_path)
+    output = "publishing terms 1.2.0\n" + line.format(dest=DEST, digest=_digest(served)) + "\n"
+    assert helper.check_pushed(layout, signature, output, served, DEST, "1.2.0") == _digest(served)
+
+
+def test_check_pushed_refuses_a_tag_that_names_another_digest(tmp_path: Path) -> None:
+    layout, signature, served = _layout(tmp_path)
+    output = f"published {DEST}:1.2.0 as sha256:{'0' * 64}\n"
+    with pytest.raises(ValueError, match="but plugins publish reported"):
+        helper.check_pushed(layout, signature, output, served, DEST, "1.2.0")
+
+
+@pytest.mark.parametrize(
+    "output",
+    ["", f"published {DEST}:1.2.1 as sha256:{'0' * 64}\n", f"published oci://ghcr.io/slopvac/plugins/other:1.2.0 as sha256:{'0' * 64}\n"],
+)
+def test_check_pushed_needs_one_report_for_this_destination(tmp_path: Path, output: str) -> None:
+    layout, signature, served = _layout(tmp_path)
+    with pytest.raises(ValueError, match="reported 0 pushed digests"):
+        helper.check_pushed(layout, signature, output, served, DEST, "1.2.0")
+
+
+def test_check_pushed_refuses_other_layers(tmp_path: Path) -> None:
+    layout, signature, served = _layout(tmp_path)
+    signature.write_bytes(b"another signature\n")
+    output = f"published {DEST}:1.2.0 as {_digest(served)}\n"
+    with pytest.raises(ValueError, match="not the build's layers"):
+        helper.check_pushed(layout, signature, output, served, DEST, "1.2.0")
+
+
+def test_check_pushed_refuses_another_artifact_type(tmp_path: Path) -> None:
+    layout, signature, served = _layout(tmp_path)
+    changed = json.loads(served)
+    changed["artifactType"] = "application/vnd.slopvac.plugin.code.v1"
+    served = json.dumps(changed).encode()
+    output = f"published {DEST}:1.2.0 as {_digest(served)}\n"
+    with pytest.raises(ValueError, match="another artifactType"):
+        helper.check_pushed(layout, signature, output, served, DEST, "1.2.0")
+
+
+def test_lock_digest_reads_the_one_entry_for_the_plugin() -> None:
+    lock = {"schema_version": 1, "plugins": [{"id": "terms", "digest": "sha256:abc"}, {"id": "x", "digest": "d"}]}
+    assert helper.lock_digest(lock, "terms") == "sha256:abc"
+    with pytest.raises(ValueError, match="0 entries for fmt"):
+        helper.lock_digest(lock, "fmt")
+    with pytest.raises(TypeError, match="no plugins list"):
+        helper.lock_digest({}, "terms")
+
+
+def test_signing_refuses_an_environment_without_the_key(tmp_path: Path) -> None:
+    statement = tmp_path / "statement.json"
+    statement.write_text("{}", encoding="utf-8")
+    with pytest.raises(helper.SigningError, match="MINISIGN_PLUGINS_SECRET_KEY is not set"):
+        helper.sign_statement(statement, tmp_path / "sig", "terms", "1.2.0", {"MINISIGN_PLUGINS_SECRET_KEY": " \n"})
+    assert not (tmp_path / "sig").exists()
+
+
+NEEDS_MINISIGN = pytest.mark.skipif(shutil.which("minisign") is None, reason="needs minisign")
+
+
+@NEEDS_MINISIGN
+def test_signing_makes_a_prehashed_signature_the_public_key_verifies(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("MINISIGN", raising=False)
+    pub, sec = tmp_path / "test.pub", tmp_path / "test.key"
+    subprocess.run(
+        ["minisign", "-G", "-W", "-p", str(pub), "-s", str(sec)],
+        stdin=subprocess.DEVNULL, capture_output=True, check=True,
+    )
+    statement = tmp_path / "statement.json"
+    statement.write_text('{"id":"terms"}', encoding="utf-8")
+    out = tmp_path / "statement.json.minisig"
+    env = {"MINISIGN_PLUGINS_SECRET_KEY": sec.read_text(encoding="utf-8"), "RUNNER_TEMP": str(tmp_path)}
+    helper.sign_statement(statement, out, "terms", "1.2.0", env, pubkey=pub)
+    lines = out.read_text(encoding="utf-8").splitlines()
+    # ED is the prehashed algorithm; a legacy (Ed) signature is refused by sync.
+    assert base64.b64decode(lines[1])[:2] == b"ED"
+    assert lines[2] == "trusted comment: slopvac-plugin id:terms version:1.2.0"
+    # The key file is gone; only the keypair and the outputs stay.
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(
+        ["test.pub", "test.key", "statement.json", "statement.json.minisig"]
+    )
+    statement.write_text('{"id":"other"}', encoding="utf-8")
+    failed = subprocess.run(
+        ["minisign", "-V", "-q", "-p", str(pub), "-m", str(statement), "-x", str(out)],
+        capture_output=True, check=False,
+    )
+    assert failed.returncode != 0
+    assert os.environ.get("MINISIGN_PLUGINS_SECRET_KEY") is None

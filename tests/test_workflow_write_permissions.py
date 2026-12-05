@@ -28,6 +28,7 @@ OIDC = {"id-token"}
 DEPARTURES: dict[str, set[tuple[str, str]]] = {
     "packages": {
         ("revocations.yml", "push"),
+        ("plugin-release.yml", "push"),
         ("oci-live.yml", "live"),
         ("oci-live.yml", "cleanup"),
     },
