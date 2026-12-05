@@ -5,7 +5,8 @@
 digest, ``manifests/`` holds each manifest under its hex digest, and ``writes.log`` gets one
 line for each push and tag. A reference that names nothing gets oras 1.3.6's "not found"
 line. ``FAKE_ORAS_STDERR`` makes any command print that text to stderr and exit 3.
-``FAKE_ORAS_ENDLESS`` makes any command write to stdout without end.
+``FAKE_ORAS_ENDLESS`` makes any command write to stdout without end. ``repo tags`` lists
+the tags of one repository.
 """
 
 from __future__ import annotations
@@ -28,7 +29,9 @@ class Store:
         self.root = root
         (root / "manifests").mkdir(parents=True, exist_ok=True)
         tags = root / "tags.json"
-        self.tags: dict[str, str] = json.loads(tags.read_text()) if tags.is_file() else {}
+        self.tags: dict[str, str] = (
+            json.loads(tags.read_text()) if tags.is_file() else {}
+        )
 
     def put(self, reference: str, manifest: bytes) -> str:
         digest = _digest(manifest)
@@ -81,7 +84,11 @@ def _push(store: Store, args: list[str]) -> int:
         "schemaVersion": 2,
         "mediaType": "application/vnd.oci.image.manifest.v1+json",
         "artifactType": artifact_type,
-        "config": {"mediaType": "application/vnd.oci.empty.v1+json", "digest": _digest(EMPTY), "size": 2},
+        "config": {
+            "mediaType": "application/vnd.oci.empty.v1+json",
+            "digest": _digest(EMPTY),
+            "size": 2,
+        },
         "layers": layers,
         "annotations": annotations,
     }
@@ -114,6 +121,13 @@ def main(args: list[str]) -> int:
         for tag in args[2:]:
             store.put(f"{repository}:{tag}", source)
             store.log(f"tag {repository}:{tag} {_digest(source)}")
+        return 0
+    if args[:2] == ["repo", "tags"]:
+        # oras follows the registry's pages itself and prints one tag a line.
+        prefix = f"{args[2]}:"
+        for reference in sorted(store.tags):
+            if reference.startswith(prefix):
+                print(reference.removeprefix(prefix))
         return 0
     if args[:2] == ["manifest", "fetch"]:
         manifest = store.get(args[2])
