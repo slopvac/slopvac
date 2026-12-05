@@ -486,10 +486,34 @@ fn plugins(
     if let Some(("search", search)) = m.subcommand() {
         return plugin_search(search, offline, env, &cwd, config.as_deref(), out, err_out);
     }
+    let index_cache = add_index_cache(m, offline, env, config.as_deref())?;
     with_plugin_runner(offline, env, &cwd, config.as_deref(), |runner, _| {
+        let runner = match &index_cache {
+            Some(cache) => &runner.clone().with_index_cache(cache.clone()),
+            None => runner,
+        };
         slopvac_plugins::run_with_notices(m, runner, out, err_out)
             .map_err(|e| CliError::new(e.code(), e.to_string()))
     })
+}
+
+/// The index cache of a `plugins` run that reads the indexes: `plugins add` without `--source`,
+/// online. It reads them through the per-user cache, as `plugins search` does, so the rollback
+/// floor and the cache fallback hold across runs. Offline it reads no index, and every other
+/// subcommand reads none, so neither needs a cache directory.
+fn add_index_cache(
+    m: &ArgMatches,
+    offline: bool,
+    env: &dyn Env,
+    config: Option<&slopvac_config::LoadedConfig>,
+) -> Result<Option<slopvac_plugins::index::IndexCache>, CliError> {
+    let resolves = matches!(m.subcommand(), Some(("add", add)) if !add.contains_id("source"));
+    if !resolves || offline::project(offline, env, config) {
+        return Ok(None);
+    }
+    Ok(Some(slopvac_plugins::index::IndexCache::new(
+        index_cache_dir(env)?,
+    )))
 }
 
 /// Build the plugins runner for the project around `cwd` and hand it to `f`, with the loader
@@ -557,8 +581,9 @@ pub(crate) fn with_plugin_runner<T>(
     // CI runs `sync` from the lock only (policies.md, 1.4).
     let ci = env.var("CI").is_some();
     let loader = crate::plugin_loader::InstalledPlugins::new(&root, &store_dir, &policy);
-    // Only `plugins search` reads the index cache, and it builds no runner, so the runner
-    // resolves no cache directory (plugin_search).
+    // Only `plugins search` and `plugins add` without `--source` read the index cache. The
+    // runner resolves no cache directory, so no other command fails on one; `plugins` adds
+    // the cache for `add`, and `plugin_search` builds no runner.
     let runner = Runner::new(dirs, network, &policy, &revocations, now)
         .with_configured_packs(configured)
         .with_indexes(index_specs(config))
@@ -1350,6 +1375,32 @@ mod plugin_dir_tests {
             "{}",
             built.err().map(|e| e.to_string()).unwrap_or_default()
         );
+    }
+
+    /// Only an online `plugins add` without `--source` reads the indexes, so only it resolves
+    /// the index cache directory: with none known, it fails, and every other run needs none.
+    #[rstest::rstest]
+    #[case::add_online(&["add", "acme"], false, true)]
+    #[case::add_offline(&["add", "acme"], true, false)]
+    #[case::add_with_a_source(&["add", "acme", "--source", "oci://ghcr.io/acme/acme"], false, false)]
+    #[case::sync(&["sync"], false, false)]
+    fn only_an_online_add_without_a_source_needs_the_index_cache(
+        #[case] args: &[&str],
+        #[case] offline: bool,
+        #[case] needs: bool,
+    ) {
+        let env = MapEnv::new(&[], false);
+        assert!(index_cache_dir(&env).is_err(), "a cache directory is known");
+        let words = ["slopvac", "plugins"]
+            .into_iter()
+            .chain(args.iter().copied());
+        let matches = cli::command().try_get_matches_from(words).expect("parses");
+        let m = matches.subcommand_matches("plugins").expect("plugins");
+
+        let got = add_index_cache(m, offline, &env, None);
+
+        assert_eq!(got.is_err(), needs);
+        assert!(got.is_err() || got.is_ok_and(|cache| cache.is_none()));
     }
 
     /// With `[index] default = false` and no extra index, no index is selected: the search

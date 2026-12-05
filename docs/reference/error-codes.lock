@@ -1124,10 +1124,16 @@ plugins-add-added text
 plugins-add-id-invalid text
 plugins-add-id-repeated text
 plugins-add-id-reserved text
+plugins-add-index-incomplete error
 plugins-add-inherited error
+plugins-add-listing-conflict error
+plugins-add-namespace-ambiguous error
 plugins-add-no-config error
 plugins-add-no-version error
 plugins-add-not-a-list text
+plugins-add-not-listed error
+plugins-add-not-listed-id text
+plugins-add-not-listed-namespace text
 plugins-add-range-invalid text
 plugins-add-source-invalid text
 plugins-add-source-unsupported error
@@ -1290,6 +1296,7 @@ plugins-frame-stray-cr-lf text
 plugins-frame-too-many-headers text
 plugins-help-about text
 plugins-help-add text
+plugins-help-arg-add-namespace text
 plugins-help-arg-allow-provenance-downgrade text
 plugins-help-arg-dir text
 plugins-help-arg-fingerprint text

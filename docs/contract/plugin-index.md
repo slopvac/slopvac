@@ -132,6 +132,7 @@ Adding an index grants nothing. An entry in an index, in any index, is a claim.
 - An index adds no key to the key policy, pins no key and relaxes no verification. The publisher key of an entry is for display (section 4). A pinned key wins over every index, and the compiled keys win for `slopvac` on any registry.
 - A pin binds to a pair of registry host and namespace (plugins.md, section 8). It does not depend on which index listed the plugin, so a second index cannot rebind a namespace.
 - Listing a plugin in a search result installs nothing and leaves every configuration file unchanged. A plugin enters a project only through `[[plugins]]` and `plugins sync`, and a code plugin needs `plugins trust`.
+- `plugins add <id>` without `--source` takes only the source string from the one listing of the id (plugins.md, section 8). The lock, the key and pin checks, the provenance floor and trust then treat that source as a `--source` value. No other field of the listing, such as its namespace or publisher key, reaches the config or the lock.
 - An extra index that lists the namespace `slopvac` gets no first-party standing. Only an artifact that verifies against the compiled plugins key is first-party (plugins.md, section 9).
 
 ## 11. Conformance
