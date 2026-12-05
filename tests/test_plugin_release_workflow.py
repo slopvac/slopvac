@@ -263,6 +263,17 @@ def test_runs_queue_and_are_never_cancelled(workflow: dict, jobs: dict) -> None:
     assert _group(workflow, _push("plugin-a-v1.1.0")) == "plugin-release-plugin-a-v1.1.0-publish"
 
 
+def test_a_dispatch_from_another_ref_never_shares_the_publish_group_of_its_tag(
+    workflow: dict,
+) -> None:
+    # A real dispatch from main with tag=X must not replace the pending tag-push run of X.
+    off_ref = _dispatch("plugin-a-v1.0.0", False, "15")
+    off_ref["github.ref_name"] = "main"
+    group = _group(workflow, off_ref)
+    assert group == "plugin-release-main-publish"
+    assert group != _group(workflow, _push("plugin-a-v1.0.0"))
+
+
 def test_a_dry_run_has_a_group_of_its_own(workflow: dict) -> None:
     # A dry run that shared the tag's group would cancel a pending publishing run of it.
     first = _group(workflow, _dispatch("plugin-a-v1.0.0", True, "13"))

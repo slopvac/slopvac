@@ -50,10 +50,12 @@ permissions: {}
 # cancelled. GitHub keeps one pending run per group and cancels it when another arrives
 # (`queue: max` would keep more, but actionlint rejects that key). So a pending publishing
 # run can only be replaced by another publishing run of the same tag, which publishes the
-# same commit, and each dry run has a group of its own and replaces nothing.
+# same commit, and each dry run has a group of its own and replaces nothing. The group
+# ignores `inputs.tag`: a dispatch from another ref would otherwise land in the named
+# tag's group and replace its pending tag-push run, then be refused by the route.
 concurrency:
   group: >-
-    ${{ format('plugin-release-{0}-{1}', inputs.tag || github.ref_name,
+    ${{ format('plugin-release-{0}-{1}', github.ref_name,
     (github.event_name == 'push' || !inputs.dry-run) && 'publish' || github.run_id) }}
   cancel-in-progress: false
 
