@@ -174,6 +174,119 @@ fn crowded_rows_fit_the_width(
     assert!(at("Replacethisword") < at(&rule), "{rendered}");
 }
 
+/// One finding with `message` in a document at `a.md`, from the rule `rule`. Its check that
+/// did not run, gate reason and notice carry `message` too.
+fn with_message(message: &str, rule: &str) -> Report {
+    let mut value = serde_json::to_value(report_with(message)).unwrap();
+    value["documents"][0]["path"] = json!("a.md");
+    value["documents"][0]["findings"][0]["rule_id"] = json!(rule);
+    serde_json::from_value(value).unwrap()
+}
+
+/// Every line of `rendered` fits `width` columns.
+fn assert_inside(rendered: &str, width: u16) {
+    for line in rendered.lines() {
+        assert!(
+            display_width(line) <= usize::from(width),
+            "{line:?} is wider than {width} in\n{rendered}"
+        );
+    }
+}
+
+/// A word of white space and then `::` that fills the message width of a stacked finding,
+/// 76 columns at 80, still fits once the start of its line is escaped: the escape counts in
+/// its width before the layout places it.
+#[rstest::rstest]
+#[case::no_break_space("\u{a0}")]
+#[case::ideographic_space("\u{3000}")]
+#[case::two_spaces("\u{2003}\u{a0}")]
+fn a_word_that_reads_as_a_command_fits_once_escaped(#[case] lead: &str) {
+    let fill = 76 - unicode_width::UnicodeWidthStr::width(lead) - 2;
+    let word = format!("{lead}::{}", "q".repeat(fill));
+    let report = with_message(&format!("Replace {word}"), LONG_RULE);
+
+    let rendered = pretty(&report, false, true, 80);
+
+    assert_inside(&rendered, 80);
+    for line in rendered.lines() {
+        assert!(!line.trim_start().starts_with("::"), "{rendered}");
+    }
+    assert!(
+        rendered.contains(&format!("{lead}\\u{{3a}}:q")),
+        "{rendered}"
+    );
+}
+
+/// A word that fits the message width as a whole string stays whole, even when its
+/// characters one by one would not: eleven Lam-Alef pairs take 11 columns, not 22, in the
+/// 20 columns of a stacked message at 24.
+#[test]
+fn a_word_that_fits_as_a_string_stays_whole() {
+    let word = "\u{644}\u{627}".repeat(11);
+    assert_eq!(unicode_width::UnicodeWidthStr::width(word.as_str()), 11);
+    let report = with_message(&format!("Replace {word} here."), "core:test.rule");
+
+    let rendered = pretty(&report, false, true, 24);
+
+    let whole = pretty(&report, false, false, 24).matches(&word).count();
+    assert!(whole > 1, "the word is in more than the message");
+    assert_eq!(rendered.matches(&word).count(), whole, "{rendered}");
+    assert_inside(&rendered, 24);
+}
+
+/// A word wider than the line breaks into pieces that each fit as a string, also when the
+/// string is wider than its characters one by one: the escape of a leading `::` adds five
+/// columns to the first piece.
+#[test]
+fn a_split_word_fits_as_a_string() {
+    let word = format!("::{}", "q".repeat(200));
+    let report = with_message(&format!("Replace {word}"), LONG_RULE);
+
+    for width in [80, 24, 20] {
+        let rendered = pretty(&report, false, true, width);
+
+        assert_inside(&rendered, width);
+        let joined: String = rendered.split_whitespace().collect();
+        let escaped = format!("\\u{{3a}}:{}", "q".repeat(200));
+        assert!(joined.contains(&escaped), "{rendered}");
+    }
+}
+
+/// The message of the narrow-width tests: a wide character, two columns, among narrow words.
+const WIDE: &str = "Replace \u{754c} here.";
+
+/// Under 20 columns the output is the unpadded form, with single-space cells and no line
+/// break inside a value, as off a terminal. Colour, when on, still paints it.
+#[rstest::rstest]
+#[case::five(5)]
+#[case::nineteen(19)]
+fn under_twenty_columns_the_output_is_unpadded(#[case] width: u16) {
+    let report = with_message(WIDE, "core:test.rule");
+    let unpadded = pretty(&report, false, false, width);
+
+    assert_eq!(pretty(&report, false, true, width), unpadded);
+    let painted = pretty(&report, true, true, width);
+    assert!(painted.contains('\u{1b}'), "{painted:?}");
+    assert_eq!(without_sgr(&painted).unwrap(), unpadded);
+    assert!(
+        unpadded
+            .lines()
+            .any(|l| l == "1:1 warning Replace \u{754c} here. core:test.rule"),
+        "{unpadded}"
+    );
+}
+
+/// At 20 columns the output is laid out to the width.
+#[test]
+fn at_twenty_columns_the_output_is_laid_out() {
+    let report = with_message(WIDE, "core:test.rule");
+
+    let rendered = pretty(&report, false, true, 20);
+
+    assert_ne!(rendered, pretty(&report, false, false, 20));
+    assert_inside(&rendered, 20);
+}
+
 /// Counts take the singular form for one and the plural form for any other number.
 #[test]
 fn counts_are_pluralised() {

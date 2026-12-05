@@ -138,7 +138,7 @@ fn pretty_lines_fit_the_width(
     #[values(report as fn() -> Report, common::binary_host_report as fn() -> Report)]
     fixture: fn() -> Report,
     #[values(false, true)] color: bool,
-    #[values(120, 80, 60, 40, 24)] width: u16,
+    #[values(120, 80, 60, 40, 24, 20)] width: u16,
 ) {
     let style = HumanStyle::default()
         .with_color(color)
@@ -154,12 +154,53 @@ fn pretty_lines_fit_the_width(
     )
     .unwrap();
 
+    assert_inside(&rendered, width);
+}
+
+/// Every line of `rendered` fits `width` columns.
+fn assert_inside(rendered: &str, width: u16) {
     for line in rendered.lines() {
         assert!(
             common::display_width(line) <= usize::from(width),
             "{line:?} is wider than {width} in\n{rendered}"
         );
     }
+}
+
+/// On a terminal every line of `pretty` fits the width for each valid lint-report
+/// conformance fixture, whose long locators and labels hold words wider than any line.
+#[rstest::rstest]
+fn every_conformance_fixture_fits_the_width(
+    #[values(false, true)] color: bool,
+    #[values(120, 80, 40, 24, 20)] width: u16,
+) {
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../schemas/v3/conformance/lint-report/valid"
+    );
+    let style = HumanStyle::default()
+        .with_color(color)
+        .with_terminal(true)
+        .with_width(width);
+    let mut seen = 0;
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let report: Report =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+
+        let rendered = render_human(
+            Format::Pretty,
+            &report,
+            &sources(),
+            &RenderOptions::default(),
+            style,
+        )
+        .unwrap();
+
+        assert_inside(&rendered, width);
+        seen += 1;
+    }
+    assert!(seen > 10, "{seen} fixtures");
 }
 
 /// The same report with a binary-host document after the plain ones: a container with two

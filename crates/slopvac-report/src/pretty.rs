@@ -6,8 +6,9 @@
 //! Checks that did not run and gate reasons follow the rows, the run notices follow the last
 //! document, and the totals line ends the output.
 //!
-//! On a terminal, or with colour on, the output is laid out to the width in [`HumanStyle`]:
-//! the rows are a table and a long message wraps inside its column. When the other columns
+//! On a terminal, or with colour on, the output is laid out to the width in [`HumanStyle`]
+//! when that width is at least [`LAYOUT_MIN`] columns: the rows are a table and a long
+//! message wraps inside its column. When the other columns
 //! leave the message too little room, each finding stacks instead. Every other
 //! line wraps to the width too. Otherwise each row is its cells joined by one space, with no
 //! padding and no line break inside a message (policies.md, section 2.1). Colour comes from
@@ -44,6 +45,9 @@ const GOOD: Style = Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::G
 
 /// Columns between the cells of a table row, and before the first cell.
 const GAP: u16 = 2;
+/// The narrowest width the output is laid out to. A narrower one gets the unpadded form, as
+/// off a terminal, because an indented line may have no room for one wide character.
+const LAYOUT_MIN: u16 = 20;
 /// The fewest columns a wrapped message gets.
 const MESSAGE_MIN: u16 = 20;
 /// Columns before the message and the rule ID of a stacked finding.
@@ -51,9 +55,6 @@ const STACK_INDENT: u16 = 4;
 /// The widest line a cell hands the table. A longer line breaks at a word, because the table
 /// counts column widths in 16 bits.
 const HARD_LINE: usize = 4096;
-/// The escape of the first `:` of a `::` at the start of a line, as `slopvac_sanitize`
-/// writes it.
-const ESCAPED_COLON: &str = "\\u{3a}";
 
 /// How this run paints and lays out text.
 #[derive(Debug, Clone, Copy)]
@@ -67,8 +68,9 @@ impl Look {
     const fn new(style: HumanStyle) -> Self {
         Self {
             color: style.color(),
-            // Padding is allowed on a terminal or with colour on (policies.md, section 2.1).
-            table: style.terminal() || style.color(),
+            // Padding is allowed on a terminal or with colour on (policies.md, section 2.1),
+            // and only a width of at least `LAYOUT_MIN` gets it.
+            table: (style.terminal() || style.color()) && style.width() >= LAYOUT_MIN,
             width: style.width(),
         }
     }
@@ -348,45 +350,92 @@ fn lines(out: &mut String, table: &Table) {
     }
 }
 
-/// `text`, already sanitized, made ready for a table column `limit` columns wide, in one
-/// pass over it.
+/// `text`, already sanitized, made ready for a table column `limit` columns wide, in work
+/// linear in its length.
 ///
-/// - A word that starts with `::` gets its first `:` escaped, as a line start does, so a word
-///   that the table moves to the start of a line starts no workflow command, and the escape
-///   counts in the column widths.
-/// - A word wider than `limit` breaks into pieces of at most `limit` columns, joined by a
-///   space, so the table never splits a word itself. Its own split copies the rest of the
-///   word for each line, which takes time in the square of the word's length.
+/// - Each word, and each piece of a split word, gets the escape that
+///   [`slopvac_sanitize::rewrapped`] gives a line start, so a word that the table moves to the
+///   start of a line starts no workflow command, and the escape counts in the column widths.
+///   The guard after the layout applies the same function, so the two cannot disagree.
+/// - Each word counts as a whole string, as the table measures it. Only a word wider than
+///   `limit` breaks, into pieces of at most `limit` columns joined by a space, so the table
+///   never splits a word itself. Its own split copies the rest of the word for each line,
+///   which takes time in the square of the word's length.
 /// - A line breaks at a word before it passes [`HARD_LINE`] columns.
 fn fit(text: &str, limit: usize) -> String {
     let limit = limit.clamp(1, HARD_LINE);
     let mut out = String::with_capacity(text.len() + text.len() / limit + 8);
     // Columns since the last line break.
     let mut line = 0;
-    for (index, word) in text.split(' ').enumerate() {
-        if index > 0 {
-            separate(&mut out, &mut line, word.width().min(limit));
+    let mut place = |out: &mut String, unit: &str, width: usize, first: bool| {
+        if !first {
+            separate(out, &mut line, width);
         }
-        let mut piece = 0;
+        out.push_str(unit);
+        line += width;
+    };
+    for (index, word) in text.split(' ').enumerate() {
+        let whole = rewrapped(word);
+        let width = whole.width();
+        if width <= limit {
+            place(&mut out, &whole, width, index == 0);
+            continue;
+        }
         let mut rest = word;
-        while let Some(c) = rest.chars().next() {
-            let (unit, width) = if piece == 0 && rest.starts_with("::") {
-                (ESCAPED_COLON, ESCAPED_COLON.len())
-            } else {
-                (&rest[..c.len_utf8()], c.width().unwrap_or(0))
-            };
-            if piece > 0 && piece + width > limit {
-                separate(&mut out, &mut line, limit);
-                piece = 0;
-                continue;
-            }
-            out.push_str(unit);
-            piece += width;
-            line += width;
-            rest = &rest[c.len_utf8()..];
+        let mut first = index == 0;
+        while !rest.is_empty() {
+            let (unit, width, taken) = piece(rest, limit);
+            place(&mut out, &unit, width, first);
+            first = false;
+            rest = &rest[taken..];
         }
     }
     out
+}
+
+/// The first piece of `rest`, a part of a word wider than `limit`: the piece escaped as a
+/// line start, its width as a string, and the bytes of `rest` it takes.
+///
+/// The piece is the longest start of `rest` whose characters, one by one, fit `limit`
+/// columns. A string can be wider than its characters, as with the
+/// escape of a `::`. Halving shortens such a piece until it fits. A piece holds at
+/// least one character.
+fn piece(rest: &str, limit: usize) -> (String, usize, usize) {
+    let mut end = 0;
+    let mut columns = 0;
+    for (at, c) in rest.char_indices() {
+        let width = c.width().unwrap_or(0);
+        if at > 0 && columns + width > limit {
+            break;
+        }
+        columns += width;
+        end = at + c.len_utf8();
+    }
+    let measure = |end: usize| {
+        let unit = rewrapped(&rest[..end]);
+        let width = unit.width();
+        (unit, width, end)
+    };
+    let candidate = measure(end);
+    if candidate.1 <= limit {
+        return candidate;
+    }
+    let ends: Vec<usize> = rest[..end]
+        .char_indices()
+        .map(|(at, c)| at + c.len_utf8())
+        .collect();
+    // The search keeps `ends[low]` even when it does not fit, so each piece holds a
+    // character. `ends[high]` does not fit.
+    let (mut low, mut high) = (0, ends.len() - 1);
+    while high - low > 1 {
+        let middle = low + (high - low) / 2;
+        if measure(ends[middle]).1 <= limit {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    measure(ends[low])
 }
 
 /// A space before the next word or piece, `next` columns wide, or a line break when the line
