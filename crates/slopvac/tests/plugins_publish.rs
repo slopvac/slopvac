@@ -108,9 +108,14 @@ impl Sandbox {
     /// The plugin `acme` made by `plugins new` and built for `key`, with its statement signed
     /// by `signer` into `acme.minisig` in the working directory.
     fn built_and_signed(&self, key: &Key, signer: &Key) {
+        self.built_and_signed_for(TO, key, signer);
+    }
+
+    /// [`Self::built_and_signed`] with `plugins build --to <to>`.
+    fn built_and_signed_for(&self, to: &str, key: &Key, signer: &Key) {
         self.slopvac(&["plugins", "new", "acme"]).code(0);
         let key_id = key.public().key_id();
-        self.slopvac(&["plugins", "build", "acme", "--to", TO, "--key-id", &key_id])
+        self.slopvac(&["plugins", "build", "acme", "--to", to, "--key-id", &key_id])
             .code(0);
         let statement = fs::read(self.work().join("acme/target/plugin/statement.json")).unwrap();
         fs::write(self.work().join("acme.minisig"), signer.sign(&statement)).unwrap();
@@ -278,4 +283,54 @@ fn publish_refuses_a_to_that_is_not_a_repository() {
         .slopvac(&["plugins", "publish", "acme", "--signature", "acme.minisig"])
         .code(2);
     assert!(missing.err.contains("--to"), "{}", missing.err);
+}
+
+/// A key that the trust store does not pin is refused as sync refuses it: the key id of the
+/// statement, which nothing has verified yet, is not shown. The pin command names the namespace
+/// and the registry host of `--to`.
+#[rstest::rstest]
+#[case::default_registry(TO, "slopvac plugins pin acme <fingerprint> --key <file>`")]
+#[case::other_registry(
+    "oci://registry.example/acme/slopvac-acme",
+    "slopvac plugins pin acme <fingerprint> --key <file> --registry registry.example`"
+)]
+fn an_unpinned_key_is_refused_without_the_key_id_of_the_statement(
+    #[case] to: &str,
+    #[case] pin: &str,
+) {
+    let sandbox = Sandbox::new();
+    let key = Key::primary();
+    sandbox.built_and_signed_for(to, &key, &key);
+    let ran = sandbox
+        .publish_to(to, true)
+        .code(2)
+        .stderr_starts("error[signature-invalid]: ")
+        .stderr_has(pin);
+    let key_id = key.public().key_id();
+    assert!(!ran.err.contains(&key_id), "{}", ran.err);
+}
+
+/// A cached revocation list that does not parse is refused with `revocation-cache-invalid`, and
+/// the message names neither the cache file, which sits in the state directory, nor any text
+/// of the file.
+#[test]
+fn a_damaged_revocation_cache_names_no_path_and_no_text_of_the_file() {
+    let sandbox = Sandbox::new();
+    let key = Key::primary();
+    sandbox.built_and_signed(&key, &key);
+    sandbox.pin(&key);
+    let cache = sandbox
+        .dir
+        .path()
+        .join("home/state/slopvac/revocations.json");
+    fs::create_dir_all(cache.parent().unwrap()).unwrap();
+    fs::write(&cache, "{\"schema_version\":\"marker-from-the-cache\"").unwrap();
+    let ran = sandbox
+        .publish(true)
+        .code(2)
+        .stderr_starts("error[revocation-cache-invalid]: ");
+    let root = sandbox.dir.path().to_string_lossy().into_owned();
+    for leak in [root.as_str(), "revocations.json", "marker-from-the-cache"] {
+        assert!(!ran.err.contains(leak), "{leak:?} in\n{}", ran.err);
+    }
 }

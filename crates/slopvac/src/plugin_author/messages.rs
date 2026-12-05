@@ -334,6 +334,31 @@ pub(super) enum AuthorText {
         /// The digest of the signed manifest.
         digest: String,
     },
+    /// `plugins publish` refused a signature by a key that the trust store does not pin. The
+    /// pin command names the namespace of `--to`, never a value of the unverified statement.
+    #[code("cli-plugins-publish-pin-key")]
+    #[text(
+        "{refusal}; pin the publisher's key for {namespace} with `slopvac plugins pin {namespace} <fingerprint> --key <file>`"
+    )]
+    PinKey {
+        /// The redacted refusal.
+        refusal: String,
+        /// The namespace of `--to`.
+        namespace: String,
+    },
+    /// As [`AuthorText::PinKey`], for a `--to` on a registry other than the default host.
+    #[code("cli-plugins-publish-pin-key-registry")]
+    #[text(
+        "{refusal}; pin the publisher's key for {namespace} with `slopvac plugins pin {namespace} <fingerprint> --key <file> --registry {registry}`"
+    )]
+    PinKeyOn {
+        /// The redacted refusal.
+        refusal: String,
+        /// The namespace of `--to`.
+        namespace: String,
+        /// The registry host of `--to`.
+        registry: String,
+    },
     /// `plugins build` wrote the new layout and could not remove the earlier one, which it
     /// moved aside.
     #[code("cli-plugins-build-earlier-kept")]

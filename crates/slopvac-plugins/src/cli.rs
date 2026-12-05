@@ -23,6 +23,7 @@ use crate::messages::cli::{CliText, Redacted, Reported, RunError};
 use crate::messages::trust::TrustPhrase;
 use crate::oci::Digest;
 use crate::provenance::{HeldRecord, ProvenanceError, ProvenanceStore};
+use crate::publish::VerifyError;
 use crate::pyenv::{EnvStore, ManifestReader};
 use crate::revoke::{RevocationError, RevocationNotice, Revocations};
 use crate::sign::{DEFAULT_REGISTRY, KeyPolicy, PinScope};
@@ -689,24 +690,28 @@ pub fn command() -> Command {
         .subcommand(sub("validate", &CliText::HelpValidate).arg(path_arg()))
         .subcommand(sub("test", &CliText::HelpTest).arg(path_arg()))
         .subcommand(build_command())
-        .subcommand(
-            sub("publish", &CliText::HelpPublish)
-                .arg(path_arg())
-                .arg(
-                    Arg::new("to")
-                        .long("to")
-                        .value_name("oci://HOST/NAMESPACE/NAME")
-                        .required(true)
-                        .help(render(&CliText::ArgPublishTo)),
-                )
-                .arg(
-                    Arg::new("signature")
-                        .long("signature")
-                        .value_name("FILE")
-                        .required(true)
-                        .value_parser(clap::value_parser!(std::path::PathBuf))
-                        .help(render(&CliText::ArgSignature)),
-                ),
+        .subcommand(publish_command())
+}
+
+/// `plugins publish PATH --to oci://HOST/NAMESPACE/NAME --signature FILE`.
+fn publish_command() -> Command {
+    Command::new("publish")
+        .about(render(&CliText::HelpPublish))
+        .arg(path_arg())
+        .arg(
+            Arg::new("to")
+                .long("to")
+                .value_name("oci://HOST/NAMESPACE/NAME")
+                .required(true)
+                .help(render(&CliText::ArgPublishTo)),
+        )
+        .arg(
+            Arg::new("signature")
+                .long("signature")
+                .value_name("FILE")
+                .required(true)
+                .value_parser(clap::value_parser!(std::path::PathBuf))
+                .help(render(&CliText::ArgSignature)),
         )
 }
 
@@ -750,6 +755,19 @@ impl RunError {
     #[must_use]
     pub fn trust_store(project_root: &Path, e: &TrustError) -> Self {
         store_failed(project_root, e)
+    }
+
+    /// A refusal of the artifact check of `plugins publish`, reported as `plugins sync` reports
+    /// the same refusal of a fetched artifact: a path under `project_root`, and text that can
+    /// quote the cached revocation list or the unverified statement withheld behind its code.
+    #[must_use]
+    pub fn publish_refused(project_root: &Path, e: &VerifyError) -> Self {
+        let source = match e {
+            VerifyError::Refused(e) => cause::sync(project_root, e),
+            // A fixed sentence that names no value.
+            VerifyError::Destination => Reported::new(e.code(), e.to_string()),
+        };
+        Self::Failed { source }
     }
 
     /// The code that the failure reports: the code of its cause when it has one. It is the

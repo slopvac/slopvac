@@ -271,7 +271,7 @@ Before it uses the network, the command checks the artifact as `plugins sync` ch
 - the statement against the manifest: its layers, config, `artifactType`, id, namespace and version;
 - the cached revocation list, for the key and the artifact. The check never fetches the list.
 
-The refusals are those of `plugins sync`. A signature that does not verify, or a key that the trust store does not pin, gives `signature-invalid`. The message names `slopvac plugins pin` when no key is pinned for the pair. A revoked key or artifact gives `plugin-revoked`.
+The refusals are those of `plugins sync`, with the same redaction: a refusal names no local path, such as that of the revocation cache, and no text of a damaged cache or of the unverified statement. A signature that does not verify, or a key that the trust store does not pin, gives `signature-invalid`. When no key is pinned for the pair, the message names `slopvac plugins pin` with the namespace and registry host of `--to`, never the statement's `keyId`. A revoked key or artifact gives `plugin-revoked`.
 
 Then the command prints the destination, and pushes the blobs and the manifest by digest. It then sets one tag, the version. It sets no other tag, such as `latest`. A tag that already names this artifact leaves the registry as it is, and the command exits 0. A tag that names another artifact stops the command before any upload.
 

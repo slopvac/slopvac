@@ -216,6 +216,8 @@ cli-plugins-layout-damaged text
 cli-plugins-layout-missing text
 cli-plugins-new-next text
 cli-plugins-new-wrote text
+cli-plugins-publish-pin-key text
+cli-plugins-publish-pin-key-registry text
 cli-plugins-publish-unchanged text
 cli-plugins-published text
 cli-plugins-publishing text

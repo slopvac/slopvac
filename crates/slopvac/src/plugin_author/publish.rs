@@ -8,7 +8,9 @@ use std::path::Path;
 use clap::ArgMatches;
 use slopvac_messages::Catalog as _;
 use slopvac_plugins::author;
-use slopvac_plugins::publish::{self, LayoutError, PushError, Pushed};
+use slopvac_plugins::publish::{self, LayoutError, PushError, Pushed, VerifyError};
+use slopvac_plugins::sign::{DEFAULT_REGISTRY, SignError};
+use slopvac_plugins::sync::SyncError;
 use slopvac_update::messages::UpdateMessage;
 
 use super::build::Destination;
@@ -40,6 +42,34 @@ fn signature(path: &Path, cwd: &Path) -> Result<String, CliError> {
     }
     let bytes = std::fs::read(path).map_err(|e| unreadable(e.kind().to_string()))?;
     String::from_utf8(bytes).map_err(|_| unreadable(std::io::ErrorKind::InvalidData.to_string()))
+}
+
+/// The refusal of the artifact check, redacted as `plugins sync` redacts it. A key that the trust
+/// store does not pin gets the pin command for the registry host and namespace of `--to`, which
+/// the user gave, and not for the unverified statement.
+fn verify_refused(e: &VerifyError, project_root: &Path, destination: &Destination) -> CliError {
+    let reported = slopvac_plugins::RunError::publish_refused(project_root, e);
+    let unpinned = matches!(
+        e,
+        VerifyError::Refused(SyncError::Sign {
+            source: SignError::KeyNotPinned { .. },
+            ..
+        })
+    );
+    if !unpinned {
+        return CliError::new(reported.code(), reported.to_string());
+    }
+    let (refusal, namespace) = (reported.to_string(), destination.namespace().to_owned());
+    let message = if destination.registry() == DEFAULT_REGISTRY {
+        AuthorText::PinKey { refusal, namespace }
+    } else {
+        AuthorText::PinKeyOn {
+            refusal,
+            namespace,
+            registry: destination.registry().to_owned(),
+        }
+    };
+    CliError::new(reported.code(), slopvac_messages::render(&message))
 }
 
 /// `plugins publish [path] --to oci://<host>/<namespace>/<name> --signature <file>`.
@@ -82,7 +112,7 @@ pub(super) fn publish(
             &policy,
             &revocations,
         )
-        .map_err(|e| CliError::new(e.code(), e.to_string()))?;
+        .map_err(|e| verify_refused(&e, cwd, &destination))?;
     if crate::offline::project(offline, env, None) {
         let message = UpdateMessage::OfflineNetworkNeeded {
             command: COMMAND.to_owned(),

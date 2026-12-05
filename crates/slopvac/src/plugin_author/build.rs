@@ -55,6 +55,11 @@ impl Destination {
             .map_or(self.repository.as_str(), |(n, _)| n)
     }
 
+    /// The registry host.
+    pub(super) fn registry(&self) -> &str {
+        &self.registry
+    }
+
     /// The repository as a reference with the tag `version`.
     pub(super) fn reference(&self, version: &str) -> Reference {
         Reference {
