@@ -174,7 +174,9 @@ gh workflow run plugin-release.yml --ref plugin-<name>-vX.Y.Z \
 
 Set `first_index_publication` for this one run only. On any later run, a missing index means a registry, token or visibility problem, and an index built from nothing would drop every other plugin. The first push creates the `plugin-index` package as private. Set it to public and give `slopvac/slopvac` write access, as for a plugin package.
 
-When `index-push` stops because another run published the index first, rerun all jobs of the stopped run, not only the failed job, so that `index-build` reads the registry again.
+When `index-push` stops because another run published the index first, or because its version tag names another index, rerun all jobs of the stopped run. Do not rerun only the failed job: `index-build` must read the registry again and pick a new version.
+
+The `plugin-index` group holds one running and one pending `index-push`. When a third run reaches the group, GitHub cancels the pending job with the message "Canceling since a higher priority waiting request for 'plugin-index' exists". The run of that job has published its plugin, and the Actions list shows that run and its `index-push` as canceled. To add the plugin to the index, open that run once the group is free, choose "Re-run all jobs" and approve `plugins-signing` again. The push job exits 0 for a version that it already published. Do not re-run `index-push` alone, because its compare and swap refuses the old snapshot once another run has published the index.
 
 ### Engineering standards follow-up
 

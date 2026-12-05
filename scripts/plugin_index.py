@@ -6,6 +6,7 @@
     plugin_index.py build --snapshot DIR --out DIR
     plugin_index.py check-current --snapshot DIR --layout DIR
     plugin_index.py check-pushed --layout DIR --signature SIG --manifest FILE [--digest DIGEST]
+    plugin_index.py oras [--output FILE] -- ARGS...
 
 The index is the document of docs/contract/plugin-index.md, section 1, published as the
 signed artifact of section 5.1 at ``oci://ghcr.io/slopvac/plugin-index``.
@@ -13,8 +14,9 @@ signed artifact of section 5.1 at ``oci://ghcr.io/slopvac/plugin-index``.
 ``fetch`` reads the registry into a snapshot directory: the published index under
 ``latest`` and the manifest that the registry serves for every version that the new index
 lists. It verifies the published index with ``keys/slopvac-plugins.pub`` before it uses
-it. A clear "manifest not found" for ``latest`` means that no index is published, and
-only ``--first-publication`` may go on from there.
+it, and records the highest ``1.0.<n>`` tag of the index. A clear "manifest not found" for
+``latest`` means that no index is published, and only ``--first-publication`` may go on
+from there. Every reply is read under the cap of main's reader for it.
 
 ``build`` reads ``plugins/*/slopvac-plugin.toml`` and the snapshot, and nothing else, so
 the sign job can repeat it and compare the bytes. It writes the canonical document
@@ -27,13 +29,17 @@ listed at the higher of the version in this commit and the version in the publis
 index. The registry must serve each listed version under its tag, and for this run's
 plugin that tag must name the digest that the push job reported.
 
-``check-current`` runs inside the index-push concurrency group, right before the push:
+``check-current`` runs inside the index-push concurrency group, before any write:
 ``latest`` must still name the index that ``fetch`` read, and each listed tag must still
-name the manifest in the snapshot.
+name the manifest in the snapshot. It prints ``tagged=true`` when the version tag already
+holds this index, ``tagged=false`` when there is none, and refuses any other index there.
 
 ``check-pushed`` reads the manifest that the registry serves and exits 1 unless it holds
 exactly the document, the statement and the signature, under the index artifact type and
 annotations. It prints ``digest=``.
+
+``oras`` runs oras for the workflow and relays everything it prints through
+``escape_workflow_data``, except a stdout that ``--output`` writes to a file.
 """
 
 from __future__ import annotations
