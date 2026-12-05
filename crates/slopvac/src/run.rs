@@ -590,7 +590,10 @@ fn plugin_search(
 ) -> Result<u8, CliError> {
     use slopvac_plugins::{index, oci, revoke, sync};
     let specs = index_specs(config);
-    if specs.is_empty() {
+    let index = m.get_one::<String>("index").map(String::as_str);
+    let selected = slopvac_plugins::select_indexes(&specs, index)
+        .map_err(|e| CliError::new(e.code(), e.to_string()))?;
+    if selected.is_empty() {
         return Ok(0);
     }
     let root = config.map_or_else(|| cwd.to_path_buf(), |c| c.root.clone());

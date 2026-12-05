@@ -1148,6 +1148,25 @@ fn run_search(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Resul
     search_command(&search, m, out)
 }
 
+/// The indexes a search reads: the one named by `index`, or all of `specs`.
+///
+/// # Errors
+/// `index-unknown` for an `index` that no spec names.
+pub fn select_indexes(
+    specs: &[IndexSpec],
+    index: Option<&str>,
+) -> Result<Vec<IndexSpec>, RunError> {
+    match index {
+        Some(name) => specs
+            .iter()
+            .find(|s| s.name() == name)
+            .cloned()
+            .map(|s| vec![s])
+            .ok_or_else(|| RunError::IndexUnknown { name: line(name) }),
+        None => Ok(specs.to_vec()),
+    }
+}
+
 /// `plugins search`: read the selected indexes, merge their results and print them, then one
 /// notice for each index that could not be read fresh. Exit 2 when any selected index has a
 /// notice, because the results cannot show that no plugin is missing (plugin-index.md,
@@ -1164,17 +1183,7 @@ pub fn search_indexes(
     index: Option<&str>,
     out: &mut dyn Write,
 ) -> Result<u8, RunError> {
-    let selected = match index {
-        Some(name) => vec![
-            search
-                .indexes
-                .iter()
-                .find(|s| s.name() == name)
-                .cloned()
-                .ok_or_else(|| RunError::IndexUnknown { name: line(name) })?,
-        ],
-        None => search.indexes.clone(),
-    };
+    let selected = select_indexes(&search.indexes, index)?;
     // Only the release-root-backed source makes a verified list. A cache miss, a damaged
     // cache or a source with other roots gives none, and then no default index verifies
     // (plugin-index.md, 5.1).
