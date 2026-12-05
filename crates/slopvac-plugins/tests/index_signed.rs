@@ -1194,7 +1194,9 @@ fn online_a_default_index_that_the_cache_cannot_record_prints_index_fetch_failed
     let (code, text) = search_default(&switch, Network::Online(&client), &key, &in_force, cache);
     assert_eq!(code, 2, "{text}");
     assert!(
-        text.contains("notice[index-fetch-failed]: index `slopvac` "),
+        text.contains(
+            "notice[index-fetch-failed]: index `slopvac` could not be fetched, read or recorded in its cache"
+        ),
         "{text}"
     );
     assert!(
