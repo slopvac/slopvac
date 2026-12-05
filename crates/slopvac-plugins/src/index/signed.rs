@@ -118,6 +118,8 @@ impl IndexKey {
     ///
     /// # Errors
     /// [`SignedIndexError::NoKey`] when `text` is not a public key file.
+    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
     pub fn from_pub_file(text: &str) -> Result<Self, SignedIndexError> {
         PublicKey::from_pub_file(text)
             .map(|key| Self { key })
