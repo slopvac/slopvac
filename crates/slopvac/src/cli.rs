@@ -7,9 +7,10 @@ use clap::{Arg, ArgAction, Command, value_parser};
 
 use crate::cli_messages::CliPhrase;
 
-/// Output formats accepted by `lint --format`.
-pub const LINT_FORMATS: [&str; 10] = [
+/// Output formats accepted by `lint --format`, in help order.
+pub const LINT_FORMATS: [&str; 11] = [
     "text",
+    "pretty",
     "json",
     "github",
     "sarif",
@@ -57,12 +58,13 @@ pub(crate) fn with_removed(mut cmd: Command, names: &[&'static str]) -> Command 
     cmd
 }
 
+/// `--format` with the values `values` and no default. `lint` has none, because its format
+/// depends on the output ([`crate::output::resolve_format`]); the other commands add `text`.
 fn format_arg(values: &'static [&'static str], help: &'static str) -> Arg {
     Arg::new("format")
         .long("format")
         .value_name("FORMAT")
         .value_parser(values.to_vec())
-        .default_value("text")
         .help(help)
 }
 
@@ -204,10 +206,10 @@ fn explain() -> Command {
                 .required(true)
                 .help(CliPhrase::HelpExplainRule.as_static()),
         )
-        .arg(format_arg(
-            &INSPECT_FORMATS,
-            CliPhrase::HelpOutputFormat.as_static(),
-        ))
+        .arg(
+            format_arg(&INSPECT_FORMATS, CliPhrase::HelpOutputFormat.as_static())
+                .default_value("text"),
+        )
         .arg(config_arg());
     with_removed(cmd, &REMOVED_INSPECT_OPTIONS)
 }
@@ -240,10 +242,10 @@ fn rules() -> Command {
                 .action(ArgAction::SetTrue)
                 .help(CliPhrase::HelpRulesIncludeExcluded.as_static()),
         )
-        .arg(format_arg(
-            &INSPECT_FORMATS,
-            CliPhrase::HelpOutputFormat.as_static(),
-        ))
+        .arg(
+            format_arg(&INSPECT_FORMATS, CliPhrase::HelpOutputFormat.as_static())
+                .default_value("text"),
+        )
         .arg(config_arg());
     with_removed(cmd, &REMOVED_INSPECT_OPTIONS)
 }
@@ -292,10 +294,10 @@ fn init() -> Command {
 fn doctor() -> Command {
     Command::new("doctor")
         .about(CliPhrase::HelpDoctorAbout.as_static())
-        .arg(format_arg(
-            &["text", "json"],
-            CliPhrase::HelpOutputFormat.as_static(),
-        ))
+        .arg(
+            format_arg(&["text", "json"], CliPhrase::HelpOutputFormat.as_static())
+                .default_value("text"),
+        )
         .arg(config_arg())
 }
 

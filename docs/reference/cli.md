@@ -25,7 +25,7 @@ Lint prose and source comments. Bare paths run this command.
 | `--config` | Use this slopvac.toml instead of the nearest one. |
 | `--category` | Run only these categories or rules. Repeatable. A category that is not selected, directly or through one of its rules, counts for nothing in the score. |
 | `--disable` | Disable a category or a qualified rule ID. Repeatable. A disabled category counts for nothing in the score. |
-| `--format` | Report format. |
+| `--format` | Report format. Without it, --out and --open write html, a terminal gets pretty, and other output gets text. |
 | `--out` | Write the report here instead of standard output. |
 | `--open` | Open the HTML report in a browser. |
 | `--min-score` | Fail below this 0-100 score. |

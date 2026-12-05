@@ -14,6 +14,7 @@ mod locate;
 mod markdown;
 mod messages;
 mod origin;
+mod pretty;
 mod rdjsonl;
 mod sarif;
 mod text;
@@ -30,6 +31,8 @@ pub use messages::{RenderError, entries as message_entries};
 pub enum Format {
     /// Human-readable lines.
     Text,
+    /// Findings grouped under a header per document, for a person at a terminal.
+    Pretty,
     /// The v3 lint report.
     Json,
     /// GitHub Actions annotations.
@@ -52,8 +55,9 @@ pub enum Format {
 
 impl Format {
     /// Every format, in help order.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Text,
+        Self::Pretty,
         Self::Json,
         Self::Github,
         Self::Sarif,
@@ -70,6 +74,7 @@ impl Format {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Text => "text",
+            Self::Pretty => "pretty",
             Self::Json => "json",
             Self::Github => "github",
             Self::Sarif => "sarif",
@@ -86,6 +91,13 @@ impl Format {
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|f| f.name() == name)
+    }
+
+    /// Whether the format styles its text when [`HumanStyle::with_color`] turns colour on.
+    /// Only a styled format writes escape sequences of its own.
+    #[must_use]
+    pub const fn is_styled(self) -> bool {
+        matches!(self, Self::Pretty)
     }
 }
 
@@ -126,6 +138,77 @@ impl Default for RenderOptions {
         Self {
             docs_base: option_env!("SLOPVAC_DOCS_BASE").map(str::to_owned),
         }
+    }
+}
+
+/// The width a human format lays out to when the caller sets none.
+pub const DEFAULT_WIDTH: u16 = 80;
+
+/// How a human format that lays text out for a person, `pretty`, paints and fits its output:
+/// colour, whether the output is a terminal, and the width. [`render_human`] takes it. `text`
+/// and the machine-readable formats ignore it.
+///
+/// Build it from [`HumanStyle::default`] and the `with_` methods.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HumanStyle {
+    /// Whether a human format styles its text with ANSI escape sequences.
+    color: bool,
+    /// Whether the output is a terminal.
+    terminal: bool,
+    /// The width, in columns, that a human format lays its text out to.
+    width: u16,
+}
+
+impl Default for HumanStyle {
+    /// Colour off, not a terminal, and [`DEFAULT_WIDTH`] columns.
+    fn default() -> Self {
+        Self {
+            color: false,
+            terminal: false,
+            width: DEFAULT_WIDTH,
+        }
+    }
+}
+
+impl HumanStyle {
+    /// This style with colour on or off. With colour off, no format writes an escape
+    /// sequence of its own.
+    #[must_use]
+    pub const fn with_color(mut self, color: bool) -> Self {
+        self.color = color;
+        self
+    }
+
+    /// This style for output that goes to a terminal, or not.
+    #[must_use]
+    pub const fn with_terminal(mut self, terminal: bool) -> Self {
+        self.terminal = terminal;
+        self
+    }
+
+    /// This style with a layout width of `width` columns.
+    #[must_use]
+    pub const fn with_width(mut self, width: u16) -> Self {
+        self.width = width;
+        self
+    }
+
+    /// Whether colour is on.
+    #[must_use]
+    pub const fn color(&self) -> bool {
+        self.color
+    }
+
+    /// Whether the output goes to a terminal.
+    #[must_use]
+    pub const fn terminal(&self) -> bool {
+        self.terminal
+    }
+
+    /// The layout width in columns.
+    #[must_use]
+    pub const fn width(&self) -> u16 {
+        self.width
     }
 }
 
@@ -177,15 +260,28 @@ pub fn render(
     render_with(format, report, sources, &RenderOptions::default())
 }
 
-/// Render `report` in `format`.
+/// Render `report` in `format`. A human format gets [`HumanStyle::default`].
 pub fn render_with(
     format: Format,
     report: &Report,
     sources: &dyn Sources,
     options: &RenderOptions,
 ) -> Result<String, RenderError> {
+    render_human(format, report, sources, options, HumanStyle::default())
+}
+
+/// Render `report` in `format`, with `style` for a human format that lays text out for a
+/// person. Every other format renders as [`render_with`] does.
+pub fn render_human(
+    format: Format,
+    report: &Report,
+    sources: &dyn Sources,
+    options: &RenderOptions,
+    style: HumanStyle,
+) -> Result<String, RenderError> {
     let mut out = match format {
         Format::Text => text::render(report),
+        Format::Pretty => pretty::render(report, style),
         Format::Json => serde_json::to_string_pretty(report)?,
         Format::Github => github::render(report),
         Format::Sarif => sarif::render(report, sources, options)?,

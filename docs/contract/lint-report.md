@@ -177,6 +177,15 @@ The budget keys appear wherever the code appears: on a notice, on an `unchecked`
 
 A notice whose code this section does not list may still carry `data`. A consumer reads only the keys it knows and ignores the rest.
 
+## Human formats
+
+`text` and `pretty` are for people. Neither has a schema.
+
+- `text` is the stable flat form. Each finding is one line, `path:line:column severity rule-id message`. After the findings of a document come its checks that did not run, its verdict and its gate reasons. The notices and a summary line end the output. It has no color and no padding, so its bytes depend only on the report. A program that reads human output reads `text`. `lint` prints it when stdout is not a terminal, and with `--format text`. With `--out` or `--open` and no `--format`, `lint` writes `html` instead, on a terminal or not.
+- `pretty` is for a person at a terminal, and its layout is not stable: it may change in any release. It groups the findings under one header line per document. It colors them when color is on ([policies, sections 2.1 and 2.2](policies.md#21-plain-and-no-color-output)). `lint` prints it on a terminal when the command names no format and neither `--out` nor `--open`.
+
+A report that `--out` writes never has color or terminal padding, because a file is not a terminal.
+
 ## Root notices in other formats
 
 Each format maps a root notice to its lowest severity, or to an informational form, with its code and its level. A `warning` notice takes the next level up. What a notice does to the outcome of a run:
@@ -185,7 +194,7 @@ Each format maps a root notice to its lowest severity, or to an informational fo
 - The JUnit test case for a notice always passes, so a notice adds no failure.
 - In SARIF, a `warning` notice sets `invocations[0].executionSuccessful` to `false`. An `info` notice leaves it unchanged.
 
-A notice that names a file appears in every format below. A notice that names no file, such as `directory-entries-skipped`, appears only in json, sarif, junit, markdown, html and text. Rdjsonl, codeclimate and checkstyle leave it out, because each of those formats places an entry in a file. The reviewdog fork path (docs/ci/github-action.md) reads only the rdjsonl report, so it carries findings and the notices that name a file.
+A notice that names a file appears in every format below. A notice that names no file, such as `directory-entries-skipped`, appears only in json, sarif, junit, markdown, html, text and pretty. Rdjsonl, codeclimate and checkstyle leave it out, because each of those formats places an entry in a file. The reviewdog fork path (docs/ci/github-action.md) reads only the rdjsonl report, so it carries findings and the notices that name a file.
 
 | Format | Where the notice goes | Level `info` / `warning` |
 | --- | --- | --- |
@@ -197,7 +206,7 @@ A notice that names a file appears in every format below. A notice that names no
 | checkstyle | An `<error>` in a `<file>` named for the path, after the documents, with no line, for a notice that names a file. `source` is the code. | `info` / `warning` |
 | markdown, html | A line in the notices list, with the level, the code and the message. | in the line |
 
-The text format prints each notice as `notice[<code>]: <message>`. The `github` format prints one annotation for each `extract-unsupported` notice that names a file, after the findings: `::notice` for every level, with `file` set to the path, `line=1` and `title` set to the code. It prints no other notice.
+The text and pretty formats print each notice as `notice[<code>]: <message>`. The `github` format prints one annotation for each `extract-unsupported` notice that names a file, after the findings: `::notice` for every level, with `file` set to the path, `line=1` and `title` set to the code. It prints no other notice.
 
 ## Finding origin
 

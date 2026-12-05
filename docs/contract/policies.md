@@ -345,6 +345,8 @@ Section 1.7 keeps the values out of logs and errors. The `Debug` form of a crede
 
 `--no-color` stays as an alias for `--color never`.
 
+Color styles only the `pretty` format of `lint` (section 2.2). The `text` format and the machine-readable formats carry no terminal escape code, whatever the color setting.
+
 When color is `never`, output also drops bold, italic, underline, and cursor controls. Tables use ASCII borders when `TERM=dumb` or when the locale is not UTF-8.
 
 Owners: `slopvac-8l4.12.1` for the flags, `slopvac-8l4.12.2` for the renderers.
@@ -354,10 +356,24 @@ Owners: `slopvac-8l4.12.1` for the flags, `slopvac-8l4.12.2` for the renderers.
 - Words carry every signal, and color only reinforces them. Every severity, verdict, and status appears as a word.
   - 2.x text output prints `PASS`, `FAIL`, and `UNCHECKED` (`pipeline.py`).
   - 2.x HTML prints `PASS`, `FAIL`, the severity word of each finding, and a heading that counts the checks that did not run (`html.py`).
-- Each finding prints on its own line in the form `path:line:column severity rule-id message`, so a screen reader reads the location first.
+- `lint` picks its format in this order:
+  1. The format that `--format` names.
+  2. `html`, when the command has `--out` or `--open`.
+  3. `pretty`, when stdout is a terminal.
+  4. `text` otherwise.
+
+  Color takes no part in the choice, so `--color always` on a pipe still prints `text`.
+- In `text`, each finding prints on its own line: `path:line:column severity rule-id message`. A screen reader reads the location first. `text` is the piped default and what `--format text` prints, on a terminal or not. It adds no padding and no color.
+- `pretty` prints one header line per document. The header holds:
+  - the path
+  - the number of findings
+  - the verdict
+  - the score
+
+  A row for each finding follows in the form `line:column severity message rule-id`, so the location still comes first.
 - Text output has no spinners, progress bars, or animation. Progress goes to stderr. It appears only if stderr is a terminal and color is not `never`.
 - Symbols and emoji carry no meaning. Box-drawing characters are decoration, and each table row also reads in order as plain words.
-- When color is `never` and stdout is not a terminal, the renderer adds no alignment padding and inserts no hard line breaks into messages.
+- `pretty` pads its rows into columns only when stdout is a terminal or color is on. It then lays its output out to the width in `COLUMNS`, or to the width of the terminal, or to 80 columns. A long message wraps inside its column. When the other columns leave the message fewer than 20 columns, each finding stacks instead. Its location and severity come first, then its message, then its rule ID, each starting on a new line. Other long lines wrap too, and a word longer than a line breaks into pieces. When color is `never` and stdout is not a terminal, the renderer adds no alignment padding and inserts no hard line breaks into messages. Each `pretty` row is then its fields joined by one space.
 
 Owner: `slopvac-8l4.12.2`.
 

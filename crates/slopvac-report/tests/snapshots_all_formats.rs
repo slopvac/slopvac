@@ -11,7 +11,7 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 use slopvac_model::Report;
-use slopvac_report::{Format, RenderOptions, render_with};
+use slopvac_report::{Format, HumanStyle, RenderOptions, render_human, render_with};
 
 const FIXTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -90,6 +90,78 @@ snapshot!(checkstyle, Format::Checkstyle);
 snapshot!(markdown, Format::Markdown);
 snapshot!(html, Format::Html);
 
+/// `pretty` for the same report, with the terminal settings of a run.
+fn pretty(color: bool, terminal: bool, width: u16) -> String {
+    let style = HumanStyle::default()
+        .with_color(color)
+        .with_terminal(terminal)
+        .with_width(width);
+    render_human(
+        Format::Pretty,
+        &report(),
+        &sources(),
+        &RenderOptions::default(),
+        style,
+    )
+    .unwrap()
+}
+
+/// Colour on at a terminal 80 columns wide: the escape sequences show in the snapshot.
+#[test]
+fn pretty_color() {
+    insta::assert_snapshot!(pretty(true, true, 80));
+}
+
+/// Colour off at a terminal 80 columns wide: aligned columns and no escape sequence.
+#[test]
+fn pretty_terminal() {
+    insta::assert_snapshot!(pretty(false, true, 80));
+}
+
+/// A terminal 60 columns wide: the message wraps inside its column.
+#[test]
+fn pretty_narrow() {
+    insta::assert_snapshot!(pretty(false, true, 60));
+}
+
+/// Not a terminal and colour off: each row is its cells joined by one space.
+#[test]
+fn pretty_piped() {
+    insta::assert_snapshot!(pretty(false, false, 80));
+}
+
+/// On a terminal every line of `pretty` fits the width, for the rich report and the
+/// binary-host report (whose locations and rule IDs leave a row no room at 80 columns),
+/// with colour on and off.
+#[rstest::rstest]
+fn pretty_lines_fit_the_width(
+    #[values(report as fn() -> Report, common::binary_host_report as fn() -> Report)]
+    fixture: fn() -> Report,
+    #[values(false, true)] color: bool,
+    #[values(120, 80, 60, 40, 24)] width: u16,
+) {
+    let style = HumanStyle::default()
+        .with_color(color)
+        .with_terminal(true)
+        .with_width(width);
+
+    let rendered = render_human(
+        Format::Pretty,
+        &fixture(),
+        &sources(),
+        &RenderOptions::default(),
+        style,
+    )
+    .unwrap();
+
+    for line in rendered.lines() {
+        assert!(
+            common::display_width(line) <= usize::from(width),
+            "{line:?} is wider than {width} in\n{rendered}"
+        );
+    }
+}
+
 /// The same report with a binary-host document after the plain ones: a container with two
 /// segments, an equal finding in each, and a root `extract-unsupported` notice for it
 /// (`tests/fixtures/binary-host.json`). No source text exists for the container.
@@ -120,3 +192,17 @@ binary_snapshot!(binary_junit, Format::Junit);
 binary_snapshot!(binary_checkstyle, Format::Checkstyle);
 binary_snapshot!(binary_markdown, Format::Markdown);
 binary_snapshot!(binary_html, Format::Html);
+
+#[test]
+fn binary_pretty() {
+    let style = HumanStyle::default().with_terminal(true);
+    let rendered = render_human(
+        Format::Pretty,
+        &common::binary_host_report(),
+        &sources(),
+        &RenderOptions::default(),
+        style,
+    )
+    .unwrap();
+    insta::assert_snapshot!(rendered);
+}

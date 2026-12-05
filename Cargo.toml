@@ -20,8 +20,11 @@ publish = false
 
 [workspace.dependencies]
 annotate-snippets = "0.12.18"
+anstream = "1.0"
+anstyle = "1.0.14"
 base64 = "0.23"
-# Test-only: a counting global allocator for the bounded-memory tests of slopvac-office.
+# Test-only: a counting global allocator for the bounded-memory tests of slopvac-office and
+# slopvac-report.
 cap = { version = "0.1.2", features = ["stats"] }
 cap-fs-ext = "4"
 cap-std = "4"
@@ -29,6 +32,11 @@ caseless = "0.2"
 clap = "4.6"
 # Marks the inherited descriptors close-on-exec without `unsafe` in this workspace.
 close_fds = "=0.3.2"
+# `custom_styling` measures cells without their ANSI styles. Default features stay off, so
+# comfy-table never detects a terminal or its size itself: the CLI sets both.
+comfy-table = { version = "8.0.1", default-features = false, features = [
+  "custom_styling",
+] }
 crossbeam-channel = "0.5"
 # Local benchmarks only (`just bench`); no CI job runs them.
 # `wrap_help` (a default feature) would reach the slopvac help output through feature
@@ -128,6 +136,7 @@ tree-sitter-java = "0.23"
 tree-sitter-proto = "0.6"
 trybuild = "1"
 unicode-normalization = "0.1"
+unicode-width = "0.2.3"
 # Pinned exactly: the connector chain in `oci/http.rs` uses ureq's `unversioned`
 # transport API, which has no semver promise.
 ureq = { version = "=3.5.2", default-features = false, features = [
