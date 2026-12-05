@@ -11,6 +11,7 @@ use slopvac_plugins::author;
 use slopvac_plugins::publish::{self, LayoutError, PushError, Pushed};
 use slopvac_update::messages::UpdateMessage;
 
+use super::build::Destination;
 use super::messages::AuthorText;
 use super::{refusal, say, shown};
 use crate::env::Env;
@@ -41,7 +42,7 @@ fn signature(path: &Path, cwd: &Path) -> Result<String, CliError> {
     String::from_utf8(bytes).map_err(|_| unreadable(std::io::ErrorKind::InvalidData.to_string()))
 }
 
-/// `plugins publish [path] --signature <file>`.
+/// `plugins publish [path] --to oci://<host>/<namespace>/<name> --signature <file>`.
 pub(super) fn publish(
     m: &ArgMatches,
     dir: &Path,
@@ -50,6 +51,11 @@ pub(super) fn publish(
     env: &dyn Env,
     out: &mut dyn Write,
 ) -> Result<u8, CliError> {
+    // The destination comes from the user, not from the layout: the signature does not cover
+    // the repository, so a layout that names another one is refused before any network access.
+    let to = m.get_one::<String>("to").map_or("", String::as_str);
+    let destination =
+        Destination::parse(to).ok_or_else(|| refusal(&AuthorText::DestinationInvalid))?;
     let layout_dir = dir.join(author::LAYOUT_DIR);
     let layout = publish::read_layout(&layout_dir).map_err(|e| {
         let path = shown(&layout_dir, cwd);
@@ -70,7 +76,12 @@ pub(super) fn publish(
     let dirs = crate::run::plugin_dirs(env, cwd.to_path_buf())?;
     let (policy, revocations, _) = crate::run::trust_inputs(env, &dirs.state_dir, cwd)?;
     let verified = layout
-        .verify(layout.reference(), &minisig, &policy, &revocations)
+        .verify(
+            &destination.reference(layout.version()),
+            &minisig,
+            &policy,
+            &revocations,
+        )
         .map_err(|e| CliError::new(e.code(), e.to_string()))?;
     if crate::offline::project(offline, env, None) {
         let message = UpdateMessage::OfflineNetworkNeeded {
@@ -81,8 +92,7 @@ pub(super) fn publish(
             slopvac_messages::render(&message),
         ));
     }
-    let reference = verified.reference();
-    let destination = format!("oci://{}/{}", reference.registry, reference.repository);
+    let destination = destination.to_string();
     let version = layout.version().to_owned();
     say(
         out,

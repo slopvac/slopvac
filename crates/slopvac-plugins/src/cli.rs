@@ -690,14 +690,23 @@ pub fn command() -> Command {
         .subcommand(sub("test", &CliText::HelpTest).arg(path_arg()))
         .subcommand(build_command())
         .subcommand(
-            sub("publish", &CliText::HelpPublish).arg(path_arg()).arg(
-                Arg::new("signature")
-                    .long("signature")
-                    .value_name("FILE")
-                    .required(true)
-                    .value_parser(clap::value_parser!(std::path::PathBuf))
-                    .help(render(&CliText::ArgSignature)),
-            ),
+            sub("publish", &CliText::HelpPublish)
+                .arg(path_arg())
+                .arg(
+                    Arg::new("to")
+                        .long("to")
+                        .value_name("oci://HOST/NAMESPACE/NAME")
+                        .required(true)
+                        .help(render(&CliText::ArgPublishTo)),
+                )
+                .arg(
+                    Arg::new("signature")
+                        .long("signature")
+                        .value_name("FILE")
+                        .required(true)
+                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .help(render(&CliText::ArgSignature)),
+                ),
         )
 }
 

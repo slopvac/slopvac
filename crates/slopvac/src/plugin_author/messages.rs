@@ -139,7 +139,8 @@ pub(super) enum AuthorText {
         /// The name of the variable.
         var: String,
     },
-    /// The `--to` of `plugins build` is not a repository the artifact can be published to.
+    /// The `--to` of `plugins build` or `plugins publish` is not a repository the artifact can
+    /// be published to.
     #[code("plugin-destination-invalid")]
     #[message(
         "--to must name a repository as oci://<host>/<namespace>/<name>, with no tag or digest, and a namespace other than core that has only lowercase letters, digits and dashes and starts with a letter."

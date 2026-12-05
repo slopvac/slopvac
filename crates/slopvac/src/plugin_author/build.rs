@@ -10,7 +10,7 @@ use slopvac_messages::Catalog as _;
 use slopvac_model::RESERVED_ID;
 
 use slopvac_plugins::author::{self, Subject};
-use slopvac_plugins::oci::Reference;
+use slopvac_plugins::oci::{Reference, Target};
 
 use super::messages::AuthorText;
 use super::{Loaded, load_captured, plugin, refusal, say, shown};
@@ -26,8 +26,9 @@ const OCI_SCHEME: &str = "oci://";
 /// The top-level directory that holds build output. The build leaves it out of the layer.
 const TARGET_DIR: &str = "target";
 
-/// The repository that `--to` names, without a tag or digest.
-struct Destination {
+/// The repository that `--to` names, without a tag or digest. `plugins publish` parses its own
+/// `--to` the same way, so the destination it checks the layout against comes from the user.
+pub(super) struct Destination {
     registry: String,
     repository: String,
 }
@@ -35,7 +36,7 @@ struct Destination {
 impl Destination {
     /// Parse `oci://<host>/<namespace>/<name>`. The namespace is the first segment of the
     /// repository, and a repository of one segment has none.
-    fn parse(text: &str) -> Option<Self> {
+    pub(super) fn parse(text: &str) -> Option<Self> {
         let rest = text.strip_prefix(OCI_SCHEME)?;
         let (registry, repository, target) = Reference::parse_parts(rest).ok()?;
         let (namespace, _) = repository.split_once('/')?;
@@ -48,10 +49,19 @@ impl Destination {
         })
     }
 
-    fn namespace(&self) -> &str {
+    pub(super) fn namespace(&self) -> &str {
         self.repository
             .split_once('/')
             .map_or(self.repository.as_str(), |(n, _)| n)
+    }
+
+    /// The repository as a reference with the tag `version`.
+    pub(super) fn reference(&self, version: &str) -> Reference {
+        Reference {
+            registry: self.registry.clone(),
+            repository: self.repository.clone(),
+            target: Target::Tag(version.to_owned()),
+        }
     }
 }
 

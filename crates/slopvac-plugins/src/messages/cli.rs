@@ -191,6 +191,10 @@ pub(crate) enum CliText {
     #[code("plugins-help-arg-signature")]
     #[text("The minisign signature of the statement that plugins build wrote.")]
     ArgSignature,
+    /// Help for the `--to` option of `publish`.
+    #[code("plugins-help-arg-publish-to")]
+    #[text("The repository to publish to: the one that plugins build was given.")]
+    ArgPublishTo,
     /// Help for the plugin directory argument.
     #[code("plugins-help-arg-path")]
     #[text("The plugin directory. Default: the current directory.")]

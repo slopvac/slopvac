@@ -1309,6 +1309,7 @@ plugins-help-arg-new-fingerprint text
 plugins-help-arg-new-signature text
 plugins-help-arg-old-signature text
 plugins-help-arg-path text
+plugins-help-arg-publish-to text
 plugins-help-arg-query text
 plugins-help-arg-registry text
 plugins-help-arg-signature text

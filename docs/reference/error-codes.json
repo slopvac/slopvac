@@ -954,7 +954,7 @@
       "kind": "error",
       "retired": false,
       "source": "AuthorText",
-      "summary": "The `--to` of `plugins build` is not a repository the artifact can be published to."
+      "summary": "The `--to` of `plugins build` or `plugins publish` is not a repository the artifact can be published to."
     },
     {
       "catalog": "plugin authoring",

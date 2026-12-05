@@ -589,6 +589,7 @@ Push the artifact that plugins build wrote, with its minisign signature, and tag
 | Argument | Description |
 | --- | --- |
 | `<PATH>` | The plugin directory. Default: the current directory. |
+| `--to` | The repository to publish to: the one that plugins build was given. |
 | `--signature` | The minisign signature of the statement that plugins build wrote. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |

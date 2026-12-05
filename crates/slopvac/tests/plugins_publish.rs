@@ -73,6 +73,11 @@ impl Sandbox {
     }
 
     fn slopvac(&self, args: &[&str]) -> Ran {
+        self.slopvac_with(args, &[])
+    }
+
+    /// [`Self::slopvac`] with the extra variables `vars`.
+    fn slopvac_with(&self, args: &[&str], vars: &[(&str, &str)]) -> Ran {
         let home = self.dir.path().join("home");
         let mut cmd = Command::new(cargo_bin!("slopvac"))
             .current_dir(self.work())
@@ -87,6 +92,9 @@ impl Sandbox {
             .timeout(Duration::from_secs(60));
         for var in ["SLOPVAC_OFFLINE", "SLOPVAC_LOG", "SLOPVAC_TRUST", "CI"] {
             cmd = cmd.env_remove(var);
+        }
+        for (k, v) in vars {
+            cmd = cmd.env(k, v);
         }
         let assert = cmd.args(args).assert();
         let output = assert.get_output();
@@ -133,7 +141,20 @@ impl Sandbox {
     }
 
     fn publish(&self, offline: bool) -> Ran {
-        let mut args = vec!["plugins", "publish", "acme", "--signature", "acme.minisig"];
+        self.publish_to(TO, offline)
+    }
+
+    /// `plugins publish acme --to <to> --signature acme.minisig`.
+    fn publish_to(&self, to: &str, offline: bool) -> Ran {
+        let mut args = vec![
+            "plugins",
+            "publish",
+            "acme",
+            "--to",
+            to,
+            "--signature",
+            "acme.minisig",
+        ];
         if offline {
             args.insert(0, "--offline");
         }
@@ -204,4 +225,57 @@ fn a_signature_that_a_consumer_accepts_gets_as_far_as_the_network() {
         .stderr_starts("error[offline-network-needed]: ")
         .stderr_has("plugins publish");
     assert!(ran.out.is_empty(), "{}", ran.out);
+}
+
+/// The layout's own record of its repository is not trusted, because the signature does not
+/// cover it: publish checks the layout against the `--to` that the user gave. Another repository
+/// in the same namespace, whose key the trust store pins, is refused before the network is
+/// needed, so an online run opens no connection.
+#[test]
+fn publish_refuses_another_repository_in_the_namespace_before_any_network_access() {
+    let sandbox = Sandbox::new();
+    let key = Key::primary();
+    sandbox.built_and_signed(&key, &key);
+    sandbox.pin(&key);
+    let proxy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    proxy.set_nonblocking(true).unwrap();
+    let url = format!("http://{}", proxy.local_addr().unwrap());
+    let ran = sandbox.slopvac_with(
+        &[
+            "plugins",
+            "publish",
+            "acme",
+            "--to",
+            "oci://ghcr.io/acme/slopvac-other",
+            "--signature",
+            "acme.minisig",
+        ],
+        &[
+            ("HTTPS_PROXY", &url),
+            ("https_proxy", &url),
+            ("ALL_PROXY", &url),
+        ],
+    );
+    let ran = ran
+        .code(2)
+        .stderr_starts("error[plugins-publish-destination-differs]: ");
+    assert!(ran.out.is_empty(), "{}", ran.out);
+    // A connection that the binary opened waits in the listen queue after it exits.
+    assert!(proxy.accept().is_err(), "publish opened a connection");
+}
+
+/// `--to` is required, and one that is not a repository is refused as build refuses it.
+#[test]
+fn publish_refuses_a_to_that_is_not_a_repository() {
+    let sandbox = Sandbox::new();
+    let key = Key::primary();
+    sandbox.built_and_signed(&key, &key);
+    sandbox
+        .publish_to("oci://ghcr.io/acme/slopvac-acme:1.0.0", true)
+        .code(2)
+        .stderr_starts("error[plugin-destination-invalid]: ");
+    let missing = sandbox
+        .slopvac(&["plugins", "publish", "acme", "--signature", "acme.minisig"])
+        .code(2);
+    assert!(missing.err.contains("--to"), "{}", missing.err);
 }
