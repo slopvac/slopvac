@@ -302,8 +302,8 @@ pub fn read_layout(layout: &Path) -> Result<Layout, LayoutError> {
             .ok_or(LayoutError::Invalid(LayoutFault::Annotations))
     };
     let version = annotation(ANNOTATION_REF_NAME)?;
-    // The version is the tag. A semantic version can be longer than a tag can be, so it is
-    // checked as the build checks it before the tag is built.
+    // The version is the tag, and a semantic version can be longer than a tag. Check it as the
+    // build checks it, before the tag exists.
     if !author::is_tag(&version) {
         return Err(LayoutError::Invalid(LayoutFault::Annotations));
     }
@@ -421,13 +421,13 @@ impl Layout {
     /// [`SyncError::Layout`] for a manifest that sync refuses, [`SyncError::Extract`] for a
     /// pack layer that sync refuses to extract, [`SyncError::ManifestNoKind`],
     /// [`SyncError::ManifestNotUtf8`], [`SyncError::ManifestField`] or
-    /// [`SyncError::ManifestMismatch`] for a plugin manifest that is missing or that update
+    /// [`SyncError::ManifestMismatch`] for an absent plugin manifest or one that update
     /// refuses, [`SyncError::Revoked`] for a revoked key or
     /// artifact, and [`SyncError::Revocation`] for an unusable cached list. A signature over
     /// [`MAX_MINISIG_BYTES`] gives [`SyncError::Sign`] before anything is copied, because sync
     /// refuses to read it. A signed manifest over [`MAX_MANIFEST_BYTES`] gives
     /// [`SyncError::Fetch`] with [`OciError::TooLarge`], the refusal of sync's read of it, before
-    /// the signature is checked.
+    /// the signature check.
     pub fn verify(
         &self,
         destination: &Reference,
@@ -458,8 +458,8 @@ impl Layout {
             });
         }
         let signed = self.sign(minisig);
-        // Push writes these bytes and sync reads them under one cap, so a manifest that signing
-        // takes over it is refused here, before any blob goes up.
+        // Push writes these bytes and sync reads them under one cap. Refuse a manifest that signing
+        // takes over that cap here, before any blob goes up.
         oci::manifest_within_cap(&signed.bytes).map_err(|source| SyncError::Fetch {
             id: id.clone(),
             source,
@@ -499,7 +499,7 @@ impl Layout {
                 source,
             })?;
         let kind = sync::verified_kind(&id, &verified.statement().artifact_type)?;
-        // The statement names this version. A tag that is no version matches no manifest.
+        // The statement names the layout version. A tag that is no version matches no manifest.
         let version = self
             .version
             .parse::<Version>()

@@ -887,7 +887,8 @@ fn a_manifest_that_signing_takes_over_the_cap_is_refused_before_any_request() {
 
 /// A semantic version can have a prerelease that makes it longer than the 128 characters of an
 /// OCI tag. The layout read refuses such a tag before it reads any blob: the manifest blob is
-/// gone, so a refusal of the annotations, not of a missing blob, shows that none was read.
+/// gone, so a refusal of the annotations, not of a missing blob, shows that the read reached no
+/// blob.
 #[test]
 fn a_version_too_long_for_a_tag_is_refused_before_any_blob_is_read() {
     let key = Key::primary();
@@ -1110,8 +1111,8 @@ fn a_statement_with_a_field_of_the_wrong_type_is_refused_without_its_value() {
     assert!(chain.iter().all(|t| !t.contains("secret")), "{chain:?}");
 }
 
-/// A key id is 16 uppercase hex digits. One of another form is refused before the trust store
-/// is asked for it, with a fixed phrase: no text of the refusal or of its causes holds it.
+/// A key id is 16 uppercase hex digits. Verify refuses one of another form before it asks the
+/// trust store, with a fixed phrase: no text of the refusal or of its causes holds it.
 #[test]
 fn a_statement_key_id_of_another_form_is_refused_without_its_value() {
     let registry = Registry::start(None);

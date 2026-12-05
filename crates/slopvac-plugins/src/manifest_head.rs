@@ -63,8 +63,8 @@ impl ManifestHead {
         Ok(Self { kind, table })
     }
 
-    /// Check this manifest of an artifact of plugin `id` whose statement was verified for
-    /// `version` and for the artifact type of `kind`. It must declare that id, version and kind,
+    /// Check this manifest of an artifact of plugin `id`, whose statement names `version` and the
+    /// artifact type of `kind` and passed verification. It must declare that id, version and kind,
     /// and a `slopvac_api` and `requires` that a lock entry can hold, so the lock entry that
     /// `plugins update` makes from it is one that sync installs. `plugins update` and
     /// `plugins publish` both check a manifest this way, after [`Self::parse`]. Returns
