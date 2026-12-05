@@ -268,7 +268,7 @@ fn syntax(path: &PackPath, text: &str, error: &slopvac_config::tree::ParseError)
     artifact_fault(path, ArtifactFault::Syntax { line, column })
 }
 
-fn rule_problems(errors: &slopvac_rules::LoadErrors) -> PackError {
+fn rule_problems(errors: &slopvac_rules::LoadErrors, origin: Source) -> PackError {
     use slopvac_rules::LoadErrorKind as K;
     // A budget the loader refused, per plugin or per run, outranks the problems found before it
     // and keeps its code and data (`rules-budget-exceeded`, `data.budget`, `data.limit`). A
@@ -292,12 +292,20 @@ fn rule_problems(errors: &slopvac_rules::LoadErrors) -> PackError {
             .errors()
             .iter()
             .map(|e| {
-                RuleProblem::new(
-                    e.file.display().to_string(),
-                    e.line,
-                    RuleFault::from(&e.kind),
-                )
-                .with_column(e.column)
+                // The embedded core keeps the loader's cause, so a core that does not load (a
+                // build defect, such as an old linked PCRE2) names its rule and the remedy.
+                // Every other source keeps a fixed reason (policies section 1.7).
+                let fault = if origin == Source::Core {
+                    RuleFault::Core {
+                        detail: e.rule.as_ref().map_or_else(
+                            || e.kind.to_string(),
+                            |rule| format!("{rule}: {}", e.kind),
+                        ),
+                    }
+                } else {
+                    RuleFault::from(&e.kind)
+                };
+                RuleProblem::new(e.file.display().to_string(), e.line, fault).with_column(e.column)
             })
             .collect(),
     }
@@ -473,7 +481,7 @@ impl LoadedPack {
             options,
             &mut *reader.budget,
         )
-        .map_err(|e| rule_problems(&e))?;
+        .map_err(|e| rule_problems(&e, origin))?;
         let mut genres = Vec::new();
         let mut compiled_genres = Vec::new();
         for (path, text) in reader.read_all(&provides.genres)? {

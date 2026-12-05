@@ -19,10 +19,10 @@ fn rule_ids(pack: &LoadedPack) -> BTreeSet<String> {
 
 /// The ids of the core rules whose patterns run on the JIT, and the number of rules with a
 /// pattern.
-fn jit_split(packs: &Packs) -> (Vec<String>, usize) {
+fn jit_split(loaded: &Packs) -> (Vec<String>, usize) {
     let mut jit = Vec::new();
     let mut with_pattern = 0;
-    for rule in packs.rule_sets().flat_map(slopvac_rules::RuleSet::rules) {
+    for rule in loaded.rule_sets().flat_map(slopvac_rules::RuleSet::rules) {
         if let Some(m) = rule.matcher() {
             with_pattern += 1;
             if m.is_jit() {
@@ -73,8 +73,8 @@ fn core_with_the_jit_compiles_the_core_patterns_for_the_jit() {
 #[rstest]
 #[case::core(Packs::core().unwrap())]
 #[case::default_options(Packs::core_with(&CompileOptions::default()).unwrap())]
-fn the_core_compiles_for_the_interpreter_by_default(#[case] packs: Packs) {
-    let (jit, with_pattern) = jit_split(&packs);
+fn the_core_compiles_for_the_interpreter_by_default(#[case] core: Packs) {
+    let (jit, with_pattern) = jit_split(&core);
     assert!(with_pattern > 0, "the core rules have patterns");
     assert_eq!(jit, Vec::<String>::new());
 }

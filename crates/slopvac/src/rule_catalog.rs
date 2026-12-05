@@ -57,14 +57,14 @@ impl Purpose {
 /// # Errors
 /// `rules-unavailable` when the embedded core pack fails to load.
 pub fn core(purpose: Purpose) -> Result<RuleSet, CliError> {
-    let packs = Packs::core_with(&purpose.options()).map_err(|err| {
+    let loaded = Packs::core_with(&purpose.options()).map_err(|err| {
         CliError::from(RuleCatalogError::RulesUnavailable {
             detail: err.to_string(),
         })
     })?;
-    let set = packs.shared_rule_sets().into_iter().next();
-    // Dropping the packs leaves `set` the only handle on the core rules, so it unwraps.
-    drop(packs);
+    let set = loaded.shared_rule_sets().into_iter().next();
+    // Dropping the load leaves `set` the only handle on the core rules, so it unwraps.
+    drop(loaded);
     #[expect(
         clippy::expect_used,
         reason = "the core load holds exactly one rule set, and no other handle on it remains"
