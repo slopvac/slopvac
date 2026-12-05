@@ -1,0 +1,44 @@
+{
+  "schema_version": 3,
+  "id": "detector-negated-antecedent",
+  "name": "Built-in detector negated-antecedent",
+  "message": "found {match}",
+  "severity": "warning",
+  "scope": "sentence",
+  "match": {
+    "kind": "pattern",
+    "pattern": "\\bThe parser reads JSON[;,] [^.]*?\\bnot [^.]+"
+  },
+  "exceptions": [
+    {
+      "name": "answered",
+      "description": "The negated term appeared in one of the two sentences before the match.",
+      "detector": "negated-antecedent"
+    }
+  ],
+  "cases": [
+    {"input": "The module loads files. The parser reads JSON; it does not read YAML.\n", "want": 1},
+    {"input": "The module loads YAML files. The parser reads JSON; it does not read YAML.\n", "want": 0},
+    {"input": "We ship YAML. It is small. The parser reads JSON; it does not read YAML.\n", "want": 0},
+    {"input": "We ship YAML. It is small. It is fast. The parser reads JSON; it does not read YAML.\n", "want": 1},
+    {"input": "We ship YAML.\n\nThe parser reads JSON; it does not read YAML.\n", "want": 0},
+    {"input": "We ship YAML. It is small. It is fast.\n\nThe parser reads JSON; it does not read YAML.\n", "want": 1},
+    {"input": "We ship YAML.\n\nThe module loads files.\n\nThe parser reads JSON; it does not read YAML.\n", "want": 1},
+    {"input": "Teams edit yaml by hand. The parser reads JSON; it does not read YAMLs.\n", "want": 0},
+    {"input": "One server runs. The parser reads JSON; it does not read servers.\n", "want": 0},
+    {"input": "The class is small. The parser reads JSON; it does not read clas.\n", "want": 1},
+    {"input": "We study the old format. The parser reads JSON, not the old XML format.\n", "want": 0},
+    {"input": "We study XML. The parser reads JSON, not the old XML format.\n", "want": 1},
+    {"input": "It starts late. The parser reads JSON; it does not read it once that it starts.\n", "want": 1},
+    {"input": "We use XML. The parser reads JSON; it does not read YAML; it emits XML.\n", "want": 1},
+    {"input": "We use YAML. The parser reads JSON; it does not read YAML; it emits XML.\n", "want": 0},
+    {"input": "We use XML. The parser reads JSON; it does not read YAML (it emits XML).\n", "want": 1},
+    {"input": "We ship YAML. The parser reads JSON; it does not read \"YAML\".\n", "want": 0},
+    {"input": "We read files. The parser reads JSON; it does not read \"YAML\".\n", "want": 1},
+    {"input": "We ship YAML. The parser reads JSON; we do not read YAML.\n", "want": 0},
+    {"input": "We ship YAML. The parser reads JSON; it really does not read YAML.\n", "want": 1}
+  ],
+  "citation": {
+    "source": "docs/contract/rules.md, section Exceptions"
+  }
+}

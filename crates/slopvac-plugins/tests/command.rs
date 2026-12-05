@@ -156,7 +156,7 @@ impl Fixture {
             runner = runner.with_loader(loader.as_ref());
         }
         if let Some(envs) = setup.envs {
-            runner = runner.with_envs(envs);
+            runner = runner.with_envs(envs, &crate::common::FixtureManifests);
         }
         if let Some(python) = setup.python {
             runner = runner.with_python(python);
@@ -164,6 +164,12 @@ impl Fixture {
         runner = runner.with_locked(setup.locked);
         if let Some(api) = setup.host_api {
             runner = runner.with_host_api(api);
+        }
+        if setup.lock_write_fault {
+            runner = runner.with_update_lock_write_fault();
+        }
+        if let Some(hooks) = setup.provenance_hooks {
+            runner = runner.with_provenance_hooks(hooks);
         }
         let words = std::iter::once("plugins").chain(args.iter().copied());
         let matches = command().try_get_matches_from(words).unwrap();
@@ -180,6 +186,8 @@ struct Setup<'a> {
     python: Option<PythonBuild<'a>>,
     locked: bool,
     host_api: Option<u64>,
+    lock_write_fault: bool,
+    provenance_hooks: Option<slopvac_plugins::provenance::ProvenanceHooks>,
 }
 
 impl<'a> Setup<'a> {
@@ -235,6 +243,19 @@ impl<'a> Setup<'a> {
         self.host_api = Some(api);
         self
     }
+
+    /// `update` fails to write the lock, as a full disk would make it.
+    fn lock_write_fault(mut self) -> Self {
+        self.lock_write_fault = true;
+        self
+    }
+
+    /// Run `hooks` at the provenance record's guard: after a check under it, and when another
+    /// command holds it.
+    fn provenance_hooks(mut self, hooks: slopvac_plugins::provenance::ProvenanceHooks) -> Self {
+        self.provenance_hooks = Some(hooks);
+        self
+    }
 }
 
 /// A setup step that gives the run a loader for the code plugin `fake`.
@@ -272,11 +293,13 @@ impl PluginLoader for TreeLoader {
         if locked.id.as_str() != self.id {
             return Err("no such plugin tree".to_owned().into());
         }
+        let manifest = common::manifest_of(&self.root);
         let vp = VerifiedPlugin {
             name: self.id.clone(),
             version: Some("1.0.0".into()),
             source: "test".into(),
-            manifest: common::manifest_of(&self.root),
+            runtime: Ok(loaded_runtime(&manifest)?),
+            manifest,
             root: self.root.clone(),
             tree: tree_hash(&self.root).unwrap(),
             manifest_digest: self.manifest_digest.clone(),
@@ -294,6 +317,17 @@ impl PluginLoader for TreeLoader {
         };
         Ok((vp, spec))
     }
+}
+
+/// The runtime that a loader sets from the manifest bytes it captured. A manifest that cannot
+/// select one is a load refusal, as in the pack loader.
+fn loaded_runtime(
+    manifest: &[u8],
+) -> Result<Option<slopvac_plugins::pyenv::PythonRuntime>, LoadError> {
+    use slopvac_plugins::pyenv::ManifestReader as _;
+    common::FixtureManifests
+        .python_runtime(manifest)
+        .map_err(|e| LoadError::from(e.to_string()))
 }
 
 /// A lock entry for an OCI source.
@@ -364,7 +398,7 @@ fn the_group_lists_the_contract_subcommands() {
         .map(|c| c.get_name().to_owned())
         .collect();
     let expected: std::collections::BTreeSet<String> = [
-        "list", "search", "sync", "status", "outdated", "update", "trust", "untrust", "pin",
+        "list", "add", "search", "sync", "status", "outdated", "update", "trust", "untrust", "pin",
         "rotate", "new", "validate", "test", "build", "publish",
     ]
     .map(String::from)
@@ -1624,6 +1658,7 @@ mod python_env {
                 envs: &self.envs,
                 uv: &self.uv,
                 python_install_dir: Path::new("/nonexistent/uv-python"),
+                manifests: &crate::common::FixtureManifests,
             }
         }
 
@@ -1639,11 +1674,13 @@ mod python_env {
 
     impl PyLoader {
         fn parts(&self) -> (VerifiedPlugin, PluginSpec) {
+            let manifest = common::manifest_of(&self.root);
             let vp = VerifiedPlugin {
                 name: "py".into(),
                 version: Some("1.0.0".into()),
                 source: "test".into(),
-                manifest: common::manifest_of(&self.root),
+                runtime: Ok(super::loaded_runtime(&manifest).unwrap()),
+                manifest,
                 root: self.root.clone(),
                 tree: tree_hash(&self.root).unwrap(),
                 manifest_digest: None,
@@ -1713,6 +1750,7 @@ mod python_env {
             }
             .parts();
             vp.manifest = b"runtime = [".to_vec();
+            vp.runtime = Ok(super::loaded_runtime(&vp.manifest)?);
             Ok((vp, spec))
         }
     }
@@ -3415,4 +3453,16 @@ fn a_key_pinned_with_pin_verifies_the_update_that_advances_the_lock() {
         (style.version.to_string(), style.digest.to_string()),
         ("1.3.0".to_owned(), digest)
     );
+    // The update verified the signature of the entry it wrote, so it set the id's floor.
+    let floors = slopvac_plugins::provenance::ProvenanceStore::open(f.state())
+        .floors()
+        .unwrap();
+    let floor: Vec<(&str, &str, &str)> = floors
+        .iter()
+        .map(|fl| (fl.id.as_str(), fl.registry.as_str(), fl.namespace.as_str()))
+        .collect();
+    assert_eq!(floor, [("style", reg.as_str(), "acme")]);
 }
+
+#[path = "command/provenance_floor.rs"]
+mod provenance_floor;

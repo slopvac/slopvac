@@ -358,7 +358,7 @@ fn a_launcher_killed_during_the_walk_leaves_the_teardown_incomplete() {
     assert!(left.incomplete, "{left:?}");
 }
 
-/// Reaching the cap on held descendants ends the walk as incomplete, and the
+/// The cap on held descendants ends the walk as incomplete, and the
 /// descendant it already holds still dies.
 #[cfg(target_os = "linux")]
 #[test]
@@ -388,8 +388,8 @@ const ESRCH: i32 = 3;
 
 /// Run a kill with a hook in place of the pidfd of one forged descendant
 /// outside the leader's group. The hook fails `fail` with `errno` and
-/// succeeds on the other signal. Returns the teardown report and the signals
-/// the hook saw.
+/// succeeds on the other signal. Returns the teardown report and each signal
+/// the hook received.
 fn forged_descendant(
     name: &str,
     fail: HookSignal,

@@ -26,7 +26,7 @@ fn finding(rule: &str, category: &str, severity: &str, message: &str, at: [u64; 
     let [start, end, line, column, end_line, end_column] = at;
     json!({
         "rule_id": rule,
-        "pack": rule.split_once(':').unwrap().0,
+        "plugin": rule.split_once(':').unwrap().0,
         "category": category,
         "severity": severity,
         "message": message,

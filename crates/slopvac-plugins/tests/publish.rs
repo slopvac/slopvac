@@ -22,13 +22,19 @@ use oci_server::{Request, Response, Server};
 use revocations::{ListServer, Root, Signed, list_json};
 use rstest::rstest;
 use signed_fixture::Key;
-use slopvac_plugins::author::{self, Subject};
+use slopvac_plugins::author::{self, Subject, Unsigned};
 use slopvac_plugins::lock::Lockfile;
-use slopvac_plugins::oci::{Anonymous, Client, Digest, MEDIA_MANIFEST};
-use slopvac_plugins::publish::{self, Layout, PushError, Pushed, Verified};
+use slopvac_plugins::oci::{
+    Anonymous, Client, Descriptor, Digest, MEDIA_MANIFEST, OciError, Reference,
+};
+use slopvac_plugins::publish::{
+    self, Layout, LayoutError, LayoutFault, PushError, Pushed, Verified, VerifyError,
+};
 use slopvac_plugins::revoke::Revocations;
-use slopvac_plugins::sign::{KeyPolicy, PinScope, SignError};
-use slopvac_plugins::sync::{ARTIFACT_TYPE_DATA, Change, Network, Store, SyncError, Syncer};
+use slopvac_plugins::sign::{KeyPolicy, PinScope, SignError, Statement};
+use slopvac_plugins::sync::{
+    ARTIFACT_TYPE_DATA, Change, MEDIA_PACK_LAYER, Network, Store, SyncError, Syncer,
+};
 
 const NOT_BEFORE: &str = "2026-11-01T00:00:00Z";
 const NOW: &str = "2026-11-14T00:00:00Z";
@@ -42,24 +48,71 @@ const FILES: &[(&str, &[u8])] = &[
 
 /// A registry that keeps what it is sent and answers each write with its
 /// `Docker-Content-Digest`. `deny` answers every upload start with that status. `steal` is the
-/// manifest of another publish that takes the tag as this one sets it.
+/// manifest of another publish that takes the tag as this one sets it. `redirect` sends a read
+/// of the tag somewhere else.
 struct Registry {
     server: Server,
     manifests: Arc<Mutex<HashMap<String, Vec<u8>>>>,
 }
 
+/// Where a registry sends a read of the tag `1.2.0`.
+#[derive(Clone, Copy)]
+enum Redirect {
+    /// Always to a manifest that the registry does not hold, which answers 404.
+    ToMissing,
+    /// To the manifest by digest once the tag was written, and the tag write is dropped. Until
+    /// then the tag answers 404.
+    ToDigestOnceWritten,
+}
+
+impl Redirect {
+    /// The answer to a `method` request for the tag that sends the digest `digest`, when this
+    /// redirect makes one. `tagged` holds the digest of the dropped tag write.
+    fn answer(
+        self,
+        method: &str,
+        digest: &str,
+        tagged: &Mutex<Option<String>>,
+    ) -> Option<Response> {
+        match (self, method) {
+            (Self::ToMissing, "GET") => {
+                Some(Response::new(307).header("Location", "/v2/acme/style/manifests/missing"))
+            }
+            (Self::ToDigestOnceWritten, "PUT") => {
+                *tagged.lock().unwrap() = Some(digest.to_owned());
+                Some(Response::new(201).header("Docker-Content-Digest", digest))
+            }
+            (Self::ToDigestOnceWritten, "GET") => {
+                Some(tagged.lock().unwrap().as_ref().map_or_else(
+                    || Response::new(404),
+                    |written| {
+                        Response::new(307)
+                            .header("Location", &format!("/v2/acme/style/manifests/{written}"))
+                    },
+                ))
+            }
+            _ => None,
+        }
+    }
+}
+
 impl Registry {
     fn start(deny: Option<u16>) -> Self {
-        Self::with(deny, None)
+        Self::with(deny, None, None)
     }
 
     fn stealing(steal: Vec<u8>) -> Self {
-        Self::with(None, Some(steal))
+        Self::with(None, Some(steal), None)
     }
 
-    fn with(deny: Option<u16>, steal: Option<Vec<u8>>) -> Self {
+    fn redirecting(redirect: Redirect) -> Self {
+        Self::with(None, None, Some(redirect))
+    }
+
+    fn with(deny: Option<u16>, steal: Option<Vec<u8>>, redirect: Option<Redirect>) -> Self {
         let manifests: Arc<Mutex<HashMap<String, Vec<u8>>>> = Arc::default();
         let blobs: Arc<Mutex<HashMap<String, Vec<u8>>>> = Arc::default();
+        let tagged: Arc<Mutex<Option<String>>> = Arc::default();
         let (m, b) = (Arc::clone(&manifests), Arc::clone(&blobs));
         let server = Server::start(move |req: &Request| {
             let (path, query) = req.path.split_once('?').unwrap_or((req.path.as_str(), ""));
@@ -67,6 +120,12 @@ impl Registry {
             let method = req.method.as_str();
             let digest = Digest::of(&req.body).to_string();
             if path.contains("/manifests/") {
+                if last == "1.2.0"
+                    && let Some(redirect) = redirect
+                    && let Some(answer) = redirect.answer(method, &digest, &tagged)
+                {
+                    return answer;
+                }
                 let mut store = m.lock().unwrap();
                 if method == "PUT" {
                     let kept = match &steal {
@@ -173,22 +232,63 @@ fn build(dir: &Path, destination: &str, key: &Key, extra: &[(&str, &[u8])]) -> P
         .chain(extra)
         .map(|(p, d)| ((*p).to_owned(), d.to_vec()))
         .collect();
-    let unsigned = author::unsigned(
-        &Subject {
-            id: "style",
-            version: "1.2.0",
-            namespace: "acme",
-            artifact_type: ARTIFACT_TYPE_DATA,
-            key_id: &key.public().key_id(),
-            not_before: NOT_BEFORE,
-        },
+    build_with(
+        dir,
+        destination,
+        key,
         author::pack_layer(&files).unwrap(),
+        |_| {},
+    )
+}
+
+/// The layout of the pack layer `layer`, as [`build`] writes it, with `edit` made to the
+/// unsigned artifact first and the statement made again for the edited manifest. So a
+/// signature over the statement is valid for whatever `edit` did.
+fn build_with(
+    dir: &Path,
+    destination: &str,
+    key: &Key,
+    layer: Vec<u8>,
+    edit: impl FnOnce(&mut Unsigned),
+) -> PathBuf {
+    let key_id = key.public().key_id();
+    let mut unsigned = author::unsigned(
+        &Subject::new(
+            "style",
+            "1.2.0",
+            "acme",
+            ARTIFACT_TYPE_DATA,
+            &key_id,
+            NOT_BEFORE,
+        ),
+        layer,
     );
-    let layout = dir.join(author::LAYOUT_DIR);
-    unsigned
-        .write_layout(&layout, "1.2.0", destination)
+    edit(&mut unsigned);
+    unsigned.statement = Statement::for_manifest(
+        "acme",
+        "style",
+        "1.2.0",
+        &key_id,
+        NOT_BEFORE,
+        &unsigned.manifest,
+    )
+    .canonical_bytes();
+    let plugin = cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority()).unwrap();
+    let written = unsigned
+        .write_layout(&plugin, "1.2.0", destination)
         .unwrap();
-    layout
+    assert_eq!(
+        written.leftover, None,
+        "a first build leaves no earlier layout"
+    );
+    dir.join(author::LAYOUT_DIR)
+}
+
+/// The destination that the caller of [`Layout::verify`] publishes to, for the `oci://`
+/// repository `destination`, with the version as its tag.
+fn to(destination: &str) -> Reference {
+    let repository = destination.strip_prefix("oci://").unwrap();
+    Reference::parse(&format!("{repository}:1.2.0")).unwrap()
 }
 
 /// Sign the statement of `layout` with `key`, the way the publisher runs minisign.
@@ -202,7 +302,12 @@ fn verified(dir: &Path, registry: &Registry, key: &Key, env: &Env) -> (Layout, V
     let read = publish::read_layout(&layout).unwrap();
     let policy = policy(&registry.server.registry(), key);
     let verified = read
-        .verify(&sign(&layout, key), &policy, &env.revocations())
+        .verify(
+            &to(&registry.destination()),
+            &sign(&layout, key),
+            &policy,
+            &env.revocations(),
+        )
         .unwrap();
     (read, verified)
 }
@@ -281,6 +386,7 @@ fn another_artifact_under_a_published_version_is_refused_before_any_upload() {
     let other = publish::read_layout(&second)
         .unwrap()
         .verify(
+            &to(&registry.destination()),
             &sign(&second, &key),
             &policy(&registry.server.registry(), &key),
             &env.revocations(),
@@ -346,16 +452,21 @@ fn a_signature_by_a_key_the_trust_store_does_not_pin_is_refused_as_sync_refuses_
     let policy = policy(&registry.server.registry(), &pinned);
 
     let err = read
-        .verify(&minisig, &policy, &env.revocations())
+        .verify(
+            &to(&registry.destination()),
+            &minisig,
+            &policy,
+            &env.revocations(),
+        )
         .unwrap_err();
 
     assert!(
         matches!(
             err,
-            SyncError::Sign {
+            VerifyError::Refused(SyncError::Sign {
                 source: SignError::KeyNotPinned { .. } | SignError::KeyReplaced { .. },
                 ..
-            }
+            })
         ),
         "{err:?}"
     );
@@ -377,9 +488,22 @@ fn a_valid_signature_over_the_sync_cap_is_refused_before_it_is_verified() {
     let long = format!("untrusted comment: {}\n{rest}", "x".repeat(5000));
     let read = publish::read_layout(&layout).unwrap();
     let policy = policy(&registry.server.registry(), &key);
-    read.verify(&minisig, &policy, &env.revocations()).unwrap();
+    read.verify(
+        &to(&registry.destination()),
+        &minisig,
+        &policy,
+        &env.revocations(),
+    )
+    .unwrap();
 
-    let err = read.verify(&long, &policy, &env.revocations()).unwrap_err();
+    let err = read
+        .verify(
+            &to(&registry.destination()),
+            &long,
+            &policy,
+            &env.revocations(),
+        )
+        .unwrap_err();
 
     assert_eq!(err.code(), "signature-invalid", "{err:?}");
 }
@@ -395,7 +519,12 @@ fn a_signature_that_does_not_cover_the_statement_is_refused() {
     let policy = policy(&registry.server.registry(), &key);
 
     let err = read
-        .verify(&minisig, &policy, &env.revocations())
+        .verify(
+            &to(&registry.destination()),
+            &minisig,
+            &policy,
+            &env.revocations(),
+        )
         .unwrap_err();
 
     assert_eq!(err.code(), "signature-invalid", "{err:?}");
@@ -419,6 +548,7 @@ fn a_statement_changed_after_signing_is_refused() {
 
     let err = read
         .verify(
+            &to(&registry.destination()),
             &minisig,
             &policy(&registry.server.registry(), &key),
             &env.revocations(),
@@ -428,8 +558,8 @@ fn a_statement_changed_after_signing_is_refused() {
     assert_eq!(err.code(), "signature-invalid", "{err:?}");
 }
 
-/// The verified value is bound to the destination that was checked against the pin, so a
-/// destination on another registry host needs a pin for that host.
+/// The signature does not cover the destination, so a layout whose annotation names another
+/// registry than the caller's destination is refused before anything else is checked.
 #[test]
 fn a_destination_changed_after_signing_is_refused() {
     let registry = Registry::start(None);
@@ -446,13 +576,15 @@ fn a_destination_changed_after_signing_is_refused() {
 
     let err = read
         .verify(
+            &to(&registry.destination()),
             &minisig,
             &policy(&registry.server.registry(), &key),
             &env.revocations(),
         )
         .unwrap_err();
 
-    assert_eq!(err.code(), "signature-invalid", "{err:?}");
+    assert!(matches!(err, VerifyError::Destination), "{err:?}");
+    assert_eq!(err.code(), "plugins-publish-destination-differs");
     assert_eq!(read.reference().registry, "registry.example");
 }
 
@@ -467,7 +599,12 @@ fn a_signature_by_a_revoked_key_is_refused_as_sync_refuses_it() {
     let policy = policy(&registry.server.registry(), &key);
 
     let err = read
-        .verify(&minisig, &policy, &env.revocations())
+        .verify(
+            &to(&registry.destination()),
+            &minisig,
+            &policy,
+            &env.revocations(),
+        )
         .unwrap_err();
 
     assert_eq!(err.code(), "plugin-revoked", "{err:?}");
@@ -491,4 +628,323 @@ fn a_layout_with_a_changed_blob_is_refused() {
         ),
         "{err:?}"
     );
+}
+
+/// The signature covers the registry host and the first segment of the repository, not the
+/// rest of it. A layout that names a sibling repository in the same namespace keeps a valid
+/// signature, so the destination of the caller decides, before anything is checked or sent.
+#[test]
+fn a_layout_that_names_a_sibling_repository_is_refused() {
+    let registry = Registry::start(None);
+    let key = Key::primary();
+    let env = Env::new(&[]);
+    let sibling = format!("oci://{}/acme/other", registry.server.registry());
+    let layout = build(env.project.path(), &sibling, &key, &[]);
+    let read = publish::read_layout(&layout).unwrap();
+
+    let err = read
+        .verify(
+            &to(&registry.destination()),
+            &sign(&layout, &key),
+            &policy(&registry.server.registry(), &key),
+            &env.revocations(),
+        )
+        .unwrap_err();
+
+    assert!(matches!(err, VerifyError::Destination), "{err:?}");
+    assert_eq!(registry.server.requests().len(), 0);
+}
+
+/// The pack layer of [`FILES`].
+fn files_layer() -> Vec<u8> {
+    author::pack_layer(
+        &FILES
+            .iter()
+            .map(|(p, d)| ((*p).to_owned(), d.to_vec()))
+            .collect(),
+    )
+    .unwrap()
+}
+
+/// Sync refuses a manifest of another media type before it fetches the layer. The statement
+/// does not cover the media type, so the signature stays valid and publish must refuse it.
+#[test]
+fn a_manifest_that_is_not_an_image_manifest_is_refused_as_sync_refuses_it() {
+    let registry = Registry::start(None);
+    let key = Key::primary();
+    let env = Env::new(&[]);
+    let layout = build_with(
+        env.project.path(),
+        &registry.destination(),
+        &key,
+        files_layer(),
+        |u| u.manifest.media_type = Some("application/vnd.oci.image.index.v1+json".to_owned()),
+    );
+    let read = publish::read_layout(&layout).unwrap();
+
+    let err = read
+        .verify(
+            &to(&registry.destination()),
+            &sign(&layout, &key),
+            &policy(&registry.server.registry(), &key),
+            &env.revocations(),
+        )
+        .unwrap_err();
+
+    assert!(
+        matches!(err, VerifyError::Refused(SyncError::Layout { .. })),
+        "{err:?}"
+    );
+}
+
+/// The extractor that sync runs refuses an entry name with a colon. The signature covers the
+/// layer, so only the archive check stops a tag that sync cannot install.
+#[test]
+fn a_pack_layer_that_sync_would_not_extract_is_refused() {
+    let registry = Registry::start(None);
+    let key = Key::primary();
+    let env = Env::new(&[]);
+    let files = BTreeMap::from([("rules/a:b.yml".to_owned(), b"rule: a\n".to_vec())]);
+    let layer = author::pack_layer(&files).unwrap();
+    let layout = build_with(
+        env.project.path(),
+        &registry.destination(),
+        &key,
+        layer,
+        |_| {},
+    );
+    let read = publish::read_layout(&layout).unwrap();
+
+    let err = read
+        .verify(
+            &to(&registry.destination()),
+            &sign(&layout, &key),
+            &policy(&registry.server.registry(), &key),
+            &env.revocations(),
+        )
+        .unwrap_err();
+
+    assert!(
+        matches!(err, VerifyError::Refused(SyncError::Extract { .. })),
+        "{err:?}"
+    );
+}
+
+/// Sync installs one pack layer. A statement over two of them signs validly, so the layout
+/// read refuses the manifest before it reads either layer.
+#[test]
+fn a_manifest_with_two_pack_layers_is_refused() {
+    let key = Key::primary();
+    let dir = support::scratch();
+    let files = BTreeMap::from([("rules/b.yml".to_owned(), b"rule: b\n".to_vec())]);
+    let second = author::pack_layer(&files).unwrap();
+    let layout = build_with(
+        dir.path(),
+        "oci://ghcr.io/acme/style",
+        &key,
+        files_layer(),
+        |u| {
+            let descriptor = Descriptor::for_bytes(MEDIA_PACK_LAYER, &second);
+            u.blobs.insert(descriptor.digest.clone(), second);
+            u.manifest.layers.push(descriptor);
+        },
+    );
+
+    let err = publish::read_layout(&layout).unwrap_err();
+
+    assert!(
+        matches!(err, LayoutError::Invalid(LayoutFault::Manifest)),
+        "{err:?}"
+    );
+}
+
+/// Many large pack layers that the layout does not hold.
+fn many_layers(u: &mut Unsigned) {
+    for n in 0..64_u8 {
+        u.manifest.layers.push(Descriptor {
+            size: 1 << 30,
+            ..Descriptor::for_bytes(MEDIA_PACK_LAYER, &[n])
+        });
+    }
+}
+
+/// A pack layer over the archive size limit that the layout does not hold.
+fn large_layer(u: &mut Unsigned) {
+    u.manifest.layers[0] = Descriptor {
+        size: 1 << 40,
+        ..Descriptor::for_bytes(MEDIA_PACK_LAYER, b"absent")
+    };
+}
+
+/// A large config of another media type that the layout does not hold.
+fn other_config(u: &mut Unsigned) {
+    u.manifest.config = Descriptor {
+        size: 1 << 40,
+        ..Descriptor::for_bytes("application/octet-stream", b"absent")
+    };
+}
+
+/// The descriptors of the manifest are checked before any blob is read. Each case names blobs
+/// that the layout does not hold, so a refusal for the manifest, not a missing blob, shows
+/// that none of them was read.
+#[rstest]
+#[case::many_layers(many_layers)]
+#[case::large_layer(large_layer)]
+#[case::other_config(other_config)]
+fn a_manifest_over_what_sync_accepts_is_refused_before_any_blob_is_read(
+    #[case] edit: fn(&mut Unsigned),
+) {
+    let key = Key::primary();
+    let dir = support::scratch();
+    let layout = build_with(
+        dir.path(),
+        "oci://ghcr.io/acme/style",
+        &key,
+        files_layer(),
+        edit,
+    );
+
+    let err = publish::read_layout(&layout).unwrap_err();
+
+    assert!(
+        matches!(err, LayoutError::Invalid(LayoutFault::Manifest)),
+        "{err:?}"
+    );
+}
+
+/// Each file of the layout is read below the layout directory without following a link: a
+/// link in place of the layout, of a blob directory or of a file is refused.
+#[cfg(unix)]
+#[rstest]
+#[case::layout("")]
+#[case::blobs("blobs")]
+#[case::blob_dir("blobs/sha256")]
+#[case::index("index.json")]
+fn a_layout_reached_through_a_link_is_refused(#[case] linked: &str) {
+    let key = Key::primary();
+    let dir = support::scratch();
+    let layout = build(dir.path(), "oci://ghcr.io/acme/style", &key, &[]);
+    let elsewhere = dir.path().join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    let place = if linked.is_empty() {
+        layout.clone()
+    } else {
+        layout.join(linked)
+    };
+    let moved = elsewhere.join("moved");
+    fs::rename(&place, &moved).unwrap();
+    std::os::unix::fs::symlink(&moved, &place).unwrap();
+
+    let err = publish::read_layout(&layout).unwrap_err();
+
+    assert!(
+        matches!(err, LayoutError::Invalid(LayoutFault::Link)),
+        "{err:?}"
+    );
+}
+
+/// A file of the layout with a second hard link may be the same file as one outside it, so it
+/// is refused as a link is.
+#[cfg(unix)]
+#[test]
+fn a_layout_file_with_a_second_hard_link_is_refused() {
+    let key = Key::primary();
+    let dir = support::scratch();
+    let layout = build(dir.path(), "oci://ghcr.io/acme/style", &key, &[]);
+    fs::hard_link(
+        layout.join(author::STATEMENT_FILE),
+        dir.path().join("statement-copy.json"),
+    )
+    .unwrap();
+
+    let err = publish::read_layout(&layout).unwrap_err();
+
+    assert!(
+        matches!(err, LayoutError::Invalid(LayoutFault::Link)),
+        "{err:?}"
+    );
+}
+
+/// The tag read before the push must come from the tag's own manifest endpoint. A redirect to
+/// a 404 would make a tag that exists look absent, so it stops the push before any upload.
+#[test]
+fn a_redirected_tag_read_before_the_push_stops_it_before_any_upload() {
+    let registry = Registry::redirecting(Redirect::ToMissing);
+    let key = Key::primary();
+    let env = Env::new(&[]);
+    let (_, verified) = verified(env.project.path(), &registry, &key, &env);
+
+    let err = publish::push(&client(), &verified).unwrap_err();
+
+    assert!(
+        matches!(err, PushError::Oci(OciError::BadRedirect { .. })),
+        "{err:?}"
+    );
+    assert_eq!(registry.uploads(), 0);
+}
+
+/// The read of the tag after the push must come from the tag's own manifest endpoint too. A
+/// registry that drops the tag write and redirects the read to the manifest by digest has not
+/// set the tag, so the push does not report it published.
+#[test]
+fn a_redirected_tag_read_after_the_push_is_not_reported_as_published() {
+    let registry = Registry::redirecting(Redirect::ToDigestOnceWritten);
+    let key = Key::primary();
+    let env = Env::new(&[]);
+    let (_, verified) = verified(env.project.path(), &registry, &key, &env);
+
+    let err = publish::push(&client(), &verified).unwrap_err();
+
+    assert!(
+        matches!(err, PushError::Oci(OciError::BadRedirect { .. })),
+        "{err:?}"
+    );
+    assert!(!registry.manifests.lock().unwrap().contains_key("1.2.0"));
+}
+
+/// A statement field of the wrong type is refused with a fixed phrase. The decoder's message
+/// quotes the value, so no text of the refusal or of its causes may hold it.
+#[test]
+fn a_statement_with_a_field_of_the_wrong_type_is_refused_without_its_value() {
+    let registry = Registry::start(None);
+    let key = Key::primary();
+    let env = Env::new(&[]);
+    let layout = build(env.project.path(), &registry.destination(), &key, &[]);
+    let statement = layout.join(author::STATEMENT_FILE);
+    let text = fs::read_to_string(&statement).unwrap();
+    let (head, rest) = text.split_once("\"schema_version\":1").unwrap();
+    fs::write(
+        &statement,
+        format!("{head}\"schema_version\":\"secret-value\"{rest}"),
+    )
+    .unwrap();
+    let read = publish::read_layout(&layout).unwrap();
+
+    let err = read
+        .verify(
+            &to(&registry.destination()),
+            &sign(&layout, &key),
+            &policy(&registry.server.registry(), &key),
+            &env.revocations(),
+        )
+        .unwrap_err();
+
+    assert!(
+        matches!(
+            err,
+            VerifyError::Refused(SyncError::Sign {
+                source: SignError::StatementFields(_),
+                ..
+            })
+        ),
+        "{err:?}"
+    );
+    let mut chain = vec![err.to_string()];
+    let mut source = std::error::Error::source(&err);
+    while let Some(cause) = source {
+        chain.push(cause.to_string());
+        source = cause.source();
+    }
+    assert!(chain.len() > 1, "{chain:?}");
+    assert!(chain.iter().all(|t| !t.contains("secret")), "{chain:?}");
 }

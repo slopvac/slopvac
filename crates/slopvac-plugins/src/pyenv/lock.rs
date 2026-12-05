@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 use std::fs::File;
-use std::io::{Read as _, Seek as _, SeekFrom};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest as _, Sha256};
@@ -15,7 +15,7 @@ use crate::messages::pyenv::{self as messages, PyenvPhrase, PyenvText};
 use crate::oci::Digest;
 
 /// Largest lock file read.
-const MAX_LOCK_BYTES: u64 = 4 << 20;
+pub(crate) const MAX_LOCK_BYTES: u64 = 4 << 20;
 /// Most packages in one lock.
 const MAX_PACKAGES: usize = 2_000;
 /// Package keys that name something other than a vendored wheel. Each needs a
@@ -64,6 +64,15 @@ impl PyLock {
         File::open(path)
             .and_then(|f| f.take(MAX_LOCK_BYTES + 1).read_to_end(&mut raw))
             .map_err(PyEnvError::io(messages::reading(path, root)))?;
+        Self::from_bytes(raw)
+    }
+
+    /// Check and parse lock bytes that a verifying pass read, at most [`MAX_LOCK_BYTES`].
+    ///
+    /// # Errors
+    /// [`PyEnvError::Lock`] when the bytes are over the cap or not UTF-8, otherwise as
+    /// [`Self::parse`].
+    pub(crate) fn from_bytes(raw: Vec<u8>) -> Result<Self, PyEnvError> {
         if raw.len() as u64 > MAX_LOCK_BYTES {
             return Err(PyEnvError::Lock(
                 PyenvPhrase::LockTooLarge.as_static().into(),
@@ -114,6 +123,7 @@ impl PyLock {
             .iter()
             .map(package)
             .collect::<Result<Vec<_>, _>>()?;
+        check_pins_agree(&packages)?;
         Ok(Self {
             packages,
             digest: Digest::of(text.as_bytes()),
@@ -139,27 +149,56 @@ impl PyLock {
     /// [`PyEnvError::Wheel`] naming the package and the problem,
     /// [`PyEnvError::Refused`] when the wheels would expand past the bounds.
     pub fn verify_wheels(&self, root: &Path) -> Result<(), PyEnvError> {
+        self.check_wheels(|w| {
+            let file = root.join(&w.path);
+            let meta = std::fs::symlink_metadata(&file).map_err(|e| path_problem(&w.path, &e))?;
+            if !meta.is_file() {
+                return Err(PyenvText::WheelNotRegular {
+                    path: w.path.clone(),
+                }
+                .to_string());
+            }
+            File::open(&file).map_err(|e| path_problem(&w.path, &e))
+        })
+    }
+
+    /// Check the locked wheels among `files`, a plugin's files by relative path, as
+    /// [`Self::verify_wheels`] checks them in a tree: each sha256 against its pin, each archive
+    /// and its entry names, and the bounds of the environment. `plugins build` runs it on the
+    /// bytes that it packs, so it refuses what sync would refuse.
+    ///
+    /// # Errors
+    /// [`PyEnvError::Wheel`] naming the package and the problem, a wheel that `files` lacks
+    /// included, and [`PyEnvError::Refused`] when the wheels would expand past the bounds.
+    pub fn verify_wheel_bytes(
+        &self,
+        files: &std::collections::BTreeMap<String, Vec<u8>>,
+    ) -> Result<(), PyEnvError> {
+        self.check_wheels(|w| {
+            let missing = std::io::Error::from(std::io::ErrorKind::NotFound);
+            files
+                .get(&w.path)
+                .map(|bytes| std::io::Cursor::new(bytes.as_slice()))
+                .ok_or_else(|| path_problem(&w.path, &missing))
+        })
+    }
+
+    /// The checks of [`Self::verify_wheels`] over the wheels that `open` gives, each read from
+    /// its start. `open` returns the reason that a wheel cannot be read.
+    fn check_wheels<R: Read + Seek>(
+        &self,
+        mut open: impl FnMut(&LockedWheel) -> Result<R, String>,
+    ) -> Result<(), PyEnvError> {
         let (mut entries, mut bytes) = (0u64, 0u64);
         for p in &self.packages {
             let (mut pkg_entries, mut pkg_bytes) = (0u64, 0u64);
             for w in &p.wheels {
-                let file = root.join(&w.path);
                 let wrong = |why: String| PyEnvError::Wheel {
                     package: p.name.clone(),
                     why,
                 };
-                let meta = std::fs::symlink_metadata(&file)
-                    .map_err(|e| wrong(path_problem(&w.path, &e)))?;
-                if !meta.is_file() {
-                    return Err(wrong(
-                        PyenvText::WheelNotRegular {
-                            path: w.path.clone(),
-                        }
-                        .to_string(),
-                    ));
-                }
+                let mut f = open(w).map_err(wrong)?;
                 let mut h = Sha256::new();
-                let mut f = File::open(&file).map_err(|e| wrong(path_problem(&w.path, &e)))?;
                 std::io::copy(&mut f, &mut h).map_err(|e| wrong(path_problem(&w.path, &e)))?;
                 let actual = hex(&h.finalize());
                 if actual != w.sha256 {
@@ -173,7 +212,7 @@ impl PyLock {
                     ));
                 }
                 let (n, size, names) =
-                    zip_listing(&file).map_err(|why| wrong(path_problem(&w.path, &why)))?;
+                    zip_listing(&mut f).map_err(|why| wrong(path_problem(&w.path, &why)))?;
                 if let Some((name, why)) =
                     names.iter().find_map(|n| refused_entry(n).map(|w| (n, w)))
                 {
@@ -250,6 +289,119 @@ fn path_problem(path: &str, reason: &dyn std::fmt::Display) -> String {
         reason: reason.to_string(),
     }
     .to_string()
+}
+
+impl PyLock {
+    /// Copy every locked wheel from the plugin tree at `root` into the private directory `to`,
+    /// under the same relative path, hashing each as it is copied. Each distinct path is copied
+    /// once. A wheel is opened without following a link at any component. Its pin must be the
+    /// digest `tree` recorded for that path when the tree hash was checked, and the copy must
+    /// hash to it, so a wheel that was missing or other bytes when the tree was hashed cannot be
+    /// installed even if the pinned bytes appear later. The installer then reads only these
+    /// copies (slopvac-8l4.9.111).
+    ///
+    /// # Errors
+    /// [`PyEnvError::Wheel`] naming the package and the problem.
+    pub(crate) fn stage_wheels(
+        &self,
+        root: &Path,
+        to: &Path,
+        tree: &crate::extract::FileDigests,
+    ) -> Result<(), PyEnvError> {
+        let mut staged = std::collections::HashSet::new();
+        for p in &self.packages {
+            for w in &p.wheels {
+                if !staged.insert(w.path.as_str()) {
+                    // Parsing refused a path pinned to two hashes, so a repeat is the same wheel.
+                    continue;
+                }
+                let wrong = |why: String| PyEnvError::Wheel {
+                    package: p.name.clone(),
+                    why,
+                };
+                let problem = |e: &std::io::Error| wrong(path_problem(&w.path, e));
+                let hashed = tree
+                    .get(&w.path)
+                    .ok_or_else(|| problem(&std::io::Error::from(std::io::ErrorKind::NotFound)))?;
+                if hex(hashed) != w.sha256 {
+                    return Err(wrong(
+                        PyenvText::WheelHashMismatch {
+                            path: w.path.clone(),
+                            actual: hex(hashed),
+                            pinned: w.sha256.clone(),
+                        }
+                        .to_string(),
+                    ));
+                }
+                let mut from = crate::extract::open_regular_under(root, Path::new(&w.path))
+                    .map_err(|e| problem(&e))?;
+                let target = to.join(&w.path);
+                if let Some(dir) = target.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| problem(&e))?;
+                }
+                let mut out = create_copy(&target).map_err(|e| problem(&e))?;
+                let mut h = Sha256::new();
+                let mut buf = vec![0u8; 64 * 1024];
+                loop {
+                    let n = from.read(&mut buf).map_err(|e| problem(&e))?;
+                    if n == 0 {
+                        break;
+                    }
+                    h.update(&buf[..n]);
+                    std::io::Write::write_all(&mut out, &buf[..n]).map_err(|e| problem(&e))?;
+                }
+                let actual = hex(&h.finalize());
+                if actual != w.sha256 {
+                    return Err(wrong(
+                        PyenvText::WheelHashMismatch {
+                            path: w.path.clone(),
+                            actual,
+                            pinned: w.sha256.clone(),
+                        }
+                        .to_string(),
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A new file at `path` that must not exist yet, readable by the user only.
+fn create_copy(path: &Path) -> std::io::Result<File> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.mode(0o600);
+    }
+    opts.open(path)
+}
+
+/// Refuse a lock that pins one wheel path to two hashes. A path listed again with the same hash
+/// is the same wheel, and the build stages it once.
+fn check_pins_agree(packages: &[LockedPackage]) -> Result<(), PyEnvError> {
+    let mut pins: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
+    for p in packages {
+        for w in &p.wheels {
+            match pins.insert(w.path.as_str(), w.sha256.as_str()) {
+                Some(first) if first != w.sha256 => {
+                    return Err(PyEnvError::Wheel {
+                        package: p.name.clone(),
+                        why: PyenvText::WheelPinConflict {
+                            path: w.path.clone(),
+                            first: first.to_owned(),
+                            second: w.sha256.clone(),
+                        }
+                        .to_string(),
+                    });
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
 }
 
 fn package(v: &toml::Value) -> Result<LockedPackage, PyEnvError> {
@@ -518,18 +670,17 @@ fn refused_entry(name: &str) -> Option<&'static str> {
     }
 }
 
-/// Entries, declared uncompressed bytes and entry names of a ZIP archive,
-/// read from its central directory. ZIP64 archives are refused: no wheel
+/// Entries, declared uncompressed bytes and entry names of the ZIP archive that `f` reads,
+/// from its central directory. ZIP64 archives are refused: no wheel
 /// within the bounds needs one.
-fn zip_listing(path: &Path) -> Result<(u64, u64, Vec<String>), String> {
+fn zip_listing<R: Read + Seek>(f: &mut R) -> Result<(u64, u64, Vec<String>), String> {
     const EOCD: [u8; 4] = [0x50, 0x4b, 0x05, 0x06];
     const CDH: [u8; 4] = [0x50, 0x4b, 0x01, 0x02];
     const LOC64: [u8; 4] = [0x50, 0x4b, 0x06, 0x07];
     let u16_at = |b: &[u8], i: usize| u64::from(u16::from_le_bytes([b[i], b[i + 1]]));
     let u32_at =
         |b: &[u8], i: usize| u64::from(u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]));
-    let mut f = File::open(path).map_err(|e| e.to_string())?;
-    let len = f.metadata().map_err(|e| e.to_string())?.len();
+    let len = f.seek(SeekFrom::End(0)).map_err(|e| e.to_string())?;
     let tail_len = len.min(22 + 65_535 + 20);
     f.seek(SeekFrom::Start(len - tail_len))
         .map_err(|e| e.to_string())?;

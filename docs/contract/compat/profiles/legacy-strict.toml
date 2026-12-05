@@ -41,6 +41,9 @@ severity = "error"
 max_per_100_words = 0.3
 weight = 1.5
 
+[categories.diagram]
+severity = "off"
+
 [categories.docs-discipline]
 severity = "error"
 max_per_100_words = 0.2
@@ -135,6 +138,9 @@ weight = 1.2
 severity = "error"
 max_per_100_words = 0.5
 weight = 1.2
+
+[categories.terms]
+severity = "off"
 
 [rules]
 "ai-tells-structure.contrastive-appositive" = "warning"

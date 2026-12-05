@@ -110,10 +110,13 @@ fn a_plugins_entry_named_terms_validates_and_lints_without_a_reserved_id_refusal
     assert!(!stderr.contains("reserved"), "stderr: {stderr}");
 }
 
+/// `rules` loads the plugins that the config lists, as `lint` does, so a synced plugin `terms`
+/// may appear in the list beside `core`. The core is still listed, and no rule sits under
+/// `terms`: the casing rule stays a core rule.
 #[test]
-fn the_catalogue_lists_no_plugin_named_terms() {
-    let dir = project_with_plugins_entry_terms();
-    let assert = slopvac(dir.path())
+fn the_catalogue_lists_core_and_no_rule_under_a_plugin_named_terms() {
+    let (dir, home) = project_with_synced_plugin_terms();
+    let assert = isolated(slopvac(dir.path()), home.path())
         .args(["rules", "--format", "json"])
         .assert()
         .code(0);
@@ -124,13 +127,21 @@ fn the_catalogue_lists_no_plugin_named_terms() {
         .iter()
         .map(|p| p.as_str().expect("plugin id"))
         .collect();
-    assert_eq!(plugins, ["core"]);
+    assert!(plugins.contains(&"core"), "{plugins:?}");
+    let under_terms: Vec<&str> = report["rules"]
+        .as_array()
+        .expect("rules")
+        .iter()
+        .filter_map(|r| r["id"].as_str())
+        .filter(|id| id.starts_with("terms:"))
+        .collect();
+    assert_eq!(under_terms, Vec::<&str>::new());
 }
 
 #[test]
 fn the_catalogue_lists_the_casing_rule_under_core() {
-    let dir = project_with_plugins_entry_terms();
-    let assert = slopvac(dir.path())
+    let (dir, home) = project_with_synced_plugin_terms();
+    let assert = isolated(slopvac(dir.path()), home.path())
         .args(["rules", "--format", "json"])
         .assert()
         .code(0);
@@ -143,4 +154,23 @@ fn the_catalogue_lists_the_casing_rule_under_core() {
         .filter(|id| id.ends_with("terms.casing"))
         .collect();
     assert_eq!(ids, ["core:terms.casing"]);
+}
+
+/// With the plugin `terms` listed but not locked, `rules` refuses the config the way `lint` does:
+/// both exit 2 with `plugin-not-locked`.
+#[test]
+fn rules_refuses_an_unsynced_plugin_as_lint_does() {
+    let dir = project_with_plugins_entry_terms();
+    let home = tempfile::tempdir().expect("home");
+    for args in [&["lint", "doc.md"][..], &["rules", "--format", "json"]] {
+        let assert = isolated(slopvac(dir.path()), home.path())
+            .args(args)
+            .assert()
+            .code(2);
+        let stderr = String::from_utf8_lossy(&assert.get_output().stderr).into_owned();
+        assert!(
+            stderr.contains("error[plugin-not-locked]"),
+            "{args:?}: {stderr}"
+        );
+    }
 }

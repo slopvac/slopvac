@@ -5,19 +5,29 @@
 //! The build writes them as an OCI image layout, so a publish step reads them back without
 //! the plugin's source files.
 
-use std::collections::BTreeMap;
-use std::fs;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Write};
 use std::path::Path;
 
+use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _};
+use cap_std::fs::{Dir, OpenOptions};
 use flate2::{Compression, GzBuilder};
 use serde::Serialize;
 
 use crate::extract::{ExtractError, Limits};
-use crate::oci::{Descriptor, Digest, Index, MEDIA_EMPTY, MEDIA_INDEX, MEDIA_MANIFEST, Manifest};
+use crate::messages::author as messages;
+use crate::oci::{
+    Descriptor, Digest, Index, MAX_BLOB_BYTES, MAX_MANIFEST_BYTES, MEDIA_EMPTY, MEDIA_INDEX,
+    MEDIA_MANIFEST, Manifest,
+};
+use crate::pyenv::{LOCK_FILE, PyEnvError, PyLock};
 use crate::sign::{ANNOTATION_ID, ANNOTATION_VERSION, Statement};
 use crate::sync::MEDIA_PACK_LAYER;
 
+/// The directory of the plugin that holds build output.
+pub const TARGET_DIR: &str = "target";
+/// The name of the layout in [`TARGET_DIR`].
+pub const LAYOUT_NAME: &str = "plugin";
 /// Where the build writes the layout, relative to the plugin directory.
 pub const LAYOUT_DIR: &str = "target/plugin";
 /// The file of the layout that holds the canonical statement to sign.
@@ -30,6 +40,90 @@ pub const ANNOTATION_REF_NAME: &str = "org.opencontainers.image.ref.name";
 const EMPTY_CONFIG: &[u8] = b"{}";
 /// The `operating_system` byte of the gzip header that RFC 1952 calls unknown.
 const GZIP_OS_UNKNOWN: u8 = 255;
+/// The marker file of an OCI image layout.
+const MARKER_FILE: &str = "oci-layout";
+/// The index of an OCI image layout.
+const INDEX_FILE: &str = "index.json";
+/// The directory of the blobs, and its one subdirectory, for sha256 digests.
+const BLOBS_DIR: &str = "blobs";
+const SHA256_DIR: &str = "sha256";
+/// The files at the top of a layout that the build writes.
+const LAYOUT_FILES: [&str; 3] = [MARKER_FILE, INDEX_FILE, STATEMENT_FILE];
+/// The name prefixes, in [`TARGET_DIR`], of a layout being written and of an earlier one being
+/// removed.
+const STAGING_PREFIX: &str = ".plugin-new-";
+const ASIDE_PREFIX: &str = ".plugin-old-";
+
+/// Why the library cannot pack, check or write the artifact of a plugin.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum AuthorError {
+    /// A file system or archive operation failed.
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    /// Sync would refuse to extract the layer.
+    #[error(transparent)]
+    Layer(#[from] ExtractError),
+    /// The output path holds something that is not the layout of an earlier build, so the
+    /// build would delete it. `entry` is relative to the plugin directory.
+    #[error("{}", messages::occupied(.entry))]
+    Occupied {
+        /// The entry, such as `target/plugin/notes.txt`.
+        entry: String,
+    },
+    /// A file that the artifact needs is not among the plugin's files.
+    #[error("{}", messages::input_missing(.path))]
+    InputMissing {
+        /// The path, relative to the plugin directory.
+        path: String,
+    },
+    /// The Python lock of the plugin is invalid, or a wheel differs from it.
+    #[error(transparent)]
+    Lock(PyEnvError),
+    /// The version cannot be the tag of the artifact.
+    #[error("{}", messages::untaggable(.version))]
+    Untaggable {
+        /// The plugin version.
+        version: String,
+    },
+}
+
+/// The result of an artifact operation, with [`AuthorError`] by default.
+pub type Result<T, E = AuthorError> = std::result::Result<T, E>;
+
+/// Whether `version` can be the tag of the artifact: an OCI tag of at most 128 characters,
+/// checked as [`crate::oci::Reference::parse`] checks a tag. A semantic version can have a longer
+/// prerelease.
+#[must_use]
+pub fn is_tag(version: &str) -> bool {
+    crate::oci::valid_tag(version)
+}
+
+/// Check the inputs of a Python plugin among `files`, the plugin's files by relative path, as
+/// sync reads them to build its environment: the `pylock.toml` at the root, parsed as sync
+/// parses it, and each wheel that it locks. The wheels get the checks that sync runs before it
+/// installs them, [`PyLock::verify_wheel_bytes`]: the sha256 against the lock, the archive and
+/// its entry names, and the bounds of the environment.
+///
+/// # Errors
+/// [`AuthorError::InputMissing`] for the lock or a wheel that `files` lacks, and
+/// [`AuthorError::Lock`] for a lock that does not parse or a wheel that sync refuses.
+pub fn check_python_inputs(files: &BTreeMap<String, Vec<u8>>) -> Result<()> {
+    let missing = |path: &str| AuthorError::InputMissing {
+        path: path.to_owned(),
+    };
+    let lock = files.get(LOCK_FILE).ok_or_else(|| missing(LOCK_FILE))?;
+    let lock = PyLock::from_bytes(lock.clone()).map_err(AuthorError::Lock)?;
+    if let Some(wheel) = lock
+        .packages
+        .iter()
+        .flat_map(|package| &package.wheels)
+        .find(|wheel| !files.contains_key(&wheel.path))
+    {
+        return Err(missing(&wheel.path));
+    }
+    lock.verify_wheel_bytes(files).map_err(AuthorError::Lock)
+}
 
 /// The pack layer for `files`, keyed by their relative paths with `/` separators.
 ///
@@ -40,8 +134,8 @@ const GZIP_OS_UNKNOWN: u8 = 255;
 /// manifest, not from the archive.
 ///
 /// # Errors
-/// An I/O error from the archive writer, such as a path the tar format cannot hold.
-pub fn pack_layer(files: &BTreeMap<String, Vec<u8>>) -> io::Result<Vec<u8>> {
+/// [`AuthorError::Io`] from the archive writer, such as for a path the tar format cannot hold.
+pub fn pack_layer(files: &BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>> {
     let mut tar = tar::Builder::new(Vec::new());
     for (path, data) in files {
         let mut header = tar::Header::new_gnu();
@@ -59,7 +153,7 @@ pub fn pack_layer(files: &BTreeMap<String, Vec<u8>>) -> io::Result<Vec<u8>> {
         .operating_system(GZIP_OS_UNKNOWN)
         .write(Vec::new(), Compression::default());
     gz.write_all(&archive)?;
-    gz.finish()
+    Ok(gz.finish()?)
 }
 
 /// Check `layer` as sync checks a fetched pack layer before it installs it: the extractor's
@@ -68,15 +162,15 @@ pub fn pack_layer(files: &BTreeMap<String, Vec<u8>>) -> io::Result<Vec<u8>> {
 /// many entries, or a layer over the compressed size, expanded size or ratio limit.
 ///
 /// # Errors
-/// The [`ExtractError`] that extraction of the layer would give.
-pub fn check_layer(layer: &[u8]) -> Result<(), ExtractError> {
-    crate::extract::scan_targz(layer, Limits::default())?
-        .finish()
-        .map(drop)
+/// [`AuthorError::Layer`] with the [`ExtractError`] that extraction of the layer would give.
+pub fn check_layer(layer: &[u8]) -> Result<()> {
+    crate::extract::scan_targz(layer, Limits::default())?.finish()?;
+    Ok(())
 }
 
 /// The signed fields of a statement that the plugin and the build options give.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct Subject<'a> {
     /// The plugin id from its manifest.
     pub id: &'a str,
@@ -86,15 +180,38 @@ pub struct Subject<'a> {
     pub namespace: &'a str,
     /// The `artifactType` of the plugin's kind.
     pub artifact_type: &'a str,
-    /// The minisign key id that will sign the statement: 16 uppercase hex digits.
+    /// The id of the minisign key that signs the statement: 16 uppercase hex digits.
     pub key_id: &'a str,
     /// `YYYY-MM-DDTHH:MM:SSZ`.
     pub not_before: &'a str,
 }
 
+impl<'a> Subject<'a> {
+    /// The subject with these fields.
+    #[must_use]
+    pub const fn new(
+        id: &'a str,
+        version: &'a str,
+        namespace: &'a str,
+        artifact_type: &'a str,
+        key_id: &'a str,
+        not_before: &'a str,
+    ) -> Self {
+        Self {
+            id,
+            version,
+            namespace,
+            artifact_type,
+            key_id,
+            not_before,
+        }
+    }
+}
+
 /// A plugin artifact before it is signed: the manifest without the two signature layers,
-/// the blobs it names and the canonical statement for it.
+/// the blobs it names and the canonical statement for it. [`unsigned`] makes one.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Unsigned {
     /// The manifest, with the config and the pack layer.
     pub manifest: Manifest,
@@ -152,47 +269,280 @@ fn json<T: Serialize>(value: &T) -> io::Result<Vec<u8>> {
     serde_json::to_vec(value).map_err(io::Error::other)
 }
 
-fn refuse_link(path: &Path) -> io::Result<()> {
-    match fs::symlink_metadata(path) {
-        Ok(meta) if meta.file_type().is_symlink() => {
-            Err(io::Error::from(io::ErrorKind::NotADirectory))
-        }
-        Ok(_) => Ok(()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e),
+/// An [`AuthorError::Occupied`] for `entry`, a path below [`TARGET_DIR`] or [`TARGET_DIR`]
+/// itself.
+fn occupied(entry: &str) -> AuthorError {
+    AuthorError::Occupied {
+        entry: entry.to_owned(),
     }
+}
+
+/// The error for an entry `name` of the directory `shown` that the build creates, which is
+/// [`AuthorError::Occupied`] when the entry is already there.
+fn created(name: &str, shown: &str) -> impl FnOnce(io::Error) -> AuthorError {
+    move |e| {
+        if e.kind() == io::ErrorKind::AlreadyExists {
+            occupied(&format!("{shown}/{name}"))
+        } else {
+            e.into()
+        }
+    }
+}
+
+/// Create the directory `name` in `dir`, the directory `shown`. It must not exist.
+fn create_dir_new(dir: &Dir, name: &str, shown: &str) -> Result<()> {
+    dir.create_dir(name).map_err(created(name, shown))
+}
+
+/// Write `bytes` to a new file `name` in `dir`, the directory `shown`, and run `written` once the
+/// file exists. The file is created exclusively and a link there is not followed, so the write
+/// never reaches a file that another process put in its place, such as a hard link to a file
+/// outside the plugin.
+fn write_new(
+    dir: &Dir,
+    name: &str,
+    shown: &str,
+    bytes: &[u8],
+    written: impl FnOnce(),
+) -> Result<()> {
+    let mut options = OpenOptions::new();
+    options
+        .write(true)
+        .create_new(true)
+        .follow(FollowSymlinks::No);
+    let mut file = dir
+        .open_with(name, &options)
+        .map_err(created(name, shown))?;
+    written();
+    Ok(file.write_all(bytes)?)
+}
+
+/// The directory `name` in `parent`, opened without following a link, or `None` when there is
+/// no entry `name`. Anything there that is not a directory is [`AuthorError::Occupied`] for
+/// `shown`.
+fn open_existing_dir(parent: &Dir, name: &str, shown: &str) -> Result<Option<Dir>> {
+    match parent.symlink_metadata(name) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+        Ok(meta) if !meta.is_dir() => Err(occupied(shown)),
+        Ok(_) => Ok(Some(parent.open_dir_nofollow(name)?)),
+    }
+}
+
+/// Check that `layout`, the directory at `shown`, holds only what an earlier build wrote, and
+/// return those entries for removal. They are the files of [`LAYOUT_FILES`], `blobs/sha256/`,
+/// and in it the blobs that the layout's `index.json` names and that the manifests it names refer
+/// to. Each blob is read without following a link, as a regular file with one link, and must
+/// match its digest. Each part may be missing.
+///
+/// # Errors
+/// [`AuthorError::Occupied`] naming the first entry that the check cannot prove the build wrote:
+/// an entry with another name or type, an `index.json` that does not parse as an index, a blob
+/// that the index does not reach, or a blob whose bytes differ from its digest.
+/// [`AuthorError::Io`] when the file system fails.
+fn check_layout(layout: &Dir, shown: &str) -> Result<Written> {
+    let mut owned = Written::default();
+    for entry in layout.entries()? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let kind = entry.file_type()?;
+        match LAYOUT_FILES.iter().find(|file| **file == name) {
+            Some(file) if kind.is_file() => owned.files.push(file),
+            None if name == BLOBS_DIR && kind.is_dir() => owned.blobs_dir = true,
+            _ => return Err(occupied(&format!("{shown}/{name}"))),
+        }
+    }
+    if !owned.blobs_dir {
+        return Ok(owned);
+    }
+    let blobs_shown = format!("{shown}/{BLOBS_DIR}");
+    let blobs = layout.open_dir_nofollow(BLOBS_DIR)?;
+    for entry in blobs.entries()? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name != SHA256_DIR || !entry.file_type()?.is_dir() {
+            return Err(occupied(&format!("{blobs_shown}/{name}")));
+        }
+        owned.digests_dir = true;
+    }
+    if !owned.digests_dir {
+        return Ok(owned);
+    }
+    let mut digests = Blobs {
+        dir: blobs.open_dir_nofollow(SHA256_DIR)?,
+        shown: format!("{blobs_shown}/{SHA256_DIR}"),
+        present: BTreeSet::new(),
+    };
+    for entry in digests.dir.entries()? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !entry.file_type()?.is_file() {
+            return Err(occupied(&format!("{}/{name}", digests.shown)));
+        }
+        digests.present.insert(name);
+    }
+    let manifests = if owned.files.contains(&INDEX_FILE) {
+        let index_shown = format!("{shown}/{INDEX_FILE}");
+        let bytes = read_owned(layout, INDEX_FILE, MAX_MANIFEST_BYTES as u64, &index_shown)?;
+        serde_json::from_slice::<Index>(&bytes)
+            .map_err(|_| occupied(&index_shown))?
+            .manifests
+    } else {
+        Vec::new()
+    };
+    for descriptor in &manifests {
+        let cap = MAX_MANIFEST_BYTES as u64;
+        let Some(bytes) = digests.claim(descriptor, cap, &mut owned)? else {
+            continue;
+        };
+        // A manifest that does not parse names no blob, so only its own file is owned.
+        if let Ok(manifest) = serde_json::from_slice::<Manifest>(&bytes) {
+            for blob in std::iter::once(&manifest.config).chain(&manifest.layers) {
+                digests.claim(blob, MAX_BLOB_BYTES, &mut owned)?;
+            }
+        }
+    }
+    if let Some(name) = digests.present.iter().find(|n| !owned.blobs.contains(*n)) {
+        return Err(occupied(&format!("{}/{name}", digests.shown)));
+    }
+    Ok(owned)
+}
+
+/// The `blobs/sha256/` directory of an earlier layout, as [`check_layout`] reads it.
+struct Blobs {
+    /// The handle on the directory.
+    dir: Dir,
+    /// The directory, relative to the plugin directory.
+    shown: String,
+    /// The names of the regular files that it lists.
+    present: BTreeSet<String>,
+}
+
+impl Blobs {
+    /// The bytes of the blob that `descriptor` names, of at most `cap` bytes, once they match its
+    /// digest and `owned` records the blob. `None` when the directory lists no such blob.
+    ///
+    /// # Errors
+    /// [`AuthorError::Occupied`] for a blob that is not a regular file with one link, that is
+    /// larger than its descriptor or `cap`, or whose bytes have another digest.
+    fn claim(
+        &self,
+        descriptor: &Descriptor,
+        cap: u64,
+        owned: &mut Written,
+    ) -> Result<Option<Vec<u8>>> {
+        let name = descriptor.digest.hex();
+        if !self.present.contains(name) {
+            return Ok(None);
+        }
+        let shown = format!("{}/{name}", self.shown);
+        let bytes = read_owned(&self.dir, name, descriptor.size.min(cap), &shown)?;
+        if Digest::of(&bytes) != descriptor.digest {
+            return Err(occupied(&shown));
+        }
+        owned.blobs.insert(name.to_owned());
+        Ok(Some(bytes))
+    }
+}
+
+/// The bytes of the file `name` in `dir`, the entry `shown`, read without following a link.
+///
+/// # Errors
+/// [`AuthorError::Occupied`] for a file that is gone, is not a regular file with one link, or
+/// holds more than `cap` bytes, and [`AuthorError::Io`] when the read fails.
+fn read_owned(dir: &Dir, name: &str, cap: u64, shown: &str) -> Result<Vec<u8>> {
+    slopvac_fs::read_capped_regular_in(dir, Path::new(name), cap).map_err(|e| {
+        match e.input_kind() {
+            Some(slopvac_fs::InputKind::Io) | None => AuthorError::Io(io::Error::other(e)),
+            Some(_) => occupied(shown),
+        }
+    })
+}
+
+/// The entries of a layout that a build wrote: recorded as it creates them, or as
+/// [`check_layout`] proves them in an earlier layout. A removal deletes these and nothing else,
+/// so an entry that another process adds stays.
+#[derive(Debug, Default)]
+struct Written {
+    /// The files of [`LAYOUT_FILES`] at the top of the layout.
+    files: Vec<&'static str>,
+    /// Whether the layout has `blobs/`.
+    blobs_dir: bool,
+    /// Whether `blobs/` has `sha256/`.
+    digests_dir: bool,
+    /// The blobs, by their names in `blobs/sha256/`.
+    blobs: BTreeSet<String>,
+}
+
+/// Remove what `written` records of the layout `name` in `target`, through handles and without
+/// following a link: the files, then the directories. An entry that is already gone is passed
+/// over. A directory that holds another entry stays, and the removal fails with
+/// [`io::ErrorKind::DirectoryNotEmpty`].
+fn remove_written(target: &Dir, name: &str, written: &Written) -> io::Result<()> {
+    let ignore_missing = |r: io::Result<()>| match r {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        r => r,
+    };
+    let layout = target.open_dir_nofollow(name)?;
+    for file in &written.files {
+        ignore_missing(layout.remove_file(file))?;
+    }
+    if written.blobs_dir {
+        let blobs = layout.open_dir_nofollow(BLOBS_DIR)?;
+        if written.digests_dir {
+            let digests = blobs.open_dir_nofollow(SHA256_DIR)?;
+            for blob in &written.blobs {
+                ignore_missing(digests.remove_file(blob))?;
+            }
+            ignore_missing(blobs.remove_dir(SHA256_DIR))?;
+        }
+        ignore_missing(layout.remove_dir(BLOBS_DIR))?;
+    }
+    target.remove_dir(name)
+}
+
+/// What [`Unsigned::write_layout`] leaves beside the new layout.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+#[must_use]
+pub struct LayoutWritten {
+    /// The directory, relative to the plugin directory, that still holds the earlier layout,
+    /// such as `target/.plugin-old-<suffix>`, when the build could not remove it after the new
+    /// layout took its place. It keeps every entry that the build did not prove it wrote, such
+    /// as a file that another process added after the second check. `None` when there was no
+    /// earlier layout or the build removed it.
+    pub leftover: Option<String>,
+}
+
+/// A name for a directory beside the layout that no other build picks.
+fn unique_suffix() -> io::Result<String> {
+    let mut bytes = [0u8; 8];
+    getrandom::fill(&mut bytes).map_err(io::Error::other)?;
+    Ok(crate::extract::hex(&bytes))
 }
 
 impl Unsigned {
     /// The manifest as the registry stores it.
     ///
     /// # Errors
-    /// Never in practice: the manifest type always serialises.
-    pub fn manifest_bytes(&self) -> io::Result<Vec<u8>> {
-        json(&self.manifest)
+    /// [`AuthorError::Io`], never in practice: the manifest type always serialises.
+    pub fn manifest_bytes(&self) -> Result<Vec<u8>> {
+        Ok(json(&self.manifest)?)
     }
 
-    /// Write the artifact as an OCI image layout into `layout`, replacing what is there.
-    ///
-    /// The layout holds `oci-layout`, `index.json`, the blobs under `blobs/sha256/` and the
-    /// statement as [`STATEMENT_FILE`]. The index has one entry, the manifest, annotated with
-    /// the tag `version` and the repository `destination`. The files are written into a new
-    /// directory beside `layout`, which then takes its place, so a failed build leaves the
-    /// earlier layout whole. Neither `layout` nor its parent may be a symbolic link.
-    ///
-    /// # Errors
-    /// An I/O error from the file system. A symbolic link gives
-    /// [`io::ErrorKind::NotADirectory`].
-    pub fn write_layout(&self, layout: &Path, version: &str, destination: &str) -> io::Result<()> {
-        let parent = layout
-            .parent()
-            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
-        refuse_link(parent)?;
-        refuse_link(layout)?;
-        fs::create_dir_all(parent)?;
-        let staging = tempfile::Builder::new()
-            .prefix(".plugin-")
-            .tempdir_in(parent)?;
+    /// Write the files of the layout into `dir`, a new empty directory that is `shown` relative to
+    /// the plugin directory, and record each entry in `written` once it exists. Each file and
+    /// directory is created new, through the handle on its directory and without following a
+    /// link, so an entry that another process puts there first stops the write with
+    /// [`AuthorError::Occupied`] instead of taking the bytes.
+    fn fill(
+        &self,
+        dir: &Dir,
+        shown: &str,
+        version: &str,
+        destination: &str,
+        written: &mut Written,
+    ) -> Result<()> {
         let manifest = self.manifest_bytes()?;
         let mut entry = Descriptor::for_bytes(MEDIA_MANIFEST, &manifest);
         entry.artifact_type.clone_from(&self.manifest.artifact_type);
@@ -205,55 +555,385 @@ impl Unsigned {
             media_type: Some(MEDIA_INDEX.to_owned()),
             manifests: vec![entry.clone()],
         };
-        let root = staging.path();
-        let blobs = root.join("blobs/sha256");
-        fs::create_dir_all(&blobs)?;
-        for (digest, bytes) in &self.blobs {
-            fs::write(blobs.join(digest.hex()), bytes)?;
+        let blobs_shown = format!("{shown}/{BLOBS_DIR}");
+        let digests_shown = format!("{blobs_shown}/{SHA256_DIR}");
+        create_dir_new(dir, BLOBS_DIR, &blobs_shown)?;
+        written.blobs_dir = true;
+        let blobs = dir.open_dir_nofollow(BLOBS_DIR)?;
+        create_dir_new(&blobs, SHA256_DIR, &digests_shown)?;
+        written.digests_dir = true;
+        let digests = blobs.open_dir_nofollow(SHA256_DIR)?;
+        let blob_files = self
+            .blobs
+            .iter()
+            .map(|(digest, bytes)| (digest.hex(), bytes.as_slice()))
+            .chain([(entry.digest.hex(), manifest.as_slice())]);
+        for (name, bytes) in blob_files {
+            write_new(&digests, name, &digests_shown, bytes, || {
+                written.blobs.insert(name.to_owned());
+            })?;
         }
-        fs::write(blobs.join(entry.digest.hex()), &manifest)?;
-        fs::write(
-            root.join("oci-layout"),
-            json(&LayoutMarker {
-                image_layout_version: "1.0.0",
-            })?,
-        )?;
-        fs::write(root.join("index.json"), json(&index)?)?;
-        fs::write(root.join(STATEMENT_FILE), &self.statement)?;
-        // The old layout moves aside first, because a rename cannot replace a directory that
-        // holds files.
-        let old = tempfile::Builder::new()
-            .prefix(".plugin-old-")
-            .tempdir_in(parent)?;
-        let had_layout = layout.exists();
-        let aside = old.path().join("plugin");
-        if had_layout {
-            fs::rename(layout, &aside)?;
+        let marker = json(&LayoutMarker {
+            image_layout_version: "1.0.0",
+        })?;
+        let index = json(&index)?;
+        let top = [
+            (MARKER_FILE, marker.as_slice()),
+            (INDEX_FILE, index.as_slice()),
+            (STATEMENT_FILE, self.statement.as_slice()),
+        ];
+        for (name, bytes) in top {
+            write_new(dir, name, shown, bytes, || written.files.push(name))?;
         }
-        let staged = staging.keep();
-        if let Err(e) = fs::rename(&staged, layout) {
-            // Put the earlier layout back, and drop the new files, so the failure changes
-            // nothing. A failure to restore leaves the earlier layout in `old`, which the
-            // drop below removes, so keep it on disk for the author to recover.
-            let _ = fs::remove_dir_all(&staged);
-            if had_layout && fs::rename(&aside, layout).is_err() {
-                let _ = old.keep();
+        Ok(())
+    }
+
+    /// Write the artifact as an OCI image layout at [`LAYOUT_DIR`] in `plugin`, a handle on the
+    /// plugin directory, replacing the layout of an earlier build.
+    ///
+    /// The layout holds `oci-layout`, `index.json`, the blobs under `blobs/sha256/` and the
+    /// statement as [`STATEMENT_FILE`]. The index has one entry, the manifest, annotated with
+    /// the tag `version` and the repository `destination`.
+    ///
+    /// Every step goes through a handle on [`TARGET_DIR`], opened once without following a
+    /// link, so a `target` that is replaced while the build runs cannot move a write elsewhere.
+    /// The files are written into a new directory beside the layout, which then takes its
+    /// place, so a failed build leaves the earlier layout whole. An earlier layout is replaced
+    /// only when a check proves that a build wrote everything it holds, checked before
+    /// anything is written and again once it is moved aside. The files that the second check
+    /// proves are then removed, and nothing else. When the moved-aside directory then still holds
+    /// an entry, or a removal fails, it stays, and [`LayoutWritten::leftover`] names it.
+    ///
+    /// # Errors
+    /// [`AuthorError::Untaggable`] for a `version` that cannot be a tag,
+    /// [`AuthorError::Occupied`] when `target` or the layout path is not a directory or holds
+    /// an entry that a build does not write, and [`AuthorError::Io`] from the file system.
+    pub fn write_layout(
+        &self,
+        plugin: &Dir,
+        version: &str,
+        destination: &str,
+    ) -> Result<LayoutWritten> {
+        if !is_tag(version) {
+            return Err(AuthorError::Untaggable {
+                version: version.to_owned(),
+            });
+        }
+        match plugin.create_dir(TARGET_DIR) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e.into()),
+            _ => {}
+        }
+        let target = open_existing_dir(plugin, TARGET_DIR, TARGET_DIR)?
+            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+        #[cfg(test)]
+        tests::seam(tests::Seam::TargetOpened);
+        let had_layout = match open_existing_dir(&target, LAYOUT_NAME, LAYOUT_DIR)? {
+            Some(old) => {
+                check_layout(&old, LAYOUT_DIR)?;
+                true
             }
-            return Err(e);
+            None => false,
+        };
+        let suffix = unique_suffix()?;
+        let staged = format!("{STAGING_PREFIX}{suffix}");
+        target.create_dir(&staged)?;
+        #[cfg(test)]
+        tests::seam(tests::Seam::Staged);
+        let mut written = Written::default();
+        // The failure that stopped the build is the one to report. The removal leaves what the
+        // build did not write, and then the staging directory too.
+        let discard = |written: &Written, e: AuthorError| {
+            let _ = remove_written(&target, &staged, written);
+            e
+        };
+        let stage = target
+            .open_dir_nofollow(&staged)
+            .map_err(|e| discard(&written, e.into()))?;
+        let filled = self.fill(
+            &stage,
+            &format!("{TARGET_DIR}/{staged}"),
+            version,
+            destination,
+            &mut written,
+        );
+        filled.map_err(|e| discard(&written, e))?;
+        let discard = |e: AuthorError| discard(&written, e);
+        if !had_layout {
+            target
+                .rename(&staged, &target, LAYOUT_NAME)
+                .map_err(|e| discard(e.into()))?;
+            return Ok(LayoutWritten::default());
         }
-        old.close()
+        // The earlier layout moves aside first, because a rename cannot replace a directory
+        // that holds files.
+        let aside = format!("{ASIDE_PREFIX}{suffix}");
+        target
+            .rename(LAYOUT_NAME, &target, &aside)
+            .map_err(|e| discard(e.into()))?;
+        let restore = |e: AuthorError| {
+            // A failure to restore leaves the earlier layout aside for the author to recover.
+            let _ = target.rename(&aside, &target, LAYOUT_NAME);
+            discard(e)
+        };
+        // Another process can add an entry between the first check and the move, so the moved
+        // directory, which only this build names, is checked again.
+        let old = target
+            .open_dir_nofollow(&aside)
+            .map_err(|e| restore(e.into()))?;
+        let owned = check_layout(&old, LAYOUT_DIR).map_err(restore)?;
+        #[cfg(test)]
+        tests::seam(tests::Seam::Rechecked);
+        target
+            .rename(&staged, &target, LAYOUT_NAME)
+            .map_err(|e| restore(e.into()))?;
+        // The new layout is in place, so a removal that fails leaves the earlier one aside.
+        let removed = remove_written(&target, &aside, &owned);
+        Ok(LayoutWritten {
+            leftover: removed.err().map(|_| format!("{TARGET_DIR}/{aside}")),
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+
+    /// The points of [`Unsigned::write_layout`] where a test can act as another process would.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub(super) enum Seam {
+        /// The handle on `target` is open, and no output check has run.
+        TargetOpened,
+        /// The staging directory exists and is empty.
+        Staged,
+        /// The earlier layout is aside and checked again, and the new one is not in its place.
+        Rechecked,
+    }
+
+    /// A hook that a test sets for one seam.
+    type Hook = (Seam, Box<dyn FnOnce()>);
+
+    thread_local! {
+        /// What the next layout write runs at a seam.
+        static HOOKS: std::cell::RefCell<Vec<Hook>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// Run `hook` once, when the next layout write on this thread reaches `at`.
+    fn at(at: Seam, hook: impl FnOnce() + 'static) {
+        HOOKS.with(|h| h.borrow_mut().push((at, Box::new(hook))));
+    }
+
+    /// A seam of [`Unsigned::write_layout`]: runs the hooks set for `here`.
+    pub(super) fn seam(here: Seam) {
+        let due: Vec<_> = HOOKS.with(|h| {
+            let mut hooks = h.borrow_mut();
+            let (due, rest) = hooks.drain(..).partition(|(s, _)| *s == here);
+            *hooks = rest;
+            due
+        });
+        for (_, hook) in due {
+            hook();
+        }
+    }
+
+    /// The one entry of `target` whose name starts with `prefix`.
+    fn only_entry(target: &std::path::Path, prefix: &str) -> std::path::PathBuf {
+        let found: Vec<_> = fs::read_dir(target)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.file_name().unwrap().to_string_lossy().starts_with(prefix))
+            .collect();
+        assert_eq!(found.len(), 1, "{found:?}");
+        found.into_iter().next().unwrap()
+    }
+
+    fn handle(path: &std::path::Path) -> Dir {
+        Dir::open_ambient_dir(path, cap_std::ambient_authority()).unwrap()
+    }
+
+    fn built() -> Unsigned {
+        unsigned(&subject(), pack_layer(&files(&[("a.json", "{}")])).unwrap())
+    }
+
+    /// A blob name that no layout of [`built`] holds: the digest of other bytes.
+    fn foreign_digest() -> String {
+        Digest::of(b"not a blob of the build").hex().to_owned()
+    }
+
+    /// A file named like a blob that another process adds to the earlier layout between the
+    /// first check and the move aside stops the build at the second check. The earlier layout
+    /// is back in place, and the file keeps its bytes.
+    #[test]
+    fn a_digest_named_file_added_before_the_second_check_stops_the_build_and_stays() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugin = handle(tmp.path());
+        let layout = tmp.path().join(LAYOUT_DIR);
+        let _ = built()
+            .write_layout(&plugin, "0.1.0", "oci://r.example/acme/x")
+            .unwrap();
+        let planted = layout
+            .join(BLOBS_DIR)
+            .join(SHA256_DIR)
+            .join(foreign_digest());
+        let file = planted.clone();
+        at(Seam::Staged, move || fs::write(&file, "planted").unwrap());
+        let err = built()
+            .write_layout(&plugin, "0.2.0", "oci://r.example/acme/x")
+            .unwrap_err();
+        let AuthorError::Occupied { entry } = &err else {
+            panic!("{err:?}");
+        };
+        assert_eq!(
+            *entry,
+            format!("{LAYOUT_DIR}/{BLOBS_DIR}/{SHA256_DIR}/{}", foreign_digest())
+        );
+        assert_eq!(fs::read_to_string(&planted).unwrap(), "planted");
+        let index = fs::read_to_string(layout.join(INDEX_FILE)).unwrap();
+        assert!(index.contains("\"0.1.0\""), "{index}");
+    }
+
+    /// A file that another process adds to the moved-aside layout after the second check is
+    /// left in place with its bytes. The new layout takes its place, and the result names the
+    /// directory that still holds the earlier one.
+    #[test]
+    fn a_file_added_after_the_second_check_stays_and_its_directory_is_named() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugin = handle(tmp.path());
+        let target = tmp.path().join(TARGET_DIR);
+        let _ = built()
+            .write_layout(&plugin, "0.1.0", "oci://r.example/acme/x")
+            .unwrap();
+        let planted = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let (t, seen) = (target.clone(), std::rc::Rc::clone(&planted));
+        at(Seam::Rechecked, move || {
+            let file = only_entry(&t, ASIDE_PREFIX).join("notes.txt");
+            fs::write(&file, "planted").unwrap();
+            *seen.borrow_mut() = Some(file);
+        });
+        let wrote = built()
+            .write_layout(&plugin, "0.2.0", "oci://r.example/acme/x")
+            .unwrap();
+        let file = planted.borrow().clone().unwrap();
+        let aside = file
+            .parent()
+            .unwrap()
+            .file_name()
+            .unwrap()
+            .to_string_lossy();
+        assert_eq!(wrote.leftover, Some(format!("{TARGET_DIR}/{aside}")));
+        assert_eq!(fs::read_to_string(&file).unwrap(), "planted");
+        let index = fs::read_to_string(target.join(LAYOUT_NAME).join(INDEX_FILE)).unwrap();
+        assert!(index.contains("\"0.2.0\""), "{index}");
+    }
+
+    /// A file that another process puts in the staging directory before the build writes the
+    /// same name stops the build, and keeps its bytes.
+    #[test]
+    fn a_file_planted_in_the_staging_directory_stops_the_build_and_keeps_its_bytes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("target");
+        fs::create_dir(&target).unwrap();
+        let planted = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let (t, seen) = (target.clone(), std::rc::Rc::clone(&planted));
+        at(Seam::Staged, move || {
+            let file = only_entry(&t, STAGING_PREFIX).join(MARKER_FILE);
+            fs::write(&file, "planted").unwrap();
+            *seen.borrow_mut() = Some(file);
+        });
+        let err = built()
+            .write_layout(&handle(tmp.path()), "0.1.0", "oci://r.example/acme/x")
+            .unwrap_err();
+        let file = planted.borrow().clone().unwrap();
+        let AuthorError::Occupied { entry } = &err else {
+            panic!("{err:?}");
+        };
+        assert!(
+            entry.starts_with(&format!("{TARGET_DIR}/{STAGING_PREFIX}"))
+                && entry.ends_with(&format!("/{MARKER_FILE}")),
+            "{entry}"
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), "planted");
+        assert!(!target.join(LAYOUT_NAME).exists());
+    }
+
+    /// A hard link that another process puts in the staging directory, to a file outside the
+    /// plugin, stops the build, and the file outside keeps its bytes.
+    #[cfg(unix)]
+    #[test]
+    fn a_hard_link_planted_in_the_staging_directory_gets_no_write_through_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugin = tmp.path().join("plugin");
+        let target = plugin.join("target");
+        let outside = tmp.path().join("outside.txt");
+        fs::create_dir_all(&target).unwrap();
+        fs::write(&outside, "outside").unwrap();
+        let (t, o) = (target.clone(), outside.clone());
+        at(Seam::Staged, move || {
+            fs::hard_link(&o, only_entry(&t, STAGING_PREFIX).join(STATEMENT_FILE)).unwrap();
+        });
+        let err = built()
+            .write_layout(&handle(&plugin), "0.1.0", "oci://r.example/acme/x")
+            .unwrap_err();
+        assert!(matches!(err, AuthorError::Occupied { .. }), "{err:?}");
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "outside");
+        assert!(!target.join(LAYOUT_NAME).exists());
+    }
+
+    fn subject() -> Subject<'static> {
+        Subject {
+            id: "acme",
+            version: "0.1.0",
+            namespace: "acme",
+            artifact_type: crate::sync::ARTIFACT_TYPE_DATA,
+            key_id: "0123456789ABCDEF",
+            not_before: "2023-11-14T22:13:20Z",
+        }
+    }
+
+    /// A `target` that is swapped for a link to another directory after the checks still gets
+    /// the layout, and the other directory gets nothing.
+    #[cfg(unix)]
+    #[test]
+    fn a_target_swapped_for_a_link_after_the_checks_gets_no_write_outside_the_plugin() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugin = tmp.path().join("plugin");
+        let outside = tmp.path().join("outside");
+        fs::create_dir_all(plugin.join("target")).unwrap();
+        fs::create_dir(&outside).unwrap();
+        let (p, o) = (plugin.clone(), outside.clone());
+        at(Seam::TargetOpened, move || {
+            fs::rename(p.join("target"), p.join("moved")).unwrap();
+            std::os::unix::fs::symlink(&o, p.join("target")).unwrap();
+        });
+        let _ = built().write_layout(&handle(&plugin), "0.1.0", "oci://r.example/acme/x");
+        assert_eq!(
+            fs::read_dir(&outside).unwrap().count(),
+            0,
+            "a write outside"
+        );
+        assert!(plugin.join("moved/plugin/index.json").is_file());
+    }
 
     fn files(entries: &[(&str, &str)]) -> BTreeMap<String, Vec<u8>> {
         entries
             .iter()
             .map(|(p, d)| ((*p).to_owned(), d.as_bytes().to_vec()))
             .collect()
+    }
+
+    /// Two names that a case-insensitive file system holds as one file would collide when sync
+    /// extracts the layer, so the check refuses them, and the message names both.
+    #[test]
+    fn a_layer_with_two_names_that_collide_is_refused() {
+        let layer = pack_layer(&files(&[("rules/A.json", "{}"), ("rules/a.json", "{}")])).unwrap();
+        let err = check_layer(&layer).unwrap_err();
+        assert!(matches!(err, AuthorError::Layer(_)), "{err:?}");
+        let text = err.to_string();
+        assert!(
+            text.contains("rules/A.json") && text.contains("rules/a.json"),
+            "{text}"
+        );
     }
 
     #[test]

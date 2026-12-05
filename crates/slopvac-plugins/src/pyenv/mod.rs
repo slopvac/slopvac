@@ -12,7 +12,9 @@
 //! # Wiring
 //!
 //! The pack manifest selects an environment with `runtime = "python"` and a
-//! `python` request in its `[plugin]` table ([`PythonRuntime::read`]).
+//! `python` request in its `[plugin]` table. The pack loader reads it: it sets
+//! [`crate::trust::VerifiedPlugin::runtime`] and implements [`ManifestReader`]
+//! for sync and status, and [`PythonRuntime::from_parts`] builds the runtime.
 //! [`crate::sync::Syncer::with_python`] builds the environment after it
 //! extracts the pack (offline when the sync is offline),
 //! [`crate::sync::status_with_python`] runs [`ManagedEnv::verify_full`] for
@@ -71,7 +73,7 @@ mod lock;
 mod runtime;
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read as _, Write as _};
+use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -80,12 +82,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use slopvac_sanitize::{line as esc, terminal};
 
+use lock::MAX_LOCK_BYTES;
 pub use lock::{LockedPackage, LockedWheel, PyLock};
 pub use runtime::{
-    MANIFEST_FILE, PythonRuntime, RuntimeError, RuntimeResult, TomlCause, pep440_specifier,
+    MANIFEST_FILE, ManifestReader, PythonRuntime, RuntimeError, RuntimeResult, pep440_specifier,
 };
 
-use crate::extract::{Evicted, ExtractError, TreeHash, evict, verify_tree};
+use crate::error::scrub_io;
+use crate::extract::{Evicted, ExtractError, FileDigests, TreeHash, evict, verify_tree_recording};
 use crate::messages::pyenv::{self as messages, PyenvPhrase, PyenvText};
 use crate::oci::Digest;
 use crate::sign::canonical_json;
@@ -245,7 +249,7 @@ impl PyEnvError {
             Self::Refused(m) => PyenvText::EnvRefused { detail: m.clone() }.to_string(),
             Self::UnsupportedPlatform => PyenvPhrase::UnsupportedPlatform.as_static().into(),
             Self::Record { path, why } => PyenvText::RecordDamaged {
-                path: path.to_string_lossy().into_owned(),
+                path: slopvac_fs::display_external(path),
                 why: why.clone(),
             }
             .to_string(),
@@ -307,14 +311,18 @@ impl From<ExtractError> for PyEnvError {
 impl PyEnvError {
     fn io(what: impl Into<String>) -> impl FnOnce(io::Error) -> Self {
         let what = what.into();
-        move |source| Self::Io { what, source }
+        move |source| Self::Io {
+            what,
+            source: scrub_io(&source),
+        }
     }
 }
 
-/// `NotAbsolute` for an installer path.
+/// `NotAbsolute` for an installer path. A relative path that climbs out of the working
+/// directory shows as `<external>/<file name>` (policies section 1.7).
 fn not_absolute(path: &Path) -> String {
     PyenvText::NotAbsolute {
-        path: path.display().to_string(),
+        path: slopvac_fs::display_under_root(path, Path::new(".")),
     }
     .to_string()
 }
@@ -466,12 +474,62 @@ struct EnvRecord {
 /// The project root as interpreter diagnostics see it.
 #[derive(Debug, Clone)]
 enum ProjectRoot {
-    /// The root with its links resolved.
-    Resolved(PathBuf),
+    /// The root with its links resolved, and the device and inode of the directory that path
+    /// named when the store opened.
+    Resolved {
+        /// The resolved root.
+        path: PathBuf,
+        /// The device and inode of the directory.
+        id: (u64, u64),
+    },
     /// The root did not resolve. The store keeps no OS error, because its text can name a path
     /// outside the project (policies section 1.7), so an interpreter path shows only as
     /// `<external>/<file name>`.
     Unresolved,
+}
+
+impl ProjectRoot {
+    /// Resolve `project` once, and keep the identity of the directory it names.
+    fn of(project: &Path) -> Self {
+        let Ok(path) = fs::canonicalize(project) else {
+            return Self::Unresolved;
+        };
+        match dir_id(&path) {
+            Some(id) => Self::Resolved { path, id },
+            None => Self::Unresolved,
+        }
+    }
+
+    /// A canonical path as the project shows it: relative to the resolved root while that path
+    /// still names the directory the store resolved, and as `<external>/<file name>` otherwise.
+    /// A project that moved and left its old name to another directory would otherwise show
+    /// that directory's components (policies section 1.7).
+    fn show(&self, canonical: &Path) -> String {
+        match self {
+            Self::Resolved { path, id } if dir_id(path) == Some(*id) => {
+                slopvac_fs::display_under_root(canonical, path)
+            }
+            // The `.` root accepts only relative paths, and a canonical path is absolute, so
+            // this renders `<external>/<file name>`.
+            _ => slopvac_fs::display_under_root(canonical, Path::new(".")),
+        }
+    }
+}
+
+/// The device and inode of the directory at `path`.
+#[cfg(unix)]
+fn dir_id(path: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    fs::metadata(path)
+        .ok()
+        .filter(fs::Metadata::is_dir)
+        .map(|m| (m.dev(), m.ino()))
+}
+
+/// No identity off Unix, so every path shows as `<external>/<file name>` there.
+#[cfg(not(unix))]
+fn dir_id(_: &Path) -> Option<(u64, u64)> {
+    None
 }
 
 /// A built environment and its record.
@@ -590,12 +648,7 @@ impl ManagedEnv {
     /// A canonical path as the project shows it. The recorded interpreter paths are canonical,
     /// so this compares them with the canonical project root that the store resolved once.
     fn shown(&self, canonical: &Path) -> String {
-        match &self.canonical_project {
-            ProjectRoot::Resolved(root) => slopvac_fs::display_under_root(canonical, root),
-            // The `.` root accepts only relative paths, and a canonical path is absolute, so
-            // this renders `<external>/<file name>`.
-            ProjectRoot::Unresolved => slopvac_fs::display_under_root(canonical, Path::new(".")),
-        }
+        self.canonical_project.show(canonical)
     }
 
     fn check_interpreter(&self, full: bool) -> Result<(), PyEnvError> {
@@ -653,6 +706,20 @@ pub struct EnvStore {
     canonical_project: ProjectRoot,
     fail_record_writes: bool,
     limits: Limits,
+    #[cfg(feature = "test-support")]
+    after_verify: Option<AfterVerify>,
+}
+
+/// A test hook that runs right after a build verified the plugin tree.
+#[cfg(feature = "test-support")]
+#[derive(Clone)]
+struct AfterVerify(std::sync::Arc<dyn Fn(&Path) + Send + Sync>);
+
+#[cfg(feature = "test-support")]
+impl std::fmt::Debug for AfterVerify {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AfterVerify")
+    }
 }
 
 /// The walk bounds and the per-run deadline of a build.
@@ -671,10 +738,7 @@ impl EnvStore {
     #[must_use]
     pub fn open(root: impl Into<PathBuf>, project: impl Into<PathBuf>) -> Self {
         let project = project.into();
-        let canonical_project = match fs::canonicalize(&project) {
-            Ok(resolved) => ProjectRoot::Resolved(resolved),
-            Err(_) => ProjectRoot::Unresolved,
-        };
+        let canonical_project = ProjectRoot::of(&project);
         Self {
             root: root.into(),
             canonical_project,
@@ -684,7 +748,19 @@ impl EnvStore {
                 walk: WalkBounds::default(),
                 step: STEP_DEADLINE,
             },
+            #[cfg(feature = "test-support")]
+            after_verify: None,
         }
+    }
+
+    /// Test seam: call `hook` with the plugin root right after a build has verified the tree,
+    /// the one moment at which a second read of the tree would see other bytes.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_after_verify(mut self, hook: std::sync::Arc<dyn Fn(&Path) + Send + Sync>) -> Self {
+        self.after_verify = Some(AfterVerify(hook));
+        self
     }
 
     /// Test seam: make every record write fail, as a full disk would.
@@ -775,6 +851,37 @@ impl EnvStore {
         self.build(installer, plugin_root, tree)
     }
 
+    /// Verify the plugin tree at `plugin_root` against `tree`, and parse its lock from the bytes
+    /// that the verifying pass hashed. The build then installs only private copies of the
+    /// wheels, each checked against this lock, so nothing the build uses is read from the tree
+    /// again (slopvac-8l4.9.111).
+    fn verified_lock(
+        &self,
+        plugin_root: &Path,
+        tree: &TreeHash,
+    ) -> Result<(PyLock, FileDigests), PyEnvError> {
+        let (kept, digests) =
+            verify_tree_recording(plugin_root, tree, Some((LOCK_FILE, MAX_LOCK_BYTES))).map_err(
+                |e| match e {
+                    ExtractError::CaptureLimit { .. } => {
+                        PyEnvError::Lock(PyenvPhrase::LockTooLarge.as_static().into())
+                    }
+                    e => e.into(),
+                },
+            )?;
+        #[cfg(feature = "test-support")]
+        if let Some(AfterVerify(hook)) = &self.after_verify {
+            hook(plugin_root);
+        }
+        let bytes = kept.ok_or_else(|| {
+            PyEnvError::io(messages::reading(
+                &plugin_root.join(LOCK_FILE),
+                &self.project,
+            ))(io::Error::from(io::ErrorKind::NotFound))
+        })?;
+        PyLock::from_bytes(bytes).map(|lock| (lock, digests))
+    }
+
     /// Build the environment for the verified plugin tree at `plugin_root`,
     /// replacing any earlier one for the same tree and interpreter request.
     ///
@@ -791,9 +898,8 @@ impl EnvStore {
     ) -> Result<ManagedEnv, PyEnvError> {
         supported_platform()?;
         installer.check()?;
-        verify_tree(plugin_root, tree)?;
         let project = self.project.as_path();
-        let lock = PyLock::read(&plugin_root.join(LOCK_FILE), project)?;
+        let (lock, digests) = self.verified_lock(plugin_root, tree)?;
         lock.verify_wheels(plugin_root)?;
 
         create_private_dir(&self.root, project)?;
@@ -818,11 +924,14 @@ impl EnvStore {
             true,
         );
         let env = staging.0.join("env");
+        let wheels = staging.0.join("wheels");
+        lock.stage_wheels(plugin_root, &wheels, &digests)?;
+        lock.verify_wheels(&wheels)?;
 
         let final_root = self.root.join(&key);
         let (python, pin) = install(
             installer,
-            plugin_root,
+            &wheels,
             &lock,
             &BuildDirs {
                 scratch: &staging.0,
@@ -943,10 +1052,11 @@ struct BuildDirs<'a> {
 /// Create the environment at `env` and install the lock into it: the uv runs
 /// and the bytecode compilation of [`EnvStore::build`]. Bytecode is hash-checked
 /// and names the files at `final_root`, so a rebuild of the same content
-/// writes the same bytes. Returns the environment's interpreter.
+/// writes the same bytes. The installer finds the wheels only under `wheels`, the private copies
+/// of [`PyLock::stage_wheels`]. Returns the environment's interpreter.
 fn install(
     installer: &Installer,
-    plugin_root: &Path,
+    wheels: &Path,
     lock: &PyLock,
     dirs: &BuildDirs<'_>,
     limits: Limits,
@@ -997,7 +1107,7 @@ fn install(
             .args(["--link-mode", "copy", "--quiet"])
             .arg("--python")
             .arg(&python);
-        for dir in lock.wheel_dirs(plugin_root) {
+        for dir in lock.wheel_dirs(wheels) {
             pip.arg("--find-links").arg(dir);
         }
         pip.arg("-r").arg(&req);
@@ -1047,7 +1157,7 @@ impl Pin {
     fn verify(&self, env: &Path, project: &Path) -> Result<(), PyEnvError> {
         let now = Self::take(env, project)?;
         let changed = |path: &Path, why: &str| PyEnvError::Changed {
-            path: path.display().to_string(),
+            path: slopvac_fs::display_under_root(path, project),
             why: PyenvText::DuringBuild {
                 why: why.to_owned(),
             }
@@ -1236,12 +1346,12 @@ fn write_record(dir: &Path, path: &Path, r: &EnvRecord) -> Result<(), PyEnvError
         .prefix(".record-")
         .tempfile_in(dir)
         .map_err(PyEnvError::io(PyenvPhrase::CreatingRecordFile.as_static()))?;
-    tmp.write_all(&bytes)
+    crate::error::write_temp(&mut tmp, &bytes)
         .and_then(|()| tmp.as_file().sync_all())
         .map_err(PyEnvError::io(PyenvPhrase::WritingRecord.as_static()))?;
     tmp.persist(path).map_err(|e| PyEnvError::Io {
         what: PyenvPhrase::ReplacingRecord.as_static().into(),
-        source: e.error,
+        source: scrub_io(&e.error),
     })?;
     Ok(())
 }
@@ -1300,5 +1410,24 @@ mod tests {
             (t.walk.nodes, t.walk.depth, t.walk.bytes, t.step),
             (5, 3, 7, Duration::from_millis(9))
         );
+    }
+
+    /// A project that moved, leaving its old name to another directory, no longer shows paths
+    /// under that name as project-relative: the store checks that the cached name still names
+    /// the directory it resolved (threat model R6, policies section 1.7).
+    #[cfg(unix)]
+    #[test]
+    fn a_moved_project_root_shows_paths_under_its_old_name_as_external() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = fs::canonicalize(tmp.path()).unwrap();
+        let project = base.join("project");
+        fs::create_dir(&project).unwrap();
+        let root = ProjectRoot::of(&project);
+        let inside = project.join("LEAKDIR").join("python");
+        assert_eq!(root.show(&inside), "LEAKDIR/python");
+        fs::rename(&project, base.join("moved")).unwrap();
+        fs::create_dir(&project).unwrap();
+        assert_eq!(root.show(&inside), "<external>/python");
+        assert_eq!(ProjectRoot::of(&project).show(&inside), "LEAKDIR/python");
     }
 }

@@ -19,7 +19,7 @@ went, and the rules a consumer relies on. Field descriptions live in the schema.
 - An unknown diagram type in a recognized fence, such as `gitGraph` or `@startmindmap`, is
   unsupported. A broken diagram of a type slopvac reads, such as an unclosed `@startuml`
   block or Mermaid front matter that never closes, is `extract-malformed`.
-- A diagram that no diagram rule reads, such as a `mermaid` fence in a run with no diagram rule on, is an `unchecked` entry with the code `diagram-unchecked` at level `warning`. The run is incomplete and exits 2. A fence with the info string `drawio` is a code block, not a diagram.
+- A diagram that no diagram rule reads, such as a `mermaid` fence in a run with no diagram rule on, is an `unchecked` entry with the code `diagram-unchecked` at level `warning`. The run is incomplete and exits 2. A fence with the info string `drawio` is a code block, not a diagram. The diagram rules are experimental and ship off, so by default a diagram fence is `diagram-unchecked` as this item says. Only a `categories` or `rules` entry turns one on. A genre or style level does not turn on a rule that ships off. A fence that an active diagram rule reads adds no `diagram-unchecked`.
 - Content that slopvac skips counts toward no score and no gate. The report shows that it
   was skipped, through the `extract-unsupported` notice.
 - Three cases exit 2 although the input may be valid. A whole input that the user names in a
@@ -49,11 +49,29 @@ went, and the rules a consumer relies on. Field descriptions live in the schema.
   Their byte ranges address the original text and never overlap.
 - `gate` is the verdict for one document under its profile. Exit codes still come from
   the run: 0 passes, 1 means that a gate failed, 2 means that the run was incomplete.
+- The document `score` and the `max_total_per_100_words`, `max_errors` and
+  `max_warnings` gates count the findings of the categories that have a positive weight.
+  The findings of a category with weight 0 stay in the report and count toward none of
+  them. When no category has a positive weight, every finding counts, as in 2.x, so the
+  gates fail closed.
 - `summary.passed` is the verdict for the run. It is true only when the run is complete
   and every document passed its gate, so it is true exactly when `lint` exits 0. An
   incomplete run, which exits 2, reports `false`, also when it linted no document.
   With `--out`, the saved file records the verdict of the lint run. If slopvac then fails
   to print the line that names the file, the run exits 2, and the file keeps its verdict.
+- With `--fix`, slopvac writes the safe fixes to each file first and then lints the file
+  as it is after the write. The report describes the fixed file, and the findings that
+  remain decide exit 0 or 1. A file that the fix refuses to write, such as a file outside
+  the project root, stays unchanged and does not appear in `documents`. The report
+  carries a `warning` notice with the refusal code, such as `fix-outside-root`, and the
+  file's path, and the run exits 2.
+- `--out` with `--fix` takes the report. Slopvac still writes the fixes to the files in
+  place.
+- `--out` must name a file apart from every lint input. Slopvac does not refuse a
+  collision yet: when `--out` names an input, the report overwrites that file once the
+  lint run ends, after the fix pass with `--fix`, so the input's text is lost.
+- `--fix` with `--stdin` is a usage error (`usage`). The run exits 2, writes nothing to
+  stdout, and changes no file.
 
 ## New in v3
 
@@ -62,7 +80,7 @@ These keys have no 2.x counterpart.
 - Root: `notices`, replacing `notes`.
 - Document: `genre` with its `reasons`, `contexts_seen`, `config_sources`
   ([`ConfigSource`](../../schemas/v3/common.schema.json#/$defs/ConfigSource)) and `gate`.
-- Finding: `pack`, `span`, `end_line`, `contexts`, `fix` and `provenance`
+- Finding: `plugin`, `span`, `end_line`, `contexts`, `fix` and `provenance`
   ([`RuleProvenance`](../../schemas/v3/common.schema.json#/$defs/RuleProvenance)) and
   the optional `origin` (see [Finding origin](#finding-origin)).
 
@@ -159,6 +177,28 @@ The budget keys appear wherever the code appears: on a notice, on an `unchecked`
 
 A notice whose code this section does not list may still carry `data`. A consumer reads only the keys it knows and ignores the rest.
 
+## Root notices in other formats
+
+Each format maps a root notice to its lowest severity, or to an informational form, with its code and its level. A `warning` notice takes the next level up. What a notice does to the outcome of a run:
+
+- The CLI exit code does not change.
+- The JUnit test case for a notice always passes, so a notice adds no failure.
+- In SARIF, a `warning` notice sets `invocations[0].executionSuccessful` to `false`. An `info` notice leaves it unchanged.
+
+A notice that names a file appears in every format below. A notice that names no file, such as `directory-entries-skipped`, appears only in json, sarif, junit, markdown, html and text. Rdjsonl, codeclimate and checkstyle leave it out, because each of those formats places an entry in a file. The reviewdog fork path (docs/ci/github-action.md) reads only the rdjsonl report, so it carries findings and the notices that name a file.
+
+| Format | Where the notice goes | Level `info` / `warning` |
+| --- | --- | --- |
+| json | The root `notices` array. | `info` / `warning` |
+| sarif | A `toolExecutionNotifications` entry. `descriptor.id` is the code. The entry has no location, so the path shows only where the message text names it. | `note` / `warning` |
+| rdjsonl | One diagnostic after the findings, for a notice that names a file. `code.value` is the code, and `location` is line 1, column 1 of the path. | `INFO` / `WARNING` |
+| codeclimate | One issue after the findings, for a notice that names a file. `check_name` is the code, and the location is line 1 of the path. | `info` / `minor` |
+| junit | A test case in a `slopvac` suite after the documents. The class name is the path, or `.` when the notice names no file. The case name is the code and the ordinal of the notice among the notices with that code and class name, from 1, such as `extract-unsupported 2`. `system-out` holds the level, the code and the message. | in `system-out` |
+| checkstyle | An `<error>` in a `<file>` named for the path, after the documents, with no line, for a notice that names a file. `source` is the code. | `info` / `warning` |
+| markdown, html | A line in the notices list, with the level, the code and the message. | in the line |
+
+The text format prints each notice as `notice[<code>]: <message>`. The `github` format prints one annotation for each `extract-unsupported` notice that names a file, after the findings: `::notice` for every level, with `file` set to the path, `line=1` and `title` set to the code. It prints no other notice.
+
 ## Finding origin
 
 A container document, such as a Word file or a draw.io diagram, is linted as a list of
@@ -241,7 +281,8 @@ result for a finding with an origin gets:
   only for an XML element.
 - `locations[0].properties["slopvac/local"]` holding the local start and end as a pair
   of `LineCol` values under `start` and `end`, plus `"unit": "code-point"` and
-  `"base": 1`. Lines and columns are 1-based, and the column counts Unicode code points
+  `"base": 1`. SARIF omits `end` when the finding has no extent, as in
+  [positions](positions.md#binary-hosts). Lines and columns are 1-based, and the column counts Unicode code points
   from the segment line start, as in [positions](positions.md#binary-hosts). They are not
   UTF-16 code units, whatever `columnKind` a SARIF region would use.
 - `message.text` repeating the text form `path!locator:line:col`. The renderer encodes
@@ -253,11 +294,14 @@ show no line annotation for these alerts, because the location has no region.
 
 ### Fingerprints
 
-A fingerprint for a finding with an origin hashes the rule id, `locator`, the start and
-end of `range`, and the normalized `matched_text`. It leaves out `span` and every position in
+A fingerprint for a finding with an origin hashes the document path, the rule id,
+`locator`, the start and end of `range`, and the normalized `matched_text`. Normalizing
+replaces each run of Unicode whitespace with one space and removes the space at either
+end. The fingerprint leaves out `span` and every position in
 the container. Moving a segment inside the container, or recompressing it, keeps the
 fingerprint, and editing the segment text before the match changes `range` and the
-fingerprint, as it does for plain text. The renderers and fingerprints are slopvac-8l4.20.12.
+fingerprint, as it does for plain text. A finding without an origin keeps its own inputs:
+the document path, the rule id, the start line and column, and the message.
 
 `contexts` names the text context a match sits in. Comment text in a source file carries
 the tag `code-comment`, singular like `prose` and `code-span`. The input mode

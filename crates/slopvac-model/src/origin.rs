@@ -127,7 +127,9 @@ pub struct SegmentRange {
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "SegmentRange", extend("additionalProperties" = false))]
 struct SegmentRangeRepr {
+    #[serde(deserialize_with = "crate::whole::whole")]
     start: usize,
+    #[serde(deserialize_with = "crate::whole::whole")]
     end: usize,
 }
 

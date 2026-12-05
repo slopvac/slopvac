@@ -676,6 +676,10 @@ pub(crate) enum SignPhrase {
     #[code("plugins-sign-phrase-reencoding")]
     #[text("re-encoding differs")]
     Reencoding,
+    /// The fields of a canonical statement do not form the expected document.
+    #[code("plugins-sign-phrase-fields")]
+    #[text("a field is missing, unknown, or of the wrong type or value")]
+    Fields,
     /// The key is too short.
     #[code("plugins-sign-phrase-short-key")]
     #[text("short key")]
@@ -2113,6 +2117,10 @@ mod tests {
             ),
             (SignPhrase::BadSignature, "the signature does not verify"),
             (SignPhrase::Reencoding, "re-encoding differs"),
+            (
+                SignPhrase::Fields,
+                "a field is missing, unknown, or of the wrong type or value",
+            ),
             (SignPhrase::ShortKey, "short key"),
             (SignPhrase::NoKeyLine, "no key line"),
             (

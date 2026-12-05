@@ -10,6 +10,14 @@ use thiserror::Error;
 use crate::ids::{IdError, is_kebab, is_slug};
 use crate::schema;
 
+/// Whether `s` is a slug, or two slugs joined by one `:`, as [`schema::GENRE_REF`] states.
+fn is_genre_ref(s: &str) -> bool {
+    match s.split_once(':') {
+        Some((plugin, genre)) => is_slug(plugin) && is_slug(genre),
+        None => is_slug(s),
+    }
+}
+
 /// A number or text that breaks its constraint.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[error("{}", crate::messages::invalid_value(.kind, .value))]
@@ -261,6 +269,11 @@ id_newtype!(
 id_newtype!(
     /// Genre identifier: a lower-case letter, then lower-case letters, digits and hyphens.
     GenreId, "Genre", false, crate::messages::ModelPhrase::GenreDescription.as_static(), crate::messages::ModelPhrase::GenreId.as_static(), is_slug, schema::SLUG
+);
+id_newtype!(
+    /// The genre a document takes, as a report names it: the bare id of a core genre, such as
+    /// `reference`, or `<plugin>:<genre>` for a genre that a plugin supplies.
+    GenreRef, "GenreRef", true, "", crate::messages::ModelPhrase::GenreRef.as_static(), is_genre_ref, schema::GENRE_REF
 );
 id_newtype!(
     /// Stable kebab-case name, such as a notice code or genre signal.

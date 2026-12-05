@@ -70,7 +70,7 @@ pub(super) fn publish(
     let dirs = crate::run::plugin_dirs(env, cwd.to_path_buf())?;
     let (policy, revocations, _) = crate::run::trust_inputs(env, &dirs.state_dir, cwd)?;
     let verified = layout
-        .verify(&minisig, &policy, &revocations)
+        .verify(layout.reference(), &minisig, &policy, &revocations)
         .map_err(|e| CliError::new(e.code(), e.to_string()))?;
     if crate::offline::project(offline, env, None) {
         let message = UpdateMessage::OfflineNetworkNeeded {
@@ -108,7 +108,8 @@ pub(super) fn publish(
                 digest,
             },
         )?,
-        Ok(Pushed::Published) => say(
+        // `Pushed` is non-exhaustive: an outcome other than `Unchanged` stored the artifact.
+        Ok(_) => say(
             out,
             &AuthorText::Published {
                 destination,

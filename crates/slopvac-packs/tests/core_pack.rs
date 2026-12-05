@@ -52,7 +52,7 @@ fn owned_rule_sets_keep_load_order_and_the_rules_of_each_plugin() {
         .map(|s| (s.pack().to_string(), s.rules().count()))
         .collect();
 
-    let owned = Packs::core().unwrap().into_rule_sets();
+    let owned = Packs::core().unwrap().shared_rule_sets();
 
     let got: Vec<(String, usize)> = owned
         .iter()

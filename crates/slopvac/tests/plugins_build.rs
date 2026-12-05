@@ -14,6 +14,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+#[path = "../../slopvac-plugins/tests/wheel_fixture/mod.rs"]
+mod wheel_fixture;
+
 const TO: &str = "oci://ghcr.io/acme/slopvac-acme";
 const KEY_ID: &str = "0123456789abcdef";
 /// 2023-11-14T22:13:20Z.
@@ -143,6 +146,13 @@ fn json(path: &Path) -> Value {
     serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
 }
 
+/// Replace `from` with `to` in the file at `path`, which must hold `from`.
+fn edit(path: &Path, from: &str, to: &str) {
+    let text = fs::read_to_string(path).unwrap();
+    assert!(text.contains(from), "{from:?} not in\n{text}");
+    fs::write(path, text.replacen(from, to, 1)).unwrap();
+}
+
 fn sha256(bytes: &[u8]) -> String {
     slopvac_plugins::oci::Digest::of(bytes).to_string()
 }
@@ -150,6 +160,174 @@ fn sha256(bytes: &[u8]) -> String {
 fn blob(layout: &Path, digest: &str) -> Vec<u8> {
     let hex = digest.strip_prefix("sha256:").unwrap();
     fs::read(layout.join("blobs/sha256").join(hex)).unwrap()
+}
+
+/// The files of the pack layer that the build wrote into `plugin`, by path.
+fn layer_files(plugin: &Path) -> BTreeMap<String, Vec<u8>> {
+    let layout = plugin.join("target/plugin");
+    let index = json(&layout.join("index.json"));
+    let manifest: Value = serde_json::from_slice(&blob(
+        &layout,
+        index["manifests"][0]["digest"].as_str().unwrap(),
+    ))
+    .unwrap();
+    let layer = blob(&layout, manifest["layers"][0]["digest"].as_str().unwrap());
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(layer.as_slice()));
+    let mut seen = BTreeMap::new();
+    for entry in archive.entries().unwrap() {
+        let mut entry = entry.unwrap();
+        let path = entry.path().unwrap().to_string_lossy().into_owned();
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut entry, &mut bytes).unwrap();
+        seen.insert(path, bytes);
+    }
+    seen
+}
+
+/// Make the plugin a code plugin whose `[plugin]` table holds `table`.
+fn make_code(plugin: &Path, table: &str) {
+    let manifest = plugin.join("slopvac-plugin.toml");
+    edit(&manifest, "kind = \"data\"", "kind = \"code\"");
+    let text = fs::read_to_string(&manifest).unwrap();
+    fs::write(&manifest, format!("{text}\n[plugin]\nnetwork = false\nhooks = []\nfeatures = {{ required = [], optional = [] }}\n{table}")).unwrap();
+}
+
+#[test]
+fn build_packs_a_command_at_the_plugin_root() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    make_code(&plugin, "command = \"run\"\n");
+    fs::write(plugin.join("run"), "#!/bin/sh\n").unwrap();
+    sandbox.build("acme").code(0);
+    assert_eq!(
+        layer_files(&plugin).get("run").map(Vec::as_slice),
+        Some(&b"#!/bin/sh\n"[..])
+    );
+}
+
+/// The loader runs every command from the plugin's tree, a name without a slash included, so
+/// the build must pack it or refuse.
+#[test]
+fn build_refuses_a_command_that_it_would_leave_out() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    make_code(&plugin, "command = \".run\"\n");
+    fs::write(plugin.join(".run"), "#!/bin/sh\n").unwrap();
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts("error[plugin-input-excluded]: ")
+        .stderr_has(".run");
+    assert!(!plugin.join("target/plugin").exists());
+}
+
+#[test]
+fn build_refuses_a_command_that_the_plugin_does_not_hold() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    make_code(&plugin, "command = \"run\"\n");
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts("error[plugin-input-missing]: ")
+        .stderr_has("run");
+    assert!(!plugin.join("target/plugin").exists());
+}
+
+const PYTHON_TABLE: &str = "runtime = \"python\"\npython = \"3.12\"\ncommand = \"plugin.py\"\n";
+const WHEEL: &str = "wheels/demo-1.0-py3-none-any.whl";
+
+/// A `pylock.toml` that locks the one wheel [`WHEEL`] with the sha256 `sha`.
+fn pylock(sha: &str) -> String {
+    format!(
+        "lock-version = \"1.0\"\n\n[[packages]]\nname = \"demo\"\nversion = \"1.0\"\n\n[[packages.wheels]]\npath = \"{WHEEL}\"\nhashes = {{ sha256 = \"{sha}\" }}\n"
+    )
+}
+
+/// Sync builds the environment of a Python plugin from the `pylock.toml` and the wheels in
+/// its tree, so the artifact must hold them.
+#[test]
+fn build_refuses_a_python_plugin_without_its_lock() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    make_code(&plugin, PYTHON_TABLE);
+    fs::write(plugin.join("plugin.py"), "print()\n").unwrap();
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts("error[plugin-input-missing]: ")
+        .stderr_has("pylock.toml");
+    assert!(!plugin.join("target/plugin").exists());
+}
+
+#[test]
+fn build_refuses_a_python_plugin_without_a_locked_wheel() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    make_code(&plugin, PYTHON_TABLE);
+    fs::write(plugin.join("plugin.py"), "print()\n").unwrap();
+    fs::write(plugin.join("pylock.toml"), pylock(&"0".repeat(64))).unwrap();
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts("error[plugin-input-missing]: ")
+        .stderr_has(WHEEL);
+    assert!(!plugin.join("target/plugin").exists());
+}
+
+#[test]
+fn build_packs_a_python_plugin_with_its_lock_and_wheels() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    make_code(&plugin, PYTHON_TABLE);
+    fs::write(plugin.join("plugin.py"), "print()\n").unwrap();
+    fs::create_dir_all(plugin.join("wheels")).unwrap();
+    let wheel = wheel_fixture::zip_with(
+        &[
+            ("demo/__init__.py", b"VALUE = 1\n".as_slice()),
+            (
+                "demo-1.0.dist-info/METADATA",
+                b"Name: demo\nVersion: 1.0\n".as_slice(),
+            ),
+        ],
+        None,
+    );
+    fs::write(plugin.join(WHEEL), &wheel).unwrap();
+    let sha = sha256(&wheel);
+    let lock = pylock(sha.strip_prefix("sha256:").unwrap());
+    fs::write(plugin.join("pylock.toml"), &lock).unwrap();
+    sandbox.build("acme").code(0);
+    let files = layer_files(&plugin);
+    assert!(files.contains_key(WHEEL), "{:?}", files.keys());
+    assert!(files.contains_key("pylock.toml"), "{:?}", files.keys());
+}
+
+/// A wheel that matches its pin but that sync would refuse, such as bytes that are not an
+/// archive or an archive with a startup hook, stops the build as sync's check stops sync.
+#[rstest::rstest]
+#[case::not_an_archive(None, "not a ZIP archive")]
+#[case::startup_hook(Some("evil.pth"), "evil.pth")]
+fn build_refuses_a_wheel_that_sync_would_refuse(#[case] entry: Option<&str>, #[case] why: &str) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    make_code(&plugin, PYTHON_TABLE);
+    fs::write(plugin.join("plugin.py"), "print()\n").unwrap();
+    fs::create_dir_all(plugin.join("wheels")).unwrap();
+    let wheel = entry.map_or_else(
+        || b"wheel".to_vec(),
+        |name| wheel_fixture::zip_with(&[(name, b"x".as_slice())], None),
+    );
+    fs::write(plugin.join(WHEEL), &wheel).unwrap();
+    let sha = sha256(&wheel);
+    let lock = pylock(sha.strip_prefix("sha256:").unwrap());
+    fs::write(plugin.join("pylock.toml"), &lock).unwrap();
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts("error[plugin-invalid]: ")
+        .stderr_has(WHEEL)
+        .stderr_has(why);
+    assert!(!plugin.join("target/plugin").exists());
 }
 
 #[test]
@@ -209,7 +387,7 @@ fn build_writes_a_layout_whose_statement_names_the_plugin_and_the_destination() 
         serde_json::json!([{
             "digest": layers[0]["digest"],
             "size": layers[0]["size"],
-            "mediaType": "application/vnd.slopvac.pack.layer.v1.tar+gzip",
+            "mediaType": "application/vnd.slopvac.plugin.layer.v1.tar+gzip",
         }])
     );
     let layer = blob(&layout, layers[0]["digest"].as_str().unwrap());
@@ -256,6 +434,77 @@ fn the_layer_holds_the_plugin_files_without_dot_files_or_build_output() {
     .map(|p| (p.to_owned(), fs::read(plugin.join(p)).unwrap()))
     .collect();
     assert_eq!(seen, on_disk);
+}
+
+/// The build replaces only the layout of an earlier build, and refuses to delete anything else.
+#[rstest::rstest]
+#[case::extra_file("notes.txt")]
+#[case::extra_blob_dir("blobs/sha512/x")]
+#[case::odd_blob_name("blobs/sha256/not-a-digest")]
+#[case::unreferenced_blob(
+    "blobs/sha256/0000000000000000000000000000000000000000000000000000000000000000"
+)]
+fn build_refuses_to_replace_output_that_is_not_its_own_layout(#[case] extra: &str) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    sandbox.build("acme").code(0);
+    let layout = plugin.join("target/plugin");
+    let extra = layout.join(extra);
+    fs::create_dir_all(extra.parent().unwrap()).unwrap();
+    fs::write(&extra, "keep me\n").unwrap();
+    let before = tree(&layout);
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts("error[plugin-output-occupied]: ")
+        .stderr_has("acme/target/plugin");
+    assert_eq!(tree(&layout), before);
+}
+
+/// The build replaces an earlier layout only when each blob matches its digest and the index
+/// parses, so it never deletes a file that it cannot show a build wrote.
+#[rstest::rstest]
+#[case::changed_blob(false)]
+#[case::index_that_does_not_parse(true)]
+fn build_refuses_to_replace_a_layout_that_it_cannot_prove_it_wrote(#[case] index: bool) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    sandbox.build("acme").code(0);
+    let layout = plugin.join("target/plugin");
+    let changed = if index {
+        layout.join("index.json")
+    } else {
+        let digest = json(&layout.join("index.json"))["manifests"][0]["digest"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        layout
+            .join("blobs/sha256")
+            .join(digest.strip_prefix("sha256:").unwrap())
+    };
+    fs::write(&changed, "keep me\n").unwrap();
+    let before = tree(&layout);
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts("error[plugin-output-occupied]: ");
+    assert_eq!(tree(&layout), before);
+}
+
+#[test]
+fn build_refuses_to_replace_a_file_at_the_layout_path() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    fs::create_dir_all(plugin.join("target")).unwrap();
+    fs::write(plugin.join("target/plugin"), "keep me\n").unwrap();
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts("error[plugin-output-occupied]: ");
+    assert_eq!(
+        fs::read(plugin.join("target/plugin")).unwrap(),
+        b"keep me\n"
+    );
 }
 
 #[test]
@@ -317,6 +566,8 @@ fn build_without_a_usable_source_date_epoch_exits_2_and_names_the_variable(
     "oci://ghcr.io/acme/slopvac-acme@sha256:0000000000000000000000000000000000000000000000000000000000000000"
 )]
 #[case::core("oci://ghcr.io/core/slopvac-acme")]
+// OCI allows an underscore in a namespace, but the verifier of a statement refuses it.
+#[case::underscore("oci://ghcr.io/acme_tools/slopvac-acme")]
 fn build_refuses_a_destination_that_is_not_a_bare_repository(#[case] to: &str) {
     let sandbox = Sandbox::new();
     let plugin = sandbox.new_plugin("acme");
@@ -343,6 +594,27 @@ fn build_refuses_a_key_id_that_is_not_16_hex_digits(#[case] key_id: &str) {
         )
         .code(2)
         .stderr_starts("error[plugin-key-id-invalid]: ");
+    assert!(!plugin.join("target").exists());
+}
+
+/// The version becomes the tag of the artifact, so it must be an OCI tag of at most 128
+/// characters. A semantic version can have a longer prerelease. The manifest already refuses
+/// build metadata.
+#[test]
+fn build_refuses_a_version_that_cannot_be_a_tag() {
+    let version = format!("0.1.0-{}", "a".repeat(124));
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "version = \"0.1.0\"",
+        &format!("version = \"{version}\""),
+    );
+    sandbox.plugins(None, &["validate", "acme"]).code(0);
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts("error[plugin-version-untaggable]: ");
     assert!(!plugin.join("target").exists());
 }
 
@@ -441,6 +713,23 @@ fn build_refuses_a_file_name_that_sync_would_refuse() {
     assert!(!plugin.join("target").exists());
 }
 
+/// A name that is not UTF-8 gives the code of the load for it, as `plugins validate` does.
+/// Linux only: other file systems refuse to create such a name.
+#[cfg(target_os = "linux")]
+#[test]
+fn build_refuses_a_file_name_that_is_not_utf8_as_not_text() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    let name = std::ffi::OsStr::from_bytes(b"notes-\xff.txt");
+    fs::write(plugin.join(name), "x\n").unwrap();
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts("error[plugin-file-not-text]: ");
+    assert!(!plugin.join("target").exists());
+}
+
 /// Two MiB of zeros compress past the extractor's ratio limit of 100.
 #[test]
 fn build_refuses_a_layer_over_the_extraction_limits_of_sync() {
@@ -482,6 +771,30 @@ fn build_refuses_more_entries_than_the_load_lists() {
     assert!(!plugin.join("target").exists());
 }
 
+/// The build leaves out build output and dot entries before it counts the tree against the
+/// 1024-entry limit, so the output of earlier builds cannot push unchanged sources over it.
+#[test]
+fn build_does_not_count_build_output_or_dot_entries_toward_the_entry_limit() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    for dir in ["target/debug", ".cache"] {
+        let many = plugin.join(dir);
+        fs::create_dir_all(&many).unwrap();
+        for n in 0..1025 {
+            fs::write(many.join(format!("{n}.txt")), "x").unwrap();
+        }
+    }
+    sandbox.build("acme").code(0);
+    let files = layer_files(&plugin);
+    assert!(
+        files
+            .keys()
+            .all(|p| !p.starts_with("target/") && !p.starts_with('.')),
+        "{:?}",
+        files.keys()
+    );
+}
+
 /// A file that the manifest provides must reach the artifact, so the build does not leave it
 /// out with the build output.
 #[test]
@@ -504,4 +817,35 @@ fn build_refuses_a_provided_file_under_target() {
         .stderr_starts("error[plugin-input-excluded]: ")
         .stderr_has("target/strict.toml");
     assert!(!plugin.join("target/plugin").exists());
+}
+
+/// The build passes over a link under `target/` or a dot directory. `plugins validate` still
+/// refuses such a link, so this is the one place where the two commands differ.
+#[cfg(unix)]
+#[test]
+fn build_leaves_out_a_link_under_target_or_a_dot_directory() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    fs::create_dir_all(plugin.join("target/other")).unwrap();
+    fs::create_dir_all(plugin.join(".git")).unwrap();
+    std::os::unix::fs::symlink(
+        "../CHANGELOG.md",
+        plugin.join("target/other/planted-target-link"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink("../CHANGELOG.md", plugin.join(".git/planted-dot-link")).unwrap();
+    sandbox.build("acme").code(0);
+    let files = layer_files(&plugin);
+    assert!(
+        files.keys().all(|p| !p.contains("planted")),
+        "{:?}",
+        files.keys()
+    );
+    let blobs = tree(&plugin.join("target/plugin"));
+    assert!(
+        blobs
+            .values()
+            .all(|b| !String::from_utf8_lossy(b).contains("planted")),
+        "a blob names a planted link"
+    );
 }

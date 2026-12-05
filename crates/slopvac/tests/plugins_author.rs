@@ -180,6 +180,30 @@ fn new_refuses_a_directory_that_holds_files_and_writes_nothing() {
     assert_eq!(names, ["notes.md"]);
 }
 
+/// A destination that is a link is not an empty directory, even when its target is one, and
+/// `new` writes nothing through it.
+#[cfg(unix)]
+#[test]
+fn new_refuses_a_destination_that_is_a_link_and_leaves_its_target_alone() {
+    let sandbox = Sandbox::new();
+    let target = sandbox.dir.path().join("elsewhere");
+    fs::create_dir(&target).unwrap();
+    std::os::unix::fs::symlink(&target, sandbox.work().join("acme")).unwrap();
+    let ran = sandbox.plugins(&["new", "acme"]).code(2);
+    assert!(
+        ran.err.starts_with("error[plugin-dir-exists]: "),
+        "{}",
+        ran.err
+    );
+    assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
+    assert!(
+        fs::symlink_metadata(sandbox.work().join("acme"))
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+}
+
 #[rstest::rstest]
 #[case::reserved(&["new", "core"], "plugin-id-invalid")]
 #[case::not_a_slug(&["new", "Acme"], "plugin-id-invalid")]
@@ -368,6 +392,60 @@ fn validate_refuses_two_provided_dotfile_configs_that_lint_names_alike() {
     );
 }
 
+/// A `prime` snippet is a file that `provides` lists, so `validate` reads it, though a lint run
+/// does not.
+#[rstest::rstest]
+#[case::missing(None, "error[")]
+#[case::not_text(Some(&b"# \xff\n"[..]), "error[plugin-file-not-text]: ")]
+fn validate_exits_1_for_a_prime_snippet_that_does_not_load(
+    #[case] bytes: Option<&[u8]>,
+    #[case] start: &str,
+) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "[provides]\n",
+        "[provides]\nprime = [\"prime/a.md\"]\n",
+    );
+    if let Some(bytes) = bytes {
+        fs::create_dir_all(plugin.join("prime")).unwrap();
+        fs::write(plugin.join("prime/a.md"), bytes).unwrap();
+    }
+    let ran = sandbox.plugins(&["validate", "acme"]).code(1);
+    assert!(
+        ran.out.starts_with(start) && ran.out.contains("prime/a.md"),
+        "{}",
+        ran.out
+    );
+}
+
+/// Terms files count toward the plugin's byte budget like every file the load reads: each file
+/// here is under the 2 MiB cap of one file, and together they pass the 32 MiB of a plugin.
+#[test]
+fn validate_exits_1_for_terms_files_over_the_plugin_byte_budget() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "[provides]\n",
+        "[provides]\nterms = [\"terms/*.toml\"]\n",
+    );
+    fs::create_dir_all(plugin.join("terms")).unwrap();
+    let head = "schema_version = 3\n[[terms]]\nterm = \"xx\"\nvariants = [\"yy\"]\n# ";
+    let size = 2 * 1024 * 1024 - 1024;
+    let text = format!("{head}{}\n", "x".repeat(size - head.len() - 1));
+    for n in 0..17 {
+        fs::write(plugin.join(format!("terms/t{n:02}.toml")), &text).unwrap();
+    }
+    let ran = sandbox.plugins(&["validate", "acme"]).code(1);
+    assert!(
+        ran.out.starts_with("error[rules-budget-exceeded]: "),
+        "{}",
+        ran.out
+    );
+}
+
 #[test]
 fn validate_exits_1_for_a_rule_that_takes_the_id_of_a_core_rule() {
     let sandbox = Sandbox::new();
@@ -417,4 +495,29 @@ fn test_exits_2_for_a_rule_with_nothing_to_check() {
     fs::write(&file, serde_json::to_string(&value).unwrap()).unwrap();
     let ran = sandbox.plugins(&["test", "acme"]).code(2);
     assert!(ran.out.contains("cases-rule-unchecked"), "{}", ran.out);
+}
+
+/// A link in the plugin is a problem of its files, whether a glob finds it or the manifest
+/// names it, so both give `plugin-file-link` and exit 1.
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::found_by_a_glob("categories/*.json", "categories/link.json")]
+#[case::listed("categories/words.json\", \"linked.json", "linked.json")]
+fn validate_exits_1_for_a_link_in_the_plugin(#[case] categories: &str, #[case] link: &str) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "categories = [\"categories/*.json\"]",
+        &format!("categories = [\"{categories}\"]"),
+    );
+    let outside = sandbox.work().join("outside.json");
+    fs::copy(category(&plugin), &outside).unwrap();
+    std::os::unix::fs::symlink(&outside, plugin.join(link)).unwrap();
+    let ran = sandbox.plugins(&["validate", "acme"]).code(1);
+    assert!(
+        ran.out.starts_with("error[plugin-file-link]: "),
+        "{}",
+        ran.out
+    );
 }

@@ -226,14 +226,49 @@ after it is at column 2. An invalid offset is invalid against the segment text.
 - **SARIF uses `logicalLocations`.** The result location carries the container path as
   `physicalLocation.artifactLocation.uri`, percent-encoded as the SARIF report does, with
   no `region`. The locator is `logicalLocations[].fullyQualifiedName`, with kind `resource`
-  for a container part and `element` only for an XML element. A SARIF region would claim a
+  for a container part and `element` only for an XML element. When the origin carries no
+  kind, the renderer writes `resource`. A SARIF region would claim a
   position in the artifact bytes, which the local line and column are not. The local span
   goes in `location.properties["slopvac/local"]` as a `start` and `end` pair of
-  `LineCol`, and `message.text` repeats the text form for people. GitHub code scanning may
+  `LineCol`, and `message.text` repeats the text form for people. When the finding has no
+  `end_line` and `end_column`, `slopvac/local` carries only `start`. GitHub code scanning may
   show no line annotation for these alerts, because the location has no region.
+- **rdjsonl and Checkstyle keep the container path.**
+  The file is the container path: `location.path` in rdjsonl, `<file name>` in Checkstyle. The position
+  fields hold a file-level anchor at line 1. In rdjsonl that is a `location.range` with
+  only a start, at line 1 and column 1. In Checkstyle it is `line="1"` with no `column`.
+  The anchor is not a position in the container bytes. The real position is the text form
+  `path!locator:line:col`, which ends the `message`. rdjsonl also puts the text form in
+  `original_output`. A binary-host finding has no `suggestions`, because it takes no fix.
+- **Code Climate and GitHub annotations use the same anchor.** A Code Climate issue has the
+  container as `location.path` and `location.lines` from line 1 to line 1, and the text
+  form ends its `description`. A GitHub annotation has the container as `file`, `line=1` and
+  no `col`, and the text form ends its message.
+- **reviewdog compatibility is not guaranteed.** The same rule applies here. The diff filter modes `added`
+  and `diff_context` keep a finding only when line 1 of the container is in the diff, so
+  they can drop binary-host findings. Run reviewdog with `-filter-mode=file` or
+  `-filter-mode=nofilter` for binary hosts. An `efm` pattern that reads `path:line:col`
+  does not split the text form at the `!`, so slopvac does not support `efm` input for
+  binary-host findings.
 - **Binary hosts take no Edit and no fix.** The span addresses segment text, and an `Edit`
   addresses container bytes that the linter cannot rewrite. The linter MUST NOT emit an
   `Edit` for a binary-host finding, and an edit set aimed at one is invalid.
+- **Each segment is linted as its own text run.** Inline directives, exclusions and
+  context tags hold only inside the segment that holds them, so a `slopvac-disable` in one
+  segment does not hide a finding in another. Segment ids are the ordinals `s1` to `sN` in
+  reading order.
+- **A segment's `context` is a context tag.** A segment's `context` applies to its whole
+  segment as a context tag. Rules match it by name, as for a tagger's tag, and it adds to
+  the tags the genre declares.
+- **One genre holds for the whole container.** A genre that the document declares wins.
+  Otherwise the linter detects the genre once, over the segment texts joined in reading
+  order, within the size limit of a text document, and applies it to every segment.
+- **A container is one document in the report.** Its findings are sorted by segment, then
+  by position, then by rule id. Its word count is the sum over its segments, and the
+  linter scores it once over all its findings and words. Its `unchecked` entries and its
+  notices are the union of those of its segments, in order. A container with no segments,
+  such as an empty file or a file with no source, is a document with no words and no
+  findings, plus the notice of its outcome.
 
 The origin contract (bead slopvac-8l4.2.29) defines the locator grammar and the
 `Finding.origin` field that carries it. Neither is defined here.

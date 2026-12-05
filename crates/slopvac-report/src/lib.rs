@@ -3,6 +3,7 @@
 //! One [`Report`] renders to every format. A format that needs a
 //! column in another unit than code points reads the original text through [`Sources`].
 
+mod buffer;
 mod checkstyle;
 mod codeclimate;
 mod escape;
@@ -12,6 +13,7 @@ mod junit;
 mod locate;
 mod markdown;
 mod messages;
+mod origin;
 mod rdjsonl;
 mod sarif;
 mod text;

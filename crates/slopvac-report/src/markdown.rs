@@ -5,7 +5,8 @@ use std::fmt::Write as _;
 use slopvac_model::{Document, Report};
 
 use crate::messages::{Label, Line};
-use crate::text::{score_text, severity_word, verdict_word};
+use crate::origin::text_form;
+use crate::text::{notice_level_name, score_text, severity_word, verdict_word};
 
 fn cell(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -45,6 +46,7 @@ pub(crate) fn render(report: &Report) -> String {
                 out,
                 "{}",
                 Line::MarkdownNotice {
+                    level: notice_level_name(n.level).to_owned(),
                     code: n.code.to_string(),
                     message: cell(n.message.as_str()),
                 }
@@ -103,17 +105,26 @@ fn document(out: &mut String, doc: &Document) {
     }
     let _ = writeln!(out, "{}", Label::MarkdownTableHeader.as_static());
     for f in &doc.findings {
-        let _ = writeln!(
-            out,
-            "{}",
-            Line::MarkdownRow {
+        let severity = severity_word(f.severity).to_owned();
+        let rule = cell(f.rule_id.as_str());
+        let message = cell(f.message.as_str());
+        // A binary host names its place by the text form (positions.md, Binary hosts).
+        let row = match text_form(doc.path.as_str(), f) {
+            Some(form) => Line::MarkdownBinaryRow {
+                location: cell(&form),
+                severity,
+                rule,
+                message,
+            },
+            None => Line::MarkdownRow {
                 line: f.start.line(),
                 column: f.start.column(),
-                severity: severity_word(f.severity).to_owned(),
-                rule: cell(f.rule_id.as_str()),
-                message: cell(f.message.as_str()),
-            }
-        );
+                severity,
+                rule,
+                message,
+            },
+        };
+        let _ = writeln!(out, "{row}");
     }
     out.push('\n');
 }

@@ -7,27 +7,37 @@
 //! be pushed, and it holds the exact bytes and the destination that were checked.
 
 use std::collections::BTreeMap;
+use std::fs;
 use std::path::Path;
 
-use slopvac_fs::{InputKind, ReadOptions};
+use cap_fs_ext::DirExt as _;
+use cap_std::ambient_authority;
+use cap_std::fs::Dir;
+use slopvac_fs::InputKind;
+use slopvac_messages::Catalog as _;
 use thiserror::Error;
 
-use crate::author::{ANNOTATION_DESTINATION, ANNOTATION_REF_NAME, STATEMENT_FILE};
+use crate::author::{self, ANNOTATION_DESTINATION, ANNOTATION_REF_NAME, STATEMENT_FILE};
+use crate::extract::Limits;
 use crate::lock::PackId;
 use crate::messages::sync::{self as messages, SyncPhrase, SyncText};
 use crate::oci::{
-    Client, Descriptor, Digest, Index, MAX_BLOB_BYTES, MAX_MANIFEST_BYTES, MEDIA_MANIFEST,
-    Manifest, OciError, Reference, Target,
+    Client, Descriptor, Digest, Index, MAX_MANIFEST_BYTES, MEDIA_EMPTY, MEDIA_MANIFEST, Manifest,
+    OciError, Reference, Target,
 };
 use crate::revoke::Revocations;
 use crate::sign::{
     self, ANNOTATION_ID, Expectation, KeyPolicy, MAX_MINISIG_BYTES, MAX_STATEMENT_BYTES,
     MEDIA_MINISIG, MEDIA_STATEMENT,
 };
-use crate::sync::{ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, SyncError};
+use crate::sync::{self, ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, SyncError};
 
 /// The scheme of the destination that the build records.
 const OCI_SCHEME: &str = "oci://";
+/// The index of the layout, from the OCI image layout spec.
+const INDEX_FILE: &str = "index.json";
+/// The directory of the layout that holds the blobs by their SHA-256 digest.
+const BLOBS_DIR: &str = "blobs/sha256";
 
 /// What is wrong with a layout, as a fixed reason that names no path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +54,9 @@ pub enum LayoutFault {
     Blob,
     /// `statement.json` is over its cap.
     Statement,
+    /// The layout directory, or a file or directory below it, is a symbolic link, or a file
+    /// below it has more than one hard link.
+    Link,
 }
 
 /// Why a layout could not be read.
@@ -102,12 +115,50 @@ impl Verified {
 }
 
 /// What a push did.
+///
+/// More outcomes may come, so a match outside this crate needs a wildcard arm:
+///
+/// ```compile_fail
+/// use slopvac_plugins::publish::Pushed;
+/// fn sent(pushed: Pushed) -> bool {
+///     match pushed {
+///         Pushed::Published => true,
+///         Pushed::Unchanged => false,
+///     }
+/// }
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Pushed {
     /// The artifact went up and the tag now names it.
     Published,
     /// The tag already named this artifact, so nothing was sent.
     Unchanged,
+}
+
+/// Why [`Layout::verify`] refused an artifact.
+#[derive(Debug, Error)]
+#[non_exhaustive]
+pub enum VerifyError {
+    /// The layout names another registry or repository than the caller publishes to. The
+    /// signature does not cover the repository, so the layout's own record of it is not
+    /// trusted.
+    #[error("{}", SyncPhrase::PublishDestinationDiffers.as_static())]
+    Destination,
+    /// The refusal that sync gives for the artifact.
+    #[error(transparent)]
+    Refused(#[from] SyncError),
+}
+
+impl VerifyError {
+    /// The published error code.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Destination => SyncPhrase::PublishDestinationDiffers.code(),
+            Self::Refused(e) => e.code(),
+        }
+    }
 }
 
 /// Why a push stopped.
@@ -145,23 +196,56 @@ impl From<OciError> for PushError {
     }
 }
 
-/// Read `path` with the capped reader of `slopvac-fs`: a regular file, not a link, of at most
-/// `max` bytes.
-fn read_capped(path: &Path, max: u64, over: LayoutFault) -> Result<Vec<u8>, LayoutError> {
-    slopvac_fs::read_capped_regular(path, max, ReadOptions::new()).map_err(|e| {
-        match e.input_kind() {
-            Some(InputKind::TooLarge | InputKind::NotRegular | InputKind::Symlink) => {
-                LayoutError::Invalid(over)
-            }
-            _ => LayoutError::Read(e),
+/// Read the member `rel` of the layout below `root`, through the confined reader of
+/// `slopvac-fs`: every component opened without following links, a regular file with one hard
+/// link, of at most `max` bytes.
+fn read_capped(
+    root: &Dir,
+    rel: &Path,
+    max: u64,
+    over: LayoutFault,
+) -> Result<Vec<u8>, LayoutError> {
+    slopvac_fs::read_capped_regular_in(root, rel, max).map_err(|e| match e.input_kind() {
+        Some(InputKind::Symlink | InputKind::MultiplyLinked) => {
+            LayoutError::Invalid(LayoutFault::Link)
         }
+        Some(InputKind::TooLarge | InputKind::NotRegular) => LayoutError::Invalid(over),
+        _ => LayoutError::Read(e),
     })
 }
 
+/// Open the layout directory `layout` without following a link in its place. The directories
+/// above it are resolved as the caller named them.
+fn open_root(layout: &Path) -> Result<Dir, LayoutError> {
+    let read = |e: &std::io::Error| {
+        if fs::symlink_metadata(layout).is_ok_and(|m| m.file_type().is_symlink()) {
+            LayoutError::Invalid(LayoutFault::Link)
+        } else {
+            LayoutError::Read(slopvac_fs::Error::read(e))
+        }
+    };
+    match (layout.parent(), layout.file_name()) {
+        (Some(parent), Some(name)) => {
+            let parent = if parent.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                parent
+            };
+            Dir::open_ambient_dir(parent, ambient_authority())
+                .and_then(|dir| dir.open_dir_nofollow(name))
+                .map_err(|e| read(&e))
+        }
+        _ => Dir::open_ambient_dir(layout, ambient_authority()).map_err(|e| read(&e)),
+    }
+}
+
 /// Read a blob of the layout and check it against `descriptor`.
-fn read_blob(layout: &Path, descriptor: &Descriptor, max: u64) -> Result<Vec<u8>, LayoutError> {
-    let path = layout.join("blobs/sha256").join(descriptor.digest.hex());
-    let bytes = match read_capped(&path, max, LayoutFault::Blob) {
+fn read_blob(root: &Dir, descriptor: &Descriptor, max: u64) -> Result<Vec<u8>, LayoutError> {
+    if descriptor.size > max {
+        return Err(LayoutError::Invalid(LayoutFault::Blob));
+    }
+    let rel = Path::new(BLOBS_DIR).join(descriptor.digest.hex());
+    let bytes = match read_capped(root, &rel, max, LayoutFault::Blob) {
         Err(LayoutError::Read(e)) if e.input_kind() == Some(InputKind::NotFound) => {
             return Err(LayoutError::Invalid(LayoutFault::Blob));
         }
@@ -173,14 +257,34 @@ fn read_blob(layout: &Path, descriptor: &Descriptor, max: u64) -> Result<Vec<u8>
     Ok(bytes)
 }
 
+/// Check the descriptors of the manifest before any blob that it names is read: one layer, a
+/// config that is the empty config that the build writes, within the manifest cap, and a layer
+/// that is a pack layer within the archive size limit that sync uses. So the blobs held in
+/// memory stay within those two caps whatever the layout lists. Returns the pack layer.
+fn check_unsigned(manifest: &Manifest) -> Result<&Descriptor, LayoutError> {
+    let invalid = || LayoutError::Invalid(LayoutFault::Manifest);
+    if manifest.layers.len() != 1
+        || manifest.config.media_type != MEDIA_EMPTY
+        || manifest.config.size > MAX_MANIFEST_BYTES as u64
+    {
+        return Err(invalid());
+    }
+    sync::payload_layer(manifest, &Limits::default()).map_err(|_| invalid())
+}
+
 /// Read the layout that `plugins build` wrote into `layout`.
+///
+/// The layout directory is opened without following a link in its place, and each file below
+/// it is read without following links. The manifest is checked before any blob it names is
+/// read, so a layout that lists more or larger blobs than sync accepts reads nothing more.
 ///
 /// # Errors
 /// [`LayoutError::Read`] when a file cannot be read, such as a layout that does not exist, and
 /// [`LayoutError::Invalid`] when a file breaks the form that the build writes.
 pub fn read_layout(layout: &Path) -> Result<Layout, LayoutError> {
+    let root = open_root(layout)?;
     let cap = MAX_MANIFEST_BYTES as u64;
-    let index = read_capped(&layout.join("index.json"), cap, LayoutFault::Index)?;
+    let index = read_capped(&root, Path::new(INDEX_FILE), cap, LayoutFault::Index)?;
     let index: Index =
         serde_json::from_slice(&index).map_err(|_| LayoutError::Invalid(LayoutFault::Index))?;
     let [entry] = index.manifests.as_slice() else {
@@ -209,7 +313,7 @@ pub fn read_layout(layout: &Path) -> Result<Layout, LayoutError> {
             })
         })
         .ok_or(LayoutError::Invalid(LayoutFault::Annotations))?;
-    let bytes = read_blob(layout, entry, cap)?;
+    let bytes = read_blob(&root, entry, cap)?;
     let manifest: Manifest =
         serde_json::from_slice(&bytes).map_err(|_| LayoutError::Invalid(LayoutFault::Manifest))?;
     let id: PackId = manifest
@@ -217,15 +321,19 @@ pub fn read_layout(layout: &Path) -> Result<Layout, LayoutError> {
         .get(ANNOTATION_ID)
         .and_then(|id| id.parse().ok())
         .ok_or(LayoutError::Invalid(LayoutFault::Manifest))?;
+    let payload = check_unsigned(&manifest)?;
     let mut blobs = BTreeMap::new();
-    for descriptor in std::iter::once(&manifest.config).chain(&manifest.layers) {
-        blobs.insert(
-            descriptor.digest.clone(),
-            read_blob(layout, descriptor, MAX_BLOB_BYTES)?,
-        );
-    }
+    blobs.insert(
+        manifest.config.digest.clone(),
+        read_blob(&root, &manifest.config, cap)?,
+    );
+    blobs.insert(
+        payload.digest.clone(),
+        read_blob(&root, payload, Limits::default().compressed_bytes)?,
+    );
     let statement = read_capped(
-        &layout.join(STATEMENT_FILE),
+        &root,
+        Path::new(STATEMENT_FILE),
         MAX_STATEMENT_BYTES as u64,
         LayoutFault::Statement,
     )?;
@@ -290,18 +398,40 @@ impl Layout {
     }
 
     /// Add `minisig` to the artifact and check it as sync checks a fetched artifact of this
-    /// repository: the signature over the statement, by a key that `policy` holds for the
-    /// registry host and namespace, the statement against the manifest, and the cached
-    /// revocation list. Nothing is fetched. The [`Verified`] value holds the bytes that were
-    /// checked and the repository and tag they were checked for.
+    /// repository. The layout must name `destination`, the registry and repository that the
+    /// caller publishes to, which the signature does not cover; its tag or digest is not read,
+    /// since the tag is the version. Then: the signature over the statement, by a key that
+    /// `policy` holds for that registry host and the first segment of that repository, the
+    /// statement against the manifest, the manifest and its pack layer as sync checks them,
+    /// and the cached revocation list. Nothing is fetched. The [`Verified`] value holds the
+    /// bytes that were checked and the repository and tag they were checked for.
     ///
     /// # Errors
-    /// The refusal that sync gives: [`SyncError::Sign`] for a signature that does not verify
-    /// or a key that is not pinned, [`SyncError::Revoked`] for a revoked key or artifact, and
-    /// [`SyncError::Revocation`] for a cached list that cannot be used. A signature over
+    /// [`VerifyError::Destination`] when the layout names another repository than
+    /// `destination`, before anything else is checked. Otherwise [`VerifyError::Refused`] with
+    /// the refusal that sync gives: [`SyncError::Sign`] for a bad signature or an unpinned key,
+    /// [`SyncError::Layout`] for a manifest that sync refuses, [`SyncError::Extract`] for a
+    /// pack layer that sync refuses to extract, [`SyncError::Revoked`] for a revoked key or
+    /// artifact, and [`SyncError::Revocation`] for an unusable cached list. A signature over
     /// [`MAX_MINISIG_BYTES`] gives [`SyncError::Sign`] before anything is copied, because sync
     /// refuses to read it.
     pub fn verify(
+        &self,
+        destination: &Reference,
+        minisig: &str,
+        policy: &KeyPolicy,
+        revocations: &Revocations,
+    ) -> Result<Verified, VerifyError> {
+        if destination.registry != self.repository.registry
+            || destination.repository != self.repository.repository
+        {
+            return Err(VerifyError::Destination);
+        }
+        Ok(self.verify_for(minisig, policy, revocations)?)
+    }
+
+    /// [`Layout::verify`] once the destination matched.
+    fn verify_for(
         &self,
         minisig: &str,
         policy: &KeyPolicy,
@@ -334,6 +464,25 @@ impl Layout {
                 id: id.clone(),
                 source,
             })?;
+        let layer =
+            sync::artifact_payload(&signed.manifest, &Limits::default()).map_err(|why| {
+                SyncError::Layout {
+                    id: id.clone(),
+                    why: why.to_owned(),
+                }
+            })?;
+        let payload = self.blobs.get(&layer.digest).map_or(&[][..], Vec::as_slice);
+        author::check_layer(payload).map_err(|e| match e {
+            author::AuthorError::Layer(source) => SyncError::Extract {
+                id: id.clone(),
+                source,
+            },
+            // `check_layer` gives only `Layer`. Any other refusal still stops the publish.
+            other => SyncError::Layout {
+                id: id.clone(),
+                why: other.to_string(),
+            },
+        })?;
         let list = revocations.cached()?.list;
         let key_id = verified.key().key_id();
         if list.revokes_key(&key_id) {
@@ -379,7 +528,9 @@ impl Layout {
 /// registry failure.
 pub fn push(client: &Client, verified: &Verified) -> Result<Pushed, PushError> {
     let (reference, signed) = (&verified.reference, &verified.signed);
-    match client.fetch_manifest(reference) {
+    // Both reads must come from the manifest endpoint of the tag itself: a redirect to a 404
+    // would make a tag that exists look absent.
+    match client.fetch_manifest_direct(reference) {
         Ok(found) if found.digest == signed.digest => return Ok(Pushed::Unchanged),
         Ok(found) => {
             return Err(PushError::VersionExists {
@@ -398,7 +549,7 @@ pub fn push(client: &Client, verified: &Verified) -> Result<Pushed, PushError> {
     };
     client.push_manifest(&by_digest, MEDIA_MANIFEST, &signed.bytes)?;
     client.push_manifest(reference, MEDIA_MANIFEST, &signed.bytes)?;
-    let tagged = client.fetch_manifest(reference)?;
+    let tagged = client.fetch_manifest_direct(reference)?;
     if tagged.digest != signed.digest {
         return Err(PushError::TagChanged {
             existing: tagged.digest,

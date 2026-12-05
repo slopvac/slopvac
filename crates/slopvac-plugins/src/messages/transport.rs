@@ -655,6 +655,10 @@ pub(crate) enum TransportPhrase {
     #[code("plugins-oci-redirect-count")]
     #[text("more than 5 redirects")]
     OciRedirectCount,
+    /// A request that must reach its own URL was redirected.
+    #[code("plugins-oci-redirect-refused")]
+    #[text("redirect on a request that must reach its own URL")]
+    OciRedirectRefused,
     /// A redirect has no location.
     #[code("plugins-oci-location-missing")]
     #[text("no Location header")]
@@ -759,6 +763,14 @@ pub(crate) enum TransportPhrase {
     #[code("plugins-oci-media-none")]
     #[text("none")]
     OciMediaNone,
+    /// The label of a media type that is not on the list a message may name.
+    #[code("plugins-oci-media-unknown")]
+    #[text("unknown")]
+    OciMediaUnknown,
+    /// A URL that a registry chose and that does not parse, so a message shows none of it.
+    #[code("plugins-oci-url-withheld")]
+    #[text("a URL that does not parse")]
+    OciUrlWithheld,
     /// An entry path is not UTF-8.
     #[code("plugins-extract-path-utf8")]
     #[text("entry path is not UTF-8")]
@@ -1592,6 +1604,10 @@ mod tests {
                 "redirect on a request that is not GET or HEAD",
             ),
             (P::OciRedirectCount, "more than 5 redirects"),
+            (
+                P::OciRedirectRefused,
+                "redirect on a request that must reach its own URL",
+            ),
             (P::OciLocationMissing, "no Location header"),
             (P::OciRealmMissing, "bearer challenge without realm"),
             (P::OciJsonSyntax, "the body is not valid JSON"),
@@ -1627,6 +1643,8 @@ mod tests {
             (P::OciTagList, "tag list"),
             (P::OciTokenResponse, "token response"),
             (P::OciMediaNone, "none"),
+            (P::OciMediaUnknown, "unknown"),
+            (P::OciUrlWithheld, "a URL that does not parse"),
             (P::ExtractPathUtf8, "entry path is not UTF-8"),
             (P::ExtractPathColon, "colon in path"),
             (P::ExtractCreateStaging, "creating the staging directory"),

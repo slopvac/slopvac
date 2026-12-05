@@ -1,0 +1,26 @@
+[package]
+name = "slopvac-office"
+description = "Hardened ZIP and XML readers for Office and ODF containers."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+flate2.workspace = true
+quick-xml.workspace = true
+slopvac-extract.workspace = true
+thiserror.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+cap.workspace = true
+proptest.workspace = true
+rstest.workspace = true
+# The fixtures write deflated entries with zip's writer.
+zip = { workspace = true, features = ["deflate-flate2"] }
+
+[lints]
+workspace = true

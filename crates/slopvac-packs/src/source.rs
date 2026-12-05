@@ -20,13 +20,13 @@ const MAX_FILE_BYTES: u64 = slopvac_rules::MAX_RULE_FILE_BYTES;
 #[non_exhaustive]
 pub enum SourceError {
     /// The pack has no such file.
-    #[error("the pack has no file `{}`", slopvac_sanitize::line(.path))]
+    #[error("the plugin has no file `{}`", slopvac_sanitize::line(.path))]
     Missing {
         /// The pack-relative path.
         path: String,
     },
     /// The file exists but could not be read.
-    #[error("cannot read a pack file")]
+    #[error("cannot read a plugin file")]
     Read(#[from] slopvac_fs::Error),
     /// A plugin file is over the file cap. The code and the text are those of `slopvac-rules`.
     #[error("{}", slopvac_rules::LoadErrorKind::TooLarge(*.cap))]
@@ -55,7 +55,7 @@ pub enum SourceError {
     /// The pack holds a link.
     #[error("{}", PackMessage::FileLink { path: slopvac_sanitize::line(.path) })]
     Link {
-        /// The pack-relative path of the link.
+        /// The pack-relative path of the link, or of the listed file whose path runs through one.
         path: String,
     },
     /// The pack holds more entries or levels than a pack may.
@@ -116,6 +116,14 @@ pub trait PackSource {
     /// # Errors
     /// [`SourceError`] when the pack cannot be listed, holds a link or holds too many entries.
     fn files(&self) -> Result<Vec<String>, SourceError>;
+
+    /// The length in bytes of the file at `path`, when the source holds its bytes already, so
+    /// the loader can charge the byte budgets before the file is decoded. `None` by default: the
+    /// loader then charges the decoded text.
+    fn byte_len(&self, path: &PackPath) -> Option<u64> {
+        let _ = path;
+        None
+    }
 }
 
 /// One embedded table of `(path, text)` files.
@@ -196,6 +204,11 @@ impl DirSource {
                     path: rel.to_owned(),
                 },
                 Some(slopvac_fs::InputKind::TooLarge) => SourceError::TooLarge { cap },
+                // A link on the way to the file is the same problem of the pack as a link that
+                // the listing finds.
+                Some(slopvac_fs::InputKind::Symlink) => SourceError::Link {
+                    path: rel.to_owned(),
+                },
                 _ => SourceError::Read(e),
             })?;
         String::from_utf8(bytes).map_err(|e| SourceError::NotText {
@@ -205,23 +218,31 @@ impl DirSource {
     }
 }
 
-/// A pack held in memory: the files of a tree exactly as one hash pass read them, so a pack
-/// loaded from it never opens a file a second time.
+/// A pack held in memory: the files of a tree exactly as one pass read them, such as a hash pass
+/// or the capture of `plugins build`, so a pack loaded from it never opens a file a second time.
 #[derive(Debug, Clone)]
-pub(crate) struct MemorySource {
+pub struct MemorySource {
     files: std::collections::BTreeMap<String, Vec<u8>>,
 }
 
 impl MemorySource {
-    /// A source over `files`, keyed by pack-relative path with `/` separators.
+    /// A source over `files`, keyed by pack-relative path with `/` separators, the manifest
+    /// ([`MANIFEST_FILE`]) included.
     #[must_use]
-    pub(crate) fn new(files: std::collections::BTreeMap<String, Vec<u8>>) -> Self {
+    pub fn new(files: std::collections::BTreeMap<String, Vec<u8>>) -> Self {
         Self { files }
     }
 
     /// The captured bytes of the file at `path`, when the source holds one.
-    pub(crate) fn bytes(&self, path: &str) -> Option<&[u8]> {
+    #[must_use]
+    pub fn bytes(&self, path: &str) -> Option<&[u8]> {
         self.files.get(path).map(Vec::as_slice)
+    }
+
+    /// Every file of the source, the manifest included, by pack-relative path.
+    #[must_use]
+    pub fn entries(&self) -> &std::collections::BTreeMap<String, Vec<u8>> {
+        &self.files
     }
 
     fn text(&self, path: &str, cap: u64) -> Result<String, SourceError> {
@@ -253,6 +274,10 @@ impl PackSource for MemorySource {
         self.text(path.as_str(), cap.min(MAX_FILE_BYTES))
     }
 
+    fn byte_len(&self, path: &PackPath) -> Option<u64> {
+        self.bytes(path.as_str()).map(|b| b.len() as u64)
+    }
+
     fn files(&self) -> Result<Vec<String>, SourceError> {
         Ok(self
             .files
@@ -279,27 +304,53 @@ impl PackSource for DirSource {
     fn files(&self) -> Result<Vec<String>, SourceError> {
         let root = Dir::open_ambient_dir(&self.root, ambient_authority())
             .map_err(|e| SourceError::Read(slopvac_fs::Error::read(&e)))?;
-        let mut out = Vec::new();
-        let mut seen = 0;
-        walk(&root, "", 0, &mut seen, &mut out)?;
-        out.retain(|p| p != MANIFEST_FILE);
-        out.sort();
-        Ok(out)
+        list_files_in(&root, &|_| false)
     }
 }
 
-/// Collect the files below `dir` without following links. A link, or more than
-/// [`MAX_ENTRIES`] entries or [`MAX_DEPTH`] levels, is an error.
+/// The files below `root` as [`PackSource::files`] lists them for a directory: every regular
+/// file except the manifest, as sorted pack-relative paths with `/` separators, found without
+/// following a link. An entry whose relative path `skip` accepts, in its lossy spelling for a
+/// name that is not UTF-8, is passed over before it is counted, and a skipped directory is not
+/// entered, so it neither counts toward the entry limit nor can hold a refused entry.
+///
+/// # Errors
+/// [`SourceError::Link`] for a link, [`SourceError::NotText`] for a name that is not UTF-8,
+/// [`SourceError::TooManyEntries`] past 1024 entries or 16 levels, and [`SourceError::Read`]
+/// when a directory cannot be read.
+pub fn list_files_in(root: &Dir, skip: &dyn Fn(&str) -> bool) -> Result<Vec<String>, SourceError> {
+    let mut out = Vec::new();
+    let mut seen = 0;
+    walk(root, "", 0, &mut seen, skip, &mut out)?;
+    out.retain(|p| p != MANIFEST_FILE);
+    out.sort();
+    Ok(out)
+}
+
+/// Collect the files below `dir` without following links, passing over what `skip` accepts.
+/// A link, or more than [`MAX_ENTRIES`] entries or [`MAX_DEPTH`] levels, is an error.
 fn walk(
     dir: &Dir,
     prefix: &str,
     depth: usize,
     seen: &mut usize,
+    skip: &dyn Fn(&str) -> bool,
     out: &mut Vec<String>,
 ) -> Result<(), SourceError> {
     let read = |e: &std::io::Error| SourceError::Read(slopvac_fs::Error::read(e));
     for entry in dir.entries().map_err(|e| read(&e))? {
         let entry = entry.map_err(|e| read(&e))?;
+        // A name that is not UTF-8 is matched in its lossy spelling, so one under a skipped
+        // directory or with a skipped prefix is passed over like any other.
+        let lossy = entry.file_name().to_string_lossy().into_owned();
+        let rel = if prefix.is_empty() {
+            lossy
+        } else {
+            format!("{prefix}/{lossy}")
+        };
+        if skip(&rel) {
+            continue;
+        }
         *seen += 1;
         if *seen > MAX_ENTRIES || depth > MAX_DEPTH {
             return Err(SourceError::TooManyEntries);
@@ -334,7 +385,7 @@ fn walk(
         }
         if kind.is_dir() {
             let child = entry.open_dir().map_err(|e| read(&e))?;
-            walk(&child, &path, depth + 1, seen, out)?;
+            walk(&child, &path, depth + 1, seen, skip, out)?;
         } else if kind.is_file() {
             out.push(path);
         }
@@ -394,6 +445,28 @@ mod tests {
         assert!(matches!(
             source().read(&path),
             Err(SourceError::NotText { .. })
+        ));
+    }
+
+    /// A skipped directory is not entered, so its entries neither count toward the entry limit
+    /// nor reach a refusal, such as the one of a link.
+    #[cfg(unix)]
+    #[test]
+    fn a_listing_passes_over_skipped_entries_before_it_counts_them() {
+        let tmp = tempfile::tempdir().unwrap();
+        let out = tmp.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        for n in 0..=MAX_ENTRIES {
+            std::fs::write(out.join(format!("{n}")), "x").unwrap();
+        }
+        std::os::unix::fs::symlink(tmp.path(), tmp.path().join(".link")).unwrap();
+        std::fs::write(tmp.path().join("kept.txt"), "x").unwrap();
+        let root = Dir::open_ambient_dir(tmp.path(), ambient_authority()).unwrap();
+        let skip = |rel: &str| rel == "out" || rel.starts_with('.');
+        assert_eq!(list_files_in(&root, &skip).unwrap(), ["kept.txt"]);
+        assert!(matches!(
+            list_files_in(&root, &|_| false),
+            Err(SourceError::Link { .. } | SourceError::TooManyEntries)
         ));
     }
 }

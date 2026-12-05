@@ -16,13 +16,13 @@ use std::process::ExitCode;
 use serde_json::json;
 use slopvac_diagrams::Format;
 use slopvac_engine::{CORE_PACK, Engine, Input, Settings, diagram_rule_set};
-use slopvac_model::{GenreId, GenreResult, GenreSource, NonEmptyString, PackId};
+use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PackId};
 
 fn settings() -> Settings {
     Settings::new(
         NonEmptyString::new("normal").expect("non-empty"),
         GenreResult {
-            id: GenreId::new("reference").expect("genre id"),
+            id: GenreRef::new("reference").expect("genre id"),
             source: GenreSource::Default,
             reasons: Vec::new(),
         },

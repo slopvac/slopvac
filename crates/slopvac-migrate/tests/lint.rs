@@ -5,6 +5,8 @@ mod support;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
 use slopvac_migrate::{
@@ -266,6 +268,10 @@ fn a_warning_that_part_of_the_check_did_not_run_fails_the_lint() {
 struct Declaring(Option<&'static str>);
 
 impl slopvac_migrate::Configure for Declaring {
+    fn check_root(&self, _root: &Path, _config: Option<&str>) -> Result<(), Error> {
+        Ok(())
+    }
+
     fn load<'a>(
         &'a self,
         _dir: &Path,
@@ -276,7 +282,7 @@ impl slopvac_migrate::Configure for Declaring {
             let mut settings = slopvac_engine::Settings::new(
                 slopvac_model::NonEmptyString::new("normal").unwrap(),
                 slopvac_model::GenreResult {
-                    id: slopvac_model::GenreId::new("consumer").unwrap(),
+                    id: slopvac_model::GenreRef::new("consumer").unwrap(),
                     source: slopvac_model::GenreSource::Default,
                     reasons: Vec::new(),
                 },
@@ -326,4 +332,138 @@ fn the_lint_uses_the_genre_the_settings_declare(
         .find(|f| f.rule == "core:docs-discipline.history-internal-reference")
         .map_or(0, |f| f.count);
     assert_eq!(count, expected, "{findings:?}");
+}
+
+/// A deferred linter over the `orwell` category that counts how often its rule sets are built.
+fn counting_linter() -> (EngineLinter, Arc<AtomicUsize>) {
+    let built = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&built);
+    let category = json!({
+        "schema_version": 3, "id": "orwell", "title": "t", "description": "d",
+        "rules": [stale_figure()]
+    });
+    let linter = EngineLinter::deferred(
+        Box::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+            RuleSet::from_sources(
+                &PackId::new("core").unwrap(),
+                [(PathBuf::from("orwell.json"), category.to_string())],
+                &CompileOptions::default(),
+            )
+            .map(|set| vec![set])
+            .map_err(|e| Error::Lint(e.to_string()))
+        }),
+        Box::new(support::NoConfig),
+    );
+    (linter, built)
+}
+
+fn migrate_with(linter: &EngineLinter, root: &Path, flags: &[&str]) -> i32 {
+    let cache = tempfile::tempdir().unwrap();
+    let mut args = vec!["migrate", root.to_str().unwrap()];
+    args.extend_from_slice(flags);
+    let m = command().get_matches_from(args);
+    run(
+        &m,
+        linter,
+        "",
+        cache.path(),
+        &mut Vec::new(),
+        &mut Vec::new(),
+    )
+}
+
+#[test]
+fn a_restore_builds_no_rule_sets() {
+    let dir = tempfile::tempdir().unwrap();
+    let (linter, built) = counting_linter();
+
+    migrate_with(&linter, dir.path(), &["--restore"]);
+
+    assert_eq!(built.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn an_empty_plan_builds_no_rule_sets() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "doc.md", "Plain text.\n");
+    let (linter, built) = counting_linter();
+
+    assert_eq!(migrate_with(&linter, dir.path(), &[]), 0);
+
+    assert_eq!(built.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_plan_that_lints_builds_the_rule_sets_once() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "doc.md", BETWEEN_PARAGRAPHS);
+    let (linter, built) = counting_linter();
+
+    assert_eq!(migrate_with(&linter, dir.path(), &[]), 0);
+
+    // The before and after sides share one build.
+    assert_eq!(built.load(Ordering::SeqCst), 1);
+}
+
+/// A [`slopvac_migrate::Configure`] double that records the root config text each lint hands
+/// to `check_root`, and refuses a root config that reads `refuse`.
+struct RootRecording(Arc<std::sync::Mutex<Vec<Option<String>>>>);
+
+impl slopvac_migrate::Configure for RootRecording {
+    fn check_root(&self, _root: &Path, config: Option<&str>) -> Result<(), Error> {
+        self.0.lock().unwrap().push(config.map(str::to_owned));
+        if config == Some("refuse") {
+            return Err(Error::Lint("root refused".into()));
+        }
+        Ok(())
+    }
+
+    fn load<'a>(
+        &'a self,
+        dir: &Path,
+        config: Option<&str>,
+    ) -> Result<slopvac_migrate::SettingsOf<'a>, Error> {
+        support::NoConfig.load(dir, config.filter(|_| false))
+    }
+}
+
+/// Every document has a nearer config than the root, so no document loads the root config.
+/// The lint still checks the root config once per side: the text on disk with no overlay,
+/// and the overlay's text when the overlay replaces it.
+#[test]
+fn the_lint_checks_the_root_config_when_every_document_has_a_nearer_config() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "slopvac.toml", "refuse");
+    write(dir.path(), "sub/slopvac.toml", "nested");
+    write(dir.path(), "sub/doc.md", "Plain text.\n");
+    let set = RuleSet::from_sources(
+        &PackId::new("core").unwrap(),
+        [(
+            PathBuf::from("orwell.json"),
+            json!({
+                "schema_version": 3, "id": "orwell", "title": "t", "description": "d",
+                "rules": [stale_figure()]
+            })
+            .to_string(),
+        )],
+        &CompileOptions::default(),
+    )
+    .unwrap();
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let linter = EngineLinter::new(vec![set], Box::new(RootRecording(Arc::clone(&seen))));
+
+    let refused = linter.lint(dir.path(), Phase::Before, &[]);
+    let overlay = [(dir.path().join("slopvac.toml"), "accept".to_owned())];
+    let accepted = linter.lint(dir.path(), Phase::After, &overlay);
+
+    assert!(
+        matches!(&refused, Err(Error::Lint(m)) if m == "root refused"),
+        "{refused:?}"
+    );
+    assert!(accepted.is_ok(), "{accepted:?}");
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [Some("refuse".to_owned()), Some("accept".to_owned())]
+    );
 }

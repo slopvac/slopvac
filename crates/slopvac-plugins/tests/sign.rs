@@ -22,10 +22,10 @@ use slopvac_plugins::sign::{
 const NS: &str = "acme";
 const REG: &str = "ghcr.io";
 const ID: &str = "style";
-const ART: &str = "application/vnd.slopvac.pack.v1";
+const ART: &str = "application/vnd.slopvac.plugin.data.v1";
 type Edit = Box<dyn Fn(&mut Manifest)>;
 
-const LAYER: &str = "application/vnd.slopvac.pack.layer.v1.tar+gzip";
+const LAYER: &str = "application/vnd.slopvac.plugin.layer.v1.tar+gzip";
 
 struct Key {
     pk: minisign::PublicKey,
@@ -418,7 +418,7 @@ fn the_statement_must_be_canonical_json_within_limits() {
     };
     assert!(matches!(
         run(&s3, &p, &expect()),
-        Err(SignError::InvalidStatement(_))
+        Err(SignError::StatementFields(_))
     ));
 
     let huge = vec![b' '; 70 * 1024];
@@ -688,10 +688,10 @@ fn fixed_manifest() -> Manifest {
 #[test]
 fn a_fixed_vector_from_the_minisign_cli_has_the_expected_identity_and_verifies() {
     let key = fixed_key();
-    assert_eq!(key.key_id(), "684BF07F758E0DD7");
+    assert_eq!(key.key_id(), "37A318160944A523");
     assert_eq!(
         key.fingerprint(),
-        "331d813cac2254b59314d744d5a1f12aad3f7c39598d80f8466fc64655d41e11"
+        "e0a6a274617b57019ca719aec15c62032fcc621762e337ae44c31fe7c1187a6c"
     );
     let st: Statement = serde_json::from_slice(FIXED_STATEMENT).unwrap();
     assert_eq!(st.canonical_bytes(), FIXED_STATEMENT);

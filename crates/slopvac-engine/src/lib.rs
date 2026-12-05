@@ -51,6 +51,7 @@
     reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
 )]
 
+mod binary;
 mod capitalization;
 pub mod cases;
 mod comments;
@@ -79,6 +80,10 @@ mod structure;
 mod tagging;
 mod terms;
 
+pub use binary::{BinaryExtractor, BinaryInput};
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+pub use binary::{binary_notice_comparisons, binary_offset_steps};
 pub use commit::{AclCheckFailed, MAX_FILE_BYTES, Refusal, Root, RootChanged, Step};
 pub use diagrams::{
     DiagramChecker, DiagramHit, DiagramInput, DiagramRule, SignalChecker, diagram_rule_set,
@@ -92,7 +97,7 @@ pub use fix::{FixError, FixReport, SkipReason, Skipped, fix_document, unified_di
 pub use lint::{Engine, EngineError, Input, Kind, LintOutcome, Preparsed, extract_code};
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
-pub use lint::{nearby_block_visits, prose_finding_bytes};
+pub use lint::{heading_type_visits, nearby_block_visits, prose_finding_bytes};
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
 pub use matcher_work::matcher_entries;

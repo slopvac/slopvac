@@ -48,6 +48,7 @@ pub mod stdin;
 pub mod summary;
 mod update_notice;
 pub mod versions;
+pub mod workflow_stderr;
 
 pub use env::{Env, SystemEnv};
 pub use migrate_lint::MigrateConfigure;

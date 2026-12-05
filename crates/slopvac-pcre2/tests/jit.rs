@@ -26,19 +26,26 @@ const JIT_EXPECTED: bool = cfg!(all(
     not(target_env = "musl")
 ));
 
-#[allow(clippy::assertions_on_constants)]
 /// A regex with confirmed JIT code, or `None` on a target without a JIT.
 fn jit_regex(pattern: &str, limits: Limits) -> Option<Regex> {
     let re = Regex::with_limits(pattern, Options::new().jit(true), limits).unwrap();
+    has_jit_code(&re, pattern).then_some(re)
+}
+
+#[allow(clippy::assertions_on_constants)]
+/// Whether `re` has JIT code. A missing JIT fails the test on targets in `JIT_EXPECTED`.
+/// Elsewhere the JIT may or may not be there (`pcre2-sys` builds it on x86-64 musl, for
+/// example).
+fn has_jit_code(re: &Regex, pattern: &str) -> bool {
     if re.is_jit() {
-        return Some(re);
+        return true;
     }
     assert!(
         !JIT_EXPECTED,
         "this target must have a PCRE2 JIT, but {pattern:?} compiled without JIT code"
     );
     eprintln!("skipped: this target has no PCRE2 JIT");
-    None
+    false
 }
 
 /// Few steps for the JIT at 12 `a`s, so a budget of 100 is spent and 100,000 is not.
@@ -163,4 +170,80 @@ fn the_jit_and_the_interpreter_agree_after_a_retry() {
         retried.find_all(subject).unwrap(),
         plain.find_all(subject).unwrap()
     );
+}
+
+/// Inside a variable-length lookbehind, PCRE2's JIT moves the subject end to the assertion
+/// point, so `$`, `\z` and possessive or atomic items see a shorter subject than the
+/// interpreter does (slopvac-8l4.3.99). The interpreter's answer is right: `$` does not
+/// hold at offset 0 of `" "`, and `\w?+` at offset 0 of `"a"` takes the `a` and cannot
+/// end at the assertion point. Each case was a proptest failure.
+#[rstest::rstest]
+#[case::end_of_subject(r"(?<=a?$)", " ", vec![1..1])]
+#[case::possessive(r"(?<=\w?+)", "a", vec![1..1])]
+#[case::absolute_end(r"(?<=a?\z)", " ", vec![1..1])]
+#[case::atomic_group(r"(?<=(?>a?))", "a", vec![1..1])]
+#[case::negative(r"(?<!a?$)", " ", vec![0..0])]
+#[case::word_boundary(r"(?<=a?\b)", "ab", vec![0..0, 2..2])]
+#[case::lookahead(r"(?<=a?(?=b))", "ab", vec![1..1])]
+fn a_variable_length_lookbehind_sees_the_whole_subject_with_the_jit_on(
+    #[case] pattern: &str,
+    #[case] subject: &str,
+    #[case] expected: Vec<std::ops::Range<usize>>,
+) {
+    let jit = Regex::new(pattern, Options::new().jit(true)).unwrap();
+    let plain = Regex::new(pattern, Options::new().jit(false)).unwrap();
+    assert_eq!(plain.find_all(subject).unwrap(), expected, "interpreter");
+    assert_eq!(jit.find_all(subject).unwrap(), expected, "jit requested");
+}
+
+#[rstest::rstest]
+#[case::optional(r"(?<=a?)b")]
+#[case::bounded_repeat(r"(?<=a{1,2})b")]
+#[case::non_atomic(r"(?<*a?)b")]
+fn a_variable_length_lookbehind_compiles_without_jit_code(#[case] pattern: &str) {
+    let re = Regex::new(pattern, Options::new().jit(true)).unwrap();
+    assert!(!re.is_jit(), "{pattern:?} must run on the interpreter");
+    assert!(re.jit_skipped_for_lookbehind(), "{pattern:?}");
+    let plain = Regex::new(pattern, Options::new()).unwrap();
+    assert!(
+        !plain.jit_skipped_for_lookbehind(),
+        "no JIT was asked for {pattern:?}, so none was skipped"
+    );
+}
+
+/// Branches of different fixed lengths still count as fixed length, so they keep the JIT.
+#[test]
+fn a_fixed_length_lookbehind_keeps_the_jit() {
+    for pattern in [r"(?<=ab|c)d", r"(?<!a)b$"] {
+        let _ = jit_regex(pattern, Limits::POLICY);
+        let re = Regex::new(pattern, Options::new().jit(true)).unwrap();
+        assert!(!re.jit_skipped_for_lookbehind(), "{pattern:?}");
+    }
+}
+
+/// The JIT code comes from the zero-cap probe compile, so that compile must use the same
+/// option bits as the normal one. Caseless and UCP matching shows that they do, with and
+/// without the JIT.
+#[rstest::rstest]
+#[case::caseless_fixed(r"(?<=A)B", Options::new().caseless(true), "ab", true, vec![1..2])]
+#[case::caseless_variable(r"(?<=A?)B", Options::new().caseless(true), "ab", false, vec![1..2])]
+#[case::ucp_fixed(r"(?<=\w)x", Options::new().ucp(true), "éx", true, vec![2..3])]
+#[case::ascii_fixed(r"(?<=\w)x", Options::new(), "éx", true, vec![])]
+fn the_jit_compile_keeps_the_option_bits(
+    #[case] pattern: &str,
+    #[case] options: Options,
+    #[case] subject: &str,
+    #[case] keeps_jit: bool,
+    #[case] expected: Vec<std::ops::Range<usize>>,
+) {
+    let jit = Regex::new(pattern, options.jit(true)).unwrap();
+    let plain = Regex::new(pattern, options.jit(false)).unwrap();
+    assert_eq!(plain.find_all(subject).unwrap(), expected, "interpreter");
+    assert_eq!(jit.find_all(subject).unwrap(), expected, "jit requested");
+    assert_eq!(jit.jit_skipped_for_lookbehind(), !keeps_jit, "{pattern:?}");
+    if keeps_jit {
+        let _ = has_jit_code(&jit, pattern);
+    } else {
+        assert!(!jit.is_jit(), "{pattern:?} must run on the interpreter");
+    }
 }

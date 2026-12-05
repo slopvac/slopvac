@@ -60,8 +60,9 @@ fn too_complex(glob: &str) -> bool {
 const META: [char; 4] = ['*', '?', '[', '{'];
 
 /// Replace every glob in `provides` with the files it matches, in sorted order, once each.
-/// The `prime` list stays as the manifest wrote it: a data load reads no snippet, so it neither
-/// expands nor counts that list, and an entry there cannot stop the load.
+/// The `prime` list is expanded only `with_prime`, for the prime command's and the authoring
+/// load. Any other load reads no snippet, so it leaves that list as the manifest wrote it, and an
+/// entry there cannot stop the load.
 ///
 /// `*` and `?` stay inside one path segment and `**` crosses segments. A glob that matches
 /// nothing adds nothing. A path without a glob stays as written, so a missing file still fails
@@ -71,7 +72,17 @@ const META: [char; 4] = ['*', '?', '[', '{'];
 /// [`PackError::GlobTooComplex`] for a glob over the limits, [`PackError::Glob`] for a glob that
 /// does not parse, and [`PackError::Source`] when the
 /// pack cannot be listed.
-pub(crate) fn expand(source: &dyn PackSource, provides: &Provides) -> Result<Provides, PackError> {
+pub(crate) fn expand(
+    source: &dyn PackSource,
+    provides: &Provides,
+    with_prime: bool,
+) -> Result<Provides, PackError> {
+    let no_prime = Vec::new();
+    let prime = if with_prime {
+        &provides.prime
+    } else {
+        &no_prime
+    };
     let lists = [
         &provides.categories,
         &provides.styles,
@@ -80,6 +91,7 @@ pub(crate) fn expand(source: &dyn PackSource, provides: &Provides) -> Result<Pro
         &provides.taggers,
         &provides.configs,
         &provides.blocklists,
+        prime,
     ];
     let has_glob = lists.iter().flat_map(|l| l.iter()).any(is_glob);
     let files = if has_glob {
@@ -112,6 +124,9 @@ pub(crate) fn expand(source: &dyn PackSource, provides: &Provides) -> Result<Pro
     expanded.taggers = one(&provides.taggers)?;
     expanded.configs = one(&provides.configs)?;
     expanded.blocklists = one(&provides.blocklists)?;
+    if with_prime {
+        expanded.prime = one(&provides.prime)?;
+    }
     Ok(expanded)
 }
 

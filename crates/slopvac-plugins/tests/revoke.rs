@@ -230,6 +230,15 @@ impl Env {
 }
 
 #[test]
+fn a_list_verified_against_caller_supplied_roots_gives_no_verified_revocations() {
+    let env = Env::new();
+    let _server = env.warm(env.list(ISSUED, EXPIRES, &[OLD_KEY_ID], &[]));
+    let source = env.offline("2026-11-02T00:00:00Z");
+    assert!(source.cached().unwrap().list.revokes_key(OLD_KEY_ID));
+    assert!(source.verified_cached().is_none());
+}
+
+#[test]
 fn refresh_verifies_and_caches_the_list_for_offline_use() {
     let env = Env::new();
     let digest = Digest::of(b"bad").to_string();
@@ -395,7 +404,7 @@ fn a_newer_list_replaces_the_cache() {
 }
 
 fn wrong_artifact_type(m: &mut Manifest) {
-    m.artifact_type = Some("application/vnd.slopvac.pack.v1".into());
+    m.artifact_type = Some("application/vnd.slopvac.plugin.data.v1".into());
 }
 fn extra_layer(m: &mut Manifest) {
     m.layers
@@ -419,7 +428,10 @@ type Edit = fn(&mut Manifest);
 
 #[test]
 fn a_correctly_signed_list_in_a_malformed_artifact_is_refused_and_the_cache_kept() {
-    assert_ne!(ARTIFACT_TYPE_REVOCATIONS, "application/vnd.slopvac.pack.v1");
+    assert_ne!(
+        ARTIFACT_TYPE_REVOCATIONS,
+        "application/vnd.slopvac.plugin.data.v1"
+    );
     let edits: [(&str, Edit); 5] = [
         ("wrong artifact type", wrong_artifact_type),
         ("extra layer", extra_layer),
@@ -596,10 +608,10 @@ fn a_cache_that_is_not_a_cache_file_fails_closed() {
     }
 }
 
-/// The cache holds a statement the root signed that the strict parser rejects.
-/// The reason came from `verify` and is escaped once in the final message.
+/// The cache holds a statement the root signed that the strict parser rejects. The message
+/// gives a fixed phrase and holds no text from the statement.
 #[test]
-fn a_root_signed_but_invalid_cache_reports_its_reason_escaped_once() {
+fn a_root_signed_but_invalid_cache_reports_a_fixed_reason() {
     let env = Env::new();
     env.warm(env.list(ISSUED, EXPIRES, &[], &[]));
     let revs = env.offline("2026-11-02T00:00:00Z");
@@ -617,10 +629,11 @@ fn a_root_signed_but_invalid_cache_reports_its_reason_escaped_once() {
     let msg = revs.cached().unwrap_err().to_string();
     assert!(
         msg.ends_with(
-            "is damaged: the revocation list is invalid: the signed statement is invalid: unknown field `extra\\u{202e}\\\\\\u{23}#[x`, expected one of `schema_version`, `type`, `issued`, `expires`, `keys`, `digests`; run an online sync to replace it"
+            "is damaged: the revocation list is invalid: the signed statement is invalid: a field is missing, unknown, or of the wrong type or value; run an online sync to replace it"
         ),
         "{msg}"
     );
+    assert!(!msg.contains("extra"), "{msg}");
 }
 
 #[test]
@@ -682,6 +695,7 @@ fn install(dir: &Path, manifest: &str, key_id: &str) -> VerifiedPlugin {
         manifest_digest: Some(manifest.into()),
         key_fingerprint: Some("f".repeat(64)),
         key_id: Some(key_id.into()),
+        runtime: Ok(None),
     }
 }
 
@@ -1286,10 +1300,10 @@ fn a_second_rotation_must_be_newer_than_the_first() {
     assert_eq!(pinned_ids(&store), vec![c.public().key_id()]);
 }
 
-/// A signed statement the strict parser rejects: its error names the field the
-/// root signed. The reason is escaped once, whatever path built the error.
+/// A signed statement the strict parser rejects: the error gives a fixed phrase and holds no
+/// text from the statement, so the field name that the root signed never reaches the output.
 #[test]
-fn an_unknown_field_name_in_a_signed_list_is_escaped_once() {
+fn an_unknown_field_name_in_a_signed_list_is_not_shown() {
     let root = Root::new();
     let (i, e) = ("2026-11-12T00:00:00Z", "2026-12-12T00:00:00Z");
     // Canonical order: digests, expires, extra..., issued, keys. The name holds
@@ -1302,12 +1316,11 @@ fn an_unknown_field_name_in_a_signed_list_is_escaped_once() {
     let err =
         RevocationList::verify(&signed.statement, &signed.minisig, &[root.public()]).unwrap_err();
     let msg = err.to_string();
-    assert!(
-        msg.starts_with(
-            "the revocation list is invalid: the signed statement is invalid: unknown field `extra\\u{202e}\\\\\\u{23}#[x`"
-        ),
-        "{msg}"
+    assert_eq!(
+        msg,
+        "the revocation list is invalid: the signed statement is invalid: a field is missing, unknown, or of the wrong type or value"
     );
+    assert!(!msg.contains("extra"), "{msg}");
 }
 
 #[test]

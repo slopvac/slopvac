@@ -1,25 +1,130 @@
-//! Python docstrings: the string statement that opens a module, class or function body.
+//! Docstrings: the strings a language reads as documentation.
 //!
-//! The lexer already knows where every comment and string is. This pass reads only the
-//! code between them, as a few token kinds, to decide which strings open a body. It makes
-//! one pass over the source, so its cost is linear.
+//! The lexer already knows where every comment and string is. Each pass here reads only
+//! the code between them, as a few token kinds, to decide which strings are documentation.
+//! It makes one pass over the source, so its cost is linear. Elixir and Julia live in
+//! their own modules.
 //!
-//! A string is a docstring when it is the first statement of the module, or the first
+//! Python: a string is a docstring when it is the first statement of the module, or the first
 //! statement after the colon that ends a `def` or `class` header, and the statement is
 //! nothing but that string (or adjacent strings, which Python joins). Comments, blank
 //! lines and an encoding or shebang line are not statements. Byte strings and f-strings
 //! are not documentation in Python, so they are not extracted.
 
+mod elixir;
+mod julia;
+
 use std::ops::Range;
 
-/// Find the docstring literals, from the first prefix letter or quote to the closing quote.
+use crate::language::Docstrings;
+
+/// Find the docstring literals of `kind`, from the first prefix byte to the closing quote.
 ///
 /// `comments` and `strings` are the sorted, non-overlapping ranges the lexer found.
 pub(crate) fn find(
+    kind: Docstrings,
     source: &str,
     comments: &[Range<usize>],
     strings: &[Range<usize>],
 ) -> Vec<Range<usize>> {
+    match kind {
+        Docstrings::None => Vec::new(),
+        Docstrings::Python => python(source, comments, strings),
+        Docstrings::Elixir => {
+            let mut found = walk(source, comments, strings, elixir::Walker::new());
+            found.retain(|range| !cut_interpolation(source.as_bytes(), range, b'#', b'{', b'}'));
+            found
+        }
+        Docstrings::Julia => {
+            let mut found = walk(source, comments, strings, julia::Walker::new());
+            found.retain(|range| !cut_interpolation(source.as_bytes(), range, b'$', b'(', b')'));
+            found
+        }
+    }
+}
+
+/// Whether the literal at `range` ends inside an interpolation (`#{` or `$(`). The lexer
+/// ends a string at the first closing quote, so a quote inside an interpolation cuts the
+/// literal short, and its span would be wrong. Such a literal is not a docstring.
+fn cut_interpolation(bytes: &[u8], range: &Range<usize>, sigil: u8, open: u8, close: u8) -> bool {
+    let text = &bytes[range.start..range.end];
+    let mut depth = 0_usize;
+    let mut at = 0;
+    while at < text.len() {
+        match text[at] {
+            b'\\' => at += 1,
+            byte if byte == sigil && depth == 0 && text.get(at + 1) == Some(&open) => {
+                depth = 1;
+                at += 1;
+            }
+            byte if byte == open && depth > 0 => depth += 1,
+            byte if byte == close && depth > 0 => depth -= 1,
+            _ => {}
+        }
+        at += 1;
+    }
+    depth > 0
+}
+
+/// A pass that reads a source as code, comments and strings, in order.
+trait Visitor {
+    /// Code between comments and strings. `before_string` says a string starts at
+    /// `range.end`, so a prefix glued to it ends the range.
+    fn code(&mut self, bytes: &[u8], range: Range<usize>, before_string: bool);
+    fn comment(&mut self);
+    /// A terminated string, from its opening to its closing delimiter, or another literal
+    /// the lexer shields, such as a char literal or a sigil.
+    fn string(&mut self, bytes: &[u8], range: Range<usize>);
+    fn finish(self) -> Vec<Range<usize>>;
+}
+
+/// Feed `source` to `visitor` as code, comment and string pieces.
+fn walk<V: Visitor>(
+    source: &str,
+    comments: &[Range<usize>],
+    strings: &[Range<usize>],
+    mut visitor: V,
+) -> Vec<Range<usize>> {
+    let bytes = source.as_bytes();
+    let mut cursor = if source.starts_with('\u{feff}') { 3 } else { 0 };
+    let mut comments = comments.iter().peekable();
+    let mut strings = strings.iter().peekable();
+    loop {
+        let comment_first = match (comments.peek(), strings.peek()) {
+            (None, None) => break,
+            (Some(_), None) => true,
+            (None, Some(_)) => false,
+            (Some(comment), Some(string)) => comment.start < string.start,
+        };
+        let next = if comment_first {
+            comments.next()
+        } else {
+            strings.next()
+        };
+        let Some(range) = next else { break };
+        visitor.code(bytes, cursor..range.start.max(cursor), !comment_first);
+        if comment_first {
+            visitor.comment();
+        } else {
+            visitor.string(bytes, range.clone());
+        }
+        cursor = cursor.max(range.end);
+    }
+    visitor.code(bytes, cursor..bytes.len().max(cursor), false);
+    visitor.finish()
+}
+
+/// The length of the line end at `at`: two bytes for a CRLF, one for an LF or a lone CR.
+fn line_end_len(bytes: &[u8], at: usize) -> usize {
+    if bytes.get(at) == Some(&b'\r') && bytes.get(at + 1) == Some(&b'\n') {
+        2
+    } else {
+        1
+    }
+}
+
+/// The Python docstrings.
+fn python(source: &str, comments: &[Range<usize>], strings: &[Range<usize>]) -> Vec<Range<usize>> {
     let bytes = source.as_bytes();
     let mut walker = Walker::new();
     let mut cursor = if source.starts_with('\u{feff}') { 3 } else { 0 };

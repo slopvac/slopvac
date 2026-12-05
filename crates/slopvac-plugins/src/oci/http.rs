@@ -17,7 +17,7 @@ use ureq::unversioned::transport::{
 };
 use ureq::{Agent, Body, Proxy};
 
-use super::{MAX_REDIRECTS, OciError, redact_url};
+use super::{MAX_REDIRECTS, OciError, shown_url};
 
 /// Time limits for one exchange.
 #[derive(Clone, Copy)]
@@ -259,6 +259,24 @@ pub(crate) struct Req<'a> {
     /// Full `Authorization` header value, sent only to the first host.
     pub authorization: Option<String>,
     pub body: Option<&'a [u8]>,
+    /// A registry response chose the URL's path (a token realm, an upload location or the
+    /// next page of a list), so messages show only its origin ([`super::shown_url`]).
+    pub from_registry: bool,
+    /// The answer must come from `url` itself: a redirect is refused, whatever the method.
+    pub direct: bool,
+}
+
+/// Why a redirect answer to `req` is not followed, if it is not: a request that must reach its
+/// URL itself, or one that is not GET or HEAD.
+fn redirect_refusal(req: &Req<'_>) -> Option<&'static str> {
+    use crate::messages::transport::TransportPhrase;
+    if req.direct {
+        Some(TransportPhrase::OciRedirectRefused.as_static())
+    } else if !matches!(req.method, "GET" | "HEAD") {
+        Some(TransportPhrase::OciRedirectMethod.as_static())
+    } else {
+        None
+    }
 }
 
 pub(crate) fn host_of(url: &str) -> Option<(String, String)> {
@@ -475,8 +493,10 @@ impl Transport {
             DefaultResolver::default(),
         );
         loop {
+            // After a redirect the registry chose the path, so messages show only the origin.
+            let shown = shown_url(&url, req.from_registry || hops > 0);
             if !url_allowed(&url, self.allow_loopback_http) {
-                return Err(OciError::InsecureUrl(redact_url(&url)));
+                return Err(OciError::InsecureUrl(shown));
             }
             let mut b = Request::builder().method(req.method).uri(&url);
             for (k, v) in &req.headers {
@@ -490,16 +510,23 @@ impl Transport {
                 .map_err(|e| {
                     OciError::Invalid(
                         crate::messages::transport::TransportText::OciRequest {
-                            url: redact_url(&url),
+                            url: shown.clone(),
                             detail: e.to_string(),
                         }
                         .to_string(),
                     )
                 })?;
             let mut resp = agent.run(request).map_err(|e| match e {
-                ureq::Error::Io(e) => read_error(&redact_url(&url), &e),
+                ureq::Error::Io(e) => read_error(&shown, &e),
+                // `BadUri` quotes the URL, path included.
+                ureq::Error::BadUri(_) => OciError::Network {
+                    url: shown.clone(),
+                    message: crate::messages::transport::TransportPhrase::OciUrlWithheld
+                        .as_static()
+                        .into(),
+                },
                 e => OciError::Network {
-                    url: redact_url(&url),
+                    url: shown.clone(),
                     message: e.to_string(),
                 },
             })?;
@@ -509,14 +536,12 @@ impl Transport {
                 return Ok(resp);
             }
             let bad = |why: &str| OciError::BadRedirect {
-                url: redact_url(&url),
+                url: shown.clone(),
                 why: why.to_owned(),
                 wire_bytes: meter.used(),
             };
-            if !matches!(req.method, "GET" | "HEAD") {
-                return Err(bad(
-                    crate::messages::transport::TransportPhrase::OciRedirectMethod.as_static(),
-                ));
+            if let Some(why) = redirect_refusal(req) {
+                return Err(bad(why));
             }
             hops += 1;
             meter.allow_hop();

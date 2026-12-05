@@ -15,7 +15,7 @@ use slopvac_context::GenreAssignment;
 use slopvac_context::{DocumentView, Tag, TagRegistry, Tagger};
 use slopvac_diagrams::Format;
 use slopvac_engine::{Engine, EngineError, Input, Settings};
-use slopvac_model::GenreId;
+use slopvac_model::GenreRef;
 
 const BODY: &str = "We refactored the parser.\n";
 
@@ -71,7 +71,7 @@ fn contexts_seen_lists_the_declared_context(#[case] genre: &str, #[case] seen: &
 #[test]
 fn the_genre_of_a_whole_run_declares_its_contexts_too() {
     let mut run = settings();
-    run.genre.id = slopvac_model::GenreId::new("security").unwrap();
+    run.genre.id = slopvac_model::GenreRef::new("security").unwrap();
     let engine = gated_engine(run);
     let doc = engine.lint(&Input::markdown("a.md", BODY)).unwrap();
     assert!(
@@ -86,7 +86,7 @@ const LONG_LABEL_FILE: &str =
 
 fn security_run() -> Settings {
     let mut run = settings();
-    run.genre.id = GenreId::new("security").unwrap();
+    run.genre.id = GenreRef::new("security").unwrap();
     run
 }
 
@@ -241,7 +241,7 @@ fn duplicates_and_copies_of_a_declared_tag_count_as_emissions(
 #[test]
 fn a_run_genre_the_registry_does_not_know_declares_no_context() {
     let mut run = settings();
-    run.genre.id = GenreId::new("my-house-style").unwrap();
+    run.genre.id = GenreRef::new("my-house-style").unwrap();
     let doc = gated_engine(run)
         .lint(&Input::markdown("a.md", BODY))
         .unwrap();

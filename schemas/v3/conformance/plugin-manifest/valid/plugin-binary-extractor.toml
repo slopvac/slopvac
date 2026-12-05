@@ -1,0 +1,18 @@
+schema_version = 3
+id = "acme-office"
+version = "1.0.0"
+slopvac_api = 1
+kind = "code"
+
+[plugin]
+command = "bin/acme-office"
+network = false
+
+[[plugin.hooks]]
+kind = "binary-extractor"
+id = "office"
+formats = ["docx", "pptx", "drawio-png"]
+
+[plugin.features]
+required = []
+optional = []
