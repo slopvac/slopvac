@@ -606,7 +606,7 @@ Two notices come from the same revocation list. Neither blocks the run, so each 
 
 Four codes of `plugins search` are reserved for the index fetch code (`slopvac-8l4.9.62`) and are not registered yet. Each joins this table in the change that first emits it, with its kind and exit. [plugin-index.md](plugin-index.md), section 9, gives the cases:
 
-- `index-fetch-failed`: an index could not be fetched or read. The search shows that index's cache, if any, and exits 2.
+- `index-fetch-failed`: an index could not be fetched, read or recorded in its cache. The search shows that index's cache, if any, and exits 2.
 - `index-signature-invalid`: the default index failed `sign::verify`. Same outcome.
 - `index-rollback`: the default index is older than the cached floor. Same outcome.
 - `index-unknown`: `--index` named an index that the config does not define. Exit 2.
