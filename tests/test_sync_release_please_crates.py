@@ -188,13 +188,39 @@ def test_new_plugin_gets_no_manifest_entry(tmp_path: Path) -> None:
     assert _manifest(tmp_path) == {".": "3.0.0"}
 
 
-def test_released_plugin_version_bump_keeps_its_initial_version(tmp_path: Path) -> None:
+def _bump_plugin_version(root: Path, old: str, new: str) -> None:
+    manifest = root / sync.PLUGINS_DIR / "terms" / sync.PLUGIN_MANIFEST
+    manifest.write_text(manifest.read_text().replace(f'"{old}"', f'"{new}"'))
+
+
+def test_unreleased_plugin_initial_version_follows_its_manifest_version(
+    tmp_path: Path,
+) -> None:
+    # No manifest entry yet, so the first release PR must propose the plugin's
+    # current version, not the one it had when the package was created.
     _write_workspace(tmp_path, ["a"], ["a"])
+    (tmp_path / sync.MANIFEST).write_text('{\n  ".": "3.0.0"\n}\n')
     _write_plugin(tmp_path, "terms", "0.1.0")
     assert sync.main(["--root", str(tmp_path)]) == 0
-    manifest = tmp_path / sync.PLUGINS_DIR / "terms" / sync.PLUGIN_MANIFEST
-    manifest.write_text(manifest.read_text().replace('"0.1.0"', '"0.2.0"'))
+    _bump_plugin_version(tmp_path, "0.1.0", "0.2.0")
+    assert sync.main(["--check", "--root", str(tmp_path)]) == 1
+    assert sync.main(["--root", str(tmp_path)]) == 0
+    assert _config(tmp_path)["packages"]["plugins/terms"]["initial-version"] == "0.2.0"
     assert sync.main(["--check", "--root", str(tmp_path)]) == 0
+
+
+def test_released_plugin_version_bump_keeps_its_initial_version(tmp_path: Path) -> None:
+    _write_workspace(tmp_path, ["a"], ["a"])
+    (tmp_path / sync.MANIFEST).write_text('{\n  ".": "3.0.0"\n}\n')
+    _write_plugin(tmp_path, "terms", "0.1.0")
+    assert sync.main(["--root", str(tmp_path)]) == 0
+    # release-please records the release in the manifest.
+    (tmp_path / sync.MANIFEST).write_text(
+        json.dumps({".": "3.0.0", "plugins/terms": "0.1.0"}, indent=2) + "\n"
+    )
+    _bump_plugin_version(tmp_path, "0.1.0", "0.2.0")
+    assert sync.main(["--check", "--root", str(tmp_path)]) == 0
+    assert sync.main(["--root", str(tmp_path)]) == 0
     assert _config(tmp_path)["packages"]["plugins/terms"]["initial-version"] == "0.1.0"
 
 

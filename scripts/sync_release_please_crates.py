@@ -10,8 +10,9 @@ binary. Once a plugin exists, release PRs are separate per package.
 
 Run without arguments to rewrite the generated parts of the config and drop a
 .release-please-manifest.json entry whose plugin is gone; use --check to fail on
-drift. A new plugin gets no manifest entry: its package's initial-version gives
-its first release. Reads TOML with tomllib, so it needs no Rust toolchain.
+drift. A new plugin gets no manifest entry: its package's initial-version, kept
+equal to the plugin's manifest version until the first release, gives its first
+release. Reads TOML with tomllib, so it needs no Rust toolchain.
 """
 
 from __future__ import annotations
@@ -102,15 +103,19 @@ def first_party_plugins(root: Path) -> dict[str, str]:
     return plugins
 
 
-def plugin_package(name: str, version: str, existing: dict | None) -> dict:
+def plugin_package(
+    name: str, version: str, existing: dict | None, released: bool = False
+) -> dict:
     """The release-please package for one plugin; keeps extra keys a maintainer added.
 
-    A new package's initial-version is the plugin's manifest version, so the first
-    release PR proposes that version. release-please ignores it once the plugin has
-    a release, and a later version bump leaves it alone, so the config stays in sync.
+    Until the plugin has a release, initial-version is the plugin's manifest
+    version, so the first release PR proposes the current version. Once the
+    manifest has an entry for it, release-please ignores initial-version and the
+    value stays as it is.
     """
     package = dict(existing or {})
-    package.setdefault("initial-version", version)
+    if not released or "initial-version" not in package:
+        package["initial-version"] = version
     package.update(
         {
             "release-type": "simple",
@@ -154,7 +159,17 @@ def _render_lock_entries(root: Path, package: dict) -> None:
     package["extra-files"] = kept[:before] + entries + kept[before:]
 
 
-def _render_plugins(config: dict, plugins: dict[str, str]) -> None:
+def released_plugin_paths(root: Path) -> set[str]:
+    """Package paths that have an entry in the release-please manifest."""
+    path = root / MANIFEST
+    if not path.is_file():
+        return set()
+    return set(json.loads(path.read_text(encoding="utf-8")))
+
+
+def _render_plugins(
+    config: dict, plugins: dict[str, str], released: set[str]
+) -> None:
     packages = config["packages"]
     root_package = packages["."]
     kept_excludes = [
@@ -170,7 +185,9 @@ def _render_plugins(config: dict, plugins: dict[str, str]) -> None:
     rendered = {".": root_package, **others}
     for name, version in plugins.items():
         path = f"{PLUGINS_DIR}/{name}"
-        rendered[path] = plugin_package(name, version, packages.get(path))
+        rendered[path] = plugin_package(
+            name, version, packages.get(path), path in released
+        )
     config["packages"] = rendered
     # One release PR per package once a plugin exists, so a plugin release
     # never rides along with a binary release. Without plugins, keep the single
@@ -183,7 +200,7 @@ def render(root: Path) -> str:
     """The config text with the generated crate entries and plugin packages."""
     config = json.loads((root / CONFIG).read_text(encoding="utf-8"))
     _render_lock_entries(root, config["packages"]["."])
-    _render_plugins(config, first_party_plugins(root))
+    _render_plugins(config, first_party_plugins(root), released_plugin_paths(root))
     return json.dumps(config, indent=2, ensure_ascii=False) + "\n"
 
 
