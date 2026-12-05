@@ -34,6 +34,10 @@ const RUN_ERROR: Source = ("slopvac-plugins", "RunError");
 const HOST_MESSAGE: Source = ("slopvac-plugins", "HostMessage");
 const PACK_MESSAGE: Source = ("slopvac-packs", "PackMessage");
 const RULE_CATALOG_NOTICE: Source = ("rule catalog notices", "RuleCatalogNotice");
+const AUTHOR_TEXT: Source = ("plugin authoring", "AuthorText");
+
+/// The `AuthorText` notice codes that the lint-notice table lists.
+const AUTHOR_TEXT_SUBSET: &[&str] = &["plugin-test-no-rules"];
 
 /// Engine notices that the lint-notice table leaves out, with the reason.
 const LINT_NOTICE_EXCLUDED: &[(&str, &str)] = &[
@@ -190,6 +194,7 @@ fn the_section_has_no_table_row_outside_the_blocks() {
 fn the_lint_notice_table_lists_every_engine_notice() {
     let mut expected = whole(ENGINE_NOTICE, LINT_NOTICE_EXCLUDED);
     expected.extend(whole(RULE_CATALOG_NOTICE, LINT_NOTICE_EXCLUDED));
+    expected.extend(subset(AUTHOR_TEXT, AUTHOR_TEXT_SUBSET));
     assert_eq!(differences("lint-notices", &expected), Vec::<String>::new());
 }
 
@@ -206,6 +211,7 @@ fn the_sync_table_lists_every_sync_and_trust_code() {
 #[rstest]
 #[case::pack_message(PACK_MESSAGE, PACK_MESSAGE_SUBSET)]
 #[case::run_error(RUN_ERROR, RUN_ERROR_SUBSET)]
+#[case::author_text(AUTHOR_TEXT, AUTHOR_TEXT_SUBSET)]
 fn every_code_of_a_subset_list_is_defined_by_its_enum(
     #[case] source: Source,
     #[case] listed: &[&str],

@@ -440,7 +440,9 @@ fn validate(dir: &Path, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError>
 }
 
 /// `plugins test [path]`: run the test cases and examples of the plugin's own rules, as the
-/// case runner does. A plugin that does not load cannot be tested, so it exits 2.
+/// case runner does. A plugin that does not load cannot be tested, so it exits 2. A plugin
+/// with no rule, such as a data plugin that provides only terms files, has no case to run: the
+/// run is complete and exits 0 with the info notice `plugin-test-no-rules`.
 fn test(dir: &Path, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> {
     let packs = match load(dir, cwd)? {
         Loaded::Plugin(packs) => packs,
@@ -449,6 +451,7 @@ fn test(dir: &Path, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> {
     let Some(set) = packs.shared_rule_sets().into_iter().nth(1) else {
         return Ok(exit::INCOMPLETE);
     };
+    let no_rules = set.rules().next().is_none();
     let case_error = |e: &dyn std::fmt::Display| {
         let raw = AuthorText::TestNotRun {
             path: shown(dir, cwd),
@@ -463,6 +466,19 @@ fn test(dir: &Path, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> {
     let write_failed = |e: std::io::Error| output_failed(&e);
     writeln!(out, "{report}").map_err(write_failed)?;
     if let Some(notice) = report.unchecked_notice() {
+        writeln!(out, "{}", slopvac_report::render_notice(&notice)).map_err(write_failed)?;
+    }
+    if no_rules && let Some(pack) = plugin(&packs) {
+        let entry = AuthorText::TestNoRules {
+            id: slopvac_sanitize::line(pack.manifest().id.as_str()),
+        };
+        #[expect(
+            clippy::expect_used,
+            reason = "the code is a registered kebab-case literal and a rendered template is never empty"
+        )]
+        let notice =
+            slopvac_model::Notice::try_from_catalog(slopvac_model::NoticeLevel::Info, &entry)
+                .expect("the registered notice is a valid notice message");
         writeln!(out, "{}", slopvac_report::render_notice(&notice)).map_err(write_failed)?;
     }
     Ok(u8::try_from(report.exit_code()).unwrap_or(exit::INCOMPLETE))

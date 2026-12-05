@@ -72,6 +72,13 @@ pub(super) enum AuthorText {
         /// Why the runner stopped.
         reason: String,
     },
+    /// `plugins test` found no rule in the plugin, so no rule ran. The run is complete.
+    #[code("plugin-test-no-rules")]
+    #[notice("plugin `{id}` has no rules, so no rule ran and no test case was checked")]
+    TestNoRules {
+        /// The plugin id, escaped for one line.
+        id: String,
+    },
     /// A report line could not be written to the output.
     #[code("cli-plugins-author-output-failed")]
     #[text("cannot write output: {kind}")]

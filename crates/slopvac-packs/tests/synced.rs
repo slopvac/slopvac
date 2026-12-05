@@ -23,6 +23,7 @@ use slopvac_packs::{
 };
 use slopvac_plugins::extract::{TreeHash, tree_hash};
 use slopvac_plugins::lock::Lockfile;
+use slopvac_plugins::provenance::{ProvenanceError, ProvenanceStore};
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PublicKey};
 use slopvac_plugins::sync::Store;
@@ -136,6 +137,13 @@ fn no_list() -> Revocations {
         slopvac_plugins::oci::Reference::parse(slopvac_plugins::revoke::DEFAULT_SOURCE).unwrap();
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/no-revocation-list");
     Revocations::new(dir, Vec::new(), source, "2026-11-29T00:00:00Z").unwrap()
+}
+
+/// A provenance record that does not exist, as on a machine that never ran a verified sync:
+/// no entry has a floor (threat model R26). Its directory does not exist, and a load never
+/// writes.
+fn no_floors() -> ProvenanceStore {
+    ProvenanceStore::open(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/no-provenance-record"))
 }
 
 /// One pack to install: its manifest values and extra files.
@@ -365,6 +373,7 @@ impl World {
             trust,
             &KeyPolicy::default(),
             &no_list(),
+            &no_floors(),
         )
     }
 }
@@ -473,6 +482,7 @@ fn a_data_plugin_loads_the_rule_file_its_hash_covered_not_the_one_on_disk() {
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &mut Budget::default(),
         &mut swap,
     )
@@ -647,6 +657,7 @@ fn a_pack_in_the_store_but_not_in_the_lock_is_not_loaded() {
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
     )
     .unwrap_err();
 
@@ -855,6 +866,7 @@ fn a_manifest_kind_that_differs_from_its_lock_entry_charges_nothing_to_the_run_b
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &mut budget,
     );
     let loaded = load_synced_within(
@@ -865,6 +877,7 @@ fn a_manifest_kind_that_differs_from_its_lock_entry_charges_nothing_to_the_run_b
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &mut budget,
     );
 
@@ -927,6 +940,7 @@ fn a_code_plugin_without_trust_for_its_tree_contributes_no_rule(
         &untrusted_record(&trust, &root),
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &[],
     )
     .unwrap_err();
@@ -975,6 +989,7 @@ fn a_code_plugin_without_trust_charges_nothing_to_the_run_budget(
         &record,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &mut budget,
     );
     let loaded = load_synced_within(
@@ -985,6 +1000,7 @@ fn a_code_plugin_without_trust_charges_nothing_to_the_run_budget(
         &record,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &mut budget,
     );
 
@@ -1007,6 +1023,7 @@ fn a_code_plugin_trusted_at_its_tree_hash_loads_its_rules() {
         &record,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &[],
     )
     .unwrap()
@@ -1084,6 +1101,7 @@ fn the_trust_query_sees_the_manifest_bytes_the_hash_covered_not_the_ones_on_disk
         &seen,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &mut Budget::default(),
         &mut swap,
     )
@@ -1116,6 +1134,7 @@ fn a_trust_store_that_cannot_answer_stops_the_load_before_any_file_compiles() {
         &Recorded::failing(),
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &[],
     )
     .unwrap_err();
@@ -1146,6 +1165,7 @@ fn a_trust_store_that_cannot_answer_charges_nothing_to_the_run_budget(
         &failing,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &mut budget,
     );
     let loaded = load_synced_within(
@@ -1156,6 +1176,7 @@ fn a_trust_store_that_cannot_answer_charges_nothing_to_the_run_budget(
         &failing,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &mut budget,
     );
 
@@ -1259,6 +1280,7 @@ fn a_data_plugin_loads_with_no_trust_recorded() {
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &[],
     )
     .unwrap()
@@ -1307,6 +1329,7 @@ fn a_synced_plugin_registers_its_taggers_after_the_core_ones() {
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &[],
     )
     .unwrap();
@@ -1359,6 +1382,7 @@ fn a_synced_tagger_over_the_pattern_cap_is_refused() {
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &[],
     )
     .unwrap_err();
@@ -1383,6 +1407,7 @@ fn a_bare_genre_name_that_a_synced_pack_shares_with_the_core_is_ambiguous() {
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &[],
     )
     .unwrap();
@@ -1414,6 +1439,7 @@ fn a_qualified_genre_name_resolves_to_the_pack_that_supplies_it() {
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &[],
     )
     .unwrap();
@@ -1444,6 +1470,7 @@ fn a_bare_genre_name_only_a_synced_pack_defines_resolves() {
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &[],
     )
     .unwrap();
@@ -1526,6 +1553,7 @@ fn run_error(w: &World, limits: Limits) -> PackError {
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &mut budget,
     ) {
         Err(SyncedError::Pack(e)) => e,
@@ -1625,6 +1653,7 @@ fn the_core_pack_counts_toward_the_run_budget() {
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         small(|l| l.run_rules = 1),
         &[],
         &[],
@@ -1662,6 +1691,7 @@ fn registering_packs_applies_the_same_budgets_as_loading_them(
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
     )
     .unwrap();
 
@@ -1900,6 +1930,7 @@ fn owned_rule_sets_list_the_core_first_then_each_plugin_in_load_order() {
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &[],
     )
     .unwrap()
@@ -1951,6 +1982,7 @@ fn synced(w: &World, requested: &[&str], reserved: &[String]) -> Result<Packs, S
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         reserved,
     )
 }
@@ -2223,6 +2255,7 @@ fn a_plugin_style_of_exactly_one_mebibyte_loads() {
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &[],
     );
 
@@ -2250,6 +2283,7 @@ fn a_plugin_style_over_one_mebibyte_is_refused_as_too_large(
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &[],
     )
     .unwrap_err();
@@ -2283,6 +2317,7 @@ fn a_one_and_a_half_mebibyte_category_still_loads() {
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &[],
     );
 
@@ -2308,6 +2343,7 @@ fn an_oversized_category_that_is_not_utf8_is_refused_as_too_large() {
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &[],
     )
     .unwrap_err();
@@ -2335,6 +2371,7 @@ fn two_plugins_that_share_a_bare_rule_id_both_load() {
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &[],
     )
     .unwrap();
@@ -2386,6 +2423,7 @@ fn a_plugin_rule_with_a_core_rule_id_is_refused_with_its_own_code() {
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &[],
     )
     .unwrap_err();
@@ -2431,6 +2469,7 @@ fn a_plugin_category_that_shares_an_id_with_a_core_category_loads_beside_it() {
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &[],
     )
     .unwrap();
@@ -2504,6 +2543,7 @@ fn a_plugin_with_a_category_only_clash_and_a_rule_clash_is_refused_for_the_rule_
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &[],
     )
     .unwrap_err();
@@ -2536,6 +2576,7 @@ fn a_core_clash_is_reported_before_a_repeated_plugin_listed_ahead_of_it() {
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
     )
     .unwrap();
     loaded.extend(
@@ -2547,6 +2588,7 @@ fn a_core_clash_is_reported_before_a_repeated_plugin_listed_ahead_of_it() {
             NO_TRUST,
             &KeyPolicy::default(),
             &no_list(),
+            &no_floors(),
         )
         .unwrap(),
     );
@@ -2559,6 +2601,7 @@ fn a_core_clash_is_reported_before_a_repeated_plugin_listed_ahead_of_it() {
             NO_TRUST,
             &KeyPolicy::default(),
             &no_list(),
+            &no_floors(),
         )
         .unwrap(),
     );
@@ -2623,6 +2666,7 @@ fn two_core_clashes_in_one_plugin_name_the_lowest_rule_in_either_order(#[case] l
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &[],
     )
     .unwrap_err();
@@ -2676,6 +2720,7 @@ fn core_clashes_across_plugins_name_the_lowest_qualified_id_in_any_order(#[case]
                 NO_TRUST,
                 &KeyPolicy::default(),
                 &no_list(),
+                &no_floors(),
             )
             .unwrap(),
         );
@@ -2715,6 +2760,7 @@ fn duplicate_ids_name_the_lowest_qualified_id_in_any_order(#[case] order: &[&'st
                 NO_TRUST,
                 &KeyPolicy::default(),
                 &no_list(),
+                &no_floors(),
             )
             .unwrap(),
         );
@@ -2761,6 +2807,7 @@ fn core_clashes_of_a_prefix_plugin_pair_follow_byte_order_of_the_whole_id(
                 NO_TRUST,
                 &KeyPolicy::default(),
                 &no_list(),
+                &no_floors(),
             )
             .unwrap(),
         );
@@ -2799,6 +2846,7 @@ fn duplicates_of_a_prefix_plugin_pair_follow_byte_order_of_the_whole_id(
                 NO_TRUST,
                 &KeyPolicy::default(),
                 &no_list(),
+                &no_floors(),
             )
             .unwrap(),
         );
@@ -2828,6 +2876,7 @@ fn the_same_qualified_rule_id_supplied_twice_is_refused() {
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
     )
     .unwrap();
     loaded.extend(
@@ -2839,6 +2888,7 @@ fn the_same_qualified_rule_id_supplied_twice_is_refused() {
             NO_TRUST,
             &KeyPolicy::default(),
             &no_list(),
+            &no_floors(),
         )
         .unwrap(),
     );
@@ -2862,6 +2912,7 @@ fn a_plugin_listed_before_the_core_is_still_checked_against_the_core_ids() {
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
     )
     .unwrap();
     loaded.push(LoadedPack::load(&core_source(), Source::Core).unwrap());
@@ -2919,6 +2970,7 @@ fn a_rule_with_4097_tokens_is_refused_with_the_rule_entries_budget() {
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
     )
     .unwrap_err();
 
@@ -3088,6 +3140,7 @@ fn a_forged_record_and_a_swapped_tree_do_not_load_a_data_plugin() {
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
     )
     .unwrap_err();
 
@@ -3170,6 +3223,7 @@ fn a_signed_data_plugin_whose_source_does_not_parse_keeps_the_kind_of_the_failur
         NO_TRUST,
         &pinned(&[KEY_A]),
         &no_list(),
+        &no_floors(),
     )
     .unwrap_err();
 
@@ -3208,6 +3262,7 @@ fn a_signed_data_plugin_with_no_cached_signature_is_refused_while_its_key_is_pin
         NO_TRUST,
         &pinned(&[KEY_A]),
         &no_list(),
+        &no_floors(),
     );
 
     let loaded: Vec<String> = result
@@ -3292,6 +3347,7 @@ fn a_signed_data_plugin_whose_key_is_not_pinned_is_refused_and_loads_nothing(
         NO_TRUST,
         &pinned_in(pins),
         &no_list(),
+        &no_floors(),
     );
 
     let loaded: Vec<String> = result
@@ -3336,6 +3392,7 @@ fn prime_load(w: &World, trust: &dyn TrustQuery) -> Result<Packs, SyncedError> {
         trust,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &[],
     )
 }
@@ -3376,6 +3433,7 @@ fn the_prime_load_expands_a_glob_and_reads_each_snippet() {
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &[],
     )
     .unwrap();
@@ -3413,6 +3471,7 @@ fn a_refused_prime_glob_stops_only_the_prime_load(#[case] entry: &str, #[case] c
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &[],
     );
     assert!(run.is_ok(), "{:?}", run.err());
@@ -3473,6 +3532,7 @@ fn the_prime_load_refuses_an_untrusted_code_plugin_with_snippets() {
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
+        &no_floors(),
         &[],
     );
     assert!(run.is_ok(), "{:?}", run.err());
@@ -3494,4 +3554,250 @@ fn the_prime_load_reads_the_snippets_of_a_trusted_code_plugin() {
         packs.prime_snippets().map(|s| s.text).collect::<Vec<_>>(),
         ["A\n"]
     );
+}
+
+// ---- the provenance floor of each entry the load reads (threat model K15, TM-97) ----
+
+/// A provenance record in `w`'s state directory that holds a floor for each of `ids` in the
+/// project at `w.tmp`, as a verified sync of `oci://registry.example/acme/<id>` signed by
+/// `KEY_A` leaves it. Returns the record and the path of its file.
+fn floored(w: &World, ids: &[&str]) -> (ProvenanceStore, PathBuf) {
+    let state = w.tmp.path().join("state");
+    fs::create_dir_all(&state).unwrap();
+    let project = fs::canonicalize(w.tmp.path()).unwrap();
+    let floors: Vec<serde_json::Value> = ids
+        .iter()
+        .map(|id| {
+            serde_json::json!({
+                "project": project.to_str().unwrap(),
+                "id": id,
+                "source_kind": "oci",
+                "registry": "registry.example",
+                "namespace": "acme",
+                "key_id": key(KEY_A).key_id().as_str(),
+            })
+        })
+        .collect();
+    let path = state.join("provenance.json");
+    fs::write(
+        &path,
+        serde_json::to_vec(&serde_json::json!({ "schema_version": 1, "floors": floors })).unwrap(),
+    )
+    .unwrap();
+    (ProvenanceStore::open(state), path)
+}
+
+/// The `rulepack` entry of `lock` from [`signed_world`] with `source`, and with its signature
+/// table or without one.
+fn rulepack_entry(lock: &Lockfile, source: &str, signed: bool) -> String {
+    let digest = &lock.packs()[0].digest;
+    let signature = if signed {
+        format!(
+            "[plugins.signature]\nkey_id = \"{}\"\nnot_before = \"2026-11-01T00:00:00Z\"\n",
+            key(KEY_A).key_id()
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        "[[plugins]]\nid = \"rulepack\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+         source = \"{source}\"\ndigest = \"{digest}\"\n{signature}"
+    )
+}
+
+fn lock_of(entries: &[String]) -> Lockfile {
+    Lockfile::parse(&format!("schema_version = 3\n{}", entries.concat())).unwrap()
+}
+
+fn floored_load(
+    w: &World,
+    lock: &Lockfile,
+    floors: &ProvenanceStore,
+) -> Result<Vec<LoadedPack>, SyncedError> {
+    load_synced(
+        &ids(&["rulepack"]),
+        lock,
+        w.tmp.path(),
+        &w.store(),
+        NO_TRUST,
+        &pinned(&[KEY_A]),
+        &no_list(),
+        floors,
+    )
+}
+
+// The prime command's load shares the floor check. The signed entry that set the floor passes
+// it and reaches the pin check, which refuses it here because the store holds no cached
+// signature. The same entry with its signature deleted is refused with
+// `lock-provenance-downgrade`, not `sync-unsigned`, because the floor runs before the pin
+// check. The record is unchanged.
+#[test]
+fn the_prime_load_refuses_an_entry_that_drops_the_signature_its_floor_recorded() {
+    let (w, lock) = signed_world();
+    let (floors, record) = floored(&w, &["rulepack"]);
+    let before = fs::read(&record).unwrap();
+    let prime = |lock: &Lockfile| {
+        Packs::with_synced_for_prime(
+            &ids(&["rulepack"]),
+            lock,
+            w.tmp.path(),
+            &w.store(),
+            NO_TRUST,
+            &pinned(&[KEY_A]),
+            &no_list(),
+            &floors,
+            &[],
+        )
+    };
+
+    let Err(pin) = prime(&lock) else {
+        panic!("an entry with no cached signature loaded");
+    };
+    assert_eq!(pin.code(), Some("signature-invalid"), "the floor passes it");
+    let unsigned = lock_of(&[rulepack_entry(
+        &lock,
+        "oci://registry.example/acme/rulepack:1.0.0",
+        false,
+    )]);
+    let Err(err) = prime(&unsigned) else {
+        panic!("an entry below its floor loaded");
+    };
+
+    assert!(matches!(err, SyncedError::Provenance { .. }), "{err:?}");
+    assert!(
+        matches!(
+            std::error::Error::source(&err).and_then(|s| s.downcast_ref::<ProvenanceError>()),
+            Some(ProvenanceError::Downgrade { .. })
+        ),
+        "the refusal keeps the typed error: {err:?}"
+    );
+    assert_eq!(err.code(), Some("lock-provenance-downgrade"));
+    assert!(err.to_string().contains("`rulepack`"), "{err}");
+    assert_eq!(fs::read(&record).unwrap(), before);
+}
+
+// An entry moved to a path source is refused before the load reads its tree: the directory it
+// names does not exist, and the refusal is the floor's, not `plugin-not-installed`.
+#[test]
+fn a_load_refuses_a_floored_entry_moved_to_a_path_source_before_it_reads_the_tree() {
+    let (w, lock) = signed_world();
+    let (floors, _) = floored(&w, &["rulepack"]);
+    let moved = lock_of(&[rulepack_entry(&lock, "plugins/rulepack", false)]);
+
+    let err = floored_load(&w, &moved, &floors).unwrap_err();
+
+    assert!(matches!(err, SyncedError::Provenance { .. }), "{err:?}");
+    assert!(
+        matches!(
+            std::error::Error::source(&err).and_then(|s| s.downcast_ref::<ProvenanceError>()),
+            Some(ProvenanceError::Downgrade { .. })
+        ),
+        "the refusal keeps the typed error: {err:?}"
+    );
+    assert_eq!(err.code(), Some("lock-provenance-downgrade"));
+}
+
+// A record that does not parse refuses the load with `plugins-store-failed`, and the text
+// names the record as an external file and quotes nothing from it.
+#[test]
+fn a_damaged_provenance_record_refuses_the_load_with_plugins_store_failed() {
+    let (w, lock) = signed_world();
+    let (floors, record) = floored(&w, &["rulepack"]);
+    fs::write(&record, b"{\"secret-text\": [").unwrap();
+
+    let err = floored_load(&w, &lock, &floors).unwrap_err();
+
+    assert!(matches!(err, SyncedError::Provenance { .. }), "{err:?}");
+    assert!(
+        matches!(
+            std::error::Error::source(&err).and_then(|s| s.downcast_ref::<ProvenanceError>()),
+            Some(ProvenanceError::Damaged { .. })
+        ),
+        "the refusal keeps the typed error: {err:?}"
+    );
+    assert_eq!(err.code(), Some("plugins-store-failed"));
+    let text = err.to_string();
+    assert!(text.contains("provenance.json"), "{text}");
+    assert!(!text.contains("secret-text"), "{text}");
+}
+
+// Only the entries the load reads are checked: an entry below its floor that nothing requests
+// does not stop the plugin that the run lists.
+#[test]
+fn the_load_checks_the_floor_of_the_entries_it_loads_only() {
+    let mut w = World::new();
+    w.install(&Spec::new("acme"));
+    let (floors, _) = floored(&w, &["rulepack"]);
+    let (_, signed) = signed_world();
+    let mut entries = w.entries.clone();
+    entries.push(rulepack_entry(&signed, "plugins/rulepack", false));
+    let both = lock_of(&entries);
+
+    let loaded = load_synced(
+        &ids(&["acme"]),
+        &both,
+        w.tmp.path(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &no_list(),
+        &floors,
+    )
+    .unwrap();
+
+    assert_eq!(loaded.len(), 1);
+    assert_eq!(loaded[0].manifest().id.as_str(), "acme");
+}
+
+/// Load `acme` from `w`, with `root` as the project root, against `floors`.
+fn load_acme_at(
+    w: &World,
+    root: &Path,
+    floors: &ProvenanceStore,
+) -> Result<Vec<LoadedPack>, SyncedError> {
+    load_synced(
+        &ids(&["acme"]),
+        &lock_of(&w.entries),
+        root,
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &no_list(),
+        floors,
+    )
+}
+
+// A project root whose canonical path is not UTF-8 can hold no floor, because recording one
+// fails closed. So the floor of another project in the record does not stop its load: the root
+// matches no stored key. Linux only, because macOS refuses a file name that is not UTF-8.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_project_root_that_is_not_utf8_loads_past_the_floor_of_another_project() {
+    use std::os::unix::ffi::OsStrExt;
+    let mut w = World::new();
+    w.install(&Spec::new("acme"));
+    let (floors, _) = floored(&w, &["acme"]);
+    let root = w
+        .tmp
+        .path()
+        .join(std::ffi::OsStr::from_bytes(b"project-\xff"));
+    fs::create_dir(&root).unwrap();
+
+    let loaded = load_acme_at(&w, &root, &floors).unwrap();
+
+    assert_eq!(loaded.len(), 1);
+    assert_eq!(loaded[0].manifest().id.as_str(), "acme");
+}
+
+// A project root that does not resolve cannot be matched against the record, so a record that
+// holds any floor refuses the load with `plugins-store-failed`.
+#[test]
+fn a_project_root_that_does_not_resolve_refuses_the_load_when_the_record_holds_a_floor() {
+    let mut w = World::new();
+    w.install(&Spec::new("acme"));
+    let (floors, _) = floored(&w, &["rulepack"]);
+
+    let err = load_acme_at(&w, &w.tmp.path().join("missing"), &floors).unwrap_err();
+
+    assert_eq!(err.code(), Some("plugins-store-failed"), "{err:?}");
 }
