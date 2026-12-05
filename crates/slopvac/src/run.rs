@@ -1391,4 +1391,48 @@ mod plugin_dir_tests {
             assert_eq!(String::from_utf8_lossy(&err), "", "offline: {offline}");
         }
     }
+
+    /// `--index acme` with no index configured names an index that does not exist: the search
+    /// refuses with `index-unknown` before it sets up any directory, so with no home known it
+    /// still fails (a `CliError` always exits 2) with nothing on stdout, online and offline (plugin-index.md, I14).
+    #[test]
+    fn with_no_index_configured_a_named_index_is_unknown() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("slopvac.toml"),
+            "schema_version = 3\n[index]\ndefault = false\n",
+        )
+        .unwrap();
+        let config = slopvac_config::Discovery::new(crate::lint_settings::presets())
+            .nearest(dir.path())
+            .unwrap()
+            .expect("the project config");
+        let env = MapEnv::new(&[], false);
+        assert!(index_cache_dir(&env).is_err(), "a cache directory is known");
+        let matches = cli::command()
+            .try_get_matches_from(["slopvac", "plugins", "search", "acme", "--index", "acme"])
+            .expect("parses");
+        let search = matches
+            .subcommand_matches("plugins")
+            .and_then(|m| m.subcommand_matches("search"))
+            .expect("a search");
+
+        for offline in [false, true] {
+            let mut out = Vec::new();
+            let result = plugin_search(
+                search,
+                offline,
+                &env,
+                dir.path(),
+                Some(&config),
+                &mut out,
+                &mut Vec::new(),
+            );
+
+            let err = result.expect_err("an unknown index is refused");
+            assert_eq!(err.code, "index-unknown", "offline: {offline}");
+            assert!(err.message.contains("acme"), "{}", err.message);
+            assert_eq!(String::from_utf8_lossy(&out), "", "offline: {offline}");
+        }
+    }
 }
