@@ -253,7 +253,8 @@ pub struct Runner<'a> {
     envs: Option<(&'a EnvStore, &'a dyn ManifestReader)>,
     locked: bool,
     indexes: Vec<IndexSpec>,
-    index_cache: Option<IndexCache>,
+    /// The index cache, or why the binary could not resolve its directory.
+    index_cache: Option<Result<IndexCache, String>>,
     project_config: Option<ProjectConfig>,
     /// The highest extension API that `update` takes as implemented, when a test sets one.
     #[cfg(feature = "test-support")]
@@ -330,8 +331,29 @@ impl<'a> Runner<'a> {
     /// `add` keep no cache and read none.
     #[must_use]
     pub fn with_index_cache(mut self, cache: IndexCache) -> Self {
-        self.index_cache = Some(cache);
+        self.index_cache = Some(Ok(cache));
         self
+    }
+
+    /// The binary could not resolve the directory of the index cache, as `detail` says: one
+    /// sentence that names a variable or a role and never a value or a path. A command fails
+    /// with the setup failure only when it reads an index, and never reads one over a scratch
+    /// cache, which would hold no rollback floor.
+    #[must_use]
+    pub fn with_index_cache_unavailable(mut self, detail: impl Into<String>) -> Self {
+        self.index_cache = Some(Err(detail.into()));
+        self
+    }
+
+    /// The index cache, if any.
+    ///
+    /// # Errors
+    /// The setup failure when the binary could not resolve its directory.
+    fn index_cache(&self) -> Result<Option<IndexCache>, RunError> {
+        self.index_cache
+            .clone()
+            .transpose()
+            .map_err(RunError::setup_failed)
     }
 
     /// The version requirement of each configured plugin that sets one, by plugin id.
@@ -1182,7 +1204,7 @@ fn run_search(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Resul
         Some(runner.revocations),
         IndexKey::compiled().ok(),
         runner.indexes.clone(),
-        runner.index_cache.clone(),
+        runner.index_cache()?,
         runner.now.clone(),
     );
     search_command(&search, m, out)
@@ -1423,12 +1445,61 @@ struct AddRequest<'r> {
     source: String,
     version: Option<String>,
     range: Option<VersionReq>,
-    config: &'r ProjectConfig,
+    file: ConfigFile<'r>,
+}
+
+/// The project config that `plugins add` edits, opened and read once it is known to be a
+/// regular file.
+struct ConfigFile<'r> {
+    /// The file as output shows it.
+    shown: String,
+    /// The directory that holds it.
+    handle: cap_std::fs::Dir,
+    /// Its name in that directory.
+    name: &'r Path,
+    /// Its text.
+    before: String,
+}
+
+/// The error of a config that `plugins add` cannot read or write, shown as `file`.
+fn config_write_failed(file: &str, kind: std::io::ErrorKind) -> RunError {
+    RunError::ConfigWrite {
+        file: file.to_owned(),
+        detail: kind.to_string(),
+    }
+}
+
+/// Open and read `config`. A link or other non-regular config is refused before anything goes
+/// over the network. The write refuses it too.
+fn open_config<'r>(config: &'r ProjectConfig, root: &Path) -> Result<ConfigFile<'r>, RunError> {
+    let shown = line(&config.display);
+    let failed = |kind| config_write_failed(&shown, kind);
+    let name = config
+        .path
+        .file_name()
+        .map(Path::new)
+        .ok_or_else(|| failed(std::io::ErrorKind::InvalidInput))?;
+    let dir = config.path.parent().unwrap_or(root);
+    let handle = cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority())
+        .map_err(|e| failed(e.kind()))?;
+    match handle.symlink_metadata(name) {
+        Ok(meta) if meta.is_file() => {}
+        Ok(_) => return Err(failed(std::io::ErrorKind::InvalidInput)),
+        Err(e) => return Err(failed(e.kind())),
+    }
+    let before = handle.read_to_string(name).map_err(|e| failed(e.kind()))?;
+    Ok(ConfigFile {
+        shown,
+        handle,
+        name,
+        before,
+    })
 }
 
 /// The arguments of `plugins add`, checked as the config checks them (config.md, section 1.3.1),
-/// against the project config that the entry goes in. Without `--source`, the source comes from
-/// the indexes, after every local check ([`resolve_source`]).
+/// against the project config that the entry goes in, which must be a readable regular file.
+/// Without `--source`, the source comes from the indexes, after every local check
+/// ([`resolve_source`]).
 fn add_request<'r>(
     runner: &'r Runner<'_>,
     m: &ArgMatches,
@@ -1467,11 +1538,12 @@ fn add_request<'r>(
         ),
         None => None,
     };
+    let root = &runner.dirs.project_root;
+    let file = open_config(config, root)?;
     let source = match arg("source") {
         Some(source) => source,
         None => resolve_source(runner, m, &id, &shown, out)?,
     };
-    let root = &runner.dirs.project_root;
     let parsed = ConfiguredSource::parse(&source, root, config.path.parent().unwrap_or(root))
         .map_err(|_| invalid(&CliText::AddSourceInvalid { id: shown.clone() }))?;
     if !matches!(&parsed, ConfiguredSource::Named(s) if matches!(s.kind(), SourceKind::Oci(_))) {
@@ -1483,17 +1555,19 @@ fn add_request<'r>(
         source,
         version,
         range,
-        config,
+        file,
     })
 }
 
 /// The source of plugin `id` (shown as `shown`) from the one listing of it in the indexes that
 /// `--index` selects, in the namespace of `--namespace` when given (plugins.md, section 8). It
 /// prints the notices of the read, the conflicting listings, and the one listing when it is a
-/// first-party listing that the default index does not list. Offline it reads no index.
+/// first-party listing that the default index does not list. Offline, or with no index
+/// selected, it reads no index.
 ///
 /// # Errors
-/// `offline-network-needed` offline, `index-unknown`, the revocation codes of `plugins update`
+/// `offline-network-needed` offline, `index-unknown`, the setup failure when the directory of
+/// the index cache is unknown, the revocation codes of `plugins update`
 /// when the revocation list cannot be refreshed, `plugins-add-index-incomplete` when a
 /// selected index has a notice, `plugins-add-not-listed`, `plugins-add-namespace-ambiguous`,
 /// `plugins-add-listing-conflict`, and output failures.
@@ -1514,18 +1588,28 @@ fn resolve_source(
     }
     let index = m.get_one::<String>("index").map(String::as_str);
     let selected = select_indexes(&runner.indexes, index)?;
+    let not_listed = || {
+        render(&CliText::AddNotListed {
+            id: shown.to_owned(),
+        })
+    };
+    // With no index selected, nothing can list the id: refuse before any refresh or read.
+    if selected.is_empty() {
+        return Err(RunError::AddNotListed {
+            detail: not_listed(),
+        });
+    }
+    let cache = runner.index_cache()?;
     // The default index verifies only against a verified revocation list, so the list is
     // refreshed first, as `plugins update` refreshes it, and a fresh machine needs no earlier
     // `plugins sync` (plugins.md, section 8).
-    if !selected.is_empty() {
-        refresh_revocations(runner.network, runner.revocations)?;
-    }
+    refresh_revocations(runner.network, runner.revocations)?;
     let search = IndexSearch::new(
         runner.network,
         Some(runner.revocations),
         runner.index_key(),
         runner.indexes.clone(),
-        runner.index_cache.clone(),
+        cache,
         runner.now.clone(),
     );
     let reads = read_indexes(&search, &selected, COMMAND)?;
@@ -1556,9 +1640,7 @@ fn resolve_source(
                 namespace: line(ns),
                 namespaces: quoted(all),
             }),
-            _ => render(&CliText::AddNotListed {
-                id: shown.to_owned(),
-            }),
+            _ => not_listed(),
         };
         return Err(RunError::AddNotListed { detail });
     };
@@ -1609,30 +1691,16 @@ fn run_add(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Result<u
         source,
         version,
         range,
-        config,
+        file:
+            ConfigFile {
+                shown: file,
+                handle,
+                name,
+                before,
+            },
     } = add_request(runner, m, out)?;
     let root = &runner.dirs.project_root;
-    let file = line(&config.display);
-    let failed = |kind: std::io::ErrorKind| RunError::ConfigWrite {
-        file: file.clone(),
-        detail: kind.to_string(),
-    };
-    let name = config
-        .path
-        .file_name()
-        .map(Path::new)
-        .ok_or_else(|| failed(std::io::ErrorKind::InvalidInput))?;
-    let dir = config.path.parent().unwrap_or(root);
-    let handle = cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority())
-        .map_err(|e| failed(e.kind()))?;
-    // A link or other non-regular config is refused before anything goes over the network. The
-    // write refuses it too.
-    match handle.symlink_metadata(name) {
-        Ok(meta) if meta.is_file() => {}
-        Ok(_) => return Err(failed(std::io::ErrorKind::InvalidInput)),
-        Err(e) => return Err(failed(e.kind())),
-    }
-    let before = handle.read_to_string(name).map_err(|e| failed(e.kind()))?;
+    let failed = |kind| config_write_failed(&file, kind);
     let append = |req: Option<&str>| {
         let entry = crate::add::NewEntry {
             id: id.as_str(),

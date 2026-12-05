@@ -16,6 +16,8 @@ mod support;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use oci_server::{Response, Server};
 use revocations::{ListServer, Root, Signed, list_json};
@@ -41,6 +43,8 @@ struct Fixture {
     list: ListServer,
     indexes: Vec<IndexSpec>,
     index_key: Option<IndexKey>,
+    /// Each time a run consults the revocation source: a refresh or a read of its cache.
+    revocation_reads: Arc<AtomicUsize>,
 }
 
 /// What `run` printed and returned.
@@ -87,6 +91,7 @@ impl Fixture {
             list: ListServer::start(Some(empty)),
             indexes: Vec::new(),
             index_key: None,
+            revocation_reads: Arc::default(),
         };
         fs::create_dir_all(fixture.project()).unwrap();
         fixture
@@ -182,7 +187,8 @@ impl Fixture {
             self.list.source(),
             NOW,
         )
-        .unwrap();
+        .unwrap()
+        .with_access_counter_for_tests(Arc::clone(&self.revocation_reads));
         let dirs = Dirs::new(
             self.project(),
             self.base.path().join("cache"),
@@ -231,6 +237,11 @@ impl Fixture {
     /// Whether the run left the lock and the trust store unwritten.
     fn nothing_locked_or_trusted(&self) -> bool {
         !self.lock_path().exists() && !self.base.path().join("state").join("trust").exists()
+    }
+
+    /// How many times the runs so far consulted the revocation source.
+    fn revocation_reads(&self) -> usize {
+        self.revocation_reads.load(Ordering::SeqCst)
     }
 }
 
@@ -780,6 +791,8 @@ fn a_first_party_listing_from_an_extra_index_alone_is_added_with_its_mark() {
     assert!(added_from(&f, &online.source()), "{}", f.config());
 }
 
+/// With no index configured, or an unknown one named, no index is selected: the add refuses at
+/// once, before it refreshes or reads the revocation list.
 #[rstest::rstest]
 #[case::no_index_configured(&["style"], "plugins-add-not-listed")]
 #[case::unknown_index(&["style", "--index", "nope"], "index-unknown")]
@@ -789,7 +802,37 @@ fn an_id_that_no_selected_index_lists_is_refused(#[case] args: &[&str], #[case] 
     f.write_config(CONFIG);
     let ran = f.add_with(args, &["first"], &Config::Own, &online.remote());
     assert_eq!(refusal(&ran).0, expected);
+    assert_eq!(
+        f.revocation_reads(),
+        0,
+        "the revocation source was consulted"
+    );
     assert_eq!(f.config(), CONFIG);
+    assert!(f.nothing_locked_or_trusted());
+}
+
+/// Without `--source`, a config that is not a readable regular file is refused with the code
+/// that the `--source` path gives it, before any revocation list or index is read.
+#[rstest::rstest]
+#[case::missing(false)]
+#[case::a_directory(true)]
+fn a_config_that_cannot_be_read_is_refused_before_any_index_is_read(#[case] directory: bool) {
+    let online = Online::new();
+    let server = index_server(vec![("acme", vec![listing("acme", &online.source())])]);
+    let f = Fixture::new().with_indexes(vec![index_spec(&server, "acme")]);
+    if directory {
+        fs::create_dir(f.config_path()).unwrap();
+    }
+
+    let ran = f.add_with(&["style"], &["first"], &Config::Own, &online.remote());
+
+    assert_eq!(refusal(&ran).0, "plugins-config-write-failed");
+    assert_eq!(server.requests().len(), 0, "an index was read");
+    assert_eq!(
+        f.revocation_reads(),
+        0,
+        "the revocation source was consulted"
+    );
     assert!(f.nothing_locked_or_trusted());
 }
 
