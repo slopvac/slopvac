@@ -1203,13 +1203,26 @@ mod conformance {
             ));
     }
 
-    /// A cache file for the default index that reads back but whose signature does not verify:
-    /// it carries made-up evidence, and the sandbox has no verified revocation list.
-    fn cache_unverifiable_default(sandbox: &Sandbox) {
-        use slopvac_plugins::index::{DEFAULT_INDEX_NAME, DEFAULT_INDEX_SOURCE};
-        use slopvac_plugins::oci::{Descriptor, Manifest};
+    /// The index cache directory of `sandbox`, made private as the cache requires.
+    fn private_index_cache(sandbox: &Sandbox) -> std::path::PathBuf {
+        use std::os::unix::fs::DirBuilderExt as _;
         let dir = sandbox.dir.path().join("home/cache/slopvac/plugin-index");
-        fs::create_dir_all(&dir).unwrap();
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&dir)
+            .unwrap();
+        dir
+    }
+
+    /// A cache file for the default index that reads back but whose signature does not verify:
+    /// it carries a statement with a floor but a made-up signature, and the sandbox has no
+    /// verified revocation list.
+    fn cache_unverifiable_default(sandbox: &Sandbox) {
+        use slopvac_plugins::index::{DEFAULT_INDEX_NAME, DEFAULT_INDEX_SOURCE, INDEX_ARTIFACT_ID};
+        use slopvac_plugins::oci::{Descriptor, Manifest};
+        use slopvac_plugins::sign::Statement;
+        let dir = private_index_cache(sandbox);
         let manifest = Manifest {
             schema_version: 2,
             media_type: None,
@@ -1219,13 +1232,22 @@ mod conformance {
             subject: None,
             annotations: std::collections::BTreeMap::new(),
         };
+        let statement = Statement::for_manifest(
+            "slopvac",
+            INDEX_ARTIFACT_ID,
+            "1.0.1",
+            "0123456789ABCDEF",
+            FETCHED,
+            &manifest,
+        )
+        .canonical_bytes();
         let record = serde_json::json!({
             "schema_version": 2,
             "source": DEFAULT_INDEX_SOURCE,
             "fetched_at": FETCHED,
             "floor": {"version": "1.0.1", "not_before": FETCHED},
             "manifest": manifest,
-            "statement": "{}",
+            "statement": String::from_utf8(statement).unwrap(),
             "minisig": "untrusted comment: none",
             "document": "{\"schema_version\":3,\"plugins\":[]}",
         });
@@ -1246,6 +1268,36 @@ mod conformance {
                 "notice[index-signature-invalid]: ",
             ))
             .stderr(predicate::str::contains("offline-network-needed").not());
+    }
+
+    /// A default cache file that is not a cache record, or whose evidence is malformed, counts
+    /// as no cache, not as a refusal (plugin-index.md, section 9).
+    #[rstest::rstest]
+    #[case::not_a_record(false)]
+    #[case::no_evidence(true)]
+    fn offline_a_malformed_default_cache_is_no_cache(#[case] record: bool) {
+        use slopvac_plugins::index::{DEFAULT_INDEX_NAME, DEFAULT_INDEX_SOURCE};
+        let sandbox = Sandbox::new();
+        let dir = private_index_cache(&sandbox);
+        // A record of the default index without its signed evidence.
+        let bytes = if record {
+            serde_json::to_vec(&serde_json::json!({
+                "schema_version": 2,
+                "source": DEFAULT_INDEX_SOURCE,
+                "fetched_at": FETCHED,
+                "document": "{\"schema_version\":3,\"plugins\":[]}",
+            }))
+            .unwrap()
+        } else {
+            b"not json".to_vec()
+        };
+        fs::write(dir.join(format!("{DEFAULT_INDEX_NAME}.json")), bytes).unwrap();
+        search_offline(&sandbox, &["acme"])
+            .code(2)
+            .stdout("")
+            .stderr(predicate::str::starts_with(
+                "error[offline-network-needed]: ",
+            ));
     }
 
     /// With `[index] default = false` and no extra index, no index is selected: the search reads
