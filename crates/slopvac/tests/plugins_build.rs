@@ -395,6 +395,41 @@ fn the_layer_holds_the_plugin_files_without_dot_files_or_build_output() {
     assert_eq!(seen, on_disk);
 }
 
+/// The build replaces only the layout of an earlier build, and refuses to delete anything else.
+#[rstest::rstest]
+#[case::extra_file("notes.txt")]
+#[case::extra_blob_dir("blobs/sha512/x")]
+#[case::odd_blob_name("blobs/sha256/not-a-digest")]
+fn build_refuses_to_replace_output_that_is_not_its_own_layout(#[case] extra: &str) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    sandbox.build("acme").code(0);
+    let layout = plugin.join("target/plugin");
+    let extra = layout.join(extra);
+    fs::create_dir_all(extra.parent().unwrap()).unwrap();
+    fs::write(&extra, "keep me\n").unwrap();
+    let before = tree(&layout);
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts("error[plugin-output-occupied]: ")
+        .stderr_has("acme/target/plugin");
+    assert_eq!(tree(&layout), before);
+}
+
+#[test]
+fn build_refuses_to_replace_a_file_at_the_layout_path() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    fs::create_dir_all(plugin.join("target")).unwrap();
+    fs::write(plugin.join("target/plugin"), "keep me\n").unwrap();
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts("error[plugin-output-occupied]: ");
+    assert_eq!(fs::read(plugin.join("target/plugin")).unwrap(), b"keep me\n");
+}
+
 #[test]
 fn two_builds_of_the_same_files_are_byte_identical() {
     let sandbox = Sandbox::new();
