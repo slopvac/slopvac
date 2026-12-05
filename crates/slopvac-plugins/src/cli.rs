@@ -847,7 +847,30 @@ pub fn run_with_notices(
     notices: &mut dyn Write,
 ) -> Result<u8, RunError> {
     let ran = run(matches, runner, out);
-    if let Network::Online(client) = runner.network {
+    helper_notices(&runner.network, notices);
+    ran
+}
+
+/// [`search_command`], then the credential helper notices of [`run_with_notices`] on
+/// `notices`. The binary runs `plugins search` here, because it builds no [`Runner`] for it.
+///
+/// # Errors
+/// As [`search_command`].
+pub fn search_with_notices(
+    search: &IndexSearch<'_>,
+    m: &ArgMatches,
+    out: &mut dyn Write,
+    notices: &mut dyn Write,
+) -> Result<u8, RunError> {
+    let ran = search_command(search, m, out);
+    helper_notices(&search.network, notices);
+    ran
+}
+
+/// One notice line on `notices` for each registry that `network` reached without a login
+/// because its credential helper was refused as untrusted.
+fn helper_notices(network: &Network<'_>, notices: &mut dyn Write) {
+    if let Network::Online(client) = network {
         for fallback in client.helper_fallbacks() {
             // The fallback text is escaped for one line already, as the refusal error is.
             let notice = CliText::NoticeLine {
@@ -864,7 +887,6 @@ pub fn run_with_notices(
             }
         }
     }
-    ran
 }
 
 fn write(out: &mut dyn Write, bytes: &[u8]) -> Result<(), RunError> {

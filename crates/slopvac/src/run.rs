@@ -484,7 +484,7 @@ fn plugins(
         .nearest(&cwd)
         .map_err(|e| crate::engine::config_error(&e, &cwd))?;
     if let Some(("search", search)) = m.subcommand() {
-        return plugin_search(search, offline, env, &cwd, config.as_deref(), out);
+        return plugin_search(search, offline, env, &cwd, config.as_deref(), out, err_out);
     }
     with_plugin_runner(offline, env, &cwd, config.as_deref(), |runner, _| {
         slopvac_plugins::run_with_notices(m, runner, out, err_out)
@@ -578,6 +578,7 @@ pub(crate) fn with_plugin_runner<T>(
 /// reads no trust store: a compiled plugins key that does not parse, or a revocation source
 /// that cannot be set up, refuses the default index and still shows the extra indexes
 /// (plugin-index.md, section 5.1). The commands that run plugins keep `with_plugin_runner`.
+/// The credential helper notices go to `err_out`, as they do for the other commands.
 fn plugin_search(
     m: &ArgMatches,
     offline: bool,
@@ -585,6 +586,7 @@ fn plugin_search(
     cwd: &std::path::Path,
     config: Option<&slopvac_config::LoadedConfig>,
     out: &mut dyn std::io::Write,
+    err_out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
     use slopvac_plugins::{index, oci, revoke, sync};
     let root = config.map_or_else(|| cwd.to_path_buf(), |c| c.root.clone());
@@ -610,7 +612,7 @@ fn plugin_search(
         Some(index::IndexCache::new(index_cache_dir(env)?)),
         now,
     );
-    slopvac_plugins::search_command(&search, m, out)
+    slopvac_plugins::search_with_notices(&search, m, out, err_out)
         .map_err(|e| CliError::new(e.code(), e.to_string()))
 }
 
