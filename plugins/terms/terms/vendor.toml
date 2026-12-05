@@ -1,0 +1,60 @@
+# Vendor terms: cloud service and product spellings.
+#
+# Provenance: authored for slopvac from each vendor's own published spelling.
+# No third-party word list was copied. Spellings only; no definitions or
+# descriptions were copied. Product and service names are trademarks of their
+# owners. Their use here does not imply endorsement. Ships under Apache-2.0.
+#
+# Selection rules (the same as the built-in terms):
+# - Multi-word names only, and none that the built-in terms already list.
+# - A name whose words, lower-cased, read as an ordinary description of the
+#   service (Azure Functions, Cloud Storage) carries `case_sensitive = true`:
+#   only the exact spelling is the term, so ordinary prose never produces a
+#   finding.
+# - Rename-prone names, framework pillar names and a bare "Well-Architected"
+#   are left out.
+x-provenance = "slopvac-authored; canonical spellings from vendor documentation"
+schema_version = 3
+
+terms = [
+  # Well-Architected frameworks
+  { term = "AWS Well-Architected Framework", kind = "framework" },
+  { term = "AWS Well-Architected Tool", kind = "product" },
+  { term = "Azure Well-Architected Framework", kind = "framework" },
+  # Amazon Web Services
+  { term = "Amazon Web Services", kind = "platform" },
+  { term = "Amazon Aurora", kind = "database" },
+  { term = "Amazon Athena", kind = "product" },
+  { term = "Amazon Bedrock", kind = "product" },
+  { term = "Amazon Elastic Kubernetes Service", kind = "product" },
+  { term = "Amazon Route 53", kind = "product" },
+  { term = "Amazon API Gateway", kind = "product", case_sensitive = true },
+  { term = "Amazon Elastic Compute Cloud", kind = "product", case_sensitive = true },
+  { term = "Amazon Simple Storage Service", kind = "product", case_sensitive = true },
+  { term = "AWS Glue", kind = "product", case_sensitive = true },
+  { term = "AWS Identity and Access Management", kind = "product", case_sensitive = true },
+  { term = "AWS Key Management Service", kind = "product", case_sensitive = true },
+  { term = "AWS Lambda", kind = "product", case_sensitive = true },
+  { term = "AWS Secrets Manager", kind = "product", case_sensitive = true },
+  { term = "AWS Step Functions", kind = "product", case_sensitive = true },
+  { term = "AWS Systems Manager", kind = "product", case_sensitive = true },
+  # Microsoft Azure
+  { term = "Azure Kubernetes Service", kind = "product" },
+  { term = "Azure App Service", kind = "product", case_sensitive = true },
+  { term = "Azure Blob Storage", kind = "product", case_sensitive = true },
+  { term = "Azure Container Apps", kind = "product", case_sensitive = true },
+  { term = "Azure Data Factory", kind = "product", case_sensitive = true },
+  { term = "Azure Event Hubs", kind = "product", case_sensitive = true },
+  { term = "Azure Functions", kind = "product", case_sensitive = true },
+  { term = "Azure Key Vault", kind = "product", case_sensitive = true },
+  { term = "Azure Monitor", kind = "product", case_sensitive = true },
+  { term = "Azure Resource Manager", kind = "product", case_sensitive = true },
+  { term = "Azure Service Bus", kind = "product", case_sensitive = true },
+  { term = "Azure SQL Database", kind = "database", case_sensitive = true },
+  # Google Cloud
+  { term = "Google Kubernetes Engine", kind = "product" },
+  { term = "Artifact Registry", kind = "product", case_sensitive = true },
+  { term = "Cloud Build", kind = "product", case_sensitive = true },
+  { term = "Cloud SQL", kind = "database", case_sensitive = true },
+  { term = "Cloud Storage", kind = "product", case_sensitive = true },
+]

@@ -1,0 +1,11 @@
+schema_version = 3
+id = "terms"
+version = "0.1.0"
+slopvac_api = 1
+kind = "data"
+description = "Cloud vendor service and product spellings, including the AWS and Azure Well-Architected frameworks."
+license = "Apache-2.0"
+homepage = "https://github.com/slopvac/slopvac"
+
+[provides]
+terms = ["terms/*.toml"]
