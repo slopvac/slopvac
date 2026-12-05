@@ -139,13 +139,13 @@
         "budget": 0.8,
         "category": "prose-craft",
         "errors": 0,
-        "findings": 0,
-        "gating_per_100_words": 0.0,
+        "findings": 1,
+        "gating_per_100_words": 0.25,
         "over_budget": false,
-        "per_100_words": 0.0,
-        "score": 100.0,
+        "per_100_words": 0.5,
+        "score": 90.6,
         "suggestions": 0,
-        "warnings": 0
+        "warnings": 1
       },
       {
         "budget": 0.4,
@@ -259,12 +259,12 @@
         "budget": 0.4,
         "category": "ste-procedural",
         "errors": 0,
-        "findings": 4,
+        "findings": 8,
         "gating_per_100_words": 0.0,
         "over_budget": false,
-        "per_100_words": 2.667,
-        "score": 93.3,
-        "suggestions": 4,
+        "per_100_words": 4.0,
+        "score": 90.0,
+        "suggestions": 8,
         "warnings": 0
       },
       {
@@ -272,10 +272,10 @@
         "category": "ste-punctuation",
         "errors": 0,
         "findings": 1,
-        "gating_per_100_words": 0.333,
+        "gating_per_100_words": 0.25,
         "over_budget": false,
-        "per_100_words": 0.667,
-        "score": 80.0,
+        "per_100_words": 0.5,
+        "score": 85.0,
         "suggestions": 0,
         "warnings": 1
       },
@@ -294,11 +294,11 @@
       {
         "budget": 0.5,
         "category": "ste-sentences",
-        "errors": 12,
-        "findings": 12,
-        "gating_per_100_words": 8.0,
+        "errors": 9,
+        "findings": 9,
+        "gating_per_100_words": 4.5,
         "over_budget": true,
-        "per_100_words": 8.0,
+        "per_100_words": 4.5,
         "score": 0.0,
         "suggestions": 0,
         "warnings": 0
@@ -308,10 +308,10 @@
         "category": "ste-verbs",
         "errors": 2,
         "findings": 2,
-        "gating_per_100_words": 1.333,
+        "gating_per_100_words": 1.0,
         "over_budget": true,
-        "per_100_words": 1.333,
-        "score": 15.6,
+        "per_100_words": 1.0,
+        "score": 35.0,
         "suggestions": 0,
         "warnings": 0
       },
@@ -328,7 +328,7 @@
         "warnings": 0
       }
     ],
-    "errors": 14,
+    "errors": 11,
     "findings": [
       {
         "ai_signal": "none",
@@ -417,108 +417,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 13,
-        "end_line": 9,
-        "line": 9,
-        "matched_text": "The manifest",
-        "message": "Missing article before \"The manifest\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 218,
-          "start": 206
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 13,
-        "end_line": 11,
-        "line": 11,
-        "matched_text": "The manifest",
-        "message": "Missing article before \"The manifest\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 337,
-          "start": 325
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 3,
-        "end_column": 14,
-        "end_line": 16,
-        "line": 16,
-        "matched_text": "The service",
-        "message": "Missing article before \"The service\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 449,
-          "start": 438
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 13,
-        "end_line": 18,
-        "line": 18,
-        "matched_text": "The manifest",
-        "message": "Missing article before \"The manifest\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 471,
-          "start": 459
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 13,
-        "end_line": 22,
-        "line": 22,
-        "matched_text": "The manifest",
-        "message": "Missing article before \"The manifest\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 540,
-          "start": 528
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 13,
-        "end_line": 26,
-        "line": 26,
-        "matched_text": "The manifest",
-        "message": "Missing article before \"The manifest\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 609,
-          "start": 597
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "ste-punctuation",
         "column": 20,
         "end_column": 21,
@@ -532,23 +430,6 @@
         "span": {
           "end": 666,
           "start": 665
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 13,
-        "end_line": 31,
-        "line": 31,
-        "matched_text": "The manifest",
-        "message": "Missing article before \"The manifest\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 702,
-          "start": 690
         }
       },
       {
@@ -652,35 +533,188 @@
           "end": 952,
           "start": 909
         }
+      },
+      {
+        "ai_signal": "none",
+        "category": "ste-sentences",
+        "column": 1,
+        "end_column": 14,
+        "end_line": 44,
+        "line": 44,
+        "matched_text": "Restart cache",
+        "message": "Missing article before \"Restart cache\".",
+        "replacement": null,
+        "rule_id": "core:ste-sentences.missing-article-or-determiner",
+        "severity": "error",
+        "span": {
+          "end": 967,
+          "start": 954
+        }
+      },
+      {
+        "ai_signal": "none",
+        "category": "ste-procedural",
+        "column": 1,
+        "end_column": 33,
+        "end_line": 44,
+        "line": 44,
+        "matched_text": "Restart cache before you deploy.",
+        "message": "The condition follows the command (\"Restart cache before you deploy.\"). Put the condition first.",
+        "replacement": null,
+        "rule_id": "core:ste-procedural.condition-after-command",
+        "severity": "suggestion",
+        "span": {
+          "end": 986,
+          "start": 954
+        }
+      },
+      {
+        "ai_signal": "none",
+        "category": "ste-sentences",
+        "column": 1,
+        "end_column": 14,
+        "end_line": 48,
+        "line": 48,
+        "matched_text": "Restart index",
+        "message": "Missing article before \"Restart index\".",
+        "replacement": null,
+        "rule_id": "core:ste-sentences.missing-article-or-determiner",
+        "severity": "error",
+        "span": {
+          "end": 1024,
+          "start": 1011
+        }
+      },
+      {
+        "ai_signal": "none",
+        "category": "ste-procedural",
+        "column": 1,
+        "end_column": 40,
+        "end_line": 48,
+        "line": 48,
+        "matched_text": "Restart index after the schema changes.",
+        "message": "The condition follows the command (\"Restart index after the schema changes.\"). Put the condition first.",
+        "replacement": null,
+        "rule_id": "core:ste-procedural.condition-after-command",
+        "severity": "suggestion",
+        "span": {
+          "end": 1050,
+          "start": 1011
+        }
+      },
+      {
+        "ai_signal": "none",
+        "category": "ste-sentences",
+        "column": 1,
+        "end_column": 15,
+        "end_line": 52,
+        "line": 52,
+        "matched_text": "Restart worker",
+        "message": "Missing article before \"Restart worker\".",
+        "replacement": null,
+        "rule_id": "core:ste-sentences.missing-article-or-determiner",
+        "severity": "error",
+        "span": {
+          "end": 1113,
+          "start": 1099
+        }
+      },
+      {
+        "ai_signal": "none",
+        "category": "ste-procedural",
+        "column": 1,
+        "end_column": 38,
+        "end_line": 52,
+        "line": 52,
+        "matched_text": "Restart worker after you edit config.",
+        "message": "The condition follows the command (\"Restart worker after you edit config.\"). Put the condition first.",
+        "replacement": null,
+        "rule_id": "core:ste-procedural.condition-after-command",
+        "severity": "suggestion",
+        "span": {
+          "end": 1136,
+          "start": 1099
+        }
+      },
+      {
+        "ai_signal": "none",
+        "category": "ste-sentences",
+        "column": 1,
+        "end_column": 15,
+        "end_line": 56,
+        "line": 56,
+        "matched_text": "Restart runner",
+        "message": "Missing article before \"Restart runner\".",
+        "replacement": null,
+        "rule_id": "core:ste-sentences.missing-article-or-determiner",
+        "severity": "error",
+        "span": {
+          "end": 1201,
+          "start": 1187
+        }
+      },
+      {
+        "ai_signal": "none",
+        "category": "ste-procedural",
+        "column": 1,
+        "end_column": 38,
+        "end_line": 56,
+        "line": 56,
+        "matched_text": "Restart runner after the build fails.",
+        "message": "The condition follows the command (\"Restart runner after the build fails.\"). Put the condition first.",
+        "replacement": null,
+        "rule_id": "core:ste-procedural.condition-after-command",
+        "severity": "suggestion",
+        "span": {
+          "end": 1224,
+          "start": 1187
+        }
+      },
+      {
+        "ai_signal": "none",
+        "category": "prose-craft",
+        "column": 1,
+        "end_column": 5,
+        "end_line": 58,
+        "line": 58,
+        "matched_text": "Our ",
+        "message": "first-person plural: Our  -- name the artifact instead of the vendor",
+        "replacement": null,
+        "rule_id": "core:prose-craft.first-person-plural",
+        "severity": "warning",
+        "span": {
+          "end": 1230,
+          "start": 1226
+        }
       }
     ],
     "gate": {
       "passed": false,
       "reasons": [
-        "14 error(s), limit 0",
-        "9.67 severity-weighted findings per 100 words, budget 1.5",
+        "11 error(s), limit 0",
+        "6.00 severity-weighted findings per 100 words, budget 1.5",
         "score 0.0, minimum 85.0",
-        "ste-sentences at 8.00 severity-weighted findings per 100 words, budget 0.5",
-        "ste-verbs at 1.33 severity-weighted findings per 100 words, budget 0.4"
+        "ste-sentences at 4.50 severity-weighted findings per 100 words, budget 0.5",
+        "ste-verbs at 1.00 severity-weighted findings per 100 words, budget 0.4"
       ]
     },
-    "paragraphs": 14,
+    "paragraphs": 22,
     "path": "rule-examples-ste-sentences.md",
-    "per_100_words": 12.667,
+    "per_100_words": 10.5,
     "profile": "strict",
     "prose": {
-      "errors": 14,
-      "findings": 19,
-      "per_100_words": 12.667,
-      "warnings": 1
+      "errors": 11,
+      "findings": 21,
+      "per_100_words": 10.5,
+      "warnings": 2
     },
     "score": 0.0,
-    "sentences": 29,
-    "suggestions": 4,
-    "total_findings": 19,
+    "sentences": 37,
+    "suggestions": 8,
+    "total_findings": 21,
     "unchecked": [],
-    "warnings": 1,
-    "words": 150
+    "warnings": 2,
+    "words": 200
   },
   "exit_code": 1
 }

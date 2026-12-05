@@ -294,12 +294,12 @@
       {
         "budget": 0.5,
         "category": "ste-sentences",
-        "errors": 5,
-        "findings": 5,
-        "gating_per_100_words": 1.873,
-        "over_budget": true,
-        "per_100_words": 1.873,
-        "score": 5.9,
+        "errors": 0,
+        "findings": 0,
+        "gating_per_100_words": 0.0,
+        "over_budget": false,
+        "per_100_words": 0.0,
+        "score": 100.0,
         "suggestions": 0,
         "warnings": 0
       },
@@ -328,7 +328,7 @@
         "warnings": 0
       }
     ],
-    "errors": 27,
+    "errors": 22,
     "findings": [
       {
         "ai_signal": "none",
@@ -519,23 +519,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 13,
-        "line": 13,
-        "matched_text": "The worker",
-        "message": "Missing article before \"The worker\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 423,
-          "start": 413
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "ste-procedural",
         "column": 1,
         "end_column": 18,
@@ -655,23 +638,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 29,
-        "line": 29,
-        "matched_text": "The runner",
-        "message": "Missing article before \"The runner\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 832,
-          "start": 822
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "ste-words",
         "column": 12,
         "end_column": 19,
@@ -685,23 +651,6 @@
         "span": {
           "end": 840,
           "start": 833
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 31,
-        "line": 31,
-        "matched_text": "The runner",
-        "message": "Missing article before \"The runner\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 890,
-          "start": 880
         }
       },
       {
@@ -842,40 +791,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 45,
-        "line": 45,
-        "matched_text": "The worker",
-        "message": "Missing article before \"The worker\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 1275,
-          "start": 1265
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 47,
-        "line": 47,
-        "matched_text": "The worker",
-        "message": "Missing article before \"The worker\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 1353,
-          "start": 1343
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "ste-words",
         "column": 1,
         "end_column": 11,
@@ -946,31 +861,30 @@
     "gate": {
       "passed": false,
       "reasons": [
-        "27 error(s), limit 0",
-        "11.42 severity-weighted findings per 100 words, budget 1.5",
+        "22 error(s), limit 0",
+        "9.55 severity-weighted findings per 100 words, budget 1.5",
         "score 0.0, minimum 85.0",
         "prose-craft at 1.31 severity-weighted findings per 100 words, budget 0.8",
         "prose-inflation at 0.75 severity-weighted findings per 100 words, budget 0.3",
         "ste-procedural at 2.25 severity-weighted findings per 100 words, budget 0.4",
-        "ste-sentences at 1.87 severity-weighted findings per 100 words, budget 0.5",
         "ste-verbs at 0.75 severity-weighted findings per 100 words, budget 0.4",
         "ste-words at 4.12 severity-weighted findings per 100 words, budget 0.5"
       ]
     },
     "paragraphs": 28,
     "path": "rule-examples-ste-words.md",
-    "per_100_words": 13.483,
+    "per_100_words": 11.61,
     "profile": "strict",
     "prose": {
-      "errors": 27,
-      "findings": 36,
-      "per_100_words": 13.483,
+      "errors": 22,
+      "findings": 31,
+      "per_100_words": 11.61,
       "warnings": 7
     },
     "score": 0.0,
     "sentences": 30,
     "suggestions": 2,
-    "total_findings": 36,
+    "total_findings": 31,
     "unchecked": [],
     "warnings": 7,
     "words": 267

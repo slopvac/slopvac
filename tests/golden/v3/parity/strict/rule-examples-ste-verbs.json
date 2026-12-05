@@ -294,12 +294,12 @@
       {
         "budget": 0.5,
         "category": "ste-sentences",
-        "errors": 3,
-        "findings": 3,
-        "gating_per_100_words": 1.205,
-        "over_budget": true,
-        "per_100_words": 1.205,
-        "score": 37.1,
+        "errors": 0,
+        "findings": 0,
+        "gating_per_100_words": 0.0,
+        "over_budget": false,
+        "per_100_words": 0.0,
+        "score": 100.0,
         "suggestions": 0,
         "warnings": 0
       },
@@ -328,25 +328,8 @@
         "warnings": 0
       }
     ],
-    "errors": 36,
+    "errors": 33,
     "findings": [
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 1,
-        "line": 1,
-        "matched_text": "The runner",
-        "message": "Missing article before \"The runner\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 10,
-          "start": 0
-        }
-      },
       {
         "ai_signal": "none",
         "category": "ste-verbs",
@@ -362,23 +345,6 @@
         "span": {
           "end": 19,
           "start": 11
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 3,
-        "line": 3,
-        "matched_text": "The runner",
-        "message": "Missing article before \"The runner\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 69,
-          "start": 59
         }
       },
       {
@@ -447,23 +413,6 @@
         "span": {
           "end": 278,
           "start": 265
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 14,
-        "end_line": 11,
-        "line": 11,
-        "matched_text": "The scheduler",
-        "message": "Missing article before \"The scheduler\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 294,
-          "start": 281
         }
       },
       {
@@ -1014,31 +963,30 @@
     "gate": {
       "passed": false,
       "reasons": [
-        "36 error(s), limit 0",
-        "15.26 severity-weighted findings per 100 words, budget 1.5",
+        "33 error(s), limit 0",
+        "14.06 severity-weighted findings per 100 words, budget 1.5",
         "score 0.0, minimum 85.0",
         "prose-craft at 0.80 severity-weighted findings per 100 words, budget 0.8",
         "prose-discipline at 1.21 severity-weighted findings per 100 words, budget 0.4",
         "prose-inflation at 0.40 severity-weighted findings per 100 words, budget 0.3",
         "ste-procedural at 1.21 severity-weighted findings per 100 words, budget 0.4",
-        "ste-sentences at 1.21 severity-weighted findings per 100 words, budget 0.5",
         "ste-verbs at 10.44 severity-weighted findings per 100 words, budget 0.4"
       ]
     },
     "paragraphs": 30,
     "path": "rule-examples-ste-verbs.md",
-    "per_100_words": 16.064,
+    "per_100_words": 14.859,
     "profile": "strict",
     "prose": {
-      "errors": 36,
-      "findings": 40,
-      "per_100_words": 16.064,
+      "errors": 33,
+      "findings": 37,
+      "per_100_words": 14.859,
       "warnings": 4
     },
     "score": 0.0,
     "sentences": 30,
     "suggestions": 0,
-    "total_findings": 40,
+    "total_findings": 37,
     "unchecked": [],
     "warnings": 4,
     "words": 249

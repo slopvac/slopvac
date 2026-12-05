@@ -294,12 +294,12 @@
       {
         "budget": 0.5,
         "category": "ste-sentences",
-        "errors": 4,
-        "findings": 4,
-        "gating_per_100_words": 1.404,
-        "over_budget": true,
-        "per_100_words": 1.404,
-        "score": 27.8,
+        "errors": 0,
+        "findings": 0,
+        "gating_per_100_words": 0.0,
+        "over_budget": false,
+        "per_100_words": 0.0,
+        "score": 100.0,
         "suggestions": 0,
         "warnings": 0
       },
@@ -328,7 +328,7 @@
         "warnings": 0
       }
     ],
-    "errors": 9,
+    "errors": 5,
     "findings": [
       {
         "ai_signal": "weak",
@@ -416,23 +416,6 @@
         }
       },
       {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 10,
-        "end_line": 17,
-        "line": 17,
-        "matched_text": "The cache",
-        "message": "Missing article before \"The cache\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 355,
-          "start": 346
-        }
-      },
-      {
         "ai_signal": "weak",
         "category": "ai-tells-figurative",
         "column": 11,
@@ -447,23 +430,6 @@
         "span": {
           "end": 367,
           "start": 356
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 10,
-        "end_line": 19,
-        "line": 19,
-        "matched_text": "The cache",
-        "message": "Missing article before \"The cache\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 393,
-          "start": 384
         }
       },
       {
@@ -671,23 +637,6 @@
         }
       },
       {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 49,
-        "line": 49,
-        "matched_text": "The schema",
-        "message": "Missing article before \"The schema\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 1169,
-          "start": 1159
-        }
-      },
-      {
         "ai_signal": "weak",
         "category": "ai-tells-figurative",
         "column": 12,
@@ -702,23 +651,6 @@
         "span": {
           "end": 1185,
           "start": 1170
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 51,
-        "line": 51,
-        "matched_text": "The schema",
-        "message": "Missing article before \"The schema\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 1221,
-          "start": 1211
         }
       },
       {
@@ -810,30 +742,29 @@
     "gate": {
       "passed": false,
       "reasons": [
-        "9 error(s), limit 0",
-        "6.49 severity-weighted findings per 100 words, budget 1.5",
-        "score 0.0, minimum 85.0",
+        "5 error(s), limit 0",
+        "5.09 severity-weighted findings per 100 words, budget 1.5",
+        "score 14.2, minimum 85.0",
         "ai-tells-figurative at 3.16 severity-weighted findings per 100 words, budget 0.4",
         "ai-tells-structure at 0.35 severity-weighted findings per 100 words, budget 0.3",
         "prose-inflation at 0.35 severity-weighted findings per 100 words, budget 0.3",
-        "prose-scope at 0.35 severity-weighted findings per 100 words, budget 0.3",
-        "ste-sentences at 1.40 severity-weighted findings per 100 words, budget 0.5"
+        "prose-scope at 0.35 severity-weighted findings per 100 words, budget 0.3"
       ]
     },
     "paragraphs": 36,
     "path": "rule-examples-ai-tells-figurative.md",
-    "per_100_words": 9.825,
+    "per_100_words": 8.421,
     "profile": "strict",
     "prose": {
-      "errors": 8,
-      "findings": 9,
-      "per_100_words": 3.158,
+      "errors": 4,
+      "findings": 5,
+      "per_100_words": 1.754,
       "warnings": 1
     },
-    "score": 0.0,
+    "score": 14.2,
     "sentences": 36,
     "suggestions": 0,
-    "total_findings": 28,
+    "total_findings": 24,
     "unchecked": [],
     "warnings": 19,
     "words": 285

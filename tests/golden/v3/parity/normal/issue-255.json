@@ -295,12 +295,12 @@
         "budget": 1.5,
         "category": "ste-sentences",
         "errors": 0,
-        "findings": 1,
+        "findings": 0,
         "gating_per_100_words": 0.0,
         "over_budget": false,
         "per_100_words": 0.0,
-        "score": 97.5,
-        "suggestions": 1,
+        "score": 100.0,
+        "suggestions": 0,
         "warnings": 0
       },
       {
@@ -330,23 +330,6 @@
     ],
     "errors": 0,
     "findings": [
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 13,
-        "end_line": 3,
-        "line": 3,
-        "matched_text": "The endpoint",
-        "message": "Missing article before \"The endpoint\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "suggestion",
-        "span": {
-          "end": 24,
-          "start": 12
-        }
-      },
       {
         "ai_signal": "none",
         "category": "ste-verbs",
@@ -392,14 +375,14 @@
     "profile": "normal",
     "prose": {
       "errors": 0,
-      "findings": 3,
+      "findings": 2,
       "per_100_words": 0.0,
       "warnings": 1
     },
-    "score": 85.0,
+    "score": 87.5,
     "sentences": 4,
-    "suggestions": 2,
-    "total_findings": 3,
+    "suggestions": 1,
+    "total_findings": 2,
     "unchecked": [],
     "warnings": 1,
     "words": 33

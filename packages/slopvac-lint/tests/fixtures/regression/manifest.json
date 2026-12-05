@@ -110,7 +110,6 @@
       },
       "expected": {
         "docs-discipline.history-narration": 1,
-        "ste-sentences.missing-article-or-determiner": 1,
         "ste-verbs.passive-voice": 1
       }
     },

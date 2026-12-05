@@ -951,19 +951,19 @@
           "reasons": [
             "1 error(s), limit 0",
             "3.68 severity-weighted findings per 100 words, budget 3.0",
-            "score 58.5, minimum 70.0",
+            "score 62.0, minimum 70.0",
             "ai-tells-figurative at 3.16 severity-weighted findings per 100 words, budget 0.8"
           ]
         },
-        "per_100_words": 9.474,
+        "per_100_words": 8.07,
         "prose": {
           "errors": 1,
-          "findings": 8,
-          "per_100_words": 2.807,
+          "findings": 4,
+          "per_100_words": 1.404,
           "warnings": 1
         },
-        "score": 58.5,
-        "total_findings": 27,
+        "score": 62.0,
+        "total_findings": 23,
         "warnings": 19
       },
       "missing": [
@@ -1029,20 +1029,20 @@
           "reasons": [
             "19 error(s), limit 0",
             "7.43 severity-weighted findings per 100 words, budget 3.0",
-            "score 20.5, minimum 70.0",
+            "score 21.6, minimum 70.0",
             "prose-discipline at 5.95 severity-weighted findings per 100 words, budget 0.8",
             "prose-inflation at 1.11 severity-weighted findings per 100 words, budget 0.6"
           ]
         },
-        "per_100_words": 14.87,
+        "per_100_words": 13.383,
         "prose": {
           "errors": 19,
-          "findings": 40,
-          "per_100_words": 14.87,
+          "findings": 36,
+          "per_100_words": 13.383,
           "warnings": 2
         },
-        "score": 20.5,
-        "total_findings": 40,
+        "score": 21.6,
+        "total_findings": 36,
         "warnings": 2
       },
       "extra": [
@@ -1234,15 +1234,15 @@
             "warnings": 0
           }
         },
-        "per_100_words": 3.03,
+        "per_100_words": 2.02,
         "prose": {
           "errors": 2,
-          "findings": 3,
-          "per_100_words": 3.03,
+          "findings": 2,
+          "per_100_words": 2.02,
           "warnings": 0
         },
-        "score": 77.3,
-        "total_findings": 3,
+        "score": 79.8,
+        "total_findings": 2,
         "warnings": 0
       },
       "missing": [
@@ -1277,19 +1277,19 @@
           "reasons": [
             "1 error(s), limit 0",
             "3.75 severity-weighted findings per 100 words, budget 3.0",
-            "score 49.2, minimum 70.0",
+            "score 53.9, minimum 70.0",
             "ste-words at 1.69 severity-weighted findings per 100 words, budget 1.5"
           ]
         },
-        "per_100_words": 13.109,
+        "per_100_words": 11.236,
         "prose": {
           "errors": 1,
-          "findings": 35,
-          "per_100_words": 13.109,
+          "findings": 30,
+          "per_100_words": 11.236,
           "warnings": 18
         },
-        "score": 49.2,
-        "total_findings": 35,
+        "score": 53.9,
+        "total_findings": 30,
         "warnings": 18
       },
       "missing": [
@@ -4420,28 +4420,28 @@
             "warnings": 0
           }
         },
-        "errors": 8,
+        "errors": 4,
         "gate": {
           "passed": false,
           "reasons": [
-            "8 error(s), limit 0",
-            "6.14 severity-weighted findings per 100 words, budget 1.5",
-            "score 0.0, minimum 85.0",
+            "4 error(s), limit 0",
+            "4.74 severity-weighted findings per 100 words, budget 1.5",
+            "score 19.6, minimum 85.0",
             "ai-tells-figurative at 3.16 severity-weighted findings per 100 words, budget 0.4",
             "ai-tells-structure at 0.35 severity-weighted findings per 100 words, budget 0.3",
             "prose-inflation at 0.35 severity-weighted findings per 100 words, budget 0.3",
-            "prose-scope at 0.35 severity-weighted findings per 100 words, budget 0.3",
-            "ste-sentences at 1.40 severity-weighted findings per 100 words, budget 0.5"
+            "prose-scope at 0.35 severity-weighted findings per 100 words, budget 0.3"
           ]
         },
-        "per_100_words": 9.474,
+        "per_100_words": 8.07,
         "prose": {
-          "errors": 7,
-          "findings": 8,
-          "per_100_words": 2.807,
+          "errors": 3,
+          "findings": 4,
+          "per_100_words": 1.404,
           "warnings": 1
         },
-        "total_findings": 27
+        "score": 19.6,
+        "total_findings": 23
       },
       "missing": [
         {
@@ -4501,28 +4501,27 @@
             "warnings": 0
           }
         },
-        "errors": 32,
+        "errors": 28,
         "gate": {
           "passed": false,
           "reasons": [
-            "32 error(s), limit 0",
-            "13.20 severity-weighted findings per 100 words, budget 1.5",
+            "28 error(s), limit 0",
+            "11.71 severity-weighted findings per 100 words, budget 1.5",
             "score 0.0, minimum 85.0",
             "prose-discipline at 5.95 severity-weighted findings per 100 words, budget 0.4",
             "prose-inflation at 1.11 severity-weighted findings per 100 words, budget 0.3",
             "prose-scope at 0.37 severity-weighted findings per 100 words, budget 0.3",
-            "ste-sentences at 1.49 severity-weighted findings per 100 words, budget 0.5",
             "ste-verbs at 2.60 severity-weighted findings per 100 words, budget 0.4"
           ]
         },
-        "per_100_words": 15.242,
+        "per_100_words": 13.755,
         "prose": {
-          "errors": 32,
-          "findings": 41,
-          "per_100_words": 15.242,
+          "errors": 28,
+          "findings": 37,
+          "per_100_words": 13.755,
           "warnings": 7
         },
-        "total_findings": 41
+        "total_findings": 37
       },
       "extra": [
         {
@@ -4721,26 +4720,25 @@
             "warnings": 0
           }
         },
-        "errors": 3,
+        "errors": 2,
         "gate": {
           "passed": false,
           "reasons": [
-            "3 error(s), limit 0",
-            "3.03 severity-weighted findings per 100 words, budget 1.5",
-            "score 46.2, minimum 85.0",
-            "ste-safety at 2.02 severity-weighted findings per 100 words, budget 0.0",
-            "ste-sentences at 1.01 severity-weighted findings per 100 words, budget 0.5"
+            "2 error(s), limit 0",
+            "2.02 severity-weighted findings per 100 words, budget 1.5",
+            "score 61.9, minimum 85.0",
+            "ste-safety at 2.02 severity-weighted findings per 100 words, budget 0.0"
           ]
         },
-        "per_100_words": 3.03,
+        "per_100_words": 2.02,
         "prose": {
-          "errors": 3,
-          "findings": 3,
-          "per_100_words": 3.03,
+          "errors": 2,
+          "findings": 2,
+          "per_100_words": 2.02,
           "warnings": 0
         },
-        "score": 46.2,
-        "total_findings": 3
+        "score": 61.9,
+        "total_findings": 2
       },
       "missing": [
         {
@@ -4769,29 +4767,28 @@
             "warnings": 0
           }
         },
-        "errors": 26,
+        "errors": 21,
         "gate": {
           "passed": false,
           "reasons": [
-            "26 error(s), limit 0",
-            "11.05 severity-weighted findings per 100 words, budget 1.5",
+            "21 error(s), limit 0",
+            "9.18 severity-weighted findings per 100 words, budget 1.5",
             "score 0.0, minimum 85.0",
             "prose-craft at 1.31 severity-weighted findings per 100 words, budget 0.8",
             "prose-inflation at 0.75 severity-weighted findings per 100 words, budget 0.3",
             "ste-procedural at 1.87 severity-weighted findings per 100 words, budget 0.4",
-            "ste-sentences at 1.87 severity-weighted findings per 100 words, budget 0.5",
             "ste-verbs at 0.75 severity-weighted findings per 100 words, budget 0.4",
             "ste-words at 4.12 severity-weighted findings per 100 words, budget 0.5"
           ]
         },
-        "per_100_words": 13.109,
+        "per_100_words": 11.236,
         "prose": {
-          "errors": 26,
-          "findings": 35,
-          "per_100_words": 13.109,
+          "errors": 21,
+          "findings": 30,
+          "per_100_words": 11.236,
           "warnings": 7
         },
-        "total_findings": 35
+        "total_findings": 30
       },
       "missing": [
         {
