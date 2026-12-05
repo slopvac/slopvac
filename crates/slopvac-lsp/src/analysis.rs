@@ -51,11 +51,14 @@ const fn severity_of(level: NoticeLevel) -> Severity {
 
 impl Item {
     fn from_finding(f: Finding) -> Self {
+        // The message can carry text that a plugin supplies, such as a term's canonical
+        // spelling, so the hover escapes it and it reads as literal text. The diagnostic
+        // message and the fix keep it as it is.
         let mut hover = render(&LspMessage::HoverFinding {
             rule: f.rule_id.to_string(),
             severity: format!("{:?}", f.severity),
             category: f.category.to_string(),
-            message: f.message.to_string(),
+            message: slopvac_sanitize::markdown(f.message.as_str()),
         });
         if !f.matched_text.is_empty() {
             let matched = render(&LspMessage::HoverMatched {
