@@ -108,6 +108,13 @@ impl Fetched {
     }
 }
 
+/// Whether `status` shows the registry served the request: a 2xx, or a 3xx
+/// redirect such as a blob's hand-off to storage. An error status shows nothing
+/// about anonymous access, so it never records a helper fallback.
+const fn served(status: u16) -> bool {
+    matches!(status, 200..=399)
+}
+
 /// The response's `Content-Type` without parameters, lower-cased.
 fn content_type<T>(resp: &ureq::http::Response<T>) -> Option<String> {
     resp.headers()
@@ -520,7 +527,9 @@ impl Client {
             return Err(e);
         }
         if status != 401 {
-            self.note_fallback(&r.registry, refused.as_ref());
+            if served(status) {
+                self.note_fallback(&r.registry, refused.as_ref());
+            }
             return Ok(resp);
         }
         let challenge = resp
@@ -548,7 +557,9 @@ impl Client {
         match refused {
             Some(e) if matches!(resp.status().as_u16(), 401 | 403) => Err(e),
             other => {
-                self.note_fallback(&r.registry, other.as_ref());
+                if served(resp.status().as_u16()) {
+                    self.note_fallback(&r.registry, other.as_ref());
+                }
                 Ok(resp)
             }
         }

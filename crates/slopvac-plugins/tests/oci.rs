@@ -2608,6 +2608,28 @@ fn a_refused_helper_followed_by_anonymous_success_is_recorded_once_per_registry(
     assert!(text.contains("<external>/bin"), "{text}");
 }
 
+#[rstest::rstest]
+#[case::fresh_token(&[500], 1)]
+#[case::cached_token(&[401, 500], 2)]
+fn a_refused_helper_is_not_recorded_when_the_registry_fails_with_a_server_error(
+    #[case] statuses: &'static [u16],
+    #[case] fetches: usize,
+) {
+    let server = token_then(statuses);
+    let client = refused_untrusted_client();
+    let r = reference(&server, "a/b:1");
+    for n in 1..=fetches {
+        let err = client.fetch_manifest(&r).unwrap_err();
+        if n == fetches {
+            assert!(
+                matches!(err, OciError::Status { status: 500, .. }),
+                "{err:?}"
+            );
+        }
+    }
+    assert_eq!(client.helper_fallbacks().len(), 0);
+}
+
 #[test]
 fn a_refused_helper_is_not_recorded_when_the_registry_needs_no_token() {
     // No 401 means no login lookup, so there is no refusal to report.
