@@ -1,6 +1,6 @@
 ---
 source: crates/slopvac-report/tests/snapshots_all_formats.rs
-expression: "render_with(Format::Pretty, &common::binary_host_report(), &sources(),\n&options).unwrap()"
+expression: rendered
 ---
 docs/guide.md  3 findings: FAIL, score 88.5
   9:1    error       Remove the chat reply   core:ai-residue.chat-leakage
@@ -11,17 +11,27 @@ docs/guide.md  3 findings: FAIL, score 88.5
   12:40  suggestion  Say 'unclear' without   core:orwell.not-un
                      the 'not un' double
                      negative.
-docs/guide.md: ai-residue: 0.243 errors and warnings per 100 words exceeds the budget of 0
+docs/guide.md: ai-residue: 0.243 errors and warnings per 100 words exceeds the
+budget of 0
 README.md  0 findings: PASS, score 100.0
 src/app.py  1 finding: PASS, score 94.0
   1:1  warning  The comment block runs    core:docs-discipline.document-length
                 80 words; keep it under
                 60.
-src/app.py: UNCHECKED [vale-not-found] Vale is not installed, so the Vale-backed rules did not run.
+src/app.py: UNCHECKED [vale-not-found] Vale is not installed, so the Vale-backed
+rules did not run.
 decks/q!1 %.docx  3 findings: PASS, score 100.0
-  decks/q%211 %25.docx!word/document.xml#w:p[@w14:paraId=1A2B3C4D]:1:7    warning     Replace it.         core:orwell.not-un
-  decks/q%211 %25.docx!word/comments.xml#w:comment[@w:id=7]%21x%2525:1:7  warning     Replace it.         core:orwell.not-un
-  decks/q%211 %25.docx!word/comments.xml#w:comment[@w:id=7]%21x%2525:2:3  suggestion  Consider it.        core:prose-inflation.slop-lexicon
+  decks/q%211 %25.docx!word/document.xml#w:p[@w14:paraId=1A2B3C4D]:1:7 warning
+    Replace it.
+    core:orwell.not-un
+  decks/q%211 %25.docx!word/comments.xml#w:comment[@w:id=7]%21x%2525:1:7 warning
+    Replace it.
+    core:orwell.not-un
+  decks/q%211 %25.docx!word/comments.xml#w:comment[@w:id=7]%21x%2525:2:3
+  suggestion
+    Consider it.
+    core:prose-inflation.slop-lexicon
 notice[directory-entries-skipped]: Skipped 4 files under node_modules.
-notice[extract-unsupported]: the part word/embeddings/chart1.xml holds content that no extractor reads, so it was skipped
+notice[extract-unsupported]: the part word/embeddings/chart1.xml holds content
+that no extractor reads, so it was skipped
 4 documents, 7 findings (1 error, 4 warnings, 2 suggestions), score 93.0: FAIL

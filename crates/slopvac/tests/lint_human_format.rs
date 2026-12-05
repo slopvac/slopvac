@@ -166,7 +166,7 @@ fn columns(line: &str) -> usize {
     plain(line).chars().count()
 }
 
-/// Colour on a pipe pads `pretty` into a table. Its width comes from `COLUMNS`, or 80 when
+/// Colour on a pipe lays `pretty` out to a width. The width comes from `COLUMNS`, or 80 when
 /// `COLUMNS` is unset: never from the real terminal of the test process.
 #[test]
 fn a_pipe_with_colour_lays_out_to_columns_or_80() {
@@ -180,13 +180,13 @@ fn a_pipe_with_colour_lays_out_to_columns_or_80() {
     };
     let unset = lint(&p.doc, &args, &pipe(&[]));
     assert_eq!(unset, lint(&p.doc, &args, &pipe(&[("COLUMNS", "80")])));
-    assert!(rows(&unset).iter().all(|l| columns(l) <= 80), "{unset}");
-    assert!(
-        unset.contains("  \u{1b}[90m1:4\u{1b}[0m  "),
-        "padded: {unset:?}"
-    );
+    assert!(unset.lines().all(|l| columns(l) <= 80), "{unset}");
 
     let wide = lint(&p.doc, &args, &pipe(&[("COLUMNS", "200")]));
+    assert!(
+        wide.contains("  \u{1b}[90m1:4\u{1b}[0m  "),
+        "padded: {wide:?}"
+    );
     let (wide, unset) = (rows(&wide), rows(&unset));
     assert!(wide.iter().any(|l| columns(l) > 80), "{wide:?}");
     assert!(wide.len() < unset.len(), "80 columns wrap more: {unset:?}");

@@ -16,8 +16,10 @@ serde_json.workspace = true
 slopvac-messages.workspace = true
 slopvac-model.workspace = true
 slopvac-sanitize.workspace = true
+unicode-width.workspace = true
 
 [dev-dependencies]
+cap.workspace = true
 insta.workspace = true
 jsonschema = { version = "0.61.2", default-features = false }
 roxmltree = "0.21.2"

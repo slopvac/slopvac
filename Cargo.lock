@@ -3040,6 +3040,7 @@ name = "slopvac-report"
 version = "0.0.0"
 dependencies = [
  "anstyle",
+ "cap",
  "comfy-table",
  "insta",
  "jsonschema",
@@ -3051,6 +3052,7 @@ dependencies = [
  "slopvac-messages",
  "slopvac-model",
  "slopvac-sanitize",
+ "unicode-width",
 ]
 
 [[package]]

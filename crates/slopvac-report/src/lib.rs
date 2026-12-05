@@ -93,8 +93,8 @@ impl Format {
         Self::ALL.into_iter().find(|f| f.name() == name)
     }
 
-    /// Whether the format styles its text when [`RenderOptions::with_color`] turns colour
-    /// on. Only a styled format writes escape sequences of its own.
+    /// Whether the format styles its text when [`HumanStyle::with_color`] turns colour on.
+    /// Only a styled format writes escape sequences of its own.
     #[must_use]
     pub const fn is_styled(self) -> bool {
         matches!(self, Self::Pretty)
@@ -124,33 +124,45 @@ impl Sources for NoSources {
 }
 
 /// Options that change rendered output without changing its structure.
-///
-/// Build it from [`RenderOptions::default`] and the `with_` methods. The terminal settings
-/// (colour, terminal, width) apply to the human formats that lay text out for a person:
-/// `pretty`. `text` and the machine-readable formats ignore them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenderOptions {
     /// Base URL of the published docs, ending in `/` (for example `https://host/slopvac/`).
     /// Rule pages of the `core` plugin sit at `<base>v3/rules/<category>/<rule>/`. `None` omits
     /// rule links.
     pub docs_base: Option<String>,
-    /// Whether a human format styles its text with ANSI escape sequences.
-    color: bool,
-    /// Whether standard output is a terminal.
-    terminal: bool,
-    /// The width, in columns, that a human format lays its table out to.
-    width: u16,
+}
+
+impl Default for RenderOptions {
+    /// The docs address from `docs/site.toml` at build time, or none when the file is absent.
+    fn default() -> Self {
+        Self {
+            docs_base: option_env!("SLOPVAC_DOCS_BASE").map(str::to_owned),
+        }
+    }
 }
 
 /// The width a human format lays out to when the caller sets none.
 pub const DEFAULT_WIDTH: u16 = 80;
 
-impl Default for RenderOptions {
-    /// The docs address from `docs/site.toml` at build time, or none when the file is absent.
-    /// Colour is off, the output is not a terminal, and the width is [`DEFAULT_WIDTH`].
+/// How a human format that lays text out for a person, `pretty`, paints and fits its output:
+/// colour, whether the output is a terminal, and the width. [`render_human`] takes it. `text`
+/// and the machine-readable formats ignore it.
+///
+/// Build it from [`HumanStyle::default`] and the `with_` methods.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HumanStyle {
+    /// Whether a human format styles its text with ANSI escape sequences.
+    color: bool,
+    /// Whether the output is a terminal.
+    terminal: bool,
+    /// The width, in columns, that a human format lays its text out to.
+    width: u16,
+}
+
+impl Default for HumanStyle {
+    /// Colour off, not a terminal, and [`DEFAULT_WIDTH`] columns.
     fn default() -> Self {
         Self {
-            docs_base: option_env!("SLOPVAC_DOCS_BASE").map(str::to_owned),
             color: false,
             terminal: false,
             width: DEFAULT_WIDTH,
@@ -158,15 +170,8 @@ impl Default for RenderOptions {
     }
 }
 
-impl RenderOptions {
-    /// These options with `docs_base` as the docs address.
-    #[must_use]
-    pub fn with_docs_base(mut self, docs_base: Option<String>) -> Self {
-        self.docs_base = docs_base;
-        self
-    }
-
-    /// These options with colour on or off. With colour off, no format writes an escape
+impl HumanStyle {
+    /// This style with colour on or off. With colour off, no format writes an escape
     /// sequence of its own.
     #[must_use]
     pub const fn with_color(mut self, color: bool) -> Self {
@@ -174,14 +179,14 @@ impl RenderOptions {
         self
     }
 
-    /// These options for output that goes to a terminal, or not.
+    /// This style for output that goes to a terminal, or not.
     #[must_use]
     pub const fn with_terminal(mut self, terminal: bool) -> Self {
         self.terminal = terminal;
         self
     }
 
-    /// These options with a layout width of `width` columns.
+    /// This style with a layout width of `width` columns.
     #[must_use]
     pub const fn with_width(mut self, width: u16) -> Self {
         self.width = width;
@@ -205,7 +210,9 @@ impl RenderOptions {
     pub const fn width(&self) -> u16 {
         self.width
     }
+}
 
+impl RenderOptions {
     /// The page for a rule, when a docs address is set.
     ///
     /// `local` is the part of the rule ID after the pack, which has the form
@@ -253,16 +260,28 @@ pub fn render(
     render_with(format, report, sources, &RenderOptions::default())
 }
 
-/// Render `report` in `format`.
+/// Render `report` in `format`. A human format gets [`HumanStyle::default`].
 pub fn render_with(
     format: Format,
     report: &Report,
     sources: &dyn Sources,
     options: &RenderOptions,
 ) -> Result<String, RenderError> {
+    render_human(format, report, sources, options, HumanStyle::default())
+}
+
+/// Render `report` in `format`, with `style` for a human format that lays text out for a
+/// person. Every other format renders as [`render_with`] does.
+pub fn render_human(
+    format: Format,
+    report: &Report,
+    sources: &dyn Sources,
+    options: &RenderOptions,
+    style: HumanStyle,
+) -> Result<String, RenderError> {
     let mut out = match format {
         Format::Text => text::render(report),
-        Format::Pretty => pretty::render(report, options),
+        Format::Pretty => pretty::render(report, style),
         Format::Json => serde_json::to_string_pretty(report)?,
         Format::Github => github::render(report),
         Format::Sarif => sarif::render(report, sources, options)?,

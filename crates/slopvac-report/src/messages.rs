@@ -377,6 +377,12 @@ pub(crate) enum Line {
         message: String,
         rule: String,
     },
+    /// The first line of a finding in the pretty format when its row does not fit the
+    /// width: the location and the severity. The message and the rule ID follow on lines of
+    /// their own.
+    #[code("report-pretty-stacked")]
+    #[text("{location} {severity}")]
+    PrettyStacked { location: String, severity: String },
     /// The totals line of the pretty format. Each count is one of the counted phrases below.
     #[code("report-pretty-summary")]
     #[text(

@@ -5,9 +5,12 @@
     reason = "test code: a panic is a failed test"
 )]
 
+mod common;
+
+use common::{display_width, without_sgr};
 use serde_json::{Value, json};
 use slopvac_model::Report;
-use slopvac_report::{Format, NoSources, RenderOptions, render_with};
+use slopvac_report::{Format, HumanStyle, NoSources, RenderOptions, render_human};
 
 const FIXTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -35,35 +38,18 @@ fn report_with(hostile: &str) -> Report {
 }
 
 fn pretty(report: &Report, color: bool, terminal: bool, width: u16) -> String {
-    let options = RenderOptions::default()
+    let style = HumanStyle::default()
         .with_color(color)
         .with_terminal(terminal)
         .with_width(width);
-    render_with(Format::Pretty, report, &NoSources, &options).unwrap()
-}
-
-/// `text` without its SGR sequences (`ESC [ digits and ; m`), or `None` when an `ESC` starts
-/// anything else.
-fn without_sgr(text: &str) -> Option<String> {
-    let mut out = String::new();
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c != '\u{1b}' {
-            out.push(c);
-            continue;
-        }
-        if chars.next() != Some('[') {
-            return None;
-        }
-        loop {
-            match chars.next() {
-                Some('m') => break,
-                Some(d) if d.is_ascii_digit() || d == ';' => {}
-                _ => return None,
-            }
-        }
-    }
-    Some(out)
+    render_human(
+        Format::Pretty,
+        report,
+        &NoSources,
+        &RenderOptions::default(),
+        style,
+    )
+    .unwrap()
 }
 
 /// ESC, a tab and `##[` in every field print escaped, with colour on and off, on a
@@ -137,6 +123,55 @@ fn terminal_rows_fit_the_width(#[case] width: u16) {
     for row in rows {
         assert!(row.chars().count() <= usize::from(width), "{row:?}");
     }
+}
+
+/// A rule ID long enough that, on 80 columns, the message column gets fewer than 20 columns.
+const LONG_RULE: &str = "core:test.a-rule-name-long-enough-to-leave-the-message-no-room";
+
+/// One finding with the message `Replace this word with a plainer one.` in a document at
+/// `path`, from the rule `rule`.
+fn crowded(path: &str, rule: &str) -> Report {
+    let mut value =
+        serde_json::to_value(report_with("Replace this word with a plainer one.")).unwrap();
+    value["documents"][0]["path"] = json!(path);
+    value["documents"][0]["findings"][0]["rule_id"] = json!(rule);
+    serde_json::from_value(value).unwrap()
+}
+
+/// When the location, severity and rule leave the message too few columns, or a path is
+/// longer than a line, every line still fits the width, and a finding still reads location,
+/// severity, message, rule ID, in that order.
+#[rstest::rstest]
+#[case::long_rule("a.md", LONG_RULE, 80)]
+#[case::long_path(&format!("docs/{}file.md", "deeply-nested-directory/".repeat(6)), "core:test.rule", 80)]
+#[case::narrow("a.md", "core:test.rule", 30)]
+#[case::narrower_than_the_rule("a.md", LONG_RULE, 24)]
+fn crowded_rows_fit_the_width(
+    #[case] path: &str,
+    #[case] rule: &str,
+    #[case] width: u16,
+    #[values(false, true)] color: bool,
+) {
+    let report = crowded(path, rule);
+
+    let rendered = pretty(&report, color, true, width);
+
+    for line in rendered.lines() {
+        assert!(
+            display_width(line) <= usize::from(width),
+            "{line:?} in\n{rendered}"
+        );
+    }
+    let plain: String = without_sgr(&rendered).unwrap().split_whitespace().collect();
+    let at = |needle: &str| {
+        plain
+            .find(needle)
+            .unwrap_or_else(|| panic!("{needle} in {rendered}"))
+    };
+    assert!(at("1:1") < at("warning"), "{rendered}");
+    assert!(at("warning") < at("Replacethisword"), "{rendered}");
+    let rule: String = rule.split_whitespace().collect();
+    assert!(at("Replacethisword") < at(&rule), "{rendered}");
 }
 
 /// Counts take the singular form for one and the plural form for any other number.

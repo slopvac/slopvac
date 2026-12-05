@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use clap::{ArgMatches, parser::ValueSource};
-use slopvac_report::{Format, RenderOptions, render_with};
+use slopvac_report::{Format, HumanStyle, RenderOptions, render_human};
 
 use crate::cli_messages::IoMessage;
 use crate::engine::RunOutcome;
@@ -106,9 +106,9 @@ pub struct Console<'a> {
 }
 
 impl Console<'_> {
-    /// The render options for a report written to standard output.
-    fn stdout_options(&self) -> RenderOptions {
-        RenderOptions::default()
+    /// The human style for a report written to standard output.
+    fn stdout_style(&self) -> HumanStyle {
+        HumanStyle::default()
             .with_color(self.color)
             .with_terminal(self.env.stdout_is_terminal())
             .with_width(self.env.terminal_width())
@@ -175,12 +175,19 @@ pub fn deliver_with(
         None if open => Some(temp_report().map_err(failed)?),
         None => None,
     };
-    let options = match target {
-        Some(_) => RenderOptions::default(),
-        None => console.stdout_options(),
+    // A file is not a terminal: it gets no colour and no padding.
+    let style = match target {
+        Some(_) => HumanStyle::default(),
+        None => console.stdout_style(),
     };
-    let rendered = render_with(format, &outcome.report, &outcome.sources, &options)
-        .map_err(|err| IoMessage::render_failed(err.to_string()))?;
+    let rendered = render_human(
+        format,
+        &outcome.report,
+        &outcome.sources,
+        &RenderOptions::default(),
+        style,
+    )
+    .map_err(|err| IoMessage::render_failed(err.to_string()))?;
     let Some(path) = target else {
         let bytes = if format.is_styled() {
             styled(&rendered, console.color).map_err(failed)?
@@ -203,6 +210,11 @@ pub fn deliver_with(
 /// `rendered` the way the console takes it: passed through [`anstream::AutoStream`] with the
 /// colour choice the run resolved, never the stream's own detection. With colour off it
 /// strips any escape sequence, so none reaches the output.
+///
+/// The stream wraps a buffer, not `out`, because `AutoStream` takes a trait object only when
+/// it is `'static`, and `out` may borrow. The explicit choice still strips stray escapes when
+/// colour is off. A buffer is never a console, so nothing is adapted for a native Windows
+/// console, which 3.0 does not support (docs/engineering.md).
 fn styled(rendered: &str, color: bool) -> std::io::Result<Vec<u8>> {
     let choice = if color {
         anstream::ColorChoice::Always

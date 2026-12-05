@@ -2180,6 +2180,7 @@ report-pretty-findings-one text
 report-pretty-findings-other text
 report-pretty-location text
 report-pretty-row text
+report-pretty-stacked text
 report-pretty-suggestions-one text
 report-pretty-suggestions-other text
 report-pretty-summary text
