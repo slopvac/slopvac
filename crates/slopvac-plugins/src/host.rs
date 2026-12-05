@@ -87,6 +87,19 @@ pub struct Timeouts {
     pub stalled_frame: Duration,
 }
 
+impl Timeouts {
+    /// When a request of `kind` that starts at `start` runs out of time (section 6.3): a
+    /// provider gets `provider`, every other hook gets `hook`.
+    pub(crate) fn deadline_from(&self, start: Instant, kind: HookKind) -> Instant {
+        let timeout = if kind == HookKind::Provider {
+            self.provider
+        } else {
+            self.hook
+        };
+        start + timeout
+    }
+}
+
 impl Default for Timeouts {
     fn default() -> Self {
         Self {
@@ -1575,12 +1588,7 @@ impl Plugin {
 
     /// When a request of `kind` that starts now runs out of time (section 6.3).
     pub(crate) fn hook_deadline(&self, kind: HookKind) -> Instant {
-        let timeout = if kind == HookKind::Provider {
-            self.timeouts.provider
-        } else {
-            self.timeouts.hook
-        };
-        Instant::now() + timeout
+        self.timeouts.deadline_from(Instant::now(), kind)
     }
 
     /// Wait until `deadline` for one of the `maxInFlight` request slots.
@@ -2205,6 +2213,55 @@ mod tests {
         };
         frame.written.unwrap().finish();
         assert_eq!(receipt.written_by(deadline), want);
+    }
+
+    fn short_hook() -> Timeouts {
+        Timeouts {
+            hook: Duration::from_secs(1),
+            provider: Duration::from_secs(5),
+            ..Timeouts::default()
+        }
+    }
+
+    /// The binary hook's deadline is exactly the call start plus the configured hook timer
+    /// (section 6.3): not the provider timer, and not a later instant.
+    #[test]
+    fn the_binary_hook_deadline_is_the_start_plus_the_hook_timer() {
+        let timeouts = short_hook();
+        let start = Instant::now();
+        assert_eq!(
+            timeouts.deadline_from(start, HookKind::BinaryExtractor),
+            start + timeouts.hook
+        );
+        assert_eq!(
+            timeouts.deadline_from(start, HookKind::Provider),
+            start + timeouts.provider
+        );
+    }
+
+    /// A write that finishes just before the binary hook's own deadline is in time, and one
+    /// that finishes just after is missed, so a blocked write is killed at the configured
+    /// timer and not at a later one. The deadline comes from `deadline_from`, and the writer's
+    /// stamp is taken now, so the call start is placed either side of the timer.
+    #[rstest::rstest]
+    #[case::just_inside_the_timer(Duration::from_millis(500), WriteState::InTime)]
+    #[case::just_past_the_timer(Duration::from_millis(1500), WriteState::Missed)]
+    fn a_write_is_judged_against_the_binary_hook_deadline(
+        #[case] age: Duration,
+        #[case] want: WriteState,
+    ) {
+        let timeouts = short_hook();
+        let budget = Arc::new(InFlightBudget::new(1024));
+        let (frame, receipt) = Outgoing::held(vec![0; 8], budget.reserve(8).unwrap());
+        let started = Instant::now().checked_sub(age).unwrap();
+        let deadline = timeouts.deadline_from(started, HookKind::BinaryExtractor);
+        frame.written.unwrap().finish();
+        assert_eq!(
+            receipt.at_wake(&Wake::Deadline, deadline),
+            Some(want),
+            "a call that started {age:?} ago, against a {:?} hook timer",
+            timeouts.hook
+        );
     }
 
     /// The writer stamps a binary frame before it gives the reservation back. The release

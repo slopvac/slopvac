@@ -475,6 +475,11 @@ fn an_answer_before_a_blocked_write_does_not_lift_the_hook_deadline() {
     // is not asserted tightly, since a busy runner can stretch it past any small bound. This
     // bound only catches a hang.
     assert!(took < hook * 10, "{took:?} for a {hook:?} deadline");
+    // Load only stretches a call, so an early kill is what a lower bound can still catch.
+    assert!(
+        took >= hook,
+        "{took:?}: killed before the {hook:?} deadline"
+    );
     assert_eq!(held, 0, "the reservation came back with the call");
     assert_eq!(
         failure.map(|e| e.slopvac_code()),
