@@ -822,7 +822,7 @@
         "weak": {
           "errors": 0,
           "findings": 65,
-          "per_100_words": 0.42,
+          "per_100_words": 0.419,
           "warnings": 9
         }
       },
@@ -876,7 +876,7 @@
           "category": "ai-tells-register",
           "errors": 0,
           "findings": 14,
-          "per_100_words": 0.091,
+          "per_100_words": 0.09,
           "score": 99.4,
           "suggestions": 11,
           "warnings": 3
@@ -885,7 +885,7 @@
           "category": "ai-tells-structure",
           "errors": 0,
           "findings": 53,
-          "per_100_words": 0.343,
+          "per_100_words": 0.342,
           "score": 99.6,
           "suggestions": 52,
           "warnings": 1
@@ -903,7 +903,7 @@
           "category": "orwell",
           "errors": 0,
           "findings": 10,
-          "per_100_words": 0.065,
+          "per_100_words": 0.064,
           "score": 99.6,
           "suggestions": 10,
           "warnings": 0
@@ -1038,7 +1038,7 @@
           "category": "ste-sentences",
           "errors": 0,
           "findings": 39,
-          "per_100_words": 0.252,
+          "per_100_words": 0.251,
           "score": 99.8,
           "suggestions": 39,
           "warnings": 0
@@ -1066,17 +1066,17 @@
       "errors": 3,
       "findings": 209,
       "passed": false,
-      "per_100_words": 1.351,
+      "per_100_words": 1.347,
       "prose": {
         "errors": 3,
         "findings": 136,
-        "per_100_words": 0.879,
+        "per_100_words": 0.877,
         "warnings": 26
       },
-      "score": 96.8,
+      "score": 96.9,
       "suggestions": 171,
       "warnings": 35,
-      "words": 15469
+      "words": 15516
     }
   },
   "prose:mdx": {

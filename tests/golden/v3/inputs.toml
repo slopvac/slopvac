@@ -190,7 +190,7 @@ language = "markdown"
 id = "rule-examples-ste-sentences"
 tier = "rule-examples"
 path = "tests/golden/v3/inputs/rule-examples/ste-sentences.md"
-sha256 = "37f3724a0ccd4255d2c882d5dffd30bf25b6f001d0cf968ced9dcf7385348136"
+sha256 = "c8afb933bc3d21fffdd19b5525285f333632b9b2eb332a4d8b01c574e450cbc8"
 surface = "prose"
 language = "markdown"
 

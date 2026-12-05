@@ -295,12 +295,12 @@
         "budget": 1.5,
         "category": "ste-sentences",
         "errors": 0,
-        "findings": 4,
+        "findings": 0,
         "gating_per_100_words": 0.0,
         "over_budget": false,
-        "per_100_words": 1.487,
-        "score": 96.3,
-        "suggestions": 4,
+        "per_100_words": 0.0,
+        "score": 100.0,
+        "suggestions": 0,
         "warnings": 0
       },
       {
@@ -330,23 +330,6 @@
     ],
     "errors": 19,
     "findings": [
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 1,
-        "line": 1,
-        "matched_text": "The runner",
-        "message": "Missing article before \"The runner\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "suggestion",
-        "span": {
-          "end": 10,
-          "start": 0
-        }
-      },
       {
         "ai_signal": "none",
         "category": "prose-discipline",
@@ -379,23 +362,6 @@
         "span": {
           "end": 31,
           "start": 11
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 3,
-        "line": 3,
-        "matched_text": "The runner",
-        "message": "Missing article before \"The runner\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "suggestion",
-        "span": {
-          "end": 67,
-          "start": 57
         }
       },
       {
@@ -910,23 +876,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 10,
-        "end_line": 41,
-        "line": 41,
-        "matched_text": "The cache",
-        "message": "Missing article before \"The cache\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "suggestion",
-        "span": {
-          "end": 1177,
-          "start": 1168
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "prose-discipline",
         "column": 11,
         "end_column": 53,
@@ -940,23 +889,6 @@
         "span": {
           "end": 1220,
           "start": 1178
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 10,
-        "end_line": 43,
-        "line": 43,
-        "matched_text": "The cache",
-        "message": "Missing article before \"The cache\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "suggestion",
-        "span": {
-          "end": 1257,
-          "start": 1248
         }
       },
       {
@@ -1067,25 +999,25 @@
       "reasons": [
         "19 error(s), limit 0",
         "7.99 severity-weighted findings per 100 words, budget 3.0",
-        "score 16.2, minimum 70.0",
+        "score 17.2, minimum 70.0",
         "prose-discipline at 5.95 severity-weighted findings per 100 words, budget 0.8",
         "prose-inflation at 1.11 severity-weighted findings per 100 words, budget 0.6"
       ]
     },
     "paragraphs": 28,
     "path": "rule-examples-prose-discipline.md",
-    "per_100_words": 15.985,
+    "per_100_words": 14.498,
     "profile": "normal",
     "prose": {
       "errors": 19,
-      "findings": 43,
-      "per_100_words": 15.985,
+      "findings": 39,
+      "per_100_words": 14.498,
       "warnings": 5
     },
-    "score": 16.2,
+    "score": 17.2,
     "sentences": 30,
-    "suggestions": 19,
-    "total_findings": 43,
+    "suggestions": 15,
+    "total_findings": 39,
     "unchecked": [],
     "warnings": 5,
     "words": 269
