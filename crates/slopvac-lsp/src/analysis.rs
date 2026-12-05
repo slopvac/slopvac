@@ -41,6 +41,15 @@ pub(crate) struct Analysis {
     pub(crate) items: Vec<Item>,
 }
 
+/// A replacement as one line of escaped Markdown for the hover. A plugin's term can hold line
+/// breaks and Markdown. The sanitizer escapes the markup and every control character but the
+/// newline and the tab, and each newline then shows as `\u{a}`, the form the sanitizer gives the
+/// other control characters. So no blank line can end the paragraph, and no markup forms. The
+/// fix's edit keeps the text as it is.
+fn preview(text: &str) -> String {
+    slopvac_sanitize::markdown(text).replace('\n', r"\\u\{a\}")
+}
+
 /// The diagnostic severity of a notice level.
 const fn severity_of(level: NoticeLevel) -> Severity {
     match level {
@@ -70,7 +79,7 @@ impl Item {
             let texts: Vec<String> = fix
                 .edits()
                 .iter()
-                .map(|e| format!("`{}`", e.text.replace('`', "'")))
+                .map(|e| format!("\"{}\"", preview(&e.text)))
                 .collect();
             let fix = render(&LspMessage::HoverFix {
                 replacements: texts.join(", "),

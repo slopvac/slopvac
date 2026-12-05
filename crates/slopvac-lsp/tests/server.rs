@@ -491,7 +491,7 @@ fn hover_explains_the_finding_under_the_cursor() {
     let value = over["contents"]["value"].as_str().unwrap();
     assert!(value.contains("core:cat.swap"), "{value}");
     assert!(value.contains("Found utilize\\."), "{value}");
-    assert!(value.contains("`use`"), "{value}");
+    assert!(value.contains(r#"Fix: replace with "use""#), "{value}");
     assert_eq!(hover(&mut client, 0), Value::Null);
     client.finish().unwrap();
 }
@@ -503,11 +503,17 @@ const MARKUP_TERM: &str = "*Giz*_[x](y)`";
 /// A client over an engine with the term-casing rule and one term, [`MARKUP_TERM`], whose
 /// variant `gizmo` matches `GIZMO` in any casing.
 fn client_with_markup_term() -> Client {
+    client_with_term(MARKUP_TERM)
+}
+
+/// A client over an engine with the term-casing rule and one term, `term`, whose variant
+/// `gizmo` matches `GIZMO` in any casing.
+fn client_with_term(term: &str) -> Client {
     let terms = terms_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
     let engine = slopvac_engine::Engine::new(vec![terms], engine_settings())
         .unwrap()
         .with_term_entries(vec![slopvac_terms::TermEntry {
-            term: MARKUP_TERM.to_owned(),
+            term: term.to_owned(),
             variants: vec!["gizmo".to_owned()],
             kind: None,
             ignore_case: false,
@@ -558,6 +564,49 @@ fn the_hover_escapes_markdown_in_a_term_and_the_fix_keeps_it() {
         fix["edit"]["changes"][URI],
         json!([{"range": {"start": {"line": 0, "character": 7},
                           "end": {"line": 0, "character": 12}}, "newText": MARKUP_TERM}])
+    );
+    client.finish().unwrap();
+}
+
+/// A term with blank lines and Markdown in it, as a plugin's terms file can supply.
+const MULTILINE_TERM: &str = "*Giz*\n\n# [x](y)\n`z`";
+
+/// The hover previews a multiline replacement as one escaped line: each line break shows as
+/// `\u{a}`, so no blank line ends the paragraph and no heading, emphasis, link or code span
+/// forms. The fix's edit keeps the term byte for byte.
+#[test]
+fn the_hover_previews_a_multiline_fix_on_one_escaped_line() {
+    let mut client = client_with_term(MULTILINE_TERM);
+    client.open("We use GIZMO here.\n");
+
+    let over = client.request(
+        "textDocument/hover",
+        &json!({"textDocument": {"uri": URI}, "position": {"line": 0, "character": 8}}),
+    );
+    let value = over["contents"]["value"].as_str().unwrap();
+    assert!(
+        value.ends_with(
+            r#"
+
+Fix: replace with "\*Giz\*\\u\{a\}\\u\{a\}\# \[x\]\(y\)\\u\{a\}\`z\`""#
+        ),
+        "{value}"
+    );
+
+    let at = json!({"start": {"line": 0, "character": 8}, "end": {"line": 0, "character": 8}});
+    let found = actions(&mut client, &at);
+    let fix = found
+        .iter()
+        .find(|a| {
+            a["title"]
+                .as_str()
+                .unwrap()
+                .starts_with("Apply slopvac fix")
+        })
+        .expect("a fix action");
+    assert_eq!(
+        fix["edit"]["changes"][URI][0]["newText"].as_str(),
+        Some(MULTILINE_TERM)
     );
     client.finish().unwrap();
 }
