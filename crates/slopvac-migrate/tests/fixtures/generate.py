@@ -246,8 +246,14 @@ EXTRA_PATHS = {
     ],
     "guard-held-back-by-a-later-category-level": ["docs/api/x.md", "docs/a.md", "a.md"],
     "top-category-level-under-a-switch-revives-an-advisory-rule": ["docs/a.md", "a.md"],
-    "top-category-weight-under-a-switch-revives-an-advisory-rule": ["docs/a.md", "a.md"],
-    "top-category-budget-under-a-switch-revives-an-advisory-rule": ["docs/a.md", "a.md"],
+    "top-category-weight-under-a-switch-revives-an-advisory-rule": [
+        "docs/a.md",
+        "a.md",
+    ],
+    "top-category-budget-under-a-switch-revives-an-advisory-rule": [
+        "docs/a.md",
+        "a.md",
+    ],
     "top-category-level-under-a-switch-from-relaxed": ["docs/a.md", "a.md"],
     "switch-writes-a-weight-the-target-style-lacks": ["docs/a.md", "a.md"],
     "block-moved-twice-keeps-a-rule-entry-it-lost": [
@@ -629,7 +635,12 @@ def _qualified(
 
     def layer(src: dict, out: dict) -> None:
         if src.get("categories"):
-            out["categories"] = {categories[k]: v for k, v in src["categories"].items()}
+            # A category that 3.0 added, such as `terms`, has no 2.x name: it is the core
+            # category of that id, qualified as `slopvac migrate` writes it (preserve_doc.rs,
+            # `Ctx::category`), since a bare name is ambiguous beside a plugin category.
+            out["categories"] = {
+                categories.get(k, f"{PACK}:{k}"): v for k, v in src["categories"].items()
+            }
         if src.get("rules"):
             kept = {
                 rules[k]: v for k, v in src["rules"].items() if k not in REMOVED_RULES

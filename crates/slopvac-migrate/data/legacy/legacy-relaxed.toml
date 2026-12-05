@@ -37,6 +37,9 @@ severity = "warning"
 max_per_100_words = 1.5
 weight = 1.0
 
+[categories.diagram]
+severity = "off"
+
 [categories.docs-discipline]
 severity = "off"
 
@@ -110,6 +113,9 @@ weight = 0.8
 severity = "off"
 
 [categories.ste-words]
+severity = "off"
+
+[categories.terms]
 severity = "off"
 
 [rules]

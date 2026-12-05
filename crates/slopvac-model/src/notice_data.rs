@@ -14,6 +14,7 @@ use crate::NoticeError;
 use crate::report::Count;
 use crate::schema::{absent_not_null, if_then};
 use crate::values::present;
+use crate::whole::{present_whole, whole};
 
 const RULE_KIND_NOT_IMPLEMENTED: &str = "rule-kind-not-implemented";
 const RULE_STYLE_NOT_IMPLEMENTED: &str = "rule-style-not-implemented";
@@ -30,6 +31,7 @@ const CONFIG_UNKNOWN_RULE: &str = "config-unknown-rule";
 const REVIEW_MODEL_SAME: &str = "review-model-same";
 const REVIEW_MODEL_REPORTED_MISMATCH: &str = "review-model-reported-mismatch";
 const PLUGIN_CONTENT_NOT_APPLIED: &str = "plugin-content-not-applied";
+const PLUGIN_SETTING_IGNORED: &str = "plugin-setting-ignored";
 
 /// Notice codes whose `data` is a [`RulesNoticeData`].
 const RULES_CODES: &[&str] = &[
@@ -64,6 +66,20 @@ const MODEL_MISMATCH_CODES: &[&str] = &[REVIEW_MODEL_REPORTED_MISMATCH];
 /// Notice codes whose `data` is a [`PluginContentNotAppliedNoticeData`].
 const CONTENT_NOT_APPLIED_CODES: &[&str] = &[PLUGIN_CONTENT_NOT_APPLIED];
 
+/// Notice codes whose `data` is a [`PluginSettingIgnoredNoticeData`].
+const SETTING_IGNORED_CODES: &[&str] = &[PLUGIN_SETTING_IGNORED];
+
+/// A key that a synced plugin's genre or style sets but may not set, which the run drops.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+pub struct PluginSettingIgnoredNoticeData {
+    /// The id of the plugin whose genre or style sets the key.
+    pub plugin: String,
+    /// The `categories` or `rules` key, qualified to the plugin that it names, or a global key
+    /// such as `terms.allow` or `profile`.
+    pub key: String,
+}
+
 /// The rules a notice is about.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[non_exhaustive]
@@ -92,7 +108,7 @@ pub struct DiagramUncheckedNoticeData {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "present"
+        deserialize_with = "present_whole"
     )]
     #[schemars(transform = absent_not_null)]
     pub line: Option<NonZeroUsize>,
@@ -105,6 +121,7 @@ pub struct BudgetNoticeData {
     /// Name of the cap that was reached.
     pub budget: String,
     /// Value of the cap: a count, or a number of bytes, as the cap name says.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub limit: u64,
 }
@@ -119,6 +136,7 @@ pub struct PathBudgetNoticeData {
     /// Name of the budget that was passed. The list of names grows in 3.x.
     pub budget: String,
     /// Limit of the budget, in the unit that policies.md, section 1.9, gives for it.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub limit: u64,
     /// The document or config file at which the budget tripped, as the report shows it:
@@ -136,7 +154,7 @@ pub struct UnknownRuleNoticeData {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "present"
+        deserialize_with = "present_whole"
     )]
     #[schemars(transform = absent_not_null)]
     pub line: Option<NonZeroUsize>,
@@ -144,7 +162,7 @@ pub struct UnknownRuleNoticeData {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "present"
+        deserialize_with = "present_whole"
     )]
     #[schemars(transform = absent_not_null)]
     pub column: Option<NonZeroUsize>,
@@ -378,6 +396,7 @@ pub struct ItemLocation {
 #[derive(Deserialize)]
 struct ItemLocationFields {
     role: ItemRole,
+    #[serde(deserialize_with = "whole")]
     line: NonZeroUsize,
 }
 
@@ -681,6 +700,7 @@ enum Shape {
     ModelSame(ModelSameNoticeData),
     ModelMismatch(ModelMismatchNoticeData),
     ContentNotApplied(PluginContentNotAppliedNoticeData),
+    SettingIgnored(PluginSettingIgnoredNoticeData),
 }
 
 impl NoticeData {
@@ -906,6 +926,20 @@ impl NoticeData {
         }
     }
 
+    /// Data for `plugin-setting-ignored`: a key that plugin `plugin`'s genre or style sets but may
+    /// not set, and that the run drops. It is a `categories` or `rules` key of another plugin,
+    /// core included, or a style's `terms` key such as `terms.allow`.
+    #[must_use]
+    pub fn plugin_setting_ignored(plugin: impl Into<String>, key: impl Into<String>) -> Self {
+        Self {
+            code: PLUGIN_SETTING_IGNORED,
+            shape: Shape::SettingIgnored(PluginSettingIgnoredNoticeData {
+                plugin: plugin.into(),
+                key: key.into(),
+            }),
+        }
+    }
+
     /// The notice code this data belongs to.
     #[must_use]
     pub const fn code(&self) -> &'static str {
@@ -940,6 +974,8 @@ impl NoticeData {
             ModelMismatchNoticeData::deserialize(data).is_ok()
         } else if CONTENT_NOT_APPLIED_CODES.contains(&code) {
             PluginContentNotAppliedNoticeData::deserialize(data).is_ok()
+        } else if SETTING_IGNORED_CODES.contains(&code) {
+            PluginSettingIgnoredNoticeData::deserialize(data).is_ok()
         } else {
             true
         }
@@ -974,6 +1010,7 @@ pub(crate) fn data_schema(generator: &mut schemars::SchemaGenerator) -> schemars
     generator.subschema_for::<ItemLocation>();
     generator.subschema_for::<DiagramUncheckedNoticeData>();
     generator.subschema_for::<PluginContentNotAppliedNoticeData>();
+    generator.subschema_for::<PluginSettingIgnoredNoticeData>();
     schemars::json_schema!({ "type": "object" })
 }
 
@@ -981,7 +1018,7 @@ pub(crate) fn data_schema(generator: &mut schemars::SchemaGenerator) -> schemars
 /// shape. A code with no typed shape keeps the generic object. New groups go last, so the
 /// entries before them keep their index.
 pub(crate) fn data_conditions() -> Value {
-    let groups: [(&[&str], &str); 9] = [
+    let groups: [(&[&str], &str); 10] = [
         (RULES_CODES, "RulesNoticeData"),
         (UNSUPPORTED_CODES, "UnsupportedNoticeData"),
         (BUDGET_CODES, "BudgetNoticeData"),
@@ -994,6 +1031,7 @@ pub(crate) fn data_conditions() -> Value {
             CONTENT_NOT_APPLIED_CODES,
             "PluginContentNotAppliedNoticeData",
         ),
+        (SETTING_IGNORED_CODES, "PluginSettingIgnoredNoticeData"),
     ];
     Value::Array(
         groups

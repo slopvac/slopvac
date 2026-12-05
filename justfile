@@ -27,7 +27,8 @@ release VERSION:
     fi
     printf '%s\n%s\n' "$run_url" "$note"
 
-# Rewrite the Cargo.lock extra-files in release-please-config.json for every workspace crate.
+# Rewrite the generated parts of release-please-config.json: Cargo.lock extra-files for every
+# workspace crate and one package per first-party plugin under plugins/.
 sync-release-please:
     python3 scripts/sync_release_please_crates.py
 
@@ -55,6 +56,10 @@ schemas-check:
 # Run cargo-mutants over the workspace, or over PACKAGE (a crate name). Slow; needs cargo-mutants.
 mutants PACKAGE="":
     cargo mutants --locked {{ if PACKAGE == "" { "" } else { "--package " + quote(PACKAGE) } }}
+
+# Run the engine lint benchmarks (crates/slopvac-engine/benches/lint.rs). Local only; extra ARGS go to divan.
+bench *ARGS:
+    cargo bench --locked -p slopvac-engine --bench lint -- "$@"
 
 # Fuzz TARGET (see fuzz/fuzz_targets) for SECONDS on nightly. Needs cargo-fuzz.
 fuzz TARGET SECONDS="60":

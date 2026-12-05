@@ -118,6 +118,7 @@ fn install_in(store: &std::path::Path, version: &str, extra: &str) -> VerifiedPl
         manifest_digest: Some(Digest::of(version.as_bytes()).to_string()),
         key_fingerprint: Some("f".repeat(64)),
         key_id: Some("ABCDEF0123456789".into()),
+        runtime: Ok(None),
     }
 }
 
@@ -212,10 +213,7 @@ fn tm9_an_update_with_a_changed_declaration_needs_new_trust_and_shows_the_diff()
     let v2 = install(&s, "2.0.0", "");
     let mut wider = decl();
     wider.network = true;
-    wider.hooks.push(HookDecl {
-        kind: "scorer".into(),
-        id: "main".into(),
-    });
+    wider.hooks.push(HookDecl::new("scorer", "main"));
     let spec2 = spec_for(&v2, wider);
     let g2 = gate(&s, &v2);
     let err = g2.check(&spec2).unwrap_err();
@@ -1538,6 +1536,59 @@ fn a_damaged_store_names_no_absolute_path_and_quotes_no_file_bytes(
     assert_eq!(fs::read_to_string(state.join("trust.json")).unwrap(), raw);
 }
 
+/// A store that cannot be opened, read or created names its file or directory as
+/// `<external>/<file name>`. Neither its text nor any text or debug form in its `source()` chain
+/// holds the state directory (policies section 1.7).
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::opening("opening")]
+#[case::reading("reading")]
+#[case::creating("creating")]
+fn a_store_io_error_names_no_absolute_path(#[case] step: &str) {
+    let s = Scratch::new(&format!("store-io-{step}"));
+    let (err, shown) = match step {
+        "opening" => {
+            // The state directory is a regular file, so opening the store in it fails.
+            let state = s.dir("state");
+            fs::write(&state, b"").unwrap();
+            (
+                TrustStore::open(state).records().unwrap_err(),
+                "<external>/trust.json",
+            )
+        }
+        "reading" => {
+            // The store is a directory: it opens, and reading it fails.
+            let state = s.dir("state");
+            fs::create_dir_all(state.join("trust.json")).unwrap();
+            (
+                TrustStore::open(state).records().unwrap_err(),
+                "<external>/trust.json",
+            )
+        }
+        _ => {
+            // The state directory sits under a regular file, so creating it fails.
+            let parent = s.dir("parent");
+            fs::write(&parent, b"").unwrap();
+            let store = TrustStore::open(parent.join("state"));
+            (
+                store.forget(&Digest::of(b"x")).unwrap_err(),
+                "<external>/state",
+            )
+        }
+    };
+    assert!(matches!(err, TrustError::Io { .. }), "{err:?}");
+    let text = err.to_string();
+    assert!(text.contains(shown), "{text}");
+    let absolute = s.0.to_string_lossy().into_owned();
+    let mut next: Option<&dyn std::error::Error> = Some(&err);
+    while let Some(e) = next {
+        for form in [e.to_string(), format!("{e:?}")] {
+            assert!(!form.contains(&absolute), "{form}");
+        }
+        next = e.source();
+    }
+}
+
 #[rstest::rstest]
 #[case::core("core")]
 #[case::first_party("slopvac")]
@@ -1998,28 +2049,6 @@ mod unix_only {
         assert!(matches!(err, PluginError::HashMismatch(_)), "{err:?}");
     }
 
-    /// The `(major, minor)` version of `py`. A probe that fails panics: only a
-    /// version the probe reads may skip the SDK test.
-    fn python_version(py: &Path) -> (u32, u32) {
-        let out = std::process::Command::new(py)
-            .env_clear()
-            .args(["-c", "import sys; print(*sys.version_info[:2])"])
-            .output()
-            .unwrap_or_else(|e| panic!("running {}: {e}", py.display()));
-        let text = String::from_utf8_lossy(&out.stdout);
-        assert!(
-            out.status.success(),
-            "{} -c failed: {}",
-            py.display(),
-            String::from_utf8_lossy(&out.stderr)
-        );
-        let mut parts = text.split_whitespace().map(str::parse::<u32>);
-        match (parts.next(), parts.next(), parts.next()) {
-            (Some(Ok(major)), Some(Ok(minor)), None) => (major, minor),
-            _ => panic!("{} printed an unreadable version: {text:?}", py.display()),
-        }
-    }
-
     /// The fence-tagger example from the Python SDK, with the SDK vendored
     /// beside it as a plugin tree would carry it, extracted like a synced plugin.
     fn install_sdk_example(s: &Scratch) -> VerifiedPlugin {
@@ -2037,6 +2066,11 @@ mod unix_only {
                 files.push((format!("slopvac_plugin/{name}"), data));
             }
         }
+        // A wheel vendors these, and an installed SDK without them refuses to import.
+        for name in ["plugin-protocol.schema.json", "common.schema.json"] {
+            let data = fs::read(pkg.join("../../schemas/v3").join(name)).unwrap();
+            files.push((format!("slopvac_plugin/schemas/{name}"), data));
+        }
         let refs: Vec<(&str, &[u8])> = files
             .iter()
             .map(|(n, d)| (n.as_str(), d.as_slice()))
@@ -2053,22 +2087,15 @@ mod unix_only {
             manifest_digest: Some(Digest::of(b"fence-tagger").to_string()),
             key_fingerprint: Some("e".repeat(64)),
             key_id: None,
+            runtime: Ok(None),
         }
     }
 
     #[test]
     fn the_python_sdk_example_tags_through_the_host_behind_the_trust_gate() {
-        let py = python();
-        let version = python_version(&py);
-        if version < (3, 11) {
-            eprintln!(
-                "skipped: {} is Python {}.{}; the SDK needs 3.11 or later",
-                py.display(),
-                version.0,
-                version.1
-            );
+        let Some(py) = crate::common::sdk_python() else {
             return;
-        }
+        };
         let s = Scratch::new("u-sdk");
         let vp = install_sdk_example(&s);
         let spec = PluginSpec {
@@ -2079,10 +2106,7 @@ mod unix_only {
             cwd: vp.root.clone(),
             declaration: PluginDeclaration {
                 network: false,
-                hooks: vec![HookDecl {
-                    kind: "tagger".into(),
-                    id: "fences".into(),
-                }],
+                hooks: vec![HookDecl::new("tagger", "fences")],
                 features: FeatureSet::default(),
             },
             path_env: "/usr/bin:/bin".into(),
@@ -2412,6 +2436,7 @@ mod unix_only {
             manifest_digest: None,
             key_fingerprint: None,
             key_id: None,
+            runtime: Ok(None),
         }
     }
 

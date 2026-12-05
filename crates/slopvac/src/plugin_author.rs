@@ -108,13 +108,8 @@ fn new(m: &ArgMatches, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> 
         .get_one::<PathBuf>("dir")
         .cloned()
         .unwrap_or_else(|| PathBuf::from(name));
-    let occupied = match std::fs::read_dir(&dir) {
-        Ok(mut entries) => entries.next().is_some(),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
-        // A file, or a directory that cannot be listed, is not an empty directory.
-        Err(_) => true,
-    };
-    if occupied {
+    let (base, leaf) = split_destination(&dir);
+    if occupied(base, &leaf) {
         return Err(refusal(&AuthorText::DirExists {
             path: shown(&dir, cwd),
         }));
@@ -133,20 +128,31 @@ fn new(m: &ArgMatches, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> 
         ),
         (PathBuf::from("CHANGELOG.md"), CHANGELOG_TEMPLATE.to_owned()),
     ];
+    let write_failed = |path: &Path, kind: String| {
+        refusal(&AuthorText::WriteFailed {
+            path: shown(path, cwd),
+            kind,
+        })
+    };
+    std::fs::create_dir_all(base).map_err(|e| write_failed(&dir, e.kind().to_string()))?;
+    let handle = cap_std::fs::Dir::open_ambient_dir(base, cap_std::ambient_authority())
+        .map_err(|e| write_failed(&dir, e.kind().to_string()))?;
+    let opts = slopvac_fs::WriteOptions::new()
+        .create_parents(true)
+        .new_file_mode(0o644);
     for (rel, text) in &files {
         let path = dir.join(rel);
-        let written = crate::init::publish(&path, text, false).map_err(|e| {
-            refusal(&AuthorText::WriteFailed {
-                path: shown(&path, cwd),
-                kind: e.kind().to_string(),
-            })
-        })?;
         // The directory was empty when the command started, so a file that is there now was
         // put there by another process meanwhile, and it is kept.
-        if written == crate::init::Published::Kept {
-            return Err(refusal(&AuthorText::DirExists {
-                path: shown(&dir, cwd),
-            }));
+        match slopvac_fs::write_atomic_if(&handle, &leaf.join(rel), text.as_bytes(), opts, absent) {
+            Ok(()) => {}
+            Err(slopvac_fs::Error::Precondition { .. }) => {
+                return Err(refusal(&AuthorText::DirExists {
+                    path: shown(&dir, cwd),
+                }));
+            }
+            // The text of the error names the step that failed and never the path.
+            Err(e) => return Err(write_failed(&path, e.to_string())),
         }
         say(
             out,
@@ -162,6 +168,45 @@ fn new(m: &ArgMatches, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> 
         },
     )?;
     Ok(exit::PASS)
+}
+
+/// The directory that `new` holds a handle on, and the destination's path under it. `new`
+/// writes through that handle, and no step under it follows a link (threat-model.md, CWE-59).
+/// A destination with no file name, such as `.`, is the handle's directory itself.
+fn split_destination(dir: &Path) -> (&Path, PathBuf) {
+    match dir.file_name() {
+        Some(leaf) => (
+            dir.parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new(".")),
+            PathBuf::from(leaf),
+        ),
+        None => (dir, PathBuf::new()),
+    }
+}
+
+/// Whether something other than an empty directory is at `leaf` under `base`.
+/// The destination's own status counts, not that of what a link there points to: a link is
+/// not an empty directory, whatever its target is.
+fn occupied(base: &Path, leaf: &Path) -> bool {
+    let path = base.join(leaf);
+    match std::fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_dir() => {
+            std::fs::read_dir(&path).map_or(true, |mut entries| entries.next().is_some())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        // A link, a file, or a directory that cannot be listed, is not an empty directory.
+        _ => true,
+    }
+}
+
+/// The check before `new` publishes a file: nothing is at `file` in `parent`, not even a link.
+fn absent(parent: &cap_std::fs::Dir, file: &std::ffi::OsStr) -> std::io::Result<bool> {
+    match parent.symlink_metadata(file) {
+        Ok(_) => Ok(false),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        Err(e) => Err(e),
+    }
 }
 
 /// What loading a plugin directory gave: the plugin, a problem in its files, or a refusal
@@ -221,8 +266,9 @@ enum Deferred {
     },
 }
 
-/// Check the files that a load reads only when a run needs them: the plugin's styles, configs,
-/// terms and blocklists, each with the parser that a run uses for it.
+/// Check the files that a run reads only when it needs them: the plugin's styles, configs,
+/// terms and blocklists, each with the parser that a run uses for it. The authoring load read
+/// and charged the terms and blocklists already.
 fn deferred(dir: &Path, packs: &Packs) -> Result<(), Deferred> {
     let Some(pack) = plugin(packs) else {
         return Ok(());
@@ -251,19 +297,20 @@ fn deferred(dir: &Path, packs: &Packs) -> Result<(), Deferred> {
             .to_owned()
     };
     for path in &provides.styles {
-        slopvac_styles::Style::parse_plugin(&stem(path), &read(path)?).map_err(|e| invalid(&e))?;
+        let file = slopvac_styles::StyleFile::new(id, path.as_str());
+        slopvac_styles::Style::parse_plugin(&stem(path), file, &read(path)?)
+            .map_err(|e| invalid(&e))?;
     }
-    for path in &provides.terms {
-        slopvac_terms::TermsFile::parse(path.as_str(), &read(path)?).map_err(|e| invalid(&e))?;
+    for (path, text) in pack.terms() {
+        slopvac_terms::TermsFile::parse(path.as_str(), text).map_err(|e| invalid(&e))?;
     }
-    for path in &provides.blocklists {
+    for (path, text) in pack.blocklists() {
         let format = Path::new(path.as_str())
             .extension()
             .and_then(|e| e.to_str())
             .unwrap_or_default()
             .to_ascii_lowercase();
-        slopvac_terms::Blocklist::parse(path.as_str(), &format, &read(path)?)
-            .map_err(|e| invalid(&e))?;
+        slopvac_terms::Blocklist::parse(path.as_str(), &format, text).map_err(|e| invalid(&e))?;
     }
     // A config of a plugin is checked against the config schema on its own. What it names, a
     // config it extends or a style it lists, depends on the project that extends it and is not
@@ -344,7 +391,7 @@ fn test(dir: &Path, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> {
         Loaded::Plugin(packs) => packs,
         Loaded::Invalid(problem) => return Err(problem),
     };
-    let Some(set) = packs.into_rule_sets().into_iter().nth(1) else {
+    let Some(set) = packs.shared_rule_sets().into_iter().nth(1) else {
         return Ok(exit::INCOMPLETE);
     };
     let case_error = |e: &dyn std::fmt::Display| {
@@ -355,7 +402,8 @@ fn test(dir: &Path, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> {
         CliError::escaping(raw.code(), &slopvac_messages::render(&raw))
     };
     let settings = slopvac_engine::cases::cli::default_settings().map_err(|e| case_error(&e))?;
-    let engine = slopvac_engine::Engine::new(vec![set], settings).map_err(|e| case_error(&e))?;
+    let engine =
+        slopvac_engine::Engine::new_shared(vec![set], settings).map_err(|e| case_error(&e))?;
     let report = slopvac_engine::cases::run_cases(&engine, None).map_err(|e| case_error(&e))?;
     let write_failed = |e: std::io::Error| output_failed(&e);
     writeln!(out, "{report}").map_err(write_failed)?;

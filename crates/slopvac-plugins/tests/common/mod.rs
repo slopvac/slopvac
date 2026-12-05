@@ -19,6 +19,45 @@ use slopvac_plugins::{
     StartError, Timeouts,
 };
 
+/// Stands in for the pack loader's manifest reader, which this crate cannot depend on. The
+/// fixture manifests write `runtime`, `python` and `command` each on a line of their own as
+/// `key = "value"`, so a line scan finds them. Bytes without `schema_version = 3` and a
+/// `runtime` that is not `native` or `python` are refused, as the pack loader refuses them. It reads no `args`: the environment build and its
+/// status key on the request alone. The pack loader's own tests hold the real reader to the
+/// contract (`slopvac-packs/tests/python_runtime.rs`).
+#[derive(Debug)]
+pub struct FixtureManifests;
+
+impl slopvac_plugins::pyenv::ManifestReader for FixtureManifests {
+    fn python_runtime(
+        &self,
+        manifest: &[u8],
+    ) -> slopvac_plugins::pyenv::RuntimeResult<Option<slopvac_plugins::pyenv::PythonRuntime>> {
+        use slopvac_plugins::pyenv::{PythonRuntime, RuntimeError};
+        let text = std::str::from_utf8(manifest).map_err(|_| RuntimeError::Invalid)?;
+        let value = |key: &str| {
+            text.lines().find_map(|line| {
+                let rest = line.strip_prefix(key)?.trim_start().strip_prefix('=')?;
+                Some(rest.trim().strip_prefix('"')?.strip_suffix('"')?.to_owned())
+            })
+        };
+        // Every fixture manifest has this line, so bytes without it are not a manifest.
+        if !text.lines().any(|line| line.trim() == "schema_version = 3") {
+            return Err(RuntimeError::Invalid);
+        }
+        let has_runtime = text.lines().any(|line| line.starts_with("runtime"));
+        match value("runtime").as_deref() {
+            Some("python") => {}
+            Some("native") => return Ok(None),
+            None if !has_runtime => return Ok(None),
+            _ => return Err(RuntimeError::Invalid),
+        }
+        let python = value("python").ok_or(RuntimeError::Invalid)?;
+        let command = value("command").ok_or(RuntimeError::Invalid)?;
+        PythonRuntime::from_parts(&python, &command, &[]).map(Some)
+    }
+}
+
 /// A manifest for a native code plugin whose tree has none on disk.
 pub const NATIVE_MANIFEST: &str = "schema_version = 3\nid = \"fake\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"code\"\n\n[plugin]\ncommand = \"plugin.py\"\nnetwork = false\nhooks = []\nfeatures = { required = [], optional = [] }\n";
 
@@ -79,6 +118,57 @@ pub fn python() -> PathBuf {
     panic!("no usable python3 on PATH");
 }
 
+/// The oldest Python the SDK supports.
+pub const SDK_PYTHON: (u32, u32) = (3, 11);
+
+/// A `python3` that can run the Python SDK, or `None` when the local one is too old.
+///
+/// Only a version the probe reads may skip: a probe that fails panics. In CI (`CI` set) an old
+/// Python panics too, so the SDK tests never skip there. Outside CI the skip prints why.
+pub fn sdk_python() -> Option<PathBuf> {
+    let py = python();
+    let out = Command::new(&py)
+        .env_clear()
+        .args(["-c", "import sys; print(*sys.version_info[:2])"])
+        .output()
+        .unwrap_or_else(|e| panic!("running {}: {e}", py.display()));
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{} -c failed: {}",
+        py.display(),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let mut parts = text.split_whitespace().map(str::parse::<u32>);
+    let version = match (parts.next(), parts.next(), parts.next()) {
+        (Some(Ok(major)), Some(Ok(minor)), None) => (major, minor),
+        _ => panic!("{} printed an unreadable version: {text:?}", py.display()),
+    };
+    if version >= SDK_PYTHON {
+        return Some(py);
+    }
+    let why = format!(
+        "{} is Python {}.{}; the SDK needs {}.{} or later",
+        py.display(),
+        version.0,
+        version.1,
+        SDK_PYTHON.0,
+        SDK_PYTHON.1
+    );
+    assert!(
+        std::env::var_os("CI").is_none(),
+        "{why}: CI must run the SDK tests"
+    );
+    #[expect(
+        clippy::print_stderr,
+        reason = "a local skip must say why on the test output"
+    )]
+    {
+        eprintln!("skipped: {why}");
+    }
+    None
+}
+
 pub fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake_plugin.py")
 }
@@ -87,14 +177,8 @@ pub fn decl() -> PluginDeclaration {
     PluginDeclaration {
         network: false,
         hooks: vec![
-            HookDecl {
-                kind: "tagger".into(),
-                id: "main".into(),
-            },
-            HookDecl {
-                kind: "fixer".into(),
-                id: "main".into(),
-            },
+            HookDecl::new("tagger", "main"),
+            HookDecl::new("fixer", "main"),
         ],
         features: FeatureSet::default(),
     }
@@ -109,22 +193,25 @@ pub fn decl_all() -> PluginDeclaration {
     }
 }
 
+/// Every hook kind with id `main`. A `binary-extractor` hook must list its formats, so it
+/// reads `docx`.
 fn all_hooks() -> Vec<HookDecl> {
     HookKind::ALL
         .iter()
         .map(|k| HookDecl {
-            kind: k.as_str().into(),
-            id: "main".into(),
+            formats: if *k == HookKind::BinaryExtractor {
+                vec!["docx".to_owned()]
+            } else {
+                Vec::new()
+            },
+            ..HookDecl::new(k.as_str(), "main")
         })
         .collect()
 }
 
 /// Initialize overrides that offer every hook kind with id `main`.
 pub fn offer_all() -> Value {
-    json!({"capabilities": {"hooks": all_hooks()
-        .iter()
-        .map(|h| json!({"kind": h.kind, "id": h.id}))
-        .collect::<Vec<_>>()}})
+    json!({"capabilities": {"hooks": all_hooks()}})
 }
 
 pub fn spec_with(
@@ -353,8 +440,8 @@ impl Drop for OwnedChild {
 
 /// Split a fixture's pids, where `pids[0]` is in the plugin's process group and
 /// the rest left it, into those the host kills and those it only reports.
-/// Only Linux binds a process outside the group to its id (a pidfd); without
-/// one the host never signals it (residual risk R2), so the test ends it.
+/// Only Linux binds a process outside the group to its id (a pidfd). Without a
+/// pidfd, on Linux too, the host leaves it to the test to end (residual risk R2).
 pub fn reach(pids: &[i32]) -> (&[i32], &[i32]) {
     pids.split_at(if cfg!(target_os = "linux") {
         pids.len()
@@ -423,6 +510,21 @@ pub fn scratch(name: &str) -> PathBuf {
 
 #[cfg(unix)]
 pub mod fake_uv;
+
+#[cfg(unix)]
+mod owner;
+#[cfg(target_os = "linux")]
+#[allow(
+    unused_imports,
+    reason = "test support: each test binary uses a subset of the helpers"
+)]
+pub use owner::Held;
+#[cfg(unix)]
+#[allow(
+    unused_imports,
+    reason = "test support: each test binary uses a subset of the helpers"
+)]
+pub use owner::{Marker, NO_PIDFD_OPT_OUT, OWNER_VAR, Owner, no_pidfd_verdict, skip_without_pidfd};
 
 #[cfg(target_os = "linux")]
 mod bound;

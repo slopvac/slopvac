@@ -92,7 +92,7 @@ jobs:
         run: zizmor .github/workflows/*.yml
   typos:
     if: ${{ inputs.code || inputs.docs || inputs.ci }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -112,7 +112,7 @@ jobs:
 
   lychee:
     if: ${{ inputs.docs }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -134,7 +134,7 @@ jobs:
 
   markdownlint:
     if: ${{ inputs.docs }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -146,7 +146,7 @@ jobs:
 
   taplo:
     if: ${{ inputs.config }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -162,7 +162,11 @@ jobs:
           MISE_LOCKED: "1"
         with:
           version: 2026.11.9
-          sha256: f13f3e5ec88807e0161669b3aa07a91d84478cdf1e95b5b92b63f85a25d42395
+          # The mise binary for the runner: SHA256SUMS of mise v2026.11.9, linux-arm64 and linux-x64.
+          sha256: >-
+            ${{ runner.arch == 'ARM64'
+            && 'b8dd05af6447cee933928664982a8cb2fa646e6951cfc8539db23ce2554a7b04'
+            || 'f13f3e5ec88807e0161669b3aa07a91d84478cdf1e95b5b92b63f85a25d42395' }}
           install_args: taplo
           cache: false
           env: false
@@ -264,7 +268,7 @@ jobs:
 
   complexity:
     if: ${{ inputs.complexity }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -301,7 +305,7 @@ jobs:
 
   shell-lint:
     if: ${{ inputs.shell }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -338,7 +342,7 @@ jobs:
           if-no-files-found: ignore
   python-lint:
     if: ${{ inputs.code }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -363,7 +367,7 @@ jobs:
         run: uvx ruff@0.16.3 check .
   prose:
     if: ${{ inputs.docs }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -462,7 +466,7 @@ jobs:
   # Internal consistency gate for the reusable lint suite. A skipped job is
   # accepted only when the caller explicitly classified it as irrelevant.
   gate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     needs:
       - workflow-lint

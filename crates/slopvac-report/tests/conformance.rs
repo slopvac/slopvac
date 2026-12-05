@@ -1,5 +1,13 @@
 //! Full-output conformance: each format against its pinned specification, parsed back.
-#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "test code: a panic is a failed test"
+)]
+
+#[path = "conformance/binary_hosts.rs"]
+mod binary_hosts;
+mod common;
 
 mod conformance {
     use std::collections::HashMap;
@@ -24,10 +32,10 @@ mod conformance {
 
     fn finding(severity: &str, message: &str, span: Option<(u64, u64, [u64; 4])>) -> Value {
         let mut f = json!({
-            "rule_id": "core:orwell.not-un", "pack": "core", "category": "orwell",
+            "rule_id": "core:orwell.not-un", "plugin": "core", "category": "orwell",
             "severity": severity, "message": message, "line": 1, "column": 1,
             "contexts": ["prose"], "ai_signal": "weak", "matched_text": "x",
-            "provenance": {"pack": "core", "version": "3.0.0"},
+            "provenance": {"plugin": "core", "version": "3.0.0"},
         });
         if let Some((start, end, [l, c, el, ec])) = span {
             f["span"] = json!({"start": start, "end": end});
@@ -165,6 +173,11 @@ mod conformance {
         );
         assert_eq!(lines[3]["location"]["range"], json!({"start": {"line": 1}}));
         assert_eq!(lines[1]["suggestions"][0]["text"], "X");
+        // The root notice names no file, so rdjsonl leaves it out.
+        assert!(
+            !rendered.contains("directory-entries-skipped"),
+            "{rendered}"
+        );
     }
 
     #[test]
@@ -181,6 +194,145 @@ mod conformance {
             .collect();
         assert_eq!(severities, ["major", "minor", "info", "minor", "minor"]);
         assert!(!issues[0]["description"].as_str().unwrap().contains('\n'));
+        // The root notice names no file, so Code Climate leaves it out.
+        assert!(
+            issues
+                .iter()
+                .all(|i| i["check_name"] != "directory-entries-skipped")
+        );
+    }
+
+    /// The report with two `extract-unsupported` notices for `DOC1_PATH` after its root notice
+    /// that names no file.
+    fn report_with_file_notices() -> Report {
+        let mut value = serde_json::to_value(report()).unwrap();
+        let notices = value["notices"].as_array_mut().unwrap();
+        for kind in ["mermaid", "plantuml"] {
+            notices.push(json!({
+                "code": "extract-unsupported",
+                "level": "info",
+                "message": format!("Skipped a {kind} diagram."),
+                "path": DOC1_PATH,
+                "data": {"document": DOC1_PATH, "kind": kind},
+            }));
+        }
+        serde_json::from_value(value).unwrap()
+    }
+
+    fn render_file_notices(format: Format) -> String {
+        render(format, &report_with_file_notices(), &sources()).unwrap()
+    }
+
+    #[test]
+    fn rdjsonl_puts_a_file_notice_at_line_1_column_1() {
+        let validator =
+            jsonschema::draft7::new(&fixture("reviewdog-diagnostic.schema.json")).unwrap();
+        let rendered = render_file_notices(Format::Rdjsonl);
+        let lines: Vec<Value> = rendered
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        for (i, line) in lines.iter().enumerate() {
+            assert_valid(&validator, line, &format!("rdjsonl line {i}"));
+        }
+        let notices: Vec<(&Value, &Value)> = lines
+            .iter()
+            .filter(|l| l["code"]["value"] == "extract-unsupported")
+            .map(|l| (&l["severity"], &l["location"]))
+            .collect();
+        let at = json!({"path": DOC1_PATH, "range": {"start": {"column": 1, "line": 1}}});
+        let info = json!("INFO");
+        assert_eq!(notices, [(&info, &at), (&info, &at)], "{rendered}");
+        assert!(
+            !rendered.contains("directory-entries-skipped"),
+            "{rendered}"
+        );
+    }
+
+    #[test]
+    fn codeclimate_puts_a_file_notice_on_line_1_of_its_file() {
+        let validator = jsonschema::draft7::new(&fixture("codeclimate-issue.schema.json")).unwrap();
+        let issues: Vec<Value> =
+            serde_json::from_str(&render_file_notices(Format::CodeClimate)).unwrap();
+        for (i, issue) in issues.iter().enumerate() {
+            assert_valid(&validator, issue, &format!("codeclimate issue {i}"));
+        }
+        let notices: Vec<&Value> = issues
+            .iter()
+            .filter(|i| i["check_name"] == "extract-unsupported")
+            .collect();
+        assert_eq!(notices.len(), 2);
+        for n in &notices {
+            assert_eq!(
+                n["location"],
+                json!({"lines": {"begin": 1, "end": 1}, "path": DOC1_PATH})
+            );
+            assert_eq!(n["severity"], "info");
+        }
+        assert_ne!(notices[0]["fingerprint"], notices[1]["fingerprint"]);
+        assert!(issues.iter().all(|i| i["location"]["path"] != "."));
+    }
+
+    #[test]
+    fn checkstyle_puts_a_file_notice_in_a_file_of_its_own() {
+        let xml = render_file_notices(Format::Checkstyle);
+        let doc = roxmltree::Document::parse(&xml).unwrap();
+        let notices: Vec<_> = doc
+            .descendants()
+            .filter(|n| n.attribute("source") == Some("extract-unsupported"))
+            .map(|e| {
+                (
+                    e.parent_element().and_then(|f| f.attribute("name")),
+                    e.attribute("severity"),
+                    e.attribute("line"),
+                )
+            })
+            .collect();
+        let at = (Some(DOC1_PATH), Some("info"), None);
+        assert_eq!(notices, [at, at], "{xml}");
+        assert!(!xml.contains("directory-entries-skipped"), "{xml}");
+        assert!(!xml.contains("<file name=\".\">"), "{xml}");
+    }
+
+    #[test]
+    fn junit_names_each_notice_case_apart() {
+        let xml = render_file_notices(Format::Junit);
+        let doc = roxmltree::Document::parse(&xml).unwrap();
+        let cases: Vec<(Option<&str>, Option<&str>, String)> = doc
+            .descendants()
+            .filter(|n| n.has_tag_name("testsuite") && n.attribute("name") == Some("slopvac"))
+            .flat_map(|s| s.children().filter(|n| n.has_tag_name("testcase")))
+            .map(|c| {
+                (
+                    c.attribute("classname"),
+                    c.attribute("name"),
+                    c.descendants()
+                        .filter(roxmltree::Node::is_text)
+                        .filter_map(|n| n.text())
+                        .collect(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            cases,
+            [
+                (
+                    Some("."),
+                    Some("directory-entries-skipped 1"),
+                    "info directory-entries-skipped: Skipped 4 files.".to_owned()
+                ),
+                (
+                    Some(DOC1_PATH),
+                    Some("extract-unsupported 1"),
+                    "info extract-unsupported: Skipped a mermaid diagram.".to_owned()
+                ),
+                (
+                    Some(DOC1_PATH),
+                    Some("extract-unsupported 2"),
+                    "info extract-unsupported: Skipped a plantuml diagram.".to_owned()
+                ),
+            ]
+        );
     }
 
     #[test]
@@ -188,13 +340,35 @@ mod conformance {
         let xml = out(Format::Junit);
         let doc = roxmltree::Document::parse(&xml).unwrap();
         let root = doc.root_element();
-        assert_eq!(root.attribute("tests"), Some("7"));
+        assert_eq!(root.attribute("tests"), Some("8"));
         assert_eq!(root.attribute("failures"), Some("1"));
         let suites: Vec<_> = root
             .children()
             .filter(roxmltree::Node::is_element)
             .collect();
-        assert_eq!(suites.len(), 2);
+        assert_eq!(suites.len(), 3);
+        // The root notice is a passing case in the `slopvac` suite after the documents.
+        assert_eq!(
+            (
+                suites[2].attribute("name"),
+                suites[2].attribute("tests"),
+                suites[2].attribute("failures")
+            ),
+            (Some("slopvac"), Some("1"), Some("0"))
+        );
+        let cases: Vec<_> = suites[2]
+            .children()
+            .filter(|n| n.has_tag_name("testcase"))
+            .collect();
+        assert_eq!(cases.len(), 1, "{xml}");
+        let notice = cases[0]
+            .children()
+            .find(|n| n.has_tag_name("system-out"))
+            .and_then(|n| n.text());
+        assert_eq!(
+            notice,
+            Some("info directory-entries-skipped: Skipped 4 files.")
+        );
         assert_eq!(suites[0].attribute("name"), Some(DOC1_PATH));
         assert_eq!(
             (
@@ -261,7 +435,9 @@ mod conformance {
             .descendants()
             .filter(|n| n.has_tag_name("file"))
             .collect();
+        // The root notice names no file, so checkstyle leaves it out.
         assert_eq!(files.len(), 2);
+        assert!(!xml.contains("directory-entries-skipped"), "{xml}");
         assert_eq!(files[0].attribute("name"), Some(DOC1_PATH));
         let errors: Vec<_> = files[0]
             .children()
@@ -381,9 +557,9 @@ mod conformance {
         let mut value = serde_json::to_value(report()).unwrap();
         let first = &mut value["documents"][0]["findings"][0];
         first["rule_id"] = json!("alpha:style.example");
-        first["pack"] = json!("alpha");
+        first["plugin"] = json!("alpha");
         first["category"] = json!("alpha:style");
-        first["provenance"]["pack"] = json!("alpha");
+        first["provenance"]["plugin"] = json!("alpha");
         serde_json::from_value(value).unwrap()
     }
 
@@ -431,6 +607,26 @@ mod conformance {
             Err(_) => assert_eq!(default, None),
         }
     }
+
+    /// A finding with no origin keeps the fingerprint it had before binary hosts: the path,
+    /// the rule, the start and the message (slopvac-8l4.20.12).
+    #[test]
+    fn codeclimate_fingerprints_of_plain_text_findings_do_not_change() {
+        let issues: Vec<Value> = serde_json::from_str(&out(Format::CodeClimate)).unwrap();
+        let prints: Vec<&str> = issues
+            .iter()
+            .map(|i| i["fingerprint"].as_str().unwrap())
+            .collect();
+        assert_eq!(prints, PINNED_FINGERPRINTS);
+    }
+
+    const PINNED_FINGERPRINTS: [&str; 5] = [
+        "9394d05dec89842e",
+        "b8b455c43927155d",
+        "e4cbef74b9ee62bf",
+        "2fe852719ef3b4c5",
+        "137b4494d1d4eb99",
+    ];
 
     #[test]
     fn spanless_findings_need_no_source_in_sarif_and_rdjsonl() {

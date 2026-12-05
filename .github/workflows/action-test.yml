@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   action:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     env:
       SLOPVAC_BIN: ${{ github.workspace }}/target/debug/slopvac
@@ -38,6 +38,8 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      # A push to main stops after this build: it only saves the cache that pull requests
+      # restore. The merge-group run already ran the contract below on this tree.
       - name: Build the slopvac binary
         run: cargo build --locked -p slopvac
 
@@ -45,11 +47,13 @@ jobs:
       # read. This lints every conditional branch with the 3.x ruleset; any lint exit
       # above 0, including exit 2 (incomplete), fails the step.
       - name: Gate the rendered prime guidance
+        if: github.event_name != 'push'
         run: >-
           bash scripts/ci/gate_prime_prose.sh "$SLOPVAC_BIN"
           .github/action-fixtures/slopvac-v3.toml "$RUNNER_TEMP/prime-prose"
 
       - name: Run the action, blocking
+        if: github.event_name != 'push'
         id: blocking
         continue-on-error: true
         uses: ./
@@ -61,6 +65,7 @@ jobs:
           reporter: annotations
 
       - name: Run the action, non-blocking
+        if: github.event_name != 'push'
         id: non-blocking
         continue-on-error: true
         uses: ./
@@ -75,6 +80,7 @@ jobs:
           codeclimate: "false"
 
       - name: Check the gate
+        if: github.event_name != 'push'
         env:
           BLOCKING: ${{ steps.blocking.outcome }}
           NON_BLOCKING: ${{ steps.non-blocking.outcome }}
@@ -90,6 +96,7 @@ jobs:
           fi
 
       - name: Check the reports the consumers read
+        if: github.event_name != 'push'
         env:
           FINDINGS: ${{ steps.blocking.outputs.findings }}
           PASSED: ${{ steps.blocking.outputs.passed }}
@@ -112,9 +119,11 @@ jobs:
           grep -q 'core:prose-promotion' <<< "$posted"
 
       - name: Check the non-blocking reports exist
+        if: github.event_name != 'push'
         run: test -s reports/non-blocking.rdjsonl && test -s reports/non-blocking.sarif
 
       - name: Run the action on no target paths
+        if: github.event_name != 'push'
         id: empty
         continue-on-error: true
         uses: ./
@@ -127,6 +136,7 @@ jobs:
           codeclimate: "false"
 
       - name: Check an empty target list passes cleanly
+        if: github.event_name != 'push'
         env:
           OUTCOME: ${{ steps.empty.outcome }}
           PASSED: ${{ steps.empty.outputs.passed }}

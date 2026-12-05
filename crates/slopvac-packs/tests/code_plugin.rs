@@ -149,16 +149,29 @@ fn the_declaration_comes_from_the_plugin_table() {
         spec.declaration,
         PluginDeclaration {
             network: true,
-            hooks: vec![HookDecl {
-                kind: "tagger".into(),
-                id: "t".into()
-            }],
+            hooks: vec![HookDecl::new("tagger", "t")],
             features: FeatureSet {
                 required: vec!["document-path".into()],
                 optional: vec![],
             },
         }
     );
+}
+
+#[test]
+fn a_binary_extractor_hook_keeps_its_formats_in_the_declaration() {
+    let dir = tempfile::tempdir().unwrap();
+    let table = TABLE.replace(
+        "{ kind = \"tagger\", id = \"t\" }",
+        "{ kind = \"binary-extractor\", id = \"office\", formats = [\"pptx\", \"docx\"] }",
+    );
+    let context = install(dir.path(), &manifest("acme", "1.0.0", &table));
+    let (_, spec) = load_from(&path_locked(), dir.path(), &context).unwrap();
+    let hook = HookDecl {
+        formats: vec!["pptx".into(), "docx".into()],
+        ..HookDecl::new("binary-extractor", "office")
+    };
+    assert_eq!(spec.declaration.hooks, vec![hook]);
 }
 
 #[test]

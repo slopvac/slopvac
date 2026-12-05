@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use slopvac_model::Span;
-use slopvac_model::{CategoryName, Finding, GenreId, Notice, NoticeLevel};
+use slopvac_model::{CategoryName, Finding, GenreRef, Notice, NoticeLevel};
 use slopvac_pos::{Mask, Tagger};
 use slopvac_rules::{LoadedRule, MatchKind, RuleSet, Scope};
 use slopvac_terms::{Blocklist, Pos};
@@ -66,14 +66,14 @@ pub(super) struct Vocabulary {
     /// Listed words, lower case, with the parts of speech they are refused as.
     words: HashMap<String, Vec<Pos>>,
     /// The plan of each genre that a document can have under per-document genres.
-    plans: HashMap<GenreId, Plan>,
+    plans: HashMap<GenreRef, Plan>,
     /// The plan for any other genre: the run's genre.
     run: Plan,
 }
 
 impl Vocabulary {
     /// The plan for documents of `genre`.
-    pub(super) fn plan(&self, genre: &GenreId) -> &Plan {
+    pub(super) fn plan(&self, genre: &GenreRef) -> &Plan {
         self.plans.get(genre).unwrap_or(&self.run)
     }
 
@@ -110,7 +110,7 @@ impl Engine {
         vocabulary.run = self.plan_for(&self.settings.genre.id, blocklist, usable);
         if let Some(registry) = &self.genres {
             for id in registry.ids() {
-                let Ok(id) = GenreId::new(id) else { continue };
+                let Ok(id) = GenreRef::new(id) else { continue };
                 let plan = self.plan_for(&id, blocklist, usable);
                 vocabulary.plans.insert(id, plan);
             }
@@ -120,7 +120,7 @@ impl Engine {
 
     /// The plan for documents of `genre`. `usable` tells whether the blocklist holds an entry
     /// that the sweep can match.
-    fn plan_for(&self, genre: &GenreId, blocklist: &Blocklist, usable: bool) -> Plan {
+    fn plan_for(&self, genre: &GenreRef, blocklist: &Blocklist, usable: bool) -> Plan {
         let mut plan = Plan::default();
         let rules: Vec<usize> = (0..self.vocabulary_rules.len())
             .filter(|&i| self.applies_to(&self.vocabulary_rules[i], genre))
@@ -165,13 +165,13 @@ impl Engine {
     }
 
     /// Whether the active rule applies to documents of `genre`.
-    fn applies_to(&self, active: &Active, genre: &GenreId) -> bool {
+    fn applies_to(&self, active: &Active, genre: &GenreRef) -> bool {
         self.sets[active.set].categories()[active.category].rules()[active.rule]
             .rule()
             .applies_to
             .as_ref()
             .and_then(|a| a.genres.as_ref())
-            .is_none_or(|g| g.contains(genre))
+            .is_none_or(|g| super::lists_genre(g, genre))
     }
 }
 

@@ -89,7 +89,9 @@ use crate::oci::{
     Client, Descriptor, Digest, MAX_MANIFEST_BYTES, MEDIA_MANIFEST, Manifest, OciError, Reference,
     Target,
 };
-use crate::pyenv::{EnvStore, InstallNetwork, Installer, MANIFEST_FILE, PythonRuntime};
+use crate::pyenv::{
+    EnvStore, InstallNetwork, Installer, MANIFEST_FILE, ManifestReader, PythonRuntime,
+};
 use crate::revoke::{RevocationList, RevocationNotice, Revocations};
 use crate::sign::{
     Expectation, KeyPolicy, MAX_MINISIG_BYTES, MAX_STATEMENT_BYTES, MEDIA_MINISIG, MEDIA_STATEMENT,
@@ -119,8 +121,8 @@ pub fn kind_of_artifact_type(artifact_type: &str) -> Option<PackKind> {
         _ => None,
     }
 }
-/// Media type of the layer that holds the pack as a `.tar.gz`.
-pub const MEDIA_PACK_LAYER: &str = "application/vnd.slopvac.pack.layer.v1.tar+gzip";
+/// Media type of the layer that holds the plugin as a `.tar.gz`.
+pub const MEDIA_PACK_LAYER: &str = "application/vnd.slopvac.plugin.layer.v1.tar+gzip";
 /// Longest the git commands of one pack may take together.
 const GIT_TIMEOUT: Duration = Duration::from_secs(300);
 
@@ -344,20 +346,21 @@ pub(crate) fn payload_layer<'m>(
 /// to the store under its digest and copied from there. Sync and `plugins update` both get the
 /// layer this way. The caller holds the store lock, and calls this only after the signature and
 /// revocation checks of the manifest that names `layer` have passed, so the store never holds a
-/// layer that no verified manifest names.
+/// layer that no verified manifest names. The copy is made through the staging handle of `lock`.
 pub(crate) fn cached_layer<'c>(
     store: &Store,
+    lock: &StoreLock,
     id: &PackId,
     reference: &Reference,
     layer: &Descriptor,
     client: impl FnOnce() -> Result<&'c Client, SyncError>,
 ) -> Result<StagedArchive, SyncError> {
-    if let Some(staged) = store.blob(id, &layer.digest, layer.size)? {
+    if let Some(staged) = store.blob(lock, id, &layer.digest, layer.size)? {
         return Ok(staged);
     }
     let tmp = pull_layer(store, id, reference, layer, client()?)?;
     store.commit_blob(tmp, &layer.digest)?;
-    store.stage_written(id, &layer.digest, layer.size)
+    store.stage_written(lock, id, &layer.digest, layer.size)
 }
 
 /// The pack layer `layer` for `plugins update`, which removes nothing from the store. An intact
@@ -367,21 +370,22 @@ pub(crate) fn cached_layer<'c>(
 /// repairs the cache.
 pub(crate) fn update_layer(
     store: &Store,
+    lock: &StoreLock,
     id: &PackId,
     reference: &Reference,
     layer: &Descriptor,
     client: &Client,
 ) -> Result<StagedArchive, SyncError> {
-    match store.lookup_blob(id, &layer.digest, layer.size)? {
+    match store.lookup_blob(lock, id, &layer.digest, layer.size)? {
         Lookup::Intact(staged) => Ok(staged),
         Lookup::Absent => {
             let tmp = pull_layer(store, id, reference, layer, client)?;
             store.commit_blob(tmp, &layer.digest)?;
-            store.stage_written(id, &layer.digest, layer.size)
+            store.stage_written(lock, id, &layer.digest, layer.size)
         }
         Lookup::Damaged => {
             let tmp = pull_layer(store, id, reference, layer, client)?;
-            Store::stage_download(tmp, &layer.digest)
+            store.stage_download(lock, id, tmp, &layer.digest, layer.size)
         }
     }
 }
@@ -737,6 +741,9 @@ pub struct PythonBuild<'a> {
     pub uv: &'a Path,
     /// Where uv keeps managed interpreters (`UV_PYTHON_INSTALL_DIR`).
     pub python_install_dir: &'a Path,
+    /// Selects each plugin's runtime from the manifest bytes that the pass that accepted its
+    /// tree read.
+    pub manifests: &'a dyn ManifestReader,
 }
 
 /// Installs a lock into a [`Store`].
@@ -860,13 +867,13 @@ impl<'a> Syncer<'a> {
         for pack in lock.packs() {
             refuse_listed_artifact(pack, revoked)?;
         }
-        let _lock = self.store.lock()?;
+        let store_lock = self.store.lock()?;
         // A repair is reported by the run that made it. The marks are dropped under the store
         // lock, so no other sync on this store can have a repair in flight.
         self.store.clear_repaired();
         let mut acquired = Vec::with_capacity(lock.packs().len());
         for pack in lock.packs() {
-            acquired.push((pack, self.acquire(pack, revoked)?));
+            acquired.push((pack, self.acquire(&store_lock, pack, revoked)?));
         }
 
         let mut states = Vec::with_capacity(acquired.len());
@@ -952,7 +959,8 @@ impl<'a> Syncer<'a> {
         let Some(manifest) = manifest else {
             return Ok(None);
         };
-        let Some(runtime) = PythonRuntime::from_manifest(tree, manifest).map_err(fail)? else {
+        let Some(runtime) = PythonRuntime::select(build.manifests, tree, manifest).map_err(fail)?
+        else {
             return Ok(None);
         };
         let installer = Installer {
@@ -1023,15 +1031,15 @@ impl<'a> Syncer<'a> {
             }
             Acquired::Archive(archive) => archive,
         };
-        // The copy was verified when acquisition made it. It is extracted from its own handle, and
-        // dropped (removed) when this function returns.
-        let done = extract_targz_accepting(
-            archive.reader(),
-            &self.store.trees(),
-            self.limits,
-            |manifest| Self::check_manifest(pack, manifest),
-        )
+        // The copy was verified when acquisition made it and closed. It is reopened and checked
+        // again through the staging handle, extracted from that handle, and dropped (removed)
+        // when this function returns.
+        let file = archive.open()?;
+        let done = extract_targz_accepting(&file, &self.store.trees(), self.limits, |manifest| {
+            Self::check_manifest(pack, manifest)
+        })
         .map_err(extract)??;
+        drop(file);
         drop(archive);
         #[cfg(feature = "test-support")]
         self.store.observe(&done.root);
@@ -1050,11 +1058,16 @@ impl<'a> Syncer<'a> {
         ))
     }
 
-    fn acquire(&self, pack: &LockedPack, revoked: &RevocationList) -> Result<Acquired, SyncError> {
+    fn acquire(
+        &self,
+        lock: &StoreLock,
+        pack: &LockedPack,
+        revoked: &RevocationList,
+    ) -> Result<Acquired, SyncError> {
         match pack.source.kind() {
-            SourceKind::Oci(text) => self.acquire_oci(pack, text, revoked),
-            SourceKind::Archive(url) => self.acquire_archive(pack, url),
-            SourceKind::Path(rel) => self.acquire_path(pack, rel),
+            SourceKind::Oci(text) => self.acquire_oci(lock, pack, text, revoked),
+            SourceKind::Archive(url) => self.acquire_archive(lock, pack, url),
+            SourceKind::Path(rel) => self.acquire_path(lock, pack, rel),
             SourceKind::Git { url, commit } => self.acquire_git(pack, url, commit),
         }
     }
@@ -1109,6 +1122,7 @@ impl<'a> Syncer<'a> {
 
     fn acquire_oci(
         &self,
+        lock: &StoreLock,
         pack: &LockedPack,
         text: &str,
         revoked: &RevocationList,
@@ -1131,7 +1145,7 @@ impl<'a> Syncer<'a> {
         }
 
         let layer = payload_layer(&manifest, &self.limits).map_err(layout)?;
-        cached_layer(self.store, id, &reference, layer, || {
+        cached_layer(self.store, lock, id, &reference, layer, || {
             self.client(pack, SyncPhrase::WhatArchive.as_static())
         })
         .map(Acquired::Archive)
@@ -1264,11 +1278,16 @@ impl<'a> Syncer<'a> {
         ))
     }
 
-    fn acquire_archive(&self, pack: &LockedPack, url: &str) -> Result<Acquired, SyncError> {
+    fn acquire_archive(
+        &self,
+        lock: &StoreLock,
+        pack: &LockedPack,
+        url: &str,
+    ) -> Result<Acquired, SyncError> {
         let locked = Self::locked_digest(pack)?;
-        if let Some(staged) = self
-            .store
-            .blob(&pack.id, &locked, self.limits.compressed_bytes)?
+        if let Some(staged) =
+            self.store
+                .blob(lock, &pack.id, &locked, self.limits.compressed_bytes)?
         {
             return Ok(Acquired::Archive(staged));
         }
@@ -1290,13 +1309,19 @@ impl<'a> Syncer<'a> {
         }
         self.store.commit_blob(tmp, &locked)?;
         Ok(Acquired::Archive(self.store.stage_written(
+            lock,
             &pack.id,
             &locked,
             self.limits.compressed_bytes,
         )?))
     }
 
-    fn acquire_path(&self, pack: &LockedPack, rel: &str) -> Result<Acquired, SyncError> {
+    fn acquire_path(
+        &self,
+        lock: &StoreLock,
+        pack: &LockedPack,
+        rel: &str,
+    ) -> Result<Acquired, SyncError> {
         let id = &pack.id;
         let source = |why: String| SyncError::Source {
             id: id.clone(),
@@ -1322,9 +1347,9 @@ impl<'a> Syncer<'a> {
             return Ok(Acquired::InPlace(path, manifest));
         }
         let locked = Self::locked_digest(pack)?;
-        if let Some(staged) = self
-            .store
-            .blob(&pack.id, &locked, self.limits.compressed_bytes)?
+        if let Some(staged) =
+            self.store
+                .blob(lock, &pack.id, &locked, self.limits.compressed_bytes)?
         {
             // Still check the file in the project: it is what the lock names.
             let actual = cache_hash(&path).map_err(|e| source(messages::path_reading(rel, &e)))?;
@@ -1347,6 +1372,7 @@ impl<'a> Syncer<'a> {
         }
         self.store.commit_blob(tmp, &locked)?;
         Ok(Acquired::Archive(self.store.stage_written(
+            lock,
             &pack.id,
             &locked,
             self.limits.compressed_bytes,
@@ -1431,8 +1457,9 @@ pub fn status(
 
 /// [`status`], plus the full check of each managed Python environment
 /// (`slopvac plugins status` and `doctor`, threat model section 6.6). For an
-/// intact pack whose manifest selects `runtime = "python"`, this loads the
-/// environment from `envs` and hashes every file in it and the interpreter.
+/// intact pack whose manifest selects `runtime = "python"`, as `manifests`
+/// reads it from the bytes that accepted the tree, this loads the environment
+/// from `envs` and hashes every file in it and the interpreter.
 /// The hashing is the cost that the spawn gate avoids (Y5). Environments
 /// that no pack uses are listed by [`EnvStore::list`].
 ///
@@ -1442,20 +1469,26 @@ pub fn status(
 pub fn status_with_python(
     store: &Store,
     envs: &EnvStore,
+    manifests: &dyn ManifestReader,
     project_root: &Path,
     lock: &Lockfile,
 ) -> Result<Vec<PackStatus>, SyncError> {
-    status_in(store, Some(envs), project_root, lock)
+    status_in(store, Some((envs, manifests)), project_root, lock)
 }
 
 /// The state of the environment of an accepted tree. The hash and the manifest are those of the
 /// pass that accepted the tree; nothing here reads the tree again.
-fn python_state(envs: &EnvStore, tree: &Path, accepted: &Accepted) -> PythonState {
+fn python_state(
+    envs: &EnvStore,
+    manifests: &dyn ManifestReader,
+    tree: &Path,
+    accepted: &Accepted,
+) -> PythonState {
     let Accepted { hash, manifest } = accepted;
     let Some(manifest) = manifest else {
         return PythonState::NotChecked;
     };
-    let runtime = match PythonRuntime::from_manifest(tree, manifest) {
+    let runtime = match PythonRuntime::select(manifests, tree, manifest) {
         Ok(None) => return PythonState::NotChecked,
         Ok(Some(r)) => r,
         Err(e) => return PythonState::Failed(e.to_string()),
@@ -1472,7 +1505,7 @@ fn python_state(envs: &EnvStore, tree: &Path, accepted: &Accepted) -> PythonStat
 
 fn status_in(
     store: &Store,
-    envs: Option<&EnvStore>,
+    envs: Option<(&EnvStore, &dyn ManifestReader)>,
     project_root: &Path,
     lock: &Lockfile,
 ) -> Result<Vec<PackStatus>, SyncError> {
@@ -1514,9 +1547,11 @@ fn status_in(
                 },
             };
             let python = match (&state, envs, &accepted) {
-                (PackState::Recorded(dir) | PackState::InPlace(dir), Some(envs), Some(seen)) => {
-                    python_state(envs, dir, seen)
-                }
+                (
+                    PackState::Recorded(dir) | PackState::InPlace(dir),
+                    Some((envs, manifests)),
+                    Some(seen),
+                ) => python_state(envs, manifests, dir, seen),
                 _ => PythonState::NotChecked,
             };
             Ok(PackStatus {

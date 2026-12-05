@@ -2559,3 +2559,332 @@ pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)
 kind = "if-changed"
 reason = "Output schema: the notice now declares the data keys of plugin-content-not-applied, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
 approved_by = "contract owner (8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/documents/items/$ref(lint-report.schema.json#/$defs/Document)/properties/genre/$ref(lint-report.schema.json#/$defs/GenreResult)/properties/id/pattern"
+kind = "pattern-changed"
+reason = "A genre that a plugin supplies is reported as <plugin>:<genre>, so two plugins that ship the same bare genre id stay apart in the report. The pattern of this output field now also accepts the qualified form. Every value the old pattern accepted is still accepted and unchanged, because a core genre keeps its bare id, so a consumer that reads a report of a run without plugin genres sees no difference."
+approved_by = "lead ruling (slopvac-8l4.9)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Document/properties/genre/$ref(lint-report.schema.json#/$defs/GenreResult)/properties/id/pattern"
+kind = "pattern-changed"
+reason = "A genre that a plugin supplies is reported as <plugin>:<genre>, so two plugins that ship the same bare genre id stay apart in the report. The pattern of this output field now also accepts the qualified form. Every value the old pattern accepted is still accepted and unchanged, because a core genre keeps its bare id, so a consumer that reads a report of a run without plugin genres sees no difference."
+approved_by = "lead ruling (slopvac-8l4.9)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/GenreResult/properties/id/pattern"
+kind = "pattern-changed"
+reason = "A genre that a plugin supplies is reported as <plugin>:<genre>, so two plugins that ship the same bare genre id stay apart in the report. The pattern of this output field now also accepts the qualified form. Every value the old pattern accepted is still accepted and unchanged, because a core genre keeps its bare id, so a consumer that reads a report of a run without plugin genres sees no difference."
+approved_by = "lead ruling (slopvac-8l4.9)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/documents/items/$ref(lint-report.schema.json#/$defs/Document)/properties/unchecked/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/15/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the data keys of plugin-setting-ignored, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
+approved_by = "lead ruling (slopvac-8l4.9)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/15/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the data keys of plugin-setting-ignored, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
+approved_by = "lead ruling (slopvac-8l4.9)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Document/properties/unchecked/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/15/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the data keys of plugin-setting-ignored, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
+approved_by = "lead ruling (slopvac-8l4.9)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Notice/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the data keys of plugin-setting-ignored, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
+approved_by = "lead ruling (slopvac-8l4.9)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Notice/allOf/15/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the data keys of plugin-setting-ignored, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
+approved_by = "lead ruling (slopvac-8l4.9)"
+
+[[allow]]
+file = "review-plan.schema.json"
+pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/15/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the data keys of plugin-setting-ignored, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
+approved_by = "lead ruling (slopvac-8l4.9)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/BinaryDocument/properties/media_type/maxLength"
+kind = "bound-tightened"
+reason = "The binary-extractor hook is new in 3.0 and has not shipped in a release, so no released plugin can depend on longer values. The caps bring the schema in line with the shared validator."
+approved_by = "contract owner (8l4.2), lead ruling 2026-12-03 for 20.17"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/BinaryExtractParams/properties/documents/items/$ref(plugin-protocol.schema.json#/$defs/BinaryDocument)/properties/media_type/maxLength"
+kind = "bound-tightened"
+reason = "The binary-extractor hook is new in 3.0 and has not shipped in a release, so no released plugin can depend on longer values. The caps bring the schema in line with the shared validator."
+approved_by = "contract owner (8l4.2), lead ruling 2026-12-03 for 20.17"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/BinaryExtractResult/properties/results/items/allOf/1/properties/segments/items/$ref(plugin-protocol.schema.json#/$defs/BinarySegment)/properties/role/maxLength"
+kind = "bound-tightened"
+reason = "The binary-extractor hook is new in 3.0 and has not shipped in a release, so no released plugin can depend on longer values. The caps bring the schema in line with the shared validator."
+approved_by = "contract owner (8l4.2), lead ruling 2026-12-03 for 20.17"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/BinaryExtractResult/properties/results/items/allOf/1/properties/unsupported/items/$ref(plugin-protocol.schema.json#/$defs/BinaryUnsupported)/properties/media_type/maxLength"
+kind = "bound-tightened"
+reason = "The binary-extractor hook is new in 3.0 and has not shipped in a release, so no released plugin can depend on longer values. The caps bring the schema in line with the shared validator."
+approved_by = "contract owner (8l4.2), lead ruling 2026-12-03 for 20.17"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/BinarySegment/properties/role/maxLength"
+kind = "bound-tightened"
+reason = "The binary-extractor hook is new in 3.0 and has not shipped in a release, so no released plugin can depend on longer values. The caps bring the schema in line with the shared validator."
+approved_by = "contract owner (8l4.2), lead ruling 2026-12-03 for 20.17"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/BinaryUnsupported/properties/media_type/maxLength"
+kind = "bound-tightened"
+reason = "The binary-extractor hook is new in 3.0 and has not shipped in a release, so no released plugin can depend on longer values. The caps bring the schema in line with the shared validator."
+approved_by = "contract owner (8l4.2), lead ruling 2026-12-03 for 20.17"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/Call/allOf/12/then/properties/params/$ref(plugin-protocol.schema.json#/$defs/BinaryExtractParams)/properties/documents/items/$ref(plugin-protocol.schema.json#/$defs/BinaryDocument)/properties/media_type/maxLength"
+kind = "bound-tightened"
+reason = "The binary-extractor hook is new in 3.0 and has not shipped in a release, so no released plugin can depend on longer values. The caps bring the schema in line with the shared validator."
+approved_by = "contract owner (8l4.2), lead ruling 2026-12-03 for 20.17"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/allOf/0/then/$ref(plugin-protocol.schema.json#/$defs/Call)/allOf/12/then/properties/params/$ref(plugin-protocol.schema.json#/$defs/BinaryExtractParams)/properties/documents/items/$ref(plugin-protocol.schema.json#/$defs/BinaryDocument)/properties/media_type/maxLength"
+kind = "bound-tightened"
+reason = "The binary-extractor hook is new in 3.0 and has not shipped in a release, so no released plugin can depend on longer values. The caps bring the schema in line with the shared validator."
+approved_by = "contract owner (8l4.2), lead ruling 2026-12-03 for 20.17"
+
+[[allow]]
+file = "common.schema.json"
+pointer = "/$defs/PluginId/pattern"
+kind = "pattern-changed"
+reason = "`PackId` folds into `PluginId` (slopvac-q93 pick b): `PluginId` is now the general plugin id and allows `core`, and the pattern that forbids `core` moves to `ExternalPluginId`, which the install and publish refs use (lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "common.schema.json"
+pointer = "/$defs/RuleProvenance/required/pack"
+kind = "constraint-loosened"
+reason = "`pack` leaves the required list because the RuleProvenance key is renamed to `plugin`, which is required in its place (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "common.schema.json"
+pointer = "/$defs/RuleProvenance/required/plugin"
+kind = "required-added"
+reason = "`plugin` replaces `pack` as the required RuleProvenance key; every producer emits it (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "common.schema.json"
+pointer = "/$defs/RuleProvenance/properties/pack"
+kind = "property-removed"
+reason = "The RuleProvenance key `pack` is renamed to `plugin` (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/documents/items/$ref(lint-report.schema.json#/$defs/Document)/properties/findings/items/$ref(lint-report.schema.json#/$defs/Finding)/required/plugin"
+kind = "required-added"
+reason = "`plugin` replaces `pack` as the required finding key; every producer emits it (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/documents/items/$ref(lint-report.schema.json#/$defs/Document)/properties/findings/items/$ref(lint-report.schema.json#/$defs/Finding)/properties/pack"
+kind = "property-removed"
+reason = "The finding key `pack` is renamed to `plugin` (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/documents/items/$ref(lint-report.schema.json#/$defs/Document)/properties/findings/items/$ref(lint-report.schema.json#/$defs/Finding)/properties/provenance/$ref(common.schema.json#/$defs/RuleProvenance)/required/plugin"
+kind = "required-added"
+reason = "`plugin` replaces `pack` as the required RuleProvenance key; every producer emits it (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/documents/items/$ref(lint-report.schema.json#/$defs/Document)/properties/findings/items/$ref(lint-report.schema.json#/$defs/Finding)/properties/provenance/$ref(common.schema.json#/$defs/RuleProvenance)/properties/pack"
+kind = "property-removed"
+reason = "The RuleProvenance key `pack` is renamed to `plugin` (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Document/properties/findings/items/$ref(lint-report.schema.json#/$defs/Finding)/required/plugin"
+kind = "required-added"
+reason = "`plugin` replaces `pack` as the required finding key; every producer emits it (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Document/properties/findings/items/$ref(lint-report.schema.json#/$defs/Finding)/properties/pack"
+kind = "property-removed"
+reason = "The finding key `pack` is renamed to `plugin` (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Document/properties/findings/items/$ref(lint-report.schema.json#/$defs/Finding)/properties/provenance/$ref(common.schema.json#/$defs/RuleProvenance)/required/plugin"
+kind = "required-added"
+reason = "`plugin` replaces `pack` as the required RuleProvenance key; every producer emits it (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Document/properties/findings/items/$ref(lint-report.schema.json#/$defs/Finding)/properties/provenance/$ref(common.schema.json#/$defs/RuleProvenance)/properties/pack"
+kind = "property-removed"
+reason = "The RuleProvenance key `pack` is renamed to `plugin` (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Finding/required/pack"
+kind = "constraint-loosened"
+reason = "`pack` leaves the required list because the finding key is renamed to `plugin`, which is required in its place (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Finding/required/plugin"
+kind = "required-added"
+reason = "`plugin` replaces `pack` as the required finding key; every producer emits it (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Finding/properties/pack"
+kind = "property-removed"
+reason = "The finding key `pack` is renamed to `plugin` (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Finding/properties/provenance/$ref(common.schema.json#/$defs/RuleProvenance)/required/plugin"
+kind = "required-added"
+reason = "`plugin` replaces `pack` as the required RuleProvenance key; every producer emits it (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Finding/properties/provenance/$ref(common.schema.json#/$defs/RuleProvenance)/properties/pack"
+kind = "property-removed"
+reason = "The RuleProvenance key `pack` is renamed to `plugin` (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "common.schema.json"
+pointer = "/conformance/valid/RuleProvenance--core.json"
+kind = "corpus-rejected"
+reason = "This baseline corpus file uses the `pack` key, which is renamed to `plugin`; the corpus file now uses `plugin` (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "common.schema.json"
+pointer = "/conformance/valid/RuleProvenance--full.json"
+kind = "corpus-rejected"
+reason = "This baseline corpus file uses the `pack` key, which is renamed to `plugin`; the corpus file now uses `plugin` (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/conformance/valid/category-qualified.json"
+kind = "corpus-rejected"
+reason = "This baseline corpus file uses the `pack` key, which is renamed to `plugin`; the corpus file now uses `plugin` (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/conformance/valid/finding-origin-escaped-locator.json"
+kind = "corpus-rejected"
+reason = "This baseline corpus file uses the `pack` key, which is renamed to `plugin`; the corpus file now uses `plugin` (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/conformance/valid/finding-origin-label-256-astral-code-points.json"
+kind = "corpus-rejected"
+reason = "This baseline corpus file uses the `pack` key, which is renamed to `plugin`; the corpus file now uses `plugin` (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/conformance/valid/finding-origin-label-256-code-points.json"
+kind = "corpus-rejected"
+reason = "This baseline corpus file uses the `pack` key, which is renamed to `plugin`; the corpus file now uses `plugin` (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/conformance/valid/finding-origin-locator-3072-astral-code-points.json"
+kind = "corpus-rejected"
+reason = "This baseline corpus file uses the `pack` key, which is renamed to `plugin`; the corpus file now uses `plugin` (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/conformance/valid/finding-origin-locator-3072-code-points.json"
+kind = "corpus-rejected"
+reason = "This baseline corpus file uses the `pack` key, which is renamed to `plugin`; the corpus file now uses `plugin` (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/conformance/valid/finding-origin-segment-64-characters.json"
+kind = "corpus-rejected"
+reason = "This baseline corpus file uses the `pack` key, which is renamed to `plugin`; the corpus file now uses `plugin` (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/conformance/valid/finding-origin.json"
+kind = "corpus-rejected"
+reason = "This baseline corpus file uses the `pack` key, which is renamed to `plugin`; the corpus file now uses `plugin` (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/conformance/valid/multi-document.json"
+kind = "corpus-rejected"
+reason = "This baseline corpus file uses the `pack` key, which is renamed to `plugin`; the corpus file now uses `plugin` (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/conformance/valid/nested-extension-keys.json"
+kind = "corpus-rejected"
+reason = "This baseline corpus file uses the `pack` key, which is renamed to `plugin`; the corpus file now uses `plugin` (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/conformance/valid/whole-numbers-with-a-fraction.json"
+kind = "corpus-rejected"
+reason = "This baseline corpus file uses the `pack` key, which is renamed to `plugin`; the corpus file now uses `plugin` (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"

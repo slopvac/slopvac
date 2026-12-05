@@ -1,13 +1,13 @@
 {
   "$defs": {
     "PackPath": {
-      "description": "A path inside a pack: relative, with forward slashes and no `..` segment. A glob is allowed.",
+      "description": "A path inside a plugin: relative, with forward slashes and no `..` segment. A glob is allowed.",
       "minLength": 1,
       "pattern": "^(?![/\\\\])(?![A-Za-z]:)(?=[^\\\\]*(?![\\s\\S]))(?!([^/]*/)*\\.\\.(/|(?![\\s\\S])))",
       "type": "string"
     },
     "PathList": {
-      "description": "A list of pack paths with no repeats.",
+      "description": "A list of plugin paths with no repeats.",
       "items": {
         "$ref": "#/$defs/PackPath"
       },
@@ -163,14 +163,14 @@
     },
     "Requirement": {
       "additionalProperties": false,
-      "description": "A pack this pack needs.",
+      "description": "A plugin this plugin needs.",
       "patternProperties": {
         "^x-": true
       },
       "properties": {
         "id": {
-          "$ref": "common.schema.json#/$defs/PackId",
-          "description": "The required pack."
+          "$ref": "common.schema.json#/$defs/PluginId",
+          "description": "The required plugin."
         },
         "version": {
           "$ref": "#/$defs/VersionReq",
@@ -231,7 +231,7 @@
       "type": "string"
     },
     "id": {
-      "$ref": "common.schema.json#/$defs/PluginId",
+      "$ref": "common.schema.json#/$defs/ExternalPluginId",
       "description": "Plugin id. It prefixes every rule id the plugin provides. `core` is reserved for the built-in plugin."
     },
     "kind": {
@@ -252,7 +252,7 @@
     },
     "provides": {
       "$ref": "#/$defs/Provides",
-      "description": "Files the pack contributes."
+      "description": "Files the plugin contributes."
     },
     "requires": {
       "description": "Plugins this plugin needs. The host resolves them before it loads this one.",
@@ -270,7 +270,7 @@
     },
     "version": {
       "$ref": "common.schema.json#/$defs/Semver",
-      "description": "Pack version."
+      "description": "Plugin version."
     }
   },
   "required": [

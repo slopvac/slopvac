@@ -1,6 +1,7 @@
 //! The config resolver that `slopvac migrate` lints each side with: the same path from a
 //! config to engine settings that `slopvac lint` takes.
 
+use std::fs;
 use std::path::Path;
 
 use slopvac_config::LoadedConfig;
@@ -10,7 +11,7 @@ use slopvac_migrate::{Configure, DocumentSettings, Error, SettingsOf};
 use crate::engine::{block_errors, config_error, file_settings, probe_settings, rel_text};
 use crate::errors::CliError;
 use crate::lint_settings::{self, DocumentBlocks, DocumentLayers, Overrides};
-use crate::rule_catalog::Catalog;
+use crate::rule_catalog::{Catalog, Purpose, RunPlugins};
 
 /// The file name of a 3.0 config.
 const CONFIG_NAME: &str = "slopvac.toml";
@@ -22,15 +23,33 @@ pub struct MigrateConfigure {
 }
 
 impl MigrateConfigure {
-    /// A resolver over the shipped rules.
+    /// A resolver over the shipped rules, built for describing. It resolves settings and
+    /// detects genres and matches no text, so its patterns skip the JIT; the rule sets that
+    /// match are built by `engine_linter`.
     ///
     /// # Errors
     /// `rules-unavailable` when the shipped rules do not load.
     pub fn load() -> Result<Self, CliError> {
         Ok(Self {
-            rules: Catalog::load()?,
+            rules: Catalog::load_for(Purpose::Describe)?,
         })
     }
+}
+
+/// The migrate linter. Its rule sets are built for matching, on the JIT, at the first lint
+/// of a document and not before.
+///
+/// # Errors
+/// `rules-unavailable` when the shipped rules do not load for the configure step.
+pub(crate) fn engine_linter() -> Result<slopvac_migrate::EngineLinter, CliError> {
+    Ok(slopvac_migrate::EngineLinter::deferred(
+        Box::new(|| {
+            crate::rule_catalog::core(Purpose::Match)
+                .map(|set| vec![set])
+                .map_err(lint_error)
+        }),
+        Box::new(MigrateConfigure::load()?),
+    ))
 }
 
 /// The failure as migrate reports it: the unescaped text, which migrate escapes once.
@@ -38,18 +57,54 @@ fn lint_error(err: CliError) -> Error {
     Error::Lint(err.report_message.unwrap_or(err.message))
 }
 
-impl Configure for MigrateConfigure {
-    fn load<'a>(&'a self, dir: &Path, config: Option<&str>) -> Result<SettingsOf<'a>, Error> {
-        let loaded = match config {
+impl MigrateConfigure {
+    /// The config of `dir`, from `config`, its text, with everything it extends.
+    fn loaded(dir: &Path, config: Option<&str>) -> Result<LoadedConfig, Error> {
+        match config {
             Some(text) => slopvac_config::load_text(
                 &dir.join(CONFIG_NAME),
                 CONFIG_NAME,
                 text.to_owned(),
                 lint_settings::presets(),
             )
-            .map_err(|e| lint_error(config_error(&e, dir)))?,
-            None => LoadedConfig::without_files(dir.to_owned()),
-        };
+            .map_err(|e| lint_error(config_error(&e, dir))),
+            None => Ok(LoadedConfig::without_files(dir.to_owned())),
+        }
+    }
+}
+
+impl Configure for MigrateConfigure {
+    fn check_root(&self, root: &Path, config: Option<&str>) -> Result<(), Error> {
+        let loaded = Self::loaded(root, config)?;
+        // Migrate does not follow symlinks, and lint does, so a symlinked file in the root
+        // config's `extends` chain stops the comparison as incomplete.
+        if let Some(link) = loaded
+            .dependencies()
+            .iter()
+            .find(|f| fs::symlink_metadata(f).is_ok_and(|m| m.file_type().is_symlink()))
+        {
+            let file = slopvac_fs::display_under_root(link, root);
+            return Err(slopvac_migrate::config_symlink(&file));
+        }
+        // A lint run loads the plugins that its root config lists (config.md, section 1.3.1),
+        // and the comparison loads none, so it cannot resolve genres, styles and rules as that
+        // run does. It stops as incomplete instead of reading the documents with the core packs
+        // alone. A nested config's list does not count, since lint reads plugins from the run
+        // root only.
+        let plugins = RunPlugins::of(Some(&loaded)).map_err(lint_error)?;
+        if plugins.is_empty() {
+            return Ok(());
+        }
+        // The file that supplied the list: the root config, or a file it extends.
+        let file = loaded
+            .project_setting(&["plugins"])
+            .and_then(|s| lint_settings::redacted(&s.source, root).file)
+            .unwrap_or_else(|| CONFIG_NAME.to_owned());
+        Err(slopvac_migrate::plugins_not_loaded(&file))
+    }
+
+    fn load<'a>(&'a self, dir: &Path, config: Option<&str>) -> Result<SettingsOf<'a>, Error> {
+        let loaded = Self::loaded(dir, config)?;
         // Unknown rule ids only warn in `slopvac lint`, so they do not stop the comparison.
         lint_settings::validate(&loaded, &self.rules).map_err(lint_error)?;
         // The genre of a document follows its content, and the settings follow the genre, so

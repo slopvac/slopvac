@@ -171,6 +171,7 @@ _NO_RUST_GROUPS = {
         ("revocations.yml", "build-sign"),
         ("revocations.yml", "push"),
         ("tag-roots.yml", "tag-roots"),
+        ("trivy-db-cache.yml", "trivy-db"),
         ("trunk-dev-stale-branches.yml", "stale-bead-branches"),
     ],
 }

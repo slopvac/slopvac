@@ -83,6 +83,28 @@ fn a_long_drawio_page_name_is_not_copied_into_every_cell() {
     assert!(retained(&ex) <= bound, "retained {}", retained(&ex));
 }
 
+/// The retained-bytes cap charges a fragment's text by its length, so a label that trims to a
+/// few bytes must not keep the allocation of the whole decoded value.
+#[test]
+fn a_trimmed_drawio_html_label_keeps_no_allocation_of_its_padding() {
+    let pad = " ".repeat(LONG);
+    let src = format!(
+        "<mxfile><diagram name=\"P\"><mxGraphModel><root><mxCell id=\"2\" \
+         value=\"{pad}kept{pad}\" style=\"html=1;\" vertex=\"1\" parent=\"1\"/>\
+         </root></mxGraphModel></diagram></mxfile>"
+    );
+    let ex = extract(Format::Drawio, &src, 0);
+    assert_eq!(ex.status, ExtractionStatus::Ok);
+    let text = ex.fragments[0].text.as_ref().unwrap();
+    assert_eq!(text, "kept");
+    assert!(
+        text.capacity() <= 2 * text.len(),
+        "a {}-byte label keeps {} bytes",
+        text.len(),
+        text.capacity()
+    );
+}
+
 #[test]
 fn a_long_excalidraw_element_id_is_clipped() {
     let id = "E".repeat(200);

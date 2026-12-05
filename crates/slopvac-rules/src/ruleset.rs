@@ -6,12 +6,13 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use serde::de::DeserializeOwned;
-use slopvac_model::{CategoryId, Density, GenreId, NonEmptyString, PackId, RuleId};
+use slopvac_model::{CategoryId, Density, GenreId, NonEmptyString, PackId, RESERVED_ID, RuleId};
 use slopvac_text::TextError;
 
 use crate::error::{LoadError, LoadErrorKind, LoadErrors, PackBudget};
 use crate::matcher::{CompileOptions, LexicalMatcher, Planned, plan};
 use crate::model::{Category, LocalRuleId, Match, MatchKind, ProfileName, Rule, Scope, Weight};
+use crate::parse_error;
 
 /// The most bytes of one rule or category file. The largest shipped file is about 130 KiB, so
 /// 2 MiB leaves more than a tenfold margin for a pack.
@@ -231,6 +232,7 @@ impl RuleSet {
             let read_error = |message: String| LoadError {
                 file: p.clone(),
                 line: None,
+                column: None,
                 rule: None,
                 kind: LoadErrorKind::Read(message),
             };
@@ -247,6 +249,7 @@ impl RuleSet {
                 Some(slopvac_fs::InputKind::TooLarge) => LoadError {
                     file: p.clone(),
                     line: None,
+                    column: None,
                     rule: None,
                     kind: LoadErrorKind::TooLarge(MAX_RULE_FILE_BYTES),
                 },
@@ -256,7 +259,7 @@ impl RuleSet {
             if bytes > MAX_PACK_BYTES {
                 return Err(over_budget(dir, PackBudget::Bytes, MAX_PACK_BYTES));
             }
-            Ok((p, text))
+            Ok(Source::Text(p, text))
         });
         Self::build(pack, sources, options, None)
     }
@@ -271,7 +274,42 @@ impl RuleSet {
         sources: impl IntoIterator<Item = (PathBuf, String)>,
         options: &CompileOptions,
     ) -> Result<Self, LoadErrors> {
-        Self::build(pack, sources.into_iter().map(Ok), options, None)
+        Self::build(
+            pack,
+            sources
+                .into_iter()
+                .map(|(file, text)| Ok(Source::Text(file, text))),
+            options,
+            None,
+        )
+    }
+
+    /// Build a set from categories made in code, as a host does for a rule it generates.
+    /// `label` stands where a file path would: errors name it. The categories take the same
+    /// path as loaded files: duplicate ids, entry and pattern limits, pattern compilation and
+    /// rule examples are checked, and report the same errors. The values are already typed, so
+    /// nothing is serialized and parsed again, and the checks a file passes as it is read run
+    /// on each rule: a judgement rule's constraints, a `contexts` or `applies_to` that sets
+    /// neither key, an empty `placeholders` map, and a case or range that names nothing. Each
+    /// failure is a [`LoadErrorKind::Parse`]. The validation is equivalent to the file loader's,
+    /// but the message text can differ where the file loader reports first through serde, such
+    /// as for an empty `want` range.
+    ///
+    /// # Errors
+    /// As [`RuleSet::load_dir`], except that no file can fail to read or parse.
+    pub fn from_categories(
+        pack: &PackId,
+        categories: impl IntoIterator<Item = (PathBuf, Category)>,
+        options: &CompileOptions,
+    ) -> Result<Self, LoadErrors> {
+        Self::build(
+            pack,
+            categories
+                .into_iter()
+                .map(|(label, category)| Ok(Source::Typed(label, category))),
+            options,
+            None,
+        )
     }
 
     /// Like [`RuleSet::from_sources`], and asks `budget` around the compile of each pattern. A
@@ -286,13 +324,20 @@ impl RuleSet {
         options: &CompileOptions,
         budget: &mut dyn CompileBudget,
     ) -> Result<Self, LoadErrors> {
-        Self::build(pack, sources.into_iter().map(Ok), options, Some(budget))
+        Self::build(
+            pack,
+            sources
+                .into_iter()
+                .map(|(file, text)| Ok(Source::Text(file, text))),
+            options,
+            Some(budget),
+        )
     }
 
     /// Compile sources one at a time. A source that fails to arrive stops the load at once.
     fn build(
         pack: &PackId,
-        sources: impl IntoIterator<Item = Result<(PathBuf, String), LoadError>>,
+        sources: impl IntoIterator<Item = Result<Source, LoadError>>,
         options: &CompileOptions,
         mut budget: Option<&mut dyn CompileBudget>,
     ) -> Result<Self, LoadErrors> {
@@ -300,18 +345,22 @@ impl RuleSet {
         let mut categories: Vec<LoadedCategory> = Vec::new();
         let mut seen: HashSet<CategoryId> = HashSet::new();
         for source in sources {
-            let (file, text) = source?;
-            let mut category = match parse::<Category>(&file, &text) {
-                Ok(c) => c,
-                Err(e) => {
-                    errors.push(e);
-                    continue;
-                }
+            let (file, text, mut category) = match source? {
+                Source::Text(file, text) => match parse::<Category>(&file, &text) {
+                    Ok(c) => (file, text, c),
+                    Err(e) => {
+                        errors.push(e);
+                        continue;
+                    }
+                },
+                // A typed category has no text, so its rules carry no line.
+                Source::Typed(file, category) => (file, String::new(), category),
             };
             if !seen.insert(category.id.clone()) {
                 errors.push(LoadError {
                     file,
                     line: None,
+                    column: None,
                     rule: None,
                     kind: LoadErrorKind::DuplicateCategory(category.id.to_string()),
                 });
@@ -414,6 +463,7 @@ fn pack_files(dir: &Path) -> Result<Vec<PathBuf>, LoadError> {
     let read_error = |path: &Path, e: &std::io::Error| LoadError {
         file: path.to_path_buf(),
         line: None,
+        column: None,
         rule: None,
         kind: LoadErrorKind::Read(e.to_string()),
     };
@@ -458,6 +508,7 @@ fn over_budget(dir: &Path, budget: PackBudget, limit: u64) -> LoadError {
     LoadError {
         file: PathBuf::from(&path),
         line: None,
+        column: None,
         rule: None,
         kind: LoadErrorKind::BudgetExceeded {
             budget,
@@ -465,6 +516,14 @@ fn over_budget(dir: &Path, budget: PackBudget, limit: u64) -> LoadError {
             path,
         },
     }
+}
+
+/// A category as `RuleSet::build` receives it.
+enum Source {
+    /// Text in a format the path's extension names.
+    Text(PathBuf, String),
+    /// A category already typed, under a label.
+    Typed(PathBuf, Category),
 }
 
 fn load_rules(
@@ -478,17 +537,28 @@ fn load_rules(
 ) -> (Vec<LoadedRule>, Option<BudgetHit>) {
     let mut seen: HashSet<LocalRuleId> = HashSet::new();
     let mut loaded = Vec::new();
+    // Only the built-in core pack runs on the JIT, and only for a command that matches text
+    // (`CompileOptions::jit`): the binary compiles the pack in, and no plugin may take its
+    // reserved id. A plugin pattern is untrusted (threat-model.md, X1), so it runs on the
+    // interpreter, whose match limit bounds the work of every call.
+    let jit = options.jit && pack.as_str() == RESERVED_ID;
     for rule in rules {
         let local = rule.id.clone();
         let line = rule_line(text, local.as_str());
         let error = |kind| LoadError {
             file: file.to_path_buf(),
             line,
+            column: None,
             rule: Some(format!("{category}.{local}")),
             kind,
         };
         if !seen.insert(local.clone()) {
             errors.push(error(LoadErrorKind::DuplicateRule(local.to_string())));
+            continue;
+        }
+        // A file's rule passed these checks as it was read; a typed rule has not.
+        if let Err(reason) = rule.check() {
+            errors.push(error(LoadErrorKind::Parse(reason)));
             continue;
         }
         if entry_count(&rule.match_) > MAX_RULE_ENTRIES {
@@ -515,7 +585,7 @@ fn load_rules(
             return (loaded, Some(hit));
         }
         let source_len = planned.as_ref().map_or(0, Planned::source_len);
-        let matcher = match planned.map(Planned::compile).transpose() {
+        let matcher = match planned.map(|p| p.compile(jit)).transpose() {
             Ok(m) => m,
             Err(e) => {
                 errors.push(error(LoadErrorKind::Compile(e.to_string())));
@@ -623,36 +693,26 @@ impl Format {
     }
 }
 
-fn line_of_offset(text: &str, offset: usize) -> u32 {
-    let end = offset.min(text.len());
-    let lines = text.as_bytes()[..end].split(|b| *b == b'\n').count();
-    u32::try_from(lines).unwrap_or(u32::MAX)
-}
-
 /// Parse a file in the format its extension names.
 pub(crate) fn parse<T: DeserializeOwned>(file: &Path, text: &str) -> Result<T, LoadError> {
-    let fail = |line: Option<u32>, kind: LoadErrorKind| LoadError {
+    let fail = |at: parse_error::Located| LoadError {
         file: file.to_path_buf(),
-        line,
+        line: at.line,
+        column: at.column,
         rule: None,
-        kind,
+        kind: at.kind,
     };
     let Some(format) = Format::of(file) else {
-        return Err(fail(None, LoadErrorKind::UnsupportedFormat));
+        return Err(fail(parse_error::Located {
+            line: None,
+            column: None,
+            kind: LoadErrorKind::UnsupportedFormat,
+        }));
     };
     match format {
-        Format::Json => serde_json::from_str(text).map_err(|e| {
-            let line = u32::try_from(e.line()).ok().filter(|l| *l > 0);
-            fail(line, LoadErrorKind::Parse(e.to_string()))
-        }),
-        Format::Toml => toml::from_str(text).map_err(|e| {
-            let line = e.span().map(|s| line_of_offset(text, s.start));
-            fail(line, LoadErrorKind::Parse(e.message().to_owned()))
-        }),
-        Format::Yaml => serde_saphyr::from_str(text).map_err(|e| {
-            let line = e.location().and_then(|l| u32::try_from(l.line()).ok());
-            fail(line, LoadErrorKind::Parse(e.to_string()))
-        }),
+        Format::Json => serde_json::from_str(text).map_err(|e| fail(parse_error::json(text, &e))),
+        Format::Toml => parse_error::toml(text).map_err(fail),
+        Format::Yaml => serde_saphyr::from_str(text).map_err(|e| fail(parse_error::yaml(text, &e))),
     }
 }
 

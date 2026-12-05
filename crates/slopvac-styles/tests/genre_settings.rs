@@ -4,7 +4,7 @@
 
 use rstest::rstest;
 use slopvac_config::{Presets, Setting};
-use slopvac_styles::{MapSource, Style, StyleError, StylePresets};
+use slopvac_styles::{MapSource, Style, StyleError, StyleFile, StylePresets};
 
 const OFF: &str = "schema_version = 3\ngenre_settings = false\n";
 const ON: &str = "schema_version = 3\ngenre_settings = true\n";
@@ -26,7 +26,8 @@ fn a_plugin_style_that_sets_genre_settings_is_refused_as_an_unknown_key(
     #[case] text: &str,
     #[case] pointer: &str,
 ) {
-    let Err(StyleError::Invalid { problems, .. }) = Style::parse_plugin("house", text) else {
+    let file = StyleFile::new("acme", "styles/house.toml");
+    let Err(StyleError::Invalid { problems, .. }) = Style::parse_plugin("house", file, text) else {
         panic!("the plugin style loaded");
     };
     assert_eq!(

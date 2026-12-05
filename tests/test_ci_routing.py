@@ -188,11 +188,13 @@ def evaluate(
     true_outputs: set[str],
     event: str = "pull_request",
     leg: str | None = None,
+    row: dict | None = None,
 ) -> bool:
     """Evaluate a test.yml job or step `if` with the shared Actions evaluator.
 
     `needs.changes.outputs.X == 'true'` terms become literal comparisons from
     `true_outputs`; `github.event_name` and `matrix.name` read `event` and `leg`.
+    A matrix `row` also supplies `matrix.part` and `matrix.parts` when it has them.
     """
     expr = TERM.sub(
         lambda m: (
@@ -205,6 +207,9 @@ def evaluate(
     context = {"github.event_name": event}
     if leg is not None:
         context["matrix.name"] = leg
+    for key in ("part", "parts"):
+        if row is not None and key in row:
+            context[f"matrix.{key}"] = row[key]
     return evaluate_expr(expr, context)
 
 
@@ -675,6 +680,8 @@ def test_changes_job_exposes_the_forced_flag_not_the_raw_routing_filter():
     [
         ("merge_group", False, "force_all=true"),
         ("push", False, "force_all=true"),
+        ("schedule", False, "force_all=true"),
+        ("workflow_dispatch", False, "force_all=true"),
         ("pull_request", True, "force_all=true"),
         ("pull_request", False, "force_all=false"),
     ],
@@ -692,21 +699,20 @@ def test_every_routed_job_runs_on_the_queue_with_no_class_matched(job, tmp_path)
     assert evaluate(JOBS[job]["if"], outputs, "merge_group") is True
 
 
-# These jobs warm a cache that only main saves, or scan the pushed commits; the
-# merge-group run already tested the same tree, so every other routed job skips on push.
+# These jobs warm a cache that only main saves; the merge-group run already tested the
+# same tree, and the nightly run scans main, so every other routed job skips on push.
 PUSH_JOBS = {
     "test",
     "rust-static",
     "rust",
     "rust-msrv",
     "action-contract",
-    "security",
     "docs-site",
 }
 
 
 @pytest.mark.parametrize("job", ROUTED_JOBS)
-def test_main_push_runs_only_the_cache_warming_and_scan_jobs(job, tmp_path):
+def test_main_push_runs_only_the_cache_warming_jobs(job, tmp_path):
     forced = force_all_for("push", False, tmp_path) == "force_all=true"
     outputs = {"force_all"} if forced else set()
     assert evaluate(JOBS[job]["if"], outputs, "push") is (job in PUSH_JOBS)
@@ -715,20 +721,21 @@ def test_main_push_runs_only_the_cache_warming_and_scan_jobs(job, tmp_path):
 SUITE_COMMAND = re.compile(r"\bpytest\b|\bcargo (?:nextest run|test)\b")
 
 
-def matrix_legs(job: str) -> dict[str, list[str]]:
-    """The leg names of each event's `include` list, in the order the expression gives them."""
+def matrix_rows(job: str) -> dict[str, list[dict]]:
+    """The rows of each event's `include` list, in the order the expression gives them."""
     include = JOBS[job]["strategy"]["matrix"]["include"]
     lists = [
         json.loads(text) for text in re.findall(r"'(\[.*?\])'", include, re.DOTALL)
     ]
-    assert len(lists) == 3, include
-    return {
-        event: [leg["name"] for leg in legs]
-        for event, legs in zip(["pull_request", "merge_group", "push"], lists)
-    }
+    assert len(lists) == 4, include
+    events = ["pull_request", "merge_group", "push", "schedule"]
+    return dict(zip(events, lists, strict=True))
 
 
-RUST_LEGS = matrix_legs("rust")
+RUST_ROWS = matrix_rows("rust")
+# One name per row, so a split leg appears once per partition.
+RUST_LEGS = {event: [row["name"] for row in rows] for event, rows in RUST_ROWS.items()}
+# Distinct leg names, for checks that do not depend on the partition.
 PUSH_LEGS = RUST_LEGS["push"]
 
 
@@ -740,18 +747,44 @@ def test_the_rust_matrix_has_the_legs_each_event_is_meant_to_test():
             "linux-x64",
             "linux-arm64",
             "linux-x64-musl",
+            "linux-x64-musl",
             "linux-arm64-musl",
             "macos-x64",
+            "macos-x64",
         ],
+        "schedule": [
+            "linux-x64",
+            "linux-arm64",
+            "linux-x64-musl",
+            "linux-x64-musl",
+            "linux-arm64-musl",
+            "macos-arm64",
+            "macos-x64",
+            "macos-x64",
+        ],
+        # A push builds each platform once: no partitions.
         "push": [
             "linux-x64",
             "linux-arm64",
             "linux-x64-musl",
             "linux-arm64-musl",
-            "macos-arm64",
             "macos-x64",
         ],
     }
+    assert all("part" not in row for row in RUST_ROWS["push"])
+    assert all("part" not in row for row in RUST_ROWS["pull_request"])
+    for event in ("merge_group", "schedule"):
+        parts = [
+            (row["name"], row["part"], row["parts"])
+            for row in RUST_ROWS[event]
+            if "part" in row
+        ]
+        assert parts == [
+            ("linux-x64-musl", "1", "2"),
+            ("linux-x64-musl", "2", "2"),
+            ("macos-x64", "1", "2"),
+            ("macos-x64", "2", "2"),
+        ]
 
 
 def steps_of(job: str) -> list[tuple[str, str, dict]]:
@@ -767,8 +800,10 @@ def steps_of(job: str) -> list[tuple[str, str, dict]]:
     ]
 
 
-def step_runs_on(step: dict, event: str, leg: str | None = None) -> bool:
-    return evaluate(step["if"], set(), event, leg) if "if" in step else True
+def step_runs_on(
+    step: dict, event: str, leg: str | None = None, row: dict | None = None
+) -> bool:
+    return evaluate(step["if"], set(), event, leg, row) if "if" in step else True
 
 
 def discovered_suites() -> list[tuple[str, str, dict]]:
@@ -780,16 +815,21 @@ def discovered_suites() -> list[tuple[str, str, dict]]:
     ]
 
 
-def running_suites(event: str) -> list[tuple[str, str, str, str | None]]:
-    """(workflow, job id, step name, leg) of each suite step that runs for the event.
+def rust_rows(event: str, job_id: str) -> list[dict | None]:
+    return list(RUST_ROWS[event]) if job_id == "rust" else [None]
 
-    A list, so a step that appears twice shows up twice.
+
+def running_suites(event: str) -> list[tuple[str, str, str, str | None, str | None]]:
+    """(workflow, job id, step name, leg, partition) of each suite step that runs.
+
+    Each matrix row is evaluated on its own, with its `part` and `parts`. A list, so a
+    step that appears twice shows up twice.
     """
     return [
-        (workflow, job_id, step["name"], leg)
+        (workflow, job_id, step["name"], row and row["name"], row and row.get("part"))
         for workflow, job_id, step in discovered_suites()
-        for leg in (RUST_LEGS[event] if job_id == "rust" else [None])
-        if step_runs_on(step, event, leg)
+        for row in rust_rows(event, job_id)
+        if step_runs_on(step, event, row and row["name"], row)
     ]
 
 
@@ -811,27 +851,35 @@ def test_the_jobs_that_run_on_push_hold_exactly_the_listed_suites():
     assert set(found) == REQUIRED_SUITES
 
 
-@pytest.mark.parametrize("event", ["pull_request", "merge_group"])
-def test_every_suite_step_runs_on_a_pull_request_and_the_queue(event):
+@pytest.mark.parametrize("event", ["pull_request", "merge_group", "schedule"])
+def test_every_suite_step_runs_on_a_pull_request_the_queue_and_nightly(event):
     expected = {
-        (workflow, job_id, name, leg)
+        (workflow, job_id, name, row and row["name"], row and row.get("part"))
         for workflow, job_id, name in REQUIRED_SUITES
-        for leg in (RUST_LEGS[event] if job_id == "rust" else [None])
+        for row in rust_rows(event, job_id)
+        # Doctests are not partitioned, so only the first partition of a split leg runs them.
+        if not (name == "Doctests" and row and row.get("part") not in (None, "1"))
     }
     running = running_suites(event)
     assert len(running) == len(expected)
     assert set(running) == expected
 
 
-def test_a_push_to_main_runs_only_the_suites_no_earlier_run_covered():
-    # Only the push matrix has macos-arm64, so Apple Silicon is tested on main alone.
-    expected = {
-        ("test.yml", "rust", "Test", "macos-arm64"),
-        ("test.yml", "rust", "Doctests", "macos-arm64"),
-    }
-    running = running_suites("push")
-    assert len(running) == len(expected)
-    assert set(running) == expected
+@pytest.mark.parametrize("event", ["merge_group", "schedule"])
+def test_doctests_run_on_partition_one_only_and_tests_on_every_partition(event):
+    running = running_suites(event)
+    for leg in ("linux-x64-musl", "macos-x64"):
+        doctests = [r[4] for r in running if r[2] == "Doctests" and r[3] == leg]
+        tests = [r[4] for r in running if r[2] == "Test" and r[3] == leg]
+        assert doctests == ["1"]
+        assert tests == ["1", "2"]
+    for leg in ("linux-x64", "linux-arm64", "linux-arm64-musl"):
+        assert [r[4] for r in running if r[2] == "Doctests" and r[3] == leg] == [None]
+
+
+def test_a_push_to_main_runs_no_suite():
+    # The merge-group run tested the tree, and the nightly run tests macos-arm64.
+    assert running_suites("push") == []
 
 
 @pytest.mark.parametrize(
@@ -874,7 +922,7 @@ def test_a_push_to_main_compiles_the_rust_tests_on_every_leg_that_does_not_run_t
     leg,
 ):
     step = warm_up_step("rust", "Build the tests")
-    assert step_runs_on(step, "push", leg) is (leg != "macos-arm64")
+    assert step_runs_on(step, "push", leg) is True
 
 
 @pytest.mark.parametrize(
@@ -885,7 +933,7 @@ def test_a_push_to_main_keeps_the_other_cache_warming_builds(job, step_name):
     assert step_runs_on(warm_up_step(job, step_name), "push") is True
 
 
-@pytest.mark.parametrize("event", ["merge_group", "push"])
+@pytest.mark.parametrize("event", ["merge_group", "push", "schedule", "workflow_dispatch"])
 def test_gate_expects_every_suite_to_succeed_on_the_queue_and_main(event, tmp_path):
     forced = force_all_for(event, False, tmp_path) == "force_all=true"
     flags = {"force_all"} if forced else set()

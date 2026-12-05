@@ -107,6 +107,17 @@ pub enum LoadErrorKind {
     /// The file does not parse as a rule or category file.
     #[error("{}", messages::parse_failed(.0))]
     Parse(String),
+    /// A table of the file has a key it does not define and that is no `x-` extension key.
+    /// The error's line and column are those of the key when the loader finds it in the text,
+    /// and otherwise those of the table.
+    #[error("{}", messages::unknown_key(.key, .nearest.as_deref()))]
+    UnknownKey {
+        /// The key as written.
+        key: String,
+        /// The valid key of that table nearest to `key`, when one is close enough to be a
+        /// typo of it.
+        nearest: Option<String>,
+    },
     /// The extension names no supported format (`json`, `yaml`, `yml`, `toml`).
     #[error("{}", messages::RulesMessage::UnsupportedFormat)]
     UnsupportedFormat,
@@ -160,6 +171,9 @@ pub struct LoadError {
     /// The one-based line, when it is known. A minified one-line file reports line 1 for
     /// parse errors and none for a rule.
     pub line: Option<u32>,
+    /// The one-based column of a parse error, in code points, when it is known. It is set
+    /// only together with `line`, and the loader keeps none for a rule.
+    pub column: Option<u32>,
     /// The rule (`<category>.<rule>`), when the problem belongs to one.
     pub rule: Option<String>,
     /// What went wrong.
@@ -171,6 +185,9 @@ impl fmt::Display for LoadError {
         write!(f, "{}", self.file.display())?;
         if let Some(line) = self.line {
             write!(f, ":{line}")?;
+            if let Some(column) = self.column {
+                write!(f, ":{column}")?;
+            }
         }
         f.write_str(": ")?;
         if let Some(rule) = &self.rule {

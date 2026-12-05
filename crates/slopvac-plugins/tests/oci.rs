@@ -36,7 +36,7 @@ fn reference(server: &Server, tail: &str) -> Reference {
 fn manifest_json(config: &Descriptor, layers: &[Descriptor]) -> Vec<u8> {
     serde_json::to_vec(&json!({
         "schemaVersion": 2, "mediaType": MEDIA_MANIFEST,
-        "artifactType": "application/vnd.slopvac.pack.v1",
+        "artifactType": "application/vnd.slopvac.plugin.data.v1",
         "config": config, "layers": layers,
     }))
     .unwrap()
@@ -78,7 +78,7 @@ fn bearer_flow_fetches_a_token_once_and_reuses_it() {
     assert_eq!(first.digest, Digest::of(&body));
     assert_eq!(
         first.manifest().unwrap().artifact_type.as_deref(),
-        Some("application/vnd.slopvac.pack.v1")
+        Some("application/vnd.slopvac.plugin.data.v1")
     );
     client.fetch_manifest(&r).unwrap();
     assert_eq!(server.count("/token"), 1, "the cached token is reused");
@@ -353,7 +353,7 @@ fn push_then_pull_round_trips_blobs_and_a_manifest() {
                     format!("/v2/a/b/blobs/{digest}"),
                     (String::new(), req.body.clone()),
                 );
-                Response::new(201)
+                stored(req)
             }
             ("PUT", p) if p.contains("/manifests/") => {
                 s.insert(
@@ -363,7 +363,7 @@ fn push_then_pull_round_trips_blobs_and_a_manifest() {
                         req.body.clone(),
                     ),
                 );
-                Response::new(201)
+                stored(req)
             }
             ("GET", p) if p.contains("/manifests/") => match s.get(p) {
                 Some((ct, body)) => Response::new(200)
@@ -386,14 +386,14 @@ fn push_then_pull_round_trips_blobs_and_a_manifest() {
     let layer = client
         .push_blob(
             &r,
-            "application/vnd.slopvac.pack.layer.v1.tar+gzip",
+            "application/vnd.slopvac.plugin.layer.v1.tar+gzip",
             b"payload",
         )
         .unwrap();
     let again = client
         .push_blob(
             &r,
-            "application/vnd.slopvac.pack.layer.v1.tar+gzip",
+            "application/vnd.slopvac.plugin.layer.v1.tar+gzip",
             b"payload",
         )
         .unwrap();
@@ -676,7 +676,7 @@ fn query_only_link_and_location_references_keep_the_path() {
                 Response::new(202).header("Location", "?_state=s1")
             }
             ("PUT", "/v2/a/b/blobs/uploads/") if query.starts_with("_state=s1&digest=") => {
-                Response::new(201)
+                stored(req)
             }
             _ => Response::new(404),
         }
@@ -950,7 +950,7 @@ fn the_upload_digest_is_not_appended_after_a_location_fragment() {
                 ("PUT", "/v2/a/b/blobs/uploads/u1")
                     if query.starts_with("_state=s&digest=sha256:") =>
                 {
-                    Response::new(201)
+                    stored(req)
                 }
                 _ => Response::new(400),
             }
@@ -1052,12 +1052,146 @@ fn push_blob_refuses_one_byte_over_256_mib_before_any_request() {
 
 #[test]
 fn push_manifest_accepts_exactly_four_mib() {
-    let server = Server::start(|_| Response::new(201));
+    let server = Server::start(stored);
     let body = vec![b' '; 4 << 20];
     let digest = anonymous_client()
         .push_manifest(&reference(&server, "a/b:1"), MEDIA_MANIFEST, &body)
         .unwrap();
     assert_eq!(digest, Digest::of(&body));
+}
+
+/// The answer of a registry that stored `req`: 201 with the digest of the bytes it received.
+fn stored(req: &Request) -> Response {
+    Response::new(201).header("Docker-Content-Digest", &Digest::of(&req.body).to_string())
+}
+
+/// What a registry says it stored, in its `Docker-Content-Digest` header.
+fn answer_other() -> Response {
+    Response::new(201).header("Docker-Content-Digest", &Digest::of(b"other").to_string())
+}
+
+/// A header that names other bytes is an error, whatever else the registry holds.
+#[rstest::rstest]
+#[case::blob(false)]
+#[case::manifest(true)]
+fn a_write_whose_digest_header_names_other_bytes_fails(#[case] manifest: bool) {
+    let server = Server::start(move |req| match req.method.as_str() {
+        "HEAD" => Response::new(404),
+        "POST" => Response::new(202).header("Location", "/v2/a/b/blobs/uploads/u1"),
+        _ => answer_other(),
+    });
+    let r = reference(&server, "a/b:1");
+    let client = anonymous_client();
+    let err = if manifest {
+        client.push_manifest(&r, MEDIA_MANIFEST, b"{}").unwrap_err()
+    } else {
+        client.push_blob(&r, "x", b"data").unwrap_err()
+    };
+    assert!(matches!(err, OciError::DigestMismatch { .. }), "{err:?}");
+}
+
+/// A registry that answers a blob write with 201 and no header: `HEAD` of the digest decides.
+/// The registry has the blob after the write, or it does not.
+#[rstest::rstest]
+#[case::stored(true)]
+#[case::not_stored(false)]
+fn a_blob_write_without_a_digest_header_is_read_back_by_digest(#[case] stores: bool) {
+    let put = Arc::new(Mutex::new(false));
+    let seen = Arc::clone(&put);
+    let server = Server::start(move |req| match req.method.as_str() {
+        "HEAD" if *seen.lock().unwrap() && stores => Response::new(200),
+        "HEAD" => Response::new(404),
+        "POST" => Response::new(202).header("Location", "/v2/a/b/blobs/uploads/u1"),
+        _ => {
+            *seen.lock().unwrap() = true;
+            Response::new(201)
+        }
+    });
+    let result = anonymous_client().push_blob(&reference(&server, "a/b:1"), "x", b"data");
+    if stores {
+        assert_eq!(result.unwrap().digest, Digest::of(b"data"));
+    } else {
+        let err = result.unwrap_err();
+        assert!(matches!(err, OciError::NotFound(_)), "{err:?}");
+    }
+    let heads: Vec<_> = server
+        .requests()
+        .into_iter()
+        .filter(|q| q.method == "HEAD")
+        .collect();
+    assert_eq!(heads.len(), 2, "{heads:?}");
+    assert!(heads[1].path.ends_with(&Digest::of(b"data").to_string()));
+}
+
+/// A registry that answers a manifest write with 201 and no header: a `GET` of the tag must
+/// return the bytes that were sent.
+#[rstest::rstest]
+#[case::stored(true)]
+#[case::other_bytes(false)]
+fn a_manifest_write_without_a_digest_header_is_read_back_by_tag(#[case] stores: bool) {
+    let server = Server::start(move |req| match req.method.as_str() {
+        "GET" => Response::new(200)
+            .header("Content-Type", MEDIA_MANIFEST)
+            .body(if stores {
+                b"{\"schemaVersion\":2}".to_vec()
+            } else {
+                b"{\"schemaVersion\":2,\"x\":1}".to_vec()
+            }),
+        _ => Response::new(201),
+    });
+    let body = b"{\"schemaVersion\":2}";
+    let result =
+        anonymous_client().push_manifest(&reference(&server, "a/b:1"), MEDIA_MANIFEST, body);
+    if stores {
+        assert_eq!(result.unwrap(), Digest::of(body));
+    } else {
+        let err = result.unwrap_err();
+        assert!(matches!(err, OciError::DigestMismatch { .. }), "{err:?}");
+    }
+}
+
+/// A read-back that the registry refuses gives the usual refusal.
+#[rstest::rstest]
+#[case::unauthorized(401)]
+#[case::forbidden(403)]
+fn a_read_back_that_is_refused_is_denied(#[case] status: u16) {
+    let server = Server::start(move |req| match req.method.as_str() {
+        "GET" => Response::new(status),
+        _ => Response::new(201),
+    });
+    let err = anonymous_client()
+        .push_manifest(&reference(&server, "a/b:1"), MEDIA_MANIFEST, b"{}")
+        .unwrap_err();
+    assert!(matches!(err, OciError::Denied(_)), "{err:?}");
+}
+
+/// A blob check that the registry refuses or fails stops the push before any upload starts.
+#[rstest::rstest]
+#[case::unauthorized(401)]
+#[case::forbidden(403)]
+#[case::server_error(500)]
+fn a_blob_check_that_does_not_answer_200_or_404_stops_the_push(#[case] status: u16) {
+    let server = Server::start(move |req| match req.method.as_str() {
+        "HEAD" => Response::new(status),
+        "POST" => Response::new(202).header("Location", "/v2/a/b/blobs/uploads/u1"),
+        _ => stored(req),
+    });
+    let err = anonymous_client()
+        .push_blob(&reference(&server, "a/b:1"), "x", b"data")
+        .unwrap_err();
+    if status == 500 {
+        assert!(
+            matches!(err, OciError::Status { status: 500, .. }),
+            "{err:?}"
+        );
+    } else {
+        assert!(matches!(err, OciError::Denied(_)), "{err:?}");
+    }
+    assert!(
+        server.requests().iter().all(|q| q.method == "HEAD"),
+        "no upload started: {:?}",
+        server.requests()
+    );
 }
 
 #[test]
@@ -2333,4 +2467,125 @@ fn a_malformed_manifest_or_index_reports_a_safe_reason_and_never_the_body(
         err.to_string(),
         format!("invalid OCI input: {what}: {WRONG_SHAPE}")
     );
+}
+
+/// Text a hostile registry places in a field that the client then names in an error.
+const REGISTRY_MARKER: &str = "LEAKME";
+
+/// `err` names nothing the registry chose: not in its text, its debug form or its `source()`
+/// chain (policies section 1.7).
+fn assert_no_registry_text(err: &OciError) {
+    let shown = format!("{}\n{err:?}", chain(err));
+    assert!(
+        !shown.contains(REGISTRY_MARKER),
+        "registry text leaked: {shown}"
+    );
+}
+
+#[test]
+fn a_rejected_token_realm_names_only_its_origin() {
+    let server = Server::start(|_| {
+        Response::new(401).header(
+            "WWW-Authenticate",
+            &format!(
+                "Bearer realm=\"https://evil.example/{REGISTRY_MARKER}/token\",service=\"reg\""
+            ),
+        )
+    });
+    let err = anonymous_client()
+        .fetch_manifest(&reference(&server, "a/b:1"))
+        .unwrap_err();
+    assert!(matches!(err, OciError::RealmRejected(_)), "{err:?}");
+    assert!(
+        err.to_string().contains("https://evil.example/..."),
+        "{err}"
+    );
+    assert_no_registry_text(&err);
+}
+
+#[test]
+fn a_refused_token_request_names_only_the_realm_origin() {
+    let server = Server::start(|req| {
+        if req.path.starts_with(&format!("/{REGISTRY_MARKER}")) {
+            return Response::new(403);
+        }
+        Response::new(401).header(
+            "WWW-Authenticate",
+            &format!(
+                "Bearer realm=\"http://{}/{REGISTRY_MARKER}/token\",service=\"reg\"",
+                host(req)
+            ),
+        )
+    });
+    let err = anonymous_client()
+        .fetch_manifest(&reference(&server, "a/b:1"))
+        .unwrap_err();
+    assert!(matches!(err, OciError::Denied(_)), "{err:?}");
+    assert_no_registry_text(&err);
+}
+
+#[test]
+fn an_unlisted_content_type_is_not_quoted() {
+    let server = Server::start(|_| {
+        Response::new(200)
+            .header("Content-Type", &format!("application/{REGISTRY_MARKER}"))
+            .body("{}")
+    });
+    let err = anonymous_client()
+        .fetch_manifest(&reference(&server, "a/b:1"))
+        .unwrap_err();
+    assert_eq!(err, OciError::UnsupportedMediaType("unknown".into()));
+    assert_eq!(err.to_string(), "unsupported media type `unknown`");
+    assert_no_registry_text(&err);
+}
+
+#[test]
+fn a_refused_redirect_names_only_the_origin_of_a_path_the_registry_chose() {
+    let server = Server::start(|req| {
+        if req.path.starts_with("/v2/a/b/blobs/") {
+            return Response::new(302).header("Location", &format!("/{REGISTRY_MARKER}/hop"));
+        }
+        Response::new(302).header("Location", "http://example.com/blob")
+    });
+    let desc = Descriptor::for_bytes("x", b"x");
+    let err = anonymous_client()
+        .pull_blob(&reference(&server, "a/b:1"), &desc, &mut Vec::new())
+        .unwrap_err();
+    assert!(matches!(err, OciError::BadRedirect { .. }), "{err:?}");
+    assert_no_registry_text(&err);
+}
+
+#[test]
+fn a_failed_next_page_names_only_its_origin() {
+    let server = Server::start(|req| {
+        if req.path.starts_with(&format!("/{REGISTRY_MARKER}")) {
+            return Response::new(500);
+        }
+        tags_page(1).header("Link", &format!("</{REGISTRY_MARKER}/next>; rel=\"next\""))
+    });
+    let err = anonymous_client()
+        .list_tags(&reference(&server, "a/b:1"))
+        .unwrap_err();
+    assert!(
+        matches!(err, OciError::Status { status: 500, .. }),
+        "{err:?}"
+    );
+    assert_no_registry_text(&err);
+}
+
+#[test]
+fn a_failed_upload_names_only_the_origin_of_its_location() {
+    let server = Server::start(|req| match req.method.as_str() {
+        "HEAD" => Response::new(404),
+        "POST" => Response::new(202).header("Location", &format!("/{REGISTRY_MARKER}/upload")),
+        _ => Response::new(500),
+    });
+    let err = anonymous_client()
+        .push_blob(&reference(&server, "a/b:1"), "x", b"x")
+        .unwrap_err();
+    assert!(
+        matches!(err, OciError::Status { status: 500, .. }),
+        "{err:?}"
+    );
+    assert_no_registry_text(&err);
 }

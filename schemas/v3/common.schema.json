@@ -75,6 +75,11 @@
       ],
       "type": "object"
     },
+    "ExternalPluginId": {
+      "description": "Identifier of a plugin that is not built in, or of the namespace a publisher signs for. Same character set as `PluginId`. `core` is reserved for the built-in plugin that is compiled into the binary, so no manifest, lock entry, index entry or config entry may use it as an id or a namespace. Semantics: docs/contract/plugins.md, section 9.",
+      "pattern": "^(?!core(?![\\s\\S]))[a-z][a-z0-9-]*(?![\\s\\S])",
+      "type": "string"
+    },
     "LineCol": {
       "additionalProperties": false,
       "description": "One-based line and column. The column counts Unicode code points from the line start, after any BOM, and a tab counts as one. Output formats that need another unit convert from the span. See docs/contract/positions.md.",
@@ -95,13 +100,14 @@
       "type": "object"
     },
     "PackId": {
-      "description": "Pack identifier: the namespace of a rule. Built-in rules live in the reserved pack core.",
+      "deprecated": true,
+      "description": "Deprecated alias of `PluginId`, with the same pattern. No schema refers to it. It stays only so that instances written against the previous schema still resolve in the schema-compat baseline; slopvac-xd0j removes it.",
       "pattern": "^[a-z][a-z0-9-]*(?![\\s\\S])",
       "type": "string"
     },
     "PluginId": {
-      "description": "Identifier of a plugin, or of the namespace a publisher signs for. Same character set as `PackId`. `core` is reserved for the built-in plugin that is compiled into the binary, so no manifest, lock entry, index entry or config entry may use it as an id or a namespace. Semantics: docs/contract/plugins.md, section 9.",
-      "pattern": "^(?!core(?![\\s\\S]))[a-z][a-z0-9-]*(?![\\s\\S])",
+      "description": "Identifier of a plugin: the namespace of its rules. `core` names the built-in plugin that is compiled into the binary. An installed or published plugin has an `ExternalPluginId`.",
+      "pattern": "^[a-z][a-z0-9-]*(?![\\s\\S])",
       "type": "string"
     },
     "RuleId": {
@@ -111,26 +117,26 @@
     },
     "RuleProvenance": {
       "additionalProperties": false,
-      "description": "The pack that supplied a rule at run time: pack id, pack version and the pack-relative path of the defining file. A rule's citation of its own sources is the rule field citation, not this.",
+      "description": "The plugin that supplied a rule at run time: plugin id, plugin version and the plugin-relative path of the defining file. A rule's citation of its own sources is the rule field citation, not this.",
       "patternProperties": {
         "^x-": true
       },
       "properties": {
-        "pack": {
-          "$ref": "#/$defs/PackId",
-          "description": "Owning pack."
+        "plugin": {
+          "$ref": "#/$defs/PluginId",
+          "description": "Owning plugin."
         },
         "source": {
-          "description": "Pack source.",
+          "description": "Plugin source.",
           "type": "string"
         },
         "version": {
-          "description": "Pack version.",
+          "description": "Plugin version.",
           "type": "string"
         }
       },
       "required": [
-        "pack"
+        "plugin"
       ],
       "type": "object"
     },

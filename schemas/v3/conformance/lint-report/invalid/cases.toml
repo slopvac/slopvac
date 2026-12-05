@@ -3,7 +3,7 @@
 "2x-notes-key.json" = ""
 "notice-code-not-kebab.json" = "/notices/0/code"
 "finding-unqualified-rule-id.json" = "/documents/0/findings/1/rule_id"
-"finding-missing-pack.json" = "/documents/0/findings/1"
+"finding-missing-plugin.json" = "/documents/0/findings/1"
 "finding-severity-off.json" = "/documents/0/findings/1/severity"
 "finding-2x-replacement.json" = "/documents/0/findings/1"
 "finding-fix-empty-edits.json" = "/documents/0/findings/1/fix/edits"

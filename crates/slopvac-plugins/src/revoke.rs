@@ -423,6 +423,39 @@ pub struct Current {
     pub notices: Vec<RevocationNotice>,
 }
 
+/// A revocation list whose statement verified against the release root compiled into the
+/// binary. Only [`Revocations::verified_cached`] makes one, and only on a source built by
+/// [`Revocations::with_compiled_root`], so a cache miss, the unsigned default list and a list
+/// verified against roots that the caller supplied never become one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedRevocations {
+    list: RevocationList,
+}
+
+impl VerifiedRevocations {
+    /// The verified list.
+    #[must_use]
+    pub fn list(&self) -> &RevocationList {
+        &self.list
+    }
+
+    /// Test seam: a list verified against the test root `root` in place of the compiled release
+    /// root. Production code never calls this.
+    ///
+    /// # Errors
+    /// The verification errors of [`RevocationList::verify`].
+    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
+    pub fn for_tests(
+        statement: &[u8],
+        minisig: &str,
+        root: &PublicKey,
+    ) -> Result<Self, RevocationError> {
+        RevocationList::verify(statement, minisig, std::slice::from_ref(root))
+            .map(|list| Self { list })
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CacheDoc {
@@ -447,6 +480,9 @@ pub struct Revocations {
     source: Reference,
     now: String,
     now_at: i64,
+    /// Whether `roots` is the compiled release root, as [`Revocations::with_compiled_root`]
+    /// sets it.
+    compiled_root: bool,
     #[cfg(feature = "test-support")]
     touched: Option<Arc<AtomicUsize>>,
 }
@@ -471,6 +507,7 @@ impl Revocations {
             source,
             now: now.to_owned(),
             now_at,
+            compiled_root: false,
             #[cfg(feature = "test-support")]
             touched: None,
         })
@@ -516,7 +553,9 @@ impl Revocations {
     ) -> Result<Self, RevocationError> {
         let root =
             release_key_from(key_file).map_err(|e| RevocationError::RootKey(e.to_string()))?;
-        Self::new(dir, vec![root], source, now)
+        let mut revocations = Self::new(dir, vec![root], source, now)?;
+        revocations.compiled_root = true;
+        Ok(revocations)
     }
 
     /// The root keys that verify a list.
@@ -580,6 +619,22 @@ impl Revocations {
             fetched_at: Some(fetched_at),
             notices,
         })
+    }
+
+    /// The cached list as a [`VerifiedRevocations`]: `Some` only when this source has the
+    /// compiled release root and its cache holds a list that root signed. A cache miss, a
+    /// damaged cache and a source built with other roots give `None`. Never uses the network.
+    #[must_use]
+    pub fn verified_cached(&self) -> Option<VerifiedRevocations> {
+        if !self.compiled_root {
+            return None;
+        }
+        #[cfg(feature = "test-support")]
+        self.touch();
+        match self.read_cache() {
+            Ok(Some((list, _))) => Some(VerifiedRevocations { list }),
+            _ => None,
+        }
     }
 
     /// Fetch, verify and cache the list. A damaged cache is replaced.
@@ -713,7 +768,7 @@ impl Revocations {
 }
 
 #[cfg(unix)]
-fn create_private_dir(dir: &Path) -> io::Result<()> {
+pub(crate) fn create_private_dir(dir: &Path) -> io::Result<()> {
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
     fs::DirBuilder::new()
         .recursive(true)
@@ -723,7 +778,7 @@ fn create_private_dir(dir: &Path) -> io::Result<()> {
 }
 
 #[cfg(not(unix))]
-fn create_private_dir(dir: &Path) -> io::Result<()> {
+pub(crate) fn create_private_dir(dir: &Path) -> io::Result<()> {
     fs::create_dir_all(dir)
 }
 

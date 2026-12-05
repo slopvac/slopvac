@@ -18,7 +18,7 @@ python3 scripts/release_gate.py --tag TAG         # rc/vX.Y.Z-rc.N or vX.Y.Z
 
 ## Command items in the release jobs
 
-`--commands-only` runs the eight pinned commands (`golden`, `accuracy`, `compat-preserve`, `compat-preserve-python`, `conformance`, `conformance-contract`, `migration-e2e` and `perf-installed-binary`) and two rows that run in both modes. The `suites-configured` row checks that each command equals its trusted argv, and the `compat-pending` row checks the pending preserve rows against the tag (see [The tag of a run](#the-tag-of-a-run)). It reads the same `scripts/release-gate.toml` as full mode and skips the tracker and the evidence file. The exit codes are those of full mode: 1 when an item failed, else 2 when an item could not run, else 0. A failed item and an incomplete item together exit 1.
+`--commands-only` runs the nine pinned commands (`golden`, `accuracy`, `compat-preserve`, `compat-preserve-python`, `conformance`, `conformance-contract`, `migration-e2e`, `perf-budgets` and `perf-installed-binary`) and two rows that run in both modes. The `suites-configured` row checks that each command equals its trusted argv, and the `compat-pending` row checks the pending preserve rows against the tag (see [The tag of a run](#the-tag-of-a-run)). It reads the same `scripts/release-gate.toml` as full mode and skips the tracker and the evidence file. The exit codes are those of full mode: 1 when an item failed, else 2 when an item could not run, else 0. A failed item and an incomplete item together exit 1.
 
 The reusable workflow `.github/workflows/release-gate.yml` runs this mode in the job "Release gate (command items)":
 
@@ -50,8 +50,9 @@ Full mode stays the promotion check. Before a candidate is promoted to stable, t
 | Conformance tests (Rust) | `conformance` |
 | Contract tests (schemas, positions, lint report, matrix) | `conformance-contract` |
 | Migration end-to-end | `migration-e2e` |
+| Performance budgets (Rust) | `perf-budgets` |
 | Installed binary budgets | `perf-installed-binary` |
-| Every mandatory suite is configured | `release-gate.toml` lists all eight commands, each equal to its trusted argv (see [Pinned runners](#pinned-runners)). |
+| Every mandatory suite is configured | `release-gate.toml` lists all nine commands, each equal to its trusted argv (see [Pinned runners](#pinned-runners)). |
 | Recorded approvals | One passing record for each approval in the evidence file (see below). |
 
 The tracker queries need `bd list --json` to print a JSON array whose records carry `id`, `status`, and `labels`. Empty output, a non-array, or a record without those keys makes the item incomplete (exit 2), never a pass.
@@ -71,9 +72,8 @@ Each item runs one trusted command. The `run` array of its entry in `scripts/rel
 | `conformance` | the same, with `test(/^conformance::/)` | Runs the tests inside each `mod conformance` block, in library and binary test files alike. |
 | `conformance-contract` | `python3 -m pytest -q tests/contract` | Runs today. |
 | `migration-e2e` | the same nextest form, with `test(/^migration_e2e::/)` | Runs the tests in `crates/slopvac/tests/migration_e2e.rs`. |
-| `perf-installed-binary` | `python3 scripts/perf/binary_bench.py run --binary target/release/slopvac --budgets scripts/perf/binary-budgets.toml --enforce` | Measures the release binary that the job builds. It fails when a value is over its budget, or when a scenario's command exits with a code that the scenario does not accept, because that scenario then has no measurement. A missing binary, or a measuring program that cannot be built or started or that fails, exits 2. |
-
-Until `slopvac-8l4.14.5` lands, the gate has no item for Rust performance budgets. That bead adds the `perf_budget::` tests and restores the `perf-budgets` item in `scripts/release-gate.toml`, in `TRUSTED_COMMANDS` and on this page. Until then, `perf-installed-binary` is the gate's performance check.
+| `perf-budgets` | the same nextest form, with `test(/^perf_budget::/)` | Runs the tests in `mod perf_budget` of `crates/slopvac/tests/perf_budget.rs` one at a time. Nextest builds a debug binary for them. Each test compares two runs of that binary and sets no absolute number. See [Performance budget tests](#performance-budget-tests). |
+| `perf-installed-binary` | `python3 scripts/perf/binary_bench.py run --binary target/release/slopvac --budgets scripts/perf/binary-budgets.toml --enforce` | Measures the release binary that the job builds. It fails when a value is over its budget, or when a scenario's command exits with a code that the scenario does not accept, because that scenario then has no measurement. It also fails when a measured scenario or the binary size has no entry in the budgets file, or when a value with a budget is missing from the result. A missing binary, or a measuring program that cannot be built or started or that fails, exits 2. |
 
 `compat_matrix.py` writes each preserve row's Test cell from both tags. A row with neither reads `pending`. `docs/contract/compat/pending.toml` lists the pending rows, each with its owner bead. A repository test keeps the list equal to the matrix.
 
@@ -114,6 +114,19 @@ Each budget is the base times a fixed factor, or the floor when that is larger, 
 | p95 time (milliseconds) | 2 | 100 | 50 |
 
 A budget may go down in any change. To raise one, measure again on the reference platform, apply the same factors and say in the pull request why the cost rose. The budgets hold the measured cost and do not approve it: a slow command stays a defect even when it is inside its budget.
+
+The nightly `rust-perf.yml` workflow measures the release binary the same way. On `ubuntu-24.04` it passes `--budgets` and `--enforce`, so the nightly run fails on a value over its budget before a release tag. On the other platforms it only records the numbers.
+
+## Performance budget tests
+
+The `perf-budgets` item runs the tests in `mod perf_budget` of `crates/slopvac/tests/perf_budget.rs`. They guard how the cost of a lint grows with its input, which the fixed scenarios of `perf-installed-binary` do not show.
+
+- Each test lints an input, then the same input repeated 8 times, in a fresh project. One test lints Markdown from `scripts/perf/fixtures/readme.md`, and one lints the comments of `scripts/perf/fixtures/comments/example.py` with `--mode code-comments`.
+- Each cost is the median of 3 runs after one warm-up run. The wall time of the large input is at most 16 times that of the small input. A cost that grows linearly with the input gives at most 8. Rust performance run 46698996168 measured 4.71 for Markdown and 5.79 for comments on `ubuntu-latest`. A lint whose cost grows with the square of the input would give about 34 and 44 on these inputs, so the test fails on it. The fixed start-up cost of each run lowers the ratio, so a small quadratic part next to a large linear part can stay under the bound. The peak RSS of the large input is at most 1.5 times that of the small input.
+- The tests run the debug binary that nextest builds. They compare two runs of the same binary and set no absolute number. The absolute numbers are in `scripts/perf/binary-budgets.toml`.
+- Each run goes through the shim in `scripts/perf/maxrss.c`, so the tests need a C compiler on `PATH` as `cc`, on Linux and on macOS. Without `cc` they fail. The shim reads the peak RSS of the binary alone. `ru_maxrss` is in bytes on macOS and in KiB on Linux, and the tests convert it.
+- `.config/nextest.toml` runs the tests one at a time with all CPUs, in the default profile of the gate and in the `perf` profile of the nightly job. The `ci` profile of the pull request jobs leaves them out.
+- A lint that exits with a code other than 0 or 1 fails the test.
 
 ## Recorded approvals
 
@@ -175,6 +188,6 @@ The Rust suite items select tests by module path prefix. An epic that owns a sui
 - `compat::preserve` for compatibility matrix rows with the `preserve` disposition.
 - `conformance::` for the tests described in `docs/contract/*.md`. Put them in a `mod conformance { ... }` block in the test file, which gives the test the path prefix. A test that covers a row of the policies.md section 4 table carries the doc line `/// Conformance: <ID>`, with several IDs separated by commas when one test serves several rows. `tests/contract/test_policies_section4_rows.py` reads the row IDs from the table and fails when an N row has no marked test, when a marker names an ID that the table lacks, or when a marked test sits outside the module.
 - `migration_e2e::` for migration end-to-end tests on fixture repositories.
-- `perf_budget::` for budget measurements. These tests run the installed CLI. The prefix stays reserved for `slopvac-8l4.14.5`, so no other suite uses it.
+- `perf_budget::` for budget measurements. These tests run the installed CLI.
 
 Changing a prefix means changing the entry in `scripts/release-gate.toml` and `TRUSTED_COMMANDS` in `scripts/release_gate.py` together.

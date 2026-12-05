@@ -14,7 +14,7 @@ use common::{category, rule, ruleset, tokens};
 use serde_json::{Value, json};
 use slopvac_context::GenreAssignment;
 use slopvac_engine::{Engine, Input, Settings, matcher_entries};
-use slopvac_model::{Document, GenreId, GenreResult, GenreSource, NonEmptyString};
+use slopvac_model::{Document, GenreRef, GenreResult, GenreSource, NonEmptyString};
 use slopvac_rules::MatchKind;
 use slopvac_terms::Blocklist;
 
@@ -24,7 +24,7 @@ fn per_document() -> Settings {
     let mut settings = Settings::new(
         NonEmptyString::new("normal").unwrap(),
         GenreResult {
-            id: GenreId::new("informal").unwrap(),
+            id: GenreRef::new("informal").unwrap(),
             source: GenreSource::Default,
             reasons: Vec::new(),
         },

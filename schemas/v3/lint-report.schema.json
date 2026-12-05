@@ -447,9 +447,9 @@
           "$ref": "#/$defs/Origin",
           "description": "Segment of a container document that holds the match."
         },
-        "pack": {
-          "$ref": "common.schema.json#/$defs/PackId",
-          "description": "Owning pack."
+        "plugin": {
+          "$ref": "common.schema.json#/$defs/PluginId",
+          "description": "Owning plugin."
         },
         "provenance": {
           "$ref": "common.schema.json#/$defs/RuleProvenance",
@@ -470,7 +470,7 @@
       },
       "required": [
         "rule_id",
-        "pack",
+        "plugin",
         "category",
         "severity",
         "message",
@@ -595,7 +595,7 @@
       "properties": {
         "id": {
           "description": "Genre id.",
-          "pattern": "^[a-z][a-z0-9-]*(?![\\s\\S])",
+          "pattern": "^([a-z][a-z0-9-]*:)?[a-z][a-z0-9-]*(?![\\s\\S])",
           "type": "string"
         },
         "reasons": {
@@ -1043,6 +1043,25 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "plugin-setting-ignored"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/PluginSettingIgnoredNoticeData"
+              }
+            }
+          }
         }
       ],
       "description": "A stable, machine-readable fact with a human message. Consumers branch on `code`, never on `message`.",
@@ -1314,6 +1333,24 @@
       "required": [
         "plugin",
         "kinds"
+      ],
+      "type": "object"
+    },
+    "PluginSettingIgnoredNoticeData": {
+      "description": "A key that a synced plugin's genre or style sets but may not set, which the run drops.",
+      "properties": {
+        "key": {
+          "description": "The `categories` or `rules` key, qualified to the plugin that it names, or a global key such as `terms.allow` or `profile`.",
+          "type": "string"
+        },
+        "plugin": {
+          "description": "The id of the plugin whose genre or style sets the key.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "plugin",
+        "key"
       ],
       "type": "object"
     },

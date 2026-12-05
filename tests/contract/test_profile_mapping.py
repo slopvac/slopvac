@@ -195,11 +195,27 @@ def test_checklist_selection_matches_2x(truth):
 def test_category_budgets_and_weights_match_2x(truth):
     profile, _, resolved, _ = truth
     dials = _style(profile)["categories"]
-    assert set(dials) == set(resolved.categories) - NO_RULE_CATEGORIES
-    for name in dials:
+    assert (
+        set(dials) - set(mapping.ADDED_IN_3)
+        == set(resolved.categories) - NO_RULE_CATEGORIES
+    )
+    for name in mapping.ADDED_IN_3:
+        # 2.x had no such category: the style sets it off, so it weighs 0.
+        assert dials[name] == {"severity": "off"}, name
+    for name in set(dials) - set(mapping.ADDED_IN_3):
         settings = resolved.categories[name]
         assert dials[name].get("max_per_100_words") == settings.max_per_100_words, name
         assert dials[name].get("weight") == settings.weight, name
+
+
+@pytest.mark.parametrize("category", ["diagram", "terms"])
+@pytest.mark.parametrize("profile", PROFILES)
+def test_a_legacy_style_sets_a_3x_category_off(profile, category):
+    # A literal expectation, independent of the generator's ADDED_IN_3: 2.x had no
+    # `diagram` or `terms` category, so every legacy style must switch each one off.
+    entry = _style(profile).get("categories", {}).get(category)
+    severity = entry.get("severity") if isinstance(entry, dict) else entry
+    assert severity == "off", f"{profile}: categories.{category} is {entry!r}, not off"
 
 
 def test_a_legacy_style_names_exactly_the_2x_rules_and_categories(truth):
@@ -207,8 +223,9 @@ def test_a_legacy_style_names_exactly_the_2x_rules_and_categories(truth):
     style = _style(profile)
     rule_ids = {rule.qualified_id for rule in ruleset.all_rules}
     categories_with_rules = {rule.category for rule in ruleset.all_rules}
-    # No category without rules, and none of the categories with rules left out.
-    assert set(style["categories"]) == categories_with_rules
+    # No category without rules, and none of the categories with rules left out. The
+    # categories that 3.0 added come on top, set off.
+    assert set(style["categories"]) == categories_with_rules | set(mapping.ADDED_IN_3)
     assert NO_RULE_CATEGORIES <= set(resolved.categories) - categories_with_rules
     # A rule entry names a 2.x rule only.
     assert set(style["rules"]) - rule_ids == set()

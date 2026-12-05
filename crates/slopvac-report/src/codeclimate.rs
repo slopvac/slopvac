@@ -1,11 +1,16 @@
 //! Code Climate issues. Only `location.lines` is emitted (docs/contract/positions.md): GitLab
 //! Code Quality requires it, and the spec treats lines and positions as alternatives. The end
 //! line is inclusive.
+//!
+//! A finding in a binary host sits on line 1 of the container, with the text form after its
+//! message, and its fingerprint hashes the segment-local match, never a container position
+//! (lint-report.md, Fingerprints).
 
 use serde::Serialize;
-use slopvac_model::{ColumnUnit, Report, Severity};
+use slopvac_model::{ColumnUnit, NoticeLevel, Report, Severity};
 
 use crate::locate::DocIndex;
+use crate::origin::{text_form, with_form};
 use crate::{RenderError, Sources};
 
 // The models below borrow from the report and serialize in declaration order. The output has
@@ -51,6 +56,12 @@ fn single_line(text: &str) -> String {
         .join(" ")
 }
 
+/// Matched text with each run of whitespace as one space and no space at either end, so a
+/// fingerprint does not change with the line breaks an extractor writes.
+fn normalized(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// FNV-1a, 64 bit. Stable across releases, unlike the standard hasher.
 fn fingerprint(parts: &[&str]) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -68,38 +79,80 @@ pub(crate) fn render(report: &Report, sources: &dyn Sources) -> Result<String, R
     for document in &report.documents {
         let doc = DocIndex::new(document, sources, "codeclimate");
         for f in &document.findings {
-            let at = doc.locate(f, ColumnUnit::CodePoint)?;
-            let lines_end = match f.extent.map(|e| e.span) {
-                Some(span) if !span.is_empty() => doc.last_included(span)?.line,
-                _ => at.start.line,
-            };
             let severity = match f.severity {
                 Severity::Error => Level::Major,
                 Severity::Warning => Level::Minor,
                 Severity::Suggestion => Level::Info,
             };
-            let key = format!("{}:{}", at.start.line, at.start.column);
+            let path = document.path.as_str();
+            let (lines, description, fingerprint) =
+                if let (Some(origin), Some(form)) = (&f.origin, text_form(path, f)) {
+                    // A binary host: a file-level anchor on line 1 of the container, the text
+                    // form after the message, and a fingerprint over the segment-local match
+                    // (lint-report.md, Fingerprints).
+                    let range = origin.range();
+                    let matched = normalized(&f.matched_text);
+                    (
+                        Lines { begin: 1, end: 1 },
+                        single_line(&with_form(&single_line(f.message.as_str()), &form)),
+                        fingerprint(&[
+                            path,
+                            f.rule_id.as_str(),
+                            origin.locator().as_str(),
+                            &range.start().to_string(),
+                            &range.end().to_string(),
+                            &matched,
+                        ]),
+                    )
+                } else {
+                    let at = doc.locate(f, ColumnUnit::CodePoint)?;
+                    let lines_end = match f.extent.map(|e| e.span) {
+                        Some(span) if !span.is_empty() => doc.last_included(span)?.line,
+                        _ => at.start.line,
+                    };
+                    let key = format!("{}:{}", at.start.line, at.start.column);
+                    (
+                        Lines {
+                            begin: at.start.line,
+                            end: lines_end,
+                        },
+                        single_line(f.message.as_str()),
+                        fingerprint(&[path, f.rule_id.as_str(), &key, f.message.as_str()]),
+                    )
+                };
             issues.push(Issue {
                 categories: ["Style"],
                 check_name: f.rule_id.as_str(),
-                description: single_line(f.message.as_str()),
-                fingerprint: fingerprint(&[
-                    document.path.as_str(),
-                    f.rule_id.as_str(),
-                    &key,
-                    f.message.as_str(),
-                ]),
-                location: Location {
-                    lines: Lines {
-                        begin: at.start.line,
-                        end: lines_end,
-                    },
-                    path: document.path.as_str(),
-                },
+                description,
+                fingerprint,
+                location: Location { lines, path },
                 severity,
                 kind: "issue",
             });
         }
+    }
+    // A root notice is one issue at the notice's level, `info` for an `info` notice, on line 1
+    // of the file it names. The spec requires a file path, so a notice that names no file
+    // has no place in Code Climate and is left out.
+    for n in &report.notices {
+        let Some(path) = n.path.as_deref() else {
+            continue;
+        };
+        issues.push(Issue {
+            categories: ["Style"],
+            check_name: n.code.as_str(),
+            description: single_line(n.message.as_str()),
+            fingerprint: fingerprint(&[path, n.code.as_str(), n.message.as_str()]),
+            location: Location {
+                lines: Lines { begin: 1, end: 1 },
+                path,
+            },
+            severity: match n.level {
+                NoticeLevel::Info => Level::Info,
+                NoticeLevel::Warning => Level::Minor,
+            },
+            kind: "issue",
+        });
     }
     Ok(serde_json::to_string_pretty(&issues)?)
 }

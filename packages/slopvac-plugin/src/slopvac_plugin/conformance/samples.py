@@ -39,7 +39,7 @@ def sample_report() -> dict[str, Any]:
     }
     finding = {
         "rule_id": "conformance:sample",
-        "pack": "conformance",
+        "plugin": "conformance",
         "category": "prose-inflation",
         "severity": "warning",
         "message": "sample finding",
