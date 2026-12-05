@@ -57,6 +57,8 @@ Once a plugin exists, the config sets `separate-pull-requests`, so a plugin rele
 
 Release-please parses every manifest version at startup. One version it cannot parse stops every package, the root included.
 
+The config sets `commit-search-depth` to 1500, so the root release notes reach back to the last binary release. It also sets a top-level `bootstrap-sha` at the v2.18.1 release commit. A package with no release tag yet reads only commits after it. Without it, an older empty commit with a `Release-As: 2.18.0` footer falls inside the search window, and release-please would propose 2.18.0 for a new plugin. A package with a release tag starts from that tag, so the setting needs no change for later plugins.
+
 #### Add a plugin without a binary release
 
 1. In one PR, add `plugins/<name>/`, run `just sync-release-please`, and commit the plugin with the generated config. Give the PR a `chore:` title, because the squash commit takes the title. Before you merge, read the final squash message, both title and body. GitHub copies the branch commit messages into the squash body. Remove every `BREAKING CHANGE:` marker and every `Release-As:` footer from it. With either marker, the changelog writer keeps a `chore` commit and release-please releases it. Without them, a `chore` commit releases nothing, so neither the root package nor the plugin gets a release PR from it.
