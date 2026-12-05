@@ -286,7 +286,7 @@ fn publish_refuses_a_to_that_is_not_a_repository() {
 }
 
 /// A key that the trust store does not pin is refused as sync refuses it: the key id of the
-/// statement, which nothing has verified yet, is not shown. The pin command names the namespace
+/// statement, which no check verified, is not shown. The pin command names the namespace
 /// and the registry host of `--to`.
 #[rstest::rstest]
 #[case::default_registry(TO, "slopvac plugins pin acme <fingerprint> --key <file>`")]
