@@ -214,9 +214,9 @@ Every other failure of the group exits 2. `plugins validate` is a check, like `s
 - The path gives `plugin-dir-unreadable`.
 - The case runner cannot run the rules: `plugin-test-not-run`.
 
-`plugins build [path] --to oci://<host>/<namespace>/<name> --key-id <hex>` packs the plugin in `path` for the repository that `--to` names. Like the other authoring commands, it reads no lockfile, store, trust store or project config, and it uses no network. It loads the plugin as `plugins validate` does, and a plugin that does not load exits 2 with the code that `plugins validate` gives. It signs nothing: the publisher signs the statement with minisign, outside slopvac.
+`plugins build [path] --to oci://<host>/<namespace>/<name> --key-id <hex>` packs the plugin in `path` for the repository that `--to` names. Like the other authoring commands, it reads no lockfile, store, trust store or project config, and it uses no network. It loads the plugin as `plugins validate` does, with one exception: the build passes over the top-level `target` directory and every entry whose name starts with a dot, which `plugins validate` still walks (see the pack layer below). A plugin that does not load exits 2 with the code that `plugins validate` gives. It signs nothing: the publisher signs the statement with minisign, outside slopvac.
 
-The command writes an OCI image layout to `<path>/target/plugin/`, and replaces the layout of an earlier build only after the new one is written whole:
+The command writes an OCI image layout to `<path>/target/plugin/`. It replaces the layout of an earlier build only after the new one is written whole, and only when the earlier one holds nothing but what a build writes:
 
 - `oci-layout`, `index.json` and the blobs under `blobs/sha256/`;
 - the manifest of threat-model.md section 5.1, without the two signature layers, with the `artifactType` of the plugin's kind, the empty config blob, one pack layer and the `dev.slopvac.id` and `dev.slopvac.version` annotations;
@@ -231,7 +231,11 @@ The statement takes its fields from these sources:
 - `keyId` from `--key-id`, in uppercase;
 - `notBefore` from the environment variable `SOURCE_DATE_EPOCH`, in whole seconds since 1970-01-01 UTC.
 
-The pack layer is a gzip-compressed tar archive of the regular files that the load of the plugin lists, so it holds the tree that `plugins validate` checks. It leaves out the top-level `target` directory and every file or directory whose name starts with a dot. A named pipe, a socket or a device is not a file of the plugin, and the layer leaves it out, as the load does. The build reads each file through a handle on `path`: it opens every directory on the way without following a link, and refuses a file that is a link or has a second hard link, checked on the opened file. The layer holds one entry per file, in byte order of the relative path, with these fixed fields:
+The signature over the statement binds these fields and the payload descriptors of the manifest: its `artifactType`, the config digest and the digest, size and media type of the pack layer. It binds the namespace of `--to`, and not the registry host or repository name, the tag in `index.json` or the digest of the manifest.
+
+The build reads the files of the plugin once. The load, the checks and the pack layer all use those bytes. So a file that changes while the build runs cannot reach the layer unchecked. The pack layer is a gzip-compressed tar archive of the regular files that the load of the plugin lists. It leaves out the top-level `target` directory and every file or directory whose name starts with a dot. The build passes over them before it counts the entries of the tree against the load's limit of 1024, and it does not enter them. The output of an earlier build counts for nothing, and a link among those entries is not refused, and none of them reaches the artifact: not the pack layer and not any other blob of the layout. `plugins validate` has no such exception. It walks the same entries, refuses a link among them with `plugin-file-link` and counts them toward the limit of 1024. So a plugin can pass `plugins build` and fail `plugins validate`.
+
+A named pipe, a socket or a device is not a file of the plugin, and the layer leaves it out, as the load does. The build reads each file through a handle on `path`, and opens every directory on the way without following a link. It refuses a file that is a link or has a second hard link, checked on the opened file. The layer holds one entry per file, in byte order of the relative path, with these fixed fields:
 
 - mode 0644;
 - owner and group 0, with no user or group name;
@@ -244,13 +248,19 @@ The gzip header has a modification time of 0 and no file name. The same files, `
 | Input | Code |
 | --- | --- |
 | `SOURCE_DATE_EPOCH` unset, or not a whole number of seconds from 0 to 253402300799. The message names the variable. | `plugin-build-epoch-required` |
-| A `--to` that is not `oci://<host>/<namespace>/<name>`, or that has a tag or a digest, or whose namespace is `core` | `plugin-destination-invalid` |
+| A `--to` that is not `oci://<host>/<namespace>/<name>`, or that has a tag or a digest, or whose namespace is `core` or is not a name that a statement can carry: a lowercase letter, then lowercase letters, digits and dashes | `plugin-destination-invalid` |
 | A `--key-id` that is not 16 hex digits | `plugin-key-id-invalid` |
-| A file that is a link or has a second hard link, or a name that is not UTF-8 | `plugin-entry-refused` |
-| A file that the manifest declares under `target/` or under a name that starts with a dot. The message names the file. | `plugin-input-excluded` |
+| A plugin version longer than the 128 characters of an OCI tag, which a long prerelease can give | `plugin-version-untaggable` |
+| A file that is a link or has a second hard link | `plugin-entry-refused` |
+| A file name that is not UTF-8 | `plugin-file-not-text` |
+| A file that the manifest declares, or the `command` of a code plugin, under `target/` or under a name that starts with a dot. The message names the file. | `plugin-input-excluded` |
+| A code plugin whose `command` is not a file of the plugin, or a Python plugin without its `pylock.toml` or a wheel that the lock names. The message names the file. | `plugin-input-missing` |
+| A `pylock.toml` that does not parse as sync parses it, or a locked wheel whose sha256 differs from the lock | `plugin-invalid` |
+| A `target` that is not a directory, or a `target/plugin` with an entry that a build does not write. The message names the entry. A build writes only `oci-layout`, `index.json`, `statement.json` and files in `blobs/sha256/` named by a lowercase sha256 digest. | `plugin-output-occupied` |
 | A layer that `plugins sync` would refuse to extract: an entry name with a colon, two names that collide, or a layer over the extraction limits of sync for compressed size, expanded size, ratio or entries. The build runs the check of the extractor on the layer before it writes anything. | `plugin-layer-refused` |
 
-The load of the plugin refuses a symbolic link anywhere in `path`, `target` included, with `plugin-file-link`, as `plugins validate` does.
+The load of the plugin refuses a symbolic link in the files that the build reads with `plugin-file-link`, as `plugins validate` does. The files that the build reads leave out the entries that it passes over, so a link under `target` or under a dot name is not refused.
+The build writes through a handle on `target` that it opens without following a link, so a `target` that is replaced while it runs cannot move a write out of the plugin. It checks an earlier layout again after it moves the layout aside, and removes only the files that a build writes.
 A file that the command cannot read gives `plugin-dir-unreadable`, and a layout that it cannot write gives `plugin-write-failed`. Both exit 2.
 
 The group replaces the names that earlier drafts of this contract used. No old name stays as an alias.

@@ -1073,6 +1073,7 @@ plugin-glob-too-complex error
 plugin-hash-mismatch error
 plugin-id-invalid error
 plugin-input-excluded error
+plugin-input-missing error
 plugin-invalid error
 plugin-key-id-invalid error
 plugin-kind-unsupported error
@@ -1090,6 +1091,7 @@ plugin-not-installed error
 plugin-not-loaded error
 plugin-not-locked error
 plugin-output-invalid error
+plugin-output-occupied error
 plugin-protocol-violation error
 plugin-requirement-unmet error
 plugin-requires-cycle error
@@ -1110,6 +1112,7 @@ plugin-trust-store-unreadable text
 plugin-trust-unchecked text
 plugin-untrusted error
 plugin-usage error
+plugin-version-untaggable error
 plugin-write-failed error
 plugins-add-added text
 plugins-add-id-invalid text
@@ -1174,6 +1177,9 @@ plugins-apply-windows text
 plugins-arg-bad-fingerprint text
 plugins-arg-bad-namespace text
 plugins-arg-bad-registry text
+plugins-author-input-missing text
+plugins-author-output-occupied text
+plugins-author-version-untaggable text
 plugins-budget-exceeded text
 plugins-budget-stderr-bytes text
 plugins-budget-stdout-bytes text

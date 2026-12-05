@@ -142,7 +142,7 @@ pub(super) enum AuthorText {
     /// The `--to` of `plugins build` is not a repository the artifact can be published to.
     #[code("plugin-destination-invalid")]
     #[message(
-        "--to must name a repository as oci://<host>/<namespace>/<name>, with no tag or digest, and a namespace other than core."
+        "--to must name a repository as oci://<host>/<namespace>/<name>, with no tag or digest, and a namespace other than core that has only lowercase letters, digits and dashes and starts with a letter."
     )]
     DestinationInvalid,
     /// The `--key-id` of `plugins build` is not a minisign key id.
@@ -165,6 +165,34 @@ pub(super) enum AuthorText {
     LayerRefused {
         /// The extraction rule that the layer breaks.
         reason: String,
+    },
+    /// The output path of `plugins build` holds something that an earlier build did not write.
+    #[code("plugin-output-occupied")]
+    #[message(
+        "{path} is not part of a layout that plugins build wrote, so the build does not replace it; move it out of target/."
+    )]
+    OutputOccupied {
+        /// The entry as shown to the user.
+        #[display_path]
+        path: String,
+    },
+    /// A code plugin lacks a file that its artifact needs.
+    #[code("plugin-input-missing")]
+    #[message(
+        "the artifact needs {path}, the command of the plugin or a file of its Python lock, and the plugin directory does not hold it."
+    )]
+    InputMissing {
+        /// The path, relative to the plugin directory.
+        path: String,
+    },
+    /// The plugin version cannot be the tag of the artifact.
+    #[code("plugin-version-untaggable")]
+    #[message(
+        "version {version} cannot be the tag of the artifact, because an OCI tag has at most 128 characters; shorten the prerelease."
+    )]
+    VersionUntaggable {
+        /// The version from the manifest.
+        version: String,
     },
     /// The manifest declares a file that `plugins build` leaves out of the artifact.
     #[code("plugin-input-excluded")]
