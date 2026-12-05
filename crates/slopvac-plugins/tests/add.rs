@@ -16,10 +16,15 @@ mod support;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use oci_server::{Response, Server};
 use revocations::{ListServer, Root, Signed, list_json};
 use signed_fixture::{CODE_TYPE, DATA_TYPE, Key, Published};
+use slopvac_plugins::index::{
+    Index, IndexCache, IndexEntry, IndexKey, IndexSpec, PackKind as ListedKind, PublisherKey,
+};
 use slopvac_plugins::lock::{ConfiguredPack, ConfiguredSource, Lockfile, PackKind};
 use slopvac_plugins::oci::{Anonymous, Client, MEDIA_MANIFEST};
 use slopvac_plugins::provenance::{ProvenanceHooks, ProvenanceStore};
@@ -36,6 +41,10 @@ struct Fixture {
     base: support::Scratch,
     root: Root,
     list: ListServer,
+    indexes: Vec<IndexSpec>,
+    index_key: Option<IndexKey>,
+    /// Each time a run consults the revocation source: a refresh or a read of its cache.
+    revocation_reads: Arc<AtomicUsize>,
 }
 
 /// What `run` printed and returned.
@@ -80,9 +89,29 @@ impl Fixture {
             base: support::scratch(),
             root,
             list: ListServer::start(Some(empty)),
+            indexes: Vec::new(),
+            index_key: None,
+            revocation_reads: Arc::default(),
         };
         fs::create_dir_all(fixture.project()).unwrap();
         fixture
+    }
+
+    /// The fixture with `specs` as the configured indexes, in search order.
+    fn with_indexes(mut self, specs: Vec<IndexSpec>) -> Self {
+        self.indexes = specs;
+        self
+    }
+
+    /// The fixture with `key` as the plugins key that the default index verifies against.
+    fn with_index_key(mut self, key: IndexKey) -> Self {
+        self.index_key = Some(key);
+        self
+    }
+
+    /// The per-user cache of the indexes.
+    fn index_cache(&self) -> IndexCache {
+        IndexCache::new(self.base.path().join("index-cache"))
     }
 
     fn project(&self) -> PathBuf {
@@ -150,13 +179,16 @@ impl Fixture {
         remote: &Remote<'_>,
         hooks: ProvenanceHooks,
     ) -> Ran {
-        let revocations = Revocations::new(
+        // The test root stands in for the compiled release root, so a list it signed verifies
+        // the default index once it is cached.
+        let revocations = Revocations::with_root_for_tests(
             self.base.path().join("state"),
-            vec![self.root.public()],
+            self.root.public(),
             self.list.source(),
             NOW,
         )
-        .unwrap();
+        .unwrap()
+        .with_access_counter_for_tests(Arc::clone(&self.revocation_reads));
         let dirs = Dirs::new(
             self.project(),
             self.base.path().join("cache"),
@@ -174,7 +206,12 @@ impl Fixture {
         let network = remote.client.map_or(Network::Offline, Network::Online);
         let mut runner = Runner::new(dirs, network, &remote.policy, &revocations, NOW)
             .with_configured_packs(packs)
+            .with_indexes(self.indexes.clone())
+            .with_index_cache(self.index_cache())
             .with_provenance_hooks(hooks);
+        if let Some(key) = &self.index_key {
+            runner = runner.with_index_key_for_tests(key.clone());
+        }
         runner = match config {
             Config::Missing => runner,
             Config::Own => runner.with_project_config(ProjectConfig::new(
@@ -200,6 +237,11 @@ impl Fixture {
     /// Whether the run left the lock and the trust store unwritten.
     fn nothing_locked_or_trusted(&self) -> bool {
         !self.lock_path().exists() && !self.base.path().join("state").join("trust").exists()
+    }
+
+    /// How many times the runs so far consulted the revocation source.
+    fn revocation_reads(&self) -> usize {
+        self.revocation_reads.load(Ordering::SeqCst)
     }
 }
 
@@ -482,11 +524,389 @@ fn a_config_that_cannot_be_read_is_refused() {
     );
 }
 
+// ---- resolving the source through the indexes (plugin-index.md, sections 7, 9 and 10) ----
+
+/// A listing of plugin `style` under `namespace`, with `source`.
+fn listing(namespace: &str, source: &str) -> IndexEntry {
+    IndexEntry {
+        id: "style".into(),
+        namespace: namespace.into(),
+        name: "Style".into(),
+        description: "A style.".into(),
+        version: semver::Version::new(2, 0, 0),
+        kind: ListedKind::Data,
+        slopvac_api: 1,
+        source: source.into(),
+        publisher_key: PublisherKey {
+            key_id: "0123456789ABCDEF".into(),
+            fingerprint: "a".repeat(64),
+        },
+    }
+}
+
+/// Serve each named document at `/<name>.json`, and HTTP 500 at any other path.
+fn index_server(docs: Vec<(&str, Vec<IndexEntry>)>) -> Server {
+    let bodies: BTreeMap<String, Vec<u8>> = docs
+        .into_iter()
+        .map(|(name, entries)| {
+            let json = Index::new(entries).unwrap().to_json();
+            (format!("/{name}.json"), json.into_bytes())
+        })
+        .collect();
+    Server::start(move |req| {
+        bodies.get(&req.path).map_or_else(
+            || Response::new(500),
+            |b| Response::new(200).body(b.clone()),
+        )
+    })
+}
+
+/// The extra index `name` that `server` serves.
+fn index_spec(server: &Server, name: &str) -> IndexSpec {
+    IndexSpec::extra(name, format!("https://{}/{name}.json", server.registry()))
+}
+
+/// A registry that serves `acme/style` 2.0.0, signed by the pinned key, and the client for it.
+struct Online {
+    registry: Server,
+    client: Client,
+}
+
+impl Online {
+    fn new() -> Self {
+        let p = style(DATA_TYPE, "2.0.0");
+        Self {
+            registry: style_registry(TAGS, "2.0.0", &p),
+            client: client(),
+        }
+    }
+
+    fn source(&self) -> String {
+        format!("oci://{}/acme/style", self.registry.registry())
+    }
+
+    fn remote(&self) -> Remote<'_> {
+        Remote {
+            client: Some(&self.client),
+            policy: pinned(&self.registry.registry(), &Key::primary()),
+        }
+    }
+}
+
+const ADDED: &str = "style: added to `slopvac.toml` with the version requirement `^2.0.0`, locked at 2.0.0\nstyle 2.0.0: installed\n";
+
+/// Whether the config holds the entry of `style` with `source`, and the lock holds one entry.
+fn added_from(f: &Fixture, source: &str) -> bool {
+    let entry =
+        format!("[[plugins]]\nid = \"style\"\nsource = \"{source}\"\nversion = \"^2.0.0\"\n");
+    let lock = Lockfile::parse(&fs::read_to_string(f.lock_path()).unwrap()).unwrap();
+    f.config().contains(&entry) && lock.packs().len() == 1
+}
+
+/// The same listing in one index or in two is one listing, and its source is locked and
+/// installed as `--source` would lock and install it.
+#[rstest::rstest]
+#[case::one_index(&["acme"])]
+#[case::two_indexes(&["acme", "more"])]
+fn an_id_with_one_listing_is_added_from_its_source(#[case] names: &[&str]) {
+    let online = Online::new();
+    let source = online.source();
+    let docs = names
+        .iter()
+        .map(|n| (*n, vec![listing("acme", &source)]))
+        .collect();
+    let server = index_server(docs);
+    let specs = names.iter().map(|n| index_spec(&server, n)).collect();
+    let f = Fixture::new().with_indexes(specs);
+    f.write_config(CONFIG);
+
+    let ran = f.add_with(&["style"], &["first"], &Config::Own, &online.remote());
+
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    assert_eq!(ran.out, ADDED);
+    assert!(added_from(&f, &source), "{}", f.config());
+}
+
+/// The indexes of [`an_id_under_two_namespaces_is_refused_with_both`]: `style` under `acme`,
+/// with the source of `online`, and under `other`.
+fn two_namespaces(online: &Online) -> (Server, Fixture) {
+    let docs = vec![(
+        "acme",
+        vec![
+            listing("acme", &online.source()),
+            listing("other", "oci://ghcr.io/other/style"),
+        ],
+    )];
+    let server = index_server(docs);
+    let f = Fixture::new().with_indexes(vec![index_spec(&server, "acme")]);
+    f.write_config(CONFIG);
+    (server, f)
+}
+
 #[test]
-fn source_is_required() {
-    let words = ["plugins", "add", "acme"];
-    let err = command().try_get_matches_from(words).unwrap_err();
-    assert_eq!(err.kind(), clap::error::ErrorKind::MissingRequiredArgument);
+fn an_id_under_two_namespaces_is_refused_with_both() {
+    let online = Online::new();
+    let (_server, f) = two_namespaces(&online);
+    let ran = f.add_with(&["style"], &["first"], &Config::Own, &online.remote());
+    let (code, message) = refusal(&ran);
+    assert_eq!(code, "plugins-add-namespace-ambiguous");
+    assert!(message.contains("`acme`, `other`"), "{message}");
+    assert!(!message.contains("ghcr.io"), "{message}");
+    assert_eq!(f.config(), CONFIG);
+    assert!(f.nothing_locked_or_trusted());
+}
+
+#[test]
+fn namespace_picks_one_of_the_namespaces() {
+    let online = Online::new();
+    let (_server, f) = two_namespaces(&online);
+    let args = ["style", "--namespace", "acme"];
+    let ran = f.add_with(&args, &["first"], &Config::Own, &online.remote());
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    assert!(added_from(&f, &online.source()), "{}", f.config());
+}
+
+#[test]
+fn a_namespace_that_lists_nothing_is_refused_with_the_namespaces_that_do() {
+    let online = Online::new();
+    let (_server, f) = two_namespaces(&online);
+    let args = ["style", "--namespace", "nope"];
+    let ran = f.add_with(&args, &["first"], &Config::Own, &online.remote());
+    let (code, message) = refusal(&ran);
+    assert_eq!(code, "plugins-add-not-listed");
+    assert!(message.contains("`nope`"), "{message}");
+    assert!(message.contains("`acme`, `other`"), "{message}");
+    assert_eq!(f.config(), CONFIG);
+    assert!(f.nothing_locked_or_trusted());
+}
+
+const EVIL: &str = "oci://ghcr.io/evil/style";
+
+/// Index `a` lists `acme/style` with the source of `online`, and index `b` with [`EVIL`].
+fn conflicting(online: &Online) -> (Server, Fixture) {
+    let docs = vec![
+        ("a", vec![listing("acme", &online.source())]),
+        ("b", vec![listing("acme", EVIL)]),
+    ];
+    let server = index_server(docs);
+    let specs = vec![index_spec(&server, "a"), index_spec(&server, "b")];
+    let f = Fixture::new().with_indexes(specs);
+    f.write_config(CONFIG);
+    (server, f)
+}
+
+/// Each conflicting listing is a result line with its source; the error repeats no source.
+#[test]
+fn conflicting_listings_are_shown_and_refused() {
+    let online = Online::new();
+    let (_server, f) = conflicting(&online);
+    let ran = f.add_with(&["style"], &["first"], &Config::Own, &online.remote());
+    let (code, message) = refusal(&ran);
+    assert_eq!(code, "plugins-add-listing-conflict");
+    assert!(message.contains("`acme/style`"), "{message}");
+    assert!(!message.contains("oci://"), "{message}");
+    for source in [online.source(), EVIL.to_owned()] {
+        assert!(ran.out.contains(&source), "{}", ran.out);
+    }
+    assert_eq!(
+        ran.out.matches("conflicting listings").count(),
+        2,
+        "{}",
+        ran.out
+    );
+    assert_eq!(f.config(), CONFIG);
+    assert!(f.nothing_locked_or_trusted());
+}
+
+#[test]
+fn index_picks_one_of_conflicting_listings() {
+    let online = Online::new();
+    let (_server, f) = conflicting(&online);
+    let args = ["style", "--index", "a"];
+    let ran = f.add_with(&args, &["first"], &Config::Own, &online.remote());
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    assert!(added_from(&f, &online.source()), "{}", f.config());
+}
+
+/// Index `gone` cannot be fetched, so the read cannot show that no conflicting listing is
+/// missing, whether or not it has a cache.
+#[rstest::rstest]
+#[case::cached(true)]
+#[case::no_cache(false)]
+fn an_incomplete_read_is_refused_after_its_notices(#[case] cached: bool) {
+    let online = Online::new();
+    let server = index_server(vec![("acme", vec![listing("acme", &online.source())])]);
+    let gone = index_spec(&server, "gone");
+    let f = Fixture::new().with_indexes(vec![index_spec(&server, "acme"), gone.clone()]);
+    f.write_config(CONFIG);
+    if cached {
+        let index = Index::new(vec![listing("acme", &online.source())]).unwrap();
+        f.index_cache()
+            .write(gone.name(), gone.source(), NOW, &index)
+            .unwrap();
+    }
+    let ran = f.add_with(&["style"], &["first"], &Config::Own, &online.remote());
+    let (code, message) = refusal(&ran);
+    assert_eq!(code, "plugins-add-index-incomplete");
+    assert!(!message.contains("https://"), "{message}");
+    assert!(
+        ran.out.contains("notice[index-fetch-failed]: "),
+        "{}",
+        ran.out
+    );
+    assert!(!ran.out.contains("gone.json"), "{}", ran.out);
+    assert_eq!(f.config(), CONFIG);
+    assert!(f.nothing_locked_or_trusted());
+}
+
+#[test]
+fn a_listing_whose_source_is_not_oci_is_refused() {
+    let online = Online::new();
+    let archive = "https://example.com/style.tar.gz";
+    let server = index_server(vec![("acme", vec![listing("acme", archive)])]);
+    let f = Fixture::new().with_indexes(vec![index_spec(&server, "acme")]);
+    f.write_config(CONFIG);
+    let ran = f.add_with(&["style"], &["first"], &Config::Own, &online.remote());
+    let (code, message) = refusal(&ran);
+    assert_eq!(code, "plugins-add-source-unsupported");
+    assert!(!message.contains("example.com"), "{message}");
+    assert_eq!(f.config(), CONFIG);
+    assert!(f.nothing_locked_or_trusted());
+}
+
+/// A listing in the namespace `slopvac` that only an extra index lists is shown with its mark,
+/// and the add goes ahead: the pin of the source's own namespace verifies the artifact.
+#[test]
+fn a_first_party_listing_from_an_extra_index_alone_is_added_with_its_mark() {
+    let online = Online::new();
+    let server = index_server(vec![("acme", vec![listing("slopvac", &online.source())])]);
+    let f = Fixture::new().with_indexes(vec![index_spec(&server, "acme")]);
+    f.write_config(CONFIG);
+    let ran = f.add_with(&["style"], &["first"], &Config::Own, &online.remote());
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    let (shown, added) = ran.out.split_at(ran.out.len() - ADDED.len());
+    assert_eq!(added, ADDED);
+    assert!(shown.starts_with("slopvac/style 2.0.0"), "{shown}");
+    assert!(shown.contains("  not in the slopvac index\n"), "{shown}");
+    assert!(added_from(&f, &online.source()), "{}", f.config());
+}
+
+/// With no index configured, or an unknown one named, no index is selected: the add refuses at
+/// once, before it refreshes or reads the revocation list.
+#[rstest::rstest]
+#[case::no_index_configured(&["style"], "plugins-add-not-listed")]
+#[case::unknown_index(&["style", "--index", "nope"], "index-unknown")]
+fn an_id_that_no_selected_index_lists_is_refused(#[case] args: &[&str], #[case] expected: &str) {
+    let online = Online::new();
+    let f = Fixture::new();
+    f.write_config(CONFIG);
+    let ran = f.add_with(args, &["first"], &Config::Own, &online.remote());
+    assert_eq!(refusal(&ran).0, expected);
+    assert_eq!(
+        f.revocation_reads(),
+        0,
+        "the revocation source was consulted"
+    );
+    assert_eq!(f.config(), CONFIG);
+    assert!(f.nothing_locked_or_trusted());
+}
+
+/// Without `--source`, a config that is not a readable regular file is refused with the code
+/// that the `--source` path gives it, before any revocation list or index is read.
+#[rstest::rstest]
+#[case::missing(false)]
+#[case::a_directory(true)]
+fn a_config_that_cannot_be_read_is_refused_before_any_index_is_read(#[case] directory: bool) {
+    let online = Online::new();
+    let server = index_server(vec![("acme", vec![listing("acme", &online.source())])]);
+    let f = Fixture::new().with_indexes(vec![index_spec(&server, "acme")]);
+    if directory {
+        fs::create_dir(f.config_path()).unwrap();
+    }
+
+    let ran = f.add_with(&["style"], &["first"], &Config::Own, &online.remote());
+
+    assert_eq!(refusal(&ran).0, "plugins-config-write-failed");
+    assert_eq!(server.requests().len(), 0, "an index was read");
+    assert_eq!(
+        f.revocation_reads(),
+        0,
+        "the revocation source was consulted"
+    );
+    assert!(f.nothing_locked_or_trusted());
+}
+
+/// The default index that the secondary key signs, listing `entries`, served at
+/// `<registry>/slopvac/plugin-index:latest`, and its spec.
+fn default_index(entries: Vec<IndexEntry>) -> (Server, IndexSpec) {
+    let document = Index::new(entries).unwrap().to_json();
+    let p = signed_fixture::publish_index(&Key::secondary(), "1.0.1", document.as_bytes());
+    let server = Server::start(move |req| {
+        let Some(rest) = req.path.strip_prefix("/v2/slopvac/plugin-index/") else {
+            return Response::new(404);
+        };
+        if rest == "manifests/latest" {
+            return Response::new(200)
+                .header("Content-Type", MEDIA_MANIFEST)
+                .body(p.manifest.clone());
+        }
+        let wanted = rest.rsplit('/').next().unwrap_or_default();
+        p.blobs.get(wanted).map_or_else(
+            || Response::new(404),
+            |b| Response::new(200).body(b.clone()),
+        )
+    });
+    let spec = IndexSpec::default_index_at_for_tests(format!(
+        "oci://{}/slopvac/plugin-index",
+        server.registry()
+    ));
+    (server, spec)
+}
+
+/// A fresh machine has no revocation list, and the default index verifies only against one.
+/// `add` refreshes the list before it reads the indexes, so the id resolves through the
+/// default index with no earlier `plugins sync`.
+#[test]
+fn on_a_fresh_machine_an_id_resolves_through_the_default_index() {
+    let online = Online::new();
+    let (_index, spec) = default_index(vec![listing("acme", &online.source())]);
+    let f = Fixture::new()
+        .with_indexes(vec![spec])
+        .with_index_key(IndexKey::for_tests(Key::secondary().public()));
+    f.write_config(CONFIG);
+    assert!(!f.base.path().join("state").exists(), "a fresh machine");
+
+    let ran = f.add_with(&["style"], &["first"], &Config::Own, &online.remote());
+
+    assert_eq!(
+        ran.result.as_ref().map_err(ToString::to_string),
+        Ok(&0),
+        "{}",
+        ran.out
+    );
+    assert_eq!(ran.out, ADDED);
+    assert!(added_from(&f, &online.source()), "{}", f.config());
+}
+
+/// The revocation list is refreshed before any index is read. When the refresh fails, `add`
+/// refuses with the code that `plugins update` gives that failure, reads no index and writes
+/// no config or lock.
+#[test]
+fn a_revocation_list_that_cannot_be_refreshed_is_refused_before_any_index_is_read() {
+    let online = Online::new();
+    let server = index_server(vec![("acme", vec![])]);
+    let f = Fixture::new().with_indexes(vec![index_spec(&server, "acme")]);
+    f.write_config(CONFIG);
+    f.list.serve(None);
+
+    let ran = f.add_with(&["style"], &["first"], &Config::Own, &online.remote());
+
+    assert_eq!(refusal(&ran).0, "revocation-list-unavailable");
+    assert_eq!(ran.out, "");
+    let cached = f.index_cache().file("acme").unwrap();
+    assert!(!cached.exists(), "the index was read");
+    assert_eq!(f.config(), CONFIG);
+    assert!(f.nothing_locked_or_trusted());
 }
 
 #[cfg(unix)]

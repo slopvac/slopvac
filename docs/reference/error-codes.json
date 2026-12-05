@@ -1350,11 +1350,35 @@
     },
     {
       "catalog": "slopvac-plugins",
+      "code": "plugins-add-index-incomplete",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "`add` got no source, and a selected index could not be read fresh, so a listing of the id could be missing."
+    },
+    {
+      "catalog": "slopvac-plugins",
       "code": "plugins-add-inherited",
       "kind": "error",
       "retired": false,
       "source": "RunError",
       "summary": "The `plugins` list of the project comes from a file that the project config extends, so an entry in the project config would replace the whole list."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-add-listing-conflict",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "`add` got no source, and the indexes list the id in its namespace with different sources or keys. The listings are result lines; the message repeats no source."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-add-namespace-ambiguous",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "`add` got no source and no namespace, and the indexes list the id in several namespaces."
     },
     {
       "catalog": "slopvac-plugins",
@@ -1371,6 +1395,14 @@
       "retired": false,
       "source": "RunError",
       "summary": "No tag of the repository is a version that the requirement allows."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-add-not-listed",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "`add` got no source, and no selected index lists the id, in the namespace when it got one."
     },
     {
       "catalog": "slopvac-plugins",

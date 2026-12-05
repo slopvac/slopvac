@@ -45,12 +45,18 @@ pub(crate) enum CliText {
     HelpSearch,
     /// Help for `plugins add`.
     #[code("plugins-help-add")]
-    #[text("Add a plugin to the project config, lock its newest allowed version and install it.")]
+    #[text(
+        "Add a plugin to the project config, lock its newest allowed version and install it. Without --source, the source comes from the one listing of the id in the configured indexes."
+    )]
     HelpAdd,
     /// Help for the `--source` option of `add`.
     #[code("plugins-help-arg-source")]
     #[text("The oci:// reference of the plugin's repository.")]
     ArgSource,
+    /// Help for the `--namespace` option of `add`.
+    #[code("plugins-help-arg-add-namespace")]
+    #[text("Take the listing in this namespace, when the indexes list the id in several.")]
+    ArgAddNamespace,
     /// Help for the `--version` option of `add`.
     #[code("plugins-help-arg-version")]
     #[text(
@@ -444,6 +450,20 @@ pub(crate) enum CliText {
     #[code("plugins-add-source-invalid")]
     #[text("the source of plugin `{id}` is not a valid plugin source")]
     AddSourceInvalid { id: String },
+    /// No selected index lists the id that `add` got without a source.
+    #[code("plugins-add-not-listed-id")]
+    #[text("no selected index lists plugin `{id}`")]
+    AddNotListed { id: String },
+    /// The selected indexes list the id, but not in the namespace that `add` got.
+    #[code("plugins-add-not-listed-namespace")]
+    #[text(
+        "no selected index lists plugin `{id}` in the namespace `{namespace}`; they list it in the namespaces {namespaces}"
+    )]
+    AddNotListedInNamespace {
+        id: String,
+        namespace: String,
+        namespaces: String,
+    },
     /// `add` got a version requirement that does not parse.
     #[code("plugins-add-range-invalid")]
     #[text("the version requirement of plugin `{id}` is not a valid range")]
@@ -666,6 +686,47 @@ pub enum RunError {
         "`plugins add` locks `oci://` sources only; for a path, https or git source of `{id}`, write its entry in `slopvac.toml` and its lock entry in `.slopvac/plugins.lock`, then run `slopvac plugins sync`"
     )]
     AddSourceUnsupported {
+        /// The plugin id.
+        id: String,
+    },
+    /// `add` got no source, and no selected index lists the id, in the namespace when it got
+    /// one.
+    #[code("plugins-add-not-listed")]
+    #[message("{detail}")]
+    AddNotListed {
+        /// The sentence of the refusal, which names the id and any namespaces.
+        detail: String,
+    },
+    /// `add` got no source and no namespace, and the indexes list the id in several namespaces.
+    #[code("plugins-add-namespace-ambiguous")]
+    #[message(
+        "the indexes list plugin `{id}` in the namespaces {namespaces}; pick one with `--namespace`"
+    )]
+    AddNamespaceAmbiguous {
+        /// The plugin id.
+        id: String,
+        /// The namespaces, each escaped and quoted.
+        namespaces: String,
+    },
+    /// `add` got no source, and the indexes list the id in its namespace with different sources
+    /// or keys. The listings are result lines; the message repeats no source.
+    #[code("plugins-add-listing-conflict")]
+    #[message(
+        "the indexes list `{namespace}/{id}` with different sources or keys; pick one with `--index` or `--source`"
+    )]
+    AddListingConflict {
+        /// The namespace, escaped.
+        namespace: String,
+        /// The plugin id.
+        id: String,
+    },
+    /// `add` got no source, and a selected index could not be read fresh, so a listing of the
+    /// id could be missing.
+    #[code("plugins-add-index-incomplete")]
+    #[message(
+        "not every selected index could be read, so a listing of `{id}` could be missing; the notices name the indexes"
+    )]
+    AddIndexIncomplete {
         /// The plugin id.
         id: String,
     },

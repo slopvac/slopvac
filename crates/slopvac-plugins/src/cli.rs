@@ -1,7 +1,7 @@
 //! The `slopvac plugins` command group: its clap tree, the context the binary builds and the
 //! subcommands that run on the library.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -16,7 +16,7 @@ use crate::cause::{self, withheld};
 use crate::host::{HostConfig, Plugin};
 use crate::index::{
     DEFAULT_INDEX_NAME, Index, IndexCache, IndexKey, IndexNotice, IndexRead, IndexReader,
-    IndexSpec, MergedHit, SearchHit, merge_search,
+    IndexSpec, MergedHit, SearchHit, listings_for_id, merge_search,
 };
 use crate::lock::{
     ConfiguredPack, ConfiguredSource, LockReadError, LockedPack, Lockfile, PackId, PackKind,
@@ -254,7 +254,8 @@ pub struct Runner<'a> {
     envs: Option<(&'a EnvStore, &'a dyn ManifestReader)>,
     locked: bool,
     indexes: Vec<IndexSpec>,
-    index_cache: Option<IndexCache>,
+    /// The index cache, or why the binary could not resolve its directory.
+    index_cache: Option<Result<IndexCache, String>>,
     project_config: Option<ProjectConfig>,
     /// The highest extension API that `update` takes as implemented, when a test sets one.
     #[cfg(feature = "test-support")]
@@ -265,6 +266,9 @@ pub struct Runner<'a> {
     /// The hooks at the provenance record's guard, when a test sets them.
     #[cfg(feature = "test-support")]
     provenance_hooks: crate::provenance::ProvenanceHooks,
+    /// The plugins key that the default index verifies against, when a test sets one.
+    #[cfg(feature = "test-support")]
+    index_key: Option<IndexKey>,
 }
 
 impl<'a> Runner<'a> {
@@ -300,6 +304,8 @@ impl<'a> Runner<'a> {
             lock_write_fault: false,
             #[cfg(feature = "test-support")]
             provenance_hooks: crate::provenance::ProvenanceHooks::default(),
+            #[cfg(feature = "test-support")]
+            index_key: None,
         }
     }
 
@@ -313,20 +319,42 @@ impl<'a> Runner<'a> {
         self
     }
 
-    /// The indexes that `search` reads, in search order (plugin-index.md, section 5). The
-    /// default is the default index alone, as outside a project or without `[index]`.
+    /// The indexes that `search`, and `add` without a source, read in search order
+    /// (plugin-index.md, section 5). The default is the default index alone, as outside a
+    /// project or without `[index]`.
     #[must_use]
     pub fn with_indexes(mut self, indexes: Vec<IndexSpec>) -> Self {
         self.indexes = indexes;
         self
     }
 
-    /// The cache of the indexes, in the per-user cache directory. Without one, `search` keeps
-    /// no cache and reads none.
+    /// The cache of the indexes, in the per-user cache directory. Without one, `search` and
+    /// `add` keep no cache and read none.
     #[must_use]
     pub fn with_index_cache(mut self, cache: IndexCache) -> Self {
-        self.index_cache = Some(cache);
+        self.index_cache = Some(Ok(cache));
         self
+    }
+
+    /// The binary could not resolve the directory of the index cache, as `detail` says: one
+    /// sentence that names a variable or a role and never a value or a path. A command fails
+    /// with the setup failure only when it reads an index, and never reads one over a scratch
+    /// cache, which would hold no rollback floor.
+    #[must_use]
+    pub fn with_index_cache_unavailable(mut self, detail: impl Into<String>) -> Self {
+        self.index_cache = Some(Err(detail.into()));
+        self
+    }
+
+    /// The index cache, if any.
+    ///
+    /// # Errors
+    /// The setup failure when the binary could not resolve its directory.
+    fn index_cache(&self) -> Result<Option<IndexCache>, RunError> {
+        self.index_cache
+            .clone()
+            .transpose()
+            .map_err(RunError::setup_failed)
     }
 
     /// The version requirement of each configured plugin that sets one, by plugin id.
@@ -434,6 +462,30 @@ impl<'a> Runner<'a> {
     pub fn with_provenance_hooks(mut self, hooks: crate::provenance::ProvenanceHooks) -> Self {
         self.provenance_hooks = hooks;
         self
+    }
+
+    /// Test seam: `add` without `--source` verifies the default index against `key` in place
+    /// of the compiled plugins key. Not part of the supported API.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_index_key_for_tests(mut self, key: IndexKey) -> Self {
+        self.index_key = Some(key);
+        self
+    }
+
+    /// The plugins key that the default index verifies against, or `None` when the compiled
+    /// one does not parse.
+    #[cfg_attr(
+        not(feature = "test-support"),
+        expect(clippy::unused_self, reason = "only the test seam reads the runner")
+    )]
+    fn index_key(&self) -> Option<IndexKey> {
+        #[cfg(feature = "test-support")]
+        if let Some(key) = &self.index_key {
+            return Some(key.clone());
+        }
+        IndexKey::compiled().ok()
     }
 
     fn trust_store(&self) -> TrustStore {
@@ -613,6 +665,14 @@ fn path_arg() -> Arg {
         .help(render(&CliText::ArgPath))
 }
 
+/// `--index`, of `add` and `search`: one configured index by name.
+fn index_arg() -> Arg {
+    Arg::new("index")
+        .long("index")
+        .value_name("NAME")
+        .help(render(&CliText::ArgIndex))
+}
+
 /// The flag that accepts a lock entry below its provenance floor.
 const ALLOW_PROVENANCE_DOWNGRADE: &str = "allow-provenance-downgrade";
 
@@ -638,7 +698,6 @@ pub fn command() -> Command {
                     Arg::new("source")
                         .long("source")
                         .value_name("SOURCE")
-                        .required(true)
                         .help(render(&CliText::ArgSource)),
                 )
                 .arg(
@@ -646,17 +705,20 @@ pub fn command() -> Command {
                         .long("version")
                         .value_name("REQ")
                         .help(render(&CliText::ArgVersion)),
-                ),
+                )
+                .arg(
+                    Arg::new("namespace")
+                        .long("namespace")
+                        .value_name("NAMESPACE")
+                        .conflicts_with("source")
+                        .help(render(&CliText::ArgAddNamespace)),
+                )
+                .arg(index_arg().conflicts_with("source")),
         )
         .subcommand(
             sub("search", &CliText::HelpSearch)
                 .arg(arg("query", &CliText::ArgQuery))
-                .arg(
-                    Arg::new("index")
-                        .long("index")
-                        .value_name("NAME")
-                        .help(render(&CliText::ArgIndex)),
-                ),
+                .arg(index_arg()),
         )
         .subcommand(sub("sync", &CliText::HelpSync).arg(allow_provenance_downgrade()))
         .subcommand(sub("status", &CliText::HelpStatus))
@@ -1213,7 +1275,7 @@ fn run_search(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Resul
         Some(runner.revocations),
         IndexKey::compiled().ok(),
         runner.indexes.clone(),
-        runner.index_cache.clone(),
+        runner.index_cache()?,
         runner.now.clone(),
     );
     search_command(&search, m, out)
@@ -1255,6 +1317,24 @@ pub fn search_indexes(
     out: &mut dyn Write,
 ) -> Result<u8, RunError> {
     let selected = select_indexes(&search.indexes, index)?;
+    let reads = read_indexes(search, &selected, "plugins search")?;
+    for hit in merge_search(&indexes_of(&reads), query, usize::MAX) {
+        write(out, render_merged(&hit, &reads).as_bytes())?;
+    }
+    let incomplete = print_notices(out, &reads)?;
+    Ok(u8::from(incomplete) * 2)
+}
+
+/// Read `selected`, the indexes of `search` that a command selected, each over its cache, or
+/// over an empty scratch cache without a cache directory.
+///
+/// # Errors
+/// `offline-network-needed`, naming `command`, when offline and no selected index has a cache.
+fn read_indexes(
+    search: &IndexSearch<'_>,
+    selected: &[IndexSpec],
+    command: &str,
+) -> Result<Vec<IndexRead>, RunError> {
     // Only the release-root-backed source makes a verified list. A cache miss, a damaged
     // cache or a source with other roots gives none, and then no default index verifies
     // (plugin-index.md, 5.1).
@@ -1266,7 +1346,7 @@ pub fn search_indexes(
             revocations.as_ref(),
             &search.now,
         )
-        .read_all(&selected, &search.network)
+        .read_all(selected, &search.network)
     } else {
         // No cache directory: a cache in a fresh scratch directory holds nothing.
         let scratch = tempfile::tempdir().map_err(|e| RunError::Output {
@@ -1280,7 +1360,7 @@ pub fn search_indexes(
             revocations.as_ref(),
             &search.now,
         )
-        .read_all(&selected, &search.network)
+        .read_all(selected, &search.network)
     };
     // The aggregate refusal only when at least one index is selected and every one lacks a
     // cache; a refused cache prints its own notice. With no index configured, every selected
@@ -1294,19 +1374,26 @@ pub fn search_indexes(
     {
         return Err(RunError::Offline {
             source: UpdateMessage::OfflineNetworkNeeded {
-                command: "plugins search".to_owned(),
+                command: command.to_owned(),
             },
         });
     }
-    let listed: Vec<(&str, &Index)> = reads
+    Ok(reads)
+}
+
+/// The name and document of each read that has one, in search order.
+fn indexes_of(reads: &[IndexRead]) -> Vec<(&str, &Index)> {
+    reads
         .iter()
         .filter_map(|r| Some((r.name(), r.index()?)))
-        .collect();
-    for hit in merge_search(&listed, query, usize::MAX) {
-        write(out, render_merged(&hit, &reads).as_bytes())?;
-    }
+        .collect()
+}
+
+/// Print one notice for each read that could not be read fresh, then each read's warning.
+/// Returns whether any read has a notice.
+fn print_notices(out: &mut dyn Write, reads: &[IndexRead]) -> Result<bool, RunError> {
     let mut incomplete = false;
-    for read in &reads {
+    for read in reads {
         if let Some(notice) = read.notice() {
             incomplete = true;
             say(
@@ -1321,7 +1408,7 @@ pub fn search_indexes(
     let warnings: Vec<RevocationNotice> =
         reads.iter().filter_map(|r| r.warning().cloned()).collect();
     notices(out, &warnings)?;
-    Ok(u8::from(incomplete) * 2)
+    Ok(incomplete)
 }
 
 /// The text of the notice of index `name`. It names the index and never its source.
@@ -1429,17 +1516,70 @@ struct AddRequest<'r> {
     source: String,
     version: Option<String>,
     range: Option<VersionReq>,
-    config: &'r ProjectConfig,
+    file: ConfigFile<'r>,
+}
+
+/// The project config that `plugins add` edits, opened and read once it is known to be a
+/// regular file.
+struct ConfigFile<'r> {
+    /// The file as output shows it.
+    shown: String,
+    /// The directory that holds it.
+    handle: cap_std::fs::Dir,
+    /// Its name in that directory.
+    name: &'r Path,
+    /// Its text.
+    before: String,
+}
+
+/// The error of a config that `plugins add` cannot read or write, shown as `file`.
+fn config_write_failed(file: &str, kind: std::io::ErrorKind) -> RunError {
+    RunError::ConfigWrite {
+        file: file.to_owned(),
+        detail: kind.to_string(),
+    }
+}
+
+/// Open and read `config`. A link or other non-regular config is refused before anything goes
+/// over the network. The write refuses it too.
+fn open_config<'r>(config: &'r ProjectConfig, root: &Path) -> Result<ConfigFile<'r>, RunError> {
+    let shown = line(&config.display);
+    let failed = |kind| config_write_failed(&shown, kind);
+    let name = config
+        .path
+        .file_name()
+        .map(Path::new)
+        .ok_or_else(|| failed(std::io::ErrorKind::InvalidInput))?;
+    let dir = config.path.parent().unwrap_or(root);
+    let handle = cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority())
+        .map_err(|e| failed(e.kind()))?;
+    match handle.symlink_metadata(name) {
+        Ok(meta) if meta.is_file() => {}
+        Ok(_) => return Err(failed(std::io::ErrorKind::InvalidInput)),
+        Err(e) => return Err(failed(e.kind())),
+    }
+    let before = handle.read_to_string(name).map_err(|e| failed(e.kind()))?;
+    Ok(ConfigFile {
+        shown,
+        handle,
+        name,
+        before,
+    })
 }
 
 /// The arguments of `plugins add`, checked as the config checks them (config.md, section 1.3.1),
-/// against the project config that the entry goes in.
-fn add_request<'r>(runner: &'r Runner<'_>, m: &ArgMatches) -> Result<AddRequest<'r>, RunError> {
+/// against the project config that the entry goes in, which must be a readable regular file.
+/// Without `--source`, the source comes from the indexes, after every local check
+/// ([`resolve_source`]).
+fn add_request<'r>(
+    runner: &'r Runner<'_>,
+    m: &ArgMatches,
+    out: &mut dyn Write,
+) -> Result<AddRequest<'r>, RunError> {
     let arg = |name: &str| m.get_one::<String>(name).cloned();
     let invalid = |text: &CliText| RunError::Failed {
         source: Reported::new(CONFIG_INVALID_VALUE, render(text)),
     };
-    let source = arg("source").unwrap_or_default();
     let version = arg("version");
     let id: PackId = arg("id")
         .unwrap_or_default()
@@ -1462,9 +1602,6 @@ fn add_request<'r>(runner: &'r Runner<'_>, m: &ArgMatches) -> Result<AddRequest<
     if runner.configured.iter().any(|p| p.id == id) {
         return Err(invalid(&CliText::AddIdRepeated { id: shown }));
     }
-    let root = &runner.dirs.project_root;
-    let parsed = ConfiguredSource::parse(&source, root, config.path.parent().unwrap_or(root))
-        .map_err(|_| invalid(&CliText::AddSourceInvalid { id: shown.clone() }))?;
     let range = match &version {
         Some(text) => Some(
             crate::lock::parse_version_req(text)
@@ -1472,6 +1609,14 @@ fn add_request<'r>(runner: &'r Runner<'_>, m: &ArgMatches) -> Result<AddRequest<
         ),
         None => None,
     };
+    let root = &runner.dirs.project_root;
+    let file = open_config(config, root)?;
+    let source = match arg("source") {
+        Some(source) => source,
+        None => resolve_source(runner, m, &id, &shown, out)?,
+    };
+    let parsed = ConfiguredSource::parse(&source, root, config.path.parent().unwrap_or(root))
+        .map_err(|_| invalid(&CliText::AddSourceInvalid { id: shown.clone() }))?;
     if !matches!(&parsed, ConfiguredSource::Named(s) if matches!(s.kind(), SourceKind::Oci(_))) {
         return Err(RunError::AddSourceUnsupported { id: shown });
     }
@@ -1481,8 +1626,129 @@ fn add_request<'r>(runner: &'r Runner<'_>, m: &ArgMatches) -> Result<AddRequest<
         source,
         version,
         range,
-        config,
+        file,
     })
+}
+
+/// The source of plugin `id` (shown as `shown`) from the one listing of it in the indexes that
+/// `--index` selects, in the namespace of `--namespace` when given (plugins.md, section 8). It
+/// prints the notices of the read, the conflicting listings, and the one listing when it is a
+/// first-party listing that the default index does not list. Offline, or with no index
+/// selected, it reads no index.
+///
+/// # Errors
+/// `offline-network-needed` offline, `index-unknown`, the setup failure when the directory of
+/// the index cache is unknown, the revocation codes of `plugins update`
+/// when the revocation list cannot be refreshed, `plugins-add-index-incomplete` when a
+/// selected index has a notice, `plugins-add-not-listed`, `plugins-add-namespace-ambiguous`,
+/// `plugins-add-listing-conflict`, and output failures.
+fn resolve_source(
+    runner: &Runner<'_>,
+    m: &ArgMatches,
+    id: &PackId,
+    shown: &str,
+    out: &mut dyn Write,
+) -> Result<String, RunError> {
+    const COMMAND: &str = "plugins add";
+    if matches!(runner.network, Network::Offline) {
+        return Err(RunError::Offline {
+            source: UpdateMessage::OfflineNetworkNeeded {
+                command: COMMAND.to_owned(),
+            },
+        });
+    }
+    let index = m.get_one::<String>("index").map(String::as_str);
+    let selected = select_indexes(&runner.indexes, index)?;
+    let not_listed = || {
+        render(&CliText::AddNotListed {
+            id: shown.to_owned(),
+        })
+    };
+    // With no index selected, nothing can list the id: refuse before any refresh or read.
+    if selected.is_empty() {
+        return Err(RunError::AddNotListed {
+            detail: not_listed(),
+        });
+    }
+    let cache = runner.index_cache()?;
+    // The default index verifies only against a verified revocation list, so the list is
+    // refreshed first, as `plugins update` refreshes it, and a fresh machine needs no earlier
+    // `plugins sync` (plugins.md, section 8).
+    refresh_revocations(runner.network, runner.revocations)?;
+    let search = IndexSearch::new(
+        runner.network,
+        Some(runner.revocations),
+        runner.index_key(),
+        runner.indexes.clone(),
+        cache,
+        runner.now.clone(),
+    );
+    let reads = read_indexes(&search, &selected, COMMAND)?;
+    if print_notices(out, &reads)? {
+        return Err(RunError::AddIndexIncomplete {
+            id: shown.to_owned(),
+        });
+    }
+    let indexes = indexes_of(&reads);
+    let listed = listings_for_id(&indexes, id.as_str());
+    let quoted = |names: BTreeSet<&str>| {
+        let names: Vec<String> = names
+            .into_iter()
+            .map(|n| format!("`{}`", line(n)))
+            .collect();
+        names.join(", ")
+    };
+    let all: BTreeSet<&str> = listed.iter().map(|h| h.entry.namespace.as_str()).collect();
+    let namespace = m.get_one::<String>("namespace");
+    let hits: Vec<&MergedHit<'_>> = listed
+        .iter()
+        .filter(|h| namespace.is_none_or(|ns| h.entry.namespace == *ns))
+        .collect();
+    let Some(hit) = hits.first() else {
+        let detail = match namespace {
+            Some(ns) if !all.is_empty() => render(&CliText::AddNotListedInNamespace {
+                id: shown.to_owned(),
+                namespace: line(ns),
+                namespaces: quoted(all),
+            }),
+            _ => not_listed(),
+        };
+        return Err(RunError::AddNotListed { detail });
+    };
+    if all.len() > 1 && namespace.is_none() {
+        return Err(RunError::AddNamespaceAmbiguous {
+            id: shown.to_owned(),
+            namespaces: quoted(all),
+        });
+    }
+    if hits.len() > 1 {
+        for hit in &hits {
+            write(out, render_merged(hit, &reads).as_bytes())?;
+        }
+        return Err(RunError::AddListingConflict {
+            namespace: line(&hit.entry.namespace),
+            id: shown.to_owned(),
+        });
+    }
+    if hit.not_in_default {
+        write(out, render_merged(hit, &reads).as_bytes())?;
+    }
+    Ok(hit.entry.source.clone())
+}
+
+/// Online, fetch, verify and cache the revocation list, as `plugins update` and `plugins sync`
+/// do before they check anything against it, so that [`Revocations::verified_cached`] then
+/// gives the fresh list. Offline it does nothing.
+///
+/// # Errors
+/// A refresh failure, under the code that `plugins update` reports for it.
+fn refresh_revocations(network: Network<'_>, revocations: &Revocations) -> Result<(), RunError> {
+    if let Network::Online(client) = network {
+        revocations
+            .refresh(client)
+            .map_err(|e| revocation_failed(&e))?;
+    }
+    Ok(())
 }
 
 /// `plugins add`: append one `[[plugins]]` entry to the project config, lock the newest version
@@ -1496,30 +1762,16 @@ fn run_add(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Result<u
         source,
         version,
         range,
-        config,
-    } = add_request(runner, m)?;
+        file:
+            ConfigFile {
+                shown: file,
+                handle,
+                name,
+                before,
+            },
+    } = add_request(runner, m, out)?;
     let root = &runner.dirs.project_root;
-    let file = line(&config.display);
-    let failed = |kind: std::io::ErrorKind| RunError::ConfigWrite {
-        file: file.clone(),
-        detail: kind.to_string(),
-    };
-    let name = config
-        .path
-        .file_name()
-        .map(Path::new)
-        .ok_or_else(|| failed(std::io::ErrorKind::InvalidInput))?;
-    let dir = config.path.parent().unwrap_or(root);
-    let handle = cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority())
-        .map_err(|e| failed(e.kind()))?;
-    // A link or other non-regular config is refused before anything goes over the network. The
-    // write refuses it too.
-    match handle.symlink_metadata(name) {
-        Ok(meta) if meta.is_file() => {}
-        Ok(_) => return Err(failed(std::io::ErrorKind::InvalidInput)),
-        Err(e) => return Err(failed(e.kind())),
-    }
-    let before = handle.read_to_string(name).map_err(|e| failed(e.kind()))?;
+    let failed = |kind| config_write_failed(&file, kind);
     let append = |req: Option<&str>| {
         let entry = crate::add::NewEntry {
             id: id.as_str(),

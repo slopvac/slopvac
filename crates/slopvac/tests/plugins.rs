@@ -1154,6 +1154,49 @@ mod conformance {
             .assert()
     }
 
+    /// Offline, `plugins add` without `--source` refuses before it reads any index: a cached
+    /// listing does not resolve the id, and an unknown `--index` is not looked up.
+    #[rstest::rstest]
+    #[case::cached_listing(&["acme-style"])]
+    #[case::unknown_index(&["acme-style", "--index", "nope"])]
+    fn an_offline_add_without_a_source_reads_no_index_and_writes_nothing(#[case] args: &[&str]) {
+        let sandbox = Sandbox::new();
+        let config = sandbox.project().join("slopvac.toml");
+        fs::write(&config, TWO_EXTRAS).unwrap();
+        cache_index(&sandbox, "one", "https://one.example/index.json");
+        sandbox
+            .slopvac()
+            .env("SLOPVAC_OFFLINE", "1")
+            .args(["plugins", "add"])
+            .args(args)
+            .assert()
+            .code(2)
+            .stdout("")
+            .stderr(
+                predicate::str::starts_with("error[offline-network-needed]: ")
+                    .and(predicate::str::contains("plugins add")),
+            );
+        assert_eq!(fs::read_to_string(&config).unwrap(), TWO_EXTRAS);
+        assert!(!sandbox.project().join(".slopvac/plugins.lock").exists());
+    }
+
+    #[rstest::rstest]
+    #[case::namespace("--namespace")]
+    #[case::index("--index")]
+    fn namespace_and_index_cannot_be_used_with_source(#[case] flag: &str) {
+        let sandbox = Sandbox::new();
+        let source = "oci://ghcr.io/acme/acme";
+        sandbox
+            .slopvac()
+            .args(["plugins", "add", "acme", "--source", source, flag, "x"])
+            .assert()
+            .code(2)
+            .stderr(
+                predicate::str::starts_with("error[usage]: ")
+                    .and(predicate::str::contains("cannot be used with")),
+            );
+    }
+
     #[test]
     fn i13_a_search_reads_the_extra_indexes_in_config_order_and_not_the_default() {
         let sandbox = Sandbox::new();
