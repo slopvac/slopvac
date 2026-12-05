@@ -1,6 +1,8 @@
 {
   "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
-  "separate-pull-requests": false,
+  "separate-pull-requests": true,
+  "commit-search-depth": 1500,
+  "bootstrap-sha": "166ed2af955db6c202e6f00d743d32b3a7ce6153",
   "include-component-in-tag": false,
   "draft": true,
   "force-tag-creation": true,
@@ -204,7 +206,8 @@
         }
       ],
       "exclude-paths": [
-        "packages/slopvac-plugin"
+        "packages/slopvac-plugin",
+        "plugins/terms"
       ]
     },
     "packages/slopvac-plugin": {
@@ -216,6 +219,23 @@
       "draft": true,
       "force-tag-creation": true,
       "pull-request-title-pattern": "chore: release ${component} ${version}"
+    },
+    "plugins/terms": {
+      "release-type": "simple",
+      "component": "plugin-terms",
+      "include-component-in-tag": true,
+      "changelog-path": "CHANGELOG.md",
+      "draft": true,
+      "force-tag-creation": true,
+      "pull-request-title-pattern": "chore: release ${component} ${version}",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "slopvac-plugin.toml",
+          "jsonpath": "$.version"
+        }
+      ],
+      "initial-version": "0.1.0"
     }
   }
 }
