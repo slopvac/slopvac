@@ -37,6 +37,7 @@ use slopvac_plugins::sync::{Network, PythonBuild};
 use slopvac_plugins::trust::{DeclSummary, TrustGate, TrustRecord, TrustStore, VerifiedPlugin};
 use slopvac_plugins::{
     Dirs, LoadError, PluginLoader, PluginSpec, RunError, Runner, SpawnGate, command, run,
+    run_with_notices,
 };
 
 const NOW: &str = "2026-11-22T00:00:00Z";
@@ -54,6 +55,52 @@ struct Fixture {
 struct Ran {
     result: Result<u8, RunError>,
     out: String,
+}
+
+/// What `run_with_notices` printed and returned.
+struct Noticed {
+    result: Result<u8, RunError>,
+    out: String,
+    notices: String,
+}
+
+/// A credential source whose helper is refused as untrusted.
+struct RefusedHelper;
+
+impl slopvac_plugins::oci::CredentialSource for RefusedHelper {
+    fn credential(
+        &self,
+        _: &str,
+    ) -> Result<Option<slopvac_plugins::oci::Credential>, slopvac_plugins::oci::OciError> {
+        Err(slopvac_plugins::oci::OciError::HelperUntrusted {
+            program: "docker-credential-x".into(),
+            dir: "<external>/bin".into(),
+        })
+    }
+}
+
+impl Fixture {
+    /// Run `slopvac plugins <args>` online with a client that is refused its credential
+    /// helper, and return what `run_with_notices` wrote to `out` and to the notice stream.
+    fn run_refused(&self, args: &[&str], setup: impl FnOnce(Setup<'_>) -> Setup<'_>) -> Noticed {
+        let setup = setup(Setup::default());
+        let policy = setup.policy.unwrap_or_default();
+        let revocations = self.revocations();
+        let c = Client::with_loopback_http_for_tests(Box::new(RefusedHelper));
+        let dirs = Dirs::new(self.project(), self.cache(), self.state());
+        let runner = Runner::new(dirs, Network::Online(&c), &policy, &revocations, NOW)
+            .with_configured_packs(setup.packs)
+            .with_core_version("3.0.0");
+        let words = std::iter::once("plugins").chain(args.iter().copied());
+        let matches = command().try_get_matches_from(words).unwrap();
+        let (mut out, mut notices) = (Vec::new(), Vec::new());
+        let result = run_with_notices(&matches, &runner, &mut out, &mut notices);
+        Noticed {
+            result,
+            out: String::from_utf8(out).unwrap(),
+            notices: String::from_utf8(notices).unwrap(),
+        }
+    }
 }
 
 impl Fixture {
@@ -1133,6 +1180,57 @@ fn outdated_lists_a_newer_version_from_the_registry() {
         "{}",
         ran.out
     );
+}
+
+/// A registry that needs a token for `acme/style` and gives an anonymous one to any request.
+fn authed_tag_registry(tags: &'static [&str]) -> Server {
+    Server::start(oci_server::with_auth("reg", None, move |_| {
+        Response::new(200).json(&serde_json::json!({ "tags": tags }))
+    }))
+}
+
+#[test]
+fn a_refused_helper_with_anonymous_access_prints_one_coded_notice_and_exits_zero() {
+    let f = Fixture::new();
+    let server = authed_tag_registry(&["1.2.0", "1.3.0"]);
+    f.write_lock(&[oci_entry(
+        "style",
+        "data",
+        "1.2.0",
+        &server.registry(),
+        OTHER_HASH,
+    )]);
+    let ran = f.run_refused(&["outdated"], |s| s.range("style", "^1.2"));
+    assert_eq!(ran.result.unwrap(), 0);
+    assert!(ran.out.contains("1.3.0"), "{}", ran.out);
+    assert!(!ran.out.contains("notice["), "{}", ran.out);
+    let lines: Vec<&str> = ran.notices.lines().collect();
+    assert_eq!(lines.len(), 1, "{}", ran.notices);
+    let line = lines[0];
+    assert!(
+        line.starts_with("notice[credential-helper-anonymous]: "),
+        "{line}"
+    );
+    assert!(line.contains(&server.registry()), "{line}");
+    assert!(line.contains("docker-credential-x"), "{line}");
+    assert!(line.contains("<external>/bin"), "{line}");
+    assert!(line.contains("Tighten the permissions"), "{line}");
+}
+
+#[test]
+fn a_refused_helper_that_the_registry_does_not_need_prints_no_notice() {
+    let f = Fixture::new();
+    let server = tag_registry(&["1.2.0", "1.3.0"]);
+    f.write_lock(&[oci_entry(
+        "style",
+        "data",
+        "1.2.0",
+        &server.registry(),
+        OTHER_HASH,
+    )]);
+    let ran = f.run_refused(&["outdated"], |s| s.range("style", "^1.2"));
+    assert_eq!(ran.result.unwrap(), 0);
+    assert_eq!(ran.notices, "");
 }
 
 #[test]

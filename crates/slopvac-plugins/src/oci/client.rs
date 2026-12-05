@@ -142,12 +142,54 @@ fn manifest_media_type(header_type: Option<&str>, body: &[u8]) -> Result<String,
     }
 }
 
+/// A registry that served a request without a login because its credential helper was
+/// refused as untrusted. The request succeeded, so the refusal never became an error; the
+/// caller shows this so that the user learns why no login was used.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HelperFallback {
+    registry: String,
+    program: String,
+    dir: String,
+}
+
+impl HelperFallback {
+    /// The registry that was reached without a login.
+    #[must_use]
+    pub fn registry(&self) -> &str {
+        &self.registry
+    }
+
+    /// The stable notice code.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        use slopvac_messages::Catalog as _;
+        crate::messages::transport::TransportMessage::AnonymousFallback {
+            registry: String::new(),
+            program: String::new(),
+            dir: String::new(),
+        }
+        .code()
+    }
+}
+
+impl std::fmt::Display for HelperFallback {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&crate::messages::transport::helper_anonymous(
+            &self.registry,
+            &self.program,
+            &self.dir,
+        ))
+    }
+}
+
 /// OCI registry client. One per run; it caches bearer tokens by registry
 /// origin and scope, so a token never goes to another registry.
 pub struct Client {
     transport: Transport,
     creds: Box<dyn CredentialSource>,
     tokens: Mutex<HashMap<String, CachedToken>>,
+    /// Helper refusals that ended in anonymous success, by registry.
+    fallbacks: Mutex<std::collections::BTreeMap<String, HelperFallback>>,
     allow_loopback_http: bool,
 }
 
@@ -238,6 +280,7 @@ impl Client {
             transport: Transport::with_test_net(allow_loopback_http, timeouts, net),
             creds,
             tokens: Mutex::new(HashMap::new()),
+            fallbacks: Mutex::new(std::collections::BTreeMap::new()),
             allow_loopback_http,
         }
     }
@@ -272,6 +315,36 @@ impl Client {
         TOKEN_SERVICES.iter().any(|(reg, tok)| {
             origin_of(reg) == registry_origin && origin_of(tok).as_ref() == Some(&realm_origin)
         })
+    }
+
+    /// The registries that served a request anonymously after their credential helper was
+    /// refused as untrusted, one per registry, in registry order. A registry that denied the
+    /// request is not here: that request failed with the refusal itself.
+    #[must_use]
+    pub fn helper_fallbacks(&self) -> Vec<HelperFallback> {
+        self.fallbacks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .values()
+            .cloned()
+            .collect()
+    }
+
+    /// Record that `registry` served a request anonymously after the helper refusal
+    /// `refused`. Only an untrusted-directory refusal is recorded, once per registry.
+    fn note_fallback(&self, registry: &str, refused: Option<&OciError>) {
+        let Some(OciError::HelperUntrusted { program, dir }) = refused else {
+            return;
+        };
+        self.fallbacks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(registry.to_owned())
+            .or_insert_with(|| HelperFallback {
+                registry: registry.to_owned(),
+                program: program.clone(),
+                dir: dir.clone(),
+            });
     }
 
     fn cached(&self, scope: &str) -> Option<(String, Option<OciError>)> {
@@ -447,6 +520,7 @@ impl Client {
             return Err(e);
         }
         if status != 401 {
+            self.note_fallback(&r.registry, refused.as_ref());
             return Ok(resp);
         }
         let challenge = resp
@@ -473,7 +547,10 @@ impl Client {
         let resp = self.transport.send(&make(Some(auth)))?;
         match refused {
             Some(e) if matches!(resp.status().as_u16(), 401 | 403) => Err(e),
-            _ => Ok(resp),
+            other => {
+                self.note_fallback(&r.registry, other.as_ref());
+                Ok(resp)
+            }
         }
     }
 

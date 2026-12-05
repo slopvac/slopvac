@@ -20,6 +20,21 @@ pub(crate) enum TransportMessage {
         #[display_path]
         dir: String,
     },
+    /// A registry served a request anonymously after its credential helper was refused.
+    #[code("credential-helper-anonymous")]
+    #[notice(
+        "registry {registry} was reached without a login: credential helper `{program}` was not found in a trusted directory; it exists only in {dir}. \
+         Tighten the permissions of that directory so that only you or root can write it, \
+         or sign in with a static `auths` login in the Docker config, with \
+         SLOPVAC_OCI_TOKEN_<key> for this registry, with SLOPVAC_OCI_USER and SLOPVAC_OCI_TOKEN, \
+         or with GITHUB_TOKEN for ghcr.io"
+    )]
+    AnonymousFallback {
+        registry: String,
+        program: String,
+        #[display_path]
+        dir: String,
+    },
     /// A helper cannot be checked without the project directory.
     #[code("credential-helper-project-unknown")]
     #[message("credential helper `{program}` was not run: the project directory is unknown")]
@@ -995,6 +1010,15 @@ pub(crate) fn helper_untrusted(program: &str, dir: &str) -> String {
     .to_string()
 }
 
+pub(crate) fn helper_anonymous(registry: &str, program: &str, dir: &str) -> String {
+    TransportMessage::AnonymousFallback {
+        registry: esc(registry),
+        program: esc(program),
+        dir: esc(dir),
+    }
+    .to_string()
+}
+
 pub(crate) fn helper_project_unknown(program: &str) -> String {
     TransportMessage::HelperProjectUnknown {
         program: esc(program),
@@ -1151,6 +1175,14 @@ mod tests {
                     dir: s("<external>/bin"),
                 },
                 "credential helper `docker-credential-test` was not found in a trusted directory; it exists only in <external>/bin. Tighten the permissions of that directory so that only you or root can write it, or sign in with a static `auths` login in the Docker config, with SLOPVAC_OCI_TOKEN_<key> for this registry, with SLOPVAC_OCI_USER and SLOPVAC_OCI_TOKEN, or with GITHUB_TOKEN for ghcr.io",
+            ),
+            (
+                TransportMessage::AnonymousFallback {
+                    registry: s("registry.example"),
+                    program: s("docker-credential-test"),
+                    dir: s("<external>/bin"),
+                },
+                "registry registry.example was reached without a login: credential helper `docker-credential-test` was not found in a trusted directory; it exists only in <external>/bin. Tighten the permissions of that directory so that only you or root can write it, or sign in with a static `auths` login in the Docker config, with SLOPVAC_OCI_TOKEN_<key> for this registry, with SLOPVAC_OCI_USER and SLOPVAC_OCI_TOKEN, or with GITHUB_TOKEN for ghcr.io",
             ),
             (
                 TransportMessage::HelperProjectUnknown {

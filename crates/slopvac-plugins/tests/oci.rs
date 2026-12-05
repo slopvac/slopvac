@@ -2589,3 +2589,57 @@ fn a_failed_upload_names_only_the_origin_of_its_location() {
     );
     assert_no_registry_text(&err);
 }
+
+#[test]
+fn a_refused_helper_followed_by_anonymous_success_is_recorded_once_per_registry() {
+    // The second fetch uses the cached anonymous token; it adds no second record.
+    let server = token_then(&[200]);
+    let client = refused_untrusted_client();
+    let r = reference(&server, "a/b:1");
+    assert_eq!(client.helper_fallbacks().len(), 0);
+    client.fetch_manifest(&r).unwrap();
+    client.fetch_manifest(&r).unwrap();
+    let fallbacks = client.helper_fallbacks();
+    assert_eq!(fallbacks.len(), 1, "{fallbacks:?}");
+    assert_eq!(fallbacks[0].registry(), r.registry);
+    assert_eq!(fallbacks[0].code(), "credential-helper-anonymous");
+    let text = fallbacks[0].to_string();
+    assert!(text.contains("docker-credential-x"), "{text}");
+    assert!(text.contains("<external>/bin"), "{text}");
+}
+
+#[test]
+fn a_refused_helper_is_not_recorded_when_the_registry_needs_no_token() {
+    // No 401 means no login lookup, so there is no refusal to report.
+    let body = manifest_json(&Descriptor::for_bytes("x", b"{}"), &[]);
+    let server = Server::start(move |_| manifest_response(&body));
+    let client = refused_untrusted_client();
+    client.fetch_manifest(&reference(&server, "a/b:1")).unwrap();
+    assert_eq!(client.helper_fallbacks().len(), 0);
+}
+
+#[rstest::rstest]
+#[case::anonymous_token_then_401(&[401])]
+#[case::anonymous_token_then_403(&[403])]
+fn a_refused_helper_is_not_recorded_when_the_registry_denies_access(
+    #[case] statuses: &'static [u16],
+) {
+    let server = token_then(statuses);
+    let client = refused_untrusted_client();
+    let err = client
+        .fetch_manifest(&reference(&server, "a/b:1"))
+        .unwrap_err();
+    assert_eq!(err, untrusted());
+    assert_eq!(client.helper_fallbacks().len(), 0);
+}
+
+#[test]
+fn a_refused_helper_is_not_recorded_when_a_basic_challenge_needs_a_login() {
+    let server =
+        Server::start(|_| Response::new(401).header("WWW-Authenticate", "Basic realm=\"reg\""));
+    let client = refused_untrusted_client();
+    client
+        .fetch_manifest(&reference(&server, "a/b:1"))
+        .unwrap_err();
+    assert_eq!(client.helper_fallbacks().len(), 0);
+}
