@@ -453,7 +453,7 @@ fn a_project_config_that_the_preflight_refuses_stops_publish() {
 
 /// A statement key that no key matches gets the pin command only when the pair of `--to` has no
 /// key at all. A pair with a pinned key, and the first-party namespace `slopvac`, whose key is
-/// compiled in, already have one: the refusal names no pin command, which could not help.
+/// compiled in, each hold a key: the refusal names no pin command, which could not help.
 #[rstest::rstest]
 #[case::pinned_pair_with_another_key(TO, true)]
 #[case::first_party_pair("oci://ghcr.io/slopvac/slopvac-acme", false)]
