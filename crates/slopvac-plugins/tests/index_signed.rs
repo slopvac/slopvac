@@ -877,7 +877,8 @@ fn edit_cached_document(cache: &IndexCache, document: String) {
 }
 
 /// A cached document that fails the checks of section 4 makes the record no cache: offline
-/// the index has none, and online it is fetched again (plugin-index.md, section 9).
+/// the index shows no cache, and online the search fetches it again (plugin-index.md,
+/// section 9).
 #[test]
 fn a_cached_document_that_fails_the_reader_counts_as_no_cache() {
     let plugins = Key::new();
@@ -1302,7 +1303,7 @@ fn online_a_default_index_that_the_cache_cannot_record_prints_index_fetch_failed
 // ---- search without a plugin execution policy (section 5.1) ----
 
 /// Under a revocation list in force, a compiled plugins key that does not parse refuses the
-/// default index and still shows the extra index; the valid key shows the default index too.
+/// default index and still shows the extra index. The valid key shows the default index too.
 #[rstest]
 #[case::bad_key(false)]
 #[case::valid_key(true)]
