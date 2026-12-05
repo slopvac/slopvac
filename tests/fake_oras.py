@@ -82,7 +82,11 @@ def _push(store: Store, args: list[str]) -> int:
         "schemaVersion": 2,
         "mediaType": "application/vnd.oci.image.manifest.v1+json",
         "artifactType": artifact_type,
-        "config": {"mediaType": "application/vnd.oci.empty.v1+json", "digest": _digest(EMPTY), "size": 2},
+        "config": {
+            "mediaType": "application/vnd.oci.empty.v1+json",
+            "digest": _digest(EMPTY),
+            "size": 2,
+        },
         "layers": layers,
         "annotations": annotations,
     }
