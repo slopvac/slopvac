@@ -178,6 +178,10 @@ When `index-push` stops because another run published the index first, or becaus
 
 The `plugin-index` group holds one running and one pending `index-push`. When a third run reaches the group, GitHub cancels the pending job with the message "Canceling since a higher priority waiting request for 'plugin-index' exists". The run of that job has published its plugin, and the Actions list shows that run and its `index-push` as canceled. To add the plugin to the index, open that run once the group is free, choose "Re-run all jobs" and approve `plugins-signing` again. The push job exits 0 for a version that it already published. Do not re-run `index-push` alone, because its compare and swap refuses the old snapshot once another run has published the index.
 
+`index-build` lists every tag of `ghcr.io/slopvac/plugin-index` to pick the index version. The listing stops at 10,000 tags or after 120 seconds. When the registry holds more tags, or the listing does not finish in time, the job publishes nothing. An incomplete listing could miss a version tag.
+
+Prune old index versions before the package nears 10,000 tags. On GHCR, deleting a package version deletes every tag on it. Delete only versions whose `1.0.<n>` tag is below the one that `latest` names, because readers fetch only `latest`. Never delete `latest` or the version that carries it. Keep any `1.0.<n>` tag above it too: a stopped run pushed it, and a later index version must pass it.
+
 ### Engineering standards follow-up
 
 The approved departure for job-scoped `packages: write` in [engineering standards](../engineering.md#approved-departures) names the push job of `revocations.yml` only. A maintainer extends its scope to the `push` and `index-push` jobs of `plugin-release.yml`, which `tests/test_workflow_write_permissions.py` already allows. The `plugins-signing` row also still says that the workflow is not on `main`.
