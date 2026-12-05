@@ -615,7 +615,10 @@ mod tests {
     fn the_catalogue_takes_its_core_rules_from_the_loader(#[case] purpose: Purpose) {
         let loader = Packs::core().expect("the core loads");
         let expected: Vec<_> = loader.rule_sets().flat_map(rule_rows).collect();
-        assert!(expected.len() > 100, "the core carries the converted 2.x rules");
+        assert!(
+            expected.len() > 100,
+            "the core carries the converted 2.x rules"
+        );
 
         let catalog = Catalog::load_for(purpose).expect("the rules load");
         assert_eq!(rule_rows(&catalog.sets()[0]), expected);
