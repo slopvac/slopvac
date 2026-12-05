@@ -126,14 +126,15 @@ impl Sandbox {
     }
 
     /// Write plugin `id` with `files` as `dist/<id>.tar.gz` and return the archive's digest.
-    fn archive(
+    /// A file's content is any bytes, so a test can ship one that is not UTF-8.
+    fn archive<T: AsRef<[u8]>>(
         &self,
         id: &str,
         kind: &str,
         version: &str,
         provides: &str,
         hooks: &str,
-        files: &[(&str, String)],
+        files: &[(&str, T)],
     ) -> String {
         let plugin = if kind == "code" {
             format!(
@@ -147,8 +148,8 @@ impl Sandbox {
             "schema_version = 3\nid = \"{id}\"\nversion = \"{version}\"\nslopvac_api = 1\n\
              kind = \"{kind}\"\n\n[provides]\n{provides}\n{plugin}"
         );
-        let mut all = vec![("slopvac-plugin.toml", manifest)];
-        all.extend(files.iter().cloned());
+        let mut all: Vec<(&str, &[u8])> = vec![("slopvac-plugin.toml", manifest.as_bytes())];
+        all.extend(files.iter().map(|(name, data)| (*name, data.as_ref())));
         let archive = targz(&all);
         fs::write(self.project().join(format!("dist/{id}.tar.gz")), &archive).unwrap();
         slopvac_plugins::oci::Digest::of(&archive).to_string()
@@ -353,13 +354,14 @@ fn category_with(id: &str, rule: &str) -> String {
 }
 
 /// A `.tar.gz` of `files`.
-fn targz(files: &[(&str, String)]) -> Vec<u8> {
+fn targz<T: AsRef<[u8]>>(files: &[(&str, T)]) -> Vec<u8> {
     let mut tar = tar::Builder::new(Vec::new());
-    for (name, text) in files {
+    for (name, data) in files {
+        let data = data.as_ref();
         let mut header = tar::Header::new_gnu();
-        header.set_size(text.len() as u64);
+        header.set_size(data.len() as u64);
         header.set_mode(0o644);
-        tar.append_data(&mut header, name, text.as_bytes()).unwrap();
+        tar.append_data(&mut header, name, data).unwrap();
     }
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     gz.write_all(&tar.into_inner().unwrap()).unwrap();
@@ -3214,14 +3216,11 @@ fn a_project_term_wins_over_a_plugin_term() {
     );
 }
 
-/// A plugin term flags the text only when the project lists the plugin. Here `beta`, which
-/// provides the term, is synced and loaded as a dependency of the listed `alpha`, but the config
-/// does not list it, so `zorbleflux` is no finding. Once the config lists `beta` too, it is.
-#[rstest]
-#[case::unlisted(false)]
-#[case::listed(true)]
-fn only_a_listed_plugin_s_terms_apply(#[case] list_beta: bool) {
-    let sandbox = Sandbox::new();
+/// Put data plugin `alpha`, whose rule `alpha:c.hit` matches [`WORD`], and data plugin `beta`,
+/// which `alpha` requires and whose terms file `terms/t.toml` holds `beta_terms`, in the project.
+/// Lock both, list `alpha` in the config and `beta` too when `list_beta` holds, sync them, and
+/// write `doc.md`, which holds [`WORD`].
+fn install_alpha_requiring_beta(sandbox: &Sandbox, list_beta: bool, beta_terms: &[u8]) {
     let alpha = sandbox.archive(
         "alpha",
         "data",
@@ -3236,10 +3235,7 @@ fn only_a_listed_plugin_s_terms_apply(#[case] list_beta: bool) {
         "1.0.0",
         "terms = [\"terms/t.toml\"]",
         "[]",
-        &[(
-            "terms/t.toml",
-            "schema_version = 3\n\n[[terms]]\nterm = \"ZorbleFlux\"\n".to_owned(),
-        )],
+        &[("terms/t.toml", beta_terms)],
     );
     let mut config = String::from("schema_version = 3\n");
     let mut lock = String::from("schema_version = 3\n");
@@ -3271,6 +3267,21 @@ fn only_a_listed_plugin_s_terms_apply(#[case] list_beta: bool) {
         format!("# Title\n\nA {WORD} here.\n"),
     )
     .unwrap();
+}
+
+/// A plugin term flags the text only when the project lists the plugin. Here `beta`, which
+/// provides the term, is synced and loaded as a dependency of the listed `alpha`, but the config
+/// does not list it, so `zorbleflux` is no finding. Once the config lists `beta` too, it is.
+#[rstest]
+#[case::unlisted(false)]
+#[case::listed(true)]
+fn only_a_listed_plugin_s_terms_apply(#[case] list_beta: bool) {
+    let sandbox = Sandbox::new();
+    install_alpha_requiring_beta(
+        &sandbox,
+        list_beta,
+        b"schema_version = 3\n\n[[terms]]\nterm = \"ZorbleFlux\"\n",
+    );
 
     let (_, report, stderr) = sandbox.lint();
 
@@ -3284,6 +3295,28 @@ fn only_a_listed_plugin_s_terms_apply(#[case] list_beta: bool) {
         Vec::new()
     };
     assert_eq!(casing_fixes(&report), want, "{report}\n{stderr}");
+}
+
+/// A terms file that is not UTF-8, in a plugin that the run loads only because a listed plugin
+/// requires it, has no effect: the run does not read it, so lint does not stop on it, the
+/// listed plugin's rule reports, and no term of that file applies.
+#[test]
+fn a_terms_file_that_is_not_utf_8_in_an_unlisted_dependency_has_no_effect() {
+    let sandbox = Sandbox::new();
+    install_alpha_requiring_beta(
+        &sandbox,
+        false,
+        b"schema_version = 3\n# \xff\xfe\n\n[[terms]]\nterm = \"ZorbleFlux\"\n",
+    );
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_ne!(code, Some(2), "{report}\n{stderr}");
+    assert!(
+        rule_ids(&report).iter().any(|id| id == "alpha:c.hit"),
+        "alpha did not load: {report}\n{stderr}"
+    );
+    assert_eq!(casing_fixes(&report), Vec::new(), "{report}\n{stderr}");
 }
 
 /// A plugin that is in the lock and the plugin store, but that the config does not list, adds

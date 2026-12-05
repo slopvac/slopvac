@@ -407,7 +407,7 @@ impl LoadedPack {
         manifest_bytes: u64,
         load_for: LoadFor,
     ) -> Result<Self, PackError> {
-        let with_prime = load_for != LoadFor::Run;
+        let with_prime = matches!(load_for, LoadFor::Prime | LoadFor::Author);
         manifest.provides = expand(source, &manifest.provides, with_prime)?;
         let provides = &manifest.provides;
         if file_count(provides, with_prime) > budget.limits().pack_files {
@@ -487,10 +487,15 @@ impl LoadedPack {
         // Only the prime command's and the authoring load read snippets. They count toward the
         // file and byte caps and budgets like every other file the load reads.
         let prime = reader.read_when(with_prime, &provides.prime)?;
-        // A run reads the terms files here, so they count toward the byte budgets like every
-        // other file, and it never reads a blocklist. The prime command reads neither. The
-        // authoring load reads both, so every file that `provides` lists is checked.
-        let terms = reader.read_when(load_for != LoadFor::Prime, &provides.terms)?;
+        // A run reads the terms files of the plugins its config lists here, so they count toward
+        // the byte budgets like every other file, and it never reads a blocklist. A plugin that
+        // the run loads only because a listed plugin requires it adds no term, so the run does
+        // not read its terms files. The prime command reads neither. The authoring load reads
+        // both, so every file that `provides` lists is checked.
+        let terms = reader.read_when(
+            matches!(load_for, LoadFor::Run | LoadFor::Author),
+            &provides.terms,
+        )?;
         let blocklists = reader.read_when(load_for == LoadFor::Author, &provides.blocklists)?;
         let bytes = reader.bytes;
         Ok(Self {
@@ -538,9 +543,10 @@ impl LoadedPack {
         &self.taggers
     }
 
-    /// The plugin's terms files and their text, in `provides` order. A run's load and the
-    /// authoring load of [`Packs::with_dir_within`] read them. For the prime command's load this
-    /// is empty.
+    /// The plugin's terms files and their text, in `provides` order. A run's load of a plugin
+    /// that the config lists and the authoring load of [`Packs::with_dir_within`] read them. For
+    /// a plugin that a run loads only as a dependency, and for the prime command's load, this is
+    /// empty.
     #[must_use]
     pub fn terms(&self) -> &[(PackPath, String)] {
         &self.terms
@@ -568,6 +574,9 @@ impl LoadedPack {
 pub(crate) enum LoadFor {
     /// Every kind but `prime` and blocklists, which a lint or other run does not read.
     Run,
+    /// As [`LoadFor::Run`], without the terms files, for a plugin that a run loads only because
+    /// a plugin the config lists requires it. Only the listed plugins' terms apply.
+    RunDependency,
     /// Every kind but terms and blocklists, `prime` included, for the prime command.
     Prime,
     /// Every kind, `prime` included, for the authoring commands, which check every file that

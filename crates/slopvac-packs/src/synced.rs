@@ -341,6 +341,17 @@ fn lock_id(id: &PackId) -> Result<LockPackId, SyncedError> {
     to_lock_id(id).map_err(|_| SyncedError::NotLocked { id: id.to_string() })
 }
 
+/// What the load of `locked` reads when the whole load is for `load_for`: a run's load of a
+/// plugin that `requested` does not name, one that a listed plugin requires, skips its terms.
+fn pack_load_for(requested: &[PackId], locked: &LockedPack, load_for: LoadFor) -> LoadFor {
+    let listed = requested.iter().any(|r| r.as_str() == locked.id.as_str());
+    if load_for == LoadFor::Run && !listed {
+        LoadFor::RunDependency
+    } else {
+        load_for
+    }
+}
+
 /// The requested plugins and everything they require, dependencies first. A plugin comes
 /// after each plugin it requires, and the order is otherwise that of the request.
 fn dependency_order(requested: &[PackId], lock: &Lockfile) -> Result<Vec<LockedPack>, SyncedError> {
@@ -768,7 +779,10 @@ fn load_inner(
         // `load_checked` reads the manifest before it calls the check, so the captured bytes
         // are there whenever the check runs.
         let manifest_bytes = source.bytes(crate::MANIFEST_FILE).unwrap_or_default();
-        let pack = LoadedPack::load_checked(&source, origin, budget, load_for, |m| {
+        // A run applies only the terms of the plugins the config lists, so a plugin that it
+        // loads only as a dependency is loaded without its terms files.
+        let pack_for = pack_load_for(requested, &locked, load_for);
+        let pack = LoadedPack::load_checked(&source, origin, budget, pack_for, |m| {
             check_manifest(&locked, m)?;
             check_trust(
                 &TrustSubject::new(&locked, &tree.dir, &tree.hash, manifest_bytes, m, signer),

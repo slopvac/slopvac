@@ -38,13 +38,14 @@ fn category() -> String {
 }
 
 /// A `.tar.gz` of `files`.
-fn targz(files: &[(&str, String)]) -> Vec<u8> {
+fn targz<T: AsRef<[u8]>>(files: &[(&str, T)]) -> Vec<u8> {
     let mut tar = tar::Builder::new(Vec::new());
-    for (name, text) in files {
+    for (name, data) in files {
+        let data = data.as_ref();
         let mut header = tar::Header::new_gnu();
-        header.set_size(text.len() as u64);
+        header.set_size(data.len() as u64);
         header.set_mode(0o644);
-        tar.append_data(&mut header, name, text.as_bytes()).unwrap();
+        tar.append_data(&mut header, name, data).unwrap();
     }
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     gz.write_all(&tar.into_inner().unwrap()).unwrap();
@@ -149,6 +150,48 @@ impl Sandbox {
         fs::write(self.project().join("dist/acme.tar.gz"), archive).unwrap();
         self.write("slopvac.toml", CONFIG);
         self.write(".slopvac/plugins.lock", &self.acme_lock());
+        self.ok(&["--offline", "plugins", "sync"]);
+        self.write("doc.md", DOC);
+    }
+
+    /// Put data plugin `acme`, whose rule `acme:c.hit` matches [`WORD`], and data plugin `beta`,
+    /// which `acme` requires and whose terms file `terms/t.toml` holds `beta_terms`, in the
+    /// project. Lock both, list only `acme` in the config, sync them, and write `doc.md`.
+    fn install_acme_requiring_beta(&self, beta_terms: &[u8]) {
+        let mut digests = Vec::new();
+        for (id, provides, files) in [
+            (
+                "acme",
+                "categories = [\"categories/c.json\"]\n\n[[requires]]\nid = \"beta\"\n\
+                 version = \">=1\"",
+                vec![("categories/c.json", category().into_bytes())],
+            ),
+            (
+                "beta",
+                "terms = [\"terms/t.toml\"]",
+                vec![("terms/t.toml", beta_terms.to_vec())],
+            ),
+        ] {
+            let manifest = format!(
+                "schema_version = 3\nid = \"{id}\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+                 kind = \"data\"\n\n[provides]\n{provides}\n"
+            );
+            let mut all = vec![("slopvac-plugin.toml", manifest.into_bytes())];
+            all.extend(files);
+            let archive = targz(&all);
+            fs::write(self.project().join(format!("dist/{id}.tar.gz")), &archive).unwrap();
+            digests.push(slopvac_plugins::oci::Digest::of(&archive));
+        }
+        let lock = format!(
+            "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"data\"\n\
+             version = \"1.0.0\"\nslopvac_api = 1\nsource = \"dist/acme.tar.gz\"\n\
+             digest = \"{}\"\nrequires = [\"beta\"]\n\n[[plugins]]\nid = \"beta\"\n\
+             kind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"dist/beta.tar.gz\"\ndigest = \"{}\"\n",
+            digests[0], digests[1]
+        );
+        self.write("slopvac.toml", CONFIG);
+        self.write(".slopvac/plugins.lock", &lock);
         self.ok(&["--offline", "plugins", "sync"]);
         self.write("doc.md", DOC);
     }
@@ -424,6 +467,31 @@ fn a_synced_plugin_term_reaches_the_language_server_as_it_reaches_lint() {
         Some(&json!({"start": {"line": 2, "character": 2}, "end": {"line": 2, "character": 12}})),
         "{shown:?}"
     );
+    session.finish();
+}
+
+/// A terms file that is not UTF-8, in a plugin that the language server loads only because the
+/// listed `acme` requires it, has no effect there either, as for `slopvac lint`: the server
+/// starts, `acme`'s rule reports, and no term of that file applies.
+#[test]
+fn a_terms_file_that_is_not_utf_8_in_an_unlisted_dependency_leaves_the_language_server_running() {
+    let sandbox = Sandbox::new();
+    sandbox.install_acme_requiring_beta(
+        b"schema_version = 3\n# \xff\xfe\n\n[[terms]]\nterm = \"ZorbleFlux\"\n",
+    );
+    let lint = sandbox.lint_findings();
+    assert!(
+        lint.iter().any(|f| f["rule_id"] == "acme:c.hit"),
+        "lint reports no acme:c.hit: {lint:?}"
+    );
+
+    let mut session = Session::start(&sandbox);
+    let doc = sandbox.uri("doc.md");
+    session.open(&doc, DOC);
+    let shown = session.diagnostics(&doc);
+
+    assert!(codes(&shown).contains(&"acme:c.hit"), "{shown:?}");
+    assert!(!codes(&shown).contains(&"core:terms.casing"), "{shown:?}");
     session.finish();
 }
 
