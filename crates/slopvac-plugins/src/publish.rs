@@ -17,7 +17,7 @@ use slopvac_fs::InputKind;
 use slopvac_messages::Catalog as _;
 use thiserror::Error;
 
-use crate::author::{ANNOTATION_DESTINATION, ANNOTATION_REF_NAME, STATEMENT_FILE};
+use crate::author::{self, ANNOTATION_DESTINATION, ANNOTATION_REF_NAME, STATEMENT_FILE};
 use crate::extract::{Limits, manifest_of_targz};
 use crate::lock::{PackId, Version};
 use crate::manifest_head::ManifestHead;
@@ -46,8 +46,8 @@ const BLOBS_DIR: &str = "blobs/sha256";
 pub enum LayoutFault {
     /// `index.json` does not parse, or does not hold exactly one manifest entry.
     Index,
-    /// The index entry has no destination or tag annotation, or the destination does not
-    /// parse as a repository.
+    /// The index entry has no destination or tag annotation, the tag is not an OCI tag, or the
+    /// destination does not parse as a repository.
     Annotations,
     /// The manifest blob does not parse, or names no plugin id.
     Manifest,
@@ -302,6 +302,11 @@ pub fn read_layout(layout: &Path) -> Result<Layout, LayoutError> {
             .ok_or(LayoutError::Invalid(LayoutFault::Annotations))
     };
     let version = annotation(ANNOTATION_REF_NAME)?;
+    // The version is the tag. A semantic version can be longer than a tag can be, so it is
+    // checked as the build checks it before the tag is built.
+    if !author::is_tag(&version) {
+        return Err(LayoutError::Invalid(LayoutFault::Annotations));
+    }
     let destination = annotation(ANNOTATION_DESTINATION)?;
     let repository = destination
         .strip_prefix(OCI_SCHEME)

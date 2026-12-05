@@ -885,6 +885,34 @@ fn a_manifest_that_signing_takes_over_the_cap_is_refused_before_any_request() {
     assert_eq!(registry.server.requests().len(), 0);
 }
 
+/// A semantic version can have a prerelease that makes it longer than the 128 characters of an
+/// OCI tag. The layout read refuses such a tag before it reads any blob: the manifest blob is
+/// gone, so a refusal of the annotations, not of a missing blob, shows that none was read.
+#[test]
+fn a_version_too_long_for_a_tag_is_refused_before_any_blob_is_read() {
+    let key = Key::primary();
+    let dir = support::scratch();
+    let layout = build(dir.path(), "oci://ghcr.io/acme/style", &key, &[]);
+    let index_file = layout.join("index.json");
+    let mut index: serde_json::Value =
+        serde_json::from_slice(&fs::read(&index_file).unwrap()).unwrap();
+    let entry = &mut index["manifests"][0];
+    let digest = entry["digest"].as_str().unwrap().to_owned();
+    let version = format!("1.2.0-{}", "a".repeat(130));
+    assert!(version.parse::<semver::Version>().is_ok());
+    entry["annotations"][author::ANNOTATION_REF_NAME] = version.into();
+    fs::write(&index_file, serde_json::to_vec(&index).unwrap()).unwrap();
+    let hex = digest.strip_prefix("sha256:").unwrap();
+    fs::remove_file(layout.join("blobs/sha256").join(hex)).unwrap();
+
+    let err = publish::read_layout(&layout).unwrap_err();
+
+    assert!(
+        matches!(err, LayoutError::Invalid(LayoutFault::Annotations)),
+        "{err:?}"
+    );
+}
+
 /// Many large pack layers that the layout does not hold.
 fn many_layers(u: &mut Unsigned) {
     for n in 0..64_u8 {
