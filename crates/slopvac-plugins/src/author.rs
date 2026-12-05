@@ -5,11 +5,11 @@
 //! The build writes them as an OCI image layout, so a publish step reads them back without
 //! the plugin's source files.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Write};
 
-use cap_fs_ext::DirExt as _;
-use cap_std::fs::Dir;
+use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _};
+use cap_std::fs::{Dir, OpenOptions};
 use flate2::{Compression, GzBuilder};
 use serde::Serialize;
 
@@ -274,11 +274,52 @@ fn json<T: Serialize>(value: &T) -> io::Result<Vec<u8>> {
     serde_json::to_vec(value).map_err(io::Error::other)
 }
 
-/// An [`AuthorError::Occupied`] for `entry`, a path below [`LAYOUT_DIR`] or `LAYOUT_DIR` itself.
+/// An [`AuthorError::Occupied`] for `entry`, a path below [`TARGET_DIR`] or [`TARGET_DIR`]
+/// itself.
 fn occupied(entry: &str) -> AuthorError {
     AuthorError::Occupied {
         entry: entry.to_owned(),
     }
+}
+
+/// The error for an entry `name` of the directory `shown` that the build creates, which is
+/// [`AuthorError::Occupied`] when the entry is already there.
+fn created(name: &str, shown: &str) -> impl FnOnce(io::Error) -> AuthorError {
+    move |e| {
+        if e.kind() == io::ErrorKind::AlreadyExists {
+            occupied(&format!("{shown}/{name}"))
+        } else {
+            e.into()
+        }
+    }
+}
+
+/// Create the directory `name` in `dir`, the directory `shown`. It must not exist.
+fn create_dir_new(dir: &Dir, name: &str, shown: &str) -> Result<()> {
+    dir.create_dir(name).map_err(created(name, shown))
+}
+
+/// Write `bytes` to a new file `name` in `dir`, the directory `shown`, and run `written` once the
+/// file exists. The file is created exclusively and a link there is not followed, so the write
+/// never reaches a file that another process put in its place, such as a hard link to a file
+/// outside the plugin.
+fn write_new(
+    dir: &Dir,
+    name: &str,
+    shown: &str,
+    bytes: &[u8],
+    written: impl FnOnce(),
+) -> Result<()> {
+    let mut options = OpenOptions::new();
+    options
+        .write(true)
+        .create_new(true)
+        .follow(FollowSymlinks::No);
+    let mut file = dir
+        .open_with(name, &options)
+        .map_err(created(name, shown))?;
+    written();
+    Ok(file.write_all(bytes)?)
 }
 
 /// The directory `name` in `parent`, opened without following a link, or `None` when there is
@@ -338,7 +379,7 @@ fn check_layout(layout: &Dir, shown: &str) -> Result<()> {
 /// Remove the layout `name` in `target`, through handles and without following a link: the
 /// files that the build writes, then the directories. A directory that holds another entry
 /// stays, and the removal fails.
-fn remove_layout(target: &Dir, name: &str) -> io::Result<()> {
+fn sweep_layout(target: &Dir, name: &str) -> io::Result<()> {
     let ignore_missing = |r: io::Result<()>| match r {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         r => r,
@@ -354,6 +395,47 @@ fn remove_layout(target: &Dir, name: &str) -> io::Result<()> {
                 if entry.file_type()?.is_file() {
                     digests.remove_file(entry.file_name())?;
                 }
+            }
+            ignore_missing(blobs.remove_dir(SHA256_DIR))?;
+        }
+        ignore_missing(layout.remove_dir(BLOBS_DIR))?;
+    }
+    target.remove_dir(name)
+}
+
+/// The entries of a layout that a build wrote, recorded as it creates them. A removal deletes
+/// these and nothing else, so an entry that another process adds stays.
+#[derive(Debug, Default)]
+struct Written {
+    /// The files of [`LAYOUT_FILES`] at the top of the layout.
+    files: Vec<&'static str>,
+    /// Whether the layout has `blobs/`.
+    blobs_dir: bool,
+    /// Whether `blobs/` has `sha256/`.
+    digests_dir: bool,
+    /// The blobs, by their names in `blobs/sha256/`.
+    blobs: BTreeSet<String>,
+}
+
+/// Remove what `written` records of the layout `name` in `target`, through handles and without
+/// following a link: the files, then the directories. An entry that is already gone is passed
+/// over. A directory that holds another entry stays, and the removal fails with
+/// [`io::ErrorKind::DirectoryNotEmpty`].
+fn remove_written(target: &Dir, name: &str, written: &Written) -> io::Result<()> {
+    let ignore_missing = |r: io::Result<()>| match r {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        r => r,
+    };
+    let layout = target.open_dir_nofollow(name)?;
+    for file in &written.files {
+        ignore_missing(layout.remove_file(file))?;
+    }
+    if written.blobs_dir {
+        let blobs = layout.open_dir_nofollow(BLOBS_DIR)?;
+        if written.digests_dir {
+            let digests = blobs.open_dir_nofollow(SHA256_DIR)?;
+            for blob in &written.blobs {
+                ignore_missing(digests.remove_file(blob))?;
             }
             ignore_missing(blobs.remove_dir(SHA256_DIR))?;
         }
@@ -378,8 +460,19 @@ impl Unsigned {
         Ok(json(&self.manifest)?)
     }
 
-    /// Write the files of the layout into `dir`, a new empty directory.
-    fn fill(&self, dir: &Dir, version: &str, destination: &str) -> Result<()> {
+    /// Write the files of the layout into `dir`, a new empty directory that is `shown` relative to
+    /// the plugin directory, and record each entry in `written` once it exists. Each file and
+    /// directory is created new, through the handle on its directory and without following a
+    /// link, so an entry that another process puts there first stops the write with
+    /// [`AuthorError::Occupied`] instead of taking the bytes.
+    fn fill(
+        &self,
+        dir: &Dir,
+        shown: &str,
+        version: &str,
+        destination: &str,
+        written: &mut Written,
+    ) -> Result<()> {
         let manifest = self.manifest_bytes()?;
         let mut entry = Descriptor::for_bytes(MEDIA_MANIFEST, &manifest);
         entry.artifact_type.clone_from(&self.manifest.artifact_type);
@@ -392,22 +485,37 @@ impl Unsigned {
             media_type: Some(MEDIA_INDEX.to_owned()),
             manifests: vec![entry.clone()],
         };
-        dir.create_dir(BLOBS_DIR)?;
+        let blobs_shown = format!("{shown}/{BLOBS_DIR}");
+        let digests_shown = format!("{blobs_shown}/{SHA256_DIR}");
+        create_dir_new(dir, BLOBS_DIR, &blobs_shown)?;
+        written.blobs_dir = true;
         let blobs = dir.open_dir_nofollow(BLOBS_DIR)?;
-        blobs.create_dir(SHA256_DIR)?;
+        create_dir_new(&blobs, SHA256_DIR, &digests_shown)?;
+        written.digests_dir = true;
         let digests = blobs.open_dir_nofollow(SHA256_DIR)?;
-        for (digest, bytes) in &self.blobs {
-            digests.write(digest.hex(), bytes)?;
+        let blob_files = self
+            .blobs
+            .iter()
+            .map(|(digest, bytes)| (digest.hex(), bytes.as_slice()))
+            .chain([(entry.digest.hex(), manifest.as_slice())]);
+        for (name, bytes) in blob_files {
+            write_new(&digests, name, &digests_shown, bytes, || {
+                written.blobs.insert(name.to_owned());
+            })?;
         }
-        digests.write(entry.digest.hex(), &manifest)?;
-        dir.write(
-            MARKER_FILE,
-            json(&LayoutMarker {
-                image_layout_version: "1.0.0",
-            })?,
-        )?;
-        dir.write(INDEX_FILE, json(&index)?)?;
-        Ok(dir.write(STATEMENT_FILE, &self.statement)?)
+        let marker = json(&LayoutMarker {
+            image_layout_version: "1.0.0",
+        })?;
+        let index = json(&index)?;
+        let top = [
+            (MARKER_FILE, marker.as_slice()),
+            (INDEX_FILE, index.as_slice()),
+            (STATEMENT_FILE, self.statement.as_slice()),
+        ];
+        for (name, bytes) in top {
+            write_new(dir, name, shown, bytes, || written.files.push(name))?;
+        }
+        Ok(())
     }
 
     /// Write the artifact as an OCI image layout at [`LAYOUT_DIR`] in `plugin`, a handle on the
@@ -441,7 +549,7 @@ impl Unsigned {
         let target = open_existing_dir(plugin, TARGET_DIR, TARGET_DIR)?
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
         #[cfg(test)]
-        tests::after_check();
+        tests::seam(tests::Seam::TargetOpened);
         let had_layout = match open_existing_dir(&target, LAYOUT_NAME, LAYOUT_DIR)? {
             Some(old) => {
                 check_layout(&old, LAYOUT_DIR)?;
@@ -452,15 +560,27 @@ impl Unsigned {
         let suffix = unique_suffix()?;
         let staged = format!("{STAGING_PREFIX}{suffix}");
         target.create_dir(&staged)?;
-        let discard = |e: AuthorError| {
-            // The failure that stopped the build is the one to report.
-            let _ = remove_layout(&target, &staged);
+        #[cfg(test)]
+        tests::seam(tests::Seam::Staged);
+        let mut written = Written::default();
+        // The failure that stopped the build is the one to report. The removal leaves what the
+        // build did not write, and then the staging directory too.
+        let discard = |written: &Written, e: AuthorError| {
+            let _ = remove_written(&target, &staged, written);
             e
         };
         let stage = target
             .open_dir_nofollow(&staged)
-            .map_err(|e| discard(e.into()))?;
-        self.fill(&stage, version, destination).map_err(discard)?;
+            .map_err(|e| discard(&written, e.into()))?;
+        let filled = self.fill(
+            &stage,
+            &format!("{TARGET_DIR}/{staged}"),
+            version,
+            destination,
+            &mut written,
+        );
+        filled.map_err(|e| discard(&written, e))?;
+        let discard = |e: AuthorError| discard(&written, e);
         if !had_layout {
             return target
                 .rename(&staged, &target, LAYOUT_NAME)
@@ -486,7 +606,7 @@ impl Unsigned {
         target
             .rename(&staged, &target, LAYOUT_NAME)
             .map_err(|e| restore(e.into()))?;
-        Ok(remove_layout(&target, &aside)?)
+        Ok(sweep_layout(&target, &aside)?)
     }
 }
 
@@ -495,17 +615,112 @@ mod tests {
     use super::*;
     use std::fs;
 
-    thread_local! {
-        /// What the next layout write runs once its output checks are done.
-        static AFTER_CHECK: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
-            const { std::cell::RefCell::new(None) };
+    /// The points of [`Unsigned::write_layout`] where a test can act as another process would.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub(super) enum Seam {
+        /// The handle on `target` is open, and no output check has run.
+        TargetOpened,
+        /// The staging directory exists and is empty.
+        Staged,
     }
 
-    /// The seam of [`Unsigned::write_layout`] after its output checks.
-    pub(super) fn after_check() {
-        if let Some(hook) = AFTER_CHECK.with(|h| h.borrow_mut().take()) {
+    /// A hook that a test sets for one seam.
+    type Hook = (Seam, Box<dyn FnOnce()>);
+
+    thread_local! {
+        /// What the next layout write runs at a seam.
+        static HOOKS: std::cell::RefCell<Vec<Hook>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// Run `hook` once, when the next layout write on this thread reaches `at`.
+    fn at(at: Seam, hook: impl FnOnce() + 'static) {
+        HOOKS.with(|h| h.borrow_mut().push((at, Box::new(hook))));
+    }
+
+    /// A seam of [`Unsigned::write_layout`]: runs the hooks set for `here`.
+    pub(super) fn seam(here: Seam) {
+        let due: Vec<_> = HOOKS.with(|h| {
+            let mut hooks = h.borrow_mut();
+            let (due, rest) = hooks.drain(..).partition(|(s, _)| *s == here);
+            *hooks = rest;
+            due
+        });
+        for (_, hook) in due {
             hook();
         }
+    }
+
+    /// The one entry of `target` whose name starts with `prefix`.
+    fn only_entry(target: &std::path::Path, prefix: &str) -> std::path::PathBuf {
+        let found: Vec<_> = fs::read_dir(target)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.file_name().unwrap().to_string_lossy().starts_with(prefix))
+            .collect();
+        assert_eq!(found.len(), 1, "{found:?}");
+        found.into_iter().next().unwrap()
+    }
+
+    fn handle(path: &std::path::Path) -> Dir {
+        Dir::open_ambient_dir(path, cap_std::ambient_authority()).unwrap()
+    }
+
+    fn built() -> Unsigned {
+        unsigned(&subject(), pack_layer(&files(&[("a.json", "{}")])).unwrap())
+    }
+
+    /// A file that another process puts in the staging directory before the build writes the
+    /// same name stops the build, and keeps its bytes.
+    #[test]
+    fn a_file_planted_in_the_staging_directory_stops_the_build_and_keeps_its_bytes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("target");
+        fs::create_dir(&target).unwrap();
+        let planted = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let (t, seen) = (target.clone(), std::rc::Rc::clone(&planted));
+        at(Seam::Staged, move || {
+            let file = only_entry(&t, STAGING_PREFIX).join(MARKER_FILE);
+            fs::write(&file, "planted").unwrap();
+            *seen.borrow_mut() = Some(file);
+        });
+        let err = built()
+            .write_layout(&handle(tmp.path()), "0.1.0", "oci://r.example/acme/x")
+            .unwrap_err();
+        let file = planted.borrow().clone().unwrap();
+        let AuthorError::Occupied { entry } = &err else {
+            panic!("{err:?}");
+        };
+        assert!(
+            entry.starts_with(&format!("{TARGET_DIR}/{STAGING_PREFIX}"))
+                && entry.ends_with(&format!("/{MARKER_FILE}")),
+            "{entry}"
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), "planted");
+        assert!(!target.join(LAYOUT_NAME).exists());
+    }
+
+    /// A hard link that another process puts in the staging directory, to a file outside the
+    /// plugin, stops the build, and the file outside keeps its bytes.
+    #[cfg(unix)]
+    #[test]
+    fn a_hard_link_planted_in_the_staging_directory_gets_no_write_through_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugin = tmp.path().join("plugin");
+        let target = plugin.join("target");
+        let outside = tmp.path().join("outside.txt");
+        fs::create_dir_all(&target).unwrap();
+        fs::write(&outside, "outside").unwrap();
+        let (t, o) = (target.clone(), outside.clone());
+        at(Seam::Staged, move || {
+            fs::hard_link(&o, only_entry(&t, STAGING_PREFIX).join(STATEMENT_FILE)).unwrap();
+        });
+        let err = built()
+            .write_layout(&handle(&plugin), "0.1.0", "oci://r.example/acme/x")
+            .unwrap_err();
+        assert!(matches!(err, AuthorError::Occupied { .. }), "{err:?}");
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "outside");
+        assert!(!target.join(LAYOUT_NAME).exists());
     }
 
     fn subject() -> Subject<'static> {
@@ -530,15 +745,11 @@ mod tests {
         fs::create_dir_all(plugin.join("target")).unwrap();
         fs::create_dir(&outside).unwrap();
         let (p, o) = (plugin.clone(), outside.clone());
-        AFTER_CHECK.with(|h| {
-            *h.borrow_mut() = Some(Box::new(move || {
-                fs::rename(p.join("target"), p.join("moved")).unwrap();
-                std::os::unix::fs::symlink(&o, p.join("target")).unwrap();
-            }));
+        at(Seam::TargetOpened, move || {
+            fs::rename(p.join("target"), p.join("moved")).unwrap();
+            std::os::unix::fs::symlink(&o, p.join("target")).unwrap();
         });
-        let built = unsigned(&subject(), pack_layer(&files(&[("a.json", "{}")])).unwrap());
-        let handle = Dir::open_ambient_dir(&plugin, cap_std::ambient_authority()).unwrap();
-        let _ = built.write_layout(&handle, "0.1.0", "oci://r.example/acme/x");
+        let _ = built().write_layout(&handle(&plugin), "0.1.0", "oci://r.example/acme/x");
         assert_eq!(
             fs::read_dir(&outside).unwrap().count(),
             0,
