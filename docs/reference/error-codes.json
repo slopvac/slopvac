@@ -528,7 +528,7 @@
       "kind": "notice",
       "retired": false,
       "source": "SearchNotice",
-      "summary": "The index could not be fetched or read."
+      "summary": "The index could not be fetched, read or recorded in its cache."
     },
     {
       "catalog": "slopvac-plugins",

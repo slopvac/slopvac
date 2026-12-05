@@ -13,9 +13,9 @@ use crate::oci::OciError;
 /// section 9). Each names the index and never its source or text from it.
 #[derive(Debug, Clone, PartialEq, Eq, Catalog)]
 pub(crate) enum SearchNotice {
-    /// The index could not be fetched or read.
+    /// The index could not be fetched, read or recorded in its cache.
     #[code("index-fetch-failed")]
-    #[notice("index `{name}` could not be fetched or read")]
+    #[notice("index `{name}` could not be fetched, read or recorded in its cache")]
     FetchFailed { name: String },
     /// The default index failed the signature check.
     #[code("index-signature-invalid")]
