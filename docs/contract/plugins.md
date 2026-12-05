@@ -244,7 +244,7 @@ The gzip header has a modification time of 0 and no file name. The same files, `
 | Input | Code |
 | --- | --- |
 | `SOURCE_DATE_EPOCH` unset, or not a whole number of seconds from 0 to 253402300799. The message names the variable. | `plugin-build-epoch-required` |
-| A `--to` that is not `oci://<host>/<namespace>/<name>`, or that has a tag or a digest, or whose namespace is `core` | `plugin-destination-invalid` |
+| A `--to` that is not `oci://<host>/<namespace>/<name>`, or that has a tag or a digest, or whose namespace is `core` or is not a name that a statement can carry: a lowercase letter, then lowercase letters, digits and dashes | `plugin-destination-invalid` |
 | A `--key-id` that is not 16 hex digits | `plugin-key-id-invalid` |
 | A file that is a link or has a second hard link, or a name that is not UTF-8 | `plugin-entry-refused` |
 | A file that the manifest declares under `target/` or under a name that starts with a dot. The message names the file. | `plugin-input-excluded` |

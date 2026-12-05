@@ -39,7 +39,10 @@ impl Destination {
         let rest = text.strip_prefix(OCI_SCHEME)?;
         let (registry, repository, target) = Reference::parse_parts(rest).ok()?;
         let (namespace, _) = repository.split_once('/')?;
-        (target.is_none() && namespace != RESERVED_ID).then_some(Self {
+        // The verifier refuses a statement whose namespace is not a name, so build refuses one
+        // that OCI allows and the verifier does not, such as `acme_tools`.
+        let signable = slopvac_plugins::sign::is_name(namespace) && namespace != RESERVED_ID;
+        (target.is_none() && signable).then_some(Self {
             registry,
             repository,
         })
