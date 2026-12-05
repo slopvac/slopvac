@@ -225,4 +225,15 @@ pub(super) enum AuthorText {
         #[display_path]
         statement: String,
     },
+    /// `plugins build` wrote the new layout and could not remove the earlier one, which it
+    /// moved aside.
+    #[code("cli-plugins-build-earlier-kept")]
+    #[text(
+        "warning: the new layout is in place, but the earlier one stays in {path} because the build could not remove it; check what it holds, then delete it."
+    )]
+    EarlierLayoutKept {
+        /// The directory that holds the earlier layout, as shown to the user.
+        #[display_path]
+        path: String,
+    },
 }

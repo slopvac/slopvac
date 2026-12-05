@@ -329,10 +329,10 @@ fn build_with(
         ),
         layer,
     );
-    unsigned
+    let wrote = unsigned
         .write_layout(&root, &version, &destination.to_string())
         .map_err(|e| write_failed(&e))?;
-    say(
+    report_built(
         out,
         &AuthorText::Built {
             id,
@@ -340,13 +340,27 @@ fn build_with(
             destination: destination.to_string(),
             path: shown(&layout, cwd),
         },
-    )?;
-    say(
-        out,
+        wrote.leftover.map(|aside| shown(&dir.join(aside), cwd)),
         &AuthorText::BuildNext {
             statement: shown(&layout.join(author::STATEMENT_FILE), cwd),
         },
-    )?;
+    )
+}
+
+/// Print the lines of a build that wrote its layout: `built`, then a warning that names
+/// `leftover`, the directory that still holds the earlier layout when the build could not
+/// remove it, and then `next`. The build exits 0, because the new layout is in place.
+fn report_built(
+    out: &mut dyn Write,
+    built: &AuthorText,
+    leftover: Option<String>,
+    next: &AuthorText,
+) -> Result<u8, CliError> {
+    say(out, built)?;
+    if let Some(path) = leftover {
+        say(out, &AuthorText::EarlierLayoutKept { path })?;
+    }
+    say(out, next)?;
     Ok(exit::PASS)
 }
 
@@ -435,6 +449,31 @@ mod tests {
         assert_eq!(
             layer_files(&dir).get("categories/words.json"),
             Some(&validated)
+        );
+    }
+
+    /// A build that could not remove the earlier layout still exits 0, because the new layout is
+    /// in place, and warns with the directory that holds the earlier one.
+    #[test]
+    fn a_build_that_keeps_the_earlier_layout_exits_0_and_names_it() {
+        let mut out = Vec::new();
+        let built = AuthorText::Built {
+            id: "acme".to_owned(),
+            version: "0.1.0".to_owned(),
+            destination: "oci://r.example/acme/x".to_owned(),
+            path: "acme/target/plugin".to_owned(),
+        };
+        let next = AuthorText::BuildNext {
+            statement: "acme/target/plugin/statement.json".to_owned(),
+        };
+        let aside = "acme/target/.plugin-old-0123456789abcdef";
+        let code = report_built(&mut out, &built, Some(aside.to_owned()), &next).unwrap();
+        assert_eq!(code, exit::PASS);
+        let text = String::from_utf8(out).unwrap();
+        let warning = text.lines().nth(1).unwrap();
+        assert!(
+            warning.starts_with("warning: ") && warning.contains(aside),
+            "{text}"
         );
     }
 }

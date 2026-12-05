@@ -208,6 +208,7 @@ cli-panic-backtrace text
 cli-panic-backtrace-note text
 cli-plugins-author-output-failed text
 cli-plugins-author-problem text
+cli-plugins-build-earlier-kept text
 cli-plugins-build-next text
 cli-plugins-built text
 cli-plugins-config-name-taken text
