@@ -208,6 +208,9 @@ cli-panic-backtrace text
 cli-panic-backtrace-note text
 cli-plugins-author-output-failed text
 cli-plugins-author-problem text
+cli-plugins-build-earlier-kept text
+cli-plugins-build-next text
+cli-plugins-built text
 cli-plugins-config-name-taken text
 cli-plugins-new-next text
 cli-plugins-new-wrote text
@@ -1056,11 +1059,14 @@ parse-error error
 parse-mdx-syntax text
 parse-segments-disordered text
 plugin-api-unsupported error
+plugin-build-epoch-required error
 plugin-category-id-collision error
 plugin-content-not-applied notice
 plugin-declaration-mismatch error
+plugin-destination-invalid error
 plugin-dir-exists error
 plugin-dir-unreadable error
+plugin-entry-refused error
 plugin-exited error
 plugin-file-link error
 plugin-file-not-loaded text
@@ -1068,8 +1074,12 @@ plugin-file-not-text error
 plugin-glob-too-complex error
 plugin-hash-mismatch error
 plugin-id-invalid error
+plugin-input-excluded error
+plugin-input-missing error
 plugin-invalid error
+plugin-key-id-invalid error
 plugin-kind-unsupported error
+plugin-layer-refused error
 plugin-loader-command-unsafe text
 plugin-loader-manifest-invalid text
 plugin-loader-manifest-unreadable text
@@ -1083,6 +1093,7 @@ plugin-not-installed error
 plugin-not-loaded error
 plugin-not-locked error
 plugin-output-invalid error
+plugin-output-occupied error
 plugin-protocol-violation error
 plugin-requirement-unmet error
 plugin-requires-cycle error
@@ -1103,6 +1114,7 @@ plugin-trust-store-unreadable text
 plugin-trust-unchecked text
 plugin-untrusted error
 plugin-usage error
+plugin-version-untaggable error
 plugin-write-failed error
 plugins-add-added text
 plugins-add-id-invalid text
@@ -1167,6 +1179,9 @@ plugins-apply-windows text
 plugins-arg-bad-fingerprint text
 plugins-arg-bad-namespace text
 plugins-arg-bad-registry text
+plugins-author-input-missing text
+plugins-author-output-occupied text
+plugins-author-version-untaggable text
 plugins-budget-exceeded text
 plugins-budget-stderr-bytes text
 plugins-budget-stdout-bytes text
@@ -1278,6 +1293,7 @@ plugins-help-arg-id text
 plugins-help-arg-ids text
 plugins-help-arg-index text
 plugins-help-arg-key text
+plugins-help-arg-key-id text
 plugins-help-arg-kind text
 plugins-help-arg-name text
 plugins-help-arg-namespace text
@@ -1289,6 +1305,7 @@ plugins-help-arg-query text
 plugins-help-arg-registry text
 plugins-help-arg-source text
 plugins-help-arg-statement text
+plugins-help-arg-to text
 plugins-help-arg-version text
 plugins-help-build text
 plugins-help-list text

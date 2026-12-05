@@ -1115,7 +1115,6 @@ mod conformance {
 
     #[rstest::rstest]
     #[case::search(&["search", "style"])]
-    #[case::build(&["build"])]
     #[case::publish(&["publish"])]
     fn a_command_not_wired_yet_reports_its_code_and_exits_2(#[case] args: &[&str]) {
         let sandbox = Sandbox::new();

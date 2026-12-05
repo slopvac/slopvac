@@ -563,7 +563,11 @@ pub fn signature_layers(manifest: &Manifest) -> Result<(&Descriptor, &Descriptor
     Ok((find(MEDIA_STATEMENT)?, find(MEDIA_MINISIG)?))
 }
 
-fn is_name(s: &str) -> bool {
+/// Whether `s` is a namespace or plugin id that a statement may carry: a lowercase ASCII letter,
+/// then lowercase letters, digits and dashes. [`verify`] refuses a statement whose namespace or
+/// id is not one, so `plugins build` applies the same check to the namespace it writes.
+#[must_use]
+pub fn is_name(s: &str) -> bool {
     let mut c = s.chars();
     c.next().is_some_and(|f| f.is_ascii_lowercase())
         && c.all(|x| x.is_ascii_lowercase() || x.is_ascii_digit() || x == '-')

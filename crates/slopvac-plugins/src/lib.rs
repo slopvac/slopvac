@@ -11,8 +11,9 @@
 //! `outdated` query), [`sync`] (install the lock, status, CI check), the pack
 //! [`index`] reader, builder and search, the [`trust`] store and spawn
 //! gate, the signed revocation list with its cache ([`revoke`]), managed
-//! Python environments for plugins ([`pyenv`]) and [`update`], which moves the
-//! lock to newer in-range versions.
+//! Python environments for plugins ([`pyenv`]), [`update`], which moves the
+//! lock to newer in-range versions, and the artifact that `plugins build`
+//! writes ([`author`]).
 #![allow(
     clippy::allow_attributes_without_reason,
     clippy::expect_used,
@@ -23,6 +24,7 @@
 mod add;
 pub mod api;
 pub mod apply;
+pub mod author;
 mod binary;
 pub mod budget;
 mod cause;

@@ -893,7 +893,10 @@ fn k20_rotate_on_a_machine_that_never_fetched_a_revocation_list_is_refused() {
 #[case::new(&["new", "style"], "new")]
 #[case::validate(&["validate"], "validate")]
 #[case::run_tests(&["test"], "test")]
-#[case::build(&["build"], "build")]
+#[case::build(
+    &["build", "--to", "oci://ghcr.io/acme/x", "--key-id", "0123456789ABCDEF"],
+    "build"
+)]
 #[case::publish(&["publish"], "publish")]
 fn a_subcommand_without_an_implementation_refuses_with_exit_2(
     #[case] args: &[&str],

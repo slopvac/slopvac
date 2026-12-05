@@ -177,6 +177,14 @@ pub(crate) enum CliText {
     #[code("plugins-help-arg-dir")]
     #[text("The directory to create the plugin in. Default: a directory named after the id.")]
     ArgDir,
+    /// Help for the `--to` option of `build`.
+    #[code("plugins-help-arg-to")]
+    #[text("The repository the artifact is for. Its namespace goes into the signed statement.")]
+    ArgTo,
+    /// Help for the `--key-id` option of `build`.
+    #[code("plugins-help-arg-key-id")]
+    #[text("The minisign key id that will sign the statement: 16 hex digits.")]
+    ArgKeyId,
     /// Help for the plugin directory argument.
     #[code("plugins-help-arg-path")]
     #[text("The plugin directory. Default: the current directory.")]
