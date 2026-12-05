@@ -409,7 +409,7 @@ fn dispatch(
         Some(("review", m)) => owners::review(m, globals.offline, env, out, err_out),
         Some(("claims", m)) => owners::claims(m, out),
         Some(("man", m)) => man(m, out),
-        Some(("plugins", m)) => plugins(m, globals.offline, env, out, err_out),
+        Some(("plugins", m)) => plugins(m, globals.offline, context.preflight, env, out, err_out),
         Some(("doctor", m)) => doctor(matches, m, context.preflight, env, out),
         Some(("cli-reference", _)) => write_stdout(
             out,
@@ -448,9 +448,10 @@ fn plugins_setup_failed(detail: &str) -> CliError {
 /// the trust store sits in the state directory (doctor.md, "Directories").
 pub(crate) fn plugin_dirs(env: &dyn Env, root: PathBuf) -> Result<slopvac_plugins::Dirs, CliError> {
     let lookup = |name: &str| env.var(name).ok_or(std::env::VarError::NotPresent);
-    let store = slopvac_fs::data_dir_with(&lookup, &std::env::home_dir)
+    let home = || env.home_dir();
+    let store = slopvac_fs::data_dir_with(&lookup, &home)
         .map_err(|e| plugins_setup_failed(&e.to_string()))?;
-    let state = slopvac_fs::state_dir_with(&lookup, &std::env::home_dir)
+    let state = slopvac_fs::state_dir_with(&lookup, &home)
         .map_err(|e| plugins_setup_failed(&e.to_string()))?;
     Ok(slopvac_plugins::Dirs::new(root, store, state))
 }
@@ -464,9 +465,11 @@ pub(crate) fn plugin_config_invalid(message: String) -> CliError {
 
 /// `slopvac plugins`: build the runner from the environment and the resolved project config,
 /// then run the subcommand the library selects. Notices that the run raised go to `err_out`.
+/// `offline` is the resolved offline mode, which the preflight's config is part of.
 fn plugins(
     m: &ArgMatches,
     offline: bool,
+    preflight: &Preflight,
     env: &dyn Env,
     out: &mut dyn std::io::Write,
     err_out: &mut dyn std::io::Write,
@@ -478,14 +481,93 @@ fn plugins(
         return crate::plugin_author::run(m, out);
     }
     let cwd = std::env::current_dir().map_err(|e| plugins_setup_failed(&e.kind().to_string()))?;
+    // Publish reads a plugin in place too, with the trust store. The project config gives it
+    // only the project root, where no credential helper may run from, and offline mode. Both
+    // come from the one read of the strict preflight: a second read could find another config,
+    // or none, and move the root that keeps helpers out.
+    if m.subcommand_name() == Some("publish") {
+        let config = publish_config(preflight);
+        return crate::plugin_author::run_publish(
+            m,
+            offline,
+            env,
+            &cwd,
+            config.as_deref(),
+            out,
+            err_out,
+        );
+    }
     let presets = crate::lint_settings::presets();
     let config = slopvac_config::Discovery::new(presets)
         .nearest(&cwd)
         .map_err(|e| crate::engine::config_error(&e, &cwd))?;
-    with_plugin_runner(offline, env, &cwd, config.as_deref(), |runner, _| {
+    plugins_in(m, offline, env, &cwd, config.as_deref(), out, err_out)
+}
+
+/// [`plugins`] once the project config around `cwd` is resolved as `config`.
+fn plugins_in(
+    m: &ArgMatches,
+    offline: bool,
+    env: &dyn Env,
+    cwd: &std::path::Path,
+    config: Option<&slopvac_config::LoadedConfig>,
+    out: &mut dyn std::io::Write,
+    err_out: &mut dyn std::io::Write,
+) -> Result<u8, CliError> {
+    if let Some(("search", search)) = m.subcommand() {
+        return plugin_search(search, offline, env, cwd, config, out, err_out);
+    }
+    let index_cache = add_index_cache(m, offline, env, config);
+    with_plugin_runner(offline, env, cwd, config, |runner, _| {
+        let runner = match index_cache {
+            Some(Ok(cache)) => &runner.clone().with_index_cache(cache),
+            Some(Err(detail)) => &runner.clone().with_index_cache_unavailable(detail),
+            None => runner,
+        };
         slopvac_plugins::run_with_notices(m, runner, out, err_out)
             .map_err(|e| CliError::new(e.code(), e.to_string()))
     })
+}
+
+/// The index cache of a `plugins` run that reads the indexes: `plugins add` without `--source`,
+/// online. It reads them through the per-user cache, as `plugins search` does, so the rollback
+/// floor and the cache fallback hold across runs. Offline it reads no index, and every other
+/// subcommand reads none, so neither needs a cache directory. When the directory does not
+/// resolve, its error detail goes to the runner: the library reports it only when the add
+/// reads an index, after its local checks and the index selection, and never falls back to a
+/// scratch cache.
+fn add_index_cache(
+    m: &ArgMatches,
+    offline: bool,
+    env: &dyn Env,
+    config: Option<&slopvac_config::LoadedConfig>,
+) -> Option<Result<slopvac_plugins::index::IndexCache, String>> {
+    let Some(("add", add)) = m.subcommand() else {
+        return None;
+    };
+    if add.contains_id("source") || offline::project(offline, env, config) {
+        return None;
+    }
+    Some(index_cache_path(env).map(slopvac_plugins::index::IndexCache::new))
+}
+
+/// The project config of `plugins publish`: the one that the preflight loaded. Publish runs in
+/// the strict mode ([`preflight::Mode::of`]), so the preflight always ran and a config that did
+/// not resolve has already stopped the command.
+fn publish_config(preflight: &Preflight) -> Option<std::sync::Arc<slopvac_config::LoadedConfig>> {
+    match preflight.outcome() {
+        Some(Ok(config)) => config.clone(),
+        _ => None,
+    }
+}
+
+/// The project root of a `slopvac plugins` command run in `cwd`: the root of `config`, the project
+/// config around `cwd`, or `cwd` when there is none.
+pub(crate) fn project_root(
+    cwd: &std::path::Path,
+    config: Option<&slopvac_config::LoadedConfig>,
+) -> std::path::PathBuf {
+    config.map_or_else(|| cwd.to_path_buf(), |c| c.root.clone())
 }
 
 /// Build the plugins runner for the project around `cwd` and hand it to `f`, with the loader
@@ -503,7 +585,7 @@ pub(crate) fn with_plugin_runner<T>(
     ) -> Result<T, CliError>,
 ) -> Result<T, CliError> {
     use slopvac_plugins::{Runner, oci, sync};
-    let root = config.map_or_else(|| cwd.to_path_buf(), |c| c.root.clone());
+    let root = project_root(cwd, config);
     let offline = offline::project(offline, env, config);
     let dirs = plugin_dirs(env, root.clone())?;
     let dirs_state = dirs.state_dir.clone();
@@ -553,8 +635,12 @@ pub(crate) fn with_plugin_runner<T>(
     // CI runs `sync` from the lock only (policies.md, 1.4).
     let ci = env.var("CI").is_some();
     let loader = crate::plugin_loader::InstalledPlugins::new(&root, &store_dir, &policy);
+    // Only `plugins search` and `plugins add` without `--source` read the index cache. The
+    // runner resolves no cache directory, so no other command fails on one; `plugins_in` adds
+    // the cache for `add`, and `plugin_search` builds no runner.
     let runner = Runner::new(dirs, network, &policy, &revocations, now)
         .with_configured_packs(configured)
+        .with_indexes(index_specs(config))
         .with_core_version(env!("CARGO_PKG_VERSION"))
         .with_loader(&loader)
         .with_trusted_env(trusted_env)
@@ -564,6 +650,100 @@ pub(crate) fn with_plugin_runner<T>(
         None => runner,
     };
     f(&runner, &loader)
+}
+
+/// `slopvac plugins search`. It runs no plugin, so it builds no plugin execution policy and
+/// reads no trust store: a compiled plugins key that does not parse, or a revocation source
+/// that cannot be set up, refuses the default index and still shows the extra indexes
+/// (plugin-index.md, section 5.1). The commands that run plugins keep `with_plugin_runner`.
+/// The credential helper notices go to `err_out`, as they do for the other commands. With no
+/// index selected it sets up nothing: no results, no notice, exit 0 (plugin-index.md).
+fn plugin_search(
+    m: &ArgMatches,
+    offline: bool,
+    env: &dyn Env,
+    cwd: &std::path::Path,
+    config: Option<&slopvac_config::LoadedConfig>,
+    out: &mut dyn std::io::Write,
+    err_out: &mut dyn std::io::Write,
+) -> Result<u8, CliError> {
+    use slopvac_plugins::{index, oci, revoke, sync};
+    let specs = index_specs(config);
+    let index = m.get_one::<String>("index").map(String::as_str);
+    let selected = slopvac_plugins::select_indexes(&specs, index)
+        .map_err(|e| CliError::new(e.code(), e.to_string()))?;
+    if selected.is_empty() {
+        return Ok(0);
+    }
+    let root = config.map_or_else(|| cwd.to_path_buf(), |c| c.root.clone());
+    let offline = offline::project(offline, env, config);
+    let dirs = plugin_dirs(env, root.clone())?;
+    let now = utc_now();
+    let revocations = oci::Reference::parse(revoke::DEFAULT_SOURCE)
+        .ok()
+        .and_then(|source| {
+            revoke::Revocations::with_compiled_root(&dirs.state_dir, source, &now).ok()
+        });
+    let client = oci::Client::new(&root);
+    let network = if offline {
+        sync::Network::Offline
+    } else {
+        sync::Network::Online(&client)
+    };
+    let search = slopvac_plugins::IndexSearch::new(
+        network,
+        revocations.as_ref(),
+        index::IndexKey::compiled().ok(),
+        specs,
+        Some(index::IndexCache::new(index_cache_dir(env)?)),
+        now,
+    );
+    slopvac_plugins::search_with_notices(&search, m, out, err_out)
+        .map_err(|e| CliError::new(e.code(), e.to_string()))
+}
+
+/// The indexes that `plugins search` reads, in search order: the default index unless
+/// `[index] default = false`, then each `[[index.extra]]` entry in config order
+/// (plugin-index.md, section 6). The config loader has already checked the table, so an entry
+/// without a name or a source cannot reach here.
+fn index_specs(
+    config: Option<&slopvac_config::LoadedConfig>,
+) -> Vec<slopvac_plugins::index::IndexSpec> {
+    use slopvac_plugins::index::IndexSpec;
+    // The loader keeps one setting per leaf key, so `[index]` is read as `index.default` and
+    // `index.extra`, never as a table.
+    let value = |key: &str| config.and_then(|c| c.project_value(&["index", key]));
+    let default = value("default")
+        .as_ref()
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(true);
+    let mut specs = Vec::new();
+    if default {
+        specs.push(IndexSpec::default_index());
+    }
+    if let Some(serde_json::Value::Array(extras)) = value("extra") {
+        for extra in &extras {
+            let field = |k: &str| extra.get(k).and_then(serde_json::Value::as_str);
+            if let (Some(name), Some(source)) = (field("name"), field("source")) {
+                specs.push(IndexSpec::extra(name, source));
+            }
+        }
+    }
+    specs
+}
+
+/// The cache of the plugin indexes: `plugin-index` in the per-user cache directory
+/// (policies.md, section 1.8).
+fn index_cache_dir(env: &dyn Env) -> Result<PathBuf, CliError> {
+    index_cache_path(env).map_err(|e| plugins_setup_failed(&e))
+}
+
+/// As [`index_cache_dir`], with the failure as its detail.
+fn index_cache_path(env: &dyn Env) -> Result<PathBuf, String> {
+    let lookup = |name: &str| env.var(name).ok_or(std::env::VarError::NotPresent);
+    slopvac_fs::cache_dir_with(&lookup, &|| env.home_dir())
+        .map(|dir| dir.join("plugin-index"))
+        .map_err(|e| e.to_string())
 }
 
 /// The nearest `slopvac.toml`, which `plugins add` edits, and the extended file that declares
@@ -1163,6 +1343,43 @@ mod plugin_dir_tests {
     use super::*;
     use crate::env::MapEnv;
 
+    /// Publish takes its project root from the config that the preflight read. The test removes
+    /// that config after the preflight and before publish asks for it, as another process could:
+    /// the root stays the project, not the subdirectory the command runs in.
+    #[test]
+    #[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+    fn publish_keeps_the_preflight_root_when_the_config_goes_away_after_the_preflight() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = std::fs::canonicalize(dir.path()).unwrap();
+        let file = project.join("slopvac.toml");
+        std::fs::write(&file, "schema_version = 3\n").unwrap();
+        let sub = project.join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        let preflight = Preflight::run(preflight::Mode::Strict, &sub, None);
+        std::fs::remove_file(&file).unwrap();
+        let config = publish_config(&preflight);
+        assert_eq!(project_root(&sub, config.as_deref()), project);
+    }
+
+    /// The preflight of `plugins publish` is strict, so it always runs and reads the config that
+    /// publish then uses.
+    #[test]
+    #[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+    fn the_preflight_of_publish_is_strict() {
+        let matches = crate::cli::command()
+            .try_get_matches_from([
+                "slopvac",
+                "plugins",
+                "publish",
+                "--to",
+                "oci://h/a/b",
+                "--signature",
+                "s",
+            ])
+            .unwrap();
+        assert_eq!(preflight::Mode::of(&matches), preflight::Mode::Strict);
+    }
+
     #[test]
     fn the_plugin_store_is_in_the_data_directory_and_not_in_the_cache() {
         let env = MapEnv::new(
@@ -1229,5 +1446,239 @@ mod plugin_dir_tests {
         });
 
         assert_eq!(found.ok().and_then(Result::ok).as_deref(), Some("p"));
+    }
+
+    /// Only `plugins search` reads the index cache, so the runner of the other commands needs
+    /// no cache directory: with the data and state directories set and no home or cache
+    /// directory known, it still builds.
+    #[test]
+    fn the_runner_needs_no_cache_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let (data, state) = (dir.path().join("data"), dir.path().join("state"));
+        let env = MapEnv::new(
+            &[
+                ("XDG_DATA_HOME", data.to_str().unwrap()),
+                ("XDG_STATE_HOME", state.to_str().unwrap()),
+            ],
+            false,
+        );
+        assert!(index_cache_dir(&env).is_err(), "a cache directory is known");
+
+        let built = with_plugin_runner(true, &env, dir.path(), None, |_, _| Ok(()));
+
+        assert!(
+            built.is_ok(),
+            "{}",
+            built.err().map(|e| e.to_string()).unwrap_or_default()
+        );
+    }
+
+    /// Only an online `plugins add` without `--source` reads the indexes, so only it resolves
+    /// the index cache directory: with none known, it carries the setup failure to the read, and
+    /// every other run needs none.
+    #[rstest::rstest]
+    #[case::add_online(&["add", "acme"], false, true)]
+    #[case::add_offline(&["add", "acme"], true, false)]
+    #[case::add_with_a_source(&["add", "acme", "--source", "oci://ghcr.io/acme/acme"], false, false)]
+    #[case::sync(&["sync"], false, false)]
+    fn only_an_online_add_without_a_source_needs_the_index_cache(
+        #[case] args: &[&str],
+        #[case] offline: bool,
+        #[case] needs: bool,
+    ) {
+        let env = MapEnv::new(&[], false);
+        assert!(index_cache_dir(&env).is_err(), "a cache directory is known");
+        let words = ["slopvac", "plugins"]
+            .into_iter()
+            .chain(args.iter().copied());
+        let matches = cli::command().try_get_matches_from(words).expect("parses");
+        let m = matches.subcommand_matches("plugins").expect("plugins");
+
+        let got = add_index_cache(m, offline, &env, None);
+
+        assert_eq!(got.is_some(), needs);
+        assert!(got.is_none_or(|cache| cache.is_err()));
+    }
+
+    /// With no cache directory known, an online `plugins add` without `--source` still reports
+    /// each refusal that comes before the index read: a local check, an unknown `--index`, or
+    /// an empty selection.
+    #[rstest::rstest]
+    #[case::outside_a_project(None, &["acme"], "plugins-add-no-config")]
+    #[case::invalid_id(None, &["Bad_Id"], "config-invalid-value")]
+    #[case::invalid_range(Some(""), &["acme", "--version", "not a range"], "config-invalid-value")]
+    #[case::no_index_configured(Some("[index]\ndefault = false\n"), &["acme"], "plugins-add-not-listed")]
+    #[case::unknown_index(Some(""), &["acme", "--index", "nope"], "index-unknown")]
+    fn with_no_cache_directory_an_add_reports_what_it_finds_before_the_read(
+        #[case] table: Option<&str>,
+        #[case] args: &[&str],
+        #[case] code: &str,
+    ) {
+        let got = add_with_no_cache_directory(table, args);
+
+        assert_eq!(got.map_err(|e| e.code), Err(code));
+    }
+
+    /// An add that reaches the index read with no cache directory known fails with the setup
+    /// failure of that directory, and reads no index over a scratch cache.
+    #[test]
+    fn with_no_cache_directory_an_add_that_reads_an_index_fails_to_set_up() {
+        let got = add_with_no_cache_directory(Some(""), &["acme"]);
+
+        let want = index_cache_dir(&MapEnv::new(&[], false)).expect_err("no cache directory");
+        let got = got.expect_err("the add was refused");
+        assert_eq!((got.code, got.to_string()), (want.code, want.to_string()));
+    }
+
+    /// Run `slopvac plugins add <args>` online in a project whose `slopvac.toml` holds `table`,
+    /// or outside a project for `None`, with the data and state directories set and no home or
+    /// cache directory known.
+    fn add_with_no_cache_directory(table: Option<&str>, args: &[&str]) -> Result<u8, CliError> {
+        let dir = tempfile::tempdir().unwrap();
+        let config = table.map(|table| {
+            std::fs::write(
+                dir.path().join("slopvac.toml"),
+                format!("schema_version = 3\n{table}"),
+            )
+            .unwrap();
+            slopvac_config::Discovery::new(crate::lint_settings::presets())
+                .nearest(dir.path())
+                .unwrap()
+                .expect("the project config")
+        });
+        let (data, state) = (dir.path().join("data"), dir.path().join("state"));
+        let env = MapEnv::new(
+            &[
+                ("XDG_DATA_HOME", data.to_str().unwrap()),
+                ("XDG_STATE_HOME", state.to_str().unwrap()),
+            ],
+            false,
+        );
+        assert!(index_cache_dir(&env).is_err(), "a cache directory is known");
+        let words = ["slopvac", "plugins", "add"]
+            .into_iter()
+            .chain(args.iter().copied());
+        let matches = cli::command().try_get_matches_from(words).expect("parses");
+        let m = matches.subcommand_matches("plugins").expect("plugins");
+
+        plugins_in(
+            m,
+            false,
+            &env,
+            dir.path(),
+            config.as_deref(),
+            &mut Vec::new(),
+            &mut Vec::new(),
+        )
+    }
+
+    /// An online `plugins add` without `--source` reads the indexes through the same per-user
+    /// cache directory as `plugins search`, so the rollback floor and the cache fallback hold
+    /// across both commands.
+    #[test]
+    fn an_online_add_reads_the_index_cache_that_search_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache_home = dir.path().join("cache");
+        let env = MapEnv::new(&[("XDG_CACHE_HOME", cache_home.to_str().unwrap())], false);
+        let matches = cli::command()
+            .try_get_matches_from(["slopvac", "plugins", "add", "acme"])
+            .expect("parses");
+        let m = matches.subcommand_matches("plugins").expect("plugins");
+
+        let cache = add_index_cache(m, false, &env, None)
+            .expect("an index cache")
+            .unwrap();
+
+        let search = slopvac_plugins::index::IndexCache::new(index_cache_dir(&env).unwrap());
+        let name = slopvac_plugins::index::DEFAULT_INDEX_NAME;
+        assert_eq!(cache.file(name), search.file(name));
+        assert!(cache.file(name).is_some_and(|f| f.starts_with(&cache_home)));
+    }
+
+    /// With `[index] default = false` and no extra index, no index is selected: the search
+    /// sets up no directory, so with no home, data, state or cache directory known it still
+    /// has no results, prints nothing and exits 0, online and offline (plugin-index.md).
+    #[test]
+    fn with_no_index_configured_a_search_needs_no_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("slopvac.toml"),
+            "schema_version = 3\n[index]\ndefault = false\n",
+        )
+        .unwrap();
+        let config = slopvac_config::Discovery::new(crate::lint_settings::presets())
+            .nearest(dir.path())
+            .unwrap()
+            .expect("the project config");
+        let env = MapEnv::new(&[], false);
+        assert!(index_cache_dir(&env).is_err(), "a cache directory is known");
+        let matches = cli::command()
+            .try_get_matches_from(["slopvac", "plugins", "search", "acme"])
+            .expect("parses");
+        let search = matches
+            .subcommand_matches("plugins")
+            .and_then(|m| m.subcommand_matches("search"))
+            .expect("a search");
+
+        for offline in [false, true] {
+            let (mut out, mut err) = (Vec::new(), Vec::new());
+            let code = plugin_search(
+                search,
+                offline,
+                &env,
+                dir.path(),
+                Some(&config),
+                &mut out,
+                &mut err,
+            );
+
+            assert_eq!(code.map_err(|e| e.to_string()), Ok(0), "offline: {offline}");
+            assert_eq!(String::from_utf8_lossy(&out), "", "offline: {offline}");
+            assert_eq!(String::from_utf8_lossy(&err), "", "offline: {offline}");
+        }
+    }
+
+    /// `--index acme` with no index configured names an index that does not exist: the search
+    /// refuses with `index-unknown` before it sets up any directory, so with no home known it
+    /// still fails (a `CliError` always exits 2) with nothing on stdout, online and offline (plugin-index.md, I14).
+    #[test]
+    fn with_no_index_configured_a_named_index_is_unknown() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("slopvac.toml"),
+            "schema_version = 3\n[index]\ndefault = false\n",
+        )
+        .unwrap();
+        let config = slopvac_config::Discovery::new(crate::lint_settings::presets())
+            .nearest(dir.path())
+            .unwrap()
+            .expect("the project config");
+        let env = MapEnv::new(&[], false);
+        assert!(index_cache_dir(&env).is_err(), "a cache directory is known");
+        let matches = cli::command()
+            .try_get_matches_from(["slopvac", "plugins", "search", "acme", "--index", "acme"])
+            .expect("parses");
+        let search = matches
+            .subcommand_matches("plugins")
+            .and_then(|m| m.subcommand_matches("search"))
+            .expect("a search");
+
+        for offline in [false, true] {
+            let mut out = Vec::new();
+            let result = plugin_search(
+                search,
+                offline,
+                &env,
+                dir.path(),
+                Some(&config),
+                &mut out,
+                &mut Vec::new(),
+            );
+
+            let err = result.expect_err("an unknown index is refused");
+            assert_eq!(err.code, "index-unknown", "offline: {offline}");
+            assert!(err.message.contains("acme"), "{}", err.message);
+            assert_eq!(String::from_utf8_lossy(&out), "", "offline: {offline}");
+        }
     }
 }

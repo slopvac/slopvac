@@ -114,6 +114,18 @@ impl IndexKey {
             .map_err(SignedIndexError::NoKey)
     }
 
+    /// The key in the minisign public key file `text`, as the compiled key is read.
+    ///
+    /// # Errors
+    /// [`SignedIndexError::NoKey`] when `text` is not a public key file.
+    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
+    pub fn from_pub_file(text: &str) -> Result<Self, SignedIndexError> {
+        PublicKey::from_pub_file(text)
+            .map(|key| Self { key })
+            .map_err(SignedIndexError::NoKey)
+    }
+
     /// A test key in place of the compiled plugins key.
     #[cfg(feature = "test-support")]
     #[must_use]

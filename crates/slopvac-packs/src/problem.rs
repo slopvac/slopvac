@@ -38,6 +38,14 @@ pub enum RuleFault {
     /// A pattern does not compile.
     #[error("a pattern does not compile")]
     Compile,
+    /// A problem in the embedded core pack, in the rules loader's own words: the rule id and
+    /// the cause, such as the compiler's message and its remedy for an old linked PCRE2. The
+    /// core is the binary's own data, so its text may be shown; a plugin's never is.
+    #[error("{detail}")]
+    Core {
+        /// The rule (`<category>.<rule>`), when the problem has one, and the loader's cause.
+        detail: String,
+    },
     /// A `bad` example does not match its rule.
     #[error("example {index}: the bad text does not match the rule")]
     BadExample {

@@ -831,6 +831,7 @@ def test_every_ruleset_check_token_asks_only_for_administration_read():
     assert {name for name, _ in ruleset} == {
         "release.yml",
         "release-provenance.yml",
+        "plugin-release.yml",
     }
     for _, inputs in ruleset:
         permissions = {k: v for k, v in inputs.items() if k.startswith("permission-")}

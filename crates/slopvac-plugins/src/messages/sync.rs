@@ -647,6 +647,14 @@ pub(crate) enum SyncText {
         #[count]
         budget: u64,
     },
+    /// The version tag named another artifact before `plugins publish` pushed.
+    #[code("plugins-publish-version-exists")]
+    #[text("the version tag already names another artifact, {digest}")]
+    PublishVersionExists { digest: String },
+    /// Another publish set the version tag while this one ran.
+    #[code("plugins-publish-tag-changed")]
+    #[text("another publish set the version tag to {digest} while this one ran")]
+    PublishTagChanged { digest: String },
 }
 
 /// Fixed phrases: what sync needed from the network, artifact layout problems and git and lock
@@ -832,6 +840,22 @@ pub(crate) enum SyncPhrase {
     #[code("plugins-lock-requires-array")]
     #[text("must be an array of plugin ids")]
     RequiresArray,
+    /// `plugins publish` could not read the build layout.
+    #[code("plugins-publish-layout-unreadable")]
+    #[text("cannot read the build layout")]
+    PublishLayoutUnreadable,
+    /// The build layout is not what `plugins build` writes.
+    #[code("plugins-publish-layout-invalid")]
+    #[text("the build layout is not what plugins build writes")]
+    PublishLayoutInvalid,
+    /// The registry refused the publish credentials with 401 or 403.
+    #[code("plugins-publish-write-denied")]
+    #[text("the registry refused to store the artifact")]
+    PublishWriteDenied,
+    /// The build layout names another repository than the one `plugins publish` pushes to.
+    #[code("plugins-publish-destination-differs")]
+    #[text("the build layout names another repository than the destination")]
+    PublishDestinationDiffers,
 }
 
 /// The entries of every catalog of this file.
@@ -2262,6 +2286,18 @@ mod tests {
                 SyncText::UpdateBudget { budget: 64 },
                 "registry tag lists exceed the 64-byte budget for one update",
             ),
+            (
+                SyncText::PublishVersionExists {
+                    digest: "sha256:ab".to_owned(),
+                },
+                "the version tag already names another artifact, sha256:ab",
+            ),
+            (
+                SyncText::PublishTagChanged {
+                    digest: "sha256:ab".to_owned(),
+                },
+                "another publish set the version tag to sha256:ab while this one ran",
+            ),
         ];
         let all = registered();
         for (value, expected) in &table {
@@ -2403,6 +2439,22 @@ mod tests {
             (SyncPhrase::MustBeTable, "must be a table"),
             (SyncPhrase::ApiInteger, "must be an integer of at least 1"),
             (SyncPhrase::RequiresArray, "must be an array of plugin ids"),
+            (
+                SyncPhrase::PublishLayoutUnreadable,
+                "cannot read the build layout",
+            ),
+            (
+                SyncPhrase::PublishLayoutInvalid,
+                "the build layout is not what plugins build writes",
+            ),
+            (
+                SyncPhrase::PublishWriteDenied,
+                "the registry refused to store the artifact",
+            ),
+            (
+                SyncPhrase::PublishDestinationDiffers,
+                "the build layout names another repository than the destination",
+            ),
         ];
         let all = registered();
         for (value, expected) in &table {

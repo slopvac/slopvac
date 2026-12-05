@@ -333,11 +333,11 @@ fn an_answer_before_the_request_is_written_waits_for_the_write() {
     };
     let decl = declaration(hooks, &[]);
     let run = Arc::new(start_with("binary-early", "ok", decl, &o, &config));
-    let at_start: Vec<u64> = replied_rx.try_iter().collect();
-    assert!(
-        !at_start.is_empty(),
-        "the initialize reply reached the seam"
-    );
+    // The reader thread delivers the initialize reply to the seam after `start_with` returns.
+    let init = replied_rx
+        .recv_timeout(NO_HANG)
+        .expect("the initialize reply reached the seam");
+    let at_start = vec![init];
     let (tx, rx) = mpsc::channel();
     let caller = Arc::clone(&run);
     thread::spawn(move || {
@@ -443,8 +443,10 @@ fn an_answer_before_a_blocked_write_does_not_lift_the_hook_deadline() {
     let hook = config.timeouts.hook;
     let decl = declaration(hooks, &[]);
     let run = Arc::new(start_with("binary-early-deadline", "ok", decl, &o, &config));
-    let at_start: Vec<u64> = replied_rx.try_iter().collect();
-    assert!(!at_start.is_empty(), "the initialize reply came first");
+    // The reader thread delivers the initialize reply to the seam after `start_with` returns.
+    let init = replied_rx
+        .recv_timeout(NO_HANG)
+        .expect("the initialize reply came first");
     let (tx, rx) = crossbeam_channel::bounded(1);
     let caller = Arc::clone(&run);
     thread::spawn(move || {
@@ -462,6 +464,7 @@ fn an_answer_before_a_blocked_write_does_not_lift_the_hook_deadline() {
     let [pid, id] = file.lines().collect::<Vec<_>>().try_into().unwrap();
     let (pid, id): (i32, u64) = (pid.parse().unwrap(), id.parse().unwrap());
     assert_eq!(answered, id, "the binary request's own");
+    assert_ne!(init, id, "the initialize reply came first");
     let (reply, took, held, failure) = rx.recv_timeout(NO_HANG).expect("the call ends, not hangs");
     assert!(
         matches!(&reply, Err(PluginError::Timeout { what, .. }) if what == WRITE_BLOCKED),

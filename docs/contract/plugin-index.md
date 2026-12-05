@@ -4,7 +4,7 @@ Status: contract for 3.0. Threat model: `threat-model.md`, section 5.2 and the K
 
 The plugin index is a JSON document that lists data plugins and code plugins for discovery. `slopvac plugins search` reads it. The index tells a user which plugins exist and where to fetch them. It decides nothing about trust. The shape is [`plugin-index`](../../schemas/v3/plugin-index.schema.json), and the schema holds the field descriptions.
 
-2.x has no plugins and no index. Each statement below is a 3.0 requirement. Sections 1 to 4 specify one index document: its shape, its search and its untrusted input. Sections 5 to 10 specify how a search combines the default first-party index with the extra indexes that a project configures: where each comes from, how results merge, the cache, and failures. The code that fetches indexes belongs to `slopvac-8l4.9.62`, so the four `index-` codes of section 9 are reserved until that code emits them (policies.md, section 3.5).
+2.x has no plugins and no index. Each statement below is a 3.0 requirement. Sections 1 to 4 specify one index document: its shape, its search and its untrusted input. Sections 5 to 10 specify how a search combines the default first-party index with the extra indexes that a project configures: where each comes from, how results merge, the cache, and failures.
 
 ## 1. Document
 
@@ -19,7 +19,14 @@ The root holds `schema_version = 3` and `plugins`, an array with one entry per p
 
 ## 2. Build
 
-A scheduled job scans plugins that follow the naming convention, reads each manifest, and builds the document from the manifest fields, the source it found and the signing key. The library function `build_index` does the build and sorts the result. It fails on an invalid entry, a repeated pair, or a canonical document over 32 MiB, so every index that it returns is one that a reader accepts. The job and its workflow belong to the code-quality epic and are not part of this contract.
+A build reads each plugin manifest and builds the document from the manifest fields, the plugin's source and the signing key. The library function `build_index` does the build and sorts the result. It fails on an invalid entry, a repeated pair, or a canonical document over 32 MiB, so every index that it returns is one that a reader accepts.
+
+The default index is rebuilt after each first-party plugin release, by the index jobs of `plugin-release.yml` (plugins.md, section 11). The build reads `plugins/<name>/slopvac-plugin.toml` of each plugin in the released commit and the default index published under `latest`, and writes the canonical form of section 1.
+
+- The released plugin is listed at its released version. A published index that lists a later version of it stops the build.
+- Every other plugin is listed at the later of its version in the commit and its version in the published index, with the fields of the side that has that version. A plugin that only the published index lists stays listed.
+- The registry must serve each listed version under its version tag. For the released plugin, that tag must name the digest that the release pushed.
+- The index names no digest. Integrity rests on the artifact signature that `plugins sync` checks, and the lock pins the digest (plugins.md, section 7).
 
 The constructor of an index holds the same rules for every index, built or read. So a reader also refuses a document whose own bytes fit under 32 MiB if its canonical form does not.
 
@@ -52,8 +59,9 @@ A search reads one or more indexes. Each has a name, which results show as `list
 
 ### 5.1 The default index is signed
 
-The default index uses the plugin statement format of [threat-model.md](threat-model.md), section 5.1. Its statement holds the id `plugin-index`, the namespace `slopvac` and the version `1.0.<run_number>`, where `<run_number>` is the run number of the workflow that publishes it, so the version grows with each publication. Its `artifactType` is `application/vnd.slopvac.plugin-index.v1`, which no plugin has. One content layer, of the media type `application/vnd.slopvac.plugin-index.v1+json`, holds the canonical index document of section 1. Next to it are the statement layer and the signature layer and no other layer.
+The default index uses the plugin statement format of [threat-model.md](threat-model.md), section 5.1. Its statement holds the id `plugin-index`, the namespace `slopvac` and the version `1.0.<run_number>`. The patch is the run number of the workflow that publishes it, or one more than the higher of the published index's patch and the highest existing version tag, when that is higher. The version therefore grows with each publication. Its `artifactType` is `application/vnd.slopvac.plugin-index.v1`, which no plugin has. One content layer, of the media type `application/vnd.slopvac.plugin-index.v1+json`, holds the canonical index document of section 1. Next to it are the statement layer and the signature layer and no other layer.
 
+- Readers fetch the tag `latest`. A publication pushes the artifact under its version tag first and then moves `latest` to it.
 - The reader verifies the artifact with `sign::verify` against the plugins key compiled into the binary (plugins.md, section 10). The compiled-in key is the only key source: a pin, a config value and a flag supply none. The verifier builds a key policy that holds the plugins key alone, so a statement signed by the release key fails the key check.
 - The reader refuses a statement whose version does not have the form `1.0.<run_number>`, and a document whose bytes differ from the digest and size that the manifest gives for its layer.
 - A verifier that expects an index refuses an artifact of a plugin type, and a verifier that expects a plugin refuses an artifact of the index type. A plugin with the id `plugin-index` therefore cannot pass as the index.
@@ -106,7 +114,7 @@ Every index has its own cache file in the per-user cache directory (policies.md,
 
 ## 9. Failure and offline behaviour
 
-The exit codes are those of policies.md, section 3.5. A search that could not read every selected index is incomplete and exits 2, because the results cannot show that no plugin is missing. The four `index-` codes in this table are reserved and nothing emits them yet.
+The exit codes are those of policies.md, section 3.5. A search that could not read every selected index is incomplete and exits 2, because the results cannot show that no plugin is missing.
 
 | Situation | Behaviour |
 |---|---|
@@ -115,10 +123,11 @@ The exit codes are those of policies.md, section 3.5. A search that could not re
 | Online, the default index is a rollback | The same, with the code `index-rollback`. Exit 2. |
 | Online, the default index verifies, but the cache cannot take the lock or record the index and its floor | The same as the first row, with the code `index-fetch-failed`. The search does not show the fetched document. Without the lock, no cache shows (section 8). Exit 2. |
 | Online, a failed index has no cache | The notice stands, and the index adds no results. Exit 2. |
-| Offline (`--offline`, `SLOPVAC_OFFLINE=1` or `[network] offline = true`) | The search opens no connection and reads the caches only, marked as cached. An index with no cache adds no results and gets the code `offline-network-needed` (policies.md, section 1.3). Exit 2 when any selected index has none, and exit 0 otherwise. |
-| Offline, no selected index has a cache | No results. The error `offline-network-needed` and exit 2. |
+| Offline (`--offline`, `SLOPVAC_OFFLINE=1` or `[network] offline = true`) | The search opens no connection and reads the caches only, marked as cached. An index with no cache adds no results and gets the code `offline-network-needed` (policies.md, section 1.3). Exit 2 when any selected index has none, and exit 0 otherwise. A cached default index verified with a revocation list past its `expires` also gets the warning `revocation-list-stale`. The warning does not change the exit (threat-model.md, section 5.3). |
+| Offline, no selected index has a cache | No results. The error `offline-network-needed` and exit 2. A default index cache file that is a well-formed cache record, but whose evidence does not verify again (section 8), is a refusal and not a missing cache. A document that passes the checks of section 4 but differs from its signed layer is such a refusal. The search prints that index's notice `index-signature-invalid` and exits 2. A cache file that cannot be read, is over the cap or is not a cache record counts as no cache. So does a record whose document fails the checks of section 4, or whose fetch time or evidence is malformed. Online, the search fetches that index as usual, and a failed fetch has no cache to show. |
 | `--index` names an index that is not configured | The error `index-unknown` and exit 2. |
 | Every selected index is read and no entry matches | No results. Exit 0. |
+| No index is configured: `[index] default = false` and no `[[index.extra]]` | No index is selected, so there is nothing to read. No results and no notice. Exit 0, online and offline. |
 
 A notice or error never repeats a source or text from the index (section 4).
 
@@ -131,6 +140,7 @@ Adding an index grants nothing. An entry in an index, in any index, is a claim.
 - An index adds no key to the key policy, pins no key and relaxes no verification. The publisher key of an entry is for display (section 4). A pinned key wins over every index, and the compiled keys win for `slopvac` on any registry.
 - A pin binds to a pair of registry host and namespace (plugins.md, section 8). It does not depend on which index listed the plugin, so a second index cannot rebind a namespace.
 - Listing a plugin in a search result installs nothing and leaves every configuration file unchanged. A plugin enters a project only through `[[plugins]]` and `plugins sync`, and a code plugin needs `plugins trust`.
+- `plugins add <id>` without `--source` takes only the source string from the one listing of the id (plugins.md, section 8). The lock, the key and pin checks, the provenance floor and trust then treat that source as a `--source` value. No other field of the listing, such as its namespace or publisher key, reaches the config or the lock.
 - An extra index that lists the namespace `slopvac` gets no first-party standing. Only an artifact that verifies against the compiled plugins key is first-party (plugins.md, section 9).
 
 ## 11. Conformance
@@ -163,6 +173,16 @@ Adding an index grants nothing. An entry in an index, in any index, is a claim.
 | I24 | A cached extra index after its `source` changes in the config | The old cache is discarded and not shown. |
 | I25 | A config with 16 extra indexes, then 17, also when the 17 sit in an extended file | 16 loads. 17 exits 2 with `config-budget-exceeded`, `data.budget = "index-extra"` and `data.limit = 16`, before the duplicate-name check and any fetch. |
 | I26 | A refused `source` that holds `user:SECRET@` or `?token=SECRET`, and a wrong `name` in the same file | No rendered output, message or log holds `SECRET`. The field, the reason, the line and the column survive. |
-| I27 | An extra index that stalls or trickles its body, next to a good one | The stalled one is a failed fetch with the cache, the reserved `index-fetch-failed` notice and exit 2. The good one answers. |
+| I27 | An extra index that stalls or trickles its body, next to a good one | The stalled one is a failed fetch with the cache, the `index-fetch-failed` notice and exit 2. The good one answers. |
 
-The schema harness runs I1 and I2 in `tests/contract/test_schemas.py`. The Rust tests in `crates/slopvac-plugins/tests/index.rs` run I3 to I9 and repeat I1 and I2 against the reader. The config parts of I13, I23, I25 and I26 run in `crates/slopvac-config` (`tests/index.rs`, `tests/index_load.rs` and the corpus). `crates/slopvac-plugins/tests/index_signed.rs` runs the verification parts of I10 to I12 with test keys in place of the compiled ones. The cache and search parts of I11 and I12, and I14 to I22, I24 and I27, wait for the index fetch code (`slopvac-8l4.9.62`), which adds their tests.
+These tests run the cases:
+
+- `tests/contract/test_schemas.py`, the schema harness: I1 and I2.
+- `crates/slopvac-plugins/tests/index.rs`: I3 to I9, and I1 and I2 again against the reader.
+- `crates/slopvac-config` (`tests/index.rs`, `tests/index_load.rs` and the corpus): the config parts of I13, I23, I25 and I26.
+- `crates/slopvac-plugins/tests/index_signed.rs`: I10 to I12, with test keys in place of the compiled ones, and the cache and search parts of I11 and I12.
+- `crates/slopvac-plugins/tests/index_cache.rs`: I15 to I18 and I24.
+- `crates/slopvac-plugins/tests/index_fetch.rs`: I20 to I22 and I27.
+- `crates/slopvac/tests/plugins.rs`: I13, I14 and the offline cases of I21, through `slopvac plugins search`.
+
+I19 has no test of its own, because no index code path reads or writes the key policy (section 10).

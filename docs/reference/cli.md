@@ -415,13 +415,15 @@ List the built-in core and each plugin that the config names.
 
 #### `slopvac plugins add`
 
-Add a plugin to the project config, lock its newest allowed version and install it.
+Add a plugin to the project config, lock its newest allowed version and install it. Without --source, the source comes from the one listing of the id in the configured indexes.
 
 | Argument | Description |
 | --- | --- |
 | `<ID>` | The plugin id. |
 | `--source` | The oci:// reference of the plugin's repository. |
 | `--version` | The version requirement of the entry, such as `^1.2`. Without it, add takes the newest stable version X.Y.Z and writes `^X.Y.Z`. |
+| `--namespace` | Take the listing in this namespace, when the indexes list the id in several. |
+| `--index` | Search only the configured index with this name. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
@@ -471,7 +473,7 @@ List newer versions from the pinned sources.
 
 #### `slopvac plugins update`
 
-Move the lock to the newest versions that the config allows.
+Move the lock to the newest versions that the config allows. Before it writes the lock, print how the declaration of each code plugin that moves differs from its latest trusted record. Exit 2 with `plugins-store-failed` when the trust store cannot be read while comparing declarations.
 
 | Argument | Description |
 | --- | --- |
@@ -584,11 +586,13 @@ Build the artifact of a plugin.
 
 #### `slopvac plugins publish`
 
-Push the artifact of a plugin to a registry.
+Push the artifact that plugins build wrote, with its minisign signature, and tag it with its version. The trust store must pin the signing key for the registry and namespace.
 
 | Argument | Description |
 | --- | --- |
 | `<PATH>` | The plugin directory. Default: the current directory. |
+| `--to` | The repository to publish to: the one that plugins build was given. |
+| `--signature` | The minisign signature of the statement that plugins build wrote. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |

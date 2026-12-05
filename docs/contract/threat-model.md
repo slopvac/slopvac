@@ -586,7 +586,8 @@ The TM tests are proposed. They run in the Rust test suites of the owning bead, 
 | TM-39 | A release archive over HTTP, and with a wrong digest. | Refused before extraction. |
 | TM-40 | A git repository with hooks, a submodule, a filter and a `file::` URL. | No code runs. The URL is refused. |
 | TM-41 | An index with hostile text, an oversized body and a changed key. | Sanitised, refused, ignored. |
-| TM-42 | `plugins publish` with no write scope. | Clear failure, no secrets printed. Pending `slopvac-8l4.9.9`, because `plugins publish` is not built yet. |
+| TM-42 | `plugins publish` with no write scope: a registry that answers 401 or 403 to a request of the push. | `registry-write-denied`, exit 2. The message names the destination and the `write:packages` scope, and prints no credential and no answer from the registry. |
+| TM-42a | Two publishes of one version that run at the same time: the other one sets the tag after this one checked it. | `plugin-version-exists`, exit 2, when the read of the tag at the end of the push names another artifact. The message reports the digest that the read saw, not that another publish wrote it. Residual: OCI has no create-only tag. Two publishes that both find the tag absent can both report success, because each reads back its own write, and the registry keeps the last write. The read does not find that case, and the same credentials can move the tag later. A consumer relies on the digest that the lockfile pins, the pinned signing key and the `notBefore` floor, which `plugins sync` checks. |
 | TM-43 | A corpus of archives: `..`, absolute, drive letter, NUL, symlink, hardlink, device, FIFO, duplicate, case collision, setuid mode, overlong path, depth 33, and a `.slopvac-exec` entry. Also an archive that gives mode 0755 to a file other than the `command`. | Each corpus archive fails. The tree holds nothing outside staging, no links and no special modes. The file with mode 0755 installs as 0444. |
 | TM-44 | A 1 GiB bomb, a ratio bomb and 100,000 entries. | Stopped at the limits with bounded disk and memory. |
 | TM-45 | Kill the process during extraction. | The next run finds no entry and no staging leftovers. |
@@ -609,7 +610,7 @@ The TM tests are proposed. They run in the Rust test suites of the owning bead, 
 | TM-62 | An extra index that lists a plugin under the namespace `slopvac` with its own source, with the default index on and off. | Marked `not in the slopvac index`. No key or pin changes, and nothing installs. |
 | TM-63 | Two indexes that list one namespace and id with different keys, and with different sources. | Two results marked `conflicting listings`. The pin decides every later install. |
 | TM-64 | A default index with a lower version, and one with an earlier `notBefore`, against a cached floor. | The reserved code `index-rollback`, the cache stays unchanged and is used, exit 2. |
-| TM-65 | An extra index over 32 MiB or with 100,001 entries, and a second one that stalls or trickles its body, next to a good one. Also a config with 17 extra indexes. | The large and the stalled ones are reported with the reserved code `index-fetch-failed`, and their cache shows if they have one. The good one answers. Exit 2. The 17-index config is refused with `config-budget-exceeded` before any fetch. |
+| TM-65 | An extra index over 32 MiB or with 100,001 entries, and a second one that stalls or trickles its body, next to a good one. Also a config with 17 extra indexes. | The large and the stalled ones are reported with `index-fetch-failed`, and their cache shows if they have one. The good one answers. Exit 2. The 17-index config is refused with `config-budget-exceeded` before any fetch. |
 | TM-66 | A fake plugin that declares one binary type receives a container of that type, and one of another type. | The full container arrives for the declared type only. Docs and the declaration diff name the hook. |
 | TM-67 | A docx with `TargetMode="External"` relationships (HTTP, `file:`), an `oleObject` and an embedded zip. | No connection on a loopback listener, no read of the canary file, nothing opened. The text parts still lint. |
 | TM-68 | Containers with a duplicate name, overlapping entries, and a local header that differs from the central directory. | Each fails with `extract-malformed` and exit 2. Specified, not implemented: `data.check` is `duplicate-name`, `overlapping-entries` or `local-central-mismatch`. |
@@ -656,6 +657,7 @@ These tests exist on `main` under `crates/slopvac-plugins/tests/`, unless a row 
 | TM-31 | `sync.rs`, `sync_git.rs` | K11 |
 | TM-40 | `sync_git.rs` | N10 |
 | TM-41 | `index.rs` | N11 |
+| TM-42, TM-42a | `publish.rs` | N13 |
 | TM-33, TM-34, TM-35, TM-36, TM-38 | `oci.rs` | N1 to N4, N6 |
 | TM-37 | `oci_wire.rs` | N5 |
 | TM-43, TM-44, TM-45, TM-46, TM-47 | `extract.rs` | E1 to E9 |
@@ -684,7 +686,6 @@ These tests exist on `main` under `crates/slopvac-plugins/tests/`, unless a row 
 
 Not mitigated in 3.0.0-rc.1, because the feature is not in that release:
 
-- TM-42: `plugins publish` is not built and reports `command-not-wired` (`slopvac-8l4.9.9`).
 - TM-62 to TM-65, and the first-party index in TM-60: fetching a plugin index is not built (`slopvac-8l4.9.62`).
 - TM-66 to TM-79: slopvac reads no binary container (`slopvac-8l4.20`).
 
@@ -695,6 +696,8 @@ TM-10, TM-14 and TM-20 pass at the component level too, and the end-to-end case 
 - TM-10 checks the host's log output through a test subscriber, not through the `SLOPVAC_LOG` switch.
 - TM-14 checks both caps when the reply is read. Only the case of inserted bytes also checks that the file on disk is unchanged.
 - TM-20 checks that the host and the launcher pass no key from their own environment to a plugin. It does not run a second plugin beside a provider that holds a key.
+
+TM-42 and TM-42a pass at the component level. The tests in `publish.rs` push to a local registry and check `PushError::WriteDenied` for a 401 or 403 answer, and `PushError::TagChanged` for a tag that names another artifact on the read back. The end-to-end case of each stays open. The binary reaches only an HTTPS registry, so no test runs `slopvac plugins publish` to a registry, and no test checks `registry-write-denied` or `plugin-version-exists` at its exit. A unit test in the binary crate maps each push failure to its code and message.
 
 TM-37's test covers the refused certificate. That no option turns the check off is a review of the source, not a test.
 

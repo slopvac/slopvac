@@ -146,7 +146,8 @@ pub(super) enum AuthorText {
         /// The name of the variable.
         var: String,
     },
-    /// The `--to` of `plugins build` is not a repository the artifact can be published to.
+    /// The `--to` of `plugins build` or `plugins publish` is not a repository the artifact can
+    /// be published to.
     #[code("plugin-destination-invalid")]
     #[message(
         "--to must name a repository as oci://<host>/<namespace>/<name>, with no tag or digest, and a namespace other than core that has only lowercase letters, digits and dashes and starts with a letter."
@@ -231,6 +232,140 @@ pub(super) enum AuthorText {
         /// The statement file as shown to the user.
         #[display_path]
         statement: String,
+    },
+    /// The plugin has no layout that `plugins publish` can read.
+    #[code("cli-plugins-layout-missing")]
+    #[text("there is no build output in {path}; run slopvac plugins build first")]
+    LayoutMissing {
+        /// The layout directory as shown to the user.
+        #[display_path]
+        path: String,
+    },
+    /// The layout is not what `plugins build` writes.
+    #[code("cli-plugins-layout-damaged")]
+    #[text("the build output in {path} is damaged or incomplete; run slopvac plugins build again")]
+    LayoutDamaged {
+        /// The layout directory as shown to the user.
+        #[display_path]
+        path: String,
+    },
+    /// The `--signature` file of `plugins publish` cannot be read or is not a signature.
+    #[code("cli-plugins-signature-unreadable")]
+    #[text("cannot read {path} as a minisign signature ({kind})")]
+    SignatureUnreadable {
+        /// The signature file as shown to the user.
+        #[display_path]
+        path: String,
+        /// What went wrong, such as `not found`.
+        kind: String,
+    },
+    /// The tag of the version names another artifact, before the push or after it.
+    #[code("plugin-version-exists")]
+    #[message("{detail}; a published version never changes, so raise the version and build again.")]
+    VersionExists {
+        /// [`AuthorText::VersionTagged`] or [`AuthorText::VersionRaced`], rendered.
+        detail: String,
+    },
+    /// The tag named another artifact before `plugins publish` pushed.
+    #[code("cli-plugins-version-tagged")]
+    #[text("{destination}:{version} already names another artifact, {existing}")]
+    VersionTagged {
+        /// The repository, as `oci://<host>/<repository>`.
+        destination: String,
+        /// The version tag.
+        version: String,
+        /// The digest that the tag names.
+        existing: String,
+    },
+    /// The read of the tag after the push names another artifact than the one this publish
+    /// wrote. It reports what the read saw, not who wrote the tag: OCI has no create-only tag.
+    #[code("cli-plugins-version-raced")]
+    #[text(
+        "after the push, {destination}:{version} names {existing}, not the artifact that this publish wrote; the tag changed while this publish ran"
+    )]
+    VersionRaced {
+        /// The repository, as `oci://<host>/<repository>`.
+        destination: String,
+        /// The version tag.
+        version: String,
+        /// The digest that the tag names now.
+        existing: String,
+    },
+    /// The registry refused the credentials with 401 or 403 (threat model TM-42).
+    #[code("registry-write-denied")]
+    #[message(
+        "the registry refused to store the artifact in {destination}; publishing needs credentials with write access to it, such as a GitHub token with the write:packages scope."
+    )]
+    WriteDenied {
+        /// The repository, as `oci://<host>/<repository>`.
+        destination: String,
+    },
+    /// Any other registry failure of `plugins publish`.
+    #[code("plugin-publish-failed")]
+    #[message("publishing to {destination} failed: {reason}")]
+    PublishFailed {
+        /// The repository, as `oci://<host>/<repository>`.
+        destination: String,
+        /// The registry failure, with any URL redacted.
+        reason: String,
+    },
+    /// `plugins publish` is about to push.
+    #[code("cli-plugins-publishing")]
+    #[text("publishing {id} {version} to {destination}")]
+    Publishing {
+        /// The plugin id.
+        id: String,
+        /// The plugin version.
+        version: String,
+        /// The repository, as `oci://<host>/<repository>`.
+        destination: String,
+    },
+    /// `plugins publish` pushed the artifact and the tag.
+    #[code("cli-plugins-published")]
+    #[text("published {destination}:{version} as {digest}")]
+    Published {
+        /// The repository, as `oci://<host>/<repository>`.
+        destination: String,
+        /// The version tag.
+        version: String,
+        /// The digest of the signed manifest.
+        digest: String,
+    },
+    /// The tag already names this artifact.
+    #[code("cli-plugins-publish-unchanged")]
+    #[text("{destination}:{version} already names {digest}; nothing to push")]
+    PublishUnchanged {
+        /// The repository, as `oci://<host>/<repository>`.
+        destination: String,
+        /// The version tag.
+        version: String,
+        /// The digest of the signed manifest.
+        digest: String,
+    },
+    /// `plugins publish` refused a signature by a key that the trust store does not pin. The
+    /// pin command names the namespace of `--to`, never a value of the unverified statement.
+    #[code("cli-plugins-publish-pin-key")]
+    #[text(
+        "{refusal}; pin the publisher's key for {namespace} with `slopvac plugins pin {namespace} <fingerprint> --key <file>`"
+    )]
+    PinKey {
+        /// The redacted refusal.
+        refusal: String,
+        /// The namespace of `--to`.
+        namespace: String,
+    },
+    /// As [`AuthorText::PinKey`], for a `--to` on a registry other than the default host.
+    #[code("cli-plugins-publish-pin-key-registry")]
+    #[text(
+        "{refusal}; pin the publisher's key for {namespace} with `slopvac plugins pin {namespace} <fingerprint> --key <file> --registry {registry}`"
+    )]
+    PinKeyOn {
+        /// The redacted refusal.
+        refusal: String,
+        /// The namespace of `--to`.
+        namespace: String,
+        /// The registry host of `--to`.
+        registry: String,
     },
     /// `plugins build` wrote the new layout and could not remove the earlier one, which it
     /// moved aside.

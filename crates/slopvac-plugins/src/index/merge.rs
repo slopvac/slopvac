@@ -50,6 +50,44 @@ pub fn merge_search<'a>(
     if tokens.is_empty() {
         return Vec::new();
     }
+    let mut hits: Vec<MergedHit<'a>> = listings(indexes)
+        .into_iter()
+        .filter_map(|mut hit| {
+            hit.score = score(hit.entry, &tokens)?;
+            Some(hit)
+        })
+        .collect();
+    hits.sort_by(|a, b| {
+        b.score
+            .cmp(&a.score)
+            .then_with(|| a.entry.namespace.cmp(&b.entry.namespace))
+            .then_with(|| a.entry.id.cmp(&b.entry.id))
+            .then_with(|| tie(a, b))
+    });
+    hits.truncate(limit);
+    hits
+}
+
+/// The listings of plugin `id` in `indexes`, each a name and a document in search order. The
+/// id matches whole, never as a part. The listings are merged and marked as [`merge_search`]
+/// merges and marks them, with a score of 0, and ordered by namespace, then as its ties.
+#[must_use]
+pub fn listings_for_id<'a>(indexes: &[(&'a str, &'a Index)], id: &str) -> Vec<MergedHit<'a>> {
+    let mut hits: Vec<MergedHit<'a>> = listings(indexes)
+        .into_iter()
+        .filter(|hit| hit.entry.id == id)
+        .collect();
+    hits.sort_by(|a, b| {
+        a.entry
+            .namespace
+            .cmp(&b.entry.namespace)
+            .then_with(|| tie(a, b))
+    });
+    hits
+}
+
+/// Every listing of `indexes`, merged, with its conflict and first-party marks and no score.
+fn listings<'a>(indexes: &[(&'a str, &'a Index)]) -> Vec<MergedHit<'a>> {
     let mut listings: BTreeMap<ListingKey<'a>, MergedHit<'a>> = BTreeMap::new();
     for (position, (name, index)) in indexes.iter().enumerate() {
         for entry in index.entries() {
@@ -74,31 +112,28 @@ pub fn merge_search<'a>(
     for (ns, id, _, _) in listings.keys() {
         *per_pair.entry((ns, id)).or_default() += 1;
     }
-    let mut hits: Vec<MergedHit<'a>> = listings
+    listings
         .into_values()
-        .filter_map(|mut hit| {
-            hit.score = score(hit.entry, &tokens)?;
+        .map(|mut hit| {
             let pair = (hit.entry.namespace.as_str(), hit.entry.id.as_str());
             hit.conflicting = per_pair.get(&pair).is_some_and(|n| *n > 1);
             hit.not_in_default = hit.entry.namespace == FIRST_PARTY_NAMESPACE
                 && !hit.listed_by.contains(&DEFAULT_INDEX_NAME);
-            Some(hit)
+            hit
         })
-        .collect();
-    hits.sort_by(|a, b| {
-        b.score
-            .cmp(&a.score)
-            .then_with(|| a.entry.namespace.cmp(&b.entry.namespace))
-            .then_with(|| a.entry.id.cmp(&b.entry.id))
-            .then_with(|| a.first.cmp(&b.first))
-            .then_with(|| a.entry.source.cmp(&b.entry.source))
-            .then_with(|| {
-                a.entry
-                    .publisher_key
-                    .fingerprint
-                    .cmp(&b.entry.publisher_key.fingerprint)
-            })
-    });
-    hits.truncate(limit);
-    hits
+        .collect()
+}
+
+/// The order of two listings that tie on what ranks them: the position of the first index
+/// that lists each, then the source, then the key fingerprint.
+fn tie(a: &MergedHit<'_>, b: &MergedHit<'_>) -> std::cmp::Ordering {
+    a.first
+        .cmp(&b.first)
+        .then_with(|| a.entry.source.cmp(&b.entry.source))
+        .then_with(|| {
+            a.entry
+                .publisher_key
+                .fingerprint
+                .cmp(&b.entry.publisher_key.fingerprint)
+        })
 }

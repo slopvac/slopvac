@@ -44,6 +44,12 @@ Subcommands:
       print ``gated=true`` for vX.Y.Z of major 3 or later (the dist pipeline) and
       ``gated=false`` for earlier majors (publish the release-please draft only);
       exit 1 for any other tag, so a bad tag never skips the gate
+  route-plugin TAG [--root DIR]
+      for a first-party plugin tag ``plugin-<name>-vX.Y.Z``, check that
+      ``plugins/<name>/slopvac-plugin.toml`` under DIR has the id ``<name>`` and
+      the version ``X.Y.Z``, and print ``name=``, ``version=``, ``kind=``,
+      ``environment=`` (the signing environment of the kind) and ``slopvac_api=``
+      lines for ``$GITHUB_OUTPUT``; exit 1 for anything else
 """
 
 from __future__ import annotations
@@ -56,11 +62,17 @@ import subprocess
 import sys
 import tarfile
 import time
+import tomllib
 import zipfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+
+# The repo's one escaper for text in the job log ships next to this script. Tests load this
+# file by path, so add its directory, as scripts/action_v3.py does.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from workflow_escape import escape_workflow_data
 
 # SemVer forbids leading zeros in every numeric field, and \d would also accept
 # non-ASCII digits, so each field is spelled out.
@@ -70,6 +82,18 @@ _RC_TAG = re.compile(rf"rc/v(?P<base>{_BASE})-rc\.(?P<n>[1-9][0-9]*)")
 _STABLE_TAG = re.compile(rf"v(?P<base>{_BASE})")
 # Tags of the slopvac-plugin SDK, published by publish-plugin-sdk.yml.
 _SDK_TAG = re.compile(rf"slopvac-plugin-v{_BASE}")
+# A first-party plugin tag, as release-please makes it from the component
+# plugin-<name> (scripts/sync_release_please_crates.py). The name rule is the one
+# that script and scripts/release_ruleset.py use; a plugin id must also start with
+# a letter and must not be `core` (plugins.md, section 9).
+_PLUGIN_TAG = re.compile(
+    rf"plugin-(?P<name>[a-z0-9]+(?:-[a-z0-9]+)*)-v(?P<version>{_BASE})"
+)
+PLUGINS_DIR = "plugins"
+PLUGIN_MANIFEST = "slopvac-plugin.toml"
+# The signing environment of each plugin kind. A code plugin runs on the user's
+# machine, so its environment may require more approvals than a data plugin's.
+PLUGIN_ENVIRONMENTS = {"data": "plugins-signing", "code": "plugins-signing-code"}
 _STABLE_VERSION = re.compile(rf"(?P<major>{_NUM})\.{_NUM}\.{_NUM}")
 _PRE_VERSION = re.compile(rf"(?P<major>{_NUM})\.{_NUM}\.{_NUM}(?:a|b|rc)[0-9]+")
 CANDIDATE_WORKFLOW = "publish-pypi.yml"
@@ -181,6 +205,53 @@ def route_tag(tag: str) -> bool:
     if match is None:
         raise ValueError(f"not a stable tag (expected vX.Y.Z): {tag}")
     return requires_gate(match["base"])
+
+
+@dataclass(frozen=True)
+class PluginRoute:
+    name: str
+    version: str
+    kind: str
+    environment: str
+    slopvac_api: int
+
+
+def route_plugin(tag: str, root: Path) -> PluginRoute:
+    """Check a plugin tag against the manifest of its directory under ``root``."""
+    match = _PLUGIN_TAG.fullmatch(tag)
+    if match is None:
+        raise ValueError(f"not a plugin tag (expected plugin-<name>-vX.Y.Z): {tag}")
+    name, version = match["name"], match["version"]
+    if not name[0].isalpha() or name == "core":
+        raise ValueError(f"{tag}: {name!r} is not a first-party plugin id")
+    directory = root / PLUGINS_DIR / name
+    rel = f"{PLUGINS_DIR}/{name}/{PLUGIN_MANIFEST}"
+    # A link could point the release at files outside the plugin's own directory.
+    if directory.is_symlink() or not directory.is_dir():
+        raise ValueError(f"{tag}: {PLUGINS_DIR}/{name}/ is not a directory")
+    manifest_path = directory / PLUGIN_MANIFEST
+    if manifest_path.is_symlink() or not manifest_path.is_file():
+        raise ValueError(f"{tag}: {rel} is missing")
+    try:
+        manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as err:
+        raise ValueError(f"{rel} does not parse: {err}") from err
+    if manifest.get("id") != name:
+        raise ValueError(
+            f"{rel}: id {manifest.get('id')!r} does not match the tag name {name!r}"
+        )
+    if manifest.get("version") != version:
+        raise ValueError(
+            f"tag {tag} names {version}, but {rel} has {manifest.get('version')!r}"
+        )
+    kind = manifest.get("kind")
+    if not isinstance(kind, str) or kind not in PLUGIN_ENVIRONMENTS:
+        raise ValueError(f"{rel}: kind {kind!r} is not data or code")
+    api = manifest.get("slopvac_api")
+    # bool is an int in Python; TOML `true` is not an API version.
+    if isinstance(api, bool) or not isinstance(api, int) or api < 1:
+        raise ValueError(f"{rel}: slopvac_api {api!r} is not a positive integer")
+    return PluginRoute(name, version, kind, PLUGIN_ENVIRONMENTS[kind], api)
 
 
 PROJECT = "slopvac"
@@ -479,9 +550,10 @@ def remote_tag_commit(tag: str, runner: Runner = run_command) -> str:
 
 def verify_tag(tag: str, sha: str, runner: Runner = run_command) -> None:
     """Fail unless the remote tag still points at ``sha``."""
-    if _STABLE_TAG.fullmatch(tag) is None and _SDK_TAG.fullmatch(tag) is None:
+    if not any(p.fullmatch(tag) for p in (_STABLE_TAG, _SDK_TAG, _PLUGIN_TAG)):
         raise ValueError(
-            f"not a stable tag (expected vX.Y.Z or slopvac-plugin-vX.Y.Z): {tag}"
+            "not a stable tag (expected vX.Y.Z, slopvac-plugin-vX.Y.Z or"
+            f" plugin-<name>-vX.Y.Z): {tag}"
         )
     current = remote_tag_commit(tag, runner)
     if current != sha:
@@ -906,6 +978,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     draft.add_argument("--app-slug", default="")
     route = sub.add_parser("route-tag")
     route.add_argument("tag")
+    plugin = sub.add_parser("route-plugin")
+    plugin.add_argument("tag")
+    plugin.add_argument("--root", type=Path, default=Path("."))
     args = parser.parse_args(argv)
     try:
         if args.command == "parse-tag":
@@ -945,10 +1020,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             check_draft(args.tag, args.repo, args.app_slug)
         elif args.command == "route-tag":
             print(f"gated={'true' if route_tag(args.tag) else 'false'}")
+        elif args.command == "route-plugin":
+            routed = route_plugin(args.tag, args.root)
+            print(f"name={routed.name}")
+            print(f"version={routed.version}")
+            print(f"kind={routed.kind}")
+            print(f"environment={routed.environment}")
+            print(f"slopvac_api={routed.slopvac_api}")
         else:
             print("true" if is_legacy_version(args.version) else "false")
     except (ValueError, RuntimeError) as err:
-        print(f"error: {err}", file=sys.stderr)
+        # A message can hold a tag or other input. The escape keeps the runner from reading
+        # a workflow command in it.
+        print(f"error: {escape_workflow_data(str(err))}", file=sys.stderr)
         return 1
     return 0
 

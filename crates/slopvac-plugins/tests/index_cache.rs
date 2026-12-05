@@ -9,7 +9,8 @@ use rstest::rstest;
 use semver::Version;
 use slopvac_plugins::index::{
     Index, IndexCache, IndexCacheError, IndexEntry, IndexError, IndexEvidence, IndexFloor,
-    MAX_DESCRIPTION_CHARS, MAX_INDEX_BYTES, MAX_SOURCE_CHARS, PackKind, PublisherKey, merge_search,
+    MAX_DESCRIPTION_CHARS, MAX_INDEX_BYTES, MAX_SOURCE_CHARS, PackKind, PublisherKey,
+    listings_for_id, merge_search,
 };
 
 const NOW: &str = "2026-12-01T10:00:00Z";
@@ -115,6 +116,43 @@ fn a_higher_score_outranks_the_index_order() {
     let b = index(vec![entry("acme", "style", "oci://ghcr.io/b/s", 'a')]);
     let hits = merge_search(&[("slopvac", &a), ("acme", &b)], "style", 10);
     assert_eq!(hits[0].entry.id, "style");
+}
+
+#[test]
+fn the_listings_of_an_id_match_the_whole_id_only() {
+    let a = index(vec![
+        entry("acme", "style", "oci://ghcr.io/acme/style", 'a'),
+        entry("acme", "style-extra", "oci://ghcr.io/acme/extra", 'a'),
+        entry("acme", "x-style", "oci://ghcr.io/acme/x", 'a'),
+    ]);
+    let hits = listings_for_id(&[("acme", &a)], "style");
+    let ids: Vec<_> = hits.iter().map(|h| &*h.entry.id).collect();
+    assert_eq!(ids, ["style"]);
+}
+
+#[test]
+fn the_listings_of_an_id_are_merged_marked_and_ordered_by_namespace_then_index() {
+    let first = index(vec![
+        style("zeta", "oci://ghcr.io/zeta/style", 'a'),
+        style("acme", "oci://ghcr.io/z/style", 'a'),
+    ]);
+    let second = index(vec![
+        style("acme", "oci://ghcr.io/a/style", 'a'),
+        style("zeta", "oci://ghcr.io/zeta/style", 'a'),
+    ]);
+    let hits = listings_for_id(&[("one", &first), ("two", &second)], "style");
+    let got: Vec<_> = hits
+        .iter()
+        .map(|h| (&*h.entry.namespace, h.listed_by.clone(), h.conflicting))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("acme", vec!["one"], true),
+            ("acme", vec!["two"], true),
+            ("zeta", vec!["one", "two"], false),
+        ]
+    );
 }
 
 // ---- cache (section 8) ----

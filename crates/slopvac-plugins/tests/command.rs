@@ -24,7 +24,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use oci_server::{Response, Server};
+use oci_server::{RefusedHelper, Response, Server};
 use revocations::{ListServer, Root, Signed, list_json};
 use slopvac_plugins::extract::tree_hash;
 use slopvac_plugins::lock::{
@@ -63,21 +63,6 @@ struct Noticed {
     result: Result<u8, RunError>,
     out: String,
     notices: String,
-}
-
-/// A credential source whose helper is refused as untrusted, found only in its directory.
-struct RefusedHelper(&'static str);
-
-impl slopvac_plugins::oci::CredentialSource for RefusedHelper {
-    fn credential(
-        &self,
-        _: &str,
-    ) -> Result<Option<slopvac_plugins::oci::Credential>, slopvac_plugins::oci::OciError> {
-        Err(slopvac_plugins::oci::OciError::HelperUntrusted {
-            program: "docker-credential-x".into(),
-            dir: self.0.into(),
-        })
-    }
 }
 
 impl Fixture {
@@ -889,7 +874,6 @@ fn k20_rotate_on_a_machine_that_never_fetched_a_revocation_list_is_refused() {
 }
 
 #[rstest::rstest]
-#[case::search(&["search", "style"], "search")]
 #[case::new(&["new", "style"], "new")]
 #[case::validate(&["validate"], "validate")]
 #[case::run_tests(&["test"], "test")]
@@ -897,7 +881,6 @@ fn k20_rotate_on_a_machine_that_never_fetched_a_revocation_list_is_refused() {
     &["build", "--to", "oci://ghcr.io/acme/x", "--key-id", "0123456789ABCDEF"],
     "build"
 )]
-#[case::publish(&["publish"], "publish")]
 fn a_subcommand_without_an_implementation_refuses_with_exit_2(
     #[case] args: &[&str],
     #[case] name: &str,

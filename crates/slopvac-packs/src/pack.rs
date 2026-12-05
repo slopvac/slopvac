@@ -268,7 +268,7 @@ fn syntax(path: &PackPath, text: &str, error: &slopvac_config::tree::ParseError)
     artifact_fault(path, ArtifactFault::Syntax { line, column })
 }
 
-fn rule_problems(errors: &slopvac_rules::LoadErrors) -> PackError {
+fn rule_problems(errors: &slopvac_rules::LoadErrors, origin: Source) -> PackError {
     use slopvac_rules::LoadErrorKind as K;
     // A budget the loader refused, per plugin or per run, outranks the problems found before it
     // and keeps its code and data (`rules-budget-exceeded`, `data.budget`, `data.limit`). A
@@ -292,12 +292,20 @@ fn rule_problems(errors: &slopvac_rules::LoadErrors) -> PackError {
             .errors()
             .iter()
             .map(|e| {
-                RuleProblem::new(
-                    e.file.display().to_string(),
-                    e.line,
-                    RuleFault::from(&e.kind),
-                )
-                .with_column(e.column)
+                // The embedded core keeps the loader's cause, so a core that does not load (a
+                // build defect, such as an old linked PCRE2) names its rule and the remedy.
+                // Every other source keeps a fixed reason (policies section 1.7).
+                let fault = if origin == Source::Core {
+                    RuleFault::Core {
+                        detail: e.rule.as_ref().map_or_else(
+                            || e.kind.to_string(),
+                            |rule| format!("{rule}: {}", e.kind),
+                        ),
+                    }
+                } else {
+                    RuleFault::from(&e.kind)
+                };
+                RuleProblem::new(e.file.display().to_string(), e.line, fault).with_column(e.column)
             })
             .collect(),
     }
@@ -330,11 +338,30 @@ impl LoadedPack {
         origin: Source,
         budget: &mut Budget,
     ) -> Result<Self, PackError> {
+        Self::load_compiled(source, origin, budget, &CompileOptions::default())
+    }
+
+    /// Like [`LoadedPack::load_within`], with the rules compiled under `options`. Only the core
+    /// pack's patterns take the JIT that `options` may ask for; a plugin pattern never does.
+    fn load_compiled(
+        source: &dyn PackSource,
+        origin: Source,
+        budget: &mut Budget,
+        options: &CompileOptions,
+    ) -> Result<Self, PackError> {
         // The manifest counts toward both byte budgets like any pack file, before it is parsed.
         let (text, bytes) = Self::manifest_text(source, budget)?;
         budget.charge_bytes(bytes)?;
         let manifest = Self::parse_manifest(&text, origin)?;
-        Self::load_rest(source, origin, budget, manifest, bytes, LoadFor::Run)
+        Self::load_rest(
+            source,
+            origin,
+            budget,
+            manifest,
+            bytes,
+            LoadFor::Run,
+            options,
+        )
     }
 
     /// Like [`LoadedPack::load_within`], and `check` sees the parsed manifest first. `check` runs
@@ -354,7 +381,16 @@ impl LoadedPack {
         let manifest = Self::parse_manifest(&text, origin)?;
         check(&manifest)?;
         budget.charge_bytes(bytes)?;
-        Self::load_rest(source, origin, budget, manifest, bytes, load_for).map_err(E::from)
+        Self::load_rest(
+            source,
+            origin,
+            budget,
+            manifest,
+            bytes,
+            load_for,
+            &CompileOptions::default(),
+        )
+        .map_err(E::from)
     }
 
     /// The manifest text and its length, refused over the per-plugin byte cap.
@@ -384,7 +420,8 @@ impl LoadedPack {
         Ok(manifest)
     }
 
-    /// Load the files of a charged manifest, and name the plugin in any refusal.
+    /// Load the files of a charged manifest, with the rules compiled under `options`, and name
+    /// the plugin in any refusal.
     fn load_rest(
         source: &dyn PackSource,
         origin: Source,
@@ -392,13 +429,15 @@ impl LoadedPack {
         manifest: Manifest,
         bytes: u64,
         load_for: LoadFor,
+        options: &CompileOptions,
     ) -> Result<Self, PackError> {
         let id = manifest.id.clone();
-        Self::load_files(source, origin, budget, manifest, bytes, load_for)
+        Self::load_files(source, origin, budget, manifest, bytes, load_for, options)
             .map_err(|e| e.in_plugin(&id))
     }
 
-    /// Read and check the files the manifest lists, once the manifest is in and charged.
+    /// Read and check the files the manifest lists, once the manifest is in and charged, and
+    /// compile the rules under `options`.
     fn load_files(
         source: &dyn PackSource,
         origin: Source,
@@ -406,6 +445,7 @@ impl LoadedPack {
         mut manifest: Manifest,
         manifest_bytes: u64,
         load_for: LoadFor,
+        options: &CompileOptions,
     ) -> Result<Self, PackError> {
         let with_prime = matches!(load_for, LoadFor::Prime | LoadFor::Author);
         manifest.provides = expand(source, &manifest.provides, with_prime)?;
@@ -438,10 +478,10 @@ impl LoadedPack {
             categories
                 .into_iter()
                 .map(|(p, text)| (PathBuf::from(p.as_str()), text)),
-            &CompileOptions::default(),
+            options,
             &mut *reader.budget,
         )
-        .map_err(|e| rule_problems(&e))?;
+        .map_err(|e| rule_problems(&e, origin))?;
         let mut genres = Vec::new();
         let mut compiled_genres = Vec::new();
         for (path, text) in reader.read_all(&provides.genres)? {
@@ -890,16 +930,32 @@ impl Packs {
         )?)
     }
 
-    /// The core pack from the copy inside the binary.
+    /// The core pack from the copy inside the binary, its patterns compiled for the
+    /// interpreter.
     ///
     /// # Errors
     /// [`PackError`] when the embedded pack does not load.
     pub fn core() -> Result<Self, PackError> {
+        Self::core_with(&CompileOptions::default())
+    }
+
+    /// The core pack from the copy inside the binary, its patterns compiled under `options`.
+    /// A caller that matches documents asks for the JIT (`CompileOptions::jit`), which runs the
+    /// core patterns several times faster. A caller that only lists or describes rules keeps
+    /// the default, because JIT code adds to peak memory. Every plugin load compiles for the
+    /// interpreter, whatever this takes.
+    ///
+    /// # Errors
+    /// [`PackError`] when the embedded pack does not load.
+    pub fn core_with(options: &CompileOptions) -> Result<Self, PackError> {
+        let core = LoadedPack::load_compiled(
+            &crate::core_source(),
+            Source::Core,
+            &mut Budget::default(),
+            options,
+        )?;
         // The core cannot collide with itself, so it reserves nothing.
-        Self::new(
-            vec![LoadedPack::load(&crate::core_source(), Source::Core)?],
-            &[],
-        )
+        Self::new(vec![core], &[])
     }
 
     /// The loaded packs, in load order.

@@ -375,7 +375,7 @@ mod tests {
             .iter()
             .rev()
             .fold(String::new(), |acc, b| acc + &format!("{b:02X}"));
-        assert_eq!(id, "D9914BDB4570AC6D");
+        assert_eq!(id, "781110D6C6884D0E");
     }
 
     // A fixture that `scripts/release_signing.py sign --version 3.1.0` produced with the real

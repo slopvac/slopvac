@@ -1,0 +1,6 @@
+schema_version = 3
+id = "beta"
+version = "0.3.1-rc.1"
+kind = "code"
+slopvac_api = 2
+description = "Beta checks, with a non-ASCII é."

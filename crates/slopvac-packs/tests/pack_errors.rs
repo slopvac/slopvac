@@ -17,9 +17,14 @@ use slopvac_packs::{DirSource, LoadedPack, MANIFEST_FILE, PackError, Source};
 const SENTINEL: &str = "SENTINEL-t0ken";
 
 fn pack(provides: &str, files: &[(&str, String)]) -> tempfile::TempDir {
+    plugin_dir("acme", provides, files)
+}
+
+/// A plugin folder with the id `id`, `provides` and `files`.
+fn plugin_dir(id: &str, provides: &str, files: &[(&str, String)]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let manifest = format!(
-        "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"data\"\n\n[provides]\n{provides}\n"
+        "schema_version = 3\nid = \"{id}\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"data\"\n\n[provides]\n{provides}\n"
     );
     fs::write(dir.path().join(MANIFEST_FILE), manifest).unwrap();
     for (name, text) in files {
@@ -97,6 +102,46 @@ fn an_artifact_error_never_repeats_the_genre_text(#[case] text: String) {
     for text in every_text(&error) {
         assert!(!text.contains(SENTINEL), "{text}");
     }
+}
+
+/// The embedded core is the binary's own data, so a core rules error keeps the loader's cause:
+/// the rule id and the compiler's message, which names the remedy for an old linked PCRE2. The
+/// same file in a plugin keeps the fixed reason.
+#[rstest]
+#[case::core("core", Source::Core, true)]
+#[case::plugin("acme", Source::Pack, false)]
+fn only_a_core_rules_error_keeps_the_compiler_cause(
+    #[case] id: &str,
+    #[case] origin: Source,
+    #[case] keeps_cause: bool,
+) {
+    let rule = r#"{"id": "broken", "name": "n", "message": "m", "match": {"kind": "pattern", "pattern": "("}, "citation": {"source": "s"}}"#;
+    let file = category(rule);
+    // The cause as the rules loader words it, from the rules crate itself.
+    let loaded = slopvac_rules::RuleSet::from_sources(
+        &slopvac_model::PackId::new(id).unwrap(),
+        vec![(std::path::PathBuf::from("c.json"), file.clone())],
+        &slopvac_rules::CompileOptions::default(),
+    )
+    .expect_err("the pattern does not compile");
+    let cause = loaded.errors()[0].kind.to_string();
+    assert_eq!(loaded.errors()[0].rule.as_deref(), Some("cat.broken"));
+    let dir = plugin_dir(id, "categories = [\"c.json\"]", &[("c.json", file)]);
+
+    let shown = LoadedPack::load(&DirSource::new(dir.path()), origin)
+        .expect_err("the pattern does not compile")
+        .to_string();
+
+    assert_eq!(
+        shown.contains(&format!("cat.broken: {cause}")),
+        keeps_cause,
+        "{shown}"
+    );
+    assert_eq!(
+        shown.contains("a pattern does not compile"),
+        !keeps_cause,
+        "{shown}"
+    );
 }
 
 #[test]

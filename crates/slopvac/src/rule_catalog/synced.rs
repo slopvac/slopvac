@@ -82,7 +82,8 @@ impl RunPlugins {
     /// The refusal of the first plugin that does not load, under its own code, such as
     /// `plugin-not-locked`, `plugin-revoked`, `revocation-cache-invalid`,
     /// `lock-provenance-downgrade`, `plugin-untrusted`,
-    /// `plugin-hash-mismatch` or `plugin-rule-id-collision`, `trust-env-invalid` when a code
+    /// `plugin-hash-mismatch` or `plugin-rule-id-collision`, `plugins-store-failed` when the
+    /// provenance record is damaged, `trust-env-invalid` when a code
     /// plugin needs a trust answer and `SLOPVAC_TRUST` holds an entry that is not a content hash,
     /// and `plugin-not-loaded` for a refusal with no code of its own. Each makes the run
     /// incomplete.

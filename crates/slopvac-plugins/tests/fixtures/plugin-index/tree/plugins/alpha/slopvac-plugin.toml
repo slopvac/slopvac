@@ -1,0 +1,6 @@
+schema_version = 3
+id = "alpha"
+version = "1.2.0"
+kind = "data"
+slopvac_api = 1
+description = "Terms for the alpha \"vendor\": one line."

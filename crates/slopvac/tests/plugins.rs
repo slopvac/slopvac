@@ -105,6 +105,20 @@ mod conformance {
             .success();
     }
 
+    /// `plugins list` reads no index cache, so it runs with the data and state directories set
+    /// and no home or cache directory given.
+    #[test]
+    fn list_runs_without_a_home_or_cache_directory() {
+        let sandbox = Sandbox::new();
+        sandbox
+            .slopvac()
+            .env_remove("HOME")
+            .env_remove("XDG_CACHE_HOME")
+            .args(["--offline", "plugins", "list"])
+            .assert()
+            .success();
+    }
+
     /// Conformance: N4
     #[test]
     fn sync_exits_0_when_the_lock_is_in_place() {
@@ -1113,18 +1127,247 @@ mod conformance {
             .code(3);
     }
 
-    #[rstest::rstest]
-    #[case::search(&["search", "style"])]
-    #[case::publish(&["publish"])]
-    fn a_command_not_wired_yet_reports_its_code_and_exits_2(#[case] args: &[&str]) {
-        let sandbox = Sandbox::new();
+    const FETCHED: &str = "2026-11-30T09:00:00Z";
+
+    /// Cache index `name` from `source` as a fetch at [`FETCHED`] would, with one listing.
+    fn cache_index(sandbox: &Sandbox, name: &str, source: &str) {
+        let dir = sandbox.dir.path().join("home/cache/slopvac/plugin-index");
+        let index = slopvac_plugins::index::Index::parse(include_bytes!(
+            "../../../schemas/v3/conformance/plugin-index/valid/one-data-plugin.json"
+        ))
+        .unwrap();
+        slopvac_plugins::index::IndexCache::new(dir)
+            .write(name, source, FETCHED, &index)
+            .unwrap();
+    }
+
+    const TWO_EXTRAS: &str = "schema_version = 3\n[index]\ndefault = false\n\
+        [[index.extra]]\nname = \"one\"\nsource = \"https://one.example/index.json\"\n\
+        [[index.extra]]\nname = \"two\"\nsource = \"https://two.example/index.json\"\n";
+
+    fn search_offline(sandbox: &Sandbox, args: &[&str]) -> assert_cmd::assert::Assert {
         sandbox
             .slopvac()
-            .arg("plugins")
+            .env("SLOPVAC_OFFLINE", "1")
+            .args(["plugins", "search"])
+            .args(args)
+            .assert()
+    }
+
+    /// Offline, `plugins add` without `--source` refuses before it reads any index: a cached
+    /// listing does not resolve the id, and an unknown `--index` is not looked up.
+    #[rstest::rstest]
+    #[case::cached_listing(&["acme-style"])]
+    #[case::unknown_index(&["acme-style", "--index", "nope"])]
+    fn an_offline_add_without_a_source_reads_no_index_and_writes_nothing(#[case] args: &[&str]) {
+        let sandbox = Sandbox::new();
+        let config = sandbox.project().join("slopvac.toml");
+        fs::write(&config, TWO_EXTRAS).unwrap();
+        cache_index(&sandbox, "one", "https://one.example/index.json");
+        sandbox
+            .slopvac()
+            .env("SLOPVAC_OFFLINE", "1")
+            .args(["plugins", "add"])
             .args(args)
             .assert()
             .code(2)
-            .stderr(predicate::str::starts_with("error[command-not-wired]: "));
+            .stdout("")
+            .stderr(
+                predicate::str::starts_with("error[offline-network-needed]: ")
+                    .and(predicate::str::contains("plugins add")),
+            );
+        assert_eq!(fs::read_to_string(&config).unwrap(), TWO_EXTRAS);
+        assert!(!sandbox.project().join(".slopvac/plugins.lock").exists());
+    }
+
+    #[rstest::rstest]
+    #[case::namespace("--namespace")]
+    #[case::index("--index")]
+    fn namespace_and_index_cannot_be_used_with_source(#[case] flag: &str) {
+        let sandbox = Sandbox::new();
+        let source = "oci://ghcr.io/acme/acme";
+        sandbox
+            .slopvac()
+            .args(["plugins", "add", "acme", "--source", source, flag, "x"])
+            .assert()
+            .code(2)
+            .stderr(
+                predicate::str::starts_with("error[usage]: ")
+                    .and(predicate::str::contains("cannot be used with")),
+            );
+    }
+
+    #[test]
+    fn i13_a_search_reads_the_extra_indexes_in_config_order_and_not_the_default() {
+        let sandbox = Sandbox::new();
+        fs::write(sandbox.project().join("slopvac.toml"), TWO_EXTRAS).unwrap();
+        cache_index(&sandbox, "one", "https://one.example/index.json");
+        cache_index(&sandbox, "two", "https://two.example/index.json");
+        let listed = format!("  listed by one (cached {FETCHED}), two (cached {FETCHED})\n");
+        search_offline(&sandbox, &["acme"])
+            .code(0)
+            .stdout(predicate::str::contains("acme/acme-style 1.2.0"))
+            .stdout(predicate::str::contains(listed))
+            .stdout(predicate::str::contains("notice[").not());
+    }
+
+    #[test]
+    fn i14_index_reads_only_the_named_index_and_an_unknown_name_is_refused() {
+        let sandbox = Sandbox::new();
+        fs::write(sandbox.project().join("slopvac.toml"), TWO_EXTRAS).unwrap();
+        cache_index(&sandbox, "one", "https://one.example/index.json");
+        cache_index(&sandbox, "two", "https://two.example/index.json");
+        search_offline(&sandbox, &["acme", "--index", "two"])
+            .code(0)
+            .stdout(predicate::str::contains(format!(
+                "  listed by two (cached {FETCHED})\n"
+            )));
+        search_offline(&sandbox, &["acme", "--index", "missing"])
+            .code(2)
+            .stdout("")
+            .stderr(predicate::str::starts_with("error[index-unknown]: "));
+    }
+
+    #[test]
+    fn i21_offline_an_index_without_a_cache_adds_a_notice_and_exits_2() {
+        let sandbox = Sandbox::new();
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n[[index.extra]]\nname = \"one\"\n\
+             source = \"https://one.example/index.json\"\n",
+        )
+        .unwrap();
+        cache_index(&sandbox, "one", "https://one.example/index.json");
+        search_offline(&sandbox, &["acme"])
+            .code(2)
+            .stdout(predicate::str::contains("acme/acme-style 1.2.0"))
+            .stdout(predicate::str::contains(
+                "notice[offline-network-needed]: index `slopvac` has no cache",
+            ));
+    }
+
+    /// The index cache directory of `sandbox`, made private as the cache requires.
+    fn private_index_cache(sandbox: &Sandbox) -> std::path::PathBuf {
+        use std::os::unix::fs::DirBuilderExt as _;
+        let dir = sandbox.dir.path().join("home/cache/slopvac/plugin-index");
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&dir)
+            .unwrap();
+        dir
+    }
+
+    /// A cache file for the default index that reads back but whose signature does not verify:
+    /// it carries a statement with a floor but a made-up signature, and the sandbox has no
+    /// verified revocation list.
+    fn cache_unverifiable_default(sandbox: &Sandbox) {
+        use slopvac_plugins::index::{DEFAULT_INDEX_NAME, DEFAULT_INDEX_SOURCE, INDEX_ARTIFACT_ID};
+        use slopvac_plugins::oci::{Descriptor, Manifest};
+        use slopvac_plugins::sign::Statement;
+        let dir = private_index_cache(sandbox);
+        let manifest = Manifest {
+            schema_version: 2,
+            media_type: None,
+            artifact_type: None,
+            config: Descriptor::for_bytes("application/vnd.oci.empty.v1+json", b"{}"),
+            layers: vec![],
+            subject: None,
+            annotations: std::collections::BTreeMap::new(),
+        };
+        let statement = Statement::for_manifest(
+            "slopvac",
+            INDEX_ARTIFACT_ID,
+            "1.0.1",
+            "0123456789ABCDEF",
+            FETCHED,
+            &manifest,
+        )
+        .canonical_bytes();
+        let record = serde_json::json!({
+            "schema_version": 2,
+            "source": DEFAULT_INDEX_SOURCE,
+            "fetched_at": FETCHED,
+            "floor": {"version": "1.0.1", "not_before": FETCHED},
+            "manifest": manifest,
+            "statement": String::from_utf8(statement).unwrap(),
+            "minisig": "untrusted comment: none",
+            "document": "{\"schema_version\":3,\"plugins\":[]}",
+        });
+        fs::write(
+            dir.join(format!("{DEFAULT_INDEX_NAME}.json")),
+            serde_json::to_vec(&record).unwrap(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn offline_a_refused_cache_prints_its_refusal_and_not_offline_network_needed() {
+        let sandbox = Sandbox::new();
+        cache_unverifiable_default(&sandbox);
+        search_offline(&sandbox, &["acme"])
+            .code(2)
+            .stdout(predicate::str::contains(
+                "notice[index-signature-invalid]: ",
+            ))
+            .stderr(predicate::str::contains("offline-network-needed").not());
+    }
+
+    /// A default cache file that is not a cache record, or whose evidence is malformed, counts
+    /// as no cache, not as a refusal (plugin-index.md, section 9).
+    #[rstest::rstest]
+    #[case::not_a_record(false)]
+    #[case::no_evidence(true)]
+    fn offline_a_malformed_default_cache_is_no_cache(#[case] record: bool) {
+        use slopvac_plugins::index::{DEFAULT_INDEX_NAME, DEFAULT_INDEX_SOURCE};
+        let sandbox = Sandbox::new();
+        let dir = private_index_cache(&sandbox);
+        // A record of the default index without its signed evidence.
+        let bytes = if record {
+            serde_json::to_vec(&serde_json::json!({
+                "schema_version": 2,
+                "source": DEFAULT_INDEX_SOURCE,
+                "fetched_at": FETCHED,
+                "document": "{\"schema_version\":3,\"plugins\":[]}",
+            }))
+            .unwrap()
+        } else {
+            b"not json".to_vec()
+        };
+        fs::write(dir.join(format!("{DEFAULT_INDEX_NAME}.json")), bytes).unwrap();
+        search_offline(&sandbox, &["acme"])
+            .code(2)
+            .stdout("")
+            .stderr(predicate::str::starts_with(
+                "error[offline-network-needed]: ",
+            ));
+    }
+
+    /// With `[index] default = false` and no extra index, no index is selected: the search reads
+    /// every selected index, finds nothing and exits 0, offline as online.
+    #[test]
+    fn with_no_index_configured_a_search_has_no_results_and_exits_0() {
+        let sandbox = Sandbox::new();
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n[index]\ndefault = false\n",
+        )
+        .unwrap();
+        search_offline(&sandbox, &["acme"])
+            .code(0)
+            .stdout("")
+            .stderr("");
+    }
+
+    #[test]
+    fn i21_offline_with_no_cache_at_all_is_offline_network_needed() {
+        let sandbox = Sandbox::new();
+        search_offline(&sandbox, &["acme"])
+            .code(2)
+            .stdout("")
+            .stderr(predicate::str::starts_with(
+                "error[offline-network-needed]: ",
+            ));
     }
 
     /// A code plugin in the project at `plugins/fmt`, locked by its tree hash.
@@ -2774,6 +3017,59 @@ mod conformance {
         );
         assert!(!stdout.contains("sync-unsigned"), "{stdout}");
         assert_eq!(lock_store_and_floor(&sandbox), before);
+    }
+
+    /// TM-97: the refusal of the load names a remedy that `lint` and `doctor` can follow. It must
+    /// not tell the user to pass a flag to the command that refused, and each flag it names is
+    /// one that `plugins sync` takes.
+    #[test]
+    fn tm97_load_refusal_names_no_flag_that_lint_and_doctor_do_not_take() {
+        let sandbox = Sandbox::new();
+        let published = install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
+        sandbox.write_lock(&rulepack_lock(&published, None));
+        let (_, _, lint_stderr) = lint_doc(&sandbox);
+        let doctor = sandbox.slopvac().arg("doctor").output().unwrap();
+        let doctor_text = format!(
+            "{}\n{}",
+            String::from_utf8_lossy(&doctor.stdout),
+            String::from_utf8_lossy(&doctor.stderr)
+        );
+        let sync_help = sandbox
+            .slopvac()
+            .args(["plugins", "sync", "--help"])
+            .output()
+            .unwrap();
+        let sync_help = String::from_utf8_lossy(&sync_help.stdout).into_owned();
+
+        assert!(
+            lint_stderr.contains(
+                "lint and doctor do not accept a lower provenance. Check who changed the lock, \
+                 then, if you accept it, run `slopvac plugins sync --allow-provenance-downgrade`."
+            ),
+            "{lint_stderr}"
+        );
+        assert_eq!(doctor.status.code(), Some(2), "{doctor_text}");
+        assert!(
+            doctor_text.lines().any(|line| line
+                == "  rulepack 1.0.0 (data) recorded, refused: lock-provenance-downgrade"),
+            "{doctor_text}"
+        );
+        for text in [&lint_stderr, &doctor_text] {
+            assert!(
+                !text.contains("pass `--allow-provenance-downgrade`"),
+                "{text}"
+            );
+            for flag in text
+                .split(|c: char| !(c == '-' || c.is_ascii_alphanumeric()))
+                .filter(|word| word.starts_with("--") && word.len() > 2)
+            {
+                assert!(sync_help.contains(flag), "`plugins sync` takes no {flag}");
+            }
+        }
+        assert!(
+            !doctor_text.contains("--"),
+            "doctor names a flag: {doctor_text}"
+        );
     }
 
     /// TM-97: a provenance record that does not parse stops `lint` with `plugins-store-failed`

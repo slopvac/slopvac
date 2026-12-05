@@ -75,6 +75,21 @@ pub enum ProvenanceError {
     },
 }
 
+impl ProvenanceError {
+    /// The text of this error when the synced-plugin load, which `lint` and `doctor` run,
+    /// reports it. Those commands take no flag, so a downgrade names the command that accepts
+    /// it. Every other error reads as its own text.
+    #[must_use]
+    pub fn at_load(&self) -> String {
+        match self {
+            Self::Downgrade { id, origin, change } => {
+                messages::downgrade_at_load(id.as_str(), origin, change)
+            }
+            other => other.to_string(),
+        }
+    }
+}
+
 /// The floor of one plugin id in one project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

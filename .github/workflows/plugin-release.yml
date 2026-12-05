@@ -1,0 +1,870 @@
+name: Plugin release
+
+# Releases a first-party plugin from plugins/<name>/ to ghcr.io/slopvac/plugins/<name>
+# (bead slopvac-8l4.13.63; design in bead slopvac-8l4.2.72 and docs/contract/plugins.md,
+# section 11). Release-please gives each plugin its own component, so merging a plugin's
+# release PR creates the tag plugin-<name>-vX.Y.Z with the release App token, and that
+# push starts this workflow. `workflow_dispatch` is a dry run by default: it runs `route`
+# and `build` for the named tag and signs or pushes nothing. Every dispatch, dry run or
+# not, must start on the tag itself (`gh workflow run plugin-release.yml --ref <tag> -f
+# tag=<tag>`), so every job checks out the run's own commit and the run's cache scope is
+# the tag, never main.
+#
+# Jobs, in order:
+#
+#   route      parse the tag, check plugins/<name>/slopvac-plugin.toml, pick the signing
+#              environment by kind, require a dispatch to run on the tag, and require
+#              the commit on main and the tag on it before a publishing run.
+#   ruleset    require the pinned plugin-* tag rulesets (release App token, admin read).
+#   build      no secrets: validate and test with the tagged commit's slopvac and with
+#              the newest v3 release, check slopvac_api, build the layout and statement.
+#   sign-data  in `plugins-signing` (data plugins) or `plugins-signing-code` (code
+#   sign-code  plugins): rebuild, compare the statement byte for byte, sign it.
+#   push       GITHUB_TOKEN `packages: write` and no other secret: publish by digest,
+#              set only the version tag, read the tag back. Its outputs (name, version,
+#              digest) are what the index jobs consume.
+#   smoke      sync the pushed version into an empty project and check the lock's digest.
+#   index-build  read the published index and the listed plugin tags with a read-only
+#              token, and build the index (docs/contract/plugin-index.md, sections 2 and
+#              5.1) from plugins/*/slopvac-plugin.toml and that snapshot.
+#   index-sign in `plugins-signing`: rebuild from the same snapshot, compare the document
+#              and the statement byte for byte, sign the statement.
+#   index-push GITHUB_TOKEN `packages: write` and no other secret, in the one group
+#              `plugin-index`: push the signed index, then move `latest` only while it
+#              still names the index that index-build read.
+#
+# Never add a pull_request trigger: this workflow signs with the plugins key.
+
+on:
+  push:
+    tags:
+      - "plugin-*-v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Plugin tag to build, for example plugin-terms-v0.1.0"
+        required: true
+        type: string
+      dry-run:
+        description: "Route and build only; never sign or push"
+        required: true
+        type: boolean
+        default: true
+      first_index_publication:
+        description: >-
+          Only for the very first publication of the plugin index: let the index jobs
+          start from no published index. Without it, a missing index fails the run.
+        required: false
+        type: boolean
+        default: false
+
+# Every job declares its own permissions; the default grants none.
+permissions: {}
+
+# Runs that may publish one tag share a group and queue up. A running release is never
+# cancelled. GitHub keeps one pending run per group and cancels it when another arrives
+# (`queue: max` would keep more, but actionlint rejects that key). So a pending publishing
+# run can only be replaced by another publishing run of the same tag, which publishes the
+# same commit, and each dry run has a group of its own and replaces nothing. The group
+# ignores `inputs.tag`: a dispatch from another ref would otherwise land in the named
+# tag's group and replace its pending tag-push run, then be refused by the route.
+# Runs for different tags run at the same time; only index-push shares one fixed group.
+concurrency:
+  group: >-
+    ${{ format('plugin-release-{0}-{1}', github.ref_name,
+    (github.event_name == 'push' || !inputs.dry-run) && 'publish' || github.run_id) }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  REGISTRY: ghcr.io/slopvac/plugins
+  # The plugins key (keys/slopvac-plugins.pub), which the statement names.
+  PLUGINS_KEY_ID: 089DF22CF142CD2B
+
+jobs:
+  route:
+    name: Route the tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      name: ${{ steps.plugin.outputs.name }}
+      version: ${{ steps.plugin.outputs.version }}
+      kind: ${{ steps.plugin.outputs.kind }}
+      environment: ${{ steps.plugin.outputs.environment }}
+      publish: ${{ steps.mode.outputs.publish }}
+    steps:
+      # The run's own commit. A dispatch must start on the tag, so this is the tag's commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The refusal prints fixed text: the runner reads workflow commands from stderr too,
+      # so the input never reaches the log.
+      - name: Decide whether this run may publish
+        id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          publish=false
+          if [[ "$EVENT" == "push" ]]; then
+            publish=true
+          else
+            # A dispatch, dry run or not, must be started on the tag itself.
+            if [[ "$REF_TYPE" != "tag" || "$REF_NAME" != "$INPUT_TAG" ]]; then
+              echo "start this workflow on the tag that the tag input names:" >&2
+              echo "gh workflow run plugin-release.yml --ref <tag> -f tag=<tag>" >&2
+              exit 1
+            fi
+            if [[ "$DRY_RUN" == "false" ]]; then
+              publish=true
+            fi
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+      # The tag must be exactly plugin-<name>-vX.Y.Z, plugins/<name>/ must hold a
+      # manifest with the id <name> and the version X.Y.Z, and the kind picks the
+      # signing environment. The script refuses anything else.
+      - name: Resolve the plugin
+        id: plugin
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          routed="$(python3 scripts/release_provenance.py route-plugin "$TAG")"
+          echo "$routed"
+          echo "$routed" >> "$GITHUB_OUTPUT"
+
+      - name: Require the commit to be on main
+        if: ${{ steps.mode.outputs.publish == 'true' }}
+        run: |
+          set -euo pipefail
+          if ! git branch -r --contains HEAD | grep -Eq '^\s*origin/main\s*$'; then
+            echo "the tagged commit is not on main" >&2
+            exit 1
+          fi
+
+      - name: Require the tag to point at the commit
+        if: ${{ steps.mode.outputs.publish == 'true' }}
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"
+
+  # A tag-writer who could move or recreate the tag after the checks could publish
+  # another commit under it. Only the pinned plugin-* rulesets close that window. GitHub
+  # shows rulesets only to a token with administration read, so this job mints a
+  # read-only release App token, as release.yml does. It fails closed until a maintainer
+  # pins the plugin rulesets (docs/release/maintainer-setup.md).
+  ruleset:
+    name: Require the plugin tag rulesets
+    needs: route
+    if: ${{ github.repository == 'slopvac/slopvac' && needs.route.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Mint the ruleset read token
+        id: ruleset-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-administration: read
+
+      - name: Require an immutable, App-created tag
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ steps.ruleset-token.outputs.token }}
+        run: python3 scripts/release_ruleset.py check "$TAG" --repo "$REPO"
+
+  build:
+    name: Check and build the plugin
+    needs: route
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      NAME: ${{ needs.route.outputs.name }}
+    steps:
+      # The run's own commit, as in the route job.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      # rust-toolchain.toml pins the toolchain. No cache on the publishing path: a
+      # poisoned cache entry would reach the registry.
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Build slopvac from the tagged commit
+        run: cargo build --locked -p slopvac
+
+      - name: Validate and test with the tagged slopvac
+        run: |
+          set -euo pipefail
+          bin="$GITHUB_WORKSPACE/target/debug/slopvac"
+          "$bin" plugins validate "plugins/$NAME"
+          "$bin" plugins test "plugins/$NAME"
+          "$bin" --version --json > "$RUNNER_TEMP/head-version.json"
+
+      - name: Find the newest v3 release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp "repos/$REPO/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          python3 scripts/plugin_release.py newest-release "$RUNNER_TEMP/releases.json" >> "$GITHUB_OUTPUT"
+
+      - name: Say that the release leg is skipped
+        if: ${{ steps.release.outputs.tag == '' }}
+        run: |
+          echo "::notice::No published v3 release exists yet. The plugin is checked with the tagged slopvac only."
+
+      - name: Install minisign
+        if: ${{ steps.release.outputs.tag != '' }}
+        run: bash scripts/install_minisign.sh
+
+      # The archive must carry the release key's signature, as users verify it.
+      - name: Install the release
+        id: release-bin
+        if: ${{ steps.release.outputs.tag != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ steps.release.outputs.tag }}
+          ARCHIVE: slopvac-x86_64-unknown-linux-gnu.tar.gz
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/release"
+          mkdir -p "$dir/unpacked"
+          gh release download "$TAG" --repo "$REPO" --dir "$dir" \
+            --pattern "$ARCHIVE" --pattern "$ARCHIVE.minisig"
+          python3 scripts/release_signing.py verify "$dir/$ARCHIVE"
+          tar -xzf "$dir/$ARCHIVE" -C "$dir/unpacked"
+          bin="$(find "$dir/unpacked" -name slopvac -type f | head -n 1)"
+          test -n "$bin"
+          chmod +x "$bin"
+          python3 scripts/release_smoke.py expect-version "$TAG" "$("$bin" --version)"
+          echo "bin=$bin" >> "$GITHUB_OUTPUT"
+
+      - name: Validate and test with the release
+        if: ${{ steps.release.outputs.tag != '' }}
+        env:
+          BIN: ${{ steps.release-bin.outputs.bin }}
+        run: |
+          set -euo pipefail
+          "$BIN" plugins validate "plugins/$NAME"
+          "$BIN" plugins test "plugins/$NAME"
+          "$BIN" --version --json > "$RUNNER_TEMP/release-version.json"
+
+      # A plugin must not need a newer extension API than users can install: the
+      # newest release decides, or the tagged build while no release exists.
+      - name: Check the plugin's slopvac_api
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          version_json="$RUNNER_TEMP/head-version.json"
+          if [[ -n "$RELEASE_TAG" ]]; then
+            version_json="$RUNNER_TEMP/release-version.json"
+          fi
+          python3 scripts/plugin_release.py api-ceiling "plugins/$NAME/slopvac-plugin.toml" "$version_json"
+
+      # The commit time makes the layout and the statement's notBefore reproducible, so
+      # the sign job can rebuild them and compare.
+      - name: Build the plugin layout
+        run: |
+          set -euo pipefail
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct HEAD)"
+          export SOURCE_DATE_EPOCH
+          "$GITHUB_WORKSPACE/target/debug/slopvac" plugins build "plugins/$NAME" \
+            --to "oci://$REGISTRY/$NAME" --key-id "$PLUGINS_KEY_ID"
+
+      - name: Upload the layout
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plugin-layout
+          path: plugins/${{ needs.route.outputs.name }}/target/plugin/
+          if-no-files-found: error
+          retention-days: 7
+
+  # The two sign jobs are the same apart from the environment, which must be a literal
+  # name (tests/test_workflow_secret_environments.py); tests/test_plugin_release_workflow.py
+  # keeps their steps identical. The environment holds the key,
+  # the required reviewers and the rule that only plugin-* tags deploy. An environment
+  # that does not exist, or holds no key, fails the signing step.
+  sign-data:
+    name: Sign the statement (data plugin)
+    needs: [route, ruleset, build]
+    if: >-
+      ${{ github.repository == 'slopvac/slopvac' && needs.route.outputs.publish == 'true'
+      && needs.route.outputs.environment == 'plugins-signing' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: plugins-signing
+    permissions:
+      contents: read
+    env:
+      NAME: ${{ needs.route.outputs.name }}
+      VERSION: ${{ needs.route.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      # The approval can take hours. Sign nothing for a tag that moved meanwhile.
+      - name: Require the tag to still point at the built commit
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"
+
+      - name: Build slopvac from the tagged commit
+        run: cargo build --locked -p slopvac
+
+      # The build job ran the plugin's tests, so this job trusts none of its output.
+      - name: Rebuild the plugin layout
+        run: |
+          set -euo pipefail
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct HEAD)"
+          export SOURCE_DATE_EPOCH
+          "$GITHUB_WORKSPACE/target/debug/slopvac" plugins build "plugins/$NAME" \
+            --to "oci://$REGISTRY/$NAME" --key-id "$PLUGINS_KEY_ID"
+
+      - name: Download the built layout
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugin-layout
+          path: ${{ runner.temp }}/built
+
+      - name: Require the same statement as the build
+        run: cmp -- "$RUNNER_TEMP/built/statement.json" "plugins/$NAME/target/plugin/statement.json"
+
+      - name: Install minisign
+        run: bash scripts/install_minisign.sh
+
+      - name: Sign the statement
+        env:
+          MINISIGN_PLUGINS_SECRET_KEY: ${{ secrets.MINISIGN_PLUGINS_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/signature"
+          python3 scripts/plugin_release.py sign-statement "plugins/$NAME/target/plugin/statement.json" \
+            --out "$RUNNER_TEMP/signature/statement.json.minisig" --name "$NAME" --version "$VERSION"
+
+      - name: Upload the signature
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plugin-signature
+          path: ${{ runner.temp }}/signature/statement.json.minisig
+          if-no-files-found: error
+          retention-days: 7
+
+  sign-code:
+    name: Sign the statement (code plugin)
+    needs: [route, ruleset, build]
+    if: >-
+      ${{ github.repository == 'slopvac/slopvac' && needs.route.outputs.publish == 'true'
+      && needs.route.outputs.environment == 'plugins-signing-code' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: plugins-signing-code
+    permissions:
+      contents: read
+    env:
+      NAME: ${{ needs.route.outputs.name }}
+      VERSION: ${{ needs.route.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      # The approval can take hours. Sign nothing for a tag that moved meanwhile.
+      - name: Require the tag to still point at the built commit
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"
+
+      - name: Build slopvac from the tagged commit
+        run: cargo build --locked -p slopvac
+
+      # The build job ran the plugin's tests, so this job trusts none of its output.
+      - name: Rebuild the plugin layout
+        run: |
+          set -euo pipefail
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct HEAD)"
+          export SOURCE_DATE_EPOCH
+          "$GITHUB_WORKSPACE/target/debug/slopvac" plugins build "plugins/$NAME" \
+            --to "oci://$REGISTRY/$NAME" --key-id "$PLUGINS_KEY_ID"
+
+      - name: Download the built layout
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugin-layout
+          path: ${{ runner.temp }}/built
+
+      - name: Require the same statement as the build
+        run: cmp -- "$RUNNER_TEMP/built/statement.json" "plugins/$NAME/target/plugin/statement.json"
+
+      - name: Install minisign
+        run: bash scripts/install_minisign.sh
+
+      - name: Sign the statement
+        env:
+          MINISIGN_PLUGINS_SECRET_KEY: ${{ secrets.MINISIGN_PLUGINS_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/signature"
+          python3 scripts/plugin_release.py sign-statement "plugins/$NAME/target/plugin/statement.json" \
+            --out "$RUNNER_TEMP/signature/statement.json.minisig" --name "$NAME" --version "$VERSION"
+
+      - name: Upload the signature
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plugin-signature
+          path: ${{ runner.temp }}/signature/statement.json.minisig
+          if-no-files-found: error
+          retention-days: 7
+
+  push:
+    name: Push to GHCR
+    needs: [route, sign-data, sign-code]
+    # Exactly the sign job of the plugin's kind succeeded, and the other was skipped.
+    if: >-
+      ${{ !cancelled() && github.repository == 'slopvac/slopvac'
+      && needs.route.outputs.publish == 'true'
+      && ((needs.route.outputs.kind == 'data' && needs.sign-data.result == 'success'
+      && needs.sign-code.result == 'skipped')
+      || (needs.route.outputs.kind == 'code' && needs.sign-code.result == 'success'
+      && needs.sign-data.result == 'skipped')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # No job-level group: the workflow group already holds one publishing run per tag, and
+    # the push writes only its own version tag (no `latest`, no index). plugins publish
+    # reads that tag first and refuses one that names another artifact.
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      name: ${{ needs.route.outputs.name }}
+      version: ${{ needs.route.outputs.version }}
+      digest: ${{ steps.pushed.outputs.digest }}
+    env:
+      NAME: ${{ needs.route.outputs.name }}
+      VERSION: ${{ needs.route.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      # The build runs without the token, so no build script or proc macro sees it.
+      - name: Build slopvac from the tagged commit
+        run: cargo build --locked -p slopvac
+
+      - name: Install oras
+        run: bash scripts/install_oras.sh
+
+      - name: Download the built layout
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugin-layout
+          path: plugins/${{ needs.route.outputs.name }}/target/plugin
+
+      - name: Download the signature
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugin-signature
+          path: ${{ runner.temp }}/signature
+
+      # Publish checks the signature against the compiled plugins key and the statement
+      # against the layout before it uses the network. It pushes by digest, sets only the
+      # version tag, exits 0 when the tag already names this artifact and refuses with
+      # plugin-version-exists when it names another one.
+      - name: Require the tag to still point at the built commit
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"
+
+      - name: Publish
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          "$GITHUB_WORKSPACE/target/debug/slopvac" plugins publish "plugins/$NAME" \
+            --to "oci://$REGISTRY/$NAME" \
+            --signature "$RUNNER_TEMP/signature/statement.json.minisig" | tee "$RUNNER_TEMP/publish.txt"
+
+      - name: Log in to GHCR
+        env:
+          GH_ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GH_TOKEN" | oras login ghcr.io --username "$GH_ACTOR" --password-stdin
+
+      # The tag must name the digest that publish reported, and that manifest must hold
+      # the built layers, the statement and the signature, nothing else.
+      - name: Check what the registry serves
+        id: pushed
+        run: |
+          set -euo pipefail
+          oras manifest fetch "$REGISTRY/$NAME:$VERSION" > "$RUNNER_TEMP/served.json"
+          python3 scripts/plugin_release.py check-pushed \
+            --layout "plugins/$NAME/target/plugin" \
+            --signature "$RUNNER_TEMP/signature/statement.json.minisig" \
+            --publish-output "$RUNNER_TEMP/publish.txt" \
+            --manifest "$RUNNER_TEMP/served.json" \
+            --destination "oci://$REGISTRY/$NAME" --version "$VERSION" >> "$GITHUB_OUTPUT"
+
+  smoke:
+    name: Sync the published plugin
+    needs: [route, push]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      NAME: ${{ needs.route.outputs.name }}
+      VERSION: ${{ needs.route.outputs.version }}
+      DIGEST: ${{ needs.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Build slopvac from the tagged commit
+        run: cargo build --locked -p slopvac
+
+      # An empty project, with HOME and every cache and state directory inside a fresh
+      # temporary directory and no registry login, as a new user has. The pull is
+      # anonymous, so it fails while the package is still private.
+      - name: Sync the pushed version into an empty project
+        run: |
+          set -euo pipefail
+          bin="$GITHUB_WORKSPACE/target/debug/slopvac"
+          helper="$GITHUB_WORKSPACE/scripts/plugin_release.py"
+          scratch="$(mktemp -d "$RUNNER_TEMP/smoke.XXXXXX")"
+          fresh_user() {
+            export HOME="$scratch/$1/home" SLOPVAC_CACHE_DIR="$scratch/$1/slopvac-cache"
+            export XDG_CACHE_HOME="$scratch/$1/cache" XDG_CONFIG_HOME="$scratch/$1/config"
+            export XDG_DATA_HOME="$scratch/$1/data" XDG_STATE_HOME="$scratch/$1/state"
+            mkdir -p "$HOME" "$SLOPVAC_CACHE_DIR" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME" \
+              "$XDG_DATA_HOME" "$XDG_STATE_HOME"
+          }
+          fresh_user first
+          mkdir "$scratch/project"
+          cd "$scratch/project"
+          printf 'schema_version = 3\n' > slopvac.toml
+          "$bin" plugins add "$NAME" --source "oci://$REGISTRY/$NAME" --version "=$VERSION"
+          locked="$(python3 "$helper" lock-digest .slopvac/plugins.lock "$NAME")"
+          if [[ "$locked" != "digest=$DIGEST" ]]; then
+            echo "the lockfile pins ${locked#digest=}, but the push made $DIGEST" >&2
+            exit 1
+          fi
+          # A second user with empty caches installs from the lockfile alone.
+          fresh_user second
+          "$bin" plugins sync
+
+  # The first-party index at ghcr.io/slopvac/plugin-index lists every plugin under
+  # plugins/ (docs/contract/plugin-index.md, sections 2 and 5.1). This run's plugin is
+  # listed at its version, and a published index that lists it higher stops the run. Any
+  # other plugin keeps the higher of its version in this commit and in the published
+  # index, because runs for different tags reach these jobs in any order. Every listed
+  # version must have its tag in the registry. The index version is 1.0.<run number>, or
+  # one above the published index's or the highest 1.0.<n> tag's when that is higher.
+  # Every oras call goes through plugin_index.py oras, which escapes what oras prints.
+  index-build:
+    name: Build the plugin index
+    needs: [route, push]
+    if: ${{ github.repository == 'slopvac/slopvac' && needs.route.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      version: ${{ steps.build.outputs.version }}
+    env:
+      NAME: ${{ needs.route.outputs.name }}
+      VERSION: ${{ needs.route.outputs.version }}
+      DIGEST: ${{ needs.push.outputs.digest }}
+    steps:
+      # The statement's notBefore. The sign job rebuilds with the same value.
+      - name: Record the start time
+        id: start
+        run: echo "not-before=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Install minisign
+        run: bash scripts/install_minisign.sh
+
+      - name: Install oras
+        run: bash scripts/install_oras.sh
+
+      # The token reads packages only: the job grants no write.
+      - name: Log in to GHCR
+        env:
+          GH_ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GH_TOKEN" | python3 "$GITHUB_WORKSPACE/scripts/plugin_index.py" oras -- \
+            login ghcr.io --username "$GH_ACTOR" --password-stdin
+
+      # The published index is verified with keys/slopvac-plugins.pub before its versions
+      # count. Only a clear "manifest not found" for latest means that none is published,
+      # and only a manual run with first_index_publication may go on from there.
+      - name: Read the published index and the listed plugin tags
+        env:
+          NOT_BEFORE: ${{ steps.start.outputs.not-before }}
+          RUN_NUMBER: ${{ github.run_number }}
+          FIRST_INDEX: ${{ inputs.first_index_publication }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ "$FIRST_INDEX" == "true" ]]; then
+            args+=(--first-publication)
+          fi
+          python3 scripts/plugin_index.py fetch --out "$RUNNER_TEMP/index/snapshot" \
+            --name "$NAME" --version "$VERSION" --digest "$DIGEST" \
+            --run-number "$RUN_NUMBER" --not-before "$NOT_BEFORE" "${args[@]}"
+
+      - name: Build the index
+        id: build
+        run: |
+          set -euo pipefail
+          python3 scripts/plugin_index.py build --snapshot "$RUNNER_TEMP/index/snapshot" \
+            --out "$RUNNER_TEMP/index/layout" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the index
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plugin-index
+          path: ${{ runner.temp }}/index/
+          if-no-files-found: error
+          retention-days: 7
+
+  # The environment holds the plugins key, as for a data plugin. The rebuild reads only the
+  # commit and the snapshot, and checks the published index's signature again.
+  index-sign:
+    name: Sign the plugin index
+    needs: [route, index-build]
+    if: ${{ github.repository == 'slopvac/slopvac' && needs.route.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: plugins-signing
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.index-build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      # The approval can take hours. Sign nothing for a tag that moved meanwhile.
+      - name: Require the tag to still point at the built commit
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"
+
+      - name: Install minisign
+        run: bash scripts/install_minisign.sh
+
+      - name: Download the built index
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugin-index
+          path: ${{ runner.temp }}/built
+
+      - name: Rebuild the index
+        run: |
+          set -euo pipefail
+          rebuilt="$(python3 scripts/plugin_index.py build --snapshot "$RUNNER_TEMP/built/snapshot" \
+            --out "$RUNNER_TEMP/rebuilt")"
+          if [[ "$rebuilt" != "version=$VERSION" ]]; then
+            echo "the rebuild gives another index version than the build" >&2
+            exit 1
+          fi
+
+      - name: Require the same index as the build
+        run: |
+          set -euo pipefail
+          cmp -- "$RUNNER_TEMP/built/layout/plugin-index.json" "$RUNNER_TEMP/rebuilt/plugin-index.json"
+          cmp -- "$RUNNER_TEMP/built/layout/statement.json" "$RUNNER_TEMP/rebuilt/statement.json"
+
+      - name: Sign the index statement
+        env:
+          MINISIGN_PLUGINS_SECRET_KEY: ${{ secrets.MINISIGN_PLUGINS_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/signature"
+          python3 scripts/plugin_release.py sign-statement "$RUNNER_TEMP/rebuilt/statement.json" \
+            --out "$RUNNER_TEMP/signature/statement.json.minisig" --name plugin-index --version "$VERSION"
+
+      - name: Upload the signature
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plugin-index-signature
+          path: ${{ runner.temp }}/signature/statement.json.minisig
+          if-no-files-found: error
+          retention-days: 7
+
+  # One fixed group, so two runs never push the index at once. GitHub cancels a pending job
+  # when another one joins the group; that run then needs "Re-run all jobs"
+  # (docs/release/maintainer-setup.md). Nothing is written before the compare and swap.
+  index-push:
+    name: Push the plugin index
+    needs: [route, index-build, index-sign]
+    if: ${{ github.repository == 'slopvac/slopvac' && needs.route.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency:
+      group: plugin-index
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.index-build.outputs.version }}
+      INDEX: ghcr.io/slopvac/plugin-index
+      ARTIFACT_TYPE: application/vnd.slopvac.plugin-index.v1
+      MEDIA_INDEX: application/vnd.slopvac.plugin-index.v1+json
+      MEDIA_STATEMENT: application/vnd.slopvac.signature.statement.v1+json
+      MEDIA_SIGNATURE: application/vnd.slopvac.signature.minisig.v1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Download the built index
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugin-index
+          path: ${{ runner.temp }}/index
+
+      - name: Download the signature
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugin-index-signature
+          path: ${{ runner.temp }}/index/layout
+
+      - name: Install minisign
+        run: bash scripts/install_minisign.sh
+
+      - name: Install oras
+        run: bash scripts/install_oras.sh
+
+      - name: Verify the signature against the committed plugins key
+        run: |
+          set -euo pipefail
+          layout="$RUNNER_TEMP/index/layout"
+          minisign -V -q -p keys/slopvac-plugins.pub -m "$layout/statement.json" \
+            -x "$layout/statement.json.minisig"
+
+      - name: Require the tag to still point at the built commit
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"
+
+      - name: Log in to GHCR
+        env:
+          GH_ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GH_TOKEN" | python3 "$GITHUB_WORKSPACE/scripts/plugin_index.py" oras -- \
+            login ghcr.io --username "$GH_ACTOR" --password-stdin
+
+      # Compare and swap, before any write: a run that published after index-build read the
+      # registry would be lost under latest. A version tag that names another index is
+      # refused too; one that holds this index is a rerun's, and is not pushed again.
+      - name: Require the registry that the build read
+        id: current
+        run: |
+          set -euo pipefail
+          python3 scripts/plugin_index.py check-current --snapshot "$RUNNER_TEMP/index/snapshot" \
+            --layout "$RUNNER_TEMP/index/layout" >> "$GITHUB_OUTPUT"
+
+      # The document comes first, then the statement and the signature: the reader accepts
+      # these three layers only. latest does not move yet.
+      - name: Push the index under its version
+        if: ${{ steps.current.outputs.tagged == 'false' }}
+        working-directory: ${{ runner.temp }}/index/layout
+        run: |
+          set -euo pipefail
+          python3 "$GITHUB_WORKSPACE/scripts/plugin_index.py" oras -- push "$INDEX:$VERSION" \
+            --artifact-type "$ARTIFACT_TYPE" \
+            --annotation "dev.slopvac.id=plugin-index" \
+            --annotation "dev.slopvac.version=$VERSION" \
+            "plugin-index.json:${MEDIA_INDEX}" \
+            "statement.json:${MEDIA_STATEMENT}" \
+            "statement.json.minisig:${MEDIA_SIGNATURE}"
+
+      - name: Check what the registry serves
+        id: pushed
+        run: |
+          set -euo pipefail
+          layout="$RUNNER_TEMP/index/layout"
+          python3 "$GITHUB_WORKSPACE/scripts/plugin_index.py" oras \
+            --output "$RUNNER_TEMP/served.json" -- manifest fetch "$INDEX:$VERSION"
+          python3 scripts/plugin_index.py check-pushed --layout "$layout" \
+            --signature "$layout/statement.json.minisig" \
+            --manifest "$RUNNER_TEMP/served.json" >> "$GITHUB_OUTPUT"
+
+      - name: Move latest to the pushed index
+        env:
+          DIGEST: ${{ steps.pushed.outputs.digest }}
+        run: |
+          set -euo pipefail
+          python3 "$GITHUB_WORKSPACE/scripts/plugin_index.py" oras -- tag "$INDEX@$DIGEST" latest
+          layout="$RUNNER_TEMP/index/layout"
+          python3 "$GITHUB_WORKSPACE/scripts/plugin_index.py" oras \
+            --output "$RUNNER_TEMP/latest.json" -- manifest fetch "$INDEX:latest"
+          python3 scripts/plugin_index.py check-pushed --layout "$layout" \
+            --signature "$layout/statement.json.minisig" \
+            --manifest "$RUNNER_TEMP/latest.json" --digest "$DIGEST"
