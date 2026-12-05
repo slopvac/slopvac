@@ -789,10 +789,11 @@ pub fn run(matches: &ArgMatches, runner: &Runner<'_>, out: &mut dyn Write) -> Re
 /// [`run`], then one notice line on `notices` for each registry that served a request without
 /// a login because its credential helper was refused as untrusted. The notices go to their own
 /// writer, so they do not mix with the command's report, and they print whether or not logging
-/// is on. They do not change the exit status.
+/// is on. They are best-effort: a notice that cannot be written is logged as a `tracing` debug
+/// event, and the command's own result and exit status stand.
 ///
 /// # Errors
-/// As [`run`]; a failure of the command comes first, then a failure to write a notice.
+/// As [`run`].
 pub fn run_with_notices(
     matches: &ArgMatches,
     runner: &Runner<'_>,
@@ -800,20 +801,24 @@ pub fn run_with_notices(
     notices: &mut dyn Write,
 ) -> Result<u8, RunError> {
     let ran = run(matches, runner, out);
-    let wrote = match runner.network {
-        Network::Online(client) => client.helper_fallbacks().iter().try_for_each(|fallback| {
-            say(
-                notices,
-                &CliText::NoticeLine {
-                    code: fallback.code().to_owned(),
-                    message: line(&fallback.to_string()),
-                },
-            )
-        }),
-        Network::Offline => Ok(()),
-    };
-    let status = ran?;
-    wrote.map(|()| status)
+    if let Network::Online(client) = runner.network {
+        for fallback in client.helper_fallbacks() {
+            // The fallback text is escaped for one line already, as the refusal error is.
+            let notice = CliText::NoticeLine {
+                code: fallback.code().to_owned(),
+                message: fallback.to_string(),
+            };
+            if let Err(e) = say(notices, &notice) {
+                tracing::debug!(
+                    code = fallback.code(),
+                    error = %e,
+                    "credential helper notice not written"
+                );
+                break;
+            }
+        }
+    }
+    ran
 }
 
 fn write(out: &mut dyn Write, bytes: &[u8]) -> Result<(), RunError> {

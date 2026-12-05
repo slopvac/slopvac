@@ -11,6 +11,7 @@
 )]
 
 mod common;
+mod log_capture;
 mod oci_server;
 mod revocations;
 mod signed_fixture;
@@ -64,8 +65,8 @@ struct Noticed {
     notices: String,
 }
 
-/// A credential source whose helper is refused as untrusted.
-struct RefusedHelper;
+/// A credential source whose helper is refused as untrusted, found only in its directory.
+struct RefusedHelper(&'static str);
 
 impl slopvac_plugins::oci::CredentialSource for RefusedHelper {
     fn credential(
@@ -74,7 +75,7 @@ impl slopvac_plugins::oci::CredentialSource for RefusedHelper {
     ) -> Result<Option<slopvac_plugins::oci::Credential>, slopvac_plugins::oci::OciError> {
         Err(slopvac_plugins::oci::OciError::HelperUntrusted {
             program: "docker-credential-x".into(),
-            dir: "<external>/bin".into(),
+            dir: self.0.into(),
         })
     }
 }
@@ -83,23 +84,38 @@ impl Fixture {
     /// Run `slopvac plugins <args>` online with a client that is refused its credential
     /// helper, and return what `run_with_notices` wrote to `out` and to the notice stream.
     fn run_refused(&self, args: &[&str], setup: impl FnOnce(Setup<'_>) -> Setup<'_>) -> Noticed {
+        let mut notices = Vec::new();
+        let (result, out) =
+            self.run_refused_into(args, setup, RefusedHelper("<external>/bin"), &mut notices);
+        Noticed {
+            result,
+            out,
+            notices: String::from_utf8(notices).unwrap(),
+        }
+    }
+
+    /// [`Fixture::run_refused`] with `helper` as the credential source and the notices
+    /// written to `notices`; returns the result and what the command wrote to `out`.
+    fn run_refused_into(
+        &self,
+        args: &[&str],
+        setup: impl FnOnce(Setup<'_>) -> Setup<'_>,
+        helper: RefusedHelper,
+        notices: &mut dyn std::io::Write,
+    ) -> (Result<u8, RunError>, String) {
         let setup = setup(Setup::default());
         let policy = setup.policy.unwrap_or_default();
         let revocations = self.revocations();
-        let c = Client::with_loopback_http_for_tests(Box::new(RefusedHelper));
+        let c = Client::with_loopback_http_for_tests(Box::new(helper));
         let dirs = Dirs::new(self.project(), self.cache(), self.state());
         let runner = Runner::new(dirs, Network::Online(&c), &policy, &revocations, NOW)
             .with_configured_packs(setup.packs)
             .with_core_version("3.0.0");
         let words = std::iter::once("plugins").chain(args.iter().copied());
         let matches = command().try_get_matches_from(words).unwrap();
-        let (mut out, mut notices) = (Vec::new(), Vec::new());
-        let result = run_with_notices(&matches, &runner, &mut out, &mut notices);
-        Noticed {
-            result,
-            out: String::from_utf8(out).unwrap(),
-            notices: String::from_utf8(notices).unwrap(),
-        }
+        let mut out = Vec::new();
+        let result = run_with_notices(&matches, &runner, &mut out, notices);
+        (result, String::from_utf8(out).unwrap())
     }
 }
 
@@ -1215,6 +1231,97 @@ fn a_refused_helper_with_anonymous_access_prints_one_coded_notice_and_exits_zero
     assert!(line.contains("docker-credential-x"), "{line}");
     assert!(line.contains("<external>/bin"), "{line}");
     assert!(line.contains("Tighten the permissions"), "{line}");
+}
+
+/// A notice stream that fails every write.
+struct FailingWriter;
+
+impl std::io::Write for FailingWriter {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+    }
+}
+
+#[test]
+fn a_notice_that_cannot_be_written_leaves_a_successful_command_at_exit_zero() {
+    let f = Fixture::new();
+    let server = authed_tag_registry(&["1.2.0", "1.3.0"]);
+    f.write_lock(&[oci_entry(
+        "style",
+        "data",
+        "1.2.0",
+        &server.registry(),
+        OTHER_HASH,
+    )]);
+    let capture = log_capture::Capture::default();
+    let (result, out) = tracing::subscriber::with_default(capture.clone(), || {
+        f.run_refused_into(
+            &["outdated"],
+            |s| s.range("style", "^1.2"),
+            RefusedHelper("<external>/bin"),
+            &mut FailingWriter,
+        )
+    });
+    assert_eq!(result.unwrap(), 0);
+    assert!(out.contains("1.3.0"), "{out}");
+    let debug: Vec<_> = capture
+        .events()
+        .into_iter()
+        .filter(|(level, fields)| {
+            *level == tracing::Level::DEBUG
+                && fields
+                    .iter()
+                    .any(|(_, v)| v.contains("notice") && v.contains("not written"))
+        })
+        .collect();
+    assert_eq!(debug.len(), 1, "{:?}", capture.events());
+    // The event names the failure, not the registry login it is about.
+    let text = format!("{debug:?}");
+    assert!(text.contains("credential-helper-anonymous"), "{text}");
+    assert!(!text.contains("Bearer") && !text.contains("reg|"), "{text}");
+}
+
+/// The directory as a message shows it: the text between `it exists only in ` and the
+/// sentence end.
+fn shown_dir(text: &str) -> &str {
+    let start = text.find("it exists only in ").expect(text) + "it exists only in ".len();
+    let len = text[start..].find(". Tighten").expect(text);
+    &text[start..start + len]
+}
+
+#[test]
+fn a_notice_shows_a_helper_directory_as_the_refusal_error_does() {
+    const DIR: &str = "<external>/we\\ird";
+    let f = Fixture::new();
+    let open = authed_tag_registry(&["1.2.0", "1.3.0"]);
+    f.write_lock(&[oci_entry(
+        "style",
+        "data",
+        "1.2.0",
+        &open.registry(),
+        OTHER_HASH,
+    )]);
+    let mut notices = Vec::new();
+    let (result, _) = f.run_refused_into(
+        &["outdated"],
+        |s| s.range("style", "^1.2"),
+        RefusedHelper(DIR),
+        &mut notices,
+    );
+    assert_eq!(result.unwrap(), 0);
+    let notice = String::from_utf8(notices).unwrap();
+    // The refusal error that a registry needing the login reports.
+    let error = slopvac_plugins::oci::OciError::HelperUntrusted {
+        program: "docker-credential-x".into(),
+        dir: DIR.into(),
+    }
+    .to_string();
+    assert_eq!(shown_dir(&notice), shown_dir(&error), "{notice}\n{error}");
+    assert_eq!(shown_dir(&error), "<external>/we\\\\ird", "{error}");
 }
 
 #[test]
