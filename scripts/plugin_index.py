@@ -16,7 +16,9 @@ signed artifact of section 5.1 at ``oci://ghcr.io/slopvac/plugin-index``.
 lists. It verifies the published index with ``keys/slopvac-plugins.pub`` before it uses
 it, and records the highest ``1.0.<n>`` tag of the index. A clear "manifest not found" for
 ``latest`` means that no index is published, and only ``--first-publication`` may go on
-from there. Every reply is read under the cap of main's reader for it.
+from there. The tags are listed on that path too, and only the registry's "name unknown"
+for the repository means that it holds none. Every reply is read under the cap of main's
+reader for it, and the tag listing under a time limit as well.
 
 ``build`` reads ``plugins/*/slopvac-plugin.toml`` and the snapshot, and nothing else, so
 the sign job can repeat it and compare the bytes. It writes the canonical document
@@ -52,6 +54,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -109,6 +112,19 @@ MAX_STDERR_BYTES = 64 * 1024
 # The longest line the oras helper relays as one log line.
 MAX_LOG_LINE = 64 * 1024
 CHUNK = 64 * 1024
+# oras follows the registry's pages with no page limit, so the tag listing has a time
+# limit: empty pages never reach a byte cap.
+TAGS_TIMEOUT_SECONDS = 120.0
+# oras 1.3.6 prints a registry error as this prefix, the error code in lowercase with
+# spaces, and its message. GHCR answers this for a repository that does not exist.
+NAME_UNKNOWN = "Error response from registry: name unknown: repository name not known to registry"
+TAGS_UNLISTED = (
+    "could not list the tags of {repository}, and an incomplete listing could miss a version tag"
+)
+TAGS_LATE = (
+    "the listing of the tags of {repository} did not finish within the time limit, and an "
+    "incomplete listing could miss a version tag"
+)
 
 DOCUMENT = "plugin-index.json"
 STATEMENT = "statement.json"
@@ -535,8 +551,9 @@ class Registry(Protocol):
         """The blob bytes, which must be ``size`` bytes long."""
         ...
 
-    def tags(self, repository: str) -> list[str]:
-        """Every tag of ``repository``; a listing that is not complete is refused."""
+    def tags(self, repository: str) -> list[str] | None:
+        """Every tag of ``repository``, or None when the registry says that it has no such
+        repository. A listing that is not complete is refused."""
         ...
 
 
@@ -549,35 +566,66 @@ def _drain(stream: IO[bytes], kept: list[bytes]) -> None:
             room -= len(kept[-1])
 
 
-def _bounded(command: list[str], limit: int) -> tuple[int, bytes, str] | None:
+def _bounded(
+    command: list[str], limit: int, timeout: float | None = None
+) -> tuple[int, bytes, str] | None:
     """Run ``command`` and read at most ``limit`` bytes of its stdout.
 
     The output is read while the command runs, so a reply over ``limit`` is never held in
     full: the command is killed and the result is None. Otherwise the result is the exit
     status, stdout and the start of stderr.
+
+    With ``timeout``, the command runs in a session of its own. Over the limit or at the
+    time limit, its whole process group is killed, so no child of it is left to hold the
+    pipes open, and at the time limit TimeoutError is raised.
     """
+    group = timeout is not None
+    late = threading.Event()
     with subprocess.Popen(
         command,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
+        start_new_session=group,
     ) as process:
         assert process.stdout is not None and process.stderr is not None
-        kept: list[bytes] = []
-        drain = threading.Thread(target=_drain, args=(process.stderr, kept), daemon=True)
-        drain.start()
-        chunks: list[bytes] = []
-        total = 0
-        while chunk := os.read(process.stdout.fileno(), CHUNK):
-            total += len(chunk)
-            if total > limit:
+
+        def stop() -> None:
+            if group:
+                # The group outlives its leader until ``wait`` reaps it.
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(process.pid, signal.SIGKILL)
+            else:
                 process.kill()
-                process.wait()
-                drain.join()
-                return None
-            chunks.append(chunk)
-        status = process.wait()
-        drain.join()
+
+        def expire() -> None:
+            late.set()
+            stop()
+
+        timer = threading.Timer(timeout, expire) if timeout is not None else None
+        if timer is not None:
+            timer.start()
+        try:
+            kept: list[bytes] = []
+            drain = threading.Thread(target=_drain, args=(process.stderr, kept), daemon=True)
+            drain.start()
+            chunks: list[bytes] = []
+            total = 0
+            while chunk := os.read(process.stdout.fileno(), CHUNK):
+                total += len(chunk)
+                if total > limit:
+                    stop()
+                    process.wait()
+                    drain.join()
+                    return None
+                chunks.append(chunk)
+            status = process.wait()
+            drain.join()
+        finally:
+            if timer is not None:
+                timer.cancel()
+    if late.is_set():
+        raise TimeoutError(f"{command[0]} ran past {timeout} seconds")
     return status, b"".join(chunks), b"".join(kept).decode("utf-8", "replace")
 
 
@@ -624,18 +672,28 @@ class Oras:
             raise IndexError_(f"a blob of {repository} does not match its digest")
         return stdout
 
-    def tags(self, repository: str) -> list[str]:
-        # oras follows the registry's pages and fails when one of them fails.
+    def tags(self, repository: str) -> list[str] | None:
+        # oras follows the registry's pages and fails when one of them fails. It has no
+        # page limit, so the listing runs under TAGS_TIMEOUT_SECONDS too.
         over = (
             f"the registry lists more than {MAX_TAGS} tags for {repository}, "
             "and an incomplete listing could miss a version tag"
         )
-        result = _bounded([self.binary, "repo", "tags", repository], MAX_TAGS * MAX_TAG_LINE)
+        command = [self.binary, "repo", "tags", repository]
+        try:
+            result = _bounded(command, MAX_TAGS * MAX_TAG_LINE, TAGS_TIMEOUT_SECONDS)
+        except TimeoutError:
+            raise IndexError_(TAGS_LATE.format(repository=repository)) from None
         if result is None:
             raise IndexError_(over)
         status, stdout, stderr = result
         if status != 0:
-            raise IndexError_(f"could not list the tags of {repository}: {stderr.strip()}")
+            # Only the whole diagnostic counts: an auth or network error, or a second
+            # line, is a listing that did not complete.
+            if stderr.rstrip() == NAME_UNKNOWN:
+                return None
+            print(f"oras: {escape_workflow_data(stderr.strip())}", file=sys.stderr, flush=True)
+            raise IndexError_(TAGS_UNLISTED.format(repository=repository))
         tags = stdout.decode("utf-8", "replace").splitlines()
         if len(tags) > MAX_TAGS:
             raise IndexError_(over)
@@ -734,12 +792,22 @@ def _fetch_published(registry: Registry, out: Path, first_publication: bool) -> 
     return _sha256(manifest)
 
 
-def highest_version_tag(registry: Registry) -> int | None:
-    """The highest patch among the index's ``1.0.<n>`` tags; other tags do not count."""
+def highest_version_tag(registry: Registry, *, unknown_is_empty: bool) -> int | None:
+    """The highest patch among the index's ``1.0.<n>`` tags; other tags do not count.
+
+    A repository that the registry does not know holds no tag, but only when
+    ``unknown_is_empty``: on a first publication, with nothing published under ``latest``.
+    """
+    tags = registry.tags(INDEX_REPOSITORY)
+    if tags is None:
+        if unknown_is_empty:
+            return None
+        raise IndexError_(
+            f"the registry says that it has no repository {INDEX_REPOSITORY}, "
+            f"but it serves {INDEX_REPOSITORY}:{LATEST}"
+        )
     patches = [
-        int(match[1])
-        for tag in registry.tags(INDEX_REPOSITORY)
-        if (match := _INDEX_VERSION.fullmatch(tag)) is not None
+        int(match[1]) for tag in tags if (match := _INDEX_VERSION.fullmatch(tag)) is not None
     ]
     return max(patches, default=None)
 
@@ -767,8 +835,11 @@ def fetch(
     key = publisher_key(pubkey)
     digest = _fetch_published(registry, out / PUBLISHED, first_publication)
     published = verify_published(out / PUBLISHED, digest, pubkey) if digest else None
-    # A first publication creates the repository, so it has no tags to list yet.
-    highest_tag = None if digest is None else highest_version_tag(registry)
+    # A first push that stopped before it moved ``latest`` leaves a version tag, so the
+    # tags are listed on a first publication too.
+    highest_tag = highest_version_tag(
+        registry, unknown_is_empty=digest is None and first_publication
+    )
     for entry in select(read_tree(root, key), published, release):
         reference = f"{PLUGINS_REPOSITORY}/{entry.id}:{entry.version}"
         served = registry.manifest(reference)

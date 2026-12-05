@@ -779,12 +779,10 @@ def test_a_first_listing_that_is_not_a_clear_name_unknown_is_refused(
     release = _fake_release(store, "alpha", "1.2.0")
     with pytest.raises(pi.IndexError_) as refused:
         _run(tmp_path, pi.Oras(), release, run_number=12, first=True)
-    assert str(refused.value) == pi.TAGS_UNLISTED
+    assert str(refused.value) == pi.TAGS_UNLISTED.format(repository=INDEX)
 
 
-def test_oras_reports_a_repository_the_registry_does_not_know(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_oras_reports_a_repository_the_registry_does_not_know(tmp_path: Path, monkeypatch) -> None:
     _fake_oras(tmp_path, monkeypatch)
     assert pi.Oras().tags(INDEX) is None
 
@@ -836,7 +834,7 @@ def test_a_tag_listing_oras_fails_is_refused(tmp_path: Path, monkeypatch, capsys
     _fake_oras(tmp_path, monkeypatch, FAKE_ORAS_STDERR="Error: page 2: 500\n::error::x\n")
     with pytest.raises(pi.IndexError_) as refused:
         pi.Oras().tags(INDEX)
-    assert str(refused.value) == pi.TAGS_UNLISTED
+    assert str(refused.value) == pi.TAGS_UNLISTED.format(repository=INDEX)
     # What oras said reaches the log escaped, apart from the fixed refusal.
     assert "Error: page 2: 500%0A%3A%3Aerror%3A%3Ax" in capsys.readouterr().err
 
@@ -876,7 +874,7 @@ def test_a_tag_listing_that_follows_pages_forever_is_stopped_at_the_time_limit(
         assert not worker.is_alive(), "the listing ran past the time limit"
         assert elapsed < 5
         assert isinstance(outcome[0], pi.IndexError_)
-        assert str(outcome[0]) == pi.TAGS_LATE
+        assert str(outcome[0]) == pi.TAGS_LATE.format(repository=INDEX)
         assert all(_gone(pid) for pid in pids), "oras or its child outlived the refusal"
     finally:
         for pid in pids:
