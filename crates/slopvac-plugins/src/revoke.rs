@@ -442,6 +442,22 @@ impl VerifiedRevocations {
         &self.list
     }
 
+    /// Whether the list is past its signed `expires` at `now`, as `YYYY-MM-DDTHH:MM:SSZ`, or
+    /// `None` when `now` is not a time in that form, so no expiry can be confirmed or ruled out.
+    #[must_use]
+    pub fn expired_at(&self, now: &str) -> Option<bool> {
+        utc_seconds(now).map(|now| self.list.expired_at(now))
+    }
+
+    /// The notice for this list once it is past its signed `expires`.
+    #[must_use]
+    pub fn stale_notice(&self) -> RevocationNotice {
+        RevocationNotice::Stale {
+            issued: self.list.issued().unwrap_or_default().to_owned(),
+            expires: self.list.expires().unwrap_or_default().to_owned(),
+        }
+    }
+
     /// Test seam: a list verified against the test root `root` in place of the compiled release
     /// root. Production code never calls this.
     ///

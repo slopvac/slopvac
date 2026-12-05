@@ -25,7 +25,7 @@ use signed_fixture::Key;
 use slopvac_plugins::author::{self, Subject, Unsigned};
 use slopvac_plugins::lock::Lockfile;
 use slopvac_plugins::oci::{
-    Anonymous, Client, Descriptor, Digest, MEDIA_MANIFEST, OciError, Reference,
+    Anonymous, Client, Descriptor, Digest, MAX_MANIFEST_BYTES, MEDIA_MANIFEST, OciError, Reference,
 };
 use slopvac_plugins::publish::{
     self, Layout, LayoutError, LayoutFault, PushError, Pushed, Verified, VerifyError,
@@ -33,7 +33,8 @@ use slopvac_plugins::publish::{
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PinScope, SignError, Statement};
 use slopvac_plugins::sync::{
-    ARTIFACT_TYPE_DATA, Change, MEDIA_PACK_LAYER, Network, Store, SyncError, Syncer,
+    ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, Change, MEDIA_PACK_LAYER, Network, NoKind, Store,
+    SyncError, Syncer,
 };
 
 const NOT_BEFORE: &str = "2026-11-01T00:00:00Z";
@@ -730,6 +731,86 @@ fn a_pack_layer_that_sync_would_not_extract_is_refused() {
     );
 }
 
+/// Sync reads the kind of a plugin from the `slopvac-plugin.toml` at the root of its layer and
+/// refuses a layer without one. The signature covers the layer, so only the check of that
+/// manifest stops a tag that sync cannot install.
+#[test]
+fn a_pack_layer_without_a_plugin_manifest_is_refused_as_sync_refuses_it() {
+    let registry = Registry::start(None);
+    let key = Key::primary();
+    let env = Env::new(&[]);
+    let files = FILES
+        .iter()
+        .filter(|(p, _)| *p != "slopvac-plugin.toml")
+        .map(|(p, d)| ((*p).to_owned(), d.to_vec()))
+        .collect();
+    let layout = build_with(
+        env.project.path(),
+        &registry.destination(),
+        &key,
+        author::pack_layer(&files).unwrap(),
+        |_| {},
+    );
+    let read = publish::read_layout(&layout).unwrap();
+
+    let err = read
+        .verify(
+            &to(&registry.destination()),
+            &sign(&layout, &key),
+            &policy(&registry.server.registry(), &key),
+            &env.revocations(),
+        )
+        .unwrap_err();
+
+    assert!(
+        matches!(
+            err,
+            VerifyError::Refused(SyncError::ManifestNoKind {
+                reason: NoKind::Missing,
+                ..
+            })
+        ),
+        "{err:?}"
+    );
+    assert_eq!(registry.server.requests().len(), 0);
+}
+
+/// Sync locks the kind that the signed artifact type names and installs only a layer whose
+/// manifest declares that kind. A data manifest under the code type signs validly, so publish
+/// must refuse it.
+#[test]
+fn a_manifest_kind_that_differs_from_the_signed_artifact_type_is_refused() {
+    let registry = Registry::start(None);
+    let key = Key::primary();
+    let env = Env::new(&[]);
+    let layout = build_with(
+        env.project.path(),
+        &registry.destination(),
+        &key,
+        files_layer(),
+        |u| u.manifest.artifact_type = Some(ARTIFACT_TYPE_CODE.to_owned()),
+    );
+    let read = publish::read_layout(&layout).unwrap();
+
+    let err = read
+        .verify(
+            &to(&registry.destination()),
+            &sign(&layout, &key),
+            &policy(&registry.server.registry(), &key),
+            &env.revocations(),
+        )
+        .unwrap_err();
+
+    assert!(
+        matches!(
+            err,
+            VerifyError::Refused(SyncError::ManifestMismatch { field: "kind", .. })
+        ),
+        "{err:?}"
+    );
+    assert_eq!(registry.server.requests().len(), 0);
+}
+
 /// Sync installs one pack layer. A statement over two of them signs validly, so the layout
 /// read refuses the manifest before it reads either layer.
 #[test]
@@ -754,6 +835,81 @@ fn a_manifest_with_two_pack_layers_is_refused() {
 
     assert!(
         matches!(err, LayoutError::Invalid(LayoutFault::Manifest)),
+        "{err:?}"
+    );
+}
+
+/// Signing adds the statement and signature descriptors to the manifest, so a manifest one byte
+/// under the cap that sync reads and push writes goes over it once signed. Publish refuses it
+/// before any registry request, as sync would refuse to read it.
+#[test]
+fn a_manifest_that_signing_takes_over_the_cap_is_refused_before_any_request() {
+    let registry = Registry::start(None);
+    let key = Key::primary();
+    let env = Env::new(&[]);
+    let layout = build_with(
+        env.project.path(),
+        &registry.destination(),
+        &key,
+        files_layer(),
+        |u| {
+            u.manifest
+                .annotations
+                .insert("pad".to_owned(), String::new());
+            let unpadded = serde_json::to_vec(&u.manifest).unwrap().len();
+            let pad = "x".repeat(MAX_MANIFEST_BYTES - unpadded - 1);
+            u.manifest.annotations.insert("pad".to_owned(), pad);
+        },
+    );
+    let read = publish::read_layout(&layout).unwrap();
+
+    let err = read
+        .verify(
+            &to(&registry.destination()),
+            &sign(&layout, &key),
+            &policy(&registry.server.registry(), &key),
+            &env.revocations(),
+        )
+        .unwrap_err();
+
+    assert!(
+        matches!(
+            err,
+            VerifyError::Refused(SyncError::Fetch {
+                source: OciError::TooLarge { limit, .. },
+                ..
+            }) if limit == MAX_MANIFEST_BYTES as u64
+        ),
+        "{err:?}"
+    );
+    assert_eq!(registry.server.requests().len(), 0);
+}
+
+/// A semantic version can have a prerelease that makes it longer than the 128 characters of an
+/// OCI tag. The layout read refuses such a tag before it reads any blob: the manifest blob is
+/// gone, so a refusal of the annotations, not of a missing blob, shows that the read reached no
+/// blob.
+#[test]
+fn a_version_too_long_for_a_tag_is_refused_before_any_blob_is_read() {
+    let key = Key::primary();
+    let dir = support::scratch();
+    let layout = build(dir.path(), "oci://ghcr.io/acme/style", &key, &[]);
+    let index_file = layout.join("index.json");
+    let mut index: serde_json::Value =
+        serde_json::from_slice(&fs::read(&index_file).unwrap()).unwrap();
+    let entry = &mut index["manifests"][0];
+    let digest = entry["digest"].as_str().unwrap().to_owned();
+    let version = format!("1.2.0-{}", "a".repeat(130));
+    assert!(version.parse::<semver::Version>().is_ok());
+    entry["annotations"][author::ANNOTATION_REF_NAME] = version.into();
+    fs::write(&index_file, serde_json::to_vec(&index).unwrap()).unwrap();
+    let hex = digest.strip_prefix("sha256:").unwrap();
+    fs::remove_file(layout.join("blobs/sha256").join(hex)).unwrap();
+
+    let err = publish::read_layout(&layout).unwrap_err();
+
+    assert!(
+        matches!(err, LayoutError::Invalid(LayoutFault::Annotations)),
         "{err:?}"
     );
 }
@@ -902,6 +1058,17 @@ fn a_redirected_tag_read_after_the_push_is_not_reported_as_published() {
     assert!(!registry.manifests.lock().unwrap().contains_key("1.2.0"));
 }
 
+/// The text of `err` and of each of its causes, in order.
+fn texts(err: &dyn std::error::Error) -> Vec<String> {
+    let mut chain = vec![err.to_string()];
+    let mut source = err.source();
+    while let Some(cause) = source {
+        chain.push(cause.to_string());
+        source = cause.source();
+    }
+    chain
+}
+
 /// A statement field of the wrong type is refused with a fixed phrase. The decoder's message
 /// quotes the value, so no text of the refusal or of its causes may hold it.
 #[test]
@@ -939,12 +1106,50 @@ fn a_statement_with_a_field_of_the_wrong_type_is_refused_without_its_value() {
         ),
         "{err:?}"
     );
-    let mut chain = vec![err.to_string()];
-    let mut source = std::error::Error::source(&err);
-    while let Some(cause) = source {
-        chain.push(cause.to_string());
-        source = cause.source();
-    }
+    let chain = texts(&err);
+    assert!(chain.len() > 1, "{chain:?}");
+    assert!(chain.iter().all(|t| !t.contains("secret")), "{chain:?}");
+}
+
+/// A key id is 16 uppercase hex digits. Verify refuses one of another form before it asks the
+/// trust store, with a fixed phrase: no text of the refusal or of its causes holds it.
+#[test]
+fn a_statement_key_id_of_another_form_is_refused_without_its_value() {
+    let registry = Registry::start(None);
+    let key = Key::primary();
+    let env = Env::new(&[]);
+    let layout = build(env.project.path(), &registry.destination(), &key, &[]);
+    let statement = layout.join(author::STATEMENT_FILE);
+    let text = fs::read_to_string(&statement).unwrap();
+    let pinned = format!("\"keyId\":\"{}\"", key.public().key_id());
+    assert!(text.contains(&pinned), "{text}");
+    fs::write(
+        &statement,
+        text.replace(&pinned, "\"keyId\":\"secret-key-id\""),
+    )
+    .unwrap();
+    let read = publish::read_layout(&layout).unwrap();
+
+    let err = read
+        .verify(
+            &to(&registry.destination()),
+            &sign(&layout, &key),
+            &policy(&registry.server.registry(), &key),
+            &env.revocations(),
+        )
+        .unwrap_err();
+
+    assert!(
+        matches!(
+            err,
+            VerifyError::Refused(SyncError::Sign {
+                source: SignError::StatementFields(_),
+                ..
+            })
+        ),
+        "{err:?}"
+    );
+    let chain = texts(&err);
     assert!(chain.len() > 1, "{chain:?}");
     assert!(chain.iter().all(|t| !t.contains("secret")), "{chain:?}");
 }

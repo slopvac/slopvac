@@ -53,7 +53,7 @@ use crate::extract::{ExtractError, TreeHash, tree_snapshot, verify_tree};
 use crate::host::{Launch, PluginSpec, SpawnGate};
 use crate::messages::trust::{self as messages, TrustPhrase, codes};
 use crate::oci::Digest;
-use crate::protocol::PluginDeclaration;
+use crate::protocol::{HookDecl, PluginDeclaration};
 use crate::pyenv::{EnvStore, ManagedEnv, PYTHON_FLAGS, PyEnvError, PythonRuntime, RuntimeResult};
 use crate::revoke::{RevocationError, RevocationList, RevocationNotice, Revocations};
 use crate::run_copy::{Cause, CopyFailure, RUN_DIR, RunCopy, resolve_run_dir};
@@ -400,10 +400,22 @@ pub struct DeclSummary {
     pub network: bool,
     /// `kind/id`, sorted.
     pub hooks: Vec<String>,
+    /// The formats of each hook that lists any, by its `kind/id`, each list sorted. A hook listed
+    /// more than once has the union of the formats of its entries. Only a `binary-extractor`
+    /// hook lists formats (plugin protocol, section 5.5.1). `None` in a
+    /// record that a slopvac without this field wrote, which kept no formats, so the formats of
+    /// such a record are unknown, not empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hook_formats: Option<BTreeMap<String, Vec<String>>>,
     /// Required features, sorted.
     pub required_features: Vec<String>,
     /// Optional features, sorted.
     pub optional_features: Vec<String>,
+}
+
+/// The hook of `h` as a summary names it: `kind/id`.
+fn hook_name(h: &HookDecl) -> String {
+    format!("{}/{}", h.kind, h.id)
 }
 
 impl DeclSummary {
@@ -422,24 +434,48 @@ impl DeclSummary {
             hooks: d
                 .hooks
                 .iter()
-                .map(|h| format!("{}/{}", h.kind, h.id))
+                .map(hook_name)
                 .collect::<BTreeSet<_>>()
                 .into_iter()
                 .collect(),
+            hook_formats: Some(Self::formats_by_hook(&d.hooks)),
             required_features: sorted(&d.features.required),
             optional_features: sorted(&d.features.optional),
         }
     }
 
+    /// The formats of each hook in `hooks` that lists any, by its `kind/id`, each list sorted.
+    /// A hook that `hooks` lists more than once gets the union of the formats of its entries,
+    /// because the host accepts a hook offered within any entry of the same `kind/id`.
+    fn formats_by_hook(hooks: &[HookDecl]) -> BTreeMap<String, Vec<String>> {
+        let mut union = BTreeMap::<String, BTreeSet<String>>::new();
+        for h in hooks.iter().filter(|h| !h.formats.is_empty()) {
+            union
+                .entry(hook_name(h))
+                .or_default()
+                .extend(h.formats.iter().cloned());
+        }
+        union
+            .into_iter()
+            .map(|(hook, formats)| (hook, formats.into_iter().collect()))
+            .collect()
+    }
+
     /// Human-readable differences from `self` (old) to `new`. Names from the
     /// manifest are escaped, so a line is safe to print as it is.
+    ///
+    /// The lines come in this order: `network`, the hooks added and removed, the formats each
+    /// hook gains and loses, then the required and the optional features added and removed. A
+    /// hook that is added or removed gains or loses all of its formats. When `self` records no
+    /// formats ([`DeclSummary::hook_formats`] is `None`) and `new` lists any, one line says so
+    /// in place of the format lines.
     #[must_use]
     pub fn diff(&self, new: &Self) -> Vec<String> {
         let mut out = Vec::new();
         if self.network != new.network {
             out.push(messages::diff_network(self.network, new.network));
         }
-        let mut set_diff = |label: &str, old: &[String], new: &[String]| {
+        let set_diff = |out: &mut Vec<String>, label: &str, old: &[String], new: &[String]| {
             for added in new.iter().filter(|x| !old.contains(x)) {
                 out.push(messages::diff_added(label, added));
             }
@@ -447,18 +483,51 @@ impl DeclSummary {
                 out.push(messages::diff_removed(label, removed));
             }
         };
-        set_diff(TrustPhrase::LabelHook.as_static(), &self.hooks, &new.hooks);
         set_diff(
+            &mut out,
+            TrustPhrase::LabelHook.as_static(),
+            &self.hooks,
+            &new.hooks,
+        );
+        let none = BTreeMap::new();
+        let after = new.hook_formats.as_ref().unwrap_or(&none);
+        match &self.hook_formats {
+            Some(before) => Self::format_diff(&mut out, before, after),
+            None if !after.is_empty() => out.push(messages::diff_formats_not_recorded()),
+            None => {}
+        }
+        set_diff(
+            &mut out,
             TrustPhrase::LabelRequiredFeature.as_static(),
             &self.required_features,
             &new.required_features,
         );
         set_diff(
+            &mut out,
             TrustPhrase::LabelOptionalFeature.as_static(),
             &self.optional_features,
             &new.optional_features,
         );
         out
+    }
+
+    /// The formats each hook gains and loses from `old` to `new`, by hook in `kind/id` order.
+    fn format_diff(
+        out: &mut Vec<String>,
+        old: &BTreeMap<String, Vec<String>>,
+        new: &BTreeMap<String, Vec<String>>,
+    ) {
+        let none: &[String] = &[];
+        for hook in old.keys().chain(new.keys()).collect::<BTreeSet<_>>() {
+            let before = old.get(hook).map_or(none, Vec::as_slice);
+            let after = new.get(hook).map_or(none, Vec::as_slice);
+            for added in after.iter().filter(|f| !before.contains(f)) {
+                out.push(messages::diff_format_added(hook, added));
+            }
+            for removed in before.iter().filter(|f| !after.contains(f)) {
+                out.push(messages::diff_format_removed(hook, removed));
+            }
+        }
     }
 }
 
@@ -844,6 +913,26 @@ impl TrustStore {
     /// [`TrustError::Corrupt`] for a damaged store.
     pub fn records(&self) -> Result<Vec<TrustRecord>, TrustError> {
         Ok(self.read()?.records)
+    }
+
+    /// The differences of the declaration `new` against the most recent record of plugin
+    /// `name` ([`DeclSummary::diff`]), or `None` when no version of the plugin has a record.
+    /// The trust gate and `plugins update` both report these lines.
+    ///
+    /// # Errors
+    /// [`TrustError::Corrupt`] for a damaged store.
+    pub(crate) fn declaration_changes(
+        &self,
+        name: &str,
+        new: &DeclSummary,
+    ) -> Result<Option<Vec<String>>, TrustError> {
+        Ok(self
+            .read()?
+            .records
+            .iter()
+            .rev()
+            .find(|r| r.name == name)
+            .map(|r| r.declaration.diff(new)))
     }
 
     /// Record trust. Only `slopvac plugins trust` calls this.
@@ -1661,21 +1750,12 @@ impl TrustGate {
             return Ok((hash, TrustState::Trusted));
         }
         let new = DeclSummary::of(&spec.declaration);
-        let earlier: Vec<TrustRecord> = self
-            .store
-            .records()?
-            .into_iter()
-            .filter(|r| r.name == vp.name)
-            .collect();
-        let changes = earlier
-            .last()
-            .map(|r| r.declaration.diff(&new))
-            .unwrap_or_default();
+        let changes = self.store.declaration_changes(&vp.name, &new)?;
         Ok((
             hash,
             TrustState::Untrusted {
-                changes,
-                previously_trusted: !earlier.is_empty(),
+                previously_trusted: changes.is_some(),
+                changes: changes.unwrap_or_default(),
             },
         ))
     }

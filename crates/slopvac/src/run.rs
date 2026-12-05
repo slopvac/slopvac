@@ -409,7 +409,7 @@ fn dispatch(
         Some(("review", m)) => owners::review(m, globals.offline, env, out, err_out),
         Some(("claims", m)) => owners::claims(m, out),
         Some(("man", m)) => man(m, out),
-        Some(("plugins", m)) => plugins(m, globals.offline, env, out),
+        Some(("plugins", m)) => plugins(m, globals.offline, env, out, err_out),
         Some(("doctor", m)) => doctor(matches, m, context.preflight, env, out),
         Some(("cli-reference", _)) => write_stdout(
             out,
@@ -463,12 +463,13 @@ pub(crate) fn plugin_config_invalid(message: String) -> CliError {
 }
 
 /// `slopvac plugins`: build the runner from the environment and the resolved project config,
-/// then run the subcommand the library selects.
+/// then run the subcommand the library selects. Notices that the run raised go to `err_out`.
 fn plugins(
     m: &ArgMatches,
     offline: bool,
     env: &dyn Env,
     out: &mut dyn std::io::Write,
+    err_out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
     // Refusals that need no store come first, so a damaged store cannot hide them.
     slopvac_plugins::preflight(m).map_err(|e| CliError::new(e.code(), e.to_string()))?;
@@ -487,7 +488,8 @@ fn plugins(
         return crate::plugin_author::run_publish(m, offline, env, &cwd, config.as_deref(), out);
     }
     with_plugin_runner(offline, env, &cwd, config.as_deref(), |runner, _| {
-        slopvac_plugins::run(m, runner, out).map_err(|e| CliError::new(e.code(), e.to_string()))
+        slopvac_plugins::run_with_notices(m, runner, out, err_out)
+            .map_err(|e| CliError::new(e.code(), e.to_string()))
     })
 }
 

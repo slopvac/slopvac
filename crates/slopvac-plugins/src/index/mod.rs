@@ -7,11 +7,12 @@
 //! this module converts a [`PublisherKey`] into a verification key or a key
 //! policy (threat model sections 5.2, K1 and N11). The default index is signed,
 //! and [`verify_index`] checks it with the compiled plugins key alone.
-//! Each index has its own [`IndexCache`], and [`merge_search`] combines the
-//! results of several indexes.
+//! [`IndexReader`] fetches the indexes a search selects, with a per-index
+//! [`IndexCache`], and [`merge_search`] combines their results.
 
 mod build;
 mod cache;
+mod fetch;
 mod merge;
 mod model;
 mod read;
@@ -20,6 +21,7 @@ mod signed;
 
 pub use build::{Listing, build_index};
 pub use cache::{CachedIndex, IndexCache, IndexCacheError};
+pub use fetch::{IndexNotice, IndexRead, IndexReader, IndexSpec};
 pub use merge::{MergedHit, merge_search};
 pub use model::{
     Index, IndexEntry, IndexError, MAX_API, MAX_DESCRIPTION_CHARS, MAX_ENTRIES, MAX_ID_CHARS,
@@ -28,6 +30,6 @@ pub use model::{
 pub use search::{SearchHit, search};
 pub use signed::{
     ARTIFACT_TYPE_INDEX, DEFAULT_INDEX_NAME, DEFAULT_INDEX_SOURCE, INDEX_ARTIFACT_ID,
-    IndexArtifact, IndexFloor, IndexKey, MEDIA_PLUGIN_INDEX, SignedIndexError, VerifiedIndex,
-    fetch_and_verify_index, verify_index,
+    IndexArtifact, IndexEvidence, IndexFloor, IndexKey, MEDIA_PLUGIN_INDEX, SignedIndexError,
+    VerifiedIndex, fetch_and_verify_index, verify_index,
 };

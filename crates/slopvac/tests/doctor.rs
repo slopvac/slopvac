@@ -729,6 +729,7 @@ fn trust_reports_counts_and_fingerprints_but_never_keys() {
             declaration: DeclSummary {
                 network: false,
                 hooks: vec![],
+                hook_formats: Some(std::collections::BTreeMap::new()),
                 required_features: vec![],
                 optional_features: vec![],
             },

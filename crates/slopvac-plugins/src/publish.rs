@@ -18,12 +18,13 @@ use slopvac_messages::Catalog as _;
 use thiserror::Error;
 
 use crate::author::{self, ANNOTATION_DESTINATION, ANNOTATION_REF_NAME, STATEMENT_FILE};
-use crate::extract::Limits;
-use crate::lock::PackId;
+use crate::extract::{Limits, manifest_of_targz};
+use crate::lock::{PackId, Version};
+use crate::manifest_head::ManifestHead;
 use crate::messages::sync::{self as messages, SyncPhrase, SyncText};
 use crate::oci::{
-    Client, Descriptor, Digest, Index, MAX_MANIFEST_BYTES, MEDIA_EMPTY, MEDIA_MANIFEST, Manifest,
-    OciError, Reference, Target,
+    self, Client, Descriptor, Digest, Index, MAX_MANIFEST_BYTES, MEDIA_EMPTY, MEDIA_MANIFEST,
+    Manifest, OciError, Reference, Target,
 };
 use crate::revoke::Revocations;
 use crate::sign::{
@@ -45,8 +46,8 @@ const BLOBS_DIR: &str = "blobs/sha256";
 pub enum LayoutFault {
     /// `index.json` does not parse, or does not hold exactly one manifest entry.
     Index,
-    /// The index entry has no destination or tag annotation, or the destination does not
-    /// parse as a repository.
+    /// The index entry has no destination or tag annotation, the tag is not an OCI tag, or the
+    /// destination does not parse as a repository.
     Annotations,
     /// The manifest blob does not parse, or names no plugin id.
     Manifest,
@@ -301,6 +302,11 @@ pub fn read_layout(layout: &Path) -> Result<Layout, LayoutError> {
             .ok_or(LayoutError::Invalid(LayoutFault::Annotations))
     };
     let version = annotation(ANNOTATION_REF_NAME)?;
+    // The version is the tag, and a semantic version can be longer than a tag. Check it as the
+    // build checks it, before the tag exists.
+    if !author::is_tag(&version) {
+        return Err(LayoutError::Invalid(LayoutFault::Annotations));
+    }
     let destination = annotation(ANNOTATION_DESTINATION)?;
     let repository = destination
         .strip_prefix(OCI_SCHEME)
@@ -403,18 +409,25 @@ impl Layout {
     /// since the tag is the version. Then: the signature over the statement, by a key that
     /// `policy` holds for that registry host and the first segment of that repository, the
     /// statement against the manifest, the manifest and its pack layer as sync checks them,
-    /// and the cached revocation list. Nothing is fetched. The [`Verified`] value holds the
-    /// bytes that were checked and the repository and tag they were checked for.
+    /// the plugin manifest in that layer as `plugins update` checks it against the verified id,
+    /// version and artifact type, and the cached revocation list. Nothing is fetched. The
+    /// [`Verified`] value holds the bytes that were checked and the repository and tag they
+    /// were checked for.
     ///
     /// # Errors
     /// [`VerifyError::Destination`] when the layout names another repository than
     /// `destination`, before anything else is checked. Otherwise [`VerifyError::Refused`] with
     /// the refusal that sync gives: [`SyncError::Sign`] for a bad signature or an unpinned key,
     /// [`SyncError::Layout`] for a manifest that sync refuses, [`SyncError::Extract`] for a
-    /// pack layer that sync refuses to extract, [`SyncError::Revoked`] for a revoked key or
+    /// pack layer that sync refuses to extract, [`SyncError::ManifestNoKind`],
+    /// [`SyncError::ManifestNotUtf8`], [`SyncError::ManifestField`] or
+    /// [`SyncError::ManifestMismatch`] for an absent plugin manifest or one that update
+    /// refuses, [`SyncError::Revoked`] for a revoked key or
     /// artifact, and [`SyncError::Revocation`] for an unusable cached list. A signature over
     /// [`MAX_MINISIG_BYTES`] gives [`SyncError::Sign`] before anything is copied, because sync
-    /// refuses to read it.
+    /// refuses to read it. A signed manifest over [`MAX_MANIFEST_BYTES`] gives
+    /// [`SyncError::Fetch`] with [`OciError::TooLarge`], the refusal of sync's read of it, before
+    /// the signature check.
     pub fn verify(
         &self,
         destination: &Reference,
@@ -445,6 +458,12 @@ impl Layout {
             });
         }
         let signed = self.sign(minisig);
+        // Push writes these bytes and sync reads them under one cap. Refuse a manifest that signing
+        // takes over that cap here, before any blob goes up.
+        oci::manifest_within_cap(&signed.bytes).map_err(|source| SyncError::Fetch {
+            id: id.clone(),
+            source,
+        })?;
         let namespace = self
             .repository
             .repository
@@ -472,17 +491,23 @@ impl Layout {
                 }
             })?;
         let payload = self.blobs.get(&layer.digest).map_or(&[][..], Vec::as_slice);
-        author::check_layer(payload).map_err(|e| match e {
-            author::AuthorError::Layer(source) => SyncError::Extract {
+        // Sync extracts the layer under these rules and installs the lock entry that update makes
+        // from its manifest, so the manifest gets the checks that update gives it.
+        let manifest =
+            manifest_of_targz(payload, Limits::default()).map_err(|source| SyncError::Extract {
                 id: id.clone(),
                 source,
-            },
-            // `check_layer` gives only `Layer`. Any other refusal still stops the publish.
-            other => SyncError::Layout {
+            })?;
+        let kind = sync::verified_kind(&id, &verified.statement().artifact_type)?;
+        // The statement names the layout version. A tag that is no version matches no manifest.
+        let version = self
+            .version
+            .parse::<Version>()
+            .map_err(|_| SyncError::ManifestMismatch {
                 id: id.clone(),
-                why: other.to_string(),
-            },
-        })?;
+                field: "version",
+            })?;
+        ManifestHead::parse(&id, manifest.as_deref())?.check_verified(&id, &version, kind)?;
         let list = revocations.cached()?.list;
         let key_id = verified.key().key_id();
         if list.revokes_key(&key_id) {
