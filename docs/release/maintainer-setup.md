@@ -135,7 +135,7 @@ Replacing the compiled plugins key requires a slopvac release.
 
 ### The `plugins-signing` environment
 
-The `sign-data` job signs data plugins in this environment. It is the only job that reads the plugins key for a data plugin. In Settings, Environments, `plugins-signing`:
+The `sign-data` job signs data plugins in this environment, and the `index-sign` job signs the first-party plugin index in it, so a release asks for two approvals. They are the only jobs that read the plugins key outside `plugins-signing-code`. In Settings, Environments, `plugins-signing`:
 
 - Add the maintainer as the required reviewer. Leave `prevent_self_review` and admin bypass off, as the approved departure in [engineering standards](../engineering.md#approved-departures) records.
 - Under deployment branches and tags, allow only the `plugin-*` tag pattern.
@@ -163,9 +163,22 @@ The `ruleset` job fails closed until the `plugin-*` rulesets exist and are pinne
 
 The `push` job publishes to `ghcr.io/slopvac/plugins/<name>` with the workflow's `GITHUB_TOKEN`, because GHCR does not accept App installation tokens. The first push of a plugin creates its package as private, and the `smoke` job pulls without credentials, so it fails on that first release. Open the new package under the `slopvac` organisation's packages, set its visibility to public and check under "Manage Actions access" that `slopvac/slopvac` has write access. Then rerun the failed `smoke` job. The push itself does not need a rerun, because the version is already published.
 
+### The first plugin index
+
+The index jobs read the index under `ghcr.io/slopvac/plugin-index:latest` first, and stop when there is none. So the first release that reaches them fails in `index-build`, once. Publish the first index by hand on that release's tag:
+
+```sh
+gh workflow run plugin-release.yml --ref plugin-<name>-vX.Y.Z \
+  -f tag=plugin-<name>-vX.Y.Z -f dry-run=false -f first_index_publication=true
+```
+
+Set `first_index_publication` for this one run only. On any later run, a missing index means a registry, token or visibility problem, and an index built from nothing would drop every other plugin. The first push creates the `plugin-index` package as private. Set it to public and give `slopvac/slopvac` write access, as for a plugin package.
+
+When `index-push` stops because another run published the index first, rerun all jobs of the stopped run, not only the failed job, so that `index-build` reads the registry again.
+
 ### Engineering standards follow-up
 
-The approved departure for job-scoped `packages: write` in [engineering standards](../engineering.md#approved-departures) names the push job of `revocations.yml` only. A maintainer extends its scope to the `push` job of `plugin-release.yml`, which `tests/test_workflow_write_permissions.py` already allows. The `plugins-signing` row also still says that the workflow is not on `main`.
+The approved departure for job-scoped `packages: write` in [engineering standards](../engineering.md#approved-departures) names the push job of `revocations.yml` only. A maintainer extends its scope to the `push` and `index-push` jobs of `plugin-release.yml`, which `tests/test_workflow_write_permissions.py` already allows. The `plugins-signing` row also still says that the workflow is not on `main`.
 
 ## The signed revocation list
 
