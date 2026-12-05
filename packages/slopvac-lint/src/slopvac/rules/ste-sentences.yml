@@ -255,7 +255,7 @@ rules:
         good: The cache needs care.
       - bad: Restart index after the schema changes.
         good: This index is stale after the schema changes.
-      - bad: Restart worker after you edit config.
+      - bad: Note worker throughput.
         good: Each worker restarts after you edit its config.
       - bad: Restart runner after the build fails.
         good: Our runner restarts after the build fails.
