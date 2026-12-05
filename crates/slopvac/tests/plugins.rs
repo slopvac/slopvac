@@ -2776,6 +2776,49 @@ mod conformance {
         assert_eq!(lock_store_and_floor(&sandbox), before);
     }
 
+    /// TM-97: the refusal of the load names a remedy that `lint` and `doctor` can follow. It must
+    /// not tell the user to pass a flag to the command that refused, and each flag it names is
+    /// one that `plugins sync` takes.
+    #[test]
+    fn tm97_load_refusal_names_no_flag_that_lint_and_doctor_do_not_take() {
+        let sandbox = Sandbox::new();
+        let published = install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
+        sandbox.write_lock(&rulepack_lock(&published, None));
+        let (_, _, lint_stderr) = lint_doc(&sandbox);
+        let doctor = sandbox.slopvac().arg("doctor").output().unwrap();
+        let doctor_text = format!(
+            "{}\n{}",
+            String::from_utf8_lossy(&doctor.stdout),
+            String::from_utf8_lossy(&doctor.stderr)
+        );
+        let sync_help = sandbox
+            .slopvac()
+            .args(["plugins", "sync", "--help"])
+            .output()
+            .unwrap();
+        let sync_help = String::from_utf8_lossy(&sync_help.stdout).into_owned();
+
+        assert!(
+            lint_stderr.contains(
+                "lint and doctor do not accept a lower provenance. Check who changed the lock, \
+                 then, if you accept it, run `slopvac plugins sync --allow-provenance-downgrade`."
+            ),
+            "{lint_stderr}"
+        );
+        for text in [&lint_stderr, &doctor_text] {
+            assert!(
+                !text.contains("pass `--allow-provenance-downgrade`"),
+                "{text}"
+            );
+            for flag in text
+                .split(|c: char| !(c == '-' || c.is_ascii_alphanumeric()))
+                .filter(|word| word.starts_with("--") && word.len() > 2)
+            {
+                assert!(sync_help.contains(flag), "`plugins sync` takes no {flag}");
+            }
+        }
+    }
+
     /// TM-97: a provenance record that does not parse stops `lint` with `plugins-store-failed`
     /// and exit 2, before the plugin loads. The text names the record as an external file and
     /// quotes nothing from it, and the run leaves the record as it found it.
