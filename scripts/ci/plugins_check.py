@@ -590,17 +590,45 @@ def layout_digest(layout: Path) -> str:
     return digest
 
 
-def build_once(directory: Path, name: str, slopvac: str, scratch: Path) -> tuple[int, str | None]:
-    """Build a fresh copy of the plugin; return the exit code and the layout digest."""
+class BuildFailed(Exception):
+    """One build attempt did not produce a layout digest."""
+
+
+def copy_inputs(directory: Path, copy: Path) -> None:
+    """Copy the plugin as the builder would see it: all but the top-level `target`.
+
+    Only the top-level output directory is left out; a nested `target` is an input.
+    Symlinks are copied as links, so the builder validates them itself.
+    """
+
+    def skip(current: str, names: list[str]) -> set[str]:
+        return {"target"} & set(names) if Path(current) == directory else set()
+
+    shutil.copytree(directory, copy, ignore=skip, symlinks=True)
+
+
+def build_once(directory: Path, name: str, slopvac: str, scratch: Path) -> str:
+    """Build a fresh copy of the plugin and return its layout digest."""
     copy = scratch / name
-    shutil.copytree(directory, copy, ignore=shutil.ignore_patterns("target"))
+    copy_inputs(directory, copy)
     env = {**os.environ, "SOURCE_DATE_EPOCH": BUILD_EPOCH}
     code = execute(
         [slopvac, "plugins", "build", str(copy), "--to", BUILD_TARGET + name,
          "--key-id", BUILD_KEY_ID],
         env,
     )
-    return code, (layout_digest(copy / LAYOUT_SUBPATH) if code == 0 else None)
+    if code != 0:
+        kind = "incomplete" if code == 2 else "failed"
+        raise BuildFailed(f"`plugins build` {kind} (exit {code})")
+    try:
+        return layout_digest(copy / LAYOUT_SUBPATH)
+    except CheckError as error:
+        raise BuildFailed(f"`plugins build` exited 0 but {error}") from error
+
+
+def supports_build(slopvac: str) -> bool:
+    """Whether this binary has a `plugins build` subcommand."""
+    return execute([slopvac, "plugins", "build", "--help"]) == 0
 
 
 def double_build(directory: Path, name: str, slopvac: str, label: str) -> list[str]:
@@ -609,20 +637,28 @@ def double_build(directory: Path, name: str, slopvac: str, label: str) -> list[s
     print(f"::group::{escape_workflow_data(title)}")
     digests: list[str] = []
     try:
+        if not supports_build(slopvac):
+            print(
+                f"::notice::the {escape_workflow_data(label)} binary has no "
+                f"`plugins build`, so plugins/{escape_workflow_data(name)} is not "
+                "double-built with it"
+            )
+            return []
         with tempfile.TemporaryDirectory(prefix="plugins-build-") as temp:
-            for attempt in ("first", "second"):
-                scratch = Path(temp) / attempt
+            for attempt in (1, 2):
+                scratch = Path(temp) / str(attempt)
                 scratch.mkdir()
-                code, digest = build_once(directory, name, slopvac, scratch)
-                if digest is None:
-                    kind = "incomplete" if code == 2 else "failed"
+                try:
+                    digests.append(build_once(directory, name, slopvac, scratch))
+                except (BuildFailed, OSError, shutil.Error) as error:
+                    slots = [*digests, "unavailable", "unavailable"][:2]
                     return [
                         (
-                            f"plugins/{name}: `plugins build` {kind} with the {label} "
-                            f"binary (exit {code})"
+                            f"plugins/{name}: build attempt {attempt} of 2 with the {label} "
+                            f"binary: {error}; layout digests: first {slots[0]}, "
+                            f"second {slots[1]}"
                         )
                     ]
-                digests.append(digest)
     finally:
         print("::endgroup::")
     if digests[0] != digests[1]:

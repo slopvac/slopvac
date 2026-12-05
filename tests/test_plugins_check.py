@@ -812,20 +812,28 @@ def test_any_exit_but_zero_fails(monkeypatch, tmp_path, codes, expected):
     ]
 
 
-def _run_builds(monkeypatch, tmp_path, digests, build_codes=(0, 0)):
+def _run_builds(monkeypatch, tmp_path, digests, build_codes=(0, 0), probe=0):
     """Run the checks with build mocked; return the problems and the build calls."""
     builds = []
     codes = iter(build_codes)
     reads = iter(digests)
 
     def fake_execute(argv, env=None):
+        if argv[2] == "build" and "--help" in argv:
+            return probe
         if argv[2] == "build":
             builds.append((argv, env))
             return next(codes)
         return 0
 
+    def fake_digest(layout):
+        try:
+            return next(reads)
+        except StopIteration:
+            raise pc.CheckError(f"{layout}: cannot read a manifest digest from index.json") from None
+
     monkeypatch.setattr(pc, "execute", fake_execute)
-    monkeypatch.setattr(pc, "layout_digest", lambda layout: next(reads))
+    monkeypatch.setattr(pc, "layout_digest", fake_digest)
     plugin = tmp_path / "plugins" / "alpha"
     plugin.mkdir(parents=True)
     (plugin / "slopvac-plugin.toml").write_text("x\n")
@@ -856,8 +864,70 @@ def test_differing_layout_digests_name_plugin_label_and_both(monkeypatch, tmp_pa
 
 def test_a_failing_build_is_a_problem(monkeypatch, tmp_path):
     problems, builds = _run_builds(monkeypatch, tmp_path, [], build_codes=(1,))
-    assert problems == ["plugins/alpha: `plugins build` failed with the v3.1.0 binary (exit 1)"]
+    assert len(problems) == 1
+    for part in ("plugins/alpha", "v3.1.0", "attempt 1", "exit 1", "unavailable"):
+        assert part in problems[0]
     assert len(builds) == 1
+
+
+def test_second_attempt_failure_keeps_first_digest(monkeypatch, tmp_path):
+    problems, builds = _run_builds(monkeypatch, tmp_path, ["sha256:aa"], build_codes=(0, 1))
+    assert len(builds) == 2
+    assert len(problems) == 1
+    for part in ("attempt 2", "first sha256:aa", "second unavailable", "exit 1"):
+        assert part in problems[0]
+
+
+def test_missing_index_keeps_other_plugins_problems(monkeypatch, tmp_path):
+    def fake_execute(argv, env=None):
+        return 1 if argv[2] == "validate" and argv[3].endswith("alpha") else 0
+
+    def fake_digest(layout):
+        raise pc.CheckError(f"{layout}: cannot read a manifest digest from index.json: gone")
+
+    monkeypatch.setattr(pc, "execute", fake_execute)
+    monkeypatch.setattr(pc, "layout_digest", fake_digest)
+    for name in ("alpha", "beta"):
+        (tmp_path / "plugins" / name).mkdir(parents=True)
+    problems = pc.run_checks(tmp_path, {"DIRS": '["alpha", "beta"]'}, "/bin/slopvac", "HEAD")
+    assert any("alpha" in p and "`plugins validate`" in p for p in problems)
+    assert any("alpha" in p and "attempt 1" in p and "index.json" in p for p in problems)
+    assert any("beta" in p and "attempt 1" in p and "index.json" in p for p in problems)
+
+
+def test_binary_without_plugins_build_is_skipped_with_notice(monkeypatch, tmp_path, capsys):
+    problems, builds = _run_builds(monkeypatch, tmp_path, [], probe=2)
+    assert problems == []
+    assert builds == []
+    assert "::notice::" in capsys.readouterr().out
+
+
+def test_supported_build_that_fails_still_blocks(monkeypatch, tmp_path):
+    problems, _ = _run_builds(monkeypatch, tmp_path, [], build_codes=(1,), probe=0)
+    assert len(problems) == 1
+
+
+def test_nested_target_is_copied_and_top_level_target_is_not(tmp_path):
+    src = tmp_path / "src"
+    (src / "src" / "target").mkdir(parents=True)
+    (src / "src" / "target" / "x").write_text("keep")
+    (src / "target" / "plugin").mkdir(parents=True)
+    (src / "target" / "plugin" / "old").write_text("drop")
+    dst = tmp_path / "dst"
+    pc.copy_inputs(src, dst)
+    assert (dst / "src" / "target" / "x").read_text() == "keep"
+    assert not (dst / "target").exists()
+
+
+def test_symlinks_are_preserved_not_followed(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "dangling").symlink_to(tmp_path / "nowhere")
+    (src / "out").symlink_to(tmp_path)
+    dst = tmp_path / "dst"
+    pc.copy_inputs(src, dst)
+    assert (dst / "dangling").is_symlink()
+    assert (dst / "out").is_symlink()
 
 
 def test_layout_digest_reads_the_index_manifest(tmp_path):
