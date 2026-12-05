@@ -85,7 +85,7 @@ pub enum AuthorError {
     },
 }
 
-/// The result of an operation of this module.
+/// The result of an artifact operation, with [`AuthorError`] by default.
 pub type Result<T, E = AuthorError> = std::result::Result<T, E>;
 
 /// Whether `version` can be the tag of the artifact: an OCI tag of at most 128 characters,
@@ -185,7 +185,7 @@ pub struct Subject<'a> {
     pub namespace: &'a str,
     /// The `artifactType` of the plugin's kind.
     pub artifact_type: &'a str,
-    /// The minisign key id that will sign the statement: 16 uppercase hex digits.
+    /// The id of the minisign key that signs the statement: 16 uppercase hex digits.
     pub key_id: &'a str,
     /// `YYYY-MM-DDTHH:MM:SSZ`.
     pub not_before: &'a str,
@@ -336,8 +336,8 @@ fn check_layout(layout: &Dir, shown: &str) -> Result<()> {
 }
 
 /// Remove the layout `name` in `target`, through handles and without following a link: the
-/// files that the build writes, then the directories. It removes no other entry, so a
-/// directory that holds one stays, and the removal fails.
+/// files that the build writes, then the directories. A directory that holds another entry
+/// stays, and the removal fails.
 fn remove_layout(target: &Dir, name: &str) -> io::Result<()> {
     let ignore_missing = |r: io::Result<()>| match r {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
