@@ -286,6 +286,7 @@ A published version stays as published only as far as the registry allows. OCI h
 | No layout, or a layout that is not what `plugins build` writes, or a signature file that cannot be read, is over 4 KiB or is not UTF-8 | `plugin-invalid` |
 | The version tag names another artifact, before the push or after it. The message names the digest that the tag holds. | `plugin-version-exists` |
 | The registry answers 401 or 403 to a request of the push. The message names the destination and the `write:packages` scope, and prints no credential and no answer from the registry (threat-model.md, TM-42). | `registry-write-denied` |
+| The registry demands a login after slopvac refused to start a credential helper from a directory that is not trusted, or when the project directory is unknown (policies.md, section 3.5). The message shows the helper's directory only under the project root. | `credential-helper-untrusted`, `credential-helper-project-unknown` |
 | Any other registry failure | `plugin-publish-failed` |
 | Offline mode, after the signature checks | `offline-network-needed` |
 

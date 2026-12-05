@@ -153,11 +153,6 @@ pub(super) fn publish(
     )?;
     let client = Client::with_credentials(Box::new(credentials(at, dir)));
     let digest = verified.digest().to_string();
-    let version_exists = |detail: &AuthorText| {
-        refusal(&AuthorText::VersionExists {
-            detail: slopvac_messages::render(detail),
-        })
-    };
     match publish::push(&client, &verified) {
         Ok(Pushed::Unchanged) => say(
             out,
@@ -176,31 +171,44 @@ pub(super) fn publish(
                 digest,
             },
         )?,
-        Err(PushError::VersionExists { existing }) => {
-            return Err(version_exists(&AuthorText::VersionTagged {
-                destination,
-                version,
-                existing: existing.to_string(),
-            }));
-        }
-        Err(PushError::TagChanged { existing }) => {
-            return Err(version_exists(&AuthorText::VersionRaced {
-                destination,
-                version,
-                existing: existing.to_string(),
-            }));
-        }
-        Err(PushError::WriteDenied) => {
-            return Err(refusal(&AuthorText::WriteDenied { destination }));
-        }
-        Err(e) => {
-            return Err(refusal(&AuthorText::PublishFailed {
-                destination,
-                reason: e.to_string(),
-            }));
-        }
+        Err(e) => return Err(push_refused(e, destination, version)),
     }
     Ok(exit::PASS)
+}
+
+/// The failure of a push to `destination` of `version`. A credential helper that slopvac refused
+/// to start keeps its own code and its text, which shows the helper's directory only under the
+/// project root (policies.md, section 3.5).
+fn push_refused(e: PushError, destination: String, version: String) -> CliError {
+    let version_exists = |detail: &AuthorText| {
+        refusal(&AuthorText::VersionExists {
+            detail: slopvac_messages::render(detail),
+        })
+    };
+    match e {
+        PushError::VersionExists { existing } => version_exists(&AuthorText::VersionTagged {
+            destination,
+            version,
+            existing: existing.to_string(),
+        }),
+        PushError::TagChanged { existing } => version_exists(&AuthorText::VersionRaced {
+            destination,
+            version,
+            existing: existing.to_string(),
+        }),
+        PushError::WriteDenied => refusal(&AuthorText::WriteDenied { destination }),
+        PushError::Oci(e) => match e.code() {
+            Some(code) => CliError::new(code, e.to_string()),
+            None => refusal(&AuthorText::PublishFailed {
+                destination,
+                reason: e.to_string(),
+            }),
+        },
+        e => refusal(&AuthorText::PublishFailed {
+            destination,
+            reason: e.to_string(),
+        }),
+    }
 }
 
 #[cfg(all(test, unix))]
@@ -318,6 +326,36 @@ mod tests {
             config: config.as_deref(),
         };
         refused(s.lookup(&at, Path::new("acme"), &bin), &s.marker);
+    }
+
+    fn refusal_of(e: PushError) -> CliError {
+        push_refused(e, "oci://ghcr.io/acme/x".into(), "1.0.0".into())
+    }
+
+    /// A credential helper that slopvac did not start keeps its own code when the registry then
+    /// demands a login, as policies.md (section 3.5) says, with the text that shows its directory
+    /// under the project root. Any other registry failure is `plugin-publish-failed`.
+    #[test]
+    fn a_refused_credential_helper_keeps_its_code() {
+        let untrusted = refusal_of(PushError::Oci(OciError::HelperUntrusted {
+            program: "docker-credential-planted".into(),
+            dir: "<external>/bin".into(),
+        }));
+        assert_eq!(untrusted.code, "credential-helper-untrusted");
+        assert!(
+            untrusted.to_string().contains("<external>/bin"),
+            "{untrusted}"
+        );
+        let unknown = refusal_of(PushError::Oci(OciError::HelperProjectUnknown(
+            "docker-credential-planted".into(),
+        )));
+        assert_eq!(unknown.code, "credential-helper-project-unknown");
+        let other = refusal_of(PushError::Oci(OciError::NotFound("blob".into())));
+        assert_eq!(other.code, "plugin-publish-failed");
+        assert_eq!(
+            refusal_of(PushError::WriteDenied).code,
+            "registry-write-denied"
+        );
     }
 
     /// No helper runs from the plugin tree either, when it lies outside the project.
