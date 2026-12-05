@@ -448,9 +448,10 @@ fn plugins_setup_failed(detail: &str) -> CliError {
 /// the trust store sits in the state directory (doctor.md, "Directories").
 pub(crate) fn plugin_dirs(env: &dyn Env, root: PathBuf) -> Result<slopvac_plugins::Dirs, CliError> {
     let lookup = |name: &str| env.var(name).ok_or(std::env::VarError::NotPresent);
-    let store = slopvac_fs::data_dir_with(&lookup, &std::env::home_dir)
+    let home = || env.home_dir();
+    let store = slopvac_fs::data_dir_with(&lookup, &home)
         .map_err(|e| plugins_setup_failed(&e.to_string()))?;
-    let state = slopvac_fs::state_dir_with(&lookup, &std::env::home_dir)
+    let state = slopvac_fs::state_dir_with(&lookup, &home)
         .map_err(|e| plugins_setup_failed(&e.to_string()))?;
     Ok(slopvac_plugins::Dirs::new(root, store, state))
 }
@@ -647,7 +648,7 @@ fn index_specs(
 /// (policies.md, section 1.8).
 fn index_cache_dir(env: &dyn Env) -> Result<PathBuf, CliError> {
     let lookup = |name: &str| env.var(name).ok_or(std::env::VarError::NotPresent);
-    slopvac_fs::cache_dir_with(&lookup, &std::env::home_dir)
+    slopvac_fs::cache_dir_with(&lookup, &|| env.home_dir())
         .map(|dir| dir.join("plugin-index"))
         .map_err(|e| plugins_setup_failed(&e.to_string()))
 }
@@ -1315,5 +1316,26 @@ mod plugin_dir_tests {
         });
 
         assert_eq!(found.ok().and_then(Result::ok).as_deref(), Some("p"));
+    }
+
+    /// Only `plugins search` reads the index cache, so the runner of the other commands needs
+    /// no cache directory: with the data and state directories set and no home or cache
+    /// directory known, it still builds.
+    #[test]
+    fn the_runner_needs_no_cache_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let (data, state) = (dir.path().join("data"), dir.path().join("state"));
+        let env = MapEnv::new(
+            &[
+                ("XDG_DATA_HOME", data.to_str().unwrap()),
+                ("XDG_STATE_HOME", state.to_str().unwrap()),
+            ],
+            false,
+        );
+        assert!(index_cache_dir(&env).is_err(), "a cache directory is known");
+
+        let built = with_plugin_runner(true, &env, dir.path(), None, |_, _| Ok(()));
+
+        assert!(built.is_ok(), "{}", built.err().map(|e| e.to_string()).unwrap_or_default());
     }
 }

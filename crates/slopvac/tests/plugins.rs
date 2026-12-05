@@ -105,6 +105,20 @@ mod conformance {
             .success();
     }
 
+    /// `plugins list` reads no index cache, so it runs with the data and state directories set
+    /// and no home or cache directory given.
+    #[test]
+    fn list_runs_without_a_home_or_cache_directory() {
+        let sandbox = Sandbox::new();
+        sandbox
+            .slopvac()
+            .env_remove("HOME")
+            .env_remove("XDG_CACHE_HOME")
+            .args(["--offline", "plugins", "list"])
+            .assert()
+            .success();
+    }
+
     /// Conformance: N4
     #[test]
     fn sync_exits_0_when_the_lock_is_in_place() {
