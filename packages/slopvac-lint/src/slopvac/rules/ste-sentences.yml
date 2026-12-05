@@ -236,7 +236,7 @@ rules:
       strict: enforced
       normal: advisory
       relaxed: excluded
-    pattern: '^\s*(?:[A-Z][a-z]+)\s+(?:config|manifest|worker|queue|token|endpoint|repository|branch|cache|index|schema|dashboard|runner|scheduler|cluster|node|pod|container|service|database)\b(?!\s+(?:is|are|can|will|has|have|must|does|do))'
+    pattern: '^\s*(?!(?:The|An?|This|These|That|Those|Each|Every|Any|No|Some|Our|Your|Its|Their|My|His|Her)\b)(?:[A-Z][a-z]+)\s+(?:config|manifest|worker|queue|token|endpoint|repository|branch|cache|index|schema|dashboard|runner|scheduler|cluster|node|pod|container|service|database)\b(?!\s+(?:is|are|can|will|has|have|must|does|do))'
     ignore_case: false
     exceptions:
       - quotation
