@@ -2807,8 +2807,8 @@ mod conformance {
         );
         assert_eq!(doctor.status.code(), Some(2), "{doctor_text}");
         assert!(
-            doctor_text
-                .contains("rulepack 1.0.0 (data) recorded, refused: lock-provenance-downgrade"),
+            doctor_text.lines().any(|line| line
+                == "  rulepack 1.0.0 (data) recorded, refused: lock-provenance-downgrade"),
             "{doctor_text}"
         );
         for text in [&lint_stderr, &doctor_text] {
