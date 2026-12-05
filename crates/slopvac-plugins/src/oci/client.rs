@@ -108,6 +108,20 @@ impl Fetched {
     }
 }
 
+/// Whether `status` shows the registry served the request: a 2xx. The transport follows
+/// 301, 302, 303, 307 and 308 itself, so a 3xx that gets here is one the operation rejects,
+/// as it rejects an error status. Neither shows that anonymous access works, so neither
+/// records a helper fallback.
+const fn served(status: u16) -> bool {
+    matches!(status, 200..=299)
+}
+
+/// A registry authority as the client keys it: lower-cased, as hosts compare. Its origin,
+/// its token cache entries and its helper fallback record all use this spelling.
+fn registry_key(registry: &str) -> String {
+    registry.to_ascii_lowercase()
+}
+
 /// The response's `Content-Type` without parameters, lower-cased.
 fn content_type<T>(resp: &ureq::http::Response<T>) -> Option<String> {
     resp.headers()
@@ -142,12 +156,54 @@ fn manifest_media_type(header_type: Option<&str>, body: &[u8]) -> Result<String,
     }
 }
 
+/// A registry that served a request without a login because its credential helper was
+/// refused as untrusted. The request succeeded, so the refusal never became an error; the
+/// caller shows this so that the user learns why no login was used.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HelperFallback {
+    registry: String,
+    program: String,
+    dir: String,
+}
+
+impl HelperFallback {
+    /// The registry that was reached without a login, lower-cased as its origin is.
+    #[must_use]
+    pub fn registry(&self) -> &str {
+        &self.registry
+    }
+
+    /// The stable notice code.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        use slopvac_messages::Catalog as _;
+        crate::messages::transport::TransportMessage::AnonymousFallback {
+            registry: String::new(),
+            program: String::new(),
+            dir: String::new(),
+        }
+        .code()
+    }
+}
+
+impl std::fmt::Display for HelperFallback {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&crate::messages::transport::helper_anonymous(
+            &self.registry,
+            &self.program,
+            &self.dir,
+        ))
+    }
+}
+
 /// OCI registry client. One per run; it caches bearer tokens by registry
 /// origin and scope, so a token never goes to another registry.
 pub struct Client {
     transport: Transport,
     creds: Box<dyn CredentialSource>,
     tokens: Mutex<HashMap<String, CachedToken>>,
+    /// Helper refusals that ended in anonymous success, by registry.
+    fallbacks: Mutex<std::collections::BTreeMap<String, HelperFallback>>,
     allow_loopback_http: bool,
 }
 
@@ -253,6 +309,7 @@ impl Client {
             transport: Transport::with_test_net(allow_loopback_http, timeouts, net),
             creds,
             tokens: Mutex::new(HashMap::new()),
+            fallbacks: Mutex::new(std::collections::BTreeMap::new()),
             allow_loopback_http,
         }
     }
@@ -263,7 +320,7 @@ impl Client {
         } else {
             "https"
         };
-        format!("{scheme}://{}", r.registry.to_ascii_lowercase())
+        format!("{scheme}://{}", registry_key(&r.registry))
     }
 
     /// Cache key: registry origin plus scope.
@@ -287,6 +344,38 @@ impl Client {
         TOKEN_SERVICES.iter().any(|(reg, tok)| {
             origin_of(reg) == registry_origin && origin_of(tok).as_ref() == Some(&realm_origin)
         })
+    }
+
+    /// The registries that served a request anonymously after their credential helper was
+    /// refused as untrusted, one per registry, in registry order. A registry that denied the
+    /// request is not here: that request failed with the refusal itself.
+    #[must_use]
+    pub fn helper_fallbacks(&self) -> Vec<HelperFallback> {
+        self.fallbacks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .values()
+            .cloned()
+            .collect()
+    }
+
+    /// Record that `registry` served a request anonymously after the helper refusal
+    /// `refused`. Only an untrusted-directory refusal is recorded, once per registry as
+    /// [`registry_key`] spells it, the spelling of its origin and token cache entry.
+    fn note_fallback(&self, registry: &str, refused: Option<&OciError>) {
+        let Some(OciError::HelperUntrusted { program, dir }) = refused else {
+            return;
+        };
+        let registry = registry_key(registry);
+        self.fallbacks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(registry.clone())
+            .or_insert_with(|| HelperFallback {
+                registry,
+                program: program.clone(),
+                dir: dir.clone(),
+            });
     }
 
     fn cached(&self, scope: &str) -> Option<(String, Option<OciError>)> {
@@ -462,6 +551,9 @@ impl Client {
             return Err(e);
         }
         if status != 401 {
+            if served(status) {
+                self.note_fallback(&r.registry, refused.as_ref());
+            }
             return Ok(resp);
         }
         let challenge = resp
@@ -488,7 +580,12 @@ impl Client {
         let resp = self.transport.send(&make(Some(auth)))?;
         match refused {
             Some(e) if matches!(resp.status().as_u16(), 401 | 403) => Err(e),
-            _ => Ok(resp),
+            other => {
+                if served(resp.status().as_u16()) {
+                    self.note_fallback(&r.registry, other.as_ref());
+                }
+                Ok(resp)
+            }
         }
     }
 
@@ -1377,5 +1474,30 @@ mod tests {
             r#"{"token":"t","expires_in":300,"issued_at":"2026-12-01T00:00:00Z","scope":"x"}"#;
         let t: Tok = serde_json::from_str(raw).unwrap();
         assert_eq!((t.token.as_deref(), t.expires_in), (Some("t"), Some(300)));
+    }
+
+    /// Two references that spell one registry host in different case reach one origin and
+    /// share one token cache entry, so they also share one fallback record and one notice.
+    #[test]
+    fn a_registry_spelled_in_two_cases_is_recorded_once_in_lower_case() {
+        let client = Client::with_credentials(Box::new(DefaultCredentials::default()));
+        let refused = OciError::HelperUntrusted {
+            program: "docker-credential-x".into(),
+            dir: "<external>/bin".into(),
+        };
+        for spelled in ["Registry.Example/a/b:1", "registry.EXAMPLE/c/d:1"] {
+            let r = Reference::parse(spelled).unwrap();
+            client.note_fallback(&r.registry, Some(&refused));
+        }
+        let fallbacks = client.helper_fallbacks();
+        assert_eq!(fallbacks.len(), 1, "{fallbacks:?}");
+        assert_eq!(fallbacks[0].registry(), "registry.example");
+        assert!(
+            fallbacks[0]
+                .to_string()
+                .starts_with("registry registry.example was reached"),
+            "{}",
+            fallbacks[0]
+        );
     }
 }

@@ -316,6 +316,14 @@
     },
     {
       "catalog": "slopvac-plugins",
+      "code": "credential-helper-anonymous",
+      "kind": "notice",
+      "retired": false,
+      "source": "TransportMessage",
+      "summary": "A registry served a request anonymously after its credential helper was refused."
+    },
+    {
+      "catalog": "slopvac-plugins",
       "code": "credential-helper-project-unknown",
       "kind": "error",
       "retired": false,
