@@ -251,6 +251,14 @@ rules:
         good: Restart the worker after you edit the config.
       - bad: Delete branch when the merge completes.
         good: Delete the branch when the merge completes.
+      - bad: Restart cache before you deploy.
+        good: The cache needs care.
+      - bad: Restart index after the schema changes.
+        good: This index is stale after the schema changes.
+      - bad: Restart worker after you edit config.
+        good: Each worker restarts after you edit its config.
+      - bad: Restart runner after the build fails.
+        good: Our runner restarts after the build fails.
     ai_signal: none
     ai_signal_source: unmeasured
     provenance:
