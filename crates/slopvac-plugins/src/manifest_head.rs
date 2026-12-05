@@ -102,14 +102,30 @@ impl ManifestHead {
 
     /// The pre-spawn declaration of a code plugin: `network`, `hooks` and `features` in the
     /// `[plugin]` table. A manifest of another kind has none, and so has one whose declaration
-    /// does not have the shape of the plugin protocol's `PluginDeclaration`. The full manifest
-    /// check refuses such a manifest when the plugin loads, so it is never trusted.
+    /// does not have the shape of the plugin protocol's `PluginDeclaration`.
     #[must_use]
     pub fn declaration(&self) -> Option<PluginDeclaration> {
         if self.kind != "code" {
             return None;
         }
-        toml::Value::Table(self.plugin()?.clone()).try_into().ok()
+        if let Ok(declaration) =
+            toml::Value::Table(self.plugin()?.clone()).try_into::<PluginDeclaration>()
+        {
+            Some(declaration)
+        } else {
+            // `plugins update` locks such a version and prints no declaration lines for it,
+            // rather than refusing it. The full manifest check (`parse_plugin` in
+            // `slopvac-packs`), which every load and `plugins trust` run, requires the same
+            // three keys with stricter checks, so it refuses this manifest: the version can
+            // never be trusted or started, and no capability that the user did not see runs.
+            // The event keeps no part of the decode error, because its text can quote the
+            // manifest.
+            tracing::debug!(
+                "plugin manifest: the [plugin] declaration does not decode; \
+                 the full manifest check refuses it"
+            );
+            None
+        }
     }
 
     /// The `id` the manifest declares, when it is a string.
@@ -394,6 +410,12 @@ mod tests {
         features = { required = [], optional = [] }\n"
     )]
     #[case::no_features("kind = \"code\"\n[plugin]\nnetwork = false\nhooks = []\n")]
+    // Every load refuses this one too: a binary-extractor hook must list its formats.
+    #[case::binary_extractor_without_formats(
+        "kind = \"code\"\n[plugin]\nnetwork = false\n\
+        hooks = [{ kind = \"binary-extractor\", id = \"office\" }]\n\
+        features = { required = [], optional = [] }\n"
+    )]
     fn a_manifest_without_a_code_declaration_has_none(#[case] text: &str) {
         assert_eq!(head(text).declaration(), None);
     }
