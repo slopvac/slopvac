@@ -319,6 +319,32 @@ fn refuse_listed_artifact(pack: &LockedPack, revoked: &RevocationList) -> Result
     Ok(())
 }
 
+/// [`SyncPhrase::ManifestNotImage`] unless `manifest` is an image manifest. A manifest that
+/// names no media type passes, as the OCI image spec allows.
+pub(crate) fn image_manifest(manifest: &Manifest) -> Result<(), &'static str> {
+    if manifest
+        .media_type
+        .as_deref()
+        .is_some_and(|m| m != MEDIA_MANIFEST)
+    {
+        return Err(SyncPhrase::ManifestNotImage.as_static());
+    }
+    Ok(())
+}
+
+/// The checks that sync makes on the manifest of a plugin artifact before it fetches the
+/// layer: an image manifest, through [`image_manifest`], with one pack layer within `limits`,
+/// through [`payload_layer`]. Returns that layer, or the sentence that says why there is none.
+/// Sync and `plugins publish` both check a manifest this way, so publish refuses what sync
+/// would refuse.
+pub(crate) fn artifact_payload<'m>(
+    manifest: &'m Manifest,
+    limits: &Limits,
+) -> Result<&'m Descriptor, &'static str> {
+    image_manifest(manifest)?;
+    payload_layer(manifest, limits)
+}
+
 /// The one layer of a pack manifest that holds the pack, or the sentence that says why it has
 /// none. The signature layers do not count.
 pub(crate) fn payload_layer<'m>(
@@ -473,13 +499,7 @@ impl<'a> Gate<'a> {
         let body = self.manifest_bytes(pack, &reference, &locked, may_fetch)?;
         let manifest: Manifest =
             serde_json::from_slice(&body).map_err(|e| layout(&messages::manifest_parse(&e)))?;
-        if manifest
-            .media_type
-            .as_deref()
-            .is_some_and(|m| m != MEDIA_MANIFEST)
-        {
-            return Err(layout(SyncPhrase::ManifestNotImage.as_static()));
-        }
+        image_manifest(&manifest).map_err(layout)?;
 
         Ok((reference, manifest, namespace))
     }
@@ -1144,7 +1164,7 @@ impl<'a> Syncer<'a> {
             });
         }
 
-        let layer = payload_layer(&manifest, &self.limits).map_err(layout)?;
+        let layer = artifact_payload(&manifest, &self.limits).map_err(layout)?;
         cached_layer(self.store, lock, id, &reference, layer, || {
             self.client(pack, SyncPhrase::WhatArchive.as_static())
         })
