@@ -6,7 +6,11 @@ digest, ``manifests/`` holds each manifest under its hex digest, and ``writes.lo
 line for each push and tag. A reference that names nothing gets oras 1.3.6's "not found"
 line. ``FAKE_ORAS_STDERR`` makes any command print that text to stderr and exit 3.
 ``FAKE_ORAS_ENDLESS`` makes any command write to stdout without end. ``repo tags`` lists
-the tags of one repository.
+the tags of one repository, and prints oras 1.3.6's "name unknown" line for a repository
+that holds no tag. ``FAKE_ORAS_TAGS_STDERR`` makes ``repo tags`` alone print that text and
+exit 1. ``FAKE_ORAS_TAGS_FOREVER`` makes ``repo tags`` follow empty pages without end: it
+starts a child that holds stdout and stderr open, writes both process ids to the file
+``pids`` in the registry directory and never exits.
 """
 
 from __future__ import annotations
@@ -14,10 +18,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 EMPTY = b"{}"
+NAME_UNKNOWN = "Error response from registry: name unknown: repository name not known to registry"
 
 
 def _digest(data: bytes) -> str:
@@ -96,6 +103,27 @@ def _push(store: Store, args: list[str]) -> int:
     return 0
 
 
+def _tags(store: Store, repository: str) -> int:
+    if os.environ.get("FAKE_ORAS_TAGS_STDERR"):
+        sys.stderr.write(os.environ["FAKE_ORAS_TAGS_STDERR"])
+        return 1
+    if os.environ.get("FAKE_ORAS_TAGS_FOREVER"):
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+        (store.root / "pids").write_text(f"{os.getpid()} {child.pid}\n")
+        while True:
+            time.sleep(0.05)
+    # oras follows the registry's pages itself and prints one tag a line.
+    prefix = f"{repository}:"
+    tags = [r.removeprefix(prefix) for r in sorted(store.tags) if r.startswith(prefix)]
+    if not tags:
+        # GHCR's reply for a repository that does not exist, as oras 1.3.6 prints it.
+        print(NAME_UNKNOWN, file=sys.stderr)
+        return 1
+    for tag in tags:
+        print(tag)
+    return 0
+
+
 def main(args: list[str]) -> int:
     if os.environ.get("FAKE_ORAS_STDERR"):
         sys.stderr.write(os.environ["FAKE_ORAS_STDERR"])
@@ -121,12 +149,7 @@ def main(args: list[str]) -> int:
             store.log(f"tag {repository}:{tag} {_digest(source)}")
         return 0
     if args[:2] == ["repo", "tags"]:
-        # oras follows the registry's pages itself and prints one tag a line.
-        prefix = f"{args[2]}:"
-        for reference in sorted(store.tags):
-            if reference.startswith(prefix):
-                print(reference.removeprefix(prefix))
-        return 0
+        return _tags(store, args[2])
     if args[:2] == ["manifest", "fetch"]:
         manifest = store.get(args[2])
         if manifest is None:

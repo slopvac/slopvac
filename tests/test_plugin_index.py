@@ -3,18 +3,23 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import importlib.util
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
 import yaml
 
+from tests.fake_oras import NAME_UNKNOWN as FAKE_NAME_UNKNOWN
 from tests.fake_oras import Store as FakeStore
 from tests.workflow_expr import evaluate, render
 
@@ -94,9 +99,11 @@ class Registry:
         self.fetched.append(digest)
         return self.blobs[digest]
 
-    def tags(self, repository: str) -> list[str]:
+    def tags(self, repository: str) -> list[str] | None:
+        # Like GHCR, a repository that holds no tag does not exist.
         prefix = f"{repository}:"
-        return sorted(r.removeprefix(prefix) for r in self.manifests if r.startswith(prefix))
+        listed = sorted(r.removeprefix(prefix) for r in self.manifests if r.startswith(prefix))
+        return listed or None
 
 
 class Signer:
@@ -718,16 +725,85 @@ def test_a_tag_listing_that_fails_is_refused(tmp_path: Path, signer: Signer) -> 
         _run(tmp_path, registry, _release(registry, "alpha", "1.1.0"), pubkey=signer.pub)
 
 
-def test_the_first_publication_lists_no_tags(tmp_path: Path) -> None:
-    # The first push creates the repository, so there is nothing to list before it.
-    class Unlisted(Registry):
-        def tags(self, repository: str) -> list[str]:
-            raise AssertionError("listed the tags of a repository that does not exist")
-
+def test_a_first_publication_passes_an_orphan_version_tag(tmp_path: Path) -> None:
+    # The first push wrote 1.0.12 and stopped before latest existed; the rerun is run 12.
     _plugin(tmp_path, "alpha", "1.2.0")
-    registry = Unlisted()
-    built, _ = _run(tmp_path, registry, _release(registry, "alpha", "1.2.0"), first=True)
-    assert built.version == "1.0.10"
+    registry = Registry()
+    registry.manifests[f"{INDEX}:1.0.12"] = b'{"orphan": true}'
+    built, snapshot = _run(
+        tmp_path, registry, _release(registry, "alpha", "1.2.0"), run_number=12, first=True
+    )
+    assert built.version == "1.0.13"
+    assert json.loads((snapshot / "inputs.json").read_bytes())["highest_tag"] == 12
+
+
+def test_an_unknown_repository_under_a_published_index_is_refused(
+    tmp_path: Path, signer: Signer
+) -> None:
+    class Unknown(Registry):
+        def tags(self, repository: str) -> list[str] | None:
+            return None
+
+    _plugin(tmp_path, "alpha", "1.1.0")
+    registry = Unknown()
+    _publish(registry, signer, tmp_path, [], "1.0.11")
+    with pytest.raises(pi.IndexError_, match="says that it has no repository"):
+        _run(tmp_path, registry, _release(registry, "alpha", "1.1.0"), pubkey=signer.pub)
+
+
+def _fake_release(store: FakeStore, name: str, version: str):
+    data = _served(name, version)
+    return pi.Release(name, version, store.put(f"ghcr.io/slopvac/plugins/{name}:{version}", data))
+
+
+UNAUTHORIZED = "Error response from registry: unauthorized: authentication required\n"
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        UNAUTHORIZED,
+        f"{UNAUTHORIZED}{FAKE_NAME_UNKNOWN}\n",
+        f"{FAKE_NAME_UNKNOWN}\n{UNAUTHORIZED}",
+        f"{FAKE_NAME_UNKNOWN}; denied: requested access to the resource is denied\n",
+        "Error response from registry: name unknown: repository ghcr.io/x not known\n",
+    ],
+)
+def test_a_first_listing_that_is_not_a_clear_name_unknown_is_refused(
+    tmp_path: Path, monkeypatch, stderr: str
+) -> None:
+    # GHCR can answer with an auth error for a repository that exists: the opt-in is not
+    # enough, only the registry's own "name unknown" makes the repository empty.
+    store = FakeStore(_fake_oras(tmp_path, monkeypatch, FAKE_ORAS_TAGS_STDERR=stderr))
+    _plugin(tmp_path, "alpha", "1.2.0")
+    release = _fake_release(store, "alpha", "1.2.0")
+    with pytest.raises(pi.IndexError_) as refused:
+        _run(tmp_path, pi.Oras(), release, run_number=12, first=True)
+    assert str(refused.value) == pi.TAGS_UNLISTED
+
+
+def test_oras_reports_a_repository_the_registry_does_not_know(
+    tmp_path: Path, monkeypatch
+) -> None:
+    _fake_oras(tmp_path, monkeypatch)
+    assert pi.Oras().tags(INDEX) is None
+
+
+@NEEDS_MINISIGN
+def test_a_rerun_of_the_first_publication_publishes_past_its_orphan_tag(
+    tmp_path: Path, signer: Signer, monkeypatch
+) -> None:
+    store = _fake_oras(tmp_path, monkeypatch)
+    fake = FakeStore(store)
+    orphan = fake.put(f"{INDEX}:1.0.12", b'{"orphan": true}')
+    _plugin(tmp_path, "alpha", "1.2.0")
+    release = _fake_release(fake, "alpha", "1.2.0")
+    built, snapshot = _run(tmp_path, pi.Oras(), release, run_number=12, first=True)
+    assert built.version == "1.0.13"
+    assert _index_push(_stage(tmp_path / "run", snapshot, built, signer), "1.0.13") is None
+    tags = json.loads((store / "tags.json").read_text())
+    assert tags[f"{INDEX}:1.0.12"] == orphan
+    assert tags[LATEST] == tags[f"{INDEX}:1.0.13"]
 
 
 def test_oras_lists_the_tags_of_one_repository(tmp_path: Path, monkeypatch) -> None:
@@ -756,10 +832,56 @@ def test_an_endless_tag_listing_is_refused_while_streaming(tmp_path: Path, monke
         pi.Oras().tags(INDEX)
 
 
-def test_a_tag_listing_oras_fails_is_refused(tmp_path: Path, monkeypatch) -> None:
-    _fake_oras(tmp_path, monkeypatch, FAKE_ORAS_STDERR="Error: page 2: 500\n")
-    with pytest.raises(pi.IndexError_, match="could not list the tags of"):
+def test_a_tag_listing_oras_fails_is_refused(tmp_path: Path, monkeypatch, capsys) -> None:
+    _fake_oras(tmp_path, monkeypatch, FAKE_ORAS_STDERR="Error: page 2: 500\n::error::x\n")
+    with pytest.raises(pi.IndexError_) as refused:
         pi.Oras().tags(INDEX)
+    assert str(refused.value) == pi.TAGS_UNLISTED
+    # What oras said reaches the log escaped, apart from the fixed refusal.
+    assert "Error: page 2: 500%0A%3A%3Aerror%3A%3Ax" in capsys.readouterr().err
+
+
+def _gone(pid: int) -> bool:
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_a_tag_listing_that_follows_pages_forever_is_stopped_at_the_time_limit(
+    tmp_path: Path, monkeypatch
+) -> None:
+    # oras follows Link headers with no page limit: empty pages never reach a byte cap.
+    store = _fake_oras(tmp_path, monkeypatch, FAKE_ORAS_TAGS_FOREVER="1")
+    monkeypatch.setattr(pi, "TAGS_TIMEOUT_SECONDS", 0.5, raising=False)
+    outcome: list[BaseException | object] = []
+
+    def listing() -> None:
+        try:
+            outcome.append(pi.Oras().tags(INDEX))
+        except BaseException as err:  # noqa: BLE001 - the thread hands it to the test
+            outcome.append(err)
+
+    start = time.monotonic()
+    worker = threading.Thread(target=listing, daemon=True)
+    worker.start()
+    worker.join(10)
+    elapsed = time.monotonic() - start
+    pids = [int(p) for p in (store / "pids").read_text().split()]
+    try:
+        assert not worker.is_alive(), "the listing ran past the time limit"
+        assert elapsed < 5
+        assert isinstance(outcome[0], pi.IndexError_)
+        assert str(outcome[0]) == pi.TAGS_LATE
+        assert all(_gone(pid) for pid in pids), "oras or its child outlived the refusal"
+    finally:
+        for pid in pids:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
 
 
 def _index_files(built, minisig: bytes = b"untrusted comment: test\nRUQ=\n"):
