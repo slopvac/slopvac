@@ -577,7 +577,8 @@ pub(crate) fn with_plugin_runner<T>(
 /// reads no trust store: a compiled plugins key that does not parse, or a revocation source
 /// that cannot be set up, refuses the default index and still shows the extra indexes
 /// (plugin-index.md, section 5.1). The commands that run plugins keep `with_plugin_runner`.
-/// The credential helper notices go to `err_out`, as they do for the other commands.
+/// The credential helper notices go to `err_out`, as they do for the other commands. With no
+/// index selected it sets up nothing: no results, no notice, exit 0 (plugin-index.md).
 fn plugin_search(
     m: &ArgMatches,
     offline: bool,
@@ -588,6 +589,10 @@ fn plugin_search(
     err_out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
     use slopvac_plugins::{index, oci, revoke, sync};
+    let specs = index_specs(config);
+    if specs.is_empty() {
+        return Ok(0);
+    }
     let root = config.map_or_else(|| cwd.to_path_buf(), |c| c.root.clone());
     let offline = offline::project(offline, env, config);
     let dirs = plugin_dirs(env, root.clone())?;
@@ -607,7 +612,7 @@ fn plugin_search(
         network,
         revocations.as_ref(),
         index::IndexKey::compiled().ok(),
-        index_specs(config),
+        specs,
         Some(index::IndexCache::new(index_cache_dir(env)?)),
         now,
     );
