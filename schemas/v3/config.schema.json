@@ -322,7 +322,7 @@
           "type": "string"
         },
         "provider": {
-          "$ref": "common.schema.json#/$defs/PackId",
+          "$ref": "common.schema.json#/$defs/PluginId",
           "description": "Plugin id of the model provider."
         }
       },
@@ -387,7 +387,7 @@
       },
       "properties": {
         "id": {
-          "$ref": "common.schema.json#/$defs/PluginId"
+          "$ref": "common.schema.json#/$defs/ExternalPluginId"
         },
         "source": {
           "description": "An `oci://` reference, a `git+https://` URL with a commit, or a path relative to the config file.",

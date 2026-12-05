@@ -149,6 +149,36 @@ fn lint_note(config: &str, text: &str) -> (Option<i32>, Value) {
 const ASSIGNED: &str =
     "schema_version = 3\n\n[[genres]]\nfiles = [\"notes/**\"]\ngenre = \"internal\"\n";
 
+/// A front-matter genre with the core prefix, such as `core:consumer`, names the built-in genre:
+/// lint and `--explain-config` both report it by its bare id.
+#[test]
+fn a_qualified_core_front_matter_genre_is_reported_bare() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").expect("write config");
+    fs::write(
+        dir.path().join("n.md"),
+        format!("---\nslopvac:\n  v: 3\n  genre: core:consumer\n---\n{HISTORY}"),
+    )
+    .expect("write document");
+    for (args, list) in [
+        (&["lint", "--format", "json", "n.md"][..], "documents"),
+        (
+            &["lint", "--explain-config", "--format", "json", "n.md"][..],
+            "inputs",
+        ),
+    ] {
+        let out = slopvac()
+            .current_dir(dir.path())
+            .args(args)
+            .output()
+            .expect("run");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_ne!(out.status.code(), Some(2), "{args:?}: {stderr}");
+        let doc: Value = serde_json::from_slice(&out.stdout).expect("one JSON document");
+        assert_eq!(doc[list][0]["genre"]["id"], "consumer", "{args:?}: {doc}");
+    }
+}
+
 #[test]
 fn a_top_level_genre_key_never_overrides_the_assignment() {
     let text = format!("---\ngenre: reference\n---\n{HISTORY}");

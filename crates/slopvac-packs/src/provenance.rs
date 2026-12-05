@@ -23,7 +23,7 @@ impl Source {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Core => "core",
-            Self::Pack => "pack",
+            Self::Pack => "data",
             Self::Plugin => "plugin",
         }
     }

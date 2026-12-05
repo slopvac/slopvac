@@ -17,7 +17,7 @@ use serde_json::json;
 use slopvac_context::GenreAssignment;
 use slopvac_engine::{CategoryDials, Engine, Input, Level, Settings};
 use slopvac_model::{
-    CategoryName, Document, GenreId, GenreResult, GenreSource, NonEmptyString, Severity,
+    CategoryName, Document, GenreRef, GenreResult, GenreSource, NonEmptyString, Severity,
 };
 
 const BODY: &str = "We refactored the parser.\n";
@@ -27,7 +27,7 @@ fn settings() -> Settings {
     let mut settings = Settings::new(
         NonEmptyString::new("normal").unwrap(),
         GenreResult {
-            id: GenreId::new("informal").unwrap(),
+            id: GenreRef::new("informal").unwrap(),
             source: GenreSource::Default,
             reasons: Vec::new(),
         },
@@ -116,7 +116,7 @@ fn without_per_document_genres_the_run_genre_applies_to_every_document() {
     let mut settings = settings();
     settings.genre_assignments = None;
     settings.genre = GenreResult {
-        id: GenreId::new("change-comms").unwrap(),
+        id: GenreRef::new("change-comms").unwrap(),
         source: GenreSource::Explicit,
         reasons: Vec::new(),
     };
@@ -133,7 +133,7 @@ fn without_genre_settings_the_run_genre_leaves_the_shipped_severity() {
     let mut settings = settings();
     settings.genre_assignments = None;
     settings.genre = GenreResult {
-        id: GenreId::new("change-comms").unwrap(),
+        id: GenreRef::new("change-comms").unwrap(),
         source: GenreSource::Explicit,
         reasons: Vec::new(),
     };

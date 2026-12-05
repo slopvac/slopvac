@@ -3,7 +3,7 @@
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use slopvac_engine::discover::FileKind;
 use slopvac_engine::{Engine, Input, Settings};
@@ -59,6 +59,19 @@ pub type SettingsOf<'a> = Box<dyn Fn(&Path, &str) -> Result<DocumentSettings, Er
 /// The CLI implements it over its own resolver, so migrate and lint share one bridge from a
 /// config to the engine.
 pub trait Configure {
+    /// Check the config of `root`, the comparison root, before any document is read. A lint
+    /// run takes its whole-run settings, such as its plugin set, from its root config, so the
+    /// check runs on every comparison, even when each document has a nearer config.
+    ///
+    /// `config` is the text of `root/slopvac.toml` on the side being compared, or `None`
+    /// when the root has no config.
+    ///
+    /// # Errors
+    /// [`Error::Lint`] when the comparison cannot read the project as a lint run from `root`
+    /// does, such as a root config that lists synced plugins, which the comparison does not
+    /// load.
+    fn check_root(&self, root: &Path, config: Option<&str>) -> Result<(), Error>;
+
     /// Load the config of `dir` and return the settings of each document under it.
     ///
     /// `config` is the text of `dir/slopvac.toml`. With `None`, the documents of `dir` take
@@ -73,27 +86,61 @@ pub trait Configure {
 /// Lints the Markdown and MDX documents of a project with the engine.
 ///
 /// Each document takes the settings of the nearest `slopvac.toml` at or below the project
-/// root, through [`Configure`]. A config in the overlay replaces the one on disk, so the
+/// root, through [`Configure`]. Before any document, [`Configure::check_root`] checks the
+/// root config, whose whole-run settings hold for every document. A config in the overlay
+/// replaces the one on disk, so the
 /// before side reads what each 2.x config meant and the after side reads the migrated
 /// configs. A document in the overlay replaces its text on disk the same way, so the before
 /// side reads each 2.x directive under its 3.0 id. Files under
 /// [`crate::BACKUP_DIR`], at any depth, are never linted. A document the engine cannot
 /// read, or one it could not check in full, fails the lint.
 pub struct EngineLinter {
-    sets: Vec<Arc<RuleSet>>,
+    sets: OnceLock<Vec<Arc<RuleSet>>>,
+    loader: Option<RuleLoader>,
     configure: Box<dyn Configure>,
     limits: Limits,
 }
+
+/// Builds the rule sets of a deferred [`EngineLinter`].
+pub type RuleLoader = Box<dyn Fn() -> Result<Vec<RuleSet>, Error> + Send + Sync>;
 
 impl EngineLinter {
     /// An engine over `sets`, with settings from `configure`.
     #[must_use]
     pub fn new(sets: Vec<RuleSet>, configure: Box<dyn Configure>) -> Self {
+        let cell = OnceLock::new();
+        let _ = cell.set(sets.into_iter().map(Arc::new).collect());
         Self {
-            sets: sets.into_iter().map(Arc::new).collect(),
+            sets: cell,
+            loader: None,
             configure,
             limits: Limits::default(),
         }
+    }
+
+    /// An engine whose rule sets `loader` builds at the first lint of a document, and not
+    /// before. A run that never lints, such as `migrate --restore` or an empty plan, builds
+    /// none.
+    #[must_use]
+    pub fn deferred(loader: RuleLoader, configure: Box<dyn Configure>) -> Self {
+        Self {
+            sets: OnceLock::new(),
+            loader: Some(loader),
+            configure,
+            limits: Limits::default(),
+        }
+    }
+
+    /// The rule sets, built on first use when the linter is deferred.
+    fn sets(&self) -> Result<Vec<Arc<RuleSet>>, Error> {
+        if let Some(sets) = self.sets.get() {
+            return Ok(sets.clone());
+        }
+        let built = match &self.loader {
+            Some(load) => load()?.into_iter().map(Arc::new).collect(),
+            None => Vec::new(),
+        };
+        Ok(self.sets.get_or_init(|| built).clone())
     }
 
     /// The same linter under other per-run limits.
@@ -243,6 +290,15 @@ impl Linter for EngineLinter {
                 slot.insert(text);
             }
         }
+        // The root config sets what holds for the whole run, whichever config each document
+        // takes its settings from. Lint follows a symlinked root config and the walk does not,
+        // so the comparison cannot read that run and stops as incomplete.
+        let root_path = base.join(CONFIG_NAME);
+        if std::fs::symlink_metadata(&root_path).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(crate::messages::config_symlink(CONFIG_NAME));
+        }
+        let root_config = configs.get(&root_path).map(String::as_str);
+        self.configure.check_root(&base, root_config)?;
         let mut docs = Vec::new();
         for (file, kind) in found.docs {
             let path = canonical(&file);
@@ -278,7 +334,7 @@ impl Linter for EngineLinter {
         }
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         for (settings, indexes) in groups.into_values() {
-            let engine = Engine::new_shared(self.sets.clone(), settings)
+            let engine = Engine::new_shared(self.sets()?, settings)
                 .map_err(|e| Error::Lint(e.to_string()))?;
             let inputs: Vec<Input<'_>> = indexes.iter().map(|&i| docs[i].input()).collect();
             for (result, &i) in engine.lint_all(&inputs).into_iter().zip(&indexes) {

@@ -34,8 +34,8 @@ impl TooLargePart {
 #[derive(Debug, Clone, PartialEq, Eq, Catalog)]
 pub(crate) enum PackMessage {
     /// A bare name is claimed by more than one plugin.
-    #[code("pack-name-ambiguous")]
-    #[message("pack-name-ambiguous{at}: `{name}` is ambiguous: {claims}; use a qualified name")]
+    #[code("plugin-name-ambiguous")]
+    #[message("plugin-name-ambiguous{at}: `{name}` is ambiguous: {claims}; use a qualified name")]
     NameAmbiguous {
         at: String,
         name: String,
@@ -115,10 +115,33 @@ pub(crate) enum PackMessage {
         "plugin `{plugin}` is refused: its rule `{rule}` has the id of a rule that another plugin supplies, and nothing from the plugin loads"
     )]
     RuleIdCollision { plugin: String, rule: String },
+    /// A plugin genre or style extends a genre or style that another plugin or the core supplies.
+    #[code("config-preset-parent-foreign")]
+    #[message(
+        "plugin `{plugin}` is refused: `{path}` extends a genre or style that another plugin or the core supplies, and nothing from the plugin loads"
+    )]
+    PresetParentForeign { plugin: String, path: String },
+    /// A plugin tagger takes the id of a core, built-in or other plugin tagger, or sets a context
+    /// tag that a core or built-in tagger sets or that a built-in genre or the config declares.
+    #[code("plugin-tagger-collision")]
+    #[message(
+        "plugin `{plugin}` is refused: its tagger `{tagger}` takes the id of another tagger or a context tag that the core, a built-in genre or the config sets, and nothing from the plugin loads"
+    )]
+    TaggerCollision { plugin: String, tagger: String },
     /// A plugin file does not load. The reason is a fixed sentence, never file text.
     #[code("plugin-file-not-loaded")]
     #[text("`{path}` does not load: {reason}")]
     FileNotLoaded { path: String, reason: String },
+    /// A rule or category file has a key that its schema does not define. The key as written
+    /// is file text, so the sentence leaves it out.
+    #[code("plugin-rule-key-unknown")]
+    #[text("a key is not one the schema defines")]
+    RuleKeyUnknown,
+    /// A rule or category file has a key that its schema does not define, and a valid key of
+    /// that table is close to it. `nearest` is a schema name, never file text.
+    #[code("plugin-rule-key-unknown-nearest")]
+    #[text("a key is not one the schema defines; the nearest valid key is `{nearest}`")]
+    RuleKeyUnknownNearest { nearest: String },
     /// A plugin directory holds a link, which a plugin may not contain.
     #[code("plugin-file-link")]
     #[message("the plugin holds a link at `{path}`, which is not allowed")]
@@ -186,6 +209,17 @@ pub(crate) fn name_ambiguous(
         claims: claims_text(claims),
     }
     .to_string()
+}
+
+/// The sentence for a key that a rule file's schema does not define, with the valid key
+/// nearest to it when there is one.
+pub(crate) fn rule_key_unknown(nearest: Option<&str>) -> PackMessage {
+    match nearest {
+        Some(nearest) => PackMessage::RuleKeyUnknownNearest {
+            nearest: nearest.to_owned(),
+        },
+        None => PackMessage::RuleKeyUnknown,
+    }
 }
 
 /// The entries of the packs catalog.

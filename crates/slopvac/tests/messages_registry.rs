@@ -48,6 +48,44 @@ fn a_notice_data_code_is_registered_with_its_kind(#[case] code: &str, #[case] ki
     assert_eq!(found, Some(kind), "`{code}`");
 }
 
+/// The codes and text ids that said `pack` say `plugin`. The old ids stay retired, never
+/// registered again.
+#[rstest::rstest]
+#[case::name_ambiguous("pack-name-ambiguous", "plugin-name-ambiguous", Kind::Error)]
+#[case::extends_no_plugin("config-extends-no-pack", "config-extends-no-plugin", Kind::Text)]
+#[case::noun_any_plugin_id("config-noun-pack-id", "config-noun-any-plugin-id", Kind::Text)]
+#[case::sync_plugin_env("plugins-sync-pack-env", "plugins-sync-plugin-env", Kind::Text)]
+#[case::update_unknown_plugin(
+    "plugins-update-unknown-pack",
+    "plugins-update-unknown-plugin",
+    Kind::Text
+)]
+fn a_pack_code_is_renamed_to_plugin_and_the_old_code_retired(
+    #[case] old: &str,
+    #[case] new: &str,
+    #[case] kind: Kind,
+) {
+    let registered = |code: &str| {
+        catalogs()
+            .into_iter()
+            .flat_map(|(_, entries)| entries.iter())
+            .find(|e| e.code == code)
+            .map(|e| e.kind)
+    };
+    assert_eq!(registered(new), Some(kind), "`{new}`");
+    assert_eq!(registered(old), None, "`{old}`");
+    let retired = RETIRED.iter().find(|r| r.code == old);
+    assert_eq!(
+        retired.map(|r| r.kind),
+        Some(kind),
+        "`{old}` is not retired"
+    );
+    assert!(
+        retired.is_some_and(|r| r.note.contains(new)),
+        "the note of `{old}` names `{new}`"
+    );
+}
+
 #[test]
 fn the_registry_passes_the_audit() {
     let problems: Vec<String> = audit(&catalogs()).iter().map(ToString::to_string).collect();

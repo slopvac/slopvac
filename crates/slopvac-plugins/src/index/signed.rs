@@ -216,8 +216,8 @@ pub struct VerifiedIndex {
 }
 
 /// The signed parts of a verified default index: its manifest, statement, `.minisig` and
-/// document as fetched, and the floor they give. The cache keeps them, so that every read of a
-/// cached default index verifies it again (plugin-index.md, section 8).
+/// document as fetched, and the floor that the statement sets. The cache keeps them, so that
+/// every read of a cached default index verifies it again (plugin-index.md, section 8).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndexEvidence {
     pub(super) floor: IndexFloor,
@@ -253,27 +253,49 @@ impl IndexEvidence {
         Self::for_tests_with_document(&index.to_json(), floor)
     }
 
-    /// Test seam: as [`IndexEvidence::for_tests`], with `document` as the fetched bytes.
+    /// Test seam: as [`IndexEvidence::for_tests`], with `document` as the fetched bytes. The
+    /// statement is unsigned and sets `floor`, as a fetched statement sets the floor that the
+    /// cache keeps.
     #[doc(hidden)]
     #[cfg(feature = "test-support")]
     #[must_use]
     pub fn for_tests_with_document(document: &str, floor: IndexFloor) -> Self {
+        let manifest = Manifest {
+            schema_version: 2,
+            media_type: None,
+            artifact_type: None,
+            config: Descriptor::for_bytes("application/vnd.oci.empty.v1+json", b"{}"),
+            layers: vec![],
+            subject: None,
+            annotations: BTreeMap::new(),
+        };
+        let statement = Statement::for_manifest(
+            FIRST_PARTY_NAMESPACE,
+            INDEX_ARTIFACT_ID,
+            floor.version(),
+            "0000000000000000",
+            floor.not_before(),
+            &manifest,
+        )
+        .canonical_bytes();
         Self {
             floor,
-            manifest: Manifest {
-                schema_version: 2,
-                media_type: None,
-                artifact_type: None,
-                config: Descriptor::for_bytes("application/vnd.oci.empty.v1+json", b"{}"),
-                layers: vec![],
-                subject: None,
-                annotations: BTreeMap::new(),
-            },
-            statement: String::new(),
+            manifest,
+            statement: String::from_utf8(statement).unwrap_or_default(),
             minisig: String::new(),
             document: document.to_owned(),
         }
     }
+}
+
+/// The floor that `statement` sets, read without verifying it, or `None` when it is not a
+/// statement with a floor of the form an accepted index gives. The cache takes the floor from
+/// here; the reader verifies the statement before it shows the record.
+pub(super) fn statement_floor(statement: &str) -> Option<IndexFloor> {
+    sign::parse_canonical::<Statement>(statement.as_bytes(), MAX_STATEMENT_BYTES)
+        .ok()
+        .map(|s| IndexFloor::new(s.version, s.not_before))
+        .filter(IndexFloor::is_well_formed)
 }
 
 impl VerifiedIndex {

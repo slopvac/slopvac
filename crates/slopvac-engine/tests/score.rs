@@ -195,12 +195,14 @@ fn thresholds_fail_the_gate_with_the_2x_reasons() {
 
 #[test]
 fn a_warning_notice_makes_the_check_incomplete_and_an_info_notice_does_not() {
-    let notice = |level, message: &str| Notice {
-        code: slopvac_model::KebabName::new("some-code").unwrap(),
-        level,
-        message: NonEmptyString::new(message).unwrap(),
-        path: None,
-        data: serde_json::Map::new(),
+    let notice = |level, message: &str| {
+        Notice::from_catalog(
+            level,
+            slopvac_model::NoticeMessage::new(
+                slopvac_model::KebabName::new("some-code").unwrap(),
+                NonEmptyString::new(message).unwrap(),
+            ),
+        )
     };
     let unchecked = [
         notice(NoticeLevel::Warning, "metric did not run"),

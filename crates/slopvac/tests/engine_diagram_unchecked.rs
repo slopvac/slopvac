@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 use slopvac_diagrams::Format;
 use slopvac_engine::{Engine, Input, Settings};
-use slopvac_model::{GenreId, GenreResult, GenreSource, NonEmptyString, NoticeLevel};
+use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, NoticeLevel};
 
 const BASE: &str = "https://slopvac.github.io/slopvac/schemas/v3/";
 
@@ -50,7 +50,7 @@ fn a_diagram_file_no_checker_reads_is_one_entry_without_a_line() {
     let settings = Settings::new(
         NonEmptyString::new("normal").expect("profile"),
         GenreResult {
-            id: GenreId::new("reference").expect("genre"),
+            id: GenreRef::new("reference").expect("genre"),
             source: GenreSource::Default,
             reasons: Vec::new(),
         },

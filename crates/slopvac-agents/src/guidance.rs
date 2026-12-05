@@ -82,9 +82,9 @@ impl Guidance {
     pub fn load(root: &Path, explicit: Option<&Path>) -> Result<Self, AgentsError> {
         #[expect(
             clippy::expect_used,
-            reason = "the core pack is embedded in the binary and its load is tested"
+            reason = "the core plugin is embedded in the binary and its load is tested"
         )]
-        let packs = Packs::core().expect("the embedded core pack loads");
+        let packs = Packs::core().expect("the embedded core plugin loads");
         let discovery = Discovery::new(&packs);
         let config = match explicit {
             Some(path) => Some(discovery.explicit(path)),

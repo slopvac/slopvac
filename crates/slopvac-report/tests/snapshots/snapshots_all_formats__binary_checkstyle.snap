@@ -1,0 +1,25 @@
+---
+source: crates/slopvac-report/tests/snapshots_all_formats.rs
+expression: "binary_rendered(Format::Checkstyle)"
+---
+<?xml version="1.0" encoding="UTF-8"?>
+<checkstyle version="8.0">
+  <file name="docs/guide.md">
+    <error line="9" column="1" severity="error" message="Remove the chat reply that leaked into the document." source="core:ai-residue.chat-leakage"/>
+    <error line="4" column="12" severity="warning" message="Replace &#39;delve&#39; with a plain verb." source="core:prose-inflation.slop-lexicon"/>
+    <error line="12" column="40" severity="info" message="Say &#39;unclear&#39; without the &#39;not un&#39; double negative." source="core:orwell.not-un"/>
+  </file>
+  <file name="README.md">
+  </file>
+  <file name="src/app.py">
+    <error line="1" column="1" severity="warning" message="The comment block runs 80 words; keep it under 60." source="core:docs-discipline.document-length"/>
+  </file>
+  <file name="decks/q!1 %.docx">
+    <error line="1" severity="warning" message="Replace it. decks/q%211 %25.docx!word/document.xml#w:p[@w14:paraId=1A2B3C4D]:1:7" source="core:orwell.not-un"/>
+    <error line="1" severity="warning" message="Replace it. decks/q%211 %25.docx!word/comments.xml#w:comment[@w:id=7]%21x%2525:1:7" source="core:orwell.not-un"/>
+    <error line="1" severity="info" message="Consider it. decks/q%211 %25.docx!word/comments.xml#w:comment[@w:id=7]%21x%2525:2:3" source="core:prose-inflation.slop-lexicon"/>
+  </file>
+  <file name="decks/q!1 %.docx">
+    <error severity="info" message="the part word/embeddings/chart1.xml holds content that no extractor reads, so it was skipped" source="extract-unsupported"/>
+  </file>
+</checkstyle>

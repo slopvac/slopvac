@@ -6,7 +6,9 @@
 
 use std::ops::Range;
 
-use crate::diag::{Code, Diagnostic, closest};
+use slopvac_messages::closest;
+
+use crate::diag::{Code, Diagnostic};
 use crate::messages::{ConfigPhrase, ConfigText};
 use crate::tree::{Entry, Node, Value};
 use crate::version::SUPPORTED;

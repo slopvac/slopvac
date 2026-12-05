@@ -22,7 +22,7 @@ use super::types::{
     Descriptor, Digest, Index, MAX_BLOB_BYTES, MAX_MANIFEST_BYTES, MEDIA_INDEX, MEDIA_MANIFEST,
     Manifest,
 };
-use super::{OciError, redact_url};
+use super::{OciError, redact_url, shown_url};
 
 const MANIFEST_ACCEPT: &str =
     "application/vnd.oci.image.manifest.v1+json, application/vnd.oci.image.index.v1+json";
@@ -47,6 +47,11 @@ struct CachedToken {
     refused: Option<OciError>,
 }
 
+/// A token endpoint reply. Docker's token spec names the field `token` and `OAuth2` names it
+/// `access_token`. GHCR sends only `token`.
+///
+/// Unknown fields: ignored. Registries also send `issued_at`, `scope` and `refresh_token`, and
+/// none of them changes how the client uses the token.
 #[derive(Deserialize)]
 struct Tok {
     token: Option<String>,
@@ -72,7 +77,7 @@ impl Fetched {
     /// [`OciError::UnsupportedMediaType`] for an index, [`OciError::Invalid`] for bad JSON.
     pub fn manifest(&self) -> Result<Manifest, OciError> {
         if self.media_type != MEDIA_MANIFEST {
-            return Err(OciError::UnsupportedMediaType(self.media_type.clone()));
+            return Err(OciError::media_type(Some(&self.media_type)));
         }
         serde_json::from_slice(&self.body).map_err(|e| {
             OciError::Invalid(
@@ -90,7 +95,7 @@ impl Fetched {
     /// [`OciError::UnsupportedMediaType`] for a manifest, [`OciError::Invalid`] for bad JSON.
     pub fn index(&self) -> Result<Index, OciError> {
         if self.media_type != MEDIA_INDEX {
-            return Err(OciError::UnsupportedMediaType(self.media_type.clone()));
+            return Err(OciError::media_type(Some(&self.media_type)));
         }
         serde_json::from_slice(&self.body).map_err(|e| {
             OciError::Invalid(
@@ -131,13 +136,7 @@ fn manifest_media_type(header_type: Option<&str>, body: &[u8]) -> Result<String,
                 {
                     Ok(t.to_owned())
                 }
-                _ => Err(OciError::UnsupportedMediaType(
-                    other
-                        .unwrap_or(
-                            crate::messages::transport::TransportPhrase::OciMediaNone.as_static(),
-                        )
-                        .to_owned(),
-                )),
+                _ => Err(OciError::media_type(other)),
             }
         }
     }
@@ -344,7 +343,7 @@ impl Client {
             )
         })?;
         if !self.realm_allowed(r, realm) {
-            return Err(OciError::RealmRejected(redact_url(realm)));
+            return Err(OciError::RealmRejected(shown_url(realm, true)));
         }
         let mut url = realm.to_owned();
         url.push(if realm.contains('?') { '&' } else { '?' });
@@ -360,17 +359,18 @@ impl Client {
             headers: vec![("Accept", "application/json".into())],
             authorization: cred.map(|c| c.basic_header()),
             body: None,
+            from_registry: true,
         })?;
         let status = resp.status().as_u16();
         if status != 200 {
             return Err(if matches!(status, 401 | 403) {
                 refused
                     .take()
-                    .unwrap_or_else(|| OciError::Denied(redact_url(&url)))
+                    .unwrap_or_else(|| OciError::Denied(shown_url(&url, true)))
             } else {
                 OciError::Status {
                     status,
-                    url: redact_url(&url),
+                    url: shown_url(&url, true),
                 }
             });
         }
@@ -390,7 +390,7 @@ impl Client {
             .token
             .or(t.access_token)
             .filter(|v| !v.is_empty())
-            .ok_or_else(|| OciError::Denied(redact_url(&url)))?;
+            .ok_or_else(|| OciError::Denied(shown_url(&url, true)))?;
         let ttl = Duration::from_secs(t.expires_in.unwrap_or(60).clamp(15, 3600) - 10);
         self.tokens
             .lock()
@@ -428,6 +428,7 @@ impl Client {
                 headers: headers.to_vec(),
                 authorization: None,
                 body,
+                from_registry: false,
             },
         )
     }
@@ -491,14 +492,13 @@ impl Client {
         }
     }
 
-    fn deny_or_status(url: &str, status: u16) -> OciError {
+    /// The refusal for a `status` answer to `url`. `from_registry` as in [`Req`].
+    fn deny_or_status(url: &str, from_registry: bool, status: u16) -> OciError {
+        let shown = shown_url(url, from_registry);
         match status {
-            401 | 403 => OciError::Denied(redact_url(url)),
-            404 => OciError::NotFound(redact_url(url)),
-            _ => OciError::Status {
-                status,
-                url: redact_url(url),
-            },
+            401 | 403 => OciError::Denied(shown),
+            404 => OciError::NotFound(shown),
+            _ => OciError::Status { status, url: shown },
         }
     }
 
@@ -523,7 +523,7 @@ impl Client {
         )?;
         let status = resp.status().as_u16();
         if status != 200 {
-            return Err(Self::deny_or_status(&url, status));
+            return Err(Self::deny_or_status(&url, false, status));
         }
         let header_type = content_type(&resp);
         check_declared_length(
@@ -586,10 +586,11 @@ impl Client {
             headers: vec![],
             authorization: None,
             body: None,
+            from_registry: false,
         })?;
         let status = resp.status().as_u16();
         if status != 200 {
-            return Err(Self::deny_or_status(url, status));
+            return Err(Self::deny_or_status(url, false, status));
         }
         let too_large = || OciError::TooLarge {
             what: crate::messages::transport::TransportPhrase::OciArchive
@@ -656,11 +657,12 @@ impl Client {
                 headers: vec![],
                 authorization: None,
                 body: None,
+                from_registry: false,
             },
         )?;
         let status = resp.status().as_u16();
         if status != 200 {
-            return Err(Self::deny_or_status(&url, status));
+            return Err(Self::deny_or_status(&url, false, status));
         }
         check_declared_length(
             &resp,
@@ -747,13 +749,21 @@ impl Client {
         let mut url = format!("{}/v2/{}/referrers/{subject}", self.base(r), r.repository);
         let mut found: Vec<Descriptor> = Vec::new();
         for page in 0..MAX_TAG_PAGES {
-            let mut resp = self.call(
+            // Every page after the first is a link the registry sent.
+            let paged = page > 0;
+            let mut resp = self.call_capped(
                 r,
                 "pull",
-                "GET",
-                &url,
-                &[("Accept", MEDIA_INDEX.into())],
-                None,
+                MAX_MANIFEST_BYTES as u64,
+                &Req {
+                    method: "GET",
+                    url: url.clone(),
+                    max_body: 0,
+                    headers: vec![("Accept", MEDIA_INDEX.into())],
+                    authorization: None,
+                    body: None,
+                    from_registry: paged,
+                },
             )?;
             let status = resp.status().as_u16();
             if status == 404 && page == 0 {
@@ -768,7 +778,7 @@ impl Client {
                 break;
             }
             if status != 200 {
-                return Err(Self::deny_or_status(&url, status));
+                return Err(Self::deny_or_status(&url, paged, status));
             }
             let next = next_link(&resp, &url);
             let header_type = content_type(&resp);
@@ -838,6 +848,8 @@ impl Client {
         }
         let mut url = format!("{}/v2/{}/tags/list?n=1000", self.base(r), r.repository);
         let mut all: Vec<String> = Vec::new();
+        // Every page after the first is a link the registry sent.
+        let mut paged = false;
         for _ in 0..MAX_TAG_PAGES {
             if allowance.load(Ordering::Relaxed) == 0 {
                 return Err(OciError::TooLarge {
@@ -861,6 +873,7 @@ impl Client {
                     headers: vec![],
                     authorization: None,
                     body: None,
+                    from_registry: paged,
                 },
             );
             // A refused redirect has no response to read the meter from.
@@ -871,7 +884,7 @@ impl Client {
             let status = resp.status().as_u16();
             if status != 200 {
                 charge(allowance, wire_bytes_used(&resp));
-                return Err(Self::deny_or_status(&url, status));
+                return Err(Self::deny_or_status(&url, paged, status));
             }
             let next = next_link(&resp, &url);
             let limit = usize::try_from(page_max).unwrap_or(MAX_MANIFEST_BYTES);
@@ -901,6 +914,7 @@ impl Client {
             }
             let Some(next) = next else { break };
             url = next;
+            paged = true;
         }
         Ok(all)
     }
@@ -927,8 +941,10 @@ impl Client {
         let base = self.base(r);
         let head = format!("{base}/v2/{}/blobs/{}", r.repository, desc.digest);
         let exists = self.call(r, "pull,push", "HEAD", &head, &[], None)?;
-        if exists.status().as_u16() == 200 {
-            return Ok(desc);
+        match exists.status().as_u16() {
+            200 => return Ok(desc),
+            404 => {}
+            status => return Err(Self::deny_or_status(&head, false, status)),
         }
         let start = format!("{base}/v2/{}/blobs/uploads/", r.repository);
         let resp = self.call(
@@ -941,7 +957,7 @@ impl Client {
         )?;
         let status = resp.status().as_u16();
         if status != 202 {
-            return Err(Self::deny_or_status(&start, status));
+            return Err(Self::deny_or_status(&start, false, status));
         }
         let location = resp
             .headers()
@@ -969,17 +985,33 @@ impl Client {
             if location.contains('?') { '&' } else { '?' },
             desc.digest
         );
-        let resp = self.call(
+        // The registry chose the upload location, so messages show only its origin.
+        let resp = self.call_capped(
             r,
             "pull,push",
-            "PUT",
-            &put,
-            &[("Content-Type", "application/octet-stream".into())],
-            Some(bytes),
+            MAX_MANIFEST_BYTES as u64,
+            &Req {
+                method: "PUT",
+                url: put.clone(),
+                max_body: 0,
+                headers: vec![("Content-Type", "application/octet-stream".into())],
+                authorization: None,
+                body: Some(bytes),
+                from_registry: true,
+            },
         )?;
         let status = resp.status().as_u16();
         if status != 201 {
-            return Err(Self::deny_or_status(&put, status));
+            return Err(Self::deny_or_status(&put, true, status));
+        }
+        if stored_digest(&resp, &desc.digest)? == Confirmed::Absent {
+            // The spec does not require the header. A content-addressed registry answers 200 for
+            // this digest only when it holds these bytes.
+            let seen = self.call(r, "pull,push", "HEAD", &head, &[], None)?;
+            let status = seen.status().as_u16();
+            if status != 200 {
+                return Err(Self::deny_or_status(&head, false, status));
+            }
         }
         Ok(desc)
     }
@@ -1018,10 +1050,72 @@ impl Client {
         )?;
         let status = resp.status().as_u16();
         if status != 201 && status != 200 {
-            return Err(Self::deny_or_status(&url, status));
+            return Err(Self::deny_or_status(&url, false, status));
         }
-        Ok(Digest::of(body))
+        let digest = Digest::of(body);
+        if stored_digest(&resp, &digest)? == Confirmed::Absent {
+            // The spec does not require the header. Read the tag back: it must hold the bytes
+            // that were sent.
+            let mut seen = self.call(
+                r,
+                "pull",
+                "GET",
+                &url,
+                &[("Accept", MANIFEST_ACCEPT.into())],
+                None,
+            )?;
+            let status = seen.status().as_u16();
+            if status != 200 {
+                return Err(Self::deny_or_status(&url, false, status));
+            }
+            check_declared_length(
+                &seen,
+                MAX_MANIFEST_BYTES as u64,
+                crate::messages::transport::TransportPhrase::OciManifest.as_static(),
+            )?;
+            let stored = read_limited(
+                seen.body_mut(),
+                MAX_MANIFEST_BYTES,
+                crate::messages::transport::TransportPhrase::OciManifest.as_static(),
+            )?;
+            let actual = Digest::of(&stored);
+            if actual != digest {
+                return Err(OciError::DigestMismatch {
+                    expected: digest.to_string(),
+                    actual: actual.to_string(),
+                });
+            }
+        }
+        Ok(digest)
     }
+}
+
+/// Whether a write answer confirmed the bytes that were sent.
+#[derive(Debug, PartialEq, Eq)]
+enum Confirmed {
+    /// The `Docker-Content-Digest` header names the bytes that were sent.
+    Header,
+    /// The answer has no header. The spec does not require one, so the caller reads the write back.
+    Absent,
+}
+
+/// Check the `Docker-Content-Digest` header of a write answer against `sent`. A header that
+/// names other bytes is an error. A missing header is [`Confirmed::Absent`].
+fn stored_digest(resp: &Response<Body>, sent: &Digest) -> Result<Confirmed, OciError> {
+    let Some(named) = resp
+        .headers()
+        .get("docker-content-digest")
+        .and_then(|v| v.to_str().ok())
+    else {
+        return Ok(Confirmed::Absent);
+    };
+    if named != sent.to_string() {
+        return Err(OciError::DigestMismatch {
+            expected: sent.to_string(),
+            actual: named.to_owned(),
+        });
+    }
+    Ok(Confirmed::Header)
 }
 
 /// The `rel="next"` target of a paginated response, resolved against `url`.
@@ -1148,8 +1242,8 @@ fn encode(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::encode;
     use super::{Challenge, Client, OciError, Reference, TestNet, Timeouts};
+    use super::{Tok, encode};
     use crate::oci::{Credential, CredentialSource, DefaultCredentials, EnvCredentials};
     use std::io::Read as _;
     use std::sync::{Arc, Mutex, mpsc};
@@ -1265,5 +1359,23 @@ mod tests {
             "repository%3Aa%2Fb%3Apull%2Cpush"
         );
         assert_eq!(encode("ghcr.io"), "ghcr.io");
+    }
+
+    /// An anonymous pull token from ghcr.io for slopvac/slopvac-revocations, recorded
+    /// 2026-12-01, with the token value redacted.
+    #[test]
+    fn a_recorded_ghcr_token_reply_decodes_with_only_the_token_field() {
+        let raw = include_str!("../../tests/fixtures/recorded/ghcr-token.json");
+        let t: Tok = serde_json::from_str(raw).unwrap();
+        assert_eq!(t.token.as_deref(), Some("REDACTED"));
+        assert_eq!((t.access_token, t.expires_in), (None, None));
+    }
+
+    #[test]
+    fn a_token_reply_with_fields_the_client_does_not_read_still_decodes() {
+        let raw =
+            r#"{"token":"t","expires_in":300,"issued_at":"2026-12-01T00:00:00Z","scope":"x"}"#;
+        let t: Tok = serde_json::from_str(raw).unwrap();
+        assert_eq!((t.token.as_deref(), t.expires_in), (Some("t"), Some(300)));
     }
 }

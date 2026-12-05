@@ -12,7 +12,7 @@
 use rstest::rstest;
 use slopvac_context::{GenreAssignment, GenreRegistry, parse_genres};
 use slopvac_engine::{Engine, EngineError, Input, Kind, Settings};
-use slopvac_model::{GenreId, GenreResult, GenreSource, NonEmptyString};
+use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString};
 
 /// A genre that only a plugin supplies: any file under `plugin/` is one.
 const PLUGIN_GENRE: &str = "- schema_version: 3
@@ -30,7 +30,7 @@ fn per_document() -> Settings {
     let mut settings = Settings::new(
         NonEmptyString::new("normal").unwrap(),
         GenreResult {
-            id: GenreId::new("plugin-notes").unwrap(),
+            id: GenreRef::new("plugin-notes").unwrap(),
             source: GenreSource::Default,
             reasons: Vec::new(),
         },

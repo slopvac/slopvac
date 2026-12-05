@@ -1,9 +1,11 @@
 //! A genre as a layer of the config stack.
 
+use std::collections::BTreeMap;
+
 use serde_json::{Value, json};
 use slopvac_config::tree::{LineIndex, Node};
-use slopvac_config::{ConfigLayer, Setting, located_source};
-use slopvac_context::{Budget, CategorySettings, GenreSpec};
+use slopvac_config::{ConfigLayer, Setting, foreign_path_key, located_source, qualify_path};
+use slopvac_context::{Budget, CategorySettings, GenreSpec, RuleLevel};
 use slopvac_model::PackId;
 
 /// The file name shown in provenance for a pack file: `plugin:<id>/<path>`.
@@ -48,9 +50,61 @@ impl GenreFile {
 }
 
 /// The settings a genre sets itself: its profile, category dials and rule levels, each with the
-/// line and column of its key. Rule names in the pack's genre files are bare, so they take the
-/// pack id as a prefix.
+/// line and column of its key. A bare category or rule key takes the pack id as a prefix. A key
+/// that names another pack is left out, and so is the profile of a plugin's genre, a global
+/// setting that sets the core gates and budgets: a pack's genre sets only its own pack's keys
+/// (threat-model.md, X6). [`foreign_keys`] lists the ones left out.
 pub(crate) fn settings(pack: &PackId, file: &str, genre: &GenreFile) -> Vec<Setting> {
+    let mut out = qualified_settings(pack, file, genre);
+    out.retain(|s| ignored_key(pack, &s.path).is_none());
+    out
+}
+
+/// The keys of the genre that [`settings`] leaves out, in file order: a key that names a pack
+/// other than `pack`, and `profile` in a plugin's genre.
+pub(crate) fn foreign_keys(pack: &PackId, genre: &GenreFile) -> Vec<String> {
+    qualified_settings(pack, "", genre)
+        .iter()
+        .filter_map(|s| ignored_key(pack, &s.path))
+        .collect()
+}
+
+/// A copy of `spec` that carries only the rule levels its plugin may set. The engine reads a
+/// genre's rule levels from the compiled genre, so the levels it gives a document of the genre
+/// are the ones the genre may set (threat-model.md, X6).
+pub(crate) fn owned_spec(pack: &PackId, spec: &GenreSpec) -> GenreSpec {
+    let mut owned = spec.clone();
+    owned.rules = owned_rules(pack, &spec.rules);
+    owned
+}
+
+/// The rule levels of a genre that `pack` supplies, each key qualified to its pack, without the
+/// keys that [`settings`] leaves out.
+fn owned_rules(pack: &PackId, rules: &BTreeMap<String, RuleLevel>) -> BTreeMap<String, RuleLevel> {
+    rules
+        .iter()
+        .filter_map(|(rule, level)| {
+            let mut path = key(&["rules", rule]);
+            qualify_path(&mut path, pack.as_str());
+            if ignored_key(pack, &path).is_some() {
+                return None;
+            }
+            path.pop().map(|key| (key, *level))
+        })
+        .collect()
+}
+
+/// The key at `path`, of a genre that `pack` supplies, when the genre may not set it.
+fn ignored_key(pack: &PackId, path: &[String]) -> Option<String> {
+    if let Some(key) = foreign_path_key(path, pack.as_str()) {
+        return Some(key.to_owned());
+    }
+    (pack.as_str() != slopvac_model::RESERVED_ID && path.first().is_some_and(|h| h == "profile"))
+        .then(|| "profile".to_owned())
+}
+
+/// Every setting of the genre, its bare keys qualified to `pack`.
+fn qualified_settings(pack: &PackId, file: &str, genre: &GenreFile) -> Vec<Setting> {
     let spec = &genre.spec;
     let mut out = Vec::new();
     let mut push = |path: Vec<String>, value: Value, written: &[&str]| {
@@ -111,16 +165,15 @@ pub(crate) fn settings(pack: &PackId, file: &str, genre: &GenreFile) -> Vec<Sett
         }
     }
     for (rule, l) in &spec.rules {
-        let name = if rule.contains(':') {
-            rule.clone()
-        } else {
-            format!("{pack}:{rule}")
-        };
         push(
-            key(&["rules", &name]),
+            key(&["rules", rule]),
             json!(l.as_str()),
             &["rules", rule.as_str()],
         );
+    }
+    // A bare category or rule key names the one of the pack that supplies the genre.
+    for setting in &mut out {
+        setting.qualify_to(pack.as_str());
     }
     out
 }

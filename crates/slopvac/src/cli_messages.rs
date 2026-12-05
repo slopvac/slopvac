@@ -67,6 +67,33 @@ pub(crate) enum IoMessage {
         rule: String,
     },
 
+    /// The first line of a panic report whose location is known, as the default panic hook
+    /// of Rust writes it. The message of the panic follows on its own line.
+    #[code("cli-panic-at")]
+    #[text("thread '{thread}' panicked at {location}:")]
+    PanicAt {
+        /// The name of the thread, or `<unnamed>`.
+        thread: String,
+        /// The file, line and column of the panic.
+        location: String,
+    },
+    /// The first line of a panic report with no location, as the default panic hook writes it.
+    #[code("cli-panic")]
+    #[text("thread '{thread}' panicked:")]
+    Panic {
+        /// The name of the thread, or `<unnamed>`.
+        thread: String,
+    },
+    /// The line before the backtrace of a panic report.
+    #[code("cli-panic-backtrace")]
+    #[text("stack backtrace:")]
+    PanicBacktrace,
+    /// The last line of a panic report when `RUST_BACKTRACE` turns capture off, as the default
+    /// panic hook writes it.
+    #[code("cli-panic-backtrace-note")]
+    #[text("note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace")]
+    PanicBacktraceNote,
+
     /// `--stdin` was given with paths.
     #[code("cli-stdin-path-given")]
     #[text("PATH must be empty when --stdin is set.")]
@@ -358,7 +385,9 @@ pub(crate) enum CliPhrase {
     HelpLintAbout,
     /// Help for `lint --category`.
     #[code("cli-help-lint-category")]
-    #[text("Run only these categories. Repeatable.")]
+    #[text(
+        "Run only these categories or rules. Repeatable. A category that is not selected, directly or through one of its rules, counts for nothing in the score."
+    )]
     HelpLintCategory,
     /// Help for `lint --diff-base`.
     #[code("cli-help-lint-diff-base")]
@@ -370,7 +399,9 @@ pub(crate) enum CliPhrase {
     HelpLintDiffWorkingTree,
     /// Help for `lint --disable`.
     #[code("cli-help-lint-disable")]
-    #[text("Disable a category or a qualified rule ID. Repeatable.")]
+    #[text(
+        "Disable a category or a qualified rule ID. Repeatable. A disabled category counts for nothing in the score."
+    )]
     HelpLintDisable,
     /// Help for `lint --explain-config`.
     #[code("cli-help-lint-explain-config")]

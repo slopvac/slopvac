@@ -4,22 +4,24 @@
 //! from `--config`, else the nearest `slopvac.toml`, with the bundled style presets
 //! underneath (docs/contract/profiles.md, section 3).
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
 use clap::ArgMatches;
 use slopvac_config::{
-    ConfigError, Discovery, Inputs, LoadedConfig, Rejected, Resolved, describe, load_labeled,
+    ConfigError, Discovery, Inputs, LoadedConfig, Presets, Rejected, Resolved, describe,
+    load_labeled,
 };
 use slopvac_messages::Catalog as _;
+use slopvac_model::CategoryName;
 use slopvac_rules::LoadedRule;
 
 use crate::errors::CliError;
 use crate::lint_messages::LintOptionError;
 use crate::lint_settings::{self, Decided};
 use crate::redact;
-use crate::rule_catalog::Catalog;
+use crate::rule_catalog::{Catalog, Purpose, RunPlugins};
 
 pub(crate) mod messages;
 use messages::SeverityMessage;
@@ -49,6 +51,8 @@ pub struct Severities {
     /// Bare names that more than one plugin ships: category ids and local rule ids. A bare
     /// config key for such a name names none of them.
     shared: HashSet<String>,
+    /// Categories whose rules ship off, as a report names them.
+    off_by_default: BTreeSet<CategoryName>,
 }
 
 /// Redact every backtick-quoted absolute path in `text`.
@@ -133,12 +137,14 @@ fn config_error(err: &ConfigError, cwd: &Path) -> CliError {
 }
 
 impl Severities {
-    /// Read the config the command names, or the nearest one, and resolve it.
+    /// Read the config the command names, or the nearest one, load the rules of the synced
+    /// plugins that it lists, and resolve it with their presets, as `slopvac lint` does.
     ///
     /// # Errors
     /// `config-not-found` for a missing `--config` file, `unknown-style` for a style
-    /// that does not ship, and the config error code for a file that is refused.
-    pub fn load(m: &ArgMatches) -> Result<Self, CliError> {
+    /// that no loaded pack supplies, the config error code for a file that is refused, and the
+    /// code of a plugin that does not load.
+    pub fn load(m: &ArgMatches) -> Result<(Self, Catalog), CliError> {
         let cwd = std::env::current_dir().unwrap_or_default();
         let presets = lint_settings::presets();
         let config = if let Some(path) = m.get_one::<std::path::PathBuf>("config") {
@@ -161,11 +167,17 @@ impl Severities {
                 .nearest(&cwd)
                 .map_err(|e| config_error(&e, &cwd))?
         };
+        let plugins = RunPlugins::of(config.as_deref())?;
+        let catalog = Catalog::load_with(
+            &plugins,
+            &lint_settings::declared_contexts(),
+            Purpose::Describe,
+        )?;
         let Some(config) = config else {
-            return Ok(Self::unconfigured());
+            return Ok((Self::unconfigured(), catalog));
         };
         // Lint's own check, so the three commands accept and refuse the same names.
-        if let Some(name) = lint_settings::unknown_style(&config) {
+        if let Some(name) = lint_settings::unknown_style(&config, catalog.presets()) {
             // The code is the one `lint_messages` registers. The text has no file prefix, so
             // it is its own entry. The name is debug-quoted and not escaped, as before:
             // slopvac-8l4.21.26 tracks the fix.
@@ -182,14 +194,14 @@ impl Severities {
                 }),
             ));
         }
-        Ok(Self::from_config(&config))
+        Ok((Self::from_config(&config, catalog.presets()), catalog))
     }
 
-    /// Resolve `config` with the shipped styles and genres.
+    /// Resolve `config` with the styles and genres of `presets`.
     #[must_use]
-    fn from_config(config: &LoadedConfig) -> Self {
+    fn from_config(config: &LoadedConfig, presets: &dyn Presets) -> Self {
         let inputs = Inputs {
-            presets: lint_settings::presets(),
+            presets,
             front_matter: &[],
             directives: &[],
             cli: &[],
@@ -198,6 +210,7 @@ impl Severities {
         Self {
             resolved: config.resolve(Path::new(""), &inputs),
             shared: HashSet::new(),
+            off_by_default: BTreeSet::new(),
         }
     }
 
@@ -212,6 +225,7 @@ impl Severities {
         Self {
             resolved: Resolved::default(),
             shared: HashSet::new(),
+            off_by_default: BTreeSet::new(),
         }
     }
 
@@ -237,6 +251,7 @@ impl Severities {
             )
             .map(str::to_owned)
             .collect();
+        self.off_by_default.clone_from(rules.off_by_default());
         self
     }
 
@@ -253,6 +268,9 @@ impl Severities {
         let key = lint_settings::CategoryKey {
             qualified: &qualified,
             bare: self.bare(category),
+            off_by_default: self
+                .off_by_default
+                .contains(&CategoryName::of(&rule.id().pack_id(), rule.category())),
         };
         let shift = lint_settings::severity_shift(&self.resolved);
         let floor = lint_settings::category_floor(&self.resolved, &key);
@@ -276,7 +294,18 @@ impl Severities {
                 from,
             };
         }
-        // No layer names the rule, so the shift moves the level of its definition.
+        // No layer names the rule. A rule of a category that ships off stays off, and the shift
+        // moves the level of any other definition.
+        if self
+            .off_by_default
+            .contains(&CategoryName::of(&rule.id().pack_id(), rule.category()))
+        {
+            return Effective {
+                level: "off".to_owned(),
+                shipped: shipped.to_owned(),
+                from: None,
+            };
+        }
         let moved = lint_settings::level_of(shipped)
             .map(|level| lint_settings::shifted(level, shift))
             .map(lint_settings::level_word)
@@ -320,7 +349,7 @@ mod tests {
         std::fs::write(&path, format!("schema_version = 3\n{body}")).expect("write");
         let config =
             slopvac_config::load(&path, lint_settings::presets()).expect("the config loads");
-        Severities::from_config(&config).for_catalog(rules)
+        Severities::from_config(&config, lint_settings::presets()).for_catalog(rules)
     }
 
     /// The levels of `alpha:style.hit` and `beta:style.hit` that `categories` gives them, over

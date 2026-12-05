@@ -1132,7 +1132,9 @@ mod unix {
         Live(Entry),
         /// State `X`: the process has exited and the kernel is releasing it,
         /// so it can no longer fork, reap or be signalled. procps shows its
-        /// parent as 0 and its group as -1, printed as 4294967295.
+        /// parent as 0 and its group as -1, printed as 4294967295. procps
+        /// reads the state before the ids, so a zombie that its parent reaps
+        /// in between shows state `Z` with exactly those released ids.
         Exiting,
     }
 
@@ -1165,9 +1167,8 @@ mod unix {
             return None;
         }
         let pid = id(own).filter(|&p| p > 0)?;
-        if state.starts_with('X') {
-            let released = |s: &str| id(s).is_some() || s == "4294967295";
-            return (released(parent) && released(group)).then_some(Row::Exiting);
+        if let Some(gone) = released(state, parent, group) {
+            return gone.then_some(Row::Exiting);
         }
         Some(Row::Live(Entry {
             pid,
@@ -1176,6 +1177,30 @@ mod unix {
             stat: (*state).to_owned(),
             start: lstart.join(" "),
         }))
+    }
+
+    /// For a state `X` row, or a state `Z` row with the released ids, whether
+    /// its ids are well formed for a process that the kernel releases. `None`
+    /// for any other row.
+    fn released(state: &str, parent: &str, group: &str) -> Option<bool> {
+        const GONE: &str = "4294967295";
+        // procps appends the BSD modifiers `<`, `N`, `L`, `s`, `l` and `+`
+        // to the state letter; anything else is malformed.
+        let letter = state.chars().next()?;
+        if !state[letter.len_utf8()..]
+            .chars()
+            .all(|c| "<NLsl+".contains(c))
+        {
+            return None;
+        }
+        if letter == 'X' {
+            let ok = |s: &str| id(s).is_some() || s == GONE;
+            Some(ok(parent) && ok(group))
+        } else if letter == 'Z' && parent == "0" && group == GONE {
+            Some(true)
+        } else {
+            None
+        }
     }
 
     /// A process id in decimal digits only, within the range of `pid_t`.
@@ -1745,6 +1770,42 @@ mod tests {
             let text = format!("1 0 1 Ss {ROW}\n1661612       0 4294967295 XN+  {ROW}\n");
             let t = parse_table(text.as_bytes()).unwrap();
             assert_eq!(t.keys().copied().collect::<Vec<_>>(), [1]);
+        }
+
+        /// procps reads a row's state before its ids, so a zombie that its
+        /// parent reaps in between shows state `Z` with the released ids,
+        /// parent 0 and group -1, as seen under load on Linux arm64:
+        /// `61993 0 4294967295 Z+ ...`. The table leaves it out too.
+        #[test]
+        fn a_zombie_reaped_while_its_row_is_read_is_left_out_of_the_table() {
+            for state in ["Z+", "Z", "Zs", "Z<", "ZNLsl+", "X+"] {
+                let text = format!("1 0 1 Ss {ROW}\n61993       0 4294967295 {state}  {ROW}\n");
+                let t = parse_table(text.as_bytes()).unwrap_or_else(|| panic!("{state}"));
+                assert_eq!(t.keys().copied().collect::<Vec<_>>(), [1], "{state}");
+            }
+        }
+
+        /// A zombie counts as reaped only with the exact released pair, and
+        /// a live state never does.
+        #[test]
+        fn a_released_group_outside_a_reaped_zombie_is_still_refused() {
+            let good = format!("1 0 1 Ss {ROW}");
+            for bad in [
+                format!("5 1 4294967295 Z+ {ROW}"),
+                format!("5 4294967295 4294967295 Z {ROW}"),
+                format!("5 0 4294967294 Z {ROW}"),
+                format!("0 0 4294967295 Z {ROW}"),
+                format!("5 0 4294967295 S {ROW}"),
+                format!("5 0 4294967295 R+ {ROW}"),
+                format!("5 0 4294967295 Z? {ROW}"),
+                format!("5 0 4294967295 Zx {ROW}"),
+                format!("5 0 4294967295 Z+x {ROW}"),
+                format!("5 0 4294967295 X? {ROW}"),
+                "5 0 4294967295 Z+ Sat Nov 14 23:00:07".to_owned(),
+            ] {
+                let text = format!("{good}\n{bad}\n");
+                assert!(parse_table(text.as_bytes()).is_none(), "{bad:?}");
+            }
         }
 
         #[test]

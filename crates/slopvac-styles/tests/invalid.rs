@@ -67,7 +67,7 @@ fn malformed_toml_reports_the_position_of_the_parser() {
     };
     assert_eq!(style, "broken");
     assert!(
-        message.contains("preset:broken:2:"),
+        message.contains("plugin:core/styles/broken.toml:2:"),
         "no file:line:col in {message}"
     );
 }

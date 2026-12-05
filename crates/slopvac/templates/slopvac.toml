@@ -92,7 +92,8 @@ profile = "normal"
 
 # A data plugin or code plugin the project depends on.
 # [[plugins]]
-# Identifier of a plugin, or of the namespace a publisher signs for.
+# Identifier of a plugin that is not built in, or of the namespace a publisher
+# signs for.
 # id = "example"
 # An `oci://` reference, a `git+https://` URL with a commit, or a path
 # relative to the config file.

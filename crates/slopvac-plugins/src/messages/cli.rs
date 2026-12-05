@@ -43,6 +43,20 @@ pub(crate) enum CliText {
     #[code("plugins-help-search")]
     #[text("Search the plugin indexes that the config names.")]
     HelpSearch,
+    /// Help for `plugins add`.
+    #[code("plugins-help-add")]
+    #[text("Add a plugin to the project config, lock its newest allowed version and install it.")]
+    HelpAdd,
+    /// Help for the `--source` option of `add`.
+    #[code("plugins-help-arg-source")]
+    #[text("The oci:// reference of the plugin's repository.")]
+    ArgSource,
+    /// Help for the `--version` option of `add`.
+    #[code("plugins-help-arg-version")]
+    #[text(
+        "The version requirement of the entry, such as `^1.2`. Without it, add takes the newest stable version X.Y.Z and writes `^X.Y.Z`."
+    )]
+    ArgVersion,
     /// Help for `plugins sync`.
     #[code("plugins-help-sync")]
     #[text("Install what the lock pins and verify each digest.")]
@@ -83,11 +97,13 @@ pub(crate) enum CliText {
     HelpNew,
     /// Help for `plugins validate`.
     #[code("plugins-help-validate")]
-    #[text("Check a plugin's files against their schemas.")]
+    #[text(
+        "Check a plugin's files against their schemas. A config it provides is checked on its own: a config it extends and a style it lists are not resolved."
+    )]
     HelpValidate,
     /// Help for `plugins test`.
     #[code("plugins-help-test")]
-    #[text("Run the tests of a plugin.")]
+    #[text("Run the test cases and examples of a plugin's rules.")]
     HelpTest,
     /// Help for `plugins build`.
     #[code("plugins-help-build")]
@@ -113,6 +129,12 @@ pub(crate) enum CliText {
     #[code("plugins-help-arg-ids")]
     #[text("Update only these plugins. Default: every locked plugin.")]
     ArgIds,
+    /// Help for the `--allow-provenance-downgrade` flag of `sync`, `trust` and `update`.
+    #[code("plugins-help-arg-allow-provenance-downgrade")]
+    #[text(
+        "Accept a lock entry that records no signature, or has another source kind, registry or namespace, for a plugin that was locked with a verified signature."
+    )]
+    ArgAllowProvenanceDowngrade,
     /// Help for a namespace argument.
     #[code("plugins-help-arg-namespace")]
     #[text("The publisher namespace.")]
@@ -165,6 +187,14 @@ pub(crate) enum CliText {
     #[code("plugins-help-arg-name")]
     #[text("The id of the new plugin.")]
     ArgName,
+    /// Help for the `--kind` option of `new`.
+    #[code("plugins-help-arg-kind")]
+    #[text("The kind of the new plugin: data or code. Default: data.")]
+    ArgKind,
+    /// Help for the `--dir` option of `new`.
+    #[code("plugins-help-arg-dir")]
+    #[text("The directory to create the plugin in. Default: a directory named after the id.")]
+    ArgDir,
     /// Help for the plugin directory argument.
     #[code("plugins-help-arg-path")]
     #[text("The plugin directory. Default: the current directory.")]
@@ -364,6 +394,46 @@ pub(crate) enum CliText {
     #[code("plugins-config-source-invalid")]
     #[text("the source of plugin `{id}` in the config is not a valid plugin source")]
     ConfigSourceInvalid { id: String },
+    /// `add` named an id that is not a valid plugin id. It never repeats the value.
+    #[code("plugins-add-id-invalid")]
+    #[text(
+        "the plugin id is not valid: it starts with a lowercase letter, then lowercase letters, digits and hyphens"
+    )]
+    AddIdInvalid,
+    /// `add` named the reserved id `core`.
+    #[code("plugins-add-id-reserved")]
+    #[text("`core` is reserved for the built-in plugin and cannot be added")]
+    AddIdReserved,
+    /// `add` named an id that the config already lists.
+    #[code("plugins-add-id-repeated")]
+    #[text("`{id}` is already in the config; each plugin id appears once")]
+    AddIdRepeated { id: String },
+    /// `add` got a source that is not a valid plugin source. It never repeats the value, which
+    /// can carry a credential.
+    #[code("plugins-add-source-invalid")]
+    #[text("the source of plugin `{id}` is not a valid plugin source")]
+    AddSourceInvalid { id: String },
+    /// `add` got a version requirement that does not parse.
+    #[code("plugins-add-range-invalid")]
+    #[text("the version requirement of plugin `{id}` is not a valid range")]
+    AddRangeInvalid { id: String },
+    /// The `plugins` key of the project config is not a list that `add` can extend.
+    #[code("plugins-add-not-a-list")]
+    #[text("`plugins` in `{file}` is not a list of plugin entries")]
+    AddNotAList { file: String },
+    /// `add` wrote the entry and locked the version it resolved.
+    #[code("plugins-add-added")]
+    #[text("{id}: added to `{file}` with the version requirement `{req}`, locked at {version}")]
+    AddAdded {
+        id: String,
+        file: String,
+        req: String,
+        version: String,
+    },
+    /// `add` installed a code plugin, which loads only once it is trusted.
+    #[code("plugins-add-trust-needed")]
+    #[text("{id}: a code plugin loads only once trusted; run `slopvac plugins trust {id}`")]
+    AddTrustNeeded { id: String },
     /// A lock file that does not parse, with no location.
     #[code("plugins-lock-diagnostic-whole")]
     #[text("not a valid lockfile")]
@@ -545,6 +615,55 @@ pub enum RunError {
         /// The plugin id.
         id: String,
         /// What went wrong.
+        detail: String,
+    },
+    /// A lock entry drops the signature or changes the source of an id that was locked with a
+    /// verified signature.
+    #[code("lock-provenance-downgrade")]
+    #[message("{detail}")]
+    ProvenanceDowngrade {
+        /// The sentence of the refusal, which names the plugin and the change.
+        detail: String,
+    },
+    /// `add` found no `slopvac.toml` for the project.
+    #[code("plugins-add-no-config")]
+    #[message("no `slopvac.toml` holds this project's config; run `slopvac init` first")]
+    AddNoConfig,
+    /// `add` got a valid source that is not an `oci://` reference.
+    #[code("plugins-add-source-unsupported")]
+    #[message(
+        "`plugins add` locks `oci://` sources only; for a path, https or git source of `{id}`, write its entry in `slopvac.toml` and its lock entry in `.slopvac/plugins.lock`, then run `slopvac plugins sync`"
+    )]
+    AddSourceUnsupported {
+        /// The plugin id.
+        id: String,
+    },
+    /// No tag of the repository is a version that the requirement allows.
+    #[code("plugins-add-no-version")]
+    #[message("no version of plugin `{id}` in its repository matches the version requirement")]
+    AddNoVersion {
+        /// The plugin id.
+        id: String,
+    },
+    /// The `plugins` list of the project comes from a file that the project config extends, so
+    /// an entry in the project config would replace the whole list.
+    #[code("plugins-add-inherited")]
+    #[message(
+        "the `plugins` list comes from `{file}`, which `{project}` extends; add the entry there, or copy the list into `{project}`"
+    )]
+    AddInherited {
+        /// The extended file that declares the list, as provenance shows it.
+        file: String,
+        /// The project config, as provenance shows it.
+        project: String,
+    },
+    /// The project config could not be read or written.
+    #[code("plugins-config-write-failed")]
+    #[message("cannot update `{file}`: {detail}")]
+    ConfigWrite {
+        /// The config file, relative to the project root.
+        file: String,
+        /// What went wrong, as the kind of the failure.
         detail: String,
     },
     /// Writing the output failed.

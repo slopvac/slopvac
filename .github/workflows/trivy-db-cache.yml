@@ -1,0 +1,70 @@
+name: Trivy database cache
+# Saves the Trivy vulnerability database for the day on main, so the Trivy jobs in
+# security.yml restore it on pull requests and in the merge queue instead of
+# downloading it. Pull requests can restore caches that main saved. This workflow
+# scans nothing: security.yml scans main in the nightly CI run. It uses the same path
+# and date key as the scan jobs. It checks out only scripts/ci/download_trivy_db.sh,
+# which keeps Trivy's output in files, and runs only on main.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: trivy-db-cache
+  cancel-in-progress: false
+
+jobs:
+  trivy-db:
+    name: Save the Trivy database
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Get current date
+        id: date
+        run: echo "date=$(date +'%Y-%m-%d')" >> "$GITHUB_OUTPUT"
+      # Only the boundary script is read from the checkout. Trivy itself is installed
+      # from the pinned release asset below, before any repository file is read.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci/download_trivy_db.sh
+          sparse-checkout-cone-mode: false
+      - name: Restore Trivy database
+        id: cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/trivy-cache
+          key: cache-trivy-${{ steps.date.outputs.date }}
+      # The same pinned release asset and digests as security.yml's Trivy jobs;
+      # tests/test_trivy_config.py keeps the three steps equal.
+      - name: Install Trivy
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          VERSION: 0.76.0
+          SHA256_X64: e24b1c51293c1b15e4ba8d45bbc7891ba053f90278ec2698f3562c993e145fe7
+          SHA256_ARM64: aab21e677a7b7071fc79f1711480840754c18a1b9d9cefa7ccd06af63a0e8f4c
+        run: |
+          set -euo pipefail
+          case "$RUNNER_ARCH" in
+            X64) asset=Linux-64bit; sha256=$SHA256_X64 ;;
+            ARM64) asset=Linux-ARM64; sha256=$SHA256_ARM64 ;;
+            *) echo "unsupported runner architecture: $RUNNER_ARCH" >&2; exit 1 ;;
+          esac
+          name="trivy_${VERSION}_${asset}.tar.gz"
+          dest="$RUNNER_TEMP/trivy-${VERSION}"
+          mkdir -p "$dest/bin"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$dest/$name" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${VERSION}/${name}"
+          echo "${sha256}  ${dest}/${name}" | sha256sum --check --strict -
+          tar -xzf "$dest/$name" -C "$dest/bin" trivy
+          echo "$dest/bin" >> "$GITHUB_PATH"
+      - name: Download the database
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: bash scripts/ci/download_trivy_db.sh

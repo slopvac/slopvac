@@ -25,6 +25,38 @@
       "summary": "A bare rule id that more than one plugin ships."
     },
     {
+      "catalog": "slopvac-engine-notices",
+      "code": "binary-encrypted",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "A binary container is encrypted or protected by a password."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
+      "code": "binary-format-mismatch",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "The bytes of a binary file do not match the format its name gives."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
+      "code": "binary-input-declined",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "A binary extractor declined a whole document."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
+      "code": "binary-no-source",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "A binary container holds no embedded source."
+    },
+    {
       "catalog": "slopvac-plugins",
       "code": "cache-tampered",
       "kind": "error",
@@ -196,6 +228,14 @@
       "retired": false,
       "source": "ConfigMessage",
       "summary": "The file is not valid TOML or YAML, or its front matter does not parse."
+    },
+    {
+      "catalog": "slopvac-packs",
+      "code": "config-preset-parent-foreign",
+      "kind": "error",
+      "retired": false,
+      "source": "PackMessage",
+      "summary": "A plugin genre or style extends a genre or style that another plugin or the core supplies."
     },
     {
       "catalog": "slopvac-config",
@@ -603,6 +643,14 @@
       "summary": "The resolved plugins differ from the lock."
     },
     {
+      "catalog": "slopvac-plugins",
+      "code": "lock-provenance-downgrade",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "A lock entry drops the signature or changes the source of an id that was locked with a verified signature."
+    },
+    {
       "catalog": "slopvac-lsp",
       "code": "lsp-binary-unchecked",
       "kind": "notice",
@@ -883,12 +931,9 @@
       "summary": "The output cannot be written."
     },
     {
-      "catalog": "slopvac-packs",
       "code": "pack-name-ambiguous",
       "kind": "error",
-      "retired": false,
-      "source": "PackMessage",
-      "summary": "A bare name is claimed by more than one plugin."
+      "retired": true
     },
     {
       "catalog": "slopvac-plugins",
@@ -926,6 +971,22 @@
       "retired": false,
       "source": "HostMessage",
       "summary": "The reply disagrees with the hashed manifest."
+    },
+    {
+      "catalog": "plugin authoring",
+      "code": "plugin-dir-exists",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "`plugins new` would write into a directory that already holds files."
+    },
+    {
+      "catalog": "plugin authoring",
+      "code": "plugin-dir-unreadable",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "The plugin directory does not exist, is not a directory, or cannot be read."
     },
     {
       "catalog": "slopvac-plugins",
@@ -968,12 +1029,44 @@
       "summary": "The installed bytes differ from the hash that trust recorded."
     },
     {
+      "catalog": "plugin authoring",
+      "code": "plugin-id-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "The name given to `plugins new` is not a plugin id."
+    },
+    {
+      "catalog": "plugin authoring",
+      "code": "plugin-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "A file of the plugin breaks its schema or a rule of the plugins contract."
+    },
+    {
+      "catalog": "plugin authoring",
+      "code": "plugin-kind-unsupported",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "`plugins new --kind` names a kind that `new` cannot create yet."
+    },
+    {
       "catalog": "slopvac-packs",
       "code": "plugin-manifest-mismatch",
       "kind": "error",
       "retired": false,
       "source": "PackMessage",
       "summary": "The installed manifest disagrees with the lock entry."
+    },
+    {
+      "catalog": "slopvac-packs",
+      "code": "plugin-name-ambiguous",
+      "kind": "error",
+      "retired": false,
+      "source": "PackMessage",
+      "summary": "A bare name is claimed by more than one plugin."
     },
     {
       "catalog": "slopvac-plugins",
@@ -1056,6 +1149,14 @@
       "summary": "A plugin supplies a rule with the id of one that an earlier plugin supplies."
     },
     {
+      "catalog": "rule catalog notices",
+      "code": "plugin-setting-ignored",
+      "kind": "notice",
+      "retired": false,
+      "source": "RuleCatalogNotice",
+      "summary": "A synced plugin's genre or style sets a key that it may not set, which the run drops."
+    },
+    {
       "catalog": "slopvac-plugins",
       "code": "plugin-spawn-failed",
       "kind": "error",
@@ -1073,11 +1174,27 @@
     },
     {
       "catalog": "slopvac-packs",
+      "code": "plugin-tagger-collision",
+      "kind": "error",
+      "retired": false,
+      "source": "PackMessage",
+      "summary": "A plugin tagger takes the id of a core, built-in or other plugin tagger, or sets a context tag that a core or built-in tagger sets or that a built-in genre or the config declares."
+    },
+    {
+      "catalog": "slopvac-packs",
       "code": "plugin-tampered",
       "kind": "error",
       "retired": false,
       "source": "PackMessage",
       "summary": "The stored tree of a plugin differs from its lock digest."
+    },
+    {
+      "catalog": "plugin authoring",
+      "code": "plugin-test-not-run",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "The case runner could not run the plugin's rules."
     },
     {
       "catalog": "slopvac-plugins",
@@ -1118,6 +1235,54 @@
       "retired": false,
       "source": "HostMessage",
       "summary": "The caller used the plugin wrongly, for example an undeclared hook."
+    },
+    {
+      "catalog": "plugin authoring",
+      "code": "plugin-write-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "A file of the new plugin could not be written."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-add-inherited",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "The `plugins` list of the project comes from a file that the project config extends, so an entry in the project config would replace the whole list."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-add-no-config",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "`add` found no `slopvac.toml` for the project."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-add-no-version",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "No tag of the repository is a version that the requirement allows."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-add-source-unsupported",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "`add` got a valid source that is not an `oci://` reference."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-config-write-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "The project config could not be read or written."
     },
     {
       "catalog": "slopvac-plugins",
@@ -1690,7 +1855,7 @@
       "kind": "error",
       "retired": false,
       "source": "RulesMessage",
-      "summary": "A load passed one of the pack budgets: files, entries, bytes, or entries in one rule."
+      "summary": "A load passed one of the plugin budgets: files, entries, bytes, or entries in one rule."
     },
     {
       "catalog": "slopvac-rules",

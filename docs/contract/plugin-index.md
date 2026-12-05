@@ -10,7 +10,7 @@ The plugin index is a JSON document that lists data plugins and code plugins for
 
 The root holds `schema_version = 3` and `plugins`, an array with one entry per plugin. An entry lists `id`, `namespace`, `name`, `description`, `version`, `kind`, `slopvac_api`, `source` and `publisher_key`. The `id`, `kind`, `version` and `slopvac_api` fields have the meaning that they have in the plugin manifest, so `kind` is `data` or `code`. The `slopvac_api` field is the lowest extension API that the host must implement, so a host with a lower API shows the entry and cannot load the plugin.
 
-- Unknown keys are errors, and keys with the prefix `x-` are ignored. A repeated key is an error.
+- Unknown keys are errors, and keys with the prefix `x-` are ignored. A repeated key is an error, and that includes a repeated `x-` key.
 - `slopvac_api` is a whole number from 1 to 4294967295. Major, minor and patch of `version` are at most 999999999. A whole number written with a fraction, such as `2.0`, counts as an integer, as in JSON Schema.
 - Entries are sorted by `namespace` and then `id`. A pair of `namespace` and `id` appears once. The same `id` may appear under two namespaces.
 - `core` is reserved (plugins.md, section 9). An entry with the id `core` or the namespace `core` makes the document invalid, and a reader refuses the whole document.
@@ -20,6 +20,8 @@ The root holds `schema_version = 3` and `plugins`, an array with one entry per p
 ## 2. Build
 
 A scheduled job scans plugins that follow the naming convention, reads each manifest, and builds the document from the manifest fields, the source it found and the signing key. The library function `build_index` does the build and sorts the result. It fails on an invalid entry, a repeated pair, or a canonical document over 32 MiB, so every index that it returns is one that a reader accepts. The job and its workflow belong to the code-quality epic and are not part of this contract.
+
+The constructor of an index holds the same rules for every index, built or read. So a reader also refuses a document whose own bytes fit under 32 MiB if its canonical form does not.
 
 The manifest has no display name. A build without a name uses the plugin `id`.
 
@@ -111,6 +113,7 @@ The exit codes are those of policies.md, section 3.5. A search that could not re
 | Online, an index cannot be fetched: a network error, an HTTP error, a document over the cap, or a document that fails the checks of section 4 | The search shows the cached results of that index, marked as cached with the time of the fetch. It prints one notice with the code `index-fetch-failed` that names the index and not its source. It reads the other indexes as usual. Exit 2. |
 | Online, the default index fails the signature check | The same, with the code `index-signature-invalid`. Exit 2. |
 | Online, the default index is a rollback | The same, with the code `index-rollback`. Exit 2. |
+| Online, the default index verifies, but the cache cannot take the lock or record the index and its floor | The same as the first row, with the code `index-fetch-failed`. The search does not show the fetched document. Without the lock, no cache shows (section 8). Exit 2. |
 | Online, a failed index has no cache | The notice stands, and the index adds no results. Exit 2. |
 | Offline (`--offline`, `SLOPVAC_OFFLINE=1` or `[network] offline = true`) | The search opens no connection and reads the caches only, marked as cached. An index with no cache adds no results and gets the code `offline-network-needed` (policies.md, section 1.3). Exit 2 when any selected index has none, and exit 0 otherwise. |
 | Offline, no selected index has a cache | No results. The error `offline-network-needed` and exit 2. A cache that is present but fails its check is a refusal, not a missing cache: the search prints that index's notice, such as `index-signature-invalid`, and exits 2. |

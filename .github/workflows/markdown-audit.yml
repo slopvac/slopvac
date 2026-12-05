@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   inventory-and-audit:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -114,8 +114,14 @@ jobs:
                   return "release"
               # Exact paths, never a glob. Each file stays in the inventory under this class.
               # Perf fixtures, inputs for the benchmark and not prose. They resolve to
-              # scripts/perf/fixtures/slopvac.toml, not the repository config.
-              if path in ("scripts/perf/fixtures/clean.md", "scripts/perf/fixtures/readme.md"):
+              # scripts/perf/fixtures/slopvac.toml, or to the config of the plugin
+              # scenario's project, not the repository config.
+              if path in (
+                  "scripts/perf/fixtures/clean.md",
+                  "scripts/perf/fixtures/readme.md",
+                  "scripts/perf/fixtures/plugin/new.md",
+                  "scripts/perf/fixtures/plugin/old.md",
+              ):
                   return "fixture"
               # A dated review disposition from 2026-10-20, kept as a historical record.
               if path == "REVIEW-FINDINGS.md":

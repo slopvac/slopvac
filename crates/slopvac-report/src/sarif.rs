@@ -1,4 +1,7 @@
 //! SARIF 2.1.0 for code scanning. Columns are UTF-16 code units, declared by `columnKind`.
+//!
+//! A finding in a binary host has no region: its locator is a logical location and its
+//! segment-local position, in code points, a location property (positions.md, Binary hosts).
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -7,6 +10,7 @@ use serde::Serialize;
 use slopvac_model::{ColumnUnit, Finding, NoticeLevel, Report, Severity};
 
 use crate::locate::DocIndex;
+use crate::origin::{text_form, with_form};
 use crate::{RenderError, RenderOptions, Sources};
 
 const SCHEMA: &str =
@@ -92,7 +96,7 @@ struct Rule<'a> {
 #[derive(Serialize)]
 struct RuleProperties<'a> {
     category: &'a str,
-    pack: &'a str,
+    plugin: &'a str,
 }
 
 #[derive(Serialize)]
@@ -101,23 +105,68 @@ struct SarifResult<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     fixes: Option<[Fix<'a>; 1]>,
     level: Level,
-    locations: [Location; 1],
-    message: Text<'a>,
+    locations: [ResultLocation<'a>; 1],
+    message: Message<'a>,
     rule_id: &'a str,
     rule_index: usize,
 }
 
+/// The text of a result: the finding's message, or for a binary host the message followed by
+/// the text form.
+#[derive(Serialize)]
+struct Message<'a> {
+    text: std::borrow::Cow<'a, str>,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Location {
+struct ResultLocation<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    logical_locations: Option<[LogicalLocation<'a>; 1]>,
     physical_location: PhysicalLocation,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    properties: Option<LocationProperties>,
+}
+
+/// The segment of a binary host (positions.md, Binary hosts). `kind` is `resource`: the
+/// locator names a part of the container.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LogicalLocation<'a> {
+    fully_qualified_name: &'a str,
+    kind: &'static str,
+    name: &'a str,
+}
+
+#[derive(Serialize)]
+struct LocationProperties {
+    #[serde(rename = "slopvac/local")]
+    local: Local,
+}
+
+/// Where a binary-host finding sits in its segment text: 1-based lines and code-point
+/// columns, never UTF-16 code units. `end` is absent when the finding has no source range.
+#[derive(Serialize)]
+struct Local {
+    base: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    end: Option<LineCol>,
+    start: LineCol,
+    unit: &'static str,
+}
+
+#[derive(Serialize)]
+struct LineCol {
+    column: usize,
+    line: usize,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PhysicalLocation {
     artifact_location: ArtifactLocation,
-    region: Region,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    region: Option<Region>,
 }
 
 #[derive(Serialize)]
@@ -239,6 +288,76 @@ fn fix<'a>(
     }))
 }
 
+/// The result for one finding: a binary host gets no region and no fix, the locator as a
+/// logical location and the local position as a property (positions.md, Binary hosts).
+fn result<'a>(
+    doc: &DocIndex<'_>,
+    path: &str,
+    f: &'a Finding,
+    index: usize,
+) -> Result<SarifResult<'a>, RenderError> {
+    let artifact = ArtifactLocation { uri: uri(path) };
+    Ok(
+        if let (Some(origin), Some(form)) = (&f.origin, text_form(path, f)) {
+            SarifResult {
+                fixes: None,
+                level: level(f.severity),
+                locations: [ResultLocation {
+                    logical_locations: Some([LogicalLocation {
+                        fully_qualified_name: origin.locator().as_str(),
+                        kind: "resource",
+                        name: origin.label().as_str(),
+                    }]),
+                    physical_location: PhysicalLocation {
+                        artifact_location: artifact,
+                        region: None,
+                    },
+                    properties: Some(LocationProperties {
+                        local: Local {
+                            base: 1,
+                            end: f.extent.map(|e| LineCol {
+                                column: e.end.column(),
+                                line: e.end.line(),
+                            }),
+                            start: LineCol {
+                                column: f.start.column(),
+                                line: f.start.line(),
+                            },
+                            unit: "code-point",
+                        },
+                    }),
+                }],
+                message: Message {
+                    text: with_form(f.message.as_str(), &form).into(),
+                },
+                rule_id: f.rule_id.as_str(),
+                rule_index: index,
+            }
+        } else {
+            // The region comes first so that a position error in it wins over one in the fix.
+            let region = region(doc, f)?;
+            let fixes = fix(doc, path, f)?.map(|fix| [fix]);
+            SarifResult {
+                fixes,
+                level: level(f.severity),
+                locations: [ResultLocation {
+                    logical_locations: None,
+                    physical_location: PhysicalLocation {
+                        artifact_location: artifact,
+                        region: Some(region),
+                    },
+                    properties: None,
+                }],
+                message: Message {
+                    text: f.message.as_str().into(),
+                },
+                rule_id: f.rule_id.as_str(),
+                rule_index: index,
+            }
+        },
+    )
+}
+
 pub(crate) fn render(
     report: &Report,
     sources: &dyn Sources,
@@ -257,7 +376,7 @@ pub(crate) fn render(
                     id: f.rule_id.as_str(),
                     properties: RuleProperties {
                         category: f.category.as_str(),
-                        pack: f.pack.as_str(),
+                        plugin: f.pack.as_str(),
                     },
                     short_description: Text {
                         text: f.message.as_str(),
@@ -265,26 +384,7 @@ pub(crate) fn render(
                 });
                 next
             });
-            // The region comes first so that a position error in it wins over one in the fix.
-            let region = region(&doc, f)?;
-            let fixes = fix(&doc, document.path.as_str(), f)?.map(|fix| [fix]);
-            results.push(SarifResult {
-                fixes,
-                level: level(f.severity),
-                locations: [Location {
-                    physical_location: PhysicalLocation {
-                        artifact_location: ArtifactLocation {
-                            uri: uri(document.path.as_str()),
-                        },
-                        region,
-                    },
-                }],
-                message: Text {
-                    text: f.message.as_str(),
-                },
-                rule_id: f.rule_id.as_str(),
-                rule_index: index,
-            });
+            results.push(result(&doc, document.path.as_str(), f, index)?);
         }
     }
     let unchecked = report.documents.iter().flat_map(|d| d.unchecked.iter());

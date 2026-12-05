@@ -112,7 +112,9 @@ pub enum Op {
     Precondition,
     /// Renaming the temporary file over the destination.
     Replace,
-    /// Syncing the destination's directory.
+    /// Syncing the destination's directory, after the rename. The destination already holds
+    /// the new bytes, so the write is done. Only that the rename survives a crash is not
+    /// confirmed.
     SyncDirectory,
     /// Resolving the directory of a path for reading.
     ResolveParent,

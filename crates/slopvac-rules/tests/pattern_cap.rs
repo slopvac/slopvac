@@ -137,6 +137,7 @@ fn a_pattern_that_placeholder_expansion_makes_longer_than_the_cap_loads() {
         .collect();
     let options = CompileOptions {
         allowed_words: words,
+        ..CompileOptions::default()
     };
     let rule = rule(
         &json!({

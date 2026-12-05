@@ -20,7 +20,7 @@ use crate::schema::{
     DEFAULT_MIN_SCORE, DEFAULT_WEIGHT, EXCLUSIVE_MINIMUM, Extensions, GENRE_SCHEMA_VERSION,
     MIN_SIGNALS, check_schema_version, present, unit_variant,
 };
-use crate::{BlockKind, DocumentView, Error, Pattern, normalize_path};
+use crate::{BlockKind, DocumentView, Error, Pattern, PatternBudget, normalize_path};
 
 /// The level a rule or category reports at (`RuleLevel` in `config.schema.json`). It is the
 /// level that `slopvac-config` declares, so the genre reader and the config and style readers
@@ -542,11 +542,13 @@ pub fn parse_genres(yaml: &str) -> Result<Vec<GenreSpec>, Error> {
     serde_saphyr::from_str(yaml).map_err(Error::Yaml)
 }
 
+#[derive(Clone)]
 struct CompiledSignal {
     matcher: Matcher,
     weight: f64,
 }
 
+#[derive(Clone)]
 enum Matcher {
     Heading(Pattern),
     Text(Pattern),
@@ -554,6 +556,7 @@ enum Matcher {
     FrontMatter(String, Option<String>),
 }
 
+#[derive(Clone)]
 struct Genre {
     spec: GenreSpec,
     /// The pack that supplies the genre, when the registry was built from packs.
@@ -652,7 +655,7 @@ impl GenreRegistry {
     /// then, and no qualified reference resolves in it.
     pub fn in_pack(mut self, pack: &str) -> Result<Self, Error> {
         if !is_slug(pack) {
-            return Err(Error::Parse(format!("`{pack}` is not a pack id")));
+            return Err(Error::Parse(format!("`{pack}` is not a plugin id")));
         }
         self.label = Some(pack.to_string());
         Ok(self)
@@ -701,22 +704,69 @@ impl GenreRegistry {
     /// lists the qualified ids that do). A bare `extends` entry names a genre of the same pack
     /// first. `default` is a qualified or bare key.
     pub fn from_packs(specs: Vec<(String, GenreSpec)>, default: &str) -> Result<Self, Error> {
+        Self::keyed(specs, default, None)
+    }
+
+    /// Like [`GenreRegistry::from_packs`], with the genres of the pack `bare` under their bare
+    /// ids: a run reports a built-in genre as `reference` and a plugin's as `acme:reference`.
+    /// A bare reference still needs exactly one genre to claim it, except where a key is
+    /// that bare id, so the registry's own keys always resolve. The default genre is stored
+    /// under its key.
+    pub fn from_packs_with_bare(
+        specs: Vec<(String, GenreSpec)>,
+        default: &str,
+        bare: &str,
+    ) -> Result<Self, Error> {
+        Self::keyed(specs, default, Some(bare))
+    }
+
+    fn keyed(
+        specs: Vec<(String, GenreSpec)>,
+        default: &str,
+        bare: Option<&str>,
+    ) -> Result<Self, Error> {
+        let genres = specs
+            .into_iter()
+            .map(|(pack, spec)| {
+                compile_checked(pack, spec, &mut crate::pattern::Unlimited).map(|g| g.0)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Self::assemble(genres, default, bare)
+    }
+
+    /// Like [`GenreRegistry::from_packs_with_bare`], over genres that a pack load compiled
+    /// already, such as under its run budget with [`GenreSpec::compile_within`]. Detection
+    /// ties follow the order of `genres`.
+    pub fn from_compiled_with_bare(
+        genres: Vec<CompiledGenre>,
+        default: &str,
+        bare: &str,
+    ) -> Result<Self, Error> {
+        Self::assemble(
+            genres.into_iter().map(|g| g.0).collect(),
+            default,
+            Some(bare),
+        )
+    }
+
+    fn assemble(genres: Vec<Genre>, default: &str, bare: Option<&str>) -> Result<Self, Error> {
         let mut seen = BTreeSet::new();
-        let mut genres = Vec::with_capacity(specs.len());
-        for (pack, spec) in specs {
-            spec.validate()?;
-            if !is_slug(&pack) {
-                return Err(Error::Parse(format!("`{pack}` is not a pack id")));
-            }
-            if !seen.insert((pack.clone(), spec.id.clone())) {
+        let mut keyed = Vec::with_capacity(genres.len());
+        for mut genre in genres {
+            let pack = genre.pack.clone().unwrap_or_default();
+            if !seen.insert((pack.clone(), genre.spec.id.clone())) {
                 return Err(Error::Parse(format!(
-                    "genre `{}` is defined twice in pack `{pack}`",
-                    spec.id
+                    "genre `{}` is defined twice in plugin `{pack}`",
+                    genre.spec.id
                 )));
             }
-            genres.push(compile_in(Some(pack), spec)?);
+            if bare == Some(pack.as_str()) {
+                genre.key.clone_from(&genre.spec.id);
+            }
+            keyed.push(genre);
         }
-        let reg = Self {
+        let genres = keyed;
+        let mut reg = Self {
             genres,
             default: default.to_string(),
             contexts: BTreeMap::new(),
@@ -736,10 +786,21 @@ impl GenreRegistry {
             }
             reg.chain_genres(g.pack.as_deref(), &g.key)?;
         }
-        match reg.get(default) {
-            Some(_) => Ok(reg),
-            None => Err(Error::UnknownGenre(default.to_string())),
+        let key = match reg.get(default) {
+            Some(g) => g.key.clone(),
+            None => return Err(Error::UnknownGenre(default.to_string())),
+        };
+        if bare.is_some() {
+            reg.default = key;
         }
+        Ok(reg)
+    }
+
+    /// The key of the genre that `reference` names, as [`GenreRegistry::ids`] lists it and a
+    /// lint report shows it. `None` when no genre, or more than one, answers to it.
+    #[must_use]
+    pub fn key(&self, reference: &str) -> Option<&str> {
+        self.get(reference).map(|g| g.key.as_str())
     }
 
     /// The qualified keys of every genre whose bare id is `bare`, in definition order. More
@@ -805,6 +866,7 @@ impl GenreRegistry {
                 .iter()
                 .find(|g| g.pack.as_deref() == Some(pack) && g.spec.id == r)
         })
+        .or_else(|| self.genres.iter().find(|g| g.key == r))
         .or_else(|| unique(r))
     }
 
@@ -938,10 +1000,11 @@ impl GenreRegistry {
             .collect();
         scores.sort_by(|a, b| b.1.total_cmp(&a.1));
         let explicit = |id: &str, signal: &str, detail: String| -> Result<GenreResult, Error> {
-            self.get(id)
+            let found = self
+                .get(id)
                 .ok_or_else(|| Error::UnknownGenre(id.to_string()))?;
             Ok(GenreResult {
-                id: id.to_string(),
+                id: found.key.clone(),
                 source: GenreSource::Explicit,
                 reasons: vec![Reason {
                     signal: signal.to_string(),
@@ -965,12 +1028,14 @@ impl GenreRegistry {
             // Front matter picks the genre, but a path or config assignment keeps its
             // contexts and stays on record as a reason.
             let mut result = explicit(id, "front-matter", format!("`genre: {id}`"))?;
-            if let Some((i, a)) = assigned.filter(|(_, a)| a.genre != id) {
+            let key = |name: &str| self.key(name).map(str::to_owned);
+            if let Some((i, a)) = assigned.filter(|(_, a)| key(&a.genre) != Some(result.id.clone()))
+            {
                 result.reasons.push(Reason {
                     signal: "path-glob".to_string(),
                     detail: format!("`[[genres]]` block {i} matches `{rel}`"),
                 });
-                result.assigned = Some(a.genre.clone());
+                result.assigned = Some(key(&a.genre).unwrap_or_else(|| a.genre.clone()));
             }
             return Ok(result);
         }
@@ -1128,10 +1193,53 @@ fn files_match(patterns: &[String], native: &str) -> Result<bool, Error> {
 }
 
 fn compile(spec: GenreSpec) -> Result<Genre, Error> {
-    compile_in(None, spec)
+    compile_in(None, spec, &mut crate::pattern::Unlimited)
 }
 
-fn compile_in(pack: Option<String>, spec: GenreSpec) -> Result<Genre, Error> {
+/// A genre of a pack with its signal patterns compiled, ready for
+/// [`GenreRegistry::from_compiled_with_bare`].
+#[derive(Clone)]
+pub struct CompiledGenre(Genre);
+
+impl fmt::Debug for CompiledGenre {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("CompiledGenre").field(&self.0.key).finish()
+    }
+}
+
+impl GenreSpec {
+    /// Validate this genre of pack `pack` and compile its heading and text signal patterns
+    /// under `budget`, so the first pattern that crosses the budget stops the compile.
+    ///
+    /// # Errors
+    /// The genre's validation error, a pack id that is not a slug, a pattern that does not
+    /// compile, or the stop of `budget`, which keeps the reason.
+    pub fn compile_within(
+        self,
+        pack: &str,
+        budget: &mut dyn PatternBudget,
+    ) -> Result<CompiledGenre, Error> {
+        compile_checked(pack.to_owned(), self, budget)
+    }
+}
+
+fn compile_checked(
+    pack: String,
+    spec: GenreSpec,
+    budget: &mut dyn PatternBudget,
+) -> Result<CompiledGenre, Error> {
+    spec.validate()?;
+    if !is_slug(&pack) {
+        return Err(Error::Parse(format!("`{pack}` is not a plugin id")));
+    }
+    compile_in(Some(pack), spec, budget).map(CompiledGenre)
+}
+
+fn compile_in(
+    pack: Option<String>,
+    spec: GenreSpec,
+    budget: &mut dyn PatternBudget,
+) -> Result<Genre, Error> {
     let mut signals = Vec::new();
     let mut min_score = 0.0;
     if let Some(d) = &spec.detect {
@@ -1142,8 +1250,12 @@ fn compile_in(pack: Option<String>, spec: GenreSpec) -> Result<Genre, Error> {
                 crate::pattern::check_authored(&field(&s.pattern))?;
             }
             let matcher = match s.kind {
-                SignalKind::Heading => Matcher::Heading(Pattern::new_caseless(&field(&s.pattern))?),
-                SignalKind::Text => Matcher::Text(Pattern::new_caseless(&field(&s.pattern))?),
+                SignalKind::Heading => {
+                    Matcher::Heading(Pattern::new_charged(&field(&s.pattern), true, budget)?)
+                }
+                SignalKind::Text => {
+                    Matcher::Text(Pattern::new_charged(&field(&s.pattern), true, budget)?)
+                }
                 SignalKind::Path => {
                     let glob = field(&s.glob);
                     let g = GlobBuilder::new(&glob)
