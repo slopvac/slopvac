@@ -507,7 +507,7 @@ impl Layout {
                 id: id.clone(),
                 field: "version",
             })?;
-        ManifestHead::check_verified(&id, &version, kind, manifest.as_deref())?;
+        ManifestHead::parse(&id, manifest.as_deref())?.check_verified(&id, &version, kind)?;
         let list = revocations.cached()?.list;
         let key_id = verified.key().key_id();
         if list.revokes_key(&key_id) {

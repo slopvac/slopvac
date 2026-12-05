@@ -26,7 +26,7 @@ pub use auth::{
     RegistryEnv, registry_env_key,
 };
 pub(crate) use client::manifest_within_cap;
-pub use client::{Client, Fetched};
+pub use client::{Client, Fetched, HelperFallback};
 pub(crate) use process::Contained;
 pub use reference::{Reference, Target};
 pub(crate) use reference::{valid_registry, valid_tag};

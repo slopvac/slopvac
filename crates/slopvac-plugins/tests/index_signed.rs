@@ -1,30 +1,41 @@
 //! The signed default index: verified with the compiled plugins key only, never the release
-//! key or a pinned key (plugin-index.md section 5.1, conformance I10 to I12).
+//! key or a pinned key (plugin-index.md sections 5.1 and 8, conformance I10 to I12).
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
+mod log_capture;
 mod oci_server;
 mod revocations;
 
 use std::collections::BTreeMap;
 use std::io::Cursor;
-use std::sync::Arc;
+use std::os::unix::fs::PermissionsExt as _;
+use std::sync::{Arc, Mutex};
 
 use oci_server::{Response, Server};
 use rstest::rstest;
 use slopvac_plugins::index::{
-    ARTIFACT_TYPE_INDEX, INDEX_ARTIFACT_ID, Index, IndexArtifact, IndexFloor, IndexKey,
-    MEDIA_PLUGIN_INDEX, SignedIndexError, fetch_and_verify_index, verify_index,
+    ARTIFACT_TYPE_INDEX, INDEX_ARTIFACT_ID, Index, IndexArtifact, IndexCache, IndexFloor, IndexKey,
+    IndexNotice, IndexRead, IndexReader, IndexSpec, MEDIA_PLUGIN_INDEX, SignedIndexError,
+    fetch_and_verify_index, verify_index,
 };
 use slopvac_plugins::oci::{Anonymous, Client, Descriptor, MEDIA_MANIFEST, Manifest, Reference};
-use slopvac_plugins::revoke::{RevocationList, Revocations, VerifiedRevocations};
+use slopvac_plugins::revoke::{RevocationList, RevocationNotice, Revocations, VerifiedRevocations};
 use slopvac_plugins::sign::{
     ANNOTATION_ID, ANNOTATION_VERSION, Expectation, KeyPolicy, MEDIA_MINISIG, MEDIA_STATEMENT,
     PublicKey, SignError, Statement, plugins_key, release_key, verify,
 };
-use slopvac_plugins::sync::{ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA};
+use slopvac_plugins::sync::{ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, Network};
 
 const REG: &str = "ghcr.io";
 const NOT_BEFORE: &str = "2026-11-01T00:00:00Z";
+
+/// A directory for a cache: the user's, closed to group and others, as the cache requires.
+fn private_dir() -> tempfile::TempDir {
+    tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap()
+}
 
 struct Key {
     pk: minisign::PublicKey,
@@ -84,6 +95,7 @@ impl Spec<'_> {
     }
 }
 
+#[derive(Clone)]
 struct Signed {
     manifest: Manifest,
     statement: Vec<u8>,
@@ -361,31 +373,29 @@ fn a_signed_document_that_fails_the_reader_is_refused() {
 
 /// Serve `s` at `<registry>/slopvac/plugin-index:latest`.
 fn serve(s: &Signed) -> Server {
-    let manifest = serde_json::to_vec(&s.manifest).unwrap();
-    let blobs: Arc<BTreeMap<String, Vec<u8>>> = Arc::new(
-        [
-            (s.manifest.layers[0].digest.to_string(), s.document.clone()),
-            (s.manifest.layers[1].digest.to_string(), s.statement.clone()),
-            (
-                s.manifest.layers[2].digest.to_string(),
-                s.minisig.clone().into_bytes(),
-            ),
-        ]
-        .into_iter()
-        .collect(),
-    );
-    Server::start(move |req| {
-        if req.path.ends_with("/manifests/latest") {
-            return Response::new(200)
-                .header("Content-Type", MEDIA_MANIFEST)
-                .body(manifest.clone());
-        }
-        let digest = req.path.rsplit('/').next().unwrap_or_default();
-        match blobs.get(digest) {
-            Some(b) => Response::new(200).body(b.clone()),
-            None => Response::new(404),
-        }
-    })
+    let s = s.clone();
+    Server::start(move |req| respond(&s, req))
+}
+
+/// The registry response for `req` when it serves `s`.
+fn respond(s: &Signed, req: &oci_server::Request) -> Response {
+    if req.path.ends_with("/manifests/latest") {
+        return Response::new(200)
+            .header("Content-Type", MEDIA_MANIFEST)
+            .body(serde_json::to_vec(&s.manifest).unwrap());
+    }
+    let digest = req.path.rsplit('/').next().unwrap_or_default();
+    let blob = [
+        (&s.manifest.layers[0].digest, s.document.clone()),
+        (&s.manifest.layers[1].digest, s.statement.clone()),
+        (&s.manifest.layers[2].digest, s.minisig.clone().into_bytes()),
+    ]
+    .into_iter()
+    .find(|(d, _)| d.to_string() == digest);
+    match blob {
+        Some((_, b)) => Response::new(200).body(b),
+        None => Response::new(404),
+    }
 }
 
 #[test]
@@ -432,12 +442,20 @@ fn fetch_and_verify_index_refuses_another_key_before_it_fetches_the_document() {
 // ---- revocation of the plugins key, and the signature cap (section 5.1) ----
 
 /// A revocation list that names `key_ids`, signed by a test root in place of the compiled
-/// release root.
+/// release root. It is in force from before [`EARLIER`] until after [`NOW`].
 fn revoking(key_ids: &[&str]) -> VerifiedRevocations {
+    signed_list("2026-11-20T00:00:00Z", "2026-12-19T00:00:00Z", key_ids)
+}
+
+fn signed_list(issued: &str, expires: &str, key_ids: &[&str]) -> VerifiedRevocations {
     let root = revocations::Root::new();
-    let bytes =
-        revocations::list_json("2026-10-30T00:00:00Z", "2026-11-29T00:00:00Z", key_ids, &[]);
+    let bytes = revocations::list_json(issued, expires, key_ids, &[]);
     VerifiedRevocations::for_tests(&bytes, &root.sign(&bytes), &root.public()).unwrap()
+}
+
+/// A signed list that names nothing and expired two days before [`NOW`].
+fn expired_list() -> VerifiedRevocations {
+    signed_list("2026-10-30T00:00:00Z", "2026-11-29T00:00:00Z", &[])
 }
 
 /// A signed revocation list that names nothing.
@@ -612,4 +630,459 @@ fn fetch_accepts_a_signed_empty_list() {
     let empty = signed_empty();
     let (r, _server) = fetch_with(Some(&empty));
     r.unwrap();
+}
+
+// ---- the default index in a search: cache and floor (I11 and I12, search parts) ----
+
+const NOW: &str = "2026-12-01T10:00:00Z";
+const EARLIER: &str = "2026-11-30T09:00:00Z";
+
+fn listed() -> Index {
+    Index::parse(include_bytes!(
+        "../../../schemas/v3/conformance/plugin-index/valid/one-data-plugin.json"
+    ))
+    .unwrap()
+}
+
+/// Read the default index that `s` publishes, with `key` and a cache in `dir`.
+fn search_read(s: &Signed, key: Option<&IndexKey>, cache: &IndexCache) -> (IndexRead, Server) {
+    let server = serve(s);
+    let spec = IndexSpec::default_index_at_for_tests(format!(
+        "oci://{}/slopvac/plugin-index",
+        server.registry()
+    ));
+    let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
+    let read = IndexReader::new(cache, key, Some(&signed_empty()), NOW)
+        .read(&spec, &Network::Online(&client));
+    (read, server)
+}
+
+/// A hook that runs once, inside the next manifest request.
+type Hook = Box<dyn FnOnce() + Send>;
+
+/// A registry whose artifact a test replaces, or takes away so every request fails.
+struct Switch {
+    server: Server,
+    state: Arc<Mutex<Option<Signed>>>,
+    hook: Arc<Mutex<Option<Hook>>>,
+}
+
+impl Switch {
+    fn start(s: Signed) -> Self {
+        let state = Arc::new(Mutex::new(Some(s)));
+        let hook: Arc<Mutex<Option<Hook>>> = Arc::new(Mutex::new(None));
+        let (state2, hook2) = (Arc::clone(&state), Arc::clone(&hook));
+        let server = Server::start(move |req| {
+            if req.path.ends_with("/manifests/latest") {
+                let next = hook2.lock().unwrap().take();
+                if let Some(run) = next {
+                    run();
+                }
+            }
+            match state2.lock().unwrap().as_ref() {
+                Some(s) => respond(s, req),
+                None => Response::new(500),
+            }
+        });
+        Self {
+            server,
+            state,
+            hook,
+        }
+    }
+    fn set(&self, s: Option<Signed>) {
+        *self.state.lock().unwrap() = s;
+    }
+    fn source(&self) -> String {
+        format!("oci://{}/slopvac/plugin-index", self.server.registry())
+    }
+    fn spec(&self) -> IndexSpec {
+        IndexSpec::default_index_at_for_tests(self.source())
+    }
+}
+
+/// An index artifact whose document lists [`listed`].
+fn listing(signer: &Key, version: &str) -> Signed {
+    publish(
+        signer,
+        &Spec {
+            layers: vec![(MEDIA_PLUGIN_INDEX, listed().to_json().into_bytes())],
+            ..Spec::index(version)
+        },
+    )
+}
+
+/// Read the default index from `switch` at `now`, online.
+fn read_at(
+    switch: &Switch,
+    cache: &IndexCache,
+    key: &IndexKey,
+    revocations: &VerifiedRevocations,
+    now: &str,
+) -> IndexRead {
+    let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
+    IndexReader::new(cache, Some(key), Some(revocations), now)
+        .read(&switch.spec(), &Network::Online(&client))
+}
+
+/// Accept what `switch` serves at [`EARLIER`], so the cache holds it.
+fn seed(switch: &Switch, cache: &IndexCache, key: &IndexKey) {
+    let read = read_at(switch, cache, key, &signed_empty(), EARLIER);
+    assert_eq!(read.notice(), None);
+}
+
+#[test]
+fn a_fresh_default_index_is_cached_with_its_floor() {
+    let plugins = Key::new();
+    let s = publish(&plugins, &Spec::index("1.0.7"));
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    let (read, server) = search_read(&s, Some(&plugins.index_key()), &cache);
+    assert_eq!((read.notice(), read.cached_at()), (None, None));
+    let source = format!("oci://{}/slopvac/plugin-index", server.registry());
+    let cached = cache.read("slopvac", &source, true).unwrap();
+    assert_eq!(cached.floor(), Some(&IndexFloor::new("1.0.7", NOT_BEFORE)));
+}
+
+#[rstest]
+#[case::another_key(true)]
+#[case::a_plugin_artifact(false)]
+fn i11_a_refused_default_index_shows_the_cache(#[case] other_key: bool) {
+    let (plugins, release) = (Key::new(), Key::new());
+    let key = plugins.index_key();
+    let switch = Switch::start(listing(&plugins, "1.0.1"));
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    seed(&switch, &cache, &key);
+    switch.set(Some(if other_key {
+        publish(&release, &Spec::index("1.0.9"))
+    } else {
+        publish(
+            &plugins,
+            &Spec {
+                artifact_type: ARTIFACT_TYPE_DATA,
+                ..Spec::index("1.0.9")
+            },
+        )
+    }));
+    let read = read_at(&switch, &cache, &key, &signed_empty(), NOW);
+    assert_eq!(read.notice(), Some(IndexNotice::SignatureInvalid));
+    assert_eq!(read.notice().unwrap().code(), "index-signature-invalid");
+    assert_eq!(
+        (read.index(), read.cached_at()),
+        (Some(&listed()), Some(EARLIER))
+    );
+}
+
+#[rstest]
+#[case::lower_version("1.0.4", NOT_BEFORE)]
+#[case::earlier_not_before("1.0.6", "2026-10-01T00:00:00Z")]
+fn i12_a_rolled_back_default_index_keeps_and_shows_the_cache(
+    #[case] version: &str,
+    #[case] not_before: &str,
+) {
+    let plugins = Key::new();
+    let key = plugins.index_key();
+    let switch = Switch::start(listing(&plugins, "1.0.5"));
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    seed(&switch, &cache, &key);
+    switch.set(Some(publish(
+        &plugins,
+        &Spec {
+            not_before,
+            ..Spec::index(version)
+        },
+    )));
+    let read = read_at(&switch, &cache, &key, &signed_empty(), NOW);
+    assert_eq!(read.notice(), Some(IndexNotice::Rollback));
+    assert_eq!(read.notice().unwrap().code(), "index-rollback");
+    assert_eq!(
+        (read.index(), read.cached_at()),
+        (Some(&listed()), Some(EARLIER))
+    );
+    let kept = cache.read("slopvac", &switch.source(), true).unwrap();
+    let floor = IndexFloor::new("1.0.5", NOT_BEFORE);
+    assert_eq!((kept.floor(), kept.fetched_at()), (Some(&floor), EARLIER));
+}
+
+#[test]
+fn without_a_usable_plugins_key_the_default_index_is_not_fetched() {
+    let plugins = Key::new();
+    let s = publish(&plugins, &Spec::index("1.0.7"));
+    let dir = private_dir();
+    let (read, server) = search_read(&s, None, &IndexCache::new(dir.path()));
+    assert_eq!(
+        (read.index(), read.notice()),
+        (None, Some(IndexNotice::SignatureInvalid))
+    );
+    assert!(server.requests().is_empty());
+}
+
+#[rstest]
+#[case::online(true)]
+#[case::offline(false)]
+fn a_cache_signed_by_a_since_revoked_plugins_key_is_refused(#[case] online: bool) {
+    let plugins = Key::new();
+    let key = plugins.index_key();
+    let switch = Switch::start(listing(&plugins, "1.0.1"));
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    seed(&switch, &cache, &key);
+    let before = switch.server.requests().len();
+    let revoked = revoking(&[key.key_id().as_str()]);
+    let read = if online {
+        read_at(&switch, &cache, &key, &revoked, NOW)
+    } else {
+        IndexReader::new(&cache, Some(&key), Some(&revoked), NOW)
+            .read(&switch.spec(), &Network::Offline)
+    };
+    assert_eq!(
+        (read.index(), read.notice()),
+        (None, Some(IndexNotice::SignatureInvalid))
+    );
+    assert_eq!(switch.server.requests().len(), before, "no request");
+}
+
+#[test]
+fn an_edited_cache_file_is_refused_on_read() {
+    let plugins = Key::new();
+    let key = plugins.index_key();
+    let switch = Switch::start(listing(&plugins, "1.0.1"));
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    seed(&switch, &cache, &key);
+    let offline = |cache: &IndexCache| {
+        IndexReader::new(cache, Some(&key), Some(&signed_empty()), NOW)
+            .read(&switch.spec(), &Network::Offline)
+    };
+    assert_eq!(offline(&cache).index(), Some(&listed()));
+    let path = cache.file("slopvac").unwrap();
+    let mut doc: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    doc["document"] = serde_json::Value::String(Index::default().to_json());
+    std::fs::write(&path, serde_json::to_vec(&doc).unwrap()).unwrap();
+    assert_eq!(offline(&cache).index(), None);
+}
+
+#[test]
+fn a_failed_fetch_falls_back_to_the_cache_as_it_is_now_and_not_as_it_was_read() {
+    let plugins = Key::new();
+    let key = plugins.index_key();
+    // Search A reads the cache and finds the empty index 1.0.1.
+    let switch = Switch::start(publish(&plugins, &Spec::index("1.0.1")));
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    seed(&switch, &cache, &key);
+    // While A's request is in flight, search B accepts 1.0.2, which lists a plugin. Then the
+    // registry fails A's request.
+    let v2 = listing(&plugins, "1.0.2");
+    let (state, b_cache, b_key, b_spec) = (
+        Arc::clone(&switch.state),
+        cache.clone(),
+        key.clone(),
+        switch.spec(),
+    );
+    *switch.hook.lock().unwrap() = Some(Box::new(move || {
+        *state.lock().unwrap() = Some(v2);
+        let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
+        let b = IndexReader::new(&b_cache, Some(&b_key), Some(&signed_empty()), NOW)
+            .read(&b_spec, &Network::Online(&client));
+        assert_eq!(b.notice(), None);
+        *state.lock().unwrap() = None;
+    }));
+    let a = read_at(
+        &switch,
+        &cache,
+        &key,
+        &signed_empty(),
+        "2026-12-01T11:00:00Z",
+    );
+    assert_eq!(a.notice(), Some(IndexNotice::FetchFailed));
+    assert_eq!((a.index(), a.cached_at()), (Some(&listed()), Some(NOW)));
+}
+
+// ---- the floor comes from the signed statement, and a fresh index needs its floor stored ----
+
+#[test]
+fn an_edit_to_the_cached_floor_alone_does_not_let_an_older_index_in() {
+    let plugins = Key::new();
+    let key = plugins.index_key();
+    let switch = Switch::start(listing(&plugins, "1.0.6"));
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    seed(&switch, &cache, &key);
+    // Lower the unsigned copy of the floor; the statement and its signature stay valid.
+    let path = cache.file("slopvac").unwrap();
+    let mut doc: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    doc["floor"]["version"] = serde_json::Value::String("1.0.1".to_owned());
+    std::fs::write(&path, serde_json::to_vec(&doc).unwrap()).unwrap();
+    switch.set(Some(publish(&plugins, &Spec::index("1.0.5"))));
+    let read = read_at(&switch, &cache, &key, &signed_empty(), NOW);
+    assert_eq!(read.notice(), Some(IndexNotice::Rollback));
+    assert_eq!(
+        (read.index(), read.cached_at()),
+        (Some(&listed()), Some(EARLIER))
+    );
+    let kept = cache.read("slopvac", &switch.source(), true).unwrap();
+    let floor = IndexFloor::new("1.0.6", NOT_BEFORE);
+    assert_eq!((kept.floor(), kept.fetched_at()), (Some(&floor), EARLIER));
+}
+
+/// Make the next write of the cache in `dir` fail: with `too_large`, through a cap that the
+/// cached record fills; otherwise by a directory in place of the lock file. Gives the cache to
+/// read with.
+fn failing_writes(dir: &std::path::Path, too_large: bool) -> IndexCache {
+    let cache = IndexCache::new(dir);
+    if too_large {
+        let len = std::fs::metadata(cache.file("slopvac").unwrap())
+            .unwrap()
+            .len();
+        return IndexCache::with_cap_for_tests(dir, len);
+    }
+    let lock = dir.join(".lock");
+    std::fs::remove_file(&lock).unwrap();
+    std::fs::create_dir(&lock).unwrap();
+    cache
+}
+
+#[rstest]
+#[case::record_too_large(true)]
+#[case::lock_refused(false)]
+fn a_default_index_whose_floor_cannot_be_stored_is_not_shown_as_fresh(#[case] too_large: bool) {
+    let plugins = Key::new();
+    let key = plugins.index_key();
+    let switch = Switch::start(publish(&plugins, &Spec::index("1.0.5")));
+    let dir = private_dir();
+    seed(&switch, &IndexCache::new(dir.path()), &key);
+    let cache = failing_writes(dir.path(), too_large);
+    switch.set(Some(listing(&plugins, "1.0.6")));
+    let read = read_at(&switch, &cache, &key, &signed_empty(), NOW);
+    assert_eq!(read.notice(), Some(IndexNotice::FetchFailed));
+    assert_ne!(read.index(), Some(&listed()), "the unstored index is shown");
+    if too_large {
+        // The fallback reads the cache under its lock and shows the stored index.
+        assert_eq!(
+            (read.index(), read.cached_at()),
+            (Some(&Index::default()), Some(EARLIER))
+        );
+    } else {
+        // Without the lock the fallback shows no cache.
+        assert_eq!(read.index(), None);
+    }
+}
+
+// ---- freshness of the revocation list (threat-model.md, section 5.3) ----
+
+#[test]
+fn online_an_expired_revocation_list_verifies_no_default_index() {
+    let plugins = Key::new();
+    let key = plugins.index_key();
+    let switch = Switch::start(listing(&plugins, "1.0.1"));
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    seed(&switch, &cache, &key);
+    let before = switch.server.requests().len();
+    let read = read_at(&switch, &cache, &key, &expired_list(), NOW);
+    assert_eq!(
+        (read.index(), read.notice()),
+        (None, Some(IndexNotice::SignatureInvalid))
+    );
+    assert_eq!(switch.server.requests().len(), before, "no request");
+}
+
+#[test]
+fn offline_an_expired_revocation_list_still_verifies_the_cache_with_a_warning() {
+    let plugins = Key::new();
+    let key = plugins.index_key();
+    let switch = Switch::start(listing(&plugins, "1.0.1"));
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    seed(&switch, &cache, &key);
+    let expired = expired_list();
+    let capture = log_capture::Capture::default();
+    // As in `index_fetch.rs`: a second live dispatcher keeps the interest of each callsite
+    // from being cached by a thread that runs without a subscriber.
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+    let read = tracing::subscriber::with_default(capture.clone(), || {
+        IndexReader::new(&cache, Some(&key), Some(&expired), NOW)
+            .read(&switch.spec(), &Network::Offline)
+    });
+    assert_eq!(
+        (read.index(), read.cached_at(), read.notice()),
+        (Some(&listed()), Some(EARLIER), None)
+    );
+    let warned = capture.events().into_iter().any(|(level, fields)| {
+        level == tracing::Level::WARN
+            && fields
+                .iter()
+                .any(|(name, value)| name == "code" && value == "revocation-list-stale")
+    });
+    assert!(warned, "{:?}", capture.events());
+    // The warning is returned as well, apart from the notice, so the read stays complete.
+    let warning = read.warning().unwrap();
+    assert_eq!(
+        warning,
+        &RevocationNotice::Stale {
+            issued: "2026-10-30T00:00:00Z".to_owned(),
+            expires: "2026-11-29T00:00:00Z".to_owned(),
+        }
+    );
+    assert_eq!(warning.code(), "revocation-list-stale");
+}
+
+#[test]
+fn offline_a_list_in_force_or_no_cache_gives_no_stale_warning() {
+    let plugins = Key::new();
+    let key = plugins.index_key();
+    let switch = Switch::start(listing(&plugins, "1.0.1"));
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    seed(&switch, &cache, &key);
+    let in_force = IndexReader::new(&cache, Some(&key), Some(&signed_empty()), NOW)
+        .read(&switch.spec(), &Network::Offline);
+    assert_eq!(
+        (in_force.index(), in_force.warning()),
+        (Some(&listed()), None)
+    );
+    let empty = private_dir();
+    let no_cache = IndexReader::new(
+        &IndexCache::new(empty.path()),
+        Some(&key),
+        Some(&expired_list()),
+        NOW,
+    )
+    .read(&switch.spec(), &Network::Offline);
+    assert_eq!(
+        (no_cache.notice(), no_cache.warning()),
+        (Some(IndexNotice::OfflineNoCache), None)
+    );
+}
+
+// ---- a clock that is not a UTC timestamp confirms no list (threat-model.md, section 5.3) ----
+
+#[rstest]
+#[case::online(true)]
+#[case::offline(false)]
+fn a_malformed_clock_verifies_no_default_index(#[case] online: bool) {
+    let plugins = Key::new();
+    let key = plugins.index_key();
+    let switch = Switch::start(listing(&plugins, "1.0.1"));
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    seed(&switch, &cache, &key);
+    let before = switch.server.requests().len();
+    let (list, now) = (signed_empty(), "yesterday");
+    let read = if online {
+        read_at(&switch, &cache, &key, &list, now)
+    } else {
+        IndexReader::new(&cache, Some(&key), Some(&list), now)
+            .read(&switch.spec(), &Network::Offline)
+    };
+    assert_eq!(
+        (read.index(), read.notice()),
+        (None, Some(IndexNotice::SignatureInvalid))
+    );
+    assert_eq!(switch.server.requests().len(), before, "no request");
 }

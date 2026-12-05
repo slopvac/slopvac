@@ -24,6 +24,8 @@ use super::{MAX_REDIRECTS, OciError, shown_url};
 pub(crate) struct Timeouts {
     /// Longest the request body may take to send.
     pub send_body: Duration,
+    /// Longest the response body may take to arrive.
+    pub recv_body: Duration,
     /// Longest a whole exchange may take, from connect to the last body byte.
     pub global: Duration,
 }
@@ -32,6 +34,7 @@ impl Default for Timeouts {
     fn default() -> Self {
         Self {
             send_body: Duration::from_mins(30),
+            recv_body: Duration::from_mins(10),
             global: Duration::from_hours(1),
         }
     }
@@ -435,7 +438,7 @@ impl Transport {
             .tls_config(tls)
             .timeout_connect(Some(Duration::from_secs(15)))
             .timeout_recv_response(Some(Duration::from_secs(60)))
-            .timeout_recv_body(Some(Duration::from_secs(600)))
+            .timeout_recv_body(Some(timeouts.recv_body))
             .timeout_send_body(Some(timeouts.send_body))
             .timeout_global(Some(timeouts.global))
             .user_agent(concat!("slopvac/", env!("CARGO_PKG_VERSION")))

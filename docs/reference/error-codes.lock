@@ -502,6 +502,7 @@ context-signal-glob-invalid text
 context-tag-limit text
 context-tagger-duplicate text
 context-yaml-invalid text
+credential-helper-anonymous notice
 credential-helper-project-unknown error
 credential-helper-untrusted error
 diagram-reason-binary-needs-bytes text
@@ -1190,6 +1191,7 @@ plugins-change-installed text
 plugins-change-reinstalled text
 plugins-change-unchanged text
 plugins-cli-update-api-changed text
+plugins-cli-update-declaration-changed text
 plugins-cli-update-requires-added text
 plugins-cli-update-requires-changed text
 plugins-cli-update-requires-dropped text
@@ -1957,6 +1959,9 @@ plugins-sync-what-signature text
 plugins-sync-what-statement text
 plugins-trust-creating text
 plugins-trust-diff-added text
+plugins-trust-diff-format-added text
+plugins-trust-diff-format-removed text
+plugins-trust-diff-formats-not-recorded text
 plugins-trust-diff-network text
 plugins-trust-diff-removed text
 plugins-trust-env-bad-name text

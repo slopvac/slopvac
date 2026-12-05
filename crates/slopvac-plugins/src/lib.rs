@@ -62,7 +62,7 @@ pub use api::{DocOutcome, plan_batches};
 pub use budget::{BudgetCaps, RunBudget};
 pub use cli::{
     Dirs, LoadError, PluginLoader, ProjectConfig, Runner, command, config_id, config_range,
-    config_source, preflight, run,
+    config_source, preflight, run, run_with_notices,
 };
 pub use error::{CompleteError, PluginError, RpcError, StartError};
 pub use error_codes::{HostCodeRow, ProtocolCodes, RpcCodeRow, protocol_codes};

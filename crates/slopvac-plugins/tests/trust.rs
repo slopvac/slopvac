@@ -272,6 +272,89 @@ fn tm9_an_update_shows_removed_hooks_and_feature_differences_exactly() {
     );
 }
 
+/// A hook declaration of `kind/id` that reads `formats`.
+fn reading(kind: &str, id: &str, formats: &[&str]) -> HookDecl {
+    HookDecl {
+        formats: formats.iter().map(|f| (*f).to_owned()).collect(),
+        ..HookDecl::new(kind, id)
+    }
+}
+
+fn with_hooks(hooks: Vec<HookDecl>) -> DeclSummary {
+    DeclSummary::of(&PluginDeclaration {
+        network: false,
+        hooks,
+        features: FeatureSet::default(),
+    })
+}
+
+#[test]
+fn a_declaration_diff_names_each_format_a_hook_gains_or_loses() {
+    let old = with_hooks(vec![
+        reading("binary-extractor", "a", &["docx", "odt"]),
+        reading("binary-extractor", "gone", &["png"]),
+    ]);
+    let new = with_hooks(vec![
+        reading("binary-extractor", "a", &["pptx", "docx"]),
+        reading("binary-extractor", "b", &["xlsx"]),
+    ]);
+    assert_eq!(
+        old.diff(&new),
+        [
+            "hook added: binary-extractor/b",
+            "hook removed: binary-extractor/gone",
+            "hook binary-extractor/a format added: pptx",
+            "hook binary-extractor/a format removed: odt",
+            "hook binary-extractor/b format added: xlsx",
+            "hook binary-extractor/gone format removed: png",
+        ]
+    );
+    assert_eq!(new.diff(&new), Vec::<String>::new());
+}
+
+/// The host accepts a hook offered within any entry of the same `kind/id`, so a summary keeps
+/// one hook whose formats are the sorted union of all its entries.
+#[test]
+fn a_hook_listed_twice_keeps_the_union_of_the_formats_of_its_entries() {
+    let summary = with_hooks(vec![
+        reading("binary-extractor", "office", &["xlsx", "docx"]),
+        reading("binary-extractor", "office", &["odt", "docx"]),
+    ]);
+    assert_eq!(summary.hooks, ["binary-extractor/office"]);
+    assert_eq!(
+        summary.hook_formats,
+        Some(std::collections::BTreeMap::from([(
+            "binary-extractor/office".to_owned(),
+            vec!["docx".to_owned(), "odt".to_owned(), "xlsx".to_owned()],
+        )]))
+    );
+}
+
+#[test]
+fn a_record_without_formats_gives_one_line_only_when_the_new_declaration_lists_formats() {
+    let unrecorded = |hooks| DeclSummary {
+        hook_formats: None,
+        ..with_hooks(hooks)
+    };
+    let old = unrecorded(vec![reading("binary-extractor", "a", &["docx"])]);
+    let new = with_hooks(vec![
+        reading("binary-extractor", "a", &["docx"]),
+        reading("binary-extractor", "b", &["pptx", "xlsx"]),
+    ]);
+    assert_eq!(
+        old.diff(&new),
+        [
+            "hook added: binary-extractor/b",
+            "formats not recorded: the trusted record predates hook formats, so format changes cannot be shown",
+        ]
+    );
+    let plain = unrecorded(vec![HookDecl::new("tagger", "main")]);
+    assert_eq!(
+        plain.diff(&with_hooks(vec![HookDecl::new("tagger", "main")])),
+        Vec::<String>::new()
+    );
+}
+
 #[test]
 fn tm28_a_trust_file_in_the_project_grants_nothing() {
     let s = Scratch::new("tm28");

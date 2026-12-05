@@ -2,15 +2,17 @@
 //!
 //! `slopvac-packs` owns the full validation of `slopvac-plugin.toml`, and this crate cannot
 //! depend on it, because `slopvac-packs` depends on this crate. Sync compares `kind`, `slopvac_api` and the ids in
-//! `requires` against the lock. `plugins update` checks `id` and `version`, and records
-//! `slopvac_api` and `requires` in the lock. Extraction derives the executable set of an archive
-//! from `runtime` and `command` in the `[plugin]` table. Unknown keys are ignored here. A field
-//! of another type than the manifest schema gives reads as absent, except `kind`, which must be a
-//! string. The TOML error is never kept, because it can quote the manifest.
+//! `requires` against the lock. `plugins update` checks `id` and `version`, records
+//! `slopvac_api` and `requires` in the lock, and reads the declaration of a code plugin to show
+//! how it differs from the version the user trusted. Extraction derives the executable set of
+//! an archive from `runtime` and `command` in the `[plugin]` table. Unknown keys are ignored
+//! here. A field of another type than the manifest schema gives reads as absent, except `kind`,
+//! which must be a string. The TOML error is never kept, because it can quote the manifest.
 
 use std::collections::BTreeSet;
 
 use crate::lock::{MAX_API_VERSION, MAX_REQUIRES, PackId, PackKind, Version};
+use crate::protocol::PluginDeclaration;
 use crate::sync::{FieldFault, NoKind, SyncError};
 
 /// The fields of a plugin manifest that this crate reads, from the bytes that a hashing pass
@@ -61,31 +63,30 @@ impl ManifestHead {
         Ok(Self { kind, table })
     }
 
-    /// Check the manifest of an artifact of plugin `id` whose statement was verified for
+    /// Check this manifest of an artifact of plugin `id` whose statement was verified for
     /// `version` and for the artifact type of `kind`. It must declare that id, version and kind,
     /// and a `slopvac_api` and `requires` that a lock entry can hold, so the lock entry that
     /// `plugins update` makes from it is one that sync installs. `plugins update` and
-    /// `plugins publish` both check a manifest this way. Returns `slopvac_api` and the ids in
-    /// `requires`, as [`Self::lock_fields`] gives them.
+    /// `plugins publish` both check a manifest this way, after [`Self::parse`]. Returns
+    /// `slopvac_api` and the ids in `requires`, as [`Self::lock_fields`] gives them.
     ///
     /// # Errors
-    /// As [`Self::parse`] and [`Self::lock_fields`], and [`SyncError::ManifestMismatch`]
-    /// naming `id`, `version` or `kind` when the manifest declares another value.
+    /// As [`Self::lock_fields`], and [`SyncError::ManifestMismatch`] naming `id`, `version` or
+    /// `kind` when the manifest declares another value.
     pub(crate) fn check_verified(
+        &self,
         id: &PackId,
         version: &Version,
         kind: PackKind,
-        manifest: Option<&[u8]>,
     ) -> Result<(u64, Vec<PackId>), SyncError> {
-        let head = Self::parse(id, manifest)?;
         let differs = |field| SyncError::ManifestMismatch {
             id: id.clone(),
             field,
         };
-        if head.id() != Some(id.as_str()) {
+        if self.id() != Some(id.as_str()) {
             return Err(differs("id"));
         }
-        if head
+        if self
             .version()
             .and_then(|v| v.parse::<Version>().ok())
             .as_ref()
@@ -93,10 +94,10 @@ impl ManifestHead {
         {
             return Err(differs("version"));
         }
-        if head.kind() != kind.as_str() {
+        if self.kind() != kind.as_str() {
             return Err(differs("kind"));
         }
-        head.lock_fields(id)
+        self.lock_fields(id)
     }
 
     /// The `kind` the manifest declares.
@@ -134,6 +135,34 @@ impl ManifestHead {
 
     fn plugin(&self) -> Option<&toml::Table> {
         self.table.get("plugin")?.as_table()
+    }
+
+    /// The pre-spawn declaration of a code plugin: `network`, `hooks` and `features` in the
+    /// `[plugin]` table. A manifest of another kind has none, and so has one whose declaration
+    /// does not have the shape of the plugin protocol's `PluginDeclaration`.
+    #[must_use]
+    pub(crate) fn declaration(&self) -> Option<PluginDeclaration> {
+        if self.kind != "code" {
+            return None;
+        }
+        if let Ok(declaration) =
+            toml::Value::Table(self.plugin()?.clone()).try_into::<PluginDeclaration>()
+        {
+            Some(declaration)
+        } else {
+            // `plugins update` locks such a version and prints no declaration lines for it,
+            // rather than refusing it. The full manifest check (`parse_plugin` in
+            // `slopvac-packs`), which every load and `plugins trust` run, requires the same
+            // three keys with stricter checks, so it refuses this manifest: the version can
+            // never be trusted or started, and no capability that the user did not see runs.
+            // The event keeps no part of the decode error, because its text can quote the
+            // manifest.
+            tracing::debug!(
+                "plugin manifest: the [plugin] declaration does not decode; \
+                 the full manifest check refuses it"
+            );
+            None
+        }
     }
 
     /// The `id` the manifest declares, when it is a string.
@@ -385,5 +414,46 @@ mod tests {
     ) {
         let head = head(text);
         assert_eq!((head.id(), head.version()), (id, version));
+    }
+
+    const DECLARED: &str = "kind = \"code\"\n[plugin]\ncommand = \"bin/run\"\nnetwork = true\n\
+        hooks = [{ kind = \"tagger\", id = \"main\" }]\n\
+        features = { required = [\"files\"], optional = [] }\n";
+
+    #[test]
+    fn the_declaration_of_a_code_plugin_is_its_network_hooks_and_features() {
+        let declaration = head(DECLARED).declaration().expect("a declaration");
+        assert_eq!(
+            declaration,
+            PluginDeclaration {
+                network: true,
+                hooks: vec![crate::protocol::HookDecl::new("tagger", "main")],
+                features: crate::protocol::FeatureSet {
+                    required: vec!["files".to_owned()],
+                    optional: Vec::new(),
+                },
+            }
+        );
+    }
+
+    #[rstest]
+    #[case::data(
+        "kind = \"data\"\n[plugin]\nnetwork = true\nhooks = []\n\
+        features = { required = [], optional = [] }\n"
+    )]
+    #[case::no_plugin_table("kind = \"code\"\n")]
+    #[case::network_not_a_bool(
+        "kind = \"code\"\n[plugin]\nnetwork = \"yes\"\nhooks = []\n\
+        features = { required = [], optional = [] }\n"
+    )]
+    #[case::no_features("kind = \"code\"\n[plugin]\nnetwork = false\nhooks = []\n")]
+    // Every load refuses this one too: a binary-extractor hook must list its formats.
+    #[case::binary_extractor_without_formats(
+        "kind = \"code\"\n[plugin]\nnetwork = false\n\
+        hooks = [{ kind = \"binary-extractor\", id = \"office\" }]\n\
+        features = { required = [], optional = [] }\n"
+    )]
+    fn a_manifest_without_a_code_declaration_has_none(#[case] text: &str) {
+        assert_eq!(head(text).declaration(), None);
     }
 }
