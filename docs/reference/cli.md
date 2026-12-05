@@ -471,7 +471,7 @@ List newer versions from the pinned sources.
 
 #### `slopvac plugins update`
 
-Move the lock to the newest versions that the config allows. Before it writes the lock, print how the declaration of each code plugin that moves differs from its latest trusted record. Exit 2 with `plugins-store-failed` when the trust store cannot be read.
+Move the lock to the newest versions that the config allows. Before it writes the lock, print how the declaration of each code plugin that moves differs from its latest trusted record. Exit 2 with `plugins-store-failed` when the trust store cannot be read while comparing declarations.
 
 | Argument | Description |
 | --- | --- |

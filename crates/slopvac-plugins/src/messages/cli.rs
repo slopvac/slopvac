@@ -54,7 +54,7 @@ pub(crate) enum CliText {
     /// Help for `plugins update`.
     #[code("plugins-help-update")]
     #[text(
-        "Move the lock to the newest versions that the config allows. Before it writes the lock, print how the declaration of each code plugin that moves differs from its latest trusted record. Exit 2 with `plugins-store-failed` when the trust store cannot be read."
+        "Move the lock to the newest versions that the config allows. Before it writes the lock, print how the declaration of each code plugin that moves differs from its latest trusted record. Exit 2 with `plugins-store-failed` when the trust store cannot be read while comparing declarations."
     )]
     HelpUpdate,
     /// Help for `plugins trust`.

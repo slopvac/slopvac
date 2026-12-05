@@ -2805,6 +2805,12 @@ mod conformance {
             ),
             "{lint_stderr}"
         );
+        assert_eq!(doctor.status.code(), Some(2), "{doctor_text}");
+        assert!(
+            doctor_text
+                .contains("rulepack 1.0.0 (data) recorded, refused: lock-provenance-downgrade"),
+            "{doctor_text}"
+        );
         for text in [&lint_stderr, &doctor_text] {
             assert!(
                 !text.contains("pass `--allow-provenance-downgrade`"),
@@ -2817,6 +2823,10 @@ mod conformance {
                 assert!(sync_help.contains(flag), "`plugins sync` takes no {flag}");
             }
         }
+        assert!(
+            !doctor_text.contains("--"),
+            "doctor names a flag: {doctor_text}"
+        );
     }
 
     /// TM-97: a provenance record that does not parse stops `lint` with `plugins-store-failed`
