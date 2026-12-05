@@ -472,9 +472,16 @@ impl Layout {
                 }
             })?;
         let payload = self.blobs.get(&layer.digest).map_or(&[][..], Vec::as_slice);
-        author::check_layer(payload).map_err(|source| SyncError::Extract {
-            id: id.clone(),
-            source,
+        author::check_layer(payload).map_err(|e| match e {
+            author::AuthorError::Layer(source) => SyncError::Extract {
+                id: id.clone(),
+                source,
+            },
+            // `check_layer` gives only `Layer`. Any other refusal still stops the publish.
+            other => SyncError::Layout {
+                id: id.clone(),
+                why: other.to_string(),
+            },
         })?;
         let list = revocations.cached()?.list;
         let key_id = verified.key().key_id();

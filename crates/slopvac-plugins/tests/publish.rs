@@ -253,14 +253,14 @@ fn build_with(
 ) -> PathBuf {
     let key_id = key.public().key_id();
     let mut unsigned = author::unsigned(
-        &Subject {
-            id: "style",
-            version: "1.2.0",
-            namespace: "acme",
-            artifact_type: ARTIFACT_TYPE_DATA,
-            key_id: &key_id,
-            not_before: NOT_BEFORE,
-        },
+        &Subject::new(
+            "style",
+            "1.2.0",
+            "acme",
+            ARTIFACT_TYPE_DATA,
+            &key_id,
+            NOT_BEFORE,
+        ),
         layer,
     );
     edit(&mut unsigned);
@@ -273,11 +273,11 @@ fn build_with(
         &unsigned.manifest,
     )
     .canonical_bytes();
-    let layout = dir.join(author::LAYOUT_DIR);
+    let plugin = cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority()).unwrap();
     unsigned
-        .write_layout(&layout, "1.2.0", destination)
+        .write_layout(&plugin, "1.2.0", destination)
         .unwrap();
-    layout
+    dir.join(author::LAYOUT_DIR)
 }
 
 /// The destination that the caller of [`Layout::verify`] publishes to, for the `oci://`
