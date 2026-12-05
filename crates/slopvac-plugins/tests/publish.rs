@@ -274,9 +274,13 @@ fn build_with(
     )
     .canonical_bytes();
     let plugin = cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority()).unwrap();
-    unsigned
+    let written = unsigned
         .write_layout(&plugin, "1.2.0", destination)
         .unwrap();
+    assert_eq!(
+        written.leftover, None,
+        "a first build leaves no earlier layout"
+    );
     dir.join(author::LAYOUT_DIR)
 }
 
