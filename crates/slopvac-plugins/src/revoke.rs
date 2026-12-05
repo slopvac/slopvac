@@ -562,6 +562,24 @@ impl Revocations {
         Self::with_root_text(RELEASE_KEY_FILE, dir, source, now)
     }
 
+    /// Test seam: a source whose one root is `root`, taken as the compiled release root, so
+    /// [`Revocations::verified_cached`] confirms a list that a test root signed.
+    ///
+    /// # Errors
+    /// [`RevocationError::Clock`] for a malformed `now`.
+    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
+    pub fn with_root_for_tests(
+        dir: impl Into<PathBuf>,
+        root: PublicKey,
+        source: Reference,
+        now: &str,
+    ) -> Result<Self, RevocationError> {
+        let mut revocations = Self::new(dir, vec![root], source, now)?;
+        revocations.compiled_root = true;
+        Ok(revocations)
+    }
+
     fn with_root_text(
         key_file: &str,
         dir: impl Into<PathBuf>,

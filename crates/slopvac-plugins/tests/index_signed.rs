@@ -25,6 +25,7 @@ use slopvac_plugins::sign::{
     PublicKey, SignError, Statement, plugins_key, release_key, verify,
 };
 use slopvac_plugins::sync::{ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, Network};
+use slopvac_plugins::{IndexSearch, search_indexes};
 
 const REG: &str = "ghcr.io";
 const NOT_BEFORE: &str = "2026-11-01T00:00:00Z";
@@ -1085,4 +1086,123 @@ fn a_malformed_clock_verifies_no_default_index(#[case] online: bool) {
         (None, Some(IndexNotice::SignatureInvalid))
     );
     assert_eq!(switch.server.requests().len(), before, "no request");
+}
+
+// ---- what `plugins search` prints for the default index (plugin-index.md, section 9) ----
+
+/// A revocation source in `dir` that the search confirms, at the clock `now`. Its cache holds
+/// the list that a test root signed for `issued` to `expires`, fetched at `issued`.
+fn confirmed_source(dir: &std::path::Path, issued: &str, expires: &str, now: &str) -> Revocations {
+    let root = revocations::Root::new();
+    let statement = revocations::list_json(issued, expires, &[], &[]);
+    let lists = revocations::ListServer::start(Some(revocations::Signed::by(&root, statement)));
+    let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
+    Revocations::with_root_for_tests(dir, root.public(), lists.source(), issued)
+        .unwrap()
+        .refresh(&client)
+        .unwrap();
+    Revocations::with_root_for_tests(dir, root.public(), lists.source(), now).unwrap()
+}
+
+/// Run `plugins search acme` over the default index that `switch` serves, at [`NOW`], with no
+/// tracing subscriber, so only the output can show a warning. Gives the exit and the output.
+fn search_default(
+    switch: &Switch,
+    network: Network<'_>,
+    key: &IndexKey,
+    revocations: &Revocations,
+    cache: IndexCache,
+) -> (u8, String) {
+    let search = IndexSearch::new(
+        network,
+        Some(revocations),
+        Some(key.clone()),
+        vec![switch.spec()],
+        Some(cache),
+        NOW,
+    );
+    let mut out = Vec::new();
+    let code = search_indexes(&search, "acme", None, &mut out).unwrap();
+    (code, String::from_utf8(out).unwrap())
+}
+
+#[test]
+fn offline_a_search_over_a_cache_verified_with_an_expired_list_prints_the_warning_and_exits_0() {
+    let plugins = Key::new();
+    let key = plugins.index_key();
+    let switch = Switch::start(listing(&plugins, "1.0.1"));
+    let dir = private_dir();
+    seed(&switch, &IndexCache::new(dir.path()), &key);
+    let state = private_dir();
+    let stale = confirmed_source(
+        state.path(),
+        "2026-10-30T00:00:00Z",
+        "2026-11-29T00:00:00Z",
+        NOW,
+    );
+    let (code, text) = search_default(
+        &switch,
+        Network::Offline,
+        &key,
+        &stale,
+        IndexCache::new(dir.path()),
+    );
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("acme/acme-style 1.2.0"), "{text}");
+    assert!(text.contains("notice[revocation-list-stale]: "), "{text}");
+    // A list in force gives no warning.
+    let fresh = private_dir();
+    let in_force = confirmed_source(
+        fresh.path(),
+        "2026-11-20T00:00:00Z",
+        "2026-12-19T00:00:00Z",
+        NOW,
+    );
+    let (code, text) = search_default(
+        &switch,
+        Network::Offline,
+        &key,
+        &in_force,
+        IndexCache::new(dir.path()),
+    );
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("acme/acme-style 1.2.0"), "{text}");
+    assert!(!text.contains("notice["), "{text}");
+}
+
+#[rstest]
+#[case::record_too_large(true)]
+#[case::lock_refused(false)]
+fn online_a_default_index_that_the_cache_cannot_record_prints_index_fetch_failed_and_exits_2(
+    #[case] too_large: bool,
+) {
+    let plugins = Key::new();
+    let key = plugins.index_key();
+    let switch = Switch::start(publish(&plugins, &Spec::index("1.0.5")));
+    let dir = private_dir();
+    seed(&switch, &IndexCache::new(dir.path()), &key);
+    let cache = failing_writes(dir.path(), too_large);
+    switch.set(Some(listing(&plugins, "1.0.6")));
+    let state = private_dir();
+    let in_force = confirmed_source(
+        state.path(),
+        "2026-11-20T00:00:00Z",
+        "2026-12-19T00:00:00Z",
+        NOW,
+    );
+    let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
+    let (code, text) = search_default(&switch, Network::Online(&client), &key, &in_force, cache);
+    assert_eq!(code, 2, "{text}");
+    assert!(
+        text.contains("notice[index-fetch-failed]: index `slopvac` "),
+        "{text}"
+    );
+    assert!(
+        !text.contains(&switch.server.registry()),
+        "the source is named: {text}"
+    );
+    assert!(
+        !text.contains("acme/acme-style"),
+        "the fetched document is shown: {text}"
+    );
 }
