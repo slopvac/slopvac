@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Write};
+use std::path::Path;
 
 use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _};
 use cap_std::fs::{Dir, OpenOptions};
@@ -16,7 +17,10 @@ use serde::Serialize;
 use crate::extract::{ExtractError, Limits};
 use crate::messages::author as messages;
 use crate::messages::pyenv::PyenvText;
-use crate::oci::{Descriptor, Digest, Index, MEDIA_EMPTY, MEDIA_INDEX, MEDIA_MANIFEST, Manifest};
+use crate::oci::{
+    Descriptor, Digest, Index, MAX_BLOB_BYTES, MAX_MANIFEST_BYTES, MEDIA_EMPTY, MEDIA_INDEX,
+    MEDIA_MANIFEST, Manifest,
+};
 use crate::pyenv::{LOCK_FILE, PyEnvError, PyLock};
 use crate::sign::{ANNOTATION_ID, ANNOTATION_VERSION, Statement};
 use crate::sync::MEDIA_PACK_LAYER;
@@ -334,77 +338,139 @@ fn open_existing_dir(parent: &Dir, name: &str, shown: &str) -> Result<Option<Dir
     }
 }
 
-/// Check that `layout`, the directory at `shown`, holds only what the build writes: the files
-/// [`LAYOUT_FILES`], and `blobs/sha256/` with regular files named by a sha256 digest in
-/// lowercase hex. Each part may be missing. Nothing is followed through a link.
+/// Check that `layout`, the directory at `shown`, holds only what an earlier build wrote, and
+/// return those entries for removal. They are the files of [`LAYOUT_FILES`], `blobs/sha256/`,
+/// and in it the blobs that the layout's `index.json` names and that the manifests it names refer
+/// to. Each blob is read without following a link, as a regular file with one link, and must
+/// match its digest. Each part may be missing.
 ///
 /// # Errors
-/// [`AuthorError::Occupied`] naming the first entry that the build did not write.
-fn check_layout(layout: &Dir, shown: &str) -> Result<()> {
+/// [`AuthorError::Occupied`] naming the first entry that the check cannot prove the build wrote:
+/// an entry with another name or type, an `index.json` that does not parse as an index, a blob
+/// that the index does not reach, or a blob whose bytes differ from its digest.
+/// [`AuthorError::Io`] when the file system fails.
+fn check_layout(layout: &Dir, shown: &str) -> Result<Written> {
+    let mut owned = Written::default();
     for entry in layout.entries()? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        let path = format!("{shown}/{name}");
         let kind = entry.file_type()?;
-        if LAYOUT_FILES.contains(&name.as_str()) && kind.is_file() {
-            continue;
+        match LAYOUT_FILES.iter().find(|file| **file == name) {
+            Some(file) if kind.is_file() => owned.files.push(file),
+            None if name == BLOBS_DIR && kind.is_dir() => owned.blobs_dir = true,
+            _ => return Err(occupied(&format!("{shown}/{name}"))),
         }
-        if name != BLOBS_DIR || !kind.is_dir() {
-            return Err(occupied(&path));
+    }
+    if !owned.blobs_dir {
+        return Ok(owned);
+    }
+    let blobs_shown = format!("{shown}/{BLOBS_DIR}");
+    let blobs = layout.open_dir_nofollow(BLOBS_DIR)?;
+    for entry in blobs.entries()? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name != SHA256_DIR || !entry.file_type()?.is_dir() {
+            return Err(occupied(&format!("{blobs_shown}/{name}")));
         }
-        let blobs = layout.open_dir_nofollow(BLOBS_DIR)?;
-        for entry in blobs.entries()? {
-            let entry = entry?;
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if name != SHA256_DIR || !entry.file_type()?.is_dir() {
-                return Err(occupied(&format!("{path}/{name}")));
-            }
+        owned.digests_dir = true;
+    }
+    if !owned.digests_dir {
+        return Ok(owned);
+    }
+    let mut digests = Blobs {
+        dir: blobs.open_dir_nofollow(SHA256_DIR)?,
+        shown: format!("{blobs_shown}/{SHA256_DIR}"),
+        present: BTreeSet::new(),
+    };
+    for entry in digests.dir.entries()? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !entry.file_type()?.is_file() {
+            return Err(occupied(&format!("{}/{name}", digests.shown)));
         }
-        let Some(digests) = open_existing_dir(&blobs, SHA256_DIR, &path)? else {
+        digests.present.insert(name);
+    }
+    let manifests = if owned.files.contains(&INDEX_FILE) {
+        let index_shown = format!("{shown}/{INDEX_FILE}");
+        let bytes = read_owned(layout, INDEX_FILE, MAX_MANIFEST_BYTES as u64, &index_shown)?;
+        serde_json::from_slice::<Index>(&bytes)
+            .map_err(|_| occupied(&index_shown))?
+            .manifests
+    } else {
+        Vec::new()
+    };
+    for descriptor in &manifests {
+        let cap = MAX_MANIFEST_BYTES as u64;
+        let Some(bytes) = digests.claim(descriptor, cap, &mut owned)? else {
             continue;
         };
-        for entry in digests.entries()? {
-            let entry = entry?;
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let is_digest =
-                name.len() == 64 && name.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
-            if !is_digest || !entry.file_type()?.is_file() {
-                return Err(occupied(&format!("{path}/{SHA256_DIR}/{name}")));
+        // A manifest that does not parse names no blob, so only its own file is owned.
+        if let Ok(manifest) = serde_json::from_slice::<Manifest>(&bytes) {
+            for blob in std::iter::once(&manifest.config).chain(&manifest.layers) {
+                digests.claim(blob, MAX_BLOB_BYTES, &mut owned)?;
             }
         }
     }
-    Ok(())
+    if let Some(name) = digests.present.iter().find(|n| !owned.blobs.contains(*n)) {
+        return Err(occupied(&format!("{}/{name}", digests.shown)));
+    }
+    Ok(owned)
 }
 
-/// Remove the layout `name` in `target`, through handles and without following a link: the
-/// files that the build writes, then the directories. A directory that holds another entry
-/// stays, and the removal fails.
-fn sweep_layout(target: &Dir, name: &str) -> io::Result<()> {
-    let ignore_missing = |r: io::Result<()>| match r {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        r => r,
-    };
-    let layout = target.open_dir_nofollow(name)?;
-    for file in LAYOUT_FILES {
-        ignore_missing(layout.remove_file(file))?;
-    }
-    if let Ok(blobs) = layout.open_dir_nofollow(BLOBS_DIR) {
-        if let Ok(digests) = blobs.open_dir_nofollow(SHA256_DIR) {
-            for entry in digests.entries()? {
-                let entry = entry?;
-                if entry.file_type()?.is_file() {
-                    digests.remove_file(entry.file_name())?;
-                }
-            }
-            ignore_missing(blobs.remove_dir(SHA256_DIR))?;
+/// The `blobs/sha256/` directory of an earlier layout, as [`check_layout`] reads it.
+struct Blobs {
+    /// The handle on the directory.
+    dir: Dir,
+    /// The directory, relative to the plugin directory.
+    shown: String,
+    /// The names of the regular files that it lists.
+    present: BTreeSet<String>,
+}
+
+impl Blobs {
+    /// The bytes of the blob that `descriptor` names, of at most `cap` bytes, once they match its
+    /// digest and `owned` records the blob. `None` when the directory lists no such blob.
+    ///
+    /// # Errors
+    /// [`AuthorError::Occupied`] for a blob that is not a regular file with one link, that is
+    /// larger than its descriptor or `cap`, or whose bytes have another digest.
+    fn claim(
+        &self,
+        descriptor: &Descriptor,
+        cap: u64,
+        owned: &mut Written,
+    ) -> Result<Option<Vec<u8>>> {
+        let name = descriptor.digest.hex();
+        if !self.present.contains(name) {
+            return Ok(None);
         }
-        ignore_missing(layout.remove_dir(BLOBS_DIR))?;
+        let shown = format!("{}/{name}", self.shown);
+        let bytes = read_owned(&self.dir, name, descriptor.size.min(cap), &shown)?;
+        if Digest::of(&bytes) != descriptor.digest {
+            return Err(occupied(&shown));
+        }
+        owned.blobs.insert(name.to_owned());
+        Ok(Some(bytes))
     }
-    target.remove_dir(name)
 }
 
-/// The entries of a layout that a build wrote, recorded as it creates them. A removal deletes
-/// these and nothing else, so an entry that another process adds stays.
+/// The bytes of the file `name` in `dir`, the entry `shown`, read without following a link.
+///
+/// # Errors
+/// [`AuthorError::Occupied`] for a file that is gone, is not a regular file with one link, or
+/// holds more than `cap` bytes, and [`AuthorError::Io`] when the read fails.
+fn read_owned(dir: &Dir, name: &str, cap: u64, shown: &str) -> Result<Vec<u8>> {
+    slopvac_fs::read_capped_regular_in(dir, Path::new(name), cap).map_err(|e| {
+        match e.input_kind() {
+            Some(slopvac_fs::InputKind::Io) | None => AuthorError::Io(io::Error::other(e)),
+            Some(_) => occupied(shown),
+        }
+    })
+}
+
+/// The entries of a layout that a build wrote: recorded as it creates them, or as
+/// [`check_layout`] proves them in an earlier layout. A removal deletes these and nothing else,
+/// so an entry that another process adds stays.
 #[derive(Debug, Default)]
 struct Written {
     /// The files of [`LAYOUT_FILES`] at the top of the layout.
@@ -442,6 +508,19 @@ fn remove_written(target: &Dir, name: &str, written: &Written) -> io::Result<()>
         ignore_missing(layout.remove_dir(BLOBS_DIR))?;
     }
     target.remove_dir(name)
+}
+
+/// What [`Unsigned::write_layout`] leaves beside the new layout.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+#[must_use]
+pub struct LayoutWritten {
+    /// The directory, relative to the plugin directory, that still holds the earlier layout,
+    /// such as `target/.plugin-old-<suffix>`, when the build could not remove it after the new
+    /// layout took its place. It keeps every entry that the build did not prove it wrote, such
+    /// as a file that another process added after the second check. `None` when there was no
+    /// earlier layout or the build removed it.
+    pub leftover: Option<String>,
 }
 
 /// A name for a directory beside the layout that no other build picks.
@@ -529,14 +608,21 @@ impl Unsigned {
     /// link, so a `target` that is replaced while the build runs cannot move a write elsewhere.
     /// The files are written into a new directory beside the layout, which then takes its
     /// place, so a failed build leaves the earlier layout whole. An earlier layout is replaced
-    /// only when it holds nothing but what a build writes, checked before anything is written
-    /// and again once it is moved aside. Its files are then removed one by one.
+    /// only when [`check_layout`] proves that a build wrote everything it holds, checked before
+    /// anything is written and again once it is moved aside. The files that the second check
+    /// proves are then removed, and nothing else. When the moved-aside directory then still holds
+    /// an entry, or a removal fails, it stays, and [`LayoutWritten::leftover`] names it.
     ///
     /// # Errors
     /// [`AuthorError::Untaggable`] for a `version` that cannot be a tag,
     /// [`AuthorError::Occupied`] when `target` or the layout path is not a directory or holds
     /// an entry that a build does not write, and [`AuthorError::Io`] from the file system.
-    pub fn write_layout(&self, plugin: &Dir, version: &str, destination: &str) -> Result<()> {
+    pub fn write_layout(
+        &self,
+        plugin: &Dir,
+        version: &str,
+        destination: &str,
+    ) -> Result<LayoutWritten> {
         if !is_tag(version) {
             return Err(AuthorError::Untaggable {
                 version: version.to_owned(),
@@ -582,9 +668,10 @@ impl Unsigned {
         filled.map_err(|e| discard(&written, e))?;
         let discard = |e: AuthorError| discard(&written, e);
         if !had_layout {
-            return target
+            target
                 .rename(&staged, &target, LAYOUT_NAME)
-                .map_err(|e| discard(e.into()));
+                .map_err(|e| discard(e.into()))?;
+            return Ok(LayoutWritten::default());
         }
         // The earlier layout moves aside first, because a rename cannot replace a directory
         // that holds files.
@@ -602,11 +689,17 @@ impl Unsigned {
         let old = target
             .open_dir_nofollow(&aside)
             .map_err(|e| restore(e.into()))?;
-        check_layout(&old, LAYOUT_DIR).map_err(restore)?;
+        let owned = check_layout(&old, LAYOUT_DIR).map_err(restore)?;
+        #[cfg(test)]
+        tests::seam(tests::Seam::Rechecked);
         target
             .rename(&staged, &target, LAYOUT_NAME)
             .map_err(|e| restore(e.into()))?;
-        Ok(sweep_layout(&target, &aside)?)
+        // The new layout is in place, so a removal that fails leaves the earlier one aside.
+        let removed = remove_written(&target, &aside, &owned);
+        Ok(LayoutWritten {
+            leftover: removed.err().map(|_| format!("{TARGET_DIR}/{aside}")),
+        })
     }
 }
 
@@ -622,6 +715,8 @@ mod tests {
         TargetOpened,
         /// The staging directory exists and is empty.
         Staged,
+        /// The earlier layout is aside and checked again, and the new one is not in its place.
+        Rechecked,
     }
 
     /// A hook that a test sets for one seam.
@@ -668,6 +763,77 @@ mod tests {
 
     fn built() -> Unsigned {
         unsigned(&subject(), pack_layer(&files(&[("a.json", "{}")])).unwrap())
+    }
+
+    /// A blob name that no layout of [`built`] holds: the digest of other bytes.
+    fn foreign_digest() -> String {
+        Digest::of(b"not a blob of the build").hex().to_owned()
+    }
+
+    /// A file named like a blob that another process adds to the earlier layout between the
+    /// first check and the move aside stops the build at the second check. The earlier layout
+    /// is back in place, and the file keeps its bytes.
+    #[test]
+    fn a_digest_named_file_added_before_the_second_check_stops_the_build_and_stays() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugin = handle(tmp.path());
+        let layout = tmp.path().join(LAYOUT_DIR);
+        let _ = built()
+            .write_layout(&plugin, "0.1.0", "oci://r.example/acme/x")
+            .unwrap();
+        let planted = layout
+            .join(BLOBS_DIR)
+            .join(SHA256_DIR)
+            .join(foreign_digest());
+        let file = planted.clone();
+        at(Seam::Staged, move || fs::write(&file, "planted").unwrap());
+        let err = built()
+            .write_layout(&plugin, "0.2.0", "oci://r.example/acme/x")
+            .unwrap_err();
+        let AuthorError::Occupied { entry } = &err else {
+            panic!("{err:?}");
+        };
+        assert_eq!(
+            *entry,
+            format!("{LAYOUT_DIR}/{BLOBS_DIR}/{SHA256_DIR}/{}", foreign_digest())
+        );
+        assert_eq!(fs::read_to_string(&planted).unwrap(), "planted");
+        let index = fs::read_to_string(layout.join(INDEX_FILE)).unwrap();
+        assert!(index.contains("\"0.1.0\""), "{index}");
+    }
+
+    /// A file that another process adds to the moved-aside layout after the second check is
+    /// left in place with its bytes. The new layout takes its place, and the result names the
+    /// directory that still holds the earlier one.
+    #[test]
+    fn a_file_added_after_the_second_check_stays_and_its_directory_is_named() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugin = handle(tmp.path());
+        let target = tmp.path().join(TARGET_DIR);
+        let _ = built()
+            .write_layout(&plugin, "0.1.0", "oci://r.example/acme/x")
+            .unwrap();
+        let planted = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let (t, seen) = (target.clone(), std::rc::Rc::clone(&planted));
+        at(Seam::Rechecked, move || {
+            let file = only_entry(&t, ASIDE_PREFIX).join("notes.txt");
+            fs::write(&file, "planted").unwrap();
+            *seen.borrow_mut() = Some(file);
+        });
+        let wrote = built()
+            .write_layout(&plugin, "0.2.0", "oci://r.example/acme/x")
+            .unwrap();
+        let file = planted.borrow().clone().unwrap();
+        let aside = file
+            .parent()
+            .unwrap()
+            .file_name()
+            .unwrap()
+            .to_string_lossy();
+        assert_eq!(wrote.leftover, Some(format!("{TARGET_DIR}/{aside}")));
+        assert_eq!(fs::read_to_string(&file).unwrap(), "planted");
+        let index = fs::read_to_string(target.join(LAYOUT_NAME).join(INDEX_FILE)).unwrap();
+        assert!(index.contains("\"0.2.0\""), "{index}");
     }
 
     /// A file that another process puts in the staging directory before the build writes the

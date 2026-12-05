@@ -400,6 +400,9 @@ fn the_layer_holds_the_plugin_files_without_dot_files_or_build_output() {
 #[case::extra_file("notes.txt")]
 #[case::extra_blob_dir("blobs/sha512/x")]
 #[case::odd_blob_name("blobs/sha256/not-a-digest")]
+#[case::unreferenced_blob(
+    "blobs/sha256/0000000000000000000000000000000000000000000000000000000000000000"
+)]
 fn build_refuses_to_replace_output_that_is_not_its_own_layout(#[case] extra: &str) {
     let sandbox = Sandbox::new();
     let plugin = sandbox.new_plugin("acme");
@@ -414,6 +417,36 @@ fn build_refuses_to_replace_output_that_is_not_its_own_layout(#[case] extra: &st
         .code(2)
         .stderr_starts("error[plugin-output-occupied]: ")
         .stderr_has("acme/target/plugin");
+    assert_eq!(tree(&layout), before);
+}
+
+/// The build replaces an earlier layout only when each blob matches its digest and the index
+/// parses, so it never deletes a file that it cannot show a build wrote.
+#[rstest::rstest]
+#[case::changed_blob(false)]
+#[case::index_that_does_not_parse(true)]
+fn build_refuses_to_replace_a_layout_that_it_cannot_prove_it_wrote(#[case] index: bool) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    sandbox.build("acme").code(0);
+    let layout = plugin.join("target/plugin");
+    let changed = if index {
+        layout.join("index.json")
+    } else {
+        let digest = json(&layout.join("index.json"))["manifests"][0]["digest"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        layout
+            .join("blobs/sha256")
+            .join(digest.strip_prefix("sha256:").unwrap())
+    };
+    fs::write(&changed, "keep me\n").unwrap();
+    let before = tree(&layout);
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts("error[plugin-output-occupied]: ");
     assert_eq!(tree(&layout), before);
 }
 
