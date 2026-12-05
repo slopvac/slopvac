@@ -294,12 +294,12 @@
       {
         "budget": 0.5,
         "category": "ste-sentences",
-        "errors": 1,
-        "findings": 1,
+        "errors": 0,
+        "findings": 0,
         "gating_per_100_words": 0.0,
         "over_budget": false,
         "per_100_words": 0.0,
-        "score": 80.0,
+        "score": 100.0,
         "suggestions": 0,
         "warnings": 0
       },
@@ -328,25 +328,8 @@
         "warnings": 0
       }
     ],
-    "errors": 3,
+    "errors": 2,
     "findings": [
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 13,
-        "end_line": 3,
-        "line": 3,
-        "matched_text": "The endpoint",
-        "message": "Missing article before \"The endpoint\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 24,
-          "start": 12
-        }
-      },
       {
         "ai_signal": "none",
         "category": "ste-verbs",
@@ -385,8 +368,8 @@
     "gate": {
       "passed": false,
       "reasons": [
-        "3 error(s), limit 0",
-        "score 40.0, minimum 85.0"
+        "2 error(s), limit 0",
+        "score 60.0, minimum 85.0"
       ]
     },
     "paragraphs": 3,
@@ -394,15 +377,15 @@
     "per_100_words": 0.0,
     "profile": "strict",
     "prose": {
-      "errors": 3,
-      "findings": 3,
+      "errors": 2,
+      "findings": 2,
       "per_100_words": 0.0,
       "warnings": 0
     },
-    "score": 40.0,
+    "score": 60.0,
     "sentences": 4,
     "suggestions": 0,
-    "total_findings": 3,
+    "total_findings": 2,
     "unchecked": [],
     "warnings": 0,
     "words": 33

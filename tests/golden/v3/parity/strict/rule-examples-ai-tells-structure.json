@@ -294,12 +294,12 @@
       {
         "budget": 0.5,
         "category": "ste-sentences",
-        "errors": 2,
-        "findings": 2,
-        "gating_per_100_words": 0.244,
+        "errors": 1,
+        "findings": 1,
+        "gating_per_100_words": 0.122,
         "over_budget": false,
-        "per_100_words": 0.244,
-        "score": 85.3,
+        "per_100_words": 0.122,
+        "score": 92.7,
         "suggestions": 0,
         "warnings": 0
       },
@@ -328,7 +328,7 @@
         "warnings": 0
       }
     ],
-    "errors": 43,
+    "errors": 42,
     "findings": [
       {
         "ai_signal": "strong",
@@ -1586,23 +1586,6 @@
         }
       },
       {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 28,
-        "end_column": 40,
-        "end_line": 161,
-        "line": 161,
-        "matched_text": "The database",
-        "message": "Missing article before \"The database\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 4312,
-          "start": 4300
-        }
-      },
-      {
         "ai_signal": "weak",
         "category": "ai-tells-structure",
         "column": 1,
@@ -1742,8 +1725,8 @@
     "gate": {
       "passed": false,
       "reasons": [
-        "43 error(s), limit 0",
-        "7.46 severity-weighted findings per 100 words, budget 1.5",
+        "42 error(s), limit 0",
+        "7.33 severity-weighted findings per 100 words, budget 1.5",
         "score 0.0, minimum 85.0",
         "ai-tells-structure at 4.34 severity-weighted findings per 100 words, budget 0.3",
         "ste-punctuation at 0.67 severity-weighted findings per 100 words, budget 0.5",
@@ -1752,18 +1735,18 @@
     },
     "paragraphs": 90,
     "path": "rule-examples-ai-tells-structure.md",
-    "per_100_words": 10.147,
+    "per_100_words": 10.024,
     "profile": "strict",
     "prose": {
-      "errors": 18,
-      "findings": 34,
-      "per_100_words": 4.156,
+      "errors": 17,
+      "findings": 33,
+      "per_100_words": 4.034,
       "warnings": 15
     },
     "score": 0.0,
     "sentences": 111,
     "suggestions": 4,
-    "total_findings": 83,
+    "total_findings": 82,
     "unchecked": [],
     "warnings": 36,
     "words": 818
