@@ -106,6 +106,19 @@ rust:
   - 'evals/**'
   - '.github/ISSUE_TEMPLATE/**'
 
+# First-party plugins under plugins/<name>/, checked by scripts/ci/plugins_check.py. The
+# helper reuses the release checks and the plugin name rule from the scripts below.
+plugins:
+  - '.github/workflows/**'
+  - 'plugins/**'
+  - 'scripts/ci/plugins_check.py'
+  - 'tests/test_plugins_check.py'
+  - 'scripts/release_signing.py'
+  - 'scripts/release_smoke.py'
+  - 'scripts/sync_release_please_crates.py'
+  - 'scripts/install_minisign.sh'
+  - 'keys/slopvac-release.pub'
+
 diagram-adapter:
   - '.github/workflows/**'
   - 'crates/slopvac-diagrams/**'
