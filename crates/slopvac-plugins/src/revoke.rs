@@ -440,6 +440,13 @@ impl VerifiedRevocations {
         &self.list
     }
 
+    /// Whether the list is past its signed `expires` at `now`, as `YYYY-MM-DDTHH:MM:SSZ`. A
+    /// malformed `now` counts as past it.
+    #[must_use]
+    pub fn is_expired_at(&self, now: &str) -> bool {
+        utc_seconds(now).is_none_or(|now| self.list.expired_at(now))
+    }
+
     /// Test seam: a list verified against the test root `root` in place of the compiled release
     /// root. Production code never calls this.
     ///

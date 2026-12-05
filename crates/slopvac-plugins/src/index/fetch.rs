@@ -12,6 +12,7 @@
 //! through the OCI client and its deadlines.
 
 use crate::messages::pyenv::codes;
+use crate::messages::trust::codes as trust_codes;
 use crate::oci::{Client, Reference, Target};
 use crate::revoke::VerifiedRevocations;
 use crate::sync::Network;
@@ -161,8 +162,10 @@ impl<'a> IndexReader<'a> {
     /// `key` is the compiled plugins key, or `None` when the build has no usable one; then no
     /// default index verifies. `revocations` is what
     /// [`crate::revoke::Revocations::verified_cached`] gives: without it, or while it names the
-    /// plugins key, no default index verifies either. `now` is the clock as
-    /// `YYYY-MM-DDTHH:MM:SSZ`, the time a fetch is recorded with.
+    /// plugins key, no default index verifies either. Online, a list past its signed `expires`
+    /// at `now` verifies no default index; offline, it is used with a warning (threat model,
+    /// section 5.3). `now` is the clock as `YYYY-MM-DDTHH:MM:SSZ`, the time a fetch is recorded
+    /// with.
     #[must_use]
     pub fn new(
         cache: &'a IndexCache,
@@ -186,31 +189,69 @@ impl<'a> IndexReader<'a> {
 
     /// Read one index: fetch it online and fall back to its cache on failure, or read the
     /// cache only offline. A cached default index is verified again on every read, against the
-    /// plugins key and the revocation list; one that fails is not shown.
+    /// plugins key and the revocation list; one that fails is not shown. A fresh default index
+    /// is shown only once the cache holds it and its floor.
     #[must_use]
     pub fn read(&self, spec: &IndexSpec, network: &Network<'_>) -> IndexRead {
+        let online = matches!(network, Network::Online(_));
+        let this = if spec.signed {
+            self.in_force(online)
+        } else {
+            *self
+        };
         let client = match network {
             Network::Offline => {
-                let (cached, refused) =
-                    self.checked(spec, self.cache.read(&spec.name, &spec.source, spec.signed));
-                let notice =
-                    refused.or_else(|| cached.is_none().then_some(IndexNotice::OfflineNoCache));
-                return from_cache(spec, cached, notice);
+                let checked =
+                    this.checked(spec, this.cache.read(&spec.name, &spec.source, spec.signed));
+                let notice = checked.refused.or_else(|| {
+                    checked
+                        .cached
+                        .is_none()
+                        .then_some(IndexNotice::OfflineNoCache)
+                });
+                return from_cache(spec, checked.cached, notice);
             }
             Network::Online(client) => *client,
         };
         let fetched = if spec.signed {
-            let (cached, _) = self.checked(spec, self.cache.read(&spec.name, &spec.source, true));
-            let floor = cached.as_ref().and_then(CachedIndex::floor);
-            self.fetch_default(client, spec, floor)
+            // The floor is the one of the statement that verified, not the stored copy.
+            let floor = this
+                .checked(spec, this.cache.read(&spec.name, &spec.source, true))
+                .floor;
+            this.fetch_default(client, spec, floor.as_ref())
                 .map(|v| Fetched::Default(Box::new(v)))
         } else {
             fetch_extra(client, &spec.source).map(Fetched::Extra)
         };
         match fetched {
-            Ok(fetched) => self.accept(spec, fetched),
-            Err(notice) => self.fallback(spec, notice),
+            Ok(fetched) => this.accept(spec, fetched),
+            Err(notice) => this.fallback(spec, notice),
         }
+    }
+
+    /// This reader with the revocation list that is in force for a read of the default index.
+    /// Online, a list past its `expires` is a replayed old one and verifies nothing. Offline,
+    /// it is used, and the read logs a warning with the code `revocation-list-stale`.
+    fn in_force(&self, online: bool) -> Self {
+        let Some(list) = self.revocations.filter(|l| l.is_expired_at(self.now)) else {
+            return *self;
+        };
+        if online {
+            tracing::debug!(
+                code = trust_codes::LIST_STALE,
+                "revocation list expired; no default plugin index verifies"
+            );
+            return Self {
+                revocations: None,
+                ..*self
+            };
+        }
+        tracing::warn!(
+            code = trust_codes::LIST_STALE,
+            expires = list.list().expires().unwrap_or_default(),
+            "default plugin index verified offline with an expired revocation list"
+        );
+        *self
     }
 
     /// The cache as it is now, under its lock, verified again, with `notice`. The cache read
@@ -223,27 +264,31 @@ impl<'a> IndexReader<'a> {
             .inspect_err(|e| tracing::debug!(code = e.code(), "plugin index cache not read"))
             .ok()
             .flatten();
-        let (cached, _) = self.checked(spec, latest);
-        from_cache(spec, cached, Some(notice))
+        let checked = self.checked(spec, latest);
+        from_cache(spec, checked.cached, Some(notice))
     }
 
     /// `cached` when it is an extra index, or a default index whose evidence verifies again
-    /// with the plugins key and the revocation list. Otherwise no cache, and the notice why.
-    fn checked(
-        &self,
-        spec: &IndexSpec,
-        cached: Option<CachedIndex>,
-    ) -> (Option<CachedIndex>, Option<IndexNotice>) {
+    /// with the plugins key and the revocation list, with the floor of its verified statement.
+    /// Otherwise no cache, and the notice why.
+    fn checked(&self, spec: &IndexSpec, cached: Option<CachedIndex>) -> Checked {
         let Some(cached) = cached else {
-            return (None, None);
+            return Checked::default();
         };
         if !spec.signed {
-            return (Some(cached), None);
+            return Checked {
+                cached: Some(cached),
+                ..Checked::default()
+            };
         }
+        let refused = |notice| Checked {
+            refused: Some(notice),
+            ..Checked::default()
+        };
         let (Some(key), Some(reference), Some(evidence)) =
             (self.key, oci_reference(&spec.source), cached.evidence())
         else {
-            return (None, Some(IndexNotice::SignatureInvalid));
+            return refused(IndexNotice::SignatureInvalid);
         };
         match verify_index(
             &evidence.artifact(),
@@ -252,12 +297,18 @@ impl<'a> IndexReader<'a> {
             None,
             self.revocations,
         ) {
-            Ok(_) => (Some(cached), None),
-            Err(e) => (None, Some(classify(&e))),
+            Ok(verified) => Checked {
+                floor: Some(verified.floor().clone()),
+                cached: Some(cached),
+                refused: None,
+            },
+            Err(e) => refused(classify(&e)),
         }
     }
 
-    /// Cache a document that passed every check and return it as fresh.
+    /// Cache a document that passed every check and return it as fresh. A default index whose
+    /// cache write fails is not shown: a later, older index would pass against the floor that
+    /// stayed. The read falls back to the cache with `index-fetch-failed`.
     fn accept(&self, spec: &IndexSpec, fetched: Fetched) -> IndexRead {
         let (written, index) = match fetched {
             Fetched::Default(v) => (
@@ -274,6 +325,10 @@ impl<'a> IndexReader<'a> {
             Ok(()) => {}
             // Another search accepted a newer default index meanwhile: this one is a rollback.
             Err(IndexCacheError::BelowFloor) => return self.fallback(spec, IndexNotice::Rollback),
+            Err(e) if spec.signed => {
+                tracing::warn!(code = e.code(), "default plugin index cache not written");
+                return self.fallback(spec, IndexNotice::FetchFailed);
+            }
             // The results are complete; only the next fallback is older.
             Err(e) => tracing::warn!(error = %e, "plugin index cache not written"),
         }
@@ -302,6 +357,15 @@ impl<'a> IndexReader<'a> {
 enum Fetched {
     Default(Box<VerifiedIndex>),
     Extra(Index),
+}
+
+/// What [`IndexReader::checked`] gives: the cache to show, the floor of its verified
+/// statement for a default index, and the notice when a cached default index was refused.
+#[derive(Default)]
+struct Checked {
+    cached: Option<CachedIndex>,
+    floor: Option<IndexFloor>,
+    refused: Option<IndexNotice>,
 }
 
 fn from_cache(

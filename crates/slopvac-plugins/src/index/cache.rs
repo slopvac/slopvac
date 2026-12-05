@@ -3,9 +3,10 @@
 //! Each index has one file, `<name>.json`, in the directory that [`IndexCache::new`] names,
 //! inside the per-user cache directory. The file holds the document that the last fetch
 //! accepted, the index source, the time of that fetch and, for the default index, its signed
-//! evidence: the manifest, statement and `.minisig` as fetched, and the floor they give. The
-//! cache does not verify; the reader verifies the evidence again on every read. A file whose
-//! source is not the configured one is discarded. A file
+//! evidence: the manifest, statement and `.minisig` as fetched, and the floor the statement
+//! sets. A read takes the floor from the stored statement, never from the unsigned copy beside
+//! it. The cache does not verify; the reader verifies the evidence again on every read. A file
+//! whose source is not the configured one is discarded. A file
 //! that does not read back as an accepted document counts as no cache.
 //!
 //! A write replaces the file atomically under an exclusive lock. For the default index the
@@ -39,7 +40,7 @@ use crate::messages::pyenv::{self as messages, PyenvPhrase, PyenvText};
 use crate::oci::Manifest;
 
 use super::model::{Index, IndexError, MAX_INDEX_BYTES};
-use super::signed::{IndexEvidence, IndexFloor};
+use super::signed::{IndexEvidence, IndexFloor, statement_floor};
 
 /// The schema version of a cache file.
 const CACHE_SCHEMA: u32 = 2;
@@ -138,7 +139,8 @@ impl CachedIndex {
         &self.fetched_at
     }
 
-    /// The floor of the default index. Extra indexes have none.
+    /// The floor of the default index: the one its stored statement sets. Extra indexes have
+    /// none.
     #[must_use]
     pub fn floor(&self) -> Option<&IndexFloor> {
         self.evidence.as_ref().map(IndexEvidence::floor)
@@ -568,13 +570,20 @@ fn remove_stale(dir: &Dir, rel: &Path) {
 }
 
 /// `doc` as a cached index, when its document, fetch time and evidence are well formed.
-/// `signed` says whether it must carry the evidence of the default index.
+/// `signed` says whether it must carry the evidence of the default index. Its floor is the one
+/// that its statement sets: the copy beside the statement is not signed, so it is not used.
 fn accepted(doc: CacheDoc, signed: bool) -> Option<CachedIndex> {
-    let floor = doc.floor.map(|f| IndexFloor::new(f.version, f.not_before));
-    let evidence = match (floor, doc.manifest, doc.statement, doc.minisig) {
-        (Some(floor), Some(manifest), Some(statement), Some(minisig))
-            if signed && floor.is_well_formed() =>
-        {
+    let evidence = match (doc.floor, doc.manifest, doc.statement, doc.minisig) {
+        (Some(stored), Some(manifest), Some(statement), Some(minisig)) if signed => {
+            let Some(floor) = statement_floor(&statement) else {
+                tracing::debug!("plugin index cache: file holds no accepted index");
+                return None;
+            };
+            if (stored.version.as_str(), stored.not_before.as_str())
+                != (floor.version(), floor.not_before())
+            {
+                tracing::debug!("plugin index cache: stored floor differs from its statement");
+            }
             Some(IndexEvidence {
                 floor,
                 manifest,
