@@ -79,14 +79,13 @@ use crate::lock::{
 };
 use crate::manifest_head::ManifestHead;
 use crate::messages::sync::{self as messages, SyncPhrase};
-use crate::messages::trust::SignPhrase;
 use crate::oci::{Client, Descriptor, MEDIA_MANIFEST, Reference, Target, valid_tag};
 use crate::provenance::{HeldRecord, ProvenanceError, ProvenanceStore};
 use crate::revoke::{RevocationError, RevocationList, RevocationNotice, Revocations};
-use crate::sign::{Expectation, KeyPolicy, SignError, fetch_and_verify};
+use crate::sign::{Expectation, KeyPolicy, fetch_and_verify};
 use crate::sync::{
-    ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, Network, Store, SyncError, kind_of_artifact_type,
-    payload_layer, update_layer,
+    ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, Network, Store, SyncError, payload_layer, update_layer,
+    verified_kind,
 };
 use crate::trust::DeclSummary;
 
@@ -1083,14 +1082,6 @@ fn versions_of(tags: &[String]) -> Vec<Version> {
         .collect()
 }
 
-/// The plugin kind that the verified `artifact_type` names.
-fn verified_kind(id: &PackId, artifact_type: &str) -> Result<PackKind, SyncError> {
-    kind_of_artifact_type(artifact_type).ok_or_else(|| SyncError::Sign {
-        id: id.clone(),
-        source: SignError::Mismatch(SignPhrase::ArtifactType.as_static().into()),
-    })
-}
-
 impl Updater<'_> {
     /// Fetches, verifies and checks `version` of plugin `id`. Returns the new entry and the
     /// declaration of a code plugin's manifest. `prior` is the lock entry that the new one
@@ -1245,25 +1236,7 @@ impl Updater<'_> {
         drop(file);
         drop(staged);
         let head = ManifestHead::parse(id, bytes.as_deref())?;
-        let differs = |field| SyncError::ManifestMismatch {
-            id: id.clone(),
-            field,
-        };
-        if head.id() != Some(id.as_str()) {
-            return Err(differs("id"));
-        }
-        if head
-            .version()
-            .and_then(|v| v.parse::<Version>().ok())
-            .as_ref()
-            != Some(version)
-        {
-            return Err(differs("version"));
-        }
-        if head.kind() != kind.as_str() {
-            return Err(differs("kind"));
-        }
-        let (slopvac_api, requires) = head.lock_fields(id)?;
+        let (slopvac_api, requires) = head.check_verified(id, version, kind)?;
         if slopvac_api > self.host_api {
             return Err(SyncError::ApiUnsupported {
                 id: id.clone(),

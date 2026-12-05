@@ -45,6 +45,7 @@ pub mod oci;
 pub mod process;
 pub mod protocol;
 pub mod provenance;
+pub mod publish;
 pub mod pyenv;
 pub mod revoke;
 mod run_copy;

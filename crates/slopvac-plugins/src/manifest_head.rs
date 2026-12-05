@@ -11,7 +11,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::lock::{MAX_API_VERSION, MAX_REQUIRES, PackId};
+use crate::lock::{MAX_API_VERSION, MAX_REQUIRES, PackId, PackKind, Version};
 use crate::protocol::PluginDeclaration;
 use crate::sync::{FieldFault, NoKind, SyncError};
 
@@ -61,6 +61,43 @@ impl ManifestHead {
             Some(_) => return Err(Fault::NoKind(NoKind::NotToml)),
         };
         Ok(Self { kind, table })
+    }
+
+    /// Check this manifest of an artifact of plugin `id`, whose statement names `version` and the
+    /// artifact type of `kind` and passed verification. It must declare that id, version and kind,
+    /// and a `slopvac_api` and `requires` that a lock entry can hold, so the lock entry that
+    /// `plugins update` makes from it is one that sync installs. `plugins update` and
+    /// `plugins publish` both check a manifest this way, after [`Self::parse`]. Returns
+    /// `slopvac_api` and the ids in `requires`, as [`Self::lock_fields`] gives them.
+    ///
+    /// # Errors
+    /// As [`Self::lock_fields`], and [`SyncError::ManifestMismatch`] naming `id`, `version` or
+    /// `kind` when the manifest declares another value.
+    pub(crate) fn check_verified(
+        &self,
+        id: &PackId,
+        version: &Version,
+        kind: PackKind,
+    ) -> Result<(u64, Vec<PackId>), SyncError> {
+        let differs = |field| SyncError::ManifestMismatch {
+            id: id.clone(),
+            field,
+        };
+        if self.id() != Some(id.as_str()) {
+            return Err(differs("id"));
+        }
+        if self
+            .version()
+            .and_then(|v| v.parse::<Version>().ok())
+            .as_ref()
+            != Some(version)
+        {
+            return Err(differs("version"));
+        }
+        if self.kind() != kind.as_str() {
+            return Err(differs("kind"));
+        }
+        self.lock_fields(id)
     }
 
     /// The `kind` the manifest declares.
