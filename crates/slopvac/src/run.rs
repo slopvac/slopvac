@@ -486,7 +486,15 @@ fn plugins(
     // or none, and move the root that keeps helpers out.
     if m.subcommand_name() == Some("publish") {
         let config = publish_config(preflight);
-        return crate::plugin_author::run_publish(m, offline, env, &cwd, config.as_deref(), out);
+        return crate::plugin_author::run_publish(
+            m,
+            offline,
+            env,
+            &cwd,
+            config.as_deref(),
+            out,
+            err_out,
+        );
     }
     let presets = crate::lint_settings::presets();
     let config = slopvac_config::Discovery::new(presets)

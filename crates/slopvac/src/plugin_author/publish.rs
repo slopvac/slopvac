@@ -89,7 +89,8 @@ fn credentials(at: &Place<'_>, dir: &Path) -> DefaultCredentials {
         .excluding(at.cwd.join(dir))
 }
 
-/// `plugins publish [path] --to oci://<host>/<namespace>/<name> --signature <file>`.
+/// `plugins publish [path] --to oci://<host>/<namespace>/<name> --signature <file>`. The
+/// notices of the push, such as a registry reached without a login, go to `err_out`.
 pub(super) fn publish(
     m: &ArgMatches,
     dir: &Path,
@@ -97,6 +98,7 @@ pub(super) fn publish(
     offline: bool,
     env: &dyn Env,
     out: &mut dyn Write,
+    err_out: &mut dyn Write,
 ) -> Result<u8, CliError> {
     let cwd = at.cwd;
     let project_root = crate::run::project_root(cwd, at.config);
@@ -153,7 +155,7 @@ pub(super) fn publish(
     )?;
     let client = Client::with_credentials(Box::new(credentials(at, dir)));
     let digest = verified.digest().to_string();
-    match publish::push(&client, &verified) {
+    match slopvac_plugins::push_with_notices(&client, &verified, err_out) {
         Ok(Pushed::Unchanged) => say(
             out,
             &AuthorText::PublishUnchanged {

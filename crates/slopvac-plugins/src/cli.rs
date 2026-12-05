@@ -21,9 +21,9 @@ use crate::lock::{
 };
 use crate::messages::cli::{CliText, Redacted, Reported, RunError};
 use crate::messages::trust::TrustPhrase;
-use crate::oci::Digest;
+use crate::oci::{Client, Digest};
 use crate::provenance::{HeldRecord, ProvenanceError, ProvenanceStore};
-use crate::publish::{PushError, VerifyError};
+use crate::publish::{PushError, Pushed, Verified, VerifyError};
 use crate::pyenv::{EnvStore, ManifestReader};
 use crate::revoke::{RevocationError, RevocationNotice, Revocations};
 use crate::sign::{DEFAULT_REGISTRY, KeyPolicy, PinScope};
@@ -878,23 +878,47 @@ pub fn run_with_notices(
 ) -> Result<u8, RunError> {
     let ran = run(matches, runner, out);
     if let Network::Online(client) = runner.network {
-        for fallback in client.helper_fallbacks() {
-            // The fallback text is escaped for one line already, as the refusal error is.
-            let notice = CliText::NoticeLine {
-                code: fallback.code().to_owned(),
-                message: fallback.to_string(),
-            };
-            if let Err(e) = say(notices, &notice) {
-                tracing::debug!(
-                    code = fallback.code(),
-                    error = %e,
-                    "credential helper notice not written"
-                );
-                break;
-            }
-        }
+        helper_notices(client, notices);
     }
     ran
+}
+
+/// [`publish::push`](crate::publish::push), then the notices that [`run_with_notices`] writes:
+/// one line on `notices` for each registry that served the push without a login because its
+/// credential helper was refused as untrusted. The notices print whether the push succeeded
+/// or not, and are best-effort in the same way.
+///
+/// # Errors
+/// As [`publish::push`](crate::publish::push).
+pub fn push_with_notices(
+    client: &Client,
+    verified: &Verified,
+    notices: &mut dyn Write,
+) -> Result<Pushed, PushError> {
+    let pushed = crate::publish::push(client, verified);
+    helper_notices(client, notices);
+    pushed
+}
+
+/// One notice line on `notices` for each registry that `client` reached without a login after
+/// its credential helper was refused. A notice that cannot be written is logged as a `tracing`
+/// debug event, and the rest are dropped.
+fn helper_notices(client: &Client, notices: &mut dyn Write) {
+    for fallback in client.helper_fallbacks() {
+        // The fallback text is escaped for one line already, as the refusal error is.
+        let notice = CliText::NoticeLine {
+            code: fallback.code().to_owned(),
+            message: fallback.to_string(),
+        };
+        if let Err(e) = say(notices, &notice) {
+            tracing::debug!(
+                code = fallback.code(),
+                error = %e,
+                "credential helper notice not written"
+            );
+            break;
+        }
+    }
 }
 
 fn write(out: &mut dyn Write, bytes: &[u8]) -> Result<(), RunError> {

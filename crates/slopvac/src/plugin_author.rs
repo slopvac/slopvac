@@ -66,7 +66,7 @@ pub(crate) fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
 
 /// Run `plugins publish` in `cwd`. `offline` is the resolved offline mode: the `--offline`
 /// flag, `SLOPVAC_OFFLINE` and the project's `[network] offline`. `config` is the project config
-/// around `cwd`, as `plugins sync` resolves it.
+/// that the preflight read. Notices of the push go to `err_out`.
 ///
 /// # Errors
 /// A [`CliError`], which exits 2.
@@ -77,11 +77,12 @@ pub(crate) fn run_publish(
     cwd: &Path,
     config: Option<&slopvac_config::LoadedConfig>,
     out: &mut dyn Write,
+    err_out: &mut dyn Write,
 ) -> Result<u8, CliError> {
     match m.subcommand() {
         Some(("publish", m)) => {
             let at = publish::Place { cwd, config };
-            publish::publish(m, &plugin_dir(m), &at, offline, env, out)
+            publish::publish(m, &plugin_dir(m), &at, offline, env, out, err_out)
         }
         _ => Ok(exit::INCOMPLETE),
     }
