@@ -47,7 +47,10 @@ fn target_has_jit() -> bool {
         },
     )
     .unwrap();
-    set.rules().any(|r| r.matcher().is_some_and(slopvac_rules::LexicalMatcher::is_jit))
+    set.rules().any(|r| {
+        r.matcher()
+            .is_some_and(slopvac_rules::LexicalMatcher::is_jit)
+    })
 }
 
 /// A JIT request reaches the core patterns: they run on the JIT where the target has one.
