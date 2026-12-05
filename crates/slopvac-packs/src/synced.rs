@@ -685,7 +685,7 @@ fn meets_floor(
         .map_err(|source| {
             let refusal = match source {
                 ProvenanceError::Downgrade { .. } => RunError::ProvenanceDowngrade {
-                    detail: slopvac_sanitize::line(&source.to_string()),
+                    detail: slopvac_sanitize::line(&source.at_load()),
                 },
                 _ => RunError::setup_failed(source.to_string()),
             };

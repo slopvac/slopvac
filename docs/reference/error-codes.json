@@ -1370,7 +1370,7 @@
       "kind": "error",
       "retired": false,
       "source": "RunError",
-      "summary": "The trust store failed, or the group could not be set up. The cause is redacted text: the store's own error names the absolute path of the file."
+      "summary": "The trust store or the provenance record failed, or the group could not be set up. The cause is redacted text: the store's own error names the absolute path of the file."
     },
     {
       "catalog": "slopvac-plugins",

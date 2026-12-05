@@ -1639,6 +1639,7 @@ plugins-process-wait-failed text
 plugins-provenance-add-downgrade text
 plugins-provenance-damaged text
 plugins-provenance-downgrade text
+plugins-provenance-downgrade-at-load text
 plugins-provenance-io text
 plugins-provenance-kind-changed text
 plugins-provenance-origin-changed text

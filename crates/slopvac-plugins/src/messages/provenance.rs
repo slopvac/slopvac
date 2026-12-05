@@ -21,6 +21,17 @@ pub(crate) enum ProvenanceText {
         origin: String,
         change: String,
     },
+    /// The synced-plugin load, which `lint` and `doctor` run, refused a lock entry below the
+    /// floor. Those commands take no flag, so the text sends the user to `plugins sync`.
+    #[code("plugins-provenance-downgrade-at-load")]
+    #[text(
+        "`{id}` was locked from `{origin}` with a verified signature, and {change}; lint and doctor do not accept a lower provenance. Check who changed the lock, then, if you accept it, run `slopvac plugins sync --allow-provenance-downgrade`."
+    )]
+    DowngradeAtLoad {
+        id: String,
+        origin: String,
+        change: String,
+    },
     /// `plugins add` resolved a version below the floor of its id. `add` takes no flag that
     /// accepts it.
     #[code("plugins-provenance-add-downgrade")]
@@ -106,6 +117,17 @@ pub(crate) fn downgrade(id: &str, origin: &str, change: &str) -> String {
     .to_string()
 }
 
+/// The refusal sentence of the synced-plugin load for plugin `id`, locked from `origin`, whose
+/// entry changed as `change` says.
+pub(crate) fn downgrade_at_load(id: &str, origin: &str, change: &str) -> String {
+    ProvenanceText::DowngradeAtLoad {
+        id: line(id),
+        origin: line(origin),
+        change: line(change),
+    }
+    .to_string()
+}
+
 /// The refusal sentence of `plugins add` for plugin `id`, whose floor names `origin`.
 pub(crate) fn add_downgrade(id: &str, origin: &str) -> String {
     ProvenanceText::AddDowngrade {
@@ -166,6 +188,14 @@ mod tests {
                     "the lock entry now has a git source",
                 ),
                 "`fake` was locked from `ghcr.io/slopvac` with a verified signature, and the lock entry now has a git source; check who changed the lock, then pass `--allow-provenance-downgrade` to accept it",
+            ),
+            (
+                downgrade_at_load(
+                    "fake",
+                    "ghcr.io/slopvac",
+                    "the lock entry now has a git source",
+                ),
+                "`fake` was locked from `ghcr.io/slopvac` with a verified signature, and the lock entry now has a git source; lint and doctor do not accept a lower provenance. Check who changed the lock, then, if you accept it, run `slopvac plugins sync --allow-provenance-downgrade`.",
             ),
             (
                 add_downgrade("fake", "ghcr.io/slopvac"),

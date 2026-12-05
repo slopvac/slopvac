@@ -53,7 +53,9 @@ pub(crate) enum CliText {
     HelpOutdated,
     /// Help for `plugins update`.
     #[code("plugins-help-update")]
-    #[text("Move the lock to the newest versions that the config allows.")]
+    #[text(
+        "Move the lock to the newest versions that the config allows. Before it writes the lock, print how the declaration of each code plugin that moves differs from its latest trusted record. Exit 2 with `plugins-store-failed` when the trust store cannot be read."
+    )]
     HelpUpdate,
     /// Help for `plugins trust`.
     #[code("plugins-help-trust")]
@@ -534,8 +536,8 @@ pub enum RunError {
         #[source]
         source: Box<OciError>,
     },
-    /// The trust store failed, or the group could not be set up. The cause is redacted text: the
-    /// store's own error names the absolute path of the file.
+    /// The trust store or the provenance record failed, or the group could not be set up. The
+    /// cause is redacted text: the store's own error names the absolute path of the file.
     #[code("plugins-store-failed")]
     #[message("{detail}")]
     Store {
