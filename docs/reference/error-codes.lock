@@ -499,6 +499,7 @@ context-signal-glob-invalid text
 context-tag-limit text
 context-tagger-duplicate text
 context-yaml-invalid text
+credential-helper-anonymous notice
 credential-helper-project-unknown error
 credential-helper-untrusted error
 diagram-reason-binary-needs-bytes text
