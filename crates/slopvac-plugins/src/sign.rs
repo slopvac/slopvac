@@ -713,7 +713,11 @@ pub fn verify(
         ));
     }
 
-    // The key id only selects among keys the policy already trusts.
+    // The key id only selects among keys the policy already trusts. One of another form selects
+    // none, and is refused without its text, which the statement controls.
+    if !is_key_id(&statement.key_id) {
+        return Err(SignError::StatementFields(StatementFields));
+    }
     let key = policy
         .signing_key(expect.registry, &namespace, &statement.key_id)
         .ok_or_else(|| SignError::KeyNotPinned {

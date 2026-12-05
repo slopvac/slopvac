@@ -983,6 +983,17 @@ fn a_redirected_tag_read_after_the_push_is_not_reported_as_published() {
     assert!(!registry.manifests.lock().unwrap().contains_key("1.2.0"));
 }
 
+/// The text of `err` and of each of its causes, in order.
+fn texts(err: &dyn std::error::Error) -> Vec<String> {
+    let mut chain = vec![err.to_string()];
+    let mut source = err.source();
+    while let Some(cause) = source {
+        chain.push(cause.to_string());
+        source = cause.source();
+    }
+    chain
+}
+
 /// A statement field of the wrong type is refused with a fixed phrase. The decoder's message
 /// quotes the value, so no text of the refusal or of its causes may hold it.
 #[test]
@@ -1020,12 +1031,50 @@ fn a_statement_with_a_field_of_the_wrong_type_is_refused_without_its_value() {
         ),
         "{err:?}"
     );
-    let mut chain = vec![err.to_string()];
-    let mut source = std::error::Error::source(&err);
-    while let Some(cause) = source {
-        chain.push(cause.to_string());
-        source = cause.source();
-    }
+    let chain = texts(&err);
+    assert!(chain.len() > 1, "{chain:?}");
+    assert!(chain.iter().all(|t| !t.contains("secret")), "{chain:?}");
+}
+
+/// A key id is 16 uppercase hex digits. One of another form is refused before the trust store
+/// is asked for it, with a fixed phrase: no text of the refusal or of its causes holds it.
+#[test]
+fn a_statement_key_id_of_another_form_is_refused_without_its_value() {
+    let registry = Registry::start(None);
+    let key = Key::primary();
+    let env = Env::new(&[]);
+    let layout = build(env.project.path(), &registry.destination(), &key, &[]);
+    let statement = layout.join(author::STATEMENT_FILE);
+    let text = fs::read_to_string(&statement).unwrap();
+    let pinned = format!("\"keyId\":\"{}\"", key.public().key_id());
+    assert!(text.contains(&pinned), "{text}");
+    fs::write(
+        &statement,
+        text.replace(&pinned, "\"keyId\":\"secret-key-id\""),
+    )
+    .unwrap();
+    let read = publish::read_layout(&layout).unwrap();
+
+    let err = read
+        .verify(
+            &to(&registry.destination()),
+            &sign(&layout, &key),
+            &policy(&registry.server.registry(), &key),
+            &env.revocations(),
+        )
+        .unwrap_err();
+
+    assert!(
+        matches!(
+            err,
+            VerifyError::Refused(SyncError::Sign {
+                source: SignError::StatementFields(_),
+                ..
+            })
+        ),
+        "{err:?}"
+    );
+    let chain = texts(&err);
     assert!(chain.len() > 1, "{chain:?}");
     assert!(chain.iter().all(|t| !t.contains("secret")), "{chain:?}");
 }
