@@ -2677,11 +2677,13 @@ mod conformance {
     /// that a run left them as it found them. Only a missing record is `None`: any other read
     /// error fails the test.
     fn lock_store_and_floor(sandbox: &Sandbox) -> LockStoreAndFloor {
-        let record = match fs::read(provenance_file(sandbox)) {
-            Ok(bytes) => Some(bytes),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => panic!("reading the provenance record: {e}"),
-        };
+        let record = fs::read(provenance_file(sandbox))
+            .map(Some)
+            .or_else(|e| match e.kind() {
+                std::io::ErrorKind::NotFound => Ok(None),
+                _ => Err(e),
+            })
+            .expect("reading the provenance record");
         (lock_and_store(sandbox), record)
     }
 

@@ -23,7 +23,7 @@ use slopvac_packs::{
 };
 use slopvac_plugins::extract::{TreeHash, tree_hash};
 use slopvac_plugins::lock::Lockfile;
-use slopvac_plugins::provenance::ProvenanceStore;
+use slopvac_plugins::provenance::{ProvenanceError, ProvenanceStore};
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PublicKey};
 use slopvac_plugins::sync::Store;
@@ -3574,15 +3574,14 @@ fn floored(w: &World, ids: &[&str]) -> (ProvenanceStore, PathBuf) {
                 "source_kind": "oci",
                 "registry": "registry.example",
                 "namespace": "acme",
-                "key_id": key(KEY_A).key_id().to_string(),
+                "key_id": key(KEY_A).key_id().as_str(),
             })
         })
         .collect();
     let path = state.join("provenance.json");
     fs::write(
         &path,
-        serde_json::to_vec(&serde_json::json!({ "schema_version": 1, "floors": floors }))
-            .unwrap(),
+        serde_json::to_vec(&serde_json::json!({ "schema_version": 1, "floors": floors })).unwrap(),
     )
     .unwrap();
     (ProvenanceStore::open(state), path)
@@ -3664,7 +3663,14 @@ fn the_prime_load_refuses_an_entry_that_drops_the_signature_its_floor_recorded()
         panic!("an entry below its floor loaded");
     };
 
-    assert!(matches!(err, SyncedError::Provenance(_)), "{err:?}");
+    assert!(matches!(err, SyncedError::Provenance { .. }), "{err:?}");
+    assert!(
+        matches!(
+            std::error::Error::source(&err).and_then(|s| s.downcast_ref::<ProvenanceError>()),
+            Some(ProvenanceError::Downgrade { .. })
+        ),
+        "the refusal keeps the typed error: {err:?}"
+    );
     assert_eq!(err.code(), Some("lock-provenance-downgrade"));
     assert!(err.to_string().contains("`rulepack`"), "{err}");
     assert_eq!(fs::read(&record).unwrap(), before);
@@ -3680,7 +3686,14 @@ fn a_load_refuses_a_floored_entry_moved_to_a_path_source_before_it_reads_the_tre
 
     let err = floored_load(&w, &moved, &floors).unwrap_err();
 
-    assert!(matches!(err, SyncedError::Provenance(_)), "{err:?}");
+    assert!(matches!(err, SyncedError::Provenance { .. }), "{err:?}");
+    assert!(
+        matches!(
+            std::error::Error::source(&err).and_then(|s| s.downcast_ref::<ProvenanceError>()),
+            Some(ProvenanceError::Downgrade { .. })
+        ),
+        "the refusal keeps the typed error: {err:?}"
+    );
     assert_eq!(err.code(), Some("lock-provenance-downgrade"));
 }
 
@@ -3694,7 +3707,14 @@ fn a_damaged_provenance_record_refuses_the_load_with_plugins_store_failed() {
 
     let err = floored_load(&w, &lock, &floors).unwrap_err();
 
-    assert!(matches!(err, SyncedError::Provenance(_)), "{err:?}");
+    assert!(matches!(err, SyncedError::Provenance { .. }), "{err:?}");
+    assert!(
+        matches!(
+            std::error::Error::source(&err).and_then(|s| s.downcast_ref::<ProvenanceError>()),
+            Some(ProvenanceError::Damaged { .. })
+        ),
+        "the refusal keeps the typed error: {err:?}"
+    );
     assert_eq!(err.code(), Some("plugins-store-failed"));
     let text = err.to_string();
     assert!(text.contains("provenance.json"), "{text}");

@@ -175,8 +175,14 @@ pub enum SyncedError {
     /// for its id in this project (`lock-provenance-downgrade`), or the provenance record cannot
     /// be used (`plugins-store-failed`). The check reads the record only, before any file of
     /// the plugin, and nothing waives it at load. The run exits 2.
-    #[error("{0}")]
-    Provenance(#[source] Box<RunError>),
+    #[error("{refusal}")]
+    Provenance {
+        /// The catalog refusal that the run reports, whose code is the error's code.
+        refusal: Box<RunError>,
+        /// Why the check refused.
+        #[source]
+        source: ProvenanceError,
+    },
 }
 
 /// The trust state of a code plugin's installed tree, as the caller's trust store records it.
@@ -329,7 +335,7 @@ impl SyncedError {
             // A store that cannot answer reports the code of a trust store failure.
             Self::TrustUnchecked { .. } => RunError::setup_failed(String::new()).code(),
             Self::Revoked(refusal) => slopvac_messages::Catalog::code(refusal),
-            Self::Provenance(refusal) => refusal.code(),
+            Self::Provenance { refusal, .. } => refusal.code(),
         })
     }
 }
@@ -674,15 +680,20 @@ fn meets_floor(
     project_root: &Path,
     floors: &ProvenanceStore,
 ) -> Result<(), SyncedError> {
-    floors.check(project_root, [locked], false).map_err(|e| {
-        let refusal = match e {
-            ProvenanceError::Downgrade { .. } => RunError::ProvenanceDowngrade {
-                detail: slopvac_sanitize::line(&e.to_string()),
-            },
-            _ => RunError::setup_failed(e.to_string()),
-        };
-        SyncedError::Provenance(Box::new(refusal))
-    })
+    floors
+        .check(project_root, [locked], false)
+        .map_err(|source| {
+            let refusal = match source {
+                ProvenanceError::Downgrade { .. } => RunError::ProvenanceDowngrade {
+                    detail: slopvac_sanitize::line(&source.to_string()),
+                },
+                _ => RunError::setup_failed(source.to_string()),
+            };
+            SyncedError::Provenance {
+                refusal: Box::new(refusal),
+                source,
+            }
+        })
 }
 
 /// The key that the pin check of `locked` verified, or the refusal that says why the entry has
