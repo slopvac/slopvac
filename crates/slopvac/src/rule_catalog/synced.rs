@@ -152,6 +152,7 @@ impl RunPlugins {
             }
         })?;
         let not_applied = super::not_applied::of(&self.ids, packs.packs());
+        let terms = crate::lint_terms::plugin_terms(&self.ids, packs.packs())?;
         let ignored = packs.ignored_settings();
         // The core pack comes first. The binary's core rules come from the catalogue itself.
         let sets = packs.shared_rule_sets().into_iter().skip(1).collect();
@@ -159,6 +160,7 @@ impl RunPlugins {
         Ok(Synced {
             sets,
             not_applied,
+            terms,
             ignored,
             context: Some(context),
         })
@@ -192,6 +194,8 @@ pub(crate) struct Synced {
     pub(crate) sets: Vec<Arc<RuleSet>>,
     /// Each listed plugin that provides files the run does not apply.
     pub(crate) not_applied: Vec<PluginContentNotAppliedNoticeData>,
+    /// The entries of the listed plugins' terms files, in config order.
+    pub(crate) terms: crate::lint_terms::PluginTerms,
     /// Each `(plugin, key)` that a plugin's genre or style sets for another plugin, dropped.
     pub(crate) ignored: Vec<(PackId, String)>,
     /// The genres and taggers of the run, or `None` when no plugin loaded and the engine's

@@ -1436,7 +1436,8 @@ fn settings_for_resolved(
     layers: &DocumentLayers,
 ) -> Result<(slopvac_engine::Settings, TermInputs, Spelling, String), CliError> {
     let (settings, resolved) = settings_of(rules, config, resolved, cli, layers)?;
-    let terms = lint_terms::inputs(&resolved, &config.root);
+    let terms =
+        lint_terms::inputs(&resolved, &config.root).with_plugins(rules.plugin_terms().clone());
     let spelling = Spelling::of(&resolved, cli.locale.as_deref());
     let key = format!("{settings:?}{terms:?}{spelling:?}");
     Ok((settings, terms, spelling, key))

@@ -1230,6 +1230,14 @@
     },
     {
       "catalog": "plugin authoring",
+      "code": "plugin-test-no-rules",
+      "kind": "notice",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "`plugins test` found no rule in the plugin, so no rule ran. The run is complete."
+    },
+    {
+      "catalog": "plugin authoring",
       "code": "plugin-test-not-run",
       "kind": "error",
       "retired": false,

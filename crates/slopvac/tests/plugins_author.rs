@@ -497,6 +497,33 @@ fn test_exits_2_for_a_rule_with_nothing_to_check() {
     assert!(ran.out.contains("cases-rule-unchecked"), "{}", ran.out);
 }
 
+/// A data plugin with no rule, here one that provides only a terms file, has no case to run.
+/// `test` passes with a notice that says so, and exits 0.
+#[test]
+fn test_passes_with_a_notice_for_a_data_plugin_with_no_rule() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "categories = [\"categories/*.json\"]",
+        "terms = [\"terms/t.toml\"]",
+    );
+    fs::create_dir_all(plugin.join("terms")).unwrap();
+    fs::write(
+        plugin.join("terms/t.toml"),
+        "schema_version = 3\n\n[[terms]]\nterm = \"ZorbleFlux\"\n",
+    )
+    .unwrap();
+    let ran = sandbox.plugins(&["test", "acme"]).code(0);
+    assert!(
+        ran.out
+            .lines()
+            .any(|l| l.starts_with("notice[plugin-test-no-rules]: ")),
+        "{}",
+        ran.out
+    );
+}
+
 /// A link in the plugin is a problem of its files, whether a glob finds it or the manifest
 /// names it, so both give `plugin-file-link` and exit 1.
 #[cfg(unix)]

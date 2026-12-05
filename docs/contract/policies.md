@@ -529,7 +529,7 @@ Owners: `slopvac-8l4.2.6`, `slopvac-8l4.9.6`, `slopvac-8l4.9.1`.
   | `rule-kind-not-implemented` | warning | Active rules of a kind or check the engine does not run did not run. `data.rules` lists them. The run is incomplete. |
   | `comment-rule-named-not-run` | warning | In code-comments mode, rules that the user enabled by name cannot run on comments. `data.rules` lists them. The run is incomplete. |
   | `rule-style-not-implemented` | warning | Active capitalization rules did not run, because the engine runs only the sentence style. `data.rules` lists them. The run is incomplete. |
-  | `plugin-content-not-applied` | warning | A synced plugin that the root config lists provides files that the run does not apply. `data.plugin` names the plugin, and `data.kinds` lists the kinds, each once, in the order `terms`, `blocklist`. The run applies plugin genres and taggers. It applies a plugin style only when `styles` lists it, as it does a core style. So the notice never lists `style`, `genre` or `tagger`, which the report schema still accepts. The run is incomplete. |
+  | `plugin-content-not-applied` | warning | A synced plugin that the root config lists provides files that the run does not apply. `data.plugin` names the plugin, and `data.kinds` lists the kinds, each once. The run applies plugin genres, taggers and terms files. It applies a plugin style only when `styles` lists it, as it does a core style. So the notice lists only `blocklist`, and never `style`, `genre`, `terms` or `tagger`, which the report schema still accepts. The run is incomplete. |
   | `plugin-setting-ignored` | warning | A genre or style file of a synced plugin sets a `categories` or `rules` key that names another plugin, `core` included, or a style sets a `terms` setting such as `terms.allow`, or a genre sets `profile`. The run dropped that setting (config.md, section 1.3.1; threat-model.md, X6). `data.plugin` names the plugin, and `data.key` the key. The notice leaves the run complete and does not change its exit status. |
   | `vocabulary-no-blocklist` | info | Active vocabulary rules did not run, because no word blocklist is set. |
   | `vocabulary-no-taggable-entries` | info | Active vocabulary rules did not run, because the blocklist holds no noun, verb, adjective or adverb entry of three or more letters. |
@@ -540,6 +540,7 @@ Owners: `slopvac-8l4.2.6`, `slopvac-8l4.9.6`, `slopvac-8l4.9.1`.
   | `rst-prose-unplaced` | warning | Some reStructuredText nodes have no usable source lines, so their prose was not checked. |
   | `rst-line-precise` | info | Some reStructuredText blocks could not be matched word by word, so findings in them point at the whole block. |
   | `cases-rule-unchecked` | warning | The case runner could not check active rules of a kind that it checks by machine. `data.rules` lists them. The `cases` run exits 2, unless a case failed. |
+  | `plugin-test-no-rules` | info | `plugins test` found no rule in the plugin, such as a data plugin that provides only terms files, so no rule ran and no test case was checked. The run is complete and exits 0. |
   | `fix-html-unavailable` | info | `--fix` read a standalone HTML file whose findings would carry a fix. Findings in such a file carry no fix, so nothing was applied. |
   <!-- codes:lint-notices end -->
 

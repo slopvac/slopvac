@@ -1,8 +1,8 @@
 //! The files of the synced plugins that a lint run does not apply. A run applies the rule
-//! categories, the genres and the taggers of a synced plugin, and the styles that a config lists,
-//! as it applies a core style only when listed. So it reports each listed plugin that provides a
-//! terms or blocklist file. The `prime` snippets are not lint content, so they count for nothing
-//! here.
+//! categories, the genres, the taggers and the terms files of a synced plugin, and the styles
+//! that a config lists, as it applies a core style only when listed. So it reports each listed
+//! plugin that provides a blocklist file. The `prime` snippets are not lint content, so they
+//! count for nothing here.
 
 use slopvac_messages::Catalog as _;
 use slopvac_model::{
@@ -29,14 +29,12 @@ pub(crate) fn of(
         .filter_map(|id| {
             let pack = packs.iter().find(|p| &p.manifest().id == id)?;
             let provides = &pack.manifest().provides;
-            // The run applies the plugin's taggers (`RunContext::of`), so they are not listed.
-            let kinds = [
-                (PluginContentKind::Terms, &provides.terms),
-                (PluginContentKind::Blocklist, &provides.blocklists),
-            ]
-            .into_iter()
-            .filter(|(_, files)| !files.is_empty())
-            .map(|(kind, _)| kind);
+            // The run applies the plugin's taggers (`RunContext::of`) and terms files
+            // (`lint_terms::plugin_terms`), so they are not listed.
+            let kinds = [(PluginContentKind::Blocklist, &provides.blocklists)]
+                .into_iter()
+                .filter(|(_, files)| !files.is_empty())
+                .map(|(kind, _)| kind);
             // A plugin that provides none of the kinds gets no notice.
             PluginContentNotAppliedNoticeData::new(id.as_str(), kinds)
         })
