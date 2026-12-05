@@ -215,6 +215,8 @@ fn load_with(
         trust,
         policy,
         revocations,
+        // A record that does not exist holds no floor, and the load writes none.
+        &slopvac_plugins::provenance::ProvenanceStore::open(w.dir.path().join("no-state")),
     )
     .map(|packs| packs.iter().map(|p| p.manifest().id.to_string()).collect())
 }

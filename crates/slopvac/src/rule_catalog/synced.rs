@@ -80,7 +80,8 @@ impl RunPlugins {
     ///
     /// # Errors
     /// The refusal of the first plugin that does not load, under its own code, such as
-    /// `plugin-not-locked`, `plugin-revoked`, `revocation-cache-invalid`, `plugin-untrusted`,
+    /// `plugin-not-locked`, `plugin-revoked`, `revocation-cache-invalid`,
+    /// `lock-provenance-downgrade`, `plugin-untrusted`,
     /// `plugin-hash-mismatch` or `plugin-rule-id-collision`, `trust-env-invalid` when a code
     /// plugin needs a trust answer and `SLOPVAC_TRUST` holds an entry that is not a content hash,
     /// and `plugin-not-loaded` for a refusal with no code of its own. Each makes the run
@@ -122,6 +123,9 @@ impl RunPlugins {
         // integrity pass, so a plugin that the load never asks about leaves the run unchanged.
         let trust = RecordedTrust::new(&dirs.state_dir, revocations.clone(), trusted_env.clone());
         let store = Store::new(&dirs.cache_dir);
+        // The provenance floors that verified syncs recorded. The load reads the record only and
+        // keys it on the same project root as the `plugins` commands.
+        let floors = slopvac_plugins::provenance::ProvenanceStore::open(&dirs.state_dir);
         let packs = Packs::with_synced_within(
             &self.ids,
             &lock,
@@ -130,6 +134,7 @@ impl RunPlugins {
             &trust,
             &policy,
             &revocations,
+            &floors,
             Limits::default(),
             reserved,
             built_in,

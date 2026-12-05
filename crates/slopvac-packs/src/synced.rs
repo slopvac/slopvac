@@ -22,6 +22,7 @@ use slopvac_plugins::extract::{
     ExtractError, Limits as ExtractLimits, TreeHash, tree_hash_capturing_files,
 };
 use slopvac_plugins::lock::{LockedPack, Lockfile, PackId as LockPackId, PackKind as LockKind};
+use slopvac_plugins::provenance::{ProvenanceError, ProvenanceStore};
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PublicKey, RESERVED_ID};
 use slopvac_plugins::sync::{Store, SyncError};
@@ -170,6 +171,18 @@ pub enum SyncedError {
     /// and the run exits 2. The text names no path.
     #[error(transparent)]
     Revoked(Reported),
+    /// The lock entry no longer meets the provenance floor that a verified signature recorded
+    /// for its id in this project (`lock-provenance-downgrade`), or the provenance record cannot
+    /// be used (`plugins-store-failed`). The check reads the record only, before any file of
+    /// the plugin, and nothing waives it at load. The run exits 2.
+    #[error("{refusal}")]
+    Provenance {
+        /// The catalog refusal that the run reports, whose code is the error's code.
+        refusal: Box<RunError>,
+        /// Why the check refused.
+        #[source]
+        source: ProvenanceError,
+    },
 }
 
 /// The trust state of a code plugin's installed tree, as the caller's trust store records it.
@@ -322,6 +335,7 @@ impl SyncedError {
             // A store that cannot answer reports the code of a trust store failure.
             Self::TrustUnchecked { .. } => RunError::setup_failed(String::new()).code(),
             Self::Revoked(refusal) => slopvac_messages::Catalog::code(refusal),
+            Self::Provenance { refusal, .. } => refusal.code(),
         })
     }
 }
@@ -529,12 +543,17 @@ fn check_requirement(
 ///
 /// A signed entry loads only while `policy` pins its signing key for the registry host and
 /// namespace of its source. A plugin whose locked artifact or signing key the list cached in
-/// `revocations` names does not load. The load reads that cache only and never fetches. The
-/// load checks each plugin before it reads a file of the plugin.
+/// `revocations` names does not load. The load reads that cache only and never fetches. An
+/// entry that no longer meets the provenance floor that `floors`, the user's provenance record,
+/// holds for its id in the project at `project_root` does not load either. The load reads the
+/// record only: it takes no write guard and creates nothing, and a missing record holds no
+/// floor. The load checks each plugin before it reads a file of the plugin: revocation first,
+/// then the floor, then the pin of the signing key.
 ///
 /// # Errors
 /// [`SyncedError`]: a plugin the cached revocation list names, or a cached list that does not
-/// verify or cannot be read ([`SyncedError::Revoked`]), a plugin the lock does not pin
+/// verify or cannot be read ([`SyncedError::Revoked`]), an entry below its provenance floor or
+/// a record that cannot be used ([`SyncedError::Provenance`]), a plugin the lock does not pin
 /// ([`SyncedError::NotLocked`]), a signing key
 /// with no pin in `policy` for the entry ([`SyncedError::Signature`]), a tree that is
 /// absent or differs from its digest, an unsupported extension API, a manifest that disagrees
@@ -542,6 +561,10 @@ fn check_requirement(
 /// that changed after trust ([`SyncedError::ChangedAfterTrust`]) or that `trust` cannot answer
 /// for ([`SyncedError::TrustUnchecked`]), an unmet requirement, a
 /// `requires` cycle, or a file that does not load.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a load takes its lock, root, store, trust, keys, revocations and floors apart"
+)]
 pub fn load_synced(
     requested: &[PackId],
     lock: &Lockfile,
@@ -550,6 +573,7 @@ pub fn load_synced(
     trust: &dyn TrustQuery,
     policy: &KeyPolicy,
     revocations: &Revocations,
+    floors: &ProvenanceStore,
 ) -> Result<Vec<LoadedPack>, SyncedError> {
     load_synced_within(
         requested,
@@ -559,6 +583,7 @@ pub fn load_synced(
         trust,
         policy,
         revocations,
+        floors,
         &mut Budget::default(),
     )
 }
@@ -577,7 +602,7 @@ pub fn load_synced(
 /// [`PackError::Budget`] (wrapped in [`SyncedError::Pack`]) when a budget is crossed.
 #[expect(
     clippy::too_many_arguments,
-    reason = "a load takes its lock, root, store, trust, keys, revocations and budget apart"
+    reason = "a load takes its lock, root, store, trust, keys, revocations, floors and budget apart"
 )]
 pub fn load_synced_within(
     requested: &[PackId],
@@ -587,6 +612,7 @@ pub fn load_synced_within(
     trust: &dyn TrustQuery,
     policy: &KeyPolicy,
     revocations: &Revocations,
+    floors: &ProvenanceStore,
     budget: &mut Budget,
 ) -> Result<Vec<LoadedPack>, SyncedError> {
     load_inner(
@@ -597,6 +623,7 @@ pub fn load_synced_within(
         trust,
         policy,
         revocations,
+        floors,
         budget,
         LoadFor::Run,
         #[cfg(feature = "test-support")]
@@ -614,7 +641,7 @@ pub fn load_synced_within(
 #[doc(hidden)]
 #[expect(
     clippy::too_many_arguments,
-    reason = "a load takes its lock, root, store, trust, keys, revocations and budget apart"
+    reason = "a load takes its lock, root, store, trust, keys, revocations, floors and budget apart"
 )]
 pub fn load_synced_observed(
     requested: &[PackId],
@@ -624,6 +651,7 @@ pub fn load_synced_observed(
     trust: &dyn TrustQuery,
     policy: &KeyPolicy,
     revocations: &Revocations,
+    floors: &ProvenanceStore,
     budget: &mut Budget,
     after_hash: &mut dyn FnMut(&str, &Path),
 ) -> Result<Vec<LoadedPack>, SyncedError> {
@@ -635,10 +663,37 @@ pub fn load_synced_observed(
         trust,
         policy,
         revocations,
+        floors,
         budget,
         LoadFor::Run,
         Some(after_hash),
     )
+}
+
+/// Refuse `locked` when it no longer meets the provenance floor of its id in the project at
+/// `project_root`: it records no signature, has a source other than OCI, or names another
+/// registry host or namespace than its floor. The check reads the record in `floors` only. It
+/// takes no write guard and creates nothing, a missing record holds no floor, and nothing
+/// waives the comparison at load. A record that cannot be used refuses every entry.
+fn meets_floor(
+    locked: &LockedPack,
+    project_root: &Path,
+    floors: &ProvenanceStore,
+) -> Result<(), SyncedError> {
+    floors
+        .check(project_root, [locked], false)
+        .map_err(|source| {
+            let refusal = match source {
+                ProvenanceError::Downgrade { .. } => RunError::ProvenanceDowngrade {
+                    detail: slopvac_sanitize::line(&source.to_string()),
+                },
+                _ => RunError::setup_failed(source.to_string()),
+            };
+            SyncedError::Provenance {
+                refusal: Box::new(refusal),
+                source,
+            }
+        })
 }
 
 /// The key that the pin check of `locked` verified, or the refusal that says why the entry has
@@ -674,7 +729,7 @@ fn pinned_signer<'p>(
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "a load takes its lock, root, store, trust, keys, revocations, budget and purpose apart"
+    reason = "a load takes its lock, root, store, trust, keys, revocations, floors, budget and purpose apart"
 )]
 fn load_inner(
     requested: &[PackId],
@@ -684,6 +739,7 @@ fn load_inner(
     trust: &dyn TrustQuery,
     policy: &KeyPolicy,
     revocations: &Revocations,
+    floors: &ProvenanceStore,
     budget: &mut Budget,
     load_for: LoadFor,
     #[cfg(feature = "test-support")] mut after_hash: Option<HashObserver<'_>>,
@@ -694,6 +750,10 @@ fn load_inner(
         // and reads no file of the plugin. A revoked plugin's trust records are inert, so it is
         // refused whatever its trust.
         refuse_revoked(&locked, revocations)?;
+        // The provenance floor decides from the lock entry and the record alone, so it runs
+        // before the pin check: an entry that drops its signature is a downgrade, not an
+        // unsigned entry.
+        meets_floor(&locked, project_root, floors)?;
         let id = locked.id.to_string();
         if locked.slopvac_api > u64::from(ApiVersion::highest_supported().get()) {
             return Err(SyncedError::ApiUnsupported {
@@ -800,7 +860,7 @@ impl Packs {
     /// passes `&[]`.
     #[expect(
         clippy::too_many_arguments,
-        reason = "a load takes its lock, root, store, trust, keys, revocations and reserved tags apart"
+        reason = "a load takes its lock, root, store, trust, keys, revocations, floors and reserved tags apart"
     )]
     pub fn with_synced(
         requested: &[PackId],
@@ -810,6 +870,7 @@ impl Packs {
         trust: &dyn TrustQuery,
         policy: &KeyPolicy,
         revocations: &Revocations,
+        floors: &ProvenanceStore,
         reserved: &[String],
     ) -> Result<Self, SyncedError> {
         Self::with_synced_within(
@@ -820,6 +881,7 @@ impl Packs {
             trust,
             policy,
             revocations,
+            floors,
             Limits::default(),
             reserved,
             &[],
@@ -836,7 +898,7 @@ impl Packs {
     /// As [`Packs::with_synced`].
     #[expect(
         clippy::too_many_arguments,
-        reason = "a load takes its lock, root, store, trust, keys, revocations, budget and built-in rules apart"
+        reason = "a load takes its lock, root, store, trust, keys, revocations, floors, budget and built-in rules apart"
     )]
     pub fn with_synced_within(
         requested: &[PackId],
@@ -846,6 +908,7 @@ impl Packs {
         trust: &dyn TrustQuery,
         policy: &KeyPolicy,
         revocations: &Revocations,
+        floors: &ProvenanceStore,
         limits: Limits,
         reserved: &[String],
         built_in: &[&RuleSet],
@@ -858,6 +921,7 @@ impl Packs {
             trust,
             policy,
             revocations,
+            floors,
             limits,
             reserved,
             built_in,
@@ -879,7 +943,7 @@ impl Packs {
     /// snippets.
     #[expect(
         clippy::too_many_arguments,
-        reason = "a load takes its lock, root, store, trust, keys, revocations and reserved tags apart"
+        reason = "a load takes its lock, root, store, trust, keys, revocations, floors and reserved tags apart"
     )]
     pub fn with_synced_for_prime(
         requested: &[PackId],
@@ -889,6 +953,7 @@ impl Packs {
         trust: &dyn TrustQuery,
         policy: &KeyPolicy,
         revocations: &Revocations,
+        floors: &ProvenanceStore,
         reserved: &[String],
     ) -> Result<Self, SyncedError> {
         Self::assemble(
@@ -899,6 +964,7 @@ impl Packs {
             trust,
             policy,
             revocations,
+            floors,
             Limits::default(),
             reserved,
             &[],
@@ -908,7 +974,7 @@ impl Packs {
 
     #[expect(
         clippy::too_many_arguments,
-        reason = "a load takes its lock, root, store, trust, keys, revocations, budget, built-in rules and purpose apart"
+        reason = "a load takes its lock, root, store, trust, keys, revocations, floors, budget, built-in rules and purpose apart"
     )]
     fn assemble(
         requested: &[PackId],
@@ -918,6 +984,7 @@ impl Packs {
         trust: &dyn TrustQuery,
         policy: &KeyPolicy,
         revocations: &Revocations,
+        floors: &ProvenanceStore,
         limits: Limits,
         reserved: &[String],
         built_in: &[&RuleSet],
@@ -937,6 +1004,7 @@ impl Packs {
             trust,
             policy,
             revocations,
+            floors,
             &mut budget,
             load_for,
             #[cfg(feature = "test-support")]

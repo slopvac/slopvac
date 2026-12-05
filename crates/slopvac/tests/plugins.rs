@@ -2612,9 +2612,10 @@ mod conformance {
     }
 
     /// TM-85: with its signing key still pinned, an entry whose lock drops its `signature` loads
-    /// in `lint` as `sync-unsigned`, and one whose `key_id` names another key as
-    /// `signature-invalid`. Each run exits 2, the plugin adds no rule, and the run leaves the
-    /// lockfile and the plugin store as it found them.
+    /// in `lint` as `sync-unsigned` on a machine that holds no provenance floor for it (R26), and
+    /// one whose `key_id` names another key as `signature-invalid`. Each run exits 2, the plugin
+    /// adds no rule, and the run leaves the lockfile and the plugin store as it found them. With
+    /// the floor that the sync recorded, the dropped signature is TM-97's.
     #[rstest::rstest]
     #[case::signature_deleted(SignatureEdit::Deleted, "sync-unsigned")]
     #[case::key_id_changed(SignatureEdit::KeyIdOfAnotherKey, "signature-invalid")]
@@ -2625,7 +2626,10 @@ mod conformance {
         let sandbox = Sandbox::new();
         let published = install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
         let key_id = match edit {
-            SignatureEdit::Deleted => None,
+            SignatureEdit::Deleted => {
+                fs::remove_file(provenance_file(&sandbox)).unwrap();
+                None
+            }
             SignatureEdit::KeyIdOfAnotherKey => {
                 Some(signed_fixture::Key::secondary().public().key_id())
             }
@@ -2649,6 +2653,198 @@ mod conformance {
             before,
             "lint changed the lock or store"
         );
+    }
+
+    // ---- a synced-plugin load refuses a lock entry below its provenance floor (TM-97) ----
+
+    /// The provenance record of the sandbox, in the state directory under `XDG_STATE_HOME`.
+    fn provenance_file(sandbox: &Sandbox) -> std::path::PathBuf {
+        sandbox
+            .dir
+            .path()
+            .join("home/state/slopvac/provenance.json")
+    }
+
+    /// What a run must leave as it found it: the lockfile bytes and the plugin store, and the
+    /// bytes of the provenance record, or `None` for no record.
+    type LockStoreAndFloor = (
+        (Vec<u8>, std::collections::BTreeMap<String, Entry>),
+        Option<Vec<u8>>,
+    );
+
+    /// The lockfile bytes, the plugin store and the bytes of the provenance record, to show
+    /// that a run left them as it found them. Only a missing record is `None`: any other read
+    /// error fails the test.
+    fn lock_store_and_floor(sandbox: &Sandbox) -> LockStoreAndFloor {
+        let record = fs::read(provenance_file(sandbox))
+            .map(Some)
+            .or_else(|e| match e.kind() {
+                std::io::ErrorKind::NotFound => Ok(None),
+                _ => Err(e),
+            })
+            .expect("reading the provenance record");
+        (lock_and_store(sandbox), record)
+    }
+
+    /// A copy of `rulepack` at `plugins/rulepack` in the project, and its lock entry with that
+    /// directory as a path source, the digest its tree hashes to and no signature.
+    fn rulepack_in_place(sandbox: &Sandbox) -> String {
+        let dir = sandbox.project().join("plugins/rulepack");
+        fs::create_dir_all(dir.join("categories")).unwrap();
+        fs::write(dir.join("slopvac-plugin.toml"), RULEPACK_MANIFEST).unwrap();
+        fs::write(dir.join("categories/c.json"), RULEPACK_CATEGORY).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash(&dir).unwrap();
+        format!(
+            "\n[[plugins]]\nid = \"rulepack\"\nkind = \"data\"\nversion = \"1.0.0\"\n\
+             slopvac_api = 1\nsource = \"plugins/rulepack\"\ndigest = \"{digest}\"\n"
+        )
+    }
+
+    /// How a lock edit takes an entry below the floor that its verified sync recorded.
+    #[derive(Debug, Clone, Copy)]
+    enum FloorEdit {
+        /// The id now names a directory in the project that holds a plugin no one signed.
+        PathSource,
+        /// The same OCI entry with its `signature` table deleted.
+        SignatureDropped,
+    }
+
+    /// TM-97: a data plugin synced from a signed OCI source records a provenance floor. After its
+    /// lock entry is edited to a path source, and after its `signature` is deleted, `lint`
+    /// refuses the entry with `lock-provenance-downgrade` and exit 2 before it reads the plugin
+    /// tree, and the plugin adds no rule. The dropped signature reports the floor, not
+    /// `sync-unsigned`: the floor check runs before the pin check. The run leaves the lockfile,
+    /// the plugin store and the provenance record as it found them.
+    #[rstest::rstest]
+    #[case::path_source(FloorEdit::PathSource)]
+    #[case::signature_dropped(FloorEdit::SignatureDropped)]
+    fn tm97_lint_refuses_a_lock_entry_below_its_provenance_floor(#[case] edit: FloorEdit) {
+        let sandbox = Sandbox::new();
+        let published = install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
+        assert!(
+            provenance_file(&sandbox).is_file(),
+            "the verified sync recorded a floor"
+        );
+        let entry = match edit {
+            FloorEdit::PathSource => rulepack_in_place(&sandbox),
+            FloorEdit::SignatureDropped => rulepack_lock(&published, None),
+        };
+        sandbox.write_lock(&entry);
+        let before = lock_store_and_floor(&sandbox);
+
+        let (code, rules, stderr) = lint_doc(&sandbox);
+
+        assert_eq!(code, Some(2), "{rules:?}\n{stderr}");
+        assert!(
+            stderr.starts_with("error[lock-provenance-downgrade]: "),
+            "{stderr}"
+        );
+        assert!(stderr.contains("`rulepack`"), "{stderr}");
+        assert!(
+            !rules.iter().any(|rule| rule.starts_with("rulepack:")),
+            "{rules:?}"
+        );
+        assert_eq!(
+            lock_store_and_floor(&sandbox),
+            before,
+            "lint changed the lock, the store or the provenance record"
+        );
+    }
+
+    /// TM-97: `doctor` loads the synced plugins through the same path as `lint`, so it reports
+    /// an entry below its floor as refused with `lock-provenance-downgrade`, not `sync-unsigned`,
+    /// exits 2, and leaves the lockfile, the store and the record as it found them.
+    #[test]
+    fn tm97_doctor_refuses_a_lock_entry_below_its_provenance_floor() {
+        let sandbox = Sandbox::new();
+        let published = install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
+        sandbox.write_lock(&rulepack_lock(&published, None));
+        let before = lock_store_and_floor(&sandbox);
+
+        let out = sandbox.slopvac().arg("doctor").output().unwrap();
+
+        let (stdout, stderr) = (
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr),
+        );
+        assert_eq!(out.status.code(), Some(2), "{stdout}\n{stderr}");
+        assert!(
+            stdout.contains("rulepack 1.0.0 (data) recorded, refused: lock-provenance-downgrade"),
+            "{stdout}\n{stderr}"
+        );
+        assert!(!stdout.contains("sync-unsigned"), "{stdout}");
+        assert_eq!(lock_store_and_floor(&sandbox), before);
+    }
+
+    /// TM-97: a provenance record that does not parse stops `lint` with `plugins-store-failed`
+    /// and exit 2, before the plugin loads. The text names the record as an external file and
+    /// quotes nothing from it, and the run leaves the record as it found it.
+    #[test]
+    fn tm97_lint_refuses_a_damaged_provenance_record_with_plugins_store_failed() {
+        let sandbox = Sandbox::new();
+        install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
+        fs::write(provenance_file(&sandbox), b"{\"secret-text\": [").unwrap();
+        let before = lock_store_and_floor(&sandbox);
+
+        let (code, rules, stderr) = lint_doc(&sandbox);
+
+        assert_eq!(code, Some(2), "{rules:?}\n{stderr}");
+        assert!(
+            stderr.starts_with("error[plugins-store-failed]: "),
+            "{stderr}"
+        );
+        assert!(stderr.contains("provenance.json"), "{stderr}");
+        assert!(!stderr.contains("secret-text"), "{stderr}");
+        assert!(
+            !rules.iter().any(|rule| rule.starts_with("rulepack:")),
+            "{rules:?}"
+        );
+        assert_eq!(lock_store_and_floor(&sandbox), before);
+    }
+
+    /// A missing provenance record holds no floor: the signed entry that the sync installed
+    /// loads, and the run creates no record.
+    #[test]
+    fn lint_loads_a_signed_entry_that_no_floor_covers_and_records_none() {
+        let sandbox = Sandbox::new();
+        install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
+        fs::remove_file(provenance_file(&sandbox)).unwrap();
+
+        let (code, rules, stderr) = lint_doc(&sandbox);
+
+        assert!(
+            rules.iter().any(|rule| rule == "rulepack:c.hit"),
+            "{code:?} {rules:?}\n{stderr}"
+        );
+        assert!(!provenance_file(&sandbox).exists(), "lint wrote a record");
+    }
+
+    /// The floor check reads the record and writes nothing: with no state directory, a path
+    /// plugin loads in `lint`, and the run leaves the state directory uncreated.
+    #[test]
+    fn lint_with_no_state_directory_loads_a_path_plugin_and_creates_none() {
+        let sandbox = Sandbox::new();
+        sandbox.write_lock(&rulepack_in_place(&sandbox));
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n\n[[plugins]]\nid = \"rulepack\"\nsource = \"plugins/rulepack\"\n",
+        )
+        .unwrap();
+        fs::write(
+            sandbox.project().join("doc.md"),
+            "# Title\n\nA zorbleflux here.\n",
+        )
+        .unwrap();
+        let state = sandbox.dir.path().join("home/state");
+        assert!(!state.exists());
+
+        let (code, rules, stderr) = lint_doc(&sandbox);
+
+        assert!(
+            rules.iter().any(|rule| rule == "rulepack:c.hit"),
+            "{code:?} {rules:?}\n{stderr}"
+        );
+        assert!(!state.exists(), "lint created the state directory");
     }
 
     const RULECODE_MANIFEST: &str = "schema_version = 3\nid = \"rulecode\"\nversion = \"1.0.0\"\n\
