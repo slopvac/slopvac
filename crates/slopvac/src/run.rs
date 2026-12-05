@@ -557,12 +557,11 @@ pub(crate) fn with_plugin_runner<T>(
     // CI runs `sync` from the lock only (policies.md, 1.4).
     let ci = env.var("CI").is_some();
     let loader = crate::plugin_loader::InstalledPlugins::new(&root, &store_dir, &policy);
+    // Only `plugins search` reads the index cache, and it builds no runner, so the runner
+    // resolves no cache directory (plugin_search).
     let runner = Runner::new(dirs, network, &policy, &revocations, now)
         .with_configured_packs(configured)
         .with_indexes(index_specs(config))
-        .with_index_cache(slopvac_plugins::index::IndexCache::new(index_cache_dir(
-            env,
-        )?))
         .with_core_version(env!("CARGO_PKG_VERSION"))
         .with_loader(&loader)
         .with_trusted_env(trusted_env)
