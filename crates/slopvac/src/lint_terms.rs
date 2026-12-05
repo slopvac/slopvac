@@ -143,8 +143,8 @@ fn paths_at(resolved: &Resolved, key: &str, root: &Path) -> Vec<PathBuf> {
 }
 
 /// The term files and blocklists the resolved settings name. `root` is the directory of the
-/// project config, which the config sources are relative to. The plugins' terms come from
-/// [`TermInputs::with_plugins`].
+/// project config, which the config sources are relative to. The inputs hold no plugin terms:
+/// a run adds the terms of its listed plugins after it loads them.
 #[must_use]
 pub fn inputs(resolved: &Resolved, root: &Path) -> TermInputs {
     TermInputs {
