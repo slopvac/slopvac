@@ -42,10 +42,12 @@ import json
 import os
 import platform
 import re
+import shutil
 import stat
 import subprocess
 import sys
 import tarfile
+import tempfile
 import tomllib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -124,10 +126,11 @@ def gh(*args: str) -> str:
     return done.stdout
 
 
-def execute(argv: Sequence[str]) -> int:
+def execute(argv: Sequence[str], env: dict[str, str] | None = None) -> int:
     """Run a command and copy its output to the log one escaped line at a time."""
     done = subprocess.run(
         list(argv),
+        env=env,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -563,6 +566,75 @@ def release(env: dict[str, str], dest: Path) -> dict[str, str]:
 # --- run ------------------------------------------------------------------------
 
 
+# `plugins build` refuses to run without SOURCE_DATE_EPOCH, which sets the statement's
+# notBefore time. Fixing it makes two builds of one tree comparable.
+BUILD_EPOCH = "1700000000"
+# `plugins build` needs a key id and a target name, but only writes them into the unsigned
+# statement; it reads no key and needs no secret or network. These stand-ins are fixed
+# for the same reason as the epoch.
+BUILD_KEY_ID = "0123456789ABCDEF"
+BUILD_TARGET = "oci://registry.invalid/slopvac-ci/"
+# Build output lives under the plugin's top-level `target` directory.
+LAYOUT_SUBPATH = Path("target") / "plugin"
+
+
+def layout_digest(layout: Path) -> str:
+    """The manifest digest that the layout's `index.json` names."""
+    try:
+        index = json.loads((layout / "index.json").read_text(encoding="utf-8"))
+        digest = index["manifests"][0]["digest"]
+    except (OSError, ValueError, LookupError, TypeError) as error:
+        raise CheckError(f"{layout}: cannot read a manifest digest from index.json: {error}") from error
+    if not isinstance(digest, str):
+        raise CheckError(f"{layout}: the index.json manifest digest is not a string")
+    return digest
+
+
+def build_once(directory: Path, name: str, slopvac: str, scratch: Path) -> tuple[int, str | None]:
+    """Build a fresh copy of the plugin; return the exit code and the layout digest."""
+    copy = scratch / name
+    shutil.copytree(directory, copy, ignore=shutil.ignore_patterns("target"))
+    env = {**os.environ, "SOURCE_DATE_EPOCH": BUILD_EPOCH}
+    code = execute(
+        [slopvac, "plugins", "build", str(copy), "--to", BUILD_TARGET + name,
+         "--key-id", BUILD_KEY_ID],
+        env,
+    )
+    return code, (layout_digest(copy / LAYOUT_SUBPATH) if code == 0 else None)
+
+
+def double_build(directory: Path, name: str, slopvac: str, label: str) -> list[str]:
+    """Build the plugin twice, each in its own copy, and report differing layout digests."""
+    title = f"{label}: slopvac plugins build plugins/{name} (twice)"
+    print(f"::group::{escape_workflow_data(title)}")
+    digests: list[str] = []
+    try:
+        with tempfile.TemporaryDirectory(prefix="plugins-build-") as temp:
+            for attempt in ("first", "second"):
+                scratch = Path(temp) / attempt
+                scratch.mkdir()
+                code, digest = build_once(directory, name, slopvac, scratch)
+                if digest is None:
+                    kind = "incomplete" if code == 2 else "failed"
+                    return [
+                        (
+                            f"plugins/{name}: `plugins build` {kind} with the {label} "
+                            f"binary (exit {code})"
+                        )
+                    ]
+                digests.append(digest)
+    finally:
+        print("::endgroup::")
+    if digests[0] != digests[1]:
+        return [
+            (
+                f"plugins/{name}: two `plugins build` runs gave different OCI layout "
+                f"digests with the {label} binary: {digests[0]} and {digests[1]}"
+            )
+        ]
+    return []
+
+
 def run_checks(root: Path, env: dict[str, str], slopvac: str, label: str) -> list[str]:
     problems: list[str] = []
     for name, directory in selected_dirs(root, env):
@@ -577,8 +649,7 @@ def run_checks(root: Path, env: dict[str, str], slopvac: str, label: str) -> lis
                     f"plugins/{name}: `plugins {command}` {kind} with the {label} binary "
                     f"(exit {code})"
                 )
-    # STUB(slopvac-8l4.14.ci-checks-plugins.implement.1): plugins build twice and compare
-    # the OCI layout digests, once plugins build lands.
+        problems.extend(double_build(directory, name, slopvac, label))
     return problems
 
 

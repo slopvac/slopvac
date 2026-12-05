@@ -796,19 +796,76 @@ def test_a_signature_error_fails_the_release_leg(monkeypatch, tmp_path):
 def test_any_exit_but_zero_fails(monkeypatch, tmp_path, codes, expected):
     calls = []
 
-    def fake_execute(argv):
+    def fake_execute(argv, env=None):
         calls.append(argv)
-        return codes[argv[2]]
+        return codes.get(argv[2], 0)
 
     monkeypatch.setattr(pc, "execute", fake_execute)
+    monkeypatch.setattr(pc, "layout_digest", lambda layout: "sha256:same")
     (tmp_path / "plugins" / "alpha").mkdir(parents=True)
     problems = pc.run_checks(tmp_path, {"DIRS": '["alpha"]'}, "/bin/slopvac", "HEAD")
     assert problems == expected
     target = str(tmp_path / "plugins" / "alpha")
-    assert calls == [
+    assert calls[:2] == [
         ["/bin/slopvac", "plugins", "validate", target],
         ["/bin/slopvac", "plugins", "test", target],
     ]
+
+
+def _run_builds(monkeypatch, tmp_path, digests, build_codes=(0, 0)):
+    """Run the checks with build mocked; return the problems and the build calls."""
+    builds = []
+    codes = iter(build_codes)
+    reads = iter(digests)
+
+    def fake_execute(argv, env=None):
+        if argv[2] == "build":
+            builds.append((argv, env))
+            return next(codes)
+        return 0
+
+    monkeypatch.setattr(pc, "execute", fake_execute)
+    monkeypatch.setattr(pc, "layout_digest", lambda layout: next(reads))
+    plugin = tmp_path / "plugins" / "alpha"
+    plugin.mkdir(parents=True)
+    (plugin / "slopvac-plugin.toml").write_text("x\n")
+    problems = pc.run_checks(tmp_path, {"DIRS": '["alpha"]'}, "/bin/slopvac", "v3.1.0")
+    return problems, builds
+
+
+def test_equal_layout_digests_pass(monkeypatch, tmp_path):
+    problems, builds = _run_builds(monkeypatch, tmp_path, ["sha256:aa", "sha256:aa"])
+    assert problems == []
+    assert len(builds) == 2
+    # Each build runs in its own copy, so the second cannot reuse the first's layout.
+    assert builds[0][0][3] != builds[1][0][3]
+    argv, env = builds[0]
+    assert argv[:3] == ["/bin/slopvac", "plugins", "build"]
+    assert "--to" in argv and "--key-id" in argv
+    assert argv[argv.index("--to") + 1].startswith("oci://")
+    assert re.fullmatch(r"[0-9A-F]{16}", argv[argv.index("--key-id") + 1])
+    assert env["SOURCE_DATE_EPOCH"] == pc.BUILD_EPOCH
+
+
+def test_differing_layout_digests_name_plugin_label_and_both(monkeypatch, tmp_path):
+    problems, _ = _run_builds(monkeypatch, tmp_path, ["sha256:aa", "sha256:bb"])
+    assert len(problems) == 1
+    for part in ("plugins/alpha", "v3.1.0", "sha256:aa", "sha256:bb"):
+        assert part in problems[0]
+
+
+def test_a_failing_build_is_a_problem(monkeypatch, tmp_path):
+    problems, builds = _run_builds(monkeypatch, tmp_path, [], build_codes=(1,))
+    assert problems == ["plugins/alpha: `plugins build` failed with the v3.1.0 binary (exit 1)"]
+    assert len(builds) == 1
+
+
+def test_layout_digest_reads_the_index_manifest(tmp_path):
+    (tmp_path / "index.json").write_text(json.dumps({"manifests": [{"digest": "sha256:ab"}]}))
+    assert pc.layout_digest(tmp_path) == "sha256:ab"
+    (tmp_path / "index.json").write_text("{}")
+    with pytest.raises(pc.CheckError, match="index.json"):
+        pc.layout_digest(tmp_path)
 
 
 def test_tool_output_is_escaped_line_by_line(capsys):
@@ -818,7 +875,7 @@ def test_tool_output_is_escaped_line_by_line(capsys):
 
 
 def test_run_refuses_a_symlinked_plugin_directory(monkeypatch, tmp_path):
-    monkeypatch.setattr(pc, "execute", lambda argv: 0)
+    monkeypatch.setattr(pc, "execute", lambda argv, env=None: 0)
     (tmp_path / "plugins" / "real").mkdir(parents=True)
     (tmp_path / "plugins" / "alpha").symlink_to("real")
     with pytest.raises(pc.CheckError, match="plugins/alpha is not a directory"):
@@ -899,7 +956,7 @@ def test_the_build_and_release_steps_run_only_for_a_changed_plugin():
             "Select the changed plugins",
         }
     }
-    release_leg = "Validate and test with the release binary"
+    release_leg = "Validate, test and double-build with the release binary"
     assert gated.pop(release_leg) == "steps.release.outputs.found == 'true'"
     assert set(gated.values()) == {"steps.select.outputs.changed == 'true'"}
 

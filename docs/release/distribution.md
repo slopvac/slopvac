@@ -69,7 +69,7 @@ The `Plugins` job in `test.yml` checks each plugin directory that a pull request
 - The manifest `version` must be a SemVer version. When the plugin's `CHANGELOG.md` has a version heading outside a fenced code block, the top one must equal the manifest `version`.
 - A change that raises `slopvac_api` above the base manifest needs a breaking-change PR title, such as `feat(<name>)!: ...`, so that release-please bumps the plugin's major version. The job reads the title of the PR through the read-only token. After you fix the title, re-run the `Plugins` job; the merge queue reads the title again. A release PR whose manifest major is already above the base passes, and so does a new plugin.
 
-The deterministic build check is not wired yet: once `slopvac plugins build` lands, the job builds each plugin twice and compares the OCI layout digests.
+- `slopvac plugins build` must exit 0 twice, and the two OCI layout digests must match. Each build runs in a fresh copy of the plugin directory, so the second cannot reuse the first. The build runs with a fixed `SOURCE_DATE_EPOCH`, a fixed key id and a placeholder target, so it needs no secret and no registry. This check runs with both the HEAD binary and the release binary. The failure message names the plugin, the binary and both digests.
 
 ## Signatures
 
