@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.fake_oras import Store as FakeStore
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
 FIXTURE = ROOT / "crates" / "slopvac-plugins" / "tests" / "fixtures" / "plugin-index"
@@ -74,6 +76,7 @@ class Registry:
     def __init__(self) -> None:
         self.manifests: dict[str, bytes] = {}
         self.blobs: dict[str, bytes] = {}
+        self.fetched: list[str] = []
 
     def tag(self, name: str, version: str) -> str:
         data = _served(name, version)
@@ -83,8 +86,9 @@ class Registry:
     def manifest(self, reference: str) -> bytes | None:
         return self.manifests.get(reference)
 
-    def blob(self, repository: str, digest: str) -> bytes:
+    def blob(self, repository: str, digest: str, size: int | None = None) -> bytes:
         assert repository == "ghcr.io/slopvac/plugin-index"
+        self.fetched.append(digest)
         return self.blobs[digest]
 
 
@@ -557,3 +561,103 @@ def test_the_cli_escapes_registry_text_in_its_error(tmp_path: Path, monkeypatch,
     monkeypatch.setattr(pi, "build", refuse)
     assert pi.main(["build", "--snapshot", str(tmp_path), "--out", str(tmp_path)]) == 1
     assert capsys.readouterr().err == "error: bad%0A%3A%3Aerror%3A%3Aforged\n"
+
+
+# --- The registry's replies are capped and escaped (plugin-index.md, sections 2 and 4).
+
+FAKE_ORAS = ROOT / "tests" / "fake_oras.py"
+# The caps of main's reader: MAX_INDEX_BYTES in index/model.rs, and MAX_STATEMENT_BYTES and
+# MAX_MINISIG_BYTES in sign.rs.
+LAYER_CAPS = [
+    ("application/vnd.slopvac.plugin-index.v1+json", 32 * 1024 * 1024),
+    ("application/vnd.slopvac.signature.statement.v1+json", 64 * 1024),
+    ("application/vnd.slopvac.signature.minisig.v1", 4 * 1024),
+]
+
+
+def _fake_oras(tmp_path: Path, monkeypatch, **env: str) -> Path:
+    wrapper = tmp_path / "bin" / "oras"
+    wrapper.parent.mkdir()
+    wrapper.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKE_ORAS}" "$@"\n', encoding="utf-8")
+    wrapper.chmod(0o755)
+    monkeypatch.setenv("ORAS", str(wrapper))
+    monkeypatch.setenv("FAKE_REGISTRY", str(tmp_path / "registry"))
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    return tmp_path / "registry"
+
+
+def _resize_latest(registry: Registry, media: str, size: object) -> None:
+    manifest = json.loads(registry.manifests[LATEST])
+    for layer in manifest["layers"]:
+        if layer["mediaType"] == media:
+            layer["size"] = size
+    registry.manifests[LATEST] = json.dumps(manifest).encode()
+
+
+@NEEDS_MINISIGN
+@pytest.mark.parametrize(("media", "cap"), LAYER_CAPS)
+def test_a_published_layer_over_the_reader_cap_is_refused_before_any_fetch(
+    tmp_path: Path, signer: Signer, media: str, cap: int
+) -> None:
+    _plugin(tmp_path, "alpha", "1.1.0")
+    registry = Registry()
+    _publish(registry, signer, tmp_path, [], "1.0.11")
+    _resize_latest(registry, media, cap + 1)
+    with pytest.raises(pi.IndexError_, match=f"declares {cap + 1} bytes, over the reader's cap"):
+        _run(tmp_path, registry, _release(registry, "alpha", "1.1.0"), pubkey=signer.pub)
+    assert registry.fetched == []
+
+
+@NEEDS_MINISIGN
+@pytest.mark.parametrize("size", [None, True, "12", -1])
+def test_a_published_layer_without_a_size_is_refused_before_any_fetch(
+    tmp_path: Path, signer: Signer, size: object
+) -> None:
+    _plugin(tmp_path, "alpha", "1.1.0")
+    registry = Registry()
+    _publish(registry, signer, tmp_path, [], "1.0.11")
+    _resize_latest(registry, LAYER_CAPS[1][0], size)
+    with pytest.raises(pi.IndexError_, match="names no valid size"):
+        _run(tmp_path, registry, _release(registry, "alpha", "1.1.0"), pubkey=signer.pub)
+    assert registry.fetched == []
+
+
+def test_a_blob_longer_than_its_descriptor_is_refused_while_streaming(
+    tmp_path: Path, monkeypatch
+) -> None:
+    # The fake writes without end: only a check while reading can stop it.
+    _fake_oras(tmp_path, monkeypatch, FAKE_ORAS_ENDLESS="1")
+    with pytest.raises(pi.IndexError_, match="is larger than its declared 10 bytes"):
+        pi.Oras().blob("ghcr.io/slopvac/plugin-index", "sha256:" + "0" * 64, 10)
+
+
+def test_a_manifest_over_the_reader_cap_is_refused_while_streaming(
+    tmp_path: Path, monkeypatch
+) -> None:
+    _fake_oras(tmp_path, monkeypatch, FAKE_ORAS_ENDLESS="1")
+    with pytest.raises(pi.IndexError_, match=f"the manifest of {LATEST} is over 4194304 bytes"):
+        pi.Oras().manifest(LATEST)
+
+
+def test_the_oras_helper_escapes_what_oras_prints_and_keeps_its_exit_status(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    _fake_oras(tmp_path, monkeypatch, FAKE_ORAS_STDERR="denied\n::error::forged\r\n%0A\n")
+    assert pi.main(["oras", "--", "tag", "ghcr.io/slopvac/plugin-index@sha256:0", "latest"]) == 3
+    assert capsys.readouterr().err == "denied\n%3A%3Aerror%3A%3Aforged\n%250A\n"
+
+
+def test_the_oras_helper_escapes_its_output_unless_it_goes_to_a_file(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    store = _fake_oras(tmp_path, monkeypatch)
+    manifest = b'{"note": "x\\n"}\n::error::forged\n'
+    FakeStore(store).put("ghcr.io/slopvac/plugin-index:1.0.12", manifest)
+    fetch = ["manifest", "fetch", "ghcr.io/slopvac/plugin-index:1.0.12"]
+    assert pi.main(["oras", "--", *fetch]) == 0
+    assert capsys.readouterr().out == '{"note": "x\\\\n"}\n%3A%3Aerror%3A%3Aforged\n'
+    out = tmp_path / "served.json"
+    assert pi.main(["oras", "--output", str(out), "--", *fetch]) == 0
+    assert out.read_bytes() == manifest
+    assert capsys.readouterr() == ("", "")
