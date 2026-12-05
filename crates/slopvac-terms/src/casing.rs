@@ -7,7 +7,7 @@
 //! left alone, as are matches that overlap a caller-supplied skip range such
 //! as a code span.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use crate::{TermEntry, TermsFile};
@@ -50,12 +50,9 @@ impl TermSet {
     /// Compile terms. Later duplicates of a canonical spelling are ignored.
     #[must_use]
     pub fn new(entries: impl IntoIterator<Item = TermEntry>) -> Self {
-        let mut terms: Vec<TermEntry> = Vec::new();
-        for e in entries {
-            if !e.term.is_empty() && !terms.iter().any(|t| t.term == e.term) {
-                terms.push(e);
-            }
-        }
+        let terms = first_of_each(entries.into_iter().filter(|e| !e.term.is_empty()), |e| {
+            e.term.clone()
+        });
         let mut by_first: HashMap<u8, Vec<Surface>> = HashMap::new();
         for (i, t) in terms.iter().enumerate() {
             for s in std::iter::once(&t.term).chain(t.variants.iter()) {
@@ -156,6 +153,19 @@ fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
+/// The first item of each key in `items`, in input order. A set of the keys seen so far decides,
+/// so the work grows with the number of items and not with its square.
+fn first_of_each<T, K: Eq + std::hash::Hash>(
+    items: impl IntoIterator<Item = T>,
+    key: impl Fn(&T) -> K,
+) -> Vec<T> {
+    let mut seen = HashSet::new();
+    items
+        .into_iter()
+        .filter(|item| seen.insert(key(item)))
+        .collect()
+}
+
 fn left_ok(text: &str, at: usize) -> bool {
     text[..at]
         .chars()
@@ -234,4 +244,95 @@ fn token_ok(text: &str, start: usize, end: usize) -> bool {
         }
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::hash::{Hash, Hasher};
+
+    use super::{TermSet, first_of_each};
+    use crate::TermEntry;
+
+    /// A key that counts each comparison it takes part in.
+    struct Counted<'a> {
+        value: u32,
+        comparisons: &'a Cell<usize>,
+    }
+
+    impl PartialEq for Counted<'_> {
+        fn eq(&self, other: &Self) -> bool {
+            self.comparisons.set(self.comparisons.get() + 1);
+            self.value == other.value
+        }
+    }
+
+    impl Eq for Counted<'_> {}
+
+    impl Hash for Counted<'_> {
+        fn hash<H: Hasher>(&self, state: &mut H) {
+            self.value.hash(state);
+        }
+    }
+
+    fn entry(term: &str, ignore_case: bool) -> TermEntry {
+        TermEntry {
+            term: term.to_owned(),
+            variants: Vec::new(),
+            kind: None,
+            ignore_case,
+            case_sensitive: false,
+        }
+    }
+
+    /// Distinct keys cost a number of comparisons that grows with the input, not with its
+    /// square: 4,000 distinct keys take at most 4,000 comparisons, where a scan of the kept
+    /// items for each key takes about eight million.
+    #[test]
+    fn distinct_keys_take_a_linear_number_of_comparisons() {
+        let comparisons = Cell::new(0);
+
+        let kept = first_of_each(0..4_000_u32, |&value| Counted {
+            value,
+            comparisons: &comparisons,
+        });
+
+        assert_eq!(kept.len(), 4_000);
+        assert!(
+            comparisons.get() <= 4_000,
+            "{} comparisons",
+            comparisons.get()
+        );
+    }
+
+    /// The first item of each key is kept, in input order, and a later item with that key is
+    /// left out.
+    #[test]
+    fn the_first_item_of_each_key_is_kept_in_input_order() {
+        let kept = first_of_each([(1, 'a'), (2, 'b'), (1, 'c'), (3, 'd'), (2, 'e')], |p| p.0);
+
+        assert_eq!(kept, [(1, 'a'), (2, 'b'), (3, 'd')]);
+    }
+
+    /// An earlier entry wins over a later one with the same canonical spelling, whatever its
+    /// casing mode, so the project's terms win over a plugin's and both over the built-in list.
+    #[test]
+    fn an_earlier_entry_wins_over_a_later_one_with_the_same_term() {
+        let strict_first = TermSet::new([entry("GitHub", false), entry("GitHub", true)]);
+        let loose_first = TermSet::new([entry("GitHub", true), entry("GitHub", false)]);
+
+        assert_eq!(strict_first.len(), 1);
+        assert_eq!(strict_first.check_casing("on github", &[]).len(), 1);
+        assert_eq!(loose_first.check_casing("on github", &[]), Vec::new());
+    }
+
+    /// A large set of distinct terms keeps each one, and an empty term is left out.
+    #[test]
+    fn a_large_set_of_distinct_terms_keeps_each_and_leaves_out_an_empty_one() {
+        let entries = (0..50_000).map(|i| entry(&format!("Term{i}"), false));
+
+        let set = TermSet::new(entries.chain([entry("", false)]));
+
+        assert_eq!(set.len(), 50_000);
+    }
 }
