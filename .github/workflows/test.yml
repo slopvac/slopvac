@@ -1034,6 +1034,11 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      # The toolchain guard (tests/test_rust_toolchain_helper.py) wants the pinned toolchain
+      # right after checkout, so this runs before the helper knows whether a plugin changed.
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
       - name: Select the changed plugins
         id: select
         env:
@@ -1054,10 +1059,6 @@ jobs:
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/ci/plugins_check.py metadata
-
-      - name: Install the pinned toolchain
-        if: steps.select.outputs.changed == 'true'
-        run: bash scripts/ci/install-rust-toolchain.sh
 
       # The cache key includes the job, so this job keeps its own cache. Only a run on main
       # (the nightly one, as this job skips pushes) saves it.

@@ -11,7 +11,9 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import re
+import shutil
 import subprocess
 import tarfile
 from pathlib import Path
@@ -26,7 +28,6 @@ TEST = yaml.safe_load((ROOT / ".github" / "workflows" / "test.yml").read_text())
 CLASSES = yaml.safe_load((ROOT / ".github" / "ci-paths.yml").read_text())
 JOBS = TEST["jobs"]
 JOB = JOBS["plugins"]
-STUB = "STUB(slopvac-8l4.14.ci-checks-plugins.implement.1)"
 
 MANIFEST = """schema_version = 3
 id = "{name}"
@@ -115,6 +116,58 @@ def test_a_deleted_plugin_is_not_checked(repo):
     assert pc.select(repo, pr_env(base))["changed"] == "false"
 
 
+def test_removing_only_the_manifest_fails(repo):
+    write_plugin(repo, "alpha")
+    (repo / "plugins" / "alpha" / "README.md").write_text("kept\n")
+    base = commit(repo, "base")
+    git(repo, "rm", "-q", "plugins/alpha/slopvac-plugin.toml")
+    commit(repo, "head")
+    with pytest.raises(pc.CheckError, match="plugins/alpha/ has no regular slopvac-plugin.toml"):
+        pc.select(repo, pr_env(base))
+
+
+def test_a_symlinked_plugin_directory_fails(repo):
+    (repo / "outside").mkdir()
+    (repo / "outside" / "slopvac-plugin.toml").write_text(
+        MANIFEST.format(name="alpha", version="0.1.0", api=1)
+    )
+    base = commit(repo, "base")
+    (repo / "plugins").mkdir()
+    (repo / "plugins" / "alpha").symlink_to("../outside")
+    commit(repo, "head")
+    with pytest.raises(pc.CheckError, match="plugins/alpha is a symlink"):
+        pc.select(repo, pr_env(base))
+
+
+def test_a_symlinked_manifest_fails_selection(repo):
+    write_plugin(repo, "alpha")
+    base = commit(repo, "base")
+    manifest = repo / "plugins" / "alpha" / "slopvac-plugin.toml"
+    (repo / "real.toml").write_text(manifest.read_text())
+    manifest.unlink()
+    manifest.symlink_to("../../real.toml")
+    commit(repo, "head")
+    with pytest.raises(pc.CheckError, match="no regular slopvac-plugin.toml"):
+        pc.select(repo, pr_env(base))
+
+
+@pytest.mark.parametrize("name", ["caf\u00e9", "my plugin", "tab\tname"])
+def test_a_changed_plugin_with_an_unusual_name_is_not_hidden(repo, name):
+    base = commit(repo, "base")
+    write_plugin(repo, name)
+    commit(repo, "head")
+    with pytest.raises(pc.CheckError, match="does not fit the plugin name rule"):
+        pc.select(repo, pr_env(base))
+
+
+def test_a_full_run_fails_on_a_symlinked_plugin_directory(repo):
+    write_plugin(repo, "alpha")
+    (repo / "plugins" / "beta").symlink_to("alpha")
+    commit(repo, "head")
+    with pytest.raises(pc.CheckError, match="plugins/beta is a symlink"):
+        pc.select(repo, {"EVENT_NAME": "schedule"})
+
+
 def test_the_merge_queue_diffs_against_its_base_sha(repo):
     base = commit(repo, "base")
     write_plugin(repo, "alpha")
@@ -195,6 +248,58 @@ def test_metadata_reads_the_plugin_files(repo):
     assert len(problems) == 1 and "top version heading is 0.1.0" in problems[0]
 
 
+def dirs_env(base: str, **extra: str) -> dict[str, str]:
+    return pr_env(base, DIRS='["alpha"]', BASE_SHA=base, PR_TITLE="feat(alpha): x", **extra)
+
+
+def test_metadata_refuses_a_symlinked_manifest(repo):
+    base = commit(repo, "base")
+    write_plugin(repo, "alpha")
+    manifest = repo / "plugins" / "alpha" / "slopvac-plugin.toml"
+    (repo / "real.toml").write_text(manifest.read_text())
+    manifest.unlink()
+    manifest.symlink_to("../../real.toml")
+    with pytest.raises(pc.CheckError, match="slopvac-plugin.toml is not a regular file"):
+        pc.metadata(repo, dirs_env(base))
+
+
+def test_metadata_refuses_a_symlinked_changelog(repo):
+    base = commit(repo, "base")
+    write_plugin(repo, "alpha")
+    (repo / "log.md").write_text("## 0.1.0\n")
+    (repo / "plugins" / "alpha" / "CHANGELOG.md").symlink_to("../../log.md")
+    with pytest.raises(pc.CheckError, match="CHANGELOG.md is not a regular file"):
+        pc.metadata(repo, dirs_env(base))
+
+
+def test_metadata_refuses_a_symlinked_plugin_directory(repo):
+    base = commit(repo, "base")
+    write_plugin(repo, "outside")
+    (repo / "plugins" / "alpha").symlink_to("outside")
+    with pytest.raises(pc.CheckError, match="plugins/alpha is not a directory"):
+        pc.metadata(repo, dirs_env(base))
+
+
+@pytest.mark.parametrize("dirs", ['["../alpha"]', '["alpha/../../x"]', '[""]', "[1]", '"alpha"'])
+def test_metadata_refuses_a_directory_outside_plugins(repo, dirs):
+    base = commit(repo, "base")
+    env = {**dirs_env(base), "DIRS": dirs}
+    with pytest.raises(pc.CheckError):
+        pc.metadata(repo, env)
+
+
+def test_a_manifest_value_cannot_inject_a_workflow_command(repo, monkeypatch, capsys):
+    base = commit(repo, "base")
+    write_plugin(repo, "alpha", version="1.0.0\\n::warning::pwned")
+    commit(repo, "head")
+    for key, value in dirs_env(base).items():
+        monkeypatch.setenv(key, value)
+    assert pc.main(["--root", str(repo), "metadata"]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert not [line for line in lines if line.startswith("::warning")]
+    assert any(line.startswith("::error::") for line in lines)
+
+
 # --- slopvac_api ------------------------------------------------------------------
 
 
@@ -219,6 +324,62 @@ def test_a_raise_with_a_breaking_title_passes(repo, title):
     base = raise_api(repo)
     env = pr_env(base, DIRS='["alpha"]', BASE_SHA=base, PR_TITLE=title)
     assert pc.metadata(repo, env) == []
+
+
+@pytest.mark.parametrize("title", ["feat()!: new api", "feat(alpha): new api!", "feat!:new api"])
+def test_a_title_that_is_not_a_breaking_form_fails_a_raise(repo, title):
+    base = raise_api(repo)
+    env = pr_env(base, DIRS='["alpha"]', BASE_SHA=base, PR_TITLE=title)
+    assert len(pc.metadata(repo, env)) == 1
+
+
+def queue_env(base: str, number: int) -> dict[str, str]:
+    return {
+        "EVENT_NAME": "merge_group",
+        "DIRS": '["alpha"]',
+        "BASE_SHA": base,
+        "QUEUE_REF": f"gh-readonly-queue/main/pr-{number}-{SHA}",
+        "REPO": "slopvac/slopvac",
+    }
+
+
+def test_the_merge_queue_checks_the_raise_of_this_entry_only(repo, monkeypatch):
+    # Entry 1 (PR 41) raises the API; entry 2 (PR 42), queued on top, only edits a file.
+    write_plugin(repo, "alpha", version="0.1.0", api=1)
+    base = commit(repo, "base")
+    write_plugin(repo, "alpha", version="0.1.0", api=2)
+    commit(repo, "feat(alpha)!: new api (#41)")
+    (repo / "plugins" / "alpha" / "README.md").write_text("docs\n")
+    commit(repo, "docs(alpha): readme (#42)")
+    monkeypatch.setattr(pc, "gh", lambda *args: "docs(alpha): readme\n")
+    assert pc.metadata(repo, queue_env(base, 42)) == []
+
+
+def test_the_merge_queue_fails_a_raise_in_this_entry(repo, monkeypatch):
+    write_plugin(repo, "alpha", version="0.1.0", api=1)
+    base = commit(repo, "base")
+    (repo / "plugins" / "alpha" / "README.md").write_text("docs\n")
+    commit(repo, "docs(alpha): readme (#41)")
+    write_plugin(repo, "alpha", version="0.1.0", api=2)
+    commit(repo, "feat(alpha): new api (#42)")
+    monkeypatch.setattr(pc, "gh", lambda *args: "feat(alpha): new api\n")
+    problems = pc.metadata(repo, queue_env(base, 42))
+    assert len(problems) == 1 and "slopvac_api goes from 1 to 2" in problems[0]
+
+
+def test_the_merge_queue_refuses_a_merge_commit(repo, monkeypatch):
+    write_plugin(repo, "alpha", version="0.1.0", api=1)
+    base = commit(repo, "base")
+    git(repo, "checkout", "-q", "-b", "side")
+    write_plugin(repo, "alpha", version="0.1.0", api=2)
+    commit(repo, "side")
+    git(repo, "checkout", "-q", "main")
+    (repo / "README.md").write_text("other\n")
+    commit(repo, "main")
+    git(repo, "merge", "-q", "--no-ff", "-m", "merge", "side")
+    monkeypatch.setattr(pc, "gh", lambda *args: "feat(alpha)!: x\n")
+    with pytest.raises(pc.CheckError, match="one parent"):
+        pc.metadata(repo, queue_env(base, 42))
 
 
 def test_a_raise_with_a_major_bump_passes(repo):
@@ -315,11 +476,13 @@ def test_an_api_error_fails_the_job(monkeypatch, capsys, tmp_path):
     assert "::error::gh api --paginate failed: HTTP 502" in capsys.readouterr().out
 
 
-def fake_release(monkeypatch, tmp_path: Path, digest: str | None = None) -> None:
+def fake_release(
+    monkeypatch, tmp_path: Path, digest: str | None = None, exit_code: int = 0
+) -> None:
     """Serve a v3.1.0 archive whose binary prints its version."""
     name = "slopvac-aarch64-unknown-linux-gnu.tar.gz"
     buffer = io.BytesIO()
-    script = b"#!/bin/sh\necho slopvac 3.1.0\n"
+    script = f"#!/bin/sh\necho slopvac 3.1.0\nexit {exit_code}\n".encode()
     with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
         info = tarfile.TarInfo("slopvac-aarch64-unknown-linux-gnu/slopvac")
         info.size = len(script)
@@ -358,40 +521,96 @@ def test_a_checksum_mismatch_fails(monkeypatch, tmp_path):
         pc.release({"REPO": "slopvac/slopvac"}, tmp_path)
 
 
-@pytest.mark.parametrize(
-    ("code", "stdout", "message"),
-    [
-        (1, "", "signature check failed"),
-        (0, "Trusted comment: slopvac-release file:other.tar.gz version:3.1.0\n", "trusted"),
-        (0, "Signature verified\n", "trusted"),
-    ],
-)
-def test_a_bad_signature_or_trusted_comment_fails(monkeypatch, tmp_path, code, stdout, message):
-    archive = tmp_path / "slopvac-aarch64-unknown-linux-gnu.tar.gz"
-    archive.write_bytes(b"archive")
-    monkeypatch.setattr(pc.release_signing, "minisign_binary", lambda: "minisign")
-    monkeypatch.setattr(
-        pc.subprocess,
-        "run",
-        lambda argv, **kw: subprocess.CompletedProcess(argv, code, stdout, "bad"),
+def test_a_release_binary_whose_version_exits_non_zero_fails(monkeypatch, tmp_path):
+    fake_release(monkeypatch, tmp_path, exit_code=3)
+    monkeypatch.setattr(pc, "verify_signature", lambda a, v: None)
+    with pytest.raises(pc.CheckError, match="exited 3"):
+        pc.release({"REPO": "slopvac/slopvac"}, tmp_path)
+
+
+MINISIGN = shutil.which(os.environ.get("MINISIGN_REAL", "minisign"))
+# The archive, signature and key that crates/slopvac-update verifies; see its README.md.
+UPDATE_FIXTURES = ROOT / "crates" / "slopvac-update" / "tests" / "fixtures"
+
+
+@pytest.fixture
+def minisign(monkeypatch):
+    """The real minisign CLI for release_signing; CI fails without it instead of skipping."""
+    if MINISIGN is None:
+        message = "minisign is not installed (mise install provides it)"
+        if os.environ.get("CI"):
+            pytest.fail(message)
+        pytest.skip(message)
+    monkeypatch.setenv("MINISIGN", MINISIGN)
+    return MINISIGN
+
+
+@pytest.fixture
+def signed(monkeypatch, tmp_path, minisign):
+    """A release archive signed for v3.1.0 with a throwaway key, as test_release_signing does."""
+    monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+    pub, sec = tmp_path / "gen.pub", tmp_path / "gen.key"
+    subprocess.run(
+        [minisign, "-G", "-W", "-f", "-p", str(pub), "-s", str(sec)],
+        check=True,
+        capture_output=True,
+        stdin=subprocess.DEVNULL,
     )
-    with pytest.raises(pc.CheckError, match=message):
+    directory = tmp_path / "artifacts"
+    directory.mkdir()
+    archive = directory / "slopvac-aarch64-unknown-linux-gnu.tar.gz"
+    archive.write_bytes(b"archive")
+    pc.release_signing.sign(directory, pub, {"MINISIGN_SECRET_KEY": sec.read_text()}, "3.1.0")
+    monkeypatch.setattr(pc.release_signing, "PUBKEY", pub)
+    return archive
+
+
+def test_a_signed_archive_with_its_trusted_comment_passes(signed):
+    pc.verify_signature(signed, "3.1.0")
+
+
+def test_a_trusted_comment_for_another_release_fails(signed):
+    with pytest.raises(pc.release_signing.SigningError, match="trusted comment"):
+        pc.verify_signature(signed, "3.2.0")
+
+
+def test_a_tampered_archive_fails_the_signature(signed):
+    signed.write_bytes(b"evil")
+    with pytest.raises(pc.release_signing.SigningError, match="signature check failed"):
+        pc.verify_signature(signed, "3.1.0")
+
+
+def test_the_checked_in_signed_fixture_passes_for_its_release(monkeypatch, minisign):
+    monkeypatch.setattr(pc.release_signing, "PUBKEY", UPDATE_FIXTURES / "test-only.pub")
+    pc.verify_signature(UPDATE_FIXTURES / "slopvac-x86_64-unknown-linux-gnu.tar.gz", "3.1.0")
+
+
+@pytest.mark.parametrize("version", ["3.2.0", "3.1.1", "3.1.0-rc.1"])
+def test_the_checked_in_signed_fixture_fails_for_another_release(
+    monkeypatch, minisign, version
+):
+    monkeypatch.setattr(pc.release_signing, "PUBKEY", UPDATE_FIXTURES / "test-only.pub")
+    archive = UPDATE_FIXTURES / "slopvac-x86_64-unknown-linux-gnu.tar.gz"
+    with pytest.raises(pc.release_signing.SigningError, match="trusted comment"):
+        pc.verify_signature(archive, version)
+
+
+def test_the_checked_in_signed_fixture_fails_under_another_key(monkeypatch, minisign):
+    # keys/slopvac-release.pub did not sign the test fixture.
+    archive = UPDATE_FIXTURES / "slopvac-x86_64-unknown-linux-gnu.tar.gz"
+    with pytest.raises(pc.release_signing.SigningError, match="signature check failed"):
         pc.verify_signature(archive, "3.1.0")
 
 
-def test_the_matching_trusted_comment_passes(monkeypatch, tmp_path):
-    archive = tmp_path / "slopvac-aarch64-unknown-linux-gnu.tar.gz"
-    archive.write_bytes(b"archive")
-    comment = f"slopvac-release file:{archive.name} version:3.1.0"
-    monkeypatch.setattr(pc.release_signing, "minisign_binary", lambda: "minisign")
-    monkeypatch.setattr(
-        pc.subprocess,
-        "run",
-        lambda argv, **kw: subprocess.CompletedProcess(
-            argv, 0, f"Signature verified\nTrusted comment: {comment}\n", ""
-        ),
-    )
-    pc.verify_signature(archive, "3.1.0")
+def test_a_signature_error_fails_the_release_leg(monkeypatch, tmp_path):
+    fake_release(monkeypatch, tmp_path)
+
+    def refuse(archive, version):
+        raise pc.release_signing.SigningError("signature check failed for x")
+
+    monkeypatch.setattr(pc, "verify_signature", refuse)
+    with pytest.raises(pc.CheckError, match="v3.1.0: signature check failed"):
+        pc.release({"REPO": "slopvac/slopvac"}, tmp_path)
 
 
 # --- running the binary -----------------------------------------------------------
@@ -413,6 +632,7 @@ def test_any_exit_but_zero_fails(monkeypatch, tmp_path, codes, expected):
         return codes[argv[2]]
 
     monkeypatch.setattr(pc, "execute", fake_execute)
+    (tmp_path / "plugins" / "alpha").mkdir(parents=True)
     problems = pc.run_checks(tmp_path, {"DIRS": '["alpha"]'}, "/bin/slopvac", "HEAD")
     assert problems == expected
     target = str(tmp_path / "plugins" / "alpha")
@@ -420,6 +640,20 @@ def test_any_exit_but_zero_fails(monkeypatch, tmp_path, codes, expected):
         ["/bin/slopvac", "plugins", "validate", target],
         ["/bin/slopvac", "plugins", "test", target],
     ]
+
+
+def test_tool_output_is_escaped_line_by_line(capsys):
+    code = pc.execute(["sh", "-c", "echo ok; echo '::warning::pwned' >&2; exit 4"])
+    assert code == 4
+    assert capsys.readouterr().out.splitlines() == ["ok", "%3A%3Awarning%3A%3Apwned"]
+
+
+def test_run_refuses_a_symlinked_plugin_directory(monkeypatch, tmp_path):
+    monkeypatch.setattr(pc, "execute", lambda argv: 0)
+    (tmp_path / "plugins" / "real").mkdir(parents=True)
+    (tmp_path / "plugins" / "alpha").symlink_to("real")
+    with pytest.raises(pc.CheckError, match="plugins/alpha is not a directory"):
+        pc.run_checks(tmp_path, {"DIRS": '["alpha"]'}, "/bin/slopvac", "HEAD")
 
 
 # --- wiring into test.yml ---------------------------------------------------------
@@ -480,13 +714,13 @@ def test_the_build_and_release_steps_run_only_for_a_changed_plugin():
     gated = {
         step["name"]: step.get("if")
         for step in JOB["steps"]
-        if step.get("name") not in {"Checkout", "Select the changed plugins"}
+        if step.get("name") not in {
+            "Checkout",
+            "Install the pinned toolchain",
+            "Select the changed plugins",
+        }
     }
     release_leg = "Validate and test with the release binary"
     assert gated.pop(release_leg) == "steps.release.outputs.found == 'true'"
     assert set(gated.values()) == {"steps.select.outputs.changed == 'true'"}
 
-
-def test_the_double_build_stub_is_marked_in_the_helper_and_the_workflow():
-    assert STUB in (ROOT / "scripts" / "ci" / "plugins_check.py").read_text()
-    assert STUB in (ROOT / ".github" / "workflows" / "test.yml").read_text()

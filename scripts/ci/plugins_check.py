@@ -6,25 +6,31 @@ reads its inputs from the environment, so no event text reaches a shell script:
 
   select    Decide which plugin directories to check. A pull request diffs against
             PR_BASE_SHA and a merge-queue entry against QUEUE_BASE_SHA. A scheduled or
-            dispatched run checks every plugin. A directory counts when it holds a
-            slopvac-plugin.toml at HEAD, so a deleted plugin is not checked. Writes
-            `changed`, `dirs` (a JSON list) and `base` to GITHUB_OUTPUT.
+            dispatched run checks every plugin. Git paths are read NUL-delimited and the
+            entry types come from the HEAD tree. A plugin whose directory is absent from
+            HEAD is not checked. A changed plugins/<name> that is a symlink, or a
+            directory without a regular slopvac-plugin.toml, fails. Writes `changed`,
+            `dirs` (a JSON list) and `base` to GITHUB_OUTPUT.
   metadata  For each plugin in DIRS: the manifest version is SemVer, and the top version
             heading of its CHANGELOG.md, when it has one, equals that version. When the
             manifest raises slopvac_api above the base manifest's, the PR title must mark a
             breaking change (`type!:` or `type(scope)!:`), unless the manifest major is
             above the base's, as in a release-please release PR. A new plugin passes. The
             title is PR_TITLE on a pull request. In the merge queue, the PR number comes
-            from QUEUE_REF and the title from the GitHub API.
+            from QUEUE_REF and the title from the GitHub API, and the raise is measured
+            against the parent of the queue commit, so only this entry counts.
   release   Find the newest stable v3 release of REPO, download its archive for this
             runner, check the published sha256 and the minisign signature with its
             trusted comment, and extract the binary into --dest. With no v3 release it
             prints a notice and writes `found=false`. Any API, download or verification
-            error fails.
+            error fails, and so does a `--version` that exits non-zero.
   run       Run `plugins validate` and `plugins test` on each plugin in DIRS with the
             binary in --slopvac. Any exit but 0 fails, including 2 (incomplete).
 
-Every failure exits 1 with `::error::` lines.
+No symlink is followed: the plugin directory, its manifest and its CHANGELOG.md must be a
+real directory and regular files under plugins/. Every failure exits 1 with `::error::`
+lines. Text from the change (manifest values, file names, titles, tool output) is escaped
+with scripts/workflow_escape.py before it reaches the log.
 """
 
 from __future__ import annotations
@@ -34,6 +40,7 @@ import json
 import os
 import platform
 import re
+import stat
 import subprocess
 import sys
 import tarfile
@@ -53,9 +60,11 @@ from sync_release_please_crates import (
     PLUGINS_DIR,
     SEMVER,
 )
+from workflow_escape import escape_workflow_data
 
 # The squash commit takes the PR title, and release-please bumps the major on a `!` title.
-BREAKING_TITLE = re.compile(r"[a-z]+(?:\([^()\s]*\))?!: \S")
+# The scope, when present, is not empty.
+BREAKING_TITLE = re.compile(r"[a-z]+(?:\([^()\s]+\))?!: \S")
 # gh-readonly-queue/<base>/pr-<number>-<head sha>, with or without refs/heads/.
 QUEUE_REF = re.compile(r"(?:refs/heads/)?gh-readonly-queue/[^/]+/pr-([1-9][0-9]*)-[0-9a-f]{40}")
 # A Markdown heading whose first word is a version, as release-please writes it:
@@ -67,6 +76,11 @@ VERSION_HEADING = re.compile(
 # Stable release tags of major 3. Candidates are left out, as `slopvac self update` does.
 V3_TAG = re.compile(r"v3\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
 SHA = re.compile(r"[0-9a-f]{40}")
+# Git tree entry modes.
+TREE = "040000"
+REGULAR = ("100644", "100755")
+SYMLINK = "120000"
+CHANGELOG = "CHANGELOG.md"
 
 
 class CheckError(Exception):
@@ -83,8 +97,14 @@ class Manifest:
 
 
 def git(root: Path, *args: str) -> str:
+    # surrogateescape keeps a path that is not UTF-8 intact instead of failing to decode.
     done = subprocess.run(
-        ["git", *args], cwd=root, capture_output=True, text=True, check=False
+        ["git", *args],
+        cwd=root,
+        capture_output=True,
+        encoding="utf-8",
+        errors="surrogateescape",
+        check=False,
     )
     if done.returncode != 0:
         raise CheckError(f"git {' '.join(args)} failed: {done.stderr.strip()}")
@@ -101,30 +121,89 @@ def gh(*args: str) -> str:
 
 
 def execute(argv: Sequence[str]) -> int:
-    return subprocess.run(list(argv), stdin=subprocess.DEVNULL, check=False).returncode
+    """Run a command and copy its output to the log one escaped line at a time."""
+    done = subprocess.run(
+        list(argv),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        check=False,
+    )
+    for line in done.stdout.decode("utf-8", "replace").splitlines():
+        say(line)
+    return done.returncode
+
+
+def say(text: str) -> None:
+    """Print text that may come from the change, so the runner reads no command in it."""
+    print(escape_workflow_data(text))
 
 
 # --- select ---------------------------------------------------------------------
 
 
+def tree_entries(root: Path, treeish: str) -> dict[str, str]:
+    """The entries of a git tree, by name, with their modes."""
+    entries = {}
+    for record in git(root, "ls-tree", "-z", treeish).split("\0"):
+        if not record:
+            continue
+        meta, _, name = record.partition("\t")
+        entries[name] = meta.split(" ", 1)[0]
+    return entries
+
+
+def head_plugins(root: Path) -> dict[str, str]:
+    """The entries directly under plugins/ at HEAD, or none when HEAD has no plugins/."""
+    mode = tree_entries(root, "HEAD").get(PLUGINS_DIR)
+    if mode is None:
+        return {}
+    if mode != TREE:
+        raise CheckError(f"{PLUGINS_DIR} is not a directory at HEAD")
+    return tree_entries(root, f"HEAD:{PLUGINS_DIR}")
+
+
+def is_plugin(root: Path, name: str, mode: str | None) -> bool:
+    """Whether plugins/<name> at HEAD is a plugin; fails for one that is not checkable.
+
+    An absent entry, or a regular file such as a README, is no plugin. A symlink, a
+    submodule, a name outside the plugin name rule, or a directory without a regular
+    manifest fails, so such a change cannot drop out of the check.
+    """
+    if mode is None or mode in REGULAR:
+        return False
+    where = f"{PLUGINS_DIR}/{name}"
+    if mode == SYMLINK:
+        raise CheckError(f"{where} is a symlink at HEAD; a plugin must be a directory")
+    if mode != TREE:
+        raise CheckError(f"{where} is not a directory at HEAD (mode {mode})")
+    if not PLUGIN_NAME.fullmatch(name):
+        raise CheckError(f"{PLUGINS_DIR}/{name!r} does not fit the plugin name rule")
+    manifest = tree_entries(root, f"HEAD:{where}").get(PLUGIN_MANIFEST)
+    if manifest not in REGULAR:
+        raise CheckError(f"{where}/ has no regular {PLUGIN_MANIFEST} at HEAD")
+    return True
+
+
 def plugin_dirs(root: Path) -> list[str]:
-    """Every plugins/<name>/ directory that holds a manifest, sorted."""
-    base = root / PLUGINS_DIR
-    if not base.is_dir():
-        return []
-    return sorted(
-        p.name for p in base.iterdir() if p.is_dir() and (p / PLUGIN_MANIFEST).is_file()
-    )
+    """Every plugin directory under plugins/ at HEAD, sorted."""
+    entries = head_plugins(root)
+    return sorted(name for name, mode in entries.items() if is_plugin(root, name, mode))
 
 
 def changed_plugins(root: Path, base: str) -> list[str]:
-    """The plugin directories that differ from `base` and still hold a manifest."""
-    names = git(root, "diff", "--name-only", "--no-renames", base, "HEAD", "--", PLUGINS_DIR)
+    """The plugin directories that differ from `base` and still exist at HEAD."""
+    names = git(
+        root, "diff", "-z", "--name-only", "--no-renames", base, "HEAD", "--", PLUGINS_DIR
+    )
+    # plugins/<name> itself counts too: it is how a symlink or a file in its place shows.
     touched = {
-        parts[1] for parts in (n.split("/") for n in names.splitlines()) if len(parts) > 2
+        parts[1]
+        for parts in (n.split("/") for n in names.split("\0") if n)
+        if len(parts) >= 2 and parts[0] == PLUGINS_DIR
     }
-    present = set(plugin_dirs(root))
-    return sorted(touched & present)
+    entries = head_plugins(root)
+    return sorted(name for name in touched if is_plugin(root, name, entries.get(name)))
 
 
 def base_of(env: dict[str, str]) -> str | None:
@@ -144,9 +223,6 @@ def base_of(env: dict[str, str]) -> str | None:
 def select(root: Path, env: dict[str, str]) -> dict[str, str]:
     base = base_of(env)
     dirs = plugin_dirs(root) if base is None else changed_plugins(root, base)
-    for name in dirs:
-        if not PLUGIN_NAME.fullmatch(name):
-            raise CheckError(f"plugins/{name}/ does not fit the plugin name rule")
     if dirs:
         print(f"Plugins to check: {', '.join(dirs)}")
     else:
@@ -174,10 +250,32 @@ def parse_manifest(text: str, where: str) -> Manifest:
 def base_manifest(root: Path, base: str, name: str) -> Manifest | None:
     """The plugin's manifest at `base`, or None for a plugin that `base` lacks."""
     path = f"{PLUGINS_DIR}/{name}/{PLUGIN_MANIFEST}"
-    listed = git(root, "ls-tree", "--name-only", base, "--", path)
-    if not listed.strip():
+    listed = git(root, "ls-tree", "-z", "--name-only", base, "--", path)
+    if not listed.strip("\0"):
         return None
     return parse_manifest(git(root, "show", f"{base}:{path}"), f"{path} at {base[:12]}")
+
+
+def api_base(root: Path, env: dict[str, str], base: str) -> str:
+    """The commit whose manifests the slopvac_api rule compares against.
+
+    On a pull request that is the PR base. In the merge queue, `base` also holds the
+    entries queued ahead of this one. The ruleset "main: PR and CI" sets the queue's
+    merge_method to SQUASH, the only method the repository allows. So GitHub builds each
+    entry's queue commit as one squash commit whose only parent is the previous entry's
+    queue commit, or the base for the first entry. Comparing HEAD with its parent then
+    measures this entry alone. A queue commit with any other parent count fails, since
+    that assumption no longer holds.
+    """
+    if env.get("EVENT_NAME") != "merge_group":
+        return base
+    commits = git(root, "rev-list", "--parents", "-n", "1", "HEAD").split()
+    if len(commits) != 2:
+        raise CheckError(
+            f"the merge-queue commit has {len(commits) - 1} parents; "
+            "the slopvac_api rule expects a squash commit with one parent"
+        )
+    return commits[1]
 
 
 def top_changelog_version(text: str) -> str | None:
@@ -237,9 +335,53 @@ def pr_title(env: dict[str, str]) -> str:
     return gh("api", f"repos/{env['REPO']}/pulls/{number}", "--jq", ".title").strip()
 
 
+def plugin_dir(root: Path, name: object) -> Path:
+    """plugins/<name> as a real directory inside plugins/, never through a symlink."""
+    if not isinstance(name, str) or not PLUGIN_NAME.fullmatch(name):
+        raise CheckError(f"{name!r} is not a plugin directory name")
+    plugins = root / PLUGINS_DIR
+    directory = plugins / name
+    for path, where in ((plugins, PLUGINS_DIR), (directory, f"{PLUGINS_DIR}/{name}")):
+        try:
+            mode = path.lstat().st_mode
+        except FileNotFoundError:
+            raise CheckError(f"{where} does not exist") from None
+        if not stat.S_ISDIR(mode):
+            raise CheckError(f"{where} is not a directory")
+    return directory
+
+
+def read_regular(path: Path, where: str, required: bool) -> str | None:
+    """The text of a regular file; a symlink or any other kind of entry fails."""
+    try:
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        if required:
+            raise CheckError(f"{where} does not exist") from None
+        return None
+    if not stat.S_ISREG(mode):
+        raise CheckError(f"{where} is not a regular file")
+    # O_NOFOLLOW refuses a symlink that appears between the check and the open.
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(descriptor, encoding="utf-8") as handle:
+        return handle.read()
+
+
+def selected_dirs(root: Path, env: dict[str, str]) -> list[tuple[str, Path]]:
+    """The plugins in DIRS, each with its checked directory."""
+    try:
+        names = json.loads(env.get("DIRS", "[]"))
+    except json.JSONDecodeError as error:
+        raise CheckError(f"DIRS is not JSON: {error}") from error
+    if not isinstance(names, list):
+        raise CheckError("DIRS is not a JSON list")
+    return [(name, plugin_dir(root, name)) for name in names]
+
+
 def metadata(root: Path, env: dict[str, str]) -> list[str]:
-    dirs = json.loads(env.get("DIRS", "[]"))
+    dirs = selected_dirs(root, env)
     base = env.get("BASE_SHA") or None
+    against = api_base(root, env, base) if base is not None else None
     cached: list[str] = []
 
     def title() -> str:
@@ -248,20 +390,20 @@ def metadata(root: Path, env: dict[str, str]) -> list[str]:
         return cached[0]
 
     problems: list[str] = []
-    for name in dirs:
-        directory = root / PLUGINS_DIR / name
-        head = parse_manifest(
-            (directory / PLUGIN_MANIFEST).read_text(encoding="utf-8"),
-            f"plugins/{name}/{PLUGIN_MANIFEST}",
+    for name, directory in dirs:
+        where = f"{PLUGINS_DIR}/{name}/{PLUGIN_MANIFEST}"
+        text = read_regular(directory / PLUGIN_MANIFEST, where, required=True)
+        assert text is not None
+        head = parse_manifest(text, where)
+        changelog = read_regular(
+            directory / CHANGELOG, f"{PLUGINS_DIR}/{name}/{CHANGELOG}", required=False
         )
-        log = directory / "CHANGELOG.md"
-        changelog = log.read_text(encoding="utf-8") if log.is_file() else None
         problems += version_problems(name, head, changelog)
-        if base is not None:
-            problem = api_problem(name, head, base_manifest(root, base, name), title)
+        if against is not None:
+            problem = api_problem(name, head, base_manifest(root, against, name), title)
             if problem:
                 problems.append(problem)
-        print(f"plugins/{name}: version {head.version}, slopvac_api {head.slopvac_api}")
+        say(f"plugins/{name}: version {head.version}, slopvac_api {head.slopvac_api}")
     return problems
 
 
@@ -295,34 +437,11 @@ def runner_target() -> str:
 
 def verify_signature(archive: Path, version: str) -> None:
     """The minisign signature checks, and its trusted comment names this file and release."""
-    release_signing.require_key(release_signing.PUBKEY)
-    signature = archive.with_name(archive.name + release_signing.SIGNATURE_SUFFIX)
-    done = subprocess.run(
-        [
-            release_signing.minisign_binary(),
-            "-V",
-            "-p",
-            str(release_signing.PUBKEY),
-            "-m",
-            str(archive),
-            "-x",
-            str(signature),
-        ],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        check=False,
+    release_signing.verify_trusted(
+        archive,
+        release_signing.PUBKEY,
+        release_signing.trusted_comment(archive.name, version),
     )
-    if done.returncode != 0:
-        raise CheckError(f"signature check failed for {archive.name}: {done.stderr.strip()}")
-    wanted = release_signing.trusted_comment(archive.name, version)
-    comments = [
-        line.removeprefix("Trusted comment: ")
-        for line in done.stdout.splitlines()
-        if line.startswith("Trusted comment: ")
-    ]
-    if comments != [wanted]:
-        raise CheckError(f"{archive.name}: trusted comment {comments!r}, expected {wanted!r}")
 
 
 def unpack_binary(archive: Path, dest: Path) -> Path:
@@ -341,8 +460,8 @@ def release(env: dict[str, str], dest: Path) -> dict[str, str]:
     tag = latest_v3_tag(repo)
     if tag is None:
         print(
-            f"::notice::{repo} has no published v3 release yet, so the plugins are not "
-            "checked against a released binary"
+            f"::notice::{escape_workflow_data(repo)} has no published v3 release yet, so "
+            "the plugins are not checked against a released binary"
         )
         return {"found": "false"}
     version = release_smoke.parse_tag(tag).version
@@ -362,8 +481,14 @@ def release(env: dict[str, str], dest: Path) -> dict[str, str]:
         raise CheckError(f"{tag}: {error}") from error
     binary = unpack_binary(archive, dest / "unpacked")
     done = subprocess.run(
-        [str(binary), "--version"], capture_output=True, text=True, check=False
+        [str(binary), "--version"],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
     )
+    if done.returncode != 0:
+        raise CheckError(f"{tag}: `slopvac --version` exited {done.returncode}")
     try:
         release_smoke.expect_version(tag, done.stdout)
     except ValueError as error:
@@ -377,11 +502,11 @@ def release(env: dict[str, str], dest: Path) -> dict[str, str]:
 
 def run_checks(root: Path, env: dict[str, str], slopvac: str, label: str) -> list[str]:
     problems: list[str] = []
-    for name in json.loads(env.get("DIRS", "[]")):
-        directory = str(root / PLUGINS_DIR / name)
+    for name, directory in selected_dirs(root, env):
         for command in ("validate", "test"):
-            print(f"::group::{label}: slopvac plugins {command} plugins/{name}")
-            code = execute([slopvac, "plugins", command, directory])
+            title = f"{label}: slopvac plugins {command} plugins/{name}"
+            print(f"::group::{escape_workflow_data(title)}")
+            code = execute([slopvac, "plugins", command, str(directory)])
             print("::endgroup::")
             if code != 0:
                 kind = "incomplete" if code == 2 else "failed"
@@ -432,7 +557,7 @@ def main(argv: Sequence[str]) -> int:
     except CheckError as error:
         problems = [str(error)]
     for problem in problems:
-        print(f"::error::{problem}")
+        print(f"::error::{escape_workflow_data(problem)}")
     return 1 if problems else 0
 
 
