@@ -3049,7 +3049,7 @@ mod conformance {
     const LATER: &str = "2026-11-10T00:00:00Z";
 
     /// A registry that lists and serves `acme/style` at every release of `releases`.
-    fn style_registry(releases: &[(&str, &signed_fixture::Published)]) -> Server {
+    pub(super) fn style_registry(releases: &[(&str, &signed_fixture::Published)]) -> Server {
         let manifests: Vec<(String, String, Vec<u8>)> = releases
             .iter()
             .map(|(tag, p)| ((*tag).to_owned(), p.digest.clone(), p.manifest.clone()))
@@ -3464,3 +3464,6 @@ fn a_key_pinned_with_pin_verifies_the_update_that_advances_the_lock() {
 
 #[path = "command/provenance_floor.rs"]
 mod provenance_floor;
+
+#[path = "command/update_declaration.rs"]
+mod update_declaration;
