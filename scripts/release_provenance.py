@@ -793,7 +793,13 @@ def check_stable(
         if tree != stable_tree:
             try:
                 diff = _promotion_problems(tree, stable_tree, base, parsed["n"], runner)
-            except (RuntimeError, ValueError) as err:
+            except RuntimeError as err:
+                # A git error is no verdict on this candidate, so an older
+                # candidate must not pass in its place.
+                raise ValueError(
+                    f"{candidate}: cannot compare the trees with {tag}: {err}"
+                ) from err
+            except ValueError as err:
                 diff = [f"cannot compare the trees: {err}"]
             if diff:
                 problems.append(

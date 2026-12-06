@@ -65,7 +65,7 @@ The stable tag starts two workflows: the cargo-dist release workflow, which make
     - a pin moved to another version, to a prerelease or to a longer version
     - any other changed line
     - a changed line count
-  - Any other change blocks the promotion: another changed file, an added, removed or renamed file, a mode change, a binary file, or a git error. The message names each path that blocked it.
+  - Any other change blocks the promotion: another changed file, an added, removed or renamed file, a mode change, a binary file, or a git error. The message names each path that blocked it. A git error while the gate compares any candidate fails the gate at once, so an older candidate cannot pass in its place.
 
   A squash merge of the tested release PR keeps the tree.
 - A run of `publish-pypi.yml` for the push of that exact tag, at that commit, finished with success. Runs of other workflows, other events, other refs or other commits do not count.

@@ -191,7 +191,8 @@ def test_stable_uses_a_later_candidate_when_the_first_failed():
     ("trees", "tags", "runs", "message"),
     [
         ({"v3.0.0": "T1"}, [], {}, "no candidate tag"),
-        ({"v3.0.0": "T1", RC1: "T0"}, [RC1], {}, "tree differs"),
+        # Trees without file data: the fake git fails, which fails the gate.
+        ({"v3.0.0": "T1", RC1: "T0"}, [RC1], {}, "cannot compare the trees"),
         ({"v3.0.0": "T1", RC1: "T1"}, [RC1], {}, "no successful"),
     ],
 )
@@ -549,6 +550,21 @@ def test_a_git_error_in_the_promotion_diff_fails_closed(command):
         prov.check_stable(
             "v3.0.0", "o/r", STABLE_SHA, promotion_runner(stable, fail=(command,))
         )
+
+
+@pytest.mark.parametrize("command", ["diff-tree", "cat-file"])
+def test_a_git_error_on_one_candidate_fails_the_gate_at_once(command):
+    # RC1 has the stable tree and a passed run, but RC2 is compared first.
+    stable = release_tree("3.0.0", "3.0.0")
+    runner = make_runner(
+        {"v3.0.0": "TS", RC1: "TS", RC2: "TC"},
+        [RC1, RC2],
+        {f"sha-{RC1}": [good_run(RC1)], f"sha-{RC2}": [good_run(RC2)]},
+        {"TS": stable, "TC": release_tree("3.0.0-rc.2", "3.0.0rc2")},
+        fail=(command,),
+    )
+    with pytest.raises(ValueError, match=rf"{re.escape(RC2)}: .*simulated"):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
 
 
 def test_a_broken_release_config_fails_closed():
