@@ -323,7 +323,7 @@ impl Inferred {
 /// shapes that need no inference.
 #[must_use]
 pub(crate) fn other_shaped_words(text: &str) -> Vec<Range<usize>> {
-    scan(text, false)
+    scan_with(text, false, true)
         .into_iter()
         .filter(|t| t.shape == Shape::Other)
         .map(|t| t.range)
@@ -441,7 +441,7 @@ fn is_bold_only(line: &str) -> bool {
 
 /// Length of a block marker (`>`, list bullet, ordered number) at the start of
 /// `line`, after indentation.
-pub(crate) fn marker_len(line: &str) -> usize {
+fn marker_len(line: &str) -> usize {
     let mut at = 0;
     loop {
         let rest = &line[at..];
@@ -485,7 +485,7 @@ fn is_setext_rule(line: &str) -> bool {
 }
 
 /// An opening or closing fence: its character, run length and what follows.
-pub(crate) fn fence_of(rest: &str) -> Option<(char, usize, &str)> {
+fn fence_of(rest: &str) -> Option<(char, usize, &str)> {
     let t = rest.trim_start_matches([' ', '\t']);
     let ch = t.chars().next().filter(|c| matches!(c, '`' | '~'))?;
     let run = t.chars().take_while(|c| *c == ch).count();
@@ -501,6 +501,13 @@ fn is_atx_heading(rest: &str) -> bool {
 }
 
 fn scan(text: &str, body: bool) -> Vec<Token> {
+    scan_with(text, body, false)
+}
+
+/// Tokenise `text`. A table of contents echoes the headings, so anchor-link
+/// labels are blanked unless `labels` keeps them visible, as the suggest
+/// shape scan does.
+fn scan_with(text: &str, body: bool, labels: bool) -> Vec<Token> {
     let mut out = Vec::new();
     let mut start = true;
     let mut fence: Option<(char, usize)> = None;
@@ -556,12 +563,10 @@ fn scan(text: &str, body: bool) -> Vec<Token> {
                 continue;
             }
         }
-        // A table of contents echoes the headings, so only the inference
-        // evidence drops anchor-link labels; shape candidates keep them.
-        let cleaned = if body {
-            blank_spans(&blank_anchor_links(line))
-        } else {
+        let cleaned = if labels {
             blank_spans(line)
+        } else {
+            blank_spans(&blank_anchor_links(line))
         };
         if body && is_bold_only(&cleaned[skip..]) {
             start = true;

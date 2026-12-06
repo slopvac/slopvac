@@ -50,6 +50,27 @@ fn location(text: &str, at: usize) -> (usize, usize) {
     (line, col.chars().count() + 1)
 }
 
+/// `text` with every char in `skip` replaced by spaces of the same byte length
+/// (newlines stay), so offsets, lines and columns remain valid.
+fn blank_ranges(text: &str, skip: &[Range<usize>]) -> String {
+    let mut hidden = vec![false; text.len()];
+    for r in skip {
+        let end = r.end.min(text.len());
+        if r.start < end {
+            hidden[r.start..end].fill(true);
+        }
+    }
+    text.char_indices()
+        .map(|(i, c)| {
+            if hidden[i] && c != '\n' {
+                " ".repeat(c.len_utf8())
+            } else {
+                c.to_string()
+            }
+        })
+        .collect()
+}
+
 /// Infer candidate terms from `(name, text, skip ranges)` inputs.
 ///
 /// `known` holds the lower-cased spellings that are already terms. Candidates
@@ -61,13 +82,17 @@ pub fn suggest(
     known: &BTreeSet<String>,
     min: usize,
 ) -> Vec<Suggestion> {
+    let blanked: Vec<String> = inputs
+        .iter()
+        .map(|(_, text, skip)| blank_ranges(text, skip))
+        .collect();
     let mut counts = Counts::default();
-    for (_, text, _) in inputs {
+    for text in &blanked {
         counts.observe(text);
     }
     let inferred = infer(&counts, &Dictionary::from_counts(&counts));
     let mut found: BTreeMap<String, (usize, BTreeSet<usize>, String)> = BTreeMap::new();
-    for (n, (name, text, skip)) in inputs.iter().enumerate() {
+    for (n, ((name, original, _), text)) in inputs.iter().zip(&blanked).enumerate() {
         let mut spans = inferred.names(text);
         spans.extend(
             other_shaped_words(text)
@@ -77,12 +102,10 @@ pub fn suggest(
         spans.sort_by_key(|r| r.start);
         for r in spans {
             let word = &text[r.clone()];
-            if known.contains(&word.to_lowercase())
-                || skip.iter().any(|s| s.start < r.end && r.start < s.end)
-            {
+            if known.contains(&word.to_lowercase()) {
                 continue;
             }
-            let (line, col) = location(text, r.start);
+            let (line, col) = location(original, r.start);
             let entry = found
                 .entry(word.to_owned())
                 .or_insert_with(|| (0, BTreeSet::new(), format!("{name}:{line}:{col}")));

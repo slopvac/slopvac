@@ -391,7 +391,7 @@ fn double_backtick_spans_hide_terms_that_contain_a_backtick() {
 fn code_ranges_cover_fences_and_inline_spans() {
     let text = "a `b` c\n```\nd\n```\ne\n";
     let ranges = markdown_code_ranges(text);
-    assert_eq!(ranges, [2..5, 8..18]);
+    assert_eq!(ranges, [2..5, 8..17]);
     assert_eq!(&text[2..5], "`b`");
 }
 
@@ -545,5 +545,27 @@ fn code_ranges_cover_fences_behind_block_quote_markers() {
     let text = "> ```\n> Zorblax\n> ```\nafter\n";
     let ranges = markdown_code_ranges(text);
     assert_eq!(ranges.len(), 1);
-    assert_eq!(ranges[0], 0..text.len() - 6);
+    assert_eq!(ranges[0], 2..text.len() - 7);
+}
+
+#[test]
+fn a_quoted_fence_line_inside_a_fence_does_not_close_it_early() {
+    let dir = scratch("quoted-fence-inside");
+    std::fs::write(
+        dir.join("doc.md"),
+        "```text\n> ```\ngithub\n```\n\nWe use github.\n",
+    )
+    .unwrap();
+    let (_, out) = terms(&dir, &["check", "doc.md"]);
+    assert_eq!(out, "doc.md:6:8: github -> GitHub\n");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_unclosed_fence_in_a_block_quote_ends_with_the_quote() {
+    let dir = scratch("quote-unclosed-fence");
+    std::fs::write(dir.join("doc.md"), "> ```\n> github\n\nWe use github.\n").unwrap();
+    let (_, out) = terms(&dir, &["check", "doc.md"]);
+    assert_eq!(out, "doc.md:4:8: github -> GitHub\n");
+    std::fs::remove_dir_all(&dir).unwrap();
 }

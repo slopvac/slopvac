@@ -227,3 +227,29 @@ fn visible_anchor_link_labels_still_give_shape_candidates() {
     assert_eq!((code, out.as_str()), (0, "eWidget\t2\t1\ta.md:1:6\n"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn skipped_fence_content_does_not_lower_the_ratio() {
+    let dir = scratch("skip-evidence-fence");
+    std::fs::write(
+        dir.join("a.md"),
+        "```text\n> ```\nthe zorblax tool and zorblax again and zorblax\n```\n\nWe use Zorblax.\n",
+    )
+    .unwrap();
+    let (code, out) = terms(&dir, &["suggest", "a.md", "--min", "1"]);
+    assert_eq!((code, out.as_str()), (0, "Zorblax\t1\t1\ta.md:6:8\n"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_multi_line_inline_span_does_not_lower_the_ratio() {
+    let dir = scratch("skip-evidence-span");
+    std::fs::write(
+        dir.join("a.md"),
+        "Run `the zorblax tool\nand zorblax again` now.\n\nWe use Zorblax.\n",
+    )
+    .unwrap();
+    let (code, out) = terms(&dir, &["suggest", "a.md", "--min", "1"]);
+    assert_eq!((code, out.as_str()), (0, "Zorblax\t1\t1\ta.md:4:8\n"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

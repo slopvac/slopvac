@@ -8,11 +8,11 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
+use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag};
 
 use crate::edit::{TermsDoc, infer_ignore_case};
 use crate::import::{self, Source};
 use crate::messages::{TermsPhrase, TermsText};
-use crate::propernoun::{fence_of, marker_len};
 use crate::{EntryProblem, TermEntry, TermSet, TermsError, TermsFile};
 
 const DEFAULT_FILE: &str = ".slopvac/terms.toml";
@@ -168,66 +168,21 @@ fn line_col(text: &str, at: usize) -> (usize, usize) {
 }
 
 /// Byte ranges of fenced code blocks and inline code spans in Markdown.
+///
+/// Block containers (quotes, lists) are resolved by the `CommonMark` parser.
+/// Indented code blocks are not included.
 #[must_use]
 pub fn markdown_code_ranges(text: &str) -> Vec<Range<usize>> {
     let mut out = Vec::new();
-    let mut offset = 0;
-    let mut fence: Option<usize> = None;
-    let mut spans: Vec<(usize, &str)> = Vec::new();
-    for line in text.split_inclusive('\n') {
-        // The same fence rule as the proper-noun scan, so a fence behind a
-        // block-quote or list marker is code here too.
-        if fence_of(&line[marker_len(line)..]).is_some() {
-            match fence.take() {
-                Some(start) => out.push(start..offset + line.len()),
-                None => fence = Some(offset),
+    for (event, range) in Parser::new_ext(text, Options::empty()).into_offset_iter() {
+        match event {
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_))) | Event::Code(_) => {
+                out.push(range);
             }
-        } else if fence.is_none() {
-            spans.push((offset, line));
+            _ => {}
         }
-        offset += line.len();
     }
-    if let Some(start) = fence {
-        out.push(start..text.len());
-    }
-    for (base, line) in spans {
-        inline_spans(line, base, &mut out);
-    }
-    out.sort_by_key(|r| r.start);
     out
-}
-
-/// Inline code spans in one line. A span opens with a run of backticks and
-/// closes at the next run of the same length, so ``` `` a`b `` ``` is one span.
-fn inline_spans(line: &str, base: usize, out: &mut Vec<Range<usize>>) {
-    let runs: Vec<(usize, usize)> = {
-        let mut runs = Vec::new();
-        let mut start = None;
-        for (i, c) in line.char_indices() {
-            match (c == '`', start) {
-                (true, None) => start = Some(i),
-                (false, Some(s)) => {
-                    runs.push((s, i - s));
-                    start = None;
-                }
-                _ => {}
-            }
-        }
-        if let Some(s) = start {
-            runs.push((s, line.len() - s));
-        }
-        runs
-    };
-    let mut k = 0;
-    while k < runs.len() {
-        let (s, n) = runs[k];
-        if let Some(j) = (k + 1..runs.len()).find(|&j| runs[j].1 == n) {
-            out.push(base + s..base + runs[j].0 + n);
-            k = j + 1;
-        } else {
-            k += 1;
-        }
-    }
 }
 
 fn rows(project: &[TermEntry], builtin: bool) -> Vec<(TermEntry, &'static str)> {
