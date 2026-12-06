@@ -31,7 +31,7 @@ BEAD = re.compile(r"\bslopvac-([0-9a-z]+)(?:\.\d+)*(?![\w-]|\.(?:md|toml|pub)\b)
 # Explicit PR and issue references, any digit count. A bare `#NNNN` of four or more
 # digits is checked too; shorter bare numbers are not, since they cannot be told
 # from colour literals or numbered headings.
-PR_NUMBER = re.compile(r"\b(?:PR\s?|pull request\s|issue\s)#\d+", re.IGNORECASE)
+PR_NUMBER = re.compile(r"\b(?:PR|pull\s+request|issue)[\s*_`]*#\d+", re.IGNORECASE)
 BARE_PR = re.compile(r"(?<![\w/&])#\d{4,}\b")
 PR_URL = re.compile(r"github\.com/[\w.-]+/[\w.-]+/(?:pull|issues)/\d+", re.IGNORECASE)
 
@@ -68,6 +68,11 @@ _CRATE = min(n for n in NAMES if n.startswith("slopvac-"))
         "slopvac-8l4.2.67",
         "PR #99",
         "PR #10000",
+        "PR  #999",
+        "PR **#999**",
+        "PR _#999_",
+        "PR `#999`",
+        "pull  request #12",
         "see #1035",
         "(#10000)",
         "https://GitHub.com/slopvac/slopvac/pull/12",
