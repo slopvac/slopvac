@@ -273,8 +273,17 @@ fn load(dir: &Path, cwd: &Path) -> Result<Loaded, CliError> {
 fn excluded_input(root: &cap_std::fs::Dir, source: &dyn PackSource) -> Option<CliError> {
     let manifest =
         slopvac_packs::Manifest::from_reader(source.manifest_text().ok()?.as_bytes()).ok()?;
-    let path = slopvac_packs::excluded_input(root, &manifest)?;
-    Some(refusal(&AuthorText::InputExcluded { path }))
+    let refused = match slopvac_packs::excluded_input(root, &manifest)? {
+        slopvac_packs::ExcludedInput::ScanLimit { glob, budget } => AuthorText::InputScanLimit {
+            glob,
+            budget,
+            depth: slopvac_packs::EXCLUDED_SCAN_DEPTH,
+        },
+        slopvac_packs::ExcludedInput::File(path) => AuthorText::InputExcluded { path },
+        // The enum is open; a new kind of problem names no file yet.
+        _ => return None,
+    };
+    Some(refusal(&refused))
 }
 
 /// Load the plugin whose files `plugins build` captured from `dir` into `source`, with the

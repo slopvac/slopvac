@@ -1074,7 +1074,7 @@
       "kind": "error",
       "retired": false,
       "source": "AuthorText",
-      "summary": "The manifest declares a file that `plugins build` leaves out of the artifact."
+      "summary": "The manifest selects a file that `plugins build` leaves out of the artifact."
     },
     {
       "catalog": "plugin authoring",
@@ -1083,6 +1083,14 @@
       "retired": false,
       "source": "AuthorText",
       "summary": "A code plugin lacks a file that its artifact needs."
+    },
+    {
+      "catalog": "plugin authoring",
+      "code": "plugin-input-scan-limit",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "The check of a manifest glob under `target/` and dot directories ran past its limits."
     },
     {
       "catalog": "plugin authoring",

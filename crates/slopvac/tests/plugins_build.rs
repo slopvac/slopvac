@@ -984,6 +984,31 @@ fn every_authoring_load_refuses_a_class_match_across_a_separator() {
     );
 }
 
+/// The check of what a glob selects under a dot directory stops at the depth limit of the
+/// listing. A tree below `categories/.cache` deeper than that is refused with its own code that
+/// names the glob, where the check once stopped there and passed the plugin.
+#[test]
+fn every_authoring_load_refuses_a_glob_whose_scan_reaches_the_depth_limit() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "categories = [\"categories/*.json\"]",
+        "categories = [\"categories/**/*.json\"]",
+    );
+    let deep = (1..=16).fold(plugin.join("categories/.cache"), |dir, n| {
+        dir.join(format!("d{n}"))
+    });
+    fs::create_dir_all(&deep).unwrap();
+    fs::write(deep.join("bad.json"), "{").unwrap();
+    refused_by_every_authoring_load(
+        &sandbox,
+        &plugin,
+        "error[plugin-input-scan-limit]: ",
+        "categories/**/*.json",
+    );
+}
+
 /// The listings agree, and the output directory is a check of `plugins build` alone: a link
 /// at the top-level `target` is passed over by `plugins validate` and refused by the build,
 /// which writes through it.

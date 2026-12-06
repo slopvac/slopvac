@@ -261,7 +261,11 @@ A file that the manifest selects must reach the artifact. So `plugins validate`,
 - the `command` of a code plugin;
 - a file that a `provides` glob matches.
 
-To find a glob match, the commands list the names under the passed-over entries, and they read none of those files. They enter only the directories on the literal path to a glob. For `categories/**/*.yml`, that is `categories` and the directories below it. This second listing refuses nothing. It skips a link, a name that is not UTF-8 and a directory that it cannot read. `plugins validate` reports the refusal with exit 1. `plugins test` and `plugins build` exit 2.
+To find a glob match, the commands list the names under the passed-over entries, and they read none of those files. They enter only the directories on the literal path to a glob. For `categories/**/*.yml`, that is `categories` and the directories below it. This second listing refuses nothing. It skips a link, a name that is not UTF-8 and a directory that it cannot read. It takes the entries in byte order of their paths and stops at the first match.
+
+The second listing has two limits. It visits at most 10,000 entries under the passed-over entries. It goes down at most 16 levels, the depth limit of the listing. A glob that it cannot check in full within these limits gives `plugin-input-scan-limit`, because the commands cannot tell that the glob selects no passed-over file. The message names the glob and the limits. A narrower glob keeps the listing out of `target` and `.git`: `categories/*.yml` in place of `**/*.yml`.
+
+`plugins validate` reports either refusal with exit 1. `plugins test` and `plugins build` exit 2.
 
 A named pipe, a socket or a device is not a file of the plugin, and the layer leaves it out, as the load does. The build reads each file through a handle on `path`, and opens every directory on the way without following a link. It refuses a file that is a link or has a second hard link, checked on the opened file. The layer holds one entry per file, in byte order of the relative path, with these fixed fields:
 
@@ -284,6 +288,7 @@ The gzip header has a modification time of 0 and no file name. The same files, `
 | A file that the build refuses as it reads it: a link that took the place of a listed file, a file with a second hard link, or an entry that is not a regular file. The check runs on the opened file. | `plugin-entry-refused` |
 | A file name that is not UTF-8 | `plugin-file-not-text` |
 | A file under `target/` or under a name that starts with a dot that the manifest selects, as `plugins validate` refuses it. The message names the file. | `plugin-input-excluded` |
+| A glob whose check for such a file stops at the limit of 10,000 entries or 16 levels. The message names the glob. | `plugin-input-scan-limit` |
 | A code plugin whose `command` is not a file of the plugin, or a Python plugin without its `pylock.toml` or a wheel that the lock names. The message names the file. | `plugin-input-missing` |
 | A `pylock.toml` that does not parse as sync parses it, or a locked wheel that sync would refuse: a sha256 that differs from the lock, bytes that are not a ZIP archive that sync reads, an entry that sync refuses to install, or wheels past the bounds of the environment. The build runs the wheel checks of sync on the bytes that it packs. | `plugin-invalid` |
 | A `target` that is not a directory, or a `target/plugin` with an entry that the build cannot prove an earlier build wrote. The message names the entry. The build proves only `oci-layout`, `index.json`, `statement.json` and the blobs in `blobs/sha256/` that `index.json` names or that a manifest it names refers to, each a regular file with one link whose bytes match its digest. So an `index.json` that does not parse, a blob whose bytes changed, or a file named like a digest that the index does not reach is refused, at the first check or at the second. | `plugin-output-occupied` |

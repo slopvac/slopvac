@@ -3,7 +3,7 @@
 use globset::GlobBuilder;
 use regex::bytes::{Regex, RegexBuilder};
 
-use crate::source::{excluded_files_in, is_excluded};
+use crate::source::{Scan, first_excluded_match, is_excluded};
 use crate::{Manifest, PackError, PackPath, PackSource, Provides};
 
 /// Most bytes in a `provides` glob.
@@ -135,6 +135,58 @@ fn is_glob(path: &PackPath) -> bool {
     path.as_str().contains(META)
 }
 
+/// Most entries under `target/` and names that start with a dot that [`excluded_input`] visits
+/// to check the globs of one manifest. A plugin directory that holds build output or a `.git`
+/// can hold far more entries than a plugin ships, so the check stops here, and a glob whose
+/// check it cannot complete is refused rather than passed.
+pub const EXCLUDED_SCAN_BUDGET: usize = 10_000;
+
+/// Most levels below the plugin directory that [`excluded_input`] descends, the depth limit of
+/// the directory listing.
+pub const EXCLUDED_SCAN_DEPTH: usize = crate::source::MAX_DEPTH;
+
+/// An input that a manifest selects and the listing of a plugin directory passes over.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ExcludedInput {
+    /// A path that the manifest lists, or a file that a glob matches, under an excluded entry.
+    /// A glob whose literal directories lie under one is named here too, matched or not.
+    File(String),
+    /// The check of this glob ran past [`EXCLUDED_SCAN_BUDGET`] excluded entries or below
+    /// [`EXCLUDED_SCAN_DEPTH`] levels before it was complete.
+    ScanLimit {
+        /// The glob as the manifest writes it.
+        glob: String,
+        /// The most excluded entries the check visits.
+        budget: usize,
+    },
+}
+
+/// A `provides` glob, as the check for excluded inputs reads it.
+struct Selector<'a> {
+    /// The glob as the manifest writes it.
+    text: &'a str,
+    /// Its directory segments before the first one with a glob character.
+    lead: Vec<&'a str>,
+    /// The most directories a match has, when the glob bounds it.
+    deepest: Option<usize>,
+    /// The compiled glob.
+    regex: Regex,
+}
+
+impl Selector<'_> {
+    /// Whether the directory `dir` can hold a match: it lies on the literal path of the glob or
+    /// below it, and no deeper than the glob reaches. The root, `""`, always can.
+    fn reaches(&self, dir: &str) -> bool {
+        if dir.is_empty() {
+            return true;
+        }
+        let segments: Vec<&str> = dir.split('/').collect();
+        self.deepest.is_none_or(|n| segments.len() <= n)
+            && self.lead.iter().zip(&segments).all(|(a, b)| a == b)
+    }
+}
+
 /// The first input that `manifest` selects and that the listing of a plugin directory passes
 /// over (see [`is_excluded`]): a path that `provides` lists, `prime` included, or the `command`
 /// of a code plugin, under the top-level `target` or a name that starts with a dot, then the
@@ -144,10 +196,21 @@ fn is_glob(path: &PackPath) -> bool {
 ///
 /// The glob check lists the excluded entries below `root` without reading them, and it enters
 /// only the directories on the literal path that leads to some glob, such as `categories` and
-/// what is below it for `categories/**/*.yml`. A glob that does not compile is passed over,
-/// because the load refuses it.
+/// what is below it for `categories/**/*.yml`. It visits at most [`EXCLUDED_SCAN_BUDGET`]
+/// excluded entries, at most [`EXCLUDED_SCAN_DEPTH`] levels down, and gives
+/// [`ExcludedInput::ScanLimit`] for the first glob that reaches where it stopped. A glob that
+/// does not compile is passed over, because the load refuses it.
 #[must_use]
-pub fn excluded_input(root: &cap_std::fs::Dir, manifest: &Manifest) -> Option<String> {
+pub fn excluded_input(root: &cap_std::fs::Dir, manifest: &Manifest) -> Option<ExcludedInput> {
+    excluded_input_within(root, manifest, EXCLUDED_SCAN_BUDGET)
+}
+
+/// [`excluded_input`] with a budget of `budget` excluded entries.
+fn excluded_input_within(
+    root: &cap_std::fs::Dir,
+    manifest: &Manifest,
+    budget: usize,
+) -> Option<ExcludedInput> {
     let p = &manifest.provides;
     let declared: Vec<&PackPath> = [
         &p.categories,
@@ -169,34 +232,43 @@ pub fn excluded_input(root: &cap_std::fs::Dir, manifest: &Manifest) -> Option<St
         .chain(manifest.plugin.iter().map(|t| t.command.as_str()))
         .find(|path| is_excluded(path));
     if let Some(path) = literal {
-        return Some(path.to_owned());
+        return Some(ExcludedInput::File(path.to_owned()));
     }
-    let globs: Vec<(Vec<&str>, Option<usize>, Regex)> = declared
+    let globs: Vec<Selector<'_>> = declared
         .iter()
         .filter(|d| is_glob(d))
         .filter_map(|d| {
-            let glob = d.as_str();
+            let text = d.as_str();
             // A match has at most as many directories as the glob has slashes only when the
             // glob uses no `**`, class, alternation or escape: a negated class can match `/`.
-            let deepest = bounded(glob).then(|| glob.matches('/').count());
-            Some((literal_dirs(glob), deepest, matcher(d).ok()?))
+            Some(Selector {
+                text,
+                lead: literal_dirs(text),
+                deepest: bounded(text).then(|| text.matches('/').count()),
+                regex: matcher(d).ok()?,
+            })
         })
         .collect();
     if globs.is_empty() {
         return None;
     }
-    // A directory can hold a match only when it lies on the literal path of a glob or below it,
-    // and no deeper than the glob reaches.
-    let reach = |dir: &str| {
-        let segments: Vec<&str> = dir.split('/').collect();
-        globs.iter().any(|(lead, deepest, _)| {
-            deepest.is_none_or(|n| segments.len() <= n)
-                && lead.iter().zip(&segments).all(|(a, b)| a == b)
-        })
+    let reach = |dir: &str| globs.iter().any(|g| g.reaches(dir));
+    let selects = |file: &str| {
+        PackPath::parse(file).is_ok() && globs.iter().any(|g| g.regex.is_match(file.as_bytes()))
     };
-    excluded_files_in(root, &reach).into_iter().find(|file| {
-        PackPath::parse(file).is_ok() && globs.iter().any(|(_, _, m)| m.is_match(file.as_bytes()))
-    })
+    match first_excluded_match(root, &reach, &selects, budget) {
+        Scan::Found(file) => Some(ExcludedInput::File(file)),
+        Scan::Clear => None,
+        Scan::Limit { dir } => {
+            globs
+                .iter()
+                .find(|g| g.reaches(&dir))
+                .map(|g| ExcludedInput::ScanLimit {
+                    glob: g.text.to_owned(),
+                    budget,
+                })
+        }
+    }
 }
 
 /// Whether every segment of `glob` is literal characters, `*` and `?` only, none of which match
@@ -240,8 +312,9 @@ fn matcher(path: &PackPath) -> Result<Regex, PackError> {
 mod tests {
     use super::*;
 
-    /// A plugin directory with `files`, each empty, and a manifest that provides `categories`.
-    fn excluded(categories: &str, files: &[&str]) -> Option<String> {
+    /// A plugin directory with `files`, each empty, and a manifest that provides `categories`,
+    /// checked with a budget of `budget` excluded entries.
+    fn scan(categories: &str, files: &[&str], budget: usize) -> Option<ExcludedInput> {
         let tmp = tempfile::tempdir().unwrap();
         for file in files {
             let path = tmp.path().join(file);
@@ -254,7 +327,52 @@ mod tests {
         .unwrap();
         let root =
             cap_std::fs::Dir::open_ambient_dir(tmp.path(), cap_std::ambient_authority()).unwrap();
-        excluded_input(&root, &manifest)
+        excluded_input_within(&root, &manifest, budget)
+    }
+
+    /// The excluded file that [`scan`] finds with the default budget.
+    fn excluded(categories: &str, files: &[&str]) -> Option<String> {
+        match scan(categories, files, EXCLUDED_SCAN_BUDGET)? {
+            ExcludedInput::File(path) => Some(path),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The check stops at its budget of excluded entries and names the first glob that reaches
+    /// where it stopped, rather than report that the glob selects nothing. A budget that covers
+    /// the tree finds the match.
+    #[test]
+    fn a_scan_past_its_budget_refuses_the_glob() {
+        let files = [".git/1", ".git/2", ".git/3", "a/.c/y.yml"];
+        let globs = r#"["b/*.yml", "**/*.yml"]"#;
+        assert_eq!(
+            scan(globs, &files, 3),
+            Some(ExcludedInput::ScanLimit {
+                glob: "**/*.yml".to_owned(),
+                budget: 3,
+            })
+        );
+        assert_eq!(
+            scan(globs, &files, 6),
+            Some(ExcludedInput::File("a/.c/y.yml".to_owned()))
+        );
+        // An excluded directory off the path of every glob is counted but not entered.
+        assert_eq!(scan(r#"["b/*.yml"]"#, &files, 1), None);
+    }
+
+    /// The first match in byte order of the whole path wins, though a directory sorts before a
+    /// file whose name it prefixes: `a.b/.x.yml` comes before `a/.x.yml`.
+    #[test]
+    fn a_scan_finds_the_first_match_in_byte_order() {
+        let files = ["a/.x.yml", "a.b/.x.yml", ".z.yml"];
+        assert_eq!(
+            excluded(r#"["**/*.yml"]"#, &files).as_deref(),
+            Some(".z.yml")
+        );
+        assert_eq!(
+            excluded(r#"["a*/*.yml"]"#, &files).as_deref(),
+            Some("a.b/.x.yml")
+        );
     }
 
     #[test]

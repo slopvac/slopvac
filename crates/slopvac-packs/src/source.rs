@@ -65,7 +65,7 @@ pub enum SourceError {
 
 /// Most directory entries the directory source lists, and most levels it descends.
 const MAX_ENTRIES: usize = 1024;
-const MAX_DEPTH: usize = 16;
+pub(crate) const MAX_DEPTH: usize = 16;
 
 impl SourceError {
     /// The stable code of this error, for the variants that have one.
@@ -403,33 +403,85 @@ fn walk(
     Ok(())
 }
 
-/// The regular files below `root` that [`is_excluded`] names, found in the directories where
-/// `reach` holds for the directory's pack-relative path, without following a link or reading a
-/// file. It only finds what a manifest selects among the entries that [`list_files_in`] passes
-/// over, so it reports nothing that listing refuses: it skips a link, a name that is not UTF-8
-/// and a directory that cannot be read, and it stops at a tree past the limits of the listing.
-/// The entries under an excluded directory do not count toward [`MAX_ENTRIES`].
-pub(crate) fn excluded_files_in(root: &Dir, reach: &dyn Fn(&str) -> bool) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut seen = 0;
-    walk_excluded(root, "", 0, &mut seen, reach, &mut out);
-    out.sort();
-    out
+/// What [`first_excluded_match`] found below a plugin directory.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Scan {
+    /// The first excluded file in byte order that the matcher selects.
+    Found(String),
+    /// No excluded file that the matcher selects, or a tree that the listing refuses itself.
+    Clear,
+    /// The scan used up its budget of excluded entries, or met an excluded entry deeper than
+    /// [`MAX_DEPTH`], in the directory `dir` before it was complete.
+    Limit {
+        /// The pack-relative directory that the scan was in.
+        dir: String,
+    },
 }
 
-/// Collect into `out` the excluded files below `dir`, descending only where `reach` holds.
-/// `seen` counts the entries that the listing counts, and the walk stops past [`MAX_ENTRIES`].
+/// The first regular file below `root` in byte order that [`is_excluded`] names and `selects`
+/// holds for, found in the directories where `reach` holds for the directory's pack-relative
+/// path, without following a link or reading a file. It only finds what a manifest selects among
+/// the entries that [`list_files_in`] passes over, so it reports nothing that listing refuses: it
+/// skips a link, a name that is not UTF-8 and a directory that cannot be read, and it stops
+/// [`Scan::Clear`] at a tree past the limits of the listing.
+///
+/// The entries under an excluded directory do not count toward [`MAX_ENTRIES`]. They count
+/// toward `budget` instead, and an excluded entry past `budget` or deeper than [`MAX_DEPTH`]
+/// gives [`Scan::Limit`], because the scan cannot tell that no file below it is selected.
+pub(crate) fn first_excluded_match(
+    root: &Dir,
+    reach: &dyn Fn(&str) -> bool,
+    selects: &dyn Fn(&str) -> bool,
+    budget: usize,
+) -> Scan {
+    let mut count = Counts {
+        seen: 0,
+        excluded: 0,
+        budget,
+    };
+    walk_excluded(root, "", 0, &mut count, reach, selects)
+}
+
+/// The entries a scan has visited, against the limits it has.
+struct Counts {
+    /// Entries that the listing counts.
+    seen: usize,
+    /// Excluded entries.
+    excluded: usize,
+    /// Most excluded entries the scan visits.
+    budget: usize,
+}
+
+impl Counts {
+    /// Count an entry at `depth`. `Some(Scan::Limit)` past a limit of the scan, for an excluded
+    /// entry, and `Some(Scan::Clear)` past a limit of the listing, which refuses the tree itself.
+    fn admit(&mut self, excluded: bool, depth: usize, dir: &str) -> Option<Scan> {
+        if excluded {
+            self.excluded += 1;
+            (self.excluded > self.budget || depth > MAX_DEPTH).then(|| Scan::Limit {
+                dir: dir.to_owned(),
+            })
+        } else {
+            self.seen += 1;
+            (self.seen > MAX_ENTRIES || depth > MAX_DEPTH).then_some(Scan::Clear)
+        }
+    }
+}
+
+/// Scan the entries of `dir` in byte order of their pack-relative paths, descending only where
+/// `reach` holds, and stop at the first excluded file that `selects` holds for.
 fn walk_excluded(
     dir: &Dir,
     prefix: &str,
     depth: usize,
-    seen: &mut usize,
+    count: &mut Counts,
     reach: &dyn Fn(&str) -> bool,
-    out: &mut Vec<String>,
-) {
+    selects: &dyn Fn(&str) -> bool,
+) -> Scan {
     let Ok(entries) = dir.entries() else {
-        return;
+        return Scan::Clear;
     };
+    let mut children = Vec::new();
     for entry in entries.flatten() {
         let Ok(name) = entry.file_name().into_string() else {
             continue;
@@ -440,23 +492,38 @@ fn walk_excluded(
             format!("{prefix}/{name}")
         };
         let excluded = is_excluded(&rel);
-        if !excluded {
-            *seen += 1;
-        }
-        if *seen > MAX_ENTRIES {
-            return;
+        if let Some(stop) = count.admit(excluded, depth, prefix) {
+            return stop;
         }
         let Ok(kind) = entry.file_type() else {
             continue;
         };
-        if kind.is_dir() && depth < MAX_DEPTH && reach(&rel) {
-            if let Ok(child) = entry.open_dir() {
-                walk_excluded(&child, &rel, depth + 1, seen, reach, out);
-            }
+        if kind.is_dir() && reach(&rel) {
+            // The paths below a directory all start with its name and a `/`, so a sort on that
+            // key puts the paths of the whole tree in byte order.
+            children.push((format!("{rel}/"), Some(entry)));
         } else if kind.is_file() && excluded {
-            out.push(rel);
+            children.push((rel, None));
         }
     }
+    children.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    for (key, entry) in children {
+        let Some(entry) = entry else {
+            if selects(&key) {
+                return Scan::Found(key);
+            }
+            continue;
+        };
+        let Ok(child) = entry.open_dir() else {
+            continue;
+        };
+        let rel = key.trim_end_matches('/');
+        match walk_excluded(&child, rel, depth + 1, count, reach, selects) {
+            Scan::Clear => {}
+            found => return found,
+        }
+    }
+    Scan::Clear
 }
 #[cfg(test)]
 #[allow(

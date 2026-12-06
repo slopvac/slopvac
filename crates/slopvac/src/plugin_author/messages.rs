@@ -211,6 +211,19 @@ pub(super) enum AuthorText {
         /// The selected path, relative to the plugin directory.
         path: String,
     },
+    /// The check of a manifest glob under `target/` and dot directories ran past its limits.
+    #[code("plugin-input-scan-limit")]
+    #[message(
+        "the check that {glob} selects no file under target/ or a name that starts with a dot stopped at its limit of {budget} entries or {depth} levels; narrow the glob."
+    )]
+    InputScanLimit {
+        /// The glob as the manifest writes it.
+        glob: String,
+        /// The most entries the check visits under excluded entries.
+        budget: usize,
+        /// The most levels the check descends.
+        depth: usize,
+    },
     /// `plugins build` wrote the layout.
     #[code("cli-plugins-built")]
     #[text("built {id} {version} for {destination} in {path}")]
