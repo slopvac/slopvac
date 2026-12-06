@@ -95,7 +95,11 @@ fn a_path_setting_shows_relative_to_the_config_root_or_as_external_with_json() {
         ]),
         "{doc}"
     );
-    assert_eq!(files["replaced"][0]["value"], json!(["base/t.toml"]), "{doc}");
+    assert_eq!(
+        files["replaced"][0]["value"],
+        json!(["base/t.toml"]),
+        "{doc}"
+    );
     assert_eq!(
         setting(&doc, "terms.blocklists")["value"],
         json!(["<external>/block.toml"]),
@@ -176,7 +180,10 @@ fn the_notice_of_a_refused_run_quotes_no_absolute_path_and_no_url_path(
     args: &[&str],
 ) {
     let dir = project_with(&format!("schema_version = 3\nlocale = {value:?}\n"));
-    let out = slopvac(dir.path()).args(args).output().expect("the binary runs");
+    let out = slopvac(dir.path())
+        .args(args)
+        .output()
+        .expect("the binary runs");
     assert_eq!(out.status.code(), Some(2));
     let doc: Value = serde_json::from_slice(&out.stdout).expect("stdout is the lint report");
     let message = doc["notices"][0]["message"]

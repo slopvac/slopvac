@@ -152,6 +152,46 @@ pub fn redact_url_value(text: &str) -> String {
     format!("{scheme}{hier}")
 }
 
+/// Shorten every `<scheme>://` URL in `text` to `<scheme>://<host>/...`, or
+/// `<scheme>://<host>:<port>/...` when it names a port: no user-info, path, query or fragment.
+///
+/// A URL runs from its scheme to the next whitespace, backtick, `"`, `<` or `>`, none of which
+/// a URL holds unescaped. The authority ends at the first `/`. As in [`redact_url_value`], an
+/// `@` with a `?` or `#` before it is ambiguous, and the host is left out. The host itself ends
+/// at a `?` or `#`. A `://` with no scheme before it stays as it is.
+#[must_use]
+pub fn redact_embedded_urls(text: &str) -> String {
+    let is_scheme_char = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.');
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(pos) = rest.find("://") {
+        let (head, tail) = rest.split_at(pos);
+        let tail = &tail[3..];
+        out.push_str(head);
+        out.push_str("://");
+        let start = head.trim_end_matches(is_scheme_char).len();
+        if !head[start..].contains(|c: char| c.is_ascii_alphabetic()) {
+            rest = tail;
+            continue;
+        }
+        let end = tail
+            .find(|c: char| c.is_whitespace() || matches!(c, '`' | '"' | '<' | '>'))
+            .unwrap_or(tail.len());
+        let url = &tail[..end];
+        let authority = &url[..url.find('/').unwrap_or(url.len())];
+        let host = match authority.rsplit_once('@') {
+            Some((before, _)) if before.contains(['?', '#']) => "",
+            Some((_, host)) => host,
+            None => authority,
+        };
+        out.push_str(&host[..host.find(['?', '#']).unwrap_or(host.len())]);
+        out.push_str("/...");
+        rest = &tail[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
 #[must_use]
 /// Replace the project root in `text` so no absolute path leaves the process.
 ///
@@ -410,6 +450,23 @@ mod tests {
         #[case] want: &str,
     ) {
         assert_eq!(redact_url_value(given), want);
+    }
+
+    #[rstest]
+    #[case::port(
+        "see https://u:SECRET@host.example:8443/SECRET?SECRET#SECRET now",
+        "see https://host.example:8443/... now"
+    )]
+    #[case::no_path("at http://host done", "at http://host/... done")]
+    #[case::query_ends_the_host("x https://host?SECRET", "x https://host/...")]
+    #[case::ambiguous_at("x https://host#SECRET@y/SECRET", "x https:///...")]
+    #[case::quoted("`https://host/SECRET` is", "`https://host/...` is")]
+    #[case::two("a://h/SECRET b+c://u@k:1/SECRET", "a://h/... b+c://k:1/...")]
+    #[case::digit_prefix("1http://u:SECRET@host/x", "1http://host/...")]
+    #[case::no_scheme("x ://u:p@h/y", "x ://u:p@h/y")]
+    #[case::no_url("plain text", "plain text")]
+    fn redact_embedded_urls_keeps_scheme_host_and_port(#[case] given: &str, #[case] want: &str) {
+        assert_eq!(redact_embedded_urls(given), want);
     }
 
     proptest::proptest! {
