@@ -99,6 +99,7 @@ cli-doctor-trust-not-regular text
 cli-doctor-trust-too-large text
 cli-doctor-trust-unreadable text
 cli-failure-notice-fallback text
+cli-format-option text
 cli-help-cli-reference-about text
 cli-help-color text
 cli-help-completions-about text

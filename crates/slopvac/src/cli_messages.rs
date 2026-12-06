@@ -155,6 +155,13 @@ pub(crate) enum IoMessage {
         /// The option that named another format, as the user wrote it.
         flag: String,
     },
+    /// The spelling of `--format` with a value, as an error names it.
+    #[code("cli-format-option")]
+    #[text("--format {format}")]
+    FormatOption {
+        /// The format name, one of a fixed list.
+        format: String,
+    },
     /// Help for a format shorthand such as `--json`.
     #[code("cli-help-format-alias")]
     #[text("Alias for --format {format}.")]

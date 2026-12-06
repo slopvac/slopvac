@@ -85,7 +85,12 @@ pub fn format_flag(m: &ArgMatches) -> Option<String> {
     if let Some(name) = crate::cli::lint_shorthands().find(|name| shorthand_given(m, name)) {
         return Some(format!("--{name}"));
     }
-    explicit_format(m).map(|format| format!("--format {}", format.name()))
+    explicit_format(m).map(|format| {
+        IoMessage::FormatOption {
+            format: format.name().to_owned(),
+        }
+        .text()
+    })
 }
 
 /// The format a `lint` run uses. The first rule that applies decides:
@@ -189,7 +194,7 @@ pub fn deliver_with(
     let format = resolve_format(m, console.env);
     if open && format != Format::Html {
         return Err(IoMessage::usage(&IoMessage::OpenNeedsHtml {
-            flag: format_flag(m).unwrap_or_else(|| format!("--format {}", format.name())),
+            flag: format_flag(m).unwrap_or_default(),
         }));
     }
     let failed = |err: std::io::Error| {
