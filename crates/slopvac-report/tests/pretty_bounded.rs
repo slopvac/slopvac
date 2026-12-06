@@ -63,7 +63,12 @@ fn report_with_word(word: &str) -> Report {
 
 /// `report` in `pretty` on an 80-column terminal.
 fn on_a_terminal(report: &Report) -> String {
-    let style = HumanStyle::default().with_terminal(true).with_width(80);
+    on_a_terminal_of(report, 80)
+}
+
+/// `report` in `pretty` on a terminal `width` columns wide.
+fn on_a_terminal_of(report: &Report, width: u16) -> String {
+    let style = HumanStyle::default().with_terminal(true).with_width(width);
     render_human(
         Format::Pretty,
         report,
@@ -117,4 +122,16 @@ fn a_message_wider_than_the_table_counts_renders_whole() {
     let rendered = on_a_terminal(&report_with_word(&word));
 
     assert_whole_and_inside(&rendered, &word, 'q');
+}
+
+/// A word wider than the 4096-column line cap but narrower than its column stays whole: on a
+/// 4200-column terminal the message column holds it, so nothing splits it.
+#[test]
+fn a_word_wider_than_the_line_cap_stays_whole_in_a_wide_enough_column() {
+    let _serial = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    let word = "q".repeat(4097);
+
+    let rendered = on_a_terminal_of(&report_with_word(&word), 4200);
+
+    assert!(rendered.contains(&word), "the word split");
 }

@@ -52,9 +52,13 @@ const LAYOUT_MIN: u16 = 20;
 const MESSAGE_MIN: u16 = 20;
 /// Columns before the message and the rule ID of a stacked finding.
 const STACK_INDENT: u16 = 4;
-/// The widest line a cell hands the table. A longer line breaks at a word, because the table
-/// counts column widths in 16 bits.
+/// The widest line that a cell of a fixed-width column (the location and the rule ID) hands the
+/// table. A longer line breaks at a word, because the table counts column widths in 16 bits.
 const HARD_LINE: usize = 4096;
+/// The widest column the message gets, in columns. The table adds the widths of its four columns
+/// in 16 bits, so this leaves room for two fixed columns of [`HARD_LINE`] and their gaps under
+/// 65 535. A word wider than the column splits; a narrower one stays whole.
+const COLUMN_MAX: usize = 65_535 - 2 * HARD_LINE - 64;
 
 /// How this run paints and lays out text.
 #[derive(Debug, Clone, Copy)]
@@ -361,15 +365,17 @@ fn lines(out: &mut String, table: &Table) {
 ///   `limit` breaks, into pieces of at most `limit` columns joined by a space, so the table
 ///   never splits a word itself. Its own split copies the rest of the word for each line,
 ///   which takes time in the square of the word's length.
-/// - A line breaks at a word before it passes [`HARD_LINE`] columns.
+/// - A line breaks at a word before it passes `limit` columns, or [`HARD_LINE`] when `limit` is
+///   narrower, so a column wider than [`HARD_LINE`] keeps a word of that width whole.
 fn fit(text: &str, limit: usize) -> String {
-    let limit = limit.clamp(1, HARD_LINE);
+    let limit = limit.clamp(1, COLUMN_MAX);
+    let cap = limit.max(HARD_LINE);
     let mut out = String::with_capacity(text.len() + text.len() / limit + 8);
     // Columns since the last line break.
     let mut line = 0;
     let mut place = |out: &mut String, unit: &str, width: usize, first: bool| {
         if !first {
-            separate(out, &mut line, width);
+            separate(out, &mut line, width, cap);
         }
         out.push_str(unit);
         line += width;
@@ -439,9 +445,9 @@ fn piece(rest: &str, limit: usize) -> (String, usize, usize) {
 }
 
 /// A space before the next word or piece, `next` columns wide, or a line break when the line
-/// would pass [`HARD_LINE`] columns.
-fn separate(out: &mut String, line: &mut usize, next: usize) {
-    if *line + 1 + next > HARD_LINE {
+/// would pass `cap` columns.
+fn separate(out: &mut String, line: &mut usize, next: usize, cap: usize) {
+    if *line + 1 + next > cap {
         out.push('\n');
         *line = 0;
     } else {
