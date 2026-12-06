@@ -143,6 +143,8 @@ impl<'a> Xml<'a> {
 /// Parse XML against the shared node budget, after the attribute bound.
 fn parse<'a>(xml: &'a Xml<'_>, budget: &mut Budget) -> Result<Document<'a>, Failure> {
     check_attributes(&xml.0)?;
+    #[cfg(test)]
+    limit_tests::DOM_PARSES.with(|n| n.set(n.get() + 1));
     let doc = Document::parse_with_options(
         &xml.0,
         ParsingOptions {
@@ -812,6 +814,15 @@ mod limit_tests {
 
     use super::*;
 
+    thread_local! {
+        /// DOM parses started on this thread, so a test can show the pre-scan stopped first.
+        pub(super) static DOM_PARSES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+
+    fn dom_parses() -> u32 {
+        DOM_PARSES.with(std::cell::Cell::get)
+    }
+
     /// Deflate and base64 `xml` the way draw.io stores a compressed page.
     fn compressed_page(xml: &str) -> String {
         let encoded: String = xml
@@ -878,6 +889,41 @@ mod limit_tests {
         let ex = extract_xml(&page(1024), 0);
         assert_eq!(ex.status, ExtractionStatus::Ok);
         assert_eq!(ex.fragments.len(), 1);
+    }
+
+    #[test]
+    fn an_unfinished_start_tag_never_reaches_the_dom_parser() {
+        let mut src = String::from("<mxfile");
+        for i in 0..1_100 {
+            write!(src, " xmlns:n{i}=\"u{i}\"").unwrap();
+        }
+        let before = dom_parses();
+        let ex = extract_xml(&src, 0);
+        assert_eq!(ex.status, ExtractionStatus::Malformed("invalid XML"));
+        assert_eq!(dom_parses(), before);
+    }
+
+    #[test]
+    fn nesting_past_the_node_budget_stops_in_the_scan() {
+        let src = format!("{}{}", "<a>".repeat(100), "</a>".repeat(100));
+        let mut budget = Budget {
+            inflated: MAX_INFLATED,
+            nodes: 50,
+        };
+        let before = dom_parses();
+        let ex = extract_xml_with(&src, 0, &mut budget);
+        assert_eq!(
+            ex.status,
+            ExtractionStatus::BudgetExhausted(BudgetHit::new("xml-nodes", 1_000_000))
+        );
+        assert_eq!(dom_parses(), before);
+    }
+
+    #[test]
+    fn a_malformed_attribute_after_1024_valid_ones_is_malformed() {
+        let model = wide_model(1024).replace("/></root>", " bad/></root>");
+        let ex = extract_xml(&file(&[model]), 0);
+        assert_eq!(ex.status, ExtractionStatus::Malformed("invalid XML"));
     }
 
     #[rstest]
