@@ -195,7 +195,8 @@ fn prescan(xml: &str, nodes: u32) -> Result<(), Failure> {
                 }
             }
             Ok(quick_xml::events::Event::Eof) => return Ok(()),
-            Err(_) => return Err(malformed()),
+            // A DOCTYPE that blanking left is forbidden: roxmltree refuses it.
+            Err(_) | Ok(quick_xml::events::Event::DocType(_)) => return Err(malformed()),
             Ok(_) => {}
         }
     }
