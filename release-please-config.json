@@ -59,7 +59,6 @@
       "extra-files": [
         "packages/slopvac-lint/pyproject.toml",
         "packages/slopvac-lint/src/slopvac/__init__.py",
-        "README.md",
         {
           "type": "toml",
           "path": "Cargo.toml",

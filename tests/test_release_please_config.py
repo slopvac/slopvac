@@ -94,6 +94,44 @@ def test_candidate_mode_is_set_on_the_root_package_only():
         assert not CANDIDATE_KEYS & set(CONFIG["packages"][path]), path
 
 
+def _extra_file_paths() -> set[str]:
+    return {f if isinstance(f, str) else f["path"] for f in ROOT_PACKAGE["extra-files"]}
+
+
+# release-please's Generic updater rewrites the version on each marker line and
+# keeps whatever precedes it, a literal `v` included.
+_MARKER = "x-release-please-version"
+_SEMVER = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?")
+
+
+def _generic_bump(text: str, version: str) -> str:
+    return "".join(
+        _SEMVER.sub(version, line) if _MARKER in line else line
+        for line in text.splitlines(keepends=True)
+    )
+
+
+def test_a_prerelease_bump_cannot_rewrite_the_readme_hook_ref():
+    # The pre-commit example pins `rev: vX.Y.Z`. A candidate bump would write
+    # `v3.0.0-rc.4`, a tag that does not exist: candidates are tagged rc/v...
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    hook = next(line for line in readme.splitlines() if line.strip().startswith("rev: v"))
+    bumped = readme
+    if "README.md" in _extra_file_paths():
+        bumped = _generic_bump(readme, "3.0.0-rc.4")
+    assert hook in bumped.splitlines()
+    assert "v3.0.0-rc.4" not in bumped
+
+
+def test_no_candidate_bump_writes_a_v_prefixed_tag_ref():
+    # Any marker line in a bumped file whose version follows a `v` is a tag ref,
+    # and no `vX.Y.Z-rc.N` tag exists.
+    for path in _extra_file_paths():
+        text = (ROOT / path).read_text(encoding="utf-8")
+        for line in _generic_bump(text, "3.0.0-rc.4").splitlines():
+            assert "v3.0.0-rc.4" not in line, (path, line)
+
+
 def test_plugin_tags_are_unchanged():
     assert PLUGIN_PATHS
     for path in PLUGIN_PATHS:
