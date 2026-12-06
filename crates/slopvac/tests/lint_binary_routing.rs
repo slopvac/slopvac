@@ -2,16 +2,20 @@
 //! (plugin-protocol.md section 5.5.1, lint-report.md).
 //!
 //! A walk discovers `.drawio.png`, `.excalidraw.png` and the Office Open XML and
-//! OpenDocument names by their suffix, compared ASCII case-insensitively. A bare `.png` is
+//! `OpenDocument` names by their suffix, compared ASCII case-insensitively. A bare `.png` is
 //! read only when the user names it. A named EPUB or PDF file is a document with the
 //! `unchecked` entry `input-unsupported` and `data.format`, and the run exits 2. Standard
 //! input stays text, and a name outside the format table, such as `book.zip`, is not a
 //! binary input.
 //!
-//! Whether an Office or OpenDocument file gets findings depends on the extractors the build
+//! Whether an Office or `OpenDocument` file gets findings depends on the extractors the build
 //! registers, so those cases assert only that the file reaches the binary path: it is a
 //! document of the report, not a text-path `input-not-utf8` refusal or a discovery skip.
-#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test code: a panic is a failed test"
+)]
 
 use std::fs;
 use std::io::{Cursor, Write as _};
@@ -308,7 +312,7 @@ fn a_binary_document_on_stdin_is_refused_as_not_utf8() {
         stderr.starts_with("error[input-not-utf8]: <stdin>: "),
         "{stderr}"
     );
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, b"");
 }
 
 /// A named file in a format slopvac does not read is a document whose one `unchecked` entry
