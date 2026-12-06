@@ -191,6 +191,19 @@ def test_the_promotion_doc_names_the_rc_mode_tests_it_changes():
         assert f"`{name}`" in section, name
 
 
+def test_the_promotion_pins_the_stable_version_with_release_as():
+    # A Release-As footer wins over the computed bump, and the newest one in
+    # range wins. A replayed `Release-As: X.Y.Z-rc.N` would make the stable release PR
+    # propose a candidate again, so the promotion commit pins X.Y.Z itself and
+    # the steps check the version the release PR proposes.
+    section = _promote_section()
+    assert re.search(r"`Release-As: X\.Y\.Z`", section)
+    assert "Release-As: X.Y.Z-rc.N" in section
+    assert "git show \"$head:.release-please-manifest.json\"" in section
+    tag_step = section.index("git tag rc/vX.Y.Z-rc.N")
+    assert section.index(".release-please-manifest.json\"") < tag_step
+
+
 def test_plugin_tags_are_unchanged():
     assert PLUGIN_PATHS
     for path in PLUGIN_PATHS:

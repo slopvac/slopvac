@@ -70,14 +70,16 @@ To promote `X.Y.Z`:
      - `test_the_candidate_tag_keeps_the_rc_prefix`: check for the tag `vX.Y.Z`, with `tag_kind` equal to `stable`.
      - `test_the_manifest_holds_the_last_candidate_so_the_next_bump_increments_n`: accept `X.Y.Z-rc.N` or `X.Y.Z`. The stable release PR writes `X.Y.Z` to the manifest.
      - `test_a_prerelease_bump_cannot_rewrite_the_readme_hook_ref` and `test_no_candidate_bump_writes_a_v_prefixed_tag_ref`: check that `README.md` is in `extra-files` and that a bump to `X.Y.Z` writes `rev: vX.Y.Z`.
+   - Give the squash commit of the pull request a `Release-As: X.Y.Z` footer. Without the `rc` component, release-please can read earlier commits again, and a `Release-As: X.Y.Z-rc.N` footer among them comes back into range. The newest footer in range wins over the computed bump, so without the new footer the stable release PR can propose a candidate version.
 2. Close the open candidate release PR on `release-please--branches--main--components--rc`.
 3. Wait for release-please to open `chore: release main` for `X.Y.Z` on `release-please--branches--main`. From now until the `vX.Y.Z` tag exists, merge nothing else to `main` and do not edit the release PR. Either change gives the merge a tree that no candidate tested.
-4. Fetch the head of the release PR and check that its parent is the head of `main`. A squash merge then keeps that tree:
+4. Fetch the head of the release PR. Check that its parent is the head of `main`, so a squash merge keeps that tree. Then check that the release PR proposes exactly `X.Y.Z`. When it proposes another version, stop and do not tag the commit:
 
    ```sh
    git fetch origin
    head=$(git rev-parse origin/release-please--branches--main)
    test "$(git rev-parse "$head^")" = "$(git rev-parse origin/main)"
+   test "$(git show "$head:.release-please-manifest.json" | jq -r '.["."]')" = X.Y.Z
    ```
 
 5. Tag that commit with the next candidate number, one above the last `rc/vX.Y.Z-rc.N` tag, and push the tag:
@@ -89,7 +91,7 @@ To promote `X.Y.Z`:
 
    `validate` accepts the commit because it is on `release-please--branches--main`. The candidate's Cargo and PyPI versions come from the tag, not from the `X.Y.Z` in its tree.
 6. Wait for the `publish-pypi.yml` push run for that tag to finish with success, the `pypi` approval included. Its `prerelease` job finds no unpublished release and makes the GitHub prerelease.
-7. Squash-merge the release PR. Release-please tags the merge commit `vX.Y.Z`. Its tree equals the candidate's tree, so the provenance gate accepts it.
+7. Run the commands of step 4 again. `head` must still be the commit you tagged. Then squash-merge the release PR. Release-please tags the merge commit `vX.Y.Z`. Its tree equals the candidate's tree, so the provenance gate accepts it.
 
 When release-please updates the release PR or `main` moves before step 7, the trees no longer match. Repeat from step 4 with the next candidate number.
 
