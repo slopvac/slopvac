@@ -170,8 +170,9 @@ impl PackSource for EmbeddedSource {
     }
 }
 
-/// A pack in a directory, with its manifest at the root. A symlink anywhere below the root,
-/// in a directory or as the file, is refused. The root itself is whatever the caller names.
+/// A pack in a directory, with its manifest at the root. The listing passes over the entries that
+/// [`is_excluded`] names. A symlink that the listing finds, or that a read meets on the way to
+/// its file, is refused. The root itself is whatever the caller names.
 #[derive(Debug, Clone)]
 pub struct DirSource {
     root: PathBuf,
@@ -304,51 +305,60 @@ impl PackSource for DirSource {
     fn files(&self) -> Result<Vec<String>, SourceError> {
         let root = Dir::open_ambient_dir(&self.root, ambient_authority())
             .map_err(|e| SourceError::Read(slopvac_fs::Error::read(&e)))?;
-        list_files_in(&root, &|_| false)
+        list_files_in(&root)
     }
+}
+
+/// Whether the listing of a plugin directory passes over `rel`, a pack-relative path with `/`
+/// separators: a path with a segment that starts with a dot, or a path under the top-level
+/// [`TARGET_DIR`](slopvac_plugins::author::TARGET_DIR) directory, which holds build output.
+/// `plugins validate` and `plugins build` both list a plugin by this rule.
+#[must_use]
+pub fn is_excluded(rel: &str) -> bool {
+    rel.split('/').any(|s| s.starts_with('.'))
+        || rel.split('/').next() == Some(slopvac_plugins::author::TARGET_DIR)
 }
 
 /// The files below `root` as [`PackSource::files`] lists them for a directory: every regular
 /// file except the manifest, as sorted pack-relative paths with `/` separators, found without
-/// following a link. An entry whose relative path `skip` accepts, in its lossy spelling for a
-/// name that is not UTF-8, is passed over before it is counted, and a skipped directory is not
-/// entered, so it neither counts toward the entry limit nor can hold a refused entry.
+/// following a link. An entry that [`is_excluded`] names, in its lossy spelling for a name that
+/// is not UTF-8, is passed over before it is counted, and an excluded directory is not entered,
+/// so it neither counts toward the entry limit nor can hold a refused entry.
 ///
 /// # Errors
 /// [`SourceError::Link`] for a link, [`SourceError::NotText`] for a name that is not UTF-8,
 /// [`SourceError::TooManyEntries`] past 1024 entries or 16 levels, and [`SourceError::Read`]
 /// when a directory cannot be read.
-pub fn list_files_in(root: &Dir, skip: &dyn Fn(&str) -> bool) -> Result<Vec<String>, SourceError> {
+pub fn list_files_in(root: &Dir) -> Result<Vec<String>, SourceError> {
     let mut out = Vec::new();
     let mut seen = 0;
-    walk(root, "", 0, &mut seen, skip, &mut out)?;
+    walk(root, "", 0, &mut seen, &mut out)?;
     out.retain(|p| p != MANIFEST_FILE);
     out.sort();
     Ok(out)
 }
 
-/// Collect the files below `dir` without following links, passing over what `skip` accepts.
-/// A link, or more than [`MAX_ENTRIES`] entries or [`MAX_DEPTH`] levels, is an error.
+/// Collect the files below `dir` without following links, passing over what [`is_excluded`]
+/// names. A link, or more than [`MAX_ENTRIES`] entries or [`MAX_DEPTH`] levels, is an error.
 fn walk(
     dir: &Dir,
     prefix: &str,
     depth: usize,
     seen: &mut usize,
-    skip: &dyn Fn(&str) -> bool,
     out: &mut Vec<String>,
 ) -> Result<(), SourceError> {
     let read = |e: &std::io::Error| SourceError::Read(slopvac_fs::Error::read(e));
     for entry in dir.entries().map_err(|e| read(&e))? {
         let entry = entry.map_err(|e| read(&e))?;
-        // A name that is not UTF-8 is matched in its lossy spelling, so one under a skipped
-        // directory or with a skipped prefix is passed over like any other.
+        // A name that is not UTF-8 is matched in its lossy spelling, so one under an excluded
+        // directory or with an excluded prefix is passed over like any other.
         let lossy = entry.file_name().to_string_lossy().into_owned();
         let rel = if prefix.is_empty() {
             lossy
         } else {
             format!("{prefix}/{lossy}")
         };
-        if skip(&rel) {
+        if is_excluded(&rel) {
             continue;
         }
         *seen += 1;
@@ -385,7 +395,7 @@ fn walk(
         }
         if kind.is_dir() {
             let child = entry.open_dir().map_err(|e| read(&e))?;
-            walk(&child, &path, depth + 1, seen, skip, out)?;
+            walk(&child, &path, depth + 1, seen, out)?;
         } else if kind.is_file() {
             out.push(path);
         }
@@ -448,25 +458,38 @@ mod tests {
         ));
     }
 
-    /// A skipped directory is not entered, so its entries neither count toward the entry limit
-    /// nor reach a refusal, such as the one of a link.
+    /// An excluded directory is not entered, so its entries neither count toward the entry
+    /// limit nor reach a refusal, such as the one of a link.
     #[cfg(unix)]
     #[test]
-    fn a_listing_passes_over_skipped_entries_before_it_counts_them() {
+    fn a_listing_passes_over_excluded_entries_before_it_counts_them() {
         let tmp = tempfile::tempdir().unwrap();
-        let out = tmp.path().join("out");
+        let out = tmp.path().join("target");
         std::fs::create_dir(&out).unwrap();
         for n in 0..=MAX_ENTRIES {
             std::fs::write(out.join(format!("{n}")), "x").unwrap();
         }
         std::os::unix::fs::symlink(tmp.path(), tmp.path().join(".link")).unwrap();
-        std::fs::write(tmp.path().join("kept.txt"), "x").unwrap();
+        std::fs::create_dir_all(tmp.path().join("kept/.cache")).unwrap();
+        std::os::unix::fs::symlink(tmp.path(), tmp.path().join("kept/.cache/link")).unwrap();
+        std::fs::write(tmp.path().join("kept/a.txt"), "x").unwrap();
+        std::fs::write(tmp.path().join("kept/target"), "x").unwrap();
         let root = Dir::open_ambient_dir(tmp.path(), ambient_authority()).unwrap();
-        let skip = |rel: &str| rel == "out" || rel.starts_with('.');
-        assert_eq!(list_files_in(&root, &skip).unwrap(), ["kept.txt"]);
-        assert!(matches!(
-            list_files_in(&root, &|_| false),
-            Err(SourceError::Link { .. } | SourceError::TooManyEntries)
-        ));
+        assert_eq!(list_files_in(&root).unwrap(), ["kept/a.txt", "kept/target"]);
+    }
+
+    #[rstest::rstest]
+    #[case::top_level_target("target", true)]
+    #[case::under_target("target/plugin/index.json", true)]
+    #[case::dot_file(".draft.md", true)]
+    #[case::nested_dot_directory("categories/.cache/a.json", true)]
+    #[case::nested_target("categories/target/a.json", false)]
+    #[case::target_prefix("targets/a.json", false)]
+    #[case::dot_inside_a_name("categories/a.json", false)]
+    fn the_exclusion_covers_dot_segments_and_the_top_level_target(
+        #[case] rel: &str,
+        #[case] excluded: bool,
+    ) {
+        assert_eq!(is_excluded(rel), excluded);
     }
 }

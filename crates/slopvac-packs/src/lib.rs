@@ -37,7 +37,7 @@ pub use pack::{LoadedPack, Packs, PrimeSnippet, stem};
 pub use problem::{ArtifactFault, RuleFault, RuleProblem};
 pub use source::{
     DirSource, EmbeddedSource, FileTable, MANIFEST_FILE, MemorySource, PackSource, SourceError,
-    list_files_in,
+    is_excluded, list_files_in,
 };
 pub use source_cause::{SourceCause, source_phrase_entries};
 #[cfg(feature = "test-support")]

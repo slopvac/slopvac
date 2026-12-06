@@ -631,6 +631,76 @@ fn build_refuses_a_symbolic_link_in_the_plugin_as_validate_does() {
     assert!(!plugin.join("target").exists());
 }
 
+/// What a test puts in one directory of the plugin.
+#[cfg(unix)]
+#[derive(Clone, Copy)]
+enum Fill {
+    /// A symbolic link to a file of the plugin.
+    Link,
+    /// One entry more than the 1024 that a plugin may hold.
+    Entries,
+}
+
+/// Create `rel` under `plugin` and put `fill` in it.
+#[cfg(unix)]
+fn fill(plugin: &Path, rel: &str, fill: Fill) {
+    let dir = plugin.join(rel);
+    fs::create_dir_all(&dir).unwrap();
+    match fill {
+        Fill::Link => {
+            let up = "../".repeat(rel.split('/').count());
+            std::os::unix::fs::symlink(format!("{up}CHANGELOG.md"), dir.join("link.md")).unwrap();
+        }
+        Fill::Entries => {
+            for n in 0..=1024 {
+                fs::write(dir.join(format!("{n}.txt")), "").unwrap();
+            }
+        }
+    }
+}
+
+/// The code of the first `error[<code>]` line of `text`.
+#[cfg(unix)]
+fn error_code(text: &str) -> Option<&str> {
+    text.lines()
+        .find_map(|l| Some(l.strip_prefix("error[")?.split_once(']')?.0))
+}
+
+/// `plugins validate` and `plugins build` list the tree by one rule: both pass over the
+/// top-level `target` directory and every entry whose name starts with a dot, so a link or a
+/// crowd of entries there changes neither result.
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::link_under_target("target", Fill::Link)]
+#[case::link_under_git(".git", Fill::Link)]
+#[case::link_under_a_nested_dot_directory("categories/.cache", Fill::Link)]
+#[case::entries_under_target("target", Fill::Entries)]
+#[case::entries_under_git(".git", Fill::Entries)]
+fn validate_and_build_pass_over_target_and_dot_entries(#[case] rel: &str, #[case] what: Fill) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    fill(&plugin, rel, what);
+    sandbox.plugins(None, &["validate", "acme"]).code(0);
+    sandbox.build("acme").code(0);
+}
+
+/// Outside the entries that both commands pass over, a link or a crowd of entries is refused,
+/// with the same code from `plugins validate` (exit 1) and `plugins build` (exit 2).
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::link(Fill::Link, "plugin-file-link")]
+#[case::entries(Fill::Entries, "plugin-too-many-entries")]
+fn validate_and_build_refuse_the_same_entries_elsewhere(#[case] what: Fill, #[case] code: &str) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    fill(&plugin, "docs", what);
+    let validated = sandbox.plugins(None, &["validate", "acme"]).code(1);
+    assert_eq!(error_code(&validated.out), Some(code), "{}", validated.out);
+    let built = sandbox.build("acme").code(2);
+    assert_eq!(error_code(&built.err), Some(code), "{}", built.err);
+    assert!(!plugin.join("target").exists());
+}
+
 /// The build packs the tree that the load sees, and the load skips a special file, so a named
 /// pipe stays out of the layer.
 #[cfg(unix)]

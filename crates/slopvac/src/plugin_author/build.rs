@@ -23,8 +23,6 @@ const EPOCH_VAR: &str = "SOURCE_DATE_EPOCH";
 const LAST_SECOND: i64 = 253_402_300_799;
 /// The scheme that `--to` takes.
 const OCI_SCHEME: &str = "oci://";
-/// The top-level directory that holds build output. The build leaves it out of the layer.
-const TARGET_DIR: &str = "target";
 
 /// The repository that `--to` names, without a tag or digest. `plugins publish` parses its own
 /// `--to` the same way, so the destination it checks the layout against comes from the user.
@@ -99,12 +97,6 @@ fn key_id(text: &str) -> Result<String, CliError> {
     }
 }
 
-/// Whether the build leaves `rel` out of the layer: a path with a segment that starts with a
-/// dot, or a path under the top-level `target` directory.
-fn excluded(rel: &str) -> bool {
-    rel.split('/').any(|s| s.starts_with('.')) || rel.split('/').next() == Some(TARGET_DIR)
-}
-
 /// Refuse the build when it would leave out a file that the manifest declares, so the artifact
 /// holds every input that the plugin loads from. The command of a code plugin is one of them:
 /// the loader runs it from the plugin's tree, a name without a slash included.
@@ -125,7 +117,7 @@ fn refuse_excluded_inputs(manifest: &slopvac_packs::Manifest) -> Result<(), CliE
     .map(slopvac_packs::PackPath::as_str)
     .chain(manifest.plugin.iter().map(|t| t.command.as_str()));
     for path in declared {
-        if excluded(path) {
+        if slopvac_packs::is_excluded(path) {
             return Err(refusal(&AuthorText::InputExcluded {
                 path: path.to_owned(),
             }));
@@ -147,7 +139,7 @@ fn refuse_missing_inputs(
     };
     let missing = |path: &str| {
         // A file that the build leaves out is missing from the captured files too.
-        refusal(&if excluded(path) {
+        refusal(&if slopvac_packs::is_excluded(path) {
             AuthorText::InputExcluded {
                 path: path.to_owned(),
             }
@@ -176,8 +168,9 @@ fn refuse_missing_inputs(
 }
 
 /// The plugin in `dir`, read once: a handle on `dir`, and every file that goes into the layer by
-/// its relative path, the manifest included. The listing passes over [`excluded`] entries before
-/// it counts them, and otherwise lists as the load does. Each file is read through the handle,
+/// its relative path, the manifest included. The listing passes over the entries that
+/// [`slopvac_packs::is_excluded`] names before it counts them, and otherwise lists as the load
+/// does. Each file is read through the handle,
 /// opening every component without following a link, and must be a regular file with one link,
 /// checked on the opened file. The reads together stay within the expanded size that sync
 /// extracts. The load, the checks and the layer all use these bytes, so no file is read twice.
@@ -193,7 +186,7 @@ fn capture(
     };
     let root = cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority())
         .map_err(|e| unreadable(dir, e.kind().to_string()))?;
-    let mut listed = slopvac_packs::list_files_in(&root, &excluded).map_err(|e| match e {
+    let mut listed = slopvac_packs::list_files_in(&root).map_err(|e| match e {
         slopvac_packs::SourceError::Read(e) => unreadable(dir, e.to_string()),
         e => {
             let invalid = AuthorText::Invalid {
