@@ -2977,6 +2977,43 @@ fn lint_rules_and_explain_accept_a_config_that_names_a_synced_style() {
     }
 }
 
+/// A bare style name that both the core and a synced plugin define names no style, whether
+/// the config lists it or a listed style extends it. `lint`, `--explain-config`, `rules` and
+/// `explain` refuse it with `plugin-name-ambiguous`, which names both styles, and exit 2
+/// (plugins.md, section 2).
+#[rstest]
+#[case::listed("styles = [\"google\"]")]
+#[case::parent("styles = [\"acme:loud\"]")]
+fn a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous(#[case] config: &str) {
+    let sandbox = acme_with(
+        config,
+        &[
+            ("categories/c.json", category()),
+            ("styles/google.toml", QUIET.to_owned()),
+            (
+                "styles/loud.toml",
+                "schema_version = 3\ndescription = \"Loud.\"\nextends = [\"google\"]\n".to_owned(),
+            ),
+        ],
+    );
+
+    for args in [
+        &["lint", "doc.md"][..],
+        &["lint", "--explain-config", "doc.md"],
+        &["rules"],
+        &["explain", "acme:c.hit"],
+    ] {
+        let (code, out, stderr) = sandbox.run(args);
+        assert_eq!(code, Some(2), "{args:?}: {stderr}\n{out}");
+        assert!(
+            stderr.contains("error[plugin-name-ambiguous]"),
+            "{args:?}: {stderr}"
+        );
+        assert!(stderr.contains("acme:google"), "{args:?}: {stderr}");
+        assert!(stderr.contains("core:google"), "{args:?}: {stderr}");
+    }
+}
+
 /// A plugin genre that the config assigns in `[[genres]]`, or that the document names, applies
 /// its `categories` through the genre chain: the bare category key `c` turns the plugin's own
 /// category off. Its `profile` is a global setting that sets the core gates and budgets, so the

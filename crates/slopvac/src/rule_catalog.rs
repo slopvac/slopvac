@@ -202,6 +202,15 @@ impl RunContext {
     pub(crate) fn genre_names(&self) -> &Registry<()> {
         &self.names
     }
+
+    /// As [`ShippedPresets::check_style_names`], over the run's packs.
+    pub(crate) fn check_style_names(
+        &self,
+        listed: &[String],
+        at: Option<&slopvac_packs::Reference>,
+    ) -> Result<(), slopvac_packs::RegistryError> {
+        self.presets.check_style_names(listed, at)
+    }
 }
 
 /// An engine over `sets` and `settings` with the genres and taggers of `context`, or with the
