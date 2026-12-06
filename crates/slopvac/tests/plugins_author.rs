@@ -368,10 +368,10 @@ fn validate_refuses_two_provided_configs_with_the_same_name() {
     );
 }
 
-/// Lint names a config by its file name without the last dotted suffix, a dotfile included,
-/// so `.first` and `.second` both take the name `acme:`.
+/// A dot-named config is left out of the artifact, so `validate` refuses it as `plugins build`
+/// does, before the name check that would give `.first` and `.second` both the name `acme:`.
 #[test]
-fn validate_refuses_two_provided_dotfile_configs_that_lint_names_alike() {
+fn validate_refuses_provided_dotfile_configs_that_the_artifact_leaves_out() {
     let sandbox = Sandbox::new();
     let plugin = sandbox.new_plugin();
     edit(
@@ -386,7 +386,7 @@ fn validate_refuses_two_provided_dotfile_configs_that_lint_names_alike() {
     }
     let ran = sandbox.plugins(&["validate", "acme"]).code(1);
     assert!(
-        ran.out.starts_with("error[plugin-invalid]: ") && ran.out.contains("configs/.second"),
+        ran.out.starts_with("error[plugin-input-excluded]: ") && ran.out.contains("configs/.first"),
         "{}",
         ran.out
     );
@@ -497,6 +497,33 @@ fn test_exits_2_for_a_rule_with_nothing_to_check() {
     assert!(ran.out.contains("cases-rule-unchecked"), "{}", ran.out);
 }
 
+/// A data plugin with no rule, here one that provides only a terms file, has no case to run.
+/// `test` passes with a notice that says so, and exits 0.
+#[test]
+fn test_passes_with_a_notice_for_a_data_plugin_with_no_rule() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "categories = [\"categories/*.json\"]",
+        "terms = [\"terms/t.toml\"]",
+    );
+    fs::create_dir_all(plugin.join("terms")).unwrap();
+    fs::write(
+        plugin.join("terms/t.toml"),
+        "schema_version = 3\n\n[[terms]]\nterm = \"ZorbleFlux\"\n",
+    )
+    .unwrap();
+    let ran = sandbox.plugins(&["test", "acme"]).code(0);
+    assert!(
+        ran.out
+            .lines()
+            .any(|l| l.starts_with("notice[plugin-test-no-rules]: ")),
+        "{}",
+        ran.out
+    );
+}
+
 /// A link in the plugin is a problem of its files, whether a glob finds it or the manifest
 /// names it, so both give `plugin-file-link` and exit 1.
 #[cfg(unix)]
@@ -517,6 +544,21 @@ fn validate_exits_1_for_a_link_in_the_plugin(#[case] categories: &str, #[case] l
     let ran = sandbox.plugins(&["validate", "acme"]).code(1);
     assert!(
         ran.out.starts_with("error[plugin-file-link]: "),
+        "{}",
+        ran.out
+    );
+}
+
+/// A dot-named style is left out of the artifact, so `validate` refuses it
+/// (`plugin-input-excluded`) before it names it.
+#[test]
+fn validate_rejects_a_dotfile_style() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    provide(&plugin, "styles", "styles/.house", "schema_version = 3\n");
+    let ran = sandbox.plugins(&["validate", "acme"]).code(1);
+    assert!(
+        ran.out.starts_with("error[plugin-input-excluded]: ") && ran.out.contains("styles/.house"),
         "{}",
         ran.out
     );

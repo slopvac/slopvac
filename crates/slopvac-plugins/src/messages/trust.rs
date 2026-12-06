@@ -257,6 +257,21 @@ pub(crate) enum TrustText {
     #[code("plugins-trust-diff-removed")]
     #[text("{label} removed: {item}")]
     DiffRemoved { label: String, item: String },
+    /// A hook of a declaration reads a format that the trusted declaration did not list for it.
+    #[code("plugins-trust-diff-format-added")]
+    #[text("hook {hook} format added: {format}")]
+    DiffFormatAdded { hook: String, format: String },
+    /// A hook of a declaration no longer reads a format that the trusted declaration listed.
+    #[code("plugins-trust-diff-format-removed")]
+    #[text("hook {hook} format removed: {format}")]
+    DiffFormatRemoved { hook: String, format: String },
+    /// The trusted record predates hook formats, so the formats of a new declaration cannot be
+    /// compared with it.
+    #[code("plugins-trust-diff-formats-not-recorded")]
+    #[text(
+        "formats not recorded: the trusted record predates hook formats, so format changes cannot be shown"
+    )]
+    DiffFormatsNotRecorded,
     /// The operation of opening a file.
     #[code("plugins-trust-opening")]
     #[text("opening {path}")]
@@ -676,6 +691,10 @@ pub(crate) enum SignPhrase {
     #[code("plugins-sign-phrase-reencoding")]
     #[text("re-encoding differs")]
     Reencoding,
+    /// The fields of a canonical statement do not form the expected document.
+    #[code("plugins-sign-phrase-fields")]
+    #[text("a field is missing, unknown, or of the wrong type or value")]
+    Fields,
     /// The key is too short.
     #[code("plugins-sign-phrase-short-key")]
     #[text("short key")]
@@ -1118,6 +1137,26 @@ pub(crate) fn diff_removed(label: &str, item: &str) -> String {
         item: esc(item),
     }
     .to_string()
+}
+
+pub(crate) fn diff_format_added(hook: &str, format: &str) -> String {
+    TrustText::DiffFormatAdded {
+        hook: esc(hook),
+        format: esc(format),
+    }
+    .to_string()
+}
+
+pub(crate) fn diff_format_removed(hook: &str, format: &str) -> String {
+    TrustText::DiffFormatRemoved {
+        hook: esc(hook),
+        format: esc(format),
+    }
+    .to_string()
+}
+
+pub(crate) fn diff_formats_not_recorded() -> String {
+    TrustText::DiffFormatsNotRecorded.to_string()
 }
 
 pub(crate) fn opening(path: &str) -> String {
@@ -1816,6 +1855,24 @@ mod tests {
                 },
                 "hook removed: x",
             ),
+            (
+                TrustText::DiffFormatAdded {
+                    hook: s("binary-extractor/o"),
+                    format: s("docx"),
+                },
+                "hook binary-extractor/o format added: docx",
+            ),
+            (
+                TrustText::DiffFormatRemoved {
+                    hook: s("binary-extractor/o"),
+                    format: s("docx"),
+                },
+                "hook binary-extractor/o format removed: docx",
+            ),
+            (
+                TrustText::DiffFormatsNotRecorded,
+                "formats not recorded: the trusted record predates hook formats, so format changes cannot be shown",
+            ),
             (TrustText::Opening { path: s("p") }, "opening p"),
             (TrustText::Reading { path: s("p") }, "reading p"),
             (TrustText::Creating { path: s("p") }, "creating p"),
@@ -2113,6 +2170,10 @@ mod tests {
             ),
             (SignPhrase::BadSignature, "the signature does not verify"),
             (SignPhrase::Reencoding, "re-encoding differs"),
+            (
+                SignPhrase::Fields,
+                "a field is missing, unknown, or of the wrong type or value",
+            ),
             (SignPhrase::ShortKey, "short key"),
             (SignPhrase::NoKeyLine, "no key line"),
             (

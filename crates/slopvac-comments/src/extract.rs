@@ -12,7 +12,7 @@ use crate::strip::{self, Decorated};
 use crate::{CommentKind, Fragment};
 
 /// Extraction failed before it produced fragments.
-#[derive(Debug, Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ExtractError {
     /// The grammar was built for another tree-sitter ABI than the one linked.
     #[error("the {language} grammar cannot be loaded: {reason}")]

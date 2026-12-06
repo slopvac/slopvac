@@ -55,7 +55,7 @@ impl PluginLoad for RunLoad {
             .as_ref()
             .map_err(|code| Refusal::other(code))?;
         // A lock id is a valid plugin id, so the conversion refuses nothing the lock accepted.
-        let id = slopvac_packs::from_lock_id(id)
+        let id = slopvac_plugin_loader::from_lock_id(id)
             .map_err(|_| Refusal::other(crate::plugin_loader::not_loaded_code()))?;
         let plugins = RunPlugins::listed(project_root.to_owned(), vec![id]);
         catalog

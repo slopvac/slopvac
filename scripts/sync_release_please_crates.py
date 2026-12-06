@@ -2,15 +2,18 @@
 """Keep release-please-config.json in step with the workspace crates and first-party plugins.
 
 Every workspace crate needs one Cargo.lock version entry on the root package, or
-release PRs leave its lock version stale. Every first-party plugin under
+release PRs leave its lock version stale. The same holds for each workspace crate
+that a fuzz harness lockfile (fuzz/Cargo.lock, crates/*/fuzz/Cargo.lock) pins. Every first-party plugin under
 plugins/<name>/ gets its own release-please package: component plugin-<name>,
 tag plugin-<name>-vX.Y.Z, and a version bump in its slopvac-plugin.toml. The
 root package excludes each plugin directory, so plugin commits don't bump the
 binary. Once a plugin exists, release PRs are separate per package.
 
-Run without arguments to rewrite the generated parts of the config and add a
-.release-please-manifest.json entry for each new plugin; use --check to fail on
-drift. Reads TOML with tomllib, so it needs no Rust toolchain.
+Run without arguments to rewrite the generated parts of the config and drop a
+.release-please-manifest.json entry whose plugin is gone; use --check to fail on
+drift. A new plugin gets no manifest entry: its package's initial-version, kept
+equal to the plugin's manifest version until the first release, gives its first
+release. Reads TOML with tomllib, so it needs no Rust toolchain.
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ import json
 import re
 import sys
 import tomllib
+from fnmatch import fnmatch
 from pathlib import Path
 
 CONFIG = "release-please-config.json"
@@ -29,10 +33,13 @@ COMMAND = "python3 scripts/sync_release_please_crates.py"
 JSONPATH = "$.package[?(@.name.value=='{name}')].version"
 PLUGINS_DIR = "plugins"
 PLUGIN_MANIFEST = "slopvac-plugin.toml"
+# The lockfiles of the cargo-fuzz harnesses, outside the workspace.
+FUZZ_LOCKS = ("fuzz/Cargo.lock", "crates/*/fuzz/Cargo.lock")
 # Same name rule as the plugin tag pattern in scripts/release_ruleset.py.
 PLUGIN_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
-# SemVer 2.0.0 (semver.org). release-please parses every manifest version at
-# startup, and one entry it cannot parse stops every package, the root included.
+# SemVer 2.0.0 (semver.org). release-please parses a new plugin's initial-version
+# and every manifest version as SemVer, and one manifest entry it cannot parse
+# stops every package, the root included.
 _NUM = r"(?:0|[1-9][0-9]*)"
 _PRE_ID = r"(?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)"
 _BUILD_ID = r"[0-9a-zA-Z-]+"
@@ -52,7 +59,8 @@ def workspace_crate_names(root: Path) -> list[str]:
     manifest = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
     members = manifest.get("workspace", {}).get("members", [])
     excluded = {
-        p for pattern in manifest.get("workspace", {}).get("exclude", [])
+        p
+        for pattern in manifest.get("workspace", {}).get("exclude", [])
         for p in root.glob(pattern)
     }
     names = set()
@@ -100,9 +108,19 @@ def first_party_plugins(root: Path) -> dict[str, str]:
     return plugins
 
 
-def plugin_package(name: str, existing: dict | None) -> dict:
-    """The release-please package for one plugin; keeps extra keys a maintainer added."""
+def plugin_package(
+    name: str, version: str, existing: dict | None, released: bool = False
+) -> dict:
+    """The release-please package for one plugin; keeps extra keys a maintainer added.
+
+    Until the plugin has a release, initial-version is the plugin's manifest
+    version, so the first release PR proposes the current version. Once the
+    manifest has an entry for it, release-please ignores initial-version and the
+    value stays as it is.
+    """
     package = dict(existing or {})
+    if not released or "initial-version" not in package:
+        package["initial-version"] = version
     package.update(
         {
             "release-type": "simple",
@@ -121,7 +139,35 @@ def plugin_package(name: str, existing: dict | None) -> dict:
 
 
 def _is_lock_entry(entry: object) -> bool:
-    return isinstance(entry, dict) and entry.get("path") == "Cargo.lock"
+    """A lock entry this script owns: the root lock or a fuzz harness lock."""
+    if not isinstance(entry, dict):
+        return False
+    path = str(entry.get("path", ""))
+    return path == "Cargo.lock" or any(_glob_match(path, glob) for glob in FUZZ_LOCKS)
+
+
+def _glob_match(path: str, glob: str) -> bool:
+    """Match like Path.glob: one `*` stands for one path component, never a `/`."""
+    parts, pattern = path.split("/"), glob.split("/")
+    return len(parts) == len(pattern) and all(map(fnmatch, parts, pattern))
+
+
+def fuzz_lock_crates(root: Path, crates: list[str]) -> dict[str, list[str]]:
+    """Map each fuzz lockfile to the workspace crates it pins, sorted.
+
+    A fuzz harness is outside the workspace and has its own Cargo.lock. It pins the
+    workspace crates it depends on by path, so a release PR has to bump them there
+    too, or `cargo check --locked` on the harness fails.
+    """
+    wanted = set(crates)
+    locks: dict[str, list[str]] = {}
+    for pattern in FUZZ_LOCKS:
+        for path in sorted(root.glob(pattern)):
+            lock = tomllib.loads(path.read_text(encoding="utf-8"))
+            names = {p["name"] for p in lock.get("package", [])} & wanted
+            if names:
+                locks[path.relative_to(root).as_posix()] = sorted(names)
+    return locks
 
 
 def _is_plugin_path(path: str) -> bool:
@@ -131,14 +177,22 @@ def _is_plugin_path(path: str) -> bool:
 def _render_lock_entries(root: Path, package: dict) -> None:
     extra = package["extra-files"]
     existing = {
-        e["jsonpath"]: e for e in extra if _is_lock_entry(e) and "jsonpath" in e
+        (e["path"], e["jsonpath"]): e
+        for e in extra
+        if _is_lock_entry(e) and "jsonpath" in e
     }
+    crates = workspace_crate_names(root)
+    wanted = [("Cargo.lock", name) for name in crates] + [
+        (path, name)
+        for path, names in fuzz_lock_crates(root, crates).items()
+        for name in names
+    ]
     entries = []
-    for name in workspace_crate_names(root):
+    for path, name in wanted:
         jsonpath = JSONPATH.format(name=name)
         entries.append(
-            existing.get(jsonpath)
-            or {"type": "toml", "path": "Cargo.lock", "jsonpath": jsonpath}
+            existing.get((path, jsonpath))
+            or {"type": "toml", "path": path, "jsonpath": jsonpath}
         )
     first = next((i for i, e in enumerate(extra) if _is_lock_entry(e)), len(extra))
     kept = [e for e in extra if not _is_lock_entry(e)]
@@ -146,7 +200,15 @@ def _render_lock_entries(root: Path, package: dict) -> None:
     package["extra-files"] = kept[:before] + entries + kept[before:]
 
 
-def _render_plugins(config: dict, plugins: dict[str, str]) -> None:
+def released_plugin_paths(root: Path) -> set[str]:
+    """Package paths that have an entry in the release-please manifest."""
+    path = root / MANIFEST
+    if not path.is_file():
+        return set()
+    return set(json.loads(path.read_text(encoding="utf-8")))
+
+
+def _render_plugins(config: dict, plugins: dict[str, str], released: set[str]) -> None:
     packages = config["packages"]
     root_package = packages["."]
     kept_excludes = [
@@ -160,9 +222,11 @@ def _render_plugins(config: dict, plugins: dict[str, str]) -> None:
 
     others = {k: v for k, v in packages.items() if k != "." and not _is_plugin_path(k)}
     rendered = {".": root_package, **others}
-    for name in plugins:
+    for name, version in plugins.items():
         path = f"{PLUGINS_DIR}/{name}"
-        rendered[path] = plugin_package(name, packages.get(path))
+        rendered[path] = plugin_package(
+            name, version, packages.get(path), path in released
+        )
     config["packages"] = rendered
     # One release PR per package once a plugin exists, so a plugin release
     # never rides along with a binary release. Without plugins, keep the single
@@ -175,26 +239,28 @@ def render(root: Path) -> str:
     """The config text with the generated crate entries and plugin packages."""
     config = json.loads((root / CONFIG).read_text(encoding="utf-8"))
     _render_lock_entries(root, config["packages"]["."])
-    _render_plugins(config, first_party_plugins(root))
+    _render_plugins(config, first_party_plugins(root), released_plugin_paths(root))
     return json.dumps(config, indent=2, ensure_ascii=False) + "\n"
 
 
 def render_manifest(root: Path) -> str | None:
-    """The release-please manifest with an entry for each plugin.
+    """The release-please manifest without entries for removed plugins.
 
-    A new plugin starts at its manifest version. An existing entry belongs to
-    release-please and is never changed; an entry for a removed plugin is dropped.
-    Returns None when there is no manifest and no plugin needs one.
+    An entry belongs to release-please, which adds it with a plugin's first release
+    and never has it changed here. A new plugin gets no entry: with one, release-please
+    would take that version as already released and propose the next one. An entry
+    for a removed plugin is dropped. Returns None when there is no manifest.
     """
     path = root / MANIFEST
     plugins = first_party_plugins(root)
-    if not path.is_file() and not plugins:
+    if not path.is_file():
         return None
-    manifest = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
-    rendered = {k: v for k, v in manifest.items() if not _is_plugin_path(k)}
-    for name, version in plugins.items():
-        key = f"{PLUGINS_DIR}/{name}"
-        rendered[key] = manifest.get(key, version)
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    rendered = {
+        k: v
+        for k, v in manifest.items()
+        if not _is_plugin_path(k) or k.removeprefix(f"{PLUGINS_DIR}/") in plugins
+    }
     return json.dumps(rendered, indent=2, ensure_ascii=False) + "\n"
 
 

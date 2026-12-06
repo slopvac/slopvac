@@ -348,6 +348,125 @@ pub(crate) enum Line {
         #[display_path]
         path: String,
     },
+    /// The header of one document in the pretty format: its path, its finding count, its
+    /// verdict and its score.
+    #[code("report-pretty-document")]
+    #[text("{path}  {findings}: {verdict}, score {score}")]
+    PrettyDocument {
+        #[display_path]
+        path: String,
+        findings: String,
+        verdict: String,
+        score: String,
+    },
+    /// Where a finding sits in its document, in the pretty format.
+    #[code("report-pretty-location")]
+    #[text("{line}:{column}")]
+    PrettyLocation {
+        #[count]
+        line: usize,
+        #[count]
+        column: usize,
+    },
+    /// A finding row of the pretty format when it is not laid out as a table.
+    #[code("report-pretty-row")]
+    #[text("{location} {severity} {message} {rule}")]
+    PrettyRow {
+        location: String,
+        severity: String,
+        message: String,
+        rule: String,
+    },
+    /// The first line of a finding in the pretty format when its row does not fit the
+    /// width: the location and the severity. The message and the rule ID follow on lines of
+    /// their own.
+    #[code("report-pretty-stacked")]
+    #[text("{location} {severity}")]
+    PrettyStacked { location: String, severity: String },
+    /// The totals line of the pretty format. Each count is one of the counted phrases below.
+    #[code("report-pretty-summary")]
+    #[text(
+        "{documents}, {findings} ({errors}, {warnings}, {suggestions}), score {score}: {verdict}"
+    )]
+    PrettySummary {
+        documents: String,
+        findings: String,
+        errors: String,
+        warnings: String,
+        suggestions: String,
+        score: String,
+        verdict: String,
+    },
+    /// One document, counted.
+    #[code("report-pretty-documents-one")]
+    #[text("{count} document")]
+    PrettyDocumentsOne {
+        #[count]
+        count: usize,
+    },
+    /// Any other number of documents, counted.
+    #[code("report-pretty-documents-other")]
+    #[text("{count} documents")]
+    PrettyDocumentsOther {
+        #[count]
+        count: usize,
+    },
+    /// One finding, counted.
+    #[code("report-pretty-findings-one")]
+    #[text("{count} finding")]
+    PrettyFindingsOne {
+        #[count]
+        count: usize,
+    },
+    /// Any other number of findings, counted.
+    #[code("report-pretty-findings-other")]
+    #[text("{count} findings")]
+    PrettyFindingsOther {
+        #[count]
+        count: usize,
+    },
+    /// One error, counted.
+    #[code("report-pretty-errors-one")]
+    #[text("{count} error")]
+    PrettyErrorsOne {
+        #[count]
+        count: usize,
+    },
+    /// Any other number of errors, counted.
+    #[code("report-pretty-errors-other")]
+    #[text("{count} errors")]
+    PrettyErrorsOther {
+        #[count]
+        count: usize,
+    },
+    /// One warning, counted.
+    #[code("report-pretty-warnings-one")]
+    #[text("{count} warning")]
+    PrettyWarningsOne {
+        #[count]
+        count: usize,
+    },
+    /// Any other number of warnings, counted.
+    #[code("report-pretty-warnings-other")]
+    #[text("{count} warnings")]
+    PrettyWarningsOther {
+        #[count]
+        count: usize,
+    },
+    /// One suggestion, counted.
+    #[code("report-pretty-suggestions-one")]
+    #[text("{count} suggestion")]
+    PrettySuggestionsOne {
+        #[count]
+        count: usize,
+    },
+    /// Any other number of suggestions, counted.
+    #[code("report-pretty-suggestions-other")]
+    #[text("{count} suggestions")]
+    PrettySuggestionsOther {
+        #[count]
+        count: usize,
+    },
 }
 
 /// Every entry of the report crate's catalogs, for the workspace registry.

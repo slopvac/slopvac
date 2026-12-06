@@ -1,6 +1,7 @@
 """Fail when the slopvac-rules fixtures drift from the Python reference.
 
-`crates/slopvac-rules/tests/fixtures` holds the converted core rules (`core-v3/`) and the
+`crates/slopvac-plugin-loader/core/categories` holds the converted core rules, and
+`crates/slopvac-rules/tests/fixtures` holds the
 spans Python's `regex` module finds in a frozen corpus (`pattern-parity.json`). If a 2.x rule
 or `engine.rule_pattern` changes, this test fails until the fixtures are regenerated, and the
 Rust parity test then tells whether the PCRE2 matcher still agrees.
@@ -65,3 +66,13 @@ def test_refresh_keeps_a_stored_corpus_and_appends_the_new_rule_examples(tmp_pat
     assert texts[:2] == stored
     assert len(texts) > 2
     assert len(texts) == len(set(texts))
+
+
+def test_output_paths_default_to_the_shipped_files_and_out_moves_both(tmp_path) -> None:
+    module = _generate_module()
+    assert module.output_paths([]) == (module.CORE, module.PARITY)
+    assert module.output_paths(["--refresh"]) == (module.CORE, module.PARITY)
+    assert module.output_paths(["--out", str(tmp_path)]) == (
+        tmp_path / "categories",
+        tmp_path / "pattern-parity.json",
+    )

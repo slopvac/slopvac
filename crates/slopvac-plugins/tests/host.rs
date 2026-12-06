@@ -77,7 +77,7 @@ fn init_error(numeric: i64, label: &str) -> PluginError {
 
 #[rstest]
 #[case::plugin_range_claims_the_version_label(-32060, "protocol-version-unsupported")]
-#[case::host_reserved_claims_the_version_label(-32010, "protocol-version-unsupported")]
+#[case::host_reserved_claims_the_version_label(-32012, "protocol-version-unsupported")]
 fn h5b_an_initialize_error_with_another_number_is_not_a_version_refusal(
     #[case] numeric: i64,
     #[case] label: &str,
@@ -894,6 +894,59 @@ fn tm8_the_plugin_environment_holds_only_the_allowlist() {
     keys.retain(|k| *k != "LC_CTYPE" && *k != "__CF_USER_TEXT_ENCODING");
     assert_eq!(keys, ["ALLOWED_VAR", "LANG", "PATH"]);
     assert_eq!(env["PATH"], "/usr/bin:/bin");
+}
+
+/// Threat model P12 (TM-8), the inner half of the test below: a descriptor
+/// that the host holds without close-on-exec, as one its own parent passed
+/// in, never reaches the plugin. It runs in a child test process of its own
+/// and does nothing in any other run, so no other test's child can inherit
+/// the descriptor.
+#[test]
+fn tm8_inner_a_descriptor_the_host_holds_without_close_on_exec_never_reaches_the_plugin() {
+    use std::os::unix::fs::MetadataExt;
+    if std::env::var_os("SLOPVAC_TM8_FD_INNER").is_none() {
+        return;
+    }
+    let file = tempfile::tempfile().unwrap();
+    rustix::io::fcntl_setfd(&file, rustix::io::FdFlags::empty()).unwrap();
+    let meta = file.metadata().unwrap();
+    let p = start("fds");
+    let out = p.tag("main", &docs(1)).unwrap();
+    drop(p);
+    let fds: Vec<Value> =
+        serde_json::from_str(&out[0].outcome.as_ref().unwrap()[0].evidence).unwrap();
+    let leaked = fds
+        .iter()
+        .any(|f| f["dev"].as_u64() == Some(meta.dev()) && f["ino"].as_u64() == Some(meta.ino()));
+    assert!(
+        !leaked,
+        "the plugin holds the host's descriptor {}: {fds:?}",
+        std::os::fd::AsRawFd::as_raw_fd(&file)
+    );
+    println!("tm8-fd-inner-ran");
+}
+
+#[test]
+fn tm8_a_descriptor_the_host_holds_without_close_on_exec_never_reaches_the_plugin() {
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "tm8_inner_a_descriptor_the_host_holds_without_close_on_exec_never_reaches_the_plugin",
+            "--nocapture",
+        ])
+        .env("SLOPVAC_TM8_FD_INNER", "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        stdout.contains("tm8-fd-inner-ran"),
+        "the inner test ran: {stdout}"
+    );
 }
 
 const TM20_KEYS: [(&str, &str); 2] = [

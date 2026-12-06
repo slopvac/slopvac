@@ -177,6 +177,7 @@ impl Severities {
             return Ok((Self::unconfigured(), catalog));
         };
         // Lint's own check, so the three commands accept and refuse the same names.
+        lint_settings::check_style_names(&config, &catalog)?;
         if let Some(name) = lint_settings::unknown_style(&config, catalog.presets()) {
             // The code is the one `lint_messages` registers. The text has no file prefix, so
             // it is its own entry. The name is debug-quoted and not escaped, as before:

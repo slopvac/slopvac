@@ -283,7 +283,7 @@ expression: "binary_rendered(Format::Sarif)"
               "id": "core:ai-residue.chat-leakage",
               "properties": {
                 "category": "ai-residue",
-                "pack": "core"
+                "plugin": "core"
               },
               "shortDescription": {
                 "text": "Remove the chat reply that leaked into the document."
@@ -294,7 +294,7 @@ expression: "binary_rendered(Format::Sarif)"
               "id": "core:prose-inflation.slop-lexicon",
               "properties": {
                 "category": "prose-inflation",
-                "pack": "core"
+                "plugin": "core"
               },
               "shortDescription": {
                 "text": "Replace 'delve' with a plain verb."
@@ -305,7 +305,7 @@ expression: "binary_rendered(Format::Sarif)"
               "id": "core:orwell.not-un",
               "properties": {
                 "category": "orwell",
-                "pack": "core"
+                "plugin": "core"
               },
               "shortDescription": {
                 "text": "Say 'unclear' without the 'not un' double negative."
@@ -316,7 +316,7 @@ expression: "binary_rendered(Format::Sarif)"
               "id": "core:docs-discipline.document-length",
               "properties": {
                 "category": "docs-discipline",
-                "pack": "core"
+                "plugin": "core"
               },
               "shortDescription": {
                 "text": "The comment block runs 80 words; keep it under 60."

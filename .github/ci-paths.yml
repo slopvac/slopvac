@@ -44,6 +44,7 @@ code:
   - 'crates/slopvac-text/**'
   - 'crates/slopvac-engine/tests/fixtures/**'
   - 'crates/slopvac-rules/tests/fixtures/**'
+  - 'crates/slopvac-plugin-loader/core/categories/**'
   - 'crates/slopvac-migrate/data/**'
   - 'crates/slopvac-migrate/tests/fixtures/**'
   - 'evals/**'
@@ -105,6 +106,19 @@ rust:
   # The accuracy:: ratchet reads the manifest, corpus, defect bank, labels and baseline.
   - 'evals/**'
   - '.github/ISSUE_TEMPLATE/**'
+
+# First-party plugins under plugins/<name>/, checked by scripts/ci/plugins_check.py. The
+# helper reuses the release checks and the plugin name rule from the scripts below.
+plugins:
+  - '.github/workflows/**'
+  - 'plugins/**'
+  - 'scripts/ci/plugins_check.py'
+  - 'tests/test_plugins_check.py'
+  - 'scripts/release_signing.py'
+  - 'scripts/release_smoke.py'
+  - 'scripts/sync_release_please_crates.py'
+  - 'scripts/install_minisign.sh'
+  - 'keys/slopvac-release.pub'
 
 diagram-adapter:
   - '.github/workflows/**'

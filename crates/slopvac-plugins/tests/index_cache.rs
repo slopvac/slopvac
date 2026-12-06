@@ -8,8 +8,9 @@ use std::path::Path;
 use rstest::rstest;
 use semver::Version;
 use slopvac_plugins::index::{
-    Index, IndexCache, IndexCacheError, IndexEntry, IndexError, IndexFloor, MAX_DESCRIPTION_CHARS,
-    MAX_INDEX_BYTES, MAX_SOURCE_CHARS, PackKind, PublisherKey, merge_search,
+    Index, IndexCache, IndexCacheError, IndexEntry, IndexError, IndexEvidence, IndexFloor,
+    MAX_DESCRIPTION_CHARS, MAX_INDEX_BYTES, MAX_SOURCE_CHARS, PackKind, PublisherKey,
+    listings_for_id, merge_search,
 };
 
 const NOW: &str = "2026-12-01T10:00:00Z";
@@ -117,6 +118,43 @@ fn a_higher_score_outranks_the_index_order() {
     assert_eq!(hits[0].entry.id, "style");
 }
 
+#[test]
+fn the_listings_of_an_id_match_the_whole_id_only() {
+    let a = index(vec![
+        entry("acme", "style", "oci://ghcr.io/acme/style", 'a'),
+        entry("acme", "style-extra", "oci://ghcr.io/acme/extra", 'a'),
+        entry("acme", "x-style", "oci://ghcr.io/acme/x", 'a'),
+    ]);
+    let hits = listings_for_id(&[("acme", &a)], "style");
+    let ids: Vec<_> = hits.iter().map(|h| &*h.entry.id).collect();
+    assert_eq!(ids, ["style"]);
+}
+
+#[test]
+fn the_listings_of_an_id_are_merged_marked_and_ordered_by_namespace_then_index() {
+    let first = index(vec![
+        style("zeta", "oci://ghcr.io/zeta/style", 'a'),
+        style("acme", "oci://ghcr.io/z/style", 'a'),
+    ]);
+    let second = index(vec![
+        style("acme", "oci://ghcr.io/a/style", 'a'),
+        style("zeta", "oci://ghcr.io/zeta/style", 'a'),
+    ]);
+    let hits = listings_for_id(&[("one", &first), ("two", &second)], "style");
+    let got: Vec<_> = hits
+        .iter()
+        .map(|h| (&*h.entry.namespace, h.listed_by.clone(), h.conflicting))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("acme", vec!["one"], true),
+            ("acme", vec!["two"], true),
+            ("zeta", vec!["one", "two"], false),
+        ]
+    );
+}
+
 // ---- cache (section 8) ----
 
 /// A directory for a cache: the user's, closed to group and others, as the cache requires.
@@ -131,23 +169,12 @@ fn one() -> Index {
     index(vec![style("acme", "oci://ghcr.io/acme/style", 'a')])
 }
 
-/// The canonical document of `index`, as a fetch would hand it to the cache.
-fn doc(index: &Index) -> Vec<u8> {
-    index.to_json().into_bytes()
-}
-
 #[test]
 fn a_cached_index_reads_back_with_its_fetch_time() {
     let dir = private_dir();
     let cache = IndexCache::new(dir.path());
     cache
-        .write(
-            "acme",
-            "https://a.example/i.json",
-            EARLIER,
-            &doc(&one()),
-            None,
-        )
+        .write("acme", "https://a.example/i.json", EARLIER, &one())
         .unwrap();
     let back = cache
         .read("acme", "https://a.example/i.json", false)
@@ -161,13 +188,7 @@ fn i24_a_changed_source_discards_the_cache() {
     let dir = private_dir();
     let cache = IndexCache::new(dir.path());
     cache
-        .write(
-            "acme",
-            "https://a.example/i.json",
-            EARLIER,
-            &doc(&one()),
-            None,
-        )
+        .write("acme", "https://a.example/i.json", EARLIER, &one())
         .unwrap();
     assert!(
         cache
@@ -204,13 +225,23 @@ fn the_cached_floor_never_falls() {
     let src = "oci://ghcr.io/slopvac/plugin-index";
     let high = IndexFloor::new("1.0.5", "2026-11-05T00:00:00Z");
     cache
-        .write("slopvac", src, NOW, &doc(&one()), Some(&high))
+        .write_default(
+            "slopvac",
+            src,
+            NOW,
+            &IndexEvidence::for_tests(&one(), high.clone()),
+        )
         .unwrap();
     for low in [
         IndexFloor::new("1.0.4", "2026-11-06T00:00:00Z"),
         IndexFloor::new("1.0.6", "2026-11-04T00:00:00Z"),
     ] {
-        let refused = cache.write("slopvac", src, NOW, &doc(&Index::default()), Some(&low));
+        let refused = cache.write_default(
+            "slopvac",
+            src,
+            NOW,
+            &IndexEvidence::for_tests(&Index::default(), low.clone()),
+        );
         assert!(
             matches!(refused, Err(IndexCacheError::BelowFloor)),
             "{refused:?}"
@@ -219,6 +250,123 @@ fn the_cached_floor_never_falls() {
     let back = cache.read("slopvac", src, true).unwrap();
     assert_eq!(back.floor(), Some(&high));
     assert_eq!(back.index(), &one());
+}
+
+/// The floor of the record is the one its statement sets. The copy of it beside the statement
+/// is not signed, so an edit to that copy alone lowers nothing.
+#[test]
+fn an_edit_to_the_stored_floor_alone_lowers_no_floor() {
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    let src = "oci://ghcr.io/slopvac/plugin-index";
+    let high = IndexFloor::new("1.0.5", "2026-11-05T00:00:00Z");
+    cache
+        .write_default(
+            "slopvac",
+            src,
+            NOW,
+            &IndexEvidence::for_tests(&one(), high.clone()),
+        )
+        .unwrap();
+    let path = cache.file("slopvac").unwrap();
+    let mut doc: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    doc["floor"]["version"] = serde_json::Value::String("1.0.1".to_owned());
+    doc["floor"]["not_before"] = serde_json::Value::String("2026-10-01T00:00:00Z".to_owned());
+    std::fs::write(&path, serde_json::to_vec(&doc).unwrap()).unwrap();
+    let back = cache.read("slopvac", src, true).unwrap();
+    assert_eq!(back.floor(), Some(&high));
+    let refused = cache.write_default(
+        "slopvac",
+        src,
+        NOW,
+        &IndexEvidence::for_tests(
+            &Index::default(),
+            IndexFloor::new("1.0.4", "2026-11-05T00:00:00Z"),
+        ),
+    );
+    assert!(
+        matches!(refused, Err(IndexCacheError::BelowFloor)),
+        "{refused:?}"
+    );
+}
+
+// ---- the record size and the cache lock ----
+
+const DEFAULT_SRC: &str = "oci://ghcr.io/slopvac/plugin-index";
+
+/// The size of the cache file that `evidence` gives.
+fn record_len(evidence: &IndexEvidence) -> u64 {
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    cache
+        .write_default("slopvac", DEFAULT_SRC, NOW, evidence)
+        .unwrap();
+    std::fs::metadata(cache.file("slopvac").unwrap())
+        .unwrap()
+        .len()
+}
+
+#[test]
+fn a_record_at_the_read_cap_round_trips() {
+    let floor = IndexFloor::new("1.0.5", "2026-11-05T00:00:00Z");
+    let evidence = IndexEvidence::for_tests(&one(), floor.clone());
+    let len = record_len(&evidence);
+    let dir = private_dir();
+    let cache = IndexCache::with_cap_for_tests(dir.path(), len);
+    cache
+        .write_default("slopvac", DEFAULT_SRC, NOW, &evidence)
+        .unwrap();
+    let back = cache.read("slopvac", DEFAULT_SRC, true).unwrap();
+    assert_eq!((back.index(), back.floor()), (&one(), Some(&floor)));
+}
+
+#[test]
+fn a_record_over_the_read_cap_is_refused_and_keeps_the_old_cache_and_floor() {
+    let old = IndexFloor::new("1.0.5", "2026-11-05T00:00:00Z");
+    let small = IndexEvidence::for_tests(&Index::default(), old.clone());
+    let new = IndexFloor::new("1.0.6", "2026-11-06T00:00:00Z");
+    let big = IndexEvidence::for_tests(&one(), new);
+    let dir = private_dir();
+    // The cap admits the small record and not the big one.
+    let cache = IndexCache::with_cap_for_tests(dir.path(), record_len(&big) - 1);
+    cache
+        .write_default("slopvac", DEFAULT_SRC, EARLIER, &small)
+        .unwrap();
+    let refused = cache.write_default("slopvac", DEFAULT_SRC, NOW, &big);
+    assert!(
+        matches!(refused, Err(IndexCacheError::TooLarge { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(refused.unwrap_err().code(), "plugins-index-too-big");
+    let kept = cache.read("slopvac", DEFAULT_SRC, true).unwrap();
+    assert_eq!(
+        (kept.index(), kept.floor(), kept.fetched_at()),
+        (&Index::default(), Some(&old), EARLIER)
+    );
+}
+
+#[test]
+fn a_latest_read_without_the_lock_fails_closed() {
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    cache
+        .write("acme", "https://a.example/i.json", EARLIER, &one())
+        .unwrap();
+    // A directory where the lock file goes: the lock cannot be taken.
+    let lock = dir.path().join(".lock");
+    std::fs::remove_file(&lock).unwrap();
+    std::fs::create_dir(&lock).unwrap();
+    let latest = cache.read_latest("acme", "https://a.example/i.json", false);
+    let err = latest.unwrap_err();
+    assert!(matches!(err, IndexCacheError::Io { .. }), "{err:?}");
+    assert_eq!(err.code(), "plugins-index-cache-lock");
+    // A plain read still sees the file; only the locked read refuses.
+    assert!(
+        cache
+            .read("acme", "https://a.example/i.json", false)
+            .is_some()
+    );
 }
 
 // ---- the cache keeps the bytes it was given, and decides a source change under the lock ----
@@ -289,8 +437,10 @@ fn a_compact_document_near_the_limit_round_trips_and_keeps_its_floor() {
     let cache = IndexCache::new(dir.path());
     let src = "oci://ghcr.io/slopvac/plugin-index";
     let floor = IndexFloor::new("1.0.5", "2026-11-05T00:00:00Z");
+    let text = String::from_utf8(bytes.clone()).unwrap();
+    let evidence = IndexEvidence::for_tests_with_document(&text, floor.clone());
     cache
-        .write("slopvac", src, EARLIER, &bytes, Some(&floor))
+        .write_default("slopvac", src, EARLIER, &evidence)
         .unwrap();
     let record = std::fs::read(cache.file("slopvac").unwrap()).unwrap();
     let stored: serde_json::Value = serde_json::from_slice(&record).unwrap();
@@ -312,7 +462,8 @@ fn a_compact_document_near_the_limit_round_trips_and_keeps_its_floor() {
     let grown = serde_json::to_vec(&grown).unwrap();
     assert!(grown.len() <= MAX_INDEX_BYTES);
     let newer = IndexFloor::new("1.0.6", "2026-11-06T00:00:00Z");
-    let refused = cache.write("slopvac", src, NOW, &grown, Some(&newer));
+    let grown = IndexEvidence::for_tests_with_document(&String::from_utf8(grown).unwrap(), newer);
+    let refused = cache.write_default("slopvac", src, NOW, &grown);
     assert!(
         matches!(&refused, Err(IndexCacheError::Document(e)) if over_the_cap(e) == Some(over)),
         "{refused:?}"
@@ -323,7 +474,12 @@ fn a_compact_document_near_the_limit_round_trips_and_keeps_its_floor() {
     );
     // An older index is still a rollback.
     let older = IndexFloor::new("1.0.4", "2026-11-05T00:00:00Z");
-    let refused = cache.write("slopvac", src, NOW, &doc(&one()), Some(&older));
+    let refused = cache.write_default(
+        "slopvac",
+        src,
+        NOW,
+        &IndexEvidence::for_tests(&one(), older.clone()),
+    );
     assert!(
         matches!(refused, Err(IndexCacheError::BelowFloor)),
         "{refused:?}"
@@ -340,14 +496,12 @@ fn a_reader_with_a_new_source_never_removes_a_file_written_for_it_meanwhile() {
     let dir = private_dir();
     let cache = IndexCache::new(dir.path());
     cache
-        .write("acme", old_src, EARLIER, &doc(&Index::default()), None)
+        .write("acme", old_src, EARLIER, &Index::default())
         .unwrap();
     // The record that a search with the new source writes.
     let other = private_dir();
     let fresh_cache = IndexCache::new(other.path());
-    fresh_cache
-        .write("acme", new_src, NOW, &doc(&one()), None)
-        .unwrap();
+    fresh_cache.write("acme", new_src, NOW, &one()).unwrap();
     let fresh = std::fs::read(fresh_cache.file("acme").unwrap()).unwrap();
     // A writer holds the cache lock.
     let lock = std::fs::OpenOptions::new()
@@ -384,12 +538,11 @@ fn a_failed_write_for_a_changed_source_keeps_the_old_record_and_its_floor() {
     let floor = IndexFloor::new("1.0.5", "2026-11-05T00:00:00Z");
     let dir = private_dir();
     IndexCache::new(dir.path())
-        .write(
+        .write_default(
             "slopvac",
             old_src,
             EARLIER,
-            &doc(&Index::default()),
-            Some(&floor),
+            &IndexEvidence::for_tests(&Index::default(), floor.clone()),
         )
         .unwrap();
     let len = std::fs::metadata(dir.path().join("slopvac.json"))
@@ -399,7 +552,12 @@ fn a_failed_write_for_a_changed_source_keeps_the_old_record_and_its_floor() {
     // floor lookup and before the replace.
     let cache = IndexCache::with_cap_for_tests(dir.path(), len);
     let newer = IndexFloor::new("1.0.6", "2026-11-06T00:00:00Z");
-    let refused = cache.write("slopvac", new_src, NOW, &doc(&one()), Some(&newer));
+    let refused = cache.write_default(
+        "slopvac",
+        new_src,
+        NOW,
+        &IndexEvidence::for_tests(&one(), newer.clone()),
+    );
     assert!(
         matches!(refused, Err(IndexCacheError::TooLarge { .. })),
         "{refused:?}"
@@ -424,10 +582,20 @@ fn a_write_with_a_malformed_time_or_floor_is_refused_and_changes_nothing(
     let dir = private_dir();
     let cache = IndexCache::new(dir.path());
     cache
-        .write("slopvac", src, EARLIER, &doc(&Index::default()), Some(&old))
+        .write_default(
+            "slopvac",
+            src,
+            EARLIER,
+            &IndexEvidence::for_tests(&Index::default(), old.clone()),
+        )
         .unwrap();
     let before = std::fs::read(cache.file("slopvac").unwrap()).unwrap();
-    let refused = cache.write("slopvac", src, now, &doc(&one()), Some(&floor));
+    let refused = cache.write_default(
+        "slopvac",
+        src,
+        now,
+        &IndexEvidence::for_tests(&one(), floor.clone()),
+    );
     assert!(
         matches!(refused, Err(IndexCacheError::Record)),
         "{refused:?}"
@@ -442,13 +610,7 @@ fn a_write_with_a_malformed_time_or_floor_is_refused_and_changes_nothing(
 fn a_write_with_a_malformed_time_for_an_extra_index_is_refused() {
     let dir = private_dir();
     let cache = IndexCache::new(dir.path());
-    let refused = cache.write(
-        "acme",
-        "https://a.example/i.json",
-        "now",
-        &doc(&one()),
-        None,
-    );
+    let refused = cache.write("acme", "https://a.example/i.json", "now", &one());
     assert!(
         matches!(refused, Err(IndexCacheError::Record)),
         "{refused:?}"
@@ -483,7 +645,7 @@ fn a_linked_cache_directory_is_neither_read_nor_written_nor_chmodded() {
     let root = private_dir();
     let real = root.path().join("real");
     IndexCache::new(&real)
-        .write("acme", SRC, EARLIER, &doc(&one()), None)
+        .write("acme", SRC, EARLIER, &one())
         .unwrap();
     set_mode(&real, 0o755);
     let link = root.path().join("link");
@@ -494,7 +656,7 @@ fn a_linked_cache_directory_is_neither_read_nor_written_nor_chmodded() {
         "a record read through a link is no cache"
     );
     let before = std::fs::read(real.join("acme.json")).unwrap();
-    let refused = cache.write("acme", SRC, NOW, &doc(&Index::default()), None);
+    let refused = cache.write("acme", SRC, NOW, &Index::default());
     assert!(failed_at(&refused, "open its directory"), "{refused:?}");
     assert_eq!(mode(&real), 0o755, "the linked directory keeps its mode");
     assert_eq!(std::fs::read(real.join("acme.json")).unwrap(), before);
@@ -506,16 +668,14 @@ fn a_linked_cache_directory_is_neither_read_nor_written_nor_chmodded() {
 fn a_cache_directory_open_to_others_is_neither_read_nor_written(#[case] bits: u32) {
     let dir = private_dir();
     let cache = IndexCache::new(dir.path());
-    cache
-        .write("acme", SRC, EARLIER, &doc(&one()), None)
-        .unwrap();
+    cache.write("acme", SRC, EARLIER, &one()).unwrap();
     set_mode(dir.path(), bits);
     assert!(
         cache.read("acme", SRC, false).is_none(),
         "a record that others could have written is no cache"
     );
     let before = std::fs::read(cache.file("acme").unwrap()).unwrap();
-    let refused = cache.write("acme", SRC, NOW, &doc(&Index::default()), None);
+    let refused = cache.write("acme", SRC, NOW, &Index::default());
     assert!(failed_at(&refused, "open its directory"), "{refused:?}");
     assert_eq!(mode(dir.path()), bits, "the directory keeps its mode");
     assert_eq!(std::fs::read(cache.file("acme").unwrap()).unwrap(), before);
@@ -529,7 +689,7 @@ fn a_linked_lock_file_is_refused_and_its_target_is_left_alone() {
     std::fs::write(&target, b"kept").unwrap();
     symlink(&target, dir.path().join(".lock")).unwrap();
     let cache = IndexCache::new(dir.path());
-    let refused = cache.write("acme", SRC, NOW, &doc(&one()), None);
+    let refused = cache.write("acme", SRC, NOW, &one());
     assert!(failed_at(&refused, "take its lock"), "{refused:?}");
     assert!(!cache.file("acme").unwrap().exists());
     assert_eq!(std::fs::read(&target).unwrap(), b"kept");
@@ -544,7 +704,7 @@ fn a_lock_that_is_a_fifo_is_refused_without_blocking() {
         .unwrap();
     assert!(made.success(), "mkfifo");
     let cache = IndexCache::new(dir.path());
-    let refused = cache.write("acme", SRC, NOW, &doc(&one()), None);
+    let refused = cache.write("acme", SRC, NOW, &one());
     assert!(failed_at(&refused, "take its lock"), "{refused:?}");
     assert!(!cache.file("acme").unwrap().exists());
 }
@@ -596,14 +756,24 @@ fn a_write_whose_directory_sync_fails_after_the_replace_is_committed() {
     let cache = IndexCache::new(dir.path());
     let old = IndexFloor::new("1.0.5", "2026-11-05T00:00:00Z");
     cache
-        .write("slopvac", src, EARLIER, &doc(&Index::default()), Some(&old))
+        .write_default(
+            "slopvac",
+            src,
+            EARLIER,
+            &IndexEvidence::for_tests(&Index::default(), old.clone()),
+        )
         .unwrap();
     let path = dir.path().to_owned();
     let faulty = cache
         .clone()
         .with_before_replace_for_tests(move || close_to_reads(&path));
     let newer = IndexFloor::new("1.0.6", "2026-11-06T00:00:00Z");
-    let written = faulty.write("slopvac", src, NOW, &doc(&one()), Some(&newer));
+    let written = faulty.write_default(
+        "slopvac",
+        src,
+        NOW,
+        &IndexEvidence::for_tests(&one(), newer.clone()),
+    );
     set_mode(dir.path(), 0o700);
     assert!(
         written.is_ok(),

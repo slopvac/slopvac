@@ -1,4 +1,4 @@
-//! The shipped core rules, converted from the 2.x files (`fixtures/core-v3`, written by
+//! The shipped core rules, converted from the 2.x files (`crates/slopvac-plugin-loader/core/categories`, written by
 //! `fixtures/generate.py`), load, compile and match like the Python reference.
 #![allow(
     clippy::expect_used,
@@ -26,7 +26,7 @@ use slopvac_model::{PackId, RuleId};
 use slopvac_rules::{CompileOptions, MatchKind, RuleSet, Scope, category_schema};
 
 fn core_dir() -> PathBuf {
-    manifest().join("tests/fixtures/core-v3")
+    manifest().join("../slopvac-plugin-loader/core/categories")
 }
 
 fn core() -> RuleSet {
@@ -36,6 +36,29 @@ fn core() -> RuleSet {
         &CompileOptions::default(),
     )
     .unwrap_or_else(|e| panic!("core rules must load:\n{e}"))
+}
+
+/// The embedded core load skips the example check (`CompileOptions::skip_example_check`),
+/// because the binary compiles the core in. This test runs that check on the same files, so it
+/// is the one that keeps every core `bad` example matching and every `good` one clean.
+#[test]
+fn every_core_example_agrees_with_its_pattern() {
+    let checked = RuleSet::load_dir(
+        &PackId::new("core").unwrap(),
+        &core_dir(),
+        &CompileOptions::default(),
+    )
+    .unwrap_or_else(|e| panic!("a core example disagrees with its pattern:\n{e}"));
+    // Counted from the JSON, not through the loader, so a rule the loader drops shows here.
+    let in_files: usize = std::fs::read_dir(core_dir())
+        .unwrap()
+        .map(|entry| {
+            let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+            let doc: Value = serde_json::from_str(&text).unwrap();
+            doc["rules"].as_array().map_or(0, Vec::len)
+        })
+        .sum();
+    assert_eq!(checked.len(), in_files);
 }
 
 /// The ids in `docs/contract/compat/removed-rules.toml`: 2.x rules the YAML keeps and the

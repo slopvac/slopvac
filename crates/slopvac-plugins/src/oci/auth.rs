@@ -32,7 +32,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use serde::Deserialize;
-use slopvac_fs::find_trusted;
+use slopvac_fs::find_trusted_outside;
 
 use super::OciError;
 use super::process::Contained;
@@ -111,6 +111,9 @@ pub struct DefaultCredentials {
     /// guesses the project from the working directory, which may be a
     /// subdirectory of a hostile checkout.
     pub project_root: Option<PathBuf>,
+    /// More trees where no helper may run from, besides the project: a tree that the command
+    /// reads, such as a plugin outside the project that `plugins publish` pushes.
+    pub excluded_trees: Vec<PathBuf>,
     /// Helper time limit. `None` means the default of 10 seconds; tests shorten it.
     pub helper_timeout: Option<Duration>,
 }
@@ -286,8 +289,16 @@ impl DefaultCredentials {
             auth_files: auth_file_candidates(&get, home_dir.as_deref()),
             helper_search_path: None,
             project_root: None,
+            excluded_trees: Vec::new(),
             helper_timeout: None,
         }
+    }
+
+    /// Keep helpers out of `tree` too, as they are kept out of the project.
+    #[must_use]
+    pub fn excluding(mut self, tree: impl Into<PathBuf>) -> Self {
+        self.excluded_trees.push(tree.into());
+        self
     }
 }
 
@@ -428,11 +439,15 @@ fn resolve_helper(
     program: &str,
     search: Option<&std::ffi::OsStr>,
     project_root: Option<&Path>,
+    excluded_trees: &[PathBuf],
 ) -> Result<PathBuf, OciError> {
     let Some(project) = project_root else {
         return Err(OciError::HelperProjectUnknown(program.to_owned()));
     };
-    if let Some(found) = find_trusted(program, search, project) {
+    let excluded: Vec<&Path> = std::iter::once(project)
+        .chain(excluded_trees.iter().map(PathBuf::as_path))
+        .collect();
+    if let Some(found) = find_trusted_outside(program, search, &excluded) {
         return Ok(found);
     }
     // Not trusted anywhere. Say where it is, if it is anywhere, so the user can
@@ -465,6 +480,7 @@ fn run_helper(
     registry: &str,
     search: Option<&std::ffi::OsStr>,
     project_root: Option<&Path>,
+    excluded_trees: &[PathBuf],
     timeout: Duration,
 ) -> Result<Option<Credential>, OciError> {
     let cred = |m: String| OciError::Credential(m);
@@ -484,7 +500,7 @@ fn run_helper(
         ));
     }
     let program = format!("docker-credential-{name}");
-    let path = resolve_helper(&program, search, project_root)?;
+    let path = resolve_helper(&program, search, project_root, excluded_trees)?;
     // One deadline covers the helper's exit and the draining of its output.
     let deadline = Instant::now() + timeout;
     let mut command = Command::new(path);
@@ -751,6 +767,7 @@ impl DefaultCredentials {
                 registry,
                 self.helper_search_path.as_deref(),
                 self.project_root.as_deref(),
+                &self.excluded_trees,
                 self.helper_timeout.unwrap_or(HELPER_TIMEOUT),
             ),
             None => Ok(None),

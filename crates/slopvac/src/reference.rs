@@ -142,9 +142,10 @@ fn write_failed(kind: std::io::ErrorKind) -> CliError {
 /// The first line, counted from 1, where the file at `path` differs from `want`. `None` when
 /// the two are equal byte for byte. A missing file differs at line 1.
 ///
-/// The path resolves with `slopvac_fs::resolve_stepwise`, as for `--write`, so both options
-/// mean one file. The read stops one byte past the length of `want`, so a file of any size
-/// compares, and memory stays bounded by that length.
+/// The path resolves with `slopvac_fs::resolve_stepwise_existing`, which follows links and
+/// `..` as `--write` does, so both options mean one file. It stops at the first directory that
+/// does not exist, and such a path is a missing file. The read stops one byte past the length
+/// of `want`, so a file of any size compares, and memory stays bounded by that length.
 fn first_difference(path: &Path, want: &[u8], shown: &Path) -> Result<Option<usize>, CliError> {
     let unreadable = |reason: String| {
         let entry = IoMessage::InputUnreadable {
@@ -157,14 +158,17 @@ fn first_difference(path: &Path, want: &[u8], shown: &Path) -> Result<Option<usi
         CliError::escaping(entry.code(), &entry.text())
     };
     // A path through a missing directory names no file, as the kernel would open it, even
-    // when a later `..` leads back to one that exists. Only `--write` resolves it by name.
-    let resolved =
-        match std::env::current_dir().and_then(|cwd| slopvac_fs::resolve_stepwise(&cwd, path)) {
-            Ok(resolved) if resolved.through_missing => None,
-            Ok(resolved) => Some(resolved.path),
-            Err(e) if e.kind() == std::io::ErrorKind::NotADirectory => None,
-            Err(e) => return Err(unreadable(e.kind().to_string())),
-        };
+    // when a later `..` leads back to one that exists. The resolution stops there, so nothing
+    // after the missing directory, such as a link loop, can fail it. Only `--write` resolves
+    // such a path by name.
+    let resolved = match std::env::current_dir()
+        .and_then(|cwd| slopvac_fs::resolve_stepwise_existing(&cwd, path))
+    {
+        Ok(resolved) if resolved.through_missing => None,
+        Ok(resolved) => Some(resolved.path),
+        Err(e) if e.kind() == std::io::ErrorKind::NotADirectory => None,
+        Err(e) => return Err(unreadable(e.kind().to_string())),
+    };
     let limit = u64::try_from(want.len()).map_or(MAX_DOCUMENT_BYTES, |len| len.saturating_add(1));
     let have =
         match resolved.map(|p| slopvac_fs::read_regular_prefix(&p, limit, ReadOptions::new())) {

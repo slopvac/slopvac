@@ -220,6 +220,7 @@ def evaluate(
         ("docs-site", "docs-site"),
         ("action-contract", "action"),
         ("diagram-adapter", "diagram-adapter"),
+        ("plugins", "plugins"),
     ],
 )
 @pytest.mark.parametrize(
@@ -380,6 +381,7 @@ def test_schema_changes_route_to_rust(path):
     [
         "crates/slopvac-engine/tests/fixtures/x.json",
         "crates/slopvac-rules/tests/fixtures/x.json",
+        "crates/slopvac-plugin-loader/core/categories/x.json",
     ],
 )
 def test_fixtures_read_by_contract_tests_run_the_full_suite(path):
@@ -508,6 +510,7 @@ FLAG_ENV = {
     "EVALS": "evals",
     "DOCS_SITE": "docs-site",
     "DIAGRAM_ADAPTER": "diagram-adapter",
+    "PLUGINS": "plugins",
 }
 ALWAYS = {"changes", "quick-lint"}
 
@@ -558,6 +561,7 @@ def test_gate_needs_include_the_folded_jobs():
         ({"action"}, ok("action-contract")),
         ({"evals", "docs-site"}, ok("evals-ratchet", "docs-site")),
         ({"diagram-adapter"}, ok("diagram-adapter")),
+        ({"plugins"}, ok("plugins")),
         ({"force_all"}, ok(*(set(GATE_NEEDS) - ALWAYS))),
     ],
 )
@@ -590,6 +594,13 @@ def test_gate_accepts_runs_and_skips_matching_the_classification(flags, results)
         ),
         (set(), ok("evals-ratchet"), "evals-ratchet: got success, expected skipped"),
         (set(), ok("docs-site"), "docs-site: got success, expected skipped"),
+        ({"plugins"}, ok(), "plugins: got skipped, expected success"),
+        (set(), ok("plugins"), "plugins: got success, expected skipped"),
+        (
+            {"plugins"},
+            {**ok(), "plugins": "failure"},
+            "plugins: got failure, expected success",
+        ),
         (
             {"evals"},
             {**ok(), "evals-ratchet": "failure"},
@@ -1242,7 +1253,7 @@ def gate_location() -> tuple[str, dict]:
         "schemas/v3/frontmatter.schema.json",
         "docs/contract/compat/profiles/legacy-normal.toml",
         # The ruleset that lints the rendered text.
-        "crates/slopvac-rules/tests/fixtures/core-v3/ai-residue.json",
+        "crates/slopvac-plugin-loader/core/categories/ai-residue.json",
         "crates/slopvac-styles/presets/ste.toml",
         "crates/slopvac-engine/src/lib.rs",
         # The build: PCRE2 linking comes from .cargo/config.toml.

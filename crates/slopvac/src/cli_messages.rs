@@ -150,8 +150,25 @@ pub(crate) enum IoMessage {
     },
     /// `--open` was combined with a format other than HTML.
     #[code("cli-open-needs-html")]
-    #[text("--open shows an HTML report; drop --format or use --format html.")]
-    OpenNeedsHtml,
+    #[text("--open shows an HTML report; remove {flag}, or use --html or --format html.")]
+    OpenNeedsHtml {
+        /// The option that named another format, as the user wrote it.
+        flag: String,
+    },
+    /// The spelling of `--format` with a value, as an error names it.
+    #[code("cli-format-option")]
+    #[text("--format {format}")]
+    FormatOption {
+        /// The format name, one of a fixed list.
+        format: String,
+    },
+    /// Help for a format shorthand such as `--json`.
+    #[code("cli-help-format-alias")]
+    #[text("Alias for --format {format}.")]
+    HelpFormatAlias {
+        /// The `--format` value the shorthand stands for, one of a fixed list.
+        format: String,
+    },
     /// The line `--out` prints on standard output after it writes the report.
     #[code("cli-output-report-path")]
     #[text("report: {path}")]
@@ -203,6 +220,13 @@ pub(crate) enum IoMessage {
     #[code("no-input")]
     #[message("pass paths or use --stdin")]
     NoInput,
+    /// `--out` names a file that the lint run reads, so the report would replace it.
+    #[code("out-names-input")]
+    #[message("--out {path} names a lint input; write the report to another file")]
+    OutNamesInput {
+        /// The `--out` path, as shown.
+        path: String,
+    },
     /// The language server stopped with an error.
     #[code("lsp-failed")]
     #[message("{detail}")]
@@ -298,6 +322,11 @@ impl IoMessage {
     /// The `no-input` error.
     pub(crate) fn no_input() -> CliError {
         Self::NoInput.into_error()
+    }
+
+    /// The `out-names-input` error for the `--out` path `path`, as shown.
+    pub(crate) fn out_names_input(path: String) -> CliError {
+        Self::OutNamesInput { path }.into_error()
     }
 
     /// An `lsp-failed` error whose detail is the server's own reason.
@@ -413,7 +442,9 @@ pub(crate) enum CliPhrase {
     HelpLintFix,
     /// Help for `lint --format`.
     #[code("cli-help-lint-format")]
-    #[text("Report format.")]
+    #[text(
+        "Report format. Without --format or a shorthand such as --json, --out and --open write html, a terminal gets pretty, and other output gets text. full is pretty with the source line quoted under a caret."
+    )]
     HelpLintFormat,
     /// Help for `lint --language`.
     #[code("cli-help-lint-language")]

@@ -11,8 +11,9 @@
 //! `outdated` query), [`sync`] (install the lock, status, CI check), the pack
 //! [`index`] reader, builder and search, the [`trust`] store and spawn
 //! gate, the signed revocation list with its cache ([`revoke`]), managed
-//! Python environments for plugins ([`pyenv`]) and [`update`], which moves the
-//! lock to newer in-range versions.
+//! Python environments for plugins ([`pyenv`]), [`update`], which moves the
+//! lock to newer in-range versions, and the artifact that `plugins build`
+//! writes ([`author`]).
 #![allow(
     clippy::allow_attributes_without_reason,
     clippy::expect_used,
@@ -23,6 +24,8 @@
 mod add;
 pub mod api;
 pub mod apply;
+pub mod author;
+mod binary;
 pub mod budget;
 mod cause;
 mod cli;
@@ -32,16 +35,20 @@ pub mod extract;
 pub mod frame;
 pub mod hooks;
 pub mod host;
+mod in_flight;
 pub mod index;
 pub mod launch;
 pub mod lock;
 mod manifest_head;
 mod messages;
 pub mod oci;
+mod output;
 pub mod process;
 pub mod protocol;
 pub mod provenance;
+pub mod publish;
 pub mod pyenv;
+mod redacted;
 pub mod revoke;
 mod run_copy;
 pub mod sign;
@@ -56,8 +63,10 @@ mod protocol_corpus;
 pub use api::{DocOutcome, plan_batches};
 pub use budget::{BudgetCaps, RunBudget};
 pub use cli::{
-    Dirs, LoadError, PluginLoader, ProjectConfig, Runner, command, config_id, config_range,
-    config_source, preflight, run,
+    Dirs, IndexSearch, JSON_COMMANDS, LoadError, PluginLoader, ProjectConfig, Runner, command,
+    command_with, config_id, config_range, config_source, preflight, push_with_notices, run,
+    run_json, run_with_notices, search_command, search_indexes, search_json, search_with_notices,
+    select_indexes, write_empty_search_json, write_failed_json, write_publish_json,
 };
 pub use error::{CompleteError, PluginError, RpcError, StartError};
 pub use error_codes::{HostCodeRow, ProtocolCodes, RpcCodeRow, protocol_codes};
@@ -65,8 +74,11 @@ pub use host::{
     DrainHook, HostConfig, Launch, Plugin, PluginSpec, ReadHook, RunCaps, Shutdown, SpawnGate,
     StderrLog, Timeouts,
 };
+pub use in_flight::InFlightBudget;
 pub use manifest_head::ManifestHead;
 pub use messages::cli::{Redacted, Reported, RunError};
 pub use messages::message_entries;
+pub use output::{CommandName, PluginsOutput, PublishResult};
 pub use process::{Teardown, kill_all_live};
 pub use protocol::{HookKind, PluginDeclaration, ProtocolMessage};
+pub use redacted::ExternalPath;

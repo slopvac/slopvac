@@ -624,3 +624,38 @@ fn a_sync_waits_for_another_sync_from_its_check_to_its_record_and_then_meets_its
         )]
     );
 }
+
+#[test]
+fn a_sync_json_whose_record_fails_keeps_the_revocation_notice_it_raised() {
+    use slopvac_plugins::provenance::ProvenanceHooks;
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::Arc;
+
+    let f = Fixture::uncached();
+    let signed = cached_signed_style(&f);
+    f.write_lock(std::slice::from_ref(&signed));
+    // The check passes, then the state directory turns read-only, so only the record fails.
+    let state = f.state();
+    let hooks = ProvenanceHooks {
+        checked: Some(Arc::new(move || {
+            fs::set_permissions(&state, fs::Permissions::from_mode(0o500)).unwrap();
+        })),
+        ..ProvenanceHooks::default()
+    };
+
+    let ran = f.run_json(&["sync"], false, |st| {
+        st.policy(first_party()).provenance_hooks(hooks)
+    });
+    fs::set_permissions(f.state(), fs::Permissions::from_mode(0o700)).unwrap();
+
+    let err = ran.result.unwrap_err();
+    let doc = plugins_output::document(&ran.out);
+    assert_eq!(doc["error"]["code"], err.code(), "{}", ran.out);
+    assert!(doc.get("result").is_none(), "{}", ran.out);
+    assert_eq!(
+        plugins_output::notice_codes(&doc),
+        ["revocation-list-missing"],
+        "{}",
+        ran.out
+    );
+}

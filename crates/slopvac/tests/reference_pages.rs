@@ -141,8 +141,11 @@ fn every_visible_argument_has_a_row_with_its_defaults_and_possible_values() {
 #[test]
 fn the_lint_format_row_is_exactly_the_clap_definition() {
     let pages = reference::pages(&slopvac_cli::cli::command());
-    let want = "| `--format` | one of `text`, `json`, `github`, `sarif`, `rdjsonl`, `codeclimate`, \
-                `junit`, `checkstyle`, `markdown`, `html` | `text` | Report format. |";
+    let want = "| `--format` | one of `text`, `pretty`, `full`, `json`, `github`, `sarif`, `rdjsonl`, \
+                `codeclimate`, `junit`, `checkstyle`, `markdown`, `html` | none | Report format. \
+                Without --format or a shorthand such as --json, --out and --open write html, a \
+                terminal gets pretty, and other output gets text. full is pretty with the source line \
+                quoted under a caret. |";
     assert!(rows(page(&pages, "cli/lint.md")).contains(&want));
 }
 

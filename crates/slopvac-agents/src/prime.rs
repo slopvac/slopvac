@@ -126,6 +126,42 @@ pub struct Settings {
     pub report_channel: ReportChannel,
     /// The recorded reporting consent, for the `report` topic.
     pub report_consent: ReportConsent,
+    /// The `prime` snippets of the synced plugins that the config lists, in load order. The
+    /// base topic shows them as data after the built-in guidance.
+    pub plugin_notes: Vec<PluginNote>,
+    /// Print the built-in guidance only, with no plugin snippet and no project notes, as the
+    /// fallback when the checked load refuses a plugin.
+    pub built_in_only: bool,
+}
+
+/// What the checked prime load of the synced plugins gives a render.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PluginLoad {
+    /// The load read these snippets, in load order; the base topic shows them.
+    Notes(Vec<PluginNote>),
+    /// The load refused a plugin: the render prints the built-in guidance only.
+    Refused,
+}
+
+/// One `prime` snippet of a synced plugin, as the checked prime load read it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginNote {
+    /// The plugin that ships the snippet.
+    pub plugin: String,
+    /// The snippet file, relative to the plugin root.
+    pub path: String,
+    /// The snippet text.
+    pub text: String,
+}
+
+impl From<slopvac_plugin_loader::PrimeSnippet<'_>> for PluginNote {
+    fn from(snippet: slopvac_plugin_loader::PrimeSnippet<'_>) -> Self {
+        Self {
+            plugin: snippet.plugin.to_string(),
+            path: snippet.path.to_owned(),
+            text: snippet.text.to_owned(),
+        }
+    }
 }
 
 /// The topic names, in index order.
@@ -266,21 +302,92 @@ fn project_notes(root: &Path, topic: &str) -> Notes {
     }
 }
 
-/// `text` as data: escaped for the terminal, in a fence longer than any backtick run in it.
-fn fenced_notes(text: &str) -> String {
+/// The info string of the fence around the project's notes, which agents parse as Markdown.
+const PROJECT_NOTES_INFO: &str = "text project-notes";
+
+/// The info string of the fence around one plugin snippet, which agents parse as Markdown.
+const PLUGIN_NOTES_INFO: &str = "text plugin-notes";
+
+/// The length of the longest run of backticks in `text`.
+fn longest_backtick_run(text: &str) -> usize {
+    text.split(|c| c != '`').map(str::len).max().unwrap_or(0)
+}
+
+/// `text` as data: escaped for the terminal, in a fence longer than any backtick run in it,
+/// with `info` after the opening fence.
+fn fenced(text: &str, info: &str) -> String {
     let mut body = slopvac_sanitize::terminal(text);
     if !body.ends_with('\n') {
         body.push('\n');
     }
-    let longest = body.split(|c| c != '`').map(str::len).max().unwrap_or(0);
-    let fence = "`".repeat((longest + 1).max(3));
-    // The fence is Markdown that agents parse as a delimiter around project data, not a message.
-    // ast-grep-ignore: user-text-literal
-    format!("{fence}text project-notes\n{body}{fence}\n")
+    let fence = "`".repeat((longest_backtick_run(&body) + 1).max(3));
+    // The fence is Markdown that agents parse as a delimiter around the data, not a message.
+    format!("{fence}{info}\n{body}{fence}\n")
+}
+
+/// `text` as one-line data: escaped for the terminal on one line, in a Markdown code span
+/// whose backtick run is longer than any in it, so no markup or HTML in it can form.
+fn code_span(text: &str) -> String {
+    let body = slopvac_sanitize::line(text);
+    let fence = "`".repeat(longest_backtick_run(&body) + 1);
+    // A parser strips one space from each end of a padded span, so padding keeps a backtick
+    // or a space at either end of the data. It strips none from a span of only spaces, so such
+    // data goes unpadded.
+    let pad = if body.starts_with('`')
+        || body.ends_with('`')
+        || (body.starts_with(' ')
+            && body.ends_with(' ')
+            && !body.trim_start_matches(' ').is_empty())
+    {
+        " "
+    } else {
+        ""
+    };
+    format!("{fence}{pad}{body}{pad}{fence}")
+}
+
+/// After the built-in `out`, a blank line and `addition`.
+fn appended(mut out: String, addition: &str) -> String {
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push('\n');
+    out.push_str(addition);
+    out
+}
+
+/// After the built-in `out`, each plugin snippet in `notes` as data under one heading, each
+/// labelled with its plugin and file. With no snippet, `out` is unchanged.
+fn with_plugin_notes(out: String, notes: &[PluginNote]) -> String {
+    if notes.is_empty() {
+        return out;
+    }
+    let mut addition = format!(
+        "{}\n",
+        slopvac_messages::render(&PrimeText::PluginNotesHeading)
+    );
+    for note in notes {
+        let label = PrimeText::PluginNotesLabel {
+            plugin: code_span(&note.plugin),
+            path: code_span(&note.path),
+        };
+        let _ = write!(
+            addition,
+            "\n{}\n\n{}",
+            slopvac_messages::render(&label),
+            fenced(&note.text.replace("\r\n", "\n"), PLUGIN_NOTES_INFO),
+        );
+    }
+    let _ = writeln!(
+        addition,
+        "\n{}",
+        slopvac_messages::render(&PrimeText::PluginNotesEnd)
+    );
+    appended(out, &addition)
 }
 
 /// After the built-in `out`, append the project's notes or the notice for a refused file.
-fn with_project_notes(mut out: String, root: &Path, topic: &str) -> String {
+fn with_project_notes(out: String, root: &Path, topic: &str) -> String {
     let addition = match project_notes(root, topic) {
         Notes::None => return out,
         Notes::Refused(notice) => format!("{}\n", slopvac_messages::render(&notice)),
@@ -288,16 +395,11 @@ fn with_project_notes(mut out: String, root: &Path, topic: &str) -> String {
             "{}\n\n{}\n\n{}\n{}\n",
             slopvac_messages::render(&PrimeText::NotesHeading),
             slopvac_messages::render(&PrimeText::NotesLabel),
-            fenced_notes(&text),
+            fenced(&text, PROJECT_NOTES_INFO),
             slopvac_messages::render(&PrimeText::NotesEnd),
         ),
     };
-    if !out.ends_with('\n') {
-        out.push('\n');
-    }
-    out.push('\n');
-    out.push_str(&addition);
-    out
+    appended(out, &addition)
 }
 
 fn render_template(
@@ -377,8 +479,10 @@ fn render_template(
     })
 }
 
-/// Render a topic (`None` is the base topic) for `cli`, then append the project notes
-/// that `.slopvac/PRIME.md` under `root` holds for it.
+/// Render a topic (`None` is the base topic) for `cli`. The base topic then shows the plugin
+/// snippets of `settings`. Last come the project notes that `.slopvac/PRIME.md` under `root`
+/// holds for the topic. With `settings.built_in_only`, the render stops after the built-in
+/// guidance.
 pub fn render(
     topic: Option<&str>,
     settings: &Settings,
@@ -409,6 +513,12 @@ pub fn render(
     let mut out = render_template(name, source, settings, cli)?;
     while out.contains("\n\n\n") {
         out = out.replace("\n\n\n", "\n\n");
+    }
+    if settings.built_in_only {
+        return Ok(out);
+    }
+    if name.is_empty() {
+        out = with_plugin_notes(out, &settings.plugin_notes);
     }
     Ok(with_project_notes(out, root, name))
 }
@@ -537,13 +647,16 @@ pub fn command() -> Command {
 
 /// Run the parsed `prime` command. `cli` is the root command, so the base
 /// topic lists its subcommands. `root` is the project directory. The caller supplies the
-/// build channel and the recorded consent that the `report` topic follows.
+/// build channel and the recorded consent that the `report` topic follows, and what the
+/// checked load of the synced plugins gave: the snippets that the base topic shows, or a
+/// refusal, after which the topic prints the built-in guidance only.
 pub fn run(
     matches: &ArgMatches,
     cli: &Command,
     root: &Path,
     report_channel: ReportChannel,
     report_consent: ReportConsent,
+    plugins: PluginLoad,
 ) -> Result<String, AgentsError> {
     let config = matches.get_one::<PathBuf>("config").map(PathBuf::as_path);
     let guidance = Guidance::load(root, config)?;
@@ -553,6 +666,10 @@ pub fn run(
         Some(_) => Level::Default,
         None => guidance.level,
     };
+    let (plugin_notes, built_in_only) = match plugins {
+        PluginLoad::Notes(notes) => (notes, false),
+        PluginLoad::Refused => (Vec::new(), true),
+    };
     let settings = Settings {
         level,
         guidance,
@@ -561,6 +678,8 @@ pub fn run(
             .and_then(|t| ReviewType::parse(t)),
         report_channel,
         report_consent,
+        plugin_notes,
+        built_in_only,
     };
     let mut out = render(
         matches.get_one::<String>("topic").map(String::as_str),
@@ -572,4 +691,42 @@ pub fn run(
         let _ = writeln!(out);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use pulldown_cmark::{Event, Parser};
+    use rstest::rstest;
+
+    use super::code_span;
+
+    /// The text of each code span that a `CommonMark` parser reads in `markdown`.
+    fn parsed_spans(markdown: &str) -> Vec<String> {
+        Parser::new(markdown)
+            .filter_map(|e| match e {
+                Event::Code(c) => Some(c.into_string()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A parser reads back exactly the value: a value of only spaces keeps its length, a value
+    /// with a space at each end keeps both, and a backtick at either end stays data.
+    #[rstest]
+    #[case::one_space(" ")]
+    #[case::three_spaces("   ")]
+    #[case::spaces_around(" a ")]
+    #[case::two_spaces_around("  a  ")]
+    #[case::leading_space(" a")]
+    #[case::trailing_space("a ")]
+    #[case::plain("prime/notes.md")]
+    #[case::inner_space("a b")]
+    #[case::leading_backtick("`a")]
+    #[case::trailing_backtick("a`")]
+    #[case::only_backticks("``")]
+    #[case::inner_backticks("a``b`c")]
+    fn code_span_parses_back_to_the_value(#[case] value: &str) {
+        let span = code_span(value);
+        assert_eq!(parsed_spans(&span), [value], "{span:?}");
+    }
 }

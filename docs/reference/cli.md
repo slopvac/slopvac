@@ -25,9 +25,18 @@ Lint prose and source comments. Bare paths run this command.
 | `--config` | Use this slopvac.toml instead of the nearest one. |
 | `--category` | Run only these categories or rules. Repeatable. A category that is not selected, directly or through one of its rules, counts for nothing in the score. |
 | `--disable` | Disable a category or a qualified rule ID. Repeatable. A disabled category counts for nothing in the score. |
-| `--format` | Report format. |
+| `--format` | Report format. Without --format or a shorthand such as --json, --out and --open write html, a terminal gets pretty, and other output gets text. full is pretty with the source line quoted under a caret. |
 | `--out` | Write the report here instead of standard output. |
 | `--open` | Open the HTML report in a browser. |
+| `--json` | Alias for --format json. |
+| `--github` | Alias for --format github. |
+| `--sarif` | Alias for --format sarif. |
+| `--rdjsonl` | Alias for --format rdjsonl. |
+| `--codeclimate` | Alias for --format codeclimate. |
+| `--junit` | Alias for --format junit. |
+| `--checkstyle` | Alias for --format checkstyle. |
+| `--markdown` | Alias for --format markdown. |
+| `--html` | Alias for --format html. |
 | `--min-score` | Fail below this 0-100 score. |
 | `--max-per-100-words` | Fail above this severity-weighted density. |
 | `--locale` | Spelling target: en-US, en-GB, or und to disable. |
@@ -49,6 +58,8 @@ Explain a rule.
 | `<RULE>` | Qualified rule ID. |
 | `--format` | Output format. |
 | `--config` | Use this slopvac.toml instead of the nearest one. |
+| `--json` | Alias for --format json. |
+| `--md` | Alias for --format md. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
@@ -65,6 +76,8 @@ List rules.
 | `--include-excluded` | With --genre, keep rules whose applies_to excludes the genre. |
 | `--format` | Output format. |
 | `--config` | Use this slopvac.toml instead of the nearest one. |
+| `--json` | Alias for --format json. |
+| `--md` | Alias for --format md. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
@@ -92,6 +105,7 @@ Check the binary, configuration and plugin health.
 | --- | --- |
 | `--format` | Output format. |
 | `--config` | Use this slopvac.toml instead of the nearest one. |
+| `--json` | Alias for --format json. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
@@ -415,13 +429,17 @@ List the built-in core and each plugin that the config names.
 
 #### `slopvac plugins add`
 
-Add a plugin to the project config, lock its newest allowed version and install it.
+Add a plugin to the project config, lock its newest allowed version and install it. Without --source, the source comes from the one listing of the id in the configured indexes.
 
 | Argument | Description |
 | --- | --- |
 | `<ID>` | The plugin id. |
 | `--source` | The oci:// reference of the plugin's repository. |
 | `--version` | The version requirement of the entry, such as `^1.2`. Without it, add takes the newest stable version X.Y.Z and writes `^X.Y.Z`. |
+| `--namespace` | Take the listing in this namespace, when the indexes list the id in several. |
+| `--index` | Search only the configured index with this name. |
+| `--format` | Output format. |
+| `--json` | Alias for --format json. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
@@ -434,6 +452,8 @@ Search the plugin indexes that the config names.
 | --- | --- |
 | `<QUERY>` | Words to look for in plugin ids and descriptions. |
 | `--index` | Search only the configured index with this name. |
+| `--format` | Output format. |
+| `--json` | Alias for --format json. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
@@ -445,6 +465,8 @@ Install what the lock pins and verify each digest.
 | Argument | Description |
 | --- | --- |
 | `--allow-provenance-downgrade` | Accept a lock entry that records no signature, or has another source kind, registry or namespace, for a plugin that was locked with a verified signature. |
+| `--format` | Output format. |
+| `--json` | Alias for --format json. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
@@ -465,18 +487,22 @@ List newer versions from the pinned sources.
 
 | Argument | Description |
 | --- | --- |
+| `--format` | Output format. |
+| `--json` | Alias for --format json. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac plugins update`
 
-Move the lock to the newest versions that the config allows.
+Move the lock to the newest versions that the config allows. Before it writes the lock, print how the declaration of each code plugin that moves differs from its latest trusted record. Exit 2 with `plugins-store-failed` when the trust store cannot be read while comparing declarations.
 
 | Argument | Description |
 | --- | --- |
 | `<ID>` | Update only these plugins. Default: every locked plugin. |
 | `--allow-provenance-downgrade` | Accept a lock entry that records no signature, or has another source kind, registry or namespace, for a plugin that was locked with a verified signature. |
+| `--format` | Output format. |
+| `--json` | Alias for --format json. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
@@ -576,17 +602,23 @@ Build the artifact of a plugin.
 | Argument | Description |
 | --- | --- |
 | `<PATH>` | The plugin directory. Default: the current directory. |
+| `--to` | The repository the artifact is for. Its namespace goes into the signed statement. |
+| `--key-id` | The minisign key id that will sign the statement: 16 hex digits. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac plugins publish`
 
-Push the artifact of a plugin to a registry.
+Push the artifact that plugins build wrote, with its minisign signature, and tag it with its version. The trust store must pin the signing key for the registry and namespace.
 
 | Argument | Description |
 | --- | --- |
 | `<PATH>` | The plugin directory. Default: the current directory. |
+| `--to` | The repository to publish to: the one that plugins build was given. |
+| `--signature` | The minisign signature of the statement that plugins build wrote. |
+| `--format` | Output format. |
+| `--json` | Alias for --format json. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |

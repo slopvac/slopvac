@@ -43,3 +43,35 @@ def test_non_semver_versions_are_rejected(version):
 def test_manifest_without_workspace_package_is_rejected():
     with pytest.raises(ValueError, match="no \\[workspace.package\\]"):
         swv.set_workspace_version('[package]\nversion = "1.0.0"\n', "3.0.0")
+
+
+def test_locked_packages_are_fetched_before_the_manifest_changes(tmp_path, monkeypatch):
+    # A fresh runner has no registry cache, so the offline update needs every
+    # locked package fetched first, while Cargo.toml still matches Cargo.lock.
+    (tmp_path / "Cargo.toml").write_text(MANIFEST, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    calls = []
+
+    def fake_run(cmd, check):
+        manifest = (tmp_path / "Cargo.toml").read_text(encoding="utf-8")
+        calls.append((cmd, '"3.0.0-rc.1"' in manifest))
+        return swv.subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(swv.subprocess, "run", fake_run)
+    assert swv.main(["set_workspace_version.py", "3.0.0-rc.1"]) == 0
+    assert calls == [
+        (["cargo", "fetch", "--locked"], False),
+        (["cargo", "update", "--workspace", "--offline"], True),
+    ]
+
+
+def test_a_failed_fetch_leaves_the_manifest_alone(tmp_path, monkeypatch):
+    (tmp_path / "Cargo.toml").write_text(MANIFEST, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        swv.subprocess,
+        "run",
+        lambda cmd, check: swv.subprocess.CompletedProcess(cmd, 101),
+    )
+    assert swv.main(["set_workspace_version.py", "3.0.0-rc.1"]) == 101
+    assert (tmp_path / "Cargo.toml").read_text(encoding="utf-8") == MANIFEST

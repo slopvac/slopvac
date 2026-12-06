@@ -14,10 +14,21 @@ pub trait Env {
     }
     /// Whether standard output is a terminal.
     fn stdout_is_terminal(&self) -> bool;
+    /// The width in columns that output laid out for a terminal fits: `COLUMNS` when it is a
+    /// positive whole number, else 80. The real environment asks the terminal on standard
+    /// output for its size before it falls back to 80.
+    fn terminal_width(&self) -> u16 {
+        columns(self).unwrap_or(slopvac_report::DEFAULT_WIDTH)
+    }
     /// Whether a variable is set, to any value. A value that is not Unicode counts as set,
     /// which [`Env::var`] cannot show.
     fn var_is_set(&self, name: &str) -> bool {
         self.var(name).is_some()
+    }
+    /// The home directory of the account, which the per-user directories fall back to when
+    /// `HOME` is unset or empty. `None` when it is not known.
+    fn home_dir(&self) -> Option<std::path::PathBuf> {
+        std::env::home_dir()
     }
 }
 
@@ -41,6 +52,38 @@ impl Env for SystemEnv {
     fn stdout_is_terminal(&self) -> bool {
         std::io::stdout().is_terminal()
     }
+
+    fn terminal_width(&self) -> u16 {
+        columns(self)
+            .or_else(stdout_columns)
+            .unwrap_or(slopvac_report::DEFAULT_WIDTH)
+    }
+}
+
+/// `COLUMNS`, when it is a whole number from 1 to 65535.
+fn columns(env: &(impl Env + ?Sized)) -> Option<u16> {
+    env.var("COLUMNS")?
+        .trim()
+        .parse::<u16>()
+        .ok()
+        .filter(|width| *width > 0)
+}
+
+/// The width of the terminal on standard output, when it is one and reports a width.
+#[cfg(unix)]
+fn stdout_columns() -> Option<u16> {
+    let stdout = std::io::stdout();
+    if !stdout.is_terminal() {
+        return None;
+    }
+    let size = rustix::termios::tcgetwinsize(&stdout).ok()?;
+    Some(size.ws_col).filter(|width| *width > 0)
+}
+
+/// Only Unix builds can ask the terminal for its size.
+#[cfg(not(unix))]
+fn stdout_columns() -> Option<u16> {
+    None
 }
 
 /// A fixed environment for tests.
@@ -73,5 +116,28 @@ impl Env for MapEnv {
 
     fn stdout_is_terminal(&self) -> bool {
         self.terminal
+    }
+
+    /// A fixed environment knows no account, so only its own `HOME` names a home directory.
+    fn home_dir(&self) -> Option<std::path::PathBuf> {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Env, MapEnv};
+
+    #[rstest::rstest]
+    #[case::unset(&[], 80)]
+    #[case::set(&[("COLUMNS", "132")], 132)]
+    #[case::padded(&[("COLUMNS", " 100 ")], 100)]
+    #[case::zero(&[("COLUMNS", "0")], 80)]
+    #[case::negative(&[("COLUMNS", "-5")], 80)]
+    #[case::not_a_number(&[("COLUMNS", "wide")], 80)]
+    #[case::too_large(&[("COLUMNS", "70000")], 80)]
+    fn the_width_is_columns_or_80(#[case] vars: &[(&str, &str)], #[case] want: u16) {
+        assert_eq!(MapEnv::new(vars, true).terminal_width(), want);
+        assert_eq!(MapEnv::new(vars, false).terminal_width(), want);
     }
 }

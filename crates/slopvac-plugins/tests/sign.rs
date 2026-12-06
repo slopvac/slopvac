@@ -22,10 +22,10 @@ use slopvac_plugins::sign::{
 const NS: &str = "acme";
 const REG: &str = "ghcr.io";
 const ID: &str = "style";
-const ART: &str = "application/vnd.slopvac.pack.v1";
+const ART: &str = "application/vnd.slopvac.plugin.data.v1";
 type Edit = Box<dyn Fn(&mut Manifest)>;
 
-const LAYER: &str = "application/vnd.slopvac.pack.layer.v1.tar+gzip";
+const LAYER: &str = "application/vnd.slopvac.plugin.layer.v1.tar+gzip";
 
 struct Key {
     pk: minisign::PublicKey,
@@ -418,7 +418,7 @@ fn the_statement_must_be_canonical_json_within_limits() {
     };
     assert!(matches!(
         run(&s3, &p, &expect()),
-        Err(SignError::InvalidStatement(_))
+        Err(SignError::StatementFields(_))
     ));
 
     let huge = vec![b' '; 70 * 1024];
@@ -688,10 +688,10 @@ fn fixed_manifest() -> Manifest {
 #[test]
 fn a_fixed_vector_from_the_minisign_cli_has_the_expected_identity_and_verifies() {
     let key = fixed_key();
-    assert_eq!(key.key_id(), "684BF07F758E0DD7");
+    assert_eq!(key.key_id(), "37A318160944A523");
     assert_eq!(
         key.fingerprint(),
-        "331d813cac2254b59314d744d5a1f12aad3f7c39598d80f8466fc64655d41e11"
+        "e0a6a274617b57019ca719aec15c62032fcc621762e337ae44c31fe7c1187a6c"
     );
     let st: Statement = serde_json::from_slice(FIXED_STATEMENT).unwrap();
     assert_eq!(st.canonical_bytes(), FIXED_STATEMENT);
@@ -988,11 +988,11 @@ const RELEASE_PUB_FILE: &str = include_str!("../../../keys/slopvac-release.pub")
 #[test]
 fn the_compiled_release_key_has_the_published_key_id() {
     // The key id is bytes 2..10 of the decoded key line, shown little-endian.
-    // Worked out by hand from the base64 line: 6D AC 70 45 DB 4B 91 D9.
+    // Worked out by hand from the base64 line: 0E 4D 88 C6 D6 10 11 78.
     let line = RELEASE_PUB_FILE.lines().nth(1).unwrap();
     let raw = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, line).unwrap();
-    assert_eq!(raw[2..10], [0x6D, 0xAC, 0x70, 0x45, 0xDB, 0x4B, 0x91, 0xD9]);
-    assert_eq!(release_key().unwrap().key_id(), "D9914BDB4570AC6D");
+    assert_eq!(raw[2..10], [0x0E, 0x4D, 0x88, 0xC6, 0xD6, 0x10, 0x11, 0x78]);
+    assert_eq!(release_key().unwrap().key_id(), "781110D6C6884D0E");
 }
 
 const PLUGINS_PUB_FILE: &str = include_str!("../../../keys/slopvac-plugins.pub");

@@ -17,7 +17,10 @@ _PACKAGE_PYPROJECT = Path("packages/slopvac-lint/pyproject.toml")
 _RELEASE_CONFIG = Path("release-please-config.json")
 _VERSION_RE = re.compile(r"v?([0-9]+(?:\.[0-9]+)*)(?:(a|b|rc)([0-9]*))?", re.IGNORECASE)
 _STABLE_VERSION_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
-_MARKED_VERSION_RE = re.compile(r"(?P<prefix>[vV]?)[0-9]+\.[0-9]+\.[0-9]+")
+# In prerelease mode release-please writes X.Y.Z-rc.N; that form is pending X.Y.Z.
+_PRERELEASE_VERSION_RE = re.compile(r"(?P<base>[0-9]+\.[0-9]+\.[0-9]+)-rc\.[1-9][0-9]*")
+# A marker line's version token, a prerelease-mode -rc.N suffix included.
+_MARKED_VERSION_RE = re.compile(r"(?P<prefix>[vV]?)[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?")
 _RELEASE_MARKER = "x-release-please-version"
 
 
@@ -159,14 +162,21 @@ def rewrite_version_files(root: Path, version: str) -> None:
 
 
 def pending_version(root: Path) -> str:
-    """Read and validate the package's stable version from its pyproject."""
+    """Read the package's pending stable version from its pyproject.
+
+    A stable X.Y.Z is pending as is. A release-please prerelease-mode X.Y.Z-rc.N
+    is pending its X.Y.Z base; the RC number still comes from PyPI.
+    """
     path = root / _PACKAGE_PYPROJECT
     metadata = tomllib.loads(path.read_text(encoding="utf-8"))
     project = metadata.get("project")
     version = project.get("version") if isinstance(project, dict) else None
-    if not isinstance(version, str) or _STABLE_VERSION_RE.fullmatch(version) is None:
-        raise ValueError(f"{path} must declare a pending stable X.Y.Z version")
-    return version
+    if isinstance(version, str):
+        if _STABLE_VERSION_RE.fullmatch(version) is not None:
+            return version
+        if (match := _PRERELEASE_VERSION_RE.fullmatch(version)) is not None:
+            return match["base"]
+    raise ValueError(f"{path} must declare a pending X.Y.Z or X.Y.Z-rc.N version")
 
 
 def fetch_pypi_releases() -> dict[str, object]:

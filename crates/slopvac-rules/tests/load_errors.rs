@@ -51,6 +51,77 @@ fn errors(files: &[(&str, String)]) -> LoadErrors {
 }
 
 #[test]
+fn the_core_id_alone_does_not_skip_the_example_check() {
+    // Caller-supplied files under the reserved id are still checked. Only the embedded core
+    // load opts out, through `CompileOptions::skip_example_check`.
+    let text = category(
+        "cat",
+        &[tokens_rule(
+            "dull",
+            "leverage",
+            &json!([{"bad": "Use the tool.", "good": "We leverage it."}]),
+        )],
+    );
+    let sources = || [(PathBuf::from("cat.json"), text.clone())];
+    let e = RuleSet::from_sources(
+        &PackId::new(slopvac_model::RESERVED_ID).unwrap(),
+        sources(),
+        &CompileOptions::default(),
+    )
+    .expect_err("the core id checks examples");
+    let kinds: Vec<_> = e.errors().iter().map(|e| e.kind.clone()).collect();
+    assert_eq!(
+        kinds,
+        [
+            LoadErrorKind::BadExampleDoesNotMatch {
+                index: 0,
+                text: "Use the tool.".into()
+            },
+            LoadErrorKind::GoodExampleMatches {
+                index: 0,
+                text: "We leverage it.".into()
+            },
+        ]
+    );
+    let skipped = CompileOptions {
+        skip_example_check: true,
+        ..CompileOptions::default()
+    };
+    let set = RuleSet::from_sources(&pack(), sources(), &skipped).unwrap();
+    assert_eq!(set.len(), 1);
+}
+
+#[test]
+fn a_placeholder_rule_is_checked_even_when_the_example_check_is_skipped() {
+    // The caller's `allowed_words` fill the placeholder, so they can break the examples.
+    let rule = json!({
+        "id": "cap", "name": "n", "message": "m",
+        "match": {
+            "kind": "pattern", "pattern": r"\b(?!(?:ALLOWED)\b)[A-Z][a-z]+\b",
+            "placeholders": {"ALLOWED": "allowed-words"}, "ignore_case": false
+        },
+        "examples": [{"bad": "Started", "good": "started"}],
+        "citation": {"source": "s"}
+    });
+    let text = category("cat", &[rule]);
+    let options = CompileOptions {
+        allowed_words: vec!["Started".into()],
+        skip_example_check: true,
+        ..CompileOptions::default()
+    };
+    let e = RuleSet::from_sources(&pack(), [(PathBuf::from("cat.json"), text)], &options)
+        .expect_err("the placeholder rule is checked");
+    let kinds: Vec<_> = e.errors().iter().map(|e| e.kind.clone()).collect();
+    assert_eq!(
+        kinds,
+        [LoadErrorKind::BadExampleDoesNotMatch {
+            index: 0,
+            text: "Started".into()
+        }]
+    );
+}
+
+#[test]
 fn a_bad_example_that_does_not_match_is_reported_at_the_rule() {
     // The rule's "id" line, found independently of the loader.
     let text = category(

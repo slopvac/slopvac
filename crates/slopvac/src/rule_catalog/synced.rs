@@ -5,9 +5,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use slopvac_agents::prime::PluginNote;
 use slopvac_config::LoadedConfig;
 use slopvac_model::{PackId, PluginContentNotAppliedNoticeData};
-use slopvac_packs::{Limits, Packs, SyncedError, TrustQueryError};
+use slopvac_plugin_loader::{Limits, Packs, SyncedError, TrustQueryError};
 use slopvac_plugins::lock::read_project_lock;
 use slopvac_plugins::sync::Store;
 use slopvac_plugins::trust::TrustEnv;
@@ -45,7 +46,7 @@ impl RunPlugins {
                 let locked = slopvac_plugins::config_id(index + 1, id)
                     .map_err(crate::run::plugin_config_invalid)?;
                 // A lock id is a valid plugin id, so this refuses nothing `config_id` accepted.
-                let id = slopvac_packs::from_lock_id(&locked).map_err(|_| {
+                let id = slopvac_plugin_loader::from_lock_id(&locked).map_err(|_| {
                     crate::run::plugin_config_invalid(
                         slopvac_plugins::config_id(index + 1, "")
                             .err()
@@ -67,6 +68,11 @@ impl RunPlugins {
         Self { root, ids }
     }
 
+    /// Whether the run lists no plugin.
+    pub(crate) const fn is_empty(&self) -> bool {
+        self.ids.is_empty()
+    }
+
     /// The rule set of each listed plugin and of each plugin it requires, in dependency order.
     /// The core pack loads first under the same run budget, and a plugin tagger may not emit a
     /// tag in `reserved`, the context tags that the run's genres declare. The rules of
@@ -75,8 +81,10 @@ impl RunPlugins {
     ///
     /// # Errors
     /// The refusal of the first plugin that does not load, under its own code, such as
-    /// `plugin-not-locked`, `plugin-revoked`, `revocation-cache-invalid`, `plugin-untrusted`,
-    /// `plugin-hash-mismatch` or `plugin-rule-id-collision`, `trust-env-invalid` when a code
+    /// `plugin-not-locked`, `plugin-revoked`, `revocation-cache-invalid`,
+    /// `lock-provenance-downgrade`, `plugin-untrusted`,
+    /// `plugin-hash-mismatch` or `plugin-rule-id-collision`, `plugins-store-failed` when the
+    /// provenance record is damaged, `trust-env-invalid` when a code
     /// plugin needs a trust answer and `SLOPVAC_TRUST` holds an entry that is not a content hash,
     /// and `plugin-not-loaded` for a refusal with no code of its own. Each makes the run
     /// incomplete.
@@ -105,6 +113,43 @@ impl RunPlugins {
         if self.ids.is_empty() {
             return Ok(Synced::default());
         }
+        let packs = self.checked(reserved, LoadFor::Run(built_in))?;
+        let not_applied = super::not_applied::of(&self.ids, packs.packs());
+        let terms = crate::lint_terms::plugin_terms(&self.ids, packs.packs())?;
+        let ignored = packs.ignored_settings();
+        // The core pack comes first. The binary's core rules come from the catalogue itself.
+        let sets = packs.shared_rule_sets().into_iter().skip(1).collect();
+        let context = RunContext::of(Arc::new(packs), &self.ids)?;
+        Ok(Synced {
+            sets,
+            not_applied,
+            terms,
+            ignored,
+            context: Some(context),
+        })
+    }
+
+    /// The `prime` snippets of each listed plugin and of each plugin it requires, in dependency
+    /// order, read by the checked prime load. The lock, provenance-floor, revocation and trust
+    /// checks of [`RunPlugins::load`] apply, and a code plugin whose `prime` list is not empty
+    /// needs trust. The binary's built-in rule sets are not loaded, so no plugin rule is checked
+    /// against them.
+    ///
+    /// # Errors
+    /// As [`RunPlugins::load`], and the refusal of a snippet that the load cannot read.
+    pub(crate) fn prime_notes(&self, reserved: &[String]) -> Result<Vec<PluginNote>, CliError> {
+        if self.ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let packs = self
+            .checked(reserved, LoadFor::Prime)
+            .map_err(|r| r.error)?;
+        Ok(packs.prime_snippets().map(PluginNote::from).collect())
+    }
+
+    /// The core pack and the listed plugins, through the checked load for `load_for`: the lock
+    /// pin, the provenance floor, the revocations and the trust answer each apply.
+    fn checked(&self, reserved: &[String], load_for: LoadFor<'_>) -> Result<Packs, Refused> {
         let lock = read_project_lock(&self.root, false)
             .map_err(|e| CliError::escaping(e.code(), &e.to_string()))?;
         let dirs = crate::run::plugin_dirs(&crate::env::SystemEnv, self.root.clone())?;
@@ -117,19 +162,36 @@ impl RunPlugins {
         // integrity pass, so a plugin that the load never asks about leaves the run unchanged.
         let trust = RecordedTrust::new(&dirs.state_dir, revocations.clone(), trusted_env.clone());
         let store = Store::new(&dirs.cache_dir);
-        let packs = Packs::with_synced_within(
-            &self.ids,
-            &lock,
-            &self.root,
-            &store,
-            &trust,
-            &policy,
-            &revocations,
-            Limits::default(),
-            reserved,
-            built_in,
-        )
-        .map_err(|error| {
+        // The provenance floors that verified syncs recorded. The load reads the record only and
+        // keys it on the same project root as the `plugins` commands.
+        let floors = slopvac_plugins::provenance::ProvenanceStore::open(&dirs.state_dir);
+        let loaded = match load_for {
+            LoadFor::Run(built_in) => Packs::with_synced_within(
+                &self.ids,
+                &lock,
+                &self.root,
+                &store,
+                &trust,
+                &policy,
+                &revocations,
+                &floors,
+                Limits::default(),
+                reserved,
+                built_in,
+            ),
+            LoadFor::Prime => Packs::with_synced_for_prime(
+                &self.ids,
+                &lock,
+                &self.root,
+                &store,
+                &trust,
+                &policy,
+                &revocations,
+                &floors,
+                reserved,
+            ),
+        };
+        loaded.map_err(|error| {
             // Only a plugin with no recorded approval waits for `plugins trust`. A launch that no
             // trust covers has the same code and is a refusal like any other.
             let awaiting_trust = match &error {
@@ -140,19 +202,17 @@ impl RunPlugins {
                 error: refusal(error, &trusted_env, &self.root),
                 awaiting_trust,
             }
-        })?;
-        let not_applied = super::not_applied::of(&self.ids, packs.packs());
-        let ignored = packs.ignored_settings();
-        // The core pack comes first. The binary's core rules come from the catalogue itself.
-        let sets = packs.shared_rule_sets().into_iter().skip(1).collect();
-        let context = RunContext::of(Arc::new(packs), &self.ids)?;
-        Ok(Synced {
-            sets,
-            not_applied,
-            ignored,
-            context: Some(context),
         })
     }
+}
+
+/// What a checked load reads the plugins for.
+#[derive(Debug, Clone, Copy)]
+enum LoadFor<'a> {
+    /// A run, whose plugin rules may not take the local id of a rule in the built-in sets.
+    Run(&'a [&'a RuleSet]),
+    /// The prime command, which also reads each plugin's `prime` snippets.
+    Prime,
 }
 
 /// A plugin load that did not succeed: the error a run reports, and the cause doctor reads.
@@ -182,6 +242,8 @@ pub(crate) struct Synced {
     pub(crate) sets: Vec<Arc<RuleSet>>,
     /// Each listed plugin that provides files the run does not apply.
     pub(crate) not_applied: Vec<PluginContentNotAppliedNoticeData>,
+    /// The entries of the listed plugins' terms files, in config order.
+    pub(crate) terms: crate::lint_terms::PluginTerms,
     /// Each `(plugin, key)` that a plugin's genre or style sets for another plugin, dropped.
     pub(crate) ignored: Vec<(PackId, String)>,
     /// The genres and taggers of the run, or `None` when no plugin loaded and the engine's

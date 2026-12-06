@@ -294,12 +294,12 @@
       {
         "budget": 0.5,
         "category": "ste-sentences",
-        "errors": 3,
-        "findings": 3,
-        "gating_per_100_words": 0.82,
-        "over_budget": true,
-        "per_100_words": 0.82,
-        "score": 55.1,
+        "errors": 1,
+        "findings": 1,
+        "gating_per_100_words": 0.273,
+        "over_budget": false,
+        "per_100_words": 0.273,
+        "score": 83.6,
         "suggestions": 0,
         "warnings": 0
       },
@@ -328,7 +328,7 @@
         "warnings": 0
       }
     ],
-    "errors": 16,
+    "errors": 14,
     "findings": [
       {
         "ai_signal": "none",
@@ -485,23 +485,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 10,
-        "end_line": 21,
-        "line": 21,
-        "matched_text": "The token",
-        "message": "Missing article before \"The token\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 678,
-          "start": 669
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "ste-procedural",
         "column": 1,
         "end_column": 17,
@@ -600,23 +583,6 @@
         "span": {
           "end": 1009,
           "start": 964
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 35,
-        "line": 35,
-        "matched_text": "The worker",
-        "message": "Missing article before \"The worker\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 1021,
-          "start": 1011
         }
       },
       {
@@ -827,28 +793,27 @@
     "gate": {
       "passed": false,
       "reasons": [
-        "16 error(s), limit 0",
-        "4.51 severity-weighted findings per 100 words, budget 1.5",
-        "score 15.0, minimum 85.0",
+        "14 error(s), limit 0",
+        "3.96 severity-weighted findings per 100 words, budget 1.5",
+        "score 23.5, minimum 85.0",
         "ste-procedural at 2.46 severity-weighted findings per 100 words, budget 0.4",
-        "ste-sentences at 0.82 severity-weighted findings per 100 words, budget 0.5",
         "ste-verbs at 0.82 severity-weighted findings per 100 words, budget 0.4"
       ]
     },
     "paragraphs": 36,
     "path": "rule-examples-ste-procedural.md",
-    "per_100_words": 7.923,
+    "per_100_words": 7.377,
     "profile": "strict",
     "prose": {
-      "errors": 16,
-      "findings": 29,
-      "per_100_words": 7.923,
+      "errors": 14,
+      "findings": 27,
+      "per_100_words": 7.377,
       "warnings": 1
     },
-    "score": 15.0,
+    "score": 23.5,
     "sentences": 42,
     "suggestions": 12,
-    "total_findings": 29,
+    "total_findings": 27,
     "unchecked": [],
     "warnings": 1,
     "words": 366

@@ -1,9 +1,11 @@
 //! `slopvac report --gh --unattended`: filing on a release candidate for a user who turned issue
 //! reporting on.
 //!
-//! The built binary is a development build, so it is always a stable channel. The tests of the
-//! release-candidate path call the library with `Channel::Candidate`, the same seam the release
-//! workflow's `evals` job uses with an rc version. Every test points `XDG_STATE_HOME` at its own
+//! The built binary takes its channel from its own version: a development build (`0.0.0`) is
+//! stable, and the build of a release PR (`3.0.0-rc.4`) is a candidate. The binary tests of the
+//! stable refusal skip on a candidate build. The tests of the release-candidate path call the
+//! library with `Channel::Candidate`, the same seam the release workflow's `evals` job uses with
+//! an rc version, so both channels run on every build. Every test points `XDG_STATE_HOME` at its own
 //! temporary directory, and none sets `CI` or `GITHUB_ACTIONS` unless it tests them.
 #![allow(
     clippy::expect_used,
@@ -290,10 +292,12 @@ mod conformance {
     use super::binary::{counting_gh, finish, report_args, slopvac};
     use super::*;
 
-    // The built binary is a development build, so it is the stable channel.
     /// Conformance: N14
     #[test]
     fn a_stable_build_refuses_unattended_and_runs_no_gh() {
+        if !super::binary::is_stable() {
+            return;
+        }
         let bin_dir = tempfile::tempdir().unwrap();
         let log = counting_gh(bin_dir.path());
         let state = tempfile::tempdir().unwrap();
@@ -841,12 +845,18 @@ fn an_attended_filing_needs_no_record() {
     assert!(w.record().is_none());
 }
 
-/// The built binary. It is a development build, so it is a stable channel.
+/// The built binary, whose channel follows its own version.
 mod binary {
     use std::time::Duration;
 
     use super::*;
     use snapbox::cmd::{Command, cargo_bin};
+
+    /// Whether the built binary is a stable build. It has this package's version, so a test of
+    /// the stable refusal skips on a candidate build, such as the one in a release PR.
+    pub(super) fn is_stable() -> bool {
+        Channel::of(env!("CARGO_PKG_VERSION")) == Channel::Stable
+    }
 
     /// A `gh` on `PATH` that records every call and answers as a logged-in `gh` does.
     pub(super) fn counting_gh(dir: &Path) -> PathBuf {
@@ -944,6 +954,9 @@ mod binary {
 
     #[test]
     fn a_broken_config_does_not_change_the_refusal_on_a_stable_build() {
+        if !is_stable() {
+            return;
+        }
         let bin_dir = tempfile::tempdir().unwrap();
         let log = counting_gh(bin_dir.path());
         let state = tempfile::tempdir().unwrap();
@@ -989,7 +1002,7 @@ mod binary {
     }
 }
 
-/// TM-94 for `--unattended`. A binary run is a stable build, which refuses `--unattended`
+/// TM-94 for `--unattended`. A development build is stable and refuses `--unattended`
 /// before any `gh` starts, so these tests hand the library a `gh` looked up in a `PATH` that
 /// they build.
 mod trusted_gh {

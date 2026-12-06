@@ -53,7 +53,9 @@ def reads_signing_secret(node: object) -> bool:
 
 # Reviewed environments that may hold the signing key. Each is a literal name; an
 # expression or any other name is rejected, so a new home for the key needs a change here.
-ALLOWED_ENVIRONMENTS = frozenset({"release", "revocations", "candidate-signing"})
+ALLOWED_ENVIRONMENTS = frozenset(
+    {"release", "revocations", "candidate-signing", "plugins-signing", "plugins-signing-code"}
+)
 
 # A single-quoted literal; `''` inside it is an escaped quote. `}}` in one does not end
 # the expression.
@@ -136,6 +138,9 @@ def test_the_scan_sees_the_signing_jobs_it_is_meant_to_guard():
         "release.yml:sign",
         "revocations.yml:build-sign",
         "publish-pypi.yml:sign",
+        "plugin-release.yml:sign-data",
+        "plugin-release.yml:sign-code",
+        "plugin-release.yml:index-sign",
     } <= readers
 
 

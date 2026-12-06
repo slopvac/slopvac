@@ -1,4 +1,5 @@
-//! A shared binary-host report for the conformance and snapshot tests.
+//! A shared binary-host report and output helpers for the conformance, snapshot and layout
+//! tests.
 #![allow(
     dead_code,
     clippy::unwrap_used,
@@ -155,4 +156,33 @@ pub(crate) fn binary_host_report() -> Report {
         .unwrap()
         .extend(fixture["notices"].as_array().unwrap().iter().cloned());
     serde_json::from_value(base).unwrap()
+}
+
+/// `text` without its SGR sequences (`ESC [ digits and ; m`), or `None` when an `ESC` starts
+/// anything else.
+pub(crate) fn without_sgr(text: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\u{1b}' {
+            out.push(c);
+            continue;
+        }
+        if chars.next() != Some('[') {
+            return None;
+        }
+        loop {
+            match chars.next() {
+                Some('m') => break,
+                Some(d) if d.is_ascii_digit() || d == ';' => {}
+                _ => return None,
+            }
+        }
+    }
+    Some(out)
+}
+
+/// The columns `line` takes on a terminal, without its SGR sequences.
+pub(crate) fn display_width(line: &str) -> usize {
+    unicode_width::UnicodeWidthStr::width(without_sgr(line).unwrap().as_str())
 }

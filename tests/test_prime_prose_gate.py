@@ -78,8 +78,8 @@ def conditions_of(text: str) -> set[str]:
 def stand_in(tmp_path: Path, *, real: Path | None = None, lint_exit: int = 0) -> Path:
     """A `slopvac` that records the argv of `lint`.
 
-    With `real`, `prime` and `lint` run that binary, and the release-candidate render runs
-    the real `cargo`. Without it, `prime` prints one line and `lint` exits with
+    With `real`, `prime` and `lint` run that binary, and the consent-on renders run the
+    real `cargo`. Without it, `prime` prints one line and `lint` exits with
     `lint_exit`, and a stand-in `cargo` next to it prints one line too. For the report
     topic, each prints the sentence of the branch it renders. `run_gate` puts the
     stand-in's directory first on `PATH`.
@@ -100,8 +100,6 @@ def stand_in(tmp_path: Path, *, real: Path | None = None, lint_exit: int = 0) ->
             'echo mine > "$RACE_FILE"; fi\n'
             "    name=${PWD##*/}\n"
             '    if [ "$2" != report ]; then text="# Prime: stand-in"\n'
-            '    elif [ -e "$XDG_STATE_HOME/slopvac/reporting.json" ]; then '
-            f"text='{STABLE_ON}'\n"
             f"    else text='{NOT_OPTED_IN}'; fi\n"
             '    case "$GATE_FAULT" in\n'
             '      "$name:empty") exit 0 ;;\n'
@@ -114,13 +112,20 @@ def stand_in(tmp_path: Path, *, real: Path | None = None, lint_exit: int = 0) ->
         )
         lint = f"exit {lint_exit}"
         cargo = tmp_path / "cargo"
+        # The last argument names the channel of the consent-on render.
         cargo.write_text(
             "#!/bin/sh\n"
-            'case "$GATE_FAULT" in\n'
-            "  report-candidate-on:empty) exit 0 ;;\n"
-            f"  report-candidate-on:as-stable) echo '{STABLE_ON}'; exit 0 ;;\n"
+            'for channel; do :; done\n'
+            'case "$channel" in\n'
+            f"  stable) own='{STABLE_ON}' other='{CANDIDATE_ON}' ;;\n"
+            f"  *) own='{CANDIDATE_ON}' other='{STABLE_ON}' ;;\n"
             "esac\n"
-            f"echo '{CANDIDATE_ON}'\n",
+            'case "$GATE_FAULT" in\n'
+            '  "report-$channel-on:empty") exit 0 ;;\n'
+            '  "report-$channel-on:as-candidate" | "report-$channel-on:as-stable")\n'
+            '    echo "$other"; exit 0 ;;\n'
+            "esac\n"
+            'echo "$own"\n',
             encoding="utf-8",
         )
         cargo.chmod(0o755)
@@ -257,7 +262,7 @@ REFUSED = 2  # the exit code for an output path or a render the script will not 
             "report-candidate-on.md is empty",
             id="empty-candidate",
         ),
-        # What a binary built from a release-candidate version renders for consent on.
+        # A consent-on render of the wrong channel.
         pytest.param(
             "report-stable-on:as-candidate",
             "report-stable-on.md lacks the text of its branch",

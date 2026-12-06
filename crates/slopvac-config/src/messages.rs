@@ -341,7 +341,7 @@ pub(crate) enum ConfigText {
     #[text("cannot read the extended config `{path}`: {detail}")]
     ExtendedUnreadable { path: String, detail: String },
     /// A plugin reference that no active plugin provides.
-    #[code("config-extends-no-pack")]
+    #[code("config-extends-no-plugin")]
     #[text("no active plugin provides the config `{name}`")]
     NoPackConfig { name: String },
     /// A value repeated under a key that must differ between list items.
@@ -515,7 +515,7 @@ pub(crate) enum ConfigPhrase {
     #[text("it holds whitespace")]
     ReasonSourceSpace,
     /// Names a plugin id in a message.
-    #[code("config-noun-pack-id")]
+    #[code("config-noun-any-plugin-id")]
     #[text("plugin id (lowercase letters, digits and hyphens)")]
     NounPackId,
     /// Names a plugin id that may not be `core`, in a message.

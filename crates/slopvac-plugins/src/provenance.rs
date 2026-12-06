@@ -75,6 +75,21 @@ pub enum ProvenanceError {
     },
 }
 
+impl ProvenanceError {
+    /// The text of this error when the synced-plugin load, which `lint` and `doctor` run,
+    /// reports it. Those commands take no flag, so a downgrade names the command that accepts
+    /// it. Every other error reads as its own text.
+    #[must_use]
+    pub fn at_load(&self) -> String {
+        match self {
+            Self::Downgrade { id, origin, change } => {
+                messages::downgrade_at_load(id.as_str(), origin, change)
+            }
+            other => other.to_string(),
+        }
+    }
+}
+
 /// The floor of one plugin id in one project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -176,15 +191,23 @@ fn floor_of(project: &str, pack: &LockedPack) -> Option<Floor> {
 /// The canonical project root, as the record keys it. A root that does not resolve, or is not
 /// UTF-8, fails closed.
 fn project_key(project_root: &Path) -> Result<String, ProvenanceError> {
-    let io = |source| ProvenanceError::Io {
-        what: ProvenancePhrase::Project.as_static(),
-        source,
-    };
-    std::fs::canonicalize(project_root)
-        .map_err(io)?
+    canonical_root(project_root)?
         .into_os_string()
         .into_string()
-        .map_err(|_| io(io::Error::from(io::ErrorKind::InvalidData)))
+        .map_err(|_| project_io(io::Error::from(io::ErrorKind::InvalidData)))
+}
+
+/// The canonical path of the project root. A root that does not resolve fails closed.
+fn canonical_root(project_root: &Path) -> Result<PathBuf, ProvenanceError> {
+    std::fs::canonicalize(project_root).map_err(project_io)
+}
+
+/// The failure to resolve the project root.
+fn project_io(source: io::Error) -> ProvenanceError {
+    ProvenanceError::Io {
+        what: ProvenancePhrase::Project.as_static(),
+        source,
+    }
 }
 
 /// Test seams at the record's write guard. Not part of the supported API.
@@ -294,19 +317,27 @@ impl ProvenanceStore {
     /// Check each of `packs`, the entries of the lock of the project at `project_root`, against
     /// the floors of that project. Reads the record only: it creates and writes nothing. The
     /// record is read and checked even with `allow_downgrade`, which waives only the comparison.
+    /// The canonical project root is compared with each stored key as a path, so a root that is
+    /// not UTF-8 matches no floor, since no floor can be recorded for it.
     ///
     /// # Errors
     /// [`ProvenanceError::Downgrade`] for the first entry, in the order of `packs`, that records
     /// no signature, has a source other than OCI, or names another registry host or namespace
     /// than its floor, unless `allow_downgrade`. [`ProvenanceError::Damaged`] or
-    /// [`ProvenanceError::Io`] when the record cannot be used.
+    /// [`ProvenanceError::Io`] when the record cannot be used, and [`ProvenanceError::Io`] when
+    /// the record holds a floor and the project root does not resolve.
     pub fn check<'p>(
         &self,
         project_root: &Path,
         packs: impl IntoIterator<Item = &'p LockedPack>,
         allow_downgrade: bool,
     ) -> Result<(), ProvenanceError> {
-        compare(&self.read()?, project_root, packs, allow_downgrade)
+        let file = self.read()?;
+        if allow_downgrade || file.floors.is_empty() {
+            return Ok(());
+        }
+        let root = canonical_root(project_root)?;
+        compare(&file, |project| Path::new(project) == root, packs)
     }
 
     /// Take the exclusive write guard and read the record under it, so a caller can check the
@@ -396,9 +427,18 @@ impl ProvenanceStore {
 
 /// The floor of `pack`'s id in `project`, when the record holds one.
 fn floor_for<'f>(file: &'f RecordFile, project: &str, pack: &LockedPack) -> Option<&'f Floor> {
+    floor_where(file, |key| key == project, pack)
+}
+
+/// The floor of `pack`'s id in the project whose stored key `is_project` accepts.
+fn floor_where<'f>(
+    file: &'f RecordFile,
+    is_project: impl Fn(&str) -> bool,
+    pack: &LockedPack,
+) -> Option<&'f Floor> {
     file.floors
         .iter()
-        .find(|f| f.project == project && f.id == pack.id.as_str())
+        .find(|f| is_project(&f.project) && f.id == pack.id.as_str())
 }
 
 /// The refusal of `pack` for breaking `floor`, or `None` when the entry meets it.
@@ -410,19 +450,16 @@ fn downgrade(floor: &Floor, pack: &LockedPack) -> Option<ProvenanceError> {
     })
 }
 
-/// The comparison of [`ProvenanceStore::check`] against a record already read.
+/// The first of `packs` below its floor in the project whose stored key `is_project` accepts.
 fn compare<'p>(
     file: &RecordFile,
-    project_root: &Path,
+    is_project: impl Fn(&str) -> bool,
     packs: impl IntoIterator<Item = &'p LockedPack>,
-    allow_downgrade: bool,
 ) -> Result<(), ProvenanceError> {
-    if allow_downgrade || file.floors.is_empty() {
-        return Ok(());
-    }
-    let project = project_key(project_root)?;
     for pack in packs {
-        if let Some(e) = floor_for(file, &project, pack).and_then(|floor| downgrade(floor, pack)) {
+        if let Some(e) =
+            floor_where(file, &is_project, pack).and_then(|floor| downgrade(floor, pack))
+        {
             return Err(e);
         }
     }
@@ -465,7 +502,10 @@ impl HeldRecord {
         packs: impl IntoIterator<Item = &'p LockedPack>,
         allow_downgrade: bool,
     ) -> Result<(), ProvenanceError> {
-        compare(&self.file, project_root, packs, allow_downgrade)?;
+        if !allow_downgrade && !self.file.floors.is_empty() {
+            let project = project_key(project_root)?;
+            compare(&self.file, |key| key == project, packs)?;
+        }
         self.checked();
         Ok(())
     }

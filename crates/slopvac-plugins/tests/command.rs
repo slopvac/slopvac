@@ -11,7 +11,9 @@
 )]
 
 mod common;
+mod log_capture;
 mod oci_server;
+mod plugins_output;
 mod revocations;
 mod signed_fixture;
 mod support;
@@ -23,7 +25,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use oci_server::{Response, Server};
+use oci_server::{RefusedHelper, Response, Server};
 use revocations::{ListServer, Root, Signed, list_json};
 use slopvac_plugins::extract::tree_hash;
 use slopvac_plugins::lock::{
@@ -36,7 +38,8 @@ use slopvac_plugins::sign::{KeyPolicy, PinScope};
 use slopvac_plugins::sync::{Network, PythonBuild};
 use slopvac_plugins::trust::{DeclSummary, TrustGate, TrustRecord, TrustStore, VerifiedPlugin};
 use slopvac_plugins::{
-    Dirs, LoadError, PluginLoader, PluginSpec, RunError, Runner, SpawnGate, command, run,
+    Dirs, LoadError, PluginLoader, PluginSpec, RunError, Runner, SpawnGate, command, run, run_json,
+    run_with_notices,
 };
 
 const NOW: &str = "2026-11-22T00:00:00Z";
@@ -54,6 +57,73 @@ struct Fixture {
 struct Ran {
     result: Result<u8, RunError>,
     out: String,
+}
+
+/// What `run_with_notices` printed and returned.
+struct Noticed {
+    result: Result<u8, RunError>,
+    out: String,
+    notices: String,
+}
+
+impl Fixture {
+    /// Run `slopvac plugins <args>` online with a client that is refused its credential
+    /// helper, and return what `run_with_notices` wrote to `out` and to the notice stream.
+    fn run_refused(&self, args: &[&str], setup: impl FnOnce(Setup<'_>) -> Setup<'_>) -> Noticed {
+        let mut notices = Vec::new();
+        let (result, out) =
+            self.run_refused_into(args, setup, RefusedHelper("<external>/bin"), &mut notices);
+        Noticed {
+            result,
+            out,
+            notices: String::from_utf8(notices).unwrap(),
+        }
+    }
+
+    /// [`Fixture::run_refused`] with `--format json`: the notices go into the one JSON document
+    /// on `out`, and nothing goes to a notice stream.
+    fn run_refused_json(&self, args: &[&str], setup: impl FnOnce(Setup<'_>) -> Setup<'_>) -> Ran {
+        let setup = setup(Setup::default());
+        let policy = setup.policy.unwrap_or_default();
+        let revocations = self.revocations();
+        let c = Client::with_loopback_http_for_tests(Box::new(RefusedHelper("<external>/bin")));
+        let dirs = Dirs::new(self.project(), self.cache(), self.state());
+        let runner = Runner::new(dirs, Network::Online(&c), &policy, &revocations, NOW)
+            .with_configured_packs(setup.packs)
+            .with_core_version("3.0.0");
+        let words = std::iter::once("plugins").chain(args.iter().copied());
+        let matches = command().try_get_matches_from(words).unwrap();
+        let mut out = Vec::new();
+        let result = run_json(&matches, &runner, &mut out, str::to_owned);
+        Ran {
+            result,
+            out: String::from_utf8(out).unwrap(),
+        }
+    }
+
+    /// [`Fixture::run_refused`] with `helper` as the credential source and the notices
+    /// written to `notices`; returns the result and what the command wrote to `out`.
+    fn run_refused_into(
+        &self,
+        args: &[&str],
+        setup: impl FnOnce(Setup<'_>) -> Setup<'_>,
+        helper: RefusedHelper,
+        notices: &mut dyn std::io::Write,
+    ) -> (Result<u8, RunError>, String) {
+        let setup = setup(Setup::default());
+        let policy = setup.policy.unwrap_or_default();
+        let revocations = self.revocations();
+        let c = Client::with_loopback_http_for_tests(Box::new(helper));
+        let dirs = Dirs::new(self.project(), self.cache(), self.state());
+        let runner = Runner::new(dirs, Network::Online(&c), &policy, &revocations, NOW)
+            .with_configured_packs(setup.packs)
+            .with_core_version("3.0.0");
+        let words = std::iter::once("plugins").chain(args.iter().copied());
+        let matches = command().try_get_matches_from(words).unwrap();
+        let mut out = Vec::new();
+        let result = run_with_notices(&matches, &runner, &mut out, notices);
+        (result, String::from_utf8(out).unwrap())
+    }
 }
 
 impl Fixture {
@@ -139,6 +209,33 @@ impl Fixture {
         setup: impl FnOnce(Setup<'a>) -> Setup<'a>,
         out: &mut dyn std::io::Write,
     ) -> Result<u8, RunError> {
+        self.run_as(false, args, online, setup, out)
+    }
+
+    /// [`Fixture::run`] with `--format json`: `out` holds the one JSON document.
+    fn run_json<'a>(
+        &self,
+        args: &[&str],
+        online: bool,
+        setup: impl FnOnce(Setup<'a>) -> Setup<'a>,
+    ) -> Ran {
+        let mut out = Vec::new();
+        let result = self.run_as(true, args, online, setup, &mut out);
+        Ran {
+            result,
+            out: String::from_utf8(out).unwrap(),
+        }
+    }
+
+    /// Run `slopvac plugins <args>`, through [`run_json`] when `json` is set.
+    fn run_as<'a>(
+        &self,
+        json: bool,
+        args: &[&str],
+        online: bool,
+        setup: impl FnOnce(Setup<'a>) -> Setup<'a>,
+        out: &mut dyn std::io::Write,
+    ) -> Result<u8, RunError> {
         let setup = setup(Setup::default());
         let policy = setup.policy.unwrap_or_default();
         let revocations = self.revocations();
@@ -173,7 +270,11 @@ impl Fixture {
         }
         let words = std::iter::once("plugins").chain(args.iter().copied());
         let matches = command().try_get_matches_from(words).unwrap();
-        run(&matches, &runner, out)
+        if json {
+            run_json(&matches, &runner, out, str::to_owned)
+        } else {
+            run(&matches, &runner, out)
+        }
     }
 }
 
@@ -826,12 +927,13 @@ fn k20_rotate_on_a_machine_that_never_fetched_a_revocation_list_is_refused() {
 }
 
 #[rstest::rstest]
-#[case::search(&["search", "style"], "search")]
 #[case::new(&["new", "style"], "new")]
 #[case::validate(&["validate"], "validate")]
 #[case::run_tests(&["test"], "test")]
-#[case::build(&["build"], "build")]
-#[case::publish(&["publish"], "publish")]
+#[case::build(
+    &["build", "--to", "oci://ghcr.io/acme/x", "--key-id", "0123456789ABCDEF"],
+    "build"
+)]
 fn a_subcommand_without_an_implementation_refuses_with_exit_2(
     #[case] args: &[&str],
     #[case] name: &str,
@@ -1133,6 +1235,361 @@ fn outdated_lists_a_newer_version_from_the_registry() {
         "{}",
         ran.out
     );
+}
+
+/// A registry that needs a token for `acme/style` and gives an anonymous one to any request.
+fn authed_tag_registry(tags: &'static [&str]) -> Server {
+    Server::start(oci_server::with_auth("reg", None, move |_| {
+        Response::new(200).json(&serde_json::json!({ "tags": tags }))
+    }))
+}
+
+#[test]
+fn a_refused_helper_with_anonymous_access_prints_one_coded_notice_and_exits_zero() {
+    let f = Fixture::new();
+    let server = authed_tag_registry(&["1.2.0", "1.3.0"]);
+    f.write_lock(&[oci_entry(
+        "style",
+        "data",
+        "1.2.0",
+        &server.registry(),
+        OTHER_HASH,
+    )]);
+    let ran = f.run_refused(&["outdated"], |s| s.range("style", "^1.2"));
+    assert_eq!(ran.result.unwrap(), 0);
+    assert!(ran.out.contains("1.3.0"), "{}", ran.out);
+    assert!(!ran.out.contains("notice["), "{}", ran.out);
+    let lines: Vec<&str> = ran.notices.lines().collect();
+    assert_eq!(lines.len(), 1, "{}", ran.notices);
+    let line = lines[0];
+    assert!(
+        line.starts_with("notice[credential-helper-anonymous]: "),
+        "{line}"
+    );
+    assert!(line.contains(&server.registry()), "{line}");
+    assert!(line.contains("docker-credential-x"), "{line}");
+    assert!(line.contains("<external>/bin"), "{line}");
+    assert!(line.contains("Tighten the permissions"), "{line}");
+}
+
+#[test]
+fn update_json_lists_the_unchanged_plugin_and_no_notice() {
+    let f = Fixture::new();
+    let server = tag_registry(&["1.2.0"]);
+    f.write_lock(&[oci_entry(
+        "style",
+        "data",
+        "1.2.0",
+        &server.registry(),
+        OTHER_HASH,
+    )]);
+    let ran = f.run_json(&["update"], true, |s| s.range("style", "^1.2"));
+    assert_eq!(ran.result.unwrap(), 0);
+    let doc = plugins_output::document(&ran.out);
+    assert_eq!(doc["command"], "update");
+    assert_eq!(doc["slopvac_version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        doc["result"]["updates"],
+        serde_json::json!([{"id": "style", "locked": "1.2.0", "outcome": "unchanged"}])
+    );
+    assert_eq!(doc["notices"], serde_json::json!([]));
+    assert!(doc.get("error").is_none(), "{}", ran.out);
+}
+
+#[test]
+fn update_json_with_a_refused_helper_holds_the_refusal_and_one_anonymous_notice() {
+    let f = Fixture::new();
+    let server = authed_tag_registry(&["1.2.0", "1.3.0"]);
+    f.write_lock(&[oci_entry(
+        "style",
+        "data",
+        "1.2.0",
+        &server.registry(),
+        OTHER_HASH,
+    )]);
+    let ran = f.run_refused_json(&["update"], |s| s.range("style", "^1.2"));
+    assert_eq!(ran.result.unwrap(), 2);
+    assert!(!ran.out.contains("notice["), "{}", ran.out);
+    let doc = plugins_output::document(&ran.out);
+    let update = &doc["result"]["updates"][0];
+    assert_eq!(update["outcome"], "refused", "{}", ran.out);
+    assert!(update["refused"].is_string(), "{}", ran.out);
+    assert_eq!(
+        plugins_output::notice_codes(&doc),
+        ["credential-helper-anonymous"]
+    );
+    let notice = &doc["notices"][0];
+    assert_eq!(notice["level"], "warning");
+    let message = notice["message"].as_str().unwrap();
+    assert!(message.contains(&server.registry()), "{message}");
+    assert!(message.contains("<external>/bin"), "{message}");
+}
+
+#[test]
+fn an_offline_update_json_prints_the_error_with_its_code_and_keeps_the_exit() {
+    let f = Fixture::new();
+    f.write_lock(&[oci_entry("style", "data", "1.2.0", "r.example", OTHER_HASH)]);
+    let ran = f.run_json(&["update"], false, |s| s);
+    let err = ran.result.unwrap_err();
+    assert_eq!(err.exit_code(), 2);
+    let doc = plugins_output::document(&ran.out);
+    assert_eq!(doc["error"]["code"], "offline-network-needed");
+    assert_eq!(doc["error"]["message"], err.to_string());
+    assert!(doc.get("result").is_none(), "{}", ran.out);
+}
+
+#[test]
+fn outdated_json_lists_the_update_and_holds_its_notice() {
+    let f = Fixture::new();
+    let server = tag_registry(&["1.2.0", "1.3.0", "2.0.0"]);
+    f.write_lock(&[oci_entry(
+        "style",
+        "data",
+        "1.2.0",
+        &server.registry(),
+        OTHER_HASH,
+    )]);
+    let ran = f.run_json(&["outdated"], true, |s| s.range("style", "^1.2"));
+    assert_eq!(ran.result.unwrap(), 0);
+    let doc = plugins_output::document(&ran.out);
+    assert_eq!(doc["command"], "outdated");
+    assert_eq!(
+        doc["result"],
+        serde_json::json!({
+            "plugins": [{
+                "id": "style",
+                "locked": "1.2.0",
+                "update": "1.3.0",
+                "outside_range": "2.0.0"
+            }],
+            "failed": []
+        })
+    );
+    assert_eq!(
+        plugins_output::notice_codes(&doc),
+        ["plugins-sync-notice-update", "plugins-sync-notice-outside"]
+    );
+    assert!(
+        doc["notices"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("1.3.0"),
+        "{}",
+        ran.out
+    );
+}
+
+/// A stable version that the range allows is never `outside_range`, also when the update is a
+/// later prerelease in range.
+#[test]
+fn outdated_json_keeps_a_stable_version_in_range_out_of_outside_range() {
+    let f = Fixture::new();
+    let server = tag_registry(&["1.8.0", "1.9.0", "2.0.0-rc.1"]);
+    f.write_lock(&[oci_entry(
+        "style",
+        "data",
+        "1.8.0",
+        &server.registry(),
+        OTHER_HASH,
+    )]);
+    let ran = f.run_json(&["outdated"], true, |s| {
+        s.range("style", ">=1.0.0, <2.0.0-rc.2")
+    });
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    let doc = plugins_output::document(&ran.out);
+    assert_eq!(
+        doc["result"]["plugins"],
+        serde_json::json!([{ "id": "style", "locked": "1.8.0", "update": "2.0.0-rc.1" }]),
+        "{}",
+        ran.out
+    );
+    assert_eq!(
+        plugins_output::notice_codes(&doc),
+        ["plugins-sync-notice-update"],
+        "{}",
+        ran.out
+    );
+}
+
+#[test]
+fn outdated_json_with_a_refused_helper_holds_the_update_and_then_the_anonymous_notice() {
+    let f = Fixture::new();
+    let server = authed_tag_registry(&["1.2.0", "1.3.0"]);
+    f.write_lock(&[oci_entry(
+        "style",
+        "data",
+        "1.2.0",
+        &server.registry(),
+        OTHER_HASH,
+    )]);
+    let ran = f.run_refused_json(&["outdated"], |s| s.range("style", "^1.2"));
+    assert_eq!(ran.result.unwrap(), 0);
+    assert!(!ran.out.contains("notice["), "{}", ran.out);
+    let doc = plugins_output::document(&ran.out);
+    assert_eq!(doc["result"]["plugins"][0]["update"], "1.3.0");
+    assert_eq!(
+        plugins_output::notice_codes(&doc),
+        ["plugins-sync-notice-update", "credential-helper-anonymous"]
+    );
+}
+
+#[test]
+fn outdated_json_lists_a_plugin_it_could_not_check_by_its_code_and_exits_2() {
+    let f = Fixture::new();
+    f.write_lock(&[oci_entry(
+        "style",
+        "data",
+        "1.2.0",
+        "127.0.0.1:1",
+        OTHER_HASH,
+    )]);
+    let ran = f.run_json(&["outdated"], true, |s| s.range("style", "^1.2"));
+    assert_eq!(ran.result.unwrap(), 2);
+    let doc = plugins_output::document(&ran.out);
+    let failed = &doc["result"]["failed"][0];
+    assert_eq!(failed["id"], "style", "{}", ran.out);
+    assert!(failed["code"].is_string(), "{}", ran.out);
+    assert!(failed["reason"].is_string(), "{}", ran.out);
+    assert!(!ran.out.contains("127.0.0.1"), "{}", ran.out);
+}
+
+#[test]
+fn an_offline_outdated_json_prints_the_error_and_keeps_the_exit() {
+    let f = Fixture::new();
+    f.write_lock(&[oci_entry("style", "data", "1.2.0", "r.example", OTHER_HASH)]);
+    let ran = f.run_json(&["outdated"], false, |s| s);
+    let err = ran.result.unwrap_err();
+    assert_eq!(err.exit_code(), 2);
+    let doc = plugins_output::document(&ran.out);
+    assert_eq!(doc["command"], "outdated");
+    assert_eq!(doc["error"]["code"], "offline-network-needed");
+    assert!(doc.get("result").is_none(), "{}", ran.out);
+}
+
+#[test]
+fn an_offline_search_json_without_a_cache_prints_the_error() {
+    let f = Fixture::new();
+    let ran = f.run_json(&["search", "acme"], false, |s| s);
+    let err = ran.result.unwrap_err();
+    assert_eq!(err.exit_code(), 2);
+    let doc = plugins_output::document(&ran.out);
+    assert_eq!(doc["command"], "search");
+    assert_eq!(doc["error"]["code"], "offline-network-needed");
+}
+
+#[test]
+fn the_text_commands_ignore_the_json_entry() {
+    let f = Fixture::new();
+    let text = f.run(&["list"], false, |s| s);
+    let json = f.run_json(&["list"], false, |s| s);
+    assert_eq!(text.out, json.out);
+}
+
+/// A notice stream that fails every write.
+struct FailingWriter;
+
+impl std::io::Write for FailingWriter {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+    }
+}
+
+#[test]
+fn a_notice_that_cannot_be_written_leaves_a_successful_command_at_exit_zero() {
+    let f = Fixture::new();
+    let server = authed_tag_registry(&["1.2.0", "1.3.0"]);
+    f.write_lock(&[oci_entry(
+        "style",
+        "data",
+        "1.2.0",
+        &server.registry(),
+        OTHER_HASH,
+    )]);
+    let capture = log_capture::Capture::default();
+    let (result, out) = tracing::subscriber::with_default(capture.clone(), || {
+        f.run_refused_into(
+            &["outdated"],
+            |s| s.range("style", "^1.2"),
+            RefusedHelper("<external>/bin"),
+            &mut FailingWriter,
+        )
+    });
+    assert_eq!(result.unwrap(), 0);
+    assert!(out.contains("1.3.0"), "{out}");
+    let debug: Vec<_> = capture
+        .events()
+        .into_iter()
+        .filter(|(level, fields)| {
+            *level == tracing::Level::DEBUG
+                && fields
+                    .iter()
+                    .any(|(_, v)| v.contains("notice") && v.contains("not written"))
+        })
+        .collect();
+    assert_eq!(debug.len(), 1, "{:?}", capture.events());
+    // The event names the failure, not the registry login it is about.
+    let text = format!("{debug:?}");
+    assert!(text.contains("credential-helper-anonymous"), "{text}");
+    assert!(!text.contains("Bearer") && !text.contains("reg|"), "{text}");
+}
+
+/// The directory as a message shows it: the text between `it exists only in ` and the
+/// sentence end.
+fn shown_dir(text: &str) -> &str {
+    let start = text.find("it exists only in ").expect(text) + "it exists only in ".len();
+    let len = text[start..].find(". Tighten").expect(text);
+    &text[start..start + len]
+}
+
+#[test]
+fn a_notice_shows_a_helper_directory_as_the_refusal_error_does() {
+    const DIR: &str = "<external>/we\\ird";
+    let f = Fixture::new();
+    let open = authed_tag_registry(&["1.2.0", "1.3.0"]);
+    f.write_lock(&[oci_entry(
+        "style",
+        "data",
+        "1.2.0",
+        &open.registry(),
+        OTHER_HASH,
+    )]);
+    let mut notices = Vec::new();
+    let (result, _) = f.run_refused_into(
+        &["outdated"],
+        |s| s.range("style", "^1.2"),
+        RefusedHelper(DIR),
+        &mut notices,
+    );
+    assert_eq!(result.unwrap(), 0);
+    let notice = String::from_utf8(notices).unwrap();
+    // The refusal error that a registry needing the login reports.
+    let error = slopvac_plugins::oci::OciError::HelperUntrusted {
+        program: "docker-credential-x".into(),
+        dir: DIR.into(),
+    }
+    .to_string();
+    assert_eq!(shown_dir(&notice), shown_dir(&error), "{notice}\n{error}");
+    assert_eq!(shown_dir(&error), "<external>/we\\\\ird", "{error}");
+}
+
+#[test]
+fn a_refused_helper_that_the_registry_does_not_need_prints_no_notice() {
+    let f = Fixture::new();
+    let server = tag_registry(&["1.2.0", "1.3.0"]);
+    f.write_lock(&[oci_entry(
+        "style",
+        "data",
+        "1.2.0",
+        &server.registry(),
+        OTHER_HASH,
+    )]);
+    let ran = f.run_refused(&["outdated"], |s| s.range("style", "^1.2"));
+    assert_eq!(ran.result.unwrap(), 0);
+    assert_eq!(ran.notices, "");
 }
 
 #[test]
@@ -1763,6 +2220,40 @@ mod python_env {
         let err =
             p.f.run(&["trust", "py"], false, |s| {
                 s.envs(&p.envs).loader(BadCapture { root })
+            })
+            .result
+            .unwrap_err();
+        assert_eq!(err.code(), "plugins-trust-inputs-failed");
+        assert_eq!(err.exit_code(), 2);
+        assert_eq!(TrustStore::open(p.f.state()).records().unwrap().len(), 0);
+    }
+
+    /// Hands out `py` whose loader found a request with no Python form, a pre-release suffix.
+    struct PreReleaseRuntime {
+        root: PathBuf,
+    }
+
+    impl PluginLoader for PreReleaseRuntime {
+        fn load(&self, _: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+            let (mut vp, spec) = PyLoader {
+                root: self.root.clone(),
+            }
+            .parts();
+            vp.runtime = Err(slopvac_plugins::pyenv::RuntimeError::PreRelease);
+            Ok((vp, spec))
+        }
+    }
+
+    #[test]
+    fn trust_refuses_a_plugin_whose_runtime_has_no_python_form() {
+        let p = project();
+        p.f.run(&["sync"], false, |s| s.python(p.build()))
+            .result
+            .unwrap();
+        let root = p.f.project().join("plugins/py");
+        let err =
+            p.f.run(&["trust", "py"], false, |s| {
+                s.envs(&p.envs).loader(PreReleaseRuntime { root })
             })
             .result
             .unwrap_err();
@@ -2708,8 +3199,13 @@ mod native_archive {
     }
 
     fn serve(a: &Artifact) -> Server {
+        Server::start(handler(a))
+    }
+
+    /// The registry of `a` as a handler, for a server with or without auth.
+    fn handler(a: &Artifact) -> impl Fn(&oci_server::Request) -> Response + Send + Sync + 'static {
         let (manifest, digest, blobs) = (a.manifest.clone(), a.digest.clone(), a.blobs.clone());
-        Server::start(move |req| {
+        move |req| {
             let Some(rest) = req.path.strip_prefix("/v2/acme/style/") else {
                 return Response::new(404);
             };
@@ -2727,7 +3223,7 @@ mod native_archive {
                 || Response::new(404),
                 |b| Response::new(200).body(b.clone()),
             )
-        })
+        }
     }
 
     /// The lock text and the key policy for `artifact`, served by `server`.
@@ -2853,6 +3349,71 @@ mod native_archive {
             .permissions()
             .mode();
         assert_eq!(mode & 0o111, 0o111, "mode {mode:o}");
+    }
+
+    /// `plugins sync --format json` from a registry that serves the artifact without a login
+    /// after the credential helper was refused: the document lists the install and holds one
+    /// `credential-helper-anonymous` notice, and no notice line is printed (policies.md, 3.5).
+    #[test]
+    fn sync_json_with_a_refused_helper_holds_one_anonymous_notice() {
+        let f = Fixture::new();
+        let a = artifact();
+        let server = Server::start(oci_server::with_auth("reg", None, handler(&a)));
+        let (entry, policy) = signed_style(&a, &server);
+        f.write_lock(&[entry]);
+
+        let ran = f.run_refused_json(&["sync"], |s| s.policy(policy));
+
+        assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+        assert!(!ran.out.contains("notice["), "{}", ran.out);
+        let doc = plugins_output::document(&ran.out);
+        assert_eq!(doc["schema_version"], 3);
+        assert_eq!(doc["command"], "sync");
+        assert_eq!(
+            doc["result"]["plugins"],
+            serde_json::json!([{
+                "id": "style",
+                "version": "1.0.0",
+                "change": "installed",
+                "repaired": false
+            }])
+        );
+        assert_eq!(
+            plugins_output::notice_codes(&doc),
+            ["credential-helper-anonymous"]
+        );
+        let notice = &doc["notices"][0];
+        assert_eq!(notice["level"], "warning");
+        let message = notice["message"].as_str().unwrap();
+        assert!(message.contains(&server.registry()), "{message}");
+        assert!(message.contains("docker-credential-x"), "{message}");
+        assert!(message.contains("<external>/bin"), "{message}");
+        assert!(doc.get("error").is_none(), "{}", ran.out);
+    }
+
+    /// A sync that fails after the registry served it anonymously still prints the document,
+    /// with the error code and the notice, and the run keeps its exit 2.
+    #[test]
+    fn a_failing_sync_json_prints_the_error_and_the_anonymous_notice() {
+        let f = Fixture::new();
+        let big = vec![b'#'; (1 << 20) + 1];
+        let a = artifact_of(&[("slopvac-plugin.toml", &big), ("plugin", b"#!/bin/sh\n")]);
+        let server = Server::start(oci_server::with_auth("reg", None, handler(&a)));
+        let (entry, policy) = signed_style(&a, &server);
+        f.write_lock(&[entry]);
+
+        let ran = f.run_refused_json(&["sync"], |s| s.policy(policy));
+
+        let err = ran.result.unwrap_err();
+        assert_eq!((err.code(), err.exit_code()), ("sync-failed", 2));
+        let doc = plugins_output::document(&ran.out);
+        assert_eq!(doc["error"]["code"], "sync-failed");
+        assert_eq!(doc["error"]["message"], err.to_string());
+        assert!(doc.get("result").is_none(), "{}", ran.out);
+        assert_eq!(
+            plugins_output::notice_codes(&doc),
+            ["credential-helper-anonymous"]
+        );
     }
 }
 
@@ -3049,7 +3610,7 @@ mod conformance {
     const LATER: &str = "2026-11-10T00:00:00Z";
 
     /// A registry that lists and serves `acme/style` at every release of `releases`.
-    fn style_registry(releases: &[(&str, &signed_fixture::Published)]) -> Server {
+    pub(super) fn style_registry(releases: &[(&str, &signed_fixture::Published)]) -> Server {
         let manifests: Vec<(String, String, Vec<u8>)> = releases
             .iter()
             .map(|(tag, p)| ((*tag).to_owned(), p.digest.clone(), p.manifest.clone()))
@@ -3464,3 +4025,28 @@ fn a_key_pinned_with_pin_verifies_the_update_that_advances_the_lock() {
 
 #[path = "command/provenance_floor.rs"]
 mod provenance_floor;
+
+#[path = "command/update_declaration.rs"]
+mod update_declaration;
+
+/// The published schema judges the `plugins-output` conformance corpus as its directories say.
+#[test]
+fn the_published_plugins_output_schema_judges_the_corpus() {
+    let validator = plugins_output::validator();
+    let corpus =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/v3/conformance/plugins-output");
+    let mut judged = 0;
+    for (dir, want) in [("valid", true), ("invalid", false)] {
+        for entry in fs::read_dir(corpus.join(dir)).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "json") {
+                continue;
+            }
+            let doc: serde_json::Value =
+                serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+            assert_eq!(validator.is_valid(&doc), want, "{}", path.display());
+            judged += 1;
+        }
+    }
+    assert!(judged >= 10, "only {judged} cases ran");
+}

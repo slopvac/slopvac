@@ -869,6 +869,20 @@ mod conformance {
         }
     }
 
+    /// A plugin that never answers `initialize` is ended when the host's timer runs out (10
+    /// seconds, no config key changes it), and the run exits 2 with `plugin-timeout`.
+    #[test]
+    fn a_plugin_that_hangs_is_ended_by_the_timer_and_the_run_exits_2() {
+        let world = World::new(REWRITE, &configured());
+        world.trust();
+        world.script(&json!({"init": "hang"}));
+
+        let out = world.review(&[]);
+
+        assert_refused(&out, "plugin-timeout");
+        assert!(out.stdout.is_empty(), "no plan on a failed run");
+    }
+
     /// An item that the provider failed keeps its code when the shutdown fails after it.
     #[test]
     fn an_item_error_keeps_its_code_when_the_shutdown_fails() {

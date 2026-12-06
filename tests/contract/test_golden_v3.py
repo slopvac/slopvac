@@ -110,7 +110,7 @@ def test_pin_matches_the_reference_in_use():
 
 def test_pin_records_no_commit():
     recorded = tomllib.loads(golden.PIN_TOML.read_text("utf-8"))
-    assert set(recorded) == {"slopvac_version", "python_src_sha256", "vale"}
+    assert set(recorded) == {"python_src_sha256", "vale"}
 
 
 def test_verify_pin_runs_no_subprocess(monkeypatch):
@@ -170,6 +170,21 @@ def test_source_hash_changes_when_a_file_moves(tmp_path):
     assert moved != base
 
 
+def test_source_hash_ignores_the_version_a_release_pr_sets(tmp_path):
+    line = '__version__ = "{}"  # x-release-please-version\n'
+    base = golden.reference_tree_hash(
+        _tree(tmp_path / "a", {"i.py": line.format("0.0.0")})
+    )
+    bumped = golden.reference_tree_hash(
+        _tree(tmp_path / "b", {"i.py": line.format("3.0.0-rc.4")})
+    )
+    unmarked = golden.reference_tree_hash(
+        _tree(tmp_path / "c", {"i.py": '__version__ = "3.0.0-rc.4"\n'})
+    )
+    assert bumped == base
+    assert unmarked != base
+
+
 def test_verify_pin_names_a_source_hash_mismatch(monkeypatch):
     real = golden.current_pin
     monkeypatch.setattr(
@@ -192,6 +207,37 @@ def test_record_refuses_a_checkout_that_does_not_match_the_pin(monkeypatch, caps
     assert golden.main(["record", "--reference", REFERENCE]) == 2
     assert ran == []
     assert "does not match pin.toml" in capsys.readouterr().err
+
+
+def test_record_refuses_an_installed_reference_built_from_other_source(
+    monkeypatch, capsys, tmp_path
+):
+    stale = tmp_path / "slopvac"
+    stale.mkdir()
+    (stale / "__init__.py").write_text("# an older build\n")
+
+    class Spec:
+        origin = str(stale / "__init__.py")
+
+    import importlib.util
+
+    monkeypatch.setattr(golden, "verify_pin", list)
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: Spec())
+    ran = []
+    monkeypatch.setattr(golden, "run_binary", lambda *a, **k: ran.append(a))
+    assert golden.main(["record", "--reference", REFERENCE]) == 2
+    assert ran == []
+    assert "installed source" in capsys.readouterr().err
+
+
+def test_an_installed_reference_from_the_checkout_passes(monkeypatch):
+    class Spec:
+        origin = str(golden.REFERENCE_SRC / "__init__.py")
+
+    import importlib.util
+
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: Spec())
+    assert golden.installed_reference_problems() == []
 
 
 # --- how a binary is run ---------------------------------------------------
@@ -454,6 +500,198 @@ def test_a_document_with_an_unchecked_note_exits_2_whatever_its_gate():
     assert golden.exit_for({"unchecked": [], "gate": {"passed": True}}) == 0
 
 
+# --- what only 3.x reports -------------------------------------------------
+
+MARKDOWN_INPUT = next(e for e in INPUTS if golden.group_key(e) == "prose:markdown")
+
+
+def _category(name):
+    return {
+        "category": name,
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0,
+    }
+
+
+def _doc_3(**fields):
+    """The v3 form of ``_doc_2x``: same counts, a gate object and notice entries."""
+    doc = _doc_2x()
+    doc.update(gate={"passed": True, "reasons": []}, unchecked=[])
+    f = doc["findings"][0]
+    f.update(rule_id="core:ste-sentences.x", end_line=1, span={"start": 10, "end": 19})
+    f.pop("replacement")
+    return {**doc, **fields}
+
+
+def _report(schema_version, doc):
+    return {
+        "schema_version": schema_version,
+        "summary": {"score": doc["score"], "categories": doc["categories"]},
+        "documents": [doc],
+    }
+
+
+def _binary(tmp_path, report, exit_code=0):
+    """A command that prints ``report`` with one copy of its document per linted file."""
+    recorded = tmp_path / "report.json"
+    recorded.write_text(json.dumps(report), encoding="utf-8")
+    script = tmp_path / "binary.py"
+    script.write_text(
+        "import json, sys\n"
+        f"report = json.loads(open({str(recorded)!r}, encoding='utf-8').read())\n"
+        "names = sys.argv[2 : sys.argv.index('--config')]\n"
+        "doc = report['documents'][0]\n"
+        "report['documents'] = [{**doc, 'path': n, 'findings': []} for n in names]\n"
+        "print(json.dumps(report))\n"
+        f"sys.exit({exit_code})\n",
+        encoding="utf-8",
+    )
+    return f"{sys.executable} {script}"
+
+
+def test_categories_that_only_3x_reports_are_outside_the_projection():
+    shared = [_category("ste-sentences")]
+    only_3x = [_category("terms"), _category("diagram")]
+    two = golden.project_report(
+        _report(1, {**_doc_2x(), "categories": shared}), 0, {"a.md": SOURCE}
+    )
+    v3 = _doc_3(
+        categories=shared + only_3x, unchecked=[{"level": "info", "message": "note"}]
+    )
+    assert golden.project_report(_report(3, v3), 0, {"a.md": SOURCE}) == two
+
+
+def test_the_run_record_of_a_3x_binary_drops_the_3x_only_categories(tmp_path):
+    doc = _doc_3(
+        categories=[
+            _category("ste-sentences"),
+            _category("terms"),
+            _category("diagram"),
+        ]
+    )
+    results, runs = golden.run_binary(
+        _binary(tmp_path, _report(3, doc)), "parity", "normal", [MARKDOWN_INPUT]
+    )
+    (run,) = runs.values()
+    assert [c["category"] for c in run["summary"]["categories"]] == ["ste-sentences"]
+    (result,) = results.values()
+    assert [c["category"] for c in result["document"]["categories"]] == [
+        "ste-sentences"
+    ]
+
+
+def test_no_recorded_golden_holds_a_3x_only_category():
+    """Dropping the 3.x-only categories leaves the recorded parity golden as it is."""
+    assert sorted(golden.V3_ONLY_CATEGORIES) == ["diagram", "terms"]
+    for path in (golden.GOLDEN / "parity").rglob("*.json"):
+        doc = json.loads(path.read_text(encoding="utf-8"))["document"]
+        assert (
+            not {c["category"] for c in doc["categories"]} & golden.V3_ONLY_CATEGORIES
+        )
+    for path in (golden.GOLDEN / "runs").glob("*.json"):
+        for run in json.loads(path.read_text(encoding="utf-8")).values():
+            names = {c["category"] for c in run["summary"]["categories"]}
+            assert not names & golden.V3_ONLY_CATEGORIES
+
+
+@pytest.mark.parametrize(
+    ("level", "passed", "exit_code"),
+    [
+        pytest.param("info", True, 0, id="info-passed"),
+        pytest.param("info", False, 1, id="info-failed"),
+        pytest.param("warning", True, 2, id="warning"),
+    ],
+)
+def test_only_a_warning_level_3x_entry_makes_a_document_incomplete(
+    tmp_path, level, passed, exit_code
+):
+    entry = {"code": "comment-rules-not-run", "level": level, "message": "note"}
+    doc = _doc_3(gate={"passed": passed, "reasons": []}, unchecked=[entry])
+    results, _ = golden.run_binary(
+        _binary(tmp_path, _report(3, doc)), "parity", "normal", [MARKDOWN_INPUT]
+    )
+    (result,) = results.values()
+    assert result["exit_code"] == exit_code
+    # The projection keeps the message alone, as the recorded golden holds it.
+    assert result["document"]["unchecked"] == ["note"]
+
+
+@pytest.mark.parametrize(
+    "level",
+    [
+        pytest.param("<missing>", id="missing"),
+        pytest.param(None, id="null"),
+        pytest.param("notice", id="unknown"),
+        pytest.param("INFO", id="wrong-case"),
+        pytest.param(1, id="non-string"),
+    ],
+)
+def test_a_3x_entry_without_the_info_level_makes_a_document_incomplete(tmp_path, level):
+    entry = {"code": "x", "message": "note"}
+    if level != "<missing>":
+        entry["level"] = level
+    doc = _doc_3(gate={"passed": True, "reasons": []}, unchecked=[entry])
+    results, _ = golden.run_binary(
+        _binary(tmp_path, _report(3, doc)), "parity", "normal", [MARKDOWN_INPUT]
+    )
+    (result,) = results.values()
+    assert result["exit_code"] == 2
+
+
+def test_a_2x_string_entry_still_makes_a_document_incomplete(tmp_path):
+    doc = {**_doc_2x(), "unchecked": ["note"]}
+    results, _ = golden.run_binary(
+        _binary(tmp_path, _report(1, doc)), "parity", "normal", [MARKDOWN_INPUT], "2x"
+    )
+    (result,) = results.values()
+    assert result["exit_code"] == 2
+
+
+@pytest.mark.parametrize(
+    ("matched", "replacement", "cased"),
+    [
+        pytest.param("start", "begin", "begin", id="lower"),
+        pytest.param("Start", "begin", "Begin", id="sentence-initial"),
+        pytest.param("START", "begin", "BEGIN", id="all-caps"),
+        pytest.param("2FA", "two-factor", "TWO-FACTOR", id="caps-and-digits"),
+        pytest.param("Utilize it", "use it", "Use it", id="mixed-case"),
+        pytest.param("start", None, None, id="no-replacement"),
+        # Python 3.14 (Unicode 16) and the pinned Rust (Unicode 17) disagree on
+        # whether U+16EA0 is upper-case, so only ASCII letters decide the case.
+        pytest.param("\U00016ea0", "begin", "begin", id="unicode-17-letter"),
+        pytest.param("Ünder", "begin", "begin", id="non-ascii-capital"),
+        pytest.param("ÜNDER", "begin", "BEGIN", id="ascii-caps-beside-non-ascii"),
+        pytest.param("Start", "élan", "élan", id="non-ascii-replacement-head"),
+        pytest.param("START", "ünder", "üNDER", id="non-ascii-replacement-caps"),
+    ],
+)
+def test_a_3x_check_cases_the_recorded_replacement_like_its_match(
+    tmp_path, monkeypatch, matched, replacement, cased
+):
+    finding = {"matched_text": matched, "replacement": replacement}
+    recorded = {
+        "exit_code": 0,
+        "document": {"unchecked": [], "gate": {"passed": True}, "findings": [finding]},
+    }
+    path = tmp_path / "golden.json"
+    path.write_text(golden.render_golden(recorded), encoding="utf-8")
+    monkeypatch.setattr(golden, "golden_path", lambda profile, input_id: path)
+    monkeypatch.setattr(golden, "load_deltas", list)
+
+    def replacement_for(flavor):
+        want = golden.expected("parity", "normal", "x", flavor)
+        return want["document"]["findings"][0]["replacement"]
+
+    assert replacement_for("3x") == cased
+    # The 2.x reference reports the replacement as the rule gives it, and the file stays.
+    assert replacement_for("2x") == replacement
+    assert json.loads(path.read_text(encoding="utf-8")) == recorded
+
+
 # --- policy deltas ---------------------------------------------------------
 
 
@@ -618,6 +856,18 @@ def test_the_2x_reference_never_gets_a_delta(monkeypatch, mode):
 # --- flavor isolation through compare ---------------------------------------
 
 
+# The recorded (match, replacement) pairs whose replacement a 3.x binary capitalises.
+# Every other recorded pair keeps its replacement as recorded.
+CASED_REPLACEMENTS = {
+    ("Architected", "designed"): "Designed",
+    ("As mentioned above", "earlier on this page"): "Earlier on this page",
+    ("Ensure", "make sure"): "Make sure",
+    ("Set up", "configure"): "Configure",
+    ("Spin up", "start"): "Start",
+    ("The example below", "the following one"): "The following one",
+}
+
+
 def _parity_binary(monkeypatch, deltas):
     """A fake binary that reports exactly the parity golden, plus fixed deltas."""
     inputs = golden.load_inputs()
@@ -647,10 +897,22 @@ def _parity_binary(monkeypatch, deltas):
         **deltas,
     }
     monkeypatch.setattr(golden, "load_deltas", lambda: [delta])
+    # A 3.x binary reports each replacement in the case of its match. The cased
+    # forms are spelled out here, not computed, so a bug in the harness's casing
+    # helper cannot make the candidate and the expectation agree.
+    cased = json.loads(json.dumps(parity))
+    for value in cased.values():
+        for f in value["document"]["findings"]:
+            if f.get("replacement") is not None:
+                key = (f["matched_text"], f["replacement"])
+                f["replacement"] = CASED_REPLACEMENTS.get(key, f["replacement"])
     monkeypatch.setattr(
         golden,
         "run_binary",
-        lambda command, mode, prof, ins, flavor="3x": (parity, runs),
+        lambda command, mode, prof, ins, flavor="3x": (
+            cased if flavor == "3x" else parity,
+            runs,
+        ),
     )
 
 

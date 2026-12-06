@@ -34,12 +34,26 @@ use std::path::{Path, PathBuf};
 /// holds it.
 #[must_use]
 pub fn find_trusted(program: &str, search: Option<&OsStr>, project_root: &Path) -> Option<PathBuf> {
-    let project = std::fs::canonicalize(project_root).unwrap_or_else(|_| project_root.to_owned());
+    find_trusted_outside(program, search, &[project_root])
+}
+
+/// [`find_trusted`] that keeps the program out of every tree of `excluded`: the project, and any
+/// other tree that the command reads, such as a plugin outside the project that it publishes.
+#[must_use]
+pub fn find_trusted_outside(
+    program: &str,
+    search: Option<&OsStr>,
+    excluded: &[&Path],
+) -> Option<PathBuf> {
+    let excluded: Vec<PathBuf> = excluded
+        .iter()
+        .map(|root| std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf()))
+        .collect();
     let path = match search {
         Some(path) => path.to_owned(),
         None => std::env::var_os("PATH")?,
     };
-    find_in(program, &path, &project, &SystemHost)
+    find_outside(program, &path, &excluded, &SystemHost)
 }
 
 /// What a directory entry says about who may change it.
@@ -63,27 +77,41 @@ trait Host {
     fn admin_gid(&self) -> Option<u32>;
 }
 
+#[cfg(test)]
 fn find_in(program: &str, path: &OsStr, project: &Path, host: &dyn Host) -> Option<PathBuf> {
+    find_outside(program, path, &[project.to_path_buf()], host)
+}
+
+/// `program` from the first trusted directory of `path` that lies in none of the canonical
+/// trees of `excluded`.
+fn find_outside(
+    program: &str,
+    path: &OsStr,
+    excluded: &[PathBuf],
+    host: &dyn Host,
+) -> Option<PathBuf> {
+    let inside = |p: &Path| excluded.iter().any(|root| p.starts_with(root));
     // Each directory is searched on its own, so a candidate that fails its
     // checks (a link into the project, say) does not hide a later valid one.
     // An empty list of directories finds nothing, not the working directory.
     std::env::split_paths(path)
         .filter(|dir| dir.is_absolute())
         .filter_map(|dir| std::fs::canonicalize(dir).ok())
-        .filter(|dir| !dir.starts_with(project) && trusted_path(dir, host))
+        .filter(|dir| !inside(dir) && trusted_path(dir, host))
         .find_map(|dir| {
             let found = find_in_dir(program, &dir)?;
             // Run the program the checks saw, not a link that could be repointed.
             let real = std::fs::canonicalize(&found).ok()?;
             let regular = std::fs::metadata(&real).is_ok_and(|m| m.is_file());
-            (regular && runnable(&real) && !real.starts_with(project) && trusted_path(&real, host))
+            (regular && runnable(&real) && !inside(&real) && trusted_path(&real, host))
                 .then_some(real)
         })
 }
 
-/// Whether the OS lets this process run the file `path`, asked with the
-/// effective credentials (`AT_EACCESS`). Mode bits alone are not proof: a
-/// `noexec` mount refuses a file whose bits allow it, and a POSIX ACL can grant
+/// Whether the OS grants this process execute access to the file `path`, asked with the
+/// effective credentials (`AT_EACCESS`). A file can pass this check and still fail to spawn.
+/// Mode bits alone are not proof: a
+/// `noexec` mount denies execute access to a file whose bits allow it, and a POSIX ACL can grant
 /// access the bits do not show. A `noexec` mount cannot be set up portably in a
 /// unit test, so only the missing execute bit is tested.
 fn runnable(path: &Path) -> bool {
@@ -297,6 +325,24 @@ mod tests {
         assert_eq!(find(&path_of(&[&l.local]), &l.project), None);
     }
 
+    /// Every excluded tree counts, not only the first: a program in the second one is not found,
+    /// and one in no excluded tree still is.
+    #[cfg(unix)]
+    #[test]
+    fn a_program_in_any_excluded_tree_is_ignored() {
+        let l = layout();
+        let path = path_of(&[&l.trusted]);
+        let elsewhere = l.local.clone();
+        assert_eq!(
+            find_trusted_outside("tool", Some(&path), &[&l.project, &l.trusted]),
+            None
+        );
+        assert_eq!(
+            find_trusted_outside("tool", Some(&path), &[&l.project, &elsewhere]),
+            Some(l.trusted.join("tool"))
+        );
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_link_into_the_project_does_not_hide_a_planted_program() {
@@ -358,11 +404,13 @@ mod tests {
         );
     }
 
-    /// An empty entry means the working directory. The program is planted there, and the
-    /// project is elsewhere, so only the rule for an empty entry refuses it.
+    /// A `.` entry means the working directory, and canonicalising it succeeds, so only the
+    /// absolute-entry rule refuses it. The program is planted in the working directory, outside
+    /// the project. The host claims the working directory and its ancestors as private to the
+    /// current user, so the absolute form finds the same file however the checkout is owned.
     #[cfg(unix)]
     #[test]
-    fn an_empty_path_entry_never_finds_a_program_in_the_working_directory() {
+    fn a_dot_path_entry_never_finds_a_program_in_the_working_directory() {
         use std::os::unix::fs::PermissionsExt;
         struct Planted(PathBuf);
         impl Drop for Planted {
@@ -375,8 +423,18 @@ mod tests {
         let planted = Planted(std::env::current_dir().unwrap().join(&name));
         std::fs::write(&planted.0, b"").unwrap();
         std::fs::set_permissions(&planted.0, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let path = path_of(&[Path::new("")]);
-        assert_eq!(find_in(&name, &path, &l.project, &SystemHost), None);
+        let cwd = std::fs::canonicalize(std::env::current_dir().unwrap()).unwrap();
+        let host = cwd.ancestors().fold(Fake::me(), |host, step| {
+            host.claim(step, SystemHost.uid(), 0, 0o40755)
+        });
+        let absolute = path_of(&[&cwd]);
+        assert_eq!(
+            find_in(&name, &absolute, &l.project, &host),
+            Some(cwd.join(&name)),
+            "the absolute form of the working directory finds the planted file"
+        );
+        let dot = path_of(&[Path::new(".")]);
+        assert_eq!(find_in(&name, &dot, &l.project, &host), None);
     }
 
     #[cfg(unix)]

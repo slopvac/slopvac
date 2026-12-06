@@ -5,7 +5,7 @@
     "findings": [
       {
         "rule_id": "core:orwell.not-un",
-        "pack": "core",
+        "plugin": "core",
         "category": "orwell",
         "severity": "warning",
         "message": "Replace it.",
@@ -17,7 +17,7 @@
         "contexts": ["prose"],
         "ai_signal": "weak",
         "matched_text": "beta",
-        "provenance": {"pack": "core", "version": "3.0.0"},
+        "provenance": {"plugin": "core", "version": "3.0.0"},
         "origin": {
           "locator": "word/document.xml#w:p[@w14:paraId=1A2B3C4D]",
           "label": "word/document.xml#w:p[@w14:paraId=1A2B3C4D]",
@@ -27,7 +27,7 @@
       },
       {
         "rule_id": "core:orwell.not-un",
-        "pack": "core",
+        "plugin": "core",
         "category": "orwell",
         "severity": "warning",
         "message": "Replace it.",
@@ -39,7 +39,7 @@
         "contexts": ["prose"],
         "ai_signal": "weak",
         "matched_text": "beta",
-        "provenance": {"pack": "core", "version": "3.0.0"},
+        "provenance": {"plugin": "core", "version": "3.0.0"},
         "origin": {
           "locator": "word/comments.xml#w:comment[@w:id=7]!x%25",
           "label": "word/comments.xml#w:comment[@w:id=7]!x%",
@@ -49,7 +49,7 @@
       },
       {
         "rule_id": "core:prose-inflation.slop-lexicon",
-        "pack": "core",
+        "plugin": "core",
         "category": "prose-inflation",
         "severity": "suggestion",
         "message": "Consider it.",
@@ -61,7 +61,7 @@
         "contexts": ["prose"],
         "ai_signal": "weak",
         "matched_text": "gamma",
-        "provenance": {"pack": "core", "version": "3.0.0"},
+        "provenance": {"plugin": "core", "version": "3.0.0"},
         "origin": {
           "locator": "word/comments.xml#w:comment[@w:id=7]!x%25",
           "label": "word/comments.xml#w:comment[@w:id=7]!x%",

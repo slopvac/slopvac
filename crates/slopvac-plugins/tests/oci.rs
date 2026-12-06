@@ -36,7 +36,7 @@ fn reference(server: &Server, tail: &str) -> Reference {
 fn manifest_json(config: &Descriptor, layers: &[Descriptor]) -> Vec<u8> {
     serde_json::to_vec(&json!({
         "schemaVersion": 2, "mediaType": MEDIA_MANIFEST,
-        "artifactType": "application/vnd.slopvac.pack.v1",
+        "artifactType": "application/vnd.slopvac.plugin.data.v1",
         "config": config, "layers": layers,
     }))
     .unwrap()
@@ -78,7 +78,7 @@ fn bearer_flow_fetches_a_token_once_and_reuses_it() {
     assert_eq!(first.digest, Digest::of(&body));
     assert_eq!(
         first.manifest().unwrap().artifact_type.as_deref(),
-        Some("application/vnd.slopvac.pack.v1")
+        Some("application/vnd.slopvac.plugin.data.v1")
     );
     client.fetch_manifest(&r).unwrap();
     assert_eq!(server.count("/token"), 1, "the cached token is reused");
@@ -386,14 +386,14 @@ fn push_then_pull_round_trips_blobs_and_a_manifest() {
     let layer = client
         .push_blob(
             &r,
-            "application/vnd.slopvac.pack.layer.v1.tar+gzip",
+            "application/vnd.slopvac.plugin.layer.v1.tar+gzip",
             b"payload",
         )
         .unwrap();
     let again = client
         .push_blob(
             &r,
-            "application/vnd.slopvac.pack.layer.v1.tar+gzip",
+            "application/vnd.slopvac.plugin.layer.v1.tar+gzip",
             b"payload",
         )
         .unwrap();
@@ -2588,4 +2588,85 @@ fn a_failed_upload_names_only_the_origin_of_its_location() {
         "{err:?}"
     );
     assert_no_registry_text(&err);
+}
+
+#[test]
+fn a_refused_helper_followed_by_anonymous_success_is_recorded_once_per_registry() {
+    // The second fetch uses the cached anonymous token; it adds no second record.
+    let server = token_then(&[200]);
+    let client = refused_untrusted_client();
+    let r = reference(&server, "a/b:1");
+    assert_eq!(client.helper_fallbacks().len(), 0);
+    client.fetch_manifest(&r).unwrap();
+    client.fetch_manifest(&r).unwrap();
+    let fallbacks = client.helper_fallbacks();
+    assert_eq!(fallbacks.len(), 1, "{fallbacks:?}");
+    assert_eq!(fallbacks[0].registry(), r.registry);
+    assert_eq!(fallbacks[0].code(), "credential-helper-anonymous");
+    let text = fallbacks[0].to_string();
+    assert!(text.contains("docker-credential-x"), "{text}");
+    assert!(text.contains("<external>/bin"), "{text}");
+}
+
+#[rstest::rstest]
+#[case::fresh_token_server_error(&[500], 1)]
+#[case::cached_token_server_error(&[401, 500], 2)]
+#[case::fresh_token_terminal_redirect(&[300], 1)]
+#[case::cached_token_terminal_redirect(&[401, 300], 2)]
+fn a_refused_helper_is_not_recorded_when_the_registry_does_not_serve_the_request(
+    #[case] statuses: &'static [u16],
+    #[case] fetches: usize,
+) {
+    // The transport follows 301, 302, 303, 307 and 308 itself; any other 3xx is an answer
+    // the fetch rejects, like a 500.
+    let server = token_then(statuses);
+    let client = refused_untrusted_client();
+    let r = reference(&server, "a/b:1");
+    let last = statuses[statuses.len() - 1];
+    for n in 1..=fetches {
+        let err = client.fetch_manifest(&r).unwrap_err();
+        if n == fetches {
+            assert!(
+                matches!(err, OciError::Status { status, .. } if status == last),
+                "{err:?}"
+            );
+        }
+    }
+    assert_eq!(client.helper_fallbacks().len(), 0);
+}
+
+#[test]
+fn a_refused_helper_is_not_recorded_when_the_registry_needs_no_token() {
+    // No 401 means no login lookup, so there is no refusal to report.
+    let body = manifest_json(&Descriptor::for_bytes("x", b"{}"), &[]);
+    let server = Server::start(move |_| manifest_response(&body));
+    let client = refused_untrusted_client();
+    client.fetch_manifest(&reference(&server, "a/b:1")).unwrap();
+    assert_eq!(client.helper_fallbacks().len(), 0);
+}
+
+#[rstest::rstest]
+#[case::anonymous_token_then_401(&[401])]
+#[case::anonymous_token_then_403(&[403])]
+fn a_refused_helper_is_not_recorded_when_the_registry_denies_access(
+    #[case] statuses: &'static [u16],
+) {
+    let server = token_then(statuses);
+    let client = refused_untrusted_client();
+    let err = client
+        .fetch_manifest(&reference(&server, "a/b:1"))
+        .unwrap_err();
+    assert_eq!(err, untrusted());
+    assert_eq!(client.helper_fallbacks().len(), 0);
+}
+
+#[test]
+fn a_refused_helper_is_not_recorded_when_a_basic_challenge_needs_a_login() {
+    let server =
+        Server::start(|_| Response::new(401).header("WWW-Authenticate", "Basic realm=\"reg\""));
+    let client = refused_untrusted_client();
+    client
+        .fetch_manifest(&reference(&server, "a/b:1"))
+        .unwrap_err();
+    assert_eq!(client.helper_fallbacks().len(), 0);
 }

@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -463,7 +464,8 @@ def git(cwd: Path, *args: str) -> str:
 @pytest.fixture
 def clone(tmp_path):
     """A checkout whose origin has one commit per branch: main, main-foo, feature,
-    release-please--branches--main, and release-please--x."""
+    release-please--branches--main, release-please--branches--main--components--rc
+    and release-please--x."""
     origin = tmp_path / "origin.git"
     seed = tmp_path / "seed"
     git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
@@ -475,6 +477,7 @@ def clone(tmp_path):
         "main-foo",
         "feature",
         "release-please--branches--main",
+        "release-please--branches--main--components--rc",
         "release-please--x",
     ):
         git(seed, "checkout", "-q", "--orphan", branch)
@@ -493,6 +496,8 @@ def clone(tmp_path):
     [
         ("main", True),
         ("release-please--branches--main", True),
+        # The RC release PR head, for a candidate tag pushed by hand.
+        ("release-please--branches--main--components--rc", True),
         ("main-foo", False),
         ("feature", False),
         ("release-please--x", False),
@@ -568,6 +573,173 @@ def test_the_prerelease_attaches_the_signatures_without_the_secret():
     assert download["with"]["pattern"] == "{archive,wheels,signatures}-*"
     assert "artifacts/*" in step("prerelease", "Create the prerelease")["run"]
     assert "MINISIGN" not in str(JOBS["prerelease"])
+
+
+def test_the_prerelease_fills_the_draft_release_please_made():
+    # release-please cuts the candidate tag with a draft prerelease (`draft` and
+    # `force-tag-creation`); the assets go on that draft before it is published.
+    run = step("prerelease", "Create the prerelease")["run"]
+    upload = run.index('gh release upload "$TAG"')
+    publish = run.index("--draft=false --prerelease")
+    assert upload < publish
+    # A hand-pushed tag has no draft, so the job still makes one.
+    assert 'gh release create "$TAG"' in run
+
+
+def test_the_draft_lookup_lists_the_releases_instead_of_viewing_the_tag():
+    # `gh release view` reports "release not found" when its draft lookup fails
+    # after a 404, so its message does not prove absence. The list endpoint
+    # includes drafts for the workflow token.
+    run = step("prerelease", "Create the prerelease")["run"]
+    assert "gh release view" not in run
+    assert "release not found" not in run
+    assert 'gh api "repos/$GITHUB_REPOSITORY/releases" --paginate' in run
+    assert "select(.tag_name == env.TAG)" in run
+
+
+# The draft lookup, run against a fake `gh` on PATH. Each `gh api` call of the
+# release list takes the next scripted answer. A page set (see PAGES) answers
+# with exit 0 and applies the step's own --jq filter to every page, as
+# `gh api --paginate --jq` does. `404` and `error` fail the call.
+FAKE_GH = r"""#!/usr/bin/env bash
+printf '%s\n' "gh $*" >> "$FAKE_LOG"
+if [[ "$1" == "api" ]]; then
+  if [[ "$2" != "repos/$GITHUB_REPOSITORY/releases" || "$3" != "--paginate" || "$4" != "--jq" ]]; then
+    echo "unexpected call: gh $*" >&2
+    exit 64
+  fi
+  n=$(( $(cat "$FAKE_STATE/lookups" 2>/dev/null || echo 0) + 1 ))
+  echo "$n" > "$FAKE_STATE/lookups"
+  answer="$(sed -n "${n}p" "$FAKE_STATE/answers")"
+  case "$answer" in
+    404) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+    error) echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1 ;;
+  esac
+  jq -r ".[] | ($5)" "$FAKE_STATE/$answer.json"
+fi
+"""
+FAKE_SLEEP = '#!/usr/bin/env bash\nprintf "sleep %s\\n" "$1" >> "$FAKE_LOG"\n'
+OTHER_RELEASES = [
+    {"tag_name": "rc/v3.0.0-rc.1", "draft": True},
+    {"tag_name": "v2.18.1", "draft": False},
+]
+# Each answer is a list of pages. The release for the tag sits on a later page.
+PAGES = {
+    "absent": [OTHER_RELEASES, []],
+    "draft": [OTHER_RELEASES, [{"tag_name": CANDIDATE_TAG, "draft": True}]],
+    "published": [OTHER_RELEASES, [{"tag_name": CANDIDATE_TAG, "draft": False}]],
+    "two": [[{"tag_name": CANDIDATE_TAG, "draft": True}]] * 2,
+}
+LOOKUP = "gh api repos/slopvac/slopvac/releases"
+
+
+def run_the_prerelease_step(tmp_path: Path, answers: list[str]):
+    if shutil.which("jq") is None:
+        pytest.skip("the fake gh applies the --jq filter with jq")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, body in (("gh", FAKE_GH), ("sleep", FAKE_SLEEP)):
+        (bin_dir / name).write_text(body)
+        (bin_dir / name).chmod(0o755)
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "answers").write_text("\n".join(answers) + "\n")
+    for name, pages in PAGES.items():
+        (state / f"{name}.json").write_text(json.dumps(pages))
+    (tmp_path / "artifacts").mkdir()
+    (tmp_path / "artifacts" / "slopvac.whl").write_text("wheel")
+    log = tmp_path / "log"
+    log.touch()
+    script = step("prerelease", "Create the prerelease")["run"]
+    done = subprocess.run(
+        ["bash", "-c", script],
+        cwd=tmp_path,
+        env={
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "FAKE_LOG": str(log),
+            "FAKE_STATE": str(state),
+            "TAG": CANDIDATE_TAG,
+            "GITHUB_REPOSITORY": "slopvac/slopvac",
+            "PYPI_VERSION": "3.0.0rc2",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return done, log.read_text().splitlines()
+
+
+def _verbs(calls: list[str]) -> list[str]:
+    return [" ".join(c.split()[:3]) if c.startswith("gh ") else "sleep" for c in calls]
+
+
+_WRITES = {"gh release create", "gh release upload", "gh release edit"}
+
+
+def test_a_present_draft_gets_the_assets_and_is_published(tmp_path):
+    done, calls = run_the_prerelease_step(tmp_path, ["draft"])
+    assert done.returncode == 0, done.stderr
+    assert _verbs(calls) == [LOOKUP, "gh release upload", "gh release edit"]
+    assert "artifacts/slopvac.whl" in calls[1]
+    assert "--draft=false --prerelease" in calls[2]
+
+
+def test_a_draft_that_appears_late_is_filled_not_duplicated(tmp_path):
+    # release-please creates the tag before the draft, so the first lookups can
+    # miss a draft that is on its way.
+    done, calls = run_the_prerelease_step(tmp_path, ["absent", "absent", "draft"])
+    assert done.returncode == 0, done.stderr
+    verbs = _verbs(calls)
+    assert "gh release create" not in verbs
+    assert verbs[-2:] == ["gh release upload", "gh release edit"]
+    assert verbs.count(LOOKUP) == 3
+
+
+def test_an_absent_release_is_created_after_a_bounded_backoff(tmp_path):
+    done, calls = run_the_prerelease_step(tmp_path, ["absent"] * 10)
+    assert done.returncode == 0, done.stderr
+    verbs = _verbs(calls)
+    assert verbs.count(LOOKUP) == 5
+    sleeps = [int(c.split()[1]) for c in calls if c.startswith("sleep ")]
+    assert len(sleeps) == 4
+    assert 45 <= sum(sleeps) <= 75
+    assert verbs[-2:] == ["gh release create", "gh release edit"]
+    create = calls[-2]
+    assert "--verify-tag --draft --prerelease" in create
+    assert "artifacts/slopvac.whl" in create
+    assert "gh release upload" not in verbs
+
+
+@pytest.mark.parametrize("failure", ["error", "404"])
+def test_a_lookup_error_fails_before_any_release_is_made(tmp_path, failure):
+    # Only a call that succeeds with no match counts as absent. A 404 from the
+    # list endpoint is an error, not an absent release.
+    done, calls = run_the_prerelease_step(tmp_path, [failure])
+    assert done.returncode != 0
+    assert "looking up the release" in done.stderr
+    assert _verbs(calls) == [LOOKUP]
+
+
+@pytest.mark.parametrize(
+    "answers", [["absent", "error"], ["absent", "404"], ["404", "error"]]
+)
+def test_a_lookup_error_after_an_absence_or_a_404_still_fails(tmp_path, answers):
+    done, calls = run_the_prerelease_step(tmp_path, answers)
+    assert done.returncode != 0
+    assert not _WRITES & set(_verbs(calls))
+
+
+def test_two_releases_for_the_tag_fail_the_lookup(tmp_path):
+    done, calls = run_the_prerelease_step(tmp_path, ["two"])
+    assert done.returncode != 0
+    assert not _WRITES & set(_verbs(calls))
+
+
+def test_an_already_published_release_is_not_touched(tmp_path):
+    done, calls = run_the_prerelease_step(tmp_path, ["published"])
+    assert done.returncode != 0
+    assert "already published" in done.stderr
+    assert _verbs(calls) == [LOOKUP]
 
 
 def test_candidate_signing_runs_in_its_own_environment():

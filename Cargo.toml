@@ -8,7 +8,7 @@ members = ["crates/*"]
 exclude = ["fuzz"]
 
 [workspace.package]
-version = "0.0.0"
+version = "3.0.0-rc.4"
 edition = "2024"
 # Stable is 1.99; the floor trails it by two minor releases so contributors on a
 # slightly older toolchain still build. rust-toolchain.toml pins the dev toolchain.
@@ -20,13 +20,23 @@ publish = false
 
 [workspace.dependencies]
 annotate-snippets = "0.12.18"
+anstream = "1.0"
+anstyle = "1.0.14"
 base64 = "0.23"
-# Test-only: a counting global allocator for the bounded-memory tests of slopvac-office.
+# Test-only: a counting global allocator for the bounded-memory tests of slopvac-office and
+# slopvac-report.
 cap = { version = "0.1.2", features = ["stats"] }
 cap-fs-ext = "4"
 cap-std = "4"
 caseless = "0.2"
 clap = "4.6"
+# Marks the inherited descriptors close-on-exec without `unsafe` in this workspace.
+close_fds = "=0.3.2"
+# `custom_styling` measures cells without their ANSI styles. Default features stay off, so
+# comfy-table never detects a terminal or its size itself: the CLI sets both.
+comfy-table = { version = "8.0.1", default-features = false, features = [
+  "custom_styling",
+] }
 crossbeam-channel = "0.5"
 # Local benchmarks only (`just bench`); no CI job runs them.
 # `wrap_help` (a default feature) would reach the slopvac help output through feature
@@ -98,9 +108,9 @@ slopvac-messages-derive = { path = "crates/slopvac-messages-derive" }
 slopvac-migrate = { path = "crates/slopvac-migrate" }
 slopvac-model = { path = "crates/slopvac-model" }
 slopvac-office = { path = "crates/slopvac-office" }
-slopvac-packs = { path = "crates/slopvac-packs" }
 slopvac-parse = { path = "crates/slopvac-parse" }
 slopvac-pcre2 = { path = "crates/slopvac-pcre2" }
+slopvac-plugin-loader = { path = "crates/slopvac-plugin-loader" }
 slopvac-plugins = { path = "crates/slopvac-plugins" }
 slopvac-pos = { path = "crates/slopvac-pos" }
 slopvac-report = { path = "crates/slopvac-report" }
@@ -126,6 +136,7 @@ tree-sitter-java = "0.23"
 tree-sitter-proto = "0.6"
 trybuild = "1"
 unicode-normalization = "0.1"
+unicode-width = "0.2.3"
 # Pinned exactly: the connector chain in `oci/http.rs` uses ureq's `unversioned`
 # transport API, which has no semver promise.
 ureq = { version = "=3.5.2", default-features = false, features = [
@@ -181,11 +192,30 @@ print_stderr = "warn"
 # and string_slice still warn in span crates.
 arithmetic_side_effects = "allow"
 
+# Release builds optimise for size (opt-level "s", fat LTO) to cut binary size and peak
+# RSS; the five hot crates on the lint path stay at opt-level 3 so lint time holds.
+# Same-job A/B on ubuntu-24.04: GitHub Actions run 47628730561.
 [profile.release]
-lto = "thin"
+opt-level = "s"
+lto = "fat"
 codegen-units = 1
 strip = "symbols"
 panic = "abort"
+
+[profile.release.package.pcre2-sys]
+opt-level = 3
+
+[profile.release.package.slopvac-pcre2]
+opt-level = 3
+
+[profile.release.package.slopvac-text]
+opt-level = 3
+
+[profile.release.package.slopvac-rules]
+opt-level = 3
+
+[profile.release.package.slopvac-engine]
+opt-level = 3
 
 # Profile for cargo-dist release builds.
 [profile.dist]

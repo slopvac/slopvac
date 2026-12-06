@@ -1020,7 +1020,7 @@ impl Example {
 }
 
 /// Where the rule's idea comes from, so a reader can argue with it. Not the runtime
-/// `RuleProvenance`, which names the pack that supplied a rule.
+/// `RuleProvenance`, which names the plugin that supplied a rule.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "Citation")]
 #[schemars(transform = x_extensions)]

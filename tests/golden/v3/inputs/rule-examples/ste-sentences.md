@@ -40,3 +40,19 @@ Restart the worker after you edit the config.
 Delete branch when the merge completes.
 
 Delete the branch when the merge completes.
+
+Restart cache before you deploy.
+
+The cache needs care.
+
+Restart index after the schema changes.
+
+This index is stale after the schema changes.
+
+Note worker throughput.
+
+Each worker restarts after you edit its config.
+
+Restart runner after the build fails.
+
+Our runner restarts after the build fails.

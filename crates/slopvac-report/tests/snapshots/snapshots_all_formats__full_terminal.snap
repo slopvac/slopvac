@@ -1,0 +1,32 @@
+---
+source: crates/slopvac-report/tests/snapshots_all_formats.rs
+assertion_line: 158
+expression: "full(false, true, 80)"
+---
+docs/guide.md  3 findings: FAIL, score 88.5
+  9:1    error       Remove the chat reply   core:ai-residue.chat-leakage
+                     that leaked into the
+                     document.
+  4:12   warning     Replace 'delve' with a  core:prose-inflation.slop-lexicon
+                     plain verb.
+  12:40  suggestion  Say 'unclear' without   core:orwell.not-un
+                     the 'not un' double
+                     negative.
+docs/guide.md: ai-residue: 0.243 errors and warnings per 100 words exceeds the
+budget of 0
+README.md  0 findings: PASS, score 100.0
+src/app.py  1 finding: PASS, score 94.0
+  1:1  warning  The comment block runs    core:docs-discipline.document-length
+                80 words; keep it under
+                60.
+src/app.py: UNCHECKED [vale-not-found] Vale is not installed, so the Vale-backed
+rules did not run.
+dossiers/ça & <é>.md  1 finding: PASS, score 88.5
+warning[core:prose-inflation.slop-lexicon]: Replace "wörld" <b>& `x` | y\u{1}
+ --> dossiers/ça & <é>.md:2:7
+  |
+2 | wörld
+  | ^^^^^
+
+notice[directory-entries-skipped]: Skipped 4 files under node_modules.
+3 documents, 4 findings (1 error, 2 warnings, 1 suggestion), score 93.0: FAIL

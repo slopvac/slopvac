@@ -295,12 +295,12 @@
         "budget": 1.5,
         "category": "ste-sentences",
         "errors": 0,
-        "findings": 2,
+        "findings": 0,
         "gating_per_100_words": 0.0,
         "over_budget": false,
-        "per_100_words": 1.961,
-        "score": 95.1,
-        "suggestions": 2,
+        "per_100_words": 0.0,
+        "score": 100.0,
+        "suggestions": 0,
         "warnings": 0
       },
       {
@@ -332,23 +332,6 @@
     "findings": [
       {
         "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 1,
-        "line": 1,
-        "matched_text": "The worker",
-        "message": "Missing article before \"The worker\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "suggestion",
-        "span": {
-          "end": 10,
-          "start": 0
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "ste-punctuation",
         "column": 28,
         "end_column": 29,
@@ -362,23 +345,6 @@
         "span": {
           "end": 28,
           "start": 27
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 3,
-        "line": 3,
-        "matched_text": "The worker",
-        "message": "Missing article before \"The worker\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "suggestion",
-        "span": {
-          "end": 72,
-          "start": 62
         }
       },
       {
@@ -473,18 +439,18 @@
     },
     "paragraphs": 10,
     "path": "rule-examples-ste-punctuation.md",
-    "per_100_words": 7.843,
+    "per_100_words": 5.882,
     "profile": "normal",
     "prose": {
       "errors": 0,
-      "findings": 8,
-      "per_100_words": 7.843,
+      "findings": 6,
+      "per_100_words": 5.882,
       "warnings": 0
     },
-    "score": 85.0,
+    "score": 85.3,
     "sentences": 11,
-    "suggestions": 8,
-    "total_findings": 8,
+    "suggestions": 6,
+    "total_findings": 6,
     "unchecked": [],
     "warnings": 0,
     "words": 102

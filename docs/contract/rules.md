@@ -76,7 +76,7 @@ In 3.0 the rule names it in `check`.
 ## PCRE2 patterns
 
 Patterns use PCRE2 10.43 or later.
-The patterns of the built-in core pack run on the PCRE2 JIT where the platform has it, under the JIT match limit, with a retry on the interpreter when the JIT reaches it.
+The patterns of the built-in core plugin run on the PCRE2 JIT where the platform has it, under the JIT match limit, with a retry on the interpreter when the JIT reaches it.
 Plugin patterns run on the interpreter, under its match limit.
 The schema ([`Pcre2Pattern`](../../schemas/v3/rule.schema.json#/$defs/Pcre2Pattern)) enforces what a schema can.
 The loader compiles every pattern and rejects the rest.
@@ -239,7 +239,7 @@ python scripts/contract/convert_rules_v2_to_v3.py OUT_DIR [--rules-dir DIR] [--t
 ```
 
 It writes one `<category>.json` per category.
-`tests/contract/test_rule_conversion.py` converts every shipped rule and validates the result. The converted core-v3 fixtures are committed under `crates/slopvac-rules/tests/fixtures/core-v3/`. The converter regenerates them, and `tests/contract/test_rules_fixtures.py` checks them for drift.
+`tests/contract/test_rule_conversion.py` converts every shipped rule and validates the result. The converted core category files are committed under `crates/slopvac-plugin-loader/core/categories/`. The converter regenerates them, and `tests/contract/test_rules_fixtures.py` checks them for drift.
 
 The mapping:
 

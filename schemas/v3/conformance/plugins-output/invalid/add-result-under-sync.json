@@ -1,0 +1,26 @@
+{
+  "schema_version": 3,
+  "slopvac_version": "3.0.0",
+  "command": "sync",
+  "result": {
+    "id": "style",
+    "file": "slopvac.toml",
+    "version_requirement": "^1.0",
+    "version": "1.0.0",
+    "plugins": [
+      {
+        "id": "style",
+        "version": "1.0.0",
+        "change": "installed",
+        "repaired": false
+      }
+    ]
+  },
+  "notices": [
+    {
+      "code": "plugins-add-trust-needed",
+      "level": "info",
+      "message": "style: a code plugin loads only once trusted; run `slopvac plugins trust style`"
+    }
+  ]
+}

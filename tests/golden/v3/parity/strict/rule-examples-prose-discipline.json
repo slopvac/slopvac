@@ -294,12 +294,12 @@
       {
         "budget": 0.5,
         "category": "ste-sentences",
-        "errors": 4,
-        "findings": 4,
-        "gating_per_100_words": 1.487,
-        "over_budget": true,
-        "per_100_words": 1.487,
-        "score": 23.9,
+        "errors": 0,
+        "findings": 0,
+        "gating_per_100_words": 0.0,
+        "over_budget": false,
+        "per_100_words": 0.0,
+        "score": 100.0,
         "suggestions": 0,
         "warnings": 0
       },
@@ -328,25 +328,8 @@
         "warnings": 0
       }
     ],
-    "errors": 35,
+    "errors": 31,
     "findings": [
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 1,
-        "line": 1,
-        "matched_text": "The runner",
-        "message": "Missing article before \"The runner\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 10,
-          "start": 0
-        }
-      },
       {
         "ai_signal": "none",
         "category": "prose-discipline",
@@ -379,23 +362,6 @@
         "span": {
           "end": 31,
           "start": 11
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 3,
-        "line": 3,
-        "matched_text": "The runner",
-        "message": "Missing article before \"The runner\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 67,
-          "start": 57
         }
       },
       {
@@ -910,23 +876,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 10,
-        "end_line": 41,
-        "line": 41,
-        "matched_text": "The cache",
-        "message": "Missing article before \"The cache\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 1177,
-          "start": 1168
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "prose-discipline",
         "column": 11,
         "end_column": 53,
@@ -940,23 +889,6 @@
         "span": {
           "end": 1220,
           "start": 1178
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 10,
-        "end_line": 43,
-        "line": 43,
-        "matched_text": "The cache",
-        "message": "Missing article before \"The cache\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 1257,
-          "start": 1248
         }
       },
       {
@@ -1082,31 +1014,30 @@
     "gate": {
       "passed": false,
       "reasons": [
-        "35 error(s), limit 0",
-        "14.31 severity-weighted findings per 100 words, budget 1.5",
+        "31 error(s), limit 0",
+        "12.83 severity-weighted findings per 100 words, budget 1.5",
         "score 0.0, minimum 85.0",
         "prose-discipline at 5.95 severity-weighted findings per 100 words, budget 0.4",
         "prose-inflation at 1.11 severity-weighted findings per 100 words, budget 0.3",
         "prose-scope at 0.37 severity-weighted findings per 100 words, budget 0.3",
         "ste-procedural at 1.11 severity-weighted findings per 100 words, budget 0.4",
-        "ste-sentences at 1.49 severity-weighted findings per 100 words, budget 0.5",
         "ste-verbs at 2.60 severity-weighted findings per 100 words, budget 0.4"
       ]
     },
     "paragraphs": 28,
     "path": "rule-examples-prose-discipline.md",
-    "per_100_words": 16.357,
+    "per_100_words": 14.87,
     "profile": "strict",
     "prose": {
-      "errors": 35,
-      "findings": 44,
-      "per_100_words": 16.357,
+      "errors": 31,
+      "findings": 40,
+      "per_100_words": 14.87,
       "warnings": 7
     },
     "score": 0.0,
     "sentences": 30,
     "suggestions": 2,
-    "total_findings": 44,
+    "total_findings": 40,
     "unchecked": [],
     "warnings": 7,
     "words": 269

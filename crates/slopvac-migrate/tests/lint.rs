@@ -268,6 +268,10 @@ fn a_warning_that_part_of_the_check_did_not_run_fails_the_lint() {
 struct Declaring(Option<&'static str>);
 
 impl slopvac_migrate::Configure for Declaring {
+    fn check_root(&self, _root: &Path, _config: Option<&str>) -> Result<(), Error> {
+        Ok(())
+    }
+
     fn load<'a>(
         &'a self,
         _dir: &Path,
@@ -400,4 +404,66 @@ fn a_plan_that_lints_builds_the_rule_sets_once() {
 
     // The before and after sides share one build.
     assert_eq!(built.load(Ordering::SeqCst), 1);
+}
+
+/// A [`slopvac_migrate::Configure`] double that records the root config text each lint hands
+/// to `check_root`, and refuses a root config that reads `refuse`.
+struct RootRecording(Arc<std::sync::Mutex<Vec<Option<String>>>>);
+
+impl slopvac_migrate::Configure for RootRecording {
+    fn check_root(&self, _root: &Path, config: Option<&str>) -> Result<(), Error> {
+        self.0.lock().unwrap().push(config.map(str::to_owned));
+        if config == Some("refuse") {
+            return Err(Error::Lint("root refused".into()));
+        }
+        Ok(())
+    }
+
+    fn load<'a>(
+        &'a self,
+        dir: &Path,
+        config: Option<&str>,
+    ) -> Result<slopvac_migrate::SettingsOf<'a>, Error> {
+        support::NoConfig.load(dir, config.filter(|_| false))
+    }
+}
+
+/// Every document has a nearer config than the root, so no document loads the root config.
+/// The lint still checks the root config once per side: the text on disk with no overlay,
+/// and the overlay's text when the overlay replaces it.
+#[test]
+fn the_lint_checks_the_root_config_when_every_document_has_a_nearer_config() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "slopvac.toml", "refuse");
+    write(dir.path(), "sub/slopvac.toml", "nested");
+    write(dir.path(), "sub/doc.md", "Plain text.\n");
+    let set = RuleSet::from_sources(
+        &PackId::new("core").unwrap(),
+        [(
+            PathBuf::from("orwell.json"),
+            json!({
+                "schema_version": 3, "id": "orwell", "title": "t", "description": "d",
+                "rules": [stale_figure()]
+            })
+            .to_string(),
+        )],
+        &CompileOptions::default(),
+    )
+    .unwrap();
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let linter = EngineLinter::new(vec![set], Box::new(RootRecording(Arc::clone(&seen))));
+
+    let refused = linter.lint(dir.path(), Phase::Before, &[]);
+    let overlay = [(dir.path().join("slopvac.toml"), "accept".to_owned())];
+    let accepted = linter.lint(dir.path(), Phase::After, &overlay);
+
+    assert!(
+        matches!(&refused, Err(Error::Lint(m)) if m == "root refused"),
+        "{refused:?}"
+    );
+    assert!(accepted.is_ok(), "{accepted:?}");
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [Some("refuse".to_owned()), Some("accept".to_owned())]
+    );
 }

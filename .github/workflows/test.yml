@@ -70,6 +70,7 @@ jobs:
       dependencies: ${{ steps.filter.outputs.dependencies }}
       filesystem: ${{ steps.filter.outputs.filesystem }}
       secrets: ${{ steps.filter.outputs.secrets }}
+      plugins: ${{ steps.filter.outputs.plugins }}
       force_all: ${{ steps.force.outputs.force_all }}
       # How far the Rust jobs reach. `all` or `scoped`, and the cargo arguments for the
       # lint tier (fmt, clippy) and the build tier (build, test): `--workspace` or `-p NAME ...`.
@@ -278,6 +279,9 @@ jobs:
             cargo clippy -p "$crate" --locked -- -D warnings
             echo "::endgroup::"
           done
+
+      - name: No normal edge enables test-support
+        run: python3 scripts/ci/check_test_support_edges.py
 
       - name: Generated schemas
         run: cargo run -p slopvac-schemas --locked -- check
@@ -715,6 +719,18 @@ jobs:
         # tests/test_pre_commit_hooks.py runs the published hook through both.
         run: python3 -m pip install --quiet pre-commit==4.7.0 prek==0.5.11
 
+      # The vocabulary fixture records Vale 3.27 results, the version slopvac-pos is validated
+      # against. Only this step uses 3.27, so the rest of the job stays on the install_vale.py
+      # pin. SLOPVAC_REQUIRE_VALE makes --check fail instead of replaying the stored findings.
+      - name: Regenerate the vocabulary fixture with Vale 3.27
+        if: github.event_name != 'push'
+        env:
+          SLOPVAC_VALE: ${{ runner.temp }}/vale-3.27/vale
+          SLOPVAC_REQUIRE_VALE: "1"
+        run: |
+          python3 scripts/install_vale.py 3.27.0 --prefix "$RUNNER_TEMP/vale-3.27" --cache-dir "$RUNNER_TEMP/vale-cache"
+          python3 crates/slopvac-engine/tests/fixtures/generate_vocabulary.py --check
+
       - name: Run every discovered pytest suite
         if: github.event_name != 'push'
         run: python3 -m pytest
@@ -993,6 +1009,117 @@ jobs:
     permissions:
       contents: read
 
+  # First-party plugins under plugins/<name>/. scripts/ci/plugins_check.py picks the plugins
+  # that the change touches (every plugin on a scheduled or dispatched run) and does the
+  # checks; this job only wires its steps. Without a changed plugin the job builds nothing.
+  # Each plugin is validated and tested with the binary built from this checkout and with
+  # the latest signed v3 release. Event text reaches the helper only through env vars.
+  plugins:
+    name: Plugins
+    needs: changes
+    if: >-
+      github.event_name != 'push' &&
+      github.event.pull_request.draft != true &&
+      (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.plugins == 'true'
+      )
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      # The full history holds the base commit that the plugin diff reads.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # The toolchain guard (tests/test_rust_toolchain_helper.py) wants the pinned toolchain
+      # right after checkout, so this runs before the helper knows whether a plugin changed.
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      # A releasing PR that adds or removes a plugin directory would bump the binary
+      # (docs/release/distribution.md). The title is untrusted, so it only enters through env.
+      # On a PR the script reads the current title through gh, so a re-run after a retitle
+      # sees it. In the merge queue it reads the squash commit's subject, the title that lands.
+      - name: Refuse a releasing title on a plugin directory change
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/ci/check_plugin_title.py
+
+      - name: Select the changed plugins
+        id: select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: python3 scripts/ci/plugins_check.py select
+
+      # The helper reads the PR title through the read-only token, so a re-run sees the
+      # current title.
+      - name: Check versions and the slopvac_api rule
+        if: steps.select.outputs.changed == 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DIRS: ${{ steps.select.outputs.dirs }}
+          BASE_SHA: ${{ steps.select.outputs.base }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/plugins_check.py metadata
+
+      # The cache key includes the job, so this job keeps its own cache. Only a run on main
+      # (the nightly one, as this job skips pushes) saves it.
+      - name: Cache cargo artifacts
+        if: steps.select.outputs.changed == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: plugins
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Build the slopvac binary
+        if: steps.select.outputs.changed == 'true'
+        run: cargo build --release --locked -p slopvac
+
+      - name: Validate, test and double-build with the HEAD binary
+        if: steps.select.outputs.changed == 'true'
+        env:
+          DIRS: ${{ steps.select.outputs.dirs }}
+        run: >-
+          python3 scripts/ci/plugins_check.py run
+          --slopvac "$GITHUB_WORKSPACE/target/release/slopvac" --label HEAD
+
+      - name: Install minisign
+        if: steps.select.outputs.changed == 'true'
+        run: bash scripts/install_minisign.sh
+
+      # With no published v3 release the helper prints a notice and the next step skips.
+      - name: Download and verify the latest v3 release
+        id: release
+        if: steps.select.outputs.changed == 'true'
+        env:
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/plugins_check.py release --dest "$RUNNER_TEMP/slopvac-release"
+
+      - name: Validate, test and double-build with the release binary
+        if: steps.release.outputs.found == 'true'
+        env:
+          DIRS: ${{ steps.select.outputs.dirs }}
+          RELEASE_BIN: ${{ steps.release.outputs.bin }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: python3 scripts/ci/plugins_check.py run --slopvac "$RELEASE_BIN" --label "$RELEASE_TAG" --release
+
   # Keep the established required-check name, but make it the single source of
   # truth for the whole CI graph. It enforces exact skip semantics: a suite must
   # succeed when its path class matched and must be skipped when it did not.
@@ -1017,6 +1144,7 @@ jobs:
       - security
       - evals-ratchet
       - docs-site
+      - plugins
     if: always() && github.event_name != 'push'
     steps:
       - name: Verify required runs and valid skips
@@ -1040,6 +1168,7 @@ jobs:
           EVALS: ${{ needs.changes.outputs.evals }}
           DIAGRAM_ADAPTER: ${{ needs.changes.outputs['diagram-adapter'] }}
           DOCS_SITE: ${{ needs.changes.outputs['docs-site'] }}
+          PLUGINS: ${{ needs.changes.outputs.plugins }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -1074,6 +1203,7 @@ jobs:
           evals = os.environ["EVALS"] == "true"
           diagram_adapter = os.environ["DIAGRAM_ADAPTER"] == "true"
           docs_site = os.environ["DOCS_SITE"] == "true"
+          plugins = os.environ["PLUGINS"] == "true"
 
           expected = {
               "quick-lint": True,
@@ -1091,6 +1221,7 @@ jobs:
               "security": force_all or secrets or code or dependencies or filesystem,
               "evals-ratchet": force_all or evals,
               "docs-site": force_all or docs_site,
+              "plugins": force_all or plugins,
           }
 
           # The Rust scope only narrows a pull request. The queue and main, and any run

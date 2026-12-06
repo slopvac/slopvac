@@ -35,14 +35,15 @@ pub use dirs::{
 };
 pub use error::{Error, InputKind, Op, Reason, Result};
 pub use io::{
-    MAX_DOCUMENT_BYTES, WriteOptions, read_capped, read_text_capped, write_atomic, write_atomic_if,
+    FileIdentity, MAX_DOCUMENT_BYTES, WriteOptions, read_capped, read_text_capped, same_file,
+    write_atomic, write_atomic_if,
 };
 pub use path::{
     EXTERNAL, MAX_LINKS, Stepwise, display_external, display_physical, display_under_root,
-    lexical_normalize, resolve_physical, resolve_stepwise,
+    lexical_normalize, resolve_physical, resolve_stepwise, resolve_stepwise_existing,
 };
 pub use read::{
     ReadOptions, read_capped_regular, read_capped_regular_in, read_capped_regular_in_with,
     read_capped_regular_to_string, read_capped_regular_to_string_in, read_regular_prefix,
 };
-pub use trusted_path::find_trusted;
+pub use trusted_path::{find_trusted, find_trusted_outside};

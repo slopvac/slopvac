@@ -96,7 +96,7 @@ struct Rule<'a> {
 #[derive(Serialize)]
 struct RuleProperties<'a> {
     category: &'a str,
-    pack: &'a str,
+    plugin: &'a str,
 }
 
 #[derive(Serialize)]
@@ -376,7 +376,7 @@ pub(crate) fn render(
                     id: f.rule_id.as_str(),
                     properties: RuleProperties {
                         category: f.category.as_str(),
-                        pack: f.pack.as_str(),
+                        plugin: f.pack.as_str(),
                     },
                     short_description: Text {
                         text: f.message.as_str(),

@@ -78,7 +78,7 @@ use crate::extract::{
 };
 use crate::launch::Launcher;
 use crate::lock::{
-    LockedPack, Lockfile, PackId, PackKind, ResolvedPack, SourceKind, diff,
+    LockedPack, Lockfile, OutdatedPack, PackId, PackKind, ResolvedPack, SourceKind, diff,
     outdated as lock_outdated,
 };
 use crate::manifest_head::ManifestHead;
@@ -94,8 +94,8 @@ use crate::pyenv::{
 };
 use crate::revoke::{RevocationList, RevocationNotice, Revocations};
 use crate::sign::{
-    Expectation, KeyPolicy, MAX_STATEMENT_BYTES, MEDIA_MINISIG, MEDIA_STATEMENT, SignError,
-    signature_layers, verify,
+    Expectation, KeyPolicy, MAX_MINISIG_BYTES, MAX_STATEMENT_BYTES, MEDIA_MINISIG, MEDIA_STATEMENT,
+    SignError, signature_layers, verify,
 };
 
 /// `artifactType` of a data plugin artifact (threat model, section 5.1).
@@ -121,9 +121,21 @@ pub fn kind_of_artifact_type(artifact_type: &str) -> Option<PackKind> {
         _ => None,
     }
 }
-/// Media type of the layer that holds the pack as a `.tar.gz`.
-pub const MEDIA_PACK_LAYER: &str = "application/vnd.slopvac.pack.layer.v1.tar+gzip";
-const MAX_MINISIG_BYTES: u64 = 4 * 1024;
+
+/// The plugin kind that the verified `artifact_type` of plugin `id` names. `plugins update`
+/// locks that kind and `plugins publish` checks the manifest against it.
+///
+/// # Errors
+/// [`SyncError::Sign`] with an artifact type mismatch for a type that names no kind.
+pub(crate) fn verified_kind(id: &PackId, artifact_type: &str) -> Result<PackKind, SyncError> {
+    kind_of_artifact_type(artifact_type).ok_or_else(|| SyncError::Sign {
+        id: id.clone(),
+        source: SignError::Mismatch(SignPhrase::ArtifactType.as_static().into()),
+    })
+}
+
+/// Media type of the layer that holds the plugin as a `.tar.gz`.
+pub const MEDIA_PACK_LAYER: &str = "application/vnd.slopvac.plugin.layer.v1.tar+gzip";
 /// Longest the git commands of one pack may take together.
 const GIT_TIMEOUT: Duration = Duration::from_secs(300);
 
@@ -320,6 +332,32 @@ fn refuse_listed_artifact(pack: &LockedPack, revoked: &RevocationList) -> Result
     Ok(())
 }
 
+/// [`SyncPhrase::ManifestNotImage`] unless `manifest` is an image manifest. A manifest that
+/// names no media type passes, as the OCI image spec allows.
+pub(crate) fn image_manifest(manifest: &Manifest) -> Result<(), &'static str> {
+    if manifest
+        .media_type
+        .as_deref()
+        .is_some_and(|m| m != MEDIA_MANIFEST)
+    {
+        return Err(SyncPhrase::ManifestNotImage.as_static());
+    }
+    Ok(())
+}
+
+/// The checks that sync makes on the manifest of a plugin artifact before it fetches the
+/// layer: an image manifest, through [`image_manifest`], with one pack layer within `limits`,
+/// through [`payload_layer`]. Returns that layer, or the sentence that says why there is none.
+/// Sync and `plugins publish` both check a manifest this way, so publish refuses what sync
+/// would refuse.
+pub(crate) fn artifact_payload<'m>(
+    manifest: &'m Manifest,
+    limits: &Limits,
+) -> Result<&'m Descriptor, &'static str> {
+    image_manifest(manifest)?;
+    payload_layer(manifest, limits)
+}
+
 /// The one layer of a pack manifest that holds the pack, or the sentence that says why it has
 /// none. The signature layers do not count.
 pub(crate) fn payload_layer<'m>(
@@ -474,13 +512,7 @@ impl<'a> Gate<'a> {
         let body = self.manifest_bytes(pack, &reference, &locked, may_fetch)?;
         let manifest: Manifest =
             serde_json::from_slice(&body).map_err(|e| layout(&messages::manifest_parse(&e)))?;
-        if manifest
-            .media_type
-            .as_deref()
-            .is_some_and(|m| m != MEDIA_MANIFEST)
-        {
-            return Err(layout(SyncPhrase::ManifestNotImage.as_static()));
-        }
+        image_manifest(&manifest).map_err(layout)?;
 
         Ok((reference, manifest, namespace))
     }
@@ -531,7 +563,7 @@ impl<'a> Gate<'a> {
             pack,
             reference,
             minisig,
-            MAX_MINISIG_BYTES,
+            MAX_MINISIG_BYTES as u64,
             SyncPhrase::WhatSignature.as_static(),
             fetch,
         )?;
@@ -859,11 +891,22 @@ impl<'a> Syncer<'a> {
     /// The first [`SyncError`]. Verification failures leave the store without
     /// new trees; see the module documentation.
     pub fn sync(&self, lock: &Lockfile) -> Result<SyncReport, SyncError> {
+        self.sync_noting(lock, &mut Vec::new())
+    }
+
+    /// [`Syncer::sync`], with the revocation notices copied into `raised` as soon as the sync
+    /// collects them, so a caller still has them when the sync fails after that.
+    pub(crate) fn sync_noting(
+        &self,
+        lock: &Lockfile,
+        raised: &mut Vec<RevocationNotice>,
+    ) -> Result<SyncReport, SyncError> {
         self.check_git_launcher(lock)?;
         let current = match self.network {
             Network::Online(client) => self.revocations.refresh(client)?,
             Network::Offline => self.revocations.cached()?,
         };
+        raised.clone_from(&current.notices);
         let revoked = &current.list;
         for pack in lock.packs() {
             refuse_listed_artifact(pack, revoked)?;
@@ -1145,7 +1188,7 @@ impl<'a> Syncer<'a> {
             });
         }
 
-        let layer = payload_layer(&manifest, &self.limits).map_err(layout)?;
+        let layer = artifact_payload(&manifest, &self.limits).map_err(layout)?;
         cached_layer(self.store, lock, id, &reference, layer, || {
             self.client(pack, SyncPhrase::WhatArchive.as_static())
         })
@@ -1590,19 +1633,41 @@ pub fn update_notices(
     ranges: &BTreeMap<PackId, VersionReq>,
     available: &BTreeMap<PackId, Vec<Version>>,
 ) -> Vec<String> {
-    lock_outdated(lock, ranges, available)
+    coded_update_notices(lock, ranges, available)
         .into_iter()
+        .map(|(_, text)| text)
+        .collect()
+}
+
+/// [`update_notices`], each line with the code of its message.
+pub(crate) fn coded_update_notices(
+    lock: &Lockfile,
+    ranges: &BTreeMap<PackId, VersionReq>,
+    available: &BTreeMap<PackId, Vec<Version>>,
+) -> Vec<(&'static str, String)> {
+    lock_outdated(lock, ranges, available)
+        .iter()
         .flat_map(|o| {
-            let mut lines = Vec::new();
-            if let Some(v) = &o.update {
-                lines.push(messages::notice_update(&o.id, v, &o.locked));
-            }
-            if let Some(v) = o.newest.as_ref().filter(|v| Some(*v) != o.update.as_ref()) {
-                lines.push(messages::notice_outside(&o.id, v));
-            }
-            lines
+            let outside = o.newest.as_ref().filter(|v| Some(*v) != o.update.as_ref());
+            pack_notices(o, outside)
         })
         .collect()
+}
+
+/// The notices of the outdated pack `o`: its update, then `outside`, a newer version that its
+/// range does not allow, each with the code of its message.
+pub(crate) fn pack_notices(
+    o: &OutdatedPack,
+    outside: Option<&Version>,
+) -> Vec<(&'static str, String)> {
+    let mut lines = Vec::new();
+    if let Some(v) = &o.update {
+        lines.push(messages::notice_update(&o.id, v, &o.locked));
+    }
+    if let Some(v) = outside {
+        lines.push(messages::notice_outside(&o.id, v));
+    }
+    lines
 }
 
 /// The semver tags of a repository, ascending. Tags that are not versions are

@@ -386,7 +386,7 @@ fn a_raw_html_block_in_a_block_quote_keeps_exact_positions() {
 fn fallback_owners_report_a_blocklist_message_without_open_placeholders() {
     // The shipped vocabulary rules, with the preferred owner and then the next ones off.
     let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../slopvac-rules/tests/fixtures/core-v3");
+        .join("../slopvac-plugin-loader/core/categories");
     let owner = "ste-words.word-outside-controlled-vocabulary";
     let wrong = "ste-words.word-used-in-wrong-part-of-speech";
     let forms = "ste-words.verb-or-adjective-form-not-permitted";
