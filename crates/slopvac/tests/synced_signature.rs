@@ -725,34 +725,37 @@ fn a_code_plugin_the_trust_store_finds_revoked_but_the_list_does_not_name_is_ref
     assert_eq!(err.code(), Some("plugin-revoked"), "{err}");
 }
 
-/// A trust store that confirms the match and then lets the cache become unreadable: it answers
-/// revoked, and a directory takes the place of the cache file.
+/// A trust store that confirms a real key match and then lets the cache become unreadable: it
+/// lists the publisher key in the cache, takes the refusal the load's own check gives for it,
+/// and puts a directory in the place of the cache file.
 struct RevokedThenDamaged<'a> {
     revocations: &'a Revocations,
+    key_id: &'a str,
 }
 
 impl TrustQuery for RevokedThenDamaged<'_> {
     fn trust(&self, subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
         let file = self.revocations.cache_file();
+        signed_fixture::cache_revocations(&file, &list_root(), &[self.key_id], &[]);
+        let refusal = slopvac_plugins::sync::refuse_revoked(subject.locked, self.revocations)
+            .expect_err("the cached list names the publisher key");
         fs::remove_file(&file).unwrap();
         fs::create_dir(&file).unwrap();
-        Ok(Trust::Revoked(slopvac_plugins::sync::revoked_refusal(
-            subject.locked,
-        )))
+        Ok(Trust::Revoked(refusal))
     }
 }
 
 /// Once a match is confirmed, the load does not read the cache again: a cache that becomes
-/// unreadable afterwards leaves the refusal as `plugin-revoked`, with the matched entry.
+/// unreadable afterwards leaves the refusal as `plugin-revoked`, with the matched key.
 #[test]
 fn a_cache_damaged_after_a_confirmed_match_still_refuses_as_revoked() {
     let publisher = signed_fixture::Key::primary();
     let w = World::signed_as_kind(&publisher, "code");
     let lock = w.lock(&signature_table(&publisher.public().key_id()));
     let revocations = w.revocations(&list_root());
-    signed_fixture::cache_revocations(&revocations.cache_file(), &list_root(), &[], &[]);
     let trust = RevokedThenDamaged {
         revocations: &revocations,
+        key_id: &w.published.key_id,
     };
 
     let err = load_with(
@@ -765,4 +768,11 @@ fn a_cache_damaged_after_a_confirmed_match_still_refuses_as_revoked() {
     .unwrap_err();
 
     assert_eq!(err.code(), Some("plugin-revoked"), "{err}");
+    assert_eq!(
+        err.to_string(),
+        format!(
+            "plugin `rulepack`: publisher key {} is on the revocation list",
+            w.published.key_id
+        )
+    );
 }
