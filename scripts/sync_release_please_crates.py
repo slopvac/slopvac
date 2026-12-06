@@ -24,6 +24,7 @@ import json
 import re
 import sys
 import tomllib
+from fnmatch import fnmatch
 from pathlib import Path
 
 CONFIG = "release-please-config.json"
@@ -58,7 +59,8 @@ def workspace_crate_names(root: Path) -> list[str]:
     manifest = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
     members = manifest.get("workspace", {}).get("members", [])
     excluded = {
-        p for pattern in manifest.get("workspace", {}).get("exclude", [])
+        p
+        for pattern in manifest.get("workspace", {}).get("exclude", [])
         for p in root.glob(pattern)
     }
     names = set()
@@ -137,10 +139,11 @@ def plugin_package(
 
 
 def _is_lock_entry(entry: object) -> bool:
-    return isinstance(entry, dict) and (
-        entry.get("path") == "Cargo.lock"
-        or str(entry.get("path", "")).endswith("/Cargo.lock")
-    )
+    """A lock entry this script owns: the root lock or a fuzz harness lock."""
+    if not isinstance(entry, dict):
+        return False
+    path = str(entry.get("path", ""))
+    return path == "Cargo.lock" or any(fnmatch(path, glob) for glob in FUZZ_LOCKS)
 
 
 def fuzz_lock_crates(root: Path, crates: list[str]) -> dict[str, list[str]]:
@@ -199,9 +202,7 @@ def released_plugin_paths(root: Path) -> set[str]:
     return set(json.loads(path.read_text(encoding="utf-8")))
 
 
-def _render_plugins(
-    config: dict, plugins: dict[str, str], released: set[str]
-) -> None:
+def _render_plugins(config: dict, plugins: dict[str, str], released: set[str]) -> None:
     packages = config["packages"]
     root_package = packages["."]
     kept_excludes = [

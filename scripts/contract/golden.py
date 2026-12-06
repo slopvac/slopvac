@@ -762,8 +762,28 @@ def render_pin(pin: dict) -> str:
 # --- commands --------------------------------------------------------------
 
 
+def installed_reference_problems() -> list[str]:
+    """Why the installed slopvac package is not the pinned reference source.
+
+    `record` runs a separate reference command, so a stale virtualenv could record
+    goldens from other source than the checkout. The pin keeps no package version (a
+    release PR sets it), so this compares the installed package's source hash instead.
+    """
+    from importlib.util import find_spec
+
+    spec = find_spec("slopvac")
+    if spec is None or spec.origin is None:
+        return ["slopvac: no installed package to compare with the checkout"]
+    installed = reference_tree_hash(Path(spec.origin).parent)
+    if installed != reference_tree_hash(REFERENCE_SRC):
+        return [
+            f"slopvac: installed source at {Path(spec.origin).parent} differs from the checkout"
+        ]
+    return []
+
+
 def cmd_record(args: argparse.Namespace) -> int:
-    problems = verify_pin()
+    problems = verify_pin() + installed_reference_problems()
     if problems:
         print("the reference checkout does not match pin.toml:", file=sys.stderr)
         for line in problems:

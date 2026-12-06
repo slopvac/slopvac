@@ -136,6 +136,21 @@ def test_fuzz_lock_entry_follows_a_renamed_crate(tmp_path: Path) -> None:
     assert _entries_for(tmp_path, "fuzz/Cargo.lock") == ["new"]
 
 
+def test_an_unrelated_nested_lock_entry_is_kept(tmp_path: Path) -> None:
+    _write_workspace(tmp_path, ["a"], ["a"])
+    other = {
+        "type": "toml",
+        "path": "tools/tool/Cargo.lock",
+        "jsonpath": "$.package[?(@.name.value=='tool')].version",
+    }
+    config = json.loads((tmp_path / sync.CONFIG).read_text())
+    config["packages"]["."]["extra-files"].append(other)
+    (tmp_path / sync.CONFIG).write_text(json.dumps(config, indent=2) + "\n")
+    assert sync.main(["--root", str(tmp_path)]) == 0
+    config = json.loads((tmp_path / sync.CONFIG).read_text())
+    assert other in config["packages"]["."]["extra-files"]
+
+
 def test_repository_fuzz_lockfiles_are_covered() -> None:
     root = Path(sync.__file__).resolve().parents[1]
     locks = sync.fuzz_lock_crates(root, sync.workspace_crate_names(root))
@@ -164,7 +179,9 @@ def test_generated_entry_has_the_shape_release_please_expects(tmp_path: Path) ->
     }
 
 
-def _write_plugin(root: Path, name: str, version: str, plugin_id: str | None = None) -> None:
+def _write_plugin(
+    root: Path, name: str, version: str, plugin_id: str | None = None
+) -> None:
     plugin = root / sync.PLUGINS_DIR / name
     plugin.mkdir(parents=True)
     (plugin / sync.PLUGIN_MANIFEST).write_text(
@@ -348,7 +365,9 @@ def test_plugin_version_that_is_not_semver_is_refused(
     assert not (tmp_path / sync.MANIFEST).exists()
 
 
-@pytest.mark.parametrize("version", ["0.1.0", "1.0.0-rc.1", "2.3.4+build.5", "10.20.30"])
+@pytest.mark.parametrize(
+    "version", ["0.1.0", "1.0.0-rc.1", "2.3.4+build.5", "10.20.30"]
+)
 def test_plugin_semver_versions_are_accepted(tmp_path: Path, version: str) -> None:
     _write_workspace(tmp_path, ["a"], ["a"])
     _write_plugin(tmp_path, "terms", version)
