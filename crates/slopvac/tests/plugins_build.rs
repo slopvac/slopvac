@@ -213,6 +213,13 @@ fn build_refuses_a_command_that_it_would_leave_out() {
     let plugin = sandbox.new_plugin("acme");
     make_code(&plugin, "command = \".run\"\n");
     fs::write(plugin.join(".run"), "#!/bin/sh\n").unwrap();
+    let validated = sandbox.plugins(None, &["validate", "acme"]).code(1);
+    assert!(
+        validated.out.starts_with("error[plugin-input-excluded]: ")
+            && validated.out.contains(".run"),
+        "{}",
+        validated.out
+    );
     sandbox
         .build("acme")
         .code(2)
@@ -865,10 +872,11 @@ fn build_does_not_count_build_output_or_dot_entries_toward_the_entry_limit() {
     );
 }
 
-/// A file that the manifest provides must reach the artifact, so the build does not leave it
-/// out with the build output.
+/// A file that the manifest provides must reach the artifact, so both commands refuse one under
+/// `target/`, which their listings pass over, with one code. `plugins validate` once read the
+/// file and passed it while `plugins build` refused it.
 #[test]
-fn build_refuses_a_provided_file_under_target() {
+fn validate_and_build_refuse_a_provided_file_under_target() {
     let sandbox = Sandbox::new();
     let plugin = sandbox.new_plugin("acme");
     let manifest = plugin.join("slopvac-plugin.toml");
@@ -880,7 +888,13 @@ fn build_refuses_a_provided_file_under_target() {
     fs::write(&manifest, text).unwrap();
     fs::create_dir_all(plugin.join("target")).unwrap();
     fs::write(plugin.join("target/strict.toml"), "schema_version = 3\n").unwrap();
-    sandbox.plugins(None, &["validate", "acme"]).code(0);
+    let validated = sandbox.plugins(None, &["validate", "acme"]).code(1);
+    assert!(
+        validated.out.starts_with("error[plugin-input-excluded]: ")
+            && validated.out.contains("target/strict.toml"),
+        "{}",
+        validated.out
+    );
     sandbox
         .build("acme")
         .code(2)
@@ -889,8 +903,76 @@ fn build_refuses_a_provided_file_under_target() {
     assert!(!plugin.join("target/plugin").exists());
 }
 
-/// The build passes over a link under `target/` or a dot directory. `plugins validate` still
-/// refuses such a link, so this is the one place where the two commands differ.
+/// How the manifest selects a malformed category under a nested dot directory.
+#[derive(Debug, Clone, Copy)]
+enum Selects {
+    /// A glob that matches it and the visible category beside it.
+    Glob,
+    /// A literal path beside the template glob, which does not match it.
+    Literal,
+}
+
+/// A file that the manifest selects, by a glob match or by its path, under an entry that the
+/// listings pass over is refused by `plugins validate`, `plugins test` and `plugins build`
+/// with one code that names the file. The listings once dropped a glob match there silently.
+#[rstest::rstest]
+#[case::glob(Selects::Glob)]
+#[case::literal(Selects::Literal)]
+fn every_authoring_load_refuses_a_selected_file_under_a_dot_directory(#[case] how: Selects) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    let declared = match how {
+        Selects::Glob => "categories = [\"categories/**/*.json\"]",
+        Selects::Literal => "categories = [\"categories/*.json\", \"categories/.cache/bad.json\"]",
+    };
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "categories = [\"categories/*.json\"]",
+        declared,
+    );
+    fs::create_dir_all(plugin.join("categories/.cache")).unwrap();
+    fs::write(plugin.join("categories/.cache/bad.json"), "{").unwrap();
+    let wanted = "error[plugin-input-excluded]: ";
+    let file = "categories/.cache/bad.json";
+    let validated = sandbox.plugins(None, &["validate", "acme"]).code(1);
+    assert!(
+        validated.out.starts_with(wanted) && validated.out.contains(file),
+        "{}",
+        validated.out
+    );
+    sandbox
+        .plugins(None, &["test", "acme"])
+        .code(2)
+        .stderr_starts(wanted)
+        .stderr_has(file);
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts(wanted)
+        .stderr_has(file);
+    assert!(!plugin.join("target/plugin").exists());
+}
+
+/// The listings agree, and the output directory is a check of `plugins build` alone: a link
+/// at the top-level `target` is passed over by `plugins validate` and refused by the build,
+/// which writes through it.
+#[cfg(unix)]
+#[test]
+fn build_alone_refuses_a_link_at_the_output_directory() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    let elsewhere = sandbox.dir.path().join("elsewhere");
+    fs::create_dir_all(&elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, plugin.join("target")).unwrap();
+    sandbox.plugins(None, &["validate", "acme"]).code(0);
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts("error[plugin-output-occupied]: ");
+    assert!(fs::read_dir(&elsewhere).unwrap().next().is_none());
+}
+
+/// The build passes over a link under `target/` or a dot directory, as `plugins validate` does.
 #[cfg(unix)]
 #[test]
 fn build_leaves_out_a_link_under_target_or_a_dot_directory() {

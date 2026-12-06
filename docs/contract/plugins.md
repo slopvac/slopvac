@@ -253,7 +253,15 @@ The signature over the statement binds these fields and the payload descriptors 
 
 The build reads the files of the plugin once. The load, the checks and the pack layer all use those bytes. So a file that changes while the build runs cannot reach the layer unchecked. The pack layer is a gzip-compressed tar archive of the regular files that the load of the plugin lists. It leaves out the entries that every listing of a plugin directory passes over, as the next paragraph says. None of them reaches the artifact: not the pack layer and not any other blob of the layout.
 
-`plugins validate` and `plugins build` list the files of a plugin by one rule. Both pass over the top-level `target` directory and every file or directory whose name starts with a dot, at any depth. They do not enter those entries, do not count them toward the load's limit of 1024 entries, and do not refuse a link among them. So the output of an earlier build counts for nothing, and an entry that one command passes over cannot make the other refuse the plugin.
+`plugins validate` and `plugins build` list the files of a plugin by one rule. Both pass over the top-level `target` directory and every file or directory whose name starts with a dot, at any depth. They do not enter those entries while they list, do not count them toward the load's limit of 1024 entries, and do not refuse a link among them. So the output of an earlier build counts for nothing, and an entry that one listing passes over cannot make the other refuse the plugin. This parity covers the listing only. `plugins build` also opens `target` as its output directory. A `target` that is a link or not a directory stops the build with `plugin-output-occupied`, though `plugins validate` passes over it.
+
+A file that the manifest selects must reach the artifact. So `plugins validate`, `plugins test` and `plugins build` refuse a manifest that selects a file under one of those entries, with `plugin-input-excluded`. The message names the file. The manifest selects a file in these ways:
+
+- a path that `provides` lists, `prime` included;
+- the `command` of a code plugin;
+- a file that a `provides` glob matches.
+
+To find a glob match, the commands list the names under the passed-over entries, and they read none of those files. They enter only the directories on the literal path to a glob. For `categories/**/*.yml`, that is `categories` and the directories below it. This second listing refuses nothing. It skips a link, a name that is not UTF-8 and a directory that it cannot read. `plugins validate` reports the refusal with exit 1. `plugins test` and `plugins build` exit 2.
 
 A named pipe, a socket or a device is not a file of the plugin, and the layer leaves it out, as the load does. The build reads each file through a handle on `path`, and opens every directory on the way without following a link. It refuses a file that is a link or has a second hard link, checked on the opened file. The layer holds one entry per file, in byte order of the relative path, with these fixed fields:
 
@@ -275,7 +283,7 @@ The gzip header has a modification time of 0 and no file name. The same files, `
 | More than 1024 entries or 16 levels among the files that the build lists, as `plugins validate` refuses them | `plugin-too-many-entries` |
 | A file that the build refuses as it reads it: a link that took the place of a listed file, a file with a second hard link, or an entry that is not a regular file. The check runs on the opened file. | `plugin-entry-refused` |
 | A file name that is not UTF-8 | `plugin-file-not-text` |
-| A file that the manifest declares, or the `command` of a code plugin, under `target/` or under a name that starts with a dot. The message names the file. | `plugin-input-excluded` |
+| A file under `target/` or under a name that starts with a dot that the manifest selects, as `plugins validate` refuses it. The message names the file. | `plugin-input-excluded` |
 | A code plugin whose `command` is not a file of the plugin, or a Python plugin without its `pylock.toml` or a wheel that the lock names. The message names the file. | `plugin-input-missing` |
 | A `pylock.toml` that does not parse as sync parses it, or a locked wheel that sync would refuse: a sha256 that differs from the lock, bytes that are not a ZIP archive that sync reads, an entry that sync refuses to install, or wheels past the bounds of the environment. The build runs the wheel checks of sync on the bytes that it packs. | `plugin-invalid` |
 | A `target` that is not a directory, or a `target/plugin` with an entry that the build cannot prove an earlier build wrote. The message names the entry. The build proves only `oci-layout`, `index.json`, `statement.json` and the blobs in `blobs/sha256/` that `index.json` names or that a manifest it names refers to, each a regular file with one link whose bytes match its digest. So an `index.json` that does not parse, a blob whose bytes changed, or a file named like a digest that the index does not reach is refused, at the first check or at the second. | `plugin-output-occupied` |

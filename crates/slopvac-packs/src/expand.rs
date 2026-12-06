@@ -3,7 +3,8 @@
 use globset::GlobBuilder;
 use regex::bytes::{Regex, RegexBuilder};
 
-use crate::{PackError, PackPath, PackSource, Provides};
+use crate::source::{excluded_files_in, is_excluded};
+use crate::{Manifest, PackError, PackPath, PackSource, Provides};
 
 /// Most bytes in a `provides` glob.
 pub const GLOB_MAX_BYTES: usize = 512;
@@ -134,6 +135,79 @@ fn is_glob(path: &PackPath) -> bool {
     path.as_str().contains(META)
 }
 
+/// The first input that `manifest` selects and that the listing of a plugin directory passes
+/// over (see [`is_excluded`]): a path that `provides` lists, `prime` included, or the `command`
+/// of a code plugin, under the top-level `target` or a name that starts with a dot, then the
+/// first file in byte order there that a `provides` glob matches. Such a file would be read by
+/// a load of the directory but left out of the artifact, so `plugins validate`, `plugins test`
+/// and `plugins build` all refuse it.
+///
+/// The glob check lists the excluded entries below `root` without reading them, and it enters
+/// only the directories on the literal path that leads to some glob, such as `categories` and
+/// what is below it for `categories/**/*.yml`. A glob that does not compile is passed over,
+/// because the load refuses it.
+#[must_use]
+pub fn excluded_input(root: &cap_std::fs::Dir, manifest: &Manifest) -> Option<String> {
+    let p = &manifest.provides;
+    let declared: Vec<&PackPath> = [
+        &p.categories,
+        &p.styles,
+        &p.genres,
+        &p.terms,
+        &p.taggers,
+        &p.configs,
+        &p.prime,
+        &p.blocklists,
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let literal = declared
+        .iter()
+        .filter(|d| !is_glob(d))
+        .map(|d| d.as_str())
+        .chain(manifest.plugin.iter().map(|t| t.command.as_str()))
+        .find(|path| is_excluded(path));
+    if let Some(path) = literal {
+        return Some(path.to_owned());
+    }
+    let globs: Vec<(Vec<&str>, Option<usize>, Regex)> = declared
+        .iter()
+        .filter(|d| is_glob(d))
+        .filter_map(|d| {
+            let glob = d.as_str();
+            // Without `**`, a match has at most as many directories as the glob has slashes.
+            let deepest = (!glob.contains("**")).then(|| glob.matches('/').count());
+            Some((literal_dirs(glob), deepest, matcher(d).ok()?))
+        })
+        .collect();
+    if globs.is_empty() {
+        return None;
+    }
+    // A directory can hold a match only when it lies on the literal path of a glob or below it,
+    // and no deeper than the glob reaches.
+    let reach = |dir: &str| {
+        let segments: Vec<&str> = dir.split('/').collect();
+        globs.iter().any(|(lead, deepest, _)| {
+            deepest.is_none_or(|n| segments.len() <= n)
+                && lead.iter().zip(&segments).all(|(a, b)| a == b)
+        })
+    };
+    excluded_files_in(root, &reach).into_iter().find(|file| {
+        PackPath::parse(file).is_ok() && globs.iter().any(|(_, _, m)| m.is_match(file.as_bytes()))
+    })
+}
+
+/// The directory segments of `glob` before its first segment with a glob character.
+fn literal_dirs(glob: &str) -> Vec<&str> {
+    let mut segments: Vec<&str> = glob.split('/').collect();
+    segments.pop();
+    segments
+        .into_iter()
+        .take_while(|s| !s.contains(META))
+        .collect()
+}
+
 /// Compile a `provides` glob to a regex over path bytes, as `globset` matches paths, under
 /// limits that make the build fallible instead of a panic.
 fn matcher(path: &PackPath) -> Result<Regex, PackError> {
@@ -158,6 +232,61 @@ fn matcher(path: &PackPath) -> Result<Regex, PackError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A plugin directory with `files`, each empty, and a manifest that provides `categories`.
+    fn excluded(categories: &str, files: &[&str]) -> Option<String> {
+        let tmp = tempfile::tempdir().unwrap();
+        for file in files {
+            let path = tmp.path().join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        let manifest = Manifest::parse(&format!(
+            "schema_version = 3\nid = \"acme\"\nversion = \"0.1.0\"\nslopvac_api = 1\nkind = \"data\"\ndescription = \"x\"\n\n[provides]\ncategories = {categories}\n"
+        ))
+        .unwrap();
+        let root =
+            cap_std::fs::Dir::open_ambient_dir(tmp.path(), cap_std::ambient_authority()).unwrap();
+        excluded_input(&root, &manifest)
+    }
+
+    #[test]
+    fn a_glob_match_under_a_dot_directory_or_target_is_excluded() {
+        let files = ["a/x.yml", "a/.cache/y.yml", "target/z.yml"];
+        assert_eq!(
+            excluded(r#"["a/**/*.yml"]"#, &files).as_deref(),
+            Some("a/.cache/y.yml")
+        );
+        assert_eq!(
+            excluded(r#"["**/*.yml"]"#, &files).as_deref(),
+            Some("a/.cache/y.yml")
+        );
+        assert_eq!(
+            excluded(r#"["target/*.yml"]"#, &files).as_deref(),
+            Some("target/z.yml")
+        );
+    }
+
+    #[test]
+    fn a_glob_that_cannot_reach_an_excluded_file_selects_none() {
+        let files = ["a/x.yml", "a/.cache/y.yml", ".git/z.yml", "b/.c/w.yml"];
+        // `*` stays in one segment, and `b/` is off the literal path of `a/**`.
+        assert_eq!(excluded(r#"["*.yml", "a/*.yml"]"#, &files), None);
+        assert_eq!(excluded(r#"["a/**/*.json"]"#, &files), None);
+        assert_eq!(
+            excluded(r#"["b/**/*.yml"]"#, &files).as_deref(),
+            Some("b/.c/w.yml")
+        );
+    }
+
+    #[test]
+    fn a_literal_path_under_an_excluded_entry_is_excluded_without_a_file() {
+        assert_eq!(
+            excluded(r#"["a/x.yml", "target/y.yml"]"#, &["a/x.yml"]).as_deref(),
+            Some("target/y.yml")
+        );
+        assert_eq!(excluded(r#"["a/x.yml"]"#, &["a/x.yml"]), None);
+    }
 
     #[test]
     fn a_double_star_matches_a_segment_with_a_newline_as_globset_does() {

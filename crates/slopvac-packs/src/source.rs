@@ -402,6 +402,62 @@ fn walk(
     }
     Ok(())
 }
+
+/// The regular files below `root` that [`is_excluded`] names, found in the directories where
+/// `reach` holds for the directory's pack-relative path, without following a link or reading a
+/// file. It only finds what a manifest selects among the entries that [`list_files_in`] passes
+/// over, so it reports nothing that listing refuses: it skips a link, a name that is not UTF-8
+/// and a directory that cannot be read, and it stops at a tree past the limits of the listing.
+/// The entries under an excluded directory do not count toward [`MAX_ENTRIES`].
+pub(crate) fn excluded_files_in(root: &Dir, reach: &dyn Fn(&str) -> bool) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen = 0;
+    walk_excluded(root, "", 0, &mut seen, reach, &mut out);
+    out.sort();
+    out
+}
+
+/// Collect into `out` the excluded files below `dir`, descending only where `reach` holds.
+/// `seen` counts the entries that the listing counts, and the walk stops past [`MAX_ENTRIES`].
+fn walk_excluded(
+    dir: &Dir,
+    prefix: &str,
+    depth: usize,
+    seen: &mut usize,
+    reach: &dyn Fn(&str) -> bool,
+    out: &mut Vec<String>,
+) {
+    let Ok(entries) = dir.entries() else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let rel = if prefix.is_empty() {
+            name
+        } else {
+            format!("{prefix}/{name}")
+        };
+        let excluded = is_excluded(&rel);
+        if !excluded {
+            *seen += 1;
+        }
+        if *seen > MAX_ENTRIES {
+            return;
+        }
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() && depth < MAX_DEPTH && reach(&rel) {
+            if let Ok(child) = entry.open_dir() {
+                walk_excluded(&child, &rel, depth + 1, seen, reach, out);
+            }
+        } else if kind.is_file() && excluded {
+            out.push(rel);
+        }
+    }
+}
 #[cfg(test)]
 #[allow(
     clippy::unwrap_used,

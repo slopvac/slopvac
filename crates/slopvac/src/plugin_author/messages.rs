@@ -202,13 +202,13 @@ pub(super) enum AuthorText {
         /// The version from the manifest.
         version: String,
     },
-    /// The manifest declares a file that `plugins build` leaves out of the artifact.
+    /// The manifest selects a file that `plugins build` leaves out of the artifact.
     #[code("plugin-input-excluded")]
     #[message(
-        "{path} is declared in the plugin manifest, but plugins build leaves out target/ and names that start with a dot; move the file."
+        "{path} is selected by the plugin manifest, but the artifact leaves out target/ and names that start with a dot; move the file."
     )]
     InputExcluded {
-        /// The declared path, relative to the plugin directory.
+        /// The selected path, relative to the plugin directory.
         path: String,
     },
     /// `plugins build` wrote the layout.

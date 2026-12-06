@@ -31,7 +31,7 @@ pub use code_plugin::{
 };
 pub use core::core_source;
 pub use error::{PackError, TreePath};
-pub use expand::{GLOB_MAX_ALTERNATIVES, GLOB_MAX_BYTES, GLOB_MAX_DEPTH};
+pub use expand::{GLOB_MAX_ALTERNATIVES, GLOB_MAX_BYTES, GLOB_MAX_DEPTH, excluded_input};
 pub use messages::{TooLargePart, message_entries};
 pub use pack::{LoadedPack, Packs, PrimeSnippet, stem};
 pub use problem::{ArtifactFault, RuleFault, RuleProblem};

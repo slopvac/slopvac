@@ -13,7 +13,7 @@ use slopvac_plugins::author::{self, Subject};
 use slopvac_plugins::oci::{Reference, Target};
 
 use super::messages::AuthorText;
-use super::{Loaded, load_captured, plugin, refusal, say, shown};
+use super::{Loaded, excluded_input, load_captured, plugin, refusal, say, shown};
 use crate::errors::CliError;
 use crate::exit;
 
@@ -95,35 +95,6 @@ fn key_id(text: &str) -> Result<String, CliError> {
     } else {
         Err(refusal(&AuthorText::KeyIdInvalid))
     }
-}
-
-/// Refuse the build when it would leave out a file that the manifest declares, so the artifact
-/// holds every input that the plugin loads from. The command of a code plugin is one of them:
-/// the loader runs it from the plugin's tree, a name without a slash included.
-fn refuse_excluded_inputs(manifest: &slopvac_packs::Manifest) -> Result<(), CliError> {
-    let p = &manifest.provides;
-    let declared = [
-        &p.categories,
-        &p.styles,
-        &p.genres,
-        &p.terms,
-        &p.taggers,
-        &p.configs,
-        &p.prime,
-        &p.blocklists,
-    ]
-    .into_iter()
-    .flatten()
-    .map(slopvac_packs::PackPath::as_str)
-    .chain(manifest.plugin.iter().map(|t| t.command.as_str()));
-    for path in declared {
-        if slopvac_packs::is_excluded(path) {
-            return Err(refusal(&AuthorText::InputExcluded {
-                path: path.to_owned(),
-            }));
-        }
-    }
-    Ok(())
 }
 
 /// Refuse the build of a code plugin when the captured files lack its command, or, for a
@@ -274,16 +245,14 @@ fn build_with(
         not_before,
     } = options;
     let (root, files) = capture(dir, cwd)?;
-    // A file that the manifest declares and the capture left out would fail the load as a
-    // missing file, so the manifest is checked for one first. A manifest that does not parse
-    // fails the load with its own code.
-    if let Some(manifest) = files
-        .get(slopvac_packs::MANIFEST_FILE)
-        .and_then(|bytes| slopvac_packs::Manifest::from_reader(bytes.as_slice()).ok())
-    {
-        refuse_excluded_inputs(&manifest)?;
-    }
     let source = slopvac_packs::MemorySource::new(files);
+    // A file that the manifest selects and the capture left out would fail the load as a
+    // missing file, or be left out of the layer silently, so the manifest is checked for one
+    // first, as `plugins validate` checks it. A manifest that does not parse fails the load
+    // with its own code.
+    if let Some(problem) = excluded_input(&root, &source) {
+        return Err(problem);
+    }
     let packs = match load_captured(dir, cwd, &source)? {
         Loaded::Plugin(packs) => packs,
         Loaded::Invalid(problem) => return Err(problem),
