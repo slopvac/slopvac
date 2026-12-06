@@ -259,13 +259,13 @@
         "budget": 1.0,
         "category": "ste-procedural",
         "errors": 0,
-        "findings": 2,
-        "gating_per_100_words": 0.254,
+        "findings": 1,
+        "gating_per_100_words": 0.127,
         "over_budget": false,
-        "per_100_words": 0.509,
-        "score": 92.4,
+        "per_100_words": 0.254,
+        "score": 96.2,
         "suggestions": 0,
-        "warnings": 2
+        "warnings": 1
       },
       {
         "budget": 1.5,
@@ -584,20 +584,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 1,
-        "end_column": null,
-        "end_line": null,
-        "line": 37,
-        "matched_text": "To render a React element, first pass the DOM element to *********************, then",
-        "message": "This step carries more than one instruction (\"To render a React element, first pass the DOM element to *********************, then\").",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-        "severity": "warning",
-        "span": null
-      },
-      {
-        "ai_signal": "none",
         "category": "prose-craft",
         "column": 4,
         "end_column": 25,
@@ -684,36 +670,30 @@
       {
         "ai_signal": "none",
         "category": "prose-craft",
-        "column": 84,
-        "end_column": 87,
-        "end_line": 61,
+        "column": 185,
+        "end_column": null,
+        "end_line": null,
         "line": 61,
         "matched_text": "we ",
         "message": "first-person plural: we  -- name the artifact instead of the vendor",
         "replacement": null,
         "rule_id": "core:prose-craft.first-person-plural",
         "severity": "suggestion",
-        "span": {
-          "end": 2479,
-          "start": 2476
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
         "category": "prose-craft",
-        "column": 87,
-        "end_column": 92,
-        "end_line": 61,
+        "column": 185,
+        "end_column": null,
+        "end_line": null,
         "line": 61,
         "matched_text": "will ",
         "message": "future tense: will  -- describe what it does now",
         "replacement": null,
         "rule_id": "core:prose-craft.future-tense",
         "severity": "suggestion",
-        "span": {
-          "end": 2484,
-          "start": 2479
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
@@ -906,26 +886,25 @@
     "gate": {
       "passed": false,
       "reasons": [
-        "2 error(s), limit 0",
-        "score 68.8, minimum 70.0"
+        "2 error(s), limit 0"
       ]
     },
     "paragraphs": 21,
     "path": "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186.md",
-    "per_100_words": 8.651,
+    "per_100_words": 8.397,
     "profile": "normal",
     "prose": {
       "errors": 1,
-      "findings": 33,
-      "per_100_words": 8.397,
-      "warnings": 9
+      "findings": 32,
+      "per_100_words": 8.142,
+      "warnings": 8
     },
-    "score": 68.8,
+    "score": 70.1,
     "sentences": 33,
     "suggestions": 23,
-    "total_findings": 34,
+    "total_findings": 33,
     "unchecked": [],
-    "warnings": 9,
+    "warnings": 8,
     "words": 393
   },
   "exit_code": 1

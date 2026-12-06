@@ -259,13 +259,13 @@
         "budget": 1.0,
         "category": "ste-procedural",
         "errors": 0,
-        "findings": 1,
-        "gating_per_100_words": 0.165,
+        "findings": 0,
+        "gating_per_100_words": 0.0,
         "over_budget": false,
-        "per_100_words": 0.33,
-        "score": 95.0,
+        "per_100_words": 0.0,
+        "score": 100.0,
         "suggestions": 0,
-        "warnings": 1
+        "warnings": 0
       },
       {
         "budget": 1.5,
@@ -468,6 +468,23 @@
       },
       {
         "ai_signal": "none",
+        "category": "prose-craft",
+        "column": 1,
+        "end_column": 1,
+        "end_line": 25,
+        "line": 25,
+        "matched_text": "",
+        "message": "sentence of 58 words > 34 -- split it, or convert the enumeration to a list",
+        "replacement": null,
+        "rule_id": "core:prose-craft.sentence-length",
+        "severity": "warning",
+        "span": {
+          "end": 806,
+          "start": 806
+        }
+      },
+      {
+        "ai_signal": "none",
         "category": "ste-descriptive",
         "column": 1,
         "end_column": 1,
@@ -497,23 +514,6 @@
         "severity": "warning",
         "span": {
           "end": 806,
-          "start": 806
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "prose-craft",
-        "column": 1,
-        "end_column": 6,
-        "end_line": 25,
-        "line": 25,
-        "matched_text": "Given",
-        "message": "sentence of 58 words > 34 -- split it, or convert the enumeration to a list",
-        "replacement": null,
-        "rule_id": "core:prose-craft.sentence-length",
-        "severity": "warning",
-        "span": {
-          "end": 811,
           "start": 806
         }
       },
@@ -600,23 +600,6 @@
         "span": {
           "end": 1361,
           "start": 1361
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 3,
-        "end_column": 83,
-        "end_line": 32,
-        "line": 32,
-        "matched_text": "Increasing support for Kubernetes as a deployment target for commercial and open",
-        "message": "This step carries more than one instruction (\"Increasing support for Kubernetes as a deployment target for commercial and open\").",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-        "severity": "warning",
-        "span": {
-          "end": 1653,
-          "start": 1573
         }
       },
       {
@@ -713,20 +696,20 @@
     },
     "paragraphs": 8,
     "path": "corpus-adrs.ministryofjustice-cloud-platform.architecture-decision-record-004-use-kubernetes.248736.md",
-    "per_100_words": 7.261,
+    "per_100_words": 6.931,
     "profile": "normal",
     "prose": {
       "errors": 0,
-      "findings": 21,
-      "per_100_words": 6.931,
-      "warnings": 9
+      "findings": 20,
+      "per_100_words": 6.601,
+      "warnings": 8
     },
-    "score": 71.9,
+    "score": 73.6,
     "sentences": 27,
     "suggestions": 12,
-    "total_findings": 22,
+    "total_findings": 21,
     "unchecked": [],
-    "warnings": 9,
+    "warnings": 8,
     "words": 303
   },
   "exit_code": 1

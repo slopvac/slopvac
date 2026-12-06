@@ -103,13 +103,13 @@
         "budget": 0.5,
         "category": "docs-discipline",
         "errors": 0,
-        "findings": 7,
-        "gating_per_100_words": 1.045,
+        "findings": 6,
+        "gating_per_100_words": 0.896,
         "over_budget": true,
-        "per_100_words": 2.09,
-        "score": 44.6,
+        "per_100_words": 1.791,
+        "score": 51.5,
         "suggestions": 0,
-        "warnings": 7
+        "warnings": 6
       },
       {
         "budget": 0.8,
@@ -621,23 +621,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "docs-discipline",
-        "column": 57,
-        "end_column": 60,
-        "end_line": 95,
-        "line": 95,
-        "matched_text": "ADR",
-        "message": "internal reference: ADR -- consumer docs describe the released artifact only",
-        "replacement": null,
-        "rule_id": "core:docs-discipline.internal-refs",
-        "severity": "warning",
-        "span": {
-          "end": 2818,
-          "start": 2815
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "ste-verbs",
         "column": 28,
         "end_column": 49,
@@ -673,36 +656,30 @@
       {
         "ai_signal": "none",
         "category": "ste-verbs",
-        "column": 70,
-        "end_column": 80,
-        "end_line": 96,
+        "column": 80,
+        "end_column": null,
+        "end_line": null,
         "line": 96,
         "matched_text": "be updated",
         "message": "Passive voice \"be updated\". Name the actor and use the active voice.",
         "replacement": null,
         "rule_id": "core:ste-verbs.passive-voice",
         "severity": "suggestion",
-        "span": {
-          "end": 2898,
-          "start": 2888
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
         "category": "docs-discipline",
         "column": 19,
-        "end_column": 22,
-        "end_line": 97,
+        "end_column": null,
+        "end_line": null,
         "line": 97,
         "matched_text": "adr",
         "message": "internal reference: adr -- consumer docs describe the released artifact only",
         "replacement": null,
         "rule_id": "core:docs-discipline.internal-refs",
         "severity": "warning",
-        "span": {
-          "end": 2921,
-          "start": 2918
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
@@ -759,25 +736,25 @@
     "gate": {
       "passed": false,
       "reasons": [
-        "docs-discipline at 1.04 severity-weighted findings per 100 words, budget 0.5"
+        "docs-discipline at 0.90 severity-weighted findings per 100 words, budget 0.5"
       ]
     },
     "paragraphs": 9,
     "path": "corpus-adrs.adr-madr.docs-decisions-0010-support-categories-md.3047de.md",
-    "per_100_words": 7.463,
+    "per_100_words": 7.164,
     "profile": "normal",
     "prose": {
       "errors": 0,
-      "findings": 19,
-      "per_100_words": 5.672,
-      "warnings": 7
+      "findings": 18,
+      "per_100_words": 5.373,
+      "warnings": 6
     },
-    "score": 76.1,
+    "score": 77.6,
     "sentences": 61,
     "suggestions": 18,
-    "total_findings": 25,
+    "total_findings": 24,
     "unchecked": [],
-    "warnings": 7,
+    "warnings": 6,
     "words": 335
   },
   "exit_code": 1

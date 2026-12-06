@@ -333,19 +333,16 @@
       {
         "ai_signal": "weak",
         "category": "ai-tells-structure",
-        "column": 20,
-        "end_column": 32,
-        "end_line": 55,
-        "line": 55,
+        "column": 51,
+        "end_column": null,
+        "end_line": null,
+        "line": 57,
         "matched_text": "not included",
         "message": "negative inventory: not included -- state the supported behavior or constraint",
         "replacement": null,
         "rule_id": "core:ai-tells-structure.negative-inventory-core",
         "severity": "suggestion",
-        "span": {
-          "end": 2159,
-          "start": 2147
-        }
+        "span": null
       }
     ],
     "gate": {

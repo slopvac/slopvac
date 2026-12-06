@@ -258,12 +258,12 @@
       {
         "budget": 0.4,
         "category": "ste-procedural",
-        "errors": 2,
-        "findings": 2,
-        "gating_per_100_words": 0.735,
-        "over_budget": true,
-        "per_100_words": 0.735,
-        "score": 50.4,
+        "errors": 0,
+        "findings": 0,
+        "gating_per_100_words": 0.0,
+        "over_budget": false,
+        "per_100_words": 0.0,
+        "score": 100.0,
         "suggestions": 0,
         "warnings": 0
       },
@@ -328,8 +328,25 @@
         "warnings": 0
       }
     ],
-    "errors": 11,
+    "errors": 9,
     "findings": [
+      {
+        "ai_signal": "none",
+        "category": "prose-craft",
+        "column": 1,
+        "end_column": 1,
+        "end_line": 6,
+        "line": 6,
+        "matched_text": "",
+        "message": "sentence of 37 words > 34 -- split it, or convert the enumeration to a list",
+        "replacement": null,
+        "rule_id": "core:prose-craft.sentence-length",
+        "severity": "warning",
+        "span": {
+          "end": 107,
+          "start": 107
+        }
+      },
       {
         "ai_signal": "none",
         "category": "ste-descriptive",
@@ -344,23 +361,6 @@
         "severity": "error",
         "span": {
           "end": 107,
-          "start": 107
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "prose-craft",
-        "column": 1,
-        "end_column": 3,
-        "end_line": 6,
-        "line": 6,
-        "matched_text": "To",
-        "message": "sentence of 37 words > 34 -- split it, or convert the enumeration to a list",
-        "replacement": null,
-        "rule_id": "core:prose-craft.sentence-length",
-        "severity": "warning",
-        "span": {
-          "end": 109,
           "start": 107
         }
       },
@@ -417,6 +417,23 @@
       },
       {
         "ai_signal": "none",
+        "category": "prose-craft",
+        "column": 1,
+        "end_column": 1,
+        "end_line": 10,
+        "line": 10,
+        "matched_text": "",
+        "message": "sentence of 35 words > 34 -- split it, or convert the enumeration to a list",
+        "replacement": null,
+        "rule_id": "core:prose-craft.sentence-length",
+        "severity": "warning",
+        "span": {
+          "end": 407,
+          "start": 407
+        }
+      },
+      {
+        "ai_signal": "none",
         "category": "ste-descriptive",
         "column": 1,
         "end_column": 1,
@@ -429,23 +446,6 @@
         "severity": "error",
         "span": {
           "end": 407,
-          "start": 407
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "prose-craft",
-        "column": 1,
-        "end_column": 5,
-        "end_line": 10,
-        "line": 10,
-        "matched_text": "This",
-        "message": "sentence of 35 words > 34 -- split it, or convert the enumeration to a list",
-        "replacement": null,
-        "rule_id": "core:prose-craft.sentence-length",
-        "severity": "warning",
-        "span": {
-          "end": 411,
           "start": 407
         }
       },
@@ -520,19 +520,16 @@
       {
         "ai_signal": "none",
         "category": "ste-verbs",
-        "column": 86,
-        "end_column": 96,
-        "end_line": 19,
+        "column": 169,
+        "end_column": null,
+        "end_line": null,
         "line": 19,
         "matched_text": "are signed",
         "message": "Passive voice \"are signed\". Name the actor and use the active voice.",
         "replacement": null,
         "rule_id": "core:ste-verbs.passive-voice",
         "severity": "error",
-        "span": {
-          "end": 986,
-          "start": 976
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
@@ -548,23 +545,6 @@
         "severity": "warning",
         "span": {
           "end": 1064,
-          "start": 1064
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 1,
-        "end_column": 77,
-        "end_line": 21,
-        "line": 21,
-        "matched_text": "The simplest way to verify signatures is to download the public key and then",
-        "message": "This step carries more than one instruction (\"The simplest way to verify signatures is to download the public key and then\").",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-        "severity": "error",
-        "span": {
-          "end": 1140,
           "start": 1064
         }
       },
@@ -639,19 +619,16 @@
       {
         "ai_signal": "none",
         "category": "ste-verbs",
-        "column": 68,
-        "end_column": 78,
-        "end_line": 45,
+        "column": 111,
+        "end_column": null,
+        "end_line": null,
         "line": 45,
         "matched_text": "are signed",
         "message": "Passive voice \"are signed\". Name the actor and use the active voice.",
         "replacement": null,
         "rule_id": "core:ste-verbs.passive-voice",
         "severity": "error",
-        "span": {
-          "end": 2586,
-          "start": 2576
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
@@ -667,23 +644,6 @@
         "severity": "warning",
         "span": {
           "end": 2625,
-          "start": 2625
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 1,
-        "end_column": 78,
-        "end_line": 47,
-        "line": 47,
-        "matched_text": "The easiest way to verify is to grab the GPG keyring directly, which can then",
-        "message": "This step carries more than one instruction (\"The easiest way to verify is to grab the GPG keyring directly, which can then\").",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-        "severity": "error",
-        "span": {
-          "end": 2702,
           "start": 2625
         }
       },
@@ -742,29 +702,28 @@
     "gate": {
       "passed": false,
       "reasons": [
-        "11 error(s), limit 0",
-        "6.07 severity-weighted findings per 100 words, budget 1.5",
-        "score 0.0, minimum 85.0",
+        "9 error(s), limit 0",
+        "5.33 severity-weighted findings per 100 words, budget 1.5",
+        "score 8.6, minimum 85.0",
         "ste-descriptive at 1.47 severity-weighted findings per 100 words, budget 0.4",
-        "ste-procedural at 0.73 severity-weighted findings per 100 words, budget 0.4",
         "ste-punctuation at 0.92 severity-weighted findings per 100 words, budget 0.5",
         "ste-verbs at 1.84 severity-weighted findings per 100 words, budget 0.4"
       ]
     },
     "paragraphs": 11,
     "path": "corpus-product.cert-manager-website.content-v1-9-docs-installation-code-signing-md.35ce0d.md",
-    "per_100_words": 8.824,
+    "per_100_words": 8.088,
     "profile": "strict",
     "prose": {
-      "errors": 11,
-      "findings": 22,
-      "per_100_words": 8.088,
+      "errors": 9,
+      "findings": 20,
+      "per_100_words": 7.353,
       "warnings": 11
     },
-    "score": 0.0,
+    "score": 8.6,
     "sentences": 17,
     "suggestions": 2,
-    "total_findings": 24,
+    "total_findings": 22,
     "unchecked": [],
     "warnings": 11,
     "words": 272

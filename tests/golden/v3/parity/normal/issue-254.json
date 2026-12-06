@@ -368,15 +368,18 @@
         "ai_signal": "none",
         "category": "ste-procedural",
         "column": 1,
-        "end_column": null,
-        "end_line": null,
+        "end_column": 59,
+        "end_line": 13,
         "line": 13,
-        "matched_text": "Choose **** when you want the checker to block findings.",
-        "message": "The condition follows the command (\"Choose **** when you want the checker to block findings.\"). Put the condition first.",
+        "matched_text": "Choose `auto` when you want the checker to block findings.",
+        "message": "The condition follows the command (\"Choose `auto` when you want the checker to block findings.\"). Put the condition first.",
         "replacement": null,
         "rule_id": "core:ste-procedural.condition-after-command",
         "severity": "suggestion",
-        "span": null
+        "span": {
+          "end": 374,
+          "start": 316
+        }
       }
     ],
     "gate": {

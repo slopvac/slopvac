@@ -401,19 +401,16 @@
       {
         "ai_signal": "none",
         "category": "prose-craft",
-        "column": 81,
-        "end_column": 96,
-        "end_line": 34,
+        "column": 124,
+        "end_column": null,
+        "end_line": null,
         "line": 34,
         "matched_text": "described below",
         "message": "directional reference: use 'in the following section' instead of 'described below', or link the heading by name",
         "replacement": "in the following section",
         "rule_id": "core:prose-craft.directional-ref",
         "severity": "warning",
-        "span": {
-          "end": 1249,
-          "start": 1234
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
@@ -452,53 +449,44 @@
       {
         "ai_signal": "weak",
         "category": "ai-tells-structure",
-        "column": 20,
-        "end_column": 32,
-        "end_line": 55,
-        "line": 55,
+        "column": 51,
+        "end_column": null,
+        "end_line": null,
+        "line": 57,
         "matched_text": "not included",
         "message": "negative inventory: not included -- state the supported behavior or constraint",
         "replacement": null,
         "rule_id": "core:ai-tells-structure.negative-inventory-core",
         "severity": "error",
-        "span": {
-          "end": 2159,
-          "start": 2147
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
         "category": "ste-practices",
-        "column": 48,
-        "end_column": 54,
-        "end_line": 55,
-        "line": 55,
+        "column": 51,
+        "end_column": null,
+        "end_line": null,
+        "line": 57,
         "matched_text": "actual",
         "message": "\"actual\" reads differently to a non-native reader. Use \"current\".",
         "replacement": "current",
         "rule_id": "core:ste-practices.false-friend-term",
         "severity": "warning",
-        "span": {
-          "end": 2181,
-          "start": 2175
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
         "category": "prose-craft",
-        "column": 25,
-        "end_column": 37,
-        "end_line": 57,
-        "line": 57,
+        "column": 1,
+        "end_column": null,
+        "end_line": null,
+        "line": 58,
         "matched_text": "listed above",
         "message": "directional reference: use 'earlier on this page' instead of 'listed above', or link the heading by name",
         "replacement": "earlier on this page",
         "rule_id": "core:prose-craft.directional-ref",
         "severity": "warning",
-        "span": {
-          "end": 2306,
-          "start": 2294
-        }
+        "span": null
       }
     ],
     "gate": {

@@ -469,19 +469,16 @@
       {
         "ai_signal": "none",
         "category": "prose-agency",
-        "column": 51,
-        "end_column": 69,
-        "end_line": 170,
-        "line": 170,
+        "column": 1,
+        "end_column": null,
+        "end_line": null,
+        "line": 172,
         "matched_text": "the server refuses",
         "message": "anthropomorphism: the server refuses -- name the mechanism, not a mind",
         "replacement": null,
         "rule_id": "core:prose-agency.anthropomorphism",
         "severity": "suggestion",
-        "span": {
-          "end": 8194,
-          "start": 8176
-        }
+        "span": null
       },
       {
         "ai_signal": "weak",
@@ -554,19 +551,16 @@
       {
         "ai_signal": "none",
         "category": "prose-agency",
-        "column": 50,
-        "end_column": 63,
-        "end_line": 294,
-        "line": 294,
+        "column": 1,
+        "end_column": null,
+        "end_line": null,
+        "line": 297,
         "matched_text": "model decides",
         "message": "anthropomorphism: model decides -- name the mechanism, not a mind",
         "replacement": null,
         "rule_id": "core:prose-agency.anthropomorphism",
         "severity": "suggestion",
-        "span": {
-          "end": 14269,
-          "start": 14256
-        }
+        "span": null
       },
       {
         "ai_signal": "none",

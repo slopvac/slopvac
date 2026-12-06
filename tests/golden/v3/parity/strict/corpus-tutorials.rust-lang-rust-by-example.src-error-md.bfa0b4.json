@@ -139,13 +139,13 @@
         "budget": 0.8,
         "category": "prose-craft",
         "errors": 0,
-        "findings": 2,
-        "gating_per_100_words": 0.389,
+        "findings": 3,
+        "gating_per_100_words": 0.584,
         "over_budget": false,
-        "per_100_words": 0.778,
-        "score": 85.4,
+        "per_100_words": 1.167,
+        "score": 78.1,
         "suggestions": 0,
-        "warnings": 2
+        "warnings": 3
       },
       {
         "budget": 0.4,
@@ -258,12 +258,12 @@
       {
         "budget": 0.4,
         "category": "ste-procedural",
-        "errors": 1,
-        "findings": 1,
-        "gating_per_100_words": 0.389,
+        "errors": 0,
+        "findings": 0,
+        "gating_per_100_words": 0.0,
         "over_budget": false,
-        "per_100_words": 0.389,
-        "score": 70.8,
+        "per_100_words": 0.0,
+        "score": 100.0,
         "suggestions": 0,
         "warnings": 0
       },
@@ -328,25 +328,8 @@
         "warnings": 0
       }
     ],
-    "errors": 9,
+    "errors": 8,
     "findings": [
-      {
-        "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 71,
-        "end_column": 41,
-        "end_line": 4,
-        "line": 3,
-        "matched_text": "For\nexample, failing to read a file and then",
-        "message": "This step carries more than one instruction (\"For example, failing to read a file and then\").",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-        "severity": "error",
-        "span": {
-          "end": 132,
-          "start": 88
-        }
-      },
       {
         "ai_signal": "none",
         "category": "prose-inflation",
@@ -435,19 +418,16 @@
       {
         "ai_signal": "none",
         "category": "ste-verbs",
-        "column": 9,
-        "end_column": 25,
-        "end_line": 14,
-        "line": 14,
+        "column": 1,
+        "end_column": null,
+        "end_line": null,
+        "line": 16,
         "matched_text": "been implemented",
         "message": "Passive voice \"been implemented\". Name the actor and use the active voice.",
         "replacement": null,
         "rule_id": "core:ste-verbs.passive-voice",
         "severity": "error",
-        "span": {
-          "end": 681,
-          "start": 665
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
@@ -470,60 +450,65 @@
         "ai_signal": "none",
         "category": "ste-verbs",
         "column": 1,
-        "end_column": 9,
-        "end_line": 19,
-        "line": 19,
+        "end_column": null,
+        "end_line": null,
+        "line": 23,
         "matched_text": "have one",
         "message": "Complex verb construction \"have one\". Use a simple present, past, or future tense.",
         "replacement": null,
         "rule_id": "core:ste-verbs.complex-tense",
         "severity": "error",
-        "span": {
-          "end": 984,
-          "start": 976
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
         "category": "ste-verbs",
-        "column": 42,
-        "end_column": 55,
-        "end_line": 20,
-        "line": 20,
+        "column": 1,
+        "end_column": null,
+        "end_line": null,
+        "line": 23,
         "matched_text": "is guaranteed",
         "message": "Passive voice \"is guaranteed\". Name the actor and use the active voice.",
         "replacement": null,
         "rule_id": "core:ste-verbs.passive-voice",
         "severity": "error",
-        "span": {
-          "end": 1112,
-          "start": 1099
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
         "category": "prose-craft",
-        "column": 68,
-        "end_column": 74,
-        "end_line": 25,
-        "line": 25,
+        "column": 1,
+        "end_column": null,
+        "end_line": null,
+        "line": 27,
+        "matched_text": "don't do that unless",
+        "message": "negative requirement: don't do that unless -- state what is required, not what is forbidden",
+        "replacement": null,
+        "rule_id": "core:prose-craft.negative-requirement",
+        "severity": "warning",
+        "span": null
+      },
+      {
+        "ai_signal": "none",
+        "category": "prose-craft",
+        "column": 1,
+        "end_column": null,
+        "end_line": null,
+        "line": 27,
         "matched_text": "please",
         "message": "politeness: please -- an instruction is not a request; state the step",
         "replacement": null,
         "rule_id": "core:prose-craft.politeness",
         "severity": "warning",
-        "span": {
-          "end": 1397,
-          "start": 1391
-        }
+        "span": null
       }
     ],
     "gate": {
       "passed": false,
       "reasons": [
-        "9 error(s), limit 0",
-        "3.89 severity-weighted findings per 100 words, budget 1.5",
-        "score 32.8, minimum 85.0",
+        "8 error(s), limit 0",
+        "3.70 severity-weighted findings per 100 words, budget 1.5",
+        "score 35.8, minimum 85.0",
         "prose-inflation at 1.17 severity-weighted findings per 100 words, budget 0.3",
         "ste-verbs at 1.56 severity-weighted findings per 100 words, budget 0.4"
       ]
@@ -533,17 +518,17 @@
     "per_100_words": 4.28,
     "profile": "strict",
     "prose": {
-      "errors": 9,
+      "errors": 8,
       "findings": 11,
       "per_100_words": 4.28,
-      "warnings": 2
+      "warnings": 3
     },
-    "score": 32.8,
+    "score": 35.8,
     "sentences": 17,
     "suggestions": 0,
     "total_findings": 11,
     "unchecked": [],
-    "warnings": 2,
+    "warnings": 3,
     "words": 257
   },
   "exit_code": 1

@@ -452,18 +452,18 @@
       {
         "ai_signal": "none",
         "category": "prose-discipline",
-        "column": 26,
-        "end_column": 32,
+        "column": 1,
+        "end_column": 1,
         "end_line": 21,
         "line": 21,
-        "matched_text": ", and ",
-        "message": "This sentence stitches 4 independent ideas together; the limit is 3. Split it.",
+        "matched_text": "",
+        "message": "This sentence stitches 5 independent ideas together; the limit is 4. Split it.",
         "replacement": null,
         "rule_id": "core:prose-discipline.run-on",
         "severity": "suggestion",
         "span": {
-          "end": 548,
-          "start": 542
+          "end": 517,
+          "start": 517
         }
       },
       {

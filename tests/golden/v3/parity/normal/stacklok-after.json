@@ -103,13 +103,13 @@
         "budget": 0.5,
         "category": "docs-discipline",
         "errors": 0,
-        "findings": 0,
-        "gating_per_100_words": 0.0,
+        "findings": 1,
+        "gating_per_100_words": 0.014,
         "over_budget": false,
-        "per_100_words": 0.0,
-        "score": 100.0,
+        "per_100_words": 0.028,
+        "score": 99.1,
         "suggestions": 0,
-        "warnings": 0
+        "warnings": 1
       },
       {
         "budget": 0.8,
@@ -139,13 +139,13 @@
         "budget": 1.5,
         "category": "prose-craft",
         "errors": 0,
-        "findings": 1,
-        "gating_per_100_words": 0.0,
+        "findings": 3,
+        "gating_per_100_words": 0.014,
         "over_budget": false,
-        "per_100_words": 0.028,
-        "score": 99.9,
-        "suggestions": 1,
-        "warnings": 0
+        "per_100_words": 0.085,
+        "score": 99.6,
+        "suggestions": 2,
+        "warnings": 1
       },
       {
         "budget": 0.8,
@@ -259,13 +259,13 @@
         "budget": 1.0,
         "category": "ste-procedural",
         "errors": 0,
-        "findings": 4,
-        "gating_per_100_words": 0.057,
+        "findings": 1,
+        "gating_per_100_words": 0.014,
         "over_budget": false,
-        "per_100_words": 0.114,
-        "score": 98.3,
+        "per_100_words": 0.028,
+        "score": 99.6,
         "suggestions": 0,
-        "warnings": 4
+        "warnings": 1
       },
       {
         "budget": 1.5,
@@ -332,57 +332,6 @@
     "findings": [
       {
         "ai_signal": "none",
-        "category": "ste-verbs",
-        "column": 88,
-        "end_column": 97,
-        "end_line": 20,
-        "line": 20,
-        "matched_text": "is denied",
-        "message": "Passive voice \"is denied\". Name the actor and use the active voice.",
-        "replacement": null,
-        "rule_id": "core:ste-verbs.passive-voice",
-        "severity": "suggestion",
-        "span": {
-          "end": 781,
-          "start": 772
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-punctuation",
-        "column": 127,
-        "end_column": 128,
-        "end_line": 21,
-        "line": 21,
-        "matched_text": ";",
-        "message": "The semicolon is not permitted. Write two sentences.",
-        "replacement": null,
-        "rule_id": "core:ste-punctuation.semicolon-used",
-        "severity": "suggestion",
-        "span": {
-          "end": 975,
-          "start": 974
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-verbs",
-        "column": 141,
-        "end_column": 156,
-        "end_line": 21,
-        "line": 21,
-        "matched_text": "is untrusted by",
-        "message": "Passive voice \"is untrusted by\". Name the actor and use the active voice.",
-        "replacement": null,
-        "rule_id": "core:ste-verbs.passive-voice",
-        "severity": "suggestion",
-        "span": {
-          "end": 1003,
-          "start": 988
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "ste-sentences",
         "column": 1,
         "end_column": 1,
@@ -401,36 +350,72 @@
       {
         "ai_signal": "none",
         "category": "ste-punctuation",
-        "column": 155,
-        "end_column": 156,
-        "end_line": 22,
+        "column": 202,
+        "end_column": null,
+        "end_line": null,
         "line": 22,
         "matched_text": ";",
         "message": "The semicolon is not permitted. Write two sentences.",
         "replacement": null,
         "rule_id": "core:ste-punctuation.semicolon-used",
         "severity": "suggestion",
-        "span": {
-          "end": 1168,
-          "start": 1167
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
         "category": "ste-punctuation",
-        "column": 10,
-        "end_column": 24,
-        "end_line": 30,
-        "line": 30,
+        "column": 202,
+        "end_column": null,
+        "end_line": null,
+        "line": 22,
+        "matched_text": ";",
+        "message": "The semicolon is not permitted. Write two sentences.",
+        "replacement": null,
+        "rule_id": "core:ste-punctuation.semicolon-used",
+        "severity": "suggestion",
+        "span": null
+      },
+      {
+        "ai_signal": "none",
+        "category": "ste-verbs",
+        "column": 202,
+        "end_column": null,
+        "end_line": null,
+        "line": 22,
+        "matched_text": "is denied",
+        "message": "Passive voice \"is denied\". Name the actor and use the active voice.",
+        "replacement": null,
+        "rule_id": "core:ste-verbs.passive-voice",
+        "severity": "suggestion",
+        "span": null
+      },
+      {
+        "ai_signal": "none",
+        "category": "ste-verbs",
+        "column": 202,
+        "end_column": null,
+        "end_line": null,
+        "line": 22,
+        "matched_text": "is untrusted by",
+        "message": "Passive voice \"is untrusted by\". Name the actor and use the active voice.",
+        "replacement": null,
+        "rule_id": "core:ste-verbs.passive-voice",
+        "severity": "suggestion",
+        "span": null
+      },
+      {
+        "ai_signal": "none",
+        "category": "ste-punctuation",
+        "column": 24,
+        "end_column": null,
+        "end_line": null,
+        "line": 35,
         "matched_text": "server hosted ",
         "message": "Hyphenate the compound modifier \"server hosted \".",
         "replacement": null,
         "rule_id": "core:ste-punctuation.hyphen-missing-in-compound-modifier",
         "severity": "suggestion",
-        "span": {
-          "end": 1453,
-          "start": 1439
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
@@ -469,36 +454,30 @@
       {
         "ai_signal": "none",
         "category": "ste-punctuation",
-        "column": 28,
-        "end_column": 29,
-        "end_line": 54,
-        "line": 54,
-        "matched_text": ";",
-        "message": "The semicolon is not permitted. Write two sentences.",
-        "replacement": null,
-        "rule_id": "core:ste-punctuation.semicolon-used",
-        "severity": "suggestion",
-        "span": {
-          "end": 2578,
-          "start": 2577
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-punctuation",
-        "column": 51,
-        "end_column": 52,
-        "end_line": 55,
+        "column": 77,
+        "end_column": null,
+        "end_line": null,
         "line": 55,
         "matched_text": ";",
         "message": "The semicolon is not permitted. Write two sentences.",
         "replacement": null,
         "rule_id": "core:ste-punctuation.semicolon-used",
         "severity": "suggestion",
-        "span": {
-          "end": 2701,
-          "start": 2700
-        }
+        "span": null
+      },
+      {
+        "ai_signal": "none",
+        "category": "ste-punctuation",
+        "column": 77,
+        "end_column": null,
+        "end_line": null,
+        "line": 55,
+        "matched_text": ";",
+        "message": "The semicolon is not permitted. Write two sentences.",
+        "replacement": null,
+        "rule_id": "core:ste-punctuation.semicolon-used",
+        "severity": "suggestion",
+        "span": null
       },
       {
         "ai_signal": "none",
@@ -571,11 +550,11 @@
       {
         "ai_signal": "none",
         "category": "ste-verbs",
-        "column": 74,
+        "column": 1,
         "end_column": null,
         "end_line": null,
-        "line": 133,
-        "matched_text": "is\nkept",
+        "line": 135,
+        "matched_text": "is kept",
         "message": "Passive voice \"is kept\". Name the actor and use the active voice.",
         "replacement": null,
         "rule_id": "core:ste-verbs.passive-voice",
@@ -619,36 +598,30 @@
       {
         "ai_signal": "none",
         "category": "ste-procedural",
-        "column": 26,
-        "end_column": 38,
-        "end_line": 166,
-        "line": 166,
+        "column": 1,
+        "end_column": null,
+        "end_line": null,
+        "line": 168,
         "matched_text": "You can keep",
         "message": "This step is not in the imperative (\"You can keep\").",
         "replacement": null,
         "rule_id": "core:ste-procedural.instruction-not-imperative",
         "severity": "warning",
-        "span": {
-          "end": 7932,
-          "start": 7920
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
         "category": "prose-agency",
-        "column": 51,
-        "end_column": 69,
-        "end_line": 170,
-        "line": 170,
+        "column": 1,
+        "end_column": null,
+        "end_line": null,
+        "line": 172,
         "matched_text": "the server refuses",
         "message": "anthropomorphism: the server refuses -- name the mechanism, not a mind",
         "replacement": null,
         "rule_id": "core:prose-agency.anthropomorphism",
         "severity": "warning",
-        "span": {
-          "end": 8194,
-          "start": 8176
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
@@ -720,40 +693,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 15,
-        "end_column": 78,
-        "end_line": 202,
-        "line": 202,
-        "matched_text": "The server cancels the pending request without running it, then",
-        "message": "This step carries more than one instruction (\"The server cancels the pending request without running it, then\").",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-        "severity": "warning",
-        "span": {
-          "end": 9815,
-          "start": 9752
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 44,
-        "end_column": 60,
-        "end_line": 207,
-        "line": 207,
-        "matched_text": "The session then",
-        "message": "This step carries more than one instruction (\"The session then\").",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-        "severity": "warning",
-        "span": {
-          "end": 10176,
-          "start": 10160
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "ste-sentences",
         "column": 1,
         "end_column": 1,
@@ -771,121 +710,120 @@
       },
       {
         "ai_signal": "none",
+        "category": "docs-discipline",
+        "column": 1,
+        "end_column": null,
+        "end_line": null,
+        "line": 231,
+        "matched_text": "in a future release",
+        "message": "status language: in a future release -- state what the artifact does at HEAD",
+        "replacement": null,
+        "rule_id": "core:docs-discipline.status-language",
+        "severity": "warning",
+        "span": null
+      },
+      {
+        "ai_signal": "none",
         "category": "prose-craft",
-        "column": 62,
-        "end_column": 67,
-        "end_line": 229,
-        "line": 229,
+        "column": 1,
+        "end_column": null,
+        "end_line": null,
+        "line": 231,
         "matched_text": "will ",
         "message": "future tense: will  -- describe what it does now",
         "replacement": null,
         "rule_id": "core:prose-craft.future-tense",
         "severity": "suggestion",
-        "span": {
-          "end": 11039,
-          "start": 11034
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
         "category": "ste-verbs",
-        "column": 67,
-        "end_column": 77,
-        "end_line": 229,
-        "line": 229,
+        "column": 1,
+        "end_column": null,
+        "end_line": null,
+        "line": 231,
         "matched_text": "be removed",
         "message": "Passive voice \"be removed\". Name the actor and use the active voice.",
         "replacement": null,
         "rule_id": "core:ste-verbs.passive-voice",
         "severity": "suggestion",
-        "span": {
-          "end": 11049,
-          "start": 11039
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
         "category": "ste-verbs",
-        "column": 56,
-        "end_column": 66,
-        "end_line": 245,
-        "line": 245,
+        "column": 76,
+        "end_column": null,
+        "end_line": null,
+        "line": 246,
         "matched_text": "be created",
         "message": "Passive voice \"be created\". Name the actor and use the active voice.",
         "replacement": null,
         "rule_id": "core:ste-verbs.passive-voice",
         "severity": "suggestion",
+        "span": null
+      },
+      {
+        "ai_signal": "none",
+        "category": "prose-craft",
+        "column": 76,
+        "end_column": 76,
+        "end_line": 246,
+        "line": 246,
+        "matched_text": "",
+        "message": "negative requirement:  -- state what is required, not what is forbidden",
+        "replacement": null,
+        "rule_id": "core:prose-craft.negative-requirement",
+        "severity": "warning",
         "span": {
-          "end": 11700,
-          "start": 11690
+          "end": 11782,
+          "start": 11782
         }
       },
       {
         "ai_signal": "none",
         "category": "ste-verbs",
-        "column": 74,
-        "end_column": 6,
-        "end_line": 257,
-        "line": 256,
-        "matched_text": "is\nbound",
+        "column": 1,
+        "end_column": null,
+        "end_line": null,
+        "line": 263,
+        "matched_text": "is bound",
         "message": "Passive voice \"is bound\". Name the actor and use the active voice.",
         "replacement": null,
         "rule_id": "core:ste-verbs.passive-voice",
         "severity": "suggestion",
-        "span": {
-          "end": 12258,
-          "start": 12250
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
         "category": "ste-verbs",
-        "column": 60,
-        "end_column": 66,
-        "end_line": 258,
-        "line": 258,
+        "column": 1,
+        "end_column": null,
+        "end_line": null,
+        "line": 263,
         "matched_text": "is set",
         "message": "Passive voice \"is set\". Name the actor and use the active voice.",
         "replacement": null,
         "rule_id": "core:ste-verbs.passive-voice",
         "severity": "suggestion",
-        "span": {
-          "end": 12395,
-          "start": 12389
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 1,
-        "end_column": 17,
-        "end_line": 270,
-        "line": 270,
-        "matched_text": "The checker then",
-        "message": "This step carries more than one instruction (\"The checker then\").",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-        "severity": "warning",
-        "span": {
-          "end": 12866,
-          "start": 12850
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
         "category": "ste-descriptive",
-        "column": 62,
-        "end_column": 64,
+        "column": 1,
+        "end_column": 1,
         "end_line": 270,
         "line": 270,
-        "matched_text": ". ",
+        "matched_text": "",
         "message": "This paragraph has 7 sentences. Use six or fewer.",
         "replacement": null,
         "rule_id": "core:ste-descriptive.paragraph-too-many-sentences",
         "severity": "warning",
         "span": {
-          "end": 12913,
-          "start": 12911
+          "end": 12850,
+          "start": 12850
         }
       },
       {
@@ -908,19 +846,16 @@
       {
         "ai_signal": "none",
         "category": "prose-agency",
-        "column": 50,
-        "end_column": 63,
-        "end_line": 294,
-        "line": 294,
+        "column": 1,
+        "end_column": null,
+        "end_line": null,
+        "line": 297,
         "matched_text": "model decides",
         "message": "anthropomorphism: model decides -- name the mechanism, not a mind",
         "replacement": null,
         "rule_id": "core:prose-agency.anthropomorphism",
         "severity": "warning",
-        "span": {
-          "end": 14269,
-          "start": 14256
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
@@ -959,53 +894,44 @@
       {
         "ai_signal": "none",
         "category": "ste-practices",
-        "column": 72,
-        "end_column": 79,
-        "end_line": 309,
-        "line": 309,
+        "column": 1,
+        "end_column": null,
+        "end_line": null,
+        "line": 313,
         "matched_text": "means a",
         "message": "Add \"that\" after \"means a\".",
         "replacement": null,
         "rule_id": "core:ste-practices.omitted-conjunction-that",
         "severity": "suggestion",
-        "span": {
-          "end": 15030,
-          "start": 15023
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-verbs",
-        "column": 10,
-        "end_column": 23,
-        "end_line": 310,
-        "line": 310,
-        "matched_text": "is configured",
-        "message": "Passive voice \"is configured\". Name the actor and use the active voice.",
-        "replacement": null,
-        "rule_id": "core:ste-verbs.passive-voice",
-        "severity": "suggestion",
-        "span": {
-          "end": 15053,
-          "start": 15040
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
         "category": "ste-practices",
-        "column": 61,
-        "end_column": 70,
-        "end_line": 311,
-        "line": 311,
+        "column": 1,
+        "end_column": null,
+        "end_line": null,
+        "line": 313,
         "matched_text": "shows the",
         "message": "Add \"that\" after \"shows the\".",
         "replacement": null,
         "rule_id": "core:ste-practices.omitted-conjunction-that",
         "severity": "suggestion",
-        "span": {
-          "end": 15175,
-          "start": 15166
-        }
+        "span": null
+      },
+      {
+        "ai_signal": "none",
+        "category": "ste-verbs",
+        "column": 1,
+        "end_column": null,
+        "end_line": null,
+        "line": 313,
+        "matched_text": "is configured",
+        "message": "Passive voice \"is configured\". Name the actor and use the active voice.",
+        "replacement": null,
+        "rule_id": "core:ste-verbs.passive-voice",
+        "severity": "suggestion",
+        "span": null
       },
       {
         "ai_signal": "none",
@@ -1040,6 +966,20 @@
           "end": 15486,
           "start": 15486
         }
+      },
+      {
+        "ai_signal": "none",
+        "category": "prose-craft",
+        "column": 1,
+        "end_column": null,
+        "end_line": null,
+        "line": 327,
+        "matched_text": "and higher",
+        "message": "version comparison: use 'and later' instead of 'and higher'",
+        "replacement": "and later",
+        "rule_id": "core:prose-craft.versions",
+        "severity": "suggestion",
+        "span": null
       },
       {
         "ai_signal": "none",
@@ -1143,19 +1083,16 @@
       {
         "ai_signal": "none",
         "category": "ste-words",
-        "column": 30,
-        "end_column": 39,
-        "end_line": 351,
-        "line": 351,
+        "column": 1,
+        "end_column": null,
+        "end_line": null,
+        "line": 354,
         "matched_text": "cancelled",
         "message": "Use the en-US spelling \"canceled\".",
         "replacement": "canceled",
         "rule_id": "core:ste-words.spelling",
         "severity": "warning",
-        "span": {
-          "end": 16778,
-          "start": 16769
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
@@ -1194,19 +1131,16 @@
       {
         "ai_signal": "none",
         "category": "ste-punctuation",
-        "column": 73,
-        "end_column": 74,
-        "end_line": 394,
+        "column": 103,
+        "end_column": null,
+        "end_line": null,
         "line": 394,
         "matched_text": ";",
         "message": "The semicolon is not permitted. Write two sentences.",
         "replacement": null,
         "rule_id": "core:ste-punctuation.semicolon-used",
         "severity": "suggestion",
-        "span": {
-          "end": 18063,
-          "start": 18062
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
@@ -1279,36 +1213,30 @@
       {
         "ai_signal": "none",
         "category": "ste-punctuation",
-        "column": 35,
-        "end_column": 36,
-        "end_line": 413,
+        "column": 37,
+        "end_column": null,
+        "end_line": null,
         "line": 413,
         "matched_text": ";",
         "message": "The semicolon is not permitted. Write two sentences.",
         "replacement": null,
         "rule_id": "core:ste-punctuation.semicolon-used",
         "severity": "suggestion",
-        "span": {
-          "end": 18930,
-          "start": 18929
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
         "category": "ste-words",
-        "column": 7,
-        "end_column": 14,
-        "end_line": 418,
+        "column": 28,
+        "end_column": null,
+        "end_line": null,
         "line": 418,
         "matched_text": "require",
         "message": "Use \"need\" rather than \"require\".",
         "replacement": "need",
         "rule_id": "core:ste-words.approved-word-substitution",
         "severity": "warning",
-        "span": {
-          "end": 19133,
-          "start": 19126
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
@@ -1330,19 +1258,16 @@
       {
         "ai_signal": "none",
         "category": "ste-punctuation",
-        "column": 16,
-        "end_column": 17,
-        "end_line": 438,
-        "line": 438,
+        "column": 1,
+        "end_column": null,
+        "end_line": null,
+        "line": 440,
         "matched_text": ";",
         "message": "The semicolon is not permitted. Write two sentences.",
         "replacement": null,
         "rule_id": "core:ste-punctuation.semicolon-used",
         "severity": "suggestion",
-        "span": {
-          "end": 20098,
-          "start": 20097
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
@@ -1531,19 +1456,16 @@
       {
         "ai_signal": "none",
         "category": "ste-practices",
-        "column": 29,
-        "end_column": 38,
-        "end_line": 527,
-        "line": 527,
+        "column": 30,
+        "end_column": null,
+        "end_line": null,
+        "line": 530,
         "matched_text": "shows the",
         "message": "Add \"that\" after \"shows the\".",
         "replacement": null,
         "rule_id": "core:ste-practices.omitted-conjunction-that",
         "severity": "suggestion",
-        "span": {
-          "end": 24185,
-          "start": 24176
-        }
+        "span": null
       },
       {
         "ai_signal": "none",
@@ -1609,14 +1531,14 @@
       "errors": 0,
       "findings": 71,
       "per_100_words": 2.018,
-      "warnings": 29
+      "warnings": 28
     },
-    "score": 92.3,
+    "score": 92.4,
     "sentences": 342,
-    "suggestions": 42,
+    "suggestions": 43,
     "total_findings": 75,
     "unchecked": [],
-    "warnings": 33,
+    "warnings": 32,
     "words": 3518
   },
   "exit_code": 0
