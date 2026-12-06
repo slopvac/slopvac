@@ -319,11 +319,13 @@ fn code_span(text: &str) -> String {
     let body = slopvac_sanitize::line(text);
     let fence = "`".repeat(longest_backtick_run(&body) + 1);
     // A parser strips one space from each end of a padded span, so padding keeps a backtick
-    // or a space at either end of the data.
-    let pad = if body.is_empty()
-        || body.starts_with('`')
+    // or a space at either end of the data. It strips none from a span of only spaces, so such
+    // data goes unpadded.
+    let pad = if body.starts_with('`')
         || body.ends_with('`')
-        || (body.starts_with(' ') && body.ends_with(' '))
+        || (body.starts_with(' ')
+            && body.ends_with(' ')
+            && !body.trim_start_matches(' ').is_empty())
     {
         " "
     } else {
@@ -667,4 +669,42 @@ pub fn run(
         let _ = writeln!(out);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use pulldown_cmark::{Event, Parser};
+    use rstest::rstest;
+
+    use super::code_span;
+
+    /// The text of each code span that a `CommonMark` parser reads in `markdown`.
+    fn parsed_spans(markdown: &str) -> Vec<String> {
+        Parser::new(markdown)
+            .filter_map(|e| match e {
+                Event::Code(c) => Some(c.into_string()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A parser reads back exactly the value: a value of only spaces keeps its length, a value
+    /// with a space at each end keeps both, and a backtick at either end stays data.
+    #[rstest]
+    #[case::one_space(" ")]
+    #[case::three_spaces("   ")]
+    #[case::spaces_around(" a ")]
+    #[case::two_spaces_around("  a  ")]
+    #[case::leading_space(" a")]
+    #[case::trailing_space("a ")]
+    #[case::plain("prime/notes.md")]
+    #[case::inner_space("a b")]
+    #[case::leading_backtick("`a")]
+    #[case::trailing_backtick("a`")]
+    #[case::only_backticks("``")]
+    #[case::inner_backticks("a``b`c")]
+    fn code_span_parses_back_to_the_value(#[case] value: &str) {
+        let span = code_span(value);
+        assert_eq!(parsed_spans(&span), [value], "{span:?}");
+    }
 }
