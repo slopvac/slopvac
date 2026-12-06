@@ -1,7 +1,7 @@
 # Lint report schema
 
 `slopvac lint --format json` writes one report that validates against
-[`schemas/v3/lint-report.schema.json`](../../schemas/v3/lint-report.schema.json). The
+[`schemas/v3/lint-report.schema.json`](../../schemas/v3/lint-report.schema.json).
 This page states what the schema cannot: where each 2.x key
 went, and the rules a consumer relies on. Field descriptions live in the schema.
 
