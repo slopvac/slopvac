@@ -190,7 +190,9 @@ impl Selector<'_> {
 /// The first input that `manifest` selects and that the listing of a plugin directory passes
 /// over (see [`is_excluded`]): a path that `provides` lists, `prime` included, or the `command`
 /// of a code plugin, under the top-level `target` or a name that starts with a dot, then the
-/// first file in byte order there that a `provides` glob matches. Such a file would be read by
+/// first file in byte order there that a `provides` glob matches. A glob whose literal
+/// directories lie under such an entry, such as `target/*.toml`, is refused whether or not a
+/// file matches it. Such a file would be read by
 /// a load of the directory but left out of the artifact, so `plugins validate`, `plugins test`
 /// and `plugins build` all refuse it.
 ///
@@ -251,6 +253,10 @@ fn excluded_input_within(
         .collect();
     if globs.is_empty() {
         return None;
+    }
+    // A glob whose literal directories lie under an excluded entry selects only excluded files.
+    if let Some(g) = globs.iter().find(|g| is_excluded(&g.lead.join("/"))) {
+        return Some(ExcludedInput::File(g.text.to_owned()));
     }
     let reach = |dir: &str| globs.iter().any(|g| g.reaches(dir));
     let selects = |file: &str| {
@@ -388,7 +394,12 @@ mod tests {
         );
         assert_eq!(
             excluded(r#"["target/*.yml"]"#, &files).as_deref(),
-            Some("target/z.yml")
+            Some("target/*.yml")
+        );
+        // A glob rooted in an excluded entry is refused with no file to match.
+        assert_eq!(
+            excluded(r#"["a/.cache/*.yml"]"#, &[]).as_deref(),
+            Some("a/.cache/*.yml")
         );
     }
 

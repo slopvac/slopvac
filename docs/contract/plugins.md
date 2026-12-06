@@ -261,6 +261,8 @@ A file that the manifest selects must reach the artifact. So `plugins validate`,
 - the `command` of a code plugin;
 - a file that a `provides` glob matches.
 
+A glob whose literal directories lie under one of those entries, such as `target/*.toml` or `configs/.drafts/*.toml`, can select no other file. The commands refuse it with `plugin-input-excluded` even when no file matches it, and the message names the glob.
+
 To find a glob match, the commands list the names under the passed-over entries, and they read none of those files. They enter only the directories on the literal path to a glob. For `categories/**/*.yml`, that is `categories` and the directories below it. This second listing refuses nothing. It skips a link, a name that is not UTF-8 and a directory that it cannot read. It takes the entries in byte order of their paths and stops at the first match.
 
 The second listing has two limits. It visits at most 10,000 entries under the passed-over entries. It goes down at most 16 levels, the depth limit of the listing. A glob that it cannot check in full within these limits gives `plugin-input-scan-limit`, because the commands cannot tell that the glob selects no passed-over file. The message names the glob and the limits. A narrower glob keeps the listing out of `target` and `.git`: `categories/*.yml` in place of `**/*.yml`.

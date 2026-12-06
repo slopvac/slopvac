@@ -1009,6 +1009,23 @@ fn every_authoring_load_refuses_a_glob_whose_scan_reaches_the_depth_limit() {
     );
 }
 
+/// A glob whose literal directories lie under an entry that the listings pass over can select
+/// only files that the artifact leaves out, so every authoring load refuses it though no file
+/// matches it.
+#[rstest::rstest]
+#[case::target("target/*.toml")]
+#[case::dot_directory("configs/.drafts/*.toml")]
+fn every_authoring_load_refuses_a_glob_rooted_in_an_excluded_entry(#[case] glob: &str) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "[provides]\n",
+        &format!("[provides]\nconfigs = [\"{glob}\"]\n"),
+    );
+    refused_by_every_authoring_load(&sandbox, &plugin, "error[plugin-input-excluded]: ", glob);
+}
+
 /// The listings agree, and the output directory is a check of `plugins build` alone: a link
 /// at the top-level `target` is passed over by `plugins validate` and refused by the build,
 /// which writes through it.
