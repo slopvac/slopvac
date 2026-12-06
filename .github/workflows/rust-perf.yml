@@ -1,13 +1,10 @@
 name: Rust performance
 
-# Measures the installed release binary (startup, lint time, peak RSS, size) and
-# uploads the numbers. On ubuntu-24.04, the reference platform of
-# scripts/perf/binary-budgets.toml, the run fails when a value is over its
-# budget. The other platforms report only.
+# SCRATCH (scratch/perf-profile, bead slopvac-8l4.14.87): profiling and A/B
+# variants of the release binary. The steps live in scripts/perf/profile_ci.sh.
+# This copy never lands.
 
 on:
-  schedule:
-    - cron: "43 3 * * *"
   workflow_dispatch:
 
 permissions:
@@ -18,16 +15,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  measure:
-    name: Measure (${{ matrix.os }})
-    # linux-arm64 and macOS arm64 cover the targets users install on.
-    # Native Windows CI returns with 3.x epic slopvac-8l4.18.8 (3.0 supports Windows via WSL).
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-latest]
+  profile:
+    name: Profile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,51 +31,71 @@ jobs:
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: perf-${{ matrix.os }}
+          key: perf-profile
 
-      - name: Build the release binary
-        run: cargo build --release --locked -p slopvac
-
-      - name: Measure
-        env:
-          ENFORCE: ${{ matrix.os == 'ubuntu-24.04' }}
+      - name: Install perf and heaptrack
         run: |
-          budgets=()
-          if [ "$ENFORCE" = true ]; then
-            budgets=(--budgets scripts/perf/binary-budgets.toml --enforce)
-          fi
-          python3 scripts/perf/binary_bench.py run \
-            --binary target/release/slopvac \
-            --output "$RUNNER_TEMP/perf.json" \
-            "${budgets[@]}"
+          sudo apt-get update -q
+          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" heaptrack \
+            || sudo apt-get install -y -q linux-tools-common linux-tools-azure heaptrack
+          sudo sysctl kernel.perf_event_paranoid=-1
+          sudo sysctl kernel.kptr_restrict=0
+          ls /usr/lib/linux-tools/*/perf
 
-      - name: Summarise
-        if: ${{ !cancelled() }}
-        env:
-          RUNNER_OS_LABEL: ${{ matrix.os }}
+      - name: Build the release binary (stripped, as shipped)
         run: |
-          {
-            echo "## Binary performance ($RUNNER_OS_LABEL)"
-            echo
-            echo '```json'
-            cat "$RUNNER_TEMP/perf.json"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          cargo build --release --locked -p slopvac
+          cp target/release/slopvac "$RUNNER_TEMP/slopvac-release"
 
-      - name: Upload results
+      - name: Bench the shipped binary under env variants
+        run: bash scripts/perf/profile_ci.sh env-bench
+
+      - name: Linker facts of the shipped binary
+        run: bash scripts/perf/profile_ci.sh elf
+
+      - name: Build with symbols for profiling
+        env:
+          CARGO_PROFILE_RELEASE_STRIP: none
+          CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+        run: |
+          cargo build --release --locked -p slopvac
+          cp target/release/slopvac "$RUNNER_TEMP/slopvac-sym"
+
+      - name: perf record
+        run: bash scripts/perf/profile_ci.sh perf
+
+      - name: RSS at peak and heap
+        run: bash scripts/perf/profile_ci.sh rss
+
+      - name: cargo bloat and duplicate deps
+        env:
+          CARGO_PROFILE_RELEASE_STRIP: none
+          CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+        run: bash scripts/perf/profile_ci.sh bloat
+
+      - name: Upload
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: perf-${{ matrix.os }}
-          path: ${{ runner.temp }}/perf.json
+          name: profile
+          path: ${{ runner.temp }}/out
 
-  # perf_budget:: tests are excluded from the matrix test job (nextest ci
-  # profile) because timing on shared runners is noisy. They run here one at a
-  # time. They compare the debug binary with itself (crates/slopvac/tests/perf_budget.rs).
-  budget-tests:
-    name: Budget tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  variant:
+    name: Variant (${{ matrix.variant }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: pack-relocs
+            rustflags: "-C link-arg=-Wl,-z,pack-relative-relocs"
+          - variant: opt-s
+            opt: s
+          - variant: opt-z
+            opt: z
+          - variant: lto-fat
+            lto: fat
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -97,12 +108,35 @@ jobs:
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: perf-budget
+          key: perf-profile
+          save-if: false
 
-      - name: Install cargo-nextest
-        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+      - name: Build base
+        run: |
+          cargo build --release --locked -p slopvac
+          cp target/release/slopvac "$RUNNER_TEMP/slopvac-base"
+
+      - name: Build variant
+        env:
+          CARGO_TARGET_DIR: target-variant
+          VARIANT_RUSTFLAGS: ${{ matrix.rustflags }}
+          VARIANT_OPT: ${{ matrix.opt }}
+          VARIANT_LTO: ${{ matrix.lto }}
+        run: |
+          if [ -n "$VARIANT_RUSTFLAGS" ]; then export RUSTFLAGS="$VARIANT_RUSTFLAGS"; fi
+          if [ -n "$VARIANT_OPT" ]; then export CARGO_PROFILE_RELEASE_OPT_LEVEL="$VARIANT_OPT"; fi
+          if [ -n "$VARIANT_LTO" ]; then export CARGO_PROFILE_RELEASE_LTO="$VARIANT_LTO"; fi
+          start=$(date +%s)
+          cargo build --release --locked -p slopvac
+          echo "variant build seconds: $(( $(date +%s) - start ))"
+          cp target-variant/release/slopvac "$RUNNER_TEMP/slopvac-variant"
+
+      - name: Bench base and variant, alternating
+        run: bash scripts/perf/profile_ci.sh variant-bench "${{ matrix.variant }}"
+
+      - name: Upload
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          tool: nextest@0.9.152
-
-      - name: Run budget tests
-        run: cargo nextest run --workspace --locked --profile perf --no-tests=fail
+          name: variant-${{ matrix.variant }}
+          path: ${{ runner.temp }}/out
