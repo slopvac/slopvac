@@ -325,9 +325,9 @@ pub enum EngineError {
     #[error("{}", crate::messages::terms(.0))]
     Terms(String),
     /// The comments of a source file could not be extracted within the work limits of
-    /// `slopvac-comments`, so the file is incomplete.
+    /// `slopvac-comments`, so the file is incomplete. The source is the extraction error.
     #[error("{}", crate::messages::comments(.0))]
-    Comments(String),
+    Comments(#[source] slopvac_comments::ExtractError),
     /// A binary input that the engine does not lint. `format` is the format id the file was
     /// detected as, such as `docx`, `epub` or `pdf`, for a format no extractor of this engine
     /// reads or one slopvac does not read at all: the host reports `input-unsupported` with

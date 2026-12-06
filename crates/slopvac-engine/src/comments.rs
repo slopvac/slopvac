@@ -43,8 +43,7 @@ pub(crate) struct CommentText {
 /// Returns [`EngineError::Comments`] when a limit is hit: the file is then incomplete, not
 /// clean.
 pub(crate) fn read(source: &str, language: Language) -> Result<CommentText, EngineError> {
-    let fragments = slopvac_comments::extract(language, source)
-        .map_err(|e| EngineError::Comments(e.to_string()))?;
+    let fragments = slopvac_comments::extract(language, source).map_err(EngineError::Comments)?;
     let mut parsed = Document::default();
     let mut masked = source.as_bytes().to_vec();
     let mut text: Vec<Range<usize>> = Vec::new();
@@ -116,8 +115,7 @@ impl Shape {
 /// # Errors
 /// Returns [`EngineError::Comments`] when a limit is hit.
 pub(crate) fn shapes(source: &str, language: Language) -> Result<Vec<Shape>, EngineError> {
-    let fragments = slopvac_comments::extract(language, source)
-        .map_err(|e| EngineError::Comments(e.to_string()))?;
+    let fragments = slopvac_comments::extract(language, source).map_err(EngineError::Comments)?;
     let mut shapes: Vec<(Shape, Vec<Range<usize>>)> = Vec::new();
     for fragment in &fragments {
         let comment = fragment.comment_span();
