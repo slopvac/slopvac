@@ -11,6 +11,10 @@ on:
         description: Run only the profile job
         type: boolean
         default: false
+      only_variants:
+        description: Run only the variant jobs
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -22,6 +26,7 @@ concurrency:
 jobs:
   profile:
     name: Profile
+    if: ${{ !inputs.only_variants }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -94,14 +99,27 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - variant: pack-relocs
+          - variant: s-hot3
+            config: >-
+              profile.release.opt-level="s"
+              profile.release.package.pcre2-sys.opt-level=3
+              profile.release.package.slopvac-pcre2.opt-level=3
+              profile.release.package.slopvac-text.opt-level=3
+              profile.release.package.slopvac-rules.opt-level=3
+              profile.release.package.slopvac-engine.opt-level=3
+          - variant: fat-relr
             rustflags: "-C link-arg=-Wl,-z,pack-relative-relocs"
-          - variant: opt-s
-            opt: s
-          - variant: opt-z
-            opt: z
-          - variant: lto-fat
             lto: fat
+          - variant: s-hot3-fat-relr
+            rustflags: "-C link-arg=-Wl,-z,pack-relative-relocs"
+            lto: fat
+            config: >-
+              profile.release.opt-level="s"
+              profile.release.package.pcre2-sys.opt-level=3
+              profile.release.package.slopvac-pcre2.opt-level=3
+              profile.release.package.slopvac-text.opt-level=3
+              profile.release.package.slopvac-rules.opt-level=3
+              profile.release.package.slopvac-engine.opt-level=3
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -128,12 +146,15 @@ jobs:
           VARIANT_RUSTFLAGS: ${{ matrix.rustflags }}
           VARIANT_OPT: ${{ matrix.opt }}
           VARIANT_LTO: ${{ matrix.lto }}
+          VARIANT_CONFIG: ${{ matrix.config }}
         run: |
+          cfg=()
+          for c in $VARIANT_CONFIG; do cfg+=(--config "$c"); done
           if [ -n "$VARIANT_RUSTFLAGS" ]; then export RUSTFLAGS="$VARIANT_RUSTFLAGS"; fi
           if [ -n "$VARIANT_OPT" ]; then export CARGO_PROFILE_RELEASE_OPT_LEVEL="$VARIANT_OPT"; fi
           if [ -n "$VARIANT_LTO" ]; then export CARGO_PROFILE_RELEASE_LTO="$VARIANT_LTO"; fi
           start=$(date +%s)
-          cargo build --release --locked -p slopvac
+          cargo build --release --locked -p slopvac "${cfg[@]}"
           echo "variant build seconds: $(( $(date +%s) - start ))"
           cp target-variant/release/slopvac "$RUNNER_TEMP/slopvac-variant"
 
