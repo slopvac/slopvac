@@ -442,7 +442,12 @@ pub(crate) fn compat_shared(pattern: &str) -> String {
     let boundary = tokens
         .iter()
         .any(|t| matches!(t, Token::Boundary | Token::NotBoundary));
-    if boundary && clean && !pattern.contains(SHARED) && !reads_group_numbers_or_verbs(pattern) {
+    let shareable =
+        boundary && clean && !pattern.contains(SHARED) && !reads_group_numbers_or_verbs(pattern);
+    // The wrapper caps the pattern it is given. Sharing is shorter, so a pattern the plain
+    // spelling pushes over the cap would compile only with it: keep the plain spelling.
+    let plain = render(&tokens);
+    if shareable && plain.len() <= slopvac_pcre2::MAX_PATTERN_BYTES {
         let mut out = render_with(&tokens, &format!("(?&{SHARED})"));
         // Appended, not prepended, so the numbers of the pattern's own groups do not move.
         out.push_str("(?(DEFINE)(?<");
@@ -452,19 +457,22 @@ pub(crate) fn compat_shared(pattern: &str) -> String {
         out.push_str("]))");
         out
     } else {
-        render(&tokens)
+        plain
     }
 }
 
 /// Whether the pattern has anything an extra group or an extra call could change: a verb
 /// (`(*..)` sets limits and the newline convention), a branch reset, a recursion or
-/// subroutine call, a numbered or relative reference, or a condition. It over-matches, which
-/// only costs compile time.
+/// subroutine call, a numbered or relative reference, a condition, a callout, or an `x`
+/// option with a `#` (a comment the scanner may misread). It over-matches, which only costs compile
+/// time.
 fn reads_group_numbers_or_verbs(pattern: &str) -> bool {
-    const MARKS: [&str; 10] = [
-        "(*", "(?|", "(?R", "(?&", "(?P=", "(?P>", "(?P&", "(?(", "\\g", "(?J",
+    const MARKS: [&str; 11] = [
+        "(*", "(?|", "(?R", "(?&", "(?P=", "(?P>", "(?P&", "(?(", "\\g", "(?J", "(?C",
     ];
-    if MARKS.iter().any(|m| pattern.contains(m)) {
+    if MARKS.iter().any(|m| pattern.contains(m))
+        || (pattern.contains('#') && sets_extended(pattern))
+    {
         return true;
     }
     let bytes = pattern.as_bytes();
@@ -473,6 +481,17 @@ fn reads_group_numbers_or_verbs(pattern: &str) -> bool {
         [b'(', b'?', d, ..] if d.is_ascii_digit() || d == b'+' => true,
         [b'(', b'?', b'-', d, ..] => d.is_ascii_digit(),
         _ => false,
+    })
+}
+
+/// Whether an inline option group such as `(?x)`, `(?xx:` or `(?i-x)` names the `x` letter,
+/// the only way `#` starts a comment in a pattern compiled without extended mode.
+fn sets_extended(pattern: &str) -> bool {
+    pattern.match_indices("(?").any(|(i, _)| {
+        pattern[i + 2..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphabetic() || matches!(c, '^' | '-'))
+            .any(|c| c == 'x')
     })
 }
 
@@ -654,6 +673,46 @@ mod tests {
             }
         }
 
+        #[test]
+        fn a_comment_the_scanner_could_misread_keeps_the_plain_spelling() {
+            for p in [r"\b(?xx)[ ](?-x)] # tail", "\\b(?x)(?C\")(?-x)\")a # tail"] {
+                assert_eq!(compat_shared(p), compat(p), "{p:?}");
+                assert_eq!(
+                    crate::Pattern::new(p, false).is_ok(),
+                    Regex::new(&compat(p), Options::new().ucp(true)).is_ok(),
+                    "{p:?}"
+                );
+            }
+        }
+
+        #[test]
+        fn a_pattern_over_the_cap_when_plain_stays_over_the_cap() {
+            let source = format!(r"\b(?#{})", "x".repeat(65_314));
+            assert!(compat(&source).len() > slopvac_pcre2::MAX_PATTERN_BYTES);
+            assert!(crate::Pattern::new(&source, false).is_err());
+            assert_eq!(compat_shared(&source), compat(&source));
+        }
+
+        /// Accepted limit: each shared boundary call costs interpreter steps, so this
+        /// pattern reaches the match limit where the plain spelling finds no match. It must
+        /// be an error, never a silent no match, on the interpreter and on the JIT path.
+        #[test]
+        fn a_pattern_that_reaches_the_match_limit_through_the_shared_class_is_an_error() {
+            let source = r"^(?:a\B\B|a){20}$";
+            let text = "a".repeat(21);
+            assert!(compat_shared(source).contains("(?&sv_w)"));
+            assert_eq!(
+                spans(&compat(source), false, false, &text),
+                Vec::<(usize, usize)>::new()
+            );
+            for jit in [false, true] {
+                let pattern = crate::Pattern::with_jit(source, false, jit).unwrap();
+                let err = pattern.find_all(&text).unwrap_err();
+                assert!(err.reason().contains("match limit"), "jit={jit}: {err}");
+                assert!(pattern.is_match(&text).is_err(), "jit={jit}");
+            }
+        }
+
         proptest! {
             #[test]
             fn shared_and_plain_spellings_find_the_same_spans(
@@ -663,7 +722,8 @@ mod tests {
                 jit in any::<bool>(),
             ) {
                 let text: String = chars.into_iter().collect();
-                let pattern = PATTERNS[index].0;
+                let (pattern, shares) = PATTERNS[index];
+                prop_assert_eq!(compat_shared(pattern).contains("(?&sv_w)"), shares, "{:?}", pattern);
                 prop_assert_eq!(
                     spans(&compat_shared(pattern), caseless, jit, &text),
                     spans(&compat(pattern), caseless, jit, &text),
