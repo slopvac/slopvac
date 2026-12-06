@@ -239,7 +239,7 @@ python scripts/contract/convert_rules_v2_to_v3.py OUT_DIR [--rules-dir DIR] [--t
 ```
 
 It writes one `<category>.json` per category.
-`tests/contract/test_rule_conversion.py` converts every shipped rule and validates the result. The converted core category files are committed under `crates/slopvac-packs/core/categories/`. The converter regenerates them, and `tests/contract/test_rules_fixtures.py` checks them for drift.
+`tests/contract/test_rule_conversion.py` converts every shipped rule and validates the result. The converted core category files are committed under `crates/slopvac-plugin-loader/core/categories/`. The converter regenerates them, and `tests/contract/test_rules_fixtures.py` checks them for drift.
 
 The mapping:
 

@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use slopvac_packs::{BINARY_EXTRACTOR_KIND, BINARY_FORMATS, Manifest};
+use slopvac_plugin_loader::{BINARY_EXTRACTOR_KIND, BINARY_FORMATS, Manifest};
 
 fn manifest(hook: &str) -> String {
     format!(

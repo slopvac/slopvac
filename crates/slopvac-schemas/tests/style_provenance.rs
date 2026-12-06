@@ -10,7 +10,7 @@ use std::path::Path;
 use rstest::rstest;
 use serde_json::{Value, json};
 use slopvac_config::{ConfigLayer, Presets};
-use slopvac_packs::Packs;
+use slopvac_plugin_loader::Packs;
 
 const BASE: &str = "https://slopvac.github.io/slopvac/schemas/v3/";
 

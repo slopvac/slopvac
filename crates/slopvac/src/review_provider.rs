@@ -215,7 +215,7 @@ impl ModelProvider for PluginProvider<'_> {
 
 #[cfg(test)]
 mod tests {
-    use slopvac_packs::SyncedError;
+    use slopvac_plugin_loader::SyncedError;
 
     use super::*;
 

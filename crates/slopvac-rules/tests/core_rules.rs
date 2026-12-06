@@ -1,4 +1,4 @@
-//! The shipped core rules, converted from the 2.x files (`crates/slopvac-packs/core/categories`, written by
+//! The shipped core rules, converted from the 2.x files (`crates/slopvac-plugin-loader/core/categories`, written by
 //! `fixtures/generate.py`), load, compile and match like the Python reference.
 #![allow(
     clippy::expect_used,
@@ -26,7 +26,7 @@ use slopvac_model::{PackId, RuleId};
 use slopvac_rules::{CompileOptions, MatchKind, RuleSet, Scope, category_schema};
 
 fn core_dir() -> PathBuf {
-    manifest().join("../slopvac-packs/core/categories")
+    manifest().join("../slopvac-plugin-loader/core/categories")
 }
 
 fn core() -> RuleSet {

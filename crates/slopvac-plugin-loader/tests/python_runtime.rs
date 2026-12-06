@@ -17,7 +17,9 @@ use std::fs;
 use std::path::Path;
 
 use rstest::rstest;
-use slopvac_packs::{CodePluginContext, CodePluginError, ManifestRuntimes, load_code_plugin};
+use slopvac_plugin_loader::{
+    CodePluginContext, CodePluginError, ManifestRuntimes, load_code_plugin,
+};
 use slopvac_plugins::extract::tree_hash;
 use slopvac_plugins::lock::{LockedPack, Lockfile, PackId};
 use slopvac_plugins::pyenv::{ManifestReader, PythonRuntime, RuntimeError, RuntimeResult};

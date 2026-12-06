@@ -35,7 +35,10 @@ pub static ALL: &[Registered] = &[
     ("report", slopvac_report::message_entries),
     ("slopvac-lsp", slopvac_lsp::message_entries),
     ("slopvac-parse", slopvac_parse::message_entries),
-    ("slopvac-packs", slopvac_packs::message_entries),
+    (
+        "slopvac-plugin-loader",
+        slopvac_plugin_loader::message_entries,
+    ),
     ("slopvac-plugins", slopvac_plugins::message_entries),
     ("slopvac-pos", slopvac_pos::message_entries),
     ("slopvac-rules", slopvac_rules::message_entries),
@@ -60,8 +63,8 @@ pub static ALL: &[Registered] = &[
     ("lint settings", lint_settings_entries),
     ("init", crate::init::message_entries),
     (
-        "slopvac-packs-source-phrases",
-        slopvac_packs::source_phrase_entries,
+        "slopvac-plugin-loader-source-phrases",
+        slopvac_plugin_loader::source_phrase_entries,
     ),
     ("self update", slopvac_update::error_entries),
     ("self update text", slopvac_update::text_entries),

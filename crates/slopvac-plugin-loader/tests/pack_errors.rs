@@ -12,7 +12,7 @@ use std::fs;
 use std::path::Path;
 
 use rstest::rstest;
-use slopvac_packs::{DirSource, LoadedPack, MANIFEST_FILE, PackError, Source};
+use slopvac_plugin_loader::{DirSource, LoadedPack, MANIFEST_FILE, PackError, Source};
 
 const SENTINEL: &str = "SENTINEL-t0ken";
 

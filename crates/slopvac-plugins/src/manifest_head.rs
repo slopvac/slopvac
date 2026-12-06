@@ -1,7 +1,7 @@
 //! The fields of a plugin manifest that the plugin host reads itself.
 //!
-//! `slopvac-packs` owns the full validation of `slopvac-plugin.toml`, and this crate cannot
-//! depend on it, because `slopvac-packs` depends on this crate. Sync compares `kind`, `slopvac_api` and the ids in
+//! `slopvac-plugin-loader` owns the full validation of `slopvac-plugin.toml`, and this crate cannot
+//! depend on it, because `slopvac-plugin-loader` depends on this crate. Sync compares `kind`, `slopvac_api` and the ids in
 //! `requires` against the lock. `plugins update` checks `id` and `version`, records
 //! `slopvac_api` and `requires` in the lock, and reads the declaration of a code plugin to show
 //! how it differs from the version the user trusted. Extraction derives the executable set of
@@ -152,7 +152,7 @@ impl ManifestHead {
         } else {
             // `plugins update` locks such a version and prints no declaration lines for it,
             // rather than refusing it. The full manifest check (`parse_plugin` in
-            // `slopvac-packs`), which every load and `plugins trust` run, requires the same
+            // `slopvac-plugin-loader`), which every load and `plugins trust` run, requires the same
             // three keys with stricter checks, so it refuses this manifest: the version can
             // never be trusted or started, and no capability that the user did not see runs.
             // The event keeps no part of the decode error, because its text can quote the

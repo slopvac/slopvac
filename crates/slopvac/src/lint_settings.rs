@@ -32,7 +32,7 @@ use slopvac_model::{
     CategoryName, ConfigLayer, ConfigSource, GenreRef, GenreResult, GenreSource, KebabName,
     NonEmptyString, Notice, NoticeData, NoticeLevel, NoticeMessage, RESERVED_ID, RuleId, Severity,
 };
-use slopvac_packs::Packs;
+use slopvac_plugin_loader::Packs;
 use slopvac_rules::MatchKind;
 use slopvac_styles::{BuiltinSource, Style};
 
@@ -584,7 +584,7 @@ fn place_of(source: &ConfigSource) -> Option<(&str, NonZeroUsize, NonZeroUsize)>
 /// Refuse a bare genre `name` that more than one of the run's packs has, with
 /// `plugin-name-ambiguous` at `place` when it is known. A qualified name passes.
 fn check_unambiguous(
-    names: &slopvac_packs::Registry<()>,
+    names: &slopvac_plugin_loader::Registry<()>,
     name: &str,
     place: Option<(&str, NonZeroUsize, NonZeroUsize)>,
 ) -> Result<(), CliError> {
@@ -592,7 +592,7 @@ fn check_unambiguous(
         return Ok(());
     }
     let at = place.and_then(|(file, line, column)| {
-        Some(slopvac_packs::Reference::new(
+        Some(slopvac_plugin_loader::Reference::new(
             file,
             u32::try_from(line.get()).ok()?,
             u32::try_from(column.get()).ok()?,

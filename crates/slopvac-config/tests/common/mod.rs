@@ -8,7 +8,7 @@
 )]
 
 /// A [`Presets`](slopvac_config::Presets) with no packs behind it, for tests that cover the
-/// loader alone. Real packs live in `slopvac-packs`, which depends on this crate.
+/// loader alone. Real packs live in `slopvac-plugin-loader`, which depends on this crate.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NoPresets;
 

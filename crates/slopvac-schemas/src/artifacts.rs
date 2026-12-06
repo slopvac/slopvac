@@ -459,7 +459,7 @@ fn doctor_report() -> Value {
 fn manifest() -> Value {
     schema_settings(Contract::Deserialize)
         .into_generator()
-        .into_root_schema_for::<slopvac_packs::Manifest>()
+        .into_root_schema_for::<slopvac_plugin_loader::Manifest>()
         .to_value()
 }
 

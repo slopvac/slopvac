@@ -415,7 +415,7 @@ fn version_json_lists_supported_versions_from_the_owning_crates() {
             "explain-config": [slopvac_model::SchemaVersion::VALUE],
             "genre": [slopvac_context::GENRE_SCHEMA_VERSION],
             "lint-report": [slopvac_model::SchemaVersion::VALUE],
-            "plugin-manifest": [slopvac_packs::MANIFEST_SCHEMA_VERSION],
+            "plugin-manifest": [slopvac_plugin_loader::MANIFEST_SCHEMA_VERSION],
             "plugins-lock": [slopvac_plugins::lock::LOCK_SCHEMA_VERSION],
             "review-plan": [slopvac_model::SchemaVersion::VALUE],
             "rules-output": [slopvac_model::SchemaVersion::VALUE],

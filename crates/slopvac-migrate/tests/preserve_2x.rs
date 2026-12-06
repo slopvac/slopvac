@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 use slopvac_config::{ConfigLayer, Inputs, PackFile, Presets, Resolved, Setting};
 use slopvac_migrate::{Options, RenameTable, migrate_config};
-use slopvac_packs::Packs;
+use slopvac_plugin_loader::Packs;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 

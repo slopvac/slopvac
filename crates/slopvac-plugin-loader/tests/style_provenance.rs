@@ -7,7 +7,7 @@ use std::fs;
 
 use rstest::rstest;
 use slopvac_config::{ConfigLayer, Presets};
-use slopvac_packs::{DirSource, LoadedPack, MANIFEST_FILE, Packs, Source};
+use slopvac_plugin_loader::{DirSource, LoadedPack, MANIFEST_FILE, Packs, Source};
 
 /// The files that every setting of `settings` names, each once, after checking that every
 /// setting has layer `style`.

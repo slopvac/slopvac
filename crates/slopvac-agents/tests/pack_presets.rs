@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 use slopvac_config::{ConfigLayer, ConfigSource, Inputs, LoadedConfig, Presets, Resolved, load};
-use slopvac_packs::{DirSource, LoadedPack, MANIFEST_FILE, Packs, Source, core_source};
+use slopvac_plugin_loader::{DirSource, LoadedPack, MANIFEST_FILE, Packs, Source, core_source};
 use tempfile::TempDir;
 
 const FUTURE_TENSE: &str = "core:prose-craft.future-tense";
@@ -181,7 +181,7 @@ fn acme(files: &[(&str, &str)]) -> (TempDir, LoadedPack) {
 }
 
 /// The core pack and plugin `acme` with `files`, as the packs of one run.
-fn with_acme(files: &[(&str, &str)]) -> Result<Packs, slopvac_packs::PackError> {
+fn with_acme(files: &[(&str, &str)]) -> Result<Packs, slopvac_plugin_loader::PackError> {
     let (_dir, acme) = acme(files);
     let core = LoadedPack::load(&core_source(), Source::Core).unwrap();
     Packs::new(vec![core, acme], &[])

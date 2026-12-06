@@ -18,7 +18,7 @@ slopvac-agents = { workspace = true }
 slopvac-config = { workspace = true }
 slopvac-context = { workspace = true }
 slopvac-model = { workspace = true }
-slopvac-packs = { workspace = true }
+slopvac-plugin-loader = { workspace = true }
 slopvac-plugins = { workspace = true }
 slopvac-rules = { workspace = true }
 slopvac-sanitize = { workspace = true }

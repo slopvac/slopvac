@@ -3,7 +3,7 @@
 //! `behavior:inspection-filters`, `behavior:inspection-formats`).
 //!
 //! Expected counts come from the converted 2.x core files under
-//! `crates/slopvac-packs/core/categories` and the term-casing pack data, not from
+//! `crates/slopvac-plugin-loader/core/categories` and the term-casing pack data, not from
 //! the code under test. The core plugin embeds those files.
 #![allow(
     clippy::expect_used,
@@ -58,8 +58,8 @@ fn category_files() -> Vec<std::path::PathBuf> {
         manifest.join("../slopvac-engine/data/terms-pack.json"),
         manifest.join("../slopvac-diagrams/pack/diagram.json"),
     ];
-    for entry in
-        std::fs::read_dir(manifest.join("../slopvac-packs/core/categories")).expect("fixture dir")
+    for entry in std::fs::read_dir(manifest.join("../slopvac-plugin-loader/core/categories"))
+        .expect("fixture dir")
     {
         let path = entry.expect("entry").path();
         if path.extension().is_some_and(|e| e == "json") {

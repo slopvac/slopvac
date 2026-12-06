@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use slopvac_config::{ConfigError, Discovery, LoadedConfig};
-use slopvac_packs::Packs;
+use slopvac_plugin_loader::Packs;
 
 use crate::error::{AgentsError, ConfigFailure};
 use crate::messages::PrimeText;

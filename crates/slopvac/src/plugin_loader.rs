@@ -13,7 +13,7 @@
 use std::path::{Path, PathBuf};
 
 use slopvac_messages::Catalog as _;
-use slopvac_packs::{
+use slopvac_plugin_loader::{
     CodePluginContext, CodePluginError, SourceCause, SyncedError, TooLargePart, Trust, TrustQuery,
     TrustQueryError, TrustSubject, load_code_plugin,
 };
@@ -325,7 +325,7 @@ mod signed_fixture;
 /// The cases every trust answer gives alike, shared with the packs test suite.
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
-#[path = "../../slopvac-packs/tests/trust_conformance/mod.rs"]
+#[path = "../../slopvac-plugin-loader/tests/trust_conformance/mod.rs"]
 mod trust_conformance;
 
 #[cfg(test)]
@@ -440,7 +440,7 @@ mod tests {
         root: std::path::PathBuf,
         tree: slopvac_plugins::extract::TreeHash,
         locked: slopvac_plugins::lock::LockedPack,
-        manifest: slopvac_packs::Manifest,
+        manifest: slopvac_plugin_loader::Manifest,
         owned: OwnedTrust,
         list_root: super::signed_fixture::Key,
         key_id: String,
@@ -478,7 +478,7 @@ mod tests {
         ))
         .unwrap();
         let locked = lock.packs()[0].clone();
-        let manifest = slopvac_packs::Manifest::parse(PLUGIN_TOML).unwrap();
+        let manifest = slopvac_plugin_loader::Manifest::parse(PLUGIN_TOML).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let state = dir.path().join("state");
         fs::create_dir_all(&state).unwrap();
@@ -542,7 +542,7 @@ mod tests {
         ))
         .unwrap();
         let locked = lock.packs()[0].clone();
-        let manifest = slopvac_packs::Manifest::parse(TOML).unwrap();
+        let manifest = slopvac_plugin_loader::Manifest::parse(TOML).unwrap();
         let subject = TrustSubject::new(&locked, &root, &tree, TOML.as_bytes(), &manifest, None);
         let owned = OwnedTrust::new();
 

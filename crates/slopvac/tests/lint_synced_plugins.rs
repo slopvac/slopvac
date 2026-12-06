@@ -2135,9 +2135,9 @@ fn over_the_run_byte_budget_at_a_manifest(sandbox: &Sandbox) -> String {
     const FILES: usize = 16;
     const MANIFEST_BYTES: usize = 255 * 1024;
     const RUN_BYTES: usize = 128 * 1024 * 1024;
-    let core = slopvac_packs::core_source();
+    let core = slopvac_plugin_loader::core_source();
     let core_bytes = core.files().map(|(_, text)| text.len()).sum::<usize>()
-        + slopvac_packs::PackSource::manifest_text(&core)
+        + slopvac_plugin_loader::PackSource::manifest_text(&core)
             .unwrap()
             .len();
     let provides = format!(

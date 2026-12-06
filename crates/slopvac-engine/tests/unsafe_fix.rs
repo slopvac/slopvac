@@ -3,7 +3,7 @@
 //! 1.8). The finding still reports, so every surface that reads the fix offers none.
 //!
 //! The rules here belong to a plugin, `acme`, and load through `RuleSet::from_sources`, the
-//! call that the plugin loader in `slopvac-packs` makes (through its budgeted form) for the
+//! call that the plugin loader in `slopvac-plugin-loader` makes (through its budgeted form) for the
 //! categories of a synced plugin.
 mod common;
 

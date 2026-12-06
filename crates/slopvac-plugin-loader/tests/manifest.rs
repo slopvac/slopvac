@@ -2,7 +2,7 @@
 //! which defect each corpus pointer stands for, and how errors print.
 
 use rstest::rstest;
-use slopvac_packs::{Manifest, ManifestError, PackKind, PackPath};
+use slopvac_plugin_loader::{Manifest, ManifestError, PackKind, PackPath};
 
 const ROOT: &str =
     "schema_version = 3\nid = \"tiny\"\nversion = \"0.1.0\"\nslopvac_api = 1\nkind = \"data\"\n";

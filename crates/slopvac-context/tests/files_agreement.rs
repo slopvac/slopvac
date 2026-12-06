@@ -10,7 +10,7 @@ use slopvac_context::{
     GenreAssignment, GenreRegistry, PlainDocument, ResolveOptions, parse_genres,
 };
 
-/// No packs behind the loader. `slopvac-packs` depends on this crate, so it cannot stand in.
+/// No packs behind the loader. `slopvac-plugin-loader` depends on this crate, so it cannot stand in.
 struct NoPresets;
 
 impl Presets for NoPresets {

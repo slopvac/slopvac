@@ -1,4 +1,4 @@
-//! The manifest reader (`slopvac-packs`) and the JSON Schema for a plugin manifest give the same
+//! The manifest reader (`slopvac-plugin-loader`) and the JSON Schema for a plugin manifest give the same
 //! verdict on every case of the conformance corpus and on the native `command` spellings below.
 //! The reader refuses a native command with a `.` or an empty segment, and the schema states the
 //! same rule as a pattern. This test holds the two together, for the generated file and for the
@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use rstest::rstest;
 use serde_json::Value;
-use slopvac_packs::Manifest;
+use slopvac_plugin_loader::Manifest;
 use slopvac_schemas::generate;
 
 const BASE: &str = "https://slopvac.github.io/slopvac/schemas/v3/";

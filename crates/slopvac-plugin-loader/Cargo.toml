@@ -1,5 +1,5 @@
 [package]
-name = "slopvac-packs"
+name = "slopvac-plugin-loader"
 description = "Pack manifests and the namespaced registries that hold what packs provide."
 version.workspace = true
 edition.workspace = true
@@ -35,7 +35,7 @@ toml.workspace = true
 flate2.workspace = true
 proptest.workspace = true
 rstest.workspace = true
-slopvac-packs = { workspace = true, features = ["test-support"] }
+slopvac-plugin-loader = { workspace = true, features = ["test-support"] }
 tar.workspace = true
 tempfile.workspace = true
 
