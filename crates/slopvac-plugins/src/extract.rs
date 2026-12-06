@@ -1921,7 +1921,9 @@ pub fn tree_hash_capturing_files_probed(
 /// # Errors
 /// [`ExtractError::Tampered`] only when a hash finished and differs from `expected`. A walk that
 /// is refused ends in [`ExtractError::Refused`] (this differs from [`verify_tree`], which reports
-/// it as tampering), and [`ExtractError::CaptureLimit`] when the manifest is over 1 MiB.
+/// it as tampering), and [`ExtractError::CaptureLimit`] when the manifest is over 1 MiB. A tree
+/// over the byte budget is one of those refusals. A stored tree passed that budget when it was
+/// stored, so sync treats the refusal as a change and repairs it.
 pub fn verify_tree_capturing(
     dir: &Path,
     expected: &TreeHash,
