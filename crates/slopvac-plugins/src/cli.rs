@@ -1068,16 +1068,22 @@ pub fn write_empty_search_json(out: &mut dyn Write) -> Result<u8, RunError> {
 /// An output failure.
 pub fn write_publish_json(
     client: &Client,
-    ran: Result<PublishResult, (&str, String)>,
+    ran: Result<PublishResult, (KebabName, String)>,
     out: &mut dyn Write,
 ) -> Result<(), RunError> {
-    write_document(
-        out,
-        CommandName::Publish,
-        ran.map(CommandResult::Publish),
-        Vec::new(),
-        Network::Online(client),
-    )
+    let mut notices = Vec::new();
+    push_helper_fallbacks(&mut notices, Network::Online(client));
+    let document = match ran {
+        Ok(result) => PluginsOutput::new(
+            CommandName::Publish,
+            Ok(CommandResult::Publish(result)),
+            notices,
+        ),
+        Err((code, message)) => {
+            PluginsOutput::failed(CommandName::Publish, code, message).with_notices(notices)
+        }
+    };
+    write(out, document.to_json().as_bytes())
 }
 
 /// The document of a run of `command` that gave `ran` and raised `notices`, written to `out`,
@@ -1102,6 +1108,18 @@ fn finish_json(
     written.map(|()| status)
 }
 
+/// One `credential-helper-anonymous` notice onto `notices` for each registry that `network`
+/// reached without a login.
+fn push_helper_fallbacks(notices: &mut Vec<Notice>, network: Network<'_>) {
+    for fallback in helper_fallbacks(network) {
+        notices.push(output::notice(
+            NoticeLevel::Warning,
+            fallback.code(),
+            fallback.to_string(),
+        ));
+    }
+}
+
 /// Write the document of `command`: `ran`, then `notices` followed by the credential helper
 /// notices of `network`.
 fn write_document(
@@ -1111,13 +1129,7 @@ fn write_document(
     mut notices: Vec<Notice>,
     network: Network<'_>,
 ) -> Result<(), RunError> {
-    for fallback in helper_fallbacks(network) {
-        notices.push(output::notice(
-            NoticeLevel::Warning,
-            fallback.code(),
-            fallback.to_string(),
-        ));
-    }
+    push_helper_fallbacks(&mut notices, network);
     write(
         out,
         PluginsOutput::new(command, ran, notices)
@@ -1295,14 +1307,6 @@ impl Sink<'_> {
                 list.push(output::notice(NoticeLevel::Info, code, text));
                 Ok(())
             }
-        }
-    }
-
-    /// Text of the report that the document holds in its result.
-    fn text(&mut self, text: &str) -> Result<(), RunError> {
-        match self {
-            Self::Text(out) => write(&mut **out, text.as_bytes()),
-            Self::Json(_) => Ok(()),
         }
     }
 
@@ -1640,11 +1644,27 @@ fn search_into(
     let reads = read_indexes(search, &selected, "plugins search")?;
     let mut result = SearchResult::default();
     for hit in merge_search(&indexes_of(&reads), query, usize::MAX) {
-        sink.text(&render_merged(&hit, &reads))?;
-        result.listings.push(listing(&hit, &reads));
+        // Text streams each hit; the document collects it.
+        match sink {
+            Sink::Text(out) => write(&mut **out, render_merged(&hit, &reads).as_bytes())?,
+            Sink::Json(_) => result.listings.push(listing(&hit, &reads)),
+        }
     }
     let incomplete = print_notices(sink, &reads)?;
     Ok((u8::from(incomplete) * 2, result))
+}
+
+/// A listed source as the document shows it: without user-info, query or fragment, which can
+/// carry a credential, and with the commit pin of a Git source, escaped for one line.
+fn shown_source(source: &str) -> String {
+    let pinned = source.rsplit_once('@').filter(|(_, pin)| {
+        source.starts_with("git+") && pin.len() == 40 && pin.bytes().all(|b| b.is_ascii_hexdigit())
+    });
+    let shown = match pinned {
+        Some((url, pin)) => format!("{}@{pin}", crate::oci::redact_url(url)),
+        None => crate::oci::redact_url(source),
+    };
+    line(&shown)
 }
 
 /// The listing of `hit` in the document, with each value escaped for one line as the text
@@ -1659,7 +1679,7 @@ fn listing(hit: &MergedHit<'_>, reads: &[IndexRead]) -> SearchListing {
         slopvac_api: e.slopvac_api,
         name: line(&e.name),
         description: line(&e.description),
-        source: line(&e.source),
+        source: shown_source(&e.source),
         publisher_key: ListedKey {
             key_id: line(&e.publisher_key.key_id),
             fingerprint: line(&e.publisher_key.fingerprint),

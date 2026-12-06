@@ -169,8 +169,10 @@ pub(super) fn publish(
             ),
             Err(e) => {
                 let e = push_refused(e, destination, version);
+                let code = slopvac_model::KebabName::new(e.code)
+                    .map_err(|v| CliError::new(e.code, v.to_string()))?;
                 let message = crate::redact::strip_url_userinfo(&e.message);
-                (Err((e.code, message)), Err(e))
+                (Err((code, message)), Err(e))
             }
         };
         *printed = true;

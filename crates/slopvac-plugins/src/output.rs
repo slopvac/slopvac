@@ -20,6 +20,8 @@ use slopvac_model::{
 #[derive(Debug, Serialize, JsonSchema)]
 #[schemars(
     transform = x_extensions,
+    // A new command adds a branch to `oneOf`, so the root is extensible (schema_compat.py).
+    extend("x-slopvac-extensible" = true),
     extend("oneOf" = [
         {"required": ["error"], "not": {"required": ["result"]}},
         {
@@ -470,6 +472,12 @@ impl PluginsOutput {
             notices: Vec::new(),
             error: Some(Failure::of(code, message)),
         }
+    }
+
+    /// The document with `notices` in place of its own.
+    pub(crate) fn with_notices(mut self, notices: Vec<Notice>) -> Self {
+        self.notices = notices;
+        self
     }
 
     /// The document as it prints: indented JSON and a newline.

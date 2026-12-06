@@ -744,5 +744,6 @@
     "notices"
   ],
   "title": "slopvac v3 plugins output",
-  "type": "object"
+  "type": "object",
+  "x-slopvac-extensible": true
 }

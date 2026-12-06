@@ -463,7 +463,10 @@ fn the_json_document_of_a_failed_push_holds_the_error_and_the_anonymous_notice()
 
     slopvac_plugins::write_publish_json(
         &client,
-        Err(("plugin-version-exists", err.to_string())),
+        Err((
+            slopvac_model::KebabName::new("plugin-version-exists").unwrap(),
+            err.to_string(),
+        )),
         &mut out,
     )
     .unwrap();
