@@ -1,7 +1,7 @@
 use slopvac_pcre2::{CompileError, MatchError, Options, Regex};
 
 use crate::messages::TextMessage;
-use crate::rewrite::compat;
+use crate::rewrite::compat_shared;
 
 /// A pattern failed at match time, for example by exhausting a PCRE2 match, depth or
 /// heap limit. The text is then not fully analysed.
@@ -51,7 +51,7 @@ pub(crate) fn re_i(pattern: &str) -> Regex {
 
 fn try_build(pattern: &str, caseless: bool, jit: bool) -> Result<Regex, CompileError> {
     Regex::new(
-        &compat(pattern),
+        &compat_shared(pattern),
         Options::new().caseless(caseless).ucp(true).jit(jit),
     )
 }
