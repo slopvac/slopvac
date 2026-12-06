@@ -347,10 +347,6 @@ impl Sheet<'_, '_, '_> {
     /// Give one occurrence of `source` at `column` and `row`. The segment is charged before
     /// its reference is built or its text copied. The first occurrence takes the built text
     /// and each later one copies it from the output, so the text held is the text given.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "one occurrence names its text, place, span and role"
-    )]
     fn occurrence(
         &mut self,
         source: &mut Source,
