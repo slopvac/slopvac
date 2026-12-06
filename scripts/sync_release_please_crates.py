@@ -143,7 +143,13 @@ def _is_lock_entry(entry: object) -> bool:
     if not isinstance(entry, dict):
         return False
     path = str(entry.get("path", ""))
-    return path == "Cargo.lock" or any(fnmatch(path, glob) for glob in FUZZ_LOCKS)
+    return path == "Cargo.lock" or any(_glob_match(path, glob) for glob in FUZZ_LOCKS)
+
+
+def _glob_match(path: str, glob: str) -> bool:
+    """Match like Path.glob: one `*` stands for one path component, never a `/`."""
+    parts, pattern = path.split("/"), glob.split("/")
+    return len(parts) == len(pattern) and all(map(fnmatch, parts, pattern))
 
 
 def fuzz_lock_crates(root: Path, crates: list[str]) -> dict[str, list[str]]:

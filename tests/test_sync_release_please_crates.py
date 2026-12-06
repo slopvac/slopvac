@@ -136,11 +136,14 @@ def test_fuzz_lock_entry_follows_a_renamed_crate(tmp_path: Path) -> None:
     assert _entries_for(tmp_path, "fuzz/Cargo.lock") == ["new"]
 
 
-def test_an_unrelated_nested_lock_entry_is_kept(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "path", ["tools/tool/Cargo.lock", "crates/tools/inner/fuzz/Cargo.lock"]
+)
+def test_an_unrelated_nested_lock_entry_is_kept(tmp_path: Path, path: str) -> None:
     _write_workspace(tmp_path, ["a"], ["a"])
     other = {
         "type": "toml",
-        "path": "tools/tool/Cargo.lock",
+        "path": path,
         "jsonpath": "$.package[?(@.name.value=='tool')].version",
     }
     config = json.loads((tmp_path / sync.CONFIG).read_text())
