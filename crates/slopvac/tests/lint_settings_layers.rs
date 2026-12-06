@@ -184,6 +184,34 @@ fn explain_config_refuses_an_unknown_front_matter_category_as_lint_does() {
     assert!(!stdout.contains("no-such-category"), "{stdout}");
 }
 
+/// A refused front matter block contributes nothing to `--explain-config`, the genre it
+/// declares included: the record equals the one of the document without the block.
+#[test]
+fn a_refused_front_matter_block_does_not_choose_the_explained_genre() {
+    let refused = "---\nslopvac:\n  v: 3\n  genre: informal\n  categories:\n    no-such-category:\n      severity: error\n---\n# Title\n";
+    let config = "schema_version = 3\n\n[frontmatter]\nallow = [\"categories\", \"genre\"]\n";
+    let (_dir, path) = project(config, refused);
+    let (_plain_dir, plain_path) = project(config, "# Title\n");
+    let genre_lines = |path: &std::path::Path| {
+        let out = slopvac()
+            .args(["lint", "--explain-config"])
+            .arg(path)
+            .output()
+            .expect("run");
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter(|l| l.contains("genre") || l.starts_with("profile."))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let with_refused = genre_lines(&path);
+    assert!(
+        with_refused.iter().all(|l| !l.contains("informal")),
+        "{with_refused:?}"
+    );
+    assert_eq!(with_refused, genre_lines(&plain_path));
+}
+
 #[test]
 fn an_inline_directive_sets_terms_allow_for_its_document() {
     let doc = format!("<!-- slopvac: terms.allow=zorblax -->\n{BODY}");

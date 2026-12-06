@@ -1450,7 +1450,13 @@ fn preparse(request: &LintRequest, items: &[Item], rules: &Catalog) -> Reads {
             .collect();
         let declared: Vec<Option<String>> = indexes
             .iter()
-            .map(|&i| declared_genre(&read_block(&items[i])))
+            .map(|&i| {
+                let blocks = read_block(&items[i]);
+                // A block that the run refuses declares no genre.
+                lint_settings::validate_front_matter(&blocks, rules, &request.root)
+                    .ok()
+                    .and_then(|_| declared_genre(&blocks))
+            })
             .collect();
         let inputs: Vec<Input<'_>> = indexes
             .iter()
