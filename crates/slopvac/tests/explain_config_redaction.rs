@@ -65,7 +65,8 @@ fn path_project() -> (tempfile::TempDir, String) {
     let root = dir.path().canonicalize().expect("canonical root");
     let inside = root.join("lists/in.toml");
     let config = format!(
-        "schema_version = 3\nextends = [\"base/base.toml\"]\n[terms]\nfiles = [\"/etc/OUTSIDE-DIR/abs.toml\", \"../CLIMB-DIR/up.toml\", \"sub/t.toml\", {inside:?}]\nblocklists = [\"/etc/OUTSIDE-DIR/block.toml\"]\n",
+        "schema_version = 3\nextends = [\"base/base.toml\"]\n[terms]\nfiles = [\"/etc/OUTSIDE-DIR/abs.toml\", \"../CLIMB-DIR/up.toml\", \"sub/t.toml\", \"{}\"]\nblocklists = [\"/etc/OUTSIDE-DIR/block.toml\"]\n",
+        inside.display(),
     );
     fs::write(root.join("slopvac.toml"), config).expect("write config");
     fs::create_dir(root.join("base")).expect("base dir");
