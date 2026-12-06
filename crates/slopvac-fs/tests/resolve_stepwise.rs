@@ -4,7 +4,7 @@
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
-use slopvac_fs::resolve_stepwise;
+use slopvac_fs::{resolve_stepwise, resolve_stepwise_existing};
 
 fn tree() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
@@ -88,4 +88,46 @@ fn a_link_loop_stops_with_eloop() {
         err.raw_os_error(),
         Some(rustix::io::Errno::LOOP.raw_os_error())
     );
+}
+
+#[test]
+fn a_link_loop_after_a_missing_directory_stops_with_eloop() {
+    let (_t, base) = tree();
+    symlink("loop", base.join("loop")).unwrap();
+    let err = resolve_stepwise(&base, Path::new("new/../loop/x")).unwrap_err();
+    assert_eq!(
+        err.raw_os_error(),
+        Some(rustix::io::Errno::LOOP.raw_os_error())
+    );
+}
+
+#[test]
+fn existing_stops_at_the_first_missing_directory() {
+    let (_t, base) = tree();
+    symlink("loop", base.join("loop")).unwrap();
+    for given in [
+        "new/../loop/x",
+        "work/new/../../loop/x",
+        "new/deep/../../work/file",
+    ] {
+        let got = resolve_stepwise_existing(&base, Path::new(given)).unwrap();
+        assert!(got.through_missing, "{given}");
+        assert!(got.path.parent().unwrap().is_dir(), "{given}");
+        assert!(got.path.symlink_metadata().is_err(), "{given}");
+    }
+}
+
+#[test]
+fn existing_resolves_a_path_without_a_missing_directory_like_resolve_stepwise() {
+    let (_t, base) = tree();
+    let work = base.join("work");
+    for given in ["link/../rules.md", "sub/../link/f.md", "missing.md", "link"] {
+        assert_eq!(
+            resolve_stepwise_existing(&work, Path::new(given)).unwrap(),
+            resolve_stepwise(&work, Path::new(given)).unwrap(),
+            "{given}"
+        );
+    }
+    let err = resolve_stepwise_existing(&work, Path::new("file/../x")).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::NotADirectory);
 }
