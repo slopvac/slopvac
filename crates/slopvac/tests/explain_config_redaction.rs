@@ -165,19 +165,24 @@ fn a_url_inside_a_value_keeps_only_its_scheme_host_and_port_as_text() {
     );
 }
 
-/// A refused `lint --format json` run, and the same refusal of `--explain-config`, carry an
-/// error message that quotes the value. The notice drops the path and keeps only the scheme,
-/// host and port of a URL.
+/// A refused lint run, and the same refusal of `--explain-config --format json`, carry an
+/// error message that quotes the value, in the text notice line and the JSON notice. The notice
+/// drops the path and keeps only the scheme, host and port of a URL, and only the scheme of a
+/// URL with no authority.
 #[rstest]
 #[case::url(
     "see https://user:SECRET@host.example:81/SECRET?SECRET#SECRET",
     "`see https://host.example:81/...` is not an accepted value"
 )]
 #[case::absolute_path("/etc/SECRET/loc", "`<external>/loc` is not an accepted value")]
+#[case::url_without_authority(
+    "file:/etc/SECRET/list.toml",
+    "`file:/...` is not an accepted value"
+)]
 fn the_notice_of_a_refused_run_quotes_no_absolute_path_and_no_url_path(
     #[case] value: &str,
     #[case] expected: &str,
-    #[values(&["lint", "--format", "json", "a.md"], &["lint", "--explain-config", "--format", "json", "a.md"])]
+    #[values(&["lint", "a.md"], &["lint", "--format", "json", "a.md"], &["lint", "--explain-config", "--format", "json", "a.md"])]
     args: &[&str],
 ) {
     let dir = project_with(&format!("schema_version = 3\nlocale = {value:?}\n"));
@@ -186,10 +191,20 @@ fn the_notice_of_a_refused_run_quotes_no_absolute_path_and_no_url_path(
         .output()
         .expect("the binary runs");
     assert_eq!(out.status.code(), Some(2));
-    let doc: Value = serde_json::from_slice(&out.stdout).expect("stdout is the lint report");
-    let message = doc["notices"][0]["message"]
-        .as_str()
-        .expect("a notice message");
+    let message = if args.contains(&"json") {
+        let doc: Value = serde_json::from_slice(&out.stdout).expect("stdout is the lint report");
+        doc["notices"][0]["message"]
+            .as_str()
+            .expect("a notice message")
+            .to_owned()
+    } else {
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        stdout
+            .lines()
+            .find_map(|line| line.strip_prefix("notice[config-invalid-value]: "))
+            .unwrap_or_else(|| panic!("no notice line in {stdout}"))
+            .to_owned()
+    };
     assert!(!message.contains("SECRET"), "{message}");
     assert!(message.starts_with(expected), "{message}");
 }
@@ -285,14 +300,18 @@ fn a_whole_value_url_that_holds_another_url_keeps_its_path() {
 }
 
 /// A whole value is classified by its leading scheme, also one without an authority such as
-/// `mailto:`, so a URL nested in its query does not turn it into embedded text.
-#[test]
-fn a_whole_value_url_with_a_nested_url_in_its_query_loses_the_whole_query() {
-    let dir = project_with(
-        "schema_version = 3\n[terms]\nallow = [\"mailto:user@example.test?subject=SECRET&body=https://example.test/path\"]\n",
-    );
+/// `mailto:`, so neither a URL nested in its query nor whitespace in its query turns it into
+/// embedded text.
+#[rstest]
+#[case::nested_url("mailto:user@example.test?subject=SECRET&body=https://example.test/path")]
+#[case::multi_word_subject("mailto:user@example.test?subject=two words SECRET")]
+fn a_whole_value_url_loses_the_whole_query(#[case] value: &str) {
+    let dir = project_with(&format!(
+        "schema_version = 3\n[terms]\nallow = [{value:?}]\n"
+    ));
     let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))
         .expect("stdout is one JSON document");
+    assert!(!doc.to_string().contains("SECRET"), "{doc}");
     assert_eq!(
         setting(&doc, "terms.allow")["value"],
         json!(["mailto:user@example.test"]),
