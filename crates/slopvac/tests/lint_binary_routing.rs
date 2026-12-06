@@ -234,15 +234,14 @@ fn drawio_png(label: &str) -> Vec<u8> {
     out
 }
 
-/// The rule ids of the findings of `document` that carry an `origin`.
-fn rules_with_origin(document: &Value) -> Vec<&str> {
-    document["findings"]
-        .as_array()
-        .expect("findings")
-        .iter()
-        .filter(|f| f["origin"].is_object())
-        .map(|f| f["rule_id"].as_str().expect("rule id"))
-        .collect()
+/// Whether `document` has a finding of `RULE`, and every finding carries an `origin`.
+fn assert_rule_with_origin(document: &Value) {
+    let findings = document["findings"].as_array().expect("findings");
+    assert!(
+        findings.iter().all(|f| f["origin"].is_object()),
+        "{document}"
+    );
+    assert!(findings.iter().any(|f| f["rule_id"] == RULE), "{document}");
 }
 
 // --- Routes ---
@@ -251,24 +250,14 @@ fn rules_with_origin(document: &Value) -> Vec<&str> {
 fn a_discovered_drawio_png_is_linted_with_the_origin_of_its_label() {
     let png = drawio_png("We leverage the data.");
     let run = lint(&[README, ("flow.drawio.png", &png)], &["."]);
-    assert_eq!(
-        rules_with_origin(run.document("flow.drawio.png")),
-        [RULE],
-        "{}",
-        run.report
-    );
+    assert_rule_with_origin(run.document("flow.drawio.png"));
 }
 
 #[test]
 fn a_named_bare_png_is_read_for_its_embedded_source() {
     let png = drawio_png("We leverage the data.");
     let run = lint(&[("figure.png", &png)], &["figure.png"]);
-    assert_eq!(
-        rules_with_origin(run.document("figure.png")),
-        [RULE],
-        "{}",
-        run.report
-    );
+    assert_rule_with_origin(run.document("figure.png"));
 }
 
 /// Each binary name a walk finds becomes a document of the report, whatever it holds.
