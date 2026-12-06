@@ -58,19 +58,29 @@ struct Tokenizer<'a> {
     tokens: Vec<Token<'a>>,
     /// Whether `x` (extended) mode is on, per open group.
     extended: Vec<bool>,
+    /// Whether the pattern ends outside any quote, comment, class or escape, so text
+    /// appended to it is read as pattern syntax.
+    clean: bool,
 }
 
 /// Split `pattern` into tokens.
+#[cfg(test)]
 pub(crate) fn tokenize(pattern: &str) -> Vec<Token<'_>> {
+    scan(pattern).0
+}
+
+/// Split `pattern` into tokens, and say whether it ends cleanly (see [`Tokenizer::clean`]).
+fn scan(pattern: &str) -> (Vec<Token<'_>>, bool) {
     let mut t = Tokenizer {
         src: pattern,
         pos: 0,
         raw_start: 0,
         tokens: Vec::new(),
         extended: vec![false],
+        clean: true,
     };
     t.run();
-    t.tokens
+    (t.tokens, t.clean)
 }
 
 impl<'a> Tokenizer<'a> {
@@ -91,10 +101,12 @@ impl<'a> Tokenizer<'a> {
 
     /// Move to just past the next `needle`, or to the end.
     fn skip_past(&mut self, needle: &str) {
-        self.pos = self
-            .rest()
-            .find(needle)
-            .map_or(self.src.len(), |i| self.pos + i + needle.len());
+        if let Some(i) = self.rest().find(needle) {
+            self.pos += i + needle.len();
+        } else {
+            self.pos = self.src.len();
+            self.clean = false;
+        }
     }
 
     fn flush(&mut self) {
@@ -143,7 +155,10 @@ impl<'a> Tokenizer<'a> {
     /// An escape outside a class. `start` is at the backslash.
     fn escape(&mut self, start: usize) {
         self.bump();
-        let Some(n) = self.peek() else { return };
+        let Some(n) = self.peek() else {
+            self.clean = false;
+            return;
+        };
         self.bump();
         match n {
             'w' => self.special(start, Token::Word),
@@ -158,7 +173,12 @@ impl<'a> Tokenizer<'a> {
     fn escape_tail(&mut self, letter: char) {
         match letter {
             'Q' => self.skip_past("\\E"),
-            'c' => self.bump(),
+            'c' => {
+                if self.peek().is_none() {
+                    self.clean = false;
+                }
+                self.bump();
+            }
             'x' | 'p' | 'P' | 'N' | 'o' | 'g' | 'k' if self.peek() == Some('{') => {
                 self.skip_past("}");
             }
@@ -224,6 +244,7 @@ impl<'a> Tokenizer<'a> {
         loop {
             let Some(c) = self.peek() else {
                 // Unterminated: leave it to PCRE2 to report.
+                self.clean = false;
                 return;
             };
             let here = self.pos;
@@ -236,7 +257,10 @@ impl<'a> Tokenizer<'a> {
                 }
                 '\\' => {
                     self.bump();
-                    let Some(n) = self.peek() else { return };
+                    let Some(n) = self.peek() else {
+                        self.clean = false;
+                        return;
+                    };
                     self.bump();
                     let item = match n {
                         'w' => Some(ClassItem::Word),
@@ -331,12 +355,20 @@ fn apply_flags(flags: &str, current: bool) -> bool {
     on
 }
 
+/// The name of the group that holds the word class in a pattern from [`compat_shared`].
+const SHARED: &str = "sv_w";
+
 /// Render tokens as a pattern with every word-class escape spelled out.
 pub(crate) fn render(tokens: &[Token<'_>]) -> String {
+    render_with(tokens, &format!("[{WORD}]"))
+}
+
+/// Render tokens, spelling the word class in a boundary as `w`.
+fn render_with(tokens: &[Token<'_>], w: &str) -> String {
     let word = format!("[{WORD}]");
     let non_word = format!("[^{WORD}]");
-    let boundary = format!("(?:(?<![{WORD}])(?=[{WORD}])|(?<=[{WORD}])(?![{WORD}]))");
-    let not_boundary = format!("(?:(?<![{WORD}])(?![{WORD}])|(?<=[{WORD}])(?=[{WORD}]))");
+    let boundary = format!("(?:(?<!{w})(?={w})|(?<={w})(?!{w}))");
+    let not_boundary = format!("(?:(?<!{w})(?!{w})|(?<={w})(?={w}))");
     let mut out = String::new();
     for token in tokens {
         match token {
@@ -393,8 +425,30 @@ fn render_class(out: &mut String, negated: bool, items: &[ClassItem<'_>]) {
 }
 
 /// Rewrite `\w`, `\W`, `\b` and `\B` in `pattern` to the Python meaning.
+#[cfg(test)]
 pub(crate) fn compat(pattern: &str) -> String {
-    render(&tokenize(pattern))
+    render(&scan(pattern).0)
+}
+
+/// Like [`compat`], but a pattern with `\b` or `\B` defines the word class once, in a named
+/// group at its end, and each boundary calls it. Every `\b` would otherwise spell out four
+/// classes, and PCRE2 compiles each property in a class slowly. The match is the same.
+///
+/// The plain spelling is kept when the pattern does not end cleanly (an open class, quote,
+/// comment or escape would swallow the group) or already uses the group name.
+pub(crate) fn compat_shared(pattern: &str) -> String {
+    let (tokens, clean) = scan(pattern);
+    let boundary = tokens
+        .iter()
+        .any(|t| matches!(t, Token::Boundary | Token::NotBoundary));
+    if boundary && clean && !pattern.contains(SHARED) {
+        let mut out = render_with(&tokens, &format!("(?&{SHARED})"));
+        // Appended, not prepended, so the numbers of the pattern's own groups do not move.
+        out.push_str(&format!("(?(DEFINE)(?<{SHARED}>[{WORD}]))"));
+        out
+    } else {
+        render(&tokens)
+    }
 }
 
 #[cfg(test)]
@@ -434,5 +488,94 @@ mod tests {
             tokenize(r"(?#\w[)\b"),
             [Token::Raw("(?#\\w[)"), Token::Boundary]
         );
+    }
+
+    mod shared {
+        use super::super::{compat, compat_shared};
+        use proptest::prelude::*;
+        use slopvac_pcre2::{Options, Regex};
+
+        fn spans(pattern: &str, caseless: bool, jit: bool, text: &str) -> Vec<(usize, usize)> {
+            let re = Regex::new(pattern, Options::new().caseless(caseless).ucp(true).jit(jit))
+                .unwrap_or_else(|e| panic!("{pattern:?} must compile: {e}"));
+            re.find_all(text)
+                .unwrap_or_else(|e| panic!("{pattern:?} on {text:?}: {e}"))
+                .into_iter()
+                .map(|m| (m.start, m.end))
+                .collect()
+        }
+
+        /// ASCII, Latin-1, a combining mark, ZWNJ, ZWJ, `Nl`, `No`, `Pc`, CJK and spacing.
+        const ALPHABET: &[char] = &[
+            'a', 'Z', '7', '_', '-', ' ', '.', '\u{e9}', '\u{b2}', '\u{2167}', '\u{301}',
+            '\u{200c}', '\u{200d}', '\u{203f}', '\u{4e2d}', '\u{3042}', '\u{a0}', '\n',
+        ];
+
+        const PATTERNS: &[&str] = &[
+            r"\b",
+            r"\B",
+            r"\bab",
+            r"x\b",
+            r"\w+\b",
+            r"\W\b",
+            r"(?<![\w-])\bx",
+            r"(a)\b\1",
+            r"(?<n>\w)\B(?P=n)",
+            r"(?:(?<!\w)|\b)7",
+            r"[\w-]\B",
+            r"\b(?i:a)",
+            r"(?i)\bé\b",
+            r"a\b(?x) # note",
+        ];
+
+        #[test]
+        fn pattern_without_a_boundary_is_unchanged() {
+            assert_eq!(compat_shared(r"a\w[\W]"), compat(r"a\w[\W]"));
+        }
+
+        #[test]
+        fn a_boundary_defines_the_word_class_once_at_the_end() {
+            let out = compat_shared(r"\bx\b");
+            assert_eq!(out.matches("\\p{Alphabetic}").count(), 1, "{out}");
+            assert!(out.starts_with("(?:(?<!(?&sv_w))"), "{out}");
+            assert!(out.ends_with("(?(DEFINE)(?<sv_w>[\\p{Alphabetic}\\p{M}\\p{Nd}\\x{200C}\\x{200D}\\p{Pc}]))"));
+        }
+
+        #[test]
+        fn a_pattern_that_cannot_take_a_suffix_keeps_the_plain_spelling() {
+            for p in [r"\ba\", r"\b[a", r"\b\Qa", r"\ba(?#c", r"(?x)\ba # c", r"\b(?<sv_w>a)"] {
+                assert_eq!(compat_shared(p), compat(p), "{p:?}");
+            }
+        }
+
+        #[test]
+        fn the_pattern_own_groups_keep_their_numbers() {
+            let re = Regex::new(
+                &compat_shared(r"(a)\b(b)?"),
+                Options::new().ucp(true),
+            )
+            .unwrap();
+            let caps = re.captures("a b").unwrap().unwrap();
+            assert_eq!(caps.get(1), Some(0..1));
+            assert_eq!(caps.get(2), None);
+        }
+
+        proptest! {
+            #[test]
+            fn shared_and_plain_spellings_find_the_same_spans(
+                chars in proptest::collection::vec(proptest::sample::select(ALPHABET), 0..24),
+                index in 0..PATTERNS.len(),
+                caseless in any::<bool>(),
+                jit in any::<bool>(),
+            ) {
+                let text: String = chars.into_iter().collect();
+                let pattern = PATTERNS[index];
+                prop_assert_eq!(
+                    spans(&compat_shared(pattern), caseless, jit, &text),
+                    spans(&compat(pattern), caseless, jit, &text),
+                    "{:?} on {:?}", pattern, text
+                );
+            }
+        }
     }
 }
