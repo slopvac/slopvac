@@ -104,7 +104,11 @@ fn pretty(out: &str) {
 /// notice prints as in `pretty`.
 fn full(out: &str) {
     assert!(out.contains(&format!("--> {PATH}:2:7\n")), "{out}");
-    assert!(out.lines().any(|l| l.trim_start().starts_with('|') && l.contains("^^^^^^^^")), "{out}");
+    assert!(
+        out.lines()
+            .any(|l| l.trim_start().starts_with('|') && l.contains("^^^^^^^^")),
+        "{out}"
+    );
     assert!(
         out.contains(&format!("notice[{NOTICE}]: {MESSAGE}\n")),
         "{out}"

@@ -40,7 +40,10 @@ fn a_piped_run_quotes_the_line_without_a_control_byte() {
     assert!(out.contains("--> page.html:2:"), "{out}");
     assert!(out.contains("\\u{1b}\\u{9}"), "{out}");
     assert!(!out.chars().any(|c| c.is_control() && c != '\n'), "{out:?}");
-    let source = out.lines().position(|l| l.contains("We leverage")).expect("source line");
+    let source = out
+        .lines()
+        .position(|l| l.contains("We leverage"))
+        .expect("source line");
     let caret = out.lines().nth(source + 1).expect("caret line");
     let under = &caret[caret.find('^').expect("caret")..];
     assert!(under.starts_with("^^"), "{out}");

@@ -10,8 +10,8 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 use slopvac_model::Report;
-use unicode_width::UnicodeWidthStr;
 use slopvac_report::{Format, HumanStyle, NoSources, RenderOptions, render_human};
+use unicode_width::UnicodeWidthStr;
 
 const FIXTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -29,16 +29,16 @@ fn report_of(findings: Value, keep_extras: bool) -> Report {
     doc["total_findings"] = json!(findings.as_array().unwrap().len());
     doc["findings"] = findings;
     doc["gate"] = json!({"passed": true, "reasons": []});
-    if !keep_extras {
-        doc["unchecked"] = json!([]);
-        base["notices"] = json!([]);
-    } else {
+    if keep_extras {
         doc["unchecked"] = json!([{
             "code": "vale-not-found",
             "level": "warning",
             "message": "Vale is not installed, so the Vale-backed rules did not run.",
             "path": PATH
         }]);
+    } else {
+        doc["unchecked"] = json!([]);
+        base["notices"] = json!([]);
     }
     base["documents"] = json!([doc]);
     serde_json::from_value(base).unwrap()
@@ -110,7 +110,8 @@ fn the_caret_stays_under_the_span(#[case] text: &str, #[values(false, true)] col
     let out = full(&report, Some(text), color);
 
     assert!(
-        !out.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\u{1b}')),
+        !out.chars()
+            .any(|c| c.is_control() && !matches!(c, '\n' | '\u{1b}')),
         "{out:?}"
     );
     assert!(color || !out.contains('\u{1b}'), "{out:?}");
@@ -238,7 +239,12 @@ fn a_guard_that_spans_the_split_keeps_the_caret_aligned() {
     let caret = lines[at + 1];
     assert_eq!(
         caret.find('^').map(|i| caret[..i].width()),
-        Some(lines[at].find("#[b").map(|i| lines[at][..i].width()).unwrap()),
+        Some(
+            lines[at]
+                .find("#[b")
+                .map(|i| lines[at][..i].width())
+                .unwrap()
+        ),
         "{out}"
     );
     assert_eq!(caret.matches('^').count(), 3, "{out}");

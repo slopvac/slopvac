@@ -2,15 +2,15 @@
 //! caret.
 //!
 //! The document header, the checks that did not run, the gate reasons, the notices and the
-//! totals line are the ones `pretty` prints. Each finding that has a place in text we can
-//! read becomes one `annotate-snippets` group: the severity word, the message and the rule ID,
+//! totals line are the ones `pretty` prints. Each finding that has a place in the source text
+//! becomes one `annotate-snippets` group: the severity word, the message and the rule ID,
 //! the finding's location, and its line with a caret under the matched span. Every other
 //! finding keeps its `pretty` row, with no snippet: one with no extent, one in a document that
-//! has no source text, one in a binary host (its position counts in a segment, not in the
-//! text we hold) and one whose span does not fit the text.
+//! has no source text, one in a binary host (its position counts in a segment, not in
+//! the source text) and one whose span does not fit the text.
 //!
-//! Everything the library sees is already sanitized. A sanitized line is longer than its
-//! source (`\u{1b}` for an escape byte), so the caret range is computed from the sanitized
+//! Sanitizing runs before the library gets any text. A sanitized line is longer than its
+//! source (`\u{1b}` for an escape byte), so the caret range comes from the sanitized
 //! pieces, never from the source offsets.
 
 use std::ops::Range;
@@ -19,9 +19,7 @@ use annotate_snippets::{AnnotationKind, Group, Level, Origin, Renderer, Snippet}
 use slopvac_model::{Document, Finding, Report, Severity, SourceIndex};
 use slopvac_sanitize::{line, rewrapped};
 
-use crate::pretty::{
-    ALARM, CAUTION, DIM, HINT, Look, STRONG, finding_rows, render_by,
-};
+use crate::pretty::{ALARM, CAUTION, DIM, HINT, Look, STRONG, finding_rows, render_by};
 use crate::text::severity_word;
 use crate::{HumanStyle, Sources};
 
@@ -100,7 +98,9 @@ fn quote(text: &str, index: &SourceIndex<'_>, finding: &Finding) -> Option<Quote
     } else {
         begin
     };
-    let end = text[start..].find(breaks).map_or(text.len(), |at| start + at);
+    let end = text[start..]
+        .find(breaks)
+        .map_or(text.len(), |at| start + at);
     // A span that runs on to later lines is underlined to the end of the first.
     let span_end = span.end().min(end);
     Some(sanitized(
@@ -113,7 +113,7 @@ fn quote(text: &str, index: &SourceIndex<'_>, finding: &Finding) -> Option<Quote
 /// The three parts of a line, `before` the span, the span and `after` it, sanitized one by
 /// one and joined, with the caret range counted in the sanitized text.
 ///
-/// [`line`] changes the length of what it sees, and it guards a `::` at the start of its
+/// [`line()`] changes the length of what it sees, and it guards a `::` at the start of its
 /// input and every `##[`. A guard can meet text that the split put into two parts, so the
 /// joined line gets [`rewrapped`], which adds the escapes that the parts could not see, and
 /// each boundary moves by the escapes that sit before it.
@@ -150,15 +150,11 @@ fn snippet(out: &mut String, renderer: &Renderer, doc: &Document, f: &Finding, q
     let message = line(f.message.as_str());
     let rule = line(f.rule_id.as_str());
     let path = line(doc.path.as_str());
-    let head = level
-        .clone()
-        .primary_title(message)
-        .id(rule)
-        .element(
-            Origin::path(path)
-                .line(f.start.line())
-                .char_column(f.start.column()),
-        );
+    let head = level.clone().primary_title(message).id(rule).element(
+        Origin::path(path)
+            .line(f.start.line())
+            .char_column(f.start.column()),
+    );
     let body = Group::with_level(level).element(
         Snippet::source(quote.line.as_str())
             .line_start(f.start.line())

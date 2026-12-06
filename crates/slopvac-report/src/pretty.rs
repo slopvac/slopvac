@@ -31,13 +31,15 @@ use crate::text::{notice_line, score_text, severity_word, verdict_word};
 /// The path in a document header and the totals line.
 pub(crate) const STRONG: Style = Style::new().effects(Effects::BOLD);
 /// A finding's location and rule ID.
-pub(crate) const DIM: Style = Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::BrightBlack)));
+pub(crate) const DIM: Style =
+    Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::BrightBlack)));
 /// The word `error` and the verdict `FAIL`.
 pub(crate) const ALARM: Style = Style::new()
     .fg_color(Some(anstyle::Color::Ansi(AnsiColor::Red)))
     .effects(Effects::BOLD);
 /// The word `warning` and a check that did not run.
-pub(crate) const CAUTION: Style = Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::Yellow)));
+pub(crate) const CAUTION: Style =
+    Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::Yellow)));
 /// The word `suggestion` and a run notice.
 pub(crate) const HINT: Style = Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::Cyan)));
 /// The verdict `PASS`.
