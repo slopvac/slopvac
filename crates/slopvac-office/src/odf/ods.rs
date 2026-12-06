@@ -9,9 +9,9 @@
 //!
 //! `table:number-columns-repeated` and `table:number-rows-repeated` repeat a cell or a
 //! row. A repeated text cell is one occurrence per cell it covers, and each occurrence is
-//! charged as a segment before its text is copied, so a huge repeat count fails on the
-//! budget with nothing allocated past it. A run of cells or rows without text costs the
-//! same for any repeat count.
+//! charged as a segment before its text is copied, so a repeat count past the budgets
+//! fails on them with nothing allocated past them. A run of cells or rows without text
+//! costs the same for any repeat count.
 //!
 //! A sheet whose `table:style-name` names an automatic table style with
 //! `table:display="false"` is hidden, so it is not read. One `unsupported` entry for
