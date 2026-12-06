@@ -251,7 +251,8 @@ fn a_guard_that_spans_the_split_keeps_the_caret_aligned() {
 }
 
 /// A grapheme cluster that a terminal draws in two columns, but whose scalars add up to four
-/// (an emoji and its skin-tone modifier), does not push the caret to the right.
+/// (an emoji and its skin-tone modifier), would push the caret to the right, so the finding
+/// keeps its `pretty` row.
 #[test]
 fn the_caret_stays_under_the_span_after_a_wide_cluster() {
     let text = "a 👍🏻 target tail";
@@ -261,18 +262,38 @@ fn the_caret_stays_under_the_span_after_a_wide_cluster() {
 
     let out = full(&report, Some(text), false);
 
-    let lines: Vec<&str> = out.lines().collect();
-    let at = lines.iter().position(|l| l.contains(" | a ")).unwrap();
-    let caret = lines[at + 1];
-    assert_eq!(
-        caret.find('^').map(|i| caret[..i].width()),
-        Some(column_of(lines[at], "target")),
-        "{out}"
-    );
-    assert_eq!(caret.matches('^').count(), 6, "{out}");
+    assert_eq!(out, pretty(&report, Some(text)));
 }
 
-/// On a narrow terminal a long match does not make a line wider than the terminal.
+/// A match that is itself such a cluster is not shown with a scalar left out: it keeps its
+/// `pretty` row.
+#[test]
+fn a_wide_cluster_match_falls_back_to_the_pretty_row() {
+    let text = "a 👍🏻 b";
+    let start = text.find('👍').unwrap();
+    let end = start + "👍🏻".len();
+    let report = report_of(json!([finding(start, end, 3)]), false);
+
+    let out = full(&report, Some(text), false);
+
+    assert_eq!(out, pretty(&report, Some(text)));
+    assert!(!out.contains('👍'), "no match is shown cut short\n{out}");
+}
+
+/// `format` on a terminal `width` columns wide.
+fn narrow(format: Format, report: &Report, text: &str, width: u16) -> String {
+    render_human(
+        format,
+        report,
+        &HashMap::from([(PATH.to_owned(), text.to_owned())]),
+        &RenderOptions::default(),
+        style(false).with_width(width),
+    )
+    .unwrap()
+}
+
+/// On a narrow terminal a finding whose snippet would be wider than the terminal keeps its
+/// `pretty` row, and no line of the output is wider than the terminal.
 #[rstest::rstest]
 #[case::no_prefix("", 50)]
 #[case::prefix("some words before the match ", 50)]
@@ -284,24 +305,42 @@ fn no_line_is_wider_than_the_terminal(#[case] before: &str, #[case] len: usize) 
         json!([finding(start, start + len, before.chars().count() + 1)]),
         false,
     );
-    let narrow = style(false).with_width(20);
 
-    let out = render_human(
-        Format::Full,
-        &report,
-        &HashMap::from([(PATH.to_owned(), text)]),
-        &RenderOptions::default(),
-        narrow,
-    )
-    .unwrap();
+    let out = narrow(Format::Full, &report, &text, 20);
 
-    // The quoted line and its caret, with the gutter bars around them.
-    let quoted: Vec<&str> = out.lines().filter(|l| l.contains('|')).collect();
-    assert!(quoted.len() >= 3, "{out}");
-    for line in quoted {
+    assert_eq!(out, narrow(Format::Pretty, &report, &text, 20));
+    for line in out.lines() {
         assert!(line.width() <= 20, "{line:?} in\n{out}");
     }
-    assert!(out.contains('^'), "{out}");
+}
+
+/// An escape just before the match on a narrow terminal is never cut to a lone backslash.
+#[test]
+fn an_escape_is_never_cut_on_a_narrow_terminal() {
+    let text = "123456789\u{1b}match tail";
+    let start = text.find("match").unwrap();
+    let report = report_of(json!([finding(start, start + 5, 11)]), false);
+
+    let out = narrow(Format::Full, &report, text, 20);
+
+    assert_eq!(out, narrow(Format::Pretty, &report, text, 20));
+    for (at, _) in out.match_indices('\\') {
+        assert!(out[at..].starts_with("\\u{1b}"), "{out}");
+    }
+}
+
+/// A long message on a narrow terminal: every line, the title included, fits the terminal.
+#[test]
+fn a_long_message_fits_a_narrow_terminal() {
+    let mut f = finding(0, 4, 1);
+    f["message"] = json!("Replace this word with a plainer one that says the same thing.");
+    let report = report_of(json!([f]), false);
+
+    let out = narrow(Format::Full, &report, "word tail", 20);
+
+    for line in out.lines() {
+        assert!(line.width() <= 20, "{line:?} in\n{out}");
+    }
 }
 
 /// Findings with no source text lay out as one table, as in `pretty`, so their columns line

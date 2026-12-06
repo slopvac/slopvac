@@ -7,7 +7,9 @@
 //! the finding's location, and its line with a caret under the matched span. Every other
 //! finding keeps its `pretty` row, with no snippet: one with no extent, one in a document that
 //! has no source text, one in a binary host (its position counts in a segment, not in
-//! the source text) and one whose span does not fit the text.
+//! the source text), one whose span does not fit the text, one whose line holds a character
+//! that the library measures differently from a terminal, and, when the output is laid out,
+//! one whose group would be wider than the terminal. Nothing in a group is cut.
 //!
 //! Sanitizing runs before the library gets any text. A sanitized line is longer than its
 //! source (`\u{1b}` for an escape byte), so the caret range comes from the sanitized
@@ -20,12 +22,13 @@ use slopvac_model::{Document, Finding, Report, Severity, SourceIndex};
 use slopvac_sanitize::{line, rewrapped};
 use unicode_width::{UnicodeWidthChar as _, UnicodeWidthStr as _};
 
-use crate::pretty::{ALARM, CAUTION, DIM, HINT, Look, STRONG, finding_rows, render_by};
+use crate::pretty::{ALARM, CAUTION, DIM, HINT, STRONG, finding_rows, render_by};
 use crate::text::severity_word;
 use crate::{HumanStyle, Sources};
 
-/// The width given to the renderer when the output is not laid out: wide enough to trim
-/// nothing that a person could read, and small enough that its arithmetic cannot overflow.
+/// The width given to the renderer: wide enough to trim nothing that a person could read,
+/// and small enough that its arithmetic cannot overflow. A group that is wider than a laid-out
+/// terminal falls back instead of being trimmed.
 const UNTRIMMED: usize = 1 << 20;
 
 /// The bytes that one escape of [`rewrapped`] adds: `\u{3a}` for `:` and `\u{23}` for `#` are
@@ -33,7 +36,7 @@ const UNTRIMMED: usize = 1 << 20;
 const ESCAPE_GROWTH: usize = 5;
 
 pub(crate) fn render(report: &Report, style: HumanStyle, sources: &dyn Sources) -> String {
-    let renderer = renderer(Look::new(style));
+    let renderer = renderer(style.color());
     let out = render_by(report, style, &mut |out, doc, look| {
         let text = sources.text(doc.path.as_str());
         let index = text.map(SourceIndex::disk);
@@ -41,13 +44,16 @@ pub(crate) fn render(report: &Report, style: HumanStyle, sources: &dyn Sources) 
         // quoted finding or the end of the document.
         let mut bare: Vec<&Finding> = Vec::new();
         for finding in &doc.findings {
-            let quoted = text
+            let group = text
                 .zip(index.as_ref())
-                .and_then(|(text, index)| quote(text, index, finding, look));
-            match quoted {
-                Some(quote) => {
+                .and_then(|(text, index)| quote(text, index, finding))
+                .map(|quote| snippet(&renderer, doc, finding, &quote))
+                .filter(|group| !look.table || fits(group, look.width));
+            match group {
+                Some(group) => {
                     finding_rows(out, doc, bare.drain(..), look);
-                    snippet(out, &renderer, doc, finding, &quote);
+                    out.push_str(&group);
+                    out.push_str("\n\n");
                 }
                 None => bare.push(finding),
             }
@@ -60,9 +66,9 @@ pub(crate) fn render(report: &Report, style: HumanStyle, sources: &dyn Sources) 
 }
 
 /// The renderer for a run: styled with the roles of `pretty` when colour is on, and plain
-/// otherwise, and trimmed to the width only when the output is laid out.
-fn renderer(look: Look) -> Renderer {
-    let base = if look.color {
+/// otherwise.
+fn renderer(color: bool) -> Renderer {
+    let base = if color {
         Renderer::styled()
             .error(ALARM)
             .warning(CAUTION)
@@ -73,11 +79,14 @@ fn renderer(look: Look) -> Renderer {
     } else {
         Renderer::plain()
     };
-    base.term_width(if look.table {
-        usize::from(look.width)
-    } else {
-        UNTRIMMED
-    })
+    base.term_width(UNTRIMMED)
+}
+
+/// Whether every line of `group` is at most `width` columns wide, colour sequences aside.
+fn fits(group: &str, width: u16) -> bool {
+    group
+        .lines()
+        .all(|row| plain(row).width() <= usize::from(width))
 }
 
 /// One finding's line of source, sanitized, and the caret range in it.
@@ -91,7 +100,7 @@ struct Quote {
 
 /// The line of `text` that holds the start of `finding`'s span, as a [`Quote`]. `None` when
 /// the finding has none to give.
-fn quote(text: &str, index: &SourceIndex<'_>, finding: &Finding, look: Look) -> Option<Quote> {
+fn quote(text: &str, index: &SourceIndex<'_>, finding: &Finding) -> Option<Quote> {
     if finding.origin.is_some() {
         return None;
     }
@@ -116,79 +125,31 @@ fn quote(text: &str, index: &SourceIndex<'_>, finding: &Finding, look: Look) -> 
         &text[start..span_end],
         &text[span_end..end],
     );
-    Some(if look.table {
-        clipped(&quote, look.width, finding.start.line())
-    } else {
-        quote
-    })
+    measured_alike(&quote.line).then_some(quote)
 }
 
-/// Columns that the library spends on a line besides its text, past the line number: the
-/// gutter bar and its spaces, and an ellipsis on each side of a trimmed line.
-const FRAME: usize = 3 + 2 * 3;
-
-/// `quote`, when its span is wider than the room that a line of `width` columns has, with the
-/// span cut to that room and nothing after it. The start of the span stays in view, and the
-/// library, which keeps a span whole however wide it is, has nothing to overflow with.
-fn clipped(quote: &Quote, width: u16, line_number: usize) -> Quote {
-    let digits = line_number.to_string().len();
-    let room = usize::from(width).saturating_sub(digits + FRAME).max(1);
-    if quote.line[quote.caret.clone()].width() <= room {
-        return Quote {
-            line: quote.line.clone(),
-            caret: quote.caret.clone(),
-        };
-    }
-    let mut kept = 0;
-    let mut end = quote.caret.start;
-    for c in quote.line[quote.caret.start..quote.caret.end].chars() {
-        kept += c.width().unwrap_or(0);
-        if kept > room {
-            break;
-        }
-        end += c.len_utf8();
-    }
-    // A span of only wide characters can leave nothing; the caret keeps one character.
-    if end == quote.caret.start
-        && let Some(c) = quote.line[quote.caret.start..].chars().next()
-    {
-        end += c.len_utf8();
-    }
-    Quote {
-        line: quote.line[..end].to_owned(),
-        caret: quote.caret.start..end,
-    }
-}
-
-/// `text` where each character's own width, added up, is the width of the whole string.
+/// Whether the library, which adds up the widths of single characters, and a terminal, which
+/// draws a cluster as one glyph, give each part of `line` the same width. An emoji and its
+/// skin-tone modifier add up to four columns and show as two.
 ///
-/// The library places a caret by adding up the widths of single characters, and a terminal
-/// draws a cluster as one glyph: an emoji and its skin-tone modifier add up to four columns
-/// and show as two. A character that would make the sum run past the width of the string is
-/// left out, so the sum and the display agree. Only a window of the last kept characters is
-/// measured, which keeps the work linear.
-fn agreed(text: &str) -> String {
-    const WINDOW: usize = 16;
-    if text.is_ascii() {
-        return text.to_owned();
-    }
-    let mut out = String::with_capacity(text.len());
-    let mut tail: Vec<char> = Vec::with_capacity(WINDOW + 1);
-    for c in text.chars() {
-        let sum: usize = tail.iter().map(|t| t.width().unwrap_or(0)).sum();
-        tail.push(c);
-        let after: String = tail.iter().collect();
-        if after.width() == sum + c.width().unwrap_or(0) {
-            out.push(c);
-        } else {
-            tail.pop();
-            continue;
+/// A part is an ASCII character and the non-ASCII characters after it. No cluster runs across
+/// an ASCII character in a line, so each part holds whole clusters.
+fn measured_alike(line: &str) -> bool {
+    let mut rest = line;
+    while !rest.is_empty() {
+        let next = rest
+            .char_indices()
+            .skip(1)
+            .find(|(_, c)| c.is_ascii())
+            .map_or(rest.len(), |(at, _)| at);
+        let (part, tail) = rest.split_at(next);
+        let sum: usize = part.chars().map(|c| c.width().unwrap_or(0)).sum();
+        if sum != part.width() {
+            return false;
         }
-        if tail.len() > WINDOW {
-            tail.remove(0);
-        }
+        rest = tail;
     }
-    out
+    true
 }
 
 /// The three parts of a line, `before` the span, the span and `after` it, sanitized one by
@@ -199,9 +160,9 @@ fn agreed(text: &str) -> String {
 /// joined line gets [`rewrapped`], which adds the escapes that the parts could not see, and
 /// each boundary moves by the escapes that sit before it.
 fn sanitized(before: &str, span: &str, after: &str) -> Quote {
-    let before = agreed(&line(before));
-    let span = agreed(&line(span));
-    let joined = format!("{before}{span}{}", agreed(&line(after)));
+    let before = line(before);
+    let span = line(span);
+    let joined = format!("{before}{span}{}", line(after));
     let start = before.len();
     let end = start + span.len();
     let moved = |at: usize| at + ESCAPE_GROWTH * guards_before(&joined, at);
@@ -220,8 +181,8 @@ fn guards_before(joined: &str, at: usize) -> usize {
     command + joined.match_indices("##[").filter(|(i, _)| *i < at).count()
 }
 
-/// One finding as a group, written to `out` with a blank line after it.
-fn snippet(out: &mut String, renderer: &Renderer, doc: &Document, f: &Finding, quote: &Quote) {
+/// One finding as a group.
+fn snippet(renderer: &Renderer, doc: &Document, f: &Finding, quote: &Quote) -> String {
     let level = match f.severity {
         Severity::Error => Level::ERROR,
         Severity::Warning => Level::WARNING,
@@ -242,12 +203,11 @@ fn snippet(out: &mut String, renderer: &Renderer, doc: &Document, f: &Finding, q
             .fold(false)
             .annotation(AnnotationKind::Primary.span(quote.caret.clone())),
     );
-    out.push_str(&single_gutter(renderer.render(&[head, body]).trim_end()));
-    out.push_str("\n\n");
+    single_gutter(renderer.render(&[head, body]).trim_end())
 }
 
-/// Whether `row` is a gutter line and nothing else, ignoring colour sequences.
-fn bare_gutter(row: &str) -> bool {
+/// `row` without its colour sequences.
+fn plain(row: &str) -> String {
     let mut plain = String::new();
     let mut chars = row.chars();
     while let Some(c) = chars.next() {
@@ -261,7 +221,7 @@ fn bare_gutter(row: &str) -> bool {
             plain.push(c);
         }
     }
-    plain.trim() == "|"
+    plain
 }
 
 /// `rendered` with a bare gutter line (`  |`) that follows another one dropped.
@@ -273,7 +233,7 @@ fn single_gutter(rendered: &str) -> String {
     let mut out = String::with_capacity(rendered.len());
     let mut after_gutter = false;
     for row in rendered.lines() {
-        let gutter = bare_gutter(row);
+        let gutter = plain(row).trim() == "|";
         if gutter && after_gutter {
             continue;
         }
