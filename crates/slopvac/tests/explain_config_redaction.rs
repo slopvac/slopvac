@@ -195,7 +195,7 @@ fn the_notice_of_a_refused_run_quotes_no_absolute_path_and_no_url_path(
 }
 
 /// A URL named as a terms file or blocklist fails to load. The refusal notice keeps only the
-/// URL's scheme, host and port, though the path form folds its `://` to `:/`.
+/// URL's scheme, host and port, spelled with its `://`.
 #[rstest]
 fn the_notice_of_a_terms_file_url_that_fails_to_load_quotes_no_credential(
     #[values("files", "blocklists")] key: &str,
@@ -213,7 +213,36 @@ fn the_notice_of_a_terms_file_url_that_fails_to_load_quotes_no_credential(
     assert_eq!(notice["code"], json!("terms-invalid"), "{doc}");
     let message = notice["message"].as_str().expect("a notice message");
     assert!(!message.contains("SECRET"), "{message}");
-    assert!(message.contains("host.example"), "{message}");
+    assert!(
+        message.starts_with("https://host.example/...: "),
+        "{message}"
+    );
+}
+
+/// A missing terms file or blocklist reached through a link under the config root to a
+/// directory outside it shows as external in the refusal notice.
+#[cfg(unix)]
+#[rstest]
+fn the_notice_of_a_missing_file_through_a_link_to_an_outside_directory_shows_it_as_external(
+    #[values("files", "blocklists")] key: &str,
+) {
+    let outside = tempfile::tempdir().expect("tempdir");
+    fs::create_dir(outside.path().join("private-dir")).expect("outside dir");
+    let dir = project_with(&format!(
+        "schema_version = 3\n[terms]\n{key} = [\"link/private-dir/list.toml\"]\n"
+    ));
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("link")).expect("symlink");
+    let out = slopvac(dir.path())
+        .args(["lint", "--format", "json", "a.md"])
+        .output()
+        .expect("the binary runs");
+    assert_eq!(out.status.code(), Some(2));
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("stdout is the lint report");
+    let notice = &doc["notices"][0];
+    assert_eq!(notice["code"], json!("terms-invalid"), "{doc}");
+    let message = notice["message"].as_str().expect("a notice message");
+    assert!(!message.contains("private-dir"), "{message}");
+    assert!(message.starts_with("<external>/list.toml: "), "{message}");
 }
 
 /// A link under the config root to a directory outside it shows as external in both forms.
@@ -252,5 +281,27 @@ fn a_whole_value_url_that_holds_another_url_keeps_its_path() {
         setting(&doc, "terms.allow")["value"],
         json!(["https://host/redirect", "https://host/web/https://other/x"]),
         "{doc}"
+    );
+}
+
+/// A whole value is classified by its leading scheme, also one without an authority such as
+/// `mailto:`, so a URL nested in its query does not turn it into embedded text.
+#[test]
+fn a_whole_value_url_with_a_nested_url_in_its_query_loses_the_whole_query() {
+    let dir = project_with(
+        "schema_version = 3\n[terms]\nallow = [\"mailto:user@example.test?subject=SECRET&body=https://example.test/path\"]\n",
+    );
+    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))
+        .expect("stdout is one JSON document");
+    assert_eq!(
+        setting(&doc, "terms.allow")["value"],
+        json!(["mailto:user@example.test"]),
+        "{doc}"
+    );
+    let text = explain(dir.path(), &["a.md"]);
+    assert!(!text.contains("SECRET"), "{text}");
+    assert!(
+        text.contains("terms.allow = [\"mailto:user@example.test\"]"),
+        "{text}"
     );
 }

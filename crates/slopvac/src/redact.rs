@@ -106,11 +106,26 @@ fn authority_host(after: &str) -> (&str, usize) {
     )
 }
 
+/// The length of the RFC 3986 scheme that starts `text` (`ALPHA *( ALPHA / DIGIT / "+" / "-" /
+/// "." ) ":"`), without its `:`, or `None` when `text` does not start with one.
+#[must_use]
+pub fn leading_scheme_len(text: &str) -> Option<usize> {
+    let (end, delimiter) = text.char_indices().find(|&(i, c)| {
+        let allowed = if i == 0 {
+            c.is_ascii_alphabetic()
+        } else {
+            c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')
+        };
+        !allowed
+    })?;
+    (end > 0 && delimiter == ':').then_some(end)
+}
+
 /// A config value that is a URL, as the explain output shows it: no user-info, query or fragment.
 ///
-/// The whole value is the URL when it starts with an RFC 3986 scheme (`ALPHA *( ALPHA / DIGIT /
-/// "+" / "-" / "." ) ":"`). A value without a scheme comes back unchanged, and so does a URL
-/// inside a longer string. The rule is conservative, so it over-redacts where it cannot tell.
+/// The whole value is the URL when it starts with a scheme ([`leading_scheme_len`]). A value
+/// without a scheme comes back unchanged, and so does a URL inside a longer string. The rule is
+/// conservative, so it over-redacts where it cannot tell.
 ///
 /// With an authority (`//`), the candidate runs from after `//` to the first `/`, and a `?`
 /// or `#` in it does not end it.
@@ -126,18 +141,7 @@ fn authority_host(after: &str) -> (&str, usize) {
 /// Without an authority (`mailto:`), only the fragment and the query go.
 #[must_use]
 pub fn redact_url_value(text: &str) -> String {
-    let scheme_len = text
-        .char_indices()
-        .find(|&(i, c)| {
-            let allowed = if i == 0 {
-                c.is_ascii_alphabetic()
-            } else {
-                c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')
-            };
-            !allowed
-        })
-        .map(|(i, c)| (i, c == ':'));
-    let Some((colon, true)) = scheme_len.filter(|&(i, _)| i > 0) else {
+    let Some(colon) = leading_scheme_len(text) else {
         return text.to_owned();
     };
     let (scheme, rest) = text.split_at(colon + 1);
@@ -167,10 +171,11 @@ pub fn redact_url_value(text: &str) -> String {
 ///
 /// A URL runs from its scheme to the next whitespace, backtick, `"`, `<` or `>`, none of which
 /// a URL holds unescaped, and trailing `)`, `]`, `}`, `.`, `,`, `;`, `:`, `!`, `?` or `'` stay
-/// in the text after it. The host is that of [`strip_url_userinfo`]. An `@` after a `?` or `#`
-/// and before the path is ambiguous, because user-info may hold the `?` or `#`: the host is
-/// then left out when it holds a `:`, which may start a password. A `://` with no scheme
-/// before it stays as it is.
+/// in the text after it, except the `]` that closes a bracketed IPv6 host and the `...` of a
+/// URL already shortened, so a second pass changes nothing. The host is that of
+/// [`strip_url_userinfo`]. An `@` after a `?` or `#` and before the path is ambiguous, because
+/// user-info may hold the `?` or `#`: the host is then left out when it holds a `:`, which may
+/// start a password. A `://` with no scheme before it stays as it is.
 #[must_use]
 pub fn redact_embedded_urls(text: &str) -> String {
     let is_scheme_char = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.');
@@ -189,7 +194,21 @@ pub fn redact_embedded_urls(text: &str) -> String {
         let end = tail
             .find(|c: char| c.is_whitespace() || matches!(c, '`' | '"' | '<' | '>'))
             .unwrap_or(tail.len());
-        let url = tail[..end].trim_end_matches([')', ']', '}', '.', ',', ';', ':', '!', '?', '\'']);
+        let raw = &tail[..end];
+        // A bracketed host keeps its `]`: trimming stops at the end of the brackets.
+        let (raw_host, raw_authority_end) = authority_host(raw);
+        let bracketed_end = raw_host
+            .strip_prefix('[')
+            .and_then(|_| raw_host.find(']'))
+            .map_or(0, |close| raw_authority_end - raw_host.len() + close + 1);
+        let trimmed = raw.trim_end_matches([')', ']', '}', '.', ',', ';', ':', '!', '?', '\'']);
+        // The path goes, so taking in the `...` of a shortened URL drops nothing that would show.
+        let shortened_end = if trimmed.ends_with('/') && raw[trimmed.len()..].starts_with("...") {
+            trimmed.len() + 3
+        } else {
+            0
+        };
+        let url = &raw[..trimmed.len().max(bracketed_end).max(shortened_end)];
         let (host, authority_end) = authority_host(url);
         let before_path = &url[..url.find('/').unwrap_or(url.len())];
         let ambiguous = before_path
@@ -482,6 +501,9 @@ mod tests {
     #[case::trailing_period("at https://host/SECRET.", "at https://host/....")]
     #[case::at_in_query("x https://host?contact=a@b", "x https://host/...")]
     #[case::password_with_hash("x https://u:SE#CRET@host/y", "x https:///...")]
+    #[case::bare_ipv6("at https://[::1] done", "at https://[::1]/... done")]
+    #[case::ipv6_in_parens("see (https://[::1]) now", "see (https://[::1]/...) now")]
+    #[case::already_shortened("x https://host/...: y", "x https://host/...: y")]
     fn redact_embedded_urls_keeps_scheme_host_and_port(#[case] given: &str, #[case] want: &str) {
         assert_eq!(redact_embedded_urls(given), want);
     }
