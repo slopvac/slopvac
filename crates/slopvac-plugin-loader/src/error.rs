@@ -314,11 +314,10 @@ pub enum PackError {
     /// style schema, or it sets a core-only key such as `genre_settings`. The code is the config
     /// code of the first problem, such as `config-unknown-key`. The message names the plugin and
     /// the file and holds no file text. The load refuses the plugin whole.
-    #[error(
-        "plugin `{}` is refused: its style file `{}` does not load as a plugin style, and nothing from the plugin loads",
-        slopvac_sanitize::line(.plugin),
-        slopvac_sanitize::line(.path)
-    )]
+    #[error("{}", crate::messages::PackMessage::StyleRefused {
+        plugin: slopvac_sanitize::line(.plugin),
+        path: slopvac_sanitize::line(.path),
+    })]
     Style {
         /// The plugin id.
         plugin: String,

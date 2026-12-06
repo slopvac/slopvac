@@ -121,6 +121,13 @@ pub(crate) enum PackMessage {
         "plugin `{plugin}` is refused: `{path}` extends a genre or style that another plugin or the core supplies, and nothing from the plugin loads"
     )]
     PresetParentForeign { plugin: String, path: String },
+    /// A plugin style does not load as a plugin style. The error reports the config code of the
+    /// first problem, so this entry's own code is the catalog id only.
+    #[code("plugin-style-refused")]
+    #[text(
+        "plugin `{plugin}` is refused: its style file `{path}` does not load as a plugin style, and nothing from the plugin loads"
+    )]
+    StyleRefused { plugin: String, path: String },
     /// A plugin tagger takes the id of a core, built-in or other plugin tagger, or sets a context
     /// tag that a core or built-in tagger sets or that a built-in genre or the config declares.
     #[code("plugin-tagger-collision")]

@@ -374,16 +374,9 @@ fn deferred(source: &dyn PackSource, packs: &Packs) -> Result<(), Deferred> {
         reason: e.to_string(),
         code: None,
     };
-    let stem = |path: &slopvac_plugin_loader::PackPath| {
-        Path::new(path.as_str())
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or_default()
-            .to_owned()
-    };
     for path in &provides.styles {
         let file = slopvac_styles::StyleFile::new(id, path.as_str());
-        slopvac_styles::Style::parse_plugin(&stem(path), file, &read(path)?)
+        slopvac_styles::Style::parse_plugin(slopvac_plugin_loader::stem(path), file, &read(path)?)
             .map_err(|e| invalid(&e))?;
     }
     for (path, text) in pack.terms() {
