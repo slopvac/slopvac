@@ -340,6 +340,18 @@ def test_record_runs_the_golden_reference_by_default(monkeypatch, tmp_path):
     assert ran == [(golden.REFERENCE_COMMAND, "2x")] * len(golden.PROFILES)
 
 
+def test_record_refuses_a_reference_other_than_the_golden_reference(
+    monkeypatch, capsys
+):
+    monkeypatch.setattr(golden, "verify_pin", list)
+    monkeypatch.setattr(golden, "installed_reference_problems", list)
+    ran = []
+    monkeypatch.setattr(golden, "run_binary", lambda *a, **k: ran.append(a))
+    assert golden.main(["record", "--reference", "slopvac"]) == 2
+    assert ran == []
+    assert "hybrid reference" in capsys.readouterr().err
+
+
 def _rule(rule_id):
     from slopvac.rules import load_ruleset
 
@@ -381,7 +393,10 @@ def _vale_finding(rule_id, matched):
 def test_the_reference_drops_vale_all_caps_matches_of_rules_that_skip_them():
     from slopvac.pipeline import reference_vale_findings
 
-    rules = [_rule("docs-discipline.internal-refs"), _rule("docs-discipline.status-language")]
+    rules = [
+        _rule("docs-discipline.internal-refs"),
+        _rule("docs-discipline.status-language"),
+    ]
     assert not rules[0].match_all_caps and rules[1].match_all_caps
     kept = reference_vale_findings(
         [
@@ -436,7 +451,9 @@ def test_diff_reports_a_changed_severity(tmp_path, capsys):
         "print(json.dumps(r))\n"
         "sys.exit(p.returncode)\n",
     )
-    code = golden.main(["diff", "--a", golden.REFERENCE_COMMAND, "--b", shim, "--flavor", "2x"])
+    code = golden.main(
+        ["diff", "--a", golden.REFERENCE_COMMAND, "--b", shim, "--flavor", "2x"]
+    )
     assert code == 1
     assert "differs in" in capsys.readouterr().out
 

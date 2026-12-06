@@ -799,6 +799,13 @@ def cmd_record(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
+    if args.reference != REFERENCE_COMMAND:
+        print(
+            "the golden is recorded from the default hybrid reference, not a plain 2.x CLI;"
+            " omit --reference",
+            file=sys.stderr,
+        )
+        return 2
     inputs = load_inputs()
     for profile in PROFILES:
         results, runs = run_binary(args.reference, "parity", profile, inputs, "2x")

@@ -69,11 +69,13 @@ The runner applies deltas only when it checks a 3.0 binary. A 2.x reference run 
 ## Run
 
 ```sh
-python scripts/contract/golden.py record --reference "<2.x slopvac>"   # runs with --flavor 2x
+python scripts/contract/golden.py record   # runs scripts/contract/golden_reference.py with --flavor 2x
 python scripts/contract/golden.py check  --candidate "<3.0 slopvac>" --mode parity
 python scripts/contract/golden.py check  --candidate "<3.0 slopvac>" --mode preserve
 python scripts/contract/golden.py check  --candidate "<3.0 slopvac>" --mode policy
 python scripts/contract/golden.py diff   --a "<binary>" --b "<binary>" --mode parity
 ```
+
+`record` always runs the hybrid golden reference, `scripts/contract/golden_reference.py`: the 2.x CLI with the metric and text-type rules in the native engine. The plain 2.x CLI is not the golden reference, and `record` refuses any other `--reference`.
 
 `diff` compares two binaries with each other, with no golden file. A command is a program prefix. The runner appends `lint <files> --config <config> --profile <profile> --format json`.
