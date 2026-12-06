@@ -2461,7 +2461,7 @@ fn run_untrust(runner: &Runner<'_>, id: &str, out: &mut dyn Write) -> Result<u8,
             store_failed(
                 &runner.dirs.project_root,
                 &TrustError::Corrupt {
-                    path: runner.dirs.state_dir.join("trust.json"),
+                    path: runner.dirs.state_dir.join("trust.json").into(),
                     why: TrustPhrase::StoreRecordHash.as_static().into(),
                     not_json: false,
                 },

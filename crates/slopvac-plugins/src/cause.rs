@@ -325,7 +325,7 @@ mod tests {
     #[test]
     fn a_failure_of_the_store_itself_has_only_the_store_code() {
         let e = TrustError::Corrupt {
-            path: "/x/trust.json".into(),
+            path: std::path::PathBuf::from("/x/trust.json").into(),
             why: "w".to_owned(),
             not_json: false,
         };

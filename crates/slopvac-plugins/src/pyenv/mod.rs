@@ -92,6 +92,7 @@ use crate::error::scrub_io;
 use crate::extract::{Evicted, ExtractError, FileDigests, TreeHash, evict, verify_tree_recording};
 use crate::messages::pyenv::{self as messages, PyenvPhrase, PyenvText};
 use crate::oci::Digest;
+use crate::redacted::ExternalPath;
 use crate::sign::canonical_json;
 use listing::{
     Entry, WalkBounds, compare, digest_input, make_read_only, mtime_of, scan, sha256_file,
@@ -183,8 +184,8 @@ pub enum PyEnvError {
     UnsupportedPlatform,
     /// The environment record is damaged.
     Record {
-        /// The record file.
-        path: PathBuf,
+        /// The record file. `Debug` shows it as `<external>/<file name>`.
+        path: ExternalPath,
         /// What is wrong.
         why: String,
     },
@@ -520,10 +521,12 @@ impl ProjectRoot {
 #[cfg(unix)]
 fn dir_id(path: &Path) -> Option<(u64, u64)> {
     use std::os::unix::fs::MetadataExt;
-    fs::metadata(path)
-        .ok()
-        .filter(fs::Metadata::is_dir)
-        .map(|m| (m.dev(), m.ino()))
+    // An unreadable directory has no identity. `ProjectRoot::of` then keeps `Unresolved`, and
+    // `show` falls back to external rendering (`<external>/<file name>`).
+    match fs::metadata(path) {
+        Ok(m) if m.is_dir() => Some((m.dev(), m.ino())),
+        Ok(_) | Err(_) => None,
+    }
 }
 
 /// No identity off Unix, so every path shows as `<external>/<file name>` there.
@@ -821,7 +824,7 @@ impl EnvStore {
         };
         if record.tree != tree.as_str() || record.python != python {
             return Err(PyEnvError::Record {
-                path,
+                path: path.into(),
                 why: PyenvPhrase::NamesAnotherTree.as_static().into(),
             });
         }
@@ -1157,7 +1160,7 @@ impl Pin {
     fn verify(&self, env: &Path, project: &Path) -> Result<(), PyEnvError> {
         let now = Self::take(env, project)?;
         let changed = |path: &Path, why: &str| PyEnvError::Changed {
-            path: slopvac_fs::display_under_root(path, project),
+            path: messages::shown(path, project),
             why: PyenvText::DuringBuild {
                 why: why.to_owned(),
             }
@@ -1315,7 +1318,7 @@ fn interpreter(python: &Path, p: Probe, project: &Path) -> Result<Interpreter, P
 
 fn read_record(path: &Path) -> Result<Option<EnvRecord>, PyEnvError> {
     let damaged = |why: String| PyEnvError::Record {
-        path: path.to_owned(),
+        path: path.into(),
         why,
     };
     let f = match File::open(path) {
@@ -1339,7 +1342,7 @@ fn read_record(path: &Path) -> Result<Option<EnvRecord>, PyEnvError> {
 
 fn write_record(dir: &Path, path: &Path, r: &EnvRecord) -> Result<(), PyEnvError> {
     let bytes = serde_json::to_vec(r).map_err(|e| PyEnvError::Record {
-        path: path.to_owned(),
+        path: path.into(),
         why: e.to_string(),
     })?;
     let mut tmp = tempfile::Builder::new()
@@ -1429,5 +1432,16 @@ mod tests {
         fs::create_dir(&project).unwrap();
         assert_eq!(root.show(&inside), "<external>/python");
         assert_eq!(ProjectRoot::of(&project).show(&inside), "LEAKDIR/python");
+    }
+
+    #[test]
+    fn debug_of_a_damaged_record_names_no_absolute_path() {
+        let e = PyEnvError::Record {
+            path: PathBuf::from("/home/alice/.cache/slopvac/env/record.json").into(),
+            why: "w".to_owned(),
+        };
+        let chain = format!("{:?}", Err::<(), _>(crate::trust::TrustError::from(e)));
+        assert!(chain.contains("<external>/record.json"), "{chain}");
+        assert!(!chain.contains("alice"), "{chain}");
     }
 }

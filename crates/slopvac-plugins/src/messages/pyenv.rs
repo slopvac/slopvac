@@ -927,9 +927,17 @@ pub(crate) enum PyenvPhrase {
 }
 
 /// Names a path in the `what` of an I/O failure as policies section 1.7 shows it: relative to
-/// the project `root` when it lies under it, else as `<external>/<file name>`.
-fn shown(path: &Path, root: &Path) -> String {
-    slopvac_fs::display_under_root(path, root)
+/// the project `root` when it lies physically under it, else as `<external>/<file name>`.
+///
+/// A relative path or root resolves against the working directory, and the operating system
+/// resolves links in both, so a link inside the project that points out of it shows as
+/// external. A path that cannot be resolved also shows as external
+/// ([`slopvac_fs::display_physical`] fails closed).
+pub(crate) fn shown(path: &Path, root: &Path) -> String {
+    let Ok(cwd) = std::env::current_dir() else {
+        return slopvac_fs::display_external(path);
+    };
+    slopvac_fs::display_physical(&cwd.join(path), &cwd.join(root))
 }
 
 /// `Reading` for `path`.
@@ -1762,5 +1770,29 @@ mod tests {
     #[case::outside_the_project("/elsewhere/a/b", "reading <external>/b")]
     fn path_helpers_show_a_path_under_the_project_root(#[case] path: &str, #[case] shown: &str) {
         assert_eq!(reading(Path::new(path), Path::new("/proj")), shown);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_through_a_link_that_leaves_the_project_shows_as_external() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("proj");
+        let outside = dir.path().join("outside");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, project.join("link")).unwrap();
+        std::os::unix::fs::symlink(project.join("loop"), project.join("loop")).unwrap();
+        assert_eq!(
+            reading(&project.join("link/secret.txt"), &project),
+            "reading <external>/secret.txt"
+        );
+        assert_eq!(
+            reading(&project.join("loop/x.txt"), &project),
+            "reading <external>/x.txt"
+        );
+        assert_eq!(
+            creating(&project.join("plain/x.txt"), &project),
+            "creating plain/x.txt"
+        );
     }
 }
