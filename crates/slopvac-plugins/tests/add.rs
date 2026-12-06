@@ -51,6 +51,8 @@ struct Fixture {
     json: bool,
     /// The `file://` prefix that stands in for [`GIT_HOST`], when a run fetches a git source.
     git_from: Option<String>,
+    /// The launcher that git runs through, when not the package's own.
+    git_launcher: Option<PathBuf>,
 }
 
 /// What `run` printed and returned.
@@ -100,6 +102,7 @@ impl Fixture {
             revocation_reads: Arc::default(),
             json: false,
             git_from: None,
+            git_launcher: None,
         };
         fs::create_dir_all(fixture.project()).unwrap();
         fixture
@@ -121,6 +124,12 @@ impl Fixture {
     /// package's launcher.
     fn with_git(mut self, served_from: String) -> Self {
         self.git_from = Some(served_from);
+        self
+    }
+
+    /// The fixture with git run through the program `launcher`.
+    fn with_git_launcher(mut self, launcher: PathBuf) -> Self {
+        self.git_launcher = Some(launcher);
         self
     }
 
@@ -234,8 +243,11 @@ impl Fixture {
             runner = runner.with_index_key_for_tests(key.clone());
         }
         if let Some(served_from) = &self.git_from {
-            let launcher = env!("CARGO_BIN_EXE_slopvac-plugin-launcher");
-            runner = runner.with_git_for_tests(launcher.into(), GIT_HOST, served_from);
+            let launcher = self
+                .git_launcher
+                .clone()
+                .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_slopvac-plugin-launcher")));
+            runner = runner.with_git_for_tests(launcher, GIT_HOST, served_from);
         }
         runner = match config {
             Config::Missing => runner,
@@ -271,6 +283,20 @@ impl Fixture {
     /// How many times the runs so far consulted the revocation source.
     fn revocation_reads(&self) -> usize {
         self.revocation_reads.load(Ordering::SeqCst)
+    }
+
+    /// The names of the archives in the store, sorted.
+    fn blobs(&self) -> Vec<String> {
+        let dir = self.base.path().join("cache/blobs");
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .map(|d| {
+                d.map(|e| e.unwrap().file_name().into_string().unwrap())
+                    .filter(|n| !n.starts_with('.'))
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
     }
 }
 
@@ -672,14 +698,7 @@ fn an_https_archive_is_locked_by_its_digest_and_synced_unchanged() {
 #[test]
 fn a_git_commit_is_locked_by_its_tree_hash_and_synced_unchanged() {
     let files = acme_files();
-    let repos = support::scratch();
-    let work = repos.path().join("acme");
-    fs::create_dir(&work).unwrap();
-    git(&work, &["init", "--quiet"]);
-    write_files(&work, &files);
-    git(&work, &["add", "--", "."]);
-    git(&work, &["commit", "--quiet", "-m", "acme"]);
-    let commit = git(&work, &["rev-parse", "HEAD"]);
+    let (repos, commit) = acme_repo(&files);
     let f = Fixture::new().with_git(format!("file://{}/", repos.path().display()));
     let client = client();
     let remote = Remote {
@@ -688,6 +707,127 @@ fn a_git_commit_is_locked_by_its_tree_hash_and_synced_unchanged() {
     };
     let source = format!("git+{GIT_HOST}acme@{commit}");
     add_then_sync(&f, &source, &remote, &tree_digest(&files));
+}
+
+/// A directory of repositories that holds `acme`, one commit of `files`, and that commit.
+fn acme_repo(files: &[(&str, Vec<u8>)]) -> (support::Scratch, String) {
+    let repos = support::scratch();
+    let work = repos.path().join("acme");
+    fs::create_dir(&work).unwrap();
+    git(&work, &["init", "--quiet"]);
+    write_files(&work, files);
+    git(&work, &["add", "--", "."]);
+    git(&work, &["commit", "--quiet", "-m", "acme"]);
+    let commit = git(&work, &["rev-parse", "HEAD"]);
+    (repos, commit)
+}
+
+/// A launcher in `dir` that starts every git command through the package's launcher, except a
+/// second `fetch`, which fails: the remote serves one fetch. It leaves `fetched` in `dir` once
+/// it has passed a fetch on.
+#[cfg(unix)]
+fn one_fetch_launcher(dir: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let real = env!("CARGO_BIN_EXE_slopvac-plugin-launcher");
+    fs::write(dir.join("real"), format!("{real}\n")).unwrap();
+    let program = dir.join("launcher");
+    fs::write(
+        &program,
+        "#!/bin/sh\nhere=${0%/*}\n\
+         for a; do\n\
+           if [ \"$a\" = fetch ]; then\n\
+             if [ -e \"$here/fetched\" ]; then exit 1; fi\n\
+             : > \"$here/fetched\" || exit 125\n\
+           fi\n\
+         done\n\
+         IFS= read -r real < \"$here/real\" || exit 125\nexec \"$real\" \"$@\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    program
+}
+
+/// The commit that add fetched to lock the entry is the tree it installs: a remote that serves
+/// one fetch is enough.
+#[cfg(unix)]
+#[test]
+fn a_git_add_installs_the_tree_that_its_one_fetch_locked() {
+    let (repos, commit) = acme_repo(&acme_files());
+    let launchers = support::scratch();
+    let f = Fixture::new()
+        .json()
+        .with_git(format!("file://{}/", repos.path().display()))
+        .with_git_launcher(one_fetch_launcher(launchers.path()));
+    f.write_config("schema_version = 3\n");
+    let client = client();
+    let remote = Remote {
+        client: Some(&client),
+        policy: KeyPolicy::default(),
+    };
+    let source = format!("git+{GIT_HOST}acme@{commit}");
+
+    let ran = f.add_with(&["acme", "--source", &source], &[], &Config::Own, &remote);
+
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    let doc = plugins_output::document(&ran.out);
+    assert_eq!(
+        doc["result"]["plugins"],
+        serde_json::json!([{"id": "acme", "version": "1.2.0", "change": "installed", "repaired": false}])
+    );
+    assert!(launchers.path().join("fetched").exists(), "no fetch passed");
+}
+
+/// An archive that add refuses, one that does not unpack or one with no manifest, leaves the
+/// config, the lock and the store as they were.
+#[rstest::rstest]
+#[case::not_an_archive(b"not a tar.gz".to_vec())]
+#[case::no_manifest(signed_fixture::targz(&[("rules/a.yml", b"rule: a\n")]))]
+fn a_refused_archive_leaves_no_blob_in_the_store(#[case] archive: Vec<u8>) {
+    let server = Server::start(move |_| Response::new(200).body(archive.clone()));
+    let f = Fixture::new();
+    f.write_config(CONFIG);
+    let client = client();
+    let remote = Remote {
+        client: Some(&client),
+        policy: KeyPolicy::default(),
+    };
+    let source = format!("https://{}/acme-1.2.0.tar.gz", server.registry());
+
+    let ran = f.add_with(
+        &["acme", "--source", &source],
+        &["first"],
+        &Config::Own,
+        &remote,
+    );
+
+    refusal(&ran);
+    assert_eq!(f.config(), CONFIG);
+    assert!(f.nothing_locked_or_trusted());
+    assert_eq!(f.blobs(), Vec::<String>::new());
+}
+
+/// An offline add with no cached revocation list raises `revocation-list-missing` once, both
+/// when it locks the plugin and when the source has no manifest to lock it by.
+#[rstest::rstest]
+#[case::added(true)]
+#[case::refused(false)]
+fn an_offline_add_raises_the_missing_list_notice_once(#[case] manifest: bool) {
+    let f = Fixture::new().json();
+    f.write_config("schema_version = 3\n");
+    let mut files = acme_files();
+    if !manifest {
+        files.retain(|(name, _)| *name != "slopvac-plugin.toml");
+    }
+    write_files(&f.project().join("plugins/acme"), &files);
+
+    let ran = f.add(&["acme", "--source", "plugins/acme"], &[], &Config::Own);
+
+    assert_eq!(ran.result.is_ok(), manifest, "{}", ran.out);
+    let doc = plugins_output::document(&ran.out);
+    assert_eq!(
+        plugins_output::notice_codes(&doc),
+        ["revocation-list-missing"]
+    );
 }
 
 /// Each value that the config refuses is refused with the config's code, and the message never

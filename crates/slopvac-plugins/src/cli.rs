@@ -45,8 +45,8 @@ use crate::trust::{
     VerifiedPlugin,
 };
 use crate::update::{
-    AddError, LISTING_BUDGET_BYTES, Outcome, UpdateError, UpdateFailure, UpdateReport, Updater,
-    list_candidates,
+    AddError, Added, LISTING_BUDGET_BYTES, Outcome, UpdateError, UpdateFailure, UpdateReport,
+    Updater, list_candidates,
 };
 
 /// Parse the id of the plugin entry at `position` (counted from 1) in the config.
@@ -2025,12 +2025,14 @@ fn run_add(
     let store = Store::new(&runner.dirs.cache_dir);
     let mut written: Option<(String, String)> = None;
     let provenance = runner.provenance_store();
+    let mut raised = Vec::new();
     let added = updater(runner, &store, &provenance, false).add(
         root,
         &id,
         &locked_source,
         range.as_ref(),
         &syncer(runner, &store),
+        &mut raised,
         |entry| {
             let req = version
                 .clone()
@@ -2043,13 +2045,15 @@ fn run_add(
     );
     let added = match added {
         Ok(added) => added,
-        // The config and the lock are both written: keep them together and report the failure.
-        // A later `plugins sync` installs the entry and completes its floor.
-        Err(e @ AddError::Committed(_)) => return Err(add_failed(root, e, shown)),
         Err(e) => {
-            // The lock write failed after the config was written: put the config back, so the
-            // project is as it was. A file changed since then is left alone.
-            if let Some((after, _)) = &written {
+            sink.revocation_notices_of_a_failure(&raised);
+            // When the config and the lock are both written, they stay together and the failure
+            // is reported: a later `plugins sync` installs the entry and completes its floor.
+            // Otherwise the lock write failed after the config was written: put the config back,
+            // so the project is as it was. A file changed since then is left alone.
+            if !matches!(e, AddError::Committed(_))
+                && let Some((after, _)) = &written
+            {
                 let _ = replace_config(&handle, name, after, &before);
             }
             return Err(add_failed(root, e, shown));
@@ -2063,8 +2067,8 @@ fn run_add(
         req: line(&req),
         version: version.clone(),
     })?;
-    sink.revocation_notices(&added.notices)?;
-    let (status, installed) = add_install(runner, &store, &added.entry, &shown, sink)?;
+    sink.revocation_notices(&raised)?;
+    let (status, installed) = add_install(runner, &store, added, &raised, &shown, sink)?;
     Ok((
         status,
         AddResult {
@@ -2103,25 +2107,37 @@ fn add_failed(root: &Path, e: AddError<RunError>, shown: String) -> RunError {
     }
 }
 
-/// Installs the entry that `add` locked, alone, as `sync` installs a lock. A failure leaves the
-/// config and the lock written, and `plugins sync` finishes the install.
+/// Installs the entry that `add` locked, alone, as `sync` installs a lock, from the git tree
+/// that add fetched when it holds one. The sync's revocation notices that `said` holds were
+/// already reported and are not repeated. A failure leaves the config and the lock written,
+/// and `plugins sync` finishes the install.
 fn add_install(
     runner: &Runner<'_>,
     store: &Store,
-    entry: &LockedPack,
+    added: Added,
+    said: &[RevocationNotice],
     shown: &str,
     sink: &mut Sink<'_>,
 ) -> Result<(u8, SyncResult), RunError> {
-    let lock = Lockfile::new(vec![entry.clone()]).map_err(|e| RunError::Failed {
+    let Added { entry, fetched } = added;
+    let kind = entry.kind;
+    let lock = Lockfile::new(vec![entry]).map_err(|e| RunError::Failed {
         source: Reported::new("sync-failed", e.to_string()),
     })?;
-    let report = syncer(runner, store)
-        .sync(&lock)
-        .map_err(|e| RunError::Failed {
-            source: cause::sync(&runner.dirs.project_root, &e),
+    let unsaid = |list: &mut Vec<RevocationNotice>| list.retain(|n| !said.contains(n));
+    let mut raised = Vec::new();
+    let mut report = syncer(runner, store)
+        .sync_noting(&lock, &mut raised, fetched)
+        .map_err(|e| {
+            unsaid(&mut raised);
+            sink.revocation_notices_of_a_failure(&raised);
+            RunError::Failed {
+                source: cause::sync(&runner.dirs.project_root, &e),
+            }
         })?;
+    unsaid(&mut report.notices);
     let installed = say_sync(sink, &report)?;
-    if entry.kind == PackKind::Code {
+    if kind == PackKind::Code {
         sink.hint(&CliText::AddTrustNeeded {
             id: shown.to_owned(),
         })?;
@@ -2269,7 +2285,7 @@ fn run_sync(
     // The revocation notices, once the sync has collected them, for a failure after that.
     let mut raised = Vec::new();
     let report = syncer(runner, &store)
-        .sync_noting(&lock, &mut raised)
+        .sync_noting(&lock, &mut raised, None)
         .map_err(|e| {
             sink.revocation_notices_of_a_failure(&raised);
             RunError::Failed {

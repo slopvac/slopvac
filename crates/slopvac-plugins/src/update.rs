@@ -84,8 +84,8 @@ use crate::provenance::{HeldRecord, ProvenanceError, ProvenanceStore};
 use crate::revoke::{RevocationError, RevocationList, RevocationNotice, Revocations};
 use crate::sign::{Expectation, KeyPolicy, fetch_and_verify};
 use crate::sync::{
-    ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, Content, Network, Store, SyncError, Syncer,
-    payload_layer, refuse_listed_artifact, update_layer, verified_kind,
+    ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, Content, FetchedTree, Network, Store, SyncError,
+    Syncer, payload_layer, refuse_listed_artifact, update_layer, verified_kind,
 };
 use crate::trust::DeclSummary;
 
@@ -626,7 +626,8 @@ impl<'a> Updater<'a> {
     /// that guard (plugins.md, section 7).
     ///
     /// `commit` runs once the entry is verified, under the guard and before the lock is written.
-    /// When it fails, the lock stays as it was.
+    /// When it fails, the lock stays as it was. The revocation notices go into `raised` as soon
+    /// as add reads the list, so a caller still has them when add fails after that.
     pub(crate) fn add<E>(
         &self,
         project_root: &Path,
@@ -634,6 +635,7 @@ impl<'a> Updater<'a> {
         source: &Source,
         range: Option<&VersionReq>,
         syncer: &Syncer<'_>,
+        raised: &mut Vec<RevocationNotice>,
         commit: impl FnOnce(&LockedPack) -> Result<(), E>,
     ) -> Result<Added, AddError<E>> {
         if matches!(self.network, Network::Offline) && !matches!(source.kind(), SourceKind::Path(_))
@@ -652,7 +654,7 @@ impl<'a> Updater<'a> {
             None => Lockfile::new(Vec::new()),
         }
         .map_err(|e: LockError| lock_error(e.to_string()))?;
-        let (entry, notices) = self.entry_for(id, source, range, lock.get(id), syncer)?;
+        let (entry, fetched) = self.entry_for(id, source, range, lock.get(id), syncer, raised)?;
         let mut next: Vec<LockedPack> = lock
             .packs()
             .iter()
@@ -717,13 +719,13 @@ impl<'a> Updater<'a> {
             held.clear_pending(project_root, moved)
                 .map_err(|e| AddError::Committed(UpdateError::from(e)))?;
         }
-        Ok(Added { entry, notices })
+        Ok(Added { entry, fetched })
     }
 
     /// The lock entry that `add` makes for plugin `id` from `source`, as [`Updater::add`] says,
-    /// with the notices of the revocation list that it checks the entry against: online the list
-    /// is refreshed, offline the cached one is read, as sync reads it. `prior` is the lock entry
-    /// that the new one replaces.
+    /// checked against the revocation list: online the list is refreshed, offline the cached one
+    /// is read, as sync reads it, and its notices go into `raised`. `prior` is the lock entry
+    /// that the new one replaces. With the git tree that the read fetched, for the install.
     fn entry_for<E>(
         &self,
         id: &PackId,
@@ -731,7 +733,8 @@ impl<'a> Updater<'a> {
         range: Option<&VersionReq>,
         prior: Option<&LockedPack>,
         syncer: &Syncer<'_>,
-    ) -> Result<(LockedPack, Vec<RevocationNotice>), AddError<E>> {
+        raised: &mut Vec<RevocationNotice>,
+    ) -> Result<(LockedPack, Option<FetchedTree>), AddError<E>> {
         let online = || match self.network {
             Network::Online(client) => Ok(client),
             Network::Offline => Err(UpdateError::Offline),
@@ -741,22 +744,29 @@ impl<'a> Updater<'a> {
             Network::Offline => self.revocations.cached(),
         }
         .map_err(UpdateError::from)?;
+        raised.clone_from(&current.notices);
         let revoked = &current.list;
-        let content = |content| self.content_entry(id, source, range, prior, content, revoked);
-        let entry = match source.kind() {
+        // The read is kept only once its entry is accepted, so a refused source adds nothing to
+        // the store.
+        let content = |content: Content| -> Result<_, AddError<E>> {
+            let entry = self.content_entry(id, source, range, prior, &content, revoked)?;
+            Ok((entry, syncer.keep(content)?))
+        };
+        Ok(match source.kind() {
             SourceKind::Oci(text) => {
                 let client = online()?;
                 let (reference, version) = self
                     .newest(client, id, text, range)?
                     .ok_or(AddError::NoVersion)?;
-                self.resolve(client, revoked, id, prior, &reference, &version)?
-                    .0
+                let entry = self
+                    .resolve(client, revoked, id, prior, &reference, &version)?
+                    .0;
+                (entry, None)
             }
             SourceKind::Path(rel) => content(syncer.path_content(id, rel)?)?,
             SourceKind::Archive(url) => content(syncer.release_content(online()?, id, url)?)?,
             SourceKind::Git { url, commit } => content(syncer.git_content(id, url, commit)?)?,
-        };
-        Ok((entry, current.notices))
+        })
     }
 
     /// The lock entry of plugin `id` from `source`, a path, an `https://` archive or a git
@@ -774,7 +784,7 @@ impl<'a> Updater<'a> {
         source: &Source,
         range: Option<&VersionReq>,
         prior: Option<&LockedPack>,
-        content: Content,
+        content: &Content,
         revoked: &RevocationList,
     ) -> Result<LockedPack, AddError<E>> {
         let mismatch = |field| SyncError::ManifestMismatch {
@@ -806,7 +816,7 @@ impl<'a> Updater<'a> {
             version,
             slopvac_api,
             source: source.clone(),
-            digest: content.digest,
+            digest: content.digest.clone(),
             signature: None,
             requires,
         };
@@ -904,8 +914,8 @@ impl<E> From<UpdateError> for UpdateFailure<E> {
 pub(crate) struct Added {
     /// The new lock entry.
     pub(crate) entry: LockedPack,
-    /// Revocation-list notices. They do not fail the run.
-    pub(crate) notices: Vec<RevocationNotice>,
+    /// The git tree that add fetched to lock the entry, for the install to use.
+    pub(crate) fetched: Option<FetchedTree>,
 }
 
 /// Why `plugins add` locked nothing.

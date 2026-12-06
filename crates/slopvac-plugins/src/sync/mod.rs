@@ -894,15 +894,17 @@ impl<'a> Syncer<'a> {
     /// The first [`SyncError`]. Verification failures leave the store without
     /// new trees; see the module documentation.
     pub fn sync(&self, lock: &Lockfile) -> Result<SyncReport, SyncError> {
-        self.sync_noting(lock, &mut Vec::new())
+        self.sync_noting(lock, &mut Vec::new(), None)
     }
 
     /// [`Syncer::sync`], with the revocation notices copied into `raised` as soon as the sync
-    /// collects them, so a caller still has them when the sync fails after that.
+    /// collects them, so a caller still has them when the sync fails after that. A git entry
+    /// whose tree `fetched` holds installs that tree instead of fetching it again.
     pub(crate) fn sync_noting(
         &self,
         lock: &Lockfile,
         raised: &mut Vec<RevocationNotice>,
+        mut fetched: Option<FetchedTree>,
     ) -> Result<SyncReport, SyncError> {
         self.check_git_launcher(lock)?;
         let current = match self.network {
@@ -920,7 +922,10 @@ impl<'a> Syncer<'a> {
         self.store.clear_repaired();
         let mut acquired = Vec::with_capacity(lock.packs().len());
         for pack in lock.packs() {
-            acquired.push((pack, self.acquire(&store_lock, pack, revoked)?));
+            acquired.push((
+                pack,
+                self.acquire(&store_lock, pack, revoked, &mut fetched)?,
+            ));
         }
 
         let mut states = Vec::with_capacity(acquired.len());
@@ -1110,12 +1115,13 @@ impl<'a> Syncer<'a> {
         lock: &StoreLock,
         pack: &LockedPack,
         revoked: &RevocationList,
+        fetched: &mut Option<FetchedTree>,
     ) -> Result<Acquired, SyncError> {
         match pack.source.kind() {
             SourceKind::Oci(text) => self.acquire_oci(lock, pack, text, revoked),
             SourceKind::Archive(url) => self.acquire_archive(lock, pack, url),
             SourceKind::Path(rel) => self.acquire_path(lock, pack, rel),
-            SourceKind::Git { url, commit } => self.acquire_git(pack, url, commit),
+            SourceKind::Git { url, commit } => self.acquire_git(pack, url, commit, fetched),
         }
     }
 
@@ -1234,14 +1240,16 @@ impl<'a> Syncer<'a> {
     }
 
     /// A git source: the digest is the hash of the tree at the pinned commit.
-    /// A stored tree with that hash is used as is (offline too); otherwise the
-    /// commit is fetched, exported without a checkout and hashed. The tree
-    /// reaches the store only in the install step, after every pack verified.
+    /// A stored tree with that hash is used as is (offline too); otherwise the tree that
+    /// `fetched` holds, when its hash is the locked one, or else the commit is fetched, exported
+    /// without a checkout and hashed. The tree reaches the store only in the install step, after
+    /// every pack verified.
     fn acquire_git(
         &self,
         pack: &LockedPack,
         url: &str,
         commit: &str,
+        fetched: &mut Option<FetchedTree>,
     ) -> Result<Acquired, SyncError> {
         let id = &pack.id;
         let extract = |source| SyncError::Extract {
@@ -1269,8 +1277,13 @@ impl<'a> Syncer<'a> {
                 Err(source) => return Err(extract(source)),
             }
         }
-        self.client(pack, SyncPhrase::WhatGitTree.as_static())?;
-        let (staged, accepted) = self.fetch_git(id, url, commit)?;
+        let (staged, accepted) = match fetched.take_if(|f| f.accepted.hash == expected) {
+            Some(FetchedTree { staged, accepted }) => (*staged, accepted),
+            None => {
+                self.client(pack, SyncPhrase::WhatGitTree.as_static())?;
+                self.fetch_git(id, url, commit)?
+            }
+        };
         if accepted.hash != expected {
             return Err(SyncError::DigestMismatch {
                 id: id.clone(),
@@ -1465,7 +1478,8 @@ impl<'a> Syncer<'a> {
 
     /// The content of the path source `rel` of plugin `id`, which no lock entry pins yet, read
     /// as [`Syncer::sync`] reads it: the tree hash of a directory, or the digest of an archive
-    /// file, which the store keeps. With the manifest that the same pass read.
+    /// file, which the store keeps once the entry is accepted ([`Syncer::keep`]). With the
+    /// manifest that the same pass read.
     pub(crate) fn path_content(&self, id: &PackId, rel: &str) -> Result<Content, SyncError> {
         let path = confined_path(self.project_root, id, rel)?;
         if fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()) {
@@ -1474,28 +1488,30 @@ impl<'a> Syncer<'a> {
                     id: id.clone(),
                     source,
                 })?;
-            return Content::new(id, hash.as_str(), manifest);
+            return Content::new(id, hash.as_str(), manifest, Held::Nothing);
         }
-        let lock = self.store.lock()?;
+        let _lock = self.store.lock()?;
         let tmp = self.copy_path(id, rel, &path)?;
-        self.archive_content(&lock, id, tmp)
+        self.archive_content(id, tmp)
     }
 
     /// The content of the `https://` archive `url` of plugin `id`, which no lock entry pins yet:
-    /// its digest and its manifest. The store keeps the download, as sync keeps it.
+    /// its digest and its manifest. The store keeps the download once the entry is accepted
+    /// ([`Syncer::keep`]), as sync keeps it.
     pub(crate) fn release_content(
         &self,
         client: &Client,
         id: &PackId,
         url: &str,
     ) -> Result<Content, SyncError> {
-        let lock = self.store.lock()?;
+        let _lock = self.store.lock()?;
         let tmp = self.download(client, id, url)?;
-        self.archive_content(&lock, id, tmp)
+        self.archive_content(id, tmp)
     }
 
     /// The content of `commit` of the git repository `url` of plugin `id`, which no lock entry
-    /// pins yet: the tree hash of its files and its manifest, from one fetch and hash pass.
+    /// pins yet: the tree hash of its files and its manifest, from one fetch and hash pass. The
+    /// staged tree is held for the install ([`Syncer::keep`]).
     pub(crate) fn git_content(
         &self,
         id: &PackId,
@@ -1503,50 +1519,101 @@ impl<'a> Syncer<'a> {
         commit: &str,
     ) -> Result<Content, SyncError> {
         let _lock = self.store.lock()?;
-        let (_staged, accepted) = self.fetch_git(id, url, commit)?;
-        Content::new(id, accepted.hash.as_str(), accepted.manifest)
+        let (staged, accepted) = self.fetch_git(id, url, commit)?;
+        let manifest = accepted.manifest.clone();
+        let hash = accepted.hash.to_string();
+        let tree = FetchedTree {
+            staged: Box::new(staged),
+            accepted,
+        };
+        Content::new(id, &hash, manifest, Held::Tree(tree))
     }
 
-    /// The digest and manifest of the archive in `tmp`, which then joins the store under its
-    /// digest. The manifest is read from a private copy of the stored file.
+    /// The digest and manifest of the archive in `tmp`, a private file of the store that joins
+    /// the store only once the entry is accepted ([`Syncer::keep`]).
     fn archive_content(
         &self,
-        lock: &StoreLock,
         id: &PackId,
         tmp: tempfile::NamedTempFile,
     ) -> Result<Content, SyncError> {
         let digest = cache_hash(tmp.path()).map_err(|e| SyncError::Store(messages::hashing(&e)))?;
-        self.store.commit_blob(tmp, &digest)?;
-        let staged = self
-            .store
-            .stage_written(lock, id, &digest, self.limits.compressed_bytes)?;
-        let manifest = manifest_of_targz(&staged.open()?, self.limits).map_err(|source| {
-            SyncError::Extract {
+        let file = tmp
+            .reopen()
+            .map_err(|e| SyncError::Store(messages::hashing(&e)))?;
+        let manifest =
+            manifest_of_targz(file, self.limits).map_err(|source| SyncError::Extract {
                 id: id.clone(),
                 source,
+            })?;
+        Content::new(
+            id,
+            digest.as_str(),
+            manifest,
+            Held::Blob(tmp, digest.clone()),
+        )
+    }
+
+    /// Keeps what `content` read, once its lock entry is accepted: an archive joins the store
+    /// under its digest, and a git tree is returned for [`Syncer::sync_noting`] to install.
+    pub(crate) fn keep(&self, content: Content) -> Result<Option<FetchedTree>, SyncError> {
+        match content.held {
+            Held::Nothing => Ok(None),
+            Held::Blob(tmp, digest) => {
+                let _lock = self.store.lock()?;
+                self.store.commit_blob(tmp, &digest)?;
+                Ok(None)
             }
-        })?;
-        Content::new(id, digest.as_str(), manifest)
+            Held::Tree(tree) => Ok(Some(tree)),
+        }
     }
 }
 
 /// What a source that no lock entry pins yet holds, as sync reads it: the digest that a lock
-/// entry would pin, and the manifest bytes that the same pass read.
+/// entry would pin, the manifest bytes that the same pass read, and what the pass fetched.
 #[derive(Debug)]
 pub(crate) struct Content {
     pub(crate) digest: crate::lock::Digest,
     pub(crate) manifest: Option<Vec<u8>>,
+    held: Held,
+}
+
+/// What a read of a source fetched and holds until its lock entry is accepted.
+#[derive(Debug)]
+enum Held {
+    /// Nothing: a directory in the project is used in place.
+    Nothing,
+    /// An archive, still a private file of the store, and its digest.
+    Blob(tempfile::NamedTempFile, Digest),
+    /// A git tree, staged and hashed.
+    Tree(FetchedTree),
+}
+
+/// A git tree that `plugins add` fetched, staged and hashed, for the install to use instead of
+/// a second fetch.
+#[derive(Debug)]
+pub(crate) struct FetchedTree {
+    staged: Box<StagedTree>,
+    accepted: Accepted,
 }
 
 impl Content {
-    fn new(id: &PackId, digest: &str, manifest: Option<Vec<u8>>) -> Result<Self, SyncError> {
+    fn new(
+        id: &PackId,
+        digest: &str,
+        manifest: Option<Vec<u8>>,
+        held: Held,
+    ) -> Result<Self, SyncError> {
         let digest = digest
             .parse()
             .map_err(|e: crate::lock::ValueError| SyncError::Source {
                 id: id.clone(),
                 why: e.to_string(),
             })?;
-        Ok(Self { digest, manifest })
+        Ok(Self {
+            digest,
+            manifest,
+            held,
+        })
     }
 }
 
