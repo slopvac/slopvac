@@ -21,8 +21,8 @@ pub fn supported() -> Supported {
     let config = slopvac_config::version::SUPPORTED.unsigned_abs();
     let lock = slopvac_plugins::lock::LOCK_SCHEMA_VERSION.unsigned_abs();
     // The artifacts that the binary writes at the shared `schema_version`: the lint report, the
-    // rules output, the claims report, the review plan, the resolved-config document and
-    // this one. Categories are read at the same version.
+    // rules output, the claims report, the review plan, the resolved-config document, the
+    // plugins output and this one. Categories are read at the same version.
     let report = u64::from(slopvac_model::SchemaVersion::VALUE);
     Supported {
         schema_versions: BTreeMap::from([
@@ -48,6 +48,7 @@ pub fn supported() -> Supported {
                 vec![u64::from(slopvac_plugin_loader::MANIFEST_SCHEMA_VERSION)],
             ),
             ("plugins-lock", vec![lock]),
+            ("plugins-output", vec![report]),
             ("review-plan", vec![report]),
             ("rules-output", vec![report]),
             ("style", vec![config]),

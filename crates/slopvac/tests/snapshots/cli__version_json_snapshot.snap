@@ -38,6 +38,9 @@ expression: doc
     "plugins-lock": [
       3
     ],
+    "plugins-output": [
+      3
+    ],
     "review-plan": [
       3
     ],
