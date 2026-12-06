@@ -289,10 +289,10 @@
       "categories": [
         {
           "category": "ai-residue",
-          "errors": 0,
-          "findings": 0,
+          "errors": 1,
+          "findings": 1,
           "per_100_words": 0.0,
-          "score": 100.0,
+          "score": 80.0,
           "suggestions": 0,
           "warnings": 0
         },
@@ -361,10 +361,10 @@
         },
         {
           "category": "orwell",
-          "errors": 0,
-          "findings": 0,
+          "errors": 3,
+          "findings": 3,
           "per_100_words": 0.0,
-          "score": 100.0,
+          "score": 40.0,
           "suggestions": 0,
           "warnings": 0
         },
@@ -380,18 +380,18 @@
         {
           "category": "prose-craft",
           "errors": 0,
-          "findings": 0,
+          "findings": 2,
           "per_100_words": 0.0,
-          "score": 100.0,
-          "suggestions": 0,
+          "score": 95.0,
+          "suggestions": 2,
           "warnings": 0
         },
         {
           "category": "prose-discipline",
-          "errors": 0,
-          "findings": 0,
+          "errors": 1,
+          "findings": 1,
           "per_100_words": 0.0,
-          "score": 100.0,
+          "score": 80.0,
           "suggestions": 0,
           "warnings": 0
         },
@@ -415,10 +415,10 @@
         },
         {
           "category": "prose-inflation",
-          "errors": 0,
-          "findings": 0,
+          "errors": 5,
+          "findings": 5,
           "per_100_words": 0.0,
-          "score": 100.0,
+          "score": 0.0,
           "suggestions": 0,
           "warnings": 0
         },
@@ -461,10 +461,10 @@
         {
           "category": "ste-practices",
           "errors": 0,
-          "findings": 0,
+          "findings": 1,
           "per_100_words": 0.0,
-          "score": 100.0,
-          "suggestions": 0,
+          "score": 97.5,
+          "suggestions": 1,
           "warnings": 0
         },
         {
@@ -523,18 +523,18 @@
         }
       ],
       "documents": 1,
-      "errors": 0,
-      "findings": 0,
+      "errors": 10,
+      "findings": 13,
       "passed": false,
       "per_100_words": 0.0,
       "prose": {
-        "errors": 0,
-        "findings": 0,
+        "errors": 10,
+        "findings": 13,
         "per_100_words": 0.0,
         "warnings": 0
       },
-      "score": 100.0,
-      "suggestions": 0,
+      "score": 0.0,
+      "suggestions": 3,
       "warnings": 0,
       "words": 0
     }
@@ -821,9 +821,9 @@
         },
         "weak": {
           "errors": 36,
-          "findings": 130,
-          "per_100_words": 0.838,
-          "warnings": 54
+          "findings": 131,
+          "per_100_words": 0.844,
+          "warnings": 55
         }
       },
       "categories": [
@@ -866,11 +866,11 @@
         {
           "category": "ai-tells-formatting",
           "errors": 0,
-          "findings": 24,
-          "per_100_words": 0.155,
-          "score": 98.0,
+          "findings": 25,
+          "per_100_words": 0.161,
+          "score": 97.6,
           "suggestions": 20,
-          "warnings": 4
+          "warnings": 5
         },
         {
           "category": "ai-tells-register",
@@ -893,11 +893,11 @@
         {
           "category": "docs-discipline",
           "errors": 0,
-          "findings": 36,
-          "per_100_words": 0.232,
+          "findings": 34,
+          "per_100_words": 0.219,
           "score": 94.9,
           "suggestions": 0,
-          "warnings": 36
+          "warnings": 34
         },
         {
           "category": "orwell",
@@ -920,11 +920,11 @@
         {
           "category": "prose-craft",
           "errors": 0,
-          "findings": 155,
-          "per_100_words": 0.999,
-          "score": 94.1,
-          "suggestions": 96,
-          "warnings": 59
+          "findings": 150,
+          "per_100_words": 0.967,
+          "score": 94.2,
+          "suggestions": 94,
+          "warnings": 56
         },
         {
           "category": "prose-discipline",
@@ -1055,27 +1055,27 @@
         {
           "category": "ste-words",
           "errors": 0,
-          "findings": 55,
-          "per_100_words": 0.354,
-          "score": 96.8,
+          "findings": 56,
+          "per_100_words": 0.361,
+          "score": 96.7,
           "suggestions": 15,
-          "warnings": 40
+          "warnings": 41
         }
       ],
       "documents": 47,
       "errors": 131,
-      "findings": 974,
+      "findings": 969,
       "passed": false,
-      "per_100_words": 6.277,
+      "per_100_words": 6.245,
       "prose": {
         "errors": 87,
-        "findings": 832,
-        "per_100_words": 5.362,
-        "warnings": 273
+        "findings": 826,
+        "per_100_words": 5.324,
+        "warnings": 269
       },
-      "score": 75.3,
-      "suggestions": 516,
-      "warnings": 327,
+      "score": 75.4,
+      "suggestions": 514,
+      "warnings": 324,
       "words": 15516
     }
   },

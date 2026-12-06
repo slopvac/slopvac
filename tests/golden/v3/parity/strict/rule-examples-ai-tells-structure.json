@@ -1455,16 +1455,19 @@
       {
         "ai_signal": "none",
         "category": "ste-punctuation",
-        "column": 65,
-        "end_column": null,
-        "end_line": null,
+        "column": 56,
+        "end_column": 57,
+        "end_line": 149,
         "line": 149,
         "matched_text": ";",
         "message": "The semicolon is not permitted. Write two sentences.",
         "replacement": null,
         "rule_id": "core:ste-punctuation.semicolon-used",
         "severity": "warning",
-        "span": null
+        "span": {
+          "end": 3799,
+          "start": 3798
+        }
       },
       {
         "ai_signal": "weak",
@@ -1483,16 +1486,19 @@
       {
         "ai_signal": "none",
         "category": "ste-punctuation",
-        "column": 1,
-        "end_column": null,
-        "end_line": null,
-        "line": 154,
+        "column": 45,
+        "end_column": 46,
+        "end_line": 153,
+        "line": 153,
         "matched_text": ";",
         "message": "The semicolon is not permitted. Write two sentences.",
         "replacement": null,
         "rule_id": "core:ste-punctuation.semicolon-used",
         "severity": "warning",
-        "span": null
+        "span": {
+          "end": 3969,
+          "start": 3968
+        }
       },
       {
         "ai_signal": "weak",

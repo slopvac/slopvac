@@ -350,16 +350,19 @@
       {
         "ai_signal": "none",
         "category": "ste-procedural",
-        "column": 1,
-        "end_column": null,
-        "end_line": null,
-        "line": 8,
+        "column": 66,
+        "end_column": 119,
+        "end_line": 7,
+        "line": 7,
         "matched_text": "Pass an explicit mode if your client depends on that.",
         "message": "The condition follows the command (\"Pass an explicit mode if your client depends on that.\"). Put the condition first.",
         "replacement": null,
         "rule_id": "core:ste-procedural.condition-after-command",
         "severity": "suggestion",
-        "span": null
+        "span": {
+          "end": 235,
+          "start": 182
+        }
       }
     ],
     "gate": {

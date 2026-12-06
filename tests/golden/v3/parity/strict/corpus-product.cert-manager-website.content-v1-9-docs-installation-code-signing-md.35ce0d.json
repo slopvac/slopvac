@@ -520,16 +520,19 @@
       {
         "ai_signal": "none",
         "category": "ste-verbs",
-        "column": 169,
-        "end_column": null,
-        "end_line": null,
+        "column": 86,
+        "end_column": 96,
+        "end_line": 19,
         "line": 19,
         "matched_text": "are signed",
         "message": "Passive voice \"are signed\". Name the actor and use the active voice.",
         "replacement": null,
         "rule_id": "core:ste-verbs.passive-voice",
         "severity": "error",
-        "span": null
+        "span": {
+          "end": 986,
+          "start": 976
+        }
       },
       {
         "ai_signal": "none",
@@ -619,16 +622,19 @@
       {
         "ai_signal": "none",
         "category": "ste-verbs",
-        "column": 111,
-        "end_column": null,
-        "end_line": null,
+        "column": 68,
+        "end_column": 78,
+        "end_line": 45,
         "line": 45,
         "matched_text": "are signed",
         "message": "Passive voice \"are signed\". Name the actor and use the active voice.",
         "replacement": null,
         "rule_id": "core:ste-verbs.passive-voice",
         "severity": "error",
-        "span": null
+        "span": {
+          "end": 2586,
+          "start": 2576
+        }
       },
       {
         "ai_signal": "none",

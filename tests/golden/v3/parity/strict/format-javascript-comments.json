@@ -247,12 +247,12 @@
         "budget": 0.5,
         "category": "ste-practices",
         "errors": 0,
-        "findings": 1,
+        "findings": 2,
         "gating_per_100_words": 0.0,
         "over_budget": false,
         "per_100_words": 0.0,
-        "score": 90.0,
-        "suggestions": 0,
+        "score": 87.5,
+        "suggestions": 1,
         "warnings": 1
       },
       {
@@ -417,6 +417,20 @@
       },
       {
         "ai_signal": "none",
+        "category": "ste-practices",
+        "column": 34,
+        "end_column": null,
+        "end_line": null,
+        "line": 1,
+        "matched_text": ".\nThis can",
+        "message": "Bare demonstrative \". This can\". Name the thing it refers to.",
+        "replacement": null,
+        "rule_id": "core:ste-practices.unclear-demonstrative-this",
+        "severity": "suggestion",
+        "span": null
+      },
+      {
+        "ai_signal": "none",
         "category": "prose-inflation",
         "column": 9,
         "end_column": 20,
@@ -498,14 +512,14 @@
     "profile": "strict",
     "prose": {
       "errors": 8,
-      "findings": 9,
+      "findings": 10,
       "per_100_words": 0.0,
       "warnings": 1
     },
     "score": 0.0,
     "sentences": 2,
-    "suggestions": 0,
-    "total_findings": 9,
+    "suggestions": 1,
+    "total_findings": 10,
     "unchecked": [
       "23 active rule(s) are not safe for code-comment scopes and did NOT run: ai-tells-formatting.em-dash-density, ai-tells-formatting.bold-spray, ai-tells-formatting.inline-header-list, ai-tells-formatting.heading-hierarchy, ai-tells-content-shape.adjective-per-noun-spray, prose-craft.sentence-length, prose-discipline.run-on, prose-format.prose-block, ste-descriptive.sentence-too-long-descriptive, ste-descriptive.paragraph-too-many-sentences, ste-nouns.multiword-noun-too-long, ste-practices.inconsistent-wording-for-same-step, ste-procedural.sentence-too-long-procedural, ste-punctuation.colon-terminates-sentence-for-count, ste-safety.safety-block-missing-consequence, ste-sentences.complex-text-not-in-vertical-list, ste-sentences.vertical-list-lead-in-missing-colon, ste-sentences.vertical-list-item-punctuation, ste-verbs.verb-form-not-listed, ste-words.word-outside-controlled-vocabulary, ste-words.word-used-in-wrong-part-of-speech, ste-words.verb-or-adjective-form-not-permitted, ste-words.inconsistent-term-for-same-thing"
     ],

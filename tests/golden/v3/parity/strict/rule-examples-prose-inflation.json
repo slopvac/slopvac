@@ -318,17 +318,17 @@
       {
         "budget": 0.5,
         "category": "ste-words",
-        "errors": 1,
-        "findings": 1,
-        "gating_per_100_words": 0.592,
+        "errors": 2,
+        "findings": 2,
+        "gating_per_100_words": 1.183,
         "over_budget": true,
-        "per_100_words": 0.592,
-        "score": 65.7,
+        "per_100_words": 1.183,
+        "score": 38.1,
         "suggestions": 0,
         "warnings": 0
       }
     ],
-    "errors": 26,
+    "errors": 27,
     "findings": [
       {
         "ai_signal": "none",
@@ -583,6 +583,23 @@
         "span": {
           "end": 219,
           "start": 210
+        }
+      },
+      {
+        "ai_signal": "none",
+        "category": "ste-words",
+        "column": 14,
+        "end_column": 25,
+        "end_line": 11,
+        "line": 11,
+        "matched_text": "Architected",
+        "message": "Do not use \"Architected\" as a verb. Use \"designed\".",
+        "replacement": "designed",
+        "rule_id": "core:ste-words.noun-used-as-verb",
+        "severity": "error",
+        "span": {
+          "end": 246,
+          "start": 235
         }
       },
       {
@@ -878,31 +895,31 @@
     "gate": {
       "passed": false,
       "reasons": [
-        "26 error(s), limit 0",
-        "16.86 severity-weighted findings per 100 words, budget 1.5",
+        "27 error(s), limit 0",
+        "17.46 severity-weighted findings per 100 words, budget 1.5",
         "score 0.0, minimum 85.0",
         "orwell at 1.77 severity-weighted findings per 100 words, budget 0.4",
         "prose-craft at 1.18 severity-weighted findings per 100 words, budget 0.8",
         "prose-discipline at 1.18 severity-weighted findings per 100 words, budget 0.4",
         "prose-inflation at 10.65 severity-weighted findings per 100 words, budget 0.3",
         "ste-verbs at 1.18 severity-weighted findings per 100 words, budget 0.4",
-        "ste-words at 0.59 severity-weighted findings per 100 words, budget 0.5"
+        "ste-words at 1.18 severity-weighted findings per 100 words, budget 0.5"
       ]
     },
     "paragraphs": 28,
     "path": "rule-examples-prose-inflation.md",
-    "per_100_words": 18.935,
+    "per_100_words": 19.527,
     "profile": "strict",
     "prose": {
-      "errors": 26,
-      "findings": 32,
-      "per_100_words": 18.935,
+      "errors": 27,
+      "findings": 33,
+      "per_100_words": 19.527,
       "warnings": 5
     },
     "score": 0.0,
     "sentences": 28,
     "suggestions": 1,
-    "total_findings": 32,
+    "total_findings": 33,
     "unchecked": [],
     "warnings": 5,
     "words": 169

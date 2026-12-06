@@ -401,16 +401,19 @@
       {
         "ai_signal": "none",
         "category": "ste-words",
-        "column": 48,
-        "end_column": null,
-        "end_line": null,
+        "column": 29,
+        "end_column": 39,
+        "end_line": 15,
         "line": 15,
         "matched_text": "behaviours",
         "message": "Use the en-US spelling \"behaviors\".",
         "replacement": "behaviors",
         "rule_id": "core:ste-words.spelling",
         "severity": "error",
-        "span": null
+        "span": {
+          "end": 392,
+          "start": 382
+        }
       },
       {
         "ai_signal": "none",
@@ -551,16 +554,19 @@
       {
         "ai_signal": "none",
         "category": "prose-craft",
-        "column": 235,
-        "end_column": null,
-        "end_line": null,
+        "column": 203,
+        "end_column": 206,
+        "end_line": 28,
         "line": 28,
         "matched_text": "we ",
         "message": "first-person plural: we  -- name the artifact instead of the vendor",
         "replacement": null,
         "rule_id": "core:prose-craft.first-person-plural",
         "severity": "warning",
-        "span": null
+        "span": {
+          "end": 1229,
+          "start": 1226
+        }
       },
       {
         "ai_signal": "none",
@@ -683,45 +689,54 @@
       },
       {
         "ai_signal": "none",
-        "category": "prose-craft",
-        "column": 1,
-        "end_column": null,
-        "end_line": null,
-        "line": 34,
-        "matched_text": "we ",
-        "message": "first-person plural: we  -- name the artifact instead of the vendor",
-        "replacement": null,
-        "rule_id": "core:prose-craft.first-person-plural",
-        "severity": "warning",
-        "span": null
-      },
-      {
-        "ai_signal": "none",
         "category": "ste-practices",
-        "column": 1,
-        "end_column": null,
-        "end_line": null,
-        "line": 34,
+        "column": 196,
+        "end_column": 204,
+        "end_line": 33,
+        "line": 33,
         "matched_text": "actually",
         "message": "\"actually\" reads differently to a non-native reader. Use \"in fact\".",
         "replacement": "in fact",
         "rule_id": "core:ste-practices.false-friend-term",
         "severity": "warning",
-        "span": null
+        "span": {
+          "end": 1703,
+          "start": 1695
+        }
+      },
+      {
+        "ai_signal": "none",
+        "category": "prose-craft",
+        "column": 222,
+        "end_column": 225,
+        "end_line": 33,
+        "line": 33,
+        "matched_text": "we ",
+        "message": "first-person plural: we  -- name the artifact instead of the vendor",
+        "replacement": null,
+        "rule_id": "core:prose-craft.first-person-plural",
+        "severity": "warning",
+        "span": {
+          "end": 1724,
+          "start": 1721
+        }
       },
       {
         "ai_signal": "none",
         "category": "ste-words",
-        "column": 1,
-        "end_column": null,
-        "end_line": null,
-        "line": 34,
+        "column": 225,
+        "end_column": 231,
+        "end_line": 33,
+        "line": 33,
         "matched_text": "should",
         "message": "Use \"must\" rather than \"should\".",
         "replacement": "must",
         "rule_id": "core:ste-words.obligation-word-substitution",
         "severity": "error",
-        "span": null
+        "span": {
+          "end": 1730,
+          "start": 1724
+        }
       },
       {
         "ai_signal": "none",

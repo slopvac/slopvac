@@ -289,10 +289,10 @@
       "categories": [
         {
           "category": "ai-residue",
-          "errors": 0,
-          "findings": 0,
+          "errors": 1,
+          "findings": 1,
           "per_100_words": 0.0,
-          "score": 100.0,
+          "score": 80.0,
           "suggestions": 0,
           "warnings": 0
         },
@@ -362,10 +362,10 @@
         {
           "category": "orwell",
           "errors": 0,
-          "findings": 0,
+          "findings": 3,
           "per_100_words": 0.0,
-          "score": 100.0,
-          "suggestions": 0,
+          "score": 92.5,
+          "suggestions": 3,
           "warnings": 0
         },
         {
@@ -389,10 +389,10 @@
         {
           "category": "prose-discipline",
           "errors": 0,
-          "findings": 0,
+          "findings": 1,
           "per_100_words": 0.0,
-          "score": 100.0,
-          "suggestions": 0,
+          "score": 97.5,
+          "suggestions": 1,
           "warnings": 0
         },
         {
@@ -416,11 +416,11 @@
         {
           "category": "prose-inflation",
           "errors": 0,
-          "findings": 0,
+          "findings": 5,
           "per_100_words": 0.0,
-          "score": 100.0,
-          "suggestions": 0,
-          "warnings": 0
+          "score": 57.5,
+          "suggestions": 1,
+          "warnings": 4
         },
         {
           "category": "prose-promotion",
@@ -523,19 +523,19 @@
         }
       ],
       "documents": 1,
-      "errors": 0,
-      "findings": 0,
+      "errors": 1,
+      "findings": 10,
       "passed": false,
       "per_100_words": 0.0,
       "prose": {
-        "errors": 0,
-        "findings": 0,
+        "errors": 1,
+        "findings": 10,
         "per_100_words": 0.0,
-        "warnings": 0
+        "warnings": 4
       },
-      "score": 100.0,
-      "suggestions": 0,
-      "warnings": 0,
+      "score": 27.5,
+      "suggestions": 5,
+      "warnings": 4,
       "words": 0
     }
   },

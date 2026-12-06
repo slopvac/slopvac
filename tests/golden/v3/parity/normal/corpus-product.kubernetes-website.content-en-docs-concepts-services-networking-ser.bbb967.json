@@ -367,16 +367,19 @@
       {
         "ai_signal": "none",
         "category": "ste-verbs",
-        "column": 1,
-        "end_column": null,
-        "end_line": null,
-        "line": 34,
+        "column": 18,
+        "end_column": 28,
+        "end_line": 30,
+        "line": 30,
         "matched_text": "is enabled",
         "message": "Passive voice \"is enabled\". Name the actor and use the active voice.",
         "replacement": null,
         "rule_id": "core:ste-verbs.passive-voice",
         "severity": "suggestion",
-        "span": null
+        "span": {
+          "end": 1061,
+          "start": 1051
+        }
       },
       {
         "ai_signal": "none",
@@ -415,44 +418,53 @@
       {
         "ai_signal": "none",
         "category": "ste-verbs",
-        "column": 92,
-        "end_column": null,
-        "end_line": null,
+        "column": 11,
+        "end_column": 25,
+        "end_line": 63,
+        "line": 63,
+        "matched_text": "are considered",
+        "message": "Passive voice \"are considered\". Name the actor and use the active voice.",
+        "replacement": null,
+        "rule_id": "core:ste-verbs.passive-voice",
+        "severity": "suggestion",
+        "span": {
+          "end": 2047,
+          "start": 2033
+        }
+      },
+      {
+        "ai_signal": "none",
+        "category": "ste-verbs",
+        "column": 73,
+        "end_column": 11,
+        "end_line": 64,
+        "line": 63,
+        "matched_text": "are\nconsidered",
+        "message": "Passive voice \"are considered\". Name the actor and use the active voice.",
+        "replacement": null,
+        "rule_id": "core:ste-verbs.passive-voice",
+        "severity": "suggestion",
+        "span": {
+          "end": 2109,
+          "start": 2095
+        }
+      },
+      {
+        "ai_signal": "none",
+        "category": "ste-verbs",
+        "column": 32,
+        "end_column": 42,
+        "end_line": 66,
         "line": 66,
-        "matched_text": "are considered",
-        "message": "Passive voice \"are considered\". Name the actor and use the active voice.",
-        "replacement": null,
-        "rule_id": "core:ste-verbs.passive-voice",
-        "severity": "suggestion",
-        "span": null
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-verbs",
-        "column": 1,
-        "end_column": null,
-        "end_line": null,
-        "line": 67,
-        "matched_text": "are considered",
-        "message": "Passive voice \"are considered\". Name the actor and use the active voice.",
-        "replacement": null,
-        "rule_id": "core:ste-verbs.passive-voice",
-        "severity": "suggestion",
-        "span": null
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-verbs",
-        "column": 1,
-        "end_column": null,
-        "end_line": null,
-        "line": 67,
         "matched_text": "is enabled",
         "message": "Passive voice \"is enabled\". Name the actor and use the active voice.",
         "replacement": null,
         "rule_id": "core:ste-verbs.passive-voice",
         "severity": "suggestion",
-        "span": null
+        "span": {
+          "end": 2237,
+          "start": 2227
+        }
       }
     ],
     "gate": {

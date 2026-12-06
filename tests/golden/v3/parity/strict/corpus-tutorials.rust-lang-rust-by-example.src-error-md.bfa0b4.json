@@ -139,13 +139,13 @@
         "budget": 0.8,
         "category": "prose-craft",
         "errors": 0,
-        "findings": 3,
-        "gating_per_100_words": 0.584,
+        "findings": 2,
+        "gating_per_100_words": 0.389,
         "over_budget": false,
-        "per_100_words": 1.167,
-        "score": 78.1,
+        "per_100_words": 0.778,
+        "score": 85.4,
         "suggestions": 0,
-        "warnings": 3
+        "warnings": 2
       },
       {
         "budget": 0.4,
@@ -418,16 +418,19 @@
       {
         "ai_signal": "none",
         "category": "ste-verbs",
-        "column": 1,
-        "end_column": null,
-        "end_line": null,
-        "line": 16,
+        "column": 9,
+        "end_column": 25,
+        "end_line": 14,
+        "line": 14,
         "matched_text": "been implemented",
         "message": "Passive voice \"been implemented\". Name the actor and use the active voice.",
         "replacement": null,
         "rule_id": "core:ste-verbs.passive-voice",
         "severity": "error",
-        "span": null
+        "span": {
+          "end": 681,
+          "start": 665
+        }
       },
       {
         "ai_signal": "none",
@@ -450,85 +453,80 @@
         "ai_signal": "none",
         "category": "ste-verbs",
         "column": 1,
-        "end_column": null,
-        "end_line": null,
-        "line": 23,
+        "end_column": 9,
+        "end_line": 19,
+        "line": 19,
         "matched_text": "have one",
         "message": "Complex verb construction \"have one\". Use a simple present, past, or future tense.",
         "replacement": null,
         "rule_id": "core:ste-verbs.complex-tense",
         "severity": "error",
-        "span": null
+        "span": {
+          "end": 984,
+          "start": 976
+        }
       },
       {
         "ai_signal": "none",
         "category": "ste-verbs",
-        "column": 1,
-        "end_column": null,
-        "end_line": null,
-        "line": 23,
+        "column": 42,
+        "end_column": 55,
+        "end_line": 20,
+        "line": 20,
         "matched_text": "is guaranteed",
         "message": "Passive voice \"is guaranteed\". Name the actor and use the active voice.",
         "replacement": null,
         "rule_id": "core:ste-verbs.passive-voice",
         "severity": "error",
-        "span": null
+        "span": {
+          "end": 1112,
+          "start": 1099
+        }
       },
       {
         "ai_signal": "none",
         "category": "prose-craft",
-        "column": 1,
-        "end_column": null,
-        "end_line": null,
-        "line": 27,
-        "matched_text": "don't do that unless",
-        "message": "negative requirement: don't do that unless -- state what is required, not what is forbidden",
-        "replacement": null,
-        "rule_id": "core:prose-craft.negative-requirement",
-        "severity": "warning",
-        "span": null
-      },
-      {
-        "ai_signal": "none",
-        "category": "prose-craft",
-        "column": 1,
-        "end_column": null,
-        "end_line": null,
-        "line": 27,
+        "column": 68,
+        "end_column": 74,
+        "end_line": 25,
+        "line": 25,
         "matched_text": "please",
         "message": "politeness: please -- an instruction is not a request; state the step",
         "replacement": null,
         "rule_id": "core:prose-craft.politeness",
         "severity": "warning",
-        "span": null
+        "span": {
+          "end": 1397,
+          "start": 1391
+        }
       }
     ],
     "gate": {
       "passed": false,
       "reasons": [
         "8 error(s), limit 0",
-        "3.70 severity-weighted findings per 100 words, budget 1.5",
-        "score 35.8, minimum 85.0",
+        "3.50 severity-weighted findings per 100 words, budget 1.5",
+        "score 38.9, minimum 85.0",
         "prose-inflation at 1.17 severity-weighted findings per 100 words, budget 0.3",
         "ste-verbs at 1.56 severity-weighted findings per 100 words, budget 0.4"
       ]
     },
     "paragraphs": 6,
     "path": "corpus-tutorials.rust-lang-rust-by-example.src-error-md.bfa0b4.md",
-    "per_100_words": 4.28,
+    "per_100_words": 3.891,
     "profile": "strict",
     "prose": {
       "errors": 8,
-      "findings": 11,
-      "per_100_words": 4.28,
-      "warnings": 3
+      "findings": 10,
+      "per_100_words": 3.891,
+      "warnings": 2
     },
-    "score": 35.8,
+    "score": 38.9,
     "sentences": 17,
     "suggestions": 0,
-    "total_findings": 11,
+    "total_findings": 10,
     "unchecked": [],
-    "warnings": 3,
+    "warnings": 2,
     "words": 257
   },
   "exit_code": 1

@@ -670,30 +670,36 @@
       {
         "ai_signal": "none",
         "category": "prose-craft",
-        "column": 185,
-        "end_column": null,
-        "end_line": null,
+        "column": 84,
+        "end_column": 87,
+        "end_line": 61,
         "line": 61,
         "matched_text": "we ",
         "message": "first-person plural: we  -- name the artifact instead of the vendor",
         "replacement": null,
         "rule_id": "core:prose-craft.first-person-plural",
         "severity": "suggestion",
-        "span": null
+        "span": {
+          "end": 2479,
+          "start": 2476
+        }
       },
       {
         "ai_signal": "none",
         "category": "prose-craft",
-        "column": 185,
-        "end_column": null,
-        "end_line": null,
+        "column": 87,
+        "end_column": 92,
+        "end_line": 61,
         "line": 61,
         "matched_text": "will ",
         "message": "future tense: will  -- describe what it does now",
         "replacement": null,
         "rule_id": "core:prose-craft.future-tense",
         "severity": "suggestion",
-        "span": null
+        "span": {
+          "end": 2484,
+          "start": 2479
+        }
       },
       {
         "ai_signal": "none",

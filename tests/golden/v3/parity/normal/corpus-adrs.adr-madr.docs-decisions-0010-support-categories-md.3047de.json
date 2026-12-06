@@ -656,30 +656,36 @@
       {
         "ai_signal": "none",
         "category": "ste-verbs",
-        "column": 80,
-        "end_column": null,
-        "end_line": null,
+        "column": 70,
+        "end_column": 80,
+        "end_line": 96,
         "line": 96,
         "matched_text": "be updated",
         "message": "Passive voice \"be updated\". Name the actor and use the active voice.",
         "replacement": null,
         "rule_id": "core:ste-verbs.passive-voice",
         "severity": "suggestion",
-        "span": null
+        "span": {
+          "end": 2898,
+          "start": 2888
+        }
       },
       {
         "ai_signal": "none",
         "category": "docs-discipline",
         "column": 19,
-        "end_column": null,
-        "end_line": null,
+        "end_column": 22,
+        "end_line": 97,
         "line": 97,
         "matched_text": "adr",
         "message": "internal reference: adr -- consumer docs describe the released artifact only",
         "replacement": null,
         "rule_id": "core:docs-discipline.internal-refs",
         "severity": "warning",
-        "span": null
+        "span": {
+          "end": 2921,
+          "start": 2918
+        }
       },
       {
         "ai_signal": "none",

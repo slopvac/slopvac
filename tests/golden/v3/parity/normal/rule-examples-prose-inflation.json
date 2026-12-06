@@ -319,13 +319,13 @@
         "budget": 1.5,
         "category": "ste-words",
         "errors": 0,
-        "findings": 1,
-        "gating_per_100_words": 0.296,
+        "findings": 2,
+        "gating_per_100_words": 0.592,
         "over_budget": false,
-        "per_100_words": 0.592,
-        "score": 94.1,
+        "per_100_words": 1.183,
+        "score": 88.2,
         "suggestions": 0,
-        "warnings": 1
+        "warnings": 2
       }
     ],
     "errors": 20,
@@ -583,6 +583,23 @@
         "span": {
           "end": 219,
           "start": 210
+        }
+      },
+      {
+        "ai_signal": "none",
+        "category": "ste-words",
+        "column": 14,
+        "end_column": 25,
+        "end_line": 11,
+        "line": 11,
+        "matched_text": "Architected",
+        "message": "Do not use \"Architected\" as a verb. Use \"designed\".",
+        "replacement": "designed",
+        "rule_id": "core:ste-words.noun-used-as-verb",
+        "severity": "warning",
+        "span": {
+          "end": 246,
+          "start": 235
         }
       },
       {
@@ -862,7 +879,7 @@
       "passed": false,
       "reasons": [
         "20 error(s), limit 0",
-        "12.43 severity-weighted findings per 100 words, budget 3.0",
+        "12.72 severity-weighted findings per 100 words, budget 3.0",
         "score 0.0, minimum 70.0",
         "orwell at 1.77 severity-weighted findings per 100 words, budget 0.8",
         "prose-discipline at 1.18 severity-weighted findings per 100 words, budget 0.8",
@@ -871,20 +888,20 @@
     },
     "paragraphs": 28,
     "path": "rule-examples-prose-inflation.md",
-    "per_100_words": 18.343,
+    "per_100_words": 18.935,
     "profile": "normal",
     "prose": {
       "errors": 20,
-      "findings": 31,
-      "per_100_words": 18.343,
-      "warnings": 2
+      "findings": 32,
+      "per_100_words": 18.935,
+      "warnings": 3
     },
     "score": 0.0,
     "sentences": 28,
     "suggestions": 9,
-    "total_findings": 31,
+    "total_findings": 32,
     "unchecked": [],
-    "warnings": 2,
+    "warnings": 3,
     "words": 169
   },
   "exit_code": 1
