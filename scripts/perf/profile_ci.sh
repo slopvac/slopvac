@@ -44,7 +44,7 @@ prof_one() {
   local b="$T/slopvac-sym" data="$T/$name.data"
   "$perf" stat -r 10 -e task-clock,page-faults,context-switches \
     -- "$b" "$@" >/dev/null 2>"$O/perf-stat-$name.txt"
-  "$perf" record -F 2999 --call-graph dwarf,16384 -o "$data" -- \
+  "$perf" record -F 1999 --call-graph dwarf,65528 -o "$data" -- \
     bash -c 'for i in 1 2 3 4 5 6 7 8 9 10; do "$0" "$@" >/dev/null 2>&1; done' \
     "$b" "$@"
   "$perf" report -i "$data" --stdio --no-children -g none --sort dso,sym \
