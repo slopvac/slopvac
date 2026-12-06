@@ -242,13 +242,16 @@ fn an_out_that_standard_input_reads_is_refused() -> TestResult {
 }
 
 /// With `--format json` the refusal prints the incomplete report, with the refusal as its
-/// notice, to stdout, and the `--out` file stays as it was.
-#[test]
-fn a_json_out_refusal_prints_the_refused_report_to_stdout() -> TestResult {
+/// notice, to stdout, and the `--out` file stays as it was: for a path that discovery
+/// reaches and for one that the command line names.
+#[rstest]
+#[case::discovered(&["lint", "--fix", "--format", "json", "--out", "a.md", "."])]
+#[case::named(&["lint", "--format", "json", "--out", "a.md", "a.md"])]
+fn a_json_out_refusal_prints_the_refused_report_to_stdout(
+    #[case] args: &[&str],
+) -> TestResult {
     let dir = project(FIXABLE)?;
-    let output = slopvac(dir.path())?
-        .args(["lint", "--fix", "--format", "json", "--out", "a.md", "."])
-        .output()?;
+    let output = slopvac(dir.path())?.args(args).output()?;
     assert_eq!(output.status.code(), Some(2));
     let report: serde_json::Value = serde_json::from_slice(&output.stdout)?;
     assert_eq!(report["notices"][0]["code"], "out-names-input", "{report}");
