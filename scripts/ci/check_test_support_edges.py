@@ -1,4 +1,4 @@
-"""Fail when a normal or build dependency edge enables a ``test-support`` feature.
+"""Fail when a normal or build dependency edge, or a default feature, enables ``test-support``.
 
 Only a crate's own dev-dependency on itself may turn the seams on (see
 docs/engineering.md). A ``[features]`` table that forwards to another crate's
@@ -33,18 +33,28 @@ def load(argv: list[str]) -> dict[str, Any]:
 
 
 def offenders(meta: dict[str, Any]) -> list[str]:
-    return [
-        f"{pkg['name']} -> {dep['name']}"
+    edges = [
+        f"{pkg['name']} -> {dep['name']}: a non-dev dependency enables {FEATURE}"
         for pkg in meta["packages"]
         for dep in pkg["dependencies"]
         if dep.get("kind") in (None, "build") and FEATURE in dep.get("features", [])
     ]
+    # A default feature reaches every normal edge that keeps default features on.
+    defaults = [
+        f"{pkg['name']}: its default feature turns on {FEATURE}"
+        for pkg in meta["packages"]
+        if any(
+            entry.rsplit("/", 1)[-1] == FEATURE
+            for entry in pkg.get("features", {}).get("default", [])
+        )
+    ]
+    return edges + defaults
 
 
 def main(argv: list[str]) -> int:
     bad = offenders(load(argv))
-    for edge in bad:
-        print(f"::error::{edge}: a non-dev dependency enables {FEATURE}")
+    for problem in bad:
+        print(f"::error::{problem}")
     return 1 if bad else 0
 
 

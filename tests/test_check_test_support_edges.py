@@ -46,6 +46,16 @@ def test_other_edges_pass(kind: str | None, features: list[str]) -> None:
     assert result.returncode == 0, result.stdout
 
 
+@pytest.mark.parametrize(
+    "entry", ["test-support", "slopvac-text/test-support", "slopvac-text?/test-support"]
+)
+def test_a_default_feature_turning_test_support_on_fails(entry: str) -> None:
+    pkg = {"name": "slopvac-text", "dependencies": [], "features": {"default": [entry]}}
+    result = run_check(json.dumps({"packages": [pkg]}))
+    assert result.returncode == 1
+    assert "slopvac-text: its default feature" in result.stdout
+
+
 @pytest.mark.skipif(shutil.which("cargo") is None, reason="cargo is absent")
 def test_real_workspace_passes() -> None:
     meta = subprocess.run(
