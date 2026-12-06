@@ -88,9 +88,10 @@ pub struct FileResult {
 pub struct FileContext<'a> {
     /// The kind of file.
     pub kind: Kind,
-    /// The path to show in the report and in errors. Defaults to `path`. It must already be
-    /// redacted for display (`docs/contract/policies.md`, section 1.7); the engine shows it
-    /// as given.
+    /// The path to show in the report and in errors. Without it the engine shows the
+    /// normalized path relative to the opened root, so an absolute target never appears in
+    /// full. A caller-supplied value must already be redacted for display
+    /// (`docs/contract/policies.md`, section 1.7); the engine shows it as given.
     pub shown: Option<&'a str>,
     /// The path relative to the project root, for matching `[[genres]]` file patterns.
     pub relative_path: Option<&'a str>,
@@ -165,14 +166,26 @@ pub fn fix_file(
 ///
 /// `context` says how the caller linted the file (see [`FileContext`]), so the fix acts on
 /// the findings that lint run reported. `root` is the project root the caller trusts;
-/// `path` is absolute inside it or relative to it, with no `..`. `dry_run` and
-/// `changed_lines` work as in [`fix_file`].
+/// `path` is absolute inside it or relative to it, with no `..`. `dry_run` is as in
+/// [`fix_file`]. `changed_lines` limits fixes to edits whose every line is in one of the
+/// one-based inclusive ranges, as in [`fix_document`].
 ///
-/// `hook` runs before each [`Step`] of the write. An error from it fails that step: it
-/// becomes a [`FixError`], except at [`Step::Group`], where it is a
-/// [`Refusal::GroupMismatch`] (see the results below). Tests use it to inject failures and to change files at the worst
-/// moment; a caller with no use for it passes `&mut |_| Ok(())`. A dry run never reaches a
-/// write step, so the hook does not run.
+/// `hook` runs before each write step, named by the [`Step`] it receives. An error from it
+/// fails that step: it becomes a [`FixError`], except at the group step, where it is a
+/// [`Refusal::GroupMismatch`] (see the results below). The steps run in this order, each
+/// after the checks that precede it:
+///
+/// 1. `Create`: before the temporary file is created next to the original.
+/// 2. `Write`: before the fixed text is written to it.
+/// 3. `Group`: before it is given the original's group.
+/// 4. `Flush`: before its mode is set and it is flushed.
+/// 5. `Verify`: before the original is re-checked for changes since the read.
+/// 6. `Rename`: before the temporary file is renamed over the original.
+///
+/// `Step` is hidden from the generated docs because it exists for tests, which use the hook
+/// to inject failures and to change files at the worst moment; a caller with no use for it
+/// passes `&mut |_| Ok(())`. A dry run, an unchanged text and a standalone HTML file never
+/// reach a write step, so the hook does not run for them.
 ///
 /// # Results
 ///
@@ -182,16 +195,16 @@ pub fn fix_file(
 /// outside the root, a file the open refuses (a link, a non-regular file, a hard link,
 /// another owner, too large, an unsafe directory), and, at write time, a group that cannot
 /// be kept, an ACL, an unsupported platform, a file that changed since the read
-/// ([`Refusal::Changed`]), and a hook error at [`Step::Group`]. Nothing is written then.
+/// ([`Refusal::Changed`]), and a hook error at the group step. Nothing is written then.
 ///
 /// # Errors
 ///
 /// Returns a [`FixError`] when the file cannot be read, is not UTF-8, fails to lint or fix,
 /// or a write step other than the ones above fails with an I/O error (including a hook
-/// error at any other [`Step`]).
+/// error at any other step).
 ///
-/// `context.shown` goes into the report and into errors as given. It must already be
-/// redacted for display (`docs/contract/policies.md`, section 1.7).
+/// `context.shown`, when set, goes into the report and into errors as given. It must
+/// already be redacted for display (`docs/contract/policies.md`, section 1.7).
 pub fn fix_file_in(
     engine: &Engine,
     root: &Root,
