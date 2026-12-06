@@ -13,7 +13,7 @@ Supported formats:
 | OOXML Word | `.docx`, `.docm`, `.dotx` | Body, comments, footnotes, endnotes, headers and footers, text boxes |
 | OOXML PowerPoint | `.pptx`, `.pptm` | Slides, speaker notes, comments |
 | OOXML Excel | `.xlsx`, `.xlsm` | Text cells, comments, headers and footers (see "xlsx") |
-| OpenDocument | `.odt`, `.odp`, `.ods` | Body, annotations, `text:note`, master-page headers and footers. For `.ods`, see "xlsx and ods" |
+| OpenDocument | `.odt`, `.odp`, `.ods` and their templates | Body, lists, tables, text boxes, annotations, footnotes and endnotes, and the master-page headers and footers of `.odt`. Slides, speaker notes and slide header and footer text of `.odp`. For `.ods`, see "xlsx and ods" |
 | PNG with a diagram source | `.drawio.png`, `.excalidraw.png`, and PNG files named by an explicit include | draw.io, Excalidraw and PlantUML sources |
 
 Macro and template variants (`docm`, `xlsm`, `pptm`, `dotx` and similar) are included and read-only. Slopvac skips macros and leaves these files unchanged.
@@ -123,7 +123,7 @@ A moved sentence must appear once in the output.
 
 ### xlsx and ods
 
-xlsx and ods use a cell-occurrence model. Each text cell becomes one segment, addressed by sheet and cell reference. The xlsx locator names the sheet part and the cell, such as `xl/worksheets/sheet1.xml#B4`. For xlsx, comments, headers and footers are separate segments. For ods, only text cells are linted.
+xlsx and ods use a cell-occurrence model. Each text cell becomes one segment, addressed by sheet and cell reference. The xlsx locator names the sheet part and the cell, such as `xl/worksheets/sheet1.xml#B4`. For xlsx, comments, headers and footers are separate segments. For ods, the reader reads text cells, cell annotations and master-page headers and footers. Each cell annotation and each header or footer paragraph is a separate segment.
 
 The user decided these cases on 2026-11-16. Hidden sheets are not read, because a reader does not see them. The xlsx reader reports each sheet in the `hidden` or `veryHidden` state as an unsupported part, so its text never disappears without a notice. Formulas and their cached results are not linted: the reader skips a cell with a formula, whatever its type.
 
@@ -136,6 +136,14 @@ The design also fixes these cases for xlsx:
 - The reader reports a defined name as unsupported when its `comment` or another text attribute holds text. The entry has the locator `definedName[<n>]`.
 - The reader decodes text in the `_xHHHH_` escape form, so `_x000D_` becomes a carriage return. An escape that holds a character reference, such as `_x&#48;00D_`, decodes the same way.
 - Header and footer text drops its format codes. For example, `&P` stands for the page number and `&"Arial,Bold"` sets the font. `&&` stands for a literal `&`. The left, center and right sections of one header or footer become one segment, with a line break between sections.
+
+The design fixes these cases for ods:
+
+- A text cell has the value type `string` and no formula. Its paragraphs become one segment, with a line break between paragraphs. The reader skips a covered cell, because a merge hides it.
+- The ods locator names the sheet by its position among all sheets, hidden ones included, and the cell by its A1 reference, such as `content.xml#table[2]/B4`. A cell annotation adds `/office:annotation`. The locator holds no sheet name.
+- A repeated cell or row is one occurrence per cell it covers, each with its own reference. The reader budgets each occurrence before it copies the text, so a large repeat count stops at the budget. A run of empty cells costs the same work for any repeat count.
+- A sheet whose table style sets `table:display="false"` is hidden, and the reader does not read it. When it skips one or more sheets, the result has one unsupported entry for `content.xml`.
+- A text cell or annotation past column `XFD` or row 1,048,576 makes the file malformed. A run of empty cells past that point names no cell, so the reader accepts it.
 
 ### PNG
 

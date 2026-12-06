@@ -65,8 +65,10 @@ pub const FORMATS: &[BinaryFormat] = &[
 
 /// Extract the prose of a container of `format` under the contract limits.
 ///
-/// This crate reads docx, docm, dotx and dotm, pptx, pptm, ppsx, ppsm, potx and potm, and
-/// xlsx, xlsm, xltx and xltm. It declines every other format with `unknown-format`.
+/// This crate reads docx, docm, dotx and dotm, pptx, pptm, ppsx, ppsm, potx and potm, xlsx,
+/// xlsm, xltx and xltm, and the `OpenDocument` formats odt, odp and ods, each with its
+/// template form. [`FORMATS`] lists them. It declines every other format with
+/// `unknown-format`.
 #[must_use]
 pub fn extract(format: BinaryFormat, bytes: &[u8]) -> Reply {
     extract_with(format, bytes, &Limits::default())

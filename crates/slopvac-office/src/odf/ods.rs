@@ -27,7 +27,7 @@ use std::collections::HashSet;
 
 use slopvac_extract::{ByteSpan, Failure};
 
-use super::text::{Line, Nested, Walk};
+use super::text::{Line, Nested, Walk, inner};
 use super::{CONTENT, OFFICE, STYLE, TABLE, TEXT, broken};
 use crate::a1::a1;
 use crate::xml::{Document, Element, elements};
@@ -196,13 +196,14 @@ impl Sheet<'_, '_, '_> {
             if covered {
                 continue;
             }
-            let Some(found) = self.cell(cell)? else {
-                continue;
-            };
-            self.occurrences(&found, first, start, columns)?;
-            if repeats > 1 {
-                kept.push((found, start, columns));
+            let (found, nested) = self.cell(cell)?;
+            if let Some(found) = found {
+                self.occurrences(&found, first, start, columns)?;
+                if repeats > 1 {
+                    kept.push((found, start, columns));
+                }
             }
+            self.walk.nested(nested)?;
         }
         if kept.is_empty() {
             return Ok(());
@@ -216,9 +217,10 @@ impl Sheet<'_, '_, '_> {
         Ok(())
     }
 
-    /// Read the text and annotation of `cell` once. Content nested in its paragraphs, such
-    /// as a frame, is read here as its own segments. `None` when the cell gives no segment.
-    fn cell(&mut self, cell: Element<'_>) -> Result<Option<Found>, Failure> {
+    /// Read the text and annotation of `cell` once, with the content nested in it, such as
+    /// a frame, which is read once as its own segments after the cell. The text is `None`
+    /// when the cell gives no segment of its own.
+    fn cell<'d>(&mut self, cell: Element<'d>) -> Result<(Option<Found>, Nested<'d>), Failure> {
         let text_cell = cell.attribute(Some(OFFICE), "value-type") == Some("string")
             && cell.attribute(Some(TABLE), "formula").is_none();
         let mut line = Line::new();
@@ -234,7 +236,6 @@ impl Sheet<'_, '_, '_> {
                 self.joined_child(child, "cell", &mut line, &mut nested)?;
             }
         }
-        self.walk.nested(nested)?;
         let range = line.bytes(cell.span());
         let text = Some(line.text).filter(|t| !t.trim().is_empty());
         let (note, note_range) = match note {
@@ -242,14 +243,15 @@ impl Sheet<'_, '_, '_> {
             _ => (None, cell.span()),
         };
         if text.is_none() && note.is_none() {
-            return Ok(None);
+            return Ok((None, nested));
         }
-        Ok(Some(Found {
+        let found = Found {
             text,
             note,
             span: self.walk.part.span(range),
             note_span: self.walk.part.span(note_range),
-        }))
+        };
+        Ok((Some(found), nested))
     }
 
     /// Append the paragraphs of `container` to `line`, each after a line break.
@@ -285,7 +287,7 @@ impl Sheet<'_, '_, '_> {
             }
             (Some(TEXT), _) => Ok(()),
             _ => {
-                nested.push((child, role));
+                nested.push((child, inner(child, role)));
                 Ok(())
             }
         }

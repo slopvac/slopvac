@@ -703,3 +703,24 @@ fn spaces_past_the_text_budget_fail_on_it(#[case] count: &str) {
         }
     );
 }
+
+/// A shape anchored in a repeated cell is read once, after the cell's own occurrences, with
+/// its paragraph locator.
+#[test]
+fn a_shape_in_a_repeated_cell_is_read_once_after_the_cell() {
+    let rows = row(&format!(
+        r#"<table:table-cell table:number-columns-repeated="2" office:value-type="string"><draw:frame><draw:text-box>{}</draw:text-box></draw:frame>{}</table:table-cell>"#,
+        p("In a shape."),
+        p("Cell text."),
+    ));
+    let extraction = read(BinaryFormat::Ods, &Odf::spreadsheet(&sheet(&rows)).build());
+    assert_eq!(
+        located(&extraction),
+        [
+            ("Cell text.", "content.xml#table[1]/A1"),
+            ("Cell text.", "content.xml#table[1]/B1"),
+            ("In a shape.", "content.xml#text:p[1]"),
+        ]
+    );
+    assert_eq!(extraction.segments[2].role, "text-box");
+}

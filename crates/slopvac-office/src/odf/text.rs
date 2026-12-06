@@ -356,7 +356,7 @@ fn marker(local: &str) -> bool {
 }
 
 /// The role that the element `e`, inside content of `role`, gives its own content.
-fn inner(e: Element<'_>, role: &'static str) -> &'static str {
+pub(super) fn inner(e: Element<'_>, role: &'static str) -> &'static str {
     match (e.namespace(), e.local_name()) {
         (Some(TABLE), "table-cell" | "covered-table-cell")
             if matches!(role, "body" | "text-box") =>

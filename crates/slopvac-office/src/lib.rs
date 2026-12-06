@@ -15,6 +15,11 @@
 //! - [`probe_markers`] opens a package like [`Package::open`] and reads only the two
 //!   entries that detection needs: `mimetype` and `[Content_Types].xml`.
 //!
+//! [`extract`] runs the extractors on those readers. It reads the Office Open XML formats
+//! (docx, pptx and xlsx, with their macro and template forms) and the `OpenDocument`
+//! formats odt, odp and ods, with their template forms, and [`FORMATS`] lists every format
+//! it reads.
+//!
 //! [`Limits`] holds the limits, and its default is the contract values. Every refusal is a
 //! [`ReadError`] that carries the contract's `data.budget` or `data.check` name.
 #![warn(clippy::indexing_slicing, clippy::string_slice)]
