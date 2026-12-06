@@ -2692,9 +2692,14 @@ mod conformance {
     // ---- `lint` loads a signed entry only while its signing key is pinned (TM-84, TM-85) ----
 
     const RULEPACK_MANIFEST: &str = "schema_version = 3\nid = \"rulepack\"\nversion = \"1.0.0\"\n\
-        slopvac_api = 1\nkind = \"data\"\n\n[provides]\ncategories = [\"categories/c.json\"]\n";
+        slopvac_api = 1\nkind = \"data\"\n\n[provides]\ncategories = [\"categories/c.json\"]\n\
+        prime = [\"prime/notes.md\"]\n";
     /// One rule, `rulepack:c.hit`, on a word that no core rule matches.
     const RULEPACK_CATEGORY: &str = r#"{"schema_version":3,"id":"c","title":"T","description":"D","rules":[{"id":"hit","name":"N","message":"Found {match}.","severity":"warning","match":{"kind":"tokens","tokens":["zorbleflux"]},"citation":{"source":"s"}}]}"#;
+    /// The `prime` snippet of `rulepack`, which holds the marker [`RULEPACK_MARKER`].
+    const RULEPACK_NOTE: &str = "Spell rulepackqx-marker in lower case.\n";
+    /// A word that only the `prime` snippet of `rulepack` holds.
+    const RULEPACK_MARKER: &str = "rulepackqx-marker";
 
     /// The lock entry of `rulepack` as `published`, with a signature table naming `key_id`, or
     /// with none.
@@ -2713,7 +2718,8 @@ mod conformance {
 
     /// `rulepack` signed by `key` in namespace `acme`, with `key` pinned through the binary and
     /// the tree installed by an offline sync. The config lists the plugin, `doc.md` holds the word
-    /// its rule matches, and a lint run reports that rule.
+    /// its rule matches, and a lint run reports that rule. The plugin ships the `prime` snippet
+    /// [`RULEPACK_NOTE`].
     fn install_signed_rulepack(
         sandbox: &Sandbox,
         key: &signed_fixture::Key,
@@ -2727,6 +2733,7 @@ mod conformance {
             &[
                 ("slopvac-plugin.toml", RULEPACK_MANIFEST.as_bytes()),
                 ("categories/c.json", RULEPACK_CATEGORY.as_bytes()),
+                ("prime/notes.md", RULEPACK_NOTE.as_bytes()),
             ],
         );
         published.cache_into(&sandbox.dir.path().join("home/data/slopvac"));
@@ -2935,8 +2942,10 @@ mod conformance {
     fn rulepack_in_place(sandbox: &Sandbox) -> String {
         let dir = sandbox.project().join("plugins/rulepack");
         fs::create_dir_all(dir.join("categories")).unwrap();
+        fs::create_dir_all(dir.join("prime")).unwrap();
         fs::write(dir.join("slopvac-plugin.toml"), RULEPACK_MANIFEST).unwrap();
         fs::write(dir.join("categories/c.json"), RULEPACK_CATEGORY).unwrap();
+        fs::write(dir.join("prime/notes.md"), RULEPACK_NOTE).unwrap();
         let digest = slopvac_plugins::extract::tree_hash(&dir).unwrap();
         format!(
             "\n[[plugins]]\nid = \"rulepack\"\nkind = \"data\"\nversion = \"1.0.0\"\n\
@@ -2993,6 +3002,296 @@ mod conformance {
             before,
             "lint changed the lock, the store or the provenance record"
         );
+    }
+
+    /// TM-97: `prime` loads the plugins that the config lists through the same checked load as
+    /// `lint`. Installed, `rulepack` adds its snippet to `prime`. After its lock entry is edited
+    /// to a path source, and after its `signature` is deleted, `prime` prints the built-in
+    /// guidance without the snippet, then refuses the entry with `lock-provenance-downgrade` and
+    /// exit 2. The run leaves the lockfile, the plugin store and the provenance record as it
+    /// found them.
+    #[rstest::rstest]
+    #[case::path_source(FloorEdit::PathSource)]
+    #[case::signature_dropped(FloorEdit::SignatureDropped)]
+    fn tm97_prime_refuses_a_lock_entry_below_its_provenance_floor(#[case] edit: FloorEdit) {
+        let sandbox = Sandbox::new();
+        let published = install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
+        let (code, stdout, stderr) = prime(&sandbox);
+        assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+        assert!(stdout.contains(RULEPACK_MARKER), "{stdout}");
+        let entry = match edit {
+            FloorEdit::PathSource => rulepack_in_place(&sandbox),
+            FloorEdit::SignatureDropped => rulepack_lock(&published, None),
+        };
+        sandbox.write_lock(&entry);
+        let before = lock_store_and_floor(&sandbox);
+
+        let (code, stdout, stderr) = prime(&sandbox);
+
+        assert_eq!(code, Some(2), "{stdout}\n{stderr}");
+        assert!(
+            stderr.starts_with("error[lock-provenance-downgrade]: "),
+            "{stderr}"
+        );
+        assert!(stderr.contains("`rulepack`"), "{stderr}");
+        assert!(stdout.contains("slopvac lint"), "{stdout}");
+        assert!(!stdout.contains(RULEPACK_MARKER), "{stdout}");
+        assert!(!stdout.contains("## Plugin notes"), "{stdout}");
+        assert_eq!(
+            lock_store_and_floor(&sandbox),
+            before,
+            "prime changed the lock, the store or the provenance record"
+        );
+    }
+
+    /// `slopvac prime`: the exit code, stdout and stderr.
+    fn prime(sandbox: &Sandbox) -> (Option<i32>, String, String) {
+        prime_with(sandbox, &[])
+    }
+
+    /// `slopvac prime` with `args`: the exit code, stdout and stderr.
+    fn prime_with(sandbox: &Sandbox, args: &[&str]) -> (Option<i32>, String, String) {
+        let out = sandbox.slopvac().arg("prime").args(args).output().unwrap();
+        (
+            out.status.code(),
+            String::from_utf8(out.stdout).unwrap(),
+            String::from_utf8(out.stderr).unwrap(),
+        )
+    }
+
+    /// A word that only the `prime` snippet of `neighbour` holds.
+    const NEIGHBOUR_MARKER: &str = "neighbourqx-marker";
+
+    /// `rulepack` as [`install_signed_rulepack`] installs it, after the unsigned data plugin
+    /// `neighbour` at `plugins/neighbour` in the project, which ships only a `prime` snippet that
+    /// holds [`NEIGHBOUR_MARKER`]. The config and the lock list `neighbour` first, and an offline
+    /// sync installs both. `prime` then prints both snippets, `neighbour`'s first, and exits 0.
+    /// Returns `rulepack` as published and the lock entry of `neighbour`.
+    fn install_neighbour_and_signed_rulepack(
+        sandbox: &Sandbox,
+    ) -> (signed_fixture::Published, String) {
+        let published = install_signed_rulepack(sandbox, &signed_fixture::Key::primary());
+        let dir = sandbox.project().join("plugins/neighbour");
+        fs::create_dir_all(dir.join("prime")).unwrap();
+        fs::write(
+            dir.join("slopvac-plugin.toml"),
+            format!(
+                "{}\n[provides]\nprime = [\"prime/notes.md\"]\n",
+                data_manifest("neighbour", "1.0.0")
+            ),
+        )
+        .unwrap();
+        fs::write(
+            dir.join("prime/notes.md"),
+            format!("Spell {NEIGHBOUR_MARKER} in lower case.\n"),
+        )
+        .unwrap();
+        let digest = slopvac_plugins::extract::tree_hash(&dir).unwrap();
+        let neighbour = format!(
+            "\n[[plugins]]\nid = \"neighbour\"\nkind = \"data\"\nversion = \"1.0.0\"\n\
+             slopvac_api = 1\nsource = \"plugins/neighbour\"\ndigest = \"{digest}\"\n"
+        );
+        sandbox.write_lock(&format!(
+            "{neighbour}{}",
+            rulepack_lock(&published, Some(&published.key_id))
+        ));
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            format!(
+                "schema_version = 3\n\n[[plugins]]\nid = \"neighbour\"\nsource = \"plugins/neighbour\"\n\n\
+                 [[plugins]]\nid = \"rulepack\"\n\
+                 source = \"oci://{SIGNED_REGISTRY}/acme/rulepack:1.0.0\"\n"
+            ),
+        )
+        .unwrap();
+        let (code, stdout, stderr) = prime(sandbox);
+        assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+        let first = stdout.find(NEIGHBOUR_MARKER).expect(&stdout);
+        let second = stdout.find(RULEPACK_MARKER).expect(&stdout);
+        assert!(first < second, "{stdout}");
+        (published, neighbour)
+    }
+
+    /// How a test makes the checked load refuse `rulepack` after `neighbour` loads.
+    #[derive(Debug, Clone, Copy)]
+    enum PrimeRefusal {
+        /// The lock entry names a path source, below the floor its verified sync recorded.
+        FloorPathSource,
+        /// The lock entry drops its `signature`, below the floor its verified sync recorded.
+        FloorSignatureDropped,
+        /// The lock entry drops its `signature` on a machine that holds no floor for it.
+        UnsignedWithoutFloor,
+        /// The lock entry's `key_id` names a key that did not sign it.
+        KeyIdOfAnotherKey,
+        /// The user removed the pin of the key that signed the entry.
+        PinRemoved,
+        /// The cached revocation list does not verify.
+        RevocationListUnverified,
+    }
+
+    /// The load is all or nothing: when it refuses `rulepack`, listed after the plugin
+    /// `neighbour` that loads on its own, `prime` prints the built-in guidance with neither
+    /// plugin's snippet, then exits 2 under the refusal's code. Each refusal is one that `lint`
+    /// gives for the same edit: the provenance floor (TM-97), a dropped or swapped signature with
+    /// the key still pinned (TM-85), a removed pin (TM-84) and a damaged revocation list. The
+    /// run leaves the lockfile, the plugin store and the provenance record as it found them.
+    #[rstest::rstest]
+    #[case::floor_path_source(PrimeRefusal::FloorPathSource, "lock-provenance-downgrade")]
+    #[case::floor_signature_dropped(
+        PrimeRefusal::FloorSignatureDropped,
+        "lock-provenance-downgrade"
+    )]
+    #[case::unsigned_without_floor(PrimeRefusal::UnsignedWithoutFloor, "sync-unsigned")]
+    #[case::key_id_of_another_key(PrimeRefusal::KeyIdOfAnotherKey, "signature-invalid")]
+    #[case::pin_removed(PrimeRefusal::PinRemoved, "signature-invalid")]
+    #[case::revocation_list_unverified(
+        PrimeRefusal::RevocationListUnverified,
+        "revocation-cache-invalid"
+    )]
+    fn prime_prints_no_snippet_when_the_load_refuses_a_later_plugin(
+        #[case] how: PrimeRefusal,
+        #[case] refusal: &str,
+    ) {
+        let sandbox = Sandbox::new();
+        let (published, neighbour) = install_neighbour_and_signed_rulepack(&sandbox);
+        let rulepack = match how {
+            PrimeRefusal::FloorPathSource => Some(rulepack_in_place(&sandbox)),
+            PrimeRefusal::FloorSignatureDropped => Some(rulepack_lock(&published, None)),
+            PrimeRefusal::UnsignedWithoutFloor => {
+                fs::remove_file(provenance_file(&sandbox)).unwrap();
+                Some(rulepack_lock(&published, None))
+            }
+            PrimeRefusal::KeyIdOfAnotherKey => Some(rulepack_lock(
+                &published,
+                Some(&signed_fixture::Key::secondary().public().key_id()),
+            )),
+            PrimeRefusal::PinRemoved => {
+                remove_pins(&sandbox);
+                None
+            }
+            PrimeRefusal::RevocationListUnverified => {
+                fs::write(
+                    sandbox.dir.path().join("home/state/slopvac/revocations.json"),
+                    r#"{"schema_version":1,"fetched_at":"2026-11-10T00:00:00Z","statement":"{}","minisig":"x"}"#,
+                )
+                .unwrap();
+                None
+            }
+        };
+        if let Some(rulepack) = rulepack {
+            sandbox.write_lock(&format!("{neighbour}{rulepack}"));
+        }
+        let before = lock_store_and_floor(&sandbox);
+
+        let (code, stdout, stderr) = prime(&sandbox);
+
+        assert_eq!(code, Some(2), "{stdout}\n{stderr}");
+        assert!(
+            stderr.starts_with(&format!("error[{refusal}]: ")),
+            "{stderr}"
+        );
+        assert!(stdout.contains("slopvac lint"), "{stdout}");
+        assert!(!stdout.contains(NEIGHBOUR_MARKER), "{stdout}");
+        assert!(!stdout.contains(RULEPACK_MARKER), "{stdout}");
+        assert!(!stdout.contains("## Plugin notes"), "{stdout}");
+        assert_eq!(
+            lock_store_and_floor(&sandbox),
+            before,
+            "prime changed the lock, the store or the provenance record"
+        );
+    }
+
+    /// A word that only the project's `.slopvac/PRIME.md` holds.
+    const PROJECT_MARKER: &str = "projectqx-marker";
+
+    /// [`install_signed_rulepack`] with a `.slopvac/PRIME.md` that holds [`PROJECT_MARKER`] for
+    /// the base topic and for `write`, so `prime` prints the snippet and the notes. Returns
+    /// `rulepack` as published.
+    fn install_signed_rulepack_with_project_notes(sandbox: &Sandbox) -> signed_fixture::Published {
+        let published = install_signed_rulepack(sandbox, &signed_fixture::Key::primary());
+        let notes = sandbox.project().join(".slopvac/PRIME.md");
+        fs::create_dir_all(notes.parent().unwrap()).unwrap();
+        fs::write(
+            &notes,
+            format!(
+                "Spell {PROJECT_MARKER} in lower case.\n\
+                 <!-- slopvac:topic write -->\nWrite {PROJECT_MARKER} in lower case.\n"
+            ),
+        )
+        .unwrap();
+        let (code, stdout, stderr) = prime(sandbox);
+        assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+        assert!(stdout.contains(RULEPACK_MARKER), "{stdout}");
+        assert!(stdout.contains(PROJECT_MARKER), "{stdout}");
+        published
+    }
+
+    /// Take the plugins out of the config and delete `.slopvac/PRIME.md`, so `prime` prints the
+    /// built-in guidance alone.
+    fn drop_plugins_and_project_notes(sandbox: &Sandbox) {
+        fs::remove_file(sandbox.project().join(".slopvac/PRIME.md")).unwrap();
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n",
+        )
+        .unwrap();
+    }
+
+    /// The fallback on a refusal is the built-in guidance only: with a `.slopvac/PRIME.md`
+    /// present, the base topic prints neither the snippet nor the project's notes, so its stdout
+    /// is exactly what `prime` prints with no plugin listed and no notes file. It exits 2 under
+    /// the refusal's code.
+    #[test]
+    fn a_refused_prime_prints_only_the_built_in_guidance() {
+        let sandbox = Sandbox::new();
+        let published = install_signed_rulepack_with_project_notes(&sandbox);
+        sandbox.write_lock(&rulepack_lock(&published, None));
+
+        let (code, stdout, stderr) = prime(&sandbox);
+
+        assert_eq!(code, Some(2), "{stdout}\n{stderr}");
+        assert!(
+            stderr.starts_with("error[lock-provenance-downgrade]: "),
+            "{stderr}"
+        );
+        assert!(!stdout.contains(PROJECT_MARKER), "{stdout}");
+        assert!(!stdout.contains(RULEPACK_MARKER), "{stdout}");
+        drop_plugins_and_project_notes(&sandbox);
+        let (built_in_code, built_in, built_in_err) = prime(&sandbox);
+        assert_eq!(built_in_code, Some(0), "{built_in}\n{built_in_err}");
+        assert_eq!(stdout, built_in);
+    }
+
+    /// A named topic shows no plugin snippet, so it loads no plugin: with a listed plugin that
+    /// the load would refuse, `prime write` and `prime review` exit 0 and print what they print
+    /// with no plugin listed.
+    #[rstest::rstest]
+    #[case::write("write")]
+    #[case::review("review")]
+    fn a_named_prime_topic_loads_no_plugin(#[case] topic: &str) {
+        let sandbox = Sandbox::new();
+        let published = install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
+        sandbox.write_lock(&rulepack_lock(&published, None));
+        let before = lock_store_and_floor(&sandbox);
+
+        let (code, stdout, stderr) = prime_with(&sandbox, &[topic]);
+
+        assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+        assert_eq!(stderr, "");
+        assert_eq!(lock_store_and_floor(&sandbox), before);
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n",
+        )
+        .unwrap();
+        let (bare_code, bare, bare_err) = prime_with(&sandbox, &[topic]);
+        assert_eq!(bare_code, Some(0), "{bare}\n{bare_err}");
+        assert_eq!(stdout, bare);
     }
 
     /// TM-97: `doctor` loads the synced plugins through the same path as `lint`, so it reports
