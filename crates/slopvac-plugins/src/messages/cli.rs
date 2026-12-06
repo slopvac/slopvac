@@ -35,6 +35,22 @@ pub(crate) enum SearchNotice {
     Rollback { name: String },
 }
 
+/// The notices that only the JSON document of `plugins add` carries (plugins.md, section
+/// 8.1). The text report prints the listing itself, as `plugins search` shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Catalog)]
+pub(crate) enum AddNotice {
+    /// `add` took the source of a first-party listing that the default index does not list.
+    #[code("plugins-add-not-in-default")]
+    #[notice(
+        "the listing of `{namespace}/{id}` claims the first-party namespace, and the {name} index does not list it"
+    )]
+    NotInDefault {
+        namespace: String,
+        id: String,
+        name: String,
+    },
+}
+
 /// Help text of the group, its subcommands and their arguments, and the lines the commands
 /// print.
 #[derive(Debug, Clone, PartialEq, Eq, Catalog)]
@@ -491,7 +507,7 @@ pub(crate) enum CliText {
     },
     /// `add` installed a code plugin, which loads only once it is trusted.
     #[code("plugins-add-trust-needed")]
-    #[text("{id}: a code plugin loads only once trusted; run `slopvac plugins trust {id}`")]
+    #[notice("{id}: a code plugin loads only once trusted; run `slopvac plugins trust {id}`")]
     AddTrustNeeded { id: String },
     /// A lock file that does not parse, with no location.
     #[code("plugins-lock-diagnostic-whole")]
@@ -864,6 +880,7 @@ pub(super) fn entries() -> Vec<Entry> {
     [
         CliText::entries(),
         SearchNotice::entries(),
+        AddNotice::entries(),
         RunError::entries(),
         crate::cause::entries(),
     ]

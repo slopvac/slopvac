@@ -165,6 +165,10 @@ where
         // The run stops with exit 2 either way. A stderr that cannot take the line has no
         // other place to report to, so a failed write changes nothing.
         let _ = writeln!(err_out, "{err}");
+        // A `plugins` command with `--format json` prints its document of the failure too.
+        if let Invocation::Parsed(matches) = &invocation {
+            plugins_json_refusal(matches, err, out, err_out);
+        }
         return exit::code(exit::INCOMPLETE);
     }
     let network = preflight.network();
@@ -478,12 +482,17 @@ fn plugins(
     err_out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
     // Refusals that need no store come first, so a damaged store cannot hide them.
-    slopvac_plugins::preflight(m).map_err(|e| CliError::new(e.code(), e.to_string()))?;
+    if let Err(e) = slopvac_plugins::preflight(m) {
+        return json_failure(m, Err(CliError::new(e.code(), e.to_string())), out);
+    }
     // Authoring reads a plugin in place and needs no store, config or network.
     if crate::plugin_author::handles(m) {
         return crate::plugin_author::run(m, out);
     }
-    let cwd = std::env::current_dir().map_err(|e| plugins_setup_failed(&e.kind().to_string()))?;
+    let cwd = match std::env::current_dir() {
+        Ok(cwd) => cwd,
+        Err(e) => return json_failure(m, Err(plugins_setup_failed(&e.kind().to_string())), out),
+    };
     // Publish reads a plugin in place too, with the trust store. The project config gives it
     // only the project root, where no credential helper may run from, and offline mode. Both
     // come from the one read of the strict preflight: a second read could find another config,
@@ -503,11 +512,91 @@ fn plugins(
     let presets = crate::lint_settings::presets();
     let config = slopvac_config::Discovery::new(presets)
         .nearest(&cwd)
-        .map_err(|e| crate::engine::config_error(&e, &cwd))?;
-    plugins_in(m, offline, env, &cwd, config.as_deref(), out, err_out)
+        .map_err(|e| crate::engine::config_error(&e, &cwd));
+    let mut printed = false;
+    let ran = config.and_then(|config| {
+        plugins_in(
+            m,
+            offline,
+            env,
+            &cwd,
+            config.as_deref(),
+            out,
+            err_out,
+            &mut printed,
+        )
+    });
+    if printed {
+        return ran;
+    }
+    json_failure(m, ran, out)
 }
 
-/// [`plugins`] once the project config around `cwd` is resolved as `config`.
+/// Whether the subcommand of `plugins` that `m` selects prints the JSON document (plugins.md,
+/// section 8.1). Only the subcommands of `JSON_COMMANDS` declare `--format`.
+fn json_wanted(m: &ArgMatches) -> bool {
+    m.subcommand().is_some_and(|(name, sub)| {
+        slopvac_plugins::JSON_COMMANDS.contains(&name)
+            && crate::output::format_value(sub) == Some("json")
+    })
+}
+
+/// `ran`, after the document of a `--format json` run that stopped before the library ran the
+/// command, such as on a config that the group cannot use. The library prints the document of
+/// every failure after that point.
+fn json_failure(
+    m: &ArgMatches,
+    ran: Result<u8, CliError>,
+    out: &mut dyn std::io::Write,
+) -> Result<u8, CliError> {
+    let Err(e) = ran else {
+        return ran;
+    };
+    write_json_failure(m, &e, out)?;
+    Err(e)
+}
+
+/// The document of the preflight refusal `err` when `matches` runs a `plugins` command with
+/// `--format json`. The run exits 2 either way, so a document that cannot be written is one more
+/// line on stderr.
+fn plugins_json_refusal(
+    matches: &ArgMatches,
+    err: &CliError,
+    out: &mut dyn std::io::Write,
+    err_out: &mut dyn std::io::Write,
+) {
+    if let Some(("plugins", m)) = matches.subcommand()
+        && let Err(failure) = write_json_failure(m, err, out)
+    {
+        let _ = writeln!(err_out, "{failure}");
+    }
+}
+
+/// The document of `e` for the `plugins` subcommand that `m` selects, when it runs with
+/// `--format json`. The message passes through the redaction of the binary's error line.
+fn write_json_failure(
+    m: &ArgMatches,
+    e: &CliError,
+    out: &mut dyn std::io::Write,
+) -> Result<(), CliError> {
+    if let Some((name, _)) = m.subcommand()
+        && json_wanted(m)
+    {
+        let message = crate::redact::strip_url_userinfo(&e.message);
+        let code = slopvac_model::KebabName::new(e.code)
+            .map_err(|v| CliError::new(e.code, v.to_string()))?;
+        slopvac_plugins::write_failed_json(name, code, message, out)
+            .map_err(|w| CliError::new(w.code(), w.to_string()))?;
+    }
+    Ok(())
+}
+
+/// [`plugins`] once the project config around `cwd` is resolved as `config`. `printed` is set
+/// once the library has run a `--format json` command, which prints its own document.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the plugins entry takes the streams and the resolved context as they come"
+)]
 fn plugins_in(
     m: &ArgMatches,
     offline: bool,
@@ -516,19 +605,26 @@ fn plugins_in(
     config: Option<&slopvac_config::LoadedConfig>,
     out: &mut dyn std::io::Write,
     err_out: &mut dyn std::io::Write,
+    printed: &mut bool,
 ) -> Result<u8, CliError> {
     if let Some(("search", search)) = m.subcommand() {
         return plugin_search(search, offline, env, cwd, config, out, err_out);
     }
     let index_cache = add_index_cache(m, offline, env, config);
+    let json = json_wanted(m);
     with_plugin_runner(offline, env, cwd, config, |runner, _| {
         let runner = match index_cache {
             Some(Ok(cache)) => &runner.clone().with_index_cache(cache),
             Some(Err(detail)) => &runner.clone().with_index_cache_unavailable(detail),
             None => runner,
         };
-        slopvac_plugins::run_with_notices(m, runner, out, err_out)
-            .map_err(|e| CliError::new(e.code(), e.to_string()))
+        let ran = if json {
+            *printed = true;
+            slopvac_plugins::run_json(m, runner, out, crate::redact::strip_url_userinfo)
+        } else {
+            slopvac_plugins::run_with_notices(m, runner, out, err_out)
+        };
+        ran.map_err(|e| CliError::new(e.code(), e.to_string()))
     })
 }
 
@@ -1600,6 +1696,7 @@ mod plugin_dir_tests {
             config.as_deref(),
             &mut Vec::new(),
             &mut Vec::new(),
+            &mut false,
         )
     }
 

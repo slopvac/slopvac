@@ -13,6 +13,7 @@
 mod common;
 mod log_capture;
 mod oci_server;
+mod plugins_output;
 mod revocations;
 mod signed_fixture;
 mod support;
@@ -37,7 +38,7 @@ use slopvac_plugins::sign::{KeyPolicy, PinScope};
 use slopvac_plugins::sync::{Network, PythonBuild};
 use slopvac_plugins::trust::{DeclSummary, TrustGate, TrustRecord, TrustStore, VerifiedPlugin};
 use slopvac_plugins::{
-    Dirs, LoadError, PluginLoader, PluginSpec, RunError, Runner, SpawnGate, command, run,
+    Dirs, LoadError, PluginLoader, PluginSpec, RunError, Runner, SpawnGate, command, run, run_json,
     run_with_notices,
 };
 
@@ -76,6 +77,27 @@ impl Fixture {
             result,
             out,
             notices: String::from_utf8(notices).unwrap(),
+        }
+    }
+
+    /// [`Fixture::run_refused`] with `--format json`: the notices go into the one JSON document
+    /// on `out`, and nothing goes to a notice stream.
+    fn run_refused_json(&self, args: &[&str], setup: impl FnOnce(Setup<'_>) -> Setup<'_>) -> Ran {
+        let setup = setup(Setup::default());
+        let policy = setup.policy.unwrap_or_default();
+        let revocations = self.revocations();
+        let c = Client::with_loopback_http_for_tests(Box::new(RefusedHelper("<external>/bin")));
+        let dirs = Dirs::new(self.project(), self.cache(), self.state());
+        let runner = Runner::new(dirs, Network::Online(&c), &policy, &revocations, NOW)
+            .with_configured_packs(setup.packs)
+            .with_core_version("3.0.0");
+        let words = std::iter::once("plugins").chain(args.iter().copied());
+        let matches = command().try_get_matches_from(words).unwrap();
+        let mut out = Vec::new();
+        let result = run_json(&matches, &runner, &mut out, str::to_owned);
+        Ran {
+            result,
+            out: String::from_utf8(out).unwrap(),
         }
     }
 
@@ -187,6 +209,33 @@ impl Fixture {
         setup: impl FnOnce(Setup<'a>) -> Setup<'a>,
         out: &mut dyn std::io::Write,
     ) -> Result<u8, RunError> {
+        self.run_as(false, args, online, setup, out)
+    }
+
+    /// [`Fixture::run`] with `--format json`: `out` holds the one JSON document.
+    fn run_json<'a>(
+        &self,
+        args: &[&str],
+        online: bool,
+        setup: impl FnOnce(Setup<'a>) -> Setup<'a>,
+    ) -> Ran {
+        let mut out = Vec::new();
+        let result = self.run_as(true, args, online, setup, &mut out);
+        Ran {
+            result,
+            out: String::from_utf8(out).unwrap(),
+        }
+    }
+
+    /// Run `slopvac plugins <args>`, through [`run_json`] when `json` is set.
+    fn run_as<'a>(
+        &self,
+        json: bool,
+        args: &[&str],
+        online: bool,
+        setup: impl FnOnce(Setup<'a>) -> Setup<'a>,
+        out: &mut dyn std::io::Write,
+    ) -> Result<u8, RunError> {
         let setup = setup(Setup::default());
         let policy = setup.policy.unwrap_or_default();
         let revocations = self.revocations();
@@ -221,7 +270,11 @@ impl Fixture {
         }
         let words = std::iter::once("plugins").chain(args.iter().copied());
         let matches = command().try_get_matches_from(words).unwrap();
-        run(&matches, &runner, out)
+        if json {
+            run_json(&matches, &runner, out, str::to_owned)
+        } else {
+            run(&matches, &runner, out)
+        }
     }
 }
 
@@ -1217,6 +1270,80 @@ fn a_refused_helper_with_anonymous_access_prints_one_coded_notice_and_exits_zero
     assert!(line.contains("docker-credential-x"), "{line}");
     assert!(line.contains("<external>/bin"), "{line}");
     assert!(line.contains("Tighten the permissions"), "{line}");
+}
+
+#[test]
+fn update_json_lists_the_unchanged_plugin_and_no_notice() {
+    let f = Fixture::new();
+    let server = tag_registry(&["1.2.0"]);
+    f.write_lock(&[oci_entry(
+        "style",
+        "data",
+        "1.2.0",
+        &server.registry(),
+        OTHER_HASH,
+    )]);
+    let ran = f.run_json(&["update"], true, |s| s.range("style", "^1.2"));
+    assert_eq!(ran.result.unwrap(), 0);
+    let doc = plugins_output::document(&ran.out);
+    assert_eq!(doc["command"], "update");
+    assert_eq!(doc["slopvac_version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        doc["result"]["updates"],
+        serde_json::json!([{"id": "style", "locked": "1.2.0", "outcome": "unchanged"}])
+    );
+    assert_eq!(doc["notices"], serde_json::json!([]));
+    assert!(doc.get("error").is_none(), "{}", ran.out);
+}
+
+#[test]
+fn update_json_with_a_refused_helper_holds_the_refusal_and_one_anonymous_notice() {
+    let f = Fixture::new();
+    let server = authed_tag_registry(&["1.2.0", "1.3.0"]);
+    f.write_lock(&[oci_entry(
+        "style",
+        "data",
+        "1.2.0",
+        &server.registry(),
+        OTHER_HASH,
+    )]);
+    let ran = f.run_refused_json(&["update"], |s| s.range("style", "^1.2"));
+    assert_eq!(ran.result.unwrap(), 2);
+    assert!(!ran.out.contains("notice["), "{}", ran.out);
+    let doc = plugins_output::document(&ran.out);
+    let update = &doc["result"]["updates"][0];
+    assert_eq!(update["outcome"], "refused", "{}", ran.out);
+    assert!(update["refused"].is_string(), "{}", ran.out);
+    assert_eq!(
+        plugins_output::notice_codes(&doc),
+        ["credential-helper-anonymous"]
+    );
+    let notice = &doc["notices"][0];
+    assert_eq!(notice["level"], "warning");
+    let message = notice["message"].as_str().unwrap();
+    assert!(message.contains(&server.registry()), "{message}");
+    assert!(message.contains("<external>/bin"), "{message}");
+}
+
+#[test]
+fn an_offline_update_json_prints_the_error_with_its_code_and_keeps_the_exit() {
+    let f = Fixture::new();
+    f.write_lock(&[oci_entry("style", "data", "1.2.0", "r.example", OTHER_HASH)]);
+    let ran = f.run_json(&["update"], false, |s| s);
+    let err = ran.result.unwrap_err();
+    assert_eq!(err.exit_code(), 2);
+    let doc = plugins_output::document(&ran.out);
+    assert_eq!(doc["error"]["code"], "offline-network-needed");
+    assert_eq!(doc["error"]["message"], err.to_string());
+    assert!(doc.get("result").is_none(), "{}", ran.out);
+}
+
+#[test]
+fn the_text_commands_ignore_the_json_entry() {
+    let f = Fixture::new();
+    let text = f.run(&["list"], false, |s| s);
+    let json = f.run_json(&["list"], false, |s| s);
+    assert_eq!(text.out, json.out);
 }
 
 /// A notice stream that fails every write.
@@ -2933,8 +3060,13 @@ mod native_archive {
     }
 
     fn serve(a: &Artifact) -> Server {
+        Server::start(handler(a))
+    }
+
+    /// The registry of `a` as a handler, for a server with or without auth.
+    fn handler(a: &Artifact) -> impl Fn(&oci_server::Request) -> Response + Send + Sync + 'static {
         let (manifest, digest, blobs) = (a.manifest.clone(), a.digest.clone(), a.blobs.clone());
-        Server::start(move |req| {
+        move |req| {
             let Some(rest) = req.path.strip_prefix("/v2/acme/style/") else {
                 return Response::new(404);
             };
@@ -2952,7 +3084,7 @@ mod native_archive {
                 || Response::new(404),
                 |b| Response::new(200).body(b.clone()),
             )
-        })
+        }
     }
 
     /// The lock text and the key policy for `artifact`, served by `server`.
@@ -3078,6 +3210,71 @@ mod native_archive {
             .permissions()
             .mode();
         assert_eq!(mode & 0o111, 0o111, "mode {mode:o}");
+    }
+
+    /// `plugins sync --format json` from a registry that serves the artifact without a login
+    /// after the credential helper was refused: the document lists the install and holds one
+    /// `credential-helper-anonymous` notice, and no notice line is printed (policies.md, 3.5).
+    #[test]
+    fn sync_json_with_a_refused_helper_holds_one_anonymous_notice() {
+        let f = Fixture::new();
+        let a = artifact();
+        let server = Server::start(oci_server::with_auth("reg", None, handler(&a)));
+        let (entry, policy) = signed_style(&a, &server);
+        f.write_lock(&[entry]);
+
+        let ran = f.run_refused_json(&["sync"], |s| s.policy(policy));
+
+        assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+        assert!(!ran.out.contains("notice["), "{}", ran.out);
+        let doc = plugins_output::document(&ran.out);
+        assert_eq!(doc["schema_version"], 3);
+        assert_eq!(doc["command"], "sync");
+        assert_eq!(
+            doc["result"]["plugins"],
+            serde_json::json!([{
+                "id": "style",
+                "version": "1.0.0",
+                "change": "installed",
+                "repaired": false
+            }])
+        );
+        assert_eq!(
+            plugins_output::notice_codes(&doc),
+            ["credential-helper-anonymous"]
+        );
+        let notice = &doc["notices"][0];
+        assert_eq!(notice["level"], "warning");
+        let message = notice["message"].as_str().unwrap();
+        assert!(message.contains(&server.registry()), "{message}");
+        assert!(message.contains("docker-credential-x"), "{message}");
+        assert!(message.contains("<external>/bin"), "{message}");
+        assert!(doc.get("error").is_none(), "{}", ran.out);
+    }
+
+    /// A sync that fails after the registry served it anonymously still prints the document,
+    /// with the error code and the notice, and the run keeps its exit 2.
+    #[test]
+    fn a_failing_sync_json_prints_the_error_and_the_anonymous_notice() {
+        let f = Fixture::new();
+        let big = vec![b'#'; (1 << 20) + 1];
+        let a = artifact_of(&[("slopvac-plugin.toml", &big), ("plugin", b"#!/bin/sh\n")]);
+        let server = Server::start(oci_server::with_auth("reg", None, handler(&a)));
+        let (entry, policy) = signed_style(&a, &server);
+        f.write_lock(&[entry]);
+
+        let ran = f.run_refused_json(&["sync"], |s| s.policy(policy));
+
+        let err = ran.result.unwrap_err();
+        assert_eq!((err.code(), err.exit_code()), ("sync-failed", 2));
+        let doc = plugins_output::document(&ran.out);
+        assert_eq!(doc["error"]["code"], "sync-failed");
+        assert_eq!(doc["error"]["message"], err.to_string());
+        assert!(doc.get("result").is_none(), "{}", ran.out);
+        assert_eq!(
+            plugins_output::notice_codes(&doc),
+            ["credential-helper-anonymous"]
+        );
     }
 }
 
@@ -3692,3 +3889,25 @@ mod provenance_floor;
 
 #[path = "command/update_declaration.rs"]
 mod update_declaration;
+
+/// The published schema judges the `plugins-output` conformance corpus as its directories say.
+#[test]
+fn the_published_plugins_output_schema_judges_the_corpus() {
+    let validator = plugins_output::validator();
+    let corpus =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/v3/conformance/plugins-output");
+    let mut judged = 0;
+    for (dir, want) in [("valid", true), ("invalid", false)] {
+        for entry in fs::read_dir(corpus.join(dir)).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "json") {
+                continue;
+            }
+            let doc: serde_json::Value =
+                serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+            assert_eq!(validator.is_valid(&doc), want, "{}", path.display());
+            judged += 1;
+        }
+    }
+    assert!(judged >= 10, "only {judged} cases ran");
+}

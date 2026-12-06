@@ -1,0 +1,410 @@
+{
+  "$defs": {
+    "AddResult": {
+      "additionalProperties": false,
+      "description": "What `plugins add` wrote and installed.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "file": {
+          "description": "The config file that got the entry, as the text report names it.",
+          "type": "string"
+        },
+        "id": {
+          "description": "The plugin id.",
+          "type": "string"
+        },
+        "plugins": {
+          "description": "The install of the locked entry, as `plugins sync` reports it.",
+          "items": {
+            "$ref": "#/$defs/SyncedPlugin"
+          },
+          "type": "array"
+        },
+        "version": {
+          "description": "The version that the lock pins.",
+          "type": "string"
+        },
+        "version_requirement": {
+          "description": "The version requirement of the new entry.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "file",
+        "version_requirement",
+        "version",
+        "plugins"
+      ],
+      "type": "object"
+    },
+    "ApiChange": {
+      "additionalProperties": false,
+      "description": "An extension API change of an updated plugin.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "from": {
+          "description": "The `slopvac_api` of the version the lock pinned.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "to": {
+          "description": "The `slopvac_api` of the version the lock pins now.",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    "CommandName": {
+      "description": "A subcommand that prints the document. The set grows as more subcommands take `--format json`, so a consumer must tolerate a new value.",
+      "enum": [
+        "sync",
+        "add",
+        "update"
+      ],
+      "x-slopvac-extensible": true
+    },
+    "CommandResult": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SyncResult",
+          "description": "`plugins sync`."
+        },
+        {
+          "$ref": "#/$defs/AddResult",
+          "description": "`plugins add`."
+        },
+        {
+          "$ref": "#/$defs/UpdateResult",
+          "description": "`plugins update`."
+        }
+      ],
+      "description": "The result of one command, by the shape of its `command`. The set grows with the subcommands that print the document.",
+      "x-slopvac-extensible": true
+    },
+    "DeclarationChange": {
+      "additionalProperties": false,
+      "description": "One difference of a new declaration from the trusted one.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "change": {
+          "description": "The difference, in the wording of the trust gate, such as `network: false -> true`.",
+          "type": "string"
+        },
+        "id": {
+          "description": "The plugin id.",
+          "type": "string"
+        },
+        "version": {
+          "description": "The version that the update moves to.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "change"
+      ],
+      "type": "object"
+    },
+    "Failure": {
+      "additionalProperties": false,
+      "description": "The failure that stopped the command: the code and the message of the `error[<code>]` line that the command prints on standard error.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "code": {
+          "description": "The stable error code.",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(?![\\s\\S])",
+          "type": "string"
+        },
+        "message": {
+          "description": "The message.",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "type": "object"
+    },
+    "SyncChange": {
+      "description": "What a sync did with one plugin.",
+      "enum": [
+        "installed",
+        "unchanged",
+        "reinstalled",
+        "in-place"
+      ]
+    },
+    "SyncResult": {
+      "additionalProperties": false,
+      "description": "What `plugins sync` installed.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "plugins": {
+          "description": "One entry per locked plugin, in lock order.",
+          "items": {
+            "$ref": "#/$defs/SyncedPlugin"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "plugins"
+      ],
+      "type": "object"
+    },
+    "SyncedPlugin": {
+      "additionalProperties": false,
+      "description": "One plugin that a sync handled.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "change": {
+          "$ref": "#/$defs/SyncChange",
+          "description": "What the sync did with it."
+        },
+        "id": {
+          "description": "The plugin id.",
+          "type": "string"
+        },
+        "repaired": {
+          "description": "True when a cached file of the plugin was not what it must be, so the sync removed it and fetched it again.",
+          "type": "boolean"
+        },
+        "version": {
+          "description": "The locked version.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "change",
+        "repaired"
+      ],
+      "type": "object"
+    },
+    "UpdateOutcome": {
+      "description": "What an update did with one plugin.",
+      "enum": [
+        "updated",
+        "unchanged",
+        "refused"
+      ]
+    },
+    "UpdateResult": {
+      "additionalProperties": false,
+      "description": "What `plugins update` did.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "declaration_changes": {
+          "description": "For each code plugin that the update moves, each difference of its new declaration from the most recent trusted record, in the order of the text report. Update finds them before it writes the lock.",
+          "items": {
+            "$ref": "#/$defs/DeclarationChange"
+          },
+          "type": "array"
+        },
+        "updates": {
+          "description": "One entry per plugin that the update considered, in lock order.",
+          "items": {
+            "$ref": "#/$defs/UpdatedPlugin"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "updates"
+      ],
+      "type": "object"
+    },
+    "UpdatedPlugin": {
+      "additionalProperties": false,
+      "description": "One plugin that an update considered.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "api_change": {
+          "$ref": "#/$defs/ApiChange",
+          "description": "The extension API that the plugin targeted before and targets now, when it changed."
+        },
+        "id": {
+          "description": "The plugin id.",
+          "type": "string"
+        },
+        "locked": {
+          "description": "The version that the lock pinned before the update.",
+          "type": "string"
+        },
+        "outcome": {
+          "$ref": "#/$defs/UpdateOutcome",
+          "description": "What the update did."
+        },
+        "outside_range": {
+          "description": "A newer version that the configured range does not allow.",
+          "type": "string"
+        },
+        "refused": {
+          "description": "The code of the refusal. Present when `outcome` is `refused`.",
+          "type": "string"
+        },
+        "requires_added": {
+          "description": "The plugins that the new version requires and the old one did not.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "requires_removed": {
+          "description": "The plugins that the old version required and the new one does not.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "to": {
+          "description": "The version that the lock pins now. Present when `outcome` is `updated`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "locked",
+        "outcome"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://slopvac.github.io/slopvac/schemas/v3/plugins-output.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The document that `slopvac plugins sync`, `add` and `update` print with `--format json` or `--json`. It holds what the text report prints, and the notices that the text report prints as `notice[<code>]: <message>` lines. A run that completes has `result`; a run that stops has `error` and no `result`. Both carry the notices raised so far. Exactly one of `result` and `error` is present, and `result` has the shape of `command`. The exit code is that of the text report. Unknown keys are errors, and keys that start with `x-` are ignored. Semantics are specified in docs/contract/plugins.md, section 8.1.",
+  "oneOf": [
+    {
+      "not": {
+        "required": [
+          "result"
+        ]
+      },
+      "required": [
+        "error"
+      ]
+    },
+    {
+      "not": {
+        "required": [
+          "error"
+        ]
+      },
+      "properties": {
+        "command": {
+          "const": "sync"
+        },
+        "result": {
+          "$ref": "#/$defs/SyncResult"
+        }
+      },
+      "required": [
+        "result"
+      ]
+    },
+    {
+      "not": {
+        "required": [
+          "error"
+        ]
+      },
+      "properties": {
+        "command": {
+          "const": "add"
+        },
+        "result": {
+          "$ref": "#/$defs/AddResult"
+        }
+      },
+      "required": [
+        "result"
+      ]
+    },
+    {
+      "not": {
+        "required": [
+          "error"
+        ]
+      },
+      "properties": {
+        "command": {
+          "const": "update"
+        },
+        "result": {
+          "$ref": "#/$defs/UpdateResult"
+        }
+      },
+      "required": [
+        "result"
+      ]
+    }
+  ],
+  "patternProperties": {
+    "^x-": true
+  },
+  "properties": {
+    "command": {
+      "$ref": "#/$defs/CommandName",
+      "description": "The subcommand of `slopvac plugins` that ran."
+    },
+    "error": {
+      "$ref": "#/$defs/Failure",
+      "description": "Why the command stopped. Absent when it completed."
+    },
+    "notices": {
+      "description": "The notices of the run: the command's own notices in the order the command raised them, then one `credential-helper-anonymous` notice for each registry that served a request without a login, sorted by registry name.",
+      "items": {
+        "$ref": "lint-report.schema.json#/$defs/Notice"
+      },
+      "type": "array"
+    },
+    "result": {
+      "$ref": "#/$defs/CommandResult",
+      "description": "What the command did. Absent when the command stopped with `error`."
+    },
+    "schema_version": {
+      "$ref": "common.schema.json#/$defs/SchemaVersion",
+      "description": "Always 3."
+    },
+    "slopvac_version": {
+      "description": "Version of the tool that wrote the document. Not a schema version.",
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "slopvac_version",
+    "command",
+    "notices"
+  ],
+  "title": "slopvac v3 plugins output",
+  "type": "object"
+}

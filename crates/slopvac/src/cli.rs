@@ -351,6 +351,18 @@ fn self_cmd() -> Command {
     slopvac_update::command::command()
 }
 
+/// The `plugins` group, with `--format text|json` and its shorthand `--json` on each
+/// subcommand that prints the JSON document (plugins.md, section 8.1).
+fn plugins() -> Command {
+    slopvac_plugins::command_with(|cmd| {
+        let cmd = cmd.arg(
+            format_arg(&["text", "json"], CliPhrase::HelpOutputFormat.as_static())
+                .default_value("text"),
+        );
+        with_shorthands(cmd, ["json"])
+    })
+}
+
 fn completions() -> Command {
     Command::new("completions")
         .about(CliPhrase::HelpCompletionsAbout.as_static())
@@ -420,7 +432,7 @@ pub fn command() -> Command {
         .subcommand(slopvac_agents::prime::command())
         .subcommand(slopvac_agents::review::command())
         .subcommand(slopvac_agents::claims::command())
-        .subcommand(slopvac_plugins::command())
+        .subcommand(plugins())
         .subcommand(completions())
         .subcommand(man())
         .subcommand(

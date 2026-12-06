@@ -1150,13 +1150,14 @@ plugins-add-namespace-ambiguous error
 plugins-add-no-config error
 plugins-add-no-version error
 plugins-add-not-a-list text
+plugins-add-not-in-default notice
 plugins-add-not-listed error
 plugins-add-not-listed-id text
 plugins-add-not-listed-namespace text
 plugins-add-range-invalid text
 plugins-add-source-invalid text
 plugins-add-source-unsupported error
-plugins-add-trust-needed text
+plugins-add-trust-needed notice
 plugins-api-binary-entry-mixed text
 plugins-api-binary-error-data text
 plugins-api-binary-error-notice text

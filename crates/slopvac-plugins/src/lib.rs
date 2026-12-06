@@ -42,6 +42,7 @@ pub mod lock;
 mod manifest_head;
 mod messages;
 pub mod oci;
+mod output;
 pub mod process;
 pub mod protocol;
 pub mod provenance;
@@ -62,9 +63,10 @@ mod protocol_corpus;
 pub use api::{DocOutcome, plan_batches};
 pub use budget::{BudgetCaps, RunBudget};
 pub use cli::{
-    Dirs, IndexSearch, LoadError, PluginLoader, ProjectConfig, Runner, command, config_id,
-    config_range, config_source, preflight, push_with_notices, run, run_with_notices,
-    search_command, search_indexes, search_with_notices, select_indexes,
+    Dirs, IndexSearch, JSON_COMMANDS, LoadError, PluginLoader, ProjectConfig, Runner, command,
+    command_with, config_id, config_range, config_source, preflight, push_with_notices, run,
+    run_json, run_with_notices, search_command, search_indexes, search_with_notices,
+    select_indexes, write_failed_json,
 };
 pub use error::{CompleteError, PluginError, RpcError, StartError};
 pub use error_codes::{HostCodeRow, ProtocolCodes, RpcCodeRow, protocol_codes};
@@ -76,6 +78,7 @@ pub use in_flight::InFlightBudget;
 pub use manifest_head::ManifestHead;
 pub use messages::cli::{Redacted, Reported, RunError};
 pub use messages::message_entries;
+pub use output::{CommandName, PluginsOutput};
 pub use process::{Teardown, kill_all_live};
 pub use protocol::{HookKind, PluginDeclaration, ProtocolMessage};
 pub use redacted::ExternalPath;

@@ -438,6 +438,8 @@ Add a plugin to the project config, lock its newest allowed version and install 
 | `--version` | The version requirement of the entry, such as `^1.2`. Without it, add takes the newest stable version X.Y.Z and writes `^X.Y.Z`. |
 | `--namespace` | Take the listing in this namespace, when the indexes list the id in several. |
 | `--index` | Search only the configured index with this name. |
+| `--format` | Output format. |
+| `--json` | Alias for --format json. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
@@ -461,6 +463,8 @@ Install what the lock pins and verify each digest.
 | Argument | Description |
 | --- | --- |
 | `--allow-provenance-downgrade` | Accept a lock entry that records no signature, or has another source kind, registry or namespace, for a plugin that was locked with a verified signature. |
+| `--format` | Output format. |
+| `--json` | Alias for --format json. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
@@ -493,6 +497,8 @@ Move the lock to the newest versions that the config allows. Before it writes th
 | --- | --- |
 | `<ID>` | Update only these plugins. Default: every locked plugin. |
 | `--allow-provenance-downgrade` | Accept a lock entry that records no signature, or has another source kind, registry or namespace, for a plugin that was locked with a verified signature. |
+| `--format` | Output format. |
+| `--json` | Alias for --format json. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |

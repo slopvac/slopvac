@@ -26,6 +26,7 @@
 "plugin-protocol-codes.schema.json" = "output"
 "plugin-protocol.schema.json" = "both"
 "plugins-lock.schema.json" = "both"
+"plugins-output.schema.json" = "output"
 "review-plan.schema.json" = "output"
 "rule.schema.json" = "both"
 "rules-output.schema.json" = "output"
