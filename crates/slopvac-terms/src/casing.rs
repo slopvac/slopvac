@@ -229,7 +229,7 @@ fn left_ok(text: &str, at: usize) -> bool {
 }
 
 fn right_ok(text: &str, at: usize) -> bool {
-    let rest = strip_suffix_forms(&text[..at], &text[at..]);
+    let rest = strip_suffix_forms(text, at);
     let mut chars = rest.chars();
     match chars.next() {
         Some(c) if is_word(c) || "/@\\".contains(c) => false,
@@ -241,11 +241,18 @@ fn right_ok(text: &str, at: usize) -> bool {
 /// Skip a plural or possessive ending, ignoring ASCII case, so it does not
 /// count as part of the next word. The ending stays outside the reported span. `es` counts
 /// only after a term that ends in s, x, z, ch or sh, where it forms the English plural.
-fn strip_suffix_forms<'a>(term: &str, rest: &'a str) -> &'a str {
-    let lower = term.to_ascii_lowercase();
-    let takes_es = ["s", "x", "z", "ch", "sh"]
-        .iter()
-        .any(|e| lower.ends_with(e));
+/// The term is the text before `at`; only its last two bytes are read, so the work does not
+/// grow with the text.
+fn strip_suffix_forms(text: &str, at: usize) -> &str {
+    let rest = &text[at..];
+    let before = &text.as_bytes()[..at];
+    let tail = &before[before.len().saturating_sub(2)..];
+    let takes_es = tail
+        .last()
+        .is_some_and(|b| matches!(b.to_ascii_lowercase(), b's' | b'x' | b'z'))
+        || ["ch", "sh"]
+            .iter()
+            .any(|e| tail.eq_ignore_ascii_case(e.as_bytes()));
     for suffix in ["'s", "\u{2019}s", "s'", "s\u{2019}", "es", "s"] {
         if suffix == "es" && !takes_es {
             continue;
@@ -507,6 +514,19 @@ mod tests {
             comparisons <= q_positions * 2,
             "{comparisons} comparisons for {q_positions} positions"
         );
+    }
+
+    /// A match at each of 200,000 positions of one unit costs work that does not grow with the
+    /// text before it. Reading the whole prefix at each match took about 100 GiB of work on
+    /// 1 MiB, so the run would end only at the harness timeout.
+    #[test]
+    fn a_large_unit_of_repeated_matches_is_checked_in_linear_work() {
+        let set = TermSet::new([entry("GUID", false)]);
+        let text = "GUID ".repeat(1 << 18);
+
+        let found = set.check_casing(&text, &[]);
+
+        assert_eq!(found, Vec::new());
     }
 
     fn strict(term: &str) -> TermEntry {
