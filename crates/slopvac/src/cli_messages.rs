@@ -150,8 +150,11 @@ pub(crate) enum IoMessage {
     },
     /// `--open` was combined with a format other than HTML.
     #[code("cli-open-needs-html")]
-    #[text("--open shows an HTML report; drop --format or use --format html.")]
-    OpenNeedsHtml,
+    #[text("--open shows an HTML report; remove {flag}, or use --html or --format html.")]
+    OpenNeedsHtml {
+        /// The option that named another format, as the user wrote it.
+        flag: String,
+    },
     /// Help for a format shorthand such as `--json`.
     #[code("cli-help-format-alias")]
     #[text("Alias for --format {format}.")]

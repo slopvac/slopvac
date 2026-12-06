@@ -78,6 +78,16 @@ pub fn explicit_format(m: &ArgMatches) -> Option<Format> {
     Some(Format::from_name(name).expect("every --format value has a renderer"))
 }
 
+/// The option of a `lint` run that names its format, as the user wrote it: `--sarif` for a
+/// shorthand, `--format sarif` otherwise. `None` when the arguments name none.
+#[must_use]
+pub fn format_flag(m: &ArgMatches) -> Option<String> {
+    if let Some(name) = crate::cli::lint_shorthands().find(|name| shorthand_given(m, name)) {
+        return Some(format!("--{name}"));
+    }
+    explicit_format(m).map(|format| format!("--format {}", format.name()))
+}
+
 /// The format a `lint` run uses. The first rule that applies decides:
 ///
 /// 1. the format the arguments name ([`explicit_format`]): `--format` or a shorthand;
@@ -178,7 +188,9 @@ pub fn deliver_with(
     let open = m.get_flag("open");
     let format = resolve_format(m, console.env);
     if open && format != Format::Html {
-        return Err(IoMessage::usage(&IoMessage::OpenNeedsHtml));
+        return Err(IoMessage::usage(&IoMessage::OpenNeedsHtml {
+            flag: format_flag(m).unwrap_or_else(|| format!("--format {}", format.name())),
+        }));
     }
     let failed = |err: std::io::Error| {
         IoMessage::output_failed(&IoMessage::ReportWriteFailed {

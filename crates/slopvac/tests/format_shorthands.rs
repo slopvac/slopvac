@@ -217,26 +217,48 @@ fn html_with_open_shows_the_page() {
 }
 
 #[test]
-fn open_with_a_non_html_shorthand_is_refused() {
+fn open_with_a_non_html_format_names_the_flag_passed_and_a_fix_that_parses() {
     let p = project();
-    let short = lint(&p, &["--open", "--json"]);
-    let long = lint(&p, &["--open", "--format", "json"]);
-    assert_eq!(short.code, Some(2));
-    assert_eq!(short, long);
+    for (flags, flag) in [
+        (&["--open", "--json"][..], "--json"),
+        (&["--open", "--format", "json"][..], "--format json"),
+    ] {
+        let r = lint(&p, flags);
+        assert_eq!(r.code, Some(2), "{flags:?}");
+        assert!(
+            r.stderr.contains(&format!("remove {flag},")),
+            "{}",
+            r.stderr
+        );
+        assert!(
+            r.stderr.contains("use --html or --format html"),
+            "{}",
+            r.stderr
+        );
+    }
 }
 
 #[test]
-fn explain_config_takes_json_and_refuses_the_other_shorthands() {
+fn explain_config_takes_json_and_names_the_flag_it_refuses() {
     let p = project();
     let short = lint(&p, &["--explain-config", "--json"]);
     assert_eq!(short.code, Some(0));
     assert_eq!(short, lint(&p, &["--explain-config", "--format", "json"]));
-    let refused = lint(&p, &["--explain-config", "--sarif"]);
-    assert_eq!(refused.code, Some(2));
-    assert_eq!(
-        refused,
-        lint(&p, &["--explain-config", "--format", "sarif"])
-    );
+    for (flags, flag) in [
+        (&["--explain-config", "--sarif"][..], "--sarif"),
+        (
+            &["--explain-config", "--format", "sarif"][..],
+            "--format sarif",
+        ),
+    ] {
+        let r = lint(&p, flags);
+        assert_eq!(r.code, Some(2), "{flags:?}");
+        assert!(
+            r.stderr.contains(&format!("remove `{flag}`.")),
+            "{}",
+            r.stderr
+        );
+    }
 }
 
 #[test]
@@ -276,18 +298,43 @@ fn shorthands_do_not_combine_on_the_other_commands() {
 }
 
 #[test]
-fn help_lists_each_shorthand_with_the_registry_text() {
+fn help_lists_each_shorthand_with_its_description() {
     let p = project();
     let mut shown = Vec::new();
-    for command in ["lint", "rules", "doctor"] {
+    for command in ["lint", "explain", "rules", "doctor"] {
         let r = run(&p, &[command, "--help"]);
         shown.push(format!("{command}:"));
-        shown.extend(
-            r.stdout
-                .lines()
-                .filter(|l| l.contains("Alias for --format"))
-                .map(|l| l.trim().to_owned()),
-        );
+        shown.extend(shorthand_entries(&r.stdout));
     }
     insta::assert_snapshot!(shown.join("\n"));
+}
+
+/// Each shorthand's entry in a help page: its flag line and the lines that wrap under it.
+fn shorthand_entries(help: &str) -> Vec<String> {
+    let mut names: Vec<&str> = Format::ALL
+        .into_iter()
+        .filter(|f| !f.is_human())
+        .map(Format::name)
+        .collect();
+    names.push("md");
+    let mut out = Vec::new();
+    let mut inside = false;
+    for line in help.lines() {
+        let flag = line.trim_start().strip_prefix("--").map(|rest| {
+            rest.split(|c: char| c.is_whitespace() || c == '=')
+                .next()
+                .unwrap_or("")
+        });
+        match flag {
+            Some(name) => inside = names.contains(&name),
+            None if line.trim().is_empty() || line.trim_start().starts_with('-') => {
+                inside = false;
+            }
+            None => {}
+        }
+        if inside {
+            out.push(line.trim().to_owned());
+        }
+    }
+    out
 }

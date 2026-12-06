@@ -901,7 +901,7 @@ fn reject_explain_config_options(m: &ArgMatches) -> Result<(), CliError> {
         && format != Format::Json
     {
         return Err(LintOptionError::ExplainConfigFormat {
-            format: format.name().to_owned(),
+            flag: output::format_flag(m).unwrap_or_default(),
         }
         .into());
     }
