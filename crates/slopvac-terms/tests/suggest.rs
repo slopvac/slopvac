@@ -200,3 +200,30 @@ fn an_inferred_phrase_is_suggested_as_one_entry() {
     assert_eq!(out, "Acme Platform\t2\t1\ta.md:1:15\n");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_quoted_fence_is_neither_counted_nor_reported_as_the_first_location() {
+    let dir = scratch("quoted-fence");
+    std::fs::write(
+        dir.join("a.md"),
+        "> ```\n> Zorblax\n> ```\n\nWe use Zorblax.\n",
+    )
+    .unwrap();
+    let (code, out) = terms(&dir, &["suggest", "a.md", "--min", "1"]);
+    // Only the body use on line 5 counts; the fenced line 2 is code.
+    assert_eq!((code, out.as_str()), (0, "Zorblax\t1\t1\ta.md:5:8\n"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn visible_anchor_link_labels_still_give_shape_candidates() {
+    let dir = scratch("anchor-labels");
+    std::fs::write(
+        dir.join("a.md"),
+        "See [eWidget](#setup) and [eWidget](#setup).\n",
+    )
+    .unwrap();
+    let (code, out) = terms(&dir, &["suggest", "a.md"]);
+    assert_eq!((code, out.as_str()), (0, "eWidget\t2\t1\ta.md:1:6\n"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

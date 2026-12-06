@@ -259,7 +259,7 @@ impl Inferred {
     /// phrase or single word. A phrase spans all its words, so `Acme Platform`
     /// is one range. Uses the same matching as [`Inferred::mask`].
     #[must_use]
-    pub fn names(&self, text: &str) -> Vec<Range<usize>> {
+    pub(crate) fn names(&self, text: &str) -> Vec<Range<usize>> {
         let toks = scan(text, false);
         self.chains(&toks)
             .into_iter()
@@ -441,7 +441,7 @@ fn is_bold_only(line: &str) -> bool {
 
 /// Length of a block marker (`>`, list bullet, ordered number) at the start of
 /// `line`, after indentation.
-fn marker_len(line: &str) -> usize {
+pub(crate) fn marker_len(line: &str) -> usize {
     let mut at = 0;
     loop {
         let rest = &line[at..];
@@ -485,7 +485,7 @@ fn is_setext_rule(line: &str) -> bool {
 }
 
 /// An opening or closing fence: its character, run length and what follows.
-fn fence_of(rest: &str) -> Option<(char, usize, &str)> {
+pub(crate) fn fence_of(rest: &str) -> Option<(char, usize, &str)> {
     let t = rest.trim_start_matches([' ', '\t']);
     let ch = t.chars().next().filter(|c| matches!(c, '`' | '~'))?;
     let run = t.chars().take_while(|c| *c == ch).count();
@@ -556,7 +556,13 @@ fn scan(text: &str, body: bool) -> Vec<Token> {
                 continue;
             }
         }
-        let cleaned = blank_spans(&blank_anchor_links(line));
+        // A table of contents echoes the headings, so only the inference
+        // evidence drops anchor-link labels; shape candidates keep them.
+        let cleaned = if body {
+            blank_spans(&blank_anchor_links(line))
+        } else {
+            blank_spans(line)
+        };
         if body && is_bold_only(&cleaned[skip..]) {
             start = true;
             continue;

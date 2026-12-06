@@ -539,3 +539,11 @@ fn save_errors_carry_no_absolute_path() {
     std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn code_ranges_cover_fences_behind_block_quote_markers() {
+    let text = "> ```\n> Zorblax\n> ```\nafter\n";
+    let ranges = markdown_code_ranges(text);
+    assert_eq!(ranges.len(), 1);
+    assert_eq!(ranges[0], 0..text.len() - 6);
+}

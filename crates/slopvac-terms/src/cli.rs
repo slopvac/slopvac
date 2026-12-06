@@ -12,6 +12,7 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use crate::edit::{TermsDoc, infer_ignore_case};
 use crate::import::{self, Source};
 use crate::messages::{TermsPhrase, TermsText};
+use crate::propernoun::{fence_of, marker_len};
 use crate::{EntryProblem, TermEntry, TermSet, TermsError, TermsFile};
 
 const DEFAULT_FILE: &str = ".slopvac/terms.toml";
@@ -174,8 +175,9 @@ pub fn markdown_code_ranges(text: &str) -> Vec<Range<usize>> {
     let mut fence: Option<usize> = None;
     let mut spans: Vec<(usize, &str)> = Vec::new();
     for line in text.split_inclusive('\n') {
-        let t = line.trim_start();
-        if t.starts_with("```") || t.starts_with("~~~") {
+        // The same fence rule as the proper-noun scan, so a fence behind a
+        // block-quote or list marker is code here too.
+        if fence_of(&line[marker_len(line)..]).is_some() {
             match fence.take() {
                 Some(start) => out.push(start..offset + line.len()),
                 None => fence = Some(offset),
