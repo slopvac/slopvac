@@ -783,6 +783,64 @@ fn e8_a_modified_stored_tree_is_refused_offline_and_repaired_online() {
     assert_eq!(fs::read(tree.join("rules/a.yml")).unwrap(), b"rule: a\n");
 }
 
+/// Grow the stored tree past the 256 MiB tree budget with a sparse file, so the test writes no
+/// real data. Nothing in the tree changed otherwise.
+#[cfg(unix)]
+fn grow_stored_tree_over_budget(tree: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(tree, fs::Permissions::from_mode(0o755)).unwrap();
+    let big = fs::File::create(tree.join("big.bin")).unwrap();
+    big.set_len((256 << 20) + 1).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn an_over_budget_stored_git_tree_is_sync_failed_offline_and_stays_in_place() {
+    let remote = Remote::with_files(FILES, &[]);
+    let env = Env::new();
+    let c = client();
+    let lock = remote.lock(&expected_digest(FILES));
+    let tree = env.sync(Network::Online(&c), &remote, &lock).unwrap().packs[0]
+        .tree
+        .clone();
+    grow_stored_tree_over_budget(&tree);
+
+    let err = env.sync(Network::Offline, &remote, &lock).unwrap_err();
+
+    assert_eq!(err.code(), "sync-failed", "{err:?}");
+    assert!(tree.join("big.bin").exists(), "the tree was evicted");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_over_budget_stored_git_tree_is_sync_failed_online_without_a_fetch() {
+    let remote = Remote::with_files(FILES, &[]);
+    let env = Env::new();
+    let c = client();
+    let lock = remote.lock(&expected_digest(FILES));
+    let recorder = Recorder::new();
+    let sync = |network| {
+        env.sync_through(
+            recorder.launcher(),
+            network,
+            &remote.served_from(),
+            &lock,
+            Limits::default(),
+            None,
+        )
+    };
+    let tree = sync(Network::Online(&c)).unwrap().packs[0].tree.clone();
+    let starts = recorder.log();
+    assert_ne!(starts, "", "the first sync started no git");
+    grow_stored_tree_over_budget(&tree);
+
+    let err = sync(Network::Online(&c)).unwrap_err();
+
+    assert_eq!(err.code(), "sync-failed", "{err:?}");
+    assert!(tree.join("big.bin").exists(), "the tree was evicted");
+    assert_eq!(recorder.log(), starts, "git started again");
+}
+
 #[cfg(unix)]
 #[test]
 fn an_executable_file_keeps_its_bit_when_the_commit_lists_it() {
