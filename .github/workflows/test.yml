@@ -1034,14 +1034,18 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      # A feat or fix PR that adds or removes a plugin directory would bump the binary
+      # A releasing PR that adds or removes a plugin directory would bump the binary
       # (docs/release/distribution.md). The title is untrusted, so it only enters through env.
-      # A merge-queue entry has no PR title: the script skips it.
+      # On a PR the script reads the current title through gh, so a re-run after a retitle
+      # sees it. In the merge queue it reads the squash commit's subject, the title that lands.
       - name: Refuse a releasing title on a plugin directory change
         env:
           EVENT_NAME: ${{ github.event_name }}
           PR_TITLE: ${{ github.event.pull_request.title }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: python3 scripts/ci/check_plugin_title.py
 
       # The toolchain guard (tests/test_rust_toolchain_helper.py) wants the pinned toolchain
