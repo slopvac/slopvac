@@ -529,14 +529,14 @@ fn a_path_outside_the_project_is_refused() {
     let f = Fixture::new();
     f.write_config(CONFIG);
     let ran = f.add(
-        &["acme", "--source", "../outside/acme"],
+        &["acme", "--source", "../elsewhere/acme"],
         &["first"],
         &Config::Own,
     );
     let (code, message) = refusal(&ran);
     assert_eq!(code, "plugins-add-source-unsupported");
     assert!(message.contains("`acme`"), "{message}");
-    assert!(!message.contains("outside"), "{message}");
+    assert!(!message.contains("elsewhere"), "{message}");
     assert_eq!(f.config(), CONFIG);
     assert!(f.nothing_locked_or_trusted());
 }
@@ -615,7 +615,7 @@ fn add_then_sync(f: &Fixture, source: &str, remote: &Remote<'_>, digest: &str) {
     assert_eq!(entry.source.to_string(), source);
     assert_eq!(entry.digest.as_str(), digest);
     assert!(entry.signature.is_none());
-    assert!(entry.requires.is_empty());
+    assert_eq!(entry.requires, Vec::new());
 
     let synced = f.run_words(&["plugins", "sync"], &[], &Config::Own, remote);
     assert_eq!(synced.result.unwrap(), 0, "{}", synced.out);
