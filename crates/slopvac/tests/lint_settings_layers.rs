@@ -119,6 +119,32 @@ fn front_matter_category_and_rule_levels_reach_lint() {
     assert_eq!(semicolon_levels(LEVELS_CONFIG, &off), Vec::<String>::new());
 }
 
+/// A category that no plugin defines, set in a document's block, is refused as the config
+/// file's key is: `config-unknown-category`, exit 2, naming the document and the category and
+/// echoing no other text of it (`docs/contract/config.md`, section 4).
+#[test]
+fn a_front_matter_category_that_no_plugin_defines_is_refused() {
+    let block =
+        "---\nslopvac:\n  v: 3\n  categories:\n    no-such-category:\n      severity: error\n---\n";
+    let doc = format!("{block}# Title\n\nSENTINEL-BODY-TEXT stays in the document.\n");
+    let (_dir, path) = project(LEVELS_CONFIG, &doc);
+    let out = slopvac()
+        .args(["lint", "--format", "json"])
+        .arg(&path)
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(2), "stderr: {stderr}");
+    assert!(
+        stderr.contains("error[config-unknown-category]"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("doc.md"), "names the document: {stderr}");
+    assert!(stderr.contains("\"no-such-category\""), "{stderr}");
+    assert!(!stderr.contains("SENTINEL") && !stdout.contains("SENTINEL"));
+}
+
 #[test]
 fn an_inline_directive_sets_terms_allow_for_its_document() {
     let doc = format!("<!-- slopvac: terms.allow=zorblax -->\n{BODY}");
