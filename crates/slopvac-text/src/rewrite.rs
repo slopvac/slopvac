@@ -377,10 +377,52 @@ fn render_with(tokens: &[Token<'_>], w: &str) -> String {
             Token::NonWord => out.push_str(&non_word),
             Token::Boundary => out.push_str(&boundary),
             Token::NotBoundary => out.push_str(&not_boundary),
-            Token::Class { negated, items } => render_class(&mut out, *negated, items),
+            Token::Class { negated, items } => {
+                if shared_class(&out, w, *negated, items) {
+                    render_shared_class(&mut out, w, items);
+                } else {
+                    render_class(&mut out, *negated, items);
+                }
+            }
         }
     }
     out
+}
+
+/// Whether a class can call the shared word class: a plain union with `\w`, directly inside
+/// a lookaround, where it is one character wide.
+fn shared_class(out: &str, w: &str, negated: bool, items: &[ClassItem<'_>]) -> bool {
+    w.starts_with("(?&")
+        && !negated
+        && items.contains(&ClassItem::Word)
+        && !items.contains(&ClassItem::NonWord)
+        && ["(?<!", "(?<=", "(?!", "(?="].iter().any(|p| out.ends_with(p))
+}
+
+fn render_shared_class(out: &mut String, w: &str, items: &[ClassItem<'_>]) {
+    use std::fmt::Write as _;
+    let mut rest = String::new();
+    for item in items {
+        match item {
+            ClassItem::Raw(text) => rest.push_str(text),
+            ClassItem::Hyphen => rest.push_str(r"\-"),
+            ClassItem::Codepoint(c) => {
+                let _ = write!(rest, "\\x{{{c:X}}}");
+            }
+            ClassItem::Word | ClassItem::NonWord => {}
+        }
+    }
+    if rest.starts_with('^') {
+        rest.insert(0, '\\');
+    }
+    if rest.starts_with(']') {
+        rest.insert(0, '\\');
+    }
+    if rest.is_empty() {
+        out.push_str(w);
+    } else {
+        let _ = write!(out, "(?:{w}|[{rest}])");
+    }
 }
 
 /// A class with `\W` has no single-class spelling, because PCRE2 cannot complement a
@@ -438,17 +480,16 @@ pub(crate) fn compat(pattern: &str) -> String {
 /// comment or escape would swallow the group) or already uses the group name.
 pub(crate) fn compat_shared(pattern: &str) -> String {
     let (tokens, clean) = scan(pattern);
-    let boundary = tokens
-        .iter()
-        .any(|t| matches!(t, Token::Boundary | Token::NotBoundary));
-    if boundary && clean && !pattern.contains(SHARED) {
-        let mut out = render_with(&tokens, &format!("(?&{SHARED})"));
+    if !clean || pattern.contains(SHARED) {
+        return render(&tokens);
+    }
+    let call = format!("(?&{SHARED})");
+    let mut out = render_with(&tokens, &call);
+    if out.contains(&call) {
         // Appended, not prepended, so the numbers of the pattern's own groups do not move.
         out.push_str(&format!("(?(DEFINE)(?<{SHARED}>[{WORD}]))"));
-        out
-    } else {
-        render(&tokens)
     }
+    out
 }
 
 #[cfg(test)]
