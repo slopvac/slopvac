@@ -157,17 +157,6 @@ class LineCol(BaseModel):
     line: conint(ge=1, strict=True)
 
 
-class PackId(RootModel[str]):
-    model_config = ConfigDict(
-        regex_engine="python-re",
-    )
-    root: constr(pattern=r'^[a-z][a-z0-9-]*(?![\s\S])', strict=True) = Field(
-        ...,
-        deprecated=True,
-        description='Deprecated alias of `PluginId`, with the same pattern. No schema refers to it. It stays only so that instances written against the previous schema still resolve in the schema-compat baseline; slopvac-xd0j removes it.',
-    )
-
-
 class PluginId(RootModel[str]):
     model_config = ConfigDict(
         regex_engine="python-re",

@@ -2888,3 +2888,10 @@ pointer = "/conformance/valid/whole-numbers-with-a-fraction.json"
 kind = "corpus-rejected"
 reason = "This baseline corpus file uses the `pack` key, which is renamed to `plugin`; the corpus file now uses `plugin` (slopvac-q93 slice A, lead ruling 2026-12-04 13:58Z (q93 option A)). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
 approved_by = "lead (rc.1 closeout ruling 2026-12-04 13:58Z, slopvac-q93 slice A; 3.0 surface unreleased)"
+
+[[allow]]
+file = "common.schema.json"
+pointer = "/$defs/PackId"
+kind = "def-removed"
+reason = "Drops the deprecated, unreferenced `PackId` alias that slopvac-q93 slice A kept so the baseline corpus instance still resolved; that instance is gone, and `PluginId` carries the same pattern (slopvac-xd0j). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
+approved_by = "lead (ruling 2026-12-04, slopvac-q93 option A; slopvac-xd0j; 3.0 surface unreleased)"

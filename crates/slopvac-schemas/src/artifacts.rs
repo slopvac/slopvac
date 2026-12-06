@@ -3,7 +3,7 @@ use schemars::{JsonSchema, SchemaGenerator};
 use serde_json::{Map, Value};
 use slopvac_model::{
     ApiVersion, ConfigSource, ContextTag, Edit, ExternalPluginId, LineCol, PackId, Report, RuleId,
-    RuleProvenance, SLUG, SchemaVersion, Severity, Span, schema_settings,
+    RuleProvenance, SchemaVersion, Severity, Span, schema_settings,
 };
 use slopvac_rules::{Category, RuleFile, schema_generator};
 
@@ -470,7 +470,6 @@ fn common() -> Value {
         define::<LineCol>,
         define::<Edit>,
         define::<PackId>,
-        define::<DeprecatedPackId>,
         define::<ExternalPluginId>,
         define::<Semver>,
         define::<RuleId>,
@@ -495,19 +494,6 @@ fn common() -> Value {
 fn define<T: JsonSchema>(generator: &mut SchemaGenerator) {
     generator.subschema_for::<T>();
 }
-
-/// Deprecated alias of `PluginId`, with the same pattern. No schema refers to it. It stays only
-/// so that instances written against the previous schema still resolve in the schema-compat
-/// baseline; slopvac-xd0j removes it.
-#[derive(JsonSchema)]
-// Schema only. The lead's ruling of 2026-12-04 (slopvac-q93 option A) keeps the old name as an
-// unreferenced definition, so it is emitted here beside `Semver` rather than from a model type.
-#[schemars(
-    rename = "PackId",
-    with = "String",
-    extend("pattern" = SLUG, "deprecated" = true)
-)]
-pub(crate) struct DeprecatedPackId;
 
 /// Semantic version 2.0.0 without build metadata. Numeric prerelease identifiers have no
 /// leading zeros.
