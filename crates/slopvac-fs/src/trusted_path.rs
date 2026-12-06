@@ -108,9 +108,10 @@ fn find_outside(
         })
 }
 
-/// Whether the OS lets this process run the file `path`, asked with the
-/// effective credentials (`AT_EACCESS`). Mode bits alone are not proof: a
-/// `noexec` mount refuses a file whose bits allow it, and a POSIX ACL can grant
+/// Whether the OS grants this process execute access to the file `path`, asked with the
+/// effective credentials (`AT_EACCESS`). A file can pass this check and still fail to spawn.
+/// Mode bits alone are not proof: a
+/// `noexec` mount denies execute access to a file whose bits allow it, and a POSIX ACL can grant
 /// access the bits do not show. A `noexec` mount cannot be set up portably in a
 /// unit test, so only the missing execute bit is tested.
 fn runnable(path: &Path) -> bool {
@@ -403,11 +404,12 @@ mod tests {
         );
     }
 
-    /// An empty entry means the working directory. The program is planted there, and the
-    /// project is elsewhere, so only the rule for an empty entry refuses it.
+    /// A `.` entry means the working directory, and canonicalising it succeeds, so only the
+    /// absolute-entry rule refuses it. The program is planted in the working directory, which is
+    /// trusted and outside the project: its absolute form finds the same file.
     #[cfg(unix)]
     #[test]
-    fn an_empty_path_entry_never_finds_a_program_in_the_working_directory() {
+    fn a_dot_path_entry_never_finds_a_program_in_the_working_directory() {
         use std::os::unix::fs::PermissionsExt;
         struct Planted(PathBuf);
         impl Drop for Planted {
@@ -420,8 +422,15 @@ mod tests {
         let planted = Planted(std::env::current_dir().unwrap().join(&name));
         std::fs::write(&planted.0, b"").unwrap();
         std::fs::set_permissions(&planted.0, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let path = path_of(&[Path::new("")]);
-        assert_eq!(find_in(&name, &path, &l.project, &SystemHost), None);
+        let cwd = std::fs::canonicalize(std::env::current_dir().unwrap()).unwrap();
+        let absolute = path_of(&[&cwd]);
+        assert_eq!(
+            find_in(&name, &absolute, &l.project, &SystemHost),
+            Some(cwd.join(&name)),
+            "the working directory must be trusted for this test to mean anything"
+        );
+        let dot = path_of(&[Path::new(".")]);
+        assert_eq!(find_in(&name, &dot, &l.project, &SystemHost), None);
     }
 
     #[cfg(unix)]
