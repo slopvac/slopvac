@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shlex
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -320,7 +322,41 @@ def test_staged_files_keep_their_real_extension(captured):
 
 @pytest.mark.parametrize("mode", ["parity"])
 def test_the_python_reference_matches_its_golden(mode):
-    assert golden.compare(mode, REFERENCE, flavor="2x") == []
+    assert golden.compare(mode, golden.NATIVE_REFERENCE, flavor="2x") == []
+
+
+def test_record_runs_the_native_reference_by_default(monkeypatch, tmp_path):
+    monkeypatch.setattr(golden, "verify_pin", list)
+    monkeypatch.setattr(golden, "installed_reference_problems", list)
+    monkeypatch.setattr(golden, "golden_path", lambda p, i: tmp_path / p / f"{i}.json")
+    monkeypatch.setattr(golden, "runs_path", lambda p: tmp_path / f"{p}.json")
+    ran = []
+
+    def fake_run(command, mode, profile, inputs, flavor):
+        ran.append((command, flavor))
+        return {}, {}
+
+    monkeypatch.setattr(golden, "run_binary", fake_run)
+    assert golden.main(["record"]) == 0
+    assert ran == [(golden.NATIVE_REFERENCE, "2x")] * len(golden.PROFILES)
+
+
+def test_the_native_reference_runs_every_rule_in_the_native_engine(tmp_path):
+    doc = tmp_path / "doc.md"
+    # 2.x routes `prose-craft.wordiness` to Vale. With no `vale` on PATH, only the
+    # native engine can report it.
+    doc.write_text("We utilize the tool.\n", encoding="utf-8")
+    proc = subprocess.run(
+        [*shlex.split(golden.NATIVE_REFERENCE), "lint", str(doc), "--format", "json"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**golden.execution_env(), "PATH": str(tmp_path)},
+    )
+    report = json.loads(proc.stdout)
+    rules = {f["rule_id"] for d in report["documents"] for f in d["findings"]}
+    assert "prose-craft.wordiness" in rules
+    assert all(not d["unchecked"] for d in report["documents"])
 
 
 def test_diff_of_a_binary_with_itself_is_empty():
