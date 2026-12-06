@@ -533,7 +533,10 @@ fn a_failing_json_publish_prints_the_document_with_the_error(
     let ran = sandbox
         .slopvac_with(
             &args,
-            &[("HTTPS_PROXY", proxy.as_str()), ("ALL_PROXY", proxy.as_str())],
+            &[
+                ("HTTPS_PROXY", proxy.as_str()),
+                ("ALL_PROXY", proxy.as_str()),
+            ],
         )
         .code(2);
     let doc = plugins_output::document(&ran.out);

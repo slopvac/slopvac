@@ -421,7 +421,7 @@ Owners: `slopvac-8l4.12.1` for CLI messages, `slopvac-8l4.4.7` for config diagno
 | Review plan JSON | `schema_version` (integer) | Plan root | `review-plan` | `slopvac-8l4.11.40` |
 | Version JSON (`slopvac --version --json`) | `schema_version` (integer) | Document root | `version` | `slopvac-8l4.12.89` |
 | Explain-config JSON | `schema_version` (integer) | Document root | `explain-config` | `slopvac-1kz.8` |
-| Plugins output JSON (`slopvac plugins sync`, `add` and `update` with `--format json`) | `schema_version` (integer) | Document root | `plugins-output` | `slopvac-8l4.9.170` |
+| Plugins output JSON (`slopvac plugins sync`, `add`, `update`, `outdated`, `search` and `publish` with `--format json`) | `schema_version` (integer) | Document root | `plugins-output` | `slopvac-8l4.9.170` |
 | Config file | `schema_version` (integer) | `slopvac.toml` root | `config` | `slopvac-8l4.2.5` |
 | Front matter block | `v` | `slopvac:` key | `frontmatter` | `slopvac-8l4.2.5` |
 | Rule, category, style, genre, and terms files | `schema_version` (integer) | File root | One per artifact | `slopvac-8l4.2.3`, `slopvac-8l4.2.4` |

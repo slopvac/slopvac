@@ -23,6 +23,7 @@ use oci_server::{Request, Response, Server};
 use revocations::{ListServer, Root, Signed, list_json};
 use rstest::rstest;
 use signed_fixture::Key;
+use slopvac_plugins::PublishResult;
 use slopvac_plugins::author::{self, Subject, Unsigned};
 use slopvac_plugins::lock::Lockfile;
 use slopvac_plugins::oci::{
@@ -31,7 +32,6 @@ use slopvac_plugins::oci::{
 use slopvac_plugins::publish::{
     self, Layout, LayoutError, LayoutFault, PushError, Pushed, Verified, VerifyError,
 };
-use slopvac_plugins::PublishResult;
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PinScope, SignError, Statement};
 use slopvac_plugins::sync::{

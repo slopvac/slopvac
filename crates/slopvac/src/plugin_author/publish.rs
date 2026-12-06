@@ -9,11 +9,11 @@ use clap::ArgMatches;
 use slopvac_config::LoadedConfig;
 use slopvac_fs::{InputKind, ReadOptions};
 use slopvac_messages::Catalog as _;
-use slopvac_plugins::{PublishResult, author};
 use slopvac_plugins::oci::{Client, DefaultCredentials};
 use slopvac_plugins::publish::{self, LayoutError, PushError, Pushed, VerifyError};
 use slopvac_plugins::sign::{DEFAULT_REGISTRY, KeyPolicy, MAX_MINISIG_BYTES, SignError};
 use slopvac_plugins::sync::SyncError;
+use slopvac_plugins::{PublishResult, author};
 use slopvac_update::messages::UpdateMessage;
 
 use super::build::Destination;

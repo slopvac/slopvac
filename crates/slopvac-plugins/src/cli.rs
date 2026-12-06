@@ -29,9 +29,8 @@ use crate::messages::trust::TrustPhrase;
 use crate::oci::{Client, Digest, HelperFallback};
 use crate::output::{
     self, AddResult, CommandName, CommandResult, DeclarationChange, ListedBy, ListedKey,
-    OutdatedFailure, OutdatedPlugin, OutdatedResult, PluginsOutput, PublishResult,
-    SearchListing, SearchResult, SyncChange, SyncResult, SyncedPlugin, UpdateOutcome,
-    UpdateResult, UpdatedPlugin,
+    OutdatedFailure, OutdatedPlugin, OutdatedResult, PluginsOutput, PublishResult, SearchListing,
+    SearchResult, SyncChange, SyncResult, SyncedPlugin, UpdateOutcome, UpdateResult, UpdatedPlugin,
 };
 use crate::provenance::{HeldRecord, ProvenanceError, ProvenanceStore};
 use crate::publish::{PushError, Pushed, Verified, VerifyError};
