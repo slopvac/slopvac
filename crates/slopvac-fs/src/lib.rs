@@ -39,7 +39,7 @@ pub use io::{
 };
 pub use path::{
     EXTERNAL, MAX_LINKS, Stepwise, display_external, display_physical, display_under_root,
-    lexical_normalize, resolve_physical, resolve_stepwise,
+    lexical_normalize, resolve_physical, resolve_stepwise, resolve_stepwise_existing,
 };
 pub use read::{
     ReadOptions, read_capped_regular, read_capped_regular_in, read_capped_regular_in_with,
