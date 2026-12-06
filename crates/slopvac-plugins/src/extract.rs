@@ -127,9 +127,6 @@ fn new_parents(dirs: &HashSet<String>, rel: &str) -> Vec<String> {
 pub enum ExtractError {
     /// The archive breaks a rule.
     Refused(String),
-    /// A stored tree holds more bytes than the tree budget. Nothing says the tree changed, so a
-    /// caller reports it and neither repairs nor fetches it again.
-    TreeBudget(String),
     /// The archive is not valid gzip or tar.
     Malformed(String),
     /// A cached tree differs from its recorded hash.
@@ -159,9 +156,7 @@ impl ExtractError {
     #[must_use]
     pub fn unescaped(&self) -> String {
         match self {
-            Self::Refused(m) | Self::TreeBudget(m) => {
-                TransportText::ExtractRefused { detail: m.clone() }.to_string()
-            }
+            Self::Refused(m) => TransportText::ExtractRefused { detail: m.clone() }.to_string(),
             Self::Malformed(m) => TransportText::ExtractMalformed { detail: m.clone() }.to_string(),
             Self::Tampered { path } => TransportText::ExtractTampered {
                 path: path.to_string_lossy().into_owned(),
@@ -198,10 +193,6 @@ impl std::error::Error for ExtractError {
 
 fn refused(msg: impl Into<String>) -> ExtractError {
     ExtractError::Refused(msg.into())
-}
-
-fn over_budget(msg: impl Into<String>) -> ExtractError {
-    ExtractError::TreeBudget(msg.into())
 }
 
 fn io_err(what: impl Into<String>) -> impl FnOnce(io::Error) -> ExtractError {
@@ -1354,9 +1345,7 @@ fn publish_snapshot(
     set_mode(snapshot, 0o700).map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?;
     match snapshot_copy(root, snapshot) {
         Ok(copied) if copied == *hash => {}
-        Ok(_) | Err(ExtractError::Refused(_) | ExtractError::TreeBudget(_)) => {
-            return Err(tampered());
-        }
+        Ok(_) | Err(ExtractError::Refused(_)) => return Err(tampered()),
         Err(e) => return Err(e),
     }
     observe(Stage::Accepted, root);
@@ -1432,7 +1421,7 @@ fn hash_stream(
         }
         len += n as u64;
         if cap.is_some_and(|c| len > c) {
-            return Err(over_budget(
+            return Err(refused(
                 TransportText::ExtractEntrySize {
                     what: what.to_owned(),
                 }
@@ -1710,7 +1699,7 @@ fn hash_captured<R: Read>(
         .and_then(|n| usize::try_from(n).ok());
     let Some(limit) = limit else {
         return Captured {
-            hashed: Err(over_budget(
+            hashed: Err(refused(
                 TransportText::ExtractTreeSize {
                     path: rel.to_owned(),
                 }
@@ -1725,7 +1714,7 @@ fn hash_captured<R: Read>(
     let mut tee = Capture::new(&mut limited, cap, limit);
     let hashed = hash_stream(&mut tee, None, rel, Some(budget));
     // Only a budget refusal is probed. A read error is kept as it was.
-    if probe && matches!(hashed, Err(ExtractError::TreeBudget(_))) && !tee.over {
+    if probe && matches!(hashed, Err(ExtractError::Refused(_))) && !tee.over {
         tee.probe(PROBE_ALLOWANCE);
     }
     Captured {
@@ -1932,7 +1921,9 @@ pub fn tree_hash_capturing_files_probed(
 /// # Errors
 /// [`ExtractError::Tampered`] only when a hash finished and differs from `expected`. A walk that
 /// is refused ends in [`ExtractError::Refused`] (this differs from [`verify_tree`], which reports
-/// it as tampering), and [`ExtractError::CaptureLimit`] when the manifest is over 1 MiB.
+/// it as tampering), and [`ExtractError::CaptureLimit`] when the manifest is over 1 MiB. A tree
+/// over the byte budget is one of those refusals. A stored tree passed that budget when it was
+/// stored, so sync treats the refusal as a change and repairs it.
 pub fn verify_tree_capturing(
     dir: &Path,
     expected: &TreeHash,
@@ -2154,7 +2145,7 @@ fn hash_walk_with(
                     });
                 }
                 if meta.len() > budget {
-                    return Err(over_budget(
+                    return Err(refused(
                         TransportText::ExtractTreeSize { path: rel.clone() }.to_string(),
                     ));
                 }
@@ -2204,7 +2195,7 @@ fn hash_walk_with(
                                 cap: reported_cap,
                             }
                         } else {
-                            over_budget(
+                            refused(
                                 TransportText::ExtractTreeSize { path: rel.clone() }.to_string(),
                             )
                         });
@@ -2367,11 +2358,9 @@ fn verify_tree_inner(
         Ok((actual, mut kept)) if actual == *expected => {
             Ok(keep.and_then(|(name, _)| kept.remove(name)))
         }
-        Ok(_) | Err(ExtractError::Refused(_) | ExtractError::TreeBudget(_)) => {
-            Err(ExtractError::Tampered {
-                path: dir.to_owned(),
-            })
-        }
+        Ok(_) | Err(ExtractError::Refused(_)) => Err(ExtractError::Tampered {
+            path: dir.to_owned(),
+        }),
         Err(e) => Err(e),
     }
 }
@@ -2801,7 +2790,7 @@ mod single_read_tests {
         )
         .unwrap_err();
 
-        assert!(matches!(err, ExtractError::TreeBudget(_)), "{err:?}");
+        assert!(matches!(err, ExtractError::Refused(_)), "{err:?}");
         assert_eq!(seen.len(), 1, "one captured file");
         assert!(
             seen[0] <= budget + 2 * (64 << 10),
@@ -2917,7 +2906,7 @@ mod single_read_tests {
         );
 
         assert!(
-            matches!(captured.hashed, Err(ExtractError::TreeBudget(_))),
+            matches!(captured.hashed, Err(ExtractError::Refused(_))),
             "{:?}",
             captured.hashed
         );

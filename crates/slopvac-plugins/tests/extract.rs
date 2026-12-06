@@ -608,7 +608,7 @@ fn tm46_verification_bounds_depth_and_size() {
         .unwrap()
         .set_len(300 << 20)
         .unwrap();
-    assert!(matches!(tree_hash(&big), Err(ExtractError::TreeBudget(_))));
+    assert!(matches!(tree_hash(&big), Err(ExtractError::Refused(_))));
 }
 
 #[test]

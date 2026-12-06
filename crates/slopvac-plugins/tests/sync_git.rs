@@ -784,7 +784,7 @@ fn e8_a_modified_stored_tree_is_refused_offline_and_repaired_online() {
 }
 
 /// Grow the stored tree past the 256 MiB tree budget with a sparse file, so the test writes no
-/// real data. Nothing in the tree changed otherwise.
+/// real data. The tree passed that budget when sync stored it, so it changed since.
 #[cfg(unix)]
 fn grow_stored_tree_over_budget(tree: &Path) {
     use std::os::unix::fs::PermissionsExt;
@@ -795,7 +795,7 @@ fn grow_stored_tree_over_budget(tree: &Path) {
 
 #[cfg(unix)]
 #[test]
-fn an_over_budget_stored_git_tree_is_sync_failed_offline_and_stays_in_place() {
+fn an_over_budget_stored_git_tree_is_tampered_and_evicted_offline() {
     let remote = Remote::with_files(FILES, &[]);
     let env = Env::new();
     let c = client();
@@ -807,13 +807,14 @@ fn an_over_budget_stored_git_tree_is_sync_failed_offline_and_stays_in_place() {
 
     let err = env.sync(Network::Offline, &remote, &lock).unwrap_err();
 
-    assert_eq!(err.code(), "sync-failed", "{err:?}");
-    assert!(tree.join("big.bin").exists(), "the tree was evicted");
+    assert_eq!(err.code(), "cache-tampered", "{err:?}");
+    assert!(!tree.join("big.bin").exists(), "the tree was kept");
+    env.assert_no_trees();
 }
 
 #[cfg(unix)]
 #[test]
-fn an_over_budget_stored_git_tree_is_sync_failed_online_without_a_fetch() {
+fn an_over_budget_stored_git_tree_is_repaired_online_with_a_fetch() {
     let remote = Remote::with_files(FILES, &[]);
     let env = Env::new();
     let c = client();
@@ -834,11 +835,11 @@ fn an_over_budget_stored_git_tree_is_sync_failed_online_without_a_fetch() {
     assert_ne!(starts, "", "the first sync started no git");
     grow_stored_tree_over_budget(&tree);
 
-    let err = sync(Network::Online(&c)).unwrap_err();
+    let repaired = sync(Network::Online(&c)).unwrap();
 
-    assert_eq!(err.code(), "sync-failed", "{err:?}");
-    assert!(tree.join("big.bin").exists(), "the tree was evicted");
-    assert_eq!(recorder.log(), starts, "git started again");
+    assert_eq!(repaired.packs[0].change, Change::Reinstalled);
+    assert!(!tree.join("big.bin").exists(), "the tree was kept");
+    assert_ne!(recorder.log(), starts, "git did not start again");
 }
 
 #[cfg(unix)]
