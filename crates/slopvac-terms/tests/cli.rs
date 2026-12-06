@@ -516,7 +516,7 @@ fn save_errors_carry_no_absolute_path() {
     use std::os::unix::fs::PermissionsExt;
 
     let dir = scratch("save-labels");
-    std::fs::write(dir.join("doc.md"), "Acme Acme and Zorp Zorp\n").unwrap();
+    std::fs::write(dir.join("doc.md"), "Acme Acme and Zorp, Zorp\n").unwrap();
     std::fs::write(dir.join("accept.txt"), "Zorp\n").unwrap();
     let state = dir.join(".slopvac");
     std::fs::create_dir(&state).unwrap();

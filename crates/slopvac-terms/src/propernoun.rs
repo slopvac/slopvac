@@ -249,6 +249,26 @@ impl Inferred {
     #[must_use]
     pub fn mask(&self, text: &str) -> Vec<Range<usize>> {
         let toks = scan(text, false);
+        self.chains(&toks)
+            .into_iter()
+            .flat_map(|(i, j)| toks[i..=j].iter().map(|t| t.range.clone()))
+            .collect()
+    }
+
+    /// Byte ranges of the names this inference finds in `text`, one per
+    /// phrase or single word. A phrase spans all its words, so `Acme Platform`
+    /// is one range. Uses the same matching as [`Inferred::mask`].
+    #[must_use]
+    pub fn names(&self, text: &str) -> Vec<Range<usize>> {
+        let toks = scan(text, false);
+        self.chains(&toks)
+            .into_iter()
+            .map(|(i, j)| toks[i].range.start..toks[j].range.end)
+            .collect()
+    }
+
+    /// Inclusive token index ranges of each named word or phrase chain.
+    fn chains(&self, toks: &[Token]) -> Vec<(usize, usize)> {
         let mut out = Vec::new();
         let mut buf = String::new();
         let mut i = 0;
@@ -266,7 +286,7 @@ impl Inferred {
                 j += 1;
             }
             if j > i || self.words.contains_key(&toks[i].key) {
-                out.extend(toks[i..=j].iter().map(|t| t.range.clone()));
+                out.push((i, j));
             }
             i = j + 1;
         }
@@ -296,6 +316,18 @@ impl Inferred {
             .filter(|t| t.shape == Shape::Cap && !named.contains(&t.range))
             .count()
     }
+}
+
+/// Byte ranges of the words in `text` that are not plain `Xxxx` or lower-case
+/// words: acronyms, mixed case, digits and non-ASCII letters. These are the
+/// shapes that need no inference.
+#[must_use]
+pub(crate) fn other_shaped_words(text: &str) -> Vec<Range<usize>> {
+    scan(text, false)
+        .into_iter()
+        .filter(|t| t.shape == Shape::Other)
+        .map(|t| t.range)
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

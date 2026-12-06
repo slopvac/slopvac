@@ -39,16 +39,18 @@ fn lists_candidates_with_counts_files_and_first_location() {
     let (code, out) = terms(&dir, &["suggest", "a.md", "b.md"]);
     assert_eq!(code, 0);
     // Worked by hand, line by line:
-    // - FluxCD: twice on a.md line 3 (first at col 53) and once in b.md.
-    // - Platform: the heading "# Acme Platform" (col 8) and line 3.
-    // - QZX: twice on line 4, first at col 5.
-    // - Acme starts a sentence in the heading and on line 3, and appears
-    //   mid-sentence once, so it stays under the minimum of 2.
-    // - Quarkus is mid-sentence once and starts a sentence once.
-    // - ZetaCorp is in a code span.
+    // - FluxCD: mixed case, twice on a.md line 3 (first at col 53) and once in
+    //   b.md.
+    // - Acme Platform: propernoun infers the pair from "the Acme Platform" on
+    //   line 3 and suggests it as one phrase. It counts the heading (col 3) and
+    //   line 3, so the first location is the heading. Acme alone is not a
+    //   suggestion: its other use, "Acme builds", is part of no phrase and
+    //   counts once, under the minimum of 2.
+    // - QZX: an acronym, twice on line 4, first at col 5.
+    // - Quarkus is a known term, and ZetaCorp is in a code span.
     assert_eq!(
         out,
-        "FluxCD\t3\t2\ta.md:3:53\nPlatform\t2\t1\ta.md:1:8\nQZX\t2\t1\ta.md:4:5\n"
+        "FluxCD\t3\t2\ta.md:3:53\nAcme Platform\t2\t1\ta.md:1:3\nQZX\t2\t1\ta.md:4:5\n"
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -169,5 +171,32 @@ fn accepting_something_that_is_not_a_suggestion_changes_nothing() {
     let e = run(&m, &dir, &mut Vec::new()).unwrap_err().to_string();
     assert!(e.contains("`Nope` is not a suggestion"), "{e}");
     assert!(!dir.join(".slopvac/terms.toml").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_word_used_in_lower_case_mid_sentence_is_not_suggested() {
+    let dir = scratch("lower-case-use");
+    std::fs::write(
+        dir.join("a.md"),
+        "We use Zorblax and Zorblax. The zorblax client talks to a zorblax broker and a zorblax topic.\n",
+    )
+    .unwrap();
+    let (code, out) = terms(&dir, &["suggest", "a.md"]);
+    // Two capitalised and three lower-case uses: 40% is under the 80% ratio.
+    assert_eq!((code, out.as_str()), (0, ""));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_inferred_phrase_is_suggested_as_one_entry() {
+    let dir = scratch("phrase");
+    std::fs::write(
+        dir.join("a.md"),
+        "We deploy the Acme Platform daily. Teams love the Acme Platform.\n",
+    )
+    .unwrap();
+    let (_, out) = terms(&dir, &["suggest", "a.md"]);
+    assert_eq!(out, "Acme Platform\t2\t1\ta.md:1:15\n");
     std::fs::remove_dir_all(&dir).unwrap();
 }
