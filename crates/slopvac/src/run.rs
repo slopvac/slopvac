@@ -1112,16 +1112,23 @@ fn lint_refused(
 /// `out-names-input` when `--out` names an existing file that the command line names as a
 /// lint input: a target given as a path to a file, or standard input redirected from the
 /// file. Files compare by device and inode. A directory or glob target is checked after
-/// discovery, in the engine.
+/// discovery, in the engine. A path is read as discovery reads it.
 fn out_names_operand(m: &ArgMatches, root: &std::path::Path) -> Option<CliError> {
     let out = m.get_one::<PathBuf>("out")?;
     let report = std::fs::metadata(root.join(out)).ok()?;
+    // Options that `--stdin` refuses are a usage error, and the run reports that first.
+    if m.get_flag("stdin") && stdin::plan(m).is_err() {
+        return None;
+    }
     let stdin = m.get_flag("stdin").then(stdin_metadata).flatten();
     let named = m
         .get_many::<PathBuf>("targets")
         .into_iter()
         .flatten()
-        .filter_map(|target| std::fs::metadata(root.join(target)).ok())
+        .filter_map(|target| {
+            // The path that discovery would open: `missing/../a.md` names `a.md`.
+            std::fs::metadata(root.join(slopvac_engine::discover::resolve_target(target))).ok()
+        })
         .chain(stdin)
         .any(|input| input.is_file() && slopvac_fs::same_file(&input, &report));
     named.then(|| IoMessage::out_names_input(crate::redact::shown_path(out, root)))

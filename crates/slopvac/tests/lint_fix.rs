@@ -200,6 +200,7 @@ fn an_out_that_does_not_exist_yet_is_not_an_input() -> TestResult {
 /// rejects.
 #[rstest]
 #[case::invalid_config(&["--fix", "--out", "a.md", "a.md"], true)]
+#[case::normalised_operand(&["--fix", "--out", "a.md", "missing/../a.md"], true)]
 #[case::rejected_file(&["--mode", "code-comments", "--out", "a.md", "a.md"], false)]
 fn an_out_that_names_an_operand_is_refused_before_any_report(
     #[case] args: &[&str],
@@ -254,6 +255,32 @@ fn a_json_out_refusal_prints_the_refused_report_to_stdout(#[case] args: &[&str])
     let report: serde_json::Value = serde_json::from_slice(&output.stdout)?;
     assert_eq!(report["notices"][0]["code"], "out-names-input", "{report}");
     assert_eq!(report["documents"], serde_json::json!([]), "{report}");
+    assert_eq!(report["summary"]["passed"], false, "{report}");
+    assert_eq!(fs::read_to_string(dir.path().join("a.md"))?, FIXABLE);
+    Ok(())
+}
+
+/// `--fix` with `--stdin` is a `usage` error with empty stdout, also when standard input is
+/// the `--out` file: the option check comes before the collision check.
+#[test]
+fn fix_with_stdin_is_a_usage_error_before_the_out_collision() -> TestResult {
+    let dir = project(FIXABLE)?;
+    let output = std::process::Command::new(assert_cmd::cargo::cargo_bin("slopvac"))
+        .current_dir(dir.path())
+        .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .env_remove("SLOPVAC_OFFLINE")
+        .env_remove("SLOPVAC_LOG")
+        .env_remove("FORCE_COLOR")
+        .args([
+            "lint", "--fix", "--stdin", "--format", "json", "--out", "a.md",
+        ])
+        .stdin(fs::File::open(dir.path().join("a.md"))?)
+        .output()?;
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty(), "{:?}", output.stdout);
+    let stderr = String::from_utf8(output.stderr)?;
+    assert!(stderr.contains("error[usage]"), "{stderr}");
     assert_eq!(fs::read_to_string(dir.path().join("a.md"))?, FIXABLE);
     Ok(())
 }

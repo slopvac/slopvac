@@ -257,22 +257,41 @@ pub fn write_atomic_if(
     sync_dir(&parent).map_err(|e| io(Op::SyncDirectory, e))
 }
 
-/// Whether `temp` in `parent` still names the open `file`: a regular file with the same
-/// device and inode.
+/// Whether `temp` in `parent` still names the open `file`: a regular file that is the same
+/// file (see [`same_file`]).
 fn still_staged(parent: &Dir, temp: &OsStr, file: &File) -> std::io::Result<bool> {
     #[cfg(test)]
     tests::before_verify(temp);
     let opened = file.metadata()?;
     let named = parent.symlink_metadata(temp)?;
-    Ok(named.is_file() && named.dev() == opened.dev() && named.ino() == opened.ino())
+    Ok(named.is_file() && same_file(&named, &opened))
+}
+
+/// A file's identity on disk: its device and inode. Implemented for the standard library's
+/// metadata and for the sandboxed directory handle's, so one comparison serves both.
+pub trait FileIdentity {
+    /// The device and inode of the file.
+    fn identity(&self) -> (u64, u64);
+}
+
+impl FileIdentity for std::fs::Metadata {
+    fn identity(&self) -> (u64, u64) {
+        use std::os::unix::fs::MetadataExt as _;
+        (self.dev(), self.ino())
+    }
+}
+
+impl FileIdentity for cap_std::fs::Metadata {
+    fn identity(&self) -> (u64, u64) {
+        (MetadataExt::dev(self), MetadataExt::ino(self))
+    }
 }
 
 /// Whether `a` and `b` describe one file: the same device and inode. A link, `..` or a hard
 /// link to the file all give the same pair.
 #[must_use]
-pub fn same_file(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt as _;
-    a.dev() == b.dev() && a.ino() == b.ino()
+pub fn same_file(a: &impl FileIdentity, b: &impl FileIdentity) -> bool {
+    a.identity() == b.identity()
 }
 
 /// Flush the directory `dir` itself, so its entries survive a crash.
