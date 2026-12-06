@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 75
     env:
       BASE_SHA: 0c294e0ce43a02bfb2d587f59e6dbff7ed687a33
-      VARIANT_SHA: c0fe50524a2f2c4dd27ac87b5a682f4007a0def6
+      VARIANT_SHA: 6aeedad747a3471e0904e03045ae7a035d52640d
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
