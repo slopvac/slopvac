@@ -5,8 +5,9 @@ resolve a bare name by its meaning, so two definitions with one name and
 different content invite a wrong `$ref`. This test fails when two schemas
 define the same `$defs` name with different content. An identical copy is
 allowed only when it is listed in `INTENTIONAL_COPIES` with a reason. A
-definition that holds only a `$ref` is an alias for the definition it points
-at, so it is not a second definition of the name.
+definition that holds only a `$ref` to the definition of the same name in
+another schema is an alias of it, so it is not a second definition of the
+name. A `$ref`-only definition that points anywhere else still counts.
 """
 
 from __future__ import annotations
@@ -23,23 +24,23 @@ SCHEMA_FILES = sorted(
 INTENTIONAL_COPIES: dict[str, tuple[str, ...]] = {}
 
 
-def _defs_by_name() -> dict[str, list[tuple[Path, object]]]:
-    found: dict[str, list[tuple[Path, object]]] = defaultdict(list)
-    for path in SCHEMA_FILES:
-        schema = json.loads(path.read_text(encoding="utf-8"))
+def _defs_by_name(schemas: dict[str, dict]) -> dict[str, list[tuple[str, object]]]:
+    found: dict[str, list[tuple[str, object]]] = defaultdict(list)
+    for file, schema in schemas.items():
         for name, body in schema.get("$defs", {}).items():
-            if isinstance(body, dict) and set(body) == {"$ref"}:
-                continue
-            found[name].append((path, body))
+            found[name].append((file, body))
+    for name, copies in found.items():
+        aliases = {json.dumps({"$ref": f"{file}#/$defs/{name}"}) for file, _ in copies}
+        found[name] = [c for c in copies if json.dumps(c[1]) not in aliases]
     return found
 
 
-def test_def_names_are_unique_across_schemas():
+def _conflicts(schemas: dict[str, dict]) -> list[str]:
     conflicts = []
-    for name, copies in sorted(_defs_by_name().items()):
+    for name, copies in sorted(_defs_by_name(schemas).items()):
         if len(copies) < 2:
             continue
-        files = sorted(path.name for path, _ in copies)
+        files = sorted(file for file, _ in copies)
         bodies = {json.dumps(body, sort_keys=True) for _, body in copies}
         if len(bodies) > 1:
             conflicts.append(f"{name}: {', '.join(files)} differ")
@@ -47,4 +48,28 @@ def test_def_names_are_unique_across_schemas():
             conflicts.append(
                 f"{name}: identical copies in {', '.join(files)} not allowed"
             )
+    return conflicts
+
+
+def test_def_names_are_unique_across_schemas():
+    schemas = {
+        path.name: json.loads(path.read_text(encoding="utf-8")) for path in SCHEMA_FILES
+    }
+    conflicts = _conflicts(schemas)
     assert not conflicts, "\n".join(conflicts)
+
+
+def test_an_alias_of_the_same_name_is_not_a_duplicate():
+    schemas = {
+        "a.schema.json": {"$defs": {"Id": {"type": "string"}}},
+        "b.schema.json": {"$defs": {"Id": {"$ref": "a.schema.json#/$defs/Id"}}},
+    }
+    assert _conflicts(schemas) == []
+
+
+def test_a_ref_only_def_that_points_at_another_name_is_a_duplicate():
+    schemas = {
+        "a.schema.json": {"$defs": {"Id": {"type": "string"}, "N": {}}},
+        "b.schema.json": {"$defs": {"Id": {"$ref": "a.schema.json#/$defs/N"}}},
+    }
+    assert _conflicts(schemas) == ["Id: a.schema.json, b.schema.json differ"]

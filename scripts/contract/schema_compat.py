@@ -353,6 +353,24 @@ _ANNOTATIONS = frozenset(
         "writeOnly",
     }
 )
+# Keywords whose constraint does not depend on a sibling keyword, so one held by a
+# ``$ref`` target means the same as one written beside the ``$ref``.
+_SELF_CONTAINED = (
+    frozenset(
+        {
+            "type",
+            "enum",
+            "const",
+            "pattern",
+            "format",
+            "multipleOf",
+            "uniqueItems",
+            *_MIN_KEYWORDS,
+            *_MAX_KEYWORDS,
+        }
+    )
+    - {"minContains", "maxContains"}
+) | _ANNOTATIONS
 
 
 def _as_schema(value: object) -> dict:
@@ -753,14 +771,20 @@ class Comparer:
         if not hop_root:
             yield from self._compare_effective(file, doc, ptr, o, n)
         removed = "$ref" in o and "$ref" not in n
-        if (
-            "$ref" in n
-            and "$ref" not in o
-            and _resolve(self.new, self._new_uris, doc.new, n["$ref"]) is not None
-        ):
-            # A reference added: the hop compared the old keywords with the target, so
-            # the ones the new schema no longer writes in place are covered there.
-            o = {k: v for k, v in o.items() if k in n}
+        target = (
+            _resolve(self.new, self._new_uris, doc.new, n["$ref"])
+            if "$ref" in n and "$ref" not in o
+            else None
+        )
+        if target is not None and isinstance(target[2], dict):
+            # A reference added: a self-contained keyword that the target holds with
+            # the same value still applies. Every other keyword the new schema no
+            # longer writes in place is compared as removed.
+            o = {
+                k: v
+                for k, v in o.items()
+                if k in n or k not in _SELF_CONTAINED or not _same(v, target[2].get(k))
+            }
         o = {k: v for k, v in o.items() if k != "$ref"}
         n = {k: v for k, v in n.items() if k != "$ref"}
         if removed and not set(o) - _ANNOTATIONS:

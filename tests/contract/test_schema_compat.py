@@ -901,6 +901,34 @@ def test_inline_def_replaced_by_a_ref_to_a_looser_def_is_reported(tmp_path):
     ) in found
 
 
+def test_properties_moved_behind_a_ref_beside_additional_properties_is_reported(
+    tmp_path,
+):
+    # additionalProperties does not see properties behind a $ref, so {"a": 1}
+    # stops validating.
+    props = {"a": {"type": "integer"}}
+    defs = common(D={"type": "object", "properties": props})
+    inline = {"type": "object", "properties": props, "additionalProperties": False}
+    moved = {"$ref": "common.schema.json#/$defs/D", "additionalProperties": False}
+    old = {"common.schema.json": defs, FILE: schema(properties={"p": inline})}
+    new = {"common.schema.json": defs, FILE: schema(properties={"p": moved})}
+    found = [(f.pointer, f.kind) for f in run_files(tmp_path, old, new)]
+    assert ("/properties/p/properties/a", "property-removed") in found
+
+
+def test_nested_def_moved_behind_a_ref_is_reported(tmp_path):
+    nested = {"X": {"type": "string"}}
+    defs = common(D={"type": "object", "$defs": nested})
+    inline = {"type": "object", "$defs": nested}
+    old = {"common.schema.json": defs, FILE: schema(properties={"p": inline})}
+    new = {
+        "common.schema.json": defs,
+        FILE: schema(properties={"p": {"$ref": "common.schema.json#/$defs/D"}}),
+    }
+    found = [(f.pointer, f.kind) for f in run_files(tmp_path, old, new)]
+    assert ("/properties/p/$defs/X", "def-removed") in found
+
+
 def tree(min_length: int) -> dict:
     return common(
         Tree={

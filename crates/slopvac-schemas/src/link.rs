@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use schemars::json_schema;
 use serde_json::{Map, Value};
 
 use crate::error::{Error, Result};
@@ -155,16 +156,21 @@ pub(crate) fn inline_defs(
 
 /// The definition that only forwards to `name` in `owner`.
 fn alias(owner: &str, name: &str) -> Value {
-    let mut object = Map::new();
-    object.insert("$ref".into(), format!("{owner}{LOCAL}{name}").into());
-    Value::Object(object)
+    json_schema!({"$ref": format!("{owner}{LOCAL}{name}")}).to_value()
 }
 
-/// Whether `def` has no keyword but a `$ref`: it republishes a definition that another file
-/// owns, so it is not a second definition of that name.
-pub(crate) fn is_alias(def: &Value) -> bool {
-    def.as_object()
-        .is_some_and(|map| map.len() == 1 && map.contains_key("$ref"))
+/// Whether `def` only forwards to the definition of the same `name` in `owner`: it
+/// republishes that definition, so it is not a second definition of the name.
+pub(crate) fn is_alias_of(def: &Value, owner: &str, name: &str) -> bool {
+    *def == alias(owner, name)
+}
+
+/// The file `def` forwards to when it only forwards to the definition of the same `name`
+/// there, as [`alias`] writes it.
+fn alias_owner<'a>(def: &'a Value, name: &str) -> Option<&'a str> {
+    let map = def.as_object().filter(|map| map.len() == 1)?;
+    let (owner, rest) = map.get("$ref")?.as_str()?.split_once(LOCAL)?;
+    (rest == name && !owner.is_empty()).then_some(owner)
 }
 
 /// Rewrite every reference in `schema` to name the file it resolves in: a local reference to
@@ -320,7 +326,10 @@ fn owners<'a>(
         let Some(defs) = schema.get("$defs").and_then(Value::as_object) else {
             continue;
         };
-        for (name, def) in defs.iter().filter(|(_, def)| !is_alias(def)) {
+        for (name, def) in defs
+            .iter()
+            .filter(|(name, def)| alias_owner(def, name).is_none())
+        {
             if let Some((first, _)) = owners.insert(name.as_str(), (import, def)) {
                 return Err(Error::AmbiguousOwner {
                     file,

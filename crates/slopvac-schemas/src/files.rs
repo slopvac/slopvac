@@ -9,7 +9,7 @@ use slopvac_model::schema_id;
 use crate::artifacts::{ARTIFACTS, Artifact};
 use crate::canonical::to_canonical_json;
 use crate::error::{Error, Result};
-use crate::link::{inline_defs, is_alias, link_shared_defs_keeping, resolve_refs};
+use crate::link::{inline_defs, is_alias_of, link_shared_defs_keeping, resolve_refs};
 
 /// Where the generated schemas live, relative to the repository root.
 pub const SCHEMA_DIR: &str = "schemas/v3";
@@ -101,20 +101,23 @@ pub fn generate_from(artifacts: &[Artifact]) -> Result<Vec<Generated>> {
     let mut copies: Vec<(&'static str, String, Value)> = Vec::new();
     for artifact in artifacts {
         let (schema, written) = build(artifact, artifacts, &done)?;
-        for def in schema
+        for (name, body) in schema
             .get("$defs")
             .and_then(Value::as_object)
             .into_iter()
             .flatten()
-            .filter(|(_, body)| !is_alias(body))
         {
-            if let Some(first) = publisher.insert(def.0.clone(), artifact.file) {
+            if let Some(first) = publisher.get(name.as_str()).copied() {
+                if is_alias_of(body, first, name) {
+                    continue;
+                }
                 return Err(Error::DuplicateDef {
-                    def: def.0.clone(),
+                    def: name.clone(),
                     first,
                     second: artifact.file,
                 });
             }
+            publisher.insert(name.clone(), artifact.file);
         }
         done.push((artifact.file, schema));
         copies.extend(
