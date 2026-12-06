@@ -70,6 +70,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 # The repo's one escaper for text in the job log ships next to this script. Tests load this
 # file by path, so add its directory, as scripts/action_v3.py does.
@@ -506,6 +507,15 @@ _RELEASE_TYPE_FILES = {"simple": ("version.txt",)}
 _REGULAR_MODES = frozenset({"100644", "100755"})
 
 
+def _strict_json(text: str) -> Any:
+    """Parse ``text`` as JSON, rejecting ``NaN``, ``Infinity`` and ``-Infinity``."""
+
+    def reject(constant: str) -> object:
+        raise ValueError(f"{constant} is not JSON")
+
+    return json.loads(text, parse_constant=reject)
+
+
 def _release_files(text: str) -> frozenset[str]:
     """The files release-please versions for the root package, from its config text.
 
@@ -513,7 +523,7 @@ def _release_files(text: str) -> frozenset[str]:
     and the release type's own version file.
     """
     try:
-        config = json.loads(text)
+        config = _strict_json(text)
         root = config["packages"]["."]
         paths = {RELEASE_PLEASE_MANIFEST}
         release_type = root.get("release-type", config.get("release-type"))
@@ -665,8 +675,8 @@ def _line_swap(
 def _config_problem(old_text: str, new_text: str) -> str | None:
     """Why the stable release config is not the candidate's gone stable, or None."""
     try:
-        old = json.loads(old_text)
-        new = json.loads(new_text)
+        old = _strict_json(old_text)
+        new = _strict_json(new_text)
         old_root = old["packages"]["."]
         new_root = new["packages"]["."]
         if not isinstance(old_root, dict) or not isinstance(new_root, dict):

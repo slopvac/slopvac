@@ -60,7 +60,7 @@ The stable tag starts two workflows: the cargo-dist release workflow, which make
     - `component`, `tag-separator` and `include-component-in-tag` change or go away.
     - `extra-files` gains entries for `README.md`, as a path string or as an object with that `path`. The other entries keep their content and order.
 
-    The rest of the two configs must be equal. The gate compares JSON types too, so `false` is not `0`. Any other difference blocks the promotion, and the message names its key path, such as `["packages"]["."]["draft"]`. A config that does not parse blocks it too.
+    The rest of the two configs must be equal. The gate compares JSON types too, so `false` is not `0`. Any other difference blocks the promotion, and the message names its key path, such as `["packages"]["."]["draft"]`. A config that does not parse blocks it too, and so does one that holds `NaN`, `Infinity` or `-Infinity`, which are not JSON.
   - In `README.md`, a changed line may also move its pre-commit pin from `rev: vA.B.C` to `rev: vX.Y.Z`, the stable version that the gate promotes. Candidates leave that pin at the last stable release. These README changes block the promotion:
     - a pin moved to another version, to a prerelease or to a longer version
     - any other changed line

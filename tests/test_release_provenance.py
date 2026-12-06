@@ -821,6 +821,29 @@ def test_an_unparseable_candidate_config_fails_closed(text):
         prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
 
 
+@pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
+def test_a_candidate_config_with_a_non_json_constant_fails(constant):
+    # component goes away when going stable, so its value is never compared.
+    config = candidate_config()
+    config["packages"]["."]["component"] = "PLACEHOLDER"
+    text = json.dumps(config).replace('"PLACEHOLDER"', constant)
+    runner = going_stable_runner(candidate_config_text=text)
+    with pytest.raises(
+        ValueError, match=re.escape("release-please-config.json: cannot read")
+    ):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
+@pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
+def test_a_stable_config_with_a_non_json_constant_fails(constant):
+    config = going_stable_config()
+    config["packages"]["."]["component"] = "PLACEHOLDER"
+    text = json.dumps(config).replace('"PLACEHOLDER"', constant)
+    runner = going_stable_runner(text)
+    with pytest.raises(ValueError, match=f"cannot read.*{re.escape(constant)}"):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
 @pytest.mark.parametrize(
     ("changelog", "changes", "message"),
     [
