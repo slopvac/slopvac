@@ -2994,6 +2994,42 @@ mod conformance {
         );
     }
 
+    /// TM-97: `prime` loads the plugins that the config lists through the same checked load as
+    /// `lint`. After the lock entry of a plugin synced from a signed OCI source is edited to a
+    /// path source, and after its `signature` is deleted, `prime` prints the built-in guidance,
+    /// then refuses the entry with `lock-provenance-downgrade` and exit 2. The run leaves the
+    /// lockfile, the plugin store and the provenance record as it found them.
+    #[rstest::rstest]
+    #[case::path_source(FloorEdit::PathSource)]
+    #[case::signature_dropped(FloorEdit::SignatureDropped)]
+    fn tm97_prime_refuses_a_lock_entry_below_its_provenance_floor(#[case] edit: FloorEdit) {
+        let sandbox = Sandbox::new();
+        let published = install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
+        let entry = match edit {
+            FloorEdit::PathSource => rulepack_in_place(&sandbox),
+            FloorEdit::SignatureDropped => rulepack_lock(&published, None),
+        };
+        sandbox.write_lock(&entry);
+        let before = lock_store_and_floor(&sandbox);
+
+        let out = sandbox.slopvac().arg("prime").output().unwrap();
+
+        let stdout = String::from_utf8(out.stdout).unwrap();
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(out.status.code(), Some(2), "{stdout}\n{stderr}");
+        assert!(
+            stderr.starts_with("error[lock-provenance-downgrade]: "),
+            "{stderr}"
+        );
+        assert!(stderr.contains("`rulepack`"), "{stderr}");
+        assert!(stdout.contains("slopvac lint"), "{stdout}");
+        assert_eq!(
+            lock_store_and_floor(&sandbox),
+            before,
+            "prime changed the lock, the store or the provenance record"
+        );
+    }
+
     /// TM-97: `doctor` loads the synced plugins through the same path as `lint`, so it reports
     /// an entry below its floor as refused with `lock-provenance-downgrade`, not `sync-unsigned`,
     /// exits 2, and leaves the lockfile, the store and the record as it found them.
