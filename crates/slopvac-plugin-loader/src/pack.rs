@@ -367,7 +367,9 @@ impl LoadedPack {
     /// The core pack built into the binary, its rules compiled under `options`. It loads without
     /// the example check (`CompileOptions::skip_example_check`), whatever `options` says: a load
     /// cannot change the embedded pack, and `slopvac-rules`' `core_rules.rs` runs that check on
-    /// the same files. The check costs about a fifth of the core load.
+    /// the same files. The check costs about a fifth of the core load. A rule shaped by the
+    /// caller's options, such as an `allowed-words` placeholder filled from `allowed_words`,
+    /// is still checked, because the caller's words can break its examples.
     pub(crate) fn load_embedded_core(
         budget: &mut Budget,
         options: &CompileOptions,

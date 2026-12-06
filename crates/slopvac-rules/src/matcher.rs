@@ -11,7 +11,9 @@ use std::ops::Range;
 use slopvac_model::NonEmptyString;
 use slopvac_text::{Pattern, TextError};
 
-use crate::model::{Match, MatchKind, PatternMatch, SubstitutionMatch, TokensMatch};
+use crate::model::{
+    Match, MatchKind, PatternMatch, PlaceholderSource, SubstitutionMatch, TokensMatch,
+};
 
 /// Values the loader substitutes into patterns, and how it compiles them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -26,7 +28,9 @@ pub struct CompileOptions {
     /// Skip the load-time check that each rule's `bad` examples match and its `good` ones do
     /// not. Only the load of the core pack built into the binary sets it: a load cannot change
     /// that pack, and its tests run the same check. Every other load, including a caller's
-    /// files under the `core` id, leaves it off and checks the examples.
+    /// files under the `core` id, leaves it off and checks the examples. Even with it set, a rule
+    /// whose pattern takes values from these options (an `allowed-words` placeholder) is still
+    /// checked, because the caller's words can change what it matches.
     pub skip_example_check: bool,
 }
 
@@ -155,6 +159,18 @@ pub(crate) fn compile(
     options: &CompileOptions,
 ) -> Result<Option<LexicalMatcher>, CompileError> {
     plan(m, options).map(|p| p.compile(false)).transpose()
+}
+
+/// Whether the compiled pattern of `m` takes values from [`CompileOptions`]: a `pattern` with
+/// a placeholder whose source is the caller's `allowed_words`.
+pub(crate) fn depends_on_options(m: &Match) -> bool {
+    let Match::Pattern(p) = m else { return false };
+    p.placeholders
+        .iter()
+        .flat_map(|ps| ps.values())
+        .any(|source| match source {
+            PlaceholderSource::AllowedWords => true,
+        })
 }
 
 /// Build the pattern text of the lexical kinds; every other kind has nothing to compile.

@@ -92,6 +92,36 @@ fn the_core_id_alone_does_not_skip_the_example_check() {
 }
 
 #[test]
+fn a_placeholder_rule_is_checked_even_when_the_example_check_is_skipped() {
+    // The caller's `allowed_words` fill the placeholder, so they can break the examples.
+    let rule = json!({
+        "id": "cap", "name": "n", "message": "m",
+        "match": {
+            "kind": "pattern", "pattern": r"\b(?!(?:ALLOWED)\b)[A-Z][a-z]+\b",
+            "placeholders": {"ALLOWED": "allowed-words"}, "ignore_case": false
+        },
+        "examples": [{"bad": "Started", "good": "started"}],
+        "citation": {"source": "s"}
+    });
+    let text = category("cat", &[rule]);
+    let options = CompileOptions {
+        allowed_words: vec!["Started".into()],
+        skip_example_check: true,
+        ..CompileOptions::default()
+    };
+    let e = RuleSet::from_sources(&pack(), [(PathBuf::from("cat.json"), text)], &options)
+        .expect_err("the placeholder rule is checked");
+    let kinds: Vec<_> = e.errors().iter().map(|e| e.kind.clone()).collect();
+    assert_eq!(
+        kinds,
+        [LoadErrorKind::BadExampleDoesNotMatch {
+            index: 0,
+            text: "Started".into()
+        }]
+    );
+}
+
+#[test]
 fn a_bad_example_that_does_not_match_is_reported_at_the_rule() {
     // The rule's "id" line, found independently of the loader.
     let text = category(
