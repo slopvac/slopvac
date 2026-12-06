@@ -655,17 +655,17 @@ const PATH_SETTINGS: [&str; 2] = ["terms.files", "terms.blocklists"];
 fn redact_value(value: &mut serde_json::Value, path: Option<(&ConfigSource, &LoadedConfig)>) {
     match value {
         serde_json::Value::String(text) => {
-            let first = text.find("://");
+            // A value that starts with `<scheme>://` is one URL, even when it holds another.
             let one_url = !text.contains(char::is_whitespace)
-                && first.is_none_or(|at| {
-                    text.rfind("://") == Some(at)
-                        && text[..at].starts_with(|c: char| c.is_ascii_alphabetic())
+                && text.find("://").is_none_or(|at| {
+                    text[..at].starts_with(|c: char| c.is_ascii_alphabetic())
                         && text[..at]
                             .chars()
                             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
                 });
             *text = if one_url {
-                redact::redact_url_value(text)
+                // A URL left in the path loses its user-info too.
+                redact::strip_url_userinfo(&redact::redact_url_value(text))
             } else {
                 redact::redact_embedded_urls(text)
             };
@@ -680,7 +680,7 @@ fn redact_value(value: &mut serde_json::Value, path: Option<(&ConfigSource, &Loa
                             .map_or_else(|| config.root.clone(), Path::to_path_buf)
                     },
                 );
-                *text = slopvac_fs::display_under_root(&base.join(&*text), &config.root);
+                *text = redact::shown_path(&base.join(&*text), &config.root);
             }
         }
         serde_json::Value::Array(items) => items.iter_mut().for_each(|v| redact_value(v, path)),

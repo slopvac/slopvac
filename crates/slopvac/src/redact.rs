@@ -84,16 +84,26 @@ pub fn strip_url_userinfo(text: &str) -> String {
     while let Some(pos) = rest.find("://") {
         let (head, tail) = rest.split_at(pos + 3);
         out.push_str(head);
-        let end = tail
-            .find(|c: char| c == '/' || c == '?' || c == '#' || c.is_whitespace())
-            .unwrap_or(tail.len());
-        let (authority, after) = tail.split_at(end);
-        let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+        let (host, end) = authority_host(tail);
         out.push_str(host);
-        rest = after;
+        rest = &tail[end..];
     }
     out.push_str(rest);
     out
+}
+
+/// The host and port of the authority that starts `after`, the text after a `://`, and the
+/// authority's length. The authority ends at the first `/`, `?`, `#` or whitespace (RFC 3986),
+/// and the host follows its last `@`.
+fn authority_host(after: &str) -> (&str, usize) {
+    let end = after
+        .find(|c: char| matches!(c, '/' | '?' | '#') || c.is_whitespace())
+        .unwrap_or(after.len());
+    let authority = &after[..end];
+    (
+        authority.rsplit_once('@').map_or(authority, |(_, h)| h),
+        end,
+    )
 }
 
 /// A config value that is a URL, as the explain output shows it: no user-info, query or fragment.
@@ -156,9 +166,11 @@ pub fn redact_url_value(text: &str) -> String {
 /// `<scheme>://<host>:<port>/...` when it names a port: no user-info, path, query or fragment.
 ///
 /// A URL runs from its scheme to the next whitespace, backtick, `"`, `<` or `>`, none of which
-/// a URL holds unescaped. The authority ends at the first `/`. As in [`redact_url_value`], an
-/// `@` with a `?` or `#` before it is ambiguous, and the host is left out. The host itself ends
-/// at a `?` or `#`. A `://` with no scheme before it stays as it is.
+/// a URL holds unescaped, and trailing `)`, `]`, `}`, `.`, `,`, `;`, `:`, `!`, `?` or `'` stay
+/// in the text after it. The host is that of [`strip_url_userinfo`]. An `@` after a `?` or `#`
+/// and before the path is ambiguous, because user-info may hold the `?` or `#`: the host is
+/// then left out when it holds a `:`, which may start a password. A `://` with no scheme
+/// before it stays as it is.
 #[must_use]
 pub fn redact_embedded_urls(text: &str) -> String {
     let is_scheme_char = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.');
@@ -177,16 +189,17 @@ pub fn redact_embedded_urls(text: &str) -> String {
         let end = tail
             .find(|c: char| c.is_whitespace() || matches!(c, '`' | '"' | '<' | '>'))
             .unwrap_or(tail.len());
-        let url = &tail[..end];
-        let authority = &url[..url.find('/').unwrap_or(url.len())];
-        let host = match authority.rsplit_once('@') {
-            Some((before, _)) if before.contains(['?', '#']) => "",
-            Some((_, host)) => host,
-            None => authority,
-        };
-        out.push_str(&host[..host.find(['?', '#']).unwrap_or(host.len())]);
+        let url = tail[..end].trim_end_matches([')', ']', '}', '.', ',', ';', ':', '!', '?', '\'']);
+        let (host, authority_end) = authority_host(url);
+        let before_path = &url[..url.find('/').unwrap_or(url.len())];
+        let ambiguous = before_path
+            .get(authority_end..)
+            .is_some_and(|after| after.contains('@'));
+        if !(ambiguous && host.contains(':')) {
+            out.push_str(host);
+        }
         out.push_str("/...");
-        rest = &tail[end..];
+        rest = &tail[url.len()..];
     }
     out.push_str(rest);
     out
@@ -459,12 +472,16 @@ mod tests {
     )]
     #[case::no_path("at http://host done", "at http://host/... done")]
     #[case::query_ends_the_host("x https://host?SECRET", "x https://host/...")]
-    #[case::ambiguous_at("x https://host#SECRET@y/SECRET", "x https:///...")]
+    #[case::ambiguous_at("x https://host#SECRET@y/SECRET", "x https://host/...")]
     #[case::quoted("`https://host/SECRET` is", "`https://host/...` is")]
     #[case::two("a://h/SECRET b+c://u@k:1/SECRET", "a://h/... b+c://k:1/...")]
     #[case::digit_prefix("1http://u:SECRET@host/x", "1http://host/...")]
     #[case::no_scheme("x ://u:p@h/y", "x ://u:p@h/y")]
     #[case::no_url("plain text", "plain text")]
+    #[case::closing_paren("see (https://host/SECRET) now", "see (https://host/...) now")]
+    #[case::trailing_period("at https://host/SECRET.", "at https://host/....")]
+    #[case::at_in_query("x https://host?contact=a@b", "x https://host/...")]
+    #[case::password_with_hash("x https://u:SE#CRET@host/y", "x https:///...")]
     fn redact_embedded_urls_keeps_scheme_host_and_port(#[case] given: &str, #[case] want: &str) {
         assert_eq!(redact_embedded_urls(given), want);
     }

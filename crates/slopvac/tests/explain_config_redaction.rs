@@ -193,3 +193,64 @@ fn the_notice_of_a_refused_run_quotes_no_absolute_path_and_no_url_path(
     assert!(!message.contains("SECRET"), "{message}");
     assert!(message.starts_with(expected), "{message}");
 }
+
+/// A URL named as a terms file or blocklist fails to load. The refusal notice keeps only the
+/// URL's scheme, host and port, though the path form folds its `://` to `:/`.
+#[rstest]
+fn the_notice_of_a_terms_file_url_that_fails_to_load_quotes_no_credential(
+    #[values("files", "blocklists")] key: &str,
+) {
+    let dir = project_with(&format!(
+        "schema_version = 3\n[terms]\n{key} = [\"https://user:SECRET@host.example/list.toml?SECRET#SECRET\"]\n"
+    ));
+    let out = slopvac(dir.path())
+        .args(["lint", "--format", "json", "a.md"])
+        .output()
+        .expect("the binary runs");
+    assert_eq!(out.status.code(), Some(2));
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("stdout is the lint report");
+    let notice = &doc["notices"][0];
+    assert_eq!(notice["code"], json!("terms-invalid"), "{doc}");
+    let message = notice["message"].as_str().expect("a notice message");
+    assert!(!message.contains("SECRET"), "{message}");
+    assert!(message.contains("host.example"), "{message}");
+}
+
+/// A link under the config root to a directory outside it shows as external in both forms.
+#[cfg(unix)]
+#[test]
+fn a_path_setting_through_a_link_to_an_outside_directory_shows_as_external() {
+    let outside = tempfile::tempdir().expect("tempdir");
+    fs::create_dir(outside.path().join("private-dir")).expect("outside dir");
+    let dir =
+        project_with("schema_version = 3\n[terms]\nfiles = [\"link/private-dir/list.toml\"]\n");
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("link")).expect("symlink");
+    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))
+        .expect("stdout is one JSON document");
+    assert_eq!(
+        setting(&doc, "terms.files")["value"],
+        json!(["<external>/list.toml"]),
+        "{doc}"
+    );
+    let text = explain(dir.path(), &["a.md"]);
+    assert!(
+        text.contains("terms.files = [\"<external>/list.toml\"]"),
+        "{text}"
+    );
+}
+
+/// A whole-value URL whose query or path holds another URL keeps its own path, and the inner
+/// URL loses its user-info.
+#[test]
+fn a_whole_value_url_that_holds_another_url_keeps_its_path() {
+    let dir = project_with(
+        "schema_version = 3\n[terms]\nallow = [\"https://host/redirect?next=https://other/SECRET\", \"https://host/web/https://u:SECRET@other/x\"]\n",
+    );
+    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))
+        .expect("stdout is one JSON document");
+    assert_eq!(
+        setting(&doc, "terms.allow")["value"],
+        json!(["https://host/redirect", "https://host/web/https://other/x"]),
+        "{doc}"
+    );
+}
