@@ -135,3 +135,33 @@ fn a_word_wider_than_the_line_cap_stays_whole_in_a_wide_enough_column() {
 
     assert!(rendered.contains(&word), "the word split");
 }
+
+/// A word that starts with `::` and holds a long run of zero-width marks lays out in work
+/// linear in its length, after another word.
+///
+/// The guard turns a leading `::` into `\u{3a}:`, which is five columns wider, so the first
+/// piece that fits the column as raw text may not fit as a string. The run of marks adds bytes
+/// and no columns, so a split that probes the piece length by length works over the whole run
+/// for each probe.
+#[test]
+fn a_word_the_guard_widens_lays_out_in_linear_work() {
+    let _serial = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    let mark = '\u{301}';
+    let marks = mark.to_string().repeat(WORD_BYTES / mark.len_utf8());
+    let word = format!("::{}{marks}{}", "q".repeat(9), "q".repeat(60));
+    let report = report_with_word(&format!("first {word}"));
+
+    let before = ALLOCATOR.total_allocated();
+    let rendered = on_a_terminal(&report);
+    let allocated = ALLOCATOR.total_allocated() - before;
+
+    assert!(
+        allocated < BYTES_PER_WORD_BYTE * WORD_BYTES,
+        "the render allocated {allocated} bytes for a word of {} bytes",
+        word.len()
+    );
+    assert_eq!(rendered.matches(mark).count(), word.matches(mark).count());
+    for line in rendered.lines() {
+        assert!(common::display_width(line) <= 80, "{line:?}");
+    }
+}

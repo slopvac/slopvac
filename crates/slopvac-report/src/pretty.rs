@@ -48,6 +48,9 @@ const GAP: u16 = 2;
 /// The narrowest width the output is laid out to. A narrower one gets the unpadded form, as
 /// off a terminal, because an indented line may have no room for one wide character.
 const LAYOUT_MIN: u16 = 20;
+/// The columns that [`slopvac_sanitize::rewrapped`] adds to a piece that starts with `::`:
+/// `\u{3a}:` for `::`.
+const COMMAND_ESCAPE: usize = 5;
 /// The fewest columns a wrapped message gets.
 const MESSAGE_MIN: u16 = 20;
 /// Columns before the message and the rule ID of a stacked finding.
@@ -403,15 +406,23 @@ fn fit(text: &str, limit: usize) -> String {
 /// line start, its width as a string, and the bytes of `rest` it takes.
 ///
 /// The piece is the longest start of `rest` whose characters, one by one, fit `limit`
-/// columns. A string can be wider than its characters, as with the
-/// escape of a `::`. Halving shortens such a piece until it fits. A piece holds at
+/// columns less the columns that the escape of a line start adds. That escape is
+/// known before the walk: a piece that starts with `::` gets [`COMMAND_ESCAPE`] more columns.
+/// Counting it first keeps the piece from being cut again, which would copy the whole piece
+/// for each probe. A string can still be wider than its characters when some other part
+/// of it needs an escape; halving shortens such a piece until it fits. A piece holds at
 /// least one character.
 fn piece(rest: &str, limit: usize) -> (String, usize, usize) {
+    let budget = if rest.starts_with("::") {
+        limit.saturating_sub(COMMAND_ESCAPE).max(1)
+    } else {
+        limit
+    };
     let mut end = 0;
     let mut columns = 0;
     for (at, c) in rest.char_indices() {
         let width = c.width().unwrap_or(0);
-        if at > 0 && columns + width > limit {
+        if at > 0 && columns + width > budget {
             break;
         }
         columns += width;
