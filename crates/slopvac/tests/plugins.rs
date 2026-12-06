@@ -815,6 +815,35 @@ mod conformance {
         assert!(!stdout.contains("registry.invalid"), "{stdout}");
     }
 
+    /// A `slopvac.toml` that does not parse fails the strict preflight, before the group runs.
+    /// The run still prints the document, with the error line on stderr and exit 2.
+    #[rstest::rstest]
+    #[case::sync("sync")]
+    #[case::update("update")]
+    fn a_json_run_on_a_malformed_config_prints_the_error_and_keeps_exit_2(#[case] command: &str) {
+        let sandbox = Sandbox::new();
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = [\n",
+        )
+        .unwrap();
+        let (exit, stdout, stderr) =
+            ran(sandbox
+                .slopvac()
+                .args(["--offline", "plugins", command, "--json"]));
+        assert_eq!(exit, Some(2), "{stderr}");
+        let line = stderr.lines().next().unwrap_or_default();
+        let code = line
+            .strip_prefix("error[")
+            .and_then(|rest| rest.split_once(']'))
+            .map(|(code, _)| code);
+        assert!(code.is_some(), "{stderr}");
+        let doc = plugins_output::document(&stdout);
+        assert_eq!(doc["command"], command);
+        assert_eq!(doc["error"]["code"], code.unwrap(), "{stdout}");
+        assert_eq!(doc["notices"], serde_json::json!([]));
+    }
+
     /// `--json` stands for `--format json`, so the two do not combine, and the commands that
     /// print no document take neither.
     #[rstest::rstest]

@@ -3855,3 +3855,25 @@ mod provenance_floor;
 
 #[path = "command/update_declaration.rs"]
 mod update_declaration;
+
+/// The published schema judges the `plugins-output` conformance corpus as its directories say.
+#[test]
+fn the_published_plugins_output_schema_judges_the_corpus() {
+    let validator = plugins_output::validator();
+    let corpus =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/v3/conformance/plugins-output");
+    let mut judged = 0;
+    for (dir, want) in [("valid", true), ("invalid", false)] {
+        for entry in fs::read_dir(corpus.join(dir)).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "json") {
+                continue;
+            }
+            let doc: serde_json::Value =
+                serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+            assert_eq!(validator.is_valid(&doc), want, "{}", path.display());
+            judged += 1;
+        }
+    }
+    assert!(judged >= 10, "only {judged} cases ran");
+}

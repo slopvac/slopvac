@@ -1204,6 +1204,15 @@ impl Sink<'_> {
         }
         Ok(())
     }
+
+    /// The revocation notices of a run that failed after it collected them. The text report
+    /// prints them only once the run completes; the document keeps every notice raised so far.
+    fn revocation_notices_of_a_failure(&mut self, list: &[RevocationNotice]) {
+        if let Self::Json(_) = self {
+            // A notice of the document is a push onto a list, which cannot fail.
+            let _ = self.revocation_notices(list);
+        }
+    }
 }
 
 fn read_lock(runner: &Runner<'_>, required: bool) -> Result<Lockfile, RunError> {
@@ -2233,8 +2242,10 @@ fn run_sync(
             source: cause::sync(&runner.dirs.project_root, &e),
         })?;
     // Sync verified the signature of every OCI entry, so each one sets its floor.
-    held.record(root, lock.packs(), allow_downgrade, false)
-        .map_err(|e| provenance_failed(&e))?;
+    if let Err(e) = held.record(root, lock.packs(), allow_downgrade, false) {
+        sink.revocation_notices_of_a_failure(&report.notices);
+        return Err(provenance_failed(&e));
+    }
     drop(held);
     let result = say_sync(sink, &report)?;
     Ok((0, result))
@@ -2285,18 +2296,31 @@ fn run_update(
     let store = Store::new(&runner.dirs.cache_dir);
     let provenance = runner.provenance_store();
     let mut result = UpdateResult::default();
-    let report = updater(runner, &store, &provenance, allow_downgrade)
-        .update_then(&runner.dirs.project_root, &ranges, &ids, |report| {
+    // The revocation notices, once the update has collected them, for a failure after that.
+    let mut collected = Vec::new();
+    let ran = updater(runner, &store, &provenance, allow_downgrade).update_then(
+        &runner.dirs.project_root,
+        &ranges,
+        &ids,
+        |report| {
+            collected.clone_from(&report.notices);
             result.declaration_changes = say_declaration_changes(runner, report, sink)?;
             Ok(())
-        })
-        .map_err(|e| match e {
-            UpdateFailure::BeforeWrite(e) => e,
-            UpdateFailure::Run(UpdateError::Provenance(p)) => provenance_failed(&p),
-            UpdateFailure::Run(e) => RunError::Failed {
-                source: cause::update(&runner.dirs.project_root, &e),
-            },
-        })?;
+        },
+    );
+    let report = match ran {
+        Ok(report) => report,
+        Err(e) => {
+            sink.revocation_notices_of_a_failure(&collected);
+            return Err(match e {
+                UpdateFailure::BeforeWrite(e) => e,
+                UpdateFailure::Run(UpdateError::Provenance(p)) => provenance_failed(&p),
+                UpdateFailure::Run(e) => RunError::Failed {
+                    source: cause::update(&runner.dirs.project_root, &e),
+                },
+            });
+        }
+    };
     for p in &report.packs {
         let entry = say_update(sink, p)?;
         result.updates.push(entry);

@@ -1446,6 +1446,14 @@
     },
     {
       "catalog": "slopvac-plugins",
+      "code": "plugins-add-trust-needed",
+      "kind": "notice",
+      "retired": false,
+      "source": "CliText",
+      "summary": "`add` installed a code plugin, which loads only once it is trusted."
+    },
+    {
+      "catalog": "slopvac-plugins",
       "code": "plugins-config-write-failed",
       "kind": "error",
       "retired": false,

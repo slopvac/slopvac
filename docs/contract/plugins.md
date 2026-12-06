@@ -386,11 +386,15 @@ The document has these members:
 | `schema_version` | `3`. |
 | `slopvac_version` | The version of the binary that wrote it. |
 | `command` | `sync`, `add` or `update`. The set grows as more commands print the document, so a consumer must accept a new value. |
-| `result` | What the command did, in the fields that the table after this one lists. It is present when the command completed. |
+| `result` | What the command did, in the fields that the table after this one lists. It is present when the command completed, and its fields are those of `command`. |
 | `notices` | The notices of the run, in the order the command raised them. Each one has the shape of a lint report notice (lint-report.md): `code`, `level` (`info` or `warning`), `message`, and `data` when the code defines it. |
 | `error` | `code` and `message` of the failure that stopped the command, the same as its `error[<code>]` line on standard error. It is present when the command stopped, and then `result` is absent. |
 
-A command that stops still prints the document, with the notices raised before it stopped. That includes a failure before the command runs, such as a config that the group cannot use. The exit codes are those of the text output.
+A document has exactly one of `result` and `error`; the schema refuses one with both or with neither, and a `result` whose fields are not those of its `command`.
+
+A command that stops still prints the document, with every notice raised before it stopped, including those that the text output prints only once the command completes, such as the revocation notices of a `sync` whose provenance record fails. That includes a failure before the command runs, such as a `slopvac.toml` that does not parse or a config that the group cannot use. The exit codes are those of the text output.
+
+Two invocations print no document. `--help` prints the help text on standard output, with `--json` or without it. A usage error that the argument parser finds, such as `--json` with `--format`, prints the `error[usage]` line on standard error and exits 2.
 
 | Command | `result` |
 | --- | --- |

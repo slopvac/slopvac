@@ -1,0 +1,12 @@
+{
+  "schema_version": 3,
+  "slopvac_version": "3.0.0",
+  "command": "sync",
+  "notices": [
+    {
+      "code": "revocation-list-missing",
+      "level": "warning",
+      "message": "no revocation list was fetched on this machine"
+    }
+  ]
+}

@@ -1156,7 +1156,7 @@ plugins-add-not-listed-namespace text
 plugins-add-range-invalid text
 plugins-add-source-invalid text
 plugins-add-source-unsupported error
-plugins-add-trust-needed text
+plugins-add-trust-needed notice
 plugins-api-binary-entry-mixed text
 plugins-api-binary-error-data text
 plugins-api-binary-error-notice text

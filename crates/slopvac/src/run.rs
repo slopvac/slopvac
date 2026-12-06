@@ -165,6 +165,10 @@ where
         // The run stops with exit 2 either way. A stderr that cannot take the line has no
         // other place to report to, so a failed write changes nothing.
         let _ = writeln!(err_out, "{err}");
+        // A `plugins` command with `--format json` prints its document of the failure too.
+        if let Invocation::Parsed(matches) = &invocation {
+            plugins_json_refusal(matches, err, out, err_out);
+        }
         return exit::code(exit::INCOMPLETE);
     }
     let network = preflight.network();
@@ -478,12 +482,17 @@ fn plugins(
     err_out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
     // Refusals that need no store come first, so a damaged store cannot hide them.
-    slopvac_plugins::preflight(m).map_err(|e| CliError::new(e.code(), e.to_string()))?;
+    if let Err(e) = slopvac_plugins::preflight(m) {
+        return json_failure(m, Err(CliError::new(e.code(), e.to_string())), out);
+    }
     // Authoring reads a plugin in place and needs no store, config or network.
     if crate::plugin_author::handles(m) {
         return crate::plugin_author::run(m, out);
     }
-    let cwd = std::env::current_dir().map_err(|e| plugins_setup_failed(&e.kind().to_string()))?;
+    let cwd = match std::env::current_dir() {
+        Ok(cwd) => cwd,
+        Err(e) => return json_failure(m, Err(plugins_setup_failed(&e.kind().to_string())), out),
+    };
     // Publish reads a plugin in place too, with the trust store. The project config gives it
     // only the project root, where no credential helper may run from, and offline mode. Both
     // come from the one read of the strict preflight: a second read could find another config,
@@ -543,13 +552,41 @@ fn json_failure(
     let Err(e) = ran else {
         return ran;
     };
+    write_json_failure(m, &e, out)?;
+    Err(e)
+}
+
+/// The document of the preflight refusal `err` when `matches` runs a `plugins` command with
+/// `--format json`. The run exits 2 either way, so a document that cannot be written is one more
+/// line on stderr.
+fn plugins_json_refusal(
+    matches: &ArgMatches,
+    err: &CliError,
+    out: &mut dyn std::io::Write,
+    err_out: &mut dyn std::io::Write,
+) {
+    if let Some(("plugins", m)) = matches.subcommand()
+        && let Err(failure) = write_json_failure(m, err, out)
+    {
+        let _ = writeln!(err_out, "{failure}");
+    }
+}
+
+/// The document of `e` for the `plugins` subcommand that `m` selects, when it runs with
+/// `--format json`. The message passes through the redaction of the binary's error line.
+fn write_json_failure(
+    m: &ArgMatches,
+    e: &CliError,
+    out: &mut dyn std::io::Write,
+) -> Result<(), CliError> {
     if let Some((name, _)) = m.subcommand()
         && json_wanted(m)
     {
-        slopvac_plugins::write_failed_json(name, e.code, e.message.clone(), out)
+        let message = crate::redact::strip_url_userinfo(&e.message);
+        slopvac_plugins::write_failed_json(name, e.code, message, out)
             .map_err(|w| CliError::new(w.code(), w.to_string()))?;
     }
-    Err(e)
+    Ok(())
 }
 
 /// [`plugins`] once the project config around `cwd` is resolved as `config`. `printed` is set

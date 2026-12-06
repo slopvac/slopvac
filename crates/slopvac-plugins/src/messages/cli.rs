@@ -507,7 +507,7 @@ pub(crate) enum CliText {
     },
     /// `add` installed a code plugin, which loads only once it is trusted.
     #[code("plugins-add-trust-needed")]
-    #[text("{id}: a code plugin loads only once trusted; run `slopvac plugins trust {id}`")]
+    #[notice("{id}: a code plugin loads only once trusted; run `slopvac plugins trust {id}`")]
     AddTrustNeeded { id: String },
     /// A lock file that does not parse, with no location.
     #[code("plugins-lock-diagnostic-whole")]

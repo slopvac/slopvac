@@ -12,11 +12,32 @@ use slopvac_model::{
 /// The document that `slopvac plugins sync`, `add` and `update` print with `--format json` or
 /// `--json`. It holds what the text report prints, and the notices that the text report prints
 /// as `notice[<code>]: <message>` lines. A run that completes has `result`; a run that stops has
-/// `error` and no `result`. Both carry the notices raised so far. The exit code is that of the
+/// `error` and no `result`. Both carry the notices raised so far. Exactly one of `result` and
+/// `error` is present, and `result` has the shape of `command`. The exit code is that of the
 /// text report. Unknown keys are errors, and keys that start with `x-` are ignored. Semantics
 /// are specified in docs/contract/plugins.md, section 8.1.
 #[derive(Debug, Serialize, JsonSchema)]
-#[schemars(transform = x_extensions)]
+#[schemars(
+    transform = x_extensions,
+    extend("oneOf" = [
+        {"required": ["error"], "not": {"required": ["result"]}},
+        {
+            "required": ["result"],
+            "not": {"required": ["error"]},
+            "properties": {"command": {"const": "sync"}, "result": {"$ref": "#/$defs/SyncResult"}}
+        },
+        {
+            "required": ["result"],
+            "not": {"required": ["error"]},
+            "properties": {"command": {"const": "add"}, "result": {"$ref": "#/$defs/AddResult"}}
+        },
+        {
+            "required": ["result"],
+            "not": {"required": ["error"]},
+            "properties": {"command": {"const": "update"}, "result": {"$ref": "#/$defs/UpdateResult"}}
+        }
+    ])
+)]
 pub struct PluginsOutput {
     /// Always 3.
     schema_version: SchemaVersion,
