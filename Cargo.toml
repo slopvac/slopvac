@@ -192,11 +192,30 @@ print_stderr = "warn"
 # and string_slice still warn in span crates.
 arithmetic_side_effects = "allow"
 
+# Release builds optimise for size (opt-level "s", fat LTO) to cut binary size and peak
+# RSS; the five hot crates on the lint path stay at opt-level 3 so lint time holds.
+# Same-job A/B on ubuntu-24.04: GitHub Actions run RUN_ID_PENDING.
 [profile.release]
-lto = "thin"
+opt-level = "s"
+lto = "fat"
 codegen-units = 1
 strip = "symbols"
 panic = "abort"
+
+[profile.release.package.pcre2-sys]
+opt-level = 3
+
+[profile.release.package.slopvac-pcre2]
+opt-level = 3
+
+[profile.release.package.slopvac-text]
+opt-level = 3
+
+[profile.release.package.slopvac-rules]
+opt-level = 3
+
+[profile.release.package.slopvac-engine]
+opt-level = 3
 
 # Profile for cargo-dist release builds.
 [profile.dist]
