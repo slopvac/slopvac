@@ -463,7 +463,8 @@ def git(cwd: Path, *args: str) -> str:
 @pytest.fixture
 def clone(tmp_path):
     """A checkout whose origin has one commit per branch: main, main-foo, feature,
-    release-please--branches--main, and release-please--x."""
+    release-please--branches--main, release-please--branches--main--components--rc
+    and release-please--x."""
     origin = tmp_path / "origin.git"
     seed = tmp_path / "seed"
     git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
@@ -475,6 +476,7 @@ def clone(tmp_path):
         "main-foo",
         "feature",
         "release-please--branches--main",
+        "release-please--branches--main--components--rc",
         "release-please--x",
     ):
         git(seed, "checkout", "-q", "--orphan", branch)
@@ -493,6 +495,8 @@ def clone(tmp_path):
     [
         ("main", True),
         ("release-please--branches--main", True),
+        # The RC release PR head, for a candidate tag pushed by hand.
+        ("release-please--branches--main--components--rc", True),
         ("main-foo", False),
         ("feature", False),
         ("release-please--x", False),

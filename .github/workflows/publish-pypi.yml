@@ -100,7 +100,7 @@ jobs:
         if: ${{ steps.mode.outputs.publish == 'true' && steps.parse.outputs.active == 'true' }}
         run: |
           set -euo pipefail
-          allowed='^\s*origin/(main|release-please--branches--main)\s*$'
+          allowed='^\s*origin/(main|release-please--branches--main|release-please--branches--main--components--rc)\s*$'
           if ! git branch -r --contains "$GITHUB_SHA" | grep -Eq "$allowed"; then
             echo "tagged commit is not on main or a release-please branch" >&2
             exit 1

@@ -14,7 +14,10 @@ from tests.workflow_expr import run_jobs
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "publish-lint.yml"
 SCRIPT = ROOT / "scripts" / "release_provenance.py"
-JOBS = yaml.load(WORKFLOW.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)["jobs"]
+# BaseLoader keeps every scalar a string, so `on` stays a key and not a boolean.
+DOC = yaml.load(WORKFLOW.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+JOBS = DOC["jobs"]
+TRIGGERS = DOC["on"]
 
 STABLE_DISPATCH = {
     "github.event_name": "workflow_dispatch",
@@ -99,3 +102,19 @@ def test_the_script_the_workflow_calls_flags_3x_versions(version, flag):
         check=True,
     )
     assert done.stdout == f"{flag}\n"
+
+
+RC_BRANCH = "release-please--branches--main--components--rc"
+
+
+def test_release_pr_pushes_trigger_on_the_candidate_release_branch():
+    # The root package is in prerelease mode with component `rc`, so its release
+    # PR lives on release-please--branches--main--components--rc.
+    assert TRIGGERS["push"]["branches"] == [RC_BRANCH]
+
+
+def test_a_push_to_the_candidate_release_branch_builds_an_rc():
+    resolve = next(s for s in JOBS["build"]["steps"] if s.get("name") == "Resolve the version")
+    rc = resolve["env"]["RC"]
+    assert f"github.ref_name == '{RC_BRANCH}'" in rc
+    assert "github.ref_name == 'release-please--branches--main')" not in rc
