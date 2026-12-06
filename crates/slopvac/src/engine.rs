@@ -1476,6 +1476,13 @@ fn group_by_settings(
             None => (&none, PathBuf::from(&item.shown)),
         };
         let blocks = read_block(item);
+        match lint_settings::validate_front_matter(&blocks, rules, &request.root) {
+            Ok(notices) => run.notices.extend(notices),
+            Err(err) => {
+                run.refuse(&item.shown, err);
+                continue;
+            }
+        }
         let layers =
             DocumentLayers::from_blocks(&blocks).with_detected_genre(reads.detected[index].clone());
         let resolved = lint_settings::resolve(config, &rel, &layers, rules.presets());

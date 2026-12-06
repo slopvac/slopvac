@@ -142,9 +142,11 @@ impl Severities {
     ///
     /// # Errors
     /// `config-not-found` for a missing `--config` file, `unknown-style` for a style
-    /// that no loaded pack supplies, the config error code for a file that is refused, and the
-    /// code of a plugin that does not load.
-    pub fn load(m: &ArgMatches) -> Result<(Self, Catalog), CliError> {
+    /// that no loaded pack supplies, the config error code for a file that is refused, the
+    /// codes `slopvac lint` gives for a category or rule key that no plugin has or that two
+    /// share, and the code of a plugin that does not load. The notice of an unknown rule id goes
+    /// to `err`, as lint's text report shows it.
+    pub fn load(m: &ArgMatches, err: &mut dyn std::io::Write) -> Result<(Self, Catalog), CliError> {
         let cwd = std::env::current_dir().unwrap_or_default();
         let presets = lint_settings::presets();
         let config = if let Some(path) = m.get_one::<std::path::PathBuf>("config") {
@@ -195,10 +197,14 @@ impl Severities {
                 }),
             ));
         }
+        for notice in lint_settings::validate(&config, &catalog)? {
+            let _ = writeln!(err, "{}", slopvac_report::render_notice(&notice));
+        }
         Ok((Self::from_config(&config, catalog.presets()), catalog))
     }
 
-    /// Resolve `config` with the styles and genres of `presets`.
+    /// Resolve `config` with the styles and genres of `presets`. There is no document path, so
+    /// a path-scoped layer (`[[overrides]]`, `[[genres]]`) never applies here.
     #[must_use]
     fn from_config(config: &LoadedConfig, presets: &dyn Presets) -> Self {
         let inputs = Inputs {
