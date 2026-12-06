@@ -210,7 +210,8 @@ impl Severities {
     }
 
     /// Resolve `config` with the styles and genres of `presets`. There is no document path, so
-    /// a path-scoped layer (`[[overrides]]`, `[[genres]]`) never applies here.
+    /// it resolves at the empty path, and only a path-scoped layer (`[[overrides]]`,
+    /// `[[genres]]`) whose `files` pattern matches the empty path, such as `**`, applies here.
     #[must_use]
     fn from_config(config: &LoadedConfig, presets: &dyn Presets) -> Self {
         let inputs = Inputs {
