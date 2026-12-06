@@ -168,15 +168,27 @@ pub fn fix_file(
 /// `path` is absolute inside it or relative to it, with no `..`. `dry_run` and
 /// `changed_lines` work as in [`fix_file`].
 ///
-/// `hook` runs before each [`Step`] of the write. An error from it fails that step and
-/// becomes a [`FixError`]. Tests use it to inject failures and to change files at the worst
+/// `hook` runs before each [`Step`] of the write. An error from it fails that step: it
+/// becomes a [`FixError`], except at [`Step::Group`], where it is a
+/// [`Refusal::GroupMismatch`] (see the results below). Tests use it to inject failures and to change files at the worst
 /// moment; a caller with no use for it passes `&mut |_| Ok(())`. A dry run never reaches a
 /// write step, so the hook does not run.
 ///
+/// # Results
+///
+/// `Ok(`[`FileFix::Done`]`)` means the file was linted and fixed; check
+/// [`FileResult::written`] to learn whether it was written. `Ok(`[`FileFix::Refused`]`)` is
+/// not a success: the file was not fixed, and the [`Refusal`] says why. It covers a path
+/// outside the root, a file the open refuses (a link, a non-regular file, a hard link,
+/// another owner, too large, an unsafe directory), and, at write time, a group that cannot
+/// be kept, an ACL, an unsupported platform, a file that changed since the read
+/// ([`Refusal::Changed`]), and a hook error at [`Step::Group`]. Nothing is written then.
+///
 /// # Errors
 ///
-/// Returns a [`FixError`] when the file cannot be read, is refused, changed during the
-/// run, or cannot be written.
+/// Returns a [`FixError`] when the file cannot be read, is not UTF-8, fails to lint or fix,
+/// or a write step other than the ones above fails with an I/O error (including a hook
+/// error at any other [`Step`]).
 ///
 /// `context.shown` goes into the report and into errors as given. It must already be
 /// redacted for display (`docs/contract/policies.md`, section 1.7).
