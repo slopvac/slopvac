@@ -1101,7 +1101,7 @@ jobs:
           DIRS: ${{ steps.select.outputs.dirs }}
           RELEASE_BIN: ${{ steps.release.outputs.bin }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
-        run: python3 scripts/ci/plugins_check.py run --slopvac "$RELEASE_BIN" --label "$RELEASE_TAG"
+        run: python3 scripts/ci/plugins_check.py run --slopvac "$RELEASE_BIN" --label "$RELEASE_TAG" --release
 
   # Keep the established required-check name, but make it the single source of
   # truth for the whole CI graph. It enforces exact skip semantics: a suite must

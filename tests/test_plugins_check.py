@@ -812,19 +812,24 @@ def test_any_exit_but_zero_fails(monkeypatch, tmp_path, codes, expected):
     ]
 
 
-def _run_builds(monkeypatch, tmp_path, digests, build_codes=(0, 0), probe=0):
+def _run_builds(
+    monkeypatch, tmp_path, digests, build_codes=(0, 0), probe=(0, ""), release=False
+):
     """Run the checks with build mocked; return the problems and the build calls."""
     builds = []
+    probes = []
     codes = iter(build_codes)
     reads = iter(digests)
 
     def fake_execute(argv, env=None):
-        if argv[2] == "build" and "--help" in argv:
-            return probe
         if argv[2] == "build":
             builds.append((argv, env))
             return next(codes)
         return 0
+
+    def fake_probe(argv):
+        probes.append(argv)
+        return probe
 
     def fake_digest(layout):
         try:
@@ -833,11 +838,16 @@ def _run_builds(monkeypatch, tmp_path, digests, build_codes=(0, 0), probe=0):
             raise pc.CheckError(f"{layout}: cannot read a manifest digest from index.json") from None
 
     monkeypatch.setattr(pc, "execute", fake_execute)
+    monkeypatch.setattr(pc, "probe", fake_probe)
     monkeypatch.setattr(pc, "layout_digest", fake_digest)
     plugin = tmp_path / "plugins" / "alpha"
     plugin.mkdir(parents=True)
     (plugin / "slopvac-plugin.toml").write_text("x\n")
-    problems = pc.run_checks(tmp_path, {"DIRS": '["alpha"]'}, "/bin/slopvac", "v3.1.0")
+    problems = pc.run_checks(
+        tmp_path, {"DIRS": '["alpha"]'}, "/bin/slopvac", "v3.1.0", release=release
+    )
+    if not release:
+        assert probes == []
     return problems, builds
 
 
@@ -895,16 +905,52 @@ def test_missing_index_keeps_other_plugins_problems(monkeypatch, tmp_path):
     assert any("beta" in p and "attempt 1" in p and "index.json" in p for p in problems)
 
 
-def test_binary_without_plugins_build_is_skipped_with_notice(monkeypatch, tmp_path, capsys):
-    problems, builds = _run_builds(monkeypatch, tmp_path, [], probe=2)
+UNKNOWN = (2, "error: unrecognized subcommand 'build'\n")
+
+
+def test_release_without_plugins_build_is_skipped_with_notice(monkeypatch, tmp_path, capsys):
+    problems, builds = _run_builds(monkeypatch, tmp_path, [], probe=UNKNOWN, release=True)
     assert problems == []
     assert builds == []
     assert "::notice::" in capsys.readouterr().out
 
 
-def test_supported_build_that_fails_still_blocks(monkeypatch, tmp_path):
-    problems, _ = _run_builds(monkeypatch, tmp_path, [], build_codes=(1,), probe=0)
+def test_head_binary_always_builds_and_is_never_probed(monkeypatch, tmp_path):
+    # A HEAD binary that lost `plugins build` must fail the job, not skip with a notice.
+    problems, builds = _run_builds(
+        monkeypatch, tmp_path, [], build_codes=(2,), probe=UNKNOWN, release=False
+    )
+    assert len(builds) == 1
+    assert len(problems) == 1 and "attempt 1" in problems[0]
+
+
+def test_release_probe_failing_otherwise_is_a_problem(monkeypatch, tmp_path):
+    problems, builds = _run_builds(
+        monkeypatch, tmp_path, [], probe=(101, "thread 'main' panicked\n"), release=True
+    )
+    assert builds == []
     assert len(problems) == 1
+    for part in ("plugins/alpha", "v3.1.0", "exit 101"):
+        assert part in problems[0]
+
+
+def test_supported_release_build_that_fails_still_blocks(monkeypatch, tmp_path):
+    problems, _ = _run_builds(
+        monkeypatch, tmp_path, [], build_codes=(1,), probe=(0, "Usage"), release=True
+    )
+    assert len(problems) == 1
+
+
+def test_top_level_target_that_is_not_a_directory_is_refused(tmp_path):
+    for make in (
+        lambda p: p.write_text("file"),
+        lambda p: p.symlink_to(tmp_path),
+    ):
+        src = tmp_path / f"src{make.__code__.co_firstlineno}{id(make)}"
+        src.mkdir()
+        make(src / "target")
+        with pytest.raises(pc.BuildFailed, match="not a directory"):
+            pc.copy_inputs(src, tmp_path / f"dst-{src.name}")
 
 
 def test_nested_target_is_copied_and_top_level_target_is_not(tmp_path):
@@ -931,10 +977,19 @@ def test_symlinks_are_preserved_not_followed(tmp_path):
 
 
 def test_layout_digest_reads_the_index_manifest(tmp_path):
-    (tmp_path / "index.json").write_text(json.dumps({"manifests": [{"digest": "sha256:ab"}]}))
-    assert pc.layout_digest(tmp_path) == "sha256:ab"
+    good = "sha256:" + "ab" * 32
+    (tmp_path / "index.json").write_text(json.dumps({"manifests": [{"digest": good}]}))
+    assert pc.layout_digest(tmp_path) == good
     (tmp_path / "index.json").write_text("{}")
     with pytest.raises(pc.CheckError, match="index.json"):
+        pc.layout_digest(tmp_path)
+
+
+@pytest.mark.parametrize("digest", ["", "sha256:ab", "sha512:" + "ab" * 64, 7])
+def test_layout_digest_refuses_a_malformed_digest(tmp_path, digest):
+    # Two builds that write the same malformed digest must not pass as equal.
+    (tmp_path / "index.json").write_text(json.dumps({"manifests": [{"digest": digest}]}))
+    with pytest.raises(pc.CheckError, match="sha256 OCI digest"):
         pc.layout_digest(tmp_path)
 
 
