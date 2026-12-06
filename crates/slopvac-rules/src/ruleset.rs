@@ -220,6 +220,8 @@ impl RuleSet {
     /// # Errors
     /// Every problem found, each with its file and line: unreadable or invalid files,
     /// duplicate ids, patterns that do not compile and examples that disagree with their rule.
+    /// The example check runs for every pack but the built-in one under the reserved `core` id,
+    /// whose examples the tests check instead.
     pub fn load_dir(
         pack: &PackId,
         dir: &Path,
@@ -287,7 +289,8 @@ impl RuleSet {
     /// Build a set from categories made in code, as a host does for a rule it generates.
     /// `label` stands where a file path would: errors name it. The categories take the same
     /// path as loaded files: duplicate ids, entry and pattern limits, pattern compilation and
-    /// rule examples are checked, and report the same errors. The values are already typed, so
+    /// rule examples are checked (outside the reserved `core` id, as for files), and report the
+    /// same errors. The values are already typed, so
     /// nothing is serialized and parsed again, and the checks a file passes as it is read run
     /// on each rule: a judgement rule's constraints, a `contexts` or `applies_to` that sets
     /// neither key, an empty `placeholders` map, and a case or range that names nothing. Each
@@ -542,6 +545,12 @@ fn load_rules(
     // reserved id. A plugin pattern is untrusted (threat-model.md, X1), so it runs on the
     // interpreter, whose match limit bounds the work of every call.
     let jit = options.jit && pack.as_str() == RESERVED_ID;
+    // A plugin's examples run against its patterns at every load, so a pack that disagrees with
+    // itself never loads. The built-in rule sets under the reserved id skip it: they are compiled
+    // into the binary, so a load cannot change them, and their tests run the same check
+    // (`core_rules.rs`, and the terms, diagram and locale tests of `slopvac-engine`). Skipping
+    // it saves every command that loads the core the cost of matching each core example.
+    let check = pack.as_str() != RESERVED_ID;
     for rule in rules {
         let local = rule.id.clone();
         let line = rule_line(text, local.as_str());
@@ -597,7 +606,7 @@ fn load_rules(
         {
             return (loaded, Some(hit));
         }
-        if let Some(m) = &matcher {
+        if let Some(m) = matcher.as_ref().filter(|_| check) {
             let before = errors.len();
             check_examples(&rule, m, |kind| errors.push(error(kind)));
             if errors.len() > before {

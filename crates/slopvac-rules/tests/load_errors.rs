@@ -19,8 +19,9 @@ use serde_json::{Value, json};
 use slopvac_model::PackId;
 use slopvac_rules::{CompileOptions, LoadErrorKind, LoadErrors, MatchKind, RuleSet};
 
+/// A plugin pack: the loader checks its examples. The reserved `core` id skips that check.
 fn pack() -> PackId {
-    PackId::new("core").unwrap()
+    PackId::new("acme").unwrap()
 }
 
 fn tokens_rule(id: &str, token: &str, examples: &Value) -> Value {
@@ -48,6 +49,27 @@ fn load(files: &[(&str, String)]) -> Result<RuleSet, LoadErrors> {
 
 fn errors(files: &[(&str, String)]) -> LoadErrors {
     load(files).expect_err("loading should fail")
+}
+
+#[test]
+fn the_reserved_core_id_loads_without_checking_examples() {
+    // The built-in sets under the reserved id are compiled in, and their tests check the
+    // examples (`core_rules.rs`), so a load does not match them again.
+    let text = category(
+        "cat",
+        &[tokens_rule(
+            "dull",
+            "leverage",
+            &json!([{"bad": "Use the tool.", "good": "We leverage it."}]),
+        )],
+    );
+    let set = RuleSet::from_sources(
+        &PackId::new(slopvac_model::RESERVED_ID).unwrap(),
+        [(PathBuf::from("cat.json"), text)],
+        &CompileOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(set.len(), 1);
 }
 
 #[test]

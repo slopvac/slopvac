@@ -38,6 +38,20 @@ fn core() -> RuleSet {
     .unwrap_or_else(|e| panic!("core rules must load:\n{e}"))
 }
 
+/// The loader skips the example check for the reserved `core` id, because the binary compiles
+/// the core in. Loading the same files under a plugin id runs that check, so this test is the
+/// one that keeps every core `bad` example matching and every `good` one clean.
+#[test]
+fn every_core_example_agrees_with_its_pattern() {
+    let checked = RuleSet::load_dir(
+        &PackId::new("core-examples").unwrap(),
+        &core_dir(),
+        &CompileOptions::default(),
+    )
+    .unwrap_or_else(|e| panic!("a core example disagrees with its pattern:\n{e}"));
+    assert_eq!(checked.len(), core().len());
+}
+
 /// The ids in `docs/contract/compat/removed-rules.toml`: 2.x rules the YAML keeps and the
 /// 3.0 catalogue drops.
 fn removed_rule_ids() -> Vec<String> {

@@ -127,8 +127,8 @@ pub enum LocaleError {
     /// The rules have no `ste-words` category to hold the rule.
     #[error("{}", crate::messages::locale_category(CATEGORY))]
     MissingCategory,
-    /// The generated rule failed to load: a pattern did not compile, or an example
-    /// disagreed with it.
+    /// The generated rule failed to load: a pattern did not compile, or, under a plugin id
+    /// (not the reserved `core`), an example disagreed with it.
     #[error("{}", crate::messages::locale_load(.0))]
     Load(LoadErrors),
 }
