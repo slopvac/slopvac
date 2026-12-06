@@ -374,6 +374,11 @@ def test_a_pep440_spelling_with_a_dash_is_also_a_version_swap():
         ("Get x3.0.0-rc.2\n", "Get x3.0.0\n"),
         ("Get 1.3.0.0-rc.2\n", "Get 1.3.0.0\n"),
         ("Get 1+3.0.0-rc.2\n", "Get 1+3.0.0\n"),
+        ("Get 1!3.0.0rc2\n", "Get 1!3.0.0\n"),
+        ("Get 3.0.0rc2_post1\n", "Get 3.0.0_post1\n"),
+        ("Get 3.0.0-rc.2_post1\n", "Get 3.0.0_post1\n"),
+        ("Get 3.0.0rc2+local\n", "Get 3.0.0+local\n"),
+        ("Get x_3.0.0rc2\n", "Get x_3.0.0\n"),
     ],
     ids=[
         "dot-word",
@@ -384,6 +389,11 @@ def test_a_pep440_spelling_with_a_dash_is_also_a_version_swap():
         "letter-before",
         "dot-before",
         "plus-before",
+        "epoch",
+        "underscore",
+        "underscore-semver",
+        "local",
+        "underscore-before",
     ],
 )
 def test_a_version_swap_must_replace_a_whole_version_token(before, after):
@@ -645,6 +655,7 @@ def going_stable_runner(
     stable_config: object = None,
     stable_readme: str | None = None,
     candidate_config_text: str | None = None,
+    candidate_readme: str | None = None,
 ):
     """A candidate cut with README.md pinned to 2.18.1, and a stable tree."""
     candidate = release_tree(
@@ -653,7 +664,7 @@ def going_stable_runner(
         changes={
             "release-please-config.json": candidate_config_text
             or json.dumps(candidate_config(), indent=2),
-            "README.md": PIN_README.format(rev="2.18.1"),
+            "README.md": candidate_readme or PIN_README.format(rev="2.18.1"),
         },
     )
     if stable_config is None:
@@ -1436,3 +1447,38 @@ def test_route_plugin_prints_github_output_lines(tmp_path, capsys):
         "name=terms\nversion=1.2.0\nkind=code\n"
         "environment=plugins-signing-code\nslopvac_api=2\n"
     )
+
+
+def test_a_rev_line_without_the_release_marker_is_not_a_pin_swap():
+    other = PIN_README.format(rev="2.18.1") + "  - repo: x\n    rev: v{}\n"
+    runner = going_stable_runner(
+        stable_readme=PIN_README.format(rev="3.0.0") + "  - repo: x\n    rev: v3.0.0\n",
+        candidate_readme=other.format("2.18.1"),
+    )
+    with pytest.raises(
+        ValueError, match=re.escape("README.md: line 11 changes more than")
+    ):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
+def test_a_marked_pin_swaps_beside_another_hooks_unchanged_rev():
+    extra = "  - repo: x\n    rev: v2.18.1\n"
+    runner = going_stable_runner(
+        stable_readme=PIN_README.format(rev="3.0.0") + extra,
+        candidate_readme=PIN_README.format(rev="2.18.1") + extra,
+    )
+    assert prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner) == RC2
+
+
+def test_config_numbers_that_overflow_floats_are_compared_exactly():
+    def text(depth: str) -> str:
+        return json.dumps(going_stable_config(), indent=2).replace(
+            '"draft": false', f'"draft": false, "commit-search-depth": {depth}'
+        )
+
+    candidate = text("1e400").replace('"prerelease": false', '"prerelease": true')
+    runner = going_stable_runner(
+        stable_config=text("1e401"), candidate_config_text=candidate
+    )
+    with pytest.raises(ValueError, match=re.escape("commit-search-depth")):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)

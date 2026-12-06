@@ -57,6 +57,7 @@ Subcommands:
 from __future__ import annotations
 
 import argparse
+import decimal
 import email.parser
 import json
 import re
@@ -513,7 +514,8 @@ def _strict_json(text: str) -> Any:
     def reject(constant: str) -> object:
         raise ValueError(f"{constant} is not JSON")
 
-    return json.loads(text, parse_constant=reject)
+    # Decimal keeps ``1e400`` and ``1e401`` apart; float makes both infinity.
+    return json.loads(text, parse_constant=reject, parse_float=decimal.Decimal)
 
 
 def _release_files(text: str) -> frozenset[str]:
@@ -540,7 +542,7 @@ def _release_files(text: str) -> frozenset[str]:
 
 # A character that continues a version token: a SemVer identifier character,
 # or the dot, dash or plus that joins identifiers.
-_VERSION_CHARS = "0-9A-Za-z.+-"
+_VERSION_CHARS = "0-9A-Za-z.+_!-"
 
 
 def _version_swap(base: str, n: str) -> Callable[[str], str]:
@@ -554,7 +556,7 @@ def _version_swap(base: str, n: str) -> Callable[[str], str]:
     spelled = re.compile(
         rf"(?:(?<![{_VERSION_CHARS}])|(?<=(?<![{_VERSION_CHARS}])v))"
         rf"{re.escape(base)}(?:-rc\.|rc|-rc){n}"
-        rf"(?![0-9A-Za-z+-]|\.[{_VERSION_CHARS}])"
+        rf"(?![0-9A-Za-z_+-]|\.[{_VERSION_CHARS}])"
     )
     return lambda line: spelled.sub(base, line)
 
@@ -588,13 +590,19 @@ _CANDIDATE_KEYS = ("component", "tag-separator", "include-component-in-tag")
 
 
 def _pin_swap(base: str) -> Callable[[str], str]:
-    """Replace each pre-commit pin ``rev: vA.B.C`` with ``rev: v`` ``base``.
+    """Replace the pre-commit pin ``rev: vA.B.C # x-release-please-version``.
+
+    Only the line that carries the release marker counts, so another hook's
+    ``rev:`` line is never a pin. The swap writes ``rev: v`` ``base``.
 
     Candidates leave the README pin at the last stable release, and the stable
     release moves it to ``base``. A longer version stays as it is.
     """
-    pin = re.compile(rf"(\brev: v){_BASE}(?![0-9A-Za-z.+-])")
-    return lambda line: pin.sub(lambda found: found[1] + base, line)
+    pin = re.compile(
+        rf"^(\s*(?:-\s+)?rev: v){_BASE}(?![0-9A-Za-z.+_!-])"
+        r"(?P<rest>\s+#\s*x-release-please-version\s*)$"
+    )
+    return lambda line: pin.sub(lambda found: found[1] + base + found["rest"], line)
 
 
 def _json_differences(old: object, new: object, where: str = "") -> list[str]:
