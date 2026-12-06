@@ -1450,7 +1450,7 @@
       "kind": "error",
       "retired": false,
       "source": "RunError",
-      "summary": "`add` got a path that leads outside the project root, which no lock entry can hold."
+      "summary": "`add` got a path that leads outside the project root, or a directory that holds the config file or the lock, which no lock entry can hold."
     },
     {
       "catalog": "slopvac-plugins",

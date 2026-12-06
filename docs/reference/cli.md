@@ -429,7 +429,7 @@ List the built-in core and each plugin that the config names.
 
 #### `slopvac plugins add`
 
-Add a plugin to the project config, lock its newest allowed version and install it. Without --source, the source comes from the one listing of the id in the configured indexes.
+Add a plugin to the project config, lock its version and install it: the newest allowed version of an oci:// source, or the version in the manifest of any other source. Without --source, the source comes from the one listing of the id in the configured indexes.
 
 | Argument | Description |
 | --- | --- |

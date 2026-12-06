@@ -658,7 +658,7 @@ impl<'a> Updater<'a> {
             None => Lockfile::new(Vec::new()),
         }
         .map_err(|e: LockError| lock_error(e.to_string()))?;
-        let (entry, fetched) = self.entry_for(id, source, range, lock.get(id), syncer, raised)?;
+        let (entry, content) = self.entry_for(id, source, range, lock.get(id), syncer, raised)?;
         let mut next: Vec<LockedPack> = lock
             .packs()
             .iter()
@@ -681,6 +681,11 @@ impl<'a> Updater<'a> {
                     .map_err(UpdateError::from)?;
                 Some((held, allow))
             }
+            None => None,
+        };
+        // What the read fetched joins the store only once the entry passed every check above.
+        let fetched = match content {
+            Some(content) => syncer.keep(content)?,
             None => None,
         };
         commit(&entry).map_err(AddError::Commit)?;
@@ -729,7 +734,8 @@ impl<'a> Updater<'a> {
     /// The lock entry that `add` makes for plugin `id` from `source`, as [`Updater::add`] says,
     /// checked against the revocation list: online the list is refreshed, offline the cached one
     /// is read, as sync reads it, and its notices go into `raised`. `prior` is the lock entry
-    /// that the new one replaces. With the git tree that the read fetched, for the install.
+    /// that the new one replaces. With what the read fetched, still private, for the caller to
+    /// keep ([`Syncer::keep`]) once the entry passes every check of the lock.
     fn entry_for<E>(
         &self,
         id: &PackId,
@@ -738,7 +744,7 @@ impl<'a> Updater<'a> {
         prior: Option<&LockedPack>,
         syncer: &Syncer<'_>,
         raised: &mut Vec<RevocationNotice>,
-    ) -> Result<(LockedPack, Option<FetchedTree>), AddError<E>> {
+    ) -> Result<(LockedPack, Option<Content>), AddError<E>> {
         let online = || match self.network {
             Network::Online(client) => Ok(client),
             Network::Offline => Err(UpdateError::Offline),
@@ -750,11 +756,9 @@ impl<'a> Updater<'a> {
         .map_err(UpdateError::from)?;
         raised.clone_from(&current.notices);
         let revoked = &current.list;
-        // The read is kept only once its entry is accepted, so a refused source adds nothing to
-        // the store.
         let content = |content: Content| -> Result<_, AddError<E>> {
             let entry = self.content_entry(id, source, range, prior, &content, revoked)?;
-            Ok((entry, syncer.keep(content)?))
+            Ok((entry, Some(content)))
         };
         Ok(match source.kind() {
             SourceKind::Oci(text) => {

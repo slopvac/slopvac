@@ -567,6 +567,25 @@ fn a_path_outside_the_project_is_refused() {
     assert!(f.nothing_locked_or_trusted());
 }
 
+/// A directory source that holds the config file or the lock is refused before add writes
+/// either: the lock written into it would change its tree hash, so no sync could install it.
+#[rstest::rstest]
+#[case::lock_directory(".slopvac")]
+#[case::project_root(".")]
+fn a_path_that_holds_the_config_or_the_lock_is_refused(#[case] source: &str) {
+    let f = Fixture::new();
+    f.write_config(CONFIG);
+    write_files(&f.project().join(source), &acme_files());
+
+    let ran = f.add(&["acme", "--source", source], &["first"], &Config::Own);
+
+    let (code, message) = refusal(&ran);
+    assert_eq!(code, "plugins-add-source-unsupported");
+    assert!(message.contains("`acme`"), "{message}");
+    assert_eq!(f.config(), CONFIG);
+    assert!(!f.lock_path().exists(), "a lock was written");
+}
+
 // ---- path, https archive and git sources (plugins.md, sections 7 and 8) ----
 
 /// The locked URL prefix of the test repository; the git seam maps it to a directory.
@@ -777,11 +796,20 @@ fn a_git_add_installs_the_tree_that_its_one_fetch_locked() {
     assert!(launchers.path().join("fetched").exists(), "no fetch passed");
 }
 
-/// An archive that add refuses, one that does not unpack or one with no manifest, leaves the
-/// config, the lock and the store as they were.
+/// An archive that add refuses, one that does not unpack, one with no manifest, one whose
+/// manifest version no lock entry can hold, or one whose file name the store's file system
+/// cannot create, leaves the config, the lock and the store as they were.
 #[rstest::rstest]
 #[case::not_an_archive(b"not a tar.gz".to_vec())]
 #[case::no_manifest(signed_fixture::targz(&[("rules/a.yml", b"rule: a\n")]))]
+#[case::build_metadata(signed_fixture::targz(&[(
+    "slopvac-plugin.toml",
+    common::plugin_manifest("acme", "1.2.0+build.1", "data").as_bytes(),
+)]))]
+#[case::name_too_long(signed_fixture::targz(&[
+    ("slopvac-plugin.toml", common::plugin_manifest("acme", "1.2.0", "data").as_bytes()),
+    (&format!("rules/{}.yml", "a".repeat(300)), b"rule: a\n"),
+]))]
 fn a_refused_archive_leaves_no_blob_in_the_store(#[case] archive: Vec<u8>) {
     let server = Server::start(move |_| Response::new(200).body(archive.clone()));
     let f = Fixture::new();

@@ -2022,6 +2022,11 @@ fn add_request<'r>(
     let ConfiguredSource::Named(locked_source) = parsed else {
         return Err(RunError::AddSourceUnsupported { id: shown });
     };
+    if let SourceKind::Path(rel) = locked_source.kind()
+        && holds_config_or_lock(root, &config.path, rel)
+    {
+        return Err(RunError::AddSourceUnsupported { id: shown });
+    }
     Ok(AddRequest {
         id,
         shown,
@@ -2031,6 +2036,22 @@ fn add_request<'r>(
         range,
         file,
     })
+}
+
+/// True when the path source `rel` under `root` holds the config file `config` or the lock
+/// destination. Add writes both after it hashes the source, so a directory that holds either
+/// would no longer have the tree hash that its lock entry pins. Links are resolved where the
+/// paths exist.
+fn holds_config_or_lock(root: &Path, config: &Path, rel: &str) -> bool {
+    let real =
+        |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| slopvac_fs::lexical_normalize(p));
+    let dir = real(&root.join(rel));
+    let lock = Path::new(crate::update::LOCK_PATH);
+    let lock_dir = lock
+        .parent()
+        .map_or_else(|| real(root), |d| real(&root.join(d)));
+    let lock = lock_dir.join(lock.file_name().unwrap_or_default());
+    real(config).starts_with(&dir) || lock.starts_with(&dir)
 }
 
 /// The source of plugin `id` (shown as `shown`) from the one listing of it in the indexes that

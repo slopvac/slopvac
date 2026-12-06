@@ -150,7 +150,7 @@ Any other value, such as `Noun`, `adp`, or `noun` with a leading space, is inval
 
 - `plugins add` checks its values as the config does (config.md, section 1.3.1). Each of these refusals exits 2 and leaves the config and the lock as they were:
   - `config-invalid-value`: the id is not a valid plugin id, is `core` or is already in the config, the source has a form that the config refuses, or the version requirement does not parse. The message names the plugin and leaves the source out.
-  - `plugins-add-source-unsupported`: the source is a path that leads outside the project root. A lock entry holds only a path inside it (section 7).
+  - `plugins-add-source-unsupported`: the source is a path that leads outside the project root, or a directory that holds the config file or the lock. A lock entry holds only a path inside the root (section 7), and add would write into a directory that holds either file after it hashes the directory, so no sync could install it.
   - `plugins-add-no-config`: the project has no `slopvac.toml`.
   - `plugins-add-inherited`: the `plugins` list comes from a file that the project config extends. An entry in the project config would replace that whole list.
   - `plugins-add-no-version`: no tag of the repository is a version that the requirement allows. For a path, an archive or a commit, the requirement does not allow the version in its manifest.

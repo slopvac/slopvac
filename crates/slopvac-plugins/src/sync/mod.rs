@@ -73,8 +73,8 @@ use verified::Cached;
 pub use verified::VerifiedTree;
 
 use crate::extract::{
-    ExtractError, Limits, StagedTree, TreeHash, extract_targz_accepting, manifest_of_targz,
-    tree_hash_capturing, verify_tree_capturing,
+    ExtractError, Limits, StagedTree, TreeHash, extract_targz_accepting, tree_hash_capturing,
+    verify_tree_capturing,
 };
 use crate::launch::Launcher;
 use crate::lock::{
@@ -1530,7 +1530,10 @@ impl<'a> Syncer<'a> {
     }
 
     /// The digest and manifest of the archive in `tmp`, a private file of the store that joins
-    /// the store only once the entry is accepted ([`Syncer::keep`]).
+    /// the store only once the entry is accepted ([`Syncer::keep`]). The archive is extracted
+    /// into the staging area of the store, as the install extracts it, and the staged tree is
+    /// then dropped: an archive whose files the store's file system cannot create is refused
+    /// here, before add writes anything.
     fn archive_content(
         &self,
         id: &PackId,
@@ -1540,11 +1543,17 @@ impl<'a> Syncer<'a> {
         let file = tmp
             .reopen()
             .map_err(|e| SyncError::Store(messages::hashing(&e)))?;
-        let manifest =
-            manifest_of_targz(file, self.limits).map_err(|source| SyncError::Extract {
-                id: id.clone(),
-                source,
-            })?;
+        let mut manifest = None;
+        // The pass refuses its own tree once it has the manifest, so nothing is published.
+        let staged = extract_targz_accepting(file, &self.store.trees(), self.limits, |read| {
+            manifest = read.map(<[u8]>::to_vec);
+            Err(())
+        })
+        .map_err(|source| SyncError::Extract {
+            id: id.clone(),
+            source,
+        })?;
+        debug_assert!(staged.is_err(), "the staging pass publishes no tree");
         Content::new(
             id,
             digest.as_str(),

@@ -70,7 +70,7 @@ pub(crate) enum CliText {
     /// Help for `plugins add`.
     #[code("plugins-help-add")]
     #[text(
-        "Add a plugin to the project config, lock its newest allowed version and install it. Without --source, the source comes from the one listing of the id in the configured indexes."
+        "Add a plugin to the project config, lock its version and install it: the newest allowed version of an oci:// source, or the version in the manifest of any other source. Without --source, the source comes from the one listing of the id in the configured indexes."
     )]
     HelpAdd,
     /// Help for the `--source` option of `add`.
@@ -706,10 +706,11 @@ pub enum RunError {
     #[code("plugins-add-no-config")]
     #[message("no `slopvac.toml` holds this project's config; run `slopvac init` first")]
     AddNoConfig,
-    /// `add` got a path that leads outside the project root, which no lock entry can hold.
+    /// `add` got a path that leads outside the project root, or a directory that holds the
+    /// config file or the lock, which no lock entry can hold.
     #[code("plugins-add-source-unsupported")]
     #[message(
-        "the path source of plugin `{id}` leads outside the project root, and a lock entry holds only a path inside it"
+        "the path source of plugin `{id}` leads outside the project root or holds the config file or the lock, and a lock entry holds only a path inside the root that holds neither"
     )]
     AddSourceUnsupported {
         /// The plugin id.
