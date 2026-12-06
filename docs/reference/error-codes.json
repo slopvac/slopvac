@@ -540,6 +540,22 @@
     },
     {
       "catalog": "slopvac-plugins",
+      "code": "index-key-revoked",
+      "kind": "notice",
+      "retired": false,
+      "source": "SearchNotice",
+      "summary": "The revocation list in force revokes the plugins key of the default index."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "index-revocations-unavailable",
+      "kind": "notice",
+      "retired": false,
+      "source": "SearchNotice",
+      "summary": "No verified revocation list in force is at hand, so the default index was not checked."
+    },
+    {
+      "catalog": "slopvac-plugins",
       "code": "index-rollback",
       "kind": "notice",
       "retired": false,

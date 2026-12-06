@@ -94,6 +94,11 @@ pub enum IndexNotice {
     FetchFailed,
     /// The default index failed the signature check, or no plugins key can verify it.
     SignatureInvalid,
+    /// No verified revocation list in force is at hand, so the plugins key of the default
+    /// index could not be checked.
+    RevocationsUnavailable,
+    /// The revocation list in force revokes the plugins key of the default index.
+    KeyRevoked,
     /// The default index is below the cached floor.
     Rollback,
     /// Offline, and the index has no cache.
@@ -107,6 +112,8 @@ impl IndexNotice {
         match self {
             Self::FetchFailed => codes::INDEX_FETCH_FAILED,
             Self::SignatureInvalid => codes::INDEX_SIGNATURE_INVALID,
+            Self::RevocationsUnavailable => codes::INDEX_REVOCATIONS_UNAVAILABLE,
+            Self::KeyRevoked => codes::INDEX_KEY_REVOKED,
             Self::Rollback => codes::INDEX_ROLLBACK,
             Self::OfflineNoCache => codes::OFFLINE_NETWORK_NEEDED,
         }
@@ -432,6 +439,8 @@ fn classify(e: &SignedIndexError) -> IndexNotice {
     match e {
         SignedIndexError::Rollback(_) => IndexNotice::Rollback,
         SignedIndexError::Document(_) | SignedIndexError::Fetch(_) => IndexNotice::FetchFailed,
+        SignedIndexError::RevocationsUnavailable => IndexNotice::RevocationsUnavailable,
+        SignedIndexError::KeyRevoked => IndexNotice::KeyRevoked,
         _ => IndexNotice::SignatureInvalid,
     }
 }
