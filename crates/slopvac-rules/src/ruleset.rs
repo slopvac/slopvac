@@ -10,7 +10,7 @@ use slopvac_model::{CategoryId, Density, GenreId, NonEmptyString, PackId, RESERV
 use slopvac_text::TextError;
 
 use crate::error::{LoadError, LoadErrorKind, LoadErrors, PackBudget};
-use crate::matcher::{CompileOptions, LexicalMatcher, Planned, plan};
+use crate::matcher::{CompileOptions, LexicalMatcher, Planned, depends_on_options, plan};
 use crate::model::{Category, LocalRuleId, Match, MatchKind, ProfileName, Rule, Scope, Weight};
 use crate::parse_error;
 
@@ -542,6 +542,12 @@ fn load_rules(
     // reserved id. A plugin pattern is untrusted (threat-model.md, X1), so it runs on the
     // interpreter, whose match limit bounds the work of every call.
     let jit = options.jit && pack.as_str() == RESERVED_ID;
+    // Every load runs each rule's examples against its pattern, so a set that disagrees with
+    // itself never loads. Only the load of the core pack built into the binary opts out
+    // (`CompileOptions::skip_example_check`): a load cannot change that pack, and
+    // `core_rules.rs` runs the same check. A caller's files under the `core` id stay checked, and
+    // so does a rule whose pattern takes caller options (`depends_on_options`), because those
+    // options can change what it matches.
     for rule in rules {
         let local = rule.id.clone();
         let line = rule_line(text, local.as_str());
@@ -597,7 +603,10 @@ fn load_rules(
         {
             return (loaded, Some(hit));
         }
-        if let Some(m) = &matcher {
+        if let Some(m) = matcher
+            .as_ref()
+            .filter(|_| !options.skip_example_check || depends_on_options(&rule.match_))
+        {
             let before = errors.len();
             check_examples(&rule, m, |kind| errors.push(error(kind)));
             if errors.len() > before {
