@@ -1333,7 +1333,8 @@ fn read_record(path: &Path) -> Result<Option<EnvRecord>, PyEnvError> {
     if raw.len() as u64 > MAX_RECORD_BYTES {
         return Err(damaged(PyenvPhrase::RecordTooLarge.as_static().into()));
     }
-    let r: EnvRecord = serde_json::from_slice(&raw).map_err(|e| damaged(e.to_string()))?;
+    let r: EnvRecord = serde_json::from_slice(&raw)
+        .map_err(|_| damaged(PyenvPhrase::RecordUnparsable.as_static().into()))?;
     if r.schema_version != RECORD_SCHEMA {
         return Err(damaged(PyenvPhrase::RecordSchema.as_static().into()));
     }
@@ -1432,6 +1433,19 @@ mod tests {
         fs::create_dir(&project).unwrap();
         assert_eq!(root.show(&inside), "<external>/python");
         assert_eq!(ProjectRoot::of(&project).show(&inside), "LEAKDIR/python");
+    }
+
+    #[test]
+    fn a_wrong_typed_record_field_never_reaches_the_error_text() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("record.json");
+        // A string where a number belongs makes serde quote the value.
+        fs::write(&path, br#"{"schema_version":"/home/alice/hidden-tree"}"#).unwrap();
+        let e = read_record(&path).unwrap_err();
+        let chain = crate::trust::TrustError::from(e);
+        let all = format!("{chain:?} {chain}");
+        assert!(!all.contains("alice"), "{all}");
+        assert!(!all.contains("hidden-tree"), "{all}");
     }
 
     #[test]

@@ -602,6 +602,11 @@ pub(crate) enum PyenvPhrase {
     #[code("plugins-pyenv-record-schema")]
     #[text("unsupported schema_version")]
     RecordSchema,
+    /// The record is not valid JSON of the expected shape. The parser's own text can quote a
+    /// field value, so the reason never carries it.
+    #[code("plugins-pyenv-record-unparsable")]
+    #[text("not a valid environment record")]
+    RecordUnparsable,
     /// A file name is not UTF-8.
     #[code("plugins-pyenv-file-name-not-utf8")]
     #[text("a file name is not UTF-8")]
@@ -937,7 +942,16 @@ pub(crate) fn shown(path: &Path, root: &Path) -> String {
     let Ok(cwd) = std::env::current_dir() else {
         return slopvac_fs::display_external(path);
     };
-    slopvac_fs::display_physical(&cwd.join(path), &cwd.join(root))
+    let (path, root) = (cwd.join(path), cwd.join(root));
+    // Physical resolution only classifies; the name shown is the one the operation was given,
+    // never the target of a final symlink.
+    match (
+        slopvac_fs::resolve_physical(&path),
+        slopvac_fs::resolve_physical(&root),
+    ) {
+        (Some(p), Some(r)) if p.starts_with(&r) => slopvac_fs::display_under_root(&p, &r),
+        _ => slopvac_fs::display_external(&path),
+    }
 }
 
 /// `Reading` for `path`.
@@ -1046,6 +1060,20 @@ mod tests {
 
     fn s(text: &str) -> String {
         text.to_owned()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_final_symlink_out_of_the_project_shows_its_own_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let project = base.join("project");
+        std::fs::create_dir_all(project.join("inside")).unwrap();
+        std::fs::create_dir(base.join("outside")).unwrap();
+        std::fs::write(base.join("outside/target.txt"), b"x").unwrap();
+        let link = project.join("inside/link.txt");
+        std::os::unix::fs::symlink(base.join("outside/target.txt"), &link).unwrap();
+        assert_eq!(shown(&link, &project), "<external>/link.txt");
     }
 
     /// Every sentence with sample parameters, beside the text the code printed before the registry.
@@ -1458,7 +1486,7 @@ mod tests {
         reason = "one table pins every published text; splitting it would only move rows"
     )]
     fn every_phrase_keeps_its_published_wording_and_is_registered() {
-        let phrases: [(PyenvPhrase, &str); 115] = [
+        let phrases: [(PyenvPhrase, &str); 116] = [
             (
                 PyenvPhrase::UnsupportedPlatform,
                 "managed Python environments are not supported on Windows yet; slopvac refuses to build or run them",
@@ -1528,6 +1556,10 @@ mod tests {
             ),
             (PyenvPhrase::RecordTooLarge, "larger than 64 MiB"),
             (PyenvPhrase::RecordSchema, "unsupported schema_version"),
+            (
+                PyenvPhrase::RecordUnparsable,
+                "not a valid environment record",
+            ),
             (PyenvPhrase::FileNameNotUtf8, "a file name is not UTF-8"),
             (PyenvPhrase::ChangedWhileRead, "changed while it was read"),
             (PyenvPhrase::AddedAfterBuild, "added after the build"),
