@@ -178,7 +178,6 @@ pub fn redact_url_value(text: &str) -> String {
 /// start a password. A `://` with no scheme before it stays as it is.
 #[must_use]
 pub fn redact_embedded_urls(text: &str) -> String {
-    let is_scheme_char = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.');
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(pos) = rest.find("://") {
@@ -191,9 +190,7 @@ pub fn redact_embedded_urls(text: &str) -> String {
             rest = tail;
             continue;
         }
-        let end = tail
-            .find(|c: char| c.is_whitespace() || matches!(c, '`' | '"' | '<' | '>'))
-            .unwrap_or(tail.len());
+        let end = tail.find(ends_url).unwrap_or(tail.len());
         let raw = &tail[..end];
         // A bracketed host keeps its `]`: trimming stops at the end of the brackets.
         let (raw_host, raw_authority_end) = authority_host(raw);
@@ -222,6 +219,41 @@ pub fn redact_embedded_urls(text: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// Shorten every `<scheme>:/` URL with no authority in `text`, such as `file:/etc/x`, to
+/// `<scheme>:/...`. The URL ends as in [`redact_embedded_urls`], which handles a `<scheme>://`
+/// URL, so this leaves one alone.
+#[must_use]
+pub fn redact_authorityless_urls(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(pos) = rest.find(":/") {
+        let (head, tail) = rest.split_at(pos);
+        let tail = &tail[2..];
+        out.push_str(head);
+        out.push_str(":/");
+        let scheme = &head[head.trim_end_matches(is_scheme_char).len()..];
+        if tail.starts_with('/') || !scheme.contains(|c: char| c.is_ascii_alphabetic()) {
+            rest = tail;
+            continue;
+        }
+        out.push_str("...");
+        rest = &tail[tail.find(ends_url).unwrap_or(tail.len())..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Whether `c` may sit in a URL scheme after its first letter (RFC 3986).
+fn is_scheme_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')
+}
+
+/// Whether `c` ends a URL in running text: whitespace, a backtick, `"`, `<` or `>`, none of
+/// which a URL holds unescaped.
+fn ends_url(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '`' | '"' | '<' | '>')
 }
 
 #[must_use]
@@ -506,6 +538,17 @@ mod tests {
     #[case::already_shortened("x https://host/...: y", "x https://host/...: y")]
     fn redact_embedded_urls_keeps_scheme_host_and_port(#[case] given: &str, #[case] want: &str) {
         assert_eq!(redact_embedded_urls(given), want);
+    }
+
+    #[rstest]
+    #[case::quoted("`file:/etc/SECRET/x.toml` is", "`file:/...` is")]
+    #[case::bare_at_end("see file:/SECRET", "see file:/...")]
+    #[case::already_shortened("see file:/... now", "see file:/... now")]
+    #[case::with_authority("x https://host/...: y", "x https://host/...: y")]
+    #[case::no_scheme("a :/SECRET b", "a :/SECRET b")]
+    #[case::digits_only("port 80:/x", "port 80:/x")]
+    fn redact_authorityless_urls_keeps_only_the_scheme(#[case] given: &str, #[case] want: &str) {
+        assert_eq!(redact_authorityless_urls(given), want);
     }
 
     proptest::proptest! {

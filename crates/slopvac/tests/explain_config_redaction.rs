@@ -175,10 +175,7 @@ fn a_url_inside_a_value_keeps_only_its_scheme_host_and_port_as_text() {
     "`see https://host.example:81/...` is not an accepted value"
 )]
 #[case::absolute_path("/etc/SECRET/loc", "`<external>/loc` is not an accepted value")]
-#[case::url_without_authority(
-    "file:/etc/SECRET/list.toml",
-    "`file:/...` is not an accepted value"
-)]
+#[case::url_without_authority("file:/etc/SECRET/list.toml", "`file:/...` is not an accepted value")]
 fn the_notice_of_a_refused_run_quotes_no_absolute_path_and_no_url_path(
     #[case] value: &str,
     #[case] expected: &str,

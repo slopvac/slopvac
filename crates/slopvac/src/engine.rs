@@ -647,23 +647,25 @@ fn front_matter_resolved(config: Option<&LoadedConfig>) -> bool {
 /// The settings whose values are file paths (`schemas/v3/config.schema.json`).
 const PATH_SETTINGS: [&str; 2] = ["terms.files", "terms.blocklists"];
 
-/// Redact a config value before it is printed (config.md, section 1.4.1). A string that is one
-/// URL loses its user-info, query and fragment; a URL inside a longer string keeps only its
-/// scheme, host and port. With `path`, the value of a path setting and its origin, each string
-/// is a path relative to the origin's file and shows relative to the config root, or as
-/// `<external>/<file name>` outside it.
+/// Redact a config value before it is printed (config.md, section 1.4.1). A string that starts
+/// with a scheme is one URL and loses its user-info, query and fragment; a URL inside a longer
+/// string keeps only its scheme, host and port. With `path`, the value of a path setting and
+/// its origin, each string is a path relative to the origin's file and shows relative to the
+/// config root, or as `<external>/<file name>` outside it.
 fn redact_value(value: &mut serde_json::Value, path: Option<(&ConfigSource, &LoadedConfig)>) {
     match value {
         serde_json::Value::String(text) => {
-            // A value that starts with a scheme is one URL, even when it holds another.
-            let one_url =
-                !text.contains(char::is_whitespace) && redact::leading_scheme_len(text).is_some();
-            *text = if one_url {
+            // A value that starts with a scheme is one URL, whatever it holds after the scheme,
+            // so its query and fragment always go. A value with whitespace is also a longer
+            // value, so a URL inside it is shortened as well.
+            let one_url = redact::leading_scheme_len(text).is_some();
+            if one_url {
                 // A URL left in the path loses its user-info too.
-                redact::strip_url_userinfo(&redact::redact_url_value(text))
-            } else {
-                redact::redact_embedded_urls(text)
-            };
+                *text = redact::strip_url_userinfo(&redact::redact_url_value(text));
+            }
+            if !one_url || text.contains(char::is_whitespace) {
+                *text = redact::redact_embedded_urls(text);
+            }
             if let Some((source, config)) = path {
                 let base = source.file.as_deref().map_or_else(
                     || config.root.clone(),
@@ -812,11 +814,13 @@ fn validate_configs(
 }
 
 /// The notice that marks a refused run: the error's code, text and data. The text quotes no
-/// absolute path, and a URL in it keeps only its scheme, host and port (config.md, 1.4.1).
+/// absolute path, a URL in it keeps only its scheme, host and port, and a URL with no
+/// authority keeps only its scheme (config.md, 1.4.1).
 fn failure_notice(error: &CliError, root: &Path) -> Notice {
     // The notice keeps the raw text when the error text was escaped for stderr.
     let raw = error.report_message.as_deref().unwrap_or(&error.message);
-    let notice_message = redact::redact_absolute(&redact::redact_embedded_urls(raw), root);
+    let urls = redact::redact_authorityless_urls(&redact::redact_embedded_urls(raw));
+    let notice_message = redact::redact_absolute(&urls, root);
     // The fallbacks are out of reach for an error from `CliError::new`, but the constructor
     // accepts an empty message, so they stay. The code is the registered `lint-failed` code.
     let fallback_code = EngineMessage::LintFailed {
