@@ -165,6 +165,45 @@ fn snippet(out: &mut String, renderer: &Renderer, doc: &Document, f: &Finding, q
             .fold(false)
             .annotation(AnnotationKind::Primary.span(quote.caret.clone())),
     );
-    out.push_str(renderer.render(&[head, body]).trim_end());
+    out.push_str(&single_gutter(renderer.render(&[head, body]).trim_end()));
     out.push_str("\n\n");
+}
+
+/// Whether `row` is a gutter line and nothing else, ignoring colour sequences.
+fn bare_gutter(row: &str) -> bool {
+    let mut plain = String::new();
+    let mut chars = row.chars();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            for e in chars.by_ref() {
+                if e == 'm' {
+                    break;
+                }
+            }
+        } else {
+            plain.push(c);
+        }
+    }
+    plain.trim() == "|"
+}
+
+/// `rendered` with a bare gutter line (`  |`) that follows another one dropped.
+///
+/// A location group followed by a source group makes the library close the first with a gutter
+/// line and open the second with another. The location is a group of its own because the
+/// library counts the column of a snippet's own path in the sanitized line, not in the source.
+fn single_gutter(rendered: &str) -> String {
+    let mut out = String::with_capacity(rendered.len());
+    let mut after_gutter = false;
+    for row in rendered.lines() {
+        let gutter = bare_gutter(row);
+        if gutter && after_gutter {
+            continue;
+        }
+        after_gutter = gutter;
+        out.push_str(row);
+        out.push('\n');
+    }
+    out.truncate(out.trim_end().len());
+    out
 }

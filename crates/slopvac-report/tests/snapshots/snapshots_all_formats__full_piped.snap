@@ -7,20 +7,17 @@ docs/guide.md  3 findings: FAIL, score 88.5
 error[core:ai-residue.chat-leakage]: Remove the chat reply that leaked into the document.
  --> docs/guide.md:9:1
   |
-  |
 9 | bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
   |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^
 
 warning[core:prose-inflation.slop-lexicon]: Replace 'delve' with a plain verb.
  --> docs/guide.md:4:12
   |
-  |
 4 | aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   |                                                                                                                                              ^^^^^
 
 suggestion[core:orwell.not-un]: Say 'unclear' without the 'not un' double negative.
   --> docs/guide.md:12:40
-   |
    |
 12 | bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
    |                                                                                                                                                                                                          ^^^^^^^^^^^^^^
@@ -33,7 +30,6 @@ src/app.py: UNCHECKED [vale-not-found] Vale is not installed, so the Vale-backed
 dossiers/ça & <é>.md  1 finding: PASS, score 88.5
 warning[core:prose-inflation.slop-lexicon]: Replace "wörld" <b>& `x` | y\u{1}
  --> dossiers/ça & <é>.md:2:7
-  |
   |
 2 | wörld
   | ^^^^^

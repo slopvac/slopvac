@@ -7,20 +7,17 @@ expression: "full(true, true, 80)"
 [1m[31merror[core:ai-residue.chat-leakage][0m[1m: Remove the chat reply that leaked into the document.[0m
  [90m--> [0mdocs/guide.md:9:1
   [90m|[0m
-  [90m|[0m
 [90m9[0m [90m|[0m [90m...[0mbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb[90m...[0m
   [90m|[0m                           [1m[31m^^^^^^^^^^^^^^^^^^^^^^^[0m
 
 [33mwarning[core:prose-inflation.slop-lexicon][0m[1m: Replace 'delve' with a plain verb.[0m
  [90m--> [0mdocs/guide.md:4:12
   [90m|[0m
-  [90m|[0m
 [90m4[0m [90m|[0m [90m...[0maaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa[90m...[0m
   [90m|[0m                                    [33m^^^^^[0m
 
 [36msuggestion[core:orwell.not-un][0m[1m: Say 'unclear' without the 'not un' double negative.[0m
   [90m--> [0mdocs/guide.md:12:40
-   [90m|[0m
    [90m|[0m
 [90m12[0m [90m|[0m [90m...[0mbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb[90m...[0m
    [90m|[0m                               [36m^^^^^^^^^^^^^^[0m
@@ -37,7 +34,6 @@ budget of 0
 [1mdossiers/ça & <é>.md[0m  1 finding: [32mPASS[0m, score 88.5
 [33mwarning[core:prose-inflation.slop-lexicon][0m[1m: Replace "wörld" <b>& `x` | y\u{1}[0m
  [90m--> [0mdossiers/ça & <é>.md:2:7
-  [90m|[0m
   [90m|[0m
 [90m2[0m [90m|[0m wörld
   [90m|[0m [33m^^^^^[0m
