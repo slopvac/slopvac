@@ -305,31 +305,33 @@ fn per_document_entry(
 
 /// The host's decode of one binary result entry for a file `length` bytes long.
 fn binary_entry(entry: &Value, length: u64, budget_field: Option<&str>) -> Result<(), PluginError> {
-    match decode_entry(entry) {
-        // A per-document error outside the four of section 5.5.4, or a failure the plugin sent
-        // such as an `extract-budget` error object, is a valid reply. Neither reaches the
-        // validator.
-        Err(PluginError::Rpc(_)) | Ok(Reply::Failed(_)) => Ok(()),
-        Err(e) => Err(e),
-        Ok(reply) => match checked(length, reply)? {
-            Reply::Failed(Failure::Budget { budget, limit }) => {
-                if budget_field == Some(budget.as_str()) {
-                    Err(PluginError::OutputInvalid(format!(
-                        "extract-budget: the `{}` budget of {limit} is exceeded",
-                        budget.as_str()
-                    )))
-                } else {
-                    // No field name here: a stray budget failure must not match a
-                    // `cases.toml` pointer by its text.
-                    Err(PluginError::OutputInvalid(
-                        "the validator produced an extract-budget failure that the file does \
-                         not expect"
-                            .to_owned(),
-                    ))
-                }
+    let reply = match decode_entry(entry) {
+        // A per-document error outside the four of section 5.5.4 is a valid reply that never
+        // reaches the validator.
+        Err(PluginError::Rpc(_)) => return Ok(()),
+        decoded => decoded?,
+    };
+    // Production calls `checked` for every decoded reply, so a failure the plugin sent is
+    // validated too: a mismatched budget limit is refused.
+    let sent = matches!(reply, Reply::Failed(_));
+    match checked(length, reply)? {
+        Reply::Failed(Failure::Budget { budget, limit }) if !sent => {
+            if budget_field == Some(budget.as_str()) {
+                Err(PluginError::OutputInvalid(format!(
+                    "extract-budget: the `{}` budget of {limit} is exceeded",
+                    budget.as_str()
+                )))
+            } else {
+                // No field name here: a stray budget failure must not match a `cases.toml`
+                // pointer by its text.
+                Err(PluginError::OutputInvalid(
+                    "the validator produced an extract-budget failure that the file does not \
+                     expect"
+                        .to_owned(),
+                ))
             }
-            _ => Ok(()),
-        },
+        }
+        _ => Ok(()),
     }
 }
 
@@ -337,7 +339,8 @@ fn binary_entry(entry: &Value, length: u64, budget_field: Option<&str>) -> Resul
 /// [`BUDGET_REFUSED`], and `None` for every other file. A successful binary reply that the
 /// validator turns into `extract-budget` for that field is the host's refusal of the document.
 /// Any other validator-produced budget failure is an error, so a valid fixture fails when a
-/// host cap regresses. A budget error that the plugin sent is a valid reply.
+/// host cap regresses. A budget error that the plugin sent is checked like any reply: the
+/// validator keeps it only when its limit matches its budget.
 fn decode(decoder: Decoder, value: Value, budget_field: Option<&str>) -> Result<(), String> {
     let text = "x".repeat(usize::try_from(longest_span(&value).min(1 << 16)).unwrap());
     let outcome: Result<(), PluginError> = match decoder {
