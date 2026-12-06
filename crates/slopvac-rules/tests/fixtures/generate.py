@@ -239,6 +239,14 @@ def parity_text(texts: list[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def output_paths(argv: list[str]) -> tuple[Path, Path]:
+    """Where a write goes: the shipped files by default, or under ``--out DIR``."""
+    if "--out" not in argv:
+        return CORE, PARITY
+    out = Path(argv[argv.index("--out") + 1])
+    return out / "categories", out / "pattern-parity.json"
+
+
 def main() -> None:
     check = "--check" in sys.argv
     core = core_files()
@@ -266,8 +274,7 @@ def main() -> None:
                 + "; regenerate with generate.py and commit the result"
             )
         return
-    out = Path(sys.argv[sys.argv.index("--out") + 1]) if "--out" in sys.argv else HERE
-    core_out, parity_out = out / "categories", out / "pattern-parity.json"
+    core_out, parity_out = output_paths(sys.argv)
     core_out.mkdir(parents=True, exist_ok=True)
     for stale in core_out.glob("*.json"):
         stale.unlink()
