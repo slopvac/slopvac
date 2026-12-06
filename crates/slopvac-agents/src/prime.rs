@@ -296,6 +296,11 @@ const PROJECT_NOTES_INFO: &str = "text project-notes";
 /// The info string of the fence around one plugin snippet, which agents parse as Markdown.
 const PLUGIN_NOTES_INFO: &str = "text plugin-notes";
 
+/// The length of the longest run of backticks in `text`.
+fn longest_backtick_run(text: &str) -> usize {
+    text.split(|c| c != '`').map(str::len).max().unwrap_or(0)
+}
+
 /// `text` as data: escaped for the terminal, in a fence longer than any backtick run in it,
 /// with `info` after the opening fence.
 fn fenced(text: &str, info: &str) -> String {
@@ -303,10 +308,28 @@ fn fenced(text: &str, info: &str) -> String {
     if !body.ends_with('\n') {
         body.push('\n');
     }
-    let longest = body.split(|c| c != '`').map(str::len).max().unwrap_or(0);
-    let fence = "`".repeat((longest + 1).max(3));
+    let fence = "`".repeat((longest_backtick_run(&body) + 1).max(3));
     // The fence is Markdown that agents parse as a delimiter around the data, not a message.
     format!("{fence}{info}\n{body}{fence}\n")
+}
+
+/// `text` as one-line data: escaped for the terminal on one line, in a Markdown code span
+/// whose backtick run is longer than any in it, so no markup or HTML in it can form.
+fn code_span(text: &str) -> String {
+    let body = slopvac_sanitize::line(text);
+    let fence = "`".repeat(longest_backtick_run(&body) + 1);
+    // A parser strips one space from each end of a padded span, so padding keeps a backtick
+    // or a space at either end of the data.
+    let pad = if body.is_empty()
+        || body.starts_with('`')
+        || body.ends_with('`')
+        || (body.starts_with(' ') && body.ends_with(' '))
+    {
+        " "
+    } else {
+        ""
+    };
+    format!("{fence}{pad}{body}{pad}{fence}")
 }
 
 /// After the built-in `out`, a blank line and `addition`.
@@ -331,8 +354,8 @@ fn with_plugin_notes(out: String, notes: &[PluginNote]) -> String {
     );
     for note in notes {
         let label = PrimeText::PluginNotesLabel {
-            plugin: slopvac_sanitize::line(&note.plugin),
-            path: slopvac_sanitize::line(&note.path),
+            plugin: code_span(&note.plugin),
+            path: code_span(&note.path),
         };
         let _ = write!(
             addition,
