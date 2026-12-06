@@ -110,7 +110,7 @@ def test_pin_matches_the_reference_in_use():
 
 def test_pin_records_no_commit():
     recorded = tomllib.loads(golden.PIN_TOML.read_text("utf-8"))
-    assert set(recorded) == {"slopvac_version", "python_src_sha256", "vale"}
+    assert set(recorded) == {"python_src_sha256", "vale"}
 
 
 def test_verify_pin_runs_no_subprocess(monkeypatch):
@@ -168,6 +168,19 @@ def test_source_hash_changes_when_a_file_moves(tmp_path):
     base = golden.reference_tree_hash(_tree(tmp_path / "a", {"a.py": "x"}))
     moved = golden.reference_tree_hash(_tree(tmp_path / "b", {"sub/a.py": "x"}))
     assert moved != base
+
+
+def test_source_hash_ignores_the_version_a_release_pr_sets(tmp_path):
+    line = '__version__ = "{}"  # x-release-please-version\n'
+    base = golden.reference_tree_hash(_tree(tmp_path / "a", {"i.py": line.format("0.0.0")}))
+    bumped = golden.reference_tree_hash(
+        _tree(tmp_path / "b", {"i.py": line.format("3.0.0-rc.4")})
+    )
+    unmarked = golden.reference_tree_hash(
+        _tree(tmp_path / "c", {"i.py": '__version__ = "3.0.0-rc.4"\n'})
+    )
+    assert bumped == base
+    assert unmarked != base
 
 
 def test_verify_pin_names_a_source_hash_mismatch(monkeypatch):
