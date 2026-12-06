@@ -28,9 +28,11 @@ OTHER_NAMES = {
 
 # `slopvac-<token>`: not a hyphenated name, not a file name such as slopvac-3.md.
 BEAD = re.compile(r"\bslopvac-([0-9a-z]+)(?:\.\d+)*(?![\w-]|\.(?:md|toml|pub)\b)")
-# Explicit PR and issue references, any digit count. A bare `#123` is not checked:
-# it cannot be told from a colour literal or a numbered heading.
+# Explicit PR and issue references, any digit count. A bare `#NNNN` of four or more
+# digits is checked too; shorter bare numbers are not, since they cannot be told
+# from colour literals or numbered headings.
 PR_NUMBER = re.compile(r"\b(?:PR\s?|pull request\s|issue\s)#\d+", re.IGNORECASE)
+BARE_PR = re.compile(r"(?<![\w/&])#\d{4,}\b")
 PR_URL = re.compile(r"github\.com/[\w.-]+/[\w.-]+/(?:pull|issues)/\d+", re.IGNORECASE)
 
 
@@ -40,7 +42,7 @@ def _findings(line: str) -> list[str]:
         for m in BEAD.finditer(line)
         if f"slopvac-{m.group(1)}" not in NAMES | OTHER_NAMES
     ]
-    hits += PR_NUMBER.findall(line) + PR_URL.findall(line)
+    hits += PR_NUMBER.findall(line) + BARE_PR.findall(line) + PR_URL.findall(line)
     return hits
 
 
@@ -66,6 +68,8 @@ _CRATE = min(n for n in NAMES if n.startswith("slopvac-"))
         "slopvac-8l4.2.67",
         "PR #99",
         "PR #10000",
+        "see #1035",
+        "(#10000)",
         "https://GitHub.com/slopvac/slopvac/pull/12",
     ],
 )
@@ -81,6 +85,7 @@ def test_findings_flags_internal_ids(text: str) -> None:
         "slopvac-3.md",
         "#/$defs/Edit",
         "CSS color #333",
+        "&#1234;",
     ],
 )
 def test_findings_allows_names_and_anchors(text: str) -> None:
