@@ -31,10 +31,15 @@ use roxmltree::{Document, Node, ParsingOptions};
 use crate::messages::DiagramPhrase;
 use crate::png;
 use crate::prolog;
-use crate::sink::{CAP_INFLATED_BYTES, CAP_XML_NODES, MAX_INFLATED, Origin, Sink, clip};
+use crate::sink::{
+    CAP_INFLATED_BYTES, CAP_XML_ATTRIBUTES, CAP_XML_NODES, MAX_INFLATED, Origin, Sink, clip,
+};
 use crate::{BudgetHit, Extraction, ExtractionStatus, Format, Fragment, Role};
 
 const MAX_NODES: u32 = 1_000_000;
+/// Most attributes on one XML element. roxmltree checks duplicate attributes in
+/// quadratic time, so a streaming scan counts them before the parse.
+const MAX_ATTRIBUTES: usize = 1_024;
 
 /// Limits shared by every page and every nested document of one file, so a file
 /// of many small pages cannot add up to more than one large page.
@@ -135,8 +140,9 @@ impl<'a> Xml<'a> {
     }
 }
 
-/// Parse XML against the shared node budget.
+/// Parse XML against the shared node budget, after the attribute bound.
 fn parse<'a>(xml: &'a Xml<'_>, budget: &mut Budget) -> Result<Document<'a>, Failure> {
+    check_attributes(&xml.0)?;
     let doc = Document::parse_with_options(
         &xml.0,
         ParsingOptions {
@@ -154,6 +160,31 @@ fn parse<'a>(xml: &'a Xml<'_>, budget: &mut Budget) -> Result<Document<'a>, Fail
     let used = u32::try_from(doc.descendants().count()).unwrap_or(u32::MAX);
     budget.nodes = budget.nodes.saturating_sub(used);
     Ok(doc)
+}
+
+/// Refuse an element with more than [`MAX_ATTRIBUTES`] attributes. The scan stops at the
+/// first syntax error and leaves that error to the parse.
+fn check_attributes(xml: &str) -> Result<(), Failure> {
+    let mut reader = quick_xml::Reader::from_str(xml);
+    loop {
+        match reader.read_event() {
+            Ok(quick_xml::events::Event::Start(e) | quick_xml::events::Event::Empty(e)) => {
+                let count = e
+                    .attributes()
+                    .with_checks(false)
+                    .take(MAX_ATTRIBUTES + 1)
+                    .count();
+                if count > MAX_ATTRIBUTES {
+                    return Err(ExtractionStatus::BudgetExhausted(BudgetHit::new(
+                        CAP_XML_ATTRIBUTES,
+                        MAX_ATTRIBUTES as u64,
+                    )));
+                }
+            }
+            Ok(quick_xml::events::Event::Eof) | Err(_) => return Ok(()),
+            Ok(_) => {}
+        }
+    }
 }
 
 /// Walk one XML document. A page that fails stops the walk, and earlier pages stay in `out`.

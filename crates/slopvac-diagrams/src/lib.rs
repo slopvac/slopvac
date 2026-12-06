@@ -172,10 +172,10 @@ impl Fragment {
 #[non_exhaustive]
 pub struct BudgetHit {
     /// The cap name: `fragments`, `retained-bytes`, `inflated-bytes`, `xml-nodes`,
-    /// `png-chunks`, `png-chunk` or `png-inflated`.
+    /// `xml-attributes`, `png-chunks`, `png-chunk` or `png-inflated`.
     pub cap: &'static str,
-    /// The cap value: a count for `fragments`, `xml-nodes` and `png-chunks`, bytes for the
-    /// others.
+    /// The cap value: a count for `fragments`, `xml-nodes`, `xml-attributes` and
+    /// `png-chunks`, bytes for the others.
     pub limit: u64,
 }
 

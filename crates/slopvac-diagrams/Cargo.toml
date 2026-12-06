@@ -16,6 +16,7 @@ test-counters = []
 [dependencies]
 base64.workspace = true
 flate2.workspace = true
+quick-xml.workspace = true
 roxmltree.workspace = true
 slopvac-messages.workspace = true
 slopvac-model.workspace = true
