@@ -636,12 +636,9 @@ impl<'a> Updater<'a> {
         syncer: &Syncer<'_>,
         commit: impl FnOnce(&LockedPack) -> Result<(), E>,
     ) -> Result<Added, AddError<E>> {
-        let online = || match self.network {
-            Network::Online(client) => Ok(client),
-            Network::Offline => Err(UpdateError::Offline),
-        };
-        if !matches!(source.kind(), SourceKind::Path(_)) {
-            online()?;
+        if matches!(self.network, Network::Offline) && !matches!(source.kind(), SourceKind::Path(_))
+        {
+            return Err(UpdateError::Offline.into());
         }
         let shown = project_root.join(LOCK_PATH).display().to_string();
         let lock_error = |message: String| UpdateError::Lock {

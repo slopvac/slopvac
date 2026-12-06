@@ -157,7 +157,7 @@ Any other value, such as `Noun`, `adp`, or `noun` with a leading space, is inval
   - `plugin-manifest-mismatch`: the manifest of a path, an archive or a commit declares another id than `<id>`, or no valid version or kind.
   - `plugins-config-write-failed`: slopvac cannot read or write the config, or the file changed while the command ran.
   - The codes of `plugins update`, such as `offline-network-needed`, `signature-invalid`, `plugin-revoked` and `plugin-api-unsupported`, when the version cannot be resolved or fails a check.
-  - `lock-provenance-downgrade`: the version that `plugins add` resolved names another registry host or namespace than the floor that the record keeps for the id in this project, or has no signature because its source is not OCI (section 7). `plugins add` has no flag that accepts it.
+  - `lock-provenance-downgrade`: the version that `plugins add` resolved names another registry host or namespace than the floor that the record keeps for the id in this project (section 7). A source other than OCI has no signature, so it is below any floor. `plugins add` has no flag that accepts it.
 - Without `--source`, `plugins add` first checks the id, the project config and the version requirement as above. Then it resolves the source through the indexes. Each of these refusals exits 2 and leaves the config and the lock as they were; the index cache updates as `plugins search` updates it:
   - `offline-network-needed`: offline, it refuses before it reads any index, cache included.
   - `index-unknown`: `--index` names an index that the config does not define.
