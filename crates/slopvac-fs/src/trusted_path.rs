@@ -405,8 +405,9 @@ mod tests {
     }
 
     /// A `.` entry means the working directory, and canonicalising it succeeds, so only the
-    /// absolute-entry rule refuses it. The program is planted in the working directory, which is
-    /// trusted and outside the project: its absolute form finds the same file.
+    /// absolute-entry rule refuses it. The program is planted in the working directory, outside
+    /// the project. The host claims the working directory and its ancestors as private to the
+    /// current user, so the absolute form finds the same file however the checkout is owned.
     #[cfg(unix)]
     #[test]
     fn a_dot_path_entry_never_finds_a_program_in_the_working_directory() {
@@ -423,14 +424,17 @@ mod tests {
         std::fs::write(&planted.0, b"").unwrap();
         std::fs::set_permissions(&planted.0, std::fs::Permissions::from_mode(0o755)).unwrap();
         let cwd = std::fs::canonicalize(std::env::current_dir().unwrap()).unwrap();
+        let host = cwd.ancestors().fold(Fake::me(), |host, step| {
+            host.claim(step, SystemHost.uid(), 0, 0o40755)
+        });
         let absolute = path_of(&[&cwd]);
         assert_eq!(
-            find_in(&name, &absolute, &l.project, &SystemHost),
+            find_in(&name, &absolute, &l.project, &host),
             Some(cwd.join(&name)),
-            "the working directory must be trusted for this test to mean anything"
+            "the absolute form of the working directory finds the planted file"
         );
         let dot = path_of(&[Path::new(".")]);
-        assert_eq!(find_in(&name, &dot, &l.project, &SystemHost), None);
+        assert_eq!(find_in(&name, &dot, &l.project, &host), None);
     }
 
     #[cfg(unix)]
