@@ -23,10 +23,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use oci_server::{Response, Server};
 use revocations::{ListServer, Root, Signed, list_json};
 use signed_fixture::{CODE_TYPE, DATA_TYPE, Key, Published};
+use slopvac_plugins::extract::tree_hash;
 use slopvac_plugins::index::{
     Index, IndexCache, IndexEntry, IndexKey, IndexSpec, PackKind as ListedKind, PublisherKey,
 };
-use slopvac_plugins::extract::tree_hash;
 use slopvac_plugins::lock::{ConfiguredPack, ConfiguredSource, Lockfile, PackKind};
 use slopvac_plugins::oci::{Anonymous, Client, Digest, MEDIA_MANIFEST};
 use slopvac_plugins::provenance::{ProvenanceHooks, ProvenanceStore};
@@ -629,6 +629,27 @@ fn a_path_source_is_locked_by_its_tree_hash_offline_and_synced_unchanged() {
     let files = acme_files();
     write_files(&f.project().join("plugins/acme"), &files);
     add_then_sync(&f, "plugins/acme", &Remote::offline(), &tree_digest(&files));
+}
+
+#[test]
+fn a_path_add_json_holds_the_resolution_and_the_tree_used_in_place() {
+    let f = Fixture::new().json();
+    f.write_config("schema_version = 3\n");
+    write_files(&f.project().join("plugins/acme"), &acme_files());
+    let ran = f.add(&["acme", "--source", "plugins/acme"], &[], &Config::Own);
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    let doc = plugins_output::document(&ran.out);
+    assert_eq!(doc["command"], "add");
+    assert_eq!(
+        doc["result"],
+        serde_json::json!({
+            "id": "acme",
+            "file": "slopvac.toml",
+            "version_requirement": "^1.2.0",
+            "version": "1.2.0",
+            "plugins": [{"id": "acme", "version": "1.2.0", "change": "in-place", "repaired": false}]
+        })
+    );
 }
 
 #[test]

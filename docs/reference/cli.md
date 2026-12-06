@@ -434,7 +434,7 @@ Add a plugin to the project config, lock its newest allowed version and install 
 | Argument | Description |
 | --- | --- |
 | `<ID>` | The plugin id. |
-| `--source` | The oci:// reference of the plugin's repository. |
+| `--source` | The plugin's source: an oci:// repository, a path in the project, an https:// archive or a git+https:// URL pinned to a commit. |
 | `--version` | The version requirement of the entry, such as `^1.2`. Without it, add takes the newest stable version X.Y.Z and writes `^X.Y.Z`. |
 | `--namespace` | Take the listing in this namespace, when the indexes list the id in several. |
 | `--index` | Search only the configured index with this name. |

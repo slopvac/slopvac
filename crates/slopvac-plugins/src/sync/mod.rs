@@ -322,7 +322,10 @@ fn refuse_listed(pack: &LockedPack, revoked: &RevocationList) -> Result<(), Sync
 }
 
 /// [`SyncError::Revoked`] when `revoked` names the locked artifact of `pack`.
-pub(crate) fn refuse_listed_artifact(pack: &LockedPack, revoked: &RevocationList) -> Result<(), SyncError> {
+pub(crate) fn refuse_listed_artifact(
+    pack: &LockedPack,
+    revoked: &RevocationList,
+) -> Result<(), SyncError> {
     if revoked.revokes_digest(pack.digest.as_str()) {
         return Err(SyncError::Revoked {
             id: pack.id.clone(),
@@ -1537,10 +1540,12 @@ pub(crate) struct Content {
 
 impl Content {
     fn new(id: &PackId, digest: &str, manifest: Option<Vec<u8>>) -> Result<Self, SyncError> {
-        let digest = digest.parse().map_err(|e: crate::lock::ValueError| SyncError::Source {
-            id: id.clone(),
-            why: e.to_string(),
-        })?;
+        let digest = digest
+            .parse()
+            .map_err(|e: crate::lock::ValueError| SyncError::Source {
+                id: id.clone(),
+                why: e.to_string(),
+            })?;
         Ok(Self { digest, manifest })
     }
 }
