@@ -245,7 +245,7 @@ fn rules_in(
 }
 
 fn format_of(m: &ArgMatches) -> &str {
-    m.get_one::<String>("format").map_or("text", String::as_str)
+    crate::output::format_value(m).unwrap_or("text")
 }
 
 fn emit(out: &mut dyn std::io::Write, text: &str) -> Result<u8, CliError> {

@@ -888,6 +888,214 @@ fn on_a_fresh_machine_an_id_resolves_through_the_default_index() {
     assert!(added_from(&f, &online.source()), "{}", f.config());
 }
 
+// ---- `plugins search` refreshes the revocation list as `add` does ----
+
+/// Run `plugins search style` with `remote`.
+fn search(f: &Fixture, remote: &Remote<'_>) -> Ran {
+    search_with(f, &[], remote)
+}
+
+/// Run `plugins search style <args>` with `remote`.
+fn search_with(f: &Fixture, args: &[&str], remote: &Remote<'_>) -> Ran {
+    f.write_config(CONFIG);
+    let words: Vec<&str> = ["plugins", "search", "style"]
+        .into_iter()
+        .chain(args.iter().copied())
+        .collect();
+    f.run_words(&words, &["first"], &Config::Own, remote)
+}
+
+/// The fixture with `entries` in the default index, signed by the secondary key that the run
+/// verifies it against.
+fn with_default_index(entries: Vec<IndexEntry>) -> (Server, Fixture) {
+    let (server, spec) = default_index(entries);
+    let f = Fixture::new()
+        .with_indexes(vec![spec])
+        .with_index_key(IndexKey::for_tests(Key::secondary().public()));
+    (server, f)
+}
+
+/// On a fresh machine the search refreshes the revocation list first, so the default index
+/// verifies with no earlier `plugins sync` and no notice.
+#[test]
+fn on_a_fresh_machine_a_search_refreshes_the_revocation_list_and_reads_the_default_index() {
+    let online = Online::new();
+    let (_index, f) = with_default_index(vec![listing("acme", &online.source())]);
+    assert!(!f.base.path().join("state").exists(), "a fresh machine");
+
+    let ran = search(&f, &online.remote());
+
+    assert_eq!(
+        ran.result.as_ref().map_err(ToString::to_string),
+        Ok(&0),
+        "{}",
+        ran.out
+    );
+    assert!(ran.out.contains("acme/style 2.0.0"), "{}", ran.out);
+    assert!(!ran.out.contains("notice["), "{}", ran.out);
+    assert_eq!(f.list.fetches(), 1, "the revocation list was not refreshed");
+}
+
+/// A revocation list that cannot be refreshed does not stop the search. With no verified list
+/// at hand, the default index gets the notice that names the missing list, not a failed
+/// signature check.
+#[test]
+fn a_search_without_a_revocation_list_names_the_missing_list() {
+    let online = Online::new();
+    let (_index, f) = with_default_index(vec![listing("acme", &online.source())]);
+    f.list.serve(None);
+
+    let ran = search(&f, &online.remote());
+
+    assert_eq!(
+        ran.result.as_ref().map_err(ToString::to_string),
+        Ok(&2),
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.out.contains(
+            "notice[index-revocations-unavailable]: index `slopvac` was not checked: no verified revocation list in force is at hand\n"
+        ),
+        "{}",
+        ran.out
+    );
+    assert!(!ran.out.contains("index-signature-invalid"), "{}", ran.out);
+    assert!(!ran.out.contains("acme/style"), "{}", ran.out);
+}
+
+/// A refreshed list that revokes the plugins key gives the default index the notice that
+/// names the revoked key.
+#[test]
+fn a_search_under_a_list_that_revokes_the_plugins_key_names_the_revoked_key() {
+    let online = Online::new();
+    let (_index, f) = with_default_index(vec![listing("acme", &online.source())]);
+    let key_id = IndexKey::for_tests(Key::secondary().public()).key_id();
+    f.list.serve(Some(Signed::by(
+        &f.root,
+        list_json(
+            "2026-11-01T00:00:00Z",
+            "2026-12-01T00:00:00Z",
+            &[key_id.as_str()],
+            &[],
+        ),
+    )));
+
+    let ran = search(&f, &online.remote());
+
+    assert_eq!(
+        ran.result.as_ref().map_err(ToString::to_string),
+        Ok(&2),
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.out.contains(
+            "notice[index-key-revoked]: index `slopvac` was not checked: the revocation list revokes its plugins key\n"
+        ),
+        "{}",
+        ran.out
+    );
+    assert!(!ran.out.contains("acme/style"), "{}", ran.out);
+}
+
+/// Which indexes a search without the signed default index is configured with and selects.
+#[derive(Clone, Copy, Debug)]
+enum Unsigned {
+    /// Only an extra index is configured.
+    ExtraOnly,
+    /// The default index and an extra one are configured, and `--index` selects the extra.
+    ExtraSelected,
+}
+
+/// A search whose selection holds no default index needs no revocation list, so it neither
+/// refreshes nor reads one, and reads the extra index as usual.
+#[rstest::rstest]
+#[case::extra_only(Unsigned::ExtraOnly)]
+#[case::extra_selected(Unsigned::ExtraSelected)]
+fn a_search_without_the_default_index_consults_no_revocation_list(#[case] case: Unsigned) {
+    let online = Online::new();
+    let extra = index_server(vec![("acme", vec![listing("acme", &online.source())])]);
+    let (default, f, args): (Option<Server>, Fixture, &[&str]) = match case {
+        Unsigned::ExtraOnly => (
+            None,
+            Fixture::new().with_indexes(vec![index_spec(&extra, "acme")]),
+            &[],
+        ),
+        Unsigned::ExtraSelected => {
+            let (server, spec) = default_index(vec![listing("acme", &online.source())]);
+            let f = Fixture::new()
+                .with_indexes(vec![spec, index_spec(&extra, "acme")])
+                .with_index_key(IndexKey::for_tests(Key::secondary().public()));
+            (Some(server), f, &["--index", "acme"])
+        }
+    };
+
+    let ran = search_with(&f, args, &online.remote());
+
+    assert_eq!(
+        ran.result.as_ref().map_err(ToString::to_string),
+        Ok(&0),
+        "{}",
+        ran.out
+    );
+    assert!(ran.out.contains("acme/style 2.0.0"), "{}", ran.out);
+    assert_eq!(f.list.fetches(), 0, "the revocation list was refreshed");
+    assert_eq!(
+        f.revocation_reads(),
+        0,
+        "the revocation source was consulted"
+    );
+    if let Some(server) = default {
+        assert_eq!(server.requests().len(), 0, "the default index was read");
+    }
+}
+
+/// With no index configured, a search reads nothing: no results, no notice, exit 0, and no
+/// revocation list refreshed or read.
+#[test]
+fn a_search_with_no_index_configured_consults_no_revocation_list() {
+    let online = Online::new();
+    let f = Fixture::new();
+
+    let ran = search(&f, &online.remote());
+
+    assert_eq!(
+        ran.result.as_ref().map_err(ToString::to_string),
+        Ok(&0),
+        "{}",
+        ran.out
+    );
+    assert_eq!(ran.out, "");
+    assert_eq!(f.list.fetches(), 0, "the revocation list was refreshed");
+    assert_eq!(
+        f.revocation_reads(),
+        0,
+        "the revocation source was consulted"
+    );
+}
+
+/// An `--index` that names no configured index fails with `index-unknown` before the search
+/// refreshes or reads the revocation list, even when the default index is configured.
+#[test]
+fn a_search_of_an_unknown_index_is_refused_before_any_revocation_refresh() {
+    let online = Online::new();
+    let (default, f) = with_default_index(vec![listing("acme", &online.source())]);
+
+    let ran = search_with(&f, &["--index", "nope"], &online.remote());
+
+    let err = ran.result.as_ref().expect_err("the search was refused");
+    assert_eq!((err.code(), err.exit_code()), ("index-unknown", 2));
+    assert_eq!(ran.out, "");
+    assert_eq!(f.list.fetches(), 0, "the revocation list was refreshed");
+    assert_eq!(
+        f.revocation_reads(),
+        0,
+        "the revocation source was consulted"
+    );
+    assert_eq!(default.requests().len(), 0, "the default index was read");
+}
+
 /// The revocation list is refreshed before any index is read. When the refresh fails, `add`
 /// refuses with the code that `plugins update` gives that failure, reads no index and writes
 /// no config or lock.

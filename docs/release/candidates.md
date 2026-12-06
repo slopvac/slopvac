@@ -4,11 +4,25 @@ A release candidate is a build of the tree that a stable release ships. Cut one 
 
 ## Cut a candidate
 
-Tag the release PR head, or `main`, with `rc/vX.Y.Z-rc.N` and push the tag. N starts at 1 and has no leading zero.
+Release-please cuts each candidate. The root package in `release-please-config.json` is in candidate mode, with these settings:
+
+- `versioning: prerelease`, `prerelease: true` and `prerelease-type: rc` bump `3.0.0-rc.N` to `3.0.0-rc.N+1` for any releasable commit, breaking changes included.
+- `component: rc`, `include-component-in-tag: true` and `tag-separator: /` make the tag `rc/vX.Y.Z-rc.N`. The `rc/` prefix is a deliberate exception to the plain `vX.Y.Z-rc.N` form that release-please uses by default, as [Tag format](#tag-format) explains.
+- `.release-please-manifest.json` holds the last candidate, for example `3.0.0-rc.3`. Release-please finds the `rc/v3.0.0-rc.3` tag, so the changelog starts after that commit, and the release PR that follows proposes `3.0.0-rc.4`. A stable version in the manifest would restart the count at `rc.1`.
+
+The plugin packages (`packages/slopvac-plugin`, `plugins/terms`) carry none of these keys. They keep their own release PRs and `<component>-vX.Y.Z` tags.
+
+To cut a candidate:
+
+1. Close every scope bead of the slice, as [Cut beads](#cut-beads) describes.
+2. Merge the root release PR, `chore: release main`, from the branch `release-please--branches--main--components--rc`.
+3. Release-please then makes an unpublished GitHub prerelease and creates the `rc/vX.Y.Z-rc.N` tag with the release app token. The tag push starts `publish-pypi.yml`.
+
+A hand-pushed tag still works for a candidate outside release-please. Set the manifest to that version afterwards, so the following release PR continues the count:
 
 ```sh
-git tag rc/v3.0.0-rc.1 <commit>
-git push origin rc/v3.0.0-rc.1
+git tag rc/v3.0.0-rc.5 <commit>
+git push origin rc/v3.0.0-rc.5
 ```
 
 The `Publish to PyPI` workflow (`.github/workflows/publish-pypi.yml`) then runs these jobs. The same workflow publishes stable releases, as [Promote to stable](#promote-to-stable) describes.
@@ -19,9 +33,9 @@ The `Publish to PyPI` workflow (`.github/workflows/publish-pypi.yml`) then runs 
 4. `wheels` calls `wheels.yml` for the maturin wheels, and `archives` builds the cargo-dist archives and checksums for the five release targets. The SBOM is a global cargo-dist artifact, so candidates leave it out.
 5. `sign` signs the archives, checksums and wheels with minisign and checks each signature, as [distribution](distribution.md#signatures) describes. It runs before the PyPI upload, which cannot be undone, so a signing failure stops the candidate first.
 6. `publish` waits for approval in the `pypi` environment, then uploads `X.Y.ZrcN` to PyPI by Trusted Publishing. It runs only after `release-gate`, `evals`, `wheels`, `archives` and `sign` pass. Before the upload it runs `release_provenance.py check-dist`, which refuses the upload unless the directory holds exactly one wheel for each target in the `wheels.yml` matrix and each wheel's own metadata names `slopvac` and this version.
-7. `prerelease` runs after `release-gate` and `publish` pass. It attests the build provenance of the archives and wheels. It creates an unpublished GitHub prerelease named after the tag, attaches the archives, checksums, wheels and `.minisig` files, and publishes it. With immutable releases on, a published release takes no new assets, so the assets go on first. Candidates get no Homebrew formula and no installers.
+7. `prerelease` runs after `release-gate` and `publish` pass. It attests the build provenance of the archives and wheels. It attaches the archives, checksums, wheels and `.minisig` files to the unpublished prerelease that release-please made for the tag. To find it, the job lists the releases of the repository, drafts included. Only a list call that succeeds with no release for the tag counts as absent. Release-please creates the tag before that prerelease, so after an absent result the job looks again up to five times over about a minute. It creates the prerelease itself only when the last lookup still finds none, as for a tag pushed by hand. A list call that fails, a 404 included, stops the job before it creates a release. Two releases for the tag, or a published release, stop it too. Then it publishes the prerelease. With immutable releases on, a published release takes no new assets, so the assets go on first. Candidates get no Homebrew formula and no installers.
 
-The Cargo workspace version, the wheel version and the PyPI version come from the one tag. cargo-dist reads `X.Y.Z-rc.N` as a prerelease, so `dist plan` marks the announcement as a prerelease.
+The Cargo workspace version, the wheel version and the PyPI version come from the one tag. The release PR also writes `X.Y.Z-rc.N` into the files that release-please versions. `README.md` is not one of them in candidate mode, so its pre-commit example keeps the last stable tag. Release-please would write `vX.Y.Z-rc.N` there, and no such tag exists. cargo-dist reads `X.Y.Z-rc.N` as a prerelease, so `dist plan` marks the announcement as a prerelease.
 
 ## Install a candidate
 
@@ -42,6 +56,46 @@ Run the workflow from the Actions tab with `workflow_dispatch`. Pick the branch,
 To publish from a dispatch, turn `dry-run` off and start the run on the candidate tag itself, with the same tag as the input. Any other ref fails in `validate`. A pushed tag is the usual path.
 
 ## Promote to stable
+
+The provenance gate (`check_stable` in `scripts/release_provenance.py`) accepts a stable tag when a passed candidate has the same tree, or a tree that differs only in the version that release-please promotes. The gate conditions below list the accepted differences. The steps below cut the final candidate from the tree of the stable release PR, so its tree equals the stable tag's tree.
+
+To promote `X.Y.Z`:
+
+1. Change the root package in `release-please-config.json` in a pull request, and merge it:
+   - Set `prerelease` to `false`. Keep `versioning: prerelease`: it then drops the suffix, so `3.0.0-rc.4` becomes `3.0.0`.
+   - Remove `component`, `tag-separator` and `include-component-in-tag`, so the tag is a plain `vX.Y.Z` again and the release PR returns to the branch `release-please--branches--main`.
+   - Add `README.md` back to `extra-files`, so the stable release PR moves the pre-commit example to `vX.Y.Z`.
+   - In the same pull request, change the candidate-mode tests in `tests/test_release_please_config.py` to stable-mode checks. Otherwise CI fails on this pull request and on the stable release PR:
+     - `test_the_root_package_cuts_rc_prereleases`: check that `prerelease` is `false`, and keep the checks of `versioning: prerelease` and `prerelease-type: rc`.
+     - `test_the_candidate_tag_keeps_the_rc_prefix`: check for the tag `vX.Y.Z`, with `tag_kind` equal to `stable`.
+     - `test_the_manifest_holds_the_last_candidate_so_the_next_bump_increments_n`: accept `X.Y.Z-rc.N` or `X.Y.Z`. The stable release PR writes `X.Y.Z` to the manifest.
+     - `test_a_prerelease_bump_cannot_rewrite_the_readme_hook_ref` and `test_no_candidate_bump_writes_a_v_prefixed_tag_ref`: check that `README.md` is in `extra-files` and that a bump to `X.Y.Z` writes `rev: vX.Y.Z`.
+   - Give the squash commit of the pull request a `Release-As: X.Y.Z` footer. Without the `rc` component, release-please can read earlier commits again, and a `Release-As: X.Y.Z-rc.N` footer among them comes back into range. The newest footer in range wins over the computed bump, so without the new footer the stable release PR can propose a candidate version.
+2. Close the open candidate release PR on `release-please--branches--main--components--rc`.
+3. Wait for release-please to open `chore: release main` for `X.Y.Z` on `release-please--branches--main`. From now until the `vX.Y.Z` tag exists, merge nothing else to `main` and do not edit the release PR. Either change gives the merge a tree that no candidate tested.
+4. Fetch the head of the release PR. Check that its parent is the head of `main`, so a squash merge keeps that tree. Then check that the release PR proposes exactly `X.Y.Z`. When it proposes another version, stop and do not tag the commit:
+
+   ```sh
+   git fetch origin
+   head=$(git rev-parse origin/release-please--branches--main)
+   test "$(git rev-parse "$head^")" = "$(git rev-parse origin/main)"
+   test "$(git show "$head:.release-please-manifest.json" | jq -r '.["."]')" = X.Y.Z
+   ```
+
+5. Tag that commit with the next candidate number, one above the last `rc/vX.Y.Z-rc.N` tag, and push the tag:
+
+   ```sh
+   git tag rc/vX.Y.Z-rc.N "$head"
+   git push origin rc/vX.Y.Z-rc.N
+   ```
+
+   `validate` accepts the commit because it is on `release-please--branches--main`. The candidate's Cargo and PyPI versions come from the tag, not from the `X.Y.Z` in its tree.
+6. Wait for the `publish-pypi.yml` push run for that tag to finish with success, the `pypi` approval included. Its `prerelease` job finds no unpublished release and makes the GitHub prerelease.
+7. Run the commands of step 4 again. `head` must still be the commit you tagged. Then squash-merge the release PR. Release-please tags the merge commit `vX.Y.Z`. Its tree equals the candidate's tree, so the provenance gate accepts it.
+
+When release-please updates the release PR or `main` moves before step 7, the trees no longer match. Repeat from step 4 with the next candidate number.
+
+To cut candidates of a later version such as `3.1.0`, restore the candidate keys, remove `README.md` from `extra-files` again, restore the candidate-mode tests that step 1 changed, and give one commit a `Release-As: 3.1.0-rc.1` footer. Without the footer, release-please proposes `3.1.0-rc` with no number.
 
 Release-please makes the unpublished release for the stable `vX.Y.Z` tag, as [distribution](distribution.md) describes. A candidate prerelease uses a different tag and never touches that release.
 
@@ -109,7 +163,7 @@ bd config set release.current 3.0.0
 
 ### Tag format
 
-The harness-plugins release setup writes candidate tags as `vX.Y.Z-rc.N`, the form that release-please and semantic-release use. Slopvac keeps `rc/vX.Y.Z-rc.N`, because the `candidate-signing` environment, the `rc/v*` tag ruleset and the provenance gate all match the `rc/` prefix.
+The harness-plugins release setup writes candidate tags as `vX.Y.Z-rc.N`, the form that release-please and semantic-release use. Slopvac keeps `rc/vX.Y.Z-rc.N`, because the `candidate-signing` environment, the `rc/v*` tag ruleset and the provenance gate all match the `rc/` prefix. Release-please writes that form through the `rc` component and the `/` tag separator of the root package.
 
 ## Maintainer setup
 

@@ -7,7 +7,8 @@ Run from the repository root:
 It writes two things, and the Rust tests read both, so the expected values come from the
 Python implementation and never from the Rust code:
 
-* ``core-v3/<category>.json``: the shipped 2.x rules converted to v3 category files. The
+* ``crates/slopvac-packs/core/categories/<category>.json``: the shipped 2.x rules converted to
+  v3 category files. The
   converter is ``scripts/contract/convert_rules_v2_to_v3.py``.
 * ``pattern-parity.json``: a frozen corpus of texts and, for every lexical rule, the spans
   Python's ``regex`` module finds in each text (``engine.rule_pattern``). Spans are code
@@ -18,8 +19,8 @@ only recomputes the spans for the stored texts. Without a flag the corpus is reb
 the rule examples, the repository's own prose and the Unicode probes below, which drops
 every stored text that no source produces any more. ``--refresh`` keeps every stored text
 and appends the texts of the current rule examples and probes that are not stored yet,
-so a rule change adds its cases and takes none away. ``--out DIR`` writes ``core-v3/`` and
-``pattern-parity.json`` under ``DIR`` instead of this directory, and ``--refresh`` then reads
+so a rule change adds its cases and takes none away. ``--out DIR`` writes ``categories/`` and
+``pattern-parity.json`` under ``DIR`` instead of their usual places, and ``--refresh`` then reads
 the stored corpus from there.
 """
 
@@ -42,7 +43,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 RULES_DIR = ROOT / "packages/slopvac-lint/src/slopvac/rules"
 CONVERTER = ROOT / "scripts/contract/convert_rules_v2_to_v3.py"
-CORE = HERE / "core-v3"
+CORE = ROOT / "crates/slopvac-packs/core/categories"
 PARITY = HERE / "pattern-parity.json"
 
 PROSE_SOURCES = [
@@ -238,6 +239,14 @@ def parity_text(texts: list[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def output_paths(argv: list[str]) -> tuple[Path, Path]:
+    """Where a write goes: the shipped files by default, or under ``--out DIR``."""
+    if "--out" not in argv:
+        return CORE, PARITY
+    out = Path(argv[argv.index("--out") + 1])
+    return out / "categories", out / "pattern-parity.json"
+
+
 def main() -> None:
     check = "--check" in sys.argv
     core = core_files()
@@ -246,10 +255,11 @@ def main() -> None:
         for name, text in core.items():
             path = CORE / name
             if not path.exists() or path.read_text(encoding="utf-8") != text:
-                problems.append(f"core-v3/{name} is stale")
+                problems.append(f"categories/{name} is stale")
         on_disk = {p.name for p in CORE.glob("*.json")}
         problems += [
-            f"core-v3/{n} has no source rule file" for n in sorted(on_disk - set(core))
+            f"categories/{n} has no source rule file"
+            for n in sorted(on_disk - set(core))
         ]
         stored = json.loads(PARITY.read_text(encoding="utf-8"))
         # The Unicode data and the regex release are recorded for the divergences file;
@@ -264,8 +274,7 @@ def main() -> None:
                 + "; regenerate with generate.py and commit the result"
             )
         return
-    out = Path(sys.argv[sys.argv.index("--out") + 1]) if "--out" in sys.argv else HERE
-    core_out, parity_out = out / "core-v3", out / "pattern-parity.json"
+    core_out, parity_out = output_paths(sys.argv)
     core_out.mkdir(parents=True, exist_ok=True)
     for stale in core_out.glob("*.json"):
         stale.unlink()

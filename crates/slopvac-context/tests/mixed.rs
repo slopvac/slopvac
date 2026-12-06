@@ -17,7 +17,7 @@ use slopvac_rules::{CompileOptions, RuleSet};
 fn core() -> RuleSet {
     RuleSet::load_dir(
         &PackId::new("core").unwrap(),
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../slopvac-rules/tests/fixtures/core-v3"),
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../slopvac-packs/core/categories"),
         &CompileOptions::default(),
     )
     .unwrap_or_else(|e| panic!("core rules must load:\n{e}"))

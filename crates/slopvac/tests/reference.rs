@@ -206,11 +206,17 @@ fn check_treats_a_missing_file_as_stale_at_line_1() {
     );
 }
 
-#[test]
-fn check_treats_dot_dot_out_of_a_missing_directory_as_a_missing_file() {
+#[rstest]
+#[case::dot_dot_to_a_current_file("new/../rules.md")]
+#[case::dot_dot_to_a_link_loop("new/../loop/x")]
+#[case::two_dot_dots_to_a_link_loop("a/missing/../../loop/x")]
+#[case::missing_parent_of_a_link_loop("missing/a/../../loop/x")]
+fn check_treats_a_path_through_a_missing_directory_as_a_missing_file(#[case] path: &str) {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("rules.md"), printed()).unwrap();
-    let out = run(dir.path(), &["--write", "new/../rules.md", "--check"]);
+    fs::create_dir(dir.path().join("a")).unwrap();
+    std::os::unix::fs::symlink("loop", dir.path().join("loop")).unwrap();
+    let out = run(dir.path(), &["--write", path, "--check"]);
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
     assert!(
         stderr(&out).starts_with("error[reference-stale]: "),
@@ -219,6 +225,43 @@ fn check_treats_dot_dot_out_of_a_missing_directory_as_a_missing_file() {
     );
     assert!(stderr(&out).contains(" at line 1. "), "{}", stderr(&out));
     assert!(!dir.path().join("new").exists(), "--check writes nothing");
+    assert!(
+        !dir.path().join("a/missing").exists(),
+        "--check writes nothing"
+    );
+    assert!(
+        !dir.path().join("missing").exists(),
+        "--check writes nothing"
+    );
+}
+
+#[test]
+fn write_through_a_missing_directory_to_a_link_loop_exits_2() {
+    let dir = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink("loop", dir.path().join("loop")).unwrap();
+    let out = run(dir.path(), &["--write", "new/../loop/x"]);
+    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
+    assert!(
+        stderr(&out).starts_with("error[output-failed]: "),
+        "{}",
+        stderr(&out)
+    );
+    assert!(
+        !dir.path().join("new").exists(),
+        "a failed write creates nothing"
+    );
+}
+
+#[test]
+fn write_applies_dot_dot_after_a_missing_directory_to_the_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = run(dir.path(), &["--write", "new/deep/../rules.md"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(
+        fs::read_to_string(dir.path().join("new/rules.md")).unwrap(),
+        printed()
+    );
+    assert!(!dir.path().join("new/deep").exists());
 }
 
 #[test]

@@ -189,6 +189,34 @@ pub const MAX_LINKS: usize = 40;
 /// `NotADirectory` when a component before the last one is not a directory or a link, the
 /// error of a failed look-up or link read, and `ELOOP` past [`MAX_LINKS`] links.
 pub fn resolve_stepwise(base: &Path, path: &Path) -> std::io::Result<Stepwise> {
+    resolve(base, path, AfterMissing::ByName)
+}
+
+/// Resolve `path` like [`resolve_stepwise`], but stop at the first directory before the last
+/// component that does not exist.
+///
+/// A reader uses this. The kernel fails to open such a path, whatever follows the missing
+/// directory, so the rest of the path is not looked up: a later `..` and a link loop after it
+/// cannot change the answer. On that stop, [`Stepwise::through_missing`] is set and
+/// [`Stepwise::path`] is the missing directory. A path without a missing directory resolves as
+/// with [`resolve_stepwise`].
+///
+/// # Errors
+/// The errors of [`resolve_stepwise`], for the components before the missing directory.
+pub fn resolve_stepwise_existing(base: &Path, path: &Path) -> std::io::Result<Stepwise> {
+    resolve(base, path, AfterMissing::Stop)
+}
+
+/// What [`resolve`] does after a directory that does not exist.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AfterMissing {
+    /// Apply the rest of the path to the names, as a writer that creates parents needs.
+    ByName,
+    /// Return at the missing directory, as a reader needs.
+    Stop,
+}
+
+fn resolve(base: &Path, path: &Path, after_missing: AfterMissing) -> std::io::Result<Stepwise> {
     let mut at = if path.is_absolute() {
         PathBuf::new()
     } else {
@@ -219,6 +247,9 @@ pub fn resolve_stepwise(base: &Path, path: &Path) -> std::io::Result<Stepwise> {
                 missing = true;
                 through_missing = true;
                 at = next;
+                if after_missing == AfterMissing::Stop {
+                    break;
+                }
             }
             Err(e) => return Err(e),
             Ok(meta) if meta.is_dir() => at = next,

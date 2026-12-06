@@ -200,7 +200,7 @@ Owners: `slopvac-8l4.12.1` for the logging setup, `slopvac-8l4.12.9` for stdin.
 - Code that needs to serialize writers takes an exclusive lock through standard-library file locking, on a separate guard file next to the data. It does not lock the data file. A lock is separate from the write.
 - An atomic write replaces a file through a new temporary file in the same directory. Slopvac syncs that file to disk, checks that it is still the file it created, renames it over the target, and then syncs the directory. The write itself takes no lock.
 - Slopvac writes only to the per-user cache, data and state directories, the project's `.slopvac/` directory, and paths the user names. The data directory holds the plugin store. The state directory holds the trust store, the provenance record of locked plugins (plugins.md, section 7) and the reporting record. For example, `slopvac migrate` keeps its backup of the files it changes in `.slopvac/migrate-backup/<UTC timestamp>/` inside the project. Its record of that backup stays in the per-user cache.
-- `slopvac reference --write <path>` follows a symbolic link in the working directory and in the directories above it. Below the working directory, it refuses a link in any directory of the path and a link at the file itself. For a path outside the working directory, it follows links in the directories and refuses only a link at the file. The path resolves one component at a time, so `..` after a link leaves the link's target. A path through a directory that does not exist names no file for `--check`. When such a path resolves, `--check` reports it as stale at line 1 and reads no other file. When its resolution fails, for example on a symbolic link loop, `--check` exits 2 with `input-unreadable`. `--write` applies a `..` after such a directory to the names alone. Otherwise `--check` reads the file that `--write` writes. A refused write exits 2 with `output-failed` and leaves the target unchanged.
+- `slopvac reference --write <path>` follows a symbolic link in the working directory and in the directories above it. Below the working directory, it refuses a link in any directory of the path and a link at the file itself. For a path outside the working directory, it follows links in the directories and refuses only a link at the file. The path resolves one component at a time, so `..` after a link leaves the link's target. A path through a directory that does not exist names no file for `--check`. A later `..` that leads back to an existing directory does not change this. `--check` reports such a path as stale at line 1 and exits 1. It looks up nothing after the missing directory and reads no file. `--write` applies a `..` after such a directory to the names alone. Otherwise `--check` reads the file that `--write` writes. A refused write exits 2 with `output-failed` and leaves the target unchanged.
 - In a standalone HTML file, findings carry no fix. `--fix` leaves the file unchanged, and no report format or language server code action has an edit for it. When a finding in the file would otherwise carry a fix, `--fix` reports one `fix-html-unavailable` notice at level `info` for the file. Every machine format carries the notice with its code, its level and its path (SARIF in the message text), as [lint-report.md](lint-report.md#root-notices-in-other-formats) maps them. The notice does not change the exit code.
 - The engine drops the fix of a finding when a replacement holds a character that `slopvac-sanitize` treats as unsafe, other than a newline or a tab. The finding still reports, without its fix. So `--fix`, the code actions of the language server and the fix fields of the JSON, SARIF and rdjsonl reports do not offer that text.
 
@@ -345,6 +345,8 @@ Section 1.7 keeps the values out of logs and errors. The `Debug` form of a crede
 
 `--no-color` stays as an alias for `--color never`.
 
+Color styles only the `pretty` format of `lint` (section 2.2). The `text` format and the machine-readable formats carry no terminal escape code, whatever the color setting.
+
 When color is `never`, output also drops bold, italic, underline, and cursor controls. Tables use ASCII borders when `TERM=dumb` or when the locale is not UTF-8.
 
 Owners: `slopvac-8l4.12.1` for the flags, `slopvac-8l4.12.2` for the renderers.
@@ -354,10 +356,24 @@ Owners: `slopvac-8l4.12.1` for the flags, `slopvac-8l4.12.2` for the renderers.
 - Words carry every signal, and color only reinforces them. Every severity, verdict, and status appears as a word.
   - 2.x text output prints `PASS`, `FAIL`, and `UNCHECKED` (`pipeline.py`).
   - 2.x HTML prints `PASS`, `FAIL`, the severity word of each finding, and a heading that counts the checks that did not run (`html.py`).
-- Each finding prints on its own line in the form `path:line:column severity rule-id message`, so a screen reader reads the location first.
+- `lint` picks its format in this order:
+  1. The format that `--format` names.
+  2. `html`, when the command has `--out` or `--open`.
+  3. `pretty`, when stdout is a terminal.
+  4. `text` otherwise.
+
+  Color takes no part in the choice, so `--color always` on a pipe still prints `text`.
+- In `text`, each finding prints on its own line: `path:line:column severity rule-id message`. A screen reader reads the location first. `text` is the piped default and what `--format text` prints, on a terminal or not. It adds no padding and no color.
+- `pretty` prints one header per document, which can wrap. The header holds:
+  - the path
+  - the number of findings
+  - the verdict
+  - the score
+
+  A row for each finding follows in the form `line:column severity message rule-id`, so the location still comes first.
 - Text output has no spinners, progress bars, or animation. Progress goes to stderr. It appears only if stderr is a terminal and color is not `never`.
 - Symbols and emoji carry no meaning. Box-drawing characters are decoration, and each table row also reads in order as plain words.
-- When color is `never` and stdout is not a terminal, the renderer adds no alignment padding and inserts no hard line breaks into messages.
+- `pretty` pads its rows into columns only when stdout is a terminal or color is on. It then lays its output out to the width in `COLUMNS`, or to the width of the terminal, or to 80 columns. A long message wraps inside its column. When the other columns leave the message fewer than 20 columns, each finding stacks instead. Its location and severity come first, then its message, then its rule ID, each starting on a new line. Other long lines wrap too, and a word longer than a line breaks into pieces. When color is `never` and stdout is not a terminal, or when that width is under 20 columns, the renderer adds no alignment padding and inserts no hard line breaks into messages. Each `pretty` row is then its fields joined by one space.
 
 Owner: `slopvac-8l4.12.2`.
 
@@ -605,6 +621,8 @@ The binary runs the `plugins` group. The subcommands `new`, `validate`, `test`, 
 | `plugins-add-index-incomplete` | `plugins add` got no source, and a selected index has a notice, so a listing could be missing. The command leaves the config and the lock as they were; the index cache updates as `plugins search` updates it. | `plugins add` |
 | `index-fetch-failed` | A notice: an index could not be fetched, read or recorded in its cache. The cause is a network or HTTP error, a document over 32 MiB, a document that fails the checks of plugin-index.md, section 4, or a default index that verifies but that the cache cannot lock or record with its floor. The search shows that index's cache, if any, and exits 2. It does not show a fetched document that the cache could not record. `plugins add` without a source prints the notice, then refuses with `plugins-add-index-incomplete`. The notice names the index and never its source. | `plugins search`, `plugins add` |
 | `index-signature-invalid` | A notice: the default index failed `sign::verify` against the compiled plugins key, or the build has no usable plugins key. The search shows the cache, if any, and exits 2. `plugins add` without a source prints the notice, then refuses with `plugins-add-index-incomplete`. | `plugins search`, `plugins add` |
+| `index-revocations-unavailable` | A notice: no revocation list that the compiled release root signed is in force, so the plugins key of the default index could not be checked. No list is cached, the cached list does not verify, or, online, the list is past its `expires`. Online, a search that selects the default index first refreshes the list. A failed refresh alone does not give this notice: a verified list already cached that is not past its `expires` stays in force. Offline, a list past its `expires` stays in force with the warning `revocation-list-stale`. With this notice, the search shows neither a fetched default index nor its cache, and exits 2. `plugins add` without a source prints the notice, then refuses with `plugins-add-index-incomplete`. | `plugins search`, `plugins add` |
+| `index-key-revoked` | A notice: the revocation list in force names the compiled plugins key. No default index verifies, fetched or cached. The search exits 2. `plugins add` without a source prints the notice, then refuses with `plugins-add-index-incomplete`. | `plugins search`, `plugins add` |
 | `index-rollback` | A notice: the default index has an earlier version or an earlier `notBefore` than the cached floor. The search ignores it, shows the cache and exits 2. `plugins add` without a source prints the notice, then refuses with `plugins-add-index-incomplete`. | `plugins search`, `plugins add` |
 | `index-unknown` | `--index` named an index that the config does not define. The command reads no index. | `plugins search`, `plugins add` |
 <!-- codes:sync-trust end -->

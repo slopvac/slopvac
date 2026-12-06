@@ -840,8 +840,9 @@ fn a_cache_signed_by_a_since_revoked_plugins_key_is_refused(#[case] online: bool
     };
     assert_eq!(
         (read.index(), read.notice()),
-        (None, Some(IndexNotice::SignatureInvalid))
+        (None, Some(IndexNotice::KeyRevoked))
     );
+    assert_eq!(read.notice().unwrap().code(), "index-key-revoked");
     assert_eq!(switch.server.requests().len(), before, "no request");
 }
 
@@ -1079,7 +1080,11 @@ fn online_an_expired_revocation_list_verifies_no_default_index() {
     let read = read_at(&switch, &cache, &key, &expired_list(), NOW);
     assert_eq!(
         (read.index(), read.notice()),
-        (None, Some(IndexNotice::SignatureInvalid))
+        (None, Some(IndexNotice::RevocationsUnavailable))
+    );
+    assert_eq!(
+        read.notice().unwrap().code(),
+        "index-revocations-unavailable"
     );
     assert_eq!(switch.server.requests().len(), before, "no request");
 }
@@ -1174,7 +1179,7 @@ fn a_malformed_clock_verifies_no_default_index(#[case] online: bool) {
     };
     assert_eq!(
         (read.index(), read.notice()),
-        (None, Some(IndexNotice::SignatureInvalid))
+        (None, Some(IndexNotice::RevocationsUnavailable))
     );
     assert_eq!(switch.server.requests().len(), before, "no request");
 }

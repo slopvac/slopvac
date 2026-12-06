@@ -21,6 +21,14 @@ pub(crate) enum SearchNotice {
     #[code("index-signature-invalid")]
     #[notice("index `{name}` failed the signature check")]
     SignatureInvalid { name: String },
+    /// No verified revocation list in force is at hand, so the default index was not checked.
+    #[code("index-revocations-unavailable")]
+    #[notice("index `{name}` was not checked: no verified revocation list in force is at hand")]
+    RevocationsUnavailable { name: String },
+    /// The revocation list in force revokes the plugins key of the default index.
+    #[code("index-key-revoked")]
+    #[notice("index `{name}` was not checked: the revocation list revokes its plugins key")]
+    KeyRevoked { name: String },
     /// The default index is older than the one already accepted.
     #[code("index-rollback")]
     #[notice("index `{name}` is older than the copy already accepted")]

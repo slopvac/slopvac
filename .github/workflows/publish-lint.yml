@@ -22,10 +22,12 @@ name: Publish slopvac
 # `just release X.Y.Z`. The workflow queues the upload for approval in `pypi`;
 # stable publishing never starts from a tag push.
 #
-# RELEASE CANDIDATES. release-please stays stable-only. Every push to its release
-# PR branch (`release-please--branches--main`) builds the next `X.Y.ZrcN` of the
-# pending version, chosen by scripts/rc_version.py, and queues it for PyPI behind
-# the same `pypi` environment approval. An RC never gets a tag. The stable job
+# RELEASE CANDIDATES. The root package is in release-please prerelease mode, so
+# its release PR branch is `release-please--branches--main--components--rc` and
+# its version files carry `X.Y.Z-rc.N`. Every push to that branch builds the
+# next `X.Y.ZrcN` of the pending `X.Y.Z`, chosen by scripts/rc_version.py, and
+# queues it for PyPI behind the same `pypi` environment approval. This workflow
+# tags no RC. The stable job
 # runs only on a tag that is exactly `vX.Y.Z` and equals the package version, so
 # it cannot fire for an RC. The version is rewritten in this workspace only;
 # nothing is committed.
@@ -33,7 +35,7 @@ name: Publish slopvac
 on:
  push:
   branches:
-   - release-please--branches--main
+   - release-please--branches--main--components--rc
  workflow_dispatch:
   inputs:
    dry-run:
@@ -92,7 +94,7 @@ jobs:
      env:
       RC: >-
        ${{ (github.event_name == 'push' && github.ref_type == 'branch' &&
-       github.ref_name == 'release-please--branches--main') ||
+       github.ref_name == 'release-please--branches--main--components--rc') ||
        (github.event_name == 'workflow_dispatch' && inputs.rc) }}
       DRY_RUN: ${{ inputs.dry-run }}
       TARGET: ${{ inputs.target }}

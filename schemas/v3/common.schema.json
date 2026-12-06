@@ -99,12 +99,6 @@
       ],
       "type": "object"
     },
-    "PackId": {
-      "deprecated": true,
-      "description": "Deprecated alias of `PluginId`, with the same pattern. No schema refers to it. It stays only so that instances written against the previous schema still resolve in the schema-compat baseline; slopvac-xd0j removes it.",
-      "pattern": "^[a-z][a-z0-9-]*(?![\\s\\S])",
-      "type": "string"
-    },
     "PluginId": {
       "description": "Identifier of a plugin: the namespace of its rules. `core` names the built-in plugin that is compiled into the binary. An installed or published plugin has an `ExternalPluginId`.",
       "pattern": "^[a-z][a-z0-9-]*(?![\\s\\S])",

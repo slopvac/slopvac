@@ -381,6 +381,7 @@ def test_schema_changes_route_to_rust(path):
     [
         "crates/slopvac-engine/tests/fixtures/x.json",
         "crates/slopvac-rules/tests/fixtures/x.json",
+        "crates/slopvac-packs/core/categories/x.json",
     ],
 )
 def test_fixtures_read_by_contract_tests_run_the_full_suite(path):
@@ -1252,7 +1253,7 @@ def gate_location() -> tuple[str, dict]:
         "schemas/v3/frontmatter.schema.json",
         "docs/contract/compat/profiles/legacy-normal.toml",
         # The ruleset that lints the rendered text.
-        "crates/slopvac-rules/tests/fixtures/core-v3/ai-residue.json",
+        "crates/slopvac-packs/core/categories/ai-residue.json",
         "crates/slopvac-styles/presets/ste.toml",
         "crates/slopvac-engine/src/lib.rs",
         # The build: PCRE2 linking comes from .cargo/config.toml.

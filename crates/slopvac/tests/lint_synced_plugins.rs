@@ -1214,6 +1214,66 @@ fn toml_strings(entries: Vec<String>) -> String {
         .join(", ")
 }
 
+/// `slopvac prime` prints the `prime` snippet of a synced data plugin that the config lists,
+/// after the built-in guidance, labelled with the plugin and the file as data, and exits 0.
+#[test]
+fn prime_prints_the_snippet_of_a_listed_synced_plugin() {
+    let sandbox = Sandbox::new();
+    sandbox.install_data(&[(
+        "acme",
+        "prime = [\"prime/house.md\"]",
+        &[(
+            "prime/house.md",
+            "Spell zorbleflux in lower case.\n".to_owned(),
+        )],
+    )]);
+
+    let (code, stdout, stderr) = sandbox.run(&["prime"]);
+
+    assert_eq!(code, Some(0), "{stderr}");
+    let notes = stdout.find("## Plugin notes").expect(&stdout);
+    let snippet = stdout
+        .find("Spell zorbleflux in lower case.")
+        .expect(&stdout);
+    assert!(
+        stdout
+            .find("slopvac lint")
+            .is_some_and(|guide| guide < notes),
+        "{stdout}"
+    );
+    assert!(notes < snippet, "{stdout}");
+    assert!(
+        stdout[notes..snippet].contains("`acme`")
+            && stdout[notes..snippet].contains("prime/house.md"),
+        "{stdout}"
+    );
+}
+
+/// `slopvac prime` loads the listed plugins through the trusted load: an untrusted code plugin
+/// whose `prime` list is not empty is refused with `plugin-untrusted` and exit 2, and its snippet
+/// is not printed.
+#[test]
+fn prime_refuses_an_untrusted_code_plugin_with_a_snippet() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "code",
+        "prime = [\"prime/house.md\"]",
+        &[
+            (
+                "prime/house.md",
+                "Spell zorbleflux in lower case.\n".to_owned(),
+            ),
+            ("bin/acme", String::new()),
+        ],
+    );
+
+    let (code, stdout, stderr) = sandbox.run(&["prime"]);
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.starts_with("error[plugin-untrusted]: "), "{stderr}");
+    assert!(!stdout.contains("Spell zorbleflux"), "{stdout}");
+}
+
 /// An untrusted code plugin that provides one file of any kind lint reads, which is every kind
 /// but `prime`, is refused: the run exits 2 with `plugin-untrusted`, and nothing from the
 /// plugin is reported. The trust check runs before any of those files is parsed, so each

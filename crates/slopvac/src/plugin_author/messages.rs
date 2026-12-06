@@ -202,14 +202,27 @@ pub(super) enum AuthorText {
         /// The version from the manifest.
         version: String,
     },
-    /// The manifest declares a file that `plugins build` leaves out of the artifact.
+    /// The manifest selects a file that `plugins build` leaves out of the artifact.
     #[code("plugin-input-excluded")]
     #[message(
-        "{path} is declared in the plugin manifest, but plugins build leaves out target/ and names that start with a dot; move the file."
+        "{path} is selected by the plugin manifest, but the artifact leaves out target/ and names that start with a dot; move the file."
     )]
     InputExcluded {
-        /// The declared path, relative to the plugin directory.
+        /// The selected path, relative to the plugin directory.
         path: String,
+    },
+    /// The check of a manifest glob under `target/` and dot directories ran past its limits.
+    #[code("plugin-input-scan-limit")]
+    #[message(
+        "the check that {glob} selects no file under target/ or a name that starts with a dot stopped at its limit of {budget} entries or {depth} levels; narrow the glob."
+    )]
+    InputScanLimit {
+        /// The glob as the manifest writes it.
+        glob: String,
+        /// The most entries the check visits under excluded entries.
+        budget: usize,
+        /// The most levels the check descends.
+        depth: usize,
     },
     /// `plugins build` wrote the layout.
     #[code("cli-plugins-built")]

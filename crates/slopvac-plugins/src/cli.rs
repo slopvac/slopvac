@@ -1270,10 +1270,27 @@ pub fn search_command(
 }
 
 fn run_search(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Result<u8, RunError> {
+    // The selection is checked first, so an unknown `--index` fails on its own error and a
+    // search that reads no default index contacts no revocation service. The default index
+    // verifies only against a verified revocation list, so a selection that holds it refreshes
+    // the list first, as `plugins add` refreshes it. A failed refresh does not stop the
+    // search: an unexpired verified list already cached stays in force, and without one the
+    // default index gets the notice `index-revocations-unavailable` (plugin-index.md,
+    // section 9).
+    let index = m.get_one::<String>("index").map(String::as_str);
+    let selected = select_indexes(&runner.indexes, index)?;
+    if selected.iter().any(IndexSpec::is_default)
+        && let Err(e) = refresh_revocations(runner.network, runner.revocations)
+    {
+        tracing::warn!(
+            code = e.code(),
+            "revocation list not refreshed for the search"
+        );
+    }
     let search = IndexSearch::new(
         runner.network,
         Some(runner.revocations),
-        IndexKey::compiled().ok(),
+        runner.index_key(),
         runner.indexes.clone(),
         runner.index_cache()?,
         runner.now.clone(),
@@ -1337,8 +1354,13 @@ fn read_indexes(
 ) -> Result<Vec<IndexRead>, RunError> {
     // Only the release-root-backed source makes a verified list. A cache miss, a damaged
     // cache or a source with other roots gives none, and then no default index verifies
-    // (plugin-index.md, 5.1).
-    let revocations = search.revocations.and_then(Revocations::verified_cached);
+    // (plugin-index.md, 5.1). Only the default index checks a list, so a selection without it
+    // reads none.
+    let revocations = if selected.iter().any(IndexSpec::is_default) {
+        search.revocations.and_then(Revocations::verified_cached)
+    } else {
+        None
+    };
     let reads = if let Some(cache) = &search.index_cache {
         IndexReader::new(
             cache,
@@ -1416,6 +1438,10 @@ fn notice_text(notice: IndexNotice, name: &str) -> String {
     let name = name.to_owned();
     match notice {
         IndexNotice::SignatureInvalid => render(&SearchNotice::SignatureInvalid { name }),
+        IndexNotice::RevocationsUnavailable => {
+            render(&SearchNotice::RevocationsUnavailable { name })
+        }
+        IndexNotice::KeyRevoked => render(&SearchNotice::KeyRevoked { name }),
         IndexNotice::Rollback => render(&SearchNotice::Rollback { name }),
         IndexNotice::OfflineNoCache => render(&CliText::SearchOfflineIndex { name }),
         _ => render(&SearchNotice::FetchFailed { name }),

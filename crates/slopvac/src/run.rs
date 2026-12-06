@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::ArgMatches;
+use slopvac_report::Format;
 
 use crate::cli;
 use crate::cli_messages::IoMessage;
@@ -336,7 +337,7 @@ fn dispatch(
                 .map_err(|f| CliError::new(f.code, f.message))?;
             write_stdout(out, text.as_bytes())
         }
-        Some(("lint", m)) => lint(m, context.refusal.as_ref(), out, err_out),
+        Some(("lint", m)) => lint(m, context.refusal.as_ref(), env, globals, out, err_out),
         Some(("lsp", m)) => lsp(m).map(|exit| match exit {
             slopvac_lsp::Exit::AfterShutdown => exit::PASS,
             // LSP says `exit` without `shutdown` ends the process with status 1.
@@ -405,7 +406,9 @@ fn dispatch(
         Some(("genre", m)) => owners::genre(m, out, err_out),
         Some(("validate", m)) => owners::validate(m, out),
         Some(("setup", m)) => owners::setup(m, out),
-        Some(("prime", m)) => owners::prime(m, env, out),
+        Some(("prime", m)) => {
+            owners::prime(m, strict_config(context.preflight).as_deref(), env, out)
+        }
         Some(("review", m)) => owners::review(m, globals.offline, env, out, err_out),
         Some(("claims", m)) => owners::claims(m, out),
         Some(("man", m)) => man(m, out),
@@ -486,7 +489,7 @@ fn plugins(
     // come from the one read of the strict preflight: a second read could find another config,
     // or none, and move the root that keeps helpers out.
     if m.subcommand_name() == Some("publish") {
-        let config = publish_config(preflight);
+        let config = strict_config(preflight);
         return crate::plugin_author::run_publish(
             m,
             offline,
@@ -551,10 +554,10 @@ fn add_index_cache(
     Some(index_cache_path(env).map(slopvac_plugins::index::IndexCache::new))
 }
 
-/// The project config of `plugins publish`: the one that the preflight loaded. Publish runs in
-/// the strict mode ([`preflight::Mode::of`]), so the preflight always ran and a config that did
-/// not resolve has already stopped the command.
-fn publish_config(preflight: &Preflight) -> Option<std::sync::Arc<slopvac_config::LoadedConfig>> {
+/// The project config of `plugins publish` and `prime`: the one that the preflight loaded.
+/// Both run in the strict mode ([`preflight::Mode::of`]), so the preflight always ran and a
+/// config that did not resolve has already stopped the command.
+fn strict_config(preflight: &Preflight) -> Option<std::sync::Arc<slopvac_config::LoadedConfig>> {
     match preflight.outcome() {
         Some(Ok(config)) => config.clone(),
         _ => None,
@@ -855,7 +858,7 @@ fn doctor(
         walk_limit: crate::doctor::WALK_LIMIT,
         plugin_load: &crate::doctor::load::RunLoad::default(),
     });
-    let text = if m.get_one::<String>("format").is_some_and(|f| f == "json") {
+    let text = if output::format_value(m) == Some("json") {
         report.to_json()
     } else {
         report.to_text()
@@ -895,12 +898,12 @@ fn reject_explain_config_options(m: &ArgMatches) -> Result<(), CliError> {
     if !m.get_flag("explain-config") {
         return Ok(());
     }
-    if let Some(format) = m.get_one::<String>("format")
-        && format != "text"
-        && format != "json"
+    if let Some(format) = output::explicit_format(m)
+        && format != Format::Text
+        && format != Format::Json
     {
         return Err(LintOptionError::ExplainConfigFormat {
-            format: format.clone(),
+            format: format.name().to_owned(),
         }
         .into());
     }
@@ -1054,13 +1057,26 @@ fn man(m: &ArgMatches, out: &mut dyn std::io::Write) -> Result<u8, CliError> {
 fn lint(
     m: &ArgMatches,
     refusal: Option<&CliError>,
+    env: &dyn Env,
+    globals: Globals,
     out: &mut dyn std::io::Write,
     err_out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
+    let console = output::Console {
+        env,
+        color: globals.color,
+    };
     if let Some(error) = refusal {
-        return lint_refused(m, error, out, err_out);
+        return lint_refused(m, error, console, out, err_out);
     }
-    lint_with(m, &mut std::io::stdin().lock(), &EngineLinter, out, err_out)
+    lint_with(
+        m,
+        &mut std::io::stdin().lock(),
+        &EngineLinter,
+        console,
+        out,
+        err_out,
+    )
 }
 
 /// Report a run that could not start, in the form `lint` reports a config it cannot load:
@@ -1069,6 +1085,7 @@ fn lint(
 fn lint_refused(
     m: &ArgMatches,
     error: &CliError,
+    console: output::Console<'_>,
     out: &mut dyn std::io::Write,
     err_out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
@@ -1080,9 +1097,9 @@ fn lint_refused(
     for err in &outcome.incomplete {
         let _ = writeln!(err_out, "{err}");
     }
-    let json = m.get_one::<String>("format").map(String::as_str) == Some("json");
+    let json = output::explicit_format(m) == Some(Format::Json);
     if !m.get_flag("explain-config") || json {
-        output::deliver(m, &outcome, out, err_out)?;
+        output::deliver(m, &outcome, console, out, err_out)?;
     }
     Ok(exit::INCOMPLETE)
 }
@@ -1091,6 +1108,7 @@ fn lint_with(
     m: &ArgMatches,
     stdin_source: &mut dyn std::io::Read,
     linter: &dyn Linter,
+    console: output::Console<'_>,
     out: &mut dyn std::io::Write,
     err_out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
@@ -1148,10 +1166,10 @@ fn lint_with(
         for err in &explained.incomplete {
             let _ = writeln!(err_out, "{err}");
         }
-        if m.get_one::<String>("format").map(String::as_str) == Some("json") {
+        if output::explicit_format(m) == Some(Format::Json) {
             // A run that could not start prints what `lint --format json` prints.
             if let Some(refusal) = &explained.refusal {
-                output::deliver(m, refusal, out, err_out)?;
+                output::deliver(m, refusal, console, out, err_out)?;
             } else {
                 let document = crate::explain_config::Document::new(explained.inputs)
                     .with_content_not_applied(explained.content_not_applied)
@@ -1172,7 +1190,7 @@ fn lint_with(
     for err in &outcome.incomplete {
         let _ = writeln!(err_out, "{err}");
     }
-    output::deliver(m, &outcome, out, err_out)?;
+    output::deliver(m, &outcome, console, out, err_out)?;
     tracing::info!(documents = outcome.documents, "lint done");
     Ok(if !outcome.incomplete.is_empty() {
         exit::INCOMPLETE
@@ -1213,7 +1231,20 @@ mod tests {
         let (_, m) = matches.subcommand().expect("lint");
         let recorder = Recorder::default();
         let mut err = Vec::new();
-        lint_with(m, &mut &*input, &recorder, &mut Vec::new(), &mut err).expect("lint runs");
+        let env = crate::env::MapEnv::default();
+        let console = output::Console {
+            env: &env,
+            color: false,
+        };
+        lint_with(
+            m,
+            &mut &*input,
+            &recorder,
+            console,
+            &mut Vec::new(),
+            &mut err,
+        )
+        .expect("lint runs");
         recorder.0.into_inner()
     }
 
@@ -1357,7 +1388,7 @@ mod plugin_dir_tests {
         std::fs::create_dir(&sub).unwrap();
         let preflight = Preflight::run(preflight::Mode::Strict, &sub, None);
         std::fs::remove_file(&file).unwrap();
-        let config = publish_config(&preflight);
+        let config = strict_config(&preflight);
         assert_eq!(project_root(&sub, config.as_deref()), project);
     }
 

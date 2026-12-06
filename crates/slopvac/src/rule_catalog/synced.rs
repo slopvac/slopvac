@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use slopvac_agents::prime::PluginNote;
 use slopvac_config::LoadedConfig;
 use slopvac_model::{PackId, PluginContentNotAppliedNoticeData};
 use slopvac_packs::{Limits, Packs, SyncedError, TrustQueryError};
@@ -112,6 +113,43 @@ impl RunPlugins {
         if self.ids.is_empty() {
             return Ok(Synced::default());
         }
+        let packs = self.checked(reserved, LoadFor::Run(built_in))?;
+        let not_applied = super::not_applied::of(&self.ids, packs.packs());
+        let terms = crate::lint_terms::plugin_terms(&self.ids, packs.packs())?;
+        let ignored = packs.ignored_settings();
+        // The core pack comes first. The binary's core rules come from the catalogue itself.
+        let sets = packs.shared_rule_sets().into_iter().skip(1).collect();
+        let context = RunContext::of(Arc::new(packs), &self.ids)?;
+        Ok(Synced {
+            sets,
+            not_applied,
+            terms,
+            ignored,
+            context: Some(context),
+        })
+    }
+
+    /// The `prime` snippets of each listed plugin and of each plugin it requires, in dependency
+    /// order, read by the checked prime load. The lock, provenance-floor, revocation and trust
+    /// checks of [`RunPlugins::load`] apply, and a code plugin whose `prime` list is not empty
+    /// needs trust. The binary's built-in rule sets are not loaded, so no plugin rule is checked
+    /// against them.
+    ///
+    /// # Errors
+    /// As [`RunPlugins::load`], and the refusal of a snippet that the load cannot read.
+    pub(crate) fn prime_notes(&self, reserved: &[String]) -> Result<Vec<PluginNote>, CliError> {
+        if self.ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let packs = self
+            .checked(reserved, LoadFor::Prime)
+            .map_err(|r| r.error)?;
+        Ok(packs.prime_snippets().map(PluginNote::from).collect())
+    }
+
+    /// The core pack and the listed plugins, through the checked load for `load_for`: the lock
+    /// pin, the provenance floor, the revocations and the trust answer each apply.
+    fn checked(&self, reserved: &[String], load_for: LoadFor<'_>) -> Result<Packs, Refused> {
         let lock = read_project_lock(&self.root, false)
             .map_err(|e| CliError::escaping(e.code(), &e.to_string()))?;
         let dirs = crate::run::plugin_dirs(&crate::env::SystemEnv, self.root.clone())?;
@@ -127,20 +165,33 @@ impl RunPlugins {
         // The provenance floors that verified syncs recorded. The load reads the record only and
         // keys it on the same project root as the `plugins` commands.
         let floors = slopvac_plugins::provenance::ProvenanceStore::open(&dirs.state_dir);
-        let packs = Packs::with_synced_within(
-            &self.ids,
-            &lock,
-            &self.root,
-            &store,
-            &trust,
-            &policy,
-            &revocations,
-            &floors,
-            Limits::default(),
-            reserved,
-            built_in,
-        )
-        .map_err(|error| {
+        let loaded = match load_for {
+            LoadFor::Run(built_in) => Packs::with_synced_within(
+                &self.ids,
+                &lock,
+                &self.root,
+                &store,
+                &trust,
+                &policy,
+                &revocations,
+                &floors,
+                Limits::default(),
+                reserved,
+                built_in,
+            ),
+            LoadFor::Prime => Packs::with_synced_for_prime(
+                &self.ids,
+                &lock,
+                &self.root,
+                &store,
+                &trust,
+                &policy,
+                &revocations,
+                &floors,
+                reserved,
+            ),
+        };
+        loaded.map_err(|error| {
             // Only a plugin with no recorded approval waits for `plugins trust`. A launch that no
             // trust covers has the same code and is a refusal like any other.
             let awaiting_trust = match &error {
@@ -151,21 +202,17 @@ impl RunPlugins {
                 error: refusal(error, &trusted_env, &self.root),
                 awaiting_trust,
             }
-        })?;
-        let not_applied = super::not_applied::of(&self.ids, packs.packs());
-        let terms = crate::lint_terms::plugin_terms(&self.ids, packs.packs())?;
-        let ignored = packs.ignored_settings();
-        // The core pack comes first. The binary's core rules come from the catalogue itself.
-        let sets = packs.shared_rule_sets().into_iter().skip(1).collect();
-        let context = RunContext::of(Arc::new(packs), &self.ids)?;
-        Ok(Synced {
-            sets,
-            not_applied,
-            terms,
-            ignored,
-            context: Some(context),
         })
     }
+}
+
+/// What a checked load reads the plugins for.
+#[derive(Debug, Clone, Copy)]
+enum LoadFor<'a> {
+    /// A run, whose plugin rules may not take the local id of a rule in the built-in sets.
+    Run(&'a [&'a RuleSet]),
+    /// The prime command, which also reads each plugin's `prime` snippets.
+    Prime,
 }
 
 /// A plugin load that did not succeed: the error a run reports, and the cause doctor reads.

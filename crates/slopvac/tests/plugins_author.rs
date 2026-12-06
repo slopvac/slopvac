@@ -368,10 +368,10 @@ fn validate_refuses_two_provided_configs_with_the_same_name() {
     );
 }
 
-/// Lint names a config by its file name without the last dotted suffix, a dotfile included,
-/// so `.first` and `.second` both take the name `acme:`.
+/// A dot-named config is left out of the artifact, so `validate` refuses it as `plugins build`
+/// does, before the name check that would give `.first` and `.second` both the name `acme:`.
 #[test]
-fn validate_refuses_two_provided_dotfile_configs_that_lint_names_alike() {
+fn validate_refuses_provided_dotfile_configs_that_the_artifact_leaves_out() {
     let sandbox = Sandbox::new();
     let plugin = sandbox.new_plugin();
     edit(
@@ -386,7 +386,7 @@ fn validate_refuses_two_provided_dotfile_configs_that_lint_names_alike() {
     }
     let ran = sandbox.plugins(&["validate", "acme"]).code(1);
     assert!(
-        ran.out.starts_with("error[plugin-invalid]: ") && ran.out.contains("configs/.second"),
+        ran.out.starts_with("error[plugin-input-excluded]: ") && ran.out.contains("configs/.first"),
         "{}",
         ran.out
     );
