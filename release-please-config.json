@@ -211,6 +211,31 @@
         },
         {
           "type": "toml",
+          "path": "fuzz/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='frontmatter-spans')].version"
+        },
+        {
+          "type": "toml",
+          "path": "fuzz/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='slopvac-config')].version"
+        },
+        {
+          "type": "toml",
+          "path": "fuzz/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='slopvac-model')].version"
+        },
+        {
+          "type": "toml",
+          "path": "fuzz/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='slopvac-parse')].version"
+        },
+        {
+          "type": "toml",
+          "path": "crates/slopvac-comments/fuzz/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='slopvac-comments')].version"
+        },
+        {
+          "type": "toml",
           "path": "uv.lock",
           "jsonpath": "$.package[?(@.name.value=='slopvac')].version"
         }

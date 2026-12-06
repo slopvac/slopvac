@@ -2,7 +2,8 @@
 """Keep release-please-config.json in step with the workspace crates and first-party plugins.
 
 Every workspace crate needs one Cargo.lock version entry on the root package, or
-release PRs leave its lock version stale. Every first-party plugin under
+release PRs leave its lock version stale. The same holds for each workspace crate
+that a fuzz harness lockfile (fuzz/Cargo.lock, crates/*/fuzz/Cargo.lock) pins. Every first-party plugin under
 plugins/<name>/ gets its own release-please package: component plugin-<name>,
 tag plugin-<name>-vX.Y.Z, and a version bump in its slopvac-plugin.toml. The
 root package excludes each plugin directory, so plugin commits don't bump the
@@ -31,6 +32,8 @@ COMMAND = "python3 scripts/sync_release_please_crates.py"
 JSONPATH = "$.package[?(@.name.value=='{name}')].version"
 PLUGINS_DIR = "plugins"
 PLUGIN_MANIFEST = "slopvac-plugin.toml"
+# The lockfiles of the cargo-fuzz harnesses, outside the workspace.
+FUZZ_LOCKS = ("fuzz/Cargo.lock", "crates/*/fuzz/Cargo.lock")
 # Same name rule as the plugin tag pattern in scripts/release_ruleset.py.
 PLUGIN_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 # SemVer 2.0.0 (semver.org). release-please parses a new plugin's initial-version
@@ -134,7 +137,28 @@ def plugin_package(
 
 
 def _is_lock_entry(entry: object) -> bool:
-    return isinstance(entry, dict) and entry.get("path") == "Cargo.lock"
+    return isinstance(entry, dict) and (
+        entry.get("path") == "Cargo.lock"
+        or str(entry.get("path", "")).endswith("/Cargo.lock")
+    )
+
+
+def fuzz_lock_crates(root: Path, crates: list[str]) -> dict[str, list[str]]:
+    """Map each fuzz lockfile to the workspace crates it pins, sorted.
+
+    A fuzz harness is outside the workspace and has its own Cargo.lock. It pins the
+    workspace crates it depends on by path, so a release PR has to bump them there
+    too, or `cargo check --locked` on the harness fails.
+    """
+    wanted = set(crates)
+    locks: dict[str, list[str]] = {}
+    for pattern in FUZZ_LOCKS:
+        for path in sorted(root.glob(pattern)):
+            lock = tomllib.loads(path.read_text(encoding="utf-8"))
+            names = {p["name"] for p in lock.get("package", [])} & wanted
+            if names:
+                locks[path.relative_to(root).as_posix()] = sorted(names)
+    return locks
 
 
 def _is_plugin_path(path: str) -> bool:
@@ -144,14 +168,22 @@ def _is_plugin_path(path: str) -> bool:
 def _render_lock_entries(root: Path, package: dict) -> None:
     extra = package["extra-files"]
     existing = {
-        e["jsonpath"]: e for e in extra if _is_lock_entry(e) and "jsonpath" in e
+        (e["path"], e["jsonpath"]): e
+        for e in extra
+        if _is_lock_entry(e) and "jsonpath" in e
     }
+    crates = workspace_crate_names(root)
+    wanted = [("Cargo.lock", name) for name in crates] + [
+        (path, name)
+        for path, names in fuzz_lock_crates(root, crates).items()
+        for name in names
+    ]
     entries = []
-    for name in workspace_crate_names(root):
+    for path, name in wanted:
         jsonpath = JSONPATH.format(name=name)
         entries.append(
-            existing.get(jsonpath)
-            or {"type": "toml", "path": "Cargo.lock", "jsonpath": jsonpath}
+            existing.get((path, jsonpath))
+            or {"type": "toml", "path": path, "jsonpath": jsonpath}
         )
     first = next((i for i, e in enumerate(extra) if _is_lock_entry(e)), len(extra))
     kept = [e for e in extra if not _is_lock_entry(e)]
