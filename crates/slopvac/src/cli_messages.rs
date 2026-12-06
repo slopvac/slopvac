@@ -421,7 +421,7 @@ pub(crate) enum CliPhrase {
     /// Help for `lint --format`.
     #[code("cli-help-lint-format")]
     #[text(
-        "Report format. Without it, --out and --open write html, a terminal gets pretty, and other output gets text."
+        "Report format. Without --format or a shorthand such as --json, --out and --open write html, a terminal gets pretty, and other output gets text."
     )]
     HelpLintFormat,
     /// Help for `lint --language`.

@@ -1,60 +1,80 @@
 //! The format shorthands (`--json`, `--sarif`, …) name the same format as `--format <name>`.
 //!
-//! A shorthand counts as naming the format: it wins over the terminal default, and it cannot
-//! be combined with `--format` or another shorthand.
-#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
+//! A shorthand counts as naming the format: it wins over the `--out` fallback and the terminal
+//! default, and it cannot be combined with `--format` or another shorthand. The tests run the
+//! built binary through snapbox. Only the simulated terminal goes through `main_with_io` with a
+//! fake `Env`, because a test cannot give the binary a real terminal.
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
 
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::time::Duration;
 
 use slopvac_cli::env::MapEnv;
 use slopvac_cli::main_with_io;
 use slopvac_report::Format;
+use snapbox::cmd::{Command, cargo_bin};
 
 const DOC: &str = "We leverage the data to move fast.\n";
+const RULE: &str = "core:prose-inflation.slop-lexicon";
 
 struct Project {
-    _dir: tempfile::TempDir,
-    doc: PathBuf,
+    dir: tempfile::TempDir,
+}
+
+impl Project {
+    fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
 }
 
 fn project() -> Project {
     let dir = tempfile::tempdir().expect("tempdir");
-    let doc = dir.path().join("doc.md");
-    std::fs::write(&doc, DOC).expect("write");
-    Project { _dir: dir, doc }
+    std::fs::write(dir.path().join("doc.md"), DOC).expect("write");
+    Project { dir }
 }
 
-/// Run slopvac with `args` in `env`: the exit code, standard output and standard error.
-fn run(args: &[&str], env: &MapEnv) -> (ExitCode, String, String) {
-    let mut out = Vec::new();
-    let mut err = Vec::new();
-    let code = main_with_io(
-        std::iter::once("slopvac").chain(args.iter().copied()),
-        env,
-        &mut out,
-        &mut err,
-    );
-    (
-        code,
-        String::from_utf8(out).expect("utf-8 stdout"),
-        String::from_utf8(err).expect("utf-8 stderr"),
-    )
+/// Outcome of one run of the built binary.
+#[derive(Debug, PartialEq, Eq)]
+struct Run {
+    code: Option<i32>,
+    stdout: String,
+    stderr: String,
 }
 
-fn lint(doc: &Path, flags: &[&str], env: &MapEnv) -> (ExitCode, String, String) {
-    let doc = doc.to_str().expect("utf-8 path");
-    let mut args = vec!["lint", doc];
+fn binary(dir: &Path) -> Command {
+    Command::new(cargo_bin!("slopvac"))
+        .env("NO_COLOR", "1")
+        .env_remove("SLOPVAC_LOG")
+        .env_remove("CI")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .current_dir(dir)
+        .timeout(Duration::from_secs(60))
+}
+
+fn finish(cmd: Command) -> Run {
+    let assert = cmd.assert();
+    let out = assert.get_output();
+    Run {
+        code: out.status.code(),
+        stdout: String::from_utf8(out.stdout.clone()).expect("utf-8 stdout"),
+        stderr: String::from_utf8(out.stderr.clone()).expect("utf-8 stderr"),
+    }
+}
+
+/// Run `slopvac <args>` in the project's directory.
+fn run(p: &Project, args: &[&str]) -> Run {
+    finish(binary(p.dir.path()).args(args))
+}
+
+/// Run `slopvac lint doc.md <flags>`.
+fn lint(p: &Project, flags: &[&str]) -> Run {
+    let mut args = vec!["lint", "doc.md"];
     args.extend_from_slice(flags);
-    run(&args, env)
-}
-
-fn pipe() -> MapEnv {
-    MapEnv::new(&[], false)
-}
-
-fn terminal() -> MapEnv {
-    MapEnv::new(&[], true)
+    run(p, &args)
 }
 
 #[test]
@@ -63,11 +83,10 @@ fn every_lint_shorthand_equals_its_format() {
     let mut count = 0;
     for format in Format::ALL.into_iter().filter(|f| !f.is_human()) {
         let flag = format!("--{}", format.name());
-        let short = lint(&p.doc, &[&flag], &pipe());
-        let long = lint(&p.doc, &["--format", format.name()], &pipe());
-        assert_eq!(short.1, long.1, "{flag}");
-        assert_eq!(short.0, long.0, "{flag}");
-        assert!(!short.1.is_empty(), "{flag}");
+        let short = lint(&p, &[&flag]);
+        let long = lint(&p, &["--format", format.name()]);
+        assert_eq!(short, long, "{flag}");
+        assert!(!short.stdout.is_empty(), "{flag}");
         count += 1;
     }
     assert_eq!(count, 9);
@@ -75,19 +94,35 @@ fn every_lint_shorthand_equals_its_format() {
 
 #[test]
 fn a_shorthand_selects_its_format_on_a_terminal() {
+    // The binary cannot get a terminal in a test, so this one case uses the fake `Env`.
     let p = project();
-    let (_, out, _) = lint(&p.doc, &["--json"], &terminal());
-    assert_eq!(out, lint(&p.doc, &["--format", "json"], &pipe()).1);
-    assert!(out.trim_start().starts_with('{'));
+    let doc = p.path("doc.md");
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let _ = main_with_io(
+        [
+            "slopvac",
+            "lint",
+            doc.to_str().expect("utf-8 path"),
+            "--json",
+        ],
+        &MapEnv::new(&[], true),
+        &mut out,
+        &mut err,
+    );
+    let out = String::from_utf8(out).expect("utf-8 stdout");
+    // Not `pretty`: the whole output is one JSON document.
+    let value: serde_json::Value = serde_json::from_str(&out).expect("JSON output");
+    assert!(value.is_object());
 }
 
 #[test]
 fn the_human_formats_have_no_shorthand() {
     let p = project();
     for name in ["text", "pretty"] {
-        let (code, _, err) = lint(&p.doc, &[&format!("--{name}")], &pipe());
-        assert_eq!(code, ExitCode::from(2), "--{name}");
-        assert!(err.contains("unexpected argument"), "--{name}: {err}");
+        let r = lint(&p, &[&format!("--{name}")]);
+        assert_eq!(r.code, Some(2), "--{name}");
+        assert!(r.stderr.contains("unexpected argument"), "--{name}");
     }
 }
 
@@ -112,103 +147,145 @@ fn two_shorthands_or_a_shorthand_and_format_are_usage_errors() {
         &["--json", "--format", "json"][..],
         &["--format", "text", "--html"][..],
     ] {
-        let (code, out, err) = lint(&p.doc, flags, &pipe());
-        assert_eq!(code, ExitCode::from(2), "{flags:?}");
-        assert!(out.is_empty(), "{flags:?}");
-        assert!(err.contains("cannot be used with"), "{flags:?}: {err}");
+        let r = lint(&p, flags);
+        assert_eq!(r.code, Some(2), "{flags:?}");
+        assert!(r.stdout.is_empty(), "{flags:?}");
+        assert!(r.stderr.contains("cannot be used with"), "{flags:?}");
     }
+}
+
+#[test]
+fn a_shorthand_beats_the_out_fallback() {
+    let p = project();
+    let target = p.path("r.json");
+    let r = lint(&p, &["--json", "--out", target.to_str().expect("utf-8")]);
+    assert_eq!(r.code, Some(1));
+    let written = std::fs::read_to_string(&target).expect("report file");
+    let value: serde_json::Value = serde_json::from_str(&written).expect("the file is JSON");
+    assert!(value.is_object());
+    assert!(!written.contains("<html"));
 }
 
 #[test]
 fn html_with_out_writes_the_page() {
     let p = project();
-    let page = p.doc.with_file_name("page.html");
-    let (code, out, _) = lint(
-        &p.doc,
-        &["--html", "--out", page.to_str().expect("utf-8")],
-        &pipe(),
+    let target = p.path("page.html");
+    let r = lint(&p, &["--html", "--out", target.to_str().expect("utf-8")]);
+    assert_eq!(r.code, Some(1));
+    assert!(r.stdout.starts_with("report: "), "{}", r.stdout);
+    assert!(
+        std::fs::read_to_string(&target)
+            .expect("page")
+            .contains("<html")
     );
-    assert_eq!(code, ExitCode::from(1));
-    assert!(out.starts_with("report: "), "{out}");
-    let written = std::fs::read_to_string(&page).expect("page");
-    assert!(written.contains("<html"), "{written}");
+}
+
+#[cfg(unix)]
+#[test]
+fn html_with_open_shows_the_page() {
+    use std::os::unix::fs::PermissionsExt;
+    let p = project();
+    let bin = tempfile::tempdir().expect("tempdir");
+    let name = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let script = bin.path().join(name);
+    let calls = bin.path().join("calls");
+    std::fs::write(
+        &script,
+        format!("#!/bin/sh\necho \"$1\" >> \"{}\"\n", calls.display()),
+    )
+    .expect("script");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    let path = format!(
+        "{}:{}",
+        bin.path().display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let target = p.path("page.html");
+    let r = finish(
+        binary(p.dir.path())
+            .env("PATH", path)
+            .args(["lint", "doc.md", "--html", "--open", "--out"])
+            .arg(&target),
+    );
+    assert_eq!(r.code, Some(1), "{}", r.stderr);
+    let opened = std::fs::read_to_string(&calls).expect("the opener ran");
+    assert!(opened.trim_end().ends_with("page.html"), "{opened}");
 }
 
 #[test]
 fn open_with_a_non_html_shorthand_is_refused() {
     let p = project();
-    let (code, _, err) = lint(&p.doc, &["--open", "--json"], &pipe());
-    let (long_code, _, long_err) = lint(&p.doc, &["--open", "--format", "json"], &pipe());
-    assert_eq!(code, ExitCode::from(2));
-    assert_eq!((code, err), (long_code, long_err));
+    let short = lint(&p, &["--open", "--json"]);
+    let long = lint(&p, &["--open", "--format", "json"]);
+    assert_eq!(short.code, Some(2));
+    assert_eq!(short, long);
 }
 
 #[test]
 fn explain_config_takes_json_and_refuses_the_other_shorthands() {
     let p = project();
-    let (code, out, _) = lint(&p.doc, &["--explain-config", "--json"], &pipe());
-    assert_eq!(code, ExitCode::SUCCESS);
+    let short = lint(&p, &["--explain-config", "--json"]);
+    assert_eq!(short.code, Some(0));
+    assert_eq!(short, lint(&p, &["--explain-config", "--format", "json"]));
+    let refused = lint(&p, &["--explain-config", "--sarif"]);
+    assert_eq!(refused.code, Some(2));
     assert_eq!(
-        out,
-        lint(&p.doc, &["--explain-config", "--format", "json"], &pipe()).1
+        refused,
+        lint(&p, &["--explain-config", "--format", "sarif"])
     );
-    let short = lint(&p.doc, &["--explain-config", "--sarif"], &pipe());
-    let long = lint(&p.doc, &["--explain-config", "--format", "sarif"], &pipe());
-    assert_eq!(short.0, ExitCode::from(2));
-    assert_eq!(short, long);
 }
 
 #[test]
 fn rules_explain_and_doctor_shorthands_equal_their_formats() {
-    let rule = "core:prose-inflation.slop-lexicon";
+    let p = project();
     let cases: [(&[&str], &[&str]); 5] = [
         (&["rules", "--json"], &["rules", "--format", "json"]),
         (&["rules", "--md"], &["rules", "--format", "md"]),
         (
-            &["explain", rule, "--json"],
-            &["explain", rule, "--format", "json"],
+            &["explain", RULE, "--json"],
+            &["explain", RULE, "--format", "json"],
         ),
         (
-            &["explain", rule, "--md"],
-            &["explain", rule, "--format", "md"],
+            &["explain", RULE, "--md"],
+            &["explain", RULE, "--format", "md"],
         ),
         (&["doctor", "--json"], &["doctor", "--format", "json"]),
     ];
     for (short, long) in cases {
-        let short_run = run(short, &pipe());
-        let long_run = run(long, &pipe());
-        assert_eq!(short_run.1, long_run.1, "{short:?}");
-        assert_eq!(short_run.0, long_run.0, "{short:?}");
-        assert!(!short_run.1.is_empty(), "{short:?}");
+        let short_run = run(&p, short);
+        assert_eq!(short_run, run(&p, long), "{short:?}");
+        assert!(!short_run.stdout.is_empty(), "{short:?}");
     }
 }
 
 #[test]
 fn shorthands_do_not_combine_on_the_other_commands() {
+    let p = project();
     for args in [
         &["rules", "--json", "--md"][..],
         &["rules", "--json", "--format", "json"][..],
         &["doctor", "--json", "--format", "text"][..],
         &["doctor", "--md"][..],
     ] {
-        let (code, _, _) = run(args, &pipe());
-        assert_eq!(code, ExitCode::from(2), "{args:?}");
+        assert_eq!(run(&p, args).code, Some(2), "{args:?}");
     }
 }
 
 #[test]
 fn help_lists_each_shorthand_with_the_registry_text() {
+    let p = project();
     let mut shown = Vec::new();
-    for args in [
-        &["lint", "--help"][..],
-        &["rules", "--help"][..],
-        &["doctor", "--help"][..],
-    ] {
-        let (_, out, _) = run(args, &pipe());
-        shown.push(format!("{}:", args[0]));
+    for command in ["lint", "rules", "doctor"] {
+        let r = run(&p, &[command, "--help"]);
+        shown.push(format!("{command}:"));
         shown.extend(
-            out.lines()
-                .filter(|l| l.contains("Alias for"))
+            r.stdout
+                .lines()
+                .filter(|l| l.contains("Alias for --format"))
                 .map(|l| l.trim().to_owned()),
         );
     }
