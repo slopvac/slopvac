@@ -26,6 +26,7 @@ mod error;
 mod extract;
 mod le;
 mod limits;
+mod odf;
 mod ooxml;
 mod package;
 mod part;

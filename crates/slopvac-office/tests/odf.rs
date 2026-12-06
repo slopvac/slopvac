@@ -661,13 +661,13 @@ fn locators_are_stable_and_unique() {
 }
 
 #[test]
-fn a_span_covers_the_paragraph_in_a_stored_part() {
-    let bytes = Odf::text(&p("Spanned.")).stored().build();
+fn a_span_covers_the_paragraph_text_in_a_stored_part() {
+    let bytes = Odf::text(&p("Spanned<text:tab/>text.")).stored().build();
     let extraction = read(BinaryFormat::Odt, &bytes);
     let span = extraction.segments[0].span;
     let start = usize::try_from(span.start()).expect("fits");
     let end = usize::try_from(span.end()).expect("fits");
-    assert_eq!(&bytes[start..end], p("Spanned.").as_bytes());
+    assert_eq!(&bytes[start..end], b"Spanned<text:tab/>text.");
 }
 
 #[test]

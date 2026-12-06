@@ -13,6 +13,7 @@ use slopvac_extract::{
 
 use crate::error::ReadError;
 use crate::limits::Limits;
+use crate::odf;
 use crate::ooxml::{docx, pptx, xlsx};
 
 /// The context tag of every segment: Office text is prose.
@@ -102,6 +103,9 @@ pub(crate) fn run(
         }
         BinaryFormat::Xlsx | BinaryFormat::Xlsm | BinaryFormat::Xltx | BinaryFormat::Xltm => {
             xlsx::read(format, bytes, limits, &mut out)?;
+        }
+        BinaryFormat::Odt | BinaryFormat::Odp | BinaryFormat::Ods => {
+            odf::read(format, bytes, limits, &mut out)?;
         }
         _ => return Err(Failure::Declined(DeclineReason::UnknownFormat)),
     }
