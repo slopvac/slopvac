@@ -95,7 +95,7 @@ impl Look {
 
     /// `text`, already sanitized, made ready by [`fit`] for a line `indent` columns in, when
     /// the output is laid out. Unchanged otherwise.
-    fn fit(self, text: &str, indent: u16) -> String {
+    pub(crate) fn fit(self, text: &str, indent: u16) -> String {
         if self.table {
             fit(text, usize::from(self.width.saturating_sub(indent)))
         } else {
@@ -106,7 +106,7 @@ impl Look {
     /// One line of `text`, already fitted, `indent` columns in and wrapped to the width when
     /// the output is laid out, and as it is otherwise. With a `style`, each line that results
     /// is painted in it; without one, `text` comes painted.
-    fn block(self, out: &mut String, text: &str, indent: u16, style: Option<Style>) {
+    pub(crate) fn block(self, out: &mut String, text: &str, indent: u16, style: Option<Style>) {
         let paint = |line: &str| match style {
             Some(style) => self.paint(style, line),
             None => line.to_owned(),

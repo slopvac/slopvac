@@ -22,7 +22,7 @@ budget of 0
 [33msrc/app.py: UNCHECKED [vale-not-found] Vale is not installed, so the Vale-backed[0m
 [33mrules did not run.[0m
 [1mdossiers/ça & <é>.md[0m  1 finding: [32mPASS[0m, score 88.5
-[33mwarning[core:prose-inflation.slop-lexicon][0m[1m: Replace "wörld" <b>& `x` | y\u{1}[0m
+[33mwarning[core:prose-inflation.slop-lexicon][0m: Replace "wörld" <b>& `x` | y\u{1}
  [90m--> [0mdossiers/ça & <é>.md:2:7
   [90m|[0m
 [90m2[0m [90m|[0m wörld

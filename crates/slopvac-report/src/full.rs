@@ -9,7 +9,8 @@
 //! has no source text, one in a binary host (its position counts in a segment, not in
 //! the source text), one whose span does not fit the text, one whose line holds a character
 //! that the library measures differently from a terminal, and, when the output is laid out,
-//! one whose group would be wider than the terminal. Nothing in a group is cut.
+//! one whose origin, source or caret line would be wider than the terminal. The title line is
+//! wrapped to the width like a `pretty` message and never forces a fallback. Nothing in a group is cut.
 //!
 //! Sanitizing runs before the library gets any text. A sanitized line is longer than its
 //! source (`\u{1b}` for an escape byte), so the caret range comes from the sanitized
@@ -22,7 +23,9 @@ use slopvac_model::{Document, Finding, Report, Severity, SourceIndex};
 use slopvac_sanitize::{line, rewrapped};
 use unicode_width::{UnicodeWidthChar as _, UnicodeWidthStr as _};
 
-use crate::pretty::{ALARM, CAUTION, DIM, HINT, STRONG, finding_rows, render_by};
+use crate::pretty::{
+    ALARM, CAUTION, DIM, HINT, Look, STRONG, finding_rows, render_by, severity_style,
+};
 use crate::text::severity_word;
 use crate::{HumanStyle, Sources};
 
@@ -48,7 +51,8 @@ pub(crate) fn render(report: &Report, style: HumanStyle, sources: &dyn Sources) 
                 .zip(index.as_ref())
                 .and_then(|(text, index)| quote(text, index, finding))
                 .map(|quote| snippet(&renderer, doc, finding, &quote))
-                .filter(|group| !look.table || fits(group, look.width));
+                .filter(|group| !look.table || fits(group, look.width))
+                .map(|group| format!("{}{group}", title(doc, finding, look)));
             match group {
                 Some(group) => {
                     finding_rows(out, doc, bare.drain(..), look);
@@ -80,6 +84,27 @@ fn renderer(color: bool) -> Renderer {
         Renderer::plain()
     };
     base.term_width(UNTRIMMED)
+}
+
+/// The title of a finding, `severity[rule]: message`, wrapped to the width like the message
+/// of a `pretty` row. The library never sees it, so a long message cannot make a snippet fall
+/// back. The severity word and rule ID are painted when colour is on.
+fn title(_doc: &Document, f: &Finding, look: Look) -> String {
+    let word = format!(
+        "{}[{}]",
+        severity_word(f.severity),
+        line(f.rule_id.as_str())
+    );
+    let text = format!("{word}: {}", line(f.message.as_str()));
+    let mut laid = String::new();
+    look.block(&mut laid, &look.fit(&text, 0), 0, None);
+    match laid.strip_prefix(word.as_str()) {
+        Some(rest) if look.color => {
+            let style = severity_style(f.severity);
+            format!("{style}{word}{style:#}{rest}")
+        }
+        _ => laid,
+    }
 }
 
 /// Whether every line of `group` is at most `width` columns wide, colour sequences aside.
@@ -189,10 +214,8 @@ fn snippet(renderer: &Renderer, doc: &Document, f: &Finding, quote: &Quote) -> S
         Severity::Suggestion => Level::INFO,
     }
     .with_name(severity_word(f.severity));
-    let message = line(f.message.as_str());
-    let rule = line(f.rule_id.as_str());
     let path = line(doc.path.as_str());
-    let head = level.clone().primary_title(message).id(rule).element(
+    let head = Group::with_level(level.clone()).element(
         Origin::path(path)
             .line(f.start.line())
             .char_column(f.start.column()),

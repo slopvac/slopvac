@@ -329,6 +329,35 @@ fn an_escape_is_never_cut_on_a_narrow_terminal() {
     }
 }
 
+/// At the default width a long message wraps in the title and the snippet stays.
+#[test]
+fn a_long_message_wraps_at_eighty_columns_and_keeps_its_snippet() {
+    let mut f = finding(0, 4, 1);
+    f["message"] = json!(
+        "Replace this word with a plainer one that says the same thing. "
+            .repeat(2)
+            .trim()
+    );
+    let message = f["message"].as_str().unwrap().to_owned();
+    assert!(message.len() >= 120);
+    let report = report_of(json!([f]), false);
+
+    let out = narrow(Format::Full, &report, "word tail", 80);
+
+    assert_ne!(
+        out,
+        narrow(Format::Pretty, &report, "word tail", 80),
+        "{out}"
+    );
+    assert!(out.contains("--> "), "{out}");
+    assert!(out.contains("| word tail"), "{out}");
+    let title: Vec<&str> = out.lines().take_while(|l| !l.contains("--> ")).collect();
+    assert!(title.len() > 1, "the message wraps\n{out}");
+    for line in out.lines() {
+        assert!(line.width() <= 80, "{line:?} in\n{out}");
+    }
+}
+
 /// A long message on a narrow terminal: every line, the title included, fits the terminal.
 #[test]
 fn a_long_message_fits_a_narrow_terminal() {
