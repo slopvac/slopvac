@@ -721,7 +721,10 @@ fn out_names_input(
             .is_ok_and(|m| m.dev() == report.dev() && m.ino() == report.ino())
     };
     let named = targets.iter().flatten().any(|found| {
-        found.files.iter().any(|(_, resolved)| is_report(&resolved.path))
+        found
+            .files
+            .iter()
+            .any(|(_, resolved)| is_report(&resolved.path))
             || found.skipped.iter().any(|skipped| is_report(&skipped.path))
     });
     named.then(|| IoMessage::out_names_input(redact::shown_path(out, &request.root)))
