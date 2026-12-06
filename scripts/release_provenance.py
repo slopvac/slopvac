@@ -494,22 +494,19 @@ def _candidate_runs(repo: str, sha: str, runner: Runner) -> list[dict]:
 
 RELEASE_PLEASE_CONFIG = "release-please-config.json"
 RELEASE_PLEASE_MANIFEST = ".release-please-manifest.json"
+# The root package's changelog. The gate never takes this path from the config
+# it checks, so a config cannot exempt itself or another file.
+CHANGELOG = "CHANGELOG.md"
 # The file each release type versions besides the extra files.
 _RELEASE_TYPE_FILES = {"simple": ("version.txt",)}
 _REGULAR_MODES = frozenset({"100644", "100755"})
 
 
-@dataclass(frozen=True)
-class _ReleaseFiles:
-    versioned: frozenset[str]
-    changelog: str
-
-
-def _release_files(text: str) -> _ReleaseFiles:
-    """The files release-please writes for the root package, from its config text.
+def _release_files(text: str) -> frozenset[str]:
+    """The files release-please versions for the root package, from its config text.
 
     Those are the root package's ``extra-files``, the release-please manifest,
-    the release type's own version file, and the changelog.
+    and the release type's own version file.
     """
     try:
         config = json.loads(text)
@@ -522,12 +519,9 @@ def _release_files(text: str) -> _ReleaseFiles:
             if not isinstance(path, str):
                 raise TypeError(f"extra file path {path!r}")
             paths.add(path)
-        changelog = root.get("changelog-path", "CHANGELOG.md")
-        if not isinstance(changelog, str):
-            raise TypeError(f"changelog-path {changelog!r}")
     except (ValueError, KeyError, TypeError, AttributeError) as err:
         raise ValueError(f"cannot read {RELEASE_PLEASE_CONFIG}: {err}") from err
-    return _ReleaseFiles(frozenset(paths), changelog)
+    return frozenset(paths)
 
 
 def _version_swap(base: str, n: str) -> Callable[[str], str]:
@@ -681,14 +675,14 @@ def _promotion_problems(
 ) -> list[str]:
     """Why the stable tree is not the candidate tree with only its version promoted.
 
-    An empty list means each differing path is the changelog, the release
+    An empty list means each differing path is the text changelog, the release
     config gone stable, or a file release-please versions whose differing lines
     change only ``base`` rc ``n`` to ``base``. In README.md a line may also move
     its ``rev: vA.B.C`` pin to ``base``. An added, removed, renamed, binary or
     mode-changed path is a problem. Raises RuntimeError on a git error and
     ValueError on a bad stable config.
     """
-    files = _release_files(
+    versioned = _release_files(
         runner(["git", "cat-file", "blob", f"{stable_tree}:{RELEASE_PLEASE_CONFIG}"])
     )
     raw = runner(
@@ -709,11 +703,10 @@ def _promotion_problems(
             problems.append(f"{path}: added, removed or renamed")
         elif old_mode != new_mode or old_mode not in _REGULAR_MODES:
             problems.append(f"{path}: mode changed or not a regular file")
-        elif path == files.changelog:
-            continue
-        elif path not in files.versioned and path not in (
+        elif path not in versioned and path not in (
             RELEASE_PLEASE_CONFIG,
             README,
+            CHANGELOG,
         ):
             problems.append(f"{path}: not a version-bearing file")
         else:
@@ -721,11 +714,13 @@ def _promotion_problems(
             new = _text_blob(new_blob, runner)
             if old is None or new is None:
                 problem = "binary"
+            elif path == CHANGELOG:
+                problem = None
             elif path == RELEASE_PLEASE_CONFIG:
                 problem = _config_problem(old, new)
             else:
                 problem = _swap_problem(
-                    old, new, _line_swap(path, files.versioned, swap, pin)
+                    old, new, _line_swap(path, versioned, swap, pin)
                 )
             if problem:
                 problems.append(f"{path}: {problem}")

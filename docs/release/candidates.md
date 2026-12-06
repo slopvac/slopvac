@@ -49,7 +49,7 @@ The stable tag starts two workflows: the cargo-dist release workflow, which make
 
 - An `rc/vX.Y.Z-rc.N` tag exists for the same version.
 - That candidate's tree is the stable tag's tree, or differs from it only in the version that release-please promotes. The gate checks each changed path against these rules:
-  - The root package's changelog (`CHANGELOG.md`) may change in any way.
+  - The root package's changelog, `CHANGELOG.md` at the root of the tree, may change in any way while both versions stay text. The gate uses this fixed path and ignores `changelog-path`, so the config cannot exempt another file.
   - Only the files that release-please versions for the root package may change otherwise. The gate reads them from `release-please-config.json` in the stable tree:
     - the `extra-files` of the root package
     - `.release-please-manifest.json`

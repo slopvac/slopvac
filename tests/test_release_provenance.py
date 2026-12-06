@@ -771,6 +771,60 @@ def test_an_unparseable_candidate_config_fails_closed(text):
         prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
 
 
+@pytest.mark.parametrize(
+    ("changelog", "changes", "message"),
+    [
+        # The config names itself and changes beyond going stable.
+        (
+            "release-please-config.json",
+            {},
+            'release-please-config.json: changes ["draft"] beyond going stable',
+        ),
+        (
+            "src/main.rs",
+            {"src/main.rs": "fn main() { evil() }\n"},
+            "src/main.rs: not a version-bearing file",
+        ),
+    ],
+    ids=["config-itself", "source-file"],
+)
+def test_the_config_cannot_move_the_changelog_exemption(changelog, changes, message):
+    # Both trees name ``changelog`` as the changelog; only CHANGELOG.md is exempt.
+    before = candidate_config()
+    before["packages"]["."]["changelog-path"] = changelog
+    after = going_stable_config()
+    after["packages"]["."]["changelog-path"] = changelog
+    if changelog == prov.RELEASE_PLEASE_CONFIG:
+        after["draft"] = True
+    candidate = release_tree(
+        "3.0.0-rc.2",
+        "3.0.0rc2",
+        changes={"release-please-config.json": json.dumps(before, indent=2)},
+    )
+    stable = release_tree(
+        "3.0.0",
+        "3.0.0",
+        changes={"release-please-config.json": json.dumps(after), **changes},
+    )
+    with pytest.raises(ValueError, match=re.escape(message)):
+        prov.check_stable(
+            "v3.0.0", "o/r", STABLE_SHA, promotion_runner(stable, candidate)
+        )
+
+
+@pytest.mark.parametrize("side", ["stable", "candidate"])
+def test_a_binary_changelog_blocks_the_promotion(side):
+    binary = {"CHANGELOG.md": "# Changelog\n\0\n"}
+    stable = release_tree("3.0.0", "3.0.0", changes=binary if side == "stable" else {})
+    candidate = release_tree(
+        "3.0.0-rc.2", "3.0.0rc2", changes=binary if side == "candidate" else {}
+    )
+    with pytest.raises(ValueError, match=re.escape("CHANGELOG.md: binary")):
+        prov.check_stable(
+            "v3.0.0", "o/r", STABLE_SHA, promotion_runner(stable, candidate)
+        )
+
+
 def remote(lines: str):
     def runner(argv):
         assert argv[:4] == ["git", "ls-remote", "--tags", "origin"]
