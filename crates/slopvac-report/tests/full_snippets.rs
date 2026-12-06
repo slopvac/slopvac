@@ -249,3 +249,85 @@ fn a_guard_that_spans_the_split_keeps_the_caret_aligned() {
     );
     assert_eq!(caret.matches('^').count(), 3, "{out}");
 }
+
+/// A grapheme cluster that a terminal draws in two columns, but whose scalars add up to four
+/// (an emoji and its skin-tone modifier), does not push the caret to the right.
+#[test]
+fn the_caret_stays_under_the_span_after_a_wide_cluster() {
+    let text = "a 👍🏻 target tail";
+    let start = text.find("target").unwrap();
+    let column = text[..start].chars().count() + 1;
+    let report = report_of(json!([finding(start, start + 6, column)]), false);
+
+    let out = full(&report, Some(text), false);
+
+    let lines: Vec<&str> = out.lines().collect();
+    let at = lines.iter().position(|l| l.contains(" | a ")).unwrap();
+    let caret = lines[at + 1];
+    assert_eq!(
+        caret.find('^').map(|i| caret[..i].width()),
+        Some(column_of(lines[at], "target")),
+        "{out}"
+    );
+    assert_eq!(caret.matches('^').count(), 6, "{out}");
+}
+
+/// On a narrow terminal a long match does not make a line wider than the terminal.
+#[rstest::rstest]
+#[case::no_prefix("", 50)]
+#[case::prefix("some words before the match ", 50)]
+#[case::wide("", 400)]
+fn no_line_is_wider_than_the_terminal(#[case] before: &str, #[case] len: usize) {
+    let text = format!("{before}{} tail", "m".repeat(len));
+    let start = before.len();
+    let report = report_of(
+        json!([finding(start, start + len, before.chars().count() + 1)]),
+        false,
+    );
+    let narrow = style(false).with_width(20);
+
+    let out = render_human(
+        Format::Full,
+        &report,
+        &HashMap::from([(PATH.to_owned(), text)]),
+        &RenderOptions::default(),
+        narrow,
+    )
+    .unwrap();
+
+    // The quoted line and its caret, with the gutter bars around them.
+    let quoted: Vec<&str> = out.lines().filter(|l| l.contains('|')).collect();
+    assert!(quoted.len() >= 3, "{out}");
+    for line in quoted {
+        assert!(line.width() <= 20, "{line:?} in\n{out}");
+    }
+    assert!(out.contains('^'), "{out}");
+}
+
+/// Findings with no source text lay out as one table, as in `pretty`, so their columns line
+/// up whatever their severities.
+#[test]
+fn fallback_rows_share_one_table() {
+    let mut error = finding(0, 4, 1);
+    error["severity"] = json!("error");
+    let mut suggestion = finding(5, 9, 6);
+    suggestion["severity"] = json!("suggestion");
+    suggestion["message"] = json!("A much longer message than the other.");
+    let report = report_of(json!([error, finding(2, 3, 3), suggestion]), false);
+
+    let out = full(&report, None, false);
+
+    let expected = render_human(
+        Format::Pretty,
+        &report,
+        &NoSources,
+        &RenderOptions::default(),
+        style(false),
+    )
+    .unwrap();
+    assert_eq!(out, expected);
+    let rows: Vec<&str> = out.lines().filter(|l| l.contains("slop-lexicon")).collect();
+    assert_eq!(rows.len(), 3, "{out}");
+    let at = |l: &str| l.find("Replace").or_else(|| l.find("A much")).unwrap();
+    assert!(rows.iter().all(|l| at(l) == at(rows[0])), "{out}");
+}

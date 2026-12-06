@@ -18,6 +18,7 @@ use std::ops::Range;
 use annotate_snippets::{AnnotationKind, Group, Level, Origin, Renderer, Snippet};
 use slopvac_model::{Document, Finding, Report, Severity, SourceIndex};
 use slopvac_sanitize::{line, rewrapped};
+use unicode_width::{UnicodeWidthChar as _, UnicodeWidthStr as _};
 
 use crate::pretty::{ALARM, CAUTION, DIM, HINT, Look, STRONG, finding_rows, render_by};
 use crate::text::severity_word;
@@ -36,15 +37,22 @@ pub(crate) fn render(report: &Report, style: HumanStyle, sources: &dyn Sources) 
     let out = render_by(report, style, &mut |out, doc, look| {
         let text = sources.text(doc.path.as_str());
         let index = text.map(SourceIndex::disk);
+        // Findings with no snippet are laid out together, as one `pretty` table, until a
+        // quoted finding or the end of the document.
+        let mut bare: Vec<&Finding> = Vec::new();
         for finding in &doc.findings {
             let quoted = text
                 .zip(index.as_ref())
-                .and_then(|(text, index)| quote(text, index, finding));
+                .and_then(|(text, index)| quote(text, index, finding, look));
             match quoted {
-                Some(quote) => snippet(out, &renderer, doc, finding, &quote),
-                None => finding_rows(out, doc, std::iter::once(finding), look),
+                Some(quote) => {
+                    finding_rows(out, doc, bare.drain(..), look);
+                    snippet(out, &renderer, doc, finding, &quote);
+                }
+                None => bare.push(finding),
             }
         }
+        finding_rows(out, doc, bare.drain(..), look);
     });
     // The library can start a line with text from the middle of a value, so the whole output
     // is guarded once more. It changes nothing else.
@@ -83,7 +91,7 @@ struct Quote {
 
 /// The line of `text` that holds the start of `finding`'s span, as a [`Quote`]. `None` when
 /// the finding has none to give.
-fn quote(text: &str, index: &SourceIndex<'_>, finding: &Finding) -> Option<Quote> {
+fn quote(text: &str, index: &SourceIndex<'_>, finding: &Finding, look: Look) -> Option<Quote> {
     if finding.origin.is_some() {
         return None;
     }
@@ -103,11 +111,84 @@ fn quote(text: &str, index: &SourceIndex<'_>, finding: &Finding) -> Option<Quote
         .map_or(text.len(), |at| start + at);
     // A span that runs on to later lines is underlined to the end of the first.
     let span_end = span.end().min(end);
-    Some(sanitized(
+    let quote = sanitized(
         &text[begin..start],
         &text[start..span_end],
         &text[span_end..end],
-    ))
+    );
+    Some(if look.table {
+        clipped(&quote, look.width, finding.start.line())
+    } else {
+        quote
+    })
+}
+
+/// Columns that the library spends on a line besides its text, past the line number: the
+/// gutter bar and its spaces, and an ellipsis on each side of a trimmed line.
+const FRAME: usize = 3 + 2 * 3;
+
+/// `quote`, when its span is wider than the room that a line of `width` columns has, with the
+/// span cut to that room and nothing after it. The start of the span stays in view, and the
+/// library, which keeps a span whole however wide it is, has nothing to overflow with.
+fn clipped(quote: &Quote, width: u16, line_number: usize) -> Quote {
+    let digits = line_number.to_string().len();
+    let room = usize::from(width).saturating_sub(digits + FRAME).max(1);
+    if quote.line[quote.caret.clone()].width() <= room {
+        return Quote {
+            line: quote.line.clone(),
+            caret: quote.caret.clone(),
+        };
+    }
+    let mut kept = 0;
+    let mut end = quote.caret.start;
+    for c in quote.line[quote.caret.start..quote.caret.end].chars() {
+        kept += c.width().unwrap_or(0);
+        if kept > room {
+            break;
+        }
+        end += c.len_utf8();
+    }
+    // A span of only wide characters can leave nothing; the caret keeps one character.
+    if end == quote.caret.start
+        && let Some(c) = quote.line[quote.caret.start..].chars().next()
+    {
+        end += c.len_utf8();
+    }
+    Quote {
+        line: quote.line[..end].to_owned(),
+        caret: quote.caret.start..end,
+    }
+}
+
+/// `text` where each character's own width, added up, is the width of the whole string.
+///
+/// The library places a caret by adding up the widths of single characters, and a terminal
+/// draws a cluster as one glyph: an emoji and its skin-tone modifier add up to four columns
+/// and show as two. A character that would make the sum run past the width of the string is
+/// left out, so the sum and the display agree. Only a window of the last kept characters is
+/// measured, which keeps the work linear.
+fn agreed(text: &str) -> String {
+    const WINDOW: usize = 16;
+    if text.is_ascii() {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut tail: Vec<char> = Vec::with_capacity(WINDOW + 1);
+    for c in text.chars() {
+        let sum: usize = tail.iter().map(|t| t.width().unwrap_or(0)).sum();
+        tail.push(c);
+        let after: String = tail.iter().collect();
+        if after.width() == sum + c.width().unwrap_or(0) {
+            out.push(c);
+        } else {
+            tail.pop();
+            continue;
+        }
+        if tail.len() > WINDOW {
+            tail.remove(0);
+        }
+    }
+    out
 }
 
 /// The three parts of a line, `before` the span, the span and `after` it, sanitized one by
@@ -118,9 +199,9 @@ fn quote(text: &str, index: &SourceIndex<'_>, finding: &Finding) -> Option<Quote
 /// joined line gets [`rewrapped`], which adds the escapes that the parts could not see, and
 /// each boundary moves by the escapes that sit before it.
 fn sanitized(before: &str, span: &str, after: &str) -> Quote {
-    let before = line(before);
-    let span = line(span);
-    let joined = format!("{before}{span}{}", line(after));
+    let before = agreed(&line(before));
+    let span = agreed(&line(span));
+    let joined = format!("{before}{span}{}", agreed(&line(after)));
     let start = before.len();
     let end = start + span.len();
     let moved = |at: usize| at + ESCAPE_GROWTH * guards_before(&joined, at);
