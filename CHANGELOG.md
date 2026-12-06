@@ -1,5 +1,23 @@
 # Changelog
 
+## [3.0.0-rc.5](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.4...rc/v3.0.0-rc.5) (2026-12-06)
+
+
+### Features
+
+* **plugins:** add --json output to outdated, search and publish ([#1049](https://github.com/slopvac/slopvac/issues/1049)) ([a4ff9f9](https://github.com/slopvac/slopvac/commit/a4ff9f96b1f00367e941c1d644d9efb40f0c10d7))
+
+
+### Bug Fixes
+
+* **explain-config:** redact path settings and embedded URLs, scrub the refusal notice ([#1046](https://github.com/slopvac/slopvac/issues/1046)) ([0bbad4a](https://github.com/slopvac/slopvac/commit/0bbad4aca8c3d3d50bbcc0017dab6981042a25c5))
+* **lint:** refuse an --out path that names a lint input ([#1047](https://github.com/slopvac/slopvac/issues/1047)) ([0bd2f92](https://github.com/slopvac/slopvac/commit/0bd2f92a6e82f0fe1467507812ae86874e8a82d3))
+
+
+### Performance
+
+* **text:** compile the Python word class once per pattern ([#1050](https://github.com/slopvac/slopvac/issues/1050)) ([7bc3405](https://github.com/slopvac/slopvac/commit/7bc34057a5b25e0869d22dd6c2eb4f92df01a58d))
+
 ## [3.0.0-rc.4](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.3...rc/v3.0.0-rc.4) (2026-12-06)
 
 

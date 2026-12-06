@@ -257,7 +257,7 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "frontmatter-spans"
-version = "3.0.0-rc.4"
+version = "3.0.0-rc.5"
 dependencies = [
  "saphyr",
  "saphyr-parser",
@@ -789,7 +789,7 @@ checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 
 [[package]]
 name = "slopvac-config"
-version = "3.0.0-rc.4"
+version = "3.0.0-rc.5"
 dependencies = [
  "annotate-snippets",
  "clap",
@@ -816,7 +816,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-model"
-version = "3.0.0-rc.4"
+version = "3.0.0-rc.5"
 dependencies = [
  "schemars",
  "serde",
@@ -826,7 +826,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-parse"
-version = "3.0.0-rc.4"
+version = "3.0.0-rc.5"
 dependencies = [
  "html5ever",
  "html5gum",
