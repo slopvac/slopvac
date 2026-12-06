@@ -1,5 +1,54 @@
 # Changelog
 
+## [3.0.0-rc.4](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.3...rc/v3.0.0-rc.4) (2026-12-06)
+
+
+### Features
+
+* **cli:** add --json, --sarif and other format shorthand flags ([#1029](https://github.com/slopvac/slopvac/issues/1029)) ([2521021](https://github.com/slopvac/slopvac/commit/2521021a74a6c848637a07ed47346fe3560f4190))
+* **cli:** plugins add resolves an id through the indexes ([#1010](https://github.com/slopvac/slopvac/issues/1010)) ([3d7e2c9](https://github.com/slopvac/slopvac/commit/3d7e2c9a7c7b1f111073eaf21bbea8dbf7a74af7))
+* **cli:** wire slopvac plugins publish with a signature check against the trust store ([#930](https://github.com/slopvac/slopvac/issues/930)) ([e9d251e](https://github.com/slopvac/slopvac/commit/e9d251e92fb0e112d09a9c0120f078739197dc47))
+* **cli:** wire slopvac plugins search over the configured indexes, with cached results and index notices ([#898](https://github.com/slopvac/slopvac/issues/898)) ([0eebfaf](https://github.com/slopvac/slopvac/commit/0eebfaf59d3ad0359b11c05b77740b773b587bef))
+* **plugins:** add --json output with notices to registry commands ([#1038](https://github.com/slopvac/slopvac/issues/1038)) ([50465eb](https://github.com/slopvac/slopvac/commit/50465ebf0fe4c16a455200ab0a1e11159c735f25))
+* **report:** add the full human format with source snippets ([#1039](https://github.com/slopvac/slopvac/issues/1039)) ([a27bd3a](https://github.com/slopvac/slopvac/commit/a27bd3a6a147d38bab1ba7e16879a56249dafa00))
+* **report:** add the pretty human format and pick it on a terminal ([#1012](https://github.com/slopvac/slopvac/issues/1012)) ([ccd4cc0](https://github.com/slopvac/slopvac/commit/ccd4cc05dc38f36439514aa1f8c4249021345bb9))
+
+
+### Bug Fixes
+
+* **deps:** bump filelock to 4.3.3 for GHSA-x3f4-g3q6-f985 ([#1011](https://github.com/slopvac/slopvac/issues/1011)) ([a975649](https://github.com/slopvac/slopvac/commit/a97564974929d36dc9648e79263b7e62c227072f))
+* **engine:** keep comment-mode error sources and resolve review follow-ups ([#1041](https://github.com/slopvac/slopvac/issues/1041)) ([829af33](https://github.com/slopvac/slopvac/commit/829af33face871ca382f8badb2e33d8fee33c39c))
+* **plugins:** redact paths in store error Debug and classify pyenv paths physically ([#1036](https://github.com/slopvac/slopvac/issues/1036)) ([d25c810](https://github.com/slopvac/slopvac/commit/d25c8106a14104684008f8511cc7c3ac506aee44))
+* **plugins:** refresh revocations before search and name revocation failures ([#1017](https://github.com/slopvac/slopvac/issues/1017)) ([fd922bd](https://github.com/slopvac/slopvac/commit/fd922bd93e6756ae92860432f341f3febd46c623))
+* **plugins:** report ambiguous bare style and genre names and keep detected core genres qualified ([#1035](https://github.com/slopvac/slopvac/issues/1035)) ([4565d04](https://github.com/slopvac/slopvac/commit/4565d042cea08b5084c77d303d87b944e7531560))
+* **plugins:** take the style refusal from the catalog and name validate styles as lint does ([#1045](https://github.com/slopvac/slopvac/issues/1045)) ([28868bf](https://github.com/slopvac/slopvac/commit/28868bf1ac45b7f2fed85ac85b3b9a72df785b90))
+* **plugins:** validate skips top-level target and dot entries like build ([#1023](https://github.com/slopvac/slopvac/issues/1023)) ([e8ffef3](https://github.com/slopvac/slopvac/commit/e8ffef3e97ecbda80975f5db99d95b37cbc7ce7c))
+* **prime:** load synced-plugin prime snippets through the trusted loader ([#1022](https://github.com/slopvac/slopvac/issues/1022)) ([b9d7eff](https://github.com/slopvac/slopvac/commit/b9d7eff5195d0877e69cba48892c01a3c0168018))
+* **reference:** stop --check resolution at the first missing directory ([#1027](https://github.com/slopvac/slopvac/issues/1027)) ([964d2d7](https://github.com/slopvac/slopvac/commit/964d2d7f846f90c87caec1706c860472a5dedb04))
+* **release:** accept version-only and going-stable diffs in the stable provenance gate ([#1025](https://github.com/slopvac/slopvac/issues/1025)) ([c388345](https://github.com/slopvac/slopvac/commit/c3883457113e710f090cfd72ae99927bd562d1db))
+* **release:** make CI pass at a release-please candidate version ([#1037](https://github.com/slopvac/slopvac/issues/1037)) ([03138ad](https://github.com/slopvac/slopvac/commit/03138adda681c4bbfcf1ccf853ec1a5357180db9))
+* **rules:** skip determiner-initial sentences in missing-article-or-determiner ([#1014](https://github.com/slopvac/slopvac/issues/1014)) ([ec1045a](https://github.com/slopvac/slopvac/commit/ec1045a4556b9a6da377d1fe7c4cff823471f2c2))
+
+
+### Performance
+
+* **build:** shrink the release binary with opt-level s and fat LTO ([#1040](https://github.com/slopvac/slopvac/issues/1040)) ([fac5473](https://github.com/slopvac/slopvac/commit/fac5473e3160daa80f877bec6de033cf0af73115))
+* **rules:** skip the load-time example check for the embedded core pack ([#1042](https://github.com/slopvac/slopvac/issues/1042)) ([1a63379](https://github.com/slopvac/slopvac/commit/1a63379d3366aa29fbf33652ac7289f71ba964c4))
+
+
+### Refactors
+
+* **cli:** load the core rules through the plugin loader ([#1013](https://github.com/slopvac/slopvac/issues/1013)) ([9242ff5](https://github.com/slopvac/slopvac/commit/9242ff53dbb671fdaca19af84ffa633ef0b635fb))
+* rename slopvac-packs crate to slopvac-plugin-loader ([#1033](https://github.com/slopvac/slopvac/issues/1033)) ([0c294e0](https://github.com/slopvac/slopvac/commit/0c294e0ce43a02bfb2d587f59e6dbff7ed687a33))
+* **rules:** move the core category files next to the core manifest ([#1015](https://github.com/slopvac/slopvac/issues/1015)) ([2a3ac56](https://github.com/slopvac/slopvac/commit/2a3ac565db3459fe1939d2cc5b2af48f9c632cad))
+
+
+### Documentation
+
+* **engineering:** correct the PluginId note and the GHCR departure scope ([#1031](https://github.com/slopvac/slopvac/issues/1031)) ([4251e5b](https://github.com/slopvac/slopvac/commit/4251e5b441cd48bb2bcdf572e9bc93fb1555361e))
+* **engineering:** name plugins build and point at author.rs ([#1032](https://github.com/slopvac/slopvac/issues/1032)) ([7f05a25](https://github.com/slopvac/slopvac/commit/7f05a2547e47352c11ad1f47362cf55e2b0c27ae))
+* name the github notice exception and describe plugin tagger loading ([#1043](https://github.com/slopvac/slopvac/issues/1043)) ([0538dde](https://github.com/slopvac/slopvac/commit/0538ddebcf305504cc99ee8c425de237798568fb))
+
 ## [2.18.1](https://github.com/srobroek/slopvac/compare/v2.18.0...v2.18.1) (2026-10-23)
 
 
