@@ -656,8 +656,8 @@ fn redact_value(value: &mut serde_json::Value, path: Option<(&ConfigSource, &Loa
     match value {
         serde_json::Value::String(text) => {
             // A value that starts with a scheme is one URL, even when it holds another.
-            let one_url = !text.contains(char::is_whitespace)
-                && redact::leading_scheme_len(text).is_some();
+            let one_url =
+                !text.contains(char::is_whitespace) && redact::leading_scheme_len(text).is_some();
             *text = if one_url {
                 // A URL left in the path loses its user-info too.
                 redact::strip_url_userinfo(&redact::redact_url_value(text))
