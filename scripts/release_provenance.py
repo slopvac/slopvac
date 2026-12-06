@@ -430,18 +430,22 @@ def check_dist(
 
 
 def run_command(argv: Sequence[str], timeout: float | None = None) -> str:
-    """Run ``argv`` and return its output; ``timeout`` (seconds) turns a hang into an error."""
+    """Run ``argv`` and return its output; ``timeout`` (seconds) turns a hang into an error.
+
+    The output is decoded as strict UTF-8 with no newline translation, so a
+    git blob keeps its CRLF and CR line endings. Output that is not UTF-8
+    raises UnicodeDecodeError.
+    """
     try:
-        done = subprocess.run(
-            argv, capture_output=True, text=True, check=False, timeout=timeout
-        )
+        done = subprocess.run(argv, capture_output=True, check=False, timeout=timeout)
     except subprocess.TimeoutExpired as err:
         raise RuntimeError(
             f"{' '.join(argv)} timed out after {timeout} seconds"
         ) from err
     if done.returncode != 0:
-        raise RuntimeError(f"{' '.join(argv)} failed: {done.stderr.strip()}")
-    return done.stdout
+        stderr = done.stderr.decode("utf-8", errors="replace").strip()
+        raise RuntimeError(f"{' '.join(argv)} failed: {stderr}")
+    return done.stdout.decode("utf-8")
 
 
 def _run_proves(run: dict, candidate: str, sha: str) -> bool:
@@ -550,7 +554,7 @@ def _swap_problem(old: str, new: str, swap: Callable[[str], str]) -> str | None:
 
 
 def _text_blob(blob: str, runner: Runner) -> str | None:
-    """The text of ``blob``, or None when it is binary."""
+    """The text of ``blob``, line endings kept, or None when it is binary or not UTF-8."""
     try:
         content = runner(["git", "cat-file", "blob", blob])
     except UnicodeDecodeError:

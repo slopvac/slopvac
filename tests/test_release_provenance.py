@@ -825,6 +825,96 @@ def test_a_binary_changelog_blocks_the_promotion(side):
         )
 
 
+def _git_repo(path: Path, candidate: dict, stable: dict) -> Callable:
+    """A real repo with ``candidate`` tagged RC2 and ``stable`` tagged v3.0.0.
+
+    File contents are str or bytes. The runner sends git to ``run_command`` in
+    the repo and answers gh with one passed run of RC2 at its commit.
+    """
+
+    def git(*args: str) -> str:
+        return prov.run_command(["git", "-C", str(path), *args])
+
+    git("init", "-q")
+    for files, tag in ((candidate, RC2), (stable, "v3.0.0")):
+        for name in git("ls-files").splitlines():
+            (path / name).unlink()
+        for name, content in files.items():
+            target = path / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            data = content.encode() if isinstance(content, str) else content
+            target.write_bytes(data)
+        git("add", "-A")
+        git("commit", "-q", "--allow-empty", "-m", tag)
+        git("tag", tag)
+    candidate_sha = git("rev-parse", f"{RC2}^{{commit}}").strip()
+
+    def runner(argv):
+        if argv[0] == "git":
+            return prov.run_command(["git", "-C", str(path), *argv[1:]])
+        assert argv[:2] == ["gh", "api"]
+        page = 1 if "&page=1" in argv[2] else 2
+        runs = [good_run(RC2, head_sha=candidate_sha)] if page == 1 else []
+        return json.dumps({"workflow_runs": runs})
+
+    return runner
+
+
+@pytest.fixture
+def git_env(monkeypatch):
+    """Git with no user or system config, so autocrlf and signing stay off."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    for key in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{key}_NAME", "t")
+        monkeypatch.setenv(f"GIT_{key}_EMAIL", "t@example.com")
+
+
+@pytest.mark.usefixtures("git_env")
+def test_a_real_git_promotion_passes(tmp_path):
+    runner = _git_repo(
+        tmp_path,
+        release_tree("3.0.0-rc.2", "3.0.0rc2"),
+        release_tree("3.0.0", "3.0.0", "\n## 3.0.0\r\n"),
+    )
+    assert prov.check_stable("v3.0.0", "o/r", _head(tmp_path), runner) == RC2
+
+
+def _head(path: Path) -> str:
+    return prov.run_command(["git", "-C", str(path), "rev-parse", "HEAD"]).strip()
+
+
+@pytest.mark.parametrize(
+    ("path", "content", "message"),
+    [
+        # Line endings change on a line the version swap also touches.
+        (
+            "Cargo.toml",
+            '[workspace.package]\r\nversion = "3.0.0"\r\nedition = "2024"\r\n',
+            "Cargo.toml: line 1 changes more than the version",
+        ),
+        (
+            "README.md",
+            "# slopvac\r\rInstall 3.0.0 with `pip install slopvac==3.0.0`.\n",
+            "README.md: line 1 changes more than the version",
+        ),
+        # A blob that is not UTF-8 is never compared as text.
+        ("README.md", b"# slopvac \xff 3.0.0\n", "README.md: binary"),
+        ("CHANGELOG.md", b"# Changelog\n\xff\n", "CHANGELOG.md: binary"),
+    ],
+    ids=["crlf", "bare-cr", "not-utf8", "changelog-not-utf8"],
+)
+@pytest.mark.usefixtures("git_env")
+def test_a_real_git_blob_is_compared_byte_for_byte(tmp_path, path, content, message):
+    runner = _git_repo(
+        tmp_path,
+        release_tree("3.0.0-rc.2", "3.0.0rc2"),
+        release_tree("3.0.0", "3.0.0", changes={path: content}),
+    )
+    with pytest.raises(ValueError, match=re.escape(message)):
+        prov.check_stable("v3.0.0", "o/r", _head(tmp_path), runner)
+
+
 def remote(lines: str):
     def runner(argv):
         assert argv[:4] == ["git", "ls-remote", "--tags", "origin"]
