@@ -373,7 +373,7 @@ fn render_with(tokens: &[Token<'_>], w: &str) -> String {
     for token in tokens {
         match token {
             Token::Raw(text) => out.push_str(text),
-            Token::Word => out.push_str(&word),
+            Token::Word => out.push_str(if w == word { &word } else { w }),
             Token::NonWord => out.push_str(&non_word),
             Token::Boundary => out.push_str(&boundary),
             Token::NotBoundary => out.push_str(&not_boundary),
@@ -440,7 +440,7 @@ pub(crate) fn compat_shared(pattern: &str) -> String {
     let (tokens, clean) = scan(pattern);
     let boundary = tokens
         .iter()
-        .any(|t| matches!(t, Token::Boundary | Token::NotBoundary));
+        .any(|t| matches!(t, Token::Boundary | Token::NotBoundary | Token::Word));
     if boundary && clean && !pattern.contains(SHARED) {
         let mut out = render_with(&tokens, &format!("(?&{SHARED})"));
         // Appended, not prepended, so the numbers of the pattern's own groups do not move.
