@@ -3005,6 +3005,59 @@ fn lint_rules_and_explain_accept_a_config_that_names_a_synced_style() {
     }
 }
 
+/// `rules --genre` resolves the genre through the run's plugins, the core included: a bare
+/// name that both define is refused with `plugin-name-ambiguous`, which names both genres. A
+/// plugin genre, qualified or bare, matches a category's `recommended_for` by its key
+/// `acme:g`, as lint matches `applies_to`, so the plugin category that lists the bare `g` is
+/// not kept. A core-only name filters as before.
+#[rstest]
+#[case::ambiguous("reference", Some("plugin-name-ambiguous"), false)]
+#[case::qualified("acme:g", None, false)]
+#[case::plugin_only("g", None, false)]
+#[case::core_only("consumer", None, true)]
+fn rules_genre_resolves_through_the_run_plugins(
+    #[case] genre: &str,
+    #[case] refused: Option<&str>,
+    #[case] core_rules: bool,
+) {
+    let recommended = category().replacen(
+        r#""description":"D","#,
+        r#""description":"D","recommended_for":["g"],"#,
+        1,
+    );
+    let sandbox = acme_with(
+        "",
+        &[
+            ("categories/c.json", recommended),
+            ("genres/g.yaml", "schema_version: 3\nid: g\n".to_owned()),
+            (
+                "genres/reference.yaml",
+                "schema_version: 3\nid: reference\n".to_owned(),
+            ),
+        ],
+    );
+
+    let (code, out, stderr) = sandbox.run(&["rules", "--genre", genre, "--format", "json"]);
+
+    if let Some(refused) = refused {
+        assert_eq!(code, Some(2), "{stderr}\n{out}");
+        assert!(stderr.contains(&format!("error[{refused}]")), "{stderr}");
+        assert!(stderr.contains("acme:reference"), "{stderr}");
+        assert!(stderr.contains("core:reference"), "{stderr}");
+        return;
+    }
+    assert_eq!(code, Some(0), "{stderr}");
+    let doc: Value = serde_json::from_str(&out).expect("one JSON document");
+    let ids: Vec<&str> = doc["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|r| r["id"].as_str())
+        .collect();
+    assert!(!ids.contains(&"acme:c.hit"), "{ids:?}");
+    assert_eq!(!ids.is_empty(), core_rules, "{ids:?}");
+}
+
 /// A bare style name that both the core and a synced plugin define names no style, whether
 /// the config lists it or a listed style extends it. `lint`, `--explain-config`, `rules` and
 /// `explain` refuse it with `plugin-name-ambiguous`, which names both styles, and exit 2

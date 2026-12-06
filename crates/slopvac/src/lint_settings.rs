@@ -638,7 +638,7 @@ fn place_of(source: &ConfigSource) -> Option<(&str, NonZeroUsize, NonZeroUsize)>
 
 /// Refuse a bare genre `name` that more than one of the run's packs has, with
 /// `plugin-name-ambiguous` at `place` when it is known. A qualified name passes.
-fn check_unambiguous(
+pub(crate) fn check_unambiguous(
     names: &slopvac_packs::Registry<()>,
     name: &str,
     place: Option<(&str, NonZeroUsize, NonZeroUsize)>,
