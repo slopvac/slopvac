@@ -17,51 +17,51 @@
 binary_size_bytes = 30408704 # measured 24053800
 
 [scenario."startup --version"]
-median_ms = 50       # measured 1.324
-p95_ms = 100         # measured 1.37
-peak_rss_kb = 12288  # measured 9708
+median_ms = 50      # measured 1.324
+p95_ms = 100        # measured 1.37
+peak_rss_kb = 12288 # measured 9708
 
 [scenario."startup rules json"]
-median_ms = 75       # measured 39.589
-p95_ms = 100         # measured 39.748
-peak_rss_kb = 27648  # measured 21916
+median_ms = 75      # measured 39.589
+p95_ms = 100        # measured 39.748
+peak_rss_kb = 27648 # measured 21916
 
 [scenario."startup rules judgement json"]
-median_ms = 75       # measured 37.086
-p95_ms = 100         # measured 37.6
-peak_rss_kb = 25600  # measured 20080
+median_ms = 75      # measured 37.086
+p95_ms = 100        # measured 37.6
+peak_rss_kb = 25600 # measured 20080
 
 [scenario."startup explain"]
-median_ms = 75       # measured 36.595
-p95_ms = 100         # measured 36.807
-peak_rss_kb = 24576  # measured 19360
+median_ms = 75      # measured 36.595
+p95_ms = 100        # measured 36.807
+peak_rss_kb = 24576 # measured 19360
 
 [scenario."lint fixture warm"]
-median_ms = 100      # measured 66.207
-p95_ms = 150         # measured 67.118
-peak_rss_kb = 31744  # measured 24776
+median_ms = 100     # measured 66.207
+p95_ms = 150        # measured 67.118
+peak_rss_kb = 31744 # measured 24776
 
 [scenario."lint fixture cold"]
-median_ms = 100      # measured 65.891
-p95_ms = 150         # measured 66.338
-peak_rss_kb = 31744  # measured 24684
+median_ms = 100     # measured 65.891
+p95_ms = 150        # measured 66.338
+peak_rss_kb = 31744 # measured 24684
 
 [scenario."lint README warm"]
-median_ms = 425      # measured 279.456
-p95_ms = 600         # measured 280.125
-peak_rss_kb = 31744  # measured 24816
+median_ms = 425     # measured 279.456
+p95_ms = 600        # measured 280.125
+peak_rss_kb = 31744 # measured 24816
 
 [scenario."lint README cold"]
-median_ms = 425      # measured 279.873
-p95_ms = 600         # measured 282.563
-peak_rss_kb = 31744  # measured 24828
+median_ms = 425     # measured 279.873
+p95_ms = 600        # measured 282.563
+peak_rss_kb = 31744 # measured 24828
 
 [scenario."lint comments source"]
-median_ms = 100      # measured 64.24
-p95_ms = 150         # measured 65.006
-peak_rss_kb = 31744  # measured 24616
+median_ms = 100     # measured 64.24
+p95_ms = 150        # measured 65.006
+peak_rss_kb = 31744 # measured 24616
 
 [scenario."startup review plugin"]
-median_ms = 100      # measured 50.668
-p95_ms = 150         # measured 51.423
-peak_rss_kb = 24576  # measured 18992
+median_ms = 100     # measured 50.668
+p95_ms = 150        # measured 51.423
+peak_rss_kb = 24576 # measured 18992
