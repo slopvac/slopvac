@@ -948,6 +948,14 @@
     },
     {
       "catalog": "cli io",
+      "code": "out-names-input",
+      "kind": "error",
+      "retired": false,
+      "source": "IoMessage",
+      "summary": "`--out` names a file that the lint run reads, so the report would replace it."
+    },
+    {
+      "catalog": "cli io",
       "code": "output-failed",
       "kind": "error",
       "retired": false,
@@ -1499,6 +1507,22 @@
       "retired": false,
       "source": "RunError",
       "summary": "The trust store or the provenance record failed, or the group could not be set up. The cause is redacted text: the store's own error names the absolute path of the file."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-sync-notice-outside",
+      "kind": "notice",
+      "retired": false,
+      "source": "SyncText",
+      "summary": "A newer version outside the configured range is available."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-sync-notice-update",
+      "kind": "notice",
+      "retired": false,
+      "source": "SyncText",
+      "summary": "A newer version in the configured range is available."
     },
     {
       "catalog": "slopvac-plugins",

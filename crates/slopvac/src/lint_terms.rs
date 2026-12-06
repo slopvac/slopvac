@@ -157,8 +157,20 @@ pub fn inputs(resolved: &Resolved, root: &Path) -> TermInputs {
 /// A terms error as a message that holds no word, term or key from the file, and a path that is
 /// safe to show. The file's text never reaches stderr, a report or the language server: only
 /// the entry number and the kind of failure do.
+/// A URL named as a file shows as its redacted URL, kept out of the path form that would fold
+/// its `://` to `:/`. Any other file resolves physically, so a link out of the root shows as
+/// `<external>/<file name>` (config.md, 1.4.1).
 fn failed(path: &Path, what: &TermsMessage, error: &TermsError, cwd: &Path) -> CliError {
-    failed_as(slopvac_fs::display_under_root(path, cwd), what, error)
+    let raw = path.to_string_lossy();
+    let shown = match raw.find("://") {
+        // `paths_at` joined the URL onto the config file's directory, which ends at a `/`.
+        Some(at) => {
+            let start = raw[..at].rfind('/').map_or(0, |slash| slash + 1);
+            crate::redact::redact_embedded_urls(&raw[start..])
+        }
+        None => crate::redact::shown_path(path, cwd),
+    };
+    failed_as(shown, what, error)
 }
 
 /// [`failed`] for a file shown as `shown`.

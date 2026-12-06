@@ -5,6 +5,7 @@
 
 mod log_capture;
 mod oci_server;
+mod plugins_output;
 
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::TcpListener;
@@ -19,9 +20,15 @@ use slopvac_plugins::index::{
     MEDIA_PLUGIN_INDEX,
 };
 use slopvac_plugins::oci::{Anonymous, Client, Descriptor, MEDIA_MANIFEST, Manifest, OciError};
+use slopvac_plugins::revoke::Revocations;
+use slopvac_plugins::sign::KeyPolicy;
 use slopvac_plugins::sign::{MEDIA_MINISIG, MEDIA_STATEMENT};
 use slopvac_plugins::sync::Network;
-use slopvac_plugins::{IndexSearch, command, search_with_notices};
+use slopvac_plugins::{
+    Dirs, IndexSearch, Runner, command, run_json, run_with_notices, search_json,
+    search_with_notices,
+};
+use std::path::Path;
 
 const NOW: &str = "2026-12-01T10:00:00Z";
 const EARLIER: &str = "2026-11-30T09:00:00Z";
@@ -433,4 +440,151 @@ fn a_search_whose_refused_helper_falls_back_to_anonymous_access_prints_one_notic
         "{notices}"
     );
     assert!(lines[0].contains(&server.registry()), "{notices}");
+}
+
+/// A runner over `client` that searches the one extra index `acme` at `source`, with its cache
+/// in `cache` and its state in `state`.
+fn search_runner<'a>(
+    client: &'a Client,
+    policy: &'a KeyPolicy,
+    revocations: &'a Revocations,
+    source: &str,
+    cache: &Path,
+    state: &Path,
+) -> Runner<'a> {
+    let dirs = Dirs::new(
+        state.join("project"),
+        state.join("store"),
+        state.join("state"),
+    );
+    Runner::new(dirs, Network::Online(client), policy, revocations, NOW)
+        .with_indexes(vec![IndexSpec::extra("acme", source)])
+        .with_index_cache(IndexCache::new(cache))
+}
+
+/// The revocations of a runner whose list is never read: no default index is selected.
+fn unused_revocations(state: &Path) -> Revocations {
+    let source =
+        slopvac_plugins::oci::Reference::parse(slopvac_plugins::revoke::DEFAULT_SOURCE).unwrap();
+    Revocations::new(state.join("state"), Vec::new(), source, NOW).unwrap()
+}
+
+/// `plugins search --format json` through the command dispatch, with the same refused helper:
+/// the listing is in `result`, and the fallback is one `credential-helper-anonymous` notice of
+/// the document. Neither standard output nor the notice stream of the text dispatch carries a
+/// `notice[` line, and the text dispatch of the same search prints exactly one there.
+#[test]
+fn a_json_search_whose_refused_helper_falls_back_to_anonymous_access_holds_one_notice() {
+    let (_, handler) = oci_index(&[(MEDIA_PLUGIN_INDEX, one().to_json().into_bytes())]);
+    let server = Server::start(oci_server::with_auth("reg", None, handler));
+    let source = format!("oci://{}/acme/index", server.registry());
+    let (cache, state) = (private_dir(), private_dir());
+    let client = Client::with_loopback_http_for_tests(Box::new(RefusedHelper("<external>/bin")));
+    let (policy, revocations) = (KeyPolicy::default(), unused_revocations(state.path()));
+    let runner = search_runner(
+        &client,
+        &policy,
+        &revocations,
+        &source,
+        cache.path(),
+        state.path(),
+    );
+    let matches = command()
+        .try_get_matches_from(["plugins", "search", "acme"])
+        .unwrap();
+    let mut out = Vec::new();
+    let code = run_json(&matches, &runner, &mut out, str::to_owned).unwrap();
+    let out = String::from_utf8(out).unwrap();
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("notice["), "{out}");
+    let doc = plugins_output::document(&out);
+    assert_eq!(doc["command"], "search");
+    let listing = &doc["result"]["listings"][0];
+    assert_eq!(listing["namespace"], "acme", "{out}");
+    assert_eq!(listing["id"], "acme-style", "{out}");
+    assert_eq!(listing["version"], "1.2.0", "{out}");
+    assert_eq!(
+        listing["listed_by"],
+        serde_json::json!([{ "index": "acme" }]),
+        "{out}"
+    );
+    assert_eq!(
+        plugins_output::notice_codes(&doc),
+        ["credential-helper-anonymous"]
+    );
+    let message = doc["notices"][0]["message"].as_str().unwrap();
+    assert!(message.contains(&server.registry()), "{message}");
+
+    // The binary's search entry gives the same document.
+    let search = IndexSearch::new(
+        Network::Online(&client),
+        None,
+        None,
+        vec![IndexSpec::extra("acme", &source)],
+        Some(IndexCache::new(cache.path())),
+        NOW,
+    );
+    let (_, m) = matches.subcommand().unwrap();
+    let mut direct = Vec::new();
+    search_json(&search, m, &mut direct, str::to_owned).unwrap();
+    let direct = plugins_output::document(&String::from_utf8(direct).unwrap());
+    assert_eq!(direct["result"], doc["result"]);
+
+    // The text dispatch of the same search writes the notice line on the notice stream, which
+    // the JSON dispatch has no use for.
+    let (mut text, mut notices) = (Vec::new(), Vec::new());
+    run_with_notices(&matches, &runner, &mut text, &mut notices).unwrap();
+    let (text, notices) = (
+        String::from_utf8(text).unwrap(),
+        String::from_utf8(notices).unwrap(),
+    );
+    assert!(!text.contains("notice["), "{text}");
+    assert_eq!(notices.lines().count(), 1, "{notices}");
+}
+
+/// A listing whose source carries a credential in its query or fragment shows the source
+/// without them in the document, and a Git source keeps its commit pin.
+#[rstest]
+#[case::oci_query_and_fragment(
+    "oci://ghcr.io/acme/style?token=SECRET-Q#SECRET-F",
+    "oci://ghcr.io/acme/style"
+)]
+#[case::git_query(
+    "git+https://example.com/acme/style.git?token=SECRET-Q@0123456789abcdef0123456789abcdef01234567",
+    "git+https://example.com/acme/style.git@0123456789abcdef0123456789abcdef01234567"
+)]
+fn a_json_search_shows_no_credential_from_a_source_query_or_fragment(
+    #[case] listed: &str,
+    #[case] shown: &str,
+) {
+    let text = one()
+        .to_json()
+        .replace("oci://ghcr.io/acme/slopvac-plugin-acme-style", listed);
+    assert!(
+        Index::parse(text.as_bytes()).is_ok(),
+        "the index accepts {listed}"
+    );
+    let (_, handler) = oci_index(&[(MEDIA_PLUGIN_INDEX, text.into_bytes())]);
+    let server = Server::start(handler);
+    let source = format!("oci://{}/acme/index", server.registry());
+    let dir = private_dir();
+    let client = online();
+    let search = IndexSearch::new(
+        Network::Online(&client),
+        None,
+        None,
+        vec![IndexSpec::extra("acme", &source)],
+        Some(IndexCache::new(dir.path())),
+        NOW,
+    );
+    let matches = command()
+        .try_get_matches_from(["plugins", "search", "acme"])
+        .unwrap();
+    let (_, m) = matches.subcommand().unwrap();
+    let mut out = Vec::new();
+    search_json(&search, m, &mut out, str::to_owned).unwrap();
+    let out = String::from_utf8(out).unwrap();
+    assert!(!out.contains("SECRET"), "{out}");
+    let doc = plugins_output::document(&out);
+    assert_eq!(doc["result"]["listings"][0]["source"], shown, "{out}");
 }

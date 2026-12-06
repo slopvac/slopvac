@@ -40,6 +40,7 @@ use ignore::WalkBuilder;
 
 pub use exclude::{ExcludeError, Excludes};
 pub use kind::FileKind;
+pub use syntax::resolve_target;
 
 /// Directory names a walk never enters (below the target itself).
 pub const SKIP_DIRS: &[&str] = &[

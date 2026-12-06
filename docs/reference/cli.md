@@ -452,6 +452,8 @@ Search the plugin indexes that the config names.
 | --- | --- |
 | `<QUERY>` | Words to look for in plugin ids and descriptions. |
 | `--index` | Search only the configured index with this name. |
+| `--format` | Output format. |
+| `--json` | Alias for --format json. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
@@ -485,6 +487,8 @@ List newer versions from the pinned sources.
 
 | Argument | Description |
 | --- | --- |
+| `--format` | Output format. |
+| `--json` | Alias for --format json. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
@@ -613,6 +617,8 @@ Push the artifact that plugins build wrote, with its minisign signature, and tag
 | `<PATH>` | The plugin directory. Default: the current directory. |
 | `--to` | The repository to publish to: the one that plugins build was given. |
 | `--signature` | The minisign signature of the statement that plugins build wrote. |
+| `--format` | Output format. |
+| `--json` | Alias for --format json. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |

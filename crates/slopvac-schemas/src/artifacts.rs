@@ -458,8 +458,8 @@ fn version_document() -> Value {
         .to_value()
 }
 
-/// The producer contract: what `slopvac plugins sync`, `add` and `update` print with
-/// `--format json`.
+/// The producer contract: what `slopvac plugins sync`, `add`, `update`, `outdated`, `search`
+/// and `publish` print with `--format json`.
 fn plugins_output() -> Value {
     schema_settings(Contract::Serialize)
         .into_generator()
