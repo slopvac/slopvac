@@ -152,6 +152,13 @@ pub(crate) enum IoMessage {
     #[code("cli-open-needs-html")]
     #[text("--open shows an HTML report; drop --format or use --format html.")]
     OpenNeedsHtml,
+    /// Help for a format shorthand such as `--json`.
+    #[code("cli-help-format-alias")]
+    #[text("Alias for --format {format}.")]
+    HelpFormatAlias {
+        /// The `--format` value the shorthand stands for, one of a fixed list.
+        format: String,
+    },
     /// The line `--out` prints on standard output after it writes the report.
     #[code("cli-output-report-path")]
     #[text("report: {path}")]

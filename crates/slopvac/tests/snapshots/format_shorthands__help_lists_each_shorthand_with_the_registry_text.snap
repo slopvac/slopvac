@@ -1,0 +1,22 @@
+---
+source: crates/slopvac/tests/format_shorthands.rs
+expression: "shown.join(\"\\n\")"
+---
+lint:
+Alias for --color never.
+Alias for --format json.
+Alias for --format github.
+Alias for --format sarif.
+Alias for --format rdjsonl.
+Alias for --format codeclimate.
+Alias for --format junit.
+Alias for --format checkstyle.
+Alias for --format markdown.
+Alias for --format html.
+rules:
+--no-color             Alias for --color never.
+--json                 Alias for --format json.
+--md                   Alias for --format md.
+doctor:
+--json             Alias for --format json.
+--no-color         Alias for --color never.

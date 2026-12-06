@@ -56,12 +56,21 @@ impl Opener for SystemOpener {
     }
 }
 
+/// Whether the shorthand flag `name` is on the command line. A command that does not declare it
+/// has none.
+fn shorthand_given(m: &ArgMatches, name: &str) -> bool {
+    m.try_get_one::<bool>(name).ok().flatten().copied() == Some(true)
+}
+
 /// The format the arguments of a `lint` run name, or `None` when they name none.
 ///
 /// # Panics
 /// When the clap tree offers a format that `slopvac-report` does not know.
 #[must_use]
 pub fn explicit_format(m: &ArgMatches) -> Option<Format> {
+    if let Some(format) = crate::cli::lint_shorthands().find(|name| shorthand_given(m, name)) {
+        return Format::from_name(format);
+    }
     if m.value_source("format") != Some(ValueSource::CommandLine) {
         return None;
     }
@@ -71,7 +80,7 @@ pub fn explicit_format(m: &ArgMatches) -> Option<Format> {
 
 /// The format a `lint` run uses. The first rule that applies decides:
 ///
-/// 1. the format the arguments name ([`explicit_format`]);
+/// 1. the format the arguments name ([`explicit_format`]): `--format` or a shorthand;
 /// 2. `html` with `--out` or `--open`, as in 2.x;
 /// 3. `pretty` when standard output is a terminal, and `text` otherwise.
 ///
@@ -92,6 +101,12 @@ pub fn resolve_format(m: &ArgMatches, env: &dyn Env) -> Format {
 /// The `--format` value of a command other than `lint`, which declares its own default.
 #[must_use]
 pub fn format_value(m: &ArgMatches) -> Option<&str> {
+    if let Some(name) = crate::cli::INSPECT_SHORTHANDS
+        .into_iter()
+        .find(|name| shorthand_given(m, name))
+    {
+        return Some(name);
+    }
     m.get_one::<String>("format").map(String::as_str)
 }
 
