@@ -9,7 +9,11 @@
     clippy::allow_attributes_without_reason,
     reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
 )]
-#![allow(missing_docs, clippy::assert_is_empty)]
+#![allow(missing_docs, reason = "test crate: nothing public to document")]
+#![allow(
+    clippy::assert_is_empty,
+    reason = "each test lints one document, so a failed `is_empty` check already points at it"
+)]
 
 mod common;
 
@@ -872,4 +876,21 @@ fn a_standalone_diagram_still_warns_for_a_check_nothing_runs() {
     assert_eq!(n.code.as_str(), "rule-kind-not-implemented");
     assert_eq!(n.level, NoticeLevel::Warning);
     assert!(!doc.gate.is_passed());
+}
+
+#[test]
+fn a_comment_limit_error_keeps_its_source() {
+    let source = "x".repeat(64 * 1024 * 1024 + 1);
+    let err = dull()
+        .lint(&Input::comments("f", &source, Language::Rust))
+        .unwrap_err();
+    let reached = std::error::Error::source(&err)
+        .and_then(|s| s.downcast_ref::<slopvac_comments::ExtractError>());
+    assert!(
+        matches!(
+            reached,
+            Some(slopvac_comments::ExtractError::TooLarge { .. })
+        ),
+        "{err:?}"
+    );
 }
