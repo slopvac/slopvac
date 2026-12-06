@@ -394,7 +394,7 @@ A document has exactly one of `result` and `error`; the schema refuses one with 
 
 A command that stops still prints the document, with every notice raised before it stopped, including those that the text output prints only once the command completes, such as the revocation notices of a `sync` whose provenance record fails. That includes a failure before the command runs, such as a `slopvac.toml` that does not parse or a config that the group cannot use. The exit codes are those of the text output.
 
-Two invocations print no document. `--help` prints the help text on standard output, with `--json` or without it. A usage error that the argument parser finds, such as `--json` with `--format`, prints the `error[usage]` line on standard error and exits 2.
+With `--help`, a command prints its help text on standard output and no document, with `--json` or without it. A usage error from the argument parser, such as `--json` with `--format`, prints no document either. Its `error[usage]` line goes to standard error, and the exit code is 2.
 
 | Command | `result` |
 | --- | --- |
