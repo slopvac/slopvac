@@ -317,6 +317,8 @@ fn binary_entry(entry: &Value, length: u64, budget_field: Option<&str>) -> Resul
     match checked(length, reply)? {
         Reply::Failed(Failure::Budget { budget, limit }) if !sent => {
             if budget_field == Some(budget.as_str()) {
+                // Corpus-test text that never reaches a user (this is a cfg(test) module).
+                // ast-grep-ignore: user-text-literal
                 Err(PluginError::OutputInvalid(format!(
                     "extract-budget: the `{}` budget of {limit} is exceeded",
                     budget.as_str()
