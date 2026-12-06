@@ -49,7 +49,9 @@ pub struct PluginsOutput {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(transform = absent_not_null)]
     result: Option<CommandResult>,
-    /// The notices of the run, in the order the command raised them.
+    /// The notices of the run: the command's own notices in the order the command raised them,
+    /// then one `credential-helper-anonymous` notice for each registry that served a request
+    /// without a login, sorted by registry name.
     notices: Vec<Notice>,
     /// Why the command stopped. Absent when it completed.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -270,8 +272,15 @@ impl PluginsOutput {
     /// The document of a run of `command` that stopped before the command ran, with the error
     /// `code` and `message`, and no notice.
     #[must_use]
-    pub fn failed(command: CommandName, code: &str, message: String) -> Self {
-        Self::new(command, Err((code, message)), Vec::new())
+    pub fn failed(command: CommandName, code: KebabName, message: String) -> Self {
+        Self {
+            schema_version: SchemaVersion,
+            slopvac_version: version(),
+            command,
+            result: None,
+            notices: Vec::new(),
+            error: Some(Failure::of(code, message)),
+        }
     }
 
     /// The document as it prints: indented JSON and a newline.
@@ -294,6 +303,10 @@ impl Failure {
             reason = "every code of the group is a registry constant, which the registry tests hold to kebab-case"
         )]
         let code = KebabName::new(code).expect("an error code is kebab-case");
+        Self::of(code, message)
+    }
+
+    fn of(code: KebabName, message: String) -> Self {
         Self {
             message: non_empty(message, &code),
             code,

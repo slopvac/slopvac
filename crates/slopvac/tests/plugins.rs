@@ -794,6 +794,31 @@ mod conformance {
         assert!(doc.get("result").is_none(), "{stdout}");
     }
 
+    /// An offline sync that stops on a plugin missing from the cache keeps the revocation
+    /// notice that it raised before it stopped.
+    #[test]
+    fn a_failing_json_sync_keeps_the_revocation_notice() {
+        let sandbox = Sandbox::new();
+        sandbox.write_lock(SIGNED_UNCACHED);
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n",
+        )
+        .unwrap();
+        let (exit, stdout, stderr) =
+            ran(sandbox
+                .slopvac()
+                .args(["--offline", "plugins", "sync", "--json"]));
+        assert_eq!(exit, Some(2), "{stderr}");
+        let doc = plugins_output::document(&stdout);
+        assert_eq!(doc["error"]["code"], "offline-plugin-missing", "{stdout}");
+        assert_eq!(
+            plugins_output::notice_codes(&doc),
+            ["revocation-list-missing"],
+            "{stdout}"
+        );
+    }
+
     /// A config that stops the group before the command runs still gives the document.
     #[test]
     fn a_json_run_that_the_config_stops_prints_the_error() {

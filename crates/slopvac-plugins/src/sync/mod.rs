@@ -891,11 +891,22 @@ impl<'a> Syncer<'a> {
     /// The first [`SyncError`]. Verification failures leave the store without
     /// new trees; see the module documentation.
     pub fn sync(&self, lock: &Lockfile) -> Result<SyncReport, SyncError> {
+        self.sync_noting(lock, &mut Vec::new())
+    }
+
+    /// [`Syncer::sync`], with the revocation notices copied into `raised` as soon as the sync
+    /// collects them, so a caller still has them when the sync fails after that.
+    pub(crate) fn sync_noting(
+        &self,
+        lock: &Lockfile,
+        raised: &mut Vec<RevocationNotice>,
+    ) -> Result<SyncReport, SyncError> {
         self.check_git_launcher(lock)?;
         let current = match self.network {
             Network::Online(client) => self.revocations.refresh(client)?,
             Network::Offline => self.revocations.cached()?,
         };
+        raised.clone_from(&current.notices);
         let revoked = &current.list;
         for pack in lock.packs() {
             refuse_listed_artifact(pack, revoked)?;

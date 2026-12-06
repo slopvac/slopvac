@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use slopvac_fs::display_under_root;
 use slopvac_messages::{Catalog, render};
-use slopvac_model::{Notice, NoticeLevel};
+use slopvac_model::{KebabName, Notice, NoticeLevel};
 use slopvac_sanitize::line;
 use slopvac_update::messages::UpdateMessage;
 
@@ -1039,7 +1039,7 @@ pub fn run_json(
 /// An output failure.
 pub fn write_failed_json(
     name: &str,
-    code: &str,
+    code: KebabName,
     message: String,
     out: &mut dyn Write,
 ) -> Result<bool, RunError> {
@@ -2236,10 +2236,15 @@ fn run_sync(
     held.check(root, lock.packs(), allow_downgrade)
         .map_err(|e| provenance_failed(&e))?;
     let store = Store::new(&runner.dirs.cache_dir);
+    // The revocation notices, once the sync has collected them, for a failure after that.
+    let mut raised = Vec::new();
     let report = syncer(runner, &store)
-        .sync(&lock)
-        .map_err(|e| RunError::Failed {
-            source: cause::sync(&runner.dirs.project_root, &e),
+        .sync_noting(&lock, &mut raised)
+        .map_err(|e| {
+            sink.revocation_notices_of_a_failure(&raised);
+            RunError::Failed {
+                source: cause::sync(&runner.dirs.project_root, &e),
+            }
         })?;
     // Sync verified the signature of every OCI entry, so each one sets its floor.
     if let Err(e) = held.record(root, lock.packs(), allow_downgrade, false) {

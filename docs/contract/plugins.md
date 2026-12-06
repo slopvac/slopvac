@@ -387,7 +387,7 @@ The document has these members:
 | `slopvac_version` | The version of the binary that wrote it. |
 | `command` | `sync`, `add` or `update`. The set grows as more commands print the document, so a consumer must accept a new value. |
 | `result` | What the command did, in the fields that the table after this one lists. It is present when the command completed, and its fields are those of `command`. |
-| `notices` | The notices of the run, in the order the command raised them. Each one has the shape of a lint report notice (lint-report.md): `code`, `level` (`info` or `warning`), `message`, and `data` when the code defines it. |
+| `notices` | The notices of the run: the command's own notices in the order the command raised them, then one `credential-helper-anonymous` notice for each registry that served a request without a login, sorted by registry name. Each one has the shape of a lint report notice (lint-report.md): `code`, `level` (`info` or `warning`), `message`, and `data` when the code defines it. |
 | `error` | `code` and `message` of the failure that stopped the command, the same as its `error[<code>]` line on standard error. It is present when the command stopped, and then `result` is absent. |
 
 A document has exactly one of `result` and `error`; the schema refuses one with both or with neither, and a `result` whose fields are not those of its `command`.

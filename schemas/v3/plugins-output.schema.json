@@ -379,7 +379,7 @@
       "description": "Why the command stopped. Absent when it completed."
     },
     "notices": {
-      "description": "The notices of the run, in the order the command raised them.",
+      "description": "The notices of the run: the command's own notices in the order the command raised them, then one `credential-helper-anonymous` notice for each registry that served a request without a login, sorted by registry name.",
       "items": {
         "$ref": "lint-report.schema.json#/$defs/Notice"
       },

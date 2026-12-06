@@ -583,7 +583,9 @@ fn write_json_failure(
         && json_wanted(m)
     {
         let message = crate::redact::strip_url_userinfo(&e.message);
-        slopvac_plugins::write_failed_json(name, e.code, message, out)
+        let code = slopvac_model::KebabName::new(e.code)
+            .map_err(|v| CliError::new(e.code, v.to_string()))?;
+        slopvac_plugins::write_failed_json(name, code, message, out)
             .map_err(|w| CliError::new(w.code(), w.to_string()))?;
     }
     Ok(())
