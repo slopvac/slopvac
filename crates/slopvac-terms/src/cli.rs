@@ -8,7 +8,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag};
+use pulldown_cmark::{Event, Options, Parser, Tag};
 
 use crate::edit::{TermsDoc, infer_ignore_case};
 use crate::import::{self, Source};
@@ -167,18 +167,26 @@ fn line_col(text: &str, at: usize) -> (usize, usize) {
     (line, col.chars().count() + 1)
 }
 
-/// Byte ranges of fenced code blocks and inline code spans in Markdown.
+/// Byte ranges of fenced and indented code blocks and inline code spans in
+/// Markdown.
 ///
 /// Block containers (quotes, lists) are resolved by the `CommonMark` parser.
-/// Indented code blocks are not included.
 #[must_use]
 pub fn markdown_code_ranges(text: &str) -> Vec<Range<usize>> {
+    markdown_ranges(text, false)
+}
+
+/// Code ranges plus parser-confirmed HTML, which `terms suggest` skips.
+fn markdown_skip_ranges(text: &str) -> Vec<Range<usize>> {
+    markdown_ranges(text, true)
+}
+
+fn markdown_ranges(text: &str, html: bool) -> Vec<Range<usize>> {
     let mut out = Vec::new();
     for (event, range) in Parser::new_ext(text, Options::empty()).into_offset_iter() {
         match event {
-            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_))) | Event::Code(_) => {
-                out.push(range);
-            }
+            Event::Start(Tag::CodeBlock(_)) | Event::Code(_) => out.push(range),
+            Event::Html(_) | Event::InlineHtml(_) if html => out.push(range),
             _ => {}
         }
     }
@@ -367,7 +375,7 @@ fn cmd_suggest(
     }
     let inputs: Vec<_> = texts
         .iter()
-        .map(|(n, t)| (n.as_str(), t.as_str(), markdown_code_ranges(t)))
+        .map(|(n, t)| (n.as_str(), t.as_str(), markdown_skip_ranges(t)))
         .collect();
     let min = *m.get_one::<usize>("min").expect("has a default");
     let found = crate::suggest::suggest(&inputs, &known, min);

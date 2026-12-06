@@ -253,3 +253,33 @@ fn a_multi_line_inline_span_does_not_lower_the_ratio() {
     assert_eq!((code, out.as_str()), (0, "Zorblax\t1\t1\ta.md:4:8\n"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_line_of_only_inline_code_is_not_a_paragraph_break() {
+    let dir = scratch("code-only-line");
+    std::fs::write(
+        dir.join("a.md"),
+        "We configure\n`--target`\nZorblax before deployment.\n",
+    )
+    .unwrap();
+    let (code, out) = terms(&dir, &["suggest", "a.md", "--min", "1"]);
+    // Zorblax continues the sentence; the code line does not start a new one.
+    assert_eq!((code, out.as_str()), (0, "Zorblax\t1\t1\ta.md:3:1\n"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_comparison_is_not_an_html_tag_for_shape_candidates() {
+    let dir = scratch("comparison");
+    std::fs::write(dir.join("a.md"), "If x<y, use eWidget > 0. Also eWidget.\n").unwrap();
+    let (code, out) = terms(&dir, &["suggest", "a.md"]);
+    assert_eq!((code, out.as_str()), (0, "eWidget\t2\t1\ta.md:1:13\n"));
+    std::fs::write(
+        dir.join("b.md"),
+        "A <span title=\"eWidget\">x</span> and <span title=\"eWidget\">y</span>.\n",
+    )
+    .unwrap();
+    let (code, out) = terms(&dir, &["suggest", "b.md"]);
+    assert_eq!((code, out.as_str()), (0, ""));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

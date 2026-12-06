@@ -569,3 +569,16 @@ fn an_unclosed_fence_in_a_block_quote_ends_with_the_quote() {
     assert_eq!(out, "doc.md:4:8: github -> GitHub\n");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn check_treats_indented_code_blocks_as_code() {
+    let dir = scratch("indented-code");
+    std::fs::write(
+        dir.join("doc.md"),
+        "Intro:\n\n    `github`\n    github\n\nWe use Github.\n",
+    )
+    .unwrap();
+    let (code, out) = terms(&dir, &["check", "doc.md"]);
+    assert_eq!((code, out.as_str()), (1, "doc.md:6:8: Github -> GitHub\n"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

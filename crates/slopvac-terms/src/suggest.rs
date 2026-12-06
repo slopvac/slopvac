@@ -50,8 +50,10 @@ fn location(text: &str, at: usize) -> (usize, usize) {
     (line, col.chars().count() + 1)
 }
 
-/// `text` with every char in `skip` replaced by spaces of the same byte length
-/// (newlines stay), so offsets, lines and columns remain valid.
+/// `text` with every char in `skip` replaced by `\u{1}` bytes of the same
+/// length (newlines stay), so offsets, lines and columns remain valid. The
+/// filler is neither a word char nor whitespace nor sentence punctuation, so it
+/// never joins tokens or opens a blank line or sentence.
 fn blank_ranges(text: &str, skip: &[Range<usize>]) -> String {
     let mut hidden = vec![false; text.len()];
     for r in skip {
@@ -63,7 +65,7 @@ fn blank_ranges(text: &str, skip: &[Range<usize>]) -> String {
     text.char_indices()
         .map(|(i, c)| {
             if hidden[i] && c != '\n' {
-                " ".repeat(c.len_utf8())
+                "\u{1}".repeat(c.len_utf8())
             } else {
                 c.to_string()
             }

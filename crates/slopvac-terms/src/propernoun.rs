@@ -385,6 +385,13 @@ fn code_span_len(rest: &str) -> Option<usize> {
 /// Replace code spans, link destinations, URLs and tags with a filler that
 /// keeps byte offsets and separates tokens.
 fn blank_spans(line: &str) -> String {
+    blank_spans_with(line, true)
+}
+
+/// [`blank_spans`], with the `<...>` tag heuristic optional. The suggest shape
+/// scan turns it off: a comparison such as `x<y, eWidget >` is not a tag, and
+/// real HTML is already in its skip ranges.
+fn blank_spans_with(line: &str, tags: bool) -> String {
     let mut out = String::with_capacity(line.len());
     let mut i = 0;
     while i < line.len() {
@@ -395,7 +402,8 @@ fn blank_spans(line: &str) -> String {
             rest.find(')').map(|j| j + 1)
         } else if rest.starts_with("http://") || rest.starts_with("https://") {
             Some(rest.find(char::is_whitespace).unwrap_or(rest.len()))
-        } else if rest.starts_with('<')
+        } else if tags
+            && rest.starts_with('<')
             && rest[1..].starts_with(|c: char| c.is_ascii_alphabetic() || c == '/')
         {
             rest.find('>').map(|j| j + 1)
@@ -564,7 +572,7 @@ fn scan_with(text: &str, body: bool, labels: bool) -> Vec<Token> {
             }
         }
         let cleaned = if labels {
-            blank_spans(line)
+            blank_spans_with(line, false)
         } else {
             blank_spans(&blank_anchor_links(line))
         };
