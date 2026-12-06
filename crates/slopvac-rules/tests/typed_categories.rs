@@ -54,7 +54,7 @@ fn category(id: &str, rules: Vec<Rule>) -> Category {
 
 fn load(categories: Vec<(&str, Category)>) -> Result<RuleSet, slopvac_rules::LoadErrors> {
     RuleSet::from_categories(
-        &PackId::new("acme").unwrap(),
+        &PackId::new("core").unwrap(),
         categories.into_iter().map(|(l, c)| (PathBuf::from(l), c)),
         &CompileOptions::default(),
     )

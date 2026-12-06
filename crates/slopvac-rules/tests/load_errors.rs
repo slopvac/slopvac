@@ -19,9 +19,8 @@ use serde_json::{Value, json};
 use slopvac_model::PackId;
 use slopvac_rules::{CompileOptions, LoadErrorKind, LoadErrors, MatchKind, RuleSet};
 
-/// A plugin pack: the loader checks its examples. The reserved `core` id skips that check.
 fn pack() -> PackId {
-    PackId::new("acme").unwrap()
+    PackId::new("core").unwrap()
 }
 
 fn tokens_rule(id: &str, token: &str, examples: &Value) -> Value {
@@ -52,9 +51,9 @@ fn errors(files: &[(&str, String)]) -> LoadErrors {
 }
 
 #[test]
-fn the_reserved_core_id_loads_without_checking_examples() {
-    // The built-in sets under the reserved id are compiled in, and their tests check the
-    // examples (`core_rules.rs`), so a load does not match them again.
+fn the_core_id_alone_does_not_skip_the_example_check() {
+    // Caller-supplied files under the reserved id are still checked. Only the embedded core
+    // load opts out, through `CompileOptions::skip_example_check`.
     let text = category(
         "cat",
         &[tokens_rule(
@@ -63,12 +62,32 @@ fn the_reserved_core_id_loads_without_checking_examples() {
             &json!([{"bad": "Use the tool.", "good": "We leverage it."}]),
         )],
     );
-    let set = RuleSet::from_sources(
+    let sources = || [(PathBuf::from("cat.json"), text.clone())];
+    let e = RuleSet::from_sources(
         &PackId::new(slopvac_model::RESERVED_ID).unwrap(),
-        [(PathBuf::from("cat.json"), text)],
+        sources(),
         &CompileOptions::default(),
     )
-    .unwrap();
+    .expect_err("the core id checks examples");
+    let kinds: Vec<_> = e.errors().iter().map(|e| e.kind.clone()).collect();
+    assert_eq!(
+        kinds,
+        [
+            LoadErrorKind::BadExampleDoesNotMatch {
+                index: 0,
+                text: "Use the tool.".into()
+            },
+            LoadErrorKind::GoodExampleMatches {
+                index: 0,
+                text: "We leverage it.".into()
+            },
+        ]
+    );
+    let skipped = CompileOptions {
+        skip_example_check: true,
+        ..CompileOptions::default()
+    };
+    let set = RuleSet::from_sources(&pack(), sources(), &skipped).unwrap();
     assert_eq!(set.len(), 1);
 }
 

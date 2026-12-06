@@ -38,18 +38,27 @@ fn core() -> RuleSet {
     .unwrap_or_else(|e| panic!("core rules must load:\n{e}"))
 }
 
-/// The loader skips the example check for the reserved `core` id, because the binary compiles
-/// the core in. Loading the same files under a plugin id runs that check, so this test is the
-/// one that keeps every core `bad` example matching and every `good` one clean.
+/// The embedded core load skips the example check (`CompileOptions::skip_example_check`),
+/// because the binary compiles the core in. This test runs that check on the same files, so it
+/// is the one that keeps every core `bad` example matching and every `good` one clean.
 #[test]
 fn every_core_example_agrees_with_its_pattern() {
+    let skipped = RuleSet::load_dir(
+        &PackId::new("core").unwrap(),
+        &core_dir(),
+        &CompileOptions {
+            skip_example_check: true,
+            ..CompileOptions::default()
+        },
+    )
+    .unwrap_or_else(|e| panic!("core rules must load:\n{e}"));
     let checked = RuleSet::load_dir(
-        &PackId::new("core-examples").unwrap(),
+        &PackId::new("core").unwrap(),
         &core_dir(),
         &CompileOptions::default(),
     )
     .unwrap_or_else(|e| panic!("a core example disagrees with its pattern:\n{e}"));
-    assert_eq!(checked.len(), core().len());
+    assert_eq!(checked.len(), skipped.len());
 }
 
 /// The ids in `docs/contract/compat/removed-rules.toml`: 2.x rules the YAML keeps and the

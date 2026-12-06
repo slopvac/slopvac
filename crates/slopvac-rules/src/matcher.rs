@@ -23,6 +23,11 @@ pub struct CompileOptions {
     /// leaves it off, because JIT code raises peak memory. Plugin patterns run on the
     /// interpreter either way.
     pub jit: bool,
+    /// Skip the load-time check that each rule's `bad` examples match and its `good` ones do
+    /// not. Only the load of the core pack built into the binary sets it: a load cannot change
+    /// that pack, and its tests run the same check. Every other load, including a caller's
+    /// files under the `core` id, leaves it off and checks the examples.
+    pub skip_example_check: bool,
 }
 
 /// A lexical rule's pattern did not compile.

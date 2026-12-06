@@ -364,6 +364,21 @@ impl LoadedPack {
         )
     }
 
+    /// The core pack built into the binary, its rules compiled under `options`. It loads without
+    /// the example check (`CompileOptions::skip_example_check`), whatever `options` says: a load
+    /// cannot change the embedded pack, and `slopvac-rules`' `core_rules.rs` runs that check on
+    /// the same files. The check costs about a fifth of the core load.
+    pub(crate) fn load_embedded_core(
+        budget: &mut Budget,
+        options: &CompileOptions,
+    ) -> Result<Self, PackError> {
+        let options = CompileOptions {
+            skip_example_check: true,
+            ..options.clone()
+        };
+        Self::load_compiled(&crate::core_source(), Source::Core, budget, &options)
+    }
+
     /// Like [`LoadedPack::load_within`], and `check` sees the parsed manifest first. `check` runs
     /// before the load charges `budget` and before it reads any other file. A manifest that
     /// `check` refuses leaves the budget as it was. With [`LoadFor::Prime`] the load also expands,
@@ -913,7 +928,7 @@ impl Packs {
         built_in: &[&RuleSet],
     ) -> Result<Self, crate::SyncedError> {
         let mut budget = Budget::new(limits);
-        let core = LoadedPack::load_within(&crate::core_source(), Source::Core, &mut budget)?;
+        let core = LoadedPack::load_embedded_core(&mut budget, &CompileOptions::default())?;
         let plugin = LoadedPack::load_checked(
             source,
             Source::Pack,
@@ -948,12 +963,7 @@ impl Packs {
     /// # Errors
     /// [`PackError`] when the embedded pack does not load.
     pub fn core_with(options: &CompileOptions) -> Result<Self, PackError> {
-        let core = LoadedPack::load_compiled(
-            &crate::core_source(),
-            Source::Core,
-            &mut Budget::default(),
-            options,
-        )?;
+        let core = LoadedPack::load_embedded_core(&mut Budget::default(), options)?;
         // The core cannot collide with itself, so it reserves nothing.
         Self::new(vec![core], &[])
     }

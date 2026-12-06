@@ -27,7 +27,7 @@ use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PublicKey, RESERVED_ID};
 use slopvac_plugins::sync::{Store, SyncError};
 use slopvac_plugins::{PluginError, Reported, RunError};
-use slopvac_rules::RuleSet;
+use slopvac_rules::{CompileOptions, RuleSet};
 
 use crate::messages::PackMessage;
 use crate::pack::LoadFor;
@@ -1005,10 +1005,9 @@ impl Packs {
         load_for: LoadFor,
     ) -> Result<Self, SyncedError> {
         let mut budget = Budget::new(limits);
-        let mut packs = vec![LoadedPack::load_within(
-            &crate::core_source(),
-            Source::Core,
+        let mut packs = vec![LoadedPack::load_embedded_core(
             &mut budget,
+            &CompileOptions::default(),
         )?];
         packs.extend(load_inner(
             requested,
