@@ -180,7 +180,9 @@ fn html_with_out_writes_the_page() {
     );
 }
 
-#[cfg(unix)]
+/// `SystemOpener` spawns a program only on macOS and Linux (`output.rs`), so the fake opener
+/// has nothing to catch elsewhere.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn html_with_open_shows_the_page() {
     use std::os::unix::fs::PermissionsExt;
