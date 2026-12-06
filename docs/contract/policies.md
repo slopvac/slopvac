@@ -357,8 +357,8 @@ Owners: `slopvac-8l4.12.1` for the flags, `slopvac-8l4.12.2` for the renderers.
   - 2.x text output prints `PASS`, `FAIL`, and `UNCHECKED` (`pipeline.py`).
   - 2.x HTML prints `PASS`, `FAIL`, the severity word of each finding, and a heading that counts the checks that did not run (`html.py`).
 - `lint` picks its format in this order:
-  1. The format that `--format` names.
-  2. `html`, when the command has `--out` or `--open`.
+  1. The format that `--format` or a format shorthand names. A shorthand is `--json`, `--sarif`, `--github`, `--rdjsonl`, `--codeclimate`, `--junit`, `--checkstyle`, `--markdown` or `--html`, an alias for `--format` with that value. `text` and `pretty` have none. A second shorthand, or a shorthand beside `--format`, is a usage error (exit 2). `--open` takes `--html` and refuses every other shorthand, as it refuses `--format json`.
+  2. `html`, when the command has `--out` or `--open` and step 1 named no format. So `--json --out r.json` writes JSON.
   3. `pretty`, when stdout is a terminal.
   4. `text` otherwise.
 

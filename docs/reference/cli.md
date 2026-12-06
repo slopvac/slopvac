@@ -25,9 +25,18 @@ Lint prose and source comments. Bare paths run this command.
 | `--config` | Use this slopvac.toml instead of the nearest one. |
 | `--category` | Run only these categories or rules. Repeatable. A category that is not selected, directly or through one of its rules, counts for nothing in the score. |
 | `--disable` | Disable a category or a qualified rule ID. Repeatable. A disabled category counts for nothing in the score. |
-| `--format` | Report format. Without it, --out and --open write html, a terminal gets pretty, and other output gets text. |
+| `--format` | Report format. Without --format or a shorthand such as --json, --out and --open write html, a terminal gets pretty, and other output gets text. |
 | `--out` | Write the report here instead of standard output. |
 | `--open` | Open the HTML report in a browser. |
+| `--json` | Alias for --format json. |
+| `--github` | Alias for --format github. |
+| `--sarif` | Alias for --format sarif. |
+| `--rdjsonl` | Alias for --format rdjsonl. |
+| `--codeclimate` | Alias for --format codeclimate. |
+| `--junit` | Alias for --format junit. |
+| `--checkstyle` | Alias for --format checkstyle. |
+| `--markdown` | Alias for --format markdown. |
+| `--html` | Alias for --format html. |
 | `--min-score` | Fail below this 0-100 score. |
 | `--max-per-100-words` | Fail above this severity-weighted density. |
 | `--locale` | Spelling target: en-US, en-GB, or und to disable. |
@@ -49,6 +58,8 @@ Explain a rule.
 | `<RULE>` | Qualified rule ID. |
 | `--format` | Output format. |
 | `--config` | Use this slopvac.toml instead of the nearest one. |
+| `--json` | Alias for --format json. |
+| `--md` | Alias for --format md. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
@@ -65,6 +76,8 @@ List rules.
 | `--include-excluded` | With --genre, keep rules whose applies_to excludes the genre. |
 | `--format` | Output format. |
 | `--config` | Use this slopvac.toml instead of the nearest one. |
+| `--json` | Alias for --format json. |
+| `--md` | Alias for --format md. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
@@ -92,6 +105,7 @@ Check the binary, configuration and plugin health.
 | --- | --- |
 | `--format` | Output format. |
 | `--config` | Use this slopvac.toml instead of the nearest one. |
+| `--json` | Alias for --format json. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |

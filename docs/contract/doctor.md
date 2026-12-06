@@ -7,10 +7,10 @@ Status: contract for 3.0. Bead `slopvac-8l4.12.5`. Network policy: `policies.md`
 ## 1. Command line
 
 ```text
-slopvac doctor [--format text|json] [--config FILE] [--offline]
+slopvac doctor [--format text|json | --json] [--config FILE] [--offline]
 ```
 
-- `--format` defaults to `text`. Both formats print to standard output.
+- `--format` defaults to `text`. Both formats print to standard output. `--json` is an alias for `--format json`; it cannot be combined with `--format`.
 - `--config FILE` names one configuration file and skips discovery, as it does for `lint`. A relative path is relative to the working directory.
 - `--binary` is gone. It named the Vale executable, and 3.0 has no Vale. The option is a usage error (exit 2).
 

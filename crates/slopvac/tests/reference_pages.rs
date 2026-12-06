@@ -143,8 +143,8 @@ fn the_lint_format_row_is_exactly_the_clap_definition() {
     let pages = reference::pages(&slopvac_cli::cli::command());
     let want = "| `--format` | one of `text`, `pretty`, `json`, `github`, `sarif`, `rdjsonl`, \
                 `codeclimate`, `junit`, `checkstyle`, `markdown`, `html` | none | Report format. \
-                Without it, --out and --open write html, a terminal gets pretty, and other output \
-                gets text. |";
+                Without --format or a shorthand such as --json, --out and --open write html, a \
+                terminal gets pretty, and other output gets text. |";
     assert!(rows(page(&pages, "cli/lint.md")).contains(&want));
 }
 
