@@ -12,15 +12,23 @@
     reason = "bench code: a panic is a failed run"
 )]
 
+use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use divan::{Bencher, black_box};
 use slopvac_engine::{CORE_PACK, Engine, Input, Settings};
 use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PackId};
 use slopvac_rules::{CompileOptions, RuleSet};
 
-fn main() {
+/// The core category files, read once by `main` before any bench runs.
+static CORE_SOURCES: OnceLock<Vec<(PathBuf, String)>> = OnceLock::new();
+
+fn main() -> io::Result<()> {
+    // `main` runs once, so the cell is empty.
+    let _ = CORE_SOURCES.set(read_core_sources()?);
     divan::main();
+    Ok(())
 }
 
 fn repo_root() -> PathBuf {
@@ -30,22 +38,32 @@ fn repo_root() -> PathBuf {
 /// The core category files as the binary embeds them: every file of
 /// `crates/slopvac-plugin-loader/core/categories`, read before any timed loop starts, because
 /// the binary compiles them in and reads no file.
-fn core_sources() -> Vec<(PathBuf, String)> {
+fn read_core_sources() -> io::Result<Vec<(PathBuf, String)>> {
     let dir = repo_root().join("crates/slopvac-plugin-loader/core/categories");
-    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
-        .expect("read the core categories directory")
-        .map(|entry| entry.expect("a directory entry").path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
-        .collect();
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(&dir)? {
+        let path = entry?.path();
+        if path.extension().is_some_and(|ext| ext == "json") {
+            files.push(path);
+        }
+    }
     files.sort();
     files
         .into_iter()
         .map(|path| {
-            let text = std::fs::read_to_string(&path).expect("read a core category file");
-            let name = PathBuf::from(path.file_name().expect("a file name"));
-            (name, text)
+            let text = std::fs::read_to_string(&path)?;
+            let name = path
+                .file_name()
+                .map(PathBuf::from)
+                .ok_or_else(|| io::Error::other("a category path has no file name"))?;
+            Ok((name, text))
         })
         .collect()
+}
+
+/// The sources that `main` read.
+fn core_sources() -> Vec<(PathBuf, String)> {
+    CORE_SOURCES.get().cloned().unwrap_or_default()
 }
 
 /// An engine with `sources` compiled as the `core` pack (`crates/slopvac/src/rule_catalog.rs`,

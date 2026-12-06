@@ -319,8 +319,13 @@ fn diagnostic_columns_use_the_negotiated_unit_after_an_astral_character() {
 
 #[test]
 fn a_byte_order_mark_in_the_buffer_counts_as_a_character_of_line_one() {
-    // positions.md: the BOM is one column in utf-16 and three in utf-8.
-    for (offered, start) in [(&["utf-16"], 1), (&["utf-8"], 3)] {
+    // positions.md: the BOM is one column in utf-16 and utf-32 and three in utf-8.
+    let cases: [(&[&str], u64); 3] = [
+        (&["utf-16"], 1),
+        (&["utf-8"], 3),
+        (&["utf-32", "utf-16"], 1),
+    ];
+    for (offered, start) in cases {
         let mut client = Client::engine(Some(offered));
         let published = client.open("\u{feff}utilize it\n");
         let d = &published["diagnostics"][0];
