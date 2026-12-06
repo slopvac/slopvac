@@ -3045,7 +3045,12 @@ mod conformance {
 
     /// `slopvac prime`: the exit code, stdout and stderr.
     fn prime(sandbox: &Sandbox) -> (Option<i32>, String, String) {
-        let out = sandbox.slopvac().arg("prime").output().unwrap();
+        prime_with(sandbox, &[])
+    }
+
+    /// `slopvac prime` with `args`: the exit code, stdout and stderr.
+    fn prime_with(sandbox: &Sandbox, args: &[&str]) -> (Option<i32>, String, String) {
+        let out = sandbox.slopvac().arg("prime").args(args).output().unwrap();
         (
             out.status.code(),
             String::from_utf8(out.stdout).unwrap(),
@@ -3198,6 +3203,67 @@ mod conformance {
             before,
             "prime changed the lock, the store or the provenance record"
         );
+    }
+
+    /// A word that only the project's `.slopvac/PRIME.md` holds.
+    const PROJECT_MARKER: &str = "projectqx-marker";
+
+    /// [`install_signed_rulepack`] with a `.slopvac/PRIME.md` that holds [`PROJECT_MARKER`] for
+    /// the base topic and for `write`, so `prime` prints the snippet and the notes. Returns
+    /// `rulepack` as published.
+    fn install_signed_rulepack_with_project_notes(sandbox: &Sandbox) -> signed_fixture::Published {
+        let published = install_signed_rulepack(sandbox, &signed_fixture::Key::primary());
+        let notes = sandbox.project().join(".slopvac/PRIME.md");
+        fs::create_dir_all(notes.parent().unwrap()).unwrap();
+        fs::write(
+            &notes,
+            format!(
+                "Spell {PROJECT_MARKER} in lower case.\n\
+                 <!-- slopvac:topic write -->\nWrite {PROJECT_MARKER} in lower case.\n"
+            ),
+        )
+        .unwrap();
+        let (code, stdout, stderr) = prime(sandbox);
+        assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+        assert!(stdout.contains(RULEPACK_MARKER), "{stdout}");
+        assert!(stdout.contains(PROJECT_MARKER), "{stdout}");
+        published
+    }
+
+    /// Take the plugins out of the config and delete `.slopvac/PRIME.md`, so `prime` prints the
+    /// built-in guidance alone.
+    fn drop_plugins_and_project_notes(sandbox: &Sandbox) {
+        fs::remove_file(sandbox.project().join(".slopvac/PRIME.md")).unwrap();
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n",
+        )
+        .unwrap();
+    }
+
+    /// The fallback on a refusal is the built-in guidance only: with a `.slopvac/PRIME.md`
+    /// present, the base topic prints neither the snippet nor the project's notes, so its stdout
+    /// is exactly what `prime` prints with no plugin listed and no notes file. It exits 2 under
+    /// the refusal's code.
+    #[test]
+    fn a_refused_prime_prints_only_the_built_in_guidance() {
+        let sandbox = Sandbox::new();
+        let published = install_signed_rulepack_with_project_notes(&sandbox);
+        sandbox.write_lock(&rulepack_lock(&published, None));
+
+        let (code, stdout, stderr) = prime(&sandbox);
+
+        assert_eq!(code, Some(2), "{stdout}\n{stderr}");
+        assert!(
+            stderr.starts_with("error[lock-provenance-downgrade]: "),
+            "{stderr}"
+        );
+        assert!(!stdout.contains(PROJECT_MARKER), "{stdout}");
+        assert!(!stdout.contains(RULEPACK_MARKER), "{stdout}");
+        drop_plugins_and_project_notes(&sandbox);
+        let (built_in_code, built_in, built_in_err) = prime(&sandbox);
+        assert_eq!(built_in_code, Some(0), "{built_in}\n{built_in_err}");
+        assert_eq!(stdout, built_in);
     }
 
     /// TM-97: `doctor` loads the synced plugins through the same path as `lint`, so it reports

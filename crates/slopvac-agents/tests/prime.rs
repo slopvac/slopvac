@@ -86,7 +86,7 @@ fn run(m: &clap::ArgMatches, root: &std::path::Path) -> String {
         root,
         prime::ReportChannel::default(),
         prime::ReportConsent::default(),
-        Vec::new(),
+        prime::PluginLoad::Notes(Vec::new()),
     )
     .unwrap()
 }

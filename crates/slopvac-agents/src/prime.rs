@@ -129,6 +129,18 @@ pub struct Settings {
     /// The `prime` snippets of the synced plugins that the config lists, in load order. The
     /// base topic shows them as data after the built-in guidance.
     pub plugin_notes: Vec<PluginNote>,
+    /// Print the built-in guidance only, with no plugin snippet and no project notes, as the
+    /// fallback when the checked load refuses a plugin.
+    pub built_in_only: bool,
+}
+
+/// What the checked prime load of the synced plugins gives a render.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PluginLoad {
+    /// The load read these snippets, in load order; the base topic shows them.
+    Notes(Vec<PluginNote>),
+    /// The load refused a plugin: the render prints the built-in guidance only.
+    Refused,
 }
 
 /// One `prime` snippet of a synced plugin, as the checked prime load read it.
@@ -469,7 +481,8 @@ fn render_template(
 
 /// Render a topic (`None` is the base topic) for `cli`. The base topic then shows the plugin
 /// snippets of `settings`. Last come the project notes that `.slopvac/PRIME.md` under `root`
-/// holds for the topic.
+/// holds for the topic. With `settings.built_in_only`, the render stops after the built-in
+/// guidance.
 pub fn render(
     topic: Option<&str>,
     settings: &Settings,
@@ -500,6 +513,9 @@ pub fn render(
     let mut out = render_template(name, source, settings, cli)?;
     while out.contains("\n\n\n") {
         out = out.replace("\n\n\n", "\n\n");
+    }
+    if settings.built_in_only {
+        return Ok(out);
     }
     if name.is_empty() {
         out = with_plugin_notes(out, &settings.plugin_notes);
@@ -631,15 +647,16 @@ pub fn command() -> Command {
 
 /// Run the parsed `prime` command. `cli` is the root command, so the base
 /// topic lists its subcommands. `root` is the project directory. The caller supplies the
-/// build channel and the recorded consent that the `report` topic follows, and the snippets
-/// of the synced plugins that the base topic shows.
+/// build channel and the recorded consent that the `report` topic follows, and what the
+/// checked load of the synced plugins gave: the snippets that the base topic shows, or a
+/// refusal, after which the topic prints the built-in guidance only.
 pub fn run(
     matches: &ArgMatches,
     cli: &Command,
     root: &Path,
     report_channel: ReportChannel,
     report_consent: ReportConsent,
-    plugin_notes: Vec<PluginNote>,
+    plugins: PluginLoad,
 ) -> Result<String, AgentsError> {
     let config = matches.get_one::<PathBuf>("config").map(PathBuf::as_path);
     let guidance = Guidance::load(root, config)?;
@@ -648,6 +665,10 @@ pub fn run(
         Some("full") => Level::Full,
         Some(_) => Level::Default,
         None => guidance.level,
+    };
+    let (plugin_notes, built_in_only) = match plugins {
+        PluginLoad::Notes(notes) => (notes, false),
+        PluginLoad::Refused => (Vec::new(), true),
     };
     let settings = Settings {
         level,
@@ -658,6 +679,7 @@ pub fn run(
         report_channel,
         report_consent,
         plugin_notes,
+        built_in_only,
     };
     let mut out = render(
         matches.get_one::<String>("topic").map(String::as_str),

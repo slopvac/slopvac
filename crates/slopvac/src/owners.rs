@@ -274,8 +274,8 @@ fn report_channel(version: &str) -> prime::ReportChannel {
 ///
 /// The base topic shows the `prime` snippets of the synced plugins that `config`, the config
 /// the preflight resolved, lists, read by the checked prime load. A plugin that the load
-/// refuses adds no snippet: the built-in guidance still prints, and then the refusal stops the
-/// command, so it exits 2 under the refusal's code.
+/// refuses leaves the built-in guidance alone, with no snippet and no project notes, and then
+/// the refusal stops the command, so it exits 2 under the refusal's code.
 pub(crate) fn prime(
     m: &ArgMatches,
     config: Option<&slopvac_config::LoadedConfig>,
@@ -284,13 +284,13 @@ pub(crate) fn prime(
 ) -> Result<u8, CliError> {
     let channel = report_channel(env!("CARGO_PKG_VERSION"));
     let consent = crate::report::consent::for_prime(env);
-    let (notes, refusal) = match RunPlugins::of(config)
+    let (plugins, refusal) = match RunPlugins::of(config)
         .and_then(|plugins| plugins.prime_notes(&crate::lint_settings::declared_contexts()))
     {
-        Ok(notes) => (notes, None),
-        Err(err) => (Vec::new(), Some(err)),
+        Ok(notes) => (prime::PluginLoad::Notes(notes), None),
+        Err(err) => (prime::PluginLoad::Refused, Some(err)),
     };
-    let text = prime::run(m, &cli::command(), &cwd(), channel, consent, notes)
+    let text = prime::run(m, &cli::command(), &cwd(), channel, consent, plugins)
         .map_err(|e| agents_error(&e, &cwd()))?;
     write(out, &text)?;
     refusal.map_or(Ok(exit::PASS), Err)

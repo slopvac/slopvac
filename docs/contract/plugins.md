@@ -31,7 +31,7 @@ The `prime` snippets are not lint content. `slopvac prime` reads them through th
 - It loads the plugins that the config lists, and the plugins that they need.
 - The trust, revocation, signature and provenance-floor checks apply.
 - The base topic prints each snippet after the built-in guidance, under `## Plugin notes`. A label names the plugin and the file, and marks the text as data.
-- When the load refuses a plugin, `prime` prints no snippet. It still prints the guidance, then exits 2 under the code of the refusal.
+- When the load refuses a plugin, `prime` prints the built-in guidance only: no snippet, and no project notes from `.slopvac/PRIME.md`. Then it exits 2 under the code of the refusal.
 
 ## 2. Manifest
 
