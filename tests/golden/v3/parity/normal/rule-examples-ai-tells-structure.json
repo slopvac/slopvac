@@ -295,12 +295,12 @@
         "budget": 1.5,
         "category": "ste-sentences",
         "errors": 0,
-        "findings": 2,
+        "findings": 1,
         "gating_per_100_words": 0.061,
         "over_budget": false,
-        "per_100_words": 0.244,
-        "score": 98.5,
-        "suggestions": 1,
+        "per_100_words": 0.122,
+        "score": 98.8,
+        "suggestions": 0,
         "warnings": 1
       },
       {
@@ -1586,23 +1586,6 @@
         }
       },
       {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 28,
-        "end_column": 40,
-        "end_line": 161,
-        "line": 161,
-        "matched_text": "The database",
-        "message": "Missing article before \"The database\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "suggestion",
-        "span": {
-          "end": 4312,
-          "start": 4300
-        }
-      },
-      {
         "ai_signal": "weak",
         "category": "ai-tells-structure",
         "column": 1,
@@ -1744,24 +1727,24 @@
       "reasons": [
         "23 error(s), limit 0",
         "4.16 severity-weighted findings per 100 words, budget 3.0",
-        "score 49.4, minimum 70.0",
+        "score 49.7, minimum 70.0",
         "ai-tells-structure at 3.48 severity-weighted findings per 100 words, budget 0.6"
       ]
     },
     "paragraphs": 90,
     "path": "rule-examples-ai-tells-structure.md",
-    "per_100_words": 10.147,
+    "per_100_words": 10.024,
     "profile": "normal",
     "prose": {
       "errors": 3,
-      "findings": 34,
-      "per_100_words": 4.156,
+      "findings": 33,
+      "per_100_words": 4.034,
       "warnings": 5
     },
-    "score": 49.4,
+    "score": 49.7,
     "sentences": 111,
-    "suggestions": 38,
-    "total_findings": 83,
+    "suggestions": 37,
+    "total_findings": 82,
     "unchecked": [],
     "warnings": 22,
     "words": 818

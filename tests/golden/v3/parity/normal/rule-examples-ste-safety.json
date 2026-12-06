@@ -295,12 +295,12 @@
         "budget": 1.5,
         "category": "ste-sentences",
         "errors": 0,
-        "findings": 1,
+        "findings": 0,
         "gating_per_100_words": 0.0,
         "over_budget": false,
-        "per_100_words": 1.01,
-        "score": 97.5,
-        "suggestions": 1,
+        "per_100_words": 0.0,
+        "score": 100.0,
+        "suggestions": 0,
         "warnings": 0
       },
       {
@@ -366,23 +366,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 53,
-        "end_column": 62,
-        "end_line": 7,
-        "line": 7,
-        "matched_text": "The cache",
-        "message": "Missing article before \"The cache\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "suggestion",
-        "span": {
-          "end": 327,
-          "start": 318
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "ste-procedural",
         "column": 53,
         "end_column": 92,
@@ -408,18 +391,18 @@
     },
     "paragraphs": 6,
     "path": "rule-examples-ste-safety.md",
-    "per_100_words": 4.04,
+    "per_100_words": 3.03,
     "profile": "normal",
     "prose": {
       "errors": 2,
-      "findings": 4,
-      "per_100_words": 4.04,
+      "findings": 3,
+      "per_100_words": 3.03,
       "warnings": 1
     },
-    "score": 72.2,
+    "score": 74.7,
     "sentences": 9,
-    "suggestions": 1,
-    "total_findings": 4,
+    "suggestions": 0,
+    "total_findings": 3,
     "unchecked": [],
     "warnings": 1,
     "words": 99

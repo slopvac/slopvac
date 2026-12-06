@@ -294,12 +294,12 @@
       {
         "budget": 0.5,
         "category": "ste-sentences",
-        "errors": 1,
-        "findings": 1,
-        "gating_per_100_words": 1.01,
-        "over_budget": true,
-        "per_100_words": 1.01,
-        "score": 46.2,
+        "errors": 0,
+        "findings": 0,
+        "gating_per_100_words": 0.0,
+        "over_budget": false,
+        "per_100_words": 0.0,
+        "score": 100.0,
         "suggestions": 0,
         "warnings": 0
       },
@@ -328,7 +328,7 @@
         "warnings": 0
       }
     ],
-    "errors": 4,
+    "errors": 3,
     "findings": [
       {
         "ai_signal": "none",
@@ -366,23 +366,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 53,
-        "end_column": 62,
-        "end_line": 7,
-        "line": 7,
-        "matched_text": "The cache",
-        "message": "Missing article before \"The cache\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 327,
-          "start": 318
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "ste-procedural",
         "column": 53,
         "end_column": 92,
@@ -402,28 +385,27 @@
     "gate": {
       "passed": false,
       "reasons": [
-        "4 error(s), limit 0",
-        "4.04 severity-weighted findings per 100 words, budget 1.5",
-        "score 30.5, minimum 85.0",
+        "3 error(s), limit 0",
+        "3.03 severity-weighted findings per 100 words, budget 1.5",
+        "score 46.2, minimum 85.0",
         "ste-procedural at 1.01 severity-weighted findings per 100 words, budget 0.4",
-        "ste-safety at 2.02 severity-weighted findings per 100 words, budget 0.0",
-        "ste-sentences at 1.01 severity-weighted findings per 100 words, budget 0.5"
+        "ste-safety at 2.02 severity-weighted findings per 100 words, budget 0.0"
       ]
     },
     "paragraphs": 6,
     "path": "rule-examples-ste-safety.md",
-    "per_100_words": 4.04,
+    "per_100_words": 3.03,
     "profile": "strict",
     "prose": {
-      "errors": 4,
-      "findings": 4,
-      "per_100_words": 4.04,
+      "errors": 3,
+      "findings": 3,
+      "per_100_words": 3.03,
       "warnings": 0
     },
-    "score": 30.5,
+    "score": 46.2,
     "sentences": 9,
     "suggestions": 0,
-    "total_findings": 4,
+    "total_findings": 3,
     "unchecked": [],
     "warnings": 0,
     "words": 99
