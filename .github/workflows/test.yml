@@ -1045,7 +1045,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python3 scripts/ci/check_plugin_title.py
 
       # The toolchain guard (tests/test_rust_toolchain_helper.py) wants the pinned toolchain

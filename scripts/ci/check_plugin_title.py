@@ -15,8 +15,9 @@ Environment:
 * PR_TITLE: the PR title from the event. A re-run reuses the event, so when PR_NUMBER and
   REPO are set the check reads the current title through `gh api` instead. The title is
   untrusted: it is only parsed, never echoed or run.
-* BASE_SHA: the base commit. The check compares the plugin directories in it with those
-  in HEAD, so a change inside an existing plugin never counts.
+* BASE_SHA: the PR base commit. The check compares the plugin directories in it with
+  those in HEAD, so a change inside an existing plugin never counts. In the merge queue
+  the check compares HEAD with its parent instead, the entry's own change.
 
 The releasing types are the changelog sections that release-please-config.json does not
 hide, plus any `!` commit.
@@ -102,7 +103,9 @@ def main(argv: Sequence[str]) -> int:
     if event not in {"pull_request", "merge_group"}:
         print("skip: the plugin title check runs on pull requests and the merge queue")
         return 0
-    base = os.environ.get("BASE_SHA")
+    # A queue entry's HEAD is its own squash commit on top of the entries ahead of it, so
+    # it compares with its parent; the queue base would also count those earlier entries.
+    base = "HEAD^" if event == "merge_group" else os.environ.get("BASE_SHA")
     try:
         title = current_title(event)
         if title is None or not base:

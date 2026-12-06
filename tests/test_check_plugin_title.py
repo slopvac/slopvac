@@ -150,9 +150,7 @@ def test_plugins_job_runs_the_check_with_title_through_env():
     step = steps[0]
     assert step["env"]["PR_TITLE"] == "${{ github.event.pull_request.title }}"
     assert "${{" not in step["run"]
-    assert step["env"]["BASE_SHA"] == (
-        "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}"
-    )
+    assert step["env"]["BASE_SHA"] == "${{ github.event.pull_request.base.sha }}"
     assert step["env"]["PR_NUMBER"] == "${{ github.event.pull_request.number }}"
 
 
@@ -181,6 +179,22 @@ def test_the_merge_queue_passes_a_chore_squash_subject(repo, monkeypatch):
     git(repo, "add", ".")
     git(repo, "commit", "-q", "-m", "chore: add the new plugin (#9)")
     assert run(repo, monkeypatch, "feat: stale event title", event="merge_group") == 0
+
+
+def test_a_queue_entry_behind_a_plugin_change_checks_only_its_own_commit(
+    repo, monkeypatch
+):
+    (repo / "plugins" / "new").mkdir()
+    (repo / "plugins" / "new" / "f").write_text("b\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "chore: add the new plugin (#8)")
+    (repo / "src.txt").write_text("x\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "feat: an unrelated feature (#9)")
+    monkeypatch.setenv("BASE_SHA", git(repo, "rev-parse", "HEAD~2"))
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("EVENT_NAME", "merge_group")
+    assert cpt.main([]) == 0
 
 
 def test_a_failed_title_lookup_is_an_error(repo, monkeypatch, tmp_path_factory):
