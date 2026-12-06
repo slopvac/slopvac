@@ -430,26 +430,50 @@ pub(crate) fn compat(pattern: &str) -> String {
     render(&scan(pattern).0)
 }
 
-/// Like [`compat`], but a pattern with `\b` or `\B` defines the word class once, in a named
-/// group at its end, and each boundary calls it. Every `\b` would otherwise spell out four
-/// classes, and PCRE2 compiles each property in a class slowly. The match is the same.
+/// Like the plain spelling, but a pattern with `\b` or `\B` defines the word class once, in a
+/// named group at its end, and each boundary calls it. Every `\b` would otherwise spell out
+/// four classes, and PCRE2 compiles each property in a class slowly. The match is the same.
 ///
-/// The plain spelling is kept when the pattern does not end cleanly (an open class, quote,
-/// comment or escape would swallow the group) or already uses the group name.
+/// The plain spelling is kept when the appended group could change the pattern: it does not
+/// end cleanly (an open class, quote, comment or escape would swallow the group), it uses the
+/// group name, or [`reads_group_numbers_or_verbs`] holds.
 pub(crate) fn compat_shared(pattern: &str) -> String {
-    use std::fmt::Write as _;
     let (tokens, clean) = scan(pattern);
     let boundary = tokens
         .iter()
         .any(|t| matches!(t, Token::Boundary | Token::NotBoundary));
-    if boundary && clean && !pattern.contains(SHARED) {
+    if boundary && clean && !pattern.contains(SHARED) && !reads_group_numbers_or_verbs(pattern) {
         let mut out = render_with(&tokens, &format!("(?&{SHARED})"));
         // Appended, not prepended, so the numbers of the pattern's own groups do not move.
-        let _ = write!(out, "(?(DEFINE)(?<{SHARED}>[{WORD}]))");
+        out.push_str("(?(DEFINE)(?<");
+        out.push_str(SHARED);
+        out.push_str(">[");
+        out.push_str(WORD);
+        out.push_str("]))");
         out
     } else {
         render(&tokens)
     }
+}
+
+/// Whether the pattern has anything an extra group or an extra call could change: a verb
+/// (`(*..)` sets limits and the newline convention), a branch reset, a recursion or
+/// subroutine call, a numbered or relative reference, or a condition. It over-matches, which
+/// only costs compile time.
+fn reads_group_numbers_or_verbs(pattern: &str) -> bool {
+    const MARKS: [&str; 10] = [
+        "(*", "(?|", "(?R", "(?&", "(?P=", "(?P>", "(?P&", "(?(", "\\g", "(?J",
+    ];
+    if MARKS.iter().any(|m| pattern.contains(m)) {
+        return true;
+    }
+    let bytes = pattern.as_bytes();
+    (0..bytes.len()).any(|i| match bytes[i..] {
+        [b'\\', d, ..] => (b'1'..=b'9').contains(&d),
+        [b'(', b'?', d, ..] if d.is_ascii_digit() || d == b'+' => true,
+        [b'(', b'?', b'-', d, ..] => d.is_ascii_digit(),
+        _ => false,
+    })
 }
 
 #[cfg(test)]
@@ -511,26 +535,35 @@ mod tests {
 
         /// ASCII, Latin-1, a combining mark, ZWNJ, ZWJ, `Nl`, `No`, `Pc`, CJK and spacing.
         const ALPHABET: &[char] = &[
-            'a', 'Z', '7', '_', '-', ' ', '.', '\u{e9}', '\u{b2}', '\u{2167}', '\u{301}',
-            '\u{200c}', '\u{200d}', '\u{203f}', '\u{4e2d}', '\u{3042}', '\u{a0}', '\n',
+            'a', 'b', 'x', 'A', 'Z', '7', '_', '-', ' ', '.', '\u{e9}', '\u{b2}', '\u{2167}',
+            '\u{301}', '\u{200c}', '\u{200d}', '\u{203f}', '\u{4e2d}', '\u{3042}', '\u{a0}', '\n',
         ];
 
-        const PATTERNS: &[&str] = &[
-            r"\b",
-            r"\B",
-            r"\bab",
-            r"x\b",
-            r"\w+\b",
-            r"\W\b",
-            r"(?<![\w-])\bx",
-            r"(a)\b\1",
-            r"(?<n>\w)\B(?P=n)",
-            r"(?:(?<!\w)|\b)7",
-            r"[\w-]\B",
-            r"\b(?i:a)",
-            r"(?i)\bé\b",
-            r"a\b(?x) # note",
+        /// A pattern and whether it shares the word class.
+        const PATTERNS: &[(&str, bool)] = &[
+            (r"\b", true),
+            (r"\B", true),
+            (r"\bab", true),
+            (r"x\b", true),
+            (r"\w+\b", true),
+            (r"\W\b", true),
+            (r"(?<![\w-])\bx", true),
+            (r"(a)\b\1", false),
+            (r"(?<n>\w)\B(?P=n)", false),
+            (r"(?:(?<!\w)|\b)7", true),
+            (r"[\w-]\B", true),
+            (r"\b(?i:a)", true),
+            (r"(?i)\bx\b(?-i)a\b", true),
+            (r"(?i)\bé\b", true),
+            (r"a\b(?x) # note", false),
         ];
+
+        #[test]
+        fn the_patterns_share_exactly_when_marked() {
+            for (p, shares) in PATTERNS {
+                assert_eq!(compat_shared(p).contains("(?&sv_w)"), *shares, "{p:?}");
+            }
+        }
 
         #[test]
         fn pattern_without_a_boundary_is_unchanged() {
@@ -569,6 +602,58 @@ mod tests {
             assert_eq!(caps.get(2), None);
         }
 
+        /// The new spelling must compile and match like the plain one, or fail the same way.
+        fn same_outcome(pattern: &str, text: &str) {
+            // `None` is a compile or match failure of any kind.
+            let shared = crate::Pattern::new(pattern, false)
+                .ok()
+                .and_then(|p| p.find_all(text).ok())
+                .map(|v| v.into_iter().map(|r| (r.start, r.end)).collect::<Vec<_>>());
+            let plain = Regex::new(&compat(pattern), Options::new().ucp(true))
+                .ok()
+                .and_then(|r| r.find_all(text).ok())
+                .map(|v| v.into_iter().map(|m| (m.start, m.end)).collect::<Vec<_>>());
+            assert_eq!(shared, plain, "{pattern:?}");
+        }
+
+        #[test]
+        fn a_newline_verb_before_a_comment_keeps_the_define_out_of_the_comment() {
+            same_outcome("(*CR)(?x)a\\b # note\n", "a b");
+        }
+
+        #[test]
+        fn a_numeric_or_relative_call_never_reaches_the_added_group() {
+            for p in [
+                r"\b(?+1)",
+                r"\b(?1)",
+                r"(a)\b(?-1)",
+                r"\b(?R)?",
+                r"(?:\b|(?R))",
+                r"(a)\b\g{-1}",
+                r"\b(?(1)a|b)",
+            ] {
+                same_outcome(p, "a a ab");
+            }
+        }
+
+        #[test]
+        fn a_depth_limit_verb_keeps_its_budget() {
+            same_outcome("(*LIMIT_DEPTH=4)\\ba", "a");
+        }
+
+        #[test]
+        fn scoped_flags_and_group_modes_keep_their_meaning() {
+            for p in [
+                r"(?i:\bA)b",
+                r"(?i)\bA(?-i)\bb",
+                r"(?J)(?<n>a)\b(?<n>b)",
+                r"(?|(a)|(b))\b\1",
+                r"(?|(?<n>a)|(?<n>b))\b",
+            ] {
+                same_outcome(p, "a Ab ab bb");
+            }
+        }
+
         proptest! {
             #[test]
             fn shared_and_plain_spellings_find_the_same_spans(
@@ -578,7 +663,7 @@ mod tests {
                 jit in any::<bool>(),
             ) {
                 let text: String = chars.into_iter().collect();
-                let pattern = PATTERNS[index];
+                let pattern = PATTERNS[index].0;
                 prop_assert_eq!(
                     spans(&compat_shared(pattern), caseless, jit, &text),
                     spans(&compat(pattern), caseless, jit, &text),
