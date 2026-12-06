@@ -1112,6 +1112,34 @@ impl Packs {
         Ok(&self.styles.resolve_at(name, at)?.provenance)
     }
 
+    /// Check that resolving each name of the `styles` list `listed` meets no bare style name that
+    /// two packs, the core included, define: neither a listed name nor the `extends` parent of a
+    /// style that it reaches. Each listed name resolves on its own, so an unknown name earlier in
+    /// the list does not hide an ambiguity after it.
+    ///
+    /// # Errors
+    /// [`RegistryError::Ambiguous`] for the first such name, pointing at `at` when given.
+    pub fn check_style_names(
+        &self,
+        listed: &[String],
+        at: Option<&Reference>,
+    ) -> Result<(), RegistryError> {
+        let source = PackStyles(&self.styles);
+        let Some(name) = listed.iter().find_map(|one| {
+            match slopvac_styles::resolve(std::slice::from_ref(one), &source, false) {
+                Err(StyleError::Ambiguous { name, .. }) => Some(name),
+                _ => None,
+            }
+        }) else {
+            return Ok(());
+        };
+        match at {
+            Some(at) => self.styles.resolve_at(&name, at),
+            None => self.styles.resolve(&name),
+        }
+        .map(|_| ())
+    }
+
     fn style_presets(&self) -> StylePresets<PackStyles<'_>> {
         StylePresets(PackStyles(&self.styles))
     }
@@ -1277,10 +1305,13 @@ struct PackStyles<'a>(&'a Registry<String>);
 
 impl StyleSource for PackStyles<'_> {
     fn load(&self, name: &str) -> Result<Style, StyleError> {
-        let entry = self
-            .0
-            .resolve(name)
-            .map_err(|_| StyleError::NotFound(name.to_owned()))?;
+        let entry = self.0.resolve(name).map_err(|e| match e {
+            RegistryError::Ambiguous { .. } => StyleError::Ambiguous {
+                name: name.to_owned(),
+                message: e.to_string(),
+            },
+            _ => StyleError::NotFound(name.to_owned()),
+        })?;
         let bare = name.rsplit_once(':').map_or(name, |(_, n)| n);
         let file = StyleFile::new(entry.provenance.pack.as_str(), &entry.provenance.file);
         // Only a core style may set a core-only key such as `genre_settings`. A bare category or

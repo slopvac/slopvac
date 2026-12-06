@@ -258,6 +258,19 @@ pub fn validate_located(
     config: &LoadedConfig,
     rules: &Catalog,
 ) -> Result<Vec<Notice>, Box<Located>> {
+    // The `styles` setting that won is the one with the bad name.
+    let styles = config
+        .files
+        .iter()
+        .flat_map(|file| file.settings.iter())
+        .rfind(|setting| setting.path == ["styles"])
+        .map(|setting| setting.source.clone());
+    check_style_names(config, rules).map_err(|error| {
+        Box::new(Located {
+            error,
+            source: styles.clone(),
+        })
+    })?;
     if let Some(name) = unknown_style(config, rules.presets()) {
         return Err(Box::new(Located {
             error: LintOptionError::UnknownStyle {
@@ -265,13 +278,7 @@ pub fn validate_located(
                 shipped: shipped_styles(),
             }
             .into(),
-            // The `styles` setting that won is the one with the bad name.
-            source: config
-                .files
-                .iter()
-                .flat_map(|file| file.settings.iter())
-                .rfind(|setting| setting.path == ["styles"])
-                .map(|setting| setting.source.clone()),
+            source: styles,
         }));
     }
     let mut unknown = Vec::new();
@@ -370,6 +377,38 @@ pub(crate) fn unknown_style(config: &LoadedConfig, presets: &dyn Presets) -> Opt
         .find(|name| presets.style(name).is_none())
 }
 
+/// Refuse a project `styles` list that reaches a bare style name that more than one of the
+/// run's packs, the core included, defines: a listed name or the parent of a listed style.
+/// `lint`, `rules` and `explain` check it before [`unknown_style`], as genres are checked.
+///
+/// # Errors
+/// `plugin-name-ambiguous` naming each qualified style, at the `styles` setting that won.
+pub(crate) fn check_style_names(config: &LoadedConfig, rules: &Catalog) -> Result<(), CliError> {
+    let Some(context) = rules.context() else {
+        return Ok(());
+    };
+    let at = config
+        .files
+        .iter()
+        .flat_map(|file| file.settings.iter())
+        .rfind(|setting| setting.path == ["styles"])
+        .and_then(|setting| place_of(&setting.source))
+        .and_then(|(file, line, column)| {
+            Some(slopvac_plugin_loader::Reference::new(
+                file,
+                u32::try_from(line.get()).ok()?,
+                u32::try_from(column.get()).ok()?,
+            ))
+        });
+    let Err(err) = context.check_style_names(&listed_styles(config), at.as_ref()) else {
+        return Ok(());
+    };
+    match err.code() {
+        Some(code) => Err(CliError::escaping(code, &err.to_string())),
+        None => Ok(()),
+    }
+}
+
 /// The names of every style that ships, for the unknown-style message.
 pub(crate) fn shipped_styles() -> String {
     BuiltinSource::names()
@@ -413,6 +452,22 @@ impl ShippedPresets {
     /// The presets of `packs`.
     pub(crate) const fn new(packs: Arc<Packs>) -> Self {
         Self { packs }
+    }
+
+    /// Refuse a bare name that two packs define among the styles that the `styles` list
+    /// `listed` reaches, its parents included, as [`Packs::check_style_names`] does. A legacy
+    /// style is no style of a pack.
+    pub(crate) fn check_style_names(
+        &self,
+        listed: &[String],
+        at: Option<&slopvac_plugin_loader::Reference>,
+    ) -> Result<(), slopvac_plugin_loader::RegistryError> {
+        let ordinary: Vec<String> = listed
+            .iter()
+            .filter(|n| legacy_name(n).is_none())
+            .cloned()
+            .collect();
+        self.packs.check_style_names(&ordinary, at)
     }
 }
 
@@ -583,7 +638,7 @@ fn place_of(source: &ConfigSource) -> Option<(&str, NonZeroUsize, NonZeroUsize)>
 
 /// Refuse a bare genre `name` that more than one of the run's packs has, with
 /// `plugin-name-ambiguous` at `place` when it is known. A qualified name passes.
-fn check_unambiguous(
+pub(crate) fn check_unambiguous(
     names: &slopvac_plugin_loader::Registry<()>,
     name: &str,
     place: Option<(&str, NonZeroUsize, NonZeroUsize)>,
@@ -787,6 +842,16 @@ pub fn resolve(
     layers: &DocumentLayers,
     presets: &dyn Presets,
 ) -> Resolved {
+    // Detection names a genre of the run, not user text: a core genre is `core:<id>` here, so a
+    // plugin genre of the same bare name cannot make it ambiguous. Reports keep the bare id.
+    let detected = layers.detected_genre.as_ref().map(|g| {
+        let id = g.id.as_str();
+        if id.contains(':') {
+            id.to_owned()
+        } else {
+            format!("{RESERVED_ID}:{id}")
+        }
+    });
     config.resolve_detecting(
         rel,
         &Inputs {
@@ -796,7 +861,7 @@ pub fn resolve(
             cli: &[],
             env: &[],
         },
-        layers.detected_genre.as_ref().map(|g| g.id.as_str()),
+        detected.as_deref(),
     )
 }
 

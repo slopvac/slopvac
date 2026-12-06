@@ -10,7 +10,7 @@ use clap::ArgMatches;
 use serde::Serialize;
 use slopvac_engine::{allow_directive, disable_directive, enable_directive};
 use slopvac_messages::Catalog as _;
-use slopvac_model::{CategoryName, GenreId};
+use slopvac_model::{CategoryName, GenreId, GenreRef};
 use slopvac_report::RenderOptions;
 use slopvac_rules::{Example, LoadedCategory, LoadedRule, Match, MatchKind};
 
@@ -116,7 +116,7 @@ fn source_of(rule: &LoadedRule) -> String {
 struct Filter {
     categories: Vec<String>,
     kind: Option<MatchKind>,
-    genre: Option<GenreId>,
+    genre: Option<GenreRef>,
     include_excluded: bool,
     /// The categories, as `<plugin>:<category>`, that `--genre` leaves out: their rules ship
     /// off and the genre does not name the category. A genre level never turns them on.
@@ -128,7 +128,7 @@ impl Filter {
         let genre = m
             .get_one::<String>("genre")
             .map(|g| {
-                GenreId::new(g.clone()).map_err(|_| {
+                GenreRef::new(g.clone()).map_err(|_| {
                     let detail = InspectMessage::GenreInvalid {
                         genre: format!("{g:?}"),
                     }
@@ -164,10 +164,26 @@ impl Filter {
                 *value = format!("{plugin}:{}", category.id());
             }
         }
-        if let Some(genre) = &self.genre {
-            let named = crate::lint_settings::genre_registry()
-                .categories(genre.as_str())
-                .unwrap_or_default();
+        if let Some(genre) = &mut self.genre {
+            // The run's genres, its plugins' included, so a bare name that two of its packs
+            // define is refused and a plugin genre goes by its key `<plugin>:<genre>`.
+            let genres = match set.context() {
+                Some(context) => {
+                    crate::lint_settings::check_unambiguous(
+                        context.genre_names(),
+                        genre.as_str(),
+                        None,
+                    )?;
+                    context.genres()
+                }
+                None => crate::lint_settings::genre_registry(),
+            };
+            if let Some(key) = genres.key(genre.as_str())
+                && let Ok(key) = GenreRef::new(key.to_owned())
+            {
+                *genre = key;
+            }
+            let named = genres.categories(genre.as_str()).unwrap_or_default();
             let off = set.off_by_default();
             self.off_for_genre = set
                 .plugin_categories()
@@ -198,7 +214,10 @@ impl Filter {
         let Some(genre) = &self.genre else {
             return true;
         };
-        if !category.recommended_for().contains(genre) || self.off_for_genre.contains(&own) {
+        // A genre matches by its key, as lint matches `applies_to`: a plugin genre is
+        // `<plugin>:<genre>`, which no bare entry names.
+        let lists = |genres: &[GenreId]| genres.iter().any(|g| g.as_str() == genre.as_str());
+        if !lists(category.recommended_for()) || self.off_for_genre.contains(&own) {
             return false;
         }
         let excluded = rule
@@ -206,7 +225,7 @@ impl Filter {
             .applies_to
             .as_ref()
             .and_then(|a| a.genres.as_ref())
-            .is_some_and(|genres| !genres.iter().any(|g| g == genre));
+            .is_some_and(|genres| !lists(genres));
         self.include_excluded || !excluded
     }
 }
@@ -677,7 +696,7 @@ mod tests {
         let filter = Filter {
             categories: vec![],
             kind: None,
-            genre: Some(GenreId::new("consumer").unwrap()),
+            genre: Some(GenreRef::new("consumer").unwrap()),
             include_excluded,
             off_for_genre: Vec::new(),
         };

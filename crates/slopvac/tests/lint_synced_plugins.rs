@@ -2877,6 +2877,34 @@ fn a_core_genre_stays_bare_in_a_run_with_plugin_genres(
     assert_eq!(explained_genre(&sandbox), expected);
 }
 
+/// With a synced plugin that also defines `informal`, a document that detection assigns to the
+/// core genre `informal` keeps that genre's chain: its `relaxed` profile applies, the plugin
+/// genre's `categories` do not, and the report names the genre by its bare id.
+#[test]
+fn a_detected_core_genre_keeps_its_chain_when_a_plugin_shares_its_name() {
+    let sandbox = acme_with(
+        "",
+        &[
+            ("categories/c.json", category()),
+            (
+                "genres/informal.yaml",
+                "schema_version: 3\nid: informal\ncategories:\n  c: \"off\"\n".to_owned(),
+            ),
+        ],
+    );
+    let doc = sandbox.project().join("doc.md");
+    let text = fs::read_to_string(&doc).unwrap();
+    fs::write(&doc, format!("---\nstatus: draft\n---\n{text}")).unwrap();
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(report_genre(&report), "informal", "{report}");
+    assert_eq!(report["documents"][0]["profile"], "relaxed", "{report}");
+    assert_eq!(hits(&report), 1, "{report}");
+    assert_eq!(explained_genre(&sandbox), "informal");
+}
+
 /// A style of plugin `acme` that sets the bare rule key `c.hit`, which names `acme:c.hit`.
 const QUIET: &str =
     "schema_version = 3\ndescription = \"Quiet.\"\n\n[rules]\n\"c.hit\" = \"off\"\n";
@@ -2974,6 +3002,97 @@ fn lint_rules_and_explain_accept_a_config_that_names_a_synced_style() {
         assert_eq!(code, Some(0), "{args:?}: {stderr}");
         assert!(!stderr.contains("error["), "{args:?}: {stderr}");
         assert!(out.contains("acme:c.hit"), "{args:?}: {out}");
+    }
+}
+
+/// `rules --genre` resolves the genre through the run's plugins, the core included: a bare
+/// name that both define is refused with `plugin-name-ambiguous`, which names both genres. A
+/// plugin genre, qualified or bare, matches a category's `recommended_for` by its key
+/// `acme:g`, as lint matches `applies_to`, so the plugin category that lists the bare `g` is
+/// not kept. A core-only name filters as before.
+#[rstest]
+#[case::ambiguous("reference", Some("plugin-name-ambiguous"), false)]
+#[case::qualified("acme:g", None, false)]
+#[case::plugin_only("g", None, false)]
+#[case::core_only("consumer", None, true)]
+fn rules_genre_resolves_through_the_run_plugins(
+    #[case] genre: &str,
+    #[case] refused: Option<&str>,
+    #[case] core_rules: bool,
+) {
+    let recommended = category().replacen(
+        r#""description":"D","#,
+        r#""description":"D","recommended_for":["g"],"#,
+        1,
+    );
+    let sandbox = acme_with(
+        "",
+        &[
+            ("categories/c.json", recommended),
+            ("genres/g.yaml", "schema_version: 3\nid: g\n".to_owned()),
+            (
+                "genres/reference.yaml",
+                "schema_version: 3\nid: reference\n".to_owned(),
+            ),
+        ],
+    );
+
+    let (code, out, stderr) = sandbox.run(&["rules", "--genre", genre, "--format", "json"]);
+
+    if let Some(refused) = refused {
+        assert_eq!(code, Some(2), "{stderr}\n{out}");
+        assert!(stderr.contains(&format!("error[{refused}]")), "{stderr}");
+        assert!(stderr.contains("acme:reference"), "{stderr}");
+        assert!(stderr.contains("core:reference"), "{stderr}");
+        return;
+    }
+    assert_eq!(code, Some(0), "{stderr}");
+    let doc: Value = serde_json::from_str(&out).expect("one JSON document");
+    let ids: Vec<&str> = doc["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|r| r["id"].as_str())
+        .collect();
+    assert!(!ids.contains(&"acme:c.hit"), "{ids:?}");
+    assert_eq!(!ids.is_empty(), core_rules, "{ids:?}");
+}
+
+/// A bare style name that both the core and a synced plugin define names no style, whether
+/// the config lists it or a listed style extends it. `lint`, `--explain-config`, `rules` and
+/// `explain` refuse it with `plugin-name-ambiguous`, which names both styles, and exit 2
+/// (plugins.md, section 2), even after a listed name that names no style.
+#[rstest]
+#[case::listed("styles = [\"google\"]")]
+#[case::parent("styles = [\"acme:loud\"]")]
+#[case::after_unknown("styles = [\"missing\", \"google\"]")]
+fn a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous(#[case] config: &str) {
+    let sandbox = acme_with(
+        config,
+        &[
+            ("categories/c.json", category()),
+            ("styles/google.toml", QUIET.to_owned()),
+            (
+                "styles/loud.toml",
+                "schema_version = 3\ndescription = \"Loud.\"\nextends = [\"google\"]\n".to_owned(),
+            ),
+        ],
+    );
+
+    for args in [
+        &["lint", "doc.md"][..],
+        &["lint", "--explain-config", "doc.md"],
+        &["rules"],
+        &["explain", "acme:c.hit"],
+    ] {
+        let (code, out, stderr) = sandbox.run(args);
+        assert_eq!(code, Some(2), "{args:?}: {stderr}\n{out}");
+        assert!(
+            stderr.contains("error[plugin-name-ambiguous]"),
+            "{args:?}: {stderr}"
+        );
+        assert!(stderr.contains("acme:google"), "{args:?}: {stderr}");
+        assert!(stderr.contains("core:google"), "{args:?}: {stderr}");
     }
 }
 

@@ -8,6 +8,15 @@ pub enum StyleError {
     /// No style has this name.
     #[error("{}", messages::not_found(.0))]
     NotFound(String),
+    /// More than one source defines this bare name. `message` is the source's refusal, such as
+    /// a `plugin-name-ambiguous` one that names each qualified style.
+    #[error("{message}")]
+    Ambiguous {
+        /// The bare name.
+        name: String,
+        /// The source's refusal.
+        message: String,
+    },
     /// The name is not a plain style name.
     #[error("{}", messages::invalid_name(.0))]
     InvalidName(String),
