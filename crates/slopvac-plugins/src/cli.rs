@@ -24,7 +24,7 @@ use crate::lock::{
     SourceKind, VersionReq, config_drift, entry_drift, outdated as lock_outdated,
     read_project_lock,
 };
-use crate::messages::cli::{CliText, Redacted, Reported, RunError, SearchNotice};
+use crate::messages::cli::{AddNotice, CliText, Redacted, Reported, RunError, SearchNotice};
 use crate::messages::trust::TrustPhrase;
 use crate::oci::{Client, Digest, HelperFallback};
 use crate::output::{
@@ -692,11 +692,19 @@ fn allow_provenance_downgrade() -> Arg {
 /// The `plugins` command group.
 #[must_use]
 pub fn command() -> Command {
+    command_with(|cmd| cmd)
+}
+
+/// The `plugins` command group, with `json_args` applied to each subcommand of
+/// [`JSON_COMMANDS`] in its place. The binary adds `--format` and its `--json` shorthand there,
+/// with the helper that its other commands use.
+#[must_use]
+pub fn command_with(json_args: impl Fn(Command) -> Command) -> Command {
     let sub = |name: &'static str, about: &CliText| Command::new(name).about(render(about));
     Command::new("plugins")
         .about(render(&CliText::HelpAbout))
         .subcommand(sub("list", &CliText::HelpList))
-        .subcommand(
+        .subcommand(json_args(
             sub("add", &CliText::HelpAdd)
                 .arg(arg("id", &CliText::ArgId))
                 .arg(
@@ -719,16 +727,18 @@ pub fn command() -> Command {
                         .help(render(&CliText::ArgAddNamespace)),
                 )
                 .arg(index_arg().conflicts_with("source")),
-        )
+        ))
         .subcommand(
             sub("search", &CliText::HelpSearch)
                 .arg(arg("query", &CliText::ArgQuery))
                 .arg(index_arg()),
         )
-        .subcommand(sub("sync", &CliText::HelpSync).arg(allow_provenance_downgrade()))
+        .subcommand(json_args(
+            sub("sync", &CliText::HelpSync).arg(allow_provenance_downgrade()),
+        ))
         .subcommand(sub("status", &CliText::HelpStatus))
         .subcommand(sub("outdated", &CliText::HelpOutdated))
-        .subcommand(
+        .subcommand(json_args(
             sub("update", &CliText::HelpUpdate)
                 .arg(
                     Arg::new("id")
@@ -737,7 +747,7 @@ pub fn command() -> Command {
                         .help(render(&CliText::ArgIds)),
                 )
                 .arg(allow_provenance_downgrade()),
-        )
+        ))
         .subcommand(
             sub("trust", &CliText::HelpTrust)
                 .arg(arg("id", &CliText::ArgId))
@@ -1911,12 +1921,12 @@ fn resolve_source(
         match sink {
             Sink::Text(out) => write(&mut **out, render_merged(hit, &reads).as_bytes())?,
             Sink::Json(_) => {
-                let text = CliText::AddNotInDefault {
+                let notice = AddNotice::NotInDefault {
                     namespace: line(&hit.entry.namespace),
                     id: shown.to_owned(),
                     name: DEFAULT_INDEX_NAME.to_owned(),
                 };
-                sink.notice(NoticeLevel::Warning, text.code(), render(&text))?;
+                sink.notice(NoticeLevel::Warning, notice.code(), render(&notice))?;
             }
         }
     }

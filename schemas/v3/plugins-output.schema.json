@@ -88,7 +88,7 @@
           "description": "`plugins update`."
         }
       ],
-      "description": "The result of one command, by the shape of its `command`. The set grows with [`CommandName`].",
+      "description": "The result of one command, by the shape of its `command`. The set grows with the subcommands that print the document.",
       "x-slopvac-extensible": true
     },
     "DeclarationChange": {

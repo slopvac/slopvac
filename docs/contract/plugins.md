@@ -375,6 +375,39 @@ Files, keys and codes:
 
 No release shipped the earlier names, so no old code is retired: each one goes.
 
+### 8.1 Machine output
+
+`plugins sync`, `plugins add` and `plugins update` take `--format text|json`. `--json` stands for `--format json`, and a command takes one of the two, not both. Text is the default, and its output is the same with or without the flag. With `--format json`, standard output carries one JSON document and nothing else. `schemas/v3/plugins-output.schema.json` describes it. The other commands of the group take neither flag.
+
+The document has these members:
+
+| Member | Value |
+| --- | --- |
+| `schema_version` | `3`. |
+| `slopvac_version` | The version of the binary that wrote it. |
+| `command` | `sync`, `add` or `update`. The set grows as more commands print the document, so a consumer must accept a new value. |
+| `result` | What the command did, in the fields that the table after this one lists. It is present when the command completed. |
+| `notices` | The notices of the run, in the order the command raised them. Each one has the shape of a lint report notice (lint-report.md): `code`, `level` (`info` or `warning`), `message`, and `data` when the code defines it. |
+| `error` | `code` and `message` of the failure that stopped the command, the same as its `error[<code>]` line on standard error. It is present when the command stopped, and then `result` is absent. |
+
+A command that stops still prints the document, with the notices raised before it stopped. That includes a failure before the command runs, such as a config that the group cannot use. The exit codes are those of the text output.
+
+| Command | `result` |
+| --- | --- |
+| `sync` | `plugins`: one entry per locked plugin with `id`, `version`, `change` (`installed`, `unchanged`, `reinstalled` or `in-place`) and `repaired`, which is true when sync fetched a damaged cached file again. |
+| `add` | `id`, `file` (the config file that got the entry), `version_requirement`, `version` (the locked version) and `plugins`, the install as `sync` reports it. |
+| `update` | `updates`: one entry per plugin. Each has `id`, `locked` (the version locked before) and `outcome` (`updated`, `unchanged` or `refused`). An update adds `to`, and a refusal adds `refused` with its code. `api_change` (`from` and `to`), `requires_added`, `requires_removed` and `outside_range` are present when they apply. `declaration_changes` holds the declaration lines that update prints before it writes the lock, each with `id`, `version` and `change`. |
+
+Every line that the text output prints as `notice[<code>]: <message>` becomes an entry of `notices` with the same code and message:
+
+- `credential-helper-anonymous`, a warning, for each registry that served the command without a login after slopvac refused to start its credential helper from an untrusted directory (policies.md, section 3.5). It is present whether the command succeeded or not. The refusal itself, when the registry demands a login, is the error `credential-helper-untrusted`.
+- the revocation notices, such as `revocation-list-missing` and `revocation-list-stale`, as warnings.
+- for `add` without `--source`, the index notices of `plugins search` (plugin-index.md, section 9), such as `index-fetch-failed`, as warnings.
+
+`plugins add` also gives two plain lines of the text output as notices. The line for a code plugin that needs `plugins trust` is the info notice `plugins-add-trust-needed`. A first-party listing that the default index does not list is the warning notice `plugins-add-not-in-default`, in place of the listing that the text output prints. The document leaves out the listings that the text output prints before `plugins-add-listing-conflict`: the error names the namespace and the id, and `plugins search` shows the listings.
+
+The document escapes ids, versions, registry hosts, index names and messages for one line, as the text output does.
+
 ## 9. Namespaces and the built-in core
 
 A namespace is the owner segment of the repository that an artifact is published under (threat-model.md, section 5.1). Two names are special.

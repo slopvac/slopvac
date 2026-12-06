@@ -1149,6 +1149,7 @@ plugins-add-namespace-ambiguous error
 plugins-add-no-config error
 plugins-add-no-version error
 plugins-add-not-a-list text
+plugins-add-not-in-default notice
 plugins-add-not-listed error
 plugins-add-not-listed-id text
 plugins-add-not-listed-namespace text

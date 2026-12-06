@@ -1422,6 +1422,14 @@
     },
     {
       "catalog": "slopvac-plugins",
+      "code": "plugins-add-not-in-default",
+      "kind": "notice",
+      "retired": false,
+      "source": "AddNotice",
+      "summary": "`add` took the source of a first-party listing that the default index does not list."
+    },
+    {
+      "catalog": "slopvac-plugins",
       "code": "plugins-add-not-listed",
       "kind": "error",
       "retired": false,
