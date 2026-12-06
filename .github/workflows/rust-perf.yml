@@ -6,6 +6,11 @@ name: Rust performance
 
 on:
   workflow_dispatch:
+    inputs:
+      only_profile:
+        description: Run only the profile job
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -82,6 +87,7 @@ jobs:
 
   variant:
     name: Variant (${{ matrix.variant }})
+    if: ${{ !inputs.only_profile }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     strategy:

@@ -53,8 +53,8 @@ prof_one() {
     --percent-limit 1.5 >"$O/perf-incl-$name.txt" 2>/dev/null
   "$perf" report -i "$data" --stdio --no-children -g none --sort dso \
     >"$O/perf-dso-$name.txt" 2>/dev/null
-  "$perf" script -i "$data" -F comm,sym 2>/dev/null \
-    | "${HELPER[@]}" fold | gzip >"$O/folded-$name.txt.gz"
+  "$perf" script -i "$data" -F comm,ip,sym,dso 2>/dev/null \
+    | gzip >"$O/script-$name.txt.gz"
 }
 
 perf_all() {
