@@ -44,7 +44,9 @@ def run(repo: Path, monkeypatch, title: str, event: str = "pull_request") -> int
     return cpt.main([])
 
 
-def commit(repo: Path, add: dict[str, str] | None = None, remove: str | None = None) -> None:
+def commit(
+    repo: Path, add: dict[str, str] | None = None, remove: str | None = None
+) -> None:
     for name, text in (add or {}).items():
         path = repo / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -56,7 +58,8 @@ def commit(repo: Path, add: dict[str, str] | None = None, remove: str | None = N
 
 
 @pytest.mark.parametrize(
-    "title", ["feat: add x", "fix(plugins): y", "feat(x)!: z", "perf: q", "chore!: breaking"]
+    "title",
+    ["feat: add x", "fix(plugins): y", "feat(x)!: z", "perf: q", "chore!: breaking"],
 )
 def test_releasing_title_fails_when_a_plugin_is_added(repo, monkeypatch, capsys, title):
     commit(repo, {"plugins/new/slopvac-plugin.toml": "b\n"})
@@ -73,7 +76,9 @@ def test_fix_title_fails_when_a_plugin_is_removed(repo, monkeypatch, capsys):
     assert "plugins/old" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("title", ["chore: add x", "chore(plugins): add x", "docs: x", "ci: x"])
+@pytest.mark.parametrize(
+    "title", ["chore: add x", "chore(plugins): add x", "docs: x", "ci: x"]
+)
 def test_chore_title_passes_when_a_plugin_is_added(repo, monkeypatch, title):
     commit(repo, {"plugins/new/slopvac-plugin.toml": "b\n"})
     assert run(repo, monkeypatch, title) == 0
@@ -100,7 +105,9 @@ def test_a_file_directly_under_plugins_is_not_a_plugin(repo, monkeypatch):
     assert run(repo, monkeypatch, "feat: notes") == 0
 
 
-@pytest.mark.parametrize("event", ["merge_group", "push", "workflow_dispatch", "schedule"])
+@pytest.mark.parametrize(
+    "event", ["merge_group", "push", "workflow_dispatch", "schedule"]
+)
 def test_non_pull_request_events_skip(repo, monkeypatch, capsys, event):
     commit(repo, {"plugins/new/slopvac-plugin.toml": "b\n"})
     assert run(repo, monkeypatch, "feat: x", event) == 0
@@ -135,7 +142,11 @@ def test_the_heading_the_message_names_exists_in_the_docs():
 
 
 def test_plugins_job_runs_the_check_with_title_through_env():
-    steps = [s for s in WORKFLOW["jobs"]["plugins"]["steps"] if "check_plugin_title" in s.get("run", "")]
+    steps = [
+        s
+        for s in WORKFLOW["jobs"]["plugins"]["steps"]
+        if "check_plugin_title" in s.get("run", "")
+    ]
     assert len(steps) == 1
     step = steps[0]
     assert step["env"]["PR_TITLE"] == "${{ github.event.pull_request.title }}"

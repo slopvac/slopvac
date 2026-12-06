@@ -1096,6 +1096,7 @@ def test_the_build_and_release_steps_run_only_for_a_changed_plugin():
             "Checkout",
             "Install the pinned toolchain",
             "Select the changed plugins",
+            "Refuse a releasing title on a plugin directory change",
         }
     }
     release_leg = "Validate, test and double-build with the release binary"
