@@ -22,7 +22,7 @@ jobs:
       - name: Checkout base
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 1a63379d33
+          ref: 1a63379d3366aa29fbf33652ac7289f71ba964c4
           path: base-src
           persist-credentials: false
       - name: Install the pinned toolchain
