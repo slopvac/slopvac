@@ -23,7 +23,11 @@ _CHECK_INTERVAL = timedelta(hours=24)
 _REFRESH_TIMEOUT_SECONDS = 10
 _CACHE_NAME = "update-check.json"
 _PYPI_URL = "https://pypi.org/pypi/slopvac/json"
-_VERSION_RE = re.compile(r"v?([0-9]+(?:\.[0-9]+)*)(?:(a|b|rc)([0-9]*))?", re.IGNORECASE)
+# The pre-release part takes the PEP 440 spelling (`3.0.0rc4`) and the SemVer one
+# (`3.0.0-rc.4`) that `__version__` carries in a release candidate.
+_VERSION_RE = re.compile(
+    r"v?([0-9]+(?:\.[0-9]+)*)(?:[-.]?(a|b|rc)\.?([0-9]*))?", re.IGNORECASE
+)
 
 
 def _parse_release(version: str) -> tuple[tuple[int, ...], int, int] | None:

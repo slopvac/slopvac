@@ -672,13 +672,19 @@ def apply_run_deltas(base: dict, profile: str, deltas: list[dict]) -> dict:
 # --- python source pin -----------------------------------------------------
 
 
+# A quoted version on a line that release-please rewrites; group 1 keeps the rest.
+_RELEASE_VERSION_LINE = re.compile(rb'"[^"\n]*"(\s*#\s*x-release-please-version)')
+
+
 def reference_tree_hash(src: Path) -> str:
     """Hash of the Python reference: its source and rule data files, by content.
 
     The file set is every ``.py``, ``.yml``, ``.yaml``, ``.toml`` and ``.json`` file
     under ``src``, outside ``__pycache__``. Files are visited in order of their
     path parts relative to ``src``. Each path enters the digest in POSIX form, so the
-    host separator does not matter. Git state, timestamps and file modes do not.
+    host separator does not matter. Git state, timestamps and file modes do not, and
+    neither does the version on a line marked ``x-release-please-version``: a release
+    PR sets it, and it changes no lint result.
     """
     digest = hashlib.sha256()
     for path in sorted(src.rglob("*"), key=lambda p: p.relative_to(src).parts):
@@ -689,7 +695,7 @@ def reference_tree_hash(src: Path) -> str:
         ):
             digest.update(path.relative_to(src).as_posix().encode())
             digest.update(b"\0")
-            digest.update(path.read_bytes())
+            digest.update(_RELEASE_VERSION_LINE.sub(rb"\1", path.read_bytes()))
             digest.update(b"\0")
     return digest.hexdigest()
 
@@ -717,10 +723,9 @@ def vale_version() -> str:
 
 
 def current_pin(src: Path) -> dict:
-    from importlib.metadata import version
-
+    # No package version: a release PR sets it, and the source hash already names the
+    # reference.
     return {
-        "slopvac_version": version("slopvac"),
         "python_src_sha256": reference_tree_hash(src),
         "vale": vale_version(),
     }
@@ -757,8 +762,28 @@ def render_pin(pin: dict) -> str:
 # --- commands --------------------------------------------------------------
 
 
+def installed_reference_problems() -> list[str]:
+    """Why the installed slopvac package is not the pinned reference source.
+
+    `record` runs a separate reference command, so a stale virtualenv could record
+    goldens from other source than the checkout. The pin keeps no package version (a
+    release PR sets it), so this compares the installed package's source hash instead.
+    """
+    from importlib.util import find_spec
+
+    spec = find_spec("slopvac")
+    if spec is None or spec.origin is None:
+        return ["slopvac: no installed package to compare with the checkout"]
+    installed = reference_tree_hash(Path(spec.origin).parent)
+    if installed != reference_tree_hash(REFERENCE_SRC):
+        return [
+            f"slopvac: installed source at {Path(spec.origin).parent} differs from the checkout"
+        ]
+    return []
+
+
 def cmd_record(args: argparse.Namespace) -> int:
-    problems = verify_pin()
+    problems = verify_pin() + installed_reference_problems()
     if problems:
         print("the reference checkout does not match pin.toml:", file=sys.stderr)
         for line in problems:

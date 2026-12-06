@@ -19,10 +19,11 @@
 # channel, or a render that stopped early, would otherwise send the wrong text or none to lint.
 # The script refuses such a run with exit 2.
 #
-# The binary renders the `report` branches of a stable build: every render gets its own
-# state directory, and the one for consent on holds a valid record. Every local build is a
-# stable build, so the release-candidate branch comes from the `slopvac-agents` example
-# `prime_report_candidate`, built with cargo from this checkout.
+# The binary renders the `report` branch for consent off or unset, which is the same on
+# every channel, from an empty state directory. The binary takes its channel from its own
+# version, so it shows only one of the two consent-on branches: a development build is
+# stable and the build of a release PR is a candidate. Both consent-on branches therefore
+# come from the `slopvac-agents` example `prime_report`, built with cargo from this checkout.
 #
 # Branches and the render that covers each one (tests/test_prime_prose_gate.py checks this):
 #   write.md.j2   level minimal / default / full      write-minimal, write-ask, write-full
@@ -75,16 +76,13 @@ fi
 out=$(realpath "$out")
 
 # Render `prime <topic> [flags]` to <name>.md with [guidance] values from the fourth argument.
-# The render reads its consent record from its own state directory, <out>/work/<name>/state;
-# a record in the fifth argument goes there, and without one the directory stays empty.
+# The render reads its consent record from its own state directory, <out>/work/<name>/state,
+# which stays empty.
 rendered=()
 render() {
-  local name=$1 topic=$2 flags=$3 guidance=$4 record=${5:-}
+  local name=$1 topic=$2 flags=$3 guidance=$4
   rendered+=("$name")
   mkdir -p "$out/work/$name/state/slopvac"
-  if [ -n "$record" ]; then
-    printf '%s\n' "$record" > "$out/work/$name/state/slopvac/reporting.json"
-  fi
   {
     cat "$config"
     printf '\n[guidance]\n%s\n' "$guidance"
@@ -108,14 +106,12 @@ for depth in self subagent adversary; do
 done
 render review-auto-subagent-minimal review "--level minimal" 'review_depth = "subagent"'
 
-# A consent-on record as `slopvac report consent on` writes it. The job runs in CI, where that
-# command refuses to record a consent, so the script writes the record itself.
-record=$(printf '{"schema": 1, "consent": "on", "recorded": %s, "unattended": []}' "$(date +%s)")
-render report-stable-on report "" 'report = "ask"' "$record"
 render report-stable-unset report "" 'report = "ask"'
-rendered+=(report-candidate-on)
-(cd "$checkout" && cargo run -q -p slopvac-agents --example prime_report_candidate) \
-  > "$out/report-candidate-on.md"
+for channel in stable candidate; do
+  rendered+=("report-$channel-on")
+  (cd "$checkout" && cargo run -q -p slopvac-agents --example prime_report -- "$channel") \
+    > "$out/report-$channel-on.md"
+done
 
 for name in "${rendered[@]}"; do
   [ -f "$out/$name.md" ] || refuse "$name.md is missing"

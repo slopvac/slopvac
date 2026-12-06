@@ -110,7 +110,7 @@ def test_pin_matches_the_reference_in_use():
 
 def test_pin_records_no_commit():
     recorded = tomllib.loads(golden.PIN_TOML.read_text("utf-8"))
-    assert set(recorded) == {"slopvac_version", "python_src_sha256", "vale"}
+    assert set(recorded) == {"python_src_sha256", "vale"}
 
 
 def test_verify_pin_runs_no_subprocess(monkeypatch):
@@ -170,6 +170,21 @@ def test_source_hash_changes_when_a_file_moves(tmp_path):
     assert moved != base
 
 
+def test_source_hash_ignores_the_version_a_release_pr_sets(tmp_path):
+    line = '__version__ = "{}"  # x-release-please-version\n'
+    base = golden.reference_tree_hash(
+        _tree(tmp_path / "a", {"i.py": line.format("0.0.0")})
+    )
+    bumped = golden.reference_tree_hash(
+        _tree(tmp_path / "b", {"i.py": line.format("3.0.0-rc.4")})
+    )
+    unmarked = golden.reference_tree_hash(
+        _tree(tmp_path / "c", {"i.py": '__version__ = "3.0.0-rc.4"\n'})
+    )
+    assert bumped == base
+    assert unmarked != base
+
+
 def test_verify_pin_names_a_source_hash_mismatch(monkeypatch):
     real = golden.current_pin
     monkeypatch.setattr(
@@ -192,6 +207,37 @@ def test_record_refuses_a_checkout_that_does_not_match_the_pin(monkeypatch, caps
     assert golden.main(["record", "--reference", REFERENCE]) == 2
     assert ran == []
     assert "does not match pin.toml" in capsys.readouterr().err
+
+
+def test_record_refuses_an_installed_reference_built_from_other_source(
+    monkeypatch, capsys, tmp_path
+):
+    stale = tmp_path / "slopvac"
+    stale.mkdir()
+    (stale / "__init__.py").write_text("# an older build\n")
+
+    class Spec:
+        origin = str(stale / "__init__.py")
+
+    import importlib.util
+
+    monkeypatch.setattr(golden, "verify_pin", list)
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: Spec())
+    ran = []
+    monkeypatch.setattr(golden, "run_binary", lambda *a, **k: ran.append(a))
+    assert golden.main(["record", "--reference", REFERENCE]) == 2
+    assert ran == []
+    assert "installed source" in capsys.readouterr().err
+
+
+def test_an_installed_reference_from_the_checkout_passes(monkeypatch):
+    class Spec:
+        origin = str(golden.REFERENCE_SRC / "__init__.py")
+
+    import importlib.util
+
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: Spec())
+    assert golden.installed_reference_problems() == []
 
 
 # --- how a binary is run ---------------------------------------------------
