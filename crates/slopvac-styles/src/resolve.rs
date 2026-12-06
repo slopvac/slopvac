@@ -110,10 +110,21 @@ fn expand(
     }
     let style = source.load(name)?;
     stack.push(name.to_owned());
+    // Visit every parent, so an ambiguous name shows even after a missing one.
+    let mut first_error = None;
     for parent in &style.extends {
-        expand(parent, source, stack, out)?;
+        if let Err(err) = expand(parent, source, stack, out) {
+            if matches!(err, StyleError::Ambiguous { .. }) {
+                stack.pop();
+                return Err(err);
+            }
+            first_error.get_or_insert(err);
+        }
     }
     stack.pop();
+    if let Some(err) = first_error {
+        return Err(err);
+    }
     out.push((name.to_owned(), style));
     Ok(())
 }

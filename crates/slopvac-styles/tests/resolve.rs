@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 use slopvac_config::resolve::Contribution;
-use slopvac_styles::{MapSource, Resolution, StyleError, resolve};
+use slopvac_styles::{MapSource, Resolution, Style, StyleError, StyleSource, resolve};
 
 fn get<'a>(r: &'a Resolution, path: &[&str]) -> &'a Value {
     r.resolved
@@ -385,4 +385,34 @@ fn conflict_keys_compare_numbers_by_value_and_lists_by_item() {
     let r = resolve(&names(&["a", "b"]), &src, false).unwrap();
     // 1 and 1.0 are the same weight, so only the rule level differs.
     assert_eq!(r.conflicts[0].keys, ["rules.x"]);
+}
+
+/// A source where `google` is ambiguous and every other name is absent.
+struct AmbiguousGoogle(MapSource);
+
+impl StyleSource for AmbiguousGoogle {
+    fn load(&self, name: &str) -> Result<Style, StyleError> {
+        if name == "google" {
+            return Err(StyleError::Ambiguous {
+                name: name.to_owned(),
+                message: "ambiguous".to_owned(),
+            });
+        }
+        self.0.load(name)
+    }
+}
+
+#[rstest::rstest]
+#[case::missing_first("missing\", \"google")]
+#[case::ambiguous_first("google\", \"missing")]
+fn an_ambiguous_parent_is_reported_whatever_its_place_among_the_extends(#[case] extends: &str) {
+    let src = AmbiguousGoogle(MapSource::new().with(
+        "child",
+        &format!("schema_version = 3\nextends = [\"{extends}\"]\n"),
+    ));
+    let err = resolve(&names(&["child"]), &src, false).unwrap_err();
+    assert!(
+        matches!(&err, StyleError::Ambiguous { name, .. } if name == "google"),
+        "{err:?}"
+    );
 }

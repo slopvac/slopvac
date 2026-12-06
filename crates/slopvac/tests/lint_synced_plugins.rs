@@ -3063,10 +3063,15 @@ fn rules_genre_resolves_through_the_run_plugins(
 /// `explain` refuse it with `plugin-name-ambiguous`, which names both styles, and exit 2
 /// (plugins.md, section 2), even after a listed name that names no style.
 #[rstest]
-#[case::listed("styles = [\"google\"]")]
-#[case::parent("styles = [\"acme:loud\"]")]
-#[case::after_unknown("styles = [\"missing\", \"google\"]")]
-fn a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous(#[case] config: &str) {
+#[case::listed("styles = [\"google\"]", "google")]
+#[case::parent("styles = [\"acme:loud\"]", "google")]
+#[case::after_unknown("styles = [\"missing\", \"google\"]", "google")]
+#[case::parent_after_unknown("styles = [\"acme:loud\"]", "missing\", \"google")]
+#[case::parent_before_unknown("styles = [\"acme:loud\"]", "google\", \"missing")]
+fn a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous(
+    #[case] config: &str,
+    #[case] extends: &str,
+) {
     let sandbox = acme_with(
         config,
         &[
@@ -3074,7 +3079,7 @@ fn a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous(#[case] confi
             ("styles/google.toml", QUIET.to_owned()),
             (
                 "styles/loud.toml",
-                "schema_version = 3\ndescription = \"Loud.\"\nextends = [\"google\"]\n".to_owned(),
+                format!("schema_version = 3\ndescription = \"Loud.\"\nextends = [\"{extends}\"]\n"),
             ),
         ],
     );
