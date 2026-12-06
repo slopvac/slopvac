@@ -100,8 +100,7 @@ fn fixtures() -> Vec<Fixture> {
 }
 
 fn core_engine() -> Engine {
-    let core =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../slopvac-rules/tests/fixtures/core-v3");
+    let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../slopvac-packs/core/categories");
     let set = RuleSet::load_dir(
         &PackId::new("core").unwrap(),
         &core,

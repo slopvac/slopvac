@@ -305,6 +305,7 @@ def test_changing_a_top_crate_leaves_its_dependencies_unchecked(workspace, tmp_p
         ".github/workflows/ci.yml",
         ".github/cargo-delta.toml",
         "crates/solo/tests/fixtures/data.json",
+        "crates/solo/core/categories/data.json",
         "rust-toolchain.toml",
         "schemas/v3/x.json",
     ],
