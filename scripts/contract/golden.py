@@ -12,7 +12,7 @@ inputs and one projection of the lint report:
 - ``policy``: the 3.0 default styles. The expectation is the parity output plus the
   reviewed deltas in ``tests/golden/v3/policy/deltas.toml``.
 
-    python scripts/contract/golden.py record [--reference <command>]  # default: the native 2.x reference
+    python scripts/contract/golden.py record [--reference <command>]  # default: scripts/contract/golden_reference.py
     python scripts/contract/golden.py check  --candidate <command> [--mode parity]
     python scripts/contract/golden.py diff   --a <command> --b <command> [--mode parity]
     python scripts/contract/golden.py inputs        # rewrite the generated rule-example inputs
@@ -733,10 +733,10 @@ def current_pin(src: Path) -> dict:
 
 REFERENCE_SRC = ROOT / "packages" / "slopvac-lint" / "src" / "slopvac"
 
-# The reference `record` runs by default: the 2.x CLI with every rule in the native
-# engine (slopvac-8l4.6.8). The plain 2.x CLI runs most rules in Vale instead.
-NATIVE_REFERENCE = shlex.join(
-    [sys.executable, str(ROOT / "scripts" / "contract" / "native_reference.py")]
+# The reference `record` runs by default: the 2.x CLI with the metric and text-type
+# rules in the native engine, where Vale ignores their settings (slopvac-8l4.6.8).
+REFERENCE_COMMAND = shlex.join(
+    [sys.executable, str(ROOT / "scripts" / "contract" / "golden_reference.py")]
 )
 
 
@@ -927,7 +927,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("record")
-    p.add_argument("--reference", default=NATIVE_REFERENCE)
+    p.add_argument("--reference", default=REFERENCE_COMMAND)
     p.set_defaults(func=cmd_record)
     p = sub.add_parser("check")
     p.add_argument("--candidate", required=True)

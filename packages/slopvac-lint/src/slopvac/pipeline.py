@@ -50,13 +50,14 @@ from .contract import EXIT_ERROR, LINTABLE, SKIP_SOURCE_DIRS
 from .diff_scope import DiffScope, filter_findings
 from .engine import (
     Engine,
+    _is_all_caps,
     drop_hidden_text,
     drop_quoted_illustrations,
     is_single_replacement,
     match_substitution,
 )
 from .html import render_html
-from .model import DocumentScore, Finding
+from .model import DocumentScore, Finding, Rule, RuleKind, TextType
 from .report import LintReport, build_sarif, summarize
 from .rules import RuleLoadError, RuleSet, inject_locale_rule, load_ruleset
 from .score import score_document
@@ -974,15 +975,50 @@ def group_inputs(
     return vocabularies, groups
 
 
+def reference_native_rules(rules: list[Rule]) -> set[str]:
+    """The rules the golden reference runs natively instead of in Vale.
+
+    Vale ignores what these rules say about where they apply: every metric rule
+    (Vale puts a metric finding on the first token of its unit and miscounts
+    across line breaks) and every rule with a `text_type` (Vale cannot tell an
+    instruction from an explanation). The 3.x engine follows the native engine.
+    """
+    return {
+        rule.qualified_id
+        for rule in rules
+        if rule.kind is RuleKind.METRIC or rule.text_type is not TextType.ANY
+    }
+
+
+def reference_vale_findings(findings: list[Finding], rules: list[Rule]) -> list[Finding]:
+    """The Vale findings the golden reference keeps.
+
+    It drops the findings of the rules it runs natively, and the all-caps matches of
+    a rule with `match_all_caps: false`, which Vale reports and the native engine
+    skips (`_is_all_caps`).
+    """
+    by_id = {rule.qualified_id: rule for rule in rules}
+    native = reference_native_rules(rules)
+    kept = []
+    for finding in findings:
+        rule = by_id.get(finding.rule_id)
+        if finding.rule_id in native:
+            continue
+        if rule is not None and not rule.match_all_caps and _is_all_caps(finding.matched_text):
+            continue
+        kept.append(finding)
+    return kept
+
+
 def run_lint(
-    ctx: RunContext, *, no_vale: bool, native: bool = False
+    ctx: RunContext, *, no_vale: bool, reference: bool = False
 ) -> list[DocumentScore]:
     """Compile per vocabulary group, run Vale, then score each document.
 
-    `native` runs every rule in the native engine and never starts Vale. No CLI
-    option sets it: the v3 golden suite records its reference this way
-    (`scripts/contract/native_reference.py`), because the 3.x engine follows the
-    native engine where Vale ignores a rule setting.
+    `reference` is the v3 golden reference (`scripts/contract/golden_reference.py`)
+    and no CLI option sets it. In prose mode the native engine runs the rules of
+    `reference_native_rules`, and Vale keeps the rest, less the matches that
+    `reference_vale_findings` drops. Code-comment mode runs as usual.
     """
     # Loaded HERE, not lazily at compile time, so a broken blocklist is reported
     # before any file is read. A configured-but-unloadable wordlist is a config
@@ -1007,7 +1043,7 @@ def run_lint(
             config,
             ruleset,
             vocabulary,
-            validate=not native and not no_vale and vale_settings.enabled,
+            validate=not no_vale and vale_settings.enabled,
         )
 
         vale_result = None
@@ -1017,8 +1053,6 @@ def run_lint(
                 "the Vale styles could not be compiled, so no Vale rule ran. "
                 "Findings below come from the native rules only."
             )
-        elif native:
-            run_notes.extend(unchecked_for_skipped(compiled, vale_skipped=False))
         elif no_vale or not vale_settings.enabled:
             run_notes.extend(
                 unchecked_for_skipped(
@@ -1046,15 +1080,22 @@ def run_lint(
         # native, so with Vale skipped the native engine runs Vale's comment rules
         # over the comment projection instead. A rule that is not safe for comment
         # scopes runs in neither engine.
+        reference_prose = (
+            reference
+            and vale_result is not None
+            and compiled is not None
+            and compiled.mode is not Mode.CODE_COMMENTS
+        )
+        if reference_prose and vale_result is not None:
+            vale_result = ValeResult(
+                by_path={
+                    path: reference_vale_findings(findings, ruleset.rules)
+                    for path, findings in vale_result.by_path.items()
+                },
+                unchecked=vale_result.unchecked,
+            )
         native_only = None
-        if compiled is not None and native:
-            excluded = set(compiled.excluded_rules)
-            native_only = {
-                rule.qualified_id
-                for rule in ruleset.rules
-                if rule.qualified_id not in excluded
-            }
-        elif compiled is not None:
+        if compiled is not None:
             owned = set(compiled.vale_rules) | set(compiled.aliases.values())
             if compiled.mode is Mode.CODE_COMMENTS and vale_result is None:
                 native_only = owned
@@ -1065,6 +1106,8 @@ def run_lint(
                     for rule in ruleset.rules
                     if rule.qualified_id not in elsewhere
                 }
+                if reference_prose:
+                    native_only |= reference_native_rules(ruleset.rules)
         for path in group:
             score = lint_one(
                 path,

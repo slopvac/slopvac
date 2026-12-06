@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import shlex
-import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -322,10 +320,10 @@ def test_staged_files_keep_their_real_extension(captured):
 
 @pytest.mark.parametrize("mode", ["parity"])
 def test_the_python_reference_matches_its_golden(mode):
-    assert golden.compare(mode, golden.NATIVE_REFERENCE, flavor="2x") == []
+    assert golden.compare(mode, golden.REFERENCE_COMMAND, flavor="2x") == []
 
 
-def test_record_runs_the_native_reference_by_default(monkeypatch, tmp_path):
+def test_record_runs_the_golden_reference_by_default(monkeypatch, tmp_path):
     monkeypatch.setattr(golden, "verify_pin", list)
     monkeypatch.setattr(golden, "installed_reference_problems", list)
     monkeypatch.setattr(golden, "golden_path", lambda p, i: tmp_path / p / f"{i}.json")
@@ -338,25 +336,78 @@ def test_record_runs_the_native_reference_by_default(monkeypatch, tmp_path):
 
     monkeypatch.setattr(golden, "run_binary", fake_run)
     assert golden.main(["record"]) == 0
-    assert ran == [(golden.NATIVE_REFERENCE, "2x")] * len(golden.PROFILES)
+    assert ran == [(golden.REFERENCE_COMMAND, "2x")] * len(golden.PROFILES)
 
 
-def test_the_native_reference_runs_every_rule_in_the_native_engine(tmp_path):
-    doc = tmp_path / "doc.md"
-    # 2.x routes `prose-craft.wordiness` to Vale. With no `vale` on PATH, only the
-    # native engine can report it.
-    doc.write_text("We utilize the tool.\n", encoding="utf-8")
-    proc = subprocess.run(
-        [*shlex.split(golden.NATIVE_REFERENCE), "lint", str(doc), "--format", "json"],
-        capture_output=True,
-        text=True,
-        check=False,
-        env={**golden.execution_env(), "PATH": str(tmp_path)},
+def _rule(rule_id):
+    from slopvac.rules import load_ruleset
+
+    return next(r for r in load_ruleset().rules if r.qualified_id == rule_id)
+
+
+def test_the_reference_runs_metric_and_text_type_rules_natively():
+    from slopvac.model import RuleKind, TextType
+    from slopvac.pipeline import reference_native_rules
+
+    lexical = _rule("prose-craft.wordiness")
+    assert lexical.kind is not RuleKind.METRIC and lexical.text_type is TextType.ANY
+    metric = lexical.model_copy(
+        update={"id": "metric", "kind": RuleKind.METRIC, "metric": "sentence_words"}
     )
-    report = json.loads(proc.stdout)
-    rules = {f["rule_id"] for d in report["documents"] for f in d["findings"]}
-    assert "prose-craft.wordiness" in rules
-    assert all(not d["unchecked"] for d in report["documents"])
+    typed = lexical.model_copy(update={"id": "typed", "text_type": TextType.PROCEDURAL})
+    assert reference_native_rules([lexical, metric, typed]) == {
+        metric.qualified_id,
+        typed.qualified_id,
+    }
+
+
+def _vale_finding(rule_id, matched):
+    from slopvac.enums import Severity
+    from slopvac.model import Finding
+
+    return Finding(
+        path="doc.md",
+        line=1,
+        column=1,
+        rule_id=rule_id,
+        category=rule_id.split(".")[0],
+        severity=Severity.ERROR,
+        message="m",
+        matched_text=matched,
+    )
+
+
+def test_the_reference_drops_vale_all_caps_matches_of_rules_that_skip_them():
+    from slopvac.pipeline import reference_vale_findings
+
+    rules = [_rule("docs-discipline.internal-refs"), _rule("docs-discipline.status-language")]
+    assert not rules[0].match_all_caps and rules[1].match_all_caps
+    kept = reference_vale_findings(
+        [
+            _vale_finding("docs-discipline.internal-refs", "ADR"),
+            _vale_finding("docs-discipline.internal-refs", "adr"),
+            _vale_finding("docs-discipline.status-language", "TBD"),
+        ],
+        rules,
+    )
+    assert [(f.rule_id, f.matched_text) for f in kept] == [
+        ("docs-discipline.internal-refs", "adr"),
+        ("docs-discipline.status-language", "TBD"),
+    ]
+
+
+def test_the_reference_drops_vale_findings_of_natively_run_rules():
+    from slopvac.pipeline import reference_vale_findings
+
+    rules = [_rule("prose-craft.sentence-length"), _rule("prose-craft.wordiness")]
+    kept = reference_vale_findings(
+        [
+            _vale_finding("prose-craft.sentence-length", "We"),
+            _vale_finding("prose-craft.wordiness", "utilize"),
+        ],
+        rules,
+    )
+    assert [f.rule_id for f in kept] == ["prose-craft.wordiness"]
 
 
 def test_diff_of_a_binary_with_itself_is_empty():
