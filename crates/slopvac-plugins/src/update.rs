@@ -628,6 +628,10 @@ impl<'a> Updater<'a> {
     /// `commit` runs once the entry is verified, under the guard and before the lock is written.
     /// When it fails, the lock stays as it was. The revocation notices go into `raised` as soon
     /// as add reads the list, so a caller still has them when add fails after that.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "`raised` keeps the notices of a failed add, as `Syncer::sync_noting` does"
+    )]
     pub(crate) fn add<E>(
         &self,
         project_root: &Path,

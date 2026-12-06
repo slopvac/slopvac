@@ -1277,13 +1277,13 @@ impl<'a> Syncer<'a> {
                 Err(source) => return Err(extract(source)),
             }
         }
-        let (staged, accepted) = match fetched.take_if(|f| f.accepted.hash == expected) {
-            Some(FetchedTree { staged, accepted }) => (*staged, accepted),
-            None => {
+        let (staged, accepted) =
+            if let Some(tree) = fetched.take_if(|f| f.accepted.hash == expected) {
+                (*tree.staged, tree.accepted)
+            } else {
                 self.client(pack, SyncPhrase::WhatGitTree.as_static())?;
                 self.fetch_git(id, url, commit)?
-            }
-        };
+            };
         if accepted.hash != expected {
             return Err(SyncError::DigestMismatch {
                 id: id.clone(),
