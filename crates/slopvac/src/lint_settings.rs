@@ -842,6 +842,16 @@ pub fn resolve(
     layers: &DocumentLayers,
     presets: &dyn Presets,
 ) -> Resolved {
+    // Detection names a genre of the run, not user text: a core genre is `core:<id>` here, so a
+    // plugin genre of the same bare name cannot make it ambiguous. Reports keep the bare id.
+    let detected = layers.detected_genre.as_ref().map(|g| {
+        let id = g.id.as_str();
+        if id.contains(':') {
+            id.to_owned()
+        } else {
+            format!("{RESERVED_ID}:{id}")
+        }
+    });
     config.resolve_detecting(
         rel,
         &Inputs {
@@ -851,7 +861,7 @@ pub fn resolve(
             cli: &[],
             env: &[],
         },
-        layers.detected_genre.as_ref().map(|g| g.id.as_str()),
+        detected.as_deref(),
     )
 }
 

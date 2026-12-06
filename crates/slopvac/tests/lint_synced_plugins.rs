@@ -2877,6 +2877,34 @@ fn a_core_genre_stays_bare_in_a_run_with_plugin_genres(
     assert_eq!(explained_genre(&sandbox), expected);
 }
 
+/// With a synced plugin that also defines `informal`, a document that detection assigns to the
+/// core genre `informal` keeps that genre's chain: its `relaxed` profile applies, the plugin
+/// genre's `categories` do not, and the report names the genre by its bare id.
+#[test]
+fn a_detected_core_genre_keeps_its_chain_when_a_plugin_shares_its_name() {
+    let sandbox = acme_with(
+        "",
+        &[
+            ("categories/c.json", category()),
+            (
+                "genres/informal.yaml",
+                "schema_version: 3\nid: informal\ncategories:\n  c: \"off\"\n".to_owned(),
+            ),
+        ],
+    );
+    let doc = sandbox.project().join("doc.md");
+    let text = fs::read_to_string(&doc).unwrap();
+    fs::write(&doc, format!("---\nstatus: draft\n---\n{text}")).unwrap();
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(report_genre(&report), "informal", "{report}");
+    assert_eq!(report["documents"][0]["profile"], "relaxed", "{report}");
+    assert_eq!(hits(&report), 1, "{report}");
+    assert_eq!(explained_genre(&sandbox), "informal");
+}
+
 /// A style of plugin `acme` that sets the bare rule key `c.hit`, which names `acme:c.hit`.
 const QUIET: &str =
     "schema_version = 3\ndescription = \"Quiet.\"\n\n[rules]\n\"c.hit\" = \"off\"\n";
