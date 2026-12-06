@@ -21,7 +21,7 @@ const CONFIG: &str = "schema_version = 3\n";
 const CLEAN: &str = "// Parse the input.\nfn main() {}\n";
 
 /// The default rules that read no comment, sorted: the rules of
-/// kind metric, structure and vocabulary in `crates/slopvac-packs/core/categories`
+/// kind metric, structure and vocabulary in `crates/slopvac-plugin-loader/core/categories`
 /// and no capitalization rule that checks the sentence style, and the vocabulary rule
 /// `core:terms.casing` of the terms rule set (`slopvac-engine/src/terms.rs`).
 const NOT_RUN_BY_DEFAULT: [&str; 19] = [

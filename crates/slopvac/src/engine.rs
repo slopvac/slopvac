@@ -448,7 +448,7 @@ pub(crate) fn config_error(err: &ConfigError, root: &Path) -> CliError {
 
 /// The `data.budget`, `data.limit` and `data.path` of a synced plugin load that passed a rules
 /// budget (`rules-budget-exceeded`), the same way [`budget_data`] reports them for a config
-/// budget. `None` for any other [`slopvac_packs::SyncedError`].
+/// budget. `None` for any other [`slopvac_plugin_loader::SyncedError`].
 ///
 /// `data.path` is the plugin tree the load read, shown through [`redact::shown_path`]: relative
 /// to `root` when the tree sits under it, as a directory that sync used in place does, or as a
@@ -456,7 +456,7 @@ pub(crate) fn config_error(err: &ConfigError, root: &Path) -> CliError {
 /// `<external>/<directory name>`, as for a store tree in the default data directory. A refusal
 /// with no tree, which only a pack no directory holds can give, writes none.
 pub(crate) fn synced_budget_data(
-    err: &slopvac_packs::SyncedError,
+    err: &slopvac_plugin_loader::SyncedError,
     root: &Path,
 ) -> Option<NoticeData> {
     let (budget, limit) = err.budget()?;

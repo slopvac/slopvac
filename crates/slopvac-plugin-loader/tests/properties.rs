@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use proptest::prelude::*;
-use slopvac_packs::{Manifest, ManifestError, PackKind};
+use slopvac_plugin_loader::{Manifest, ManifestError, PackKind};
 
 const VALID: &str = r#"schema_version = 3
 id = "acme-docs"
@@ -103,7 +103,7 @@ proptest! {
         prop_assert_eq!(m.version.to_string(), format!("{major}.{minor}.{patch}"));
         prop_assert_eq!(m.slopvac_api.get(), api);
         prop_assert_eq!(m.kind, PackKind::Data);
-        let got: Vec<&str> = m.provides.styles.iter().map(slopvac_packs::PackPath::as_str).collect();
+        let got: Vec<&str> = m.provides.styles.iter().map(slopvac_plugin_loader::PackPath::as_str).collect();
         let want: Vec<&str> = styles.iter().map(String::as_str).collect();
         prop_assert_eq!(got, want);
         let got: Vec<&str> = m.requires.iter().map(|r| r.id.as_str()).collect();

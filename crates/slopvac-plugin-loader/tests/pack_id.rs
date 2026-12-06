@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use rstest::rstest;
 use slopvac_model::PackId;
-use slopvac_packs::{from_lock_id, to_lock_id};
+use slopvac_plugin_loader::{from_lock_id, to_lock_id};
 use slopvac_plugins::lock::PackId as LockPackId;
 
 fn accepted_by_both(text: &str) -> (bool, bool) {

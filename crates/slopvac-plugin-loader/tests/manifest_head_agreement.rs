@@ -12,7 +12,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use rstest::rstest;
-use slopvac_packs::{Manifest, PackKind, PluginRuntime};
+use slopvac_plugin_loader::{Manifest, PackKind, PluginRuntime};
 use slopvac_plugins::ManifestHead;
 
 #[rstest]

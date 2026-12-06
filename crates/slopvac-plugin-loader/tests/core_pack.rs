@@ -7,7 +7,7 @@ use std::fs;
 use rstest::rstest;
 use slopvac_config::Presets;
 use slopvac_model::PackId;
-use slopvac_packs::{
+use slopvac_plugin_loader::{
     DirSource, EmbeddedSource, LoadedPack, MANIFEST_FILE, PackError, PackSource, Packs, Source,
     core_source,
 };

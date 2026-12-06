@@ -1,7 +1,7 @@
 //! The managed Python runtime of a plugin (`python`, `command`, `args`), built from the
 //! `[plugin]` fields that the pack loader read.
 //!
-//! This crate parses no manifest. The pack loader in `slopvac-packs` owns the one manifest
+//! This crate parses no manifest. The pack loader in `slopvac-plugin-loader` owns the one manifest
 //! reader: it hands the gate the runtime on each verified plugin, and it implements
 //! [`ManifestReader`] for sync and status, which hold only the bytes that the hash pass read.
 //! The manifest bytes are part of the trust hash, so an edit changes nothing without a new trust

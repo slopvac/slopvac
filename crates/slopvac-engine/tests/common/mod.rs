@@ -135,7 +135,7 @@ fn level(name: &str) -> Level {
 pub const TITLE_CASE: &str = "title-case-heading";
 
 fn core_sources() -> Vec<(PathBuf, String)> {
-    let core = root().join("crates/slopvac-packs/core/categories");
+    let core = root().join("crates/slopvac-plugin-loader/core/categories");
     let mut files: Vec<PathBuf> = std::fs::read_dir(core)
         .unwrap()
         .map(|e| e.unwrap().path())

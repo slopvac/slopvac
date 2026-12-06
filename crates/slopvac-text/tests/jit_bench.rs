@@ -44,7 +44,7 @@ fn files(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
 fn core_patterns(root: &Path) -> Vec<(String, bool)> {
     let mut paths = Vec::new();
     files(
-        &root.join("../slopvac-packs/core/categories"),
+        &root.join("../slopvac-plugin-loader/core/categories"),
         "json",
         &mut paths,
     );

@@ -33,7 +33,7 @@ const TRUST_MESSAGE: Source = ("slopvac-plugins", "TrustMessage");
 const RUN_ERROR: Source = ("slopvac-plugins", "RunError");
 const HOST_MESSAGE: Source = ("slopvac-plugins", "HostMessage");
 const SEARCH_NOTICE: Source = ("slopvac-plugins", "SearchNotice");
-const PACK_MESSAGE: Source = ("slopvac-packs", "PackMessage");
+const PACK_MESSAGE: Source = ("slopvac-plugin-loader", "PackMessage");
 const RULE_CATALOG_NOTICE: Source = ("rule catalog notices", "RuleCatalogNotice");
 const AUTHOR_TEXT: Source = ("plugin authoring", "AuthorText");
 

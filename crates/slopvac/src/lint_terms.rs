@@ -16,7 +16,7 @@ use slopvac_config::{ConfigLayer, Resolved};
 use slopvac_engine::{CORE_PACK, Engine, Settings, terms_rule_set};
 use slopvac_messages::Catalog as _;
 use slopvac_model::{PackId, SchemaVersion};
-use slopvac_packs::LoadedPack;
+use slopvac_plugin_loader::LoadedPack;
 use slopvac_rules::RuleSet;
 use slopvac_terms::{Blocklist, MAX_TERMS_FILE_BYTES, TermEntry, TermsError, TermsFile};
 

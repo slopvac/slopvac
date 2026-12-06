@@ -16,7 +16,7 @@ use proptest::prelude::*;
 use rstest::rstest;
 use slopvac_config::Presets;
 use slopvac_model::PackId;
-use slopvac_packs::{
+use slopvac_plugin_loader::{
     Budget, Limits, LoadedPack, PackError, Packs, Reference, RuleFault, Source, SourceError,
     SyncedError, TooLargePart, Trust, TrustQuery, TrustQueryError, TrustSubject, core_source,
     load_synced, load_synced_within,
@@ -474,7 +474,7 @@ fn a_data_plugin_loads_the_rule_file_its_hash_covered_not_the_one_on_disk() {
         }
     };
 
-    let packs = slopvac_packs::load_synced_observed(
+    let packs = slopvac_plugin_loader::load_synced_observed(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -1093,7 +1093,7 @@ fn the_trust_query_sees_the_manifest_bytes_the_hash_covered_not_the_ones_on_disk
     };
     let seen = SeenManifests::default();
 
-    slopvac_packs::load_synced_observed(
+    slopvac_plugin_loader::load_synced_observed(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -1852,7 +1852,7 @@ fn a_budget_refusal_renders_no_tree_path() {
         budget: PackBudget::RunBytes,
         limit: 134_217_728,
         plugin: Some("e".to_owned()),
-        tree: Some(slopvac_packs::TreePath::new(dir)),
+        tree: Some(slopvac_plugin_loader::TreePath::new(dir)),
     });
     assert_eq!(err.budget_tree(), Some(std::path::Path::new(dir)));
 
@@ -1876,9 +1876,9 @@ fn a_budget_refusal_renders_no_tree_path() {
     SyncedError::Pack(PackError::GlobTooComplex),
     Some("plugin-glob-too-complex")
 )]
-#[case::pack_link(SyncedError::Pack(PackError::Source(slopvac_packs::SourceError::Link { path: "l".into() })), Some("plugin-file-link"))]
+#[case::pack_link(SyncedError::Pack(PackError::Source(slopvac_plugin_loader::SourceError::Link { path: "l".into() })), Some("plugin-file-link"))]
 #[case::pack_entries(
-    SyncedError::Pack(PackError::Source(slopvac_packs::SourceError::TooManyEntries)),
+    SyncedError::Pack(PackError::Source(slopvac_plugin_loader::SourceError::TooManyEntries)),
     Some("plugin-too-many-entries")
 )]
 #[case::pack_tagger(
@@ -2208,7 +2208,7 @@ fn the_directory_source_caps_a_file_at_two_mebibytes(
     #[case] len: usize,
     #[case] code: Option<&str>,
 ) {
-    use slopvac_packs::{DirSource, PackSource};
+    use slopvac_plugin_loader::{DirSource, PackSource};
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("slopvac-plugin.toml"), "x".repeat(len)).unwrap();
 
@@ -2217,7 +2217,7 @@ fn the_directory_source_caps_a_file_at_two_mebibytes(
     assert_eq!(
         read.as_ref()
             .err()
-            .and_then(slopvac_packs::SourceError::code),
+            .and_then(slopvac_plugin_loader::SourceError::code),
         code,
         "{read:?}"
     );
@@ -2995,7 +2995,7 @@ fn a_budget_refusal_names_the_plugin_whose_load_crossed_it() {
 // a source that has no file cap of its own is bounded by the byte budgets only.
 #[test]
 fn a_three_mebibyte_config_from_an_embedded_source_loads() {
-    use slopvac_packs::EmbeddedSource;
+    use slopvac_plugin_loader::EmbeddedSource;
     let config: &'static str = Box::leak(format!("# {}\n", "x".repeat(3 * MIB)).into_boxed_str());
     let files: &'static [(&'static str, &'static str)] =
         Box::leak(Box::new([("c/big.toml", config)]));
@@ -3015,7 +3015,7 @@ fn a_three_mebibyte_config_from_an_embedded_source_loads() {
 fn a_malformed_manifest_over_the_run_byte_allowance_is_a_run_byte_refusal(
     #[case] manifest: &'static str,
 ) {
-    use slopvac_packs::EmbeddedSource;
+    use slopvac_plugin_loader::EmbeddedSource;
     // The manifest fits the per-plugin cap and crosses the 10-byte run allowance.
     let mut budget = Budget::new(small(|l| l.run_bytes = 10));
 
@@ -3042,7 +3042,7 @@ fn a_malformed_manifest_over_the_run_byte_allowance_is_a_run_byte_refusal(
 
 #[test]
 fn a_malformed_manifest_keeps_its_charge_so_the_next_plugin_crosses_the_run_byte_allowance() {
-    use slopvac_packs::{EmbeddedSource, ManifestError};
+    use slopvac_plugin_loader::{EmbeddedSource, ManifestError};
     let malformed = "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"data\"\nextra = 1\n\n[provides]\n";
     let valid = "schema_version = 3\nid = \"next\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"data\"\n\n[provides]\n";
     // Each manifest fits alone. Both together cross the allowance by one byte.
@@ -3234,8 +3234,8 @@ fn a_signed_data_plugin_whose_source_does_not_parse_keeps_the_kind_of_the_failur
     );
     let source = std::error::Error::source(&err).expect("the refusal keeps its cause");
     assert_eq!(
-        source.downcast_ref::<slopvac_packs::SourceCause>(),
-        Some(&slopvac_packs::SourceCause::Invalid),
+        source.downcast_ref::<slopvac_plugin_loader::SourceCause>(),
+        Some(&slopvac_plugin_loader::SourceCause::Invalid),
         "{source:?}"
     );
     let mut next: Option<&dyn std::error::Error> = Some(&err);
@@ -3480,8 +3480,8 @@ fn a_refused_prime_glob_stops_only_the_prime_load(#[case] entry: &str, #[case] c
 // Snippets count toward the per-plugin file cap in the prime load: one past the cap is
 // refused with `rules-budget-exceeded` for `plugin-files`, and exactly the cap loads.
 #[rstest]
-#[case::at_the_cap(slopvac_packs::MAX_PACK_FILES, true)]
-#[case::one_over(slopvac_packs::MAX_PACK_FILES + 1, false)]
+#[case::at_the_cap(slopvac_plugin_loader::MAX_PACK_FILES, true)]
+#[case::one_over(slopvac_plugin_loader::MAX_PACK_FILES + 1, false)]
 fn prime_snippets_count_toward_the_file_cap(#[case] count: usize, #[case] loads: bool) {
     let files: Vec<(&'static str, String)> = (0..count)
         .map(|n| {

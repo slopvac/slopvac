@@ -7,7 +7,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use slopvac_packs::{MANIFEST_FILE, Manifest, Trust, TrustQuery, TrustQueryError, TrustSubject};
+use slopvac_plugin_loader::{
+    MANIFEST_FILE, Manifest, Trust, TrustQuery, TrustQueryError, TrustSubject,
+};
 use slopvac_plugins::extract::{TreeHash, tree_hash};
 use slopvac_plugins::lock::{LockedPack, Lockfile};
 use slopvac_plugins::sign::PublicKey;

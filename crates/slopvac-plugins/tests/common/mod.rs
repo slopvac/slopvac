@@ -24,7 +24,7 @@ use slopvac_plugins::{
 /// `key = "value"`, so a line scan finds them. Bytes without `schema_version = 3` and a
 /// `runtime` that is not `native` or `python` are refused, as the pack loader refuses them. It reads no `args`: the environment build and its
 /// status key on the request alone. The pack loader's own tests hold the real reader to the
-/// contract (`slopvac-packs/tests/python_runtime.rs`).
+/// contract (`slopvac-plugin-loader/tests/python_runtime.rs`).
 #[derive(Debug)]
 pub struct FixtureManifests;
 

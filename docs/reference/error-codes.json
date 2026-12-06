@@ -230,7 +230,7 @@
       "summary": "The file is not valid TOML or YAML, or its front matter does not parse."
     },
     {
-      "catalog": "slopvac-packs",
+      "catalog": "slopvac-plugin-loader",
       "code": "config-preset-parent-foreign",
       "kind": "error",
       "retired": false,
@@ -968,7 +968,7 @@
       "summary": "The plugin answered with the JSON-RPC code for malformed JSON."
     },
     {
-      "catalog": "slopvac-packs",
+      "catalog": "slopvac-plugin-loader",
       "code": "plugin-api-unsupported",
       "kind": "error",
       "retired": false,
@@ -1045,7 +1045,7 @@
       "summary": "The process ended with requests pending."
     },
     {
-      "catalog": "slopvac-packs",
+      "catalog": "slopvac-plugin-loader",
       "code": "plugin-file-link",
       "kind": "error",
       "retired": false,
@@ -1053,7 +1053,7 @@
       "summary": "A plugin directory holds a link, which a plugin may not contain."
     },
     {
-      "catalog": "slopvac-packs",
+      "catalog": "slopvac-plugin-loader",
       "code": "plugin-file-not-text",
       "kind": "error",
       "retired": false,
@@ -1061,7 +1061,7 @@
       "summary": "A plugin file that must be text is not valid UTF-8."
     },
     {
-      "catalog": "slopvac-packs",
+      "catalog": "slopvac-plugin-loader",
       "code": "plugin-glob-too-complex",
       "kind": "error",
       "retired": false,
@@ -1141,7 +1141,7 @@
       "summary": "The pack layer breaks a rule that sync applies when it extracts an artifact."
     },
     {
-      "catalog": "slopvac-packs",
+      "catalog": "slopvac-plugin-loader",
       "code": "plugin-manifest-mismatch",
       "kind": "error",
       "retired": false,
@@ -1149,7 +1149,7 @@
       "summary": "The installed manifest disagrees with the lock entry."
     },
     {
-      "catalog": "slopvac-packs",
+      "catalog": "slopvac-plugin-loader",
       "code": "plugin-name-ambiguous",
       "kind": "error",
       "retired": false,
@@ -1165,7 +1165,7 @@
       "summary": "`trust` or `untrust` named a data plugin."
     },
     {
-      "catalog": "slopvac-packs",
+      "catalog": "slopvac-plugin-loader",
       "code": "plugin-not-installed",
       "kind": "error",
       "retired": false,
@@ -1181,7 +1181,7 @@
       "summary": "The refusal has no code of its own. The text renders nowhere today: the code reaches a debug log and the skip reason of a run."
     },
     {
-      "catalog": "slopvac-packs",
+      "catalog": "slopvac-plugin-loader",
       "code": "plugin-not-locked",
       "kind": "error",
       "retired": false,
@@ -1221,7 +1221,7 @@
       "summary": "Any other registry failure of `plugins publish`."
     },
     {
-      "catalog": "slopvac-packs",
+      "catalog": "slopvac-plugin-loader",
       "code": "plugin-requirement-unmet",
       "kind": "error",
       "retired": false,
@@ -1229,7 +1229,7 @@
       "summary": "A required plugin is missing or at a version that does not satisfy the requirement."
     },
     {
-      "catalog": "slopvac-packs",
+      "catalog": "slopvac-plugin-loader",
       "code": "plugin-requires-cycle",
       "kind": "error",
       "retired": false,
@@ -1245,7 +1245,7 @@
       "summary": "The revocation list names the artifact or its signing key."
     },
     {
-      "catalog": "slopvac-packs",
+      "catalog": "slopvac-plugin-loader",
       "code": "plugin-rule-id-collision",
       "kind": "error",
       "retired": false,
@@ -1269,7 +1269,7 @@
       "summary": "The program did not start."
     },
     {
-      "catalog": "slopvac-packs",
+      "catalog": "slopvac-plugin-loader",
       "code": "plugin-store-unreadable",
       "kind": "error",
       "retired": false,
@@ -1277,7 +1277,7 @@
       "summary": "A cached file of a plugin could not be read, by a load, `plugins trust` or `plugins sync`."
     },
     {
-      "catalog": "slopvac-packs",
+      "catalog": "slopvac-plugin-loader",
       "code": "plugin-tagger-collision",
       "kind": "error",
       "retired": false,
@@ -1285,7 +1285,7 @@
       "summary": "A plugin tagger takes the id of a core, built-in or other plugin tagger, or sets a context tag that a core or built-in tagger sets or that a built-in genre or the config declares."
     },
     {
-      "catalog": "slopvac-packs",
+      "catalog": "slopvac-plugin-loader",
       "code": "plugin-tampered",
       "kind": "error",
       "retired": false,
@@ -1317,7 +1317,7 @@
       "summary": "A timer of the protocol expired."
     },
     {
-      "catalog": "slopvac-packs",
+      "catalog": "slopvac-plugin-loader",
       "code": "plugin-too-large",
       "kind": "error",
       "retired": false,
@@ -1325,7 +1325,7 @@
       "summary": "The part of a plugin that a load keeps in memory is over its cap."
     },
     {
-      "catalog": "slopvac-packs",
+      "catalog": "slopvac-plugin-loader",
       "code": "plugin-too-many-entries",
       "kind": "error",
       "retired": false,

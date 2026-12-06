@@ -9,7 +9,7 @@ use slopvac_model::{
     Notice, NoticeData, NoticeLevel, NoticeMessage, PackId, PluginContentKind,
     PluginContentNotAppliedNoticeData,
 };
-use slopvac_packs::LoadedPack;
+use slopvac_plugin_loader::LoadedPack;
 
 use super::messages::RuleCatalogNotice;
 use crate::errors::CliError;

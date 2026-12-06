@@ -8,7 +8,7 @@ use std::fs;
 
 use rstest::rstest;
 use slopvac_config::Presets;
-use slopvac_packs::{DirSource, LoadedPack, MANIFEST_FILE, PackError, Packs, Source};
+use slopvac_plugin_loader::{DirSource, LoadedPack, MANIFEST_FILE, PackError, Packs, Source};
 
 /// A data pack `id` from `origin` whose one style `styles/s.toml` is `style`, assembled.
 fn packs(id: &str, origin: Source, style: &str) -> (tempfile::TempDir, Result<Packs, PackError>) {

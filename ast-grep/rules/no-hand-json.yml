@@ -44,7 +44,7 @@ ignores:
   - crates/slopvac-model/src/notice_data.rs # allow schema-generation 2
   - crates/slopvac-model/src/report.rs # allow schema-generation 1
   - crates/slopvac-model/src/schema.rs # allow schema-generation 3
-  - crates/slopvac-packs/src/manifest.rs # allow schema-generation 21
+  - crates/slopvac-plugin-loader/src/manifest.rs # allow schema-generation 21
   - crates/slopvac-plugins/src/protocol/schema.rs # allow schema-generation 12
   - crates/slopvac-rules/src/model.rs # allow schema-generation 3
   - crates/slopvac-rules/src/schema.rs # allow schema-generation 3
@@ -52,7 +52,7 @@ ignores:
   - crates/slopvac-terms/src/wire.rs # allow schema-generation 1
   # Config value-tree leaves that resolution stores or compares.
   - crates/slopvac-config/src/resolve.rs # allow config-leaf 16
-  - crates/slopvac-packs/src/genre_layer.rs # allow config-leaf 8
+  - crates/slopvac-plugin-loader/src/genre_layer.rs # allow config-leaf 8
   # Canonical input of a digest, never written out.
   - crates/slopvac-plugins/src/pyenv/listing.rs # allow digest-input 1
   - crates/slopvac-plugins/src/pyenv/mod.rs # allow digest-input 4

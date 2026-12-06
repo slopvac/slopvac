@@ -95,8 +95,8 @@ def test_a_literal_message_in_a_crate_test_directory_is_not_flagged(
             id="temporary-exact-file",
         ),
         pytest.param(
-            "crates/slopvac-packs/src/manifest.rs",
-            "crates/slopvac-packs/src/a_new_module.rs",
+            "crates/slopvac-plugin-loader/src/manifest.rs",
+            "crates/slopvac-plugin-loader/src/a_new_module.rs",
             id="temporary-exact-file-in-packs",
         ),
         pytest.param(

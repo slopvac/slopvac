@@ -52,11 +52,11 @@ ignores:
   # TEMPORARY: slopvac-8l4.21.38
   - crates/slopvac-pcre2/src/ffi.rs
   # TEMPORARY: slopvac-8l4.9.75
-  - crates/slopvac-packs/src/manifest.rs
+  - crates/slopvac-plugin-loader/src/manifest.rs
   # TEMPORARY: slopvac-8l4.9.75
-  - crates/slopvac-packs/src/error.rs
+  - crates/slopvac-plugin-loader/src/error.rs
   # TEMPORARY: slopvac-8l4.9.75
-  - crates/slopvac-packs/src/messages.rs
+  - crates/slopvac-plugin-loader/src/messages.rs
   - "**/tests/**"
   - "**/benches/**"
   - "**/examples/**"

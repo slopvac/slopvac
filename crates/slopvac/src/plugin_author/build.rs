@@ -100,7 +100,7 @@ fn key_id(text: &str) -> Result<String, CliError> {
 /// Refuse the build of a code plugin when the captured files lack its command, or, for a
 /// Python plugin, the lock or a wheel that sync builds the environment from.
 fn refuse_missing_inputs(
-    manifest: &slopvac_packs::Manifest,
+    manifest: &slopvac_plugin_loader::Manifest,
     files: &BTreeMap<String, Vec<u8>>,
     dir: &Path,
     cwd: &Path,
@@ -110,7 +110,7 @@ fn refuse_missing_inputs(
     };
     let missing = |path: &str| {
         // A file that the build leaves out is missing from the captured files too.
-        refusal(&if slopvac_packs::is_excluded(path) {
+        refusal(&if slopvac_plugin_loader::is_excluded(path) {
             AuthorText::InputExcluded {
                 path: path.to_owned(),
             }
@@ -123,7 +123,7 @@ fn refuse_missing_inputs(
     if !files.contains_key(&table.command) {
         return Err(missing(&table.command));
     }
-    if table.runtime != slopvac_packs::PluginRuntime::Python {
+    if table.runtime != slopvac_plugin_loader::PluginRuntime::Python {
         return Ok(());
     }
     author::check_python_inputs(files).map_err(|e| match e {
@@ -140,7 +140,7 @@ fn refuse_missing_inputs(
 
 /// The plugin in `dir`, read once: a handle on `dir`, and every file that goes into the layer by
 /// its relative path, the manifest included. The listing passes over the entries that
-/// [`slopvac_packs::is_excluded`] names before it counts them, and otherwise lists as the load
+/// [`slopvac_plugin_loader::is_excluded`] names before it counts them, and otherwise lists as the load
 /// does. Each file is read through the handle,
 /// opening every component without following a link, and must be a regular file with one link,
 /// checked on the opened file. The reads together stay within the expanded size that sync
@@ -157,8 +157,8 @@ fn capture(
     };
     let root = cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority())
         .map_err(|e| unreadable(dir, e.kind().to_string()))?;
-    let mut listed = slopvac_packs::list_files_in(&root).map_err(|e| match e {
-        slopvac_packs::SourceError::Read(e) => unreadable(dir, e.to_string()),
+    let mut listed = slopvac_plugin_loader::list_files_in(&root).map_err(|e| match e {
+        slopvac_plugin_loader::SourceError::Read(e) => unreadable(dir, e.to_string()),
         e => {
             let invalid = AuthorText::Invalid {
                 path: shown(dir, cwd),
@@ -170,7 +170,7 @@ fn capture(
             )
         }
     })?;
-    listed.push(slopvac_packs::MANIFEST_FILE.to_owned());
+    listed.push(slopvac_plugin_loader::MANIFEST_FILE.to_owned());
     let mut budget = slopvac_plugins::extract::Limits::default().expanded_bytes;
     let mut files = BTreeMap::new();
     for rel in listed {
@@ -179,7 +179,7 @@ fn capture(
             Ok(bytes) => bytes,
             // The load reports a missing manifest with its own code.
             Err(e)
-                if rel == slopvac_packs::MANIFEST_FILE
+                if rel == slopvac_plugin_loader::MANIFEST_FILE
                     && e.input_kind() == Some(slopvac_fs::InputKind::NotFound) =>
             {
                 continue;
@@ -245,7 +245,7 @@ fn build_with(
         not_before,
     } = options;
     let (root, files) = capture(dir, cwd)?;
-    let source = slopvac_packs::MemorySource::new(files);
+    let source = slopvac_plugin_loader::MemorySource::new(files);
     // A file that the manifest selects and the capture left out would fail the load as a
     // missing file, or be left out of the layer silently, so the manifest is checked for one
     // first, as `plugins validate` checks it. A manifest that does not parse fails the load
@@ -267,7 +267,7 @@ fn build_with(
         return Err(refusal(&AuthorText::VersionUntaggable { version }));
     }
     let artifact_type = match manifest.kind {
-        slopvac_packs::PackKind::Data => slopvac_plugins::sync::ARTIFACT_TYPE_DATA,
+        slopvac_plugin_loader::PackKind::Data => slopvac_plugins::sync::ARTIFACT_TYPE_DATA,
         // The enum is open; every kind but data runs code.
         _ => slopvac_plugins::sync::ARTIFACT_TYPE_CODE,
     };
@@ -358,7 +358,7 @@ mod tests {
         );
         std::fs::create_dir_all(dir.join("categories")).unwrap();
         std::fs::write(
-            dir.join(slopvac_packs::MANIFEST_FILE),
+            dir.join(slopvac_plugin_loader::MANIFEST_FILE),
             super::super::MANIFEST_TEMPLATE
                 .replace("{id}", "acme")
                 .replace(super::super::TEMPLATE_API_LINE, &api),

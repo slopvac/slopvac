@@ -11,7 +11,7 @@ use std::error::Error;
 use std::fs;
 
 use rstest::rstest;
-use slopvac_packs::{DirSource, LoadedPack, MANIFEST_FILE, PackError, Packs, Source};
+use slopvac_plugin_loader::{DirSource, LoadedPack, MANIFEST_FILE, PackError, Packs, Source};
 
 const SENTINEL: &str = "sentinel-t0ken";
 

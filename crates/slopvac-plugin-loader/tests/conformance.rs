@@ -9,7 +9,7 @@ mod conformance {
     use std::path::{Path, PathBuf};
 
     use rstest::rstest;
-    use slopvac_packs::Manifest;
+    use slopvac_plugin_loader::Manifest;
 
     fn corpus() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -23,7 +23,7 @@ mod conformance {
         .expect("cases.toml parses")
     }
 
-    fn load(path: &Path) -> Result<Manifest, slopvac_packs::ManifestError> {
+    fn load(path: &Path) -> Result<Manifest, slopvac_plugin_loader::ManifestError> {
         Manifest::from_reader(File::open(path).expect("open case"))
     }
 
