@@ -65,6 +65,11 @@ To promote `X.Y.Z`:
    - Set `prerelease` to `false`. Keep `versioning: prerelease`: it then drops the suffix, so `3.0.0-rc.4` becomes `3.0.0`.
    - Remove `component`, `tag-separator` and `include-component-in-tag`, so the tag is a plain `vX.Y.Z` again and the release PR returns to the branch `release-please--branches--main`.
    - Add `README.md` back to `extra-files`, so the stable release PR moves the pre-commit example to `vX.Y.Z`.
+   - In the same pull request, change the candidate-mode tests in `tests/test_release_please_config.py` to stable-mode checks. Otherwise CI fails on this pull request and on the stable release PR:
+     - `test_the_root_package_cuts_rc_prereleases`: check that `prerelease` is `false`, and keep the checks of `versioning: prerelease` and `prerelease-type: rc`.
+     - `test_the_candidate_tag_keeps_the_rc_prefix`: check for the tag `vX.Y.Z`, with `tag_kind` equal to `stable`.
+     - `test_the_manifest_holds_the_last_candidate_so_the_next_bump_increments_n`: accept `X.Y.Z-rc.N` or `X.Y.Z`. The stable release PR writes `X.Y.Z` to the manifest.
+     - `test_a_prerelease_bump_cannot_rewrite_the_readme_hook_ref` and `test_no_candidate_bump_writes_a_v_prefixed_tag_ref`: check that `README.md` is in `extra-files` and that a bump to `X.Y.Z` writes `rev: vX.Y.Z`.
 2. Close the open candidate release PR on `release-please--branches--main--components--rc`.
 3. Wait for release-please to open `chore: release main` for `X.Y.Z` on `release-please--branches--main`. From now until the `vX.Y.Z` tag exists, merge nothing else to `main` and do not edit the release PR. Either change gives the merge a tree that no candidate tested.
 4. Fetch the head of the release PR and check that its parent is the head of `main`. A squash merge then keeps that tree:
@@ -88,7 +93,7 @@ To promote `X.Y.Z`:
 
 When release-please updates the release PR or `main` moves before step 7, the trees no longer match. Repeat from step 4 with the next candidate number.
 
-To cut candidates of a later version such as `3.1.0`, restore the candidate keys, remove `README.md` from `extra-files` again, and give one commit a `Release-As: 3.1.0-rc.1` footer. Without the footer, release-please proposes `3.1.0-rc` with no number.
+To cut candidates of a later version such as `3.1.0`, restore the candidate keys, remove `README.md` from `extra-files` again, restore the candidate-mode tests that step 1 changed, and give one commit a `Release-As: 3.1.0-rc.1` footer. Without the footer, release-please proposes `3.1.0-rc` with no number.
 
 Release-please makes the unpublished release for the stable `vX.Y.Z` tag, as [distribution](distribution.md) describes. A candidate prerelease uses a different tag and never touches that release.
 

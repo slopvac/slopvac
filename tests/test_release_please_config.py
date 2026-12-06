@@ -172,6 +172,25 @@ def test_the_promotion_doc_does_not_promise_an_automated_candidate_can_ship():
     assert "in one pull request" not in section
 
 
+# The tests that hold only while the root package is in candidate mode. The
+# going-stable pull request rewrites each to its stable-mode invariant.
+RC_MODE_TESTS = (
+    "test_the_root_package_cuts_rc_prereleases",
+    "test_the_candidate_tag_keeps_the_rc_prefix",
+    "test_the_manifest_holds_the_last_candidate_so_the_next_bump_increments_n",
+    "test_a_prerelease_bump_cannot_rewrite_the_readme_hook_ref",
+    "test_no_candidate_bump_writes_a_v_prefixed_tag_ref",
+)
+
+
+def test_the_promotion_doc_names_the_rc_mode_tests_it_changes():
+    section = _promote_section()
+    assert "tests/test_release_please_config.py" in section
+    for name in RC_MODE_TESTS:
+        assert callable(globals().get(name)), name
+        assert f"`{name}`" in section, name
+
+
 def test_plugin_tags_are_unchanged():
     assert PLUGIN_PATHS
     for path in PLUGIN_PATHS:
