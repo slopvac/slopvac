@@ -28,7 +28,8 @@ Every file carries `schema_version = 3`. Unknown keys are errors, and keys with 
 
 The `prime` snippets are not lint content. `slopvac prime` reads them through the same checked load as `lint`:
 
-- It loads the plugins that the config lists, and the plugins that they need.
+- The base topic loads the plugins that the config lists, and the plugins that they need.
+- A named topic, such as `prime write`, shows no snippet. It loads no plugin.
 - The trust, revocation, signature and provenance-floor checks apply.
 - The base topic prints each snippet after the built-in guidance, under `## Plugin notes`. A label names the plugin and the file, and marks the text as data.
 - When the load refuses a plugin, `prime` prints the built-in guidance only: no snippet, and no project notes from `.slopvac/PRIME.md`. Then it exits 2 under the code of the refusal.

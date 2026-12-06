@@ -3266,6 +3266,33 @@ mod conformance {
         assert_eq!(stdout, built_in);
     }
 
+    /// A named topic shows no plugin snippet, so it loads no plugin: with a listed plugin that
+    /// the load would refuse, `prime write` and `prime review` exit 0 and print what they print
+    /// with no plugin listed.
+    #[rstest::rstest]
+    #[case::write("write")]
+    #[case::review("review")]
+    fn a_named_prime_topic_loads_no_plugin(#[case] topic: &str) {
+        let sandbox = Sandbox::new();
+        let published = install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
+        sandbox.write_lock(&rulepack_lock(&published, None));
+        let before = lock_store_and_floor(&sandbox);
+
+        let (code, stdout, stderr) = prime_with(&sandbox, &[topic]);
+
+        assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+        assert_eq!(stderr, "");
+        assert_eq!(lock_store_and_floor(&sandbox), before);
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n",
+        )
+        .unwrap();
+        let (bare_code, bare, bare_err) = prime_with(&sandbox, &[topic]);
+        assert_eq!(bare_code, Some(0), "{bare}\n{bare_err}");
+        assert_eq!(stdout, bare);
+    }
+
     /// TM-97: `doctor` loads the synced plugins through the same path as `lint`, so it reports
     /// an entry below its floor as refused with `lock-provenance-downgrade`, not `sync-unsigned`,
     /// exits 2, and leaves the lockfile, the store and the record as it found them.

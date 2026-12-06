@@ -273,7 +273,8 @@ fn report_channel(version: &str) -> prime::ReportChannel {
 /// `report --unattended` uses, and the consent in the user's record, which prime only reads.
 ///
 /// The base topic shows the `prime` snippets of the synced plugins that `config`, the config
-/// the preflight resolved, lists, read by the checked prime load. A plugin that the load
+/// the preflight resolved, lists, read by the checked prime load. A named topic shows no
+/// snippet and loads no plugin. A plugin that the load
 /// refuses leaves the built-in guidance alone, with no snippet and no project notes, and then
 /// the refusal stops the command, so it exits 2 under the refusal's code.
 pub(crate) fn prime(
@@ -284,11 +285,16 @@ pub(crate) fn prime(
 ) -> Result<u8, CliError> {
     let channel = report_channel(env!("CARGO_PKG_VERSION"));
     let consent = crate::report::consent::for_prime(env);
-    let (plugins, refusal) = match RunPlugins::of(config)
-        .and_then(|plugins| plugins.prime_notes(&crate::lint_settings::declared_contexts()))
-    {
-        Ok(notes) => (prime::PluginLoad::Notes(notes), None),
-        Err(err) => (prime::PluginLoad::Refused, Some(err)),
+    let (plugins, refusal) = if m.get_one::<String>("topic").is_some() {
+        // A named topic shows no snippet, so it loads no plugin.
+        (prime::PluginLoad::Notes(Vec::new()), None)
+    } else {
+        match RunPlugins::of(config)
+            .and_then(|plugins| plugins.prime_notes(&crate::lint_settings::declared_contexts()))
+        {
+            Ok(notes) => (prime::PluginLoad::Notes(notes), None),
+            Err(err) => (prime::PluginLoad::Refused, Some(err)),
+        }
     };
     let text = prime::run(m, &cli::command(), &cwd(), channel, consent, plugins)
         .map_err(|e| agents_error(&e, &cwd()))?;
