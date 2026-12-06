@@ -230,7 +230,19 @@
     },
     "OutdatedPlugin": {
       "additionalProperties": false,
-      "description": "A locked plugin that has a newer version.",
+      "anyOf": [
+        {
+          "required": [
+            "update"
+          ]
+        },
+        {
+          "required": [
+            "outside_range"
+          ]
+        }
+      ],
+      "description": "A locked plugin that has a newer version. It has `update`, `outside_range`, or both.",
       "patternProperties": {
         "^x-": true
       },

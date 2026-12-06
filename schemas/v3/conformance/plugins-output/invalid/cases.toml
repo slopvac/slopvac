@@ -11,3 +11,4 @@
 "error-is-null.json" = "/error"
 "search-result-under-publish.json" = ""
 "outdated-without-failed.json" = ""
+"outdated-row-without-update.json" = "/result/plugins/0"

@@ -281,9 +281,12 @@ pub(crate) struct OutdatedResult {
     pub(crate) failed: Vec<OutdatedFailure>,
 }
 
-/// A locked plugin that has a newer version.
+/// A locked plugin that has a newer version. It has `update`, `outside_range`, or both.
 #[derive(Debug, Serialize, JsonSchema)]
-#[schemars(transform = x_extensions)]
+#[schemars(
+    transform = x_extensions,
+    extend("anyOf" = [{"required": ["update"]}, {"required": ["outside_range"]}])
+)]
 pub(crate) struct OutdatedPlugin {
     /// The plugin id.
     pub(crate) id: String,
