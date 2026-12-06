@@ -3,7 +3,11 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
+import shutil
+import subprocess
 import sys
+import tomllib
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -176,3 +180,78 @@ def test_plugin_tags_are_unchanged():
         assert tag == f"{package['component']}-v0.2.0", path
         assert provenance.tag_kind(tag) is None, path
         assert path in ROOT_PACKAGE["exclude-paths"], path
+
+
+# release-please rewrites a lockfile entry through the toml extra-file
+# `$.package[?(@.name.value=='NAME')].version`, writing Version.toString().
+_LOCK_ENTRY = re.compile(r"\$\.package\[\?\(@\.name\.value=='([^']+)'\)\]\.version")
+
+
+def _repo_path(package_path: str, file: str) -> str:
+    """Where release-please's addPath puts an extra-file of ``package_path``."""
+    if package_path == "." or file.startswith("/"):
+        return file.lstrip("/")
+    return f"{package_path}/{file}"
+
+
+def _bump_lock_entry(text: str, name: str, version: str) -> str:
+    entry = re.compile(
+        rf'(\[\[package\]\]\nname = "{re.escape(name)}"\nversion = ")[^"]*(")'
+    )
+    bumped, count = entry.subn(rf"\g<1>{version}\g<2>", text)
+    assert count == 1, name
+    return bumped
+
+
+def _bumps(package_path: str, version: str) -> dict[str, Callable[[str], str]]:
+    """The rewrite of each file a release PR of ``package_path`` changes."""
+    package = CONFIG["packages"][package_path]
+    bumps: dict[str, Callable[[str], str]] = {}
+    if package["release-type"] == "python":
+        # The python strategy's PyProjectToml updater sets project.version.
+        bumps[_repo_path(package_path, "pyproject.toml")] = lambda text: re.sub(
+            r'(?m)^version = "[^"]*"', f'version = "{version}"', text, count=1
+        )
+    for entry in package.get("extra-files", []):
+        if isinstance(entry, str):
+            bumps[_repo_path(package_path, entry)] = lambda text: _generic_bump(
+                text, version
+            )
+            continue
+        match = _LOCK_ENTRY.fullmatch(entry["jsonpath"])
+        if entry["type"] == "toml" and match:
+            path = _repo_path(package_path, entry["path"])
+            previous = bumps.get(path, lambda text: text)
+            bumps[path] = lambda text, name=match[1], previous=previous: (
+                _bump_lock_entry(previous(text), name, version)
+            )
+    return bumps
+
+
+def _uv_workspace_files() -> set[str]:
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    members = pyproject["tool"]["uv"]["workspace"]["members"]
+    return {"pyproject.toml", "uv.lock", *(f"{m}/pyproject.toml" for m in members)}
+
+
+@pytest.mark.skipif(shutil.which("uv") is None, reason="needs uv")
+@pytest.mark.parametrize(
+    ("package_path", "version"),
+    [(".", "3.0.0-rc.9"), ("packages/slopvac-plugin", "0.2.0")],
+)
+def test_a_release_pr_keeps_uv_lock_in_step(tmp_path, package_path, version):
+    # release-gate.yml runs `uv run --locked`, which refuses a lockfile whose
+    # editable workspace versions differ from the members' pyproject.toml.
+    bumps = _bumps(package_path, version)
+    for name in _uv_workspace_files() | set(bumps):
+        target = tmp_path / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        text = (ROOT / name).read_text(encoding="utf-8")
+        target.write_text(bumps.get(name, lambda t: t)(text), encoding="utf-8")
+    done = subprocess.run(
+        ["uv", "lock", "--check", "--offline", "--directory", str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
