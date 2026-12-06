@@ -306,12 +306,11 @@ fn per_document_entry(
 /// The host's decode of one binary result entry for a file `length` bytes long.
 fn binary_entry(entry: &Value, length: u64, budget_field: Option<&str>) -> Result<(), PluginError> {
     match decode_entry(entry) {
-        // A per-document error outside the four of section 5.5.4 is a valid reply.
-        Err(PluginError::Rpc(_)) => Ok(()),
+        // A per-document error outside the four of section 5.5.4, or a failure the plugin sent
+        // such as an `extract-budget` error object, is a valid reply. Neither reaches the
+        // validator.
+        Err(PluginError::Rpc(_)) | Ok(Reply::Failed(_)) => Ok(()),
         Err(e) => Err(e),
-        // A failure the plugin sent, such as an `extract-budget` error object, is a valid
-        // reply. It never reaches the validator.
-        Ok(Reply::Failed(_)) => Ok(()),
         Ok(reply) => match checked(length, reply)? {
             Reply::Failed(Failure::Budget { budget, limit }) => {
                 if budget_field == Some(budget.as_str()) {
