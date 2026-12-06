@@ -747,9 +747,10 @@ mod conformance {
         let short = ran(sandbox
             .slopvac()
             .args(["--offline", "plugins", "sync", "--json"]));
-        let long = ran(sandbox
-            .slopvac()
-            .args(["--offline", "plugins", "sync", "--format", "json"]));
+        let long =
+            ran(sandbox
+                .slopvac()
+                .args(["--offline", "plugins", "sync", "--format", "json"]));
         assert_eq!(short, long);
         let (code, stdout, stderr) = short;
         assert_eq!(code, Some(0), "{stderr}");
@@ -758,7 +759,11 @@ mod conformance {
         assert_eq!(doc["command"], "sync");
         assert_eq!(doc["slopvac_version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(doc["result"], serde_json::json!({ "plugins": [] }));
-        assert_eq!(doc["notices"], serde_json::json!([]));
+        // No revocation list was ever fetched, which the text report says as a notice line.
+        assert_eq!(
+            plugins_output::notice_codes(&doc),
+            ["revocation-list-missing"]
+        );
     }
 
     /// A failing run prints the document with the error, and keeps its exit code and its error
@@ -776,7 +781,11 @@ mod conformance {
     ) {
         let sandbox = Sandbox::new();
         sandbox.write_lock(SIGNED_UNCACHED);
-        fs::write(sandbox.project().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n",
+        )
+        .unwrap();
         let (exit, stdout, stderr) = ran(sandbox.slopvac().args(args));
         assert_eq!(exit, Some(2), "{stderr}");
         assert!(stderr.starts_with(&format!("error[{code}]: ")), "{stderr}");
@@ -795,9 +804,10 @@ mod conformance {
             style_entry("http://registry.invalid/acme/style.tar.gz", None),
         )
         .unwrap();
-        let (exit, stdout, stderr) = ran(sandbox
-            .slopvac()
-            .args(["--offline", "plugins", "sync", "--json"]));
+        let (exit, stdout, stderr) =
+            ran(sandbox
+                .slopvac()
+                .args(["--offline", "plugins", "sync", "--json"]));
         assert_eq!(exit, Some(2), "{stderr}");
         let doc = plugins_output::document(&stdout);
         assert_eq!(doc["command"], "sync");

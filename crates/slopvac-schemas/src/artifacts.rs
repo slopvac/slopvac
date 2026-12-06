@@ -197,6 +197,16 @@ pub const ARTIFACTS: &[Artifact] = &[
         build: doctor_report,
     },
     Artifact {
+        file: "plugins-output.schema.json",
+        title: "slopvac v3 plugins output",
+        description: None,
+        // The notices are the lint report's, so this file references its definition.
+        imports: &["common.schema.json", "lint-report.schema.json"],
+        inline: &[],
+        keep: &[],
+        build: plugins_output,
+    },
+    Artifact {
         file: "plugin-index.schema.json",
         title: "slopvac v3 plugin index",
         description: Some(
@@ -445,6 +455,15 @@ fn version_document() -> Value {
     schema_settings(Contract::Serialize)
         .into_generator()
         .into_root_schema_for::<slopvac_update::document::Document>()
+        .to_value()
+}
+
+/// The producer contract: what `slopvac plugins sync`, `add` and `update` print with
+/// `--format json`.
+fn plugins_output() -> Value {
+    schema_settings(Contract::Serialize)
+        .into_generator()
+        .into_root_schema_for::<slopvac_plugins::PluginsOutput>()
         .to_value()
 }
 

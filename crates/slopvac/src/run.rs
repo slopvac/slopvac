@@ -503,11 +503,57 @@ fn plugins(
     let presets = crate::lint_settings::presets();
     let config = slopvac_config::Discovery::new(presets)
         .nearest(&cwd)
-        .map_err(|e| crate::engine::config_error(&e, &cwd))?;
-    plugins_in(m, offline, env, &cwd, config.as_deref(), out, err_out)
+        .map_err(|e| crate::engine::config_error(&e, &cwd));
+    let mut printed = false;
+    let ran = config.and_then(|config| {
+        plugins_in(
+            m,
+            offline,
+            env,
+            &cwd,
+            config.as_deref(),
+            out,
+            err_out,
+            &mut printed,
+        )
+    });
+    if printed {
+        return ran;
+    }
+    json_failure(m, ran, out)
 }
 
-/// [`plugins`] once the project config around `cwd` is resolved as `config`.
+/// Whether subcommand `m` of `plugins` prints the JSON document (plugins.md, section 8.1).
+fn json_wanted(m: &ArgMatches) -> bool {
+    crate::output::format_value(m) == Some("json")
+}
+
+/// `ran`, after the document of a `--format json` run that stopped before the library ran the
+/// command, such as on a config that the group cannot use. The library prints the document of
+/// every failure after that point.
+fn json_failure(
+    m: &ArgMatches,
+    ran: Result<u8, CliError>,
+    out: &mut dyn std::io::Write,
+) -> Result<u8, CliError> {
+    let Err(e) = ran else {
+        return ran;
+    };
+    if let Some((name, sub)) = m.subcommand()
+        && json_wanted(sub)
+    {
+        slopvac_plugins::write_failed_json(name, e.code, e.message.clone(), out)
+            .map_err(|w| CliError::new(w.code(), w.to_string()))?;
+    }
+    Err(e)
+}
+
+/// [`plugins`] once the project config around `cwd` is resolved as `config`. `printed` is set
+/// once the library has run a `--format json` command, which prints its own document.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the plugins entry takes the streams and the resolved context as they come"
+)]
 fn plugins_in(
     m: &ArgMatches,
     offline: bool,
@@ -516,19 +562,26 @@ fn plugins_in(
     config: Option<&slopvac_config::LoadedConfig>,
     out: &mut dyn std::io::Write,
     err_out: &mut dyn std::io::Write,
+    printed: &mut bool,
 ) -> Result<u8, CliError> {
     if let Some(("search", search)) = m.subcommand() {
         return plugin_search(search, offline, env, cwd, config, out, err_out);
     }
     let index_cache = add_index_cache(m, offline, env, config);
+    let json = m.subcommand().is_some_and(|(_, sub)| json_wanted(sub));
     with_plugin_runner(offline, env, cwd, config, |runner, _| {
         let runner = match index_cache {
             Some(Ok(cache)) => &runner.clone().with_index_cache(cache),
             Some(Err(detail)) => &runner.clone().with_index_cache_unavailable(detail),
             None => runner,
         };
-        slopvac_plugins::run_with_notices(m, runner, out, err_out)
-            .map_err(|e| CliError::new(e.code(), e.to_string()))
+        let ran = if json {
+            *printed = true;
+            slopvac_plugins::run_json(m, runner, out, crate::redact::strip_url_userinfo)
+        } else {
+            slopvac_plugins::run_with_notices(m, runner, out, err_out)
+        };
+        ran.map_err(|e| CliError::new(e.code(), e.to_string()))
     })
 }
 
@@ -1600,6 +1653,7 @@ mod plugin_dir_tests {
             config.as_deref(),
             &mut Vec::new(),
             &mut Vec::new(),
+            &mut false,
         )
     }
 

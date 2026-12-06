@@ -493,6 +493,17 @@ pub(crate) enum CliText {
     #[code("plugins-add-trust-needed")]
     #[text("{id}: a code plugin loads only once trusted; run `slopvac plugins trust {id}`")]
     AddTrustNeeded { id: String },
+    /// `add` with `--format json` took the source of a first-party listing that the default
+    /// index does not list. The text report prints the listing with its `not in the` line.
+    #[code("plugins-add-not-in-default")]
+    #[text(
+        "the listing of `{namespace}/{id}` claims the first-party namespace, and the {name} index does not list it"
+    )]
+    AddNotInDefault {
+        namespace: String,
+        id: String,
+        name: String,
+    },
     /// A lock file that does not parse, with no location.
     #[code("plugins-lock-diagnostic-whole")]
     #[text("not a valid lockfile")]

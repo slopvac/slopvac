@@ -38,8 +38,8 @@ use slopvac_plugins::sign::{KeyPolicy, PinScope};
 use slopvac_plugins::sync::{Network, PythonBuild};
 use slopvac_plugins::trust::{DeclSummary, TrustGate, TrustRecord, TrustStore, VerifiedPlugin};
 use slopvac_plugins::{
-    Dirs, LoadError, PluginLoader, PluginSpec, RunError, Runner, SpawnGate, command, run,
-    run_json, run_with_notices,
+    Dirs, LoadError, PluginLoader, PluginSpec, RunError, Runner, SpawnGate, command, run, run_json,
+    run_with_notices,
 };
 
 const NOW: &str = "2026-11-22T00:00:00Z";
@@ -94,7 +94,7 @@ impl Fixture {
         let words = std::iter::once("plugins").chain(args.iter().copied());
         let matches = command().try_get_matches_from(words).unwrap();
         let mut out = Vec::new();
-        let result = run_json(&matches, &runner, &mut out);
+        let result = run_json(&matches, &runner, &mut out, str::to_owned);
         Ran {
             result,
             out: String::from_utf8(out).unwrap(),
@@ -271,7 +271,7 @@ impl Fixture {
         let words = std::iter::once("plugins").chain(args.iter().copied());
         let matches = command().try_get_matches_from(words).unwrap();
         if json {
-            run_json(&matches, &runner, out)
+            run_json(&matches, &runner, out, str::to_owned)
         } else {
             run(&matches, &runner, out)
         }

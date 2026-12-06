@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use slopvac_fs::display_under_root;
 use slopvac_messages::{Catalog, render};
+use slopvac_model::{Notice, NoticeLevel};
 use slopvac_sanitize::line;
 use slopvac_update::messages::UpdateMessage;
 
@@ -25,7 +26,11 @@ use crate::lock::{
 };
 use crate::messages::cli::{CliText, Redacted, Reported, RunError, SearchNotice};
 use crate::messages::trust::TrustPhrase;
-use crate::oci::{Client, Digest};
+use crate::oci::{Client, Digest, HelperFallback};
+use crate::output::{
+    self, AddResult, CommandName, CommandResult, DeclarationChange, PluginsOutput, SyncChange,
+    SyncResult, SyncedPlugin, UpdateOutcome, UpdateResult, UpdatedPlugin,
+};
 use crate::provenance::{HeldRecord, ProvenanceError, ProvenanceStore};
 use crate::publish::{PushError, Pushed, Verified, VerifyError};
 use crate::pyenv::{EnvStore, ManifestReader};
@@ -915,21 +920,15 @@ pub fn preflight(matches: &ArgMatches) -> Result<(), RunError> {
 /// with `plugins-command-unavailable`.
 pub fn run(matches: &ArgMatches, runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
     let id_of = |m: &ArgMatches| m.get_one::<String>("id").cloned().unwrap_or_default();
-    let allow = |m: &ArgMatches| m.get_flag(ALLOW_PROVENANCE_DOWNGRADE);
+    let text = |out| Sink::Text(out);
     match matches.subcommand() {
         Some(("list", _)) => run_list(runner, out),
-        Some(("add", m)) => run_add(runner, m, out),
+        Some(("add", m)) => run_add(runner, m, &mut text(out)).map(|(code, _)| code),
         Some(("status", _)) => run_status(runner, out),
-        Some(("sync", m)) => run_sync(runner, allow(m), out),
+        Some(("sync", m)) => run_sync(runner, allow(m), &mut text(out)).map(|(code, _)| code),
         Some(("outdated", _)) => run_outdated(runner, out),
         Some(("update", m)) => {
-            let only: Vec<String> = m
-                .get_many::<String>("id")
-                .into_iter()
-                .flatten()
-                .cloned()
-                .collect();
-            run_update(runner, &only, allow(m), out)
+            run_update(runner, &update_ids(m), allow(m), &mut text(out)).map(|(code, _)| code)
         }
         Some(("trust", m)) => run_trust(runner, &id_of(m), allow(m), out),
         Some(("untrust", m)) => run_untrust(runner, &id_of(m), out),
@@ -946,6 +945,104 @@ pub fn run(matches: &ArgMatches, runner: &Runner<'_>, out: &mut dyn Write) -> Re
         }),
         None => write(out, command().render_help().to_string().as_bytes()).map(|()| 0),
     }
+}
+
+/// Whether `m` passes `--allow-provenance-downgrade`.
+fn allow(m: &ArgMatches) -> bool {
+    m.get_flag(ALLOW_PROVENANCE_DOWNGRADE)
+}
+
+/// The ids that `plugins update` names, none for every locked plugin.
+fn update_ids(m: &ArgMatches) -> Vec<String> {
+    m.get_many::<String>("id")
+        .into_iter()
+        .flatten()
+        .cloned()
+        .collect()
+}
+
+/// The subcommands that take `--format json` and print the document of [`run_json`]
+/// (plugins.md, section 8.1).
+pub const JSON_COMMANDS: [&str; 3] = ["sync", "add", "update"];
+
+/// [`run_with_notices`] with `--format json`, for a subcommand of [`JSON_COMMANDS`]: `out` gets
+/// one JSON document, [`PluginsOutput`], and nothing else. The notices that the text report
+/// prints as `notice[<code>]: <message>` lines, the credential helper notices included, go
+/// into the document's `notices`, so no notice stream is needed. A run that fails still prints
+/// the document, with the error and the notices raised so far, and returns the same error and
+/// exit status as [`run`]. Its error message passes through `redact` first, as the binary's
+/// error line does. Any other subcommand runs as [`run`].
+///
+/// # Errors
+/// As [`run`], and an output failure when the document cannot be written.
+pub fn run_json(
+    matches: &ArgMatches,
+    runner: &Runner<'_>,
+    out: &mut dyn Write,
+    redact: fn(&str) -> String,
+) -> Result<u8, RunError> {
+    let Some((command, m)) = matches
+        .subcommand()
+        .and_then(|(name, m)| Some((CommandName::of(name)?, m)))
+    else {
+        return run(matches, runner, out);
+    };
+    let mut notices = Vec::new();
+    let sink = &mut Sink::Json(&mut notices);
+    let ran = match command {
+        CommandName::Sync => {
+            run_sync(runner, allow(m), sink).map(|(code, r)| (code, CommandResult::Sync(r)))
+        }
+        CommandName::Add => run_add(runner, m, sink).map(|(code, r)| (code, CommandResult::Add(r))),
+        CommandName::Update => run_update(runner, &update_ids(m), allow(m), sink)
+            .map(|(code, r)| (code, CommandResult::Update(r))),
+    };
+    for fallback in helper_fallbacks(runner.network) {
+        notices.push(output::notice(
+            NoticeLevel::Warning,
+            fallback.code(),
+            fallback.to_string(),
+        ));
+    }
+    let (status, outcome) = match ran {
+        Ok((status, result)) => (Ok(status), Ok(result)),
+        Err(e) => {
+            let failure = (e.code(), redact(&e.to_string()));
+            (Err(e), Err(failure))
+        }
+    };
+    let written = write(
+        out,
+        PluginsOutput::new(command, outcome, notices)
+            .to_json()
+            .as_bytes(),
+    );
+    let status = status?;
+    written.map(|()| status)
+}
+
+/// Write the document of a run of the subcommand `name` that stopped before it ran, such as on
+/// a config that the group cannot use, with the error `code` and `message`. Returns false, and
+/// writes nothing, when `name` prints no document.
+///
+/// # Errors
+/// An output failure.
+pub fn write_failed_json(
+    name: &str,
+    code: &str,
+    message: String,
+    out: &mut dyn Write,
+) -> Result<bool, RunError> {
+    let Some(command) = CommandName::of(name) else {
+        return Ok(false);
+    };
+    write(
+        out,
+        PluginsOutput::failed(command, code, message)
+            .to_json()
+            .as_bytes(),
+    )
+    .map(|()| true)
 }
 
 /// [`run`], then one notice line on `notices` for each registry that served a request without
@@ -986,22 +1083,29 @@ pub fn search_with_notices(
 /// One notice line on `notices` for each registry that `network` reached without a login
 /// because its credential helper, found only in an untrusted directory, did not start.
 fn helper_notices(network: Network<'_>, notices: &mut dyn Write) {
-    if let Network::Online(client) = network {
-        for fallback in client.helper_fallbacks() {
-            // The fallback text is escaped for one line already, as the refusal error is.
-            let notice = CliText::NoticeLine {
-                code: fallback.code().to_owned(),
-                message: fallback.to_string(),
-            };
-            if let Err(e) = say(notices, &notice) {
-                tracing::debug!(
-                    code = fallback.code(),
-                    error = %e,
-                    "credential helper notice not written"
-                );
-                break;
-            }
+    for fallback in helper_fallbacks(network) {
+        // The fallback text is escaped for one line already, as the refusal error is.
+        let notice = CliText::NoticeLine {
+            code: fallback.code().to_owned(),
+            message: fallback.to_string(),
+        };
+        if let Err(e) = say(notices, &notice) {
+            tracing::debug!(
+                code = fallback.code(),
+                error = %e,
+                "credential helper notice not written"
+            );
+            break;
         }
+    }
+}
+
+/// Each registry that `network` reached without a login after its credential helper was
+/// refused as untrusted.
+fn helper_fallbacks(network: Network<'_>) -> Vec<HelperFallback> {
+    match network {
+        Network::Online(client) => client.helper_fallbacks(),
+        Network::Offline => Vec::new(),
     }
 }
 
@@ -1034,16 +1138,62 @@ fn say(out: &mut dyn Write, text: &CliText) -> Result<(), RunError> {
 }
 
 fn notices(out: &mut dyn Write, list: &[RevocationNotice]) -> Result<(), RunError> {
-    for n in list {
-        say(
-            out,
-            &CliText::NoticeLine {
-                code: n.code().to_owned(),
-                message: line(&n.to_string()),
-            },
-        )?;
+    Sink::Text(out).revocation_notices(list)
+}
+
+/// Where a command of [`JSON_COMMANDS`] reports: the text lines for a person, or the notices of
+/// the JSON document, whose result the command returns (plugins.md, section 8.1).
+enum Sink<'a> {
+    Text(&'a mut dyn Write),
+    Json(&'a mut Vec<Notice>),
+}
+
+impl Sink<'_> {
+    /// One line of the text report. The document holds the same fact in its result.
+    fn say(&mut self, text: &CliText) -> Result<(), RunError> {
+        match self {
+            Self::Text(out) => say(&mut **out, text),
+            Self::Json(_) => Ok(()),
+        }
     }
-    Ok(())
+
+    /// A notice: a `notice[<code>]: <message>` line, or an entry of the document's notices.
+    /// `message` is escaped for one line.
+    fn notice(&mut self, level: NoticeLevel, code: &str, message: String) -> Result<(), RunError> {
+        match self {
+            Self::Text(out) => say(
+                &mut **out,
+                &CliText::NoticeLine {
+                    code: code.to_owned(),
+                    message,
+                },
+            ),
+            Self::Json(list) => {
+                list.push(output::notice(level, code, message));
+                Ok(())
+            }
+        }
+    }
+
+    /// A hint that the text report prints as a plain line, and the document as an info notice
+    /// under the code of that line.
+    fn hint(&mut self, text: &CliText) -> Result<(), RunError> {
+        match self {
+            Self::Text(out) => say(&mut **out, text),
+            Self::Json(list) => {
+                list.push(output::notice(NoticeLevel::Info, text.code(), render(text)));
+                Ok(())
+            }
+        }
+    }
+
+    /// One warning notice for each revocation notice in `list`.
+    fn revocation_notices(&mut self, list: &[RevocationNotice]) -> Result<(), RunError> {
+        for n in list {
+            self.notice(NoticeLevel::Warning, n.code(), line(&n.to_string()))?;
+        }
+        Ok(())
+    }
 }
 
 fn read_lock(runner: &Runner<'_>, required: bool) -> Result<Lockfile, RunError> {
@@ -1338,7 +1488,7 @@ pub fn search_indexes(
     for hit in merge_search(&indexes_of(&reads), query, usize::MAX) {
         write(out, render_merged(&hit, &reads).as_bytes())?;
     }
-    let incomplete = print_notices(out, &reads)?;
+    let incomplete = print_notices(&mut Sink::Text(out), &reads)?;
     Ok(u8::from(incomplete) * 2)
 }
 
@@ -1413,23 +1563,21 @@ fn indexes_of(reads: &[IndexRead]) -> Vec<(&str, &Index)> {
 
 /// Print one notice for each read that could not be read fresh, then each read's warning.
 /// Returns whether any read has a notice.
-fn print_notices(out: &mut dyn Write, reads: &[IndexRead]) -> Result<bool, RunError> {
+fn print_notices(sink: &mut Sink<'_>, reads: &[IndexRead]) -> Result<bool, RunError> {
     let mut incomplete = false;
     for read in reads {
         if let Some(notice) = read.notice() {
             incomplete = true;
-            say(
-                out,
-                &CliText::NoticeLine {
-                    code: notice.code().to_owned(),
-                    message: notice_text(notice, read.name()),
-                },
+            sink.notice(
+                NoticeLevel::Warning,
+                notice.code(),
+                notice_text(notice, read.name()),
             )?;
         }
     }
     let warnings: Vec<RevocationNotice> =
         reads.iter().filter_map(|r| r.warning().cloned()).collect();
-    notices(out, &warnings)?;
+    sink.revocation_notices(&warnings)?;
     Ok(incomplete)
 }
 
@@ -1600,7 +1748,7 @@ fn open_config<'r>(config: &'r ProjectConfig, root: &Path) -> Result<ConfigFile<
 fn add_request<'r>(
     runner: &'r Runner<'_>,
     m: &ArgMatches,
-    out: &mut dyn Write,
+    sink: &mut Sink<'_>,
 ) -> Result<AddRequest<'r>, RunError> {
     let arg = |name: &str| m.get_one::<String>(name).cloned();
     let invalid = |text: &CliText| RunError::Failed {
@@ -1639,7 +1787,7 @@ fn add_request<'r>(
     let file = open_config(config, root)?;
     let source = match arg("source") {
         Some(source) => source,
-        None => resolve_source(runner, m, &id, &shown, out)?,
+        None => resolve_source(runner, m, &id, &shown, sink)?,
     };
     let parsed = ConfiguredSource::parse(&source, root, config.path.parent().unwrap_or(root))
         .map_err(|_| invalid(&CliText::AddSourceInvalid { id: shown.clone() }))?;
@@ -1659,8 +1807,9 @@ fn add_request<'r>(
 /// The source of plugin `id` (shown as `shown`) from the one listing of it in the indexes that
 /// `--index` selects, in the namespace of `--namespace` when given (plugins.md, section 8). It
 /// prints the notices of the read, the conflicting listings, and the one listing when it is a
-/// first-party listing that the default index does not list. Offline, or with no index
-/// selected, it reads no index.
+/// first-party listing that the default index does not list. The document of `--format json`
+/// leaves the listing lines out, and holds the first-party listing as the warning notice
+/// `plugins-add-not-in-default`. Offline, or with no index selected, it reads no index.
 ///
 /// # Errors
 /// `offline-network-needed` offline, `index-unknown`, the setup failure when the directory of
@@ -1673,7 +1822,7 @@ fn resolve_source(
     m: &ArgMatches,
     id: &PackId,
     shown: &str,
-    out: &mut dyn Write,
+    sink: &mut Sink<'_>,
 ) -> Result<String, RunError> {
     const COMMAND: &str = "plugins add";
     if matches!(runner.network, Network::Offline) {
@@ -1710,7 +1859,7 @@ fn resolve_source(
         runner.now.clone(),
     );
     let reads = read_indexes(&search, &selected, COMMAND)?;
-    if print_notices(out, &reads)? {
+    if print_notices(sink, &reads)? {
         return Err(RunError::AddIndexIncomplete {
             id: shown.to_owned(),
         });
@@ -1748,8 +1897,10 @@ fn resolve_source(
         });
     }
     if hits.len() > 1 {
-        for hit in &hits {
-            write(out, render_merged(hit, &reads).as_bytes())?;
+        if let Sink::Text(out) = sink {
+            for hit in &hits {
+                write(&mut **out, render_merged(hit, &reads).as_bytes())?;
+            }
         }
         return Err(RunError::AddListingConflict {
             namespace: line(&hit.entry.namespace),
@@ -1757,7 +1908,17 @@ fn resolve_source(
         });
     }
     if hit.not_in_default {
-        write(out, render_merged(hit, &reads).as_bytes())?;
+        match sink {
+            Sink::Text(out) => write(&mut **out, render_merged(hit, &reads).as_bytes())?,
+            Sink::Json(_) => {
+                let text = CliText::AddNotInDefault {
+                    namespace: line(&hit.entry.namespace),
+                    id: shown.to_owned(),
+                    name: DEFAULT_INDEX_NAME.to_owned(),
+                };
+                sink.notice(NoticeLevel::Warning, text.code(), render(&text))?;
+            }
+        }
     }
     Ok(hit.entry.source.clone())
 }
@@ -1781,7 +1942,11 @@ fn refresh_revocations(network: Network<'_>, revocations: &Revocations) -> Resul
 /// that it allows, and install it. The rest of the config file stays as it was. The version is
 /// resolved and verified as `update` does it, and installed as `sync` installs it. It records
 /// no trust.
-fn run_add(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Result<u8, RunError> {
+fn run_add(
+    runner: &Runner<'_>,
+    m: &ArgMatches,
+    sink: &mut Sink<'_>,
+) -> Result<(u8, AddResult), RunError> {
     let AddRequest {
         id,
         shown,
@@ -1795,7 +1960,7 @@ fn run_add(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Result<u
                 name,
                 before,
             },
-    } = add_request(runner, m, out)?;
+    } = add_request(runner, m, sink)?;
     let root = &runner.dirs.project_root;
     let failed = |kind| config_write_failed(&file, kind);
     let append = |req: Option<&str>| {
@@ -1850,17 +2015,25 @@ fn run_add(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Result<u
         }
     };
     let req = written.map(|(_, req)| req).unwrap_or_default();
-    say(
-        out,
-        &CliText::AddAdded {
-            id: shown.clone(),
+    let version = added.entry.version.to_string();
+    sink.say(&CliText::AddAdded {
+        id: shown.clone(),
+        file: file.clone(),
+        req: line(&req),
+        version: version.clone(),
+    })?;
+    sink.revocation_notices(&added.notices)?;
+    let (status, installed) = add_install(runner, &store, &added.entry, &shown, sink)?;
+    Ok((
+        status,
+        AddResult {
+            id: shown,
             file,
-            req: line(&req),
-            version: added.entry.version.to_string(),
+            version_requirement: line(&req),
+            version,
+            plugins: installed.plugins,
         },
-    )?;
-    notices(out, &added.notices)?;
-    add_install(runner, &store, &added.entry, &shown, out)
+    ))
 }
 
 /// The error of a `plugins add` that locked nothing, or whose cleanup after the lock write
@@ -1896,8 +2069,8 @@ fn add_install(
     store: &Store,
     entry: &LockedPack,
     shown: &str,
-    out: &mut dyn Write,
-) -> Result<u8, RunError> {
+    sink: &mut Sink<'_>,
+) -> Result<(u8, SyncResult), RunError> {
     let lock = Lockfile::new(vec![entry.clone()]).map_err(|e| RunError::Failed {
         source: Reported::new("sync-failed", e.to_string()),
     })?;
@@ -1906,16 +2079,13 @@ fn add_install(
         .map_err(|e| RunError::Failed {
             source: cause::sync(&runner.dirs.project_root, &e),
         })?;
-    say_sync(out, &report)?;
+    let installed = say_sync(sink, &report)?;
     if entry.kind == PackKind::Code {
-        say(
-            out,
-            &CliText::AddTrustNeeded {
-                id: shown.to_owned(),
-            },
-        )?;
+        sink.hint(&CliText::AddTrustNeeded {
+            id: shown.to_owned(),
+        })?;
     }
-    Ok(0)
+    Ok((0, installed))
 }
 
 /// Replaces the config `name` in `dir` with `after`, only while it still holds `before`, so an
@@ -1981,40 +2151,42 @@ fn syncer<'r>(runner: &'r Runner<'_>, store: &'r Store) -> Syncer<'r> {
     }
 }
 
-/// One line per installed plugin, then the revocation notices.
-fn say_sync(out: &mut dyn Write, report: &SyncReport) -> Result<(), RunError> {
+/// One line per installed plugin, then the revocation notices. Returns the same facts.
+fn say_sync(sink: &mut Sink<'_>, report: &SyncReport) -> Result<SyncResult, RunError> {
+    let mut result = SyncResult::default();
     for p in &report.packs {
-        let change = match p.change {
-            Change::Installed => CliText::ChangeInstalled,
-            Change::Unchanged => CliText::ChangeUnchanged,
-            Change::Reinstalled => CliText::ChangeReinstalled,
-            Change::InPlace => CliText::ChangeInPlace,
+        let (text, change) = match p.change {
+            Change::Installed => (CliText::ChangeInstalled, SyncChange::Installed),
+            Change::Unchanged => (CliText::ChangeUnchanged, SyncChange::Unchanged),
+            Change::Reinstalled => (CliText::ChangeReinstalled, SyncChange::Reinstalled),
+            Change::InPlace => (CliText::ChangeInPlace, SyncChange::InPlace),
         };
-        say(
-            out,
-            &CliText::SyncLine {
-                id: line(p.id.as_str()),
-                version: p.version.to_string(),
-                change: render(&change),
-            },
-        )?;
+        let id = line(p.id.as_str());
+        let version = p.version.to_string();
+        sink.say(&CliText::SyncLine {
+            id: id.clone(),
+            version: version.clone(),
+            change: render(&text),
+        })?;
         if p.repaired {
-            say(
-                out,
-                &CliText::SyncRepaired {
-                    id: line(p.id.as_str()),
-                },
-            )?;
+            sink.say(&CliText::SyncRepaired { id: id.clone() })?;
         }
+        result.plugins.push(SyncedPlugin {
+            id,
+            version,
+            change,
+            repaired: p.repaired,
+        });
     }
-    notices(out, &report.notices)
+    sink.revocation_notices(&report.notices)?;
+    Ok(result)
 }
 
 fn run_sync(
     runner: &Runner<'_>,
     allow_downgrade: bool,
-    out: &mut dyn Write,
-) -> Result<u8, RunError> {
+    sink: &mut Sink<'_>,
+) -> Result<(u8, SyncResult), RunError> {
     let lock = read_lock(runner, runner.locked)?;
     if runner.locked {
         // CI runs from the lock, so a lock that the config has outgrown is a failure
@@ -2054,8 +2226,8 @@ fn run_sync(
     held.record(root, lock.packs(), allow_downgrade, false)
         .map_err(|e| provenance_failed(&e))?;
     drop(held);
-    say_sync(out, &report)?;
-    Ok(0)
+    let result = say_sync(sink, &report)?;
+    Ok((0, result))
 }
 
 fn run_outdated(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
@@ -2090,8 +2262,8 @@ fn run_update(
     runner: &Runner<'_>,
     only: &[String],
     allow_downgrade: bool,
-    out: &mut dyn Write,
-) -> Result<u8, RunError> {
+    sink: &mut Sink<'_>,
+) -> Result<(u8, UpdateResult), RunError> {
     let mut ids = Vec::with_capacity(only.len());
     for text in only {
         ids.push(
@@ -2102,9 +2274,11 @@ fn run_update(
     let ranges = runner.ranges();
     let store = Store::new(&runner.dirs.cache_dir);
     let provenance = runner.provenance_store();
+    let mut result = UpdateResult::default();
     let report = updater(runner, &store, &provenance, allow_downgrade)
         .update_then(&runner.dirs.project_root, &ranges, &ids, |report| {
-            say_declaration_changes(runner, report, out)
+            result.declaration_changes = say_declaration_changes(runner, report, sink)?;
+            Ok(())
         })
         .map_err(|e| match e {
             UpdateFailure::BeforeWrite(e) => e,
@@ -2114,83 +2288,112 @@ fn run_update(
             },
         })?;
     for p in &report.packs {
-        let id = line(p.id.as_str());
-        let text = match &p.outcome {
-            Outcome::Updated { to } => CliText::UpdateUpdated {
+        let entry = say_update(sink, p)?;
+        result.updates.push(entry);
+    }
+    sink.revocation_notices(&report.notices)?;
+    Ok((report.exit_code(), result))
+}
+
+/// The lines of one plugin that `update` considered. Returns the same facts.
+fn say_update(
+    sink: &mut Sink<'_>,
+    p: &crate::update::PackUpdate,
+) -> Result<UpdatedPlugin, RunError> {
+    let id = line(p.id.as_str());
+    let locked = p.locked.to_string();
+    let mut entry = UpdatedPlugin {
+        id: id.clone(),
+        locked: locked.clone(),
+        outcome: UpdateOutcome::Unchanged,
+        to: None,
+        refused: None,
+        api_change: None,
+        requires_added: Vec::new(),
+        requires_removed: Vec::new(),
+        outside_range: None,
+    };
+    let text = match &p.outcome {
+        Outcome::Updated { to } => {
+            entry.outcome = UpdateOutcome::Updated;
+            entry.to = Some(to.to_string());
+            CliText::UpdateUpdated {
                 id: id.clone(),
-                from: p.locked.to_string(),
+                from: locked,
                 to: to.to_string(),
-            },
-            Outcome::Unchanged => CliText::UpdateUnchanged {
-                id: id.clone(),
-                version: p.locked.to_string(),
-            },
-            Outcome::Refused(e) => CliText::UpdateRefused {
+            }
+        }
+        Outcome::Unchanged => CliText::UpdateUnchanged {
+            id: id.clone(),
+            version: locked,
+        },
+        Outcome::Refused(e) => {
+            entry.outcome = UpdateOutcome::Refused;
+            entry.refused = Some(e.code().to_owned());
+            CliText::UpdateRefused {
                 id: id.clone(),
                 reason: e.code().to_owned(),
+            }
+        }
+    };
+    sink.say(&text)?;
+    if let Some((from, to)) = p.api_change {
+        entry.api_change = Some(output::ApiChange { from, to });
+        sink.say(&CliText::UpdateApiChanged {
+            id: id.clone(),
+            from,
+            to,
+        })?;
+    }
+    if let Some(change) = &p.requires_change {
+        let shown =
+            |ids: &[PackId]| -> Vec<String> { ids.iter().map(|id| line(id.as_str())).collect() };
+        entry.requires_added = shown(&change.added);
+        entry.requires_removed = shown(&change.removed);
+        let list = |ids: &[String]| {
+            let ids: Vec<String> = ids.iter().map(|id| format!("`{id}`")).collect();
+            ids.join(", ")
+        };
+        let (added, removed) = (&entry.requires_added, &entry.requires_removed);
+        let text = match (added.is_empty(), removed.is_empty()) {
+            (false, true) => CliText::UpdateRequiresAdded {
+                id: id.clone(),
+                added: list(added),
+            },
+            (true, false) => CliText::UpdateRequiresDropped {
+                id: id.clone(),
+                removed: list(removed),
+            },
+            _ => CliText::UpdateRequiresChanged {
+                id: id.clone(),
+                added: list(added),
+                removed: list(removed),
             },
         };
-        say(out, &text)?;
-        if let Some((from, to)) = p.api_change {
-            say(
-                out,
-                &CliText::UpdateApiChanged {
-                    id: id.clone(),
-                    from,
-                    to,
-                },
-            )?;
-        }
-        if let Some(change) = &p.requires_change {
-            let list = |ids: &[PackId]| {
-                let ids: Vec<String> = ids
-                    .iter()
-                    .map(|id| format!("`{}`", line(id.as_str())))
-                    .collect();
-                ids.join(", ")
-            };
-            let text = match (change.added.is_empty(), change.removed.is_empty()) {
-                (false, true) => CliText::UpdateRequiresAdded {
-                    id: id.clone(),
-                    added: list(&change.added),
-                },
-                (true, false) => CliText::UpdateRequiresDropped {
-                    id: id.clone(),
-                    removed: list(&change.removed),
-                },
-                _ => CliText::UpdateRequiresChanged {
-                    id: id.clone(),
-                    added: list(&change.added),
-                    removed: list(&change.removed),
-                },
-            };
-            say(out, &text)?;
-        }
-        if let Some(v) = &p.outside_range {
-            say(
-                out,
-                &CliText::UpdateOutsideRange {
-                    id,
-                    version: v.to_string(),
-                },
-            )?;
-        }
+        sink.say(&text)?;
     }
-    notices(out, &report.notices)?;
-    Ok(report.exit_code())
+    if let Some(v) = &p.outside_range {
+        entry.outside_range = Some(v.to_string());
+        sink.say(&CliText::UpdateOutsideRange {
+            id,
+            version: v.to_string(),
+        })?;
+    }
+    Ok(entry)
 }
 
 /// For each code plugin that `report` moves, one line per difference of its new declaration
 /// from the most recent trusted record of its id, in the trust gate's wording
 /// ([`TrustStore::declaration_changes`]). A plugin with no trusted record has no lines. Update
 /// runs this before it writes the lock, so a store that slopvac cannot read stops the run and
-/// leaves the lock as it was.
+/// leaves the lock as it was. Returns the same differences.
 fn say_declaration_changes(
     runner: &Runner<'_>,
     report: &UpdateReport,
-    out: &mut dyn Write,
-) -> Result<(), RunError> {
+    sink: &mut Sink<'_>,
+) -> Result<Vec<DeclarationChange>, RunError> {
     let store = runner.trust_store();
+    let mut said = Vec::new();
     for p in &report.packs {
         let (Outcome::Updated { to }, Some(declaration)) = (&p.outcome, &p.declaration) else {
             continue;
@@ -2199,17 +2402,20 @@ fn say_declaration_changes(
             .declaration_changes(p.id.as_str(), declaration)
             .map_err(|e| store_failed(&runner.dirs.project_root, &e))?;
         for change in changes.unwrap_or_default() {
-            say(
-                out,
-                &CliText::UpdateDeclarationChanged {
-                    id: line(p.id.as_str()),
-                    version: to.to_string(),
-                    change,
-                },
-            )?;
+            let (id, version) = (line(p.id.as_str()), to.to_string());
+            sink.say(&CliText::UpdateDeclarationChanged {
+                id: id.clone(),
+                version: version.clone(),
+                change: change.clone(),
+            })?;
+            said.push(DeclarationChange {
+                id,
+                version,
+                change,
+            });
         }
     }
-    Ok(())
+    Ok(said)
 }
 
 /// The locked kind of `id`, or `None` when the lock does not hold it.

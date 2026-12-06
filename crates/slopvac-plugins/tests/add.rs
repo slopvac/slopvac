@@ -238,7 +238,7 @@ impl Fixture {
         let matches = command().try_get_matches_from(words).unwrap();
         let mut out = Vec::new();
         let result = if self.json {
-            run_json(&matches, &runner, &mut out)
+            run_json(&matches, &runner, &mut out, str::to_owned)
         } else {
             run(&matches, &runner, &mut out)
         };
@@ -447,7 +447,11 @@ fn add_json_holds_the_resolution_the_install_and_the_trust_notice() {
 fn an_offline_add_json_prints_the_error_and_writes_nothing() {
     let f = Fixture::new().json();
     f.write_config(CONFIG);
-    let ran = f.add(&["style", "--source", "oci://r.example/acme/style"], &["first"], &Config::Own);
+    let ran = f.add(
+        &["style", "--source", "oci://r.example/acme/style"],
+        &["first"],
+        &Config::Own,
+    );
     let (code, message) = refusal(&ran);
     let doc = plugins_output::document(&ran.out);
     assert_eq!(doc["error"]["code"], code);
