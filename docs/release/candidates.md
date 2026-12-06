@@ -55,6 +55,16 @@ The stable tag starts two workflows: the cargo-dist release workflow, which make
     - `.release-please-manifest.json`
     - `version.txt`, for the `simple` release type
   - In these files, each changed line must be the candidate's line with its version replaced by `X.Y.Z`. The version can be `X.Y.Z-rc.N`, `X.Y.ZrcN` or `X.Y.Z-rcN`, with the candidate tag's own `X.Y.Z` and `N`. So a file that says `3.0.1-rc.2` blocks the promotion of `3.0.0`.
+  - `release-please-config.json` may carry the changes of the going-stable pull request, in the root package (`"."`) only. The gate parses both versions as JSON and ignores these changes:
+    - `prerelease` goes from `true` to `false`, or the key goes away.
+    - `component`, `tag-separator` and `include-component-in-tag` change or go away.
+    - `extra-files` gains entries for `README.md`, as a path string or as an object with that `path`. The other entries keep their content and order.
+
+    The rest of the two configs must be equal. The gate compares JSON types too, so `false` is not `0`. Any other difference blocks the promotion, and the message names its key path, such as `["packages"]["."]["draft"]`. A config that does not parse blocks it too.
+  - In `README.md`, a changed line may also move its pre-commit pin from `rev: vA.B.C` to `rev: vX.Y.Z`, the stable version that the gate promotes. Candidates leave that pin at the last stable release. These README changes block the promotion:
+    - a pin moved to another version, to a prerelease or to a longer version
+    - any other changed line
+    - a changed line count
   - Any other change blocks the promotion: another changed file, an added, removed or renamed file, a mode change, a binary file, or a git error. The message names each path that blocked it.
 
   A squash merge of the tested release PR keeps the tree.

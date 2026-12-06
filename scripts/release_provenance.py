@@ -564,6 +564,114 @@ def _text_blob(blob: str, runner: Runner) -> str | None:
     return None if "\0" in content else content
 
 
+README = "README.md"
+# The root package keys the going-stable pull request removes or changes.
+_CANDIDATE_KEYS = ("component", "tag-separator", "include-component-in-tag")
+
+
+def _pin_swap(base: str) -> Callable[[str], str]:
+    """Replace each pre-commit pin ``rev: vA.B.C`` with ``rev: v`` ``base``.
+
+    Candidates leave the README pin at the last stable release, and the stable
+    release moves it to ``base``. A longer version stays as it is.
+    """
+    pin = re.compile(rf"(\brev: v){_BASE}(?![0-9A-Za-z.+-])")
+    return lambda line: pin.sub(lambda found: found[1] + base, line)
+
+
+def _json_differences(old: object, new: object, where: str = "") -> list[str]:
+    """The key paths at which the JSON values ``old`` and ``new`` differ.
+
+    Values of different JSON types differ, so ``false`` is not ``0``. A list
+    whose length changed differs as a whole.
+    """
+    if isinstance(old, dict) and isinstance(new, dict):
+        found: list[str] = []
+        for key in sorted(old.keys() | new.keys()):
+            path = f"{where}[{json.dumps(key)}]"
+            if key in old and key in new:
+                found.extend(_json_differences(old[key], new[key], path))
+            else:
+                found.append(path)
+        return found
+    if isinstance(old, list) and isinstance(new, list) and len(old) == len(new):
+        return [
+            path
+            for index, (before, after) in enumerate(zip(old, new, strict=True))
+            for path in _json_differences(before, after, f"{where}[{index}]")
+        ]
+    if type(old) is type(new) and old == new:
+        return []
+    return [where or "the whole file"]
+
+
+def _gains_only_readme(old: list, new: list) -> bool:
+    """Whether ``new`` is ``old`` in order with only README.md entries added."""
+    kept = 0
+    for entry in new:
+        if kept < len(old) and not _json_differences(old[kept], entry):
+            kept += 1
+        elif (entry.get("path") if isinstance(entry, dict) else entry) != README:
+            return False
+    return kept == len(old)
+
+
+def _drop_going_stable(old: dict, new: dict) -> None:
+    """Remove from root packages ``old`` and ``new`` what going stable changes.
+
+    That is ``prerelease`` from true to false or removed, the candidate tag
+    keys removed or changed, and README.md entries added to ``extra-files``.
+    """
+    if old.get("prerelease") is True and new.get("prerelease", False) is False:
+        del old["prerelease"]
+        new.pop("prerelease", None)
+    for key in _CANDIDATE_KEYS:
+        if key in old:
+            del old[key]
+            new.pop(key, None)
+    old_files = old.get("extra-files", [])
+    new_files = new.get("extra-files", [])
+    if (
+        isinstance(old_files, list)
+        and isinstance(new_files, list)
+        and _gains_only_readme(old_files, new_files)
+    ):
+        old.pop("extra-files", None)
+        new.pop("extra-files", None)
+
+
+def _line_swap(
+    path: str,
+    versioned: frozenset[str],
+    swap: Callable[[str], str],
+    pin: Callable[[str], str],
+) -> Callable[[str], str]:
+    """How a line of ``path`` may change: the version swap, the README pin, or both."""
+    if path != README:
+        return swap
+    if path not in versioned:
+        return pin
+    return lambda line: pin(swap(line))
+
+
+def _config_problem(old_text: str, new_text: str) -> str | None:
+    """Why the stable release config is not the candidate's gone stable, or None."""
+    try:
+        old = json.loads(old_text)
+        new = json.loads(new_text)
+        old_root = old["packages"]["."]
+        new_root = new["packages"]["."]
+        if not isinstance(old_root, dict) or not isinstance(new_root, dict):
+            raise TypeError("the root package is not an object")
+    except (ValueError, KeyError, TypeError) as err:
+        return f"cannot read: {err}"
+    _drop_going_stable(old_root, new_root)
+    differences = _json_differences(old, new)
+    if differences:
+        return f"changes {', '.join(differences)} beyond going stable"
+    return None
+
+
 def _promotion_problems(
     candidate_tree: str,
     stable_tree: str,
@@ -573,10 +681,12 @@ def _promotion_problems(
 ) -> list[str]:
     """Why the stable tree is not the candidate tree with only its version promoted.
 
-    An empty list means each differing path is the changelog, or a file
-    release-please versions whose differing lines change only ``base`` rc ``n``
-    to ``base``. An added, removed, renamed, binary or mode-changed path is a
-    problem. Raises RuntimeError on a git error and ValueError on a bad config.
+    An empty list means each differing path is the changelog, the release
+    config gone stable, or a file release-please versions whose differing lines
+    change only ``base`` rc ``n`` to ``base``. In README.md a line may also move
+    its ``rev: vA.B.C`` pin to ``base``. An added, removed, renamed, binary or
+    mode-changed path is a problem. Raises RuntimeError on a git error and
+    ValueError on a bad stable config.
     """
     files = _release_files(
         runner(["git", "cat-file", "blob", f"{stable_tree}:{RELEASE_PLEASE_CONFIG}"])
@@ -588,6 +698,7 @@ def _promotion_problems(
     if fields[-1] != "" or len(fields) % 2 != 1:
         raise RuntimeError(f"cannot parse git diff-tree output: {raw[:200]!r}")
     swap = _version_swap(base, n)
+    pin = _pin_swap(base)
     problems: list[str] = []
     for meta, path in zip(fields[0:-1:2], fields[1:-1:2], strict=True):
         parts = meta.lstrip(":").split(" ")
@@ -600,16 +711,22 @@ def _promotion_problems(
             problems.append(f"{path}: mode changed or not a regular file")
         elif path == files.changelog:
             continue
-        elif path not in files.versioned:
+        elif path not in files.versioned and path not in (
+            RELEASE_PLEASE_CONFIG,
+            README,
+        ):
             problems.append(f"{path}: not a version-bearing file")
         else:
             old = _text_blob(old_blob, runner)
             new = _text_blob(new_blob, runner)
-            problem = (
-                "binary"
-                if old is None or new is None
-                else _swap_problem(old, new, swap)
-            )
+            if old is None or new is None:
+                problem = "binary"
+            elif path == RELEASE_PLEASE_CONFIG:
+                problem = _config_problem(old, new)
+            else:
+                problem = _swap_problem(
+                    old, new, _line_swap(path, files.versioned, swap, pin)
+                )
             if problem:
                 problems.append(f"{path}: {problem}")
     return problems

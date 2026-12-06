@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import copy
 import fnmatch
 import importlib.util
 import json
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -519,6 +521,253 @@ def test_a_version_swap_still_needs_a_passed_candidate_run():
         {"TS": stable, "TC": release_tree("3.0.0-rc.2", "3.0.0rc2")},
     )
     with pytest.raises(ValueError, match="no successful"):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
+# The root package while it cuts candidates, as release-please-config.json has it.
+RC_EXTRA_FILES = [
+    "packages/slopvac-lint/pyproject.toml",
+    {"type": "toml", "path": "Cargo.toml", "jsonpath": "$.x"},
+    {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.y"},
+]
+PIN_README = (
+    "# slopvac\n\n```yaml\nrepos:\n  - repo: https://github.com/slopvac/slopvac\n"
+    "    rev: v{rev} # x-release-please-version\n    hooks:\n      - id: slopvac\n```\n"
+)
+
+
+def candidate_config() -> dict:
+    return copy.deepcopy(
+        {
+            "draft": False,
+            "include-component-in-tag": False,
+            "packages": {
+                ".": {
+                    "release-type": "simple",
+                    "versioning": "prerelease",
+                    "prerelease": True,
+                    "prerelease-type": "rc",
+                    "component": "rc",
+                    "include-component-in-tag": True,
+                    "tag-separator": "/",
+                    "changelog-path": "CHANGELOG.md",
+                    "extra-files": list(RC_EXTRA_FILES),
+                },
+                "plugins/terms": {"extra-files": ["slopvac-plugin.toml"]},
+            },
+        }
+    )
+
+
+def going_stable_config(
+    readme: object = "README.md", prerelease: bool | None = False
+) -> dict:
+    """The candidate config after the going-stable pull request."""
+    config = candidate_config()
+    root = config["packages"]["."]
+    if prerelease is None:
+        del root["prerelease"]
+    else:
+        root["prerelease"] = prerelease
+    for key in ("component", "include-component-in-tag", "tag-separator"):
+        del root[key]
+    root["extra-files"] = [readme, *copy.deepcopy(RC_EXTRA_FILES)]
+    return config
+
+
+def going_stable_runner(
+    stable_config: object = None,
+    stable_readme: str | None = None,
+    candidate_config_text: str | None = None,
+):
+    """A candidate cut with README.md pinned to 2.18.1, and a stable tree."""
+    candidate = release_tree(
+        "3.0.0-rc.2",
+        "3.0.0rc2",
+        changes={
+            "release-please-config.json": candidate_config_text
+            or json.dumps(candidate_config(), indent=2),
+            "README.md": PIN_README.format(rev="2.18.1"),
+        },
+    )
+    if stable_config is None:
+        stable_config = going_stable_config()
+    stable = release_tree(
+        "3.0.0",
+        "3.0.0",
+        changes={
+            "release-please-config.json": stable_config
+            if isinstance(stable_config, str)
+            else json.dumps(stable_config, indent=2),
+            "README.md": stable_readme
+            if stable_readme is not None
+            else PIN_README.format(rev="3.0.0"),
+        },
+    )
+    return promotion_runner(stable, candidate)
+
+
+@pytest.mark.parametrize(
+    "stable_config",
+    [
+        going_stable_config(),
+        going_stable_config(prerelease=None),
+        going_stable_config(readme={"type": "generic", "path": "README.md"}),
+    ],
+    ids=["prerelease-false", "prerelease-removed", "readme-object"],
+)
+def test_the_going_stable_config_and_readme_pin_pass(stable_config):
+    runner = going_stable_runner(stable_config)
+    assert prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner) == RC2
+
+
+def test_a_readme_pin_swap_needs_no_config_change():
+    runner = going_stable_runner(candidate_config())
+    assert prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner) == RC2
+
+
+def _changed_config(change: Callable[[dict], object]) -> dict:
+    config = going_stable_config()
+    change(config)
+    return config
+
+
+def _set_root(key: str, value: object) -> Callable[[dict], object]:
+    return lambda config: config["packages"]["."].__setitem__(key, value)
+
+
+@pytest.mark.parametrize(
+    ("change", "where"),
+    [
+        (lambda config: config.__setitem__("draft", True), '["draft"]'),
+        # False and 0 are equal in Python, but not the same JSON.
+        (lambda config: config.__setitem__("draft", 0), '["draft"]'),
+        (
+            lambda config: config["packages"]["plugins/terms"]["extra-files"].append(
+                "x.toml"
+            ),
+            '["packages"]["plugins/terms"]["extra-files"]',
+        ),
+        (
+            lambda config: config["packages"].__setitem__("new", {}),
+            '["packages"]["new"]',
+        ),
+        (
+            _set_root("release-type", "rust"),
+            '["packages"]["."]["release-type"]',
+        ),
+        (_set_root("prerelease", None), '["packages"]["."]["prerelease"]'),
+        (_set_root("prerelease", "false"), '["packages"]["."]["prerelease"]'),
+        (_set_root("draft", True), '["packages"]["."]["draft"]'),
+        (
+            lambda config: config["packages"]["."]["extra-files"].append("src/x.rs"),
+            '["packages"]["."]["extra-files"]',
+        ),
+        (
+            lambda config: config["packages"]["."]["extra-files"].pop(),
+            '["packages"]["."]["extra-files"]',
+        ),
+        (
+            lambda config: config["packages"]["."]["extra-files"].reverse(),
+            '["packages"]["."]["extra-files"]',
+        ),
+        (
+            lambda config: config["packages"]["."]["extra-files"][2].__setitem__(
+                "jsonpath", "$.z"
+            ),
+            '["packages"]["."]["extra-files"]',
+        ),
+    ],
+    ids=[
+        "draft",
+        "draft-zero",
+        "other-package",
+        "new-package",
+        "release-type",
+        "prerelease-null",
+        "prerelease-string",
+        "root-key-added",
+        "extra-file-added",
+        "extra-file-removed",
+        "extra-files-reordered",
+        "extra-file-changed",
+    ],
+)
+def test_a_config_change_beyond_going_stable_fails(change, where):
+    runner = going_stable_runner(_changed_config(change))
+    with pytest.raises(ValueError) as raised:
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+    assert f"release-please-config.json: changes {where}" in str(raised.value)
+
+
+def test_a_component_added_by_the_stable_config_fails():
+    config = going_stable_config()
+    config["packages"]["."]["component"] = "slopvac"
+    candidate = candidate_config()
+    del candidate["packages"]["."]["component"]
+    runner = going_stable_runner(config, candidate_config_text=json.dumps(candidate))
+    with pytest.raises(
+        ValueError,
+        match=re.escape(
+            'release-please-config.json: changes ["packages"]["."]["component"]'
+        ),
+    ):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
+@pytest.mark.parametrize(
+    ("readme", "message"),
+    [
+        # The pin moves to a version other than the stable one.
+        (PIN_README.format(rev="3.0.1"), "README.md: line 6 changes more than"),
+        (PIN_README.format(rev="3.0.0-rc.2"), "README.md: line 6 changes more than"),
+        (PIN_README.format(rev="3.0.0.1"), "README.md: line 6 changes more than"),
+        # Prose changes, on their own or beside the pin swap.
+        (
+            PIN_README.format(rev="3.0.0").replace("# slopvac", "# Slopvac"),
+            "README.md: line 1 changes more than",
+        ),
+        (
+            PIN_README.format(rev="3.0.0").replace(" # x-release-please-version", ""),
+            "README.md: line 6 changes more than",
+        ),
+        (
+            PIN_README.format(rev="2.18.1").replace("id: slopvac", "id: slop"),
+            "README.md: line 8 changes more than",
+        ),
+        (
+            PIN_README.format(rev="3.0.0").replace("repos:", "rev: v3.0.0"),
+            "README.md: line 4 changes more than",
+        ),
+        (PIN_README.format(rev="3.0.0") + "\n", "README.md: lines added or removed"),
+    ],
+    ids=[
+        "other-version",
+        "rc-version",
+        "longer-version",
+        "heading",
+        "pin-comment",
+        "hook-id",
+        "new-pin-line",
+        "added-line",
+    ],
+)
+def test_a_readme_change_beyond_the_pin_swap_fails(readme, message):
+    runner = going_stable_runner(stable_readme=readme)
+    with pytest.raises(ValueError, match=re.escape(message)):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["{", "[]", '{"packages": {}}', '{"packages": {".": []}}'],
+    ids=["syntax", "not-an-object", "no-root", "root-not-an-object"],
+)
+def test_an_unparseable_candidate_config_fails_closed(text):
+    runner = going_stable_runner(candidate_config_text=text)
+    with pytest.raises(
+        ValueError, match=re.escape("release-please-config.json: cannot read")
+    ):
         prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
 
 
