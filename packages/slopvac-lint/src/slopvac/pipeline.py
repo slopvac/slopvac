@@ -974,8 +974,16 @@ def group_inputs(
     return vocabularies, groups
 
 
-def run_lint(ctx: RunContext, *, no_vale: bool) -> list[DocumentScore]:
-    """Compile per vocabulary group, run Vale, then score each document."""
+def run_lint(
+    ctx: RunContext, *, no_vale: bool, native: bool = False
+) -> list[DocumentScore]:
+    """Compile per vocabulary group, run Vale, then score each document.
+
+    `native` runs every rule in the native engine and never starts Vale. No CLI
+    option sets it: the v3 golden suite records its reference this way
+    (`scripts/contract/native_reference.py`), because the 3.x engine follows the
+    native engine where Vale ignores a rule setting.
+    """
     # Loaded HERE, not lazily at compile time, so a broken blocklist is reported
     # before any file is read. A configured-but-unloadable wordlist is a config
     # error like any other: the project asked for the gate by name, and linting on
@@ -999,7 +1007,7 @@ def run_lint(ctx: RunContext, *, no_vale: bool) -> list[DocumentScore]:
             config,
             ruleset,
             vocabulary,
-            validate=not no_vale and vale_settings.enabled,
+            validate=not native and not no_vale and vale_settings.enabled,
         )
 
         vale_result = None
@@ -1009,6 +1017,8 @@ def run_lint(ctx: RunContext, *, no_vale: bool) -> list[DocumentScore]:
                 "the Vale styles could not be compiled, so no Vale rule ran. "
                 "Findings below come from the native rules only."
             )
+        elif native:
+            run_notes.extend(unchecked_for_skipped(compiled, vale_skipped=False))
         elif no_vale or not vale_settings.enabled:
             run_notes.extend(
                 unchecked_for_skipped(
@@ -1037,7 +1047,14 @@ def run_lint(ctx: RunContext, *, no_vale: bool) -> list[DocumentScore]:
         # over the comment projection instead. A rule that is not safe for comment
         # scopes runs in neither engine.
         native_only = None
-        if compiled is not None:
+        if compiled is not None and native:
+            excluded = set(compiled.excluded_rules)
+            native_only = {
+                rule.qualified_id
+                for rule in ruleset.rules
+                if rule.qualified_id not in excluded
+            }
+        elif compiled is not None:
             owned = set(compiled.vale_rules) | set(compiled.aliases.values())
             if compiled.mode is Mode.CODE_COMMENTS and vale_result is None:
                 native_only = owned
