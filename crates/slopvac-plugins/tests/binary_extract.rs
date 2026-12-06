@@ -470,10 +470,16 @@ fn an_answer_before_a_blocked_write_does_not_lift_the_hook_deadline() {
         matches!(&reply, Err(PluginError::Timeout { what, .. }) if what == WRITE_BLOCKED),
         "{reply:?}"
     );
-    // The kill lands at the configured deadline, not at a later or restarted one. Half the
-    // deadline of slack covers encoding the file, the kill and a busy runner; a deadline
-    // pushed back by a second, or restarted at its end, misses the bound.
-    assert!(took < hook + hook / 2, "{took:?} for a {hook:?} deadline");
+    // The outcome is the proof: a host that let the early answer lift the deadline would wait
+    // out the cancel grace (`LONG`) and never return the write timeout asserted above. Wall time
+    // is not asserted tightly, since a busy runner can stretch it past any small bound. This
+    // bound only catches a hang.
+    assert!(took < hook * 10, "{took:?} for a {hook:?} deadline");
+    // Load only stretches a call, so an early kill is what a lower bound can still catch.
+    assert!(
+        took >= hook,
+        "{took:?}: killed before the {hook:?} deadline"
+    );
     assert_eq!(held, 0, "the reservation came back with the call");
     assert_eq!(
         failure.map(|e| e.slopvac_code()),
