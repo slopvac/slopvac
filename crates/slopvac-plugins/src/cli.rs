@@ -2043,15 +2043,15 @@ fn add_request<'r>(
 /// would no longer have the tree hash that its lock entry pins. Links are resolved where the
 /// paths exist.
 fn holds_config_or_lock(root: &Path, config: &Path, rel: &str) -> bool {
-    let real =
+    let resolved =
         |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| slopvac_fs::lexical_normalize(p));
-    let dir = real(&root.join(rel));
+    let dir = resolved(&root.join(rel));
     let lock = Path::new(crate::update::LOCK_PATH);
     let lock_dir = lock
         .parent()
-        .map_or_else(|| real(root), |d| real(&root.join(d)));
+        .map_or_else(|| resolved(root), |d| resolved(&root.join(d)));
     let lock = lock_dir.join(lock.file_name().unwrap_or_default());
-    real(config).starts_with(&dir) || lock.starts_with(&dir)
+    resolved(config).starts_with(&dir) || lock.starts_with(&dir)
 }
 
 /// The source of plugin `id` (shown as `shown`) from the one listing of it in the indexes that
