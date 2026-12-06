@@ -193,6 +193,13 @@ def _convert_exception(name: str) -> dict:
 _REMOVED_LOCAL_IDS = frozenset(key.split(".", 1)[1] for key in REMOVED_RULES)
 # Phrases that describe a removed rule without naming it; a sentence holding one is dropped.
 REMOVED_RULE_PHRASES = ("separate mechanizable rules",)
+# Category descriptions that name what a removed rule checked. The 2.x source is not edited;
+# these replace its text at conversion. Add an entry here when a removed rule leaves a
+# description stale. Keyed by category id.
+CATEGORY_DESCRIPTION_OVERRIDES = {
+    "ste-practices": "Covers rewriting when substitution fails, correct word sense, phrasal verbs, and the eight general recommendations.",
+    "ste-safety": "Governs how a document marks a risk and orders the command.",
+}
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
 
@@ -284,7 +291,9 @@ def convert_category(category: dict) -> dict:
         "schema_version": SCHEMA_VERSION,
         "id": category["id"],
         "title": category["title"],
-        "description": category["description"],
+        "description": CATEGORY_DESCRIPTION_OVERRIDES.get(
+            category["id"], category["description"]
+        ),
     }
     for key in ("weight", "max_per_100_words", "recommended_for"):
         if key in category:

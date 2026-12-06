@@ -363,7 +363,11 @@ def test_no_generated_text_names_a_removed_rule() -> None:
 
 def test_no_generated_text_describes_a_removed_check() -> None:
     # Written out here, not read from the converter, so the test fails if the list is lost.
-    described = ["separate mechanizable rules"]
+    described = [
+        "separate mechanizable rules",
+        "explains the consequence",
+        "phrasal verbs, consistency",
+    ]
     text = json.dumps(
         [
             convert.convert_category(c)

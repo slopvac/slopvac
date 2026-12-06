@@ -2,7 +2,7 @@
   "schema_version": 3,
   "id": "ste-safety",
   "title": "STE Safety Instructions",
-  "description": "Governs how a document marks a risk, orders the command, and explains the consequence.",
+  "description": "Governs how a document marks a risk and orders the command.",
   "weight": 1.5,
   "max_per_100_words": {
     "strict": 0.5,
