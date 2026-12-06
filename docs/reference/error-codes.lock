@@ -1124,7 +1124,7 @@ plugin-rule-key-unknown-nearest text
 plugin-setting-ignored notice
 plugin-spawn-failed error
 plugin-store-unreadable error
-plugin-style-refused error
+plugin-style-refused text
 plugin-tagger-collision error
 plugin-tampered error
 plugin-test-no-rules notice

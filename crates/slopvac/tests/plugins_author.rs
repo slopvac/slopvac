@@ -549,10 +549,10 @@ fn validate_exits_1_for_a_link_in_the_plugin(#[case] categories: &str, #[case] l
     );
 }
 
-/// A dot-named style is left out of the artifact, so `validate` refuses it as it does a dot-named
-/// config, and never names it `.house` where lint names it by the empty stem.
+/// A dot-named style is left out of the artifact, so `validate` refuses it
+/// (`plugin-input-excluded`) before it names it.
 #[test]
-fn validate_names_a_dotfile_style_as_lint_does() {
+fn validate_rejects_a_dotfile_style() {
     let sandbox = Sandbox::new();
     let plugin = sandbox.new_plugin();
     provide(&plugin, "styles", "styles/.house", "schema_version = 3\n");

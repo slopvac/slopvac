@@ -1278,14 +1278,6 @@
     },
     {
       "catalog": "slopvac-plugin-loader",
-      "code": "plugin-style-refused",
-      "kind": "error",
-      "retired": false,
-      "source": "PackMessage",
-      "summary": "A plugin style does not load as a plugin style. The error reports the config code of the first problem, so this entry's own code is the catalog id only."
-    },
-    {
-      "catalog": "slopvac-plugin-loader",
       "code": "plugin-tagger-collision",
       "kind": "error",
       "retired": false,

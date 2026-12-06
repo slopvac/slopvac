@@ -124,7 +124,7 @@ pub(crate) enum PackMessage {
     /// A plugin style does not load as a plugin style. The error reports the config code of the
     /// first problem, so this entry's own code is the catalog id only.
     #[code("plugin-style-refused")]
-    #[message(
+    #[text(
         "plugin `{plugin}` is refused: its style file `{path}` does not load as a plugin style, and nothing from the plugin loads"
     )]
     StyleRefused { plugin: String, path: String },
