@@ -42,10 +42,12 @@ import json
 import os
 import platform
 import re
+import shutil
 import stat
 import subprocess
 import sys
 import tarfile
+import tempfile
 import tomllib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -124,10 +126,11 @@ def gh(*args: str) -> str:
     return done.stdout
 
 
-def execute(argv: Sequence[str]) -> int:
+def execute(argv: Sequence[str], env: dict[str, str] | None = None) -> int:
     """Run a command and copy its output to the log one escaped line at a time."""
     done = subprocess.run(
         list(argv),
+        env=env,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -563,7 +566,160 @@ def release(env: dict[str, str], dest: Path) -> dict[str, str]:
 # --- run ------------------------------------------------------------------------
 
 
-def run_checks(root: Path, env: dict[str, str], slopvac: str, label: str) -> list[str]:
+# `plugins build` refuses to run without SOURCE_DATE_EPOCH, which sets the statement's
+# notBefore time. Fixing it makes two builds of one tree comparable.
+BUILD_EPOCH = "1700000000"
+# `plugins build` needs a key id and a target name, but only writes them into the unsigned
+# statement; it reads no key and needs no secret or network. These stand-ins are fixed
+# for the same reason as the epoch.
+BUILD_KEY_ID = "0123456789ABCDEF"
+BUILD_TARGET = "oci://registry.invalid/slopvac-ci/"
+# Build output lives under the plugin's top-level `target` directory.
+LAYOUT_SUBPATH = Path("target") / "plugin"
+# The form of an OCI manifest digest that `plugins build` writes. Two builds that both write
+# an empty or malformed digest must not pass as equal.
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+# What clap prints, with its usage exit code, when a release predates the `build`
+# subcommand. Only this answer skips the release double-build; any other probe failure
+# is a problem.
+UNKNOWN_SUBCOMMAND = "unrecognized subcommand 'build'"
+USAGE_EXIT = 2
+
+
+def layout_digest(layout: Path) -> str:
+    """The manifest digest that the layout's `index.json` names."""
+    try:
+        index = json.loads((layout / "index.json").read_text(encoding="utf-8"))
+        digest = index["manifests"][0]["digest"]
+    except (OSError, ValueError, LookupError, TypeError) as error:
+        raise CheckError(f"{layout}: cannot read a manifest digest from index.json: {error}") from error
+    if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
+        raise CheckError(f"{layout}: the index.json manifest digest is not a sha256 OCI digest")
+    return digest
+
+
+class BuildFailed(Exception):
+    """One build attempt did not produce a layout digest."""
+
+
+def copy_inputs(directory: Path, copy: Path) -> None:
+    """Copy the plugin as the builder would see it: all but the top-level `target`.
+
+    Only the top-level output directory is left out; a nested `target` is an input.
+    A top-level `target` that is not a real directory is refused, because leaving it out
+    would hide it from the builder. Symlinks are copied as links, so the builder
+    validates them itself.
+    """
+    top = directory / "target"
+    if top.is_symlink() or (top.exists() and not top.is_dir()):
+        raise BuildFailed("the top-level `target` entry is not a directory")
+
+    def skip(current: str, names: list[str]) -> set[str]:
+        return {"target"} & set(names) if Path(current) == directory else set()
+
+    shutil.copytree(directory, copy, ignore=skip, symlinks=True)
+
+
+def build_once(directory: Path, name: str, slopvac: str, scratch: Path) -> str:
+    """Build a fresh copy of the plugin and return its layout digest."""
+    copy = scratch / name
+    copy_inputs(directory, copy)
+    env = {**os.environ, "SOURCE_DATE_EPOCH": BUILD_EPOCH}
+    code = execute(
+        [slopvac, "plugins", "build", str(copy), "--to", BUILD_TARGET + name,
+         "--key-id", BUILD_KEY_ID],
+        env,
+    )
+    if code != 0:
+        kind = "incomplete" if code == 2 else "failed"
+        raise BuildFailed(f"`plugins build` {kind} (exit {code})")
+    try:
+        return layout_digest(copy / LAYOUT_SUBPATH)
+    except CheckError as error:
+        raise BuildFailed(f"`plugins build` exited 0 but {error}") from error
+
+
+def probe(argv: Sequence[str]) -> tuple[int, str]:
+    """Run a short command and return its exit code and combined output."""
+    done = subprocess.run(
+        list(argv),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        check=False,
+    )
+    return done.returncode, done.stdout.decode("utf-8", "replace")
+
+
+def release_build_support(slopvac: str) -> bool | str:
+    """Whether a release binary has `plugins build`: True, False, or a problem.
+
+    Only clap's unknown-subcommand answer means the release predates the command.
+    Any other failure of the probe is reported, not skipped.
+    """
+    code, output = probe([slopvac, "plugins", "build", "--help"])
+    if code == 0:
+        return True
+    if code == USAGE_EXIT and any(
+        line.startswith("error") and UNKNOWN_SUBCOMMAND in line for line in output.splitlines()
+    ):
+        return False
+    return f"`plugins build --help` failed (exit {code})"
+
+
+def double_build(
+    directory: Path, name: str, slopvac: str, label: str, release: bool = False
+) -> list[str]:
+    """Build the plugin twice, each in its own copy, and report differing layout digests.
+
+    The HEAD binary always builds. Only a release binary that predates `plugins build`
+    is skipped, with a notice.
+    """
+    title = f"{label}: slopvac plugins build plugins/{name} (twice)"
+    print(f"::group::{escape_workflow_data(title)}")
+    digests: list[str] = []
+    try:
+        if release:
+            support = release_build_support(slopvac)
+            if isinstance(support, str):
+                return [f"plugins/{name}: the {label} binary: {support}"]
+            if not support:
+                print(
+                    f"::notice::the {escape_workflow_data(label)} release has no "
+                    f"`plugins build`, so plugins/{escape_workflow_data(name)} is not "
+                    "double-built with it"
+                )
+                return []
+        with tempfile.TemporaryDirectory(prefix="plugins-build-") as temp:
+            for attempt in (1, 2):
+                scratch = Path(temp) / str(attempt)
+                scratch.mkdir()
+                try:
+                    digests.append(build_once(directory, name, slopvac, scratch))
+                except (BuildFailed, OSError, shutil.Error) as error:
+                    slots = [*digests, "unavailable", "unavailable"][:2]
+                    return [
+                        (
+                            f"plugins/{name}: build attempt {attempt} of 2 with the {label} "
+                            f"binary: {error}; layout digests: first {slots[0]}, "
+                            f"second {slots[1]}"
+                        )
+                    ]
+    finally:
+        print("::endgroup::")
+    if digests[0] != digests[1]:
+        return [
+            (
+                f"plugins/{name}: two `plugins build` runs gave different OCI layout "
+                f"digests with the {label} binary: {digests[0]} and {digests[1]}"
+            )
+        ]
+    return []
+
+
+def run_checks(
+    root: Path, env: dict[str, str], slopvac: str, label: str, release: bool = False
+) -> list[str]:
     problems: list[str] = []
     for name, directory in selected_dirs(root, env):
         for command in ("validate", "test"):
@@ -577,8 +733,7 @@ def run_checks(root: Path, env: dict[str, str], slopvac: str, label: str) -> lis
                     f"plugins/{name}: `plugins {command}` {kind} with the {label} binary "
                     f"(exit {code})"
                 )
-    # STUB(slopvac-8l4.14.ci-checks-plugins.implement.1): plugins build twice and compare
-    # the OCI layout digests, once plugins build lands.
+        problems.extend(double_build(directory, name, slopvac, label, release))
     return problems
 
 
@@ -604,6 +759,11 @@ def main(argv: Sequence[str]) -> int:
     run = sub.add_parser("run")
     run.add_argument("--slopvac", required=True)
     run.add_argument("--label", required=True)
+    run.add_argument(
+        "--release",
+        action="store_true",
+        help="the binary is a published release, which may predate `plugins build`",
+    )
     args = parser.parse_args(argv)
     env = dict(os.environ)
     try:
@@ -616,7 +776,7 @@ def main(argv: Sequence[str]) -> int:
         if args.command == "metadata":
             problems = metadata(args.root, env)
         else:
-            problems = run_checks(args.root, env, args.slopvac, args.label)
+            problems = run_checks(args.root, env, args.slopvac, args.label, args.release)
     except CheckError as error:
         problems = [str(error)]
     for problem in problems:
