@@ -126,8 +126,7 @@ A word, and the class of a character, follow the Python reference as `slopvac-te
 Part-of-speech tags are English and use the Penn Treebank tag set. The tagger is a Rust port of the tagger of the `prose` library, version 3.3.1.
 
 `body-sentence` is a sentence that is not in a heading or a table.
-It came with the 2.x change that fixed `ste-procedural.condition-after-command`
-([#268](https://github.com/slopvac/slopvac/pull/268)), which was not merged when this spec was written.
+It exists for `ste-procedural.condition-after-command`.
 It equals `sentence` with `exclude_blocks: [heading, table]`, and the scope stays for that rule's sake.
 
 `exclude_blocks` lists block kinds the rule must not look inside, on top of what the scope already leaves out.
@@ -138,7 +137,7 @@ It equals `sentence` with `exclude_blocks: [heading, table]`, and the scope stay
 ([`ContextTag`](../../schemas/v3/common.schema.json#/$defs/ContextTag)).
 `only` runs the rule on text that carries at least one listed tag.
 `skip` silences it on text that carries any listed tag.
-The tags are registered by taggers and are defined with the data plugins (slopvac-8l4.2.4).
+The tags are registered by taggers and are defined with the data plugins.
 An unregistered tag is still a tag: it affects only rules that name it.
 
 `applies_to` narrows the rule by lint `modes` and by `genres`.
@@ -227,7 +226,7 @@ A category is the unit users enable, disable and score by.
 A category with weight 0 counts for nothing.
 When no category has a positive weight, every finding counts ([lint-report.md](lint-report.md#read-a-report)).
 `max_per_100_words` is a density budget keyed by profile name.
-The profile mapping (slopvac-8l4.2.10) owns what those keys mean.
+The profile mapping in [profiles.md](profiles.md) owns what those keys mean.
 Rule ids are unique within a category; the loader checks that.
 
 ## Converting 2.x rules
@@ -254,7 +253,7 @@ The mapping:
 - A judgement rule gets severity `suggestion`, as the 2.x loader forced.
 - A missing `severity` becomes `warning`, and a missing `scope` becomes `prose`.
 - The converter fails, naming the rule id, on a `\u` or `\U` escape and on an unbounded
-  lookbehind. It does not rewrite either. The shipped 2.x data has neither since PR #276.
+  lookbehind. It does not rewrite either. The shipped 2.x data has neither.
 - The `title-case-heading` pattern gets `match.placeholders` for `ALLOWED_WORDS`. No other rule is checked, because 2.x substitutes the placeholder for that rule alone.
 - A null member of `provenance` is dropped from `citation`.
 - A category id outside `[a-z][a-z0-9-]*` is rejected before any output path is built.

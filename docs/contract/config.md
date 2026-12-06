@@ -1,6 +1,6 @@
 # Slopvac 3.0 config and front matter
 
-Status: contract for 3.0. Bead `slopvac-8l4.2.5`. Plan: [slopvac-3.md](../design/slopvac-3.md). Decision: [architecture record 0001](../design/0001-slopvac-3-architecture.md), section 20.
+Status: contract for 3.0. Plan: [slopvac-3.md](../design/slopvac-3.md). Decision: [architecture record 0001](../design/0001-slopvac-3-architecture.md), section 20.
 
 The schemas are [`config.schema.json`](../../schemas/v3/config.schema.json) for `slopvac.toml` and [`frontmatter.schema.json`](../../schemas/v3/frontmatter.schema.json) for the `slopvac:` block. Field meanings live in the schema `description` fields. This document states what the schemas cannot: layer order, merge rules, discovery, and the move from 2.x.
 
@@ -43,7 +43,7 @@ A `slopvac:` comment in a document sets fields for that document, in the `direct
 - A map merges by key. This covers `rules`, `categories`, `thresholds` and `terms`. A higher layer that names one key leaves the others alone.
 - A list replaces the lower list. This covers `exclude`, `styles`, `terms.allow`, `terms.files`, `terms.blocklists` and `files`. A project that wants the default `exclude` plus one pattern restates the defaults. This matches 2.x, where a user `exclude` replaced the default list (`Config.exclude`) and an override `locale.allow` replaced the project's.
 - An explicit threshold survives a profile change. The resolver picks the final profile across all layers. Then it applies each `thresholds` entry on top, layer by layer (`resolve_for`, which also does this in 2.x).
-- `severity_shift` moves the levels that come from rule definitions, styles and the genre chain. A level that a `rules` or `categories` entry sets is final, and the shift leaves it alone. `off` stays `off`, and the result clamps at `suggestion` and `error`. The numbers for each built-in profile are in the profile mapping (`slopvac-8l4.2.10`).
+- `severity_shift` moves the levels that come from rule definitions, styles and the genre chain. A level that a `rules` or `categories` entry sets is final, and the shift leaves it alone. `off` stays `off`, and the result clamps at `suggestion` and `error`. The numbers for each built-in profile are in the profile mapping ([profiles.md](profiles.md)).
 - A higher layer cannot reset a field to unset. It sets a value. The one exception is the category budget: `max_per_100_words = "none"` clears a budget that a lower layer set, so a profile override can drop it. 2.x had no spelling for this, and thresholds have none either.
 
 Sticky settings break the rule. `network.offline = true` in any layer, from any file in an `extends` chain, from the `SLOPVAC_OFFLINE` variable or from `--offline`, makes the run offline. No layer can set it back. See [policies.md](policies.md), section 1.3.
@@ -91,7 +91,7 @@ Every resolved value carries a `ConfigSource` (`common.schema.json#/$defs/Config
 - `line` and `column` are one-based and point at the key that set the value. For front matter, they count from the start of the document file, not from the start of the block.
 - A `[[genres]]` or `[[overrides]]` value uses layer `override`. The report names the block by its index.
 
-`slopvac lint --explain-config` prints the layer, file, line and column of each value and the value it overrode. 2.x printed only a label such as `overrides[0] (docs/**)` (`provenance` in `resolve_for`). Owners: `slopvac-8l4.4.2` for the stack, `slopvac-8l4.4.7` for diagnostics.
+`slopvac lint --explain-config` prints the layer, file, line and column of each value and the value it overrode. 2.x printed only a label such as `overrides[0] (docs/**)` (`provenance` in `resolve_for`).
 
 #### 1.4.1 `--explain-config` output
 
@@ -212,8 +212,6 @@ The block is the mapping under the `slopvac:` key of a document's front matter. 
 - The comparison loads no synced plugin. When the effective config of the comparison root, `extends` included, lists `[[plugins]]`, `migrate` exits 2 with `migrate-lint-failed` and writes nothing. The message names the file that supplied the list. A nested config's list does not stop it, because lint takes plugins from the run root only (section 1.3.1). Lint follows a symlinked config and `migrate` does not, so a root config or `extends` file that is a symlink stops `migrate` the same way, with a message that names the symlink.
 - A setting with no 3.0 equivalent stops the migration with `config-legacy-dropped`. The error names the key, the file, the line and the reason. `migrate` writes nothing until the user removes or rewrites that setting. It reports every such setting in one run.
 
-Owners for the behavior: `slopvac-8l4.16.1` for `migrate`, `slopvac-8l4.4.5` for the version check.
-
 ### 5.1 Dispositions
 
 - **preserve**: the key and its meaning carry over. `migrate` copies the value. For the `exclude` and `files` pattern rows, the key and the patterns carry over, but the files that match can differ, because 3.0 matches as section 4 states.
@@ -222,7 +220,7 @@ Owners for the behavior: `slopvac-8l4.16.1` for `migrate`, `slopvac-8l4.4.5` for
 
 ### 5.2 Mapping table
 
-Rule and category names change with the plugin model. `migrate` maps a 2.x name such as `prose-format.no-unicode-dash` to its 3.0 qualified id through the rename table in the binary. A name with no entry stops the migration. The exception is a `slopvac-allow` comment that ends on a later line, whatever id it names. 2.x read each directive on one line and rejected that comment. `migrate` leaves it as written, reports `migrate-directive-invalid` as a warning and continues. The table is part of the profile and rule mapping (`slopvac-8l4.2.10`). The rows below call this "rename".
+Rule and category names change with the plugin model. `migrate` maps a 2.x name such as `prose-format.no-unicode-dash` to its 3.0 qualified id through the rename table in the binary. A name with no entry stops the migration. The exception is a `slopvac-allow` comment that ends on a later line, whatever id it names. 2.x read each directive on one line and rejected that comment. `migrate` leaves it as written, reports `migrate-directive-invalid` as a warning and continues. The table is part of the profile and rule mapping in [profiles.md](profiles.md). The rows below call this "rename".
 
 | 2.x setting | Disposition | 3.0 | `slopvac migrate` |
 |---|---|---|---|
@@ -231,7 +229,7 @@ Rule and category names change with the plugin model. `migrate` maps a 2.x name 
 | Table `[tool.slopvac]` in `pyproject.toml` | migrate | `slopvac.toml` next to `pyproject.toml` | Writes the new file and deletes the table from `pyproject.toml`, keeping its comments. |
 | No version field | migrate | `schema_version = 3` | Adds it. |
 | `mode` | preserve | `mode` | Copies it. |
-| `profile` | preserve | `profile`, as a name | Copies the name. What a tier does changes: it sets thresholds and a severity shift only. The rule defaults it carried move to styles and rule definitions (`slopvac-8l4.2.10`). |
+| `profile` | preserve | `profile`, as a name | Copies the name. What a tier does changes: it sets thresholds and a severity shift only. The rule defaults it carried move to styles and rule definitions. |
 | `exclude` | preserve | `exclude` | Copies the patterns in order. A list replaces the default, as in 2.x. The excluded files can differ: for `["*.md", "!keep/"]`, 2.x lints `keep/a.md` and 3.0 excludes it. |
 | Negated globs in `exclude` | preserve | `!pattern` | Copies them in order. 3.0 stops at the first path or directory that a pattern matches, so a negated directory does not bring back a file that a pattern matches itself. |
 | `categories.<name>` as a bare level | preserve | `categories.<name>` | Renames the category. |
