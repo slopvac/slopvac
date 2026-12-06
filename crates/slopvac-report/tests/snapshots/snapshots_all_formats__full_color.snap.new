@@ -1,0 +1,46 @@
+---
+source: crates/slopvac-report/tests/snapshots_all_formats.rs
+assertion_line: 152
+expression: "full(true, true, 80)"
+---
+[1mdocs/guide.md[0m  3 findings: [1m[31mFAIL[0m, score 88.5
+[1m[31merror[core:ai-residue.chat-leakage][0m[1m: Remove the chat reply that leaked into the document.[0m
+ [90m--> [0mdocs/guide.md:9:1
+  [90m|[0m
+  [90m|[0m
+[90m9[0m [90m|[0m [90m...[0mbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb[90m...[0m
+  [90m|[0m                           [1m[31m^^^^^^^^^^^^^^^^^^^^^^^[0m
+
+[33mwarning[core:prose-inflation.slop-lexicon][0m[1m: Replace 'delve' with a plain verb.[0m
+ [90m--> [0mdocs/guide.md:4:12
+  [90m|[0m
+  [90m|[0m
+[90m4[0m [90m|[0m [90m...[0maaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa[90m...[0m
+  [90m|[0m                                    [33m^^^^^[0m
+
+[36msuggestion[core:orwell.not-un][0m[1m: Say 'unclear' without the 'not un' double negative.[0m
+  [90m--> [0mdocs/guide.md:12:40
+   [90m|[0m
+   [90m|[0m
+[90m12[0m [90m|[0m [90m...[0mbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb[90m...[0m
+   [90m|[0m                               [36m^^^^^^^^^^^^^^[0m
+
+docs/guide.md: ai-residue: 0.243 errors and warnings per 100 words exceeds the
+budget of 0
+[1mREADME.md[0m  0 findings: [32mPASS[0m, score 100.0
+[1msrc/app.py[0m  1 finding: [32mPASS[0m, score 94.0
+  [90m1:1[0m  [33mwarning[0m  The comment block runs    [90mcore:docs-discipline.document-length[0m
+                80 words; keep it under
+                60.
+[33msrc/app.py: UNCHECKED [vale-not-found] Vale is not installed, so the Vale-backed[0m
+[33mrules did not run.[0m
+[1mdossiers/ça & <é>.md[0m  1 finding: [32mPASS[0m, score 88.5
+[33mwarning[core:prose-inflation.slop-lexicon][0m[1m: Replace "wörld" <b>& `x` | y\u{1}[0m
+ [90m--> [0mdossiers/ça & <é>.md:2:7
+  [90m|[0m
+  [90m|[0m
+[90m2[0m [90m|[0m wörld
+  [90m|[0m [33m^^^^^[0m
+
+[36mnotice[directory-entries-skipped]: Skipped 4 files under node_modules.[0m
+[1m3 documents, 4 findings (1 error, 2 warnings, 1 suggestion), score 93.0: [1m[31mFAIL[0m[0m

@@ -7,6 +7,7 @@ mod buffer;
 mod checkstyle;
 mod codeclimate;
 mod escape;
+mod full;
 mod github;
 mod html;
 mod junit;
@@ -33,6 +34,8 @@ pub enum Format {
     Text,
     /// Findings grouped under a header per document, for a person at a terminal.
     Pretty,
+    /// The `pretty` layout with the source line of each finding quoted under a caret.
+    Full,
     /// The v3 lint report.
     Json,
     /// GitHub Actions annotations.
@@ -55,9 +58,10 @@ pub enum Format {
 
 impl Format {
     /// Every format, in help order.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Text,
         Self::Pretty,
+        Self::Full,
         Self::Json,
         Self::Github,
         Self::Sarif,
@@ -75,6 +79,7 @@ impl Format {
         match self {
             Self::Text => "text",
             Self::Pretty => "pretty",
+            Self::Full => "full",
             Self::Json => "json",
             Self::Github => "github",
             Self::Sarif => "sarif",
@@ -97,14 +102,14 @@ impl Format {
     /// `--format` covers it.
     #[must_use]
     pub const fn is_human(self) -> bool {
-        matches!(self, Self::Text | Self::Pretty)
+        matches!(self, Self::Text | Self::Pretty | Self::Full)
     }
 
     /// Whether the format styles its text when [`HumanStyle::with_color`] turns colour on.
     /// Only a styled format writes escape sequences of its own.
     #[must_use]
     pub const fn is_styled(self) -> bool {
-        matches!(self, Self::Pretty)
+        matches!(self, Self::Pretty | Self::Full)
     }
 }
 
@@ -289,6 +294,7 @@ pub fn render_human(
     let mut out = match format {
         Format::Text => text::render(report),
         Format::Pretty => pretty::render(report, style),
+        Format::Full => full::render(report, style, sources),
         Format::Json => serde_json::to_string_pretty(report)?,
         Format::Github => github::render(report),
         Format::Sarif => sarif::render(report, sources, options)?,
