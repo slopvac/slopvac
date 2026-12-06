@@ -50,10 +50,12 @@ fn location(text: &str, at: usize) -> (usize, usize) {
     (line, col.chars().count() + 1)
 }
 
-/// `text` with every char in `skip` replaced by `\u{1}` bytes of the same
-/// length (newlines stay), so offsets, lines and columns remain valid. The
-/// filler is neither a word char nor whitespace nor sentence punctuation, so it
-/// never joins tokens or opens a blank line or sentence.
+/// `text` with the chars in `skip` hidden, so offsets, lines and columns stay
+/// valid. A line that a range covers from its first byte through its newline
+/// becomes spaces, so a block still ends the paragraph. Other covered chars
+/// become `\u{1}` bytes of the same length: the filler is neither a word char
+/// nor whitespace nor sentence punctuation, so it never joins tokens or opens a
+/// blank line or sentence. Newlines always stay.
 fn blank_ranges(text: &str, skip: &[Range<usize>]) -> String {
     let mut hidden = vec![false; text.len()];
     for r in skip {
@@ -62,15 +64,28 @@ fn blank_ranges(text: &str, skip: &[Range<usize>]) -> String {
             hidden[r.start..end].fill(true);
         }
     }
-    text.char_indices()
-        .map(|(i, c)| {
-            if hidden[i] && c != '\n' {
-                "\u{1}".repeat(c.len_utf8())
+    let mut out = String::with_capacity(text.len());
+    let mut start = 0;
+    while start < text.len() {
+        let end = text[start..]
+            .find('\n')
+            .map_or(text.len(), |i| start + i + 1);
+        let line = &text[start..end];
+        let whole = hidden[start..end].iter().all(|h| *h);
+        for (i, c) in line.char_indices() {
+            if c == '\n' {
+                out.push(c);
+            } else if whole {
+                out.push_str(&" ".repeat(c.len_utf8()));
+            } else if hidden[start + i] {
+                out.push_str(&"\u{1}".repeat(c.len_utf8()));
             } else {
-                c.to_string()
+                out.push(c);
             }
-        })
-        .collect()
+        }
+        start = end;
+    }
+    out
 }
 
 /// Infer candidate terms from `(name, text, skip ranges)` inputs.
