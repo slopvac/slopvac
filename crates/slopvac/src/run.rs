@@ -499,15 +499,17 @@ fn plugins(
     // or none, and move the root that keeps helpers out.
     if m.subcommand_name() == Some("publish") {
         let config = strict_config(preflight);
-        return crate::plugin_author::run_publish(
-            m,
+        let mut printed = false;
+        let at = crate::plugin_author::Publish {
             offline,
-            env,
-            &cwd,
-            config.as_deref(),
-            out,
-            err_out,
-        );
+            json: json_wanted(m).then_some(&mut printed),
+        };
+        let ran =
+            crate::plugin_author::run_publish(m, at, env, &cwd, config.as_deref(), out, err_out);
+        if printed {
+            return ran;
+        }
+        return json_failure(m, ran, out);
     }
     let presets = crate::lint_settings::presets();
     let config = slopvac_config::Discovery::new(presets)
@@ -608,7 +610,8 @@ fn plugins_in(
     printed: &mut bool,
 ) -> Result<u8, CliError> {
     if let Some(("search", search)) = m.subcommand() {
-        return plugin_search(search, offline, env, cwd, config, out, err_out);
+        let json = json_wanted(m).then_some(printed);
+        return plugin_search(search, offline, env, cwd, config, out, err_out, json);
     }
     let index_cache = add_index_cache(m, offline, env, config);
     let json = json_wanted(m);
@@ -756,7 +759,12 @@ pub(crate) fn with_plugin_runner<T>(
 /// that cannot be set up, refuses the default index and still shows the extra indexes
 /// (plugin-index.md, section 5.1). The commands that run plugins keep `with_plugin_runner`.
 /// The credential helper notices go to `err_out`, as they do for the other commands. With no
-/// index selected it sets up nothing: no results, no notice, exit 0 (plugin-index.md).
+/// index selected it sets up nothing: no results, no notice, exit 0 (plugin-index.md). `json`
+/// is set for `--format json`, and the search sets it once it has printed the document.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the search entry takes the streams and the resolved context as they come"
+)]
 fn plugin_search(
     m: &ArgMatches,
     offline: bool,
@@ -765,6 +773,7 @@ fn plugin_search(
     config: Option<&slopvac_config::LoadedConfig>,
     out: &mut dyn std::io::Write,
     err_out: &mut dyn std::io::Write,
+    json: Option<&mut bool>,
 ) -> Result<u8, CliError> {
     use slopvac_plugins::{index, oci, revoke, sync};
     let specs = index_specs(config);
@@ -772,7 +781,14 @@ fn plugin_search(
     let selected = slopvac_plugins::select_indexes(&specs, index)
         .map_err(|e| CliError::new(e.code(), e.to_string()))?;
     if selected.is_empty() {
-        return Ok(0);
+        return match json {
+            Some(printed) => {
+                *printed = true;
+                slopvac_plugins::write_empty_search_json(out)
+                    .map_err(|e| CliError::new(e.code(), e.to_string()))
+            }
+            None => Ok(0),
+        };
     }
     let root = config.map_or_else(|| cwd.to_path_buf(), |c| c.root.clone());
     let offline = offline::project(offline, env, config);
@@ -797,8 +813,14 @@ fn plugin_search(
         Some(index::IndexCache::new(index_cache_dir(env)?)),
         now,
     );
-    slopvac_plugins::search_with_notices(&search, m, out, err_out)
-        .map_err(|e| CliError::new(e.code(), e.to_string()))
+    match json {
+        Some(printed) => {
+            *printed = true;
+            slopvac_plugins::search_json(&search, m, out, crate::redact::strip_url_userinfo)
+        }
+        None => slopvac_plugins::search_with_notices(&search, m, out, err_out),
+    }
+    .map_err(|e| CliError::new(e.code(), e.to_string()))
 }
 
 /// The indexes that `plugins search` reads, in search order: the default index unless
@@ -1758,6 +1780,7 @@ mod plugin_dir_tests {
                 Some(&config),
                 &mut out,
                 &mut err,
+                None,
             );
 
             assert_eq!(code.map_err(|e| e.to_string()), Ok(0), "offline: {offline}");
@@ -1801,6 +1824,7 @@ mod plugin_dir_tests {
                 Some(&config),
                 &mut out,
                 &mut Vec::new(),
+                None,
             );
 
             let err = result.expect_err("an unknown index is refused");

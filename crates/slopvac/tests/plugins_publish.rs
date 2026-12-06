@@ -11,6 +11,9 @@
 #[path = "../../slopvac-plugins/tests/signed_fixture/mod.rs"]
 mod signed_fixture;
 
+#[path = "../../slopvac-plugins/tests/plugins_output/mod.rs"]
+mod plugins_output;
+
 use snapbox::cmd::{Command, cargo_bin};
 use std::fs;
 use std::path::PathBuf;
@@ -490,4 +493,59 @@ fn a_damaged_trust_store_stops_a_first_party_publish() {
         .publish_to(to, true)
         .code(2)
         .stderr_starts("error[plugins-store-failed]: ");
+}
+
+/// `plugins publish --json` prints the document whatever stops it, with the error code of its
+/// `error[<code>]` line and exit 2: a missing build, offline mode before the push, and a push
+/// that cannot reach the registry. No text line of the report goes to standard output.
+#[rstest::rstest]
+#[case::no_build(false, true, "plugin-invalid")]
+#[case::offline(true, true, "offline-network-needed")]
+#[case::unreachable(true, false, "plugin-publish-failed")]
+fn a_failing_json_publish_prints_the_document_with_the_error(
+    #[case] built: bool,
+    #[case] offline: bool,
+    #[case] code: &str,
+) {
+    let sandbox = Sandbox::new();
+    let key = Key::primary();
+    if built {
+        sandbox.built_and_signed(&key, &key);
+        sandbox.pin(&key);
+    } else {
+        sandbox.slopvac(&["plugins", "new", "acme"]).code(0);
+        fs::write(sandbox.work().join("acme.minisig"), "sig").unwrap();
+    }
+    let proxy = closed_proxy();
+    let mut args = vec![
+        "plugins",
+        "publish",
+        "acme",
+        "--to",
+        TO,
+        "--signature",
+        "acme.minisig",
+        "--json",
+    ];
+    if offline {
+        args.insert(0, "--offline");
+    }
+    let ran = sandbox
+        .slopvac_with(
+            &args,
+            &[("HTTPS_PROXY", proxy.as_str()), ("ALL_PROXY", proxy.as_str())],
+        )
+        .code(2);
+    let doc = plugins_output::document(&ran.out);
+    assert_eq!(doc["command"], "publish");
+    assert!(doc.get("result").is_none(), "{}", ran.out);
+    let shown = doc["error"]["code"].as_str().unwrap();
+    assert!(
+        ran.err.starts_with(&format!("error[{shown}]: ")),
+        "{}",
+        ran.err
+    );
+    assert_eq!(shown, code, "{}", ran.out);
+    // The text report's `publishing <id> <version> to <destination>` line.
+    assert!(!ran.out.contains("publishing acme"), "{}", ran.out);
 }

@@ -276,7 +276,7 @@ pub(crate) enum SyncText {
     },
     /// A newer version in the configured range is available.
     #[code("plugins-sync-notice-update")]
-    #[text("plugin {id}: {version} is available (locked {locked}); run `slopvac plugins update`")]
+    #[notice("plugin {id}: {version} is available (locked {locked}); run `slopvac plugins update`")]
     NoticeUpdate {
         id: String,
         version: String,
@@ -284,7 +284,7 @@ pub(crate) enum SyncText {
     },
     /// A newer version outside the configured range is available.
     #[code("plugins-sync-notice-outside")]
-    #[text(
+    #[notice(
         "plugin {id}: {version} is available but outside the configured range; change the range to use it"
     )]
     NoticeOutside { id: String, version: String },
@@ -1199,22 +1199,22 @@ pub(crate) fn notice_update(
     id: &impl Display,
     version: &impl Display,
     locked: &impl Display,
-) -> String {
-    SyncText::NoticeUpdate {
+) -> (&'static str, String) {
+    let text = SyncText::NoticeUpdate {
         id: s(id),
         version: s(version),
         locked: s(locked),
-    }
-    .to_string()
+    };
+    (text.code(), text.to_string())
 }
 
 /// The notice for a newer version outside the configured range.
-pub(crate) fn notice_outside(id: &impl Display, version: &impl Display) -> String {
-    SyncText::NoticeOutside {
+pub(crate) fn notice_outside(id: &impl Display, version: &impl Display) -> (&'static str, String) {
+    let text = SyncText::NoticeOutside {
         id: s(id),
         version: s(version),
-    }
-    .to_string()
+    };
+    (text.code(), text.to_string())
 }
 
 /// The store lock file is not a plain file.

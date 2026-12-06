@@ -1633,6 +1633,18 @@ pub fn update_notices(
     ranges: &BTreeMap<PackId, VersionReq>,
     available: &BTreeMap<PackId, Vec<Version>>,
 ) -> Vec<String> {
+    coded_update_notices(lock, ranges, available)
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect()
+}
+
+/// [`update_notices`], each line with the code of its message.
+pub(crate) fn coded_update_notices(
+    lock: &Lockfile,
+    ranges: &BTreeMap<PackId, VersionReq>,
+    available: &BTreeMap<PackId, Vec<Version>>,
+) -> Vec<(&'static str, String)> {
     lock_outdated(lock, ranges, available)
         .into_iter()
         .flat_map(|o| {

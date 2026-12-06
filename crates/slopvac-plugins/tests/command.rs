@@ -1339,6 +1339,113 @@ fn an_offline_update_json_prints_the_error_with_its_code_and_keeps_the_exit() {
 }
 
 #[test]
+fn outdated_json_lists_the_update_and_holds_its_notice() {
+    let f = Fixture::new();
+    let server = tag_registry(&["1.2.0", "1.3.0", "2.0.0"]);
+    f.write_lock(&[oci_entry(
+        "style",
+        "data",
+        "1.2.0",
+        &server.registry(),
+        OTHER_HASH,
+    )]);
+    let ran = f.run_json(&["outdated"], true, |s| s.range("style", "^1.2"));
+    assert_eq!(ran.result.unwrap(), 0);
+    let doc = plugins_output::document(&ran.out);
+    assert_eq!(doc["command"], "outdated");
+    assert_eq!(
+        doc["result"],
+        serde_json::json!({
+            "plugins": [{
+                "id": "style",
+                "locked": "1.2.0",
+                "update": "1.3.0",
+                "outside_range": "2.0.0"
+            }],
+            "failed": []
+        })
+    );
+    assert_eq!(
+        plugins_output::notice_codes(&doc),
+        ["plugins-sync-notice-update", "plugins-sync-notice-outside"]
+    );
+    assert!(
+        doc["notices"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("1.3.0"),
+        "{}",
+        ran.out
+    );
+}
+
+#[test]
+fn outdated_json_with_a_refused_helper_holds_the_update_and_then_the_anonymous_notice() {
+    let f = Fixture::new();
+    let server = authed_tag_registry(&["1.2.0", "1.3.0"]);
+    f.write_lock(&[oci_entry(
+        "style",
+        "data",
+        "1.2.0",
+        &server.registry(),
+        OTHER_HASH,
+    )]);
+    let ran = f.run_refused_json(&["outdated"], |s| s.range("style", "^1.2"));
+    assert_eq!(ran.result.unwrap(), 0);
+    assert!(!ran.out.contains("notice["), "{}", ran.out);
+    let doc = plugins_output::document(&ran.out);
+    assert_eq!(doc["result"]["plugins"][0]["update"], "1.3.0");
+    assert_eq!(
+        plugins_output::notice_codes(&doc),
+        ["plugins-sync-notice-update", "credential-helper-anonymous"]
+    );
+}
+
+#[test]
+fn outdated_json_lists_a_plugin_it_could_not_check_by_its_code_and_exits_2() {
+    let f = Fixture::new();
+    f.write_lock(&[oci_entry(
+        "style",
+        "data",
+        "1.2.0",
+        "127.0.0.1:1",
+        OTHER_HASH,
+    )]);
+    let ran = f.run_json(&["outdated"], true, |s| s.range("style", "^1.2"));
+    assert_eq!(ran.result.unwrap(), 2);
+    let doc = plugins_output::document(&ran.out);
+    let failed = &doc["result"]["failed"][0];
+    assert_eq!(failed["id"], "style", "{}", ran.out);
+    assert!(failed["code"].is_string(), "{}", ran.out);
+    assert!(failed["reason"].is_string(), "{}", ran.out);
+    assert!(!ran.out.contains("127.0.0.1"), "{}", ran.out);
+}
+
+#[test]
+fn an_offline_outdated_json_prints_the_error_and_keeps_the_exit() {
+    let f = Fixture::new();
+    f.write_lock(&[oci_entry("style", "data", "1.2.0", "r.example", OTHER_HASH)]);
+    let ran = f.run_json(&["outdated"], false, |s| s);
+    let err = ran.result.unwrap_err();
+    assert_eq!(err.exit_code(), 2);
+    let doc = plugins_output::document(&ran.out);
+    assert_eq!(doc["command"], "outdated");
+    assert_eq!(doc["error"]["code"], "offline-network-needed");
+    assert!(doc.get("result").is_none(), "{}", ran.out);
+}
+
+#[test]
+fn an_offline_search_json_without_a_cache_prints_the_error() {
+    let f = Fixture::new();
+    let ran = f.run_json(&["search", "acme"], false, |s| s);
+    let err = ran.result.unwrap_err();
+    assert_eq!(err.exit_code(), 2);
+    let doc = plugins_output::document(&ran.out);
+    assert_eq!(doc["command"], "search");
+    assert_eq!(doc["error"]["code"], "offline-network-needed");
+}
+
+#[test]
 fn the_text_commands_ignore_the_json_entry() {
     let f = Fixture::new();
     let text = f.run(&["list"], false, |s| s);

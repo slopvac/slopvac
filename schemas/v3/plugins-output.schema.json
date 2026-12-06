@@ -69,7 +69,10 @@
       "enum": [
         "sync",
         "add",
-        "update"
+        "update",
+        "outdated",
+        "search",
+        "publish"
       ],
       "x-slopvac-extensible": true
     },
@@ -86,6 +89,18 @@
         {
           "$ref": "#/$defs/UpdateResult",
           "description": "`plugins update`."
+        },
+        {
+          "$ref": "#/$defs/OutdatedResult",
+          "description": "`plugins outdated`."
+        },
+        {
+          "$ref": "#/$defs/SearchResult",
+          "description": "`plugins search`."
+        },
+        {
+          "$ref": "#/$defs/PublishResult",
+          "description": "`plugins publish`."
         }
       ],
       "description": "The result of one command, by the shape of its `command`. The set grows with the subcommands that print the document.",
@@ -139,6 +154,275 @@
       "required": [
         "code",
         "message"
+      ],
+      "type": "object"
+    },
+    "ListedBy": {
+      "additionalProperties": false,
+      "description": "One index that lists a listing.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "cached_at": {
+          "description": "The time of the fetch of the cached copy that the search read. Absent when the search read the index fresh.",
+          "type": "string"
+        },
+        "index": {
+          "description": "The index name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "index"
+      ],
+      "type": "object"
+    },
+    "ListedKey": {
+      "additionalProperties": false,
+      "description": "The publisher key of a listing.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "fingerprint": {
+          "description": "The SHA-256 fingerprint of the public key.",
+          "type": "string"
+        },
+        "key_id": {
+          "description": "The minisign key id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key_id",
+        "fingerprint"
+      ],
+      "type": "object"
+    },
+    "OutdatedFailure": {
+      "additionalProperties": false,
+      "description": "A plugin whose versions `plugins outdated` could not list.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "code": {
+          "description": "The code of the failure.",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(?![\\s\\S])",
+          "type": "string"
+        },
+        "id": {
+          "description": "The plugin id.",
+          "type": "string"
+        },
+        "reason": {
+          "description": "The reason, as the text report gives it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "code",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "OutdatedPlugin": {
+      "additionalProperties": false,
+      "description": "A locked plugin that has a newer version.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "id": {
+          "description": "The plugin id.",
+          "type": "string"
+        },
+        "locked": {
+          "description": "The version that the lock pins.",
+          "type": "string"
+        },
+        "outside_range": {
+          "description": "A newer stable version that the configured range does not allow.",
+          "type": "string"
+        },
+        "update": {
+          "description": "The newest version that the configured range allows, which `plugins update` moves to.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "locked"
+      ],
+      "type": "object"
+    },
+    "OutdatedResult": {
+      "additionalProperties": false,
+      "description": "What `plugins outdated` found.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "failed": {
+          "description": "One entry per plugin whose versions could not be listed, by id. The run exits 2 when this list is not empty.",
+          "items": {
+            "$ref": "#/$defs/OutdatedFailure"
+          },
+          "type": "array"
+        },
+        "plugins": {
+          "description": "One entry per locked plugin that has a newer version, in lock order.",
+          "items": {
+            "$ref": "#/$defs/OutdatedPlugin"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "plugins",
+        "failed"
+      ],
+      "type": "object"
+    },
+    "PublishOutcome": {
+      "description": "What a push did.",
+      "enum": [
+        "published",
+        "unchanged"
+      ]
+    },
+    "PublishResult": {
+      "additionalProperties": false,
+      "description": "What `plugins publish` pushed.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "destination": {
+          "description": "The repository, as `--to` named it.",
+          "type": "string"
+        },
+        "digest": {
+          "description": "The digest of the artifact that the tag names.",
+          "type": "string"
+        },
+        "id": {
+          "description": "The plugin id.",
+          "type": "string"
+        },
+        "outcome": {
+          "$ref": "#/$defs/PublishOutcome",
+          "description": "What the push did."
+        },
+        "version": {
+          "description": "The version, which is the tag.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "destination",
+        "digest",
+        "outcome"
+      ],
+      "type": "object"
+    },
+    "SearchListing": {
+      "additionalProperties": false,
+      "description": "One listing that a search found, as the first index in search order that lists it gives it.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "conflicting": {
+          "description": "True when another listing has the same namespace and id with another source or key.",
+          "type": "boolean"
+        },
+        "description": {
+          "description": "The description.",
+          "type": "string"
+        },
+        "id": {
+          "description": "The plugin id.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "`data` or `code`.",
+          "type": "string"
+        },
+        "listed_by": {
+          "description": "Every index that lists it, in search order.",
+          "items": {
+            "$ref": "#/$defs/ListedBy"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "The display name.",
+          "type": "string"
+        },
+        "namespace": {
+          "description": "The namespace that the listing claims.",
+          "type": "string"
+        },
+        "not_in_default": {
+          "description": "True when the listing claims the first-party namespace and the default index does not list it.",
+          "type": "boolean"
+        },
+        "publisher_key": {
+          "$ref": "#/$defs/ListedKey",
+          "description": "The publisher key that the listing claims."
+        },
+        "slopvac_api": {
+          "description": "The extension API that the listed version targets.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "description": "The source that the listing claims.",
+          "type": "string"
+        },
+        "version": {
+          "description": "The listed version.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "namespace",
+        "id",
+        "version",
+        "kind",
+        "slopvac_api",
+        "name",
+        "description",
+        "source",
+        "publisher_key",
+        "listed_by",
+        "conflicting",
+        "not_in_default"
+      ],
+      "type": "object"
+    },
+    "SearchResult": {
+      "additionalProperties": false,
+      "description": "What `plugins search` found.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "listings": {
+          "description": "The listings that match the query, best first. Each is what its index claims, and none is a verified identity.",
+          "items": {
+            "$ref": "#/$defs/SearchListing"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "listings"
       ],
       "type": "object"
     },
@@ -299,7 +583,7 @@
   "$id": "https://slopvac.github.io/slopvac/schemas/v3/plugins-output.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "The document that `slopvac plugins sync`, `add` and `update` print with `--format json` or `--json`. It holds what the text report prints, and the notices that the text report prints as `notice[<code>]: <message>` lines. A run that completes has `result`; a run that stops has `error` and no `result`. Both carry the notices raised so far. Exactly one of `result` and `error` is present, and `result` has the shape of `command`. The exit code is that of the text report. Unknown keys are errors, and keys that start with `x-` are ignored. Semantics are specified in docs/contract/plugins.md, section 8.1.",
+  "description": "The document that `slopvac plugins sync`, `add`, `update`, `outdated`, `search` and `publish` print with `--format json` or `--json`. It holds what the text report prints, and the notices that the text report prints as `notice[<code>]: <message>` lines. A run that completes has `result`; a run that stops has `error` and no `result`. Both carry the notices raised so far. Exactly one of `result` and `error` is present, and `result` has the shape of `command`. The exit code is that of the text report. Unknown keys are errors, and keys that start with `x-` are ignored. Semantics are specified in docs/contract/plugins.md, section 8.1.",
   "oneOf": [
     {
       "not": {
@@ -359,6 +643,60 @@
         },
         "result": {
           "$ref": "#/$defs/UpdateResult"
+        }
+      },
+      "required": [
+        "result"
+      ]
+    },
+    {
+      "not": {
+        "required": [
+          "error"
+        ]
+      },
+      "properties": {
+        "command": {
+          "const": "outdated"
+        },
+        "result": {
+          "$ref": "#/$defs/OutdatedResult"
+        }
+      },
+      "required": [
+        "result"
+      ]
+    },
+    {
+      "not": {
+        "required": [
+          "error"
+        ]
+      },
+      "properties": {
+        "command": {
+          "const": "search"
+        },
+        "result": {
+          "$ref": "#/$defs/SearchResult"
+        }
+      },
+      "required": [
+        "result"
+      ]
+    },
+    {
+      "not": {
+        "required": [
+          "error"
+        ]
+      },
+      "properties": {
+        "command": {
+          "const": "publish"
+        },
+        "result": {
+          "$ref": "#/$defs/PublishResult"
         }
       },
       "required": [

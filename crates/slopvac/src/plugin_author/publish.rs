@@ -9,7 +9,7 @@ use clap::ArgMatches;
 use slopvac_config::LoadedConfig;
 use slopvac_fs::{InputKind, ReadOptions};
 use slopvac_messages::Catalog as _;
-use slopvac_plugins::author;
+use slopvac_plugins::{PublishResult, author};
 use slopvac_plugins::oci::{Client, DefaultCredentials};
 use slopvac_plugins::publish::{self, LayoutError, PushError, Pushed, VerifyError};
 use slopvac_plugins::sign::{DEFAULT_REGISTRY, KeyPolicy, MAX_MINISIG_BYTES, SignError};
@@ -96,12 +96,14 @@ fn credentials(at: &Place<'_>, dir: &Path) -> DefaultCredentials {
 }
 
 /// `plugins publish [path] --to oci://<host>/<namespace>/<name> --signature <file>`. The
-/// notices of the push, such as a registry reached without a login, go to `err_out`.
+/// notices of the push, such as a registry reached without a login, go to `err_out`. With
+/// `--format json`, the push prints the document and no text line; a failure before the push
+/// prints no document here, and the caller prints it.
 pub(super) fn publish(
     m: &ArgMatches,
     dir: &Path,
     at: &Place<'_>,
-    offline: bool,
+    how: super::Publish<'_>,
     env: &dyn Env,
     out: &mut dyn Write,
     err_out: &mut dyn Write,
@@ -140,7 +142,7 @@ pub(super) fn publish(
             &revocations,
         )
         .map_err(|e| verify_refused(&e, &project_root, &destination, &policy))?;
-    if crate::offline::project(offline, env, None) {
+    if crate::offline::project(how.offline, env, None) {
         let message = UpdateMessage::OfflineNetworkNeeded {
             command: COMMAND.to_owned(),
         };
@@ -151,6 +153,32 @@ pub(super) fn publish(
     }
     let destination = destination.to_string();
     let version = layout.version().to_owned();
+    let client = Client::with_credentials(Box::new(credentials(at, dir)));
+    let digest = verified.digest().to_string();
+    if let Some(printed) = how.json {
+        let (document, ran) = match publish::push(&client, &verified) {
+            Ok(pushed) => (
+                Ok(PublishResult::new(
+                    layout.id(),
+                    &version,
+                    &destination,
+                    &digest,
+                    pushed,
+                )),
+                Ok(exit::PASS),
+            ),
+            Err(e) => {
+                let e = push_refused(e, destination, version);
+                let message = crate::redact::strip_url_userinfo(&e.message);
+                (Err((e.code, message)), Err(e))
+            }
+        };
+        *printed = true;
+        let written = slopvac_plugins::write_publish_json(&client, document, out);
+        let status = ran?;
+        written.map_err(|w| CliError::new(w.code(), w.to_string()))?;
+        return Ok(status);
+    }
     say(
         out,
         &AuthorText::Publishing {
@@ -159,8 +187,6 @@ pub(super) fn publish(
             destination: destination.clone(),
         },
     )?;
-    let client = Client::with_credentials(Box::new(credentials(at, dir)));
-    let digest = verified.digest().to_string();
     match slopvac_plugins::push_with_notices(&client, &verified, err_out) {
         Ok(Pushed::Unchanged) => say(
             out,

@@ -28,8 +28,10 @@ use crate::messages::cli::{AddNotice, CliText, Redacted, Reported, RunError, Sea
 use crate::messages::trust::TrustPhrase;
 use crate::oci::{Client, Digest, HelperFallback};
 use crate::output::{
-    self, AddResult, CommandName, CommandResult, DeclarationChange, PluginsOutput, SyncChange,
-    SyncResult, SyncedPlugin, UpdateOutcome, UpdateResult, UpdatedPlugin,
+    self, AddResult, CommandName, CommandResult, DeclarationChange, ListedBy, ListedKey,
+    OutdatedFailure, OutdatedPlugin, OutdatedResult, PluginsOutput, PublishResult,
+    SearchListing, SearchResult, SyncChange, SyncResult, SyncedPlugin, UpdateOutcome,
+    UpdateResult, UpdatedPlugin,
 };
 use crate::provenance::{HeldRecord, ProvenanceError, ProvenanceStore};
 use crate::publish::{PushError, Pushed, Verified, VerifyError};
@@ -38,7 +40,7 @@ use crate::revoke::{RevocationError, RevocationNotice, Revocations};
 use crate::sign::{DEFAULT_REGISTRY, KeyPolicy, PinScope};
 use crate::sync::{
     Change, Network, PackState, PackStatus, PythonBuild, PythonState, Store, SyncError, SyncReport,
-    Syncer, status, status_with_python, update_notices,
+    Syncer, coded_update_notices, status, status_with_python,
 };
 use crate::trust::{
     NamedFile, RotationFiles, TrustEnv, TrustError, TrustGate, TrustState, TrustStore,
@@ -728,16 +730,16 @@ pub fn command_with(json_args: impl Fn(Command) -> Command) -> Command {
                 )
                 .arg(index_arg().conflicts_with("source")),
         ))
-        .subcommand(
+        .subcommand(json_args(
             sub("search", &CliText::HelpSearch)
                 .arg(arg("query", &CliText::ArgQuery))
                 .arg(index_arg()),
-        )
+        ))
         .subcommand(json_args(
             sub("sync", &CliText::HelpSync).arg(allow_provenance_downgrade()),
         ))
         .subcommand(sub("status", &CliText::HelpStatus))
-        .subcommand(sub("outdated", &CliText::HelpOutdated))
+        .subcommand(json_args(sub("outdated", &CliText::HelpOutdated)))
         .subcommand(json_args(
             sub("update", &CliText::HelpUpdate)
                 .arg(
@@ -792,7 +794,7 @@ pub fn command_with(json_args: impl Fn(Command) -> Command) -> Command {
         .subcommand(sub("validate", &CliText::HelpValidate).arg(path_arg()))
         .subcommand(sub("test", &CliText::HelpTest).arg(path_arg()))
         .subcommand(build_command())
-        .subcommand(publish_command())
+        .subcommand(json_args(publish_command()))
 }
 
 /// `plugins publish PATH --to oci://HOST/NAMESPACE/NAME --signature FILE`.
@@ -936,14 +938,14 @@ pub fn run(matches: &ArgMatches, runner: &Runner<'_>, out: &mut dyn Write) -> Re
         Some(("add", m)) => run_add(runner, m, &mut text(out)).map(|(code, _)| code),
         Some(("status", _)) => run_status(runner, out),
         Some(("sync", m)) => run_sync(runner, allow(m), &mut text(out)).map(|(code, _)| code),
-        Some(("outdated", _)) => run_outdated(runner, out),
+        Some(("outdated", _)) => run_outdated(runner, &mut text(out)).map(|(code, _)| code),
         Some(("update", m)) => {
             run_update(runner, &update_ids(m), allow(m), &mut text(out)).map(|(code, _)| code)
         }
         Some(("trust", m)) => run_trust(runner, &id_of(m), allow(m), out),
         Some(("untrust", m)) => run_untrust(runner, &id_of(m), out),
         Some(("pin", m)) => run_pin(runner, m, out),
-        Some(("search", m)) => run_search(runner, m, out),
+        Some(("search", m)) => run_search(runner, m, &mut text(out)).map(|(code, _)| code),
         Some(("rotate", m)) => run_rotate(runner, m, out),
         // `new`, `validate`, `test`, `build` and `publish` run in the binary, which loads a
         // plugin together with the core rules and reads the trust store for publish. This
@@ -973,7 +975,7 @@ fn update_ids(m: &ArgMatches) -> Vec<String> {
 
 /// The subcommands that take `--format json` and print the document of [`run_json`]
 /// (plugins.md, section 8.1).
-pub const JSON_COMMANDS: [&str; 3] = ["sync", "add", "update"];
+pub const JSON_COMMANDS: [&str; 6] = ["sync", "add", "update", "outdated", "search", "publish"];
 
 /// [`run_with_notices`] with `--format json`, for a subcommand of [`JSON_COMMANDS`]: `out` gets
 /// one JSON document, [`PluginsOutput`], and nothing else. The notices that the text report
@@ -981,7 +983,8 @@ pub const JSON_COMMANDS: [&str; 3] = ["sync", "add", "update"];
 /// into the document's `notices`, so no notice stream is needed. A run that fails still prints
 /// the document, with the error and the notices raised so far, and returns the same error and
 /// exit status as [`run`]. Its error message passes through `redact` first, as the binary's
-/// error line does. Any other subcommand runs as [`run`].
+/// error line does. Any other subcommand runs as [`run`], and so does `publish`, which the
+/// binary runs and reports through [`write_publish_json`].
 ///
 /// # Errors
 /// As [`run`], and an output failure when the document cannot be written.
@@ -1006,14 +1009,88 @@ pub fn run_json(
         CommandName::Add => run_add(runner, m, sink).map(|(code, r)| (code, CommandResult::Add(r))),
         CommandName::Update => run_update(runner, &update_ids(m), allow(m), sink)
             .map(|(code, r)| (code, CommandResult::Update(r))),
+        CommandName::Outdated => {
+            run_outdated(runner, sink).map(|(code, r)| (code, CommandResult::Outdated(r)))
+        }
+        CommandName::Search => {
+            run_search(runner, m, sink).map(|(code, r)| (code, CommandResult::Search(r)))
+        }
+        CommandName::Publish => return run(matches, runner, out),
     };
-    for fallback in helper_fallbacks(runner.network) {
-        notices.push(output::notice(
-            NoticeLevel::Warning,
-            fallback.code(),
-            fallback.to_string(),
-        ));
-    }
+    finish_json(command, ran, notices, runner.network, redact, out)
+}
+
+/// [`search_command`] with `--format json`: `out` gets the one document of [`run_json`], with
+/// the index notices and the credential helper notices in its `notices`. The binary runs
+/// `plugins search --format json` here, because it builds no [`Runner`] for it.
+///
+/// # Errors
+/// As [`search_command`], and an output failure when the document cannot be written.
+pub fn search_json(
+    search: &IndexSearch<'_>,
+    m: &ArgMatches,
+    out: &mut dyn Write,
+    redact: fn(&str) -> String,
+) -> Result<u8, RunError> {
+    let mut notices = Vec::new();
+    let ran = search_reported(search, m, &mut Sink::Json(&mut notices))
+        .map(|(code, r)| (code, CommandResult::Search(r)));
+    finish_json(
+        CommandName::Search,
+        ran,
+        notices,
+        search.network,
+        redact,
+        out,
+    )
+}
+
+/// The document of `plugins search --format json` with no index selected: no listing, no
+/// notice, exit 0 (plugin-index.md, section 9).
+///
+/// # Errors
+/// An output failure.
+pub fn write_empty_search_json(out: &mut dyn Write) -> Result<u8, RunError> {
+    write_document(
+        out,
+        CommandName::Search,
+        Ok(CommandResult::Search(SearchResult::default())),
+        Vec::new(),
+        Network::Offline,
+    )
+    .map(|()| 0)
+}
+
+/// The document of a `plugins publish --format json` run that reached the push through
+/// `client`: `ran` is the result, or the code and the message of the failure, already redacted
+/// as the binary's error line is. Its notices are the credential helper notices of the push.
+///
+/// # Errors
+/// An output failure.
+pub fn write_publish_json(
+    client: &Client,
+    ran: Result<PublishResult, (&str, String)>,
+    out: &mut dyn Write,
+) -> Result<(), RunError> {
+    write_document(
+        out,
+        CommandName::Publish,
+        ran.map(CommandResult::Publish),
+        Vec::new(),
+        Network::Online(client),
+    )
+}
+
+/// The document of a run of `command` that gave `ran` and raised `notices`, written to `out`,
+/// with the error message passed through `redact`. Returns the status and the error of `ran`.
+fn finish_json(
+    command: CommandName,
+    ran: Result<(u8, CommandResult), RunError>,
+    notices: Vec<Notice>,
+    network: Network<'_>,
+    redact: fn(&str) -> String,
+    out: &mut dyn Write,
+) -> Result<u8, RunError> {
     let (status, outcome) = match ran {
         Ok((status, result)) => (Ok(status), Ok(result)),
         Err(e) => {
@@ -1021,14 +1098,33 @@ pub fn run_json(
             (Err(e), Err(failure))
         }
     };
-    let written = write(
-        out,
-        PluginsOutput::new(command, outcome, notices)
-            .to_json()
-            .as_bytes(),
-    );
+    let written = write_document(out, command, outcome, notices, network);
     let status = status?;
     written.map(|()| status)
+}
+
+/// Write the document of `command`: `ran`, then `notices` followed by the credential helper
+/// notices of `network`.
+fn write_document(
+    out: &mut dyn Write,
+    command: CommandName,
+    ran: Result<CommandResult, (&str, String)>,
+    mut notices: Vec<Notice>,
+    network: Network<'_>,
+) -> Result<(), RunError> {
+    for fallback in helper_fallbacks(network) {
+        notices.push(output::notice(
+            NoticeLevel::Warning,
+            fallback.code(),
+            fallback.to_string(),
+        ));
+    }
+    write(
+        out,
+        PluginsOutput::new(command, ran, notices)
+            .to_json()
+            .as_bytes(),
+    )
 }
 
 /// Write the document of a run of the subcommand `name` that stopped before it ran, such as on
@@ -1188,12 +1284,26 @@ impl Sink<'_> {
     /// A hint that the text report prints as a plain line, and the document as an info notice
     /// under the code of that line.
     fn hint(&mut self, text: &CliText) -> Result<(), RunError> {
+        self.plain_notice(text.code(), render(text))
+    }
+
+    /// A line `text` under `code` that the text report prints as it is, and the document as an
+    /// info notice.
+    fn plain_notice(&mut self, code: &str, text: String) -> Result<(), RunError> {
         match self {
-            Self::Text(out) => say(&mut **out, text),
+            Self::Text(out) => write(&mut **out, format!("{text}\n").as_bytes()),
             Self::Json(list) => {
-                list.push(output::notice(NoticeLevel::Info, text.code(), render(text)));
+                list.push(output::notice(NoticeLevel::Info, code, text));
                 Ok(())
             }
+        }
+    }
+
+    /// Text of the report that the document holds in its result.
+    fn text(&mut self, text: &str) -> Result<(), RunError> {
+        match self {
+            Self::Text(out) => write(&mut **out, text.as_bytes()),
+            Self::Json(_) => Ok(()),
         }
     }
 
@@ -1438,7 +1548,11 @@ pub fn search_command(
     search_indexes(search, query, index, out)
 }
 
-fn run_search(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Result<u8, RunError> {
+fn run_search(
+    runner: &Runner<'_>,
+    m: &ArgMatches,
+    sink: &mut Sink<'_>,
+) -> Result<(u8, SearchResult), RunError> {
     // The selection is checked first, so an unknown `--index` fails on its own error and a
     // search that reads no default index contacts no revocation service. The default index
     // verifies only against a verified revocation list, so a selection that holds it refreshes
@@ -1464,7 +1578,18 @@ fn run_search(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Resul
         runner.index_cache()?,
         runner.now.clone(),
     );
-    search_command(&search, m, out)
+    search_reported(&search, m, sink)
+}
+
+/// [`search_command`] into `sink`, with the listings it found.
+fn search_reported(
+    search: &IndexSearch<'_>,
+    m: &ArgMatches,
+    sink: &mut Sink<'_>,
+) -> Result<(u8, SearchResult), RunError> {
+    let query = m.get_one::<String>("query").map_or("", String::as_str);
+    let index = m.get_one::<String>("index").map(String::as_str);
+    search_into(search, query, index, sink)
 }
 
 /// The indexes a search reads: the one named by `index`, or all of `specs`.
@@ -1502,13 +1627,59 @@ pub fn search_indexes(
     index: Option<&str>,
     out: &mut dyn Write,
 ) -> Result<u8, RunError> {
+    search_into(search, query, index, &mut Sink::Text(out)).map(|(code, _)| code)
+}
+
+/// [`search_indexes`] into `sink`, with the listings it found.
+fn search_into(
+    search: &IndexSearch<'_>,
+    query: &str,
+    index: Option<&str>,
+    sink: &mut Sink<'_>,
+) -> Result<(u8, SearchResult), RunError> {
     let selected = select_indexes(&search.indexes, index)?;
     let reads = read_indexes(search, &selected, "plugins search")?;
+    let mut result = SearchResult::default();
     for hit in merge_search(&indexes_of(&reads), query, usize::MAX) {
-        write(out, render_merged(&hit, &reads).as_bytes())?;
+        sink.text(&render_merged(&hit, &reads))?;
+        result.listings.push(listing(&hit, &reads));
     }
-    let incomplete = print_notices(&mut Sink::Text(out), &reads)?;
-    Ok(u8::from(incomplete) * 2)
+    let incomplete = print_notices(sink, &reads)?;
+    Ok((u8::from(incomplete) * 2, result))
+}
+
+/// The listing of `hit` in the document, with each value escaped for one line as the text
+/// report escapes it.
+fn listing(hit: &MergedHit<'_>, reads: &[IndexRead]) -> SearchListing {
+    let e = hit.entry;
+    SearchListing {
+        namespace: line(&e.namespace),
+        id: line(&e.id),
+        version: e.version.to_string(),
+        kind: e.kind.as_str().to_owned(),
+        slopvac_api: e.slopvac_api,
+        name: line(&e.name),
+        description: line(&e.description),
+        source: line(&e.source),
+        publisher_key: ListedKey {
+            key_id: line(&e.publisher_key.key_id),
+            fingerprint: line(&e.publisher_key.fingerprint),
+        },
+        listed_by: hit
+            .listed_by
+            .iter()
+            .map(|name| ListedBy {
+                index: line(name),
+                cached_at: reads
+                    .iter()
+                    .find(|r| r.name() == *name)
+                    .and_then(IndexRead::cached_at)
+                    .map(line),
+            })
+            .collect(),
+        conflicting: hit.conflicting,
+        not_in_default: hit.not_in_default,
+    }
 }
 
 /// Read `selected`, the indexes of `search` that a command selected, each over its cache, or
@@ -2256,7 +2427,10 @@ fn run_sync(
     Ok((0, result))
 }
 
-fn run_outdated(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
+fn run_outdated(
+    runner: &Runner<'_>,
+    sink: &mut Sink<'_>,
+) -> Result<(u8, OutdatedResult), RunError> {
     let Network::Online(client) = runner.network else {
         return Err(RunError::Offline {
             source: UpdateMessage::OfflineNetworkNeeded {
@@ -2267,21 +2441,37 @@ fn run_outdated(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError
     let lock = read_lock(runner, false)?;
     let ranges = runner.ranges();
     let listed = list_candidates(client, &lock, &ranges, |_| true, LISTING_BUDGET_BYTES);
-    for line_text in update_notices(&lock, &ranges, &listed.available) {
-        write(out, format!("{line_text}\n").as_bytes())?;
+    for (code, text) in coded_update_notices(&lock, &ranges, &listed.available) {
+        sink.plain_notice(code, text)?;
     }
+    let mut result = OutdatedResult::default();
     for (id, e) in &listed.results {
-        say(
-            out,
-            &CliText::OutdatedFailed {
-                id: line(id.as_str()),
-                reason: cause::sync(&runner.dirs.project_root, e).to_string(),
-            },
-        )?;
+        let reported = cause::sync(&runner.dirs.project_root, e);
+        let (id, reason) = (line(id.as_str()), reported.to_string());
+        sink.say(&CliText::OutdatedFailed {
+            id: id.clone(),
+            reason: reason.clone(),
+        })?;
+        result.failed.push(OutdatedFailure {
+            id,
+            code: output::code(reported.code()),
+            reason,
+        });
     }
-    // Keep the pure query in the path, so the lines above and this check agree.
-    let _ = lock_outdated(&lock, &ranges, &listed.available);
-    Ok(if listed.results.is_empty() { 0 } else { 2 })
+    // The pure query that the notice lines above come from.
+    result.plugins = lock_outdated(&lock, &ranges, &listed.available)
+        .into_iter()
+        .map(|o| OutdatedPlugin {
+            id: line(o.id.as_str()),
+            outside_range: o
+                .newest
+                .filter(|v| Some(v) != o.update.as_ref())
+                .map(|v| v.to_string()),
+            update: o.update.map(|v| v.to_string()),
+            locked: o.locked.to_string(),
+        })
+        .collect();
+    Ok((u8::from(!listed.results.is_empty()) * 2, result))
 }
 
 fn run_update(

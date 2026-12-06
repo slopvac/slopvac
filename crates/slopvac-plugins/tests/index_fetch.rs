@@ -5,6 +5,7 @@
 
 mod log_capture;
 mod oci_server;
+mod plugins_output;
 
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::TcpListener;
@@ -21,7 +22,7 @@ use slopvac_plugins::index::{
 use slopvac_plugins::oci::{Anonymous, Client, Descriptor, MEDIA_MANIFEST, Manifest, OciError};
 use slopvac_plugins::sign::{MEDIA_MINISIG, MEDIA_STATEMENT};
 use slopvac_plugins::sync::Network;
-use slopvac_plugins::{IndexSearch, command, search_with_notices};
+use slopvac_plugins::{IndexSearch, command, search_json, search_with_notices};
 
 const NOW: &str = "2026-12-01T10:00:00Z";
 const EARLIER: &str = "2026-11-30T09:00:00Z";
@@ -433,4 +434,50 @@ fn a_search_whose_refused_helper_falls_back_to_anonymous_access_prints_one_notic
         "{notices}"
     );
     assert!(lines[0].contains(&server.registry()), "{notices}");
+}
+
+/// `plugins search --format json` with the same refused helper: the listing is in `result`, the
+/// fallback is one `credential-helper-anonymous` notice of the document, and no notice line is
+/// printed anywhere.
+#[test]
+fn a_json_search_whose_refused_helper_falls_back_to_anonymous_access_holds_one_notice() {
+    let (_, handler) = oci_index(&[(MEDIA_PLUGIN_INDEX, one().to_json().into_bytes())]);
+    let server = Server::start(oci_server::with_auth("reg", None, handler));
+    let source = format!("oci://{}/acme/index", server.registry());
+    let dir = private_dir();
+    let client = Client::with_loopback_http_for_tests(Box::new(RefusedHelper("<external>/bin")));
+    let search = IndexSearch::new(
+        Network::Online(&client),
+        None,
+        None,
+        vec![IndexSpec::extra("acme", &source)],
+        Some(IndexCache::new(dir.path())),
+        NOW,
+    );
+    let matches = command()
+        .try_get_matches_from(["plugins", "search", "acme"])
+        .unwrap();
+    let (_, m) = matches.subcommand().unwrap();
+    let mut out = Vec::new();
+    let code = search_json(&search, m, &mut out, str::to_owned).unwrap();
+    let out = String::from_utf8(out).unwrap();
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("notice["), "{out}");
+    let doc = plugins_output::document(&out);
+    assert_eq!(doc["command"], "search");
+    let listing = &doc["result"]["listings"][0];
+    assert_eq!(listing["namespace"], "acme", "{out}");
+    assert_eq!(listing["id"], "acme-style", "{out}");
+    assert_eq!(listing["version"], "1.2.0", "{out}");
+    assert_eq!(
+        listing["listed_by"],
+        serde_json::json!([{ "index": "acme" }]),
+        "{out}"
+    );
+    assert_eq!(
+        plugins_output::notice_codes(&doc),
+        ["credential-helper-anonymous"]
+    );
+    let message = doc["notices"][0]["message"].as_str().unwrap();
+    assert!(message.contains(&server.registry()), "{message}");
 }

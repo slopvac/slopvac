@@ -9,6 +9,7 @@
 )]
 
 mod oci_server;
+mod plugins_output;
 mod revocations;
 mod signed_fixture;
 mod support;
@@ -30,6 +31,7 @@ use slopvac_plugins::oci::{
 use slopvac_plugins::publish::{
     self, Layout, LayoutError, LayoutFault, PushError, Pushed, Verified, VerifyError,
 };
+use slopvac_plugins::PublishResult;
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PinScope, SignError, Statement};
 use slopvac_plugins::sync::{
@@ -405,6 +407,74 @@ fn a_push_without_a_login_after_a_refused_helper_writes_the_anonymous_notice() {
     assert!(
         lines[0].starts_with("notice[credential-helper-anonymous]: "),
         "{notices}"
+    );
+}
+
+/// The document of `plugins publish --format json` after a push that the registry served
+/// without a login: the result names the destination, the version and the digest, and the
+/// fallback is one `credential-helper-anonymous` notice (plugins.md, section 8.1).
+#[test]
+fn the_json_document_of_a_push_holds_the_digest_and_the_anonymous_notice() {
+    let registry = Registry::authed();
+    let key = Key::primary();
+    let env = Env::new(&[]);
+    let (_, verified) = verified(env.project.path(), &registry, &key, &env);
+    let client = Client::with_loopback_http_for_tests(Box::new(RefusedHelper));
+    let pushed = publish::push(&client, &verified).unwrap();
+    let digest = verified.digest().to_string();
+    let destination = registry.destination();
+    let result = PublishResult::new("style", "1.2.0", &destination, &digest, pushed);
+    let mut out = Vec::new();
+
+    slopvac_plugins::write_publish_json(&client, Ok(result), &mut out).unwrap();
+
+    let out = String::from_utf8(out).unwrap();
+    let doc = plugins_output::document(&out);
+    assert_eq!(doc["command"], "publish");
+    assert_eq!(
+        doc["result"],
+        serde_json::json!({
+            "id": "style",
+            "version": "1.2.0",
+            "destination": destination,
+            "digest": digest,
+            "outcome": "published"
+        })
+    );
+    assert_eq!(
+        plugins_output::notice_codes(&doc),
+        ["credential-helper-anonymous"]
+    );
+}
+
+/// A push that fails after the registry served it without a login prints the error and keeps
+/// the notice.
+#[test]
+fn the_json_document_of_a_failed_push_holds_the_error_and_the_anonymous_notice() {
+    let theirs = b"{\"schemaVersion\":2}".to_vec();
+    let registry = Registry::with(None, Some(theirs), None, true);
+    let key = Key::primary();
+    let env = Env::new(&[]);
+    let (_, verified) = verified(env.project.path(), &registry, &key, &env);
+    let client = Client::with_loopback_http_for_tests(Box::new(RefusedHelper));
+    let err = publish::push(&client, &verified).unwrap_err();
+    assert!(matches!(err, PushError::TagChanged { .. }), "{err:?}");
+    let mut out = Vec::new();
+
+    slopvac_plugins::write_publish_json(
+        &client,
+        Err(("plugin-version-exists", err.to_string())),
+        &mut out,
+    )
+    .unwrap();
+
+    let out = String::from_utf8(out).unwrap();
+    let doc = plugins_output::document(&out);
+    assert_eq!(doc["error"]["code"], "plugin-version-exists");
+    assert!(doc.get("result").is_none(), "{out}");
+    assert_eq!(
+        plugins_output::notice_codes(&doc),
+        ["credential-helper-anonymous"]
     );
 }
 
