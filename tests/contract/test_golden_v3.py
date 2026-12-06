@@ -111,7 +111,7 @@ def test_pin_matches_the_reference_in_use():
 
 def test_pin_records_no_commit():
     recorded = tomllib.loads(golden.PIN_TOML.read_text("utf-8"))
-    assert set(recorded) == {"python_src_sha256", "vale"}
+    assert set(recorded) == {"python_src_sha256", "launcher_sha256", "vale"}
 
 
 def test_verify_pin_runs_no_subprocess(monkeypatch):

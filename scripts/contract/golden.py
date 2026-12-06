@@ -12,7 +12,7 @@ inputs and one projection of the lint report:
 - ``policy``: the 3.0 default styles. The expectation is the parity output plus the
   reviewed deltas in ``tests/golden/v3/policy/deltas.toml``.
 
-    python scripts/contract/golden.py record [--reference <command>]  # default: scripts/contract/golden_reference.py
+    python scripts/contract/golden.py record                                          # runs scripts/contract/golden_reference.py
     python scripts/contract/golden.py check  --candidate <command> [--mode parity]
     python scripts/contract/golden.py diff   --a <command> --b <command> [--mode parity]
     python scripts/contract/golden.py inputs        # rewrite the generated rule-example inputs
@@ -722,11 +722,16 @@ def vale_version() -> str:
     return proc.stdout.strip().removeprefix("vale version ")
 
 
+# The launcher sets the reference switch, so a change to it changes what `record` writes.
+REFERENCE_LAUNCHER = ROOT / "scripts" / "contract" / "golden_reference.py"
+
+
 def current_pin(src: Path) -> dict:
     # No package version: a release PR sets it, and the source hash already names the
     # reference.
     return {
         "python_src_sha256": reference_tree_hash(src),
+        "launcher_sha256": hashlib.sha256(REFERENCE_LAUNCHER.read_bytes()).hexdigest(),
         "vale": vale_version(),
     }
 
@@ -735,9 +740,7 @@ REFERENCE_SRC = ROOT / "packages" / "slopvac-lint" / "src" / "slopvac"
 
 # The reference `record` runs by default: the 2.x CLI with the metric and text-type
 # rules in the native engine, where Vale ignores their settings (slopvac-8l4.6.8).
-REFERENCE_COMMAND = shlex.join(
-    [sys.executable, str(ROOT / "scripts" / "contract" / "golden_reference.py")]
-)
+REFERENCE_COMMAND = shlex.join([sys.executable, str(REFERENCE_LAUNCHER)])
 
 
 def verify_pin(src: Path = REFERENCE_SRC) -> list[str]:
