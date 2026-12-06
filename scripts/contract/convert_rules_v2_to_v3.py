@@ -191,12 +191,16 @@ def _convert_exception(name: str) -> dict:
 
 
 _REMOVED_LOCAL_IDS = frozenset(key.split(".", 1)[1] for key in REMOVED_RULES)
+# Phrases that describe a removed rule without naming it; a sentence holding one is dropped.
+REMOVED_RULE_PHRASES = ("separate mechanizable rules",)
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
 
 def mentions_removed_rule(text: str) -> bool:
-    """Whether ``text`` names a removed rule by its id, with or without a category."""
-    return any(local in text for local in _REMOVED_LOCAL_IDS)
+    """Whether ``text`` names a removed rule by id, or describes one by a listed phrase."""
+    return any(local in text for local in _REMOVED_LOCAL_IDS) or any(
+        phrase in text for phrase in REMOVED_RULE_PHRASES
+    )
 
 
 def scrub_removed_rules(text: str) -> str:

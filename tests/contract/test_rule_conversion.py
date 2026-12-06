@@ -361,6 +361,26 @@ def test_no_generated_text_names_a_removed_rule() -> None:
     assert [r for r in removed if r.split(".", 1)[1] in text] == []
 
 
+def test_no_generated_text_describes_a_removed_check() -> None:
+    # Written out here, not read from the converter, so the test fails if the list is lost.
+    described = ["separate mechanizable rules"]
+    text = json.dumps(
+        [
+            convert.convert_category(c)
+            for c in convert.load_categories(convert.DEFAULT_RULES_DIR)
+        ]
+    )
+    assert [p for p in described if p in text] == []
+
+
+def test_shipped_core_rules_match_the_converter_output() -> None:
+    shipped = ROOT / "crates" / "slopvac-plugin-loader" / "core" / "categories"
+    for category in convert.load_categories(convert.DEFAULT_RULES_DIR):
+        converted = convert.convert_category(category)
+        path = shipped / f"{converted['id']}.json"
+        assert json.loads(path.read_text(encoding="utf-8")) == converted, path.name
+
+
 def test_a_sentence_that_names_a_removed_rule_is_dropped() -> None:
     removed = min(convert.REMOVED_RULES).replace(".", "/")
     note = f"The half overlaps {removed}, which is mechanical. What is unique here is the key word."

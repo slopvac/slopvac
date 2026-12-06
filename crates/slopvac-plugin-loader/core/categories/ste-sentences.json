@@ -112,7 +112,7 @@
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:4.3",
-        "note": "The specification states the rule as a direction rather than a threshold, so the four-item trigger is our operational choice: three coordinated items still read cleanly inline, and the count is what a checker can measure. The formatting sub-requirements of this rule are separate mechanizable rules below."
+        "note": "The specification states the rule as a direction rather than a threshold, so the four-item trigger is our operational choice: three coordinated items still read cleanly inline, and the count is what a checker can measure."
       }
     },
     {
