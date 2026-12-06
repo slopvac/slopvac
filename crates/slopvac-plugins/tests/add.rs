@@ -892,13 +892,17 @@ fn on_a_fresh_machine_an_id_resolves_through_the_default_index() {
 
 /// Run `plugins search style` with `remote`.
 fn search(f: &Fixture, remote: &Remote<'_>) -> Ran {
+    search_with(f, &[], remote)
+}
+
+/// Run `plugins search style <args>` with `remote`.
+fn search_with(f: &Fixture, args: &[&str], remote: &Remote<'_>) -> Ran {
     f.write_config(CONFIG);
-    f.run_words(
-        &["plugins", "search", "style"],
-        &["first"],
-        &Config::Own,
-        remote,
-    )
+    let words: Vec<&str> = ["plugins", "search", "style"]
+        .into_iter()
+        .chain(args.iter().copied())
+        .collect();
+    f.run_words(&words, &["first"], &Config::Own, remote)
 }
 
 /// The fixture with `entries` in the default index, signed by the secondary key that the run
@@ -993,6 +997,103 @@ fn a_search_under_a_list_that_revokes_the_plugins_key_names_the_revoked_key() {
         ran.out
     );
     assert!(!ran.out.contains("acme/style"), "{}", ran.out);
+}
+
+/// Which indexes a search without the signed default index is configured with and selects.
+#[derive(Clone, Copy, Debug)]
+enum Unsigned {
+    /// Only an extra index is configured.
+    ExtraOnly,
+    /// The default index and an extra one are configured, and `--index` selects the extra.
+    ExtraSelected,
+}
+
+/// A search whose selection holds no default index needs no revocation list, so it neither
+/// refreshes nor reads one, and reads the extra index as usual.
+#[rstest::rstest]
+#[case::extra_only(Unsigned::ExtraOnly)]
+#[case::extra_selected(Unsigned::ExtraSelected)]
+fn a_search_without_the_default_index_consults_no_revocation_list(#[case] case: Unsigned) {
+    let online = Online::new();
+    let extra = index_server(vec![("acme", vec![listing("acme", &online.source())])]);
+    let (default, f, args): (Option<Server>, Fixture, &[&str]) = match case {
+        Unsigned::ExtraOnly => (
+            None,
+            Fixture::new().with_indexes(vec![index_spec(&extra, "acme")]),
+            &[],
+        ),
+        Unsigned::ExtraSelected => {
+            let (server, spec) = default_index(vec![listing("acme", &online.source())]);
+            let f = Fixture::new()
+                .with_indexes(vec![spec, index_spec(&extra, "acme")])
+                .with_index_key(IndexKey::for_tests(Key::secondary().public()));
+            (Some(server), f, &["--index", "acme"])
+        }
+    };
+
+    let ran = search_with(&f, args, &online.remote());
+
+    assert_eq!(
+        ran.result.as_ref().map_err(ToString::to_string),
+        Ok(&0),
+        "{}",
+        ran.out
+    );
+    assert!(ran.out.contains("acme/style 2.0.0"), "{}", ran.out);
+    assert_eq!(f.list.fetches(), 0, "the revocation list was refreshed");
+    assert_eq!(
+        f.revocation_reads(),
+        0,
+        "the revocation source was consulted"
+    );
+    if let Some(server) = default {
+        assert_eq!(server.requests().len(), 0, "the default index was read");
+    }
+}
+
+/// With no index configured, a search reads nothing: no results, no notice, exit 0, and no
+/// revocation list refreshed or read.
+#[test]
+fn a_search_with_no_index_configured_consults_no_revocation_list() {
+    let online = Online::new();
+    let f = Fixture::new();
+
+    let ran = search(&f, &online.remote());
+
+    assert_eq!(
+        ran.result.as_ref().map_err(ToString::to_string),
+        Ok(&0),
+        "{}",
+        ran.out
+    );
+    assert_eq!(ran.out, "");
+    assert_eq!(f.list.fetches(), 0, "the revocation list was refreshed");
+    assert_eq!(
+        f.revocation_reads(),
+        0,
+        "the revocation source was consulted"
+    );
+}
+
+/// An `--index` that names no configured index fails with `index-unknown` before the search
+/// refreshes or reads the revocation list, even when the default index is configured.
+#[test]
+fn a_search_of_an_unknown_index_is_refused_before_any_revocation_refresh() {
+    let online = Online::new();
+    let (default, f) = with_default_index(vec![listing("acme", &online.source())]);
+
+    let ran = search_with(&f, &["--index", "nope"], &online.remote());
+
+    let err = ran.result.as_ref().expect_err("the search was refused");
+    assert_eq!((err.code(), err.exit_code()), ("index-unknown", 2));
+    assert_eq!(ran.out, "");
+    assert_eq!(f.list.fetches(), 0, "the revocation list was refreshed");
+    assert_eq!(
+        f.revocation_reads(),
+        0,
+        "the revocation source was consulted"
+    );
+    assert_eq!(default.requests().len(), 0, "the default index was read");
 }
 
 /// The revocation list is refreshed before any index is read. When the refresh fails, `add`
