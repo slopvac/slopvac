@@ -496,8 +496,11 @@ mod tests {
         use slopvac_pcre2::{Options, Regex};
 
         fn spans(pattern: &str, caseless: bool, jit: bool, text: &str) -> Vec<(usize, usize)> {
-            let re = Regex::new(pattern, Options::new().caseless(caseless).ucp(true).jit(jit))
-                .unwrap_or_else(|e| panic!("{pattern:?} must compile: {e}"));
+            let re = Regex::new(
+                pattern,
+                Options::new().caseless(caseless).ucp(true).jit(jit),
+            )
+            .unwrap_or_else(|e| panic!("{pattern:?} must compile: {e}"));
             re.find_all(text)
                 .unwrap_or_else(|e| panic!("{pattern:?} on {text:?}: {e}"))
                 .into_iter()
@@ -538,23 +541,28 @@ mod tests {
             let out = compat_shared(r"\bx\b");
             assert_eq!(out.matches("\\p{Alphabetic}").count(), 1, "{out}");
             assert!(out.starts_with("(?:(?<!(?&sv_w))"), "{out}");
-            assert!(out.ends_with("(?(DEFINE)(?<sv_w>[\\p{Alphabetic}\\p{M}\\p{Nd}\\x{200C}\\x{200D}\\p{Pc}]))"));
+            assert!(out.ends_with(
+                "(?(DEFINE)(?<sv_w>[\\p{Alphabetic}\\p{M}\\p{Nd}\\x{200C}\\x{200D}\\p{Pc}]))"
+            ));
         }
 
         #[test]
         fn a_pattern_that_cannot_take_a_suffix_keeps_the_plain_spelling() {
-            for p in [r"\ba\", r"\b[a", r"\b\Qa", r"\ba(?#c", r"(?x)\ba # c", r"\b(?<sv_w>a)"] {
+            for p in [
+                r"\ba\",
+                r"\b[a",
+                r"\b\Qa",
+                r"\ba(?#c",
+                r"(?x)\ba # c",
+                r"\b(?<sv_w>a)",
+            ] {
                 assert_eq!(compat_shared(p), compat(p), "{p:?}");
             }
         }
 
         #[test]
         fn the_pattern_own_groups_keep_their_numbers() {
-            let re = Regex::new(
-                &compat_shared(r"(a)\b(b)?"),
-                Options::new().ucp(true),
-            )
-            .unwrap();
+            let re = Regex::new(&compat_shared(r"(a)\b(b)?"), Options::new().ucp(true)).unwrap();
             let caps = re.captures("a b").unwrap().unwrap();
             assert_eq!(caps.get(1), Some(0..1));
             assert_eq!(caps.get(2), None);
