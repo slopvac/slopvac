@@ -40,6 +40,28 @@ impl From<ReadError> for Failure {
     }
 }
 
+/// Every format [`extract`] reads: the Office Open XML formats and odt, odp and ods. Each
+/// other format is declined with `unknown-format`.
+pub const FORMATS: &[BinaryFormat] = &[
+    BinaryFormat::Docx,
+    BinaryFormat::Docm,
+    BinaryFormat::Dotx,
+    BinaryFormat::Dotm,
+    BinaryFormat::Pptx,
+    BinaryFormat::Pptm,
+    BinaryFormat::Ppsx,
+    BinaryFormat::Ppsm,
+    BinaryFormat::Potx,
+    BinaryFormat::Potm,
+    BinaryFormat::Xlsx,
+    BinaryFormat::Xlsm,
+    BinaryFormat::Xltx,
+    BinaryFormat::Xltm,
+    BinaryFormat::Odt,
+    BinaryFormat::Odp,
+    BinaryFormat::Ods,
+];
+
 /// Extract the prose of a container of `format` under the contract limits.
 ///
 /// This crate reads docx, docm, dotx and dotm, pptx, pptm, ppsx, ppsm, potx and potm, and

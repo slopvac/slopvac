@@ -14,6 +14,7 @@ use zip::CompressionMethod;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
 pub mod docx;
+pub mod odf;
 pub mod pptx;
 pub mod xlsx;
 
