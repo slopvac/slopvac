@@ -90,6 +90,10 @@ pub enum FileKind {
     Toml,
     /// A source file, linted for comments only. Holds the comment language.
     Source(&'static str),
+    /// A binary container such as a `.docx` or a `.drawio.png`, read as bytes
+    /// (plugin-protocol.md section 5.5.1). Only [`super::Options::binary`] selects it, and
+    /// [`FileKind::from_file_name`] never returns it.
+    Binary,
 }
 
 impl FileKind {
@@ -124,6 +128,19 @@ impl FileKind {
             return Some(Self::Toml);
         }
         source_language(&lower).map(Self::Source)
+    }
+
+    /// A binary container that a directory walk selects by its name alone. A bare `.png`,
+    /// an `.epub` and a `.pdf` are not among them.
+    pub(super) fn walked_binary(name: &str) -> Option<Self> {
+        slopvac_extract::is_binary_name(name).then_some(Self::Binary)
+    }
+
+    /// A binary container that an explicit target selects: every name of the format table,
+    /// including a bare `.png` and the formats slopvac does not read.
+    pub(super) fn named_binary(name: &str) -> Option<Self> {
+        (slopvac_extract::classify_name(name) != slopvac_extract::NameClass::Other)
+            .then_some(Self::Binary)
     }
 }
 

@@ -24,6 +24,12 @@
 //! is not read. Outside a repository only `.gitignore` files in the target and
 //! below apply.
 //!
+//! [`Options::binary`] adds binary containers to a prose selection. A walk selects the
+//! names that give a listed format alone (`slopvac_extract::is_binary_name`): the Office
+//! Open XML and `OpenDocument` suffixes, `.drawio.png` and `.excalidraw.png`. An explicit
+//! file or a glob match also selects a bare `.png`, an `.epub` and a `.pdf`, so that the
+//! linter can read the PNG's embedded source or report the format it does not read.
+//!
 //! [`Options::excludes`] applies config `exclude` patterns to every collected
 //! file, explicit ones included; an excluded explicit file lands in
 //! [`Discovery::skipped`].
@@ -81,6 +87,9 @@ pub struct Options {
     /// explicitly or found by a walk or glob, as `Config.is_excluded` did in 2.x.
     /// An excluded explicit file is reported in [`Discovery::skipped`].
     pub excludes: Option<Excludes>,
+    /// Select binary containers as [`FileKind::Binary`] beside the prose kinds. Off by
+    /// default. A code-comments selection ignores it.
+    pub binary: bool,
 }
 
 impl Options {
@@ -103,6 +112,18 @@ impl Options {
     pub fn with_excludes(mut self, excludes: Option<Excludes>) -> Self {
         self.excludes = excludes;
         self
+    }
+
+    /// The same options with binary containers selected or not.
+    #[must_use]
+    pub const fn with_binary(mut self, binary: bool) -> Self {
+        self.binary = binary;
+        self
+    }
+
+    /// Whether binary containers are selected: asked for, and the selection has prose.
+    fn selects_binary(&self) -> bool {
+        self.binary && self.selection != Selection::CodeComments
     }
 }
 
@@ -245,7 +266,9 @@ fn explicit(path: &Path, options: &Options, out: &mut Discovery) -> Result<(), D
         });
         return Ok(());
     }
-    match select(&name, selection) {
+    let kind = select(&name, selection)
+        .or_else(|| FileKind::named_binary(&name).filter(|_| options.selects_binary()));
+    match kind {
         Some(kind) => out.files.push(DiscoveredFile {
             path: path.to_path_buf(),
             kind,
@@ -315,7 +338,9 @@ fn walk_dir(root: &Path, options: &Options, out: &mut Discovery) -> Result<(), D
         if is_excluded(options, &path) {
             continue;
         }
-        if let Some(kind) = select(&name, options.selection) {
+        let kind = select(&name, options.selection)
+            .or_else(|| FileKind::walked_binary(&name).filter(|_| options.selects_binary()));
+        if let Some(kind) = kind {
             out.files.push(DiscoveredFile { path, kind });
         } else if options.selection != Selection::Prose && FileKind::prose(&name).is_none() {
             out.notes.push(

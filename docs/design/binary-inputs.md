@@ -24,7 +24,7 @@ Out of scope for 3.0:
 - Mermaid, tldraw and Inkscape images. They embed no source in a PNG.
 - Encrypted files. They produce an incomplete notice and exit 2.
 - Nested archives and embedded objects.
-- Binary input on stdin. The CLI rejects it with a usage error.
+- Binary input on stdin. The CLI reads stdin as text and rejects bytes that are not UTF-8 with `input-not-utf8`.
 
 ## Engine entry point
 

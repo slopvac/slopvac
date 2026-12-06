@@ -621,6 +621,46 @@
       ],
       "type": "object"
     },
+    "InputFormat": {
+      "description": "The format of a whole input that the host sends to no extractor: a binary format id of plugin-protocol.md section 5.5.1, or a format that slopvac recognises and does not read. The serialized name is the format id.",
+      "enum": [
+        "docx",
+        "docm",
+        "dotx",
+        "dotm",
+        "pptx",
+        "pptm",
+        "ppsx",
+        "ppsm",
+        "potx",
+        "potm",
+        "xlsx",
+        "xlsm",
+        "xltx",
+        "xltm",
+        "odt",
+        "odp",
+        "ods",
+        "drawio-png",
+        "excalidraw-png",
+        "plantuml-png",
+        "epub",
+        "pdf"
+      ]
+    },
+    "InputUnsupportedNoticeData": {
+      "description": "A whole input that the user named, or a walk found, in a format that no extractor reads.",
+      "properties": {
+        "format": {
+          "$ref": "#/$defs/InputFormat",
+          "description": "The detected format."
+        }
+      },
+      "required": [
+        "format"
+      ],
+      "type": "object"
+    },
     "ItemLocation": {
       "description": "Where a payload item sits, as a review notice names it under `items`.",
       "properties": {
@@ -1059,6 +1099,25 @@
             "properties": {
               "data": {
                 "$ref": "#/$defs/PluginSettingIgnoredNoticeData"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "input-unsupported"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/InputUnsupportedNoticeData"
               }
             }
           }

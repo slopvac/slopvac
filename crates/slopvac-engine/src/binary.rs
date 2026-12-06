@@ -838,6 +838,19 @@ impl Engine {
         Ok((document, notices))
     }
 
+    /// The document of a binary file that the host sends to no extractor: no words, no
+    /// findings, and `entry` as its one `unchecked` entry, with the input's path. The host
+    /// calls it for a file that [`Engine::lint_binary`] refused with
+    /// [`EngineError::Unsupported`] naming a format, so the file gets `input-unsupported`
+    /// with `data.format` (plugin-protocol.md section 5.5.1). The genre and the score are
+    /// chosen as for any container without segments.
+    ///
+    /// # Errors
+    /// The errors of genre selection, as for [`Engine::lint`].
+    pub fn binary_unchecked(&self, input: &BinaryInput<'_>, entry: Notice) -> LintOutcome {
+        self.without_segments(input, Effects::unchecked(entry))
+    }
+
     /// Lint each segment as its own text run and merge the results into one document.
     fn lint_segments(&self, input: &BinaryInput<'_>, segments: &[ValidSegment]) -> LintOutcome {
         let joined = segments

@@ -991,3 +991,101 @@ mod target_forms {
         assert_eq!(run(&target, &root, &["/manuals/"]), Vec::<PathBuf>::new());
     }
 }
+
+// --- Binary containers (`Options::binary`) ---
+
+fn binary_run(target: &Path, binary: bool) -> Vec<(String, FileKind)> {
+    let options = Options::default()
+        .with_selection(Selection::Prose)
+        .with_binary(binary);
+    let found = discover(&[target.to_str().unwrap()], options).unwrap();
+    found
+        .files
+        .into_iter()
+        .map(|f| {
+            (
+                f.path.file_name().unwrap().to_string_lossy().into_owned(),
+                f.kind,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_walk_with_binary_selects_the_names_of_listed_formats_only() {
+    let dir = TempDir::new().unwrap();
+    for name in [
+        "a.drawio.png",
+        "b.excalidraw.png",
+        "c.docm",
+        "d.ots",
+        "e.PPTX",
+        "figure.png",
+        "book.epub",
+        "paper.pdf",
+        "book.zip",
+    ] {
+        write(dir.path(), name, "");
+    }
+    let got = binary_run(dir.path(), true);
+    let want: Vec<(String, FileKind)> = [
+        "a.drawio.png",
+        "b.excalidraw.png",
+        "c.docm",
+        "d.ots",
+        "e.PPTX",
+    ]
+    .into_iter()
+    .map(|n| (n.to_owned(), FileKind::Binary))
+    .collect();
+    assert_eq!(got, want);
+}
+
+#[test]
+fn a_walk_without_binary_selects_no_container() {
+    let dir = TempDir::new().unwrap();
+    write(dir.path(), "README.md", "");
+    write(dir.path(), "report.docx", "");
+    write(dir.path(), "flow.drawio.png", "");
+    assert_eq!(
+        binary_run(dir.path(), false),
+        [("README.md".to_owned(), FileKind::Markdown)]
+    );
+}
+
+#[rstest::rstest]
+#[case::bare_png("figure.png")]
+#[case::epub("book.epub")]
+#[case::pdf("paper.pdf")]
+#[case::office("report.docx")]
+fn a_named_file_with_binary_selects_every_name_of_the_format_table(#[case] name: &str) {
+    let dir = TempDir::new().unwrap();
+    let path = write(dir.path(), name, "");
+    assert_eq!(
+        binary_run(&path, true),
+        [(name.to_owned(), FileKind::Binary)]
+    );
+}
+
+#[test]
+fn a_named_file_outside_the_format_table_is_skipped_with_binary() {
+    let dir = TempDir::new().unwrap();
+    let path = write(dir.path(), "book.zip", "");
+    let options = Options::default().with_binary(true);
+    let found = discover(&[path.to_str().unwrap()], options).unwrap();
+    assert!(found.files.is_empty());
+    assert_eq!(found.skipped.len(), 1);
+}
+
+#[test]
+fn a_code_comment_walk_ignores_binary() {
+    let dir = TempDir::new().unwrap();
+    write(dir.path(), "report.docx", "");
+    write(dir.path(), "main.rs", "");
+    let options = Options::default()
+        .with_selection(Selection::CodeComments)
+        .with_binary(true);
+    let found = discover(&[dir.path().to_str().unwrap()], options).unwrap();
+    let kinds: Vec<FileKind> = found.files.into_iter().map(|f| f.kind).collect();
+    assert_eq!(kinds, [FileKind::Source("rust")]);
+}

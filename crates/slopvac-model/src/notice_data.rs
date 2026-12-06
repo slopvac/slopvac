@@ -32,6 +32,7 @@ const REVIEW_MODEL_SAME: &str = "review-model-same";
 const REVIEW_MODEL_REPORTED_MISMATCH: &str = "review-model-reported-mismatch";
 const PLUGIN_CONTENT_NOT_APPLIED: &str = "plugin-content-not-applied";
 const PLUGIN_SETTING_IGNORED: &str = "plugin-setting-ignored";
+const INPUT_UNSUPPORTED: &str = "input-unsupported";
 
 /// Notice codes whose `data` is a [`RulesNoticeData`].
 const RULES_CODES: &[&str] = &[
@@ -68,6 +69,133 @@ const CONTENT_NOT_APPLIED_CODES: &[&str] = &[PLUGIN_CONTENT_NOT_APPLIED];
 
 /// Notice codes whose `data` is a [`PluginSettingIgnoredNoticeData`].
 const SETTING_IGNORED_CODES: &[&str] = &[PLUGIN_SETTING_IGNORED];
+
+/// Notice codes whose `data` is an [`InputUnsupportedNoticeData`].
+const INPUT_UNSUPPORTED_CODES: &[&str] = &[INPUT_UNSUPPORTED];
+
+/// The format of a whole input that the host sends to no extractor: a binary format id of
+/// plugin-protocol.md section 5.5.1, or a format that slopvac recognises and does not read.
+/// The serialized name is the format id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+#[non_exhaustive]
+pub enum InputFormat {
+    /// Word document.
+    Docx,
+    /// Word document with macros.
+    Docm,
+    /// Word template.
+    Dotx,
+    /// Word template with macros.
+    Dotm,
+    /// `PowerPoint` presentation.
+    Pptx,
+    /// `PowerPoint` presentation with macros.
+    Pptm,
+    /// `PowerPoint` slide show.
+    Ppsx,
+    /// `PowerPoint` slide show with macros.
+    Ppsm,
+    /// `PowerPoint` template.
+    Potx,
+    /// `PowerPoint` template with macros.
+    Potm,
+    /// Excel workbook.
+    Xlsx,
+    /// Excel workbook with macros.
+    Xlsm,
+    /// Excel template.
+    Xltx,
+    /// Excel template with macros.
+    Xltm,
+    /// `OpenDocument` text, including its template form.
+    Odt,
+    /// `OpenDocument` presentation, including its template form.
+    Odp,
+    /// `OpenDocument` spreadsheet, including its template form.
+    Ods,
+    /// PNG with an embedded draw.io source.
+    DrawioPng,
+    /// PNG with an embedded Excalidraw source.
+    ExcalidrawPng,
+    /// PNG with an embedded `PlantUML` source.
+    PlantumlPng,
+    /// EPUB, which slopvac does not read.
+    Epub,
+    /// PDF, which slopvac does not read.
+    Pdf,
+}
+
+impl InputFormat {
+    /// Every format, in the order of plugin-protocol.md section 5.5.1, then `epub` and `pdf`.
+    pub const ALL: &'static [Self] = &[
+        Self::Docx,
+        Self::Docm,
+        Self::Dotx,
+        Self::Dotm,
+        Self::Pptx,
+        Self::Pptm,
+        Self::Ppsx,
+        Self::Ppsm,
+        Self::Potx,
+        Self::Potm,
+        Self::Xlsx,
+        Self::Xlsm,
+        Self::Xltx,
+        Self::Xltm,
+        Self::Odt,
+        Self::Odp,
+        Self::Ods,
+        Self::DrawioPng,
+        Self::ExcalidrawPng,
+        Self::PlantumlPng,
+        Self::Epub,
+        Self::Pdf,
+    ];
+
+    /// The format id, such as `docx`, `drawio-png` or `epub`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Docx => "docx",
+            Self::Docm => "docm",
+            Self::Dotx => "dotx",
+            Self::Dotm => "dotm",
+            Self::Pptx => "pptx",
+            Self::Pptm => "pptm",
+            Self::Ppsx => "ppsx",
+            Self::Ppsm => "ppsm",
+            Self::Potx => "potx",
+            Self::Potm => "potm",
+            Self::Xlsx => "xlsx",
+            Self::Xlsm => "xlsm",
+            Self::Xltx => "xltx",
+            Self::Xltm => "xltm",
+            Self::Odt => "odt",
+            Self::Odp => "odp",
+            Self::Ods => "ods",
+            Self::DrawioPng => "drawio-png",
+            Self::ExcalidrawPng => "excalidraw-png",
+            Self::PlantumlPng => "plantuml-png",
+            Self::Epub => "epub",
+            Self::Pdf => "pdf",
+        }
+    }
+
+    /// The format with this id, or `None` for an id outside the list.
+    #[must_use]
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|f| f.as_str() == id)
+    }
+}
+
+/// A whole input that the user named, or a walk found, in a format that no extractor reads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+pub struct InputUnsupportedNoticeData {
+    /// The detected format.
+    pub format: InputFormat,
+}
 
 /// A key that a synced plugin's genre or style sets but may not set, which the run drops.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -701,6 +829,7 @@ enum Shape {
     ModelMismatch(ModelMismatchNoticeData),
     ContentNotApplied(PluginContentNotAppliedNoticeData),
     SettingIgnored(PluginSettingIgnoredNoticeData),
+    InputUnsupported(InputUnsupportedNoticeData),
 }
 
 impl NoticeData {
@@ -940,6 +1069,16 @@ impl NoticeData {
         }
     }
 
+    /// Data for `input-unsupported` on a document's `unchecked`: a whole input of `format`
+    /// that no extractor reads (plugin-protocol.md section 5.5.1).
+    #[must_use]
+    pub const fn input_unsupported(format: InputFormat) -> Self {
+        Self {
+            code: INPUT_UNSUPPORTED,
+            shape: Shape::InputUnsupported(InputUnsupportedNoticeData { format }),
+        }
+    }
+
     /// The notice code this data belongs to.
     #[must_use]
     pub const fn code(&self) -> &'static str {
@@ -976,6 +1115,8 @@ impl NoticeData {
             PluginContentNotAppliedNoticeData::deserialize(data).is_ok()
         } else if SETTING_IGNORED_CODES.contains(&code) {
             PluginSettingIgnoredNoticeData::deserialize(data).is_ok()
+        } else if INPUT_UNSUPPORTED_CODES.contains(&code) {
+            InputUnsupportedNoticeData::deserialize(data).is_ok()
         } else {
             true
         }
@@ -1011,6 +1152,7 @@ pub(crate) fn data_schema(generator: &mut schemars::SchemaGenerator) -> schemars
     generator.subschema_for::<DiagramUncheckedNoticeData>();
     generator.subschema_for::<PluginContentNotAppliedNoticeData>();
     generator.subschema_for::<PluginSettingIgnoredNoticeData>();
+    generator.subschema_for::<InputUnsupportedNoticeData>();
     schemars::json_schema!({ "type": "object" })
 }
 
@@ -1018,7 +1160,7 @@ pub(crate) fn data_schema(generator: &mut schemars::SchemaGenerator) -> schemars
 /// shape. A code with no typed shape keeps the generic object. New groups go last, so the
 /// entries before them keep their index.
 pub(crate) fn data_conditions() -> Value {
-    let groups: [(&[&str], &str); 10] = [
+    let groups: [(&[&str], &str); 11] = [
         (RULES_CODES, "RulesNoticeData"),
         (UNSUPPORTED_CODES, "UnsupportedNoticeData"),
         (BUDGET_CODES, "BudgetNoticeData"),
@@ -1032,6 +1174,7 @@ pub(crate) fn data_conditions() -> Value {
             "PluginContentNotAppliedNoticeData",
         ),
         (SETTING_IGNORED_CODES, "PluginSettingIgnoredNoticeData"),
+        (INPUT_UNSUPPORTED_CODES, "InputUnsupportedNoticeData"),
     ];
     Value::Array(
         groups

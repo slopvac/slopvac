@@ -116,6 +116,14 @@ These codes list rule ids in `data.rules`, an array of strings in sorted order:
 | `data.kind` | The format of the diagram, with the same values as `extract-unsupported`. |
 | `data.line` | The one-based line of the opening fence. Absent for a diagram file. |
 
+`input-unsupported` as an `unchecked` entry of a document has this key:
+
+| Key | Meaning |
+| --- | --- |
+| `data.format` | The format of the whole input, which no extractor reads. It is a format id from [plugin-protocol.md, section 5.5.1](plugin-protocol.md#format-ids), such as `docx` or `drawio-png`, or one of the formats slopvac does not read: `epub` or `pdf`. |
+
+The same code as a root notice marks a named input that no reader takes, such as `book.zip`. That notice carries no `data`.
+
 `review-model-same` and `review-model-reported-mismatch` locate a model. A notice carries no `path` and no document text. The keys of each code:
 
 | Key | Codes | Meaning |
