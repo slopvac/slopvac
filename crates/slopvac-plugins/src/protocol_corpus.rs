@@ -200,6 +200,19 @@ const HOST_BUILT: &[(&str, &str)] = &[
 const SCHEMA_INVALID_HOST_IGNORES: &[(&str, &str)] =
     &[("invalid", "response-null-id-success.json")];
 
+/// Invalid files that the host refuses through the budget check, not the schema pattern: the
+/// validator turns the successful reply into `extract-budget` for the field that `cases.toml`
+/// names (plugin-protocol.md section 5.5.4, lines 276-278). Each entry is `(directory, file
+/// name)`. The files stay decoded; the table only permits this one refusal for them.
+const BUDGET_REFUSED: &[(&str, &str)] = &[
+    ("invalid", "BinaryExtractResult--locator-too-long.json"),
+    (
+        "invalid",
+        "BinaryExtractResult--locator-1024-trailing-lf.json",
+    ),
+    ("invalid", "BinaryExtractResult--part-too-long.json"),
+];
+
 /// Error codes of plugin-protocol.md section 10, worked out from the document's table.
 const DOCUMENTED_CODES: &[(i64, &str)] = &[
     (-32700, "parse-error"),
@@ -290,11 +303,42 @@ fn per_document_entry(
         .try_for_each(each)
 }
 
-/// `budget_field` is the last field of the `cases.toml` pointer for an invalid file, and `None`
-/// for a valid one. A binary reply whose entry fails with `extract-budget` for that field is
-/// the host's refusal of the document, because the host checks the budgets before the schema
-/// pattern (plugin-protocol.md section 5.5.4). A budget failure for any other field is no
-/// refusal here.
+/// The host's decode of one binary result entry for a file `length` bytes long.
+fn binary_entry(entry: &Value, length: u64, budget_field: Option<&str>) -> Result<(), PluginError> {
+    match decode_entry(entry) {
+        // A per-document error outside the four of section 5.5.4 is a valid reply.
+        Err(PluginError::Rpc(_)) => Ok(()),
+        Err(e) => Err(e),
+        // A failure the plugin sent, such as an `extract-budget` error object, is a valid
+        // reply. It never reaches the validator.
+        Ok(Reply::Failed(_)) => Ok(()),
+        Ok(reply) => match checked(length, reply)? {
+            Reply::Failed(Failure::Budget { budget, limit }) => {
+                if budget_field == Some(budget.as_str()) {
+                    Err(PluginError::OutputInvalid(format!(
+                        "extract-budget: the `{}` budget of {limit} is exceeded",
+                        budget.as_str()
+                    )))
+                } else {
+                    // No field name here: a stray budget failure must not match a
+                    // `cases.toml` pointer by its text.
+                    Err(PluginError::OutputInvalid(
+                        "the validator produced an extract-budget failure that the file does \
+                         not expect"
+                            .to_owned(),
+                    ))
+                }
+            }
+            _ => Ok(()),
+        },
+    }
+}
+
+/// `budget_field` is the last field of the `cases.toml` pointer for a file in
+/// [`BUDGET_REFUSED`], and `None` for every other file. A successful binary reply that the
+/// validator turns into `extract-budget` for that field is the host's refusal of the document.
+/// Any other validator-produced budget failure is an error, so a valid fixture fails when a
+/// host cap regresses. A budget error that the plugin sent is a valid reply.
 fn decode(decoder: Decoder, value: Value, budget_field: Option<&str>) -> Result<(), String> {
     let text = "x".repeat(usize::try_from(longest_span(&value).min(1 << 16)).unwrap());
     let outcome: Result<(), PluginError> = match decoder {
@@ -342,20 +386,8 @@ fn decode(decoder: Decoder, value: Value, budget_field: Option<&str>) -> Result<
             // file is as long as its longest span.
             let length = longest_span(&value);
             let ids = sent_ids(&value, "document");
-            per_document_entry(&value, &ids, &|entry| match decode_entry(entry) {
-                // A per-document error outside the four of section 5.5.4 is a valid reply.
-                Err(PluginError::Rpc(_)) => Ok(()),
-                reply => match reply.and_then(|r| checked(length, r))? {
-                    Reply::Failed(Failure::Budget { budget, limit })
-                        if budget_field == Some(budget.as_str()) =>
-                    {
-                        Err(PluginError::OutputInvalid(format!(
-                            "extract-budget: the `{}` budget of {limit} is exceeded",
-                            budget.as_str()
-                        )))
-                    }
-                    _ => Ok(()),
-                },
+            per_document_entry(&value, &ids, &|entry| {
+                binary_entry(entry, length, budget_field)
             })
         }
         Decoder::CompleteResult => {
@@ -623,7 +655,10 @@ fn invalid_file_is_rejected_at_its_location(
             || panic!("{name} is missing from cases.toml"),
             str::to_owned,
         );
-    let Err(diagnostic) = host_decode(&name, &bytes, field_of(&pointer)) else {
+    let budget_field = listed(BUDGET_REFUSED, &dir_name(&path), &name)
+        .then(|| field_of(&pointer))
+        .flatten();
+    let Err(diagnostic) = host_decode(&name, &bytes, budget_field) else {
         panic!("{name} should be rejected at `{pointer}`, but the host accepted it");
     };
     let field = needle(&name, &pointer);
@@ -693,6 +728,11 @@ fn every_corpus_file_is_decoded_or_listed_in_exactly_one_table() {
     for (dir, name) in corpus_files() {
         let tables = TABLES.iter().filter(|t| listed(t, &dir, &name)).count();
         assert!(tables <= 1, "{dir}/{name} is in {tables} tables");
+        // A budget-refused file is decoded, so it sits in no skip table.
+        assert!(
+            tables == 0 || !listed(BUDGET_REFUSED, &dir, &name),
+            "{dir}/{name} is in BUDGET_REFUSED and a skip table"
+        );
         // A file of a def that the host builds or cannot read yet has to be in its table.
         if let Some(decoder) = def_of(&name).and_then(|d| lookup(DEFS, d)) {
             match decoder {
@@ -717,6 +757,7 @@ fn every_name_in_a_table_exists_once() {
     for (label, table) in [
         ("HOST_BUILT", HOST_BUILT),
         ("SCHEMA_INVALID_HOST_IGNORES", SCHEMA_INVALID_HOST_IGNORES),
+        ("BUDGET_REFUSED", BUDGET_REFUSED),
     ] {
         let mut seen = BTreeSet::new();
         for (dir, name) in table {
