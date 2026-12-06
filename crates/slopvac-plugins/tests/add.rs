@@ -830,6 +830,20 @@ fn an_offline_add_raises_the_missing_list_notice_once(#[case] manifest: bool) {
     );
 }
 
+/// The help of `--version` keeps the newest stable version to an `oci://` source: any other
+/// source locks the version in its manifest, a prerelease included.
+#[test]
+fn the_version_help_takes_the_newest_stable_version_only_for_oci() {
+    let cmd = command();
+    let add = cmd.find_subcommand("add").unwrap();
+    let arg = add.get_arguments().find(|a| a.get_id() == "version");
+    let help = arg.unwrap().get_help().unwrap().to_string();
+    assert!(
+        help.contains("the newest stable version of an `oci://` source, or the version in the manifest of any other source"),
+        "{help}"
+    );
+}
+
 /// Each value that the config refuses is refused with the config's code, and the message never
 /// repeats a source, which can carry a credential.
 #[rstest::rstest]

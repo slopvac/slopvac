@@ -86,7 +86,7 @@ pub(crate) enum CliText {
     /// Help for the `--version` option of `add`.
     #[code("plugins-help-arg-version")]
     #[text(
-        "The version requirement of the entry, such as `^1.2`. Without it, add takes the newest stable version X.Y.Z and writes `^X.Y.Z`."
+        "The version requirement of the entry, such as `^1.2`. Without it, add locks version X.Y.Z and writes `^X.Y.Z`: the newest stable version of an `oci://` source, or the version in the manifest of any other source."
     )]
     ArgVersion,
     /// Help for `plugins sync`.
