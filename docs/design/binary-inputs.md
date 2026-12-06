@@ -140,7 +140,7 @@ The design also fixes these cases for xlsx:
 The design fixes these cases for ods:
 
 - A text cell has the value type `string` and no formula. Its paragraphs become one segment, with a line break between paragraphs. The reader skips a covered cell, because a merge hides it. The value type and formula rules apply only to the cell's own paragraphs: the reader reads a shape anchored in any cell.
-- The ods locator names the sheet by its position among all sheets, hidden ones included, and the cell by its A1 reference, such as `content.xml#table[2]/B4`. A cell annotation adds `/office:annotation`. The locator holds no sheet name.
+- The ods locator names the sheet by its position among all sheets, hidden ones included, and the cell by its A1 reference, such as `content.xml#table[2]/B4`. A cell annotation adds `/office:annotation`, and each later annotation of the same cell adds its position, such as `/office:annotation[2]`. The locator holds no sheet name.
 - A repeated cell or row is one occurrence per cell it covers, each with its own reference. The reader budgets each occurrence before it copies the text, so a large repeat count stops at the budget. A run of empty cells costs the same work for any repeat count.
 - A sheet whose table style sets `table:display="false"` is hidden, and the reader does not read it. When it skips one or more sheets, the result has one unsupported entry for `content.xml`. An object embedded inline in a part, such as a formula or a document inside `draw:object`, also gives that part one unsupported entry, in each ODF format.
 - A text cell or annotation past column `XFD` or row 1,048,576 makes the file malformed. A run of empty cells past that point names no cell, so the reader accepts it.

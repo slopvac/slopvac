@@ -5,8 +5,8 @@
 //! no `table:formula`: its text is its paragraphs joined by line breaks, one segment with
 //! the role `cell`. A cell with a formula, whatever its type, and a cell of any other type
 //! is skipped, though a shape anchored in it is still read. A `table:covered-table-cell`
-//! (9.1.5) is skipped too, because a merge hides it. An `office:annotation` (14.1) in a
-//! cell is one segment with the role `comment`.
+//! (9.1.5) is skipped too, because a merge hides it. Each `office:annotation` (14.1) in a
+//! cell is one segment with the role `comment`, in document order.
 //!
 //! `table:number-columns-repeated` and `table:number-rows-repeated` repeat a cell or a
 //! row. A repeated text cell is one occurrence per cell it covers, and each occurrence is
@@ -22,10 +22,12 @@
 //! skipped. The change history, `table:tracked-changes` (section 9.9.1), holds earlier cell
 //! values, so it is not read either.
 //!
-//! A cell is `content.xml#table[<t>]/<A1>` and its annotation adds `/office:annotation`,
-//! where `t` is the position of the sheet among all sheets from 1, hidden ones included,
-//! and the A1 reference counts the repeats. Each occurrence has its own row and column, so
-//! the locators are unique by construction. A text cell or annotation past `XFD1048576` is
+//! A cell is `content.xml#table[<t>]/<A1>` and its first annotation adds
+//! `/office:annotation`, where `t` is the position of the sheet among all sheets from 1,
+//! hidden ones included, and the A1 reference counts the repeats. A later annotation adds
+//! `/office:annotation[<n>]`, where `n` is its position among the annotations of the cell
+//! from 1. Each occurrence has its own row and column, and each annotation its own
+//! position, so the locators are unique by construction. A text cell or annotation past `XFD1048576` is
 //! malformed; a run without text past it is not, because it names no cell.
 
 use std::collections::HashSet;
@@ -156,12 +158,12 @@ enum Source {
 struct Found {
     /// The cell text, when it is a text cell with text.
     text: Option<Source>,
-    /// The annotation text, when it has one with text.
-    note: Option<Source>,
+    /// The annotation texts, in document order, each with its position among the
+    /// annotations of the cell, from 1, and its span. An annotation without text is not
+    /// kept.
+    notes: Vec<(usize, Source, ByteSpan)>,
     /// The span of the cell text.
     span: ByteSpan,
-    /// The span of the annotation text.
-    note_span: ByteSpan,
 }
 
 /// The walk over one sheet.
@@ -231,12 +233,12 @@ impl Sheet<'_, '_, '_> {
         Ok(())
     }
 
-    /// Read the text and annotation of `cell` once, with the content nested in it, such as
+    /// Read the text and annotations of `cell` once, with the content nested in it, such as
     /// a frame, which is read once as its own segments after the cell. The text is `None`
     /// when the cell gives no segment of its own. The value type and formula rules apply to
     /// the cell's own text only: the paragraphs of any other cell are walked for the content
-    /// nested in them, without their text. The cell text and the annotation are built
-    /// together, so each counts the other in its growth checks.
+    /// nested in them, without their text. The cell text and the annotations are built
+    /// together, so each growth check counts every other buffer of the cell.
     fn cell<'d>(&mut self, cell: Element<'d>) -> Result<(Option<Found>, Nested<'d>), Failure> {
         let text_cell = cell.attribute(Some(OFFICE), "value-type") == Some("string")
             && cell.attribute(Some(TABLE), "formula").is_none();
@@ -245,34 +247,35 @@ impl Sheet<'_, '_, '_> {
         } else {
             Line::muted()
         };
-        let mut note = None;
+        let mut notes = Vec::new();
+        let mut annotations = 0usize;
+        let mut held = 0usize;
         let mut nested = Vec::new();
         for child in elements(cell) {
             if child.has_name(Some(OFFICE), "annotation") {
+                annotations = annotations.saturating_add(1);
                 let mut text = Line::new();
-                text.beside(line.text.len());
+                text.beside(line.retained().saturating_add(held));
                 self.joined(child, "comment", &mut text, &mut nested)?;
-                let range = text.bytes(child.span());
-                note = Some((text.text, range));
+                if !text.text.is_empty() {
+                    let span = self.walk.part.span(text.bytes(child.span()));
+                    held = held.saturating_add(text.text.len());
+                    notes.push((annotations, Source::Built(text.text), span));
+                }
             } else {
-                line.beside(note.as_ref().map_or(0, |(t, _): &(String, _)| t.len()));
+                line.beside(held);
                 self.joined_child(child, "cell", &mut line, &mut nested)?;
             }
         }
         let range = line.bytes(cell.span());
         let text = Some(line.text).filter(|t| !t.is_empty());
-        let (note, note_range) = match note {
-            Some((t, range)) if !t.is_empty() => (Some(t), range),
-            _ => (None, cell.span()),
-        };
-        if text.is_none() && note.is_none() {
+        if text.is_none() && notes.is_empty() {
             return Ok((None, nested));
         }
         let found = Found {
             text: text.map(Source::Built),
-            note: note.map(Source::Built),
+            notes,
             span: self.walk.part.span(range),
-            note_span: self.walk.part.span(note_range),
         };
         Ok((Some(found), nested))
     }
@@ -330,15 +333,13 @@ impl Sheet<'_, '_, '_> {
             if let Some(text) = &mut found.text {
                 self.occurrence(text, column, row, "", found.span, "cell")?;
             }
-            if let Some(note) = &mut found.note {
-                self.occurrence(
-                    note,
-                    column,
-                    row,
-                    "/office:annotation",
-                    found.note_span,
-                    "comment",
-                )?;
+            for (position, note, span) in &mut found.notes {
+                let tail = if *position == 1 {
+                    String::from("/office:annotation")
+                } else {
+                    format!("/office:annotation[{position}]")
+                };
+                self.occurrence(note, column, row, &tail, *span, "comment")?;
             }
         }
         Ok(())
@@ -530,5 +531,63 @@ mod tests {
             })
         );
         assert!(STAGED.with(std::cell::Cell::get) <= MAX_TEXT_BYTES);
+    }
+
+    /// Each annotation of a cell is its own segment, in document order: the first keeps
+    /// the plain annotation locator and each later one adds its position in the cell.
+    #[test]
+    fn every_annotation_of_a_cell_is_read() {
+        let bytes = ods(concat!(
+            r#"<table:table-row><table:table-cell office:value-type="string">"#,
+            "<office:annotation><text:p>First.</text:p></office:annotation>",
+            "<text:p>Cell.</text:p>",
+            "<office:annotation><text:p>Second.</text:p></office:annotation>",
+            "</table:table-cell></table:table-row>",
+        ));
+        let segments = checked(BinaryFormat::Ods, &bytes).expect("read").segments;
+        let found: Vec<(&str, &str, &str)> = segments
+            .iter()
+            .map(|s| (s.locator.as_str(), s.text.as_str(), s.role.as_str()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("content.xml#table[1]/A1", "Cell.", "cell"),
+                (
+                    "content.xml#table[1]/A1/office:annotation",
+                    "First.",
+                    "comment"
+                ),
+                (
+                    "content.xml#table[1]/A1/office:annotation[2]",
+                    "Second.",
+                    "comment"
+                ),
+            ]
+        );
+    }
+
+    /// Two annotations of one cell are staged together, so together they never grow past
+    /// the text budget: each growth check counts every buffer of the cell.
+    #[test]
+    fn the_annotations_of_a_cell_stage_within_the_text_budget() {
+        let half = MAX_TEXT_BYTES / 2 + 1;
+        let note = format!(
+            r#"<office:annotation><text:p>a<text:s text:c="{half}"/>b</text:p></office:annotation>"#
+        );
+        let bytes = ods(&format!(
+            r#"<table:table-row><table:table-cell office:value-type="string">{note}{note}</table:table-cell></table:table-row>"#
+        ));
+        STAGED.with(|c| c.set(0));
+        let result = checked(BinaryFormat::Ods, &bytes);
+        let staged = STAGED.with(std::cell::Cell::get);
+        assert!(staged <= MAX_TEXT_BYTES, "staged {staged}");
+        assert_eq!(
+            result.map(|e| e.segments.len()),
+            Err(Failure::Budget {
+                budget: BudgetName::Text,
+                limit: MAX_TEXT_BYTES,
+            })
+        );
     }
 }

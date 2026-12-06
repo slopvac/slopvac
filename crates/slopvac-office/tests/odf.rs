@@ -781,6 +781,22 @@ fn the_mimetype_is_first_by_its_place_in_the_file_not_in_the_directory() {
     );
 }
 
+/// A mimetype that is not UTF-8 names no format, so the package is malformed.
+#[test]
+fn a_mimetype_that_is_not_utf8_is_malformed() {
+    let [_, manifest, content] = odt_items();
+    let mut value = ODT.as_bytes().to_vec();
+    value.push(0xff);
+    let mimetype = fixture::Item::stored(b"mimetype", &value);
+    assert_eq!(
+        failed(
+            BinaryFormat::Odt,
+            &fixture::build(&[mimetype, manifest, content])
+        ),
+        Failure::Malformed
+    );
+}
+
 /// An object embedded inline in `content.xml` (`draw:object` holding a document or a
 /// formula, Part 3 section 10.4.6) is not read: one `unsupported` entry names the part that
 /// holds it. A linked object stays reported by its own package entries.

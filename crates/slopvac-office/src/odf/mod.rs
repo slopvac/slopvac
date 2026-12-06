@@ -139,10 +139,8 @@ fn check_mimetype(package: &mut Package<'_>, format: BinaryFormat) -> Result<usi
         return Err(broken());
     }
     let value = package.read_at(at)?;
-    let named = std::str::from_utf8(&value)
-        .ok()
-        .and_then(BinaryFormat::from_odf_mimetype);
-    if named != Some(format) {
+    let value = std::str::from_utf8(&value).map_err(|_| broken())?;
+    if BinaryFormat::from_odf_mimetype(value) != Some(format) {
         return Err(broken());
     }
     Ok(at)

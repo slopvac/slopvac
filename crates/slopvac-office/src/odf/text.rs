@@ -35,6 +35,9 @@ thread_local! {
     /// The bytes added to paragraph buffers so far, for the tests that bound the work and
     /// the memory of text that is built but not given.
     pub(crate) static STAGED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The most bytes of storage that held white space has taken so far, for the tests that
+    /// bound the memory of white space that is held before the text of a line.
+    pub(crate) static DEFERRED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 /// Count `n` bytes added to a paragraph buffer. A no-op outside tests.
@@ -48,6 +51,21 @@ thread_local! {
 fn staged(n: usize) {
     #[cfg(test)]
     STAGED.with(|c| c.set(c.get().saturating_add(u64::try_from(n).unwrap_or(u64::MAX))));
+    #[cfg(not(test))]
+    let _ = n;
+}
+
+/// Record that held white space takes `n` bytes of storage. A no-op outside tests.
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::missing_const_for_fn,
+        reason = "the test build updates a thread-local counter"
+    )
+)]
+fn deferred(n: usize) {
+    #[cfg(test)]
+    DEFERRED.with(|c| c.set(c.get().max(u64::try_from(n).unwrap_or(u64::MAX))));
     #[cfg(not(test))]
     let _ = n;
 }
@@ -142,7 +160,9 @@ pub(super) struct Line {
     muted: bool,
 }
 
-/// White space held before the text of a line, as runs of one character.
+/// White space held before the text of a line, as runs of one character. Each run takes
+/// [`RUN`] bytes of storage, which a growth check charges before the run is added, so the
+/// storage held is bounded by the text budget however the white space alternates.
 #[derive(Default)]
 struct Blank {
     runs: Vec<(char, usize)>,
@@ -150,14 +170,28 @@ struct Blank {
     len: usize,
 }
 
+/// The bytes of storage that one run of held white space takes.
+const RUN: usize = size_of::<(char, usize)>();
+
 impl Blank {
-    /// Hold `n` copies of the white-space character `c`.
-    fn push(&mut self, c: char, n: usize) {
-        self.len = self.len.saturating_add(n.saturating_mul(c.len_utf8()));
+    /// The bytes of storage that the runs take.
+    const fn stored(&self) -> usize {
+        self.runs.len().saturating_mul(RUN)
+    }
+
+    /// Hold `n` copies of the white-space character `c`. A new run is charged first, with
+    /// the `beside` bytes held in other buffers.
+    fn push(&mut self, c: char, n: usize, beside: usize, out: &Output) -> Result<(), Failure> {
         match self.runs.last_mut() {
             Some((last, count)) if *last == c => *count = count.saturating_add(n),
-            _ => self.runs.push((c, n)),
+            _ => {
+                out.room(beside.saturating_add(self.stored()), RUN)?;
+                self.runs.push((c, n));
+            }
         }
+        self.len = self.len.saturating_add(n.saturating_mul(c.len_utf8()));
+        deferred(self.stored());
+        Ok(())
     }
 }
 
@@ -189,13 +223,19 @@ impl Line {
 
     /// The bytes that a growth check counts as held.
     const fn held(&self) -> usize {
-        self.beside.saturating_add(self.text.len())
+        self.beside.saturating_add(self.retained())
     }
 
-    /// Copy the held white space into the text. The caller has charged it.
+    /// The bytes that this line holds: its text and the storage of its held white space.
+    pub(super) const fn retained(&self) -> usize {
+        self.text.len().saturating_add(self.blank.stored())
+    }
+
+    /// Copy the held white space into the text, and free its storage. The caller has
+    /// charged it.
     fn flush(&mut self) {
         staged(self.blank.len);
-        for (c, n) in self.blank.runs.drain(..) {
+        for (c, n) in std::mem::take(&mut self.blank.runs) {
             self.text.extend(std::iter::repeat_n(c, n));
         }
         self.blank.len = 0;
@@ -232,8 +272,14 @@ impl Line {
             return Ok(());
         }
         if self.text.is_empty() && !solid {
-            let blank = &mut self.blank;
-            self.space = collapse(s, self.space, |c| blank.push(c, 1));
+            let (blank, beside) = (&mut self.blank, self.beside);
+            let mut held = Ok(());
+            self.space = collapse(s, self.space, |c| {
+                if held.is_ok() {
+                    held = blank.push(c, 1, beside, out);
+                }
+            });
+            held?;
             self.cover(run.span());
             return Ok(());
         }
@@ -255,9 +301,9 @@ impl Line {
         let pending = self.space == Space::Pending;
         if self.text.is_empty() {
             if pending {
-                self.blank.push(' ', 1);
+                self.blank.push(' ', 1, self.beside, out)?;
             }
-            self.blank.push(c, n);
+            self.blank.push(c, n, self.beside, out)?;
         } else {
             let add = n
                 .saturating_mul(c.len_utf8())
@@ -284,7 +330,7 @@ impl Line {
             staged(1);
             self.text.push('\n');
         } else if self.blank.len > 0 {
-            self.blank.push('\n', 1);
+            self.blank.push('\n', 1, self.beside, out)?;
         }
         self.space = Space::Start;
         Ok(())
@@ -542,10 +588,34 @@ pub(super) fn inner(e: Element<'_>, role: &'static str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use slopvac_extract::BinaryFormat;
+    use slopvac_extract::{BinaryFormat, BudgetName, Failure, MAX_TEXT_BYTES};
 
     use super::super::testkit::{checked, package};
-    use super::STAGED;
+    use super::{DEFERRED, STAGED};
+
+    /// A paragraph of alternating white space holds one run for each character before its
+    /// text. The storage of the runs is charged against the text budget, so it never grows
+    /// past it: a run of a few MiB fails on the budget, with the storage held within it.
+    #[test]
+    fn held_white_space_is_stored_within_the_text_budget() {
+        // A space and an em space: the white-space rule keeps both, as two runs.
+        let pairs = usize::try_from(MAX_TEXT_BYTES / 16).expect("fits");
+        let bytes = package(
+            BinaryFormat::Odt,
+            &format!("<text:p>{}</text:p>", " \u{2003}".repeat(pairs)),
+        );
+        DEFERRED.with(|c| c.set(0));
+        let result = checked(BinaryFormat::Odt, &bytes).map(|e| e.segments.len());
+        let held = DEFERRED.with(std::cell::Cell::get);
+        assert!(held <= MAX_TEXT_BYTES, "held white space took {held} bytes");
+        assert_eq!(
+            result,
+            Err(Failure::Budget {
+                budget: BudgetName::Text,
+                limit: MAX_TEXT_BYTES,
+            })
+        );
+    }
 
     /// Paragraphs that hold only white space give no segment and build no text, however many
     /// spaces their `text:s` elements add, and whatever Unicode white space their text runs
