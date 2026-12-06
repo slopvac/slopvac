@@ -18,7 +18,7 @@ To cut a candidate:
 2. Merge the root release PR, `chore: release main`, from the branch `release-please--branches--main--components--rc`.
 3. Release-please then makes an unpublished GitHub prerelease and creates the `rc/vX.Y.Z-rc.N` tag with the release app token. The tag push starts `publish-pypi.yml`.
 
-A hand-pushed tag still works for a candidate outside release-please. Set the manifest to that version afterwards, so the following release PR continues the count:
+The `rc/v*` tag ruleset lets the release App create the tag, so nobody tags by hand. A repository admin can push the tag by hand as a fallback, for a candidate outside release-please. Set the manifest to that version afterwards, so the following release PR continues the count:
 
 ```sh
 git tag rc/v3.0.0-rc.5 <commit>
@@ -82,7 +82,7 @@ To promote `X.Y.Z`:
    test "$(git show "$head:.release-please-manifest.json" | jq -r '.["."]')" = X.Y.Z
    ```
 
-5. Tag that commit with the next candidate number, one above the last `rc/vX.Y.Z-rc.N` tag, and push the tag:
+5. Tag that commit with the next candidate number, one above the last `rc/vX.Y.Z-rc.N` tag, and push the tag. Release-please is in stable mode here and does not create it, so a repository admin tags by hand:
 
    ```sh
    git tag rc/vX.Y.Z-rc.N "$head"
@@ -153,7 +153,7 @@ bd config set release.current 3.0.0
 - Each cut bead depends on the previous cut bead, so candidate N ships every slice from `rc.1` to `rc.N`.
 - A final cut bead, with metadata `release_cut=final`, depends on the last candidate's cut bead. It owns the promotion to stable.
 - The `blocks` edges of a cut bead, other than the edge to the previous cut bead, are the scope of its slice. The `rc.N` label of each bead must match those edges. Move a bead to another slice by changing its label and its edge in the same step.
-- Push the `rc/vX.Y.Z-rc.N` tag only after every scope bead of the cut bead is closed. Close the cut bead after the `prerelease` job publishes the candidate's GitHub prerelease.
+- Push the `rc/vX.Y.Z-rc.N` tag, or merge the candidate release PR that creates it, only after every scope bead of the cut bead is closed. Close the cut bead after the `prerelease` job publishes the candidate's GitHub prerelease.
 
 ### What a candidate tests
 

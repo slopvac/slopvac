@@ -150,10 +150,8 @@ def test_host_requires_the_provenance_job(workflow):
 def test_the_provenance_job_gets_no_secrets_and_read_permissions(workflow):
     job = workflow["jobs"]["custom-release-provenance"]
     assert job["uses"] == "./.github/workflows/release-provenance.yml"
-    # Only the app key reaches the called workflow; never `secrets: inherit`.
-    assert job["secrets"] == {
-        "RELEASE_APP_PRIVATE_KEY": "${{ secrets.RELEASE_APP_PRIVATE_KEY }}"
-    }
+    # The called workflow reads the key from its environment; nothing is passed down.
+    assert "secrets" not in job
     assert job["permissions"] == {"actions": "read", "contents": "read"}
 
 
@@ -411,15 +409,13 @@ def test_the_legacy_ruleset_check_reads_with_the_app_token_and_no_fallback(workf
     assert steps.index(_mint_step(steps)) < steps.index(checks[0])
 
 
-def test_the_pypi_gate_passes_only_the_app_key():
+def test_the_pypi_gate_passes_no_secrets():
     provenance = yaml.safe_load(
         (ROOT / ".github" / "workflows" / "publish-pypi.yml").read_text(
             encoding="utf-8"
         )
     )["jobs"]["provenance"]
-    assert provenance["secrets"] == {
-        "RELEASE_APP_PRIVATE_KEY": "${{ secrets.RELEASE_APP_PRIVATE_KEY }}"
-    }
+    assert "secrets" not in provenance
 
 
 # --- the reusable provenance workflow ------------------------------------------
@@ -432,11 +428,14 @@ def provenance() -> dict:
     return yaml.safe_load(PROVENANCE.read_text(encoding="utf-8"))
 
 
-def test_the_app_key_is_a_required_workflow_call_secret(provenance):
+def test_the_app_key_is_no_workflow_call_secret(provenance):
     # PyYAML reads the bare `on` key as boolean True.
-    secrets = provenance[True]["workflow_call"]["secrets"]
-    assert list(secrets) == ["RELEASE_APP_PRIVATE_KEY"]
-    assert secrets["RELEASE_APP_PRIVATE_KEY"]["required"] is True
+    assert "secrets" not in provenance[True]["workflow_call"]
+
+
+@pytest.mark.parametrize("job", ["host", "publish-homebrew-formula", "publish-legacy-release"])
+def test_the_jobs_that_mint_the_app_token_run_in_release_app(workflow, job):
+    assert workflow["jobs"][job]["environment"] == "release-app"
 
 
 def test_the_ruleset_check_reads_with_the_minted_token_and_no_fallback(provenance):

@@ -92,6 +92,7 @@ jobs:
       ${{ needs.eligible.outputs.eligible == 'true'
       && github.event.workflow_run.conclusion != 'cancelled'
       && github.event.workflow_run.conclusion != 'skipped' }}
+    environment: release-app
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -299,6 +300,7 @@ jobs:
     # Only this repository's default-branch copy of scripts/fork_review.py runs.
     needs: eligible
     if: ${{ needs.eligible.outputs.eligible == 'true' }}
+    environment: release-app
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

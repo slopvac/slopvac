@@ -37,11 +37,22 @@ The `sign` job of `publish-pypi.yml` runs in the `candidate-signing` environment
 
 The environment is separate from `release` so that adding `rc/v*` never lets a candidate tag reach the environment that signs stable releases.
 
+## The `release-app` environment
+
+Every job that mints a token from the release GitHub App runs in the `release-app` environment, which holds the App's private key. Those jobs are `release-please` in `release-please.yml`, `pin-check` in `pin-check.yml`, `comment` and `comment-v3` in `reviewdog.yml`, `ruleset` in `plugin-release.yml`, `prerelease` in `publish-pypi.yml`, `host`, `publish-homebrew-formula` and `publish-legacy-release` in `release.yml`, and `provenance` in `release-provenance.yml`. The `provenance` job joins the environment only on a tag or a manual run, because a pull request runs it without minting a token. In Settings, Environments, `release-app`:
+
+- Under deployment branches and tags, select the selected-refs option and allow the branch `main` and the tags `v*`, `rc/v*` and `plugin-*`.
+- Add no required reviewers. Release-please, the pin check and the reviewdog comment jobs run unattended, and a reviewer would stop them.
+- Leave admin bypass as the other environments have it.
+- Add the `RELEASE_APP_PRIVATE_KEY` environment secret: the private key of the release App. `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_SLUG` stay repository variables.
+
+A reusable workflow cannot receive an environment secret from its caller, so `release-provenance.yml` declares the environment itself and no caller passes the key. A repository-level copy of `RELEASE_APP_PRIVATE_KEY` remains only until one release-please run succeeds with the environment. Then delete it with `gh secret delete RELEASE_APP_PRIVATE_KEY -R slopvac/slopvac`, and the environment is the key's only home. Never keep a repository-level copy: a job in an environment without the secret would read it.
+
 ## Protect candidate tags
 
-Create a second ruleset that targets `refs/tags/rc/v*` with the same settings as the `v*` ruleset in [distribution](distribution.md#protect-version-tags): active, with the update, deletion and non-fast-forward rules, and a bypass list that is empty or admin-only.
+Create a second ruleset that targets `refs/tags/rc/v*` with the same settings as the `v*` ruleset in [distribution](distribution.md#protect-version-tags): active, with the update, deletion and non-fast-forward rules. Name it `tags: rc/v* created by admins or the release app`. Its bypass list holds repository admins and the release App, so only they can create a candidate tag. Release-please creates the tag with the App token when the candidate release PR merges, and an admin can push one by hand as a fallback.
 
-No workflow checks this ruleset. `scripts/release_ruleset.py` accepts release `vX.Y.Z` tags and plugin tags, and it does not accept `rc/v*` candidate tags. The stable gate does not rely on it: it needs a passed `publish-pypi.yml` push run for the candidate tag at its current commit, so a moved tag has no passed run until its run passes. The ruleset keeps the tag that testers installed from fixed.
+No workflow checks this ruleset, its name or its bypass list. `scripts/release_ruleset.py` accepts release `vX.Y.Z` tags and plugin tags, and it does not accept `rc/v*` candidate tags. The stable gate does not rely on it: it needs a passed `publish-pypi.yml` push run for the candidate tag at its current commit, so a moved tag has no passed run until its run passes. The ruleset keeps the tag that testers installed from fixed.
 
 ## Pin the tag rulesets
 
@@ -147,17 +158,20 @@ The `sign-data` job signs data plugins in this environment, and the `index-sign`
 
 ### The `plugins-signing-code` environment
 
-The `sign-code` job signs code plugins in this environment. Leave it, and its secret `MINISIGN_PLUGINS_SECRET_KEY`, unprovisioned. GitHub's required reviewers accept one approval from any listed reviewer, and `prevent_self_review` adds no second approval, so native settings cannot give two-person control over the key that signs code. Provision the environment only after a custom deployment protection rule (a GitHub App) enforces two distinct approvals. The maintainer-owned bead `slopvac-053s` tracks that rule.
+The `sign-code` job signs code plugins in this environment. In Settings, Environments, `plugins-signing-code`:
 
-Until then, a code plugin tag fails closed. GitHub creates a missing environment without protection rules the first time a job names it, but that environment holds no key, so the signing step stops. Never add `MINISIGN_PLUGINS_SECRET_KEY` as a repository secret: a job in an environment without the secret would read the repository copy instead.
+- Add the maintainer as the one required reviewer.
+- Under deployment branches and tags, allow only the `plugin-*` tag pattern. The workflow starts on `plugin-*-v*` tags, and the plugin tag rulesets restrict who can create them.
+- Leave admin bypass off.
+- Add the `MINISIGN_PLUGINS_SECRET_KEY` environment secret: the secret key file of `089DF22CF142CD2B`, without a password.
 
-When the rule exists, also restrict the environment to the `plugin-*` tag pattern and leave admin bypass off.
+Never add `MINISIGN_PLUGINS_SECRET_KEY` as a repository secret: a job in an environment without the secret would read the repository copy instead. GitHub creates a missing environment without protection rules the first time a job names it, so provision this one before the first code plugin tag.
 
 ### Before you approve a signing deployment
 
-The workflow checks that the tagged commit is on `main`, but that check runs inside the tagged commit's own workflow file. A forged tag whose commit also edits the workflow skips it. So the reviewer checks this independently of the workflow log: open the tag's commit in the GitHub UI and confirm that it appears on `main`, or run `git merge-base --is-ancestor <sha> origin/main` locally after a fetch. Reject the deployment if the commit is not on `main`. Until `slopvac-053s` adds a protection rule that checks ancestry, the reviewer is the gate.
+The workflow checks that the tagged commit is on `main`, but that check runs inside the tagged commit's own workflow file. A forged tag whose commit also edits the workflow skips it. So the reviewer checks this independently of the workflow log: open the tag's commit in the GitHub UI and confirm that it appears on `main`, or run `git merge-base --is-ancestor <sha> origin/main` locally after a fetch. Reject the deployment if the commit is not on `main`. The reviewer is the gate.
 
-`prevent_self_review` and a second reviewer on `plugins-signing` are environment settings too, so turning them on when a second maintainer joins needs no workflow change. They add no second approval for the reason above.
+`prevent_self_review` and a second reviewer on `plugins-signing` and `plugins-signing-code` are environment settings too, so turning them on when a second maintainer joins needs no workflow change.
 
 ### Tag rulesets and the release App
 
