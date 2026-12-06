@@ -9,6 +9,9 @@
 #[path = "../../slopvac-plugins/tests/signed_fixture/mod.rs"]
 mod signed_fixture;
 
+#[path = "../../slopvac-plugins/tests/plugins_output/mod.rs"]
+mod plugins_output;
+
 use assert_cmd::Command;
 use predicates::prelude::*;
 use std::fs;
@@ -724,6 +727,97 @@ mod conformance {
             .args(["--offline", "plugins", "sync"])
             .assert()
             .success();
+    }
+
+    /// The output of one run: exit code, standard output and standard error.
+    fn ran(cmd: &mut Command) -> (Option<i32>, String, String) {
+        let out = cmd.output().unwrap();
+        (
+            out.status.code(),
+            String::from_utf8(out.stdout).unwrap(),
+            String::from_utf8(out.stderr).unwrap(),
+        )
+    }
+
+    /// `--json` and `--format json` print the same one document, which the published schema
+    /// accepts. Nothing else goes to standard output or standard error.
+    #[test]
+    fn sync_json_without_a_lock_prints_one_document_with_no_plugin() {
+        let sandbox = Sandbox::new();
+        let short = ran(sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync", "--json"]));
+        let long = ran(sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync", "--format", "json"]));
+        assert_eq!(short, long);
+        let (code, stdout, stderr) = short;
+        assert_eq!(code, Some(0), "{stderr}");
+        assert!(stderr.is_empty(), "{stderr}");
+        let doc = plugins_output::document(&stdout);
+        assert_eq!(doc["command"], "sync");
+        assert_eq!(doc["slopvac_version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(doc["result"], serde_json::json!({ "plugins": [] }));
+        assert_eq!(doc["notices"], serde_json::json!([]));
+    }
+
+    /// A failing run prints the document with the error, and keeps its exit code and its error
+    /// line on standard error.
+    #[rstest::rstest]
+    #[case::sync(&["--offline", "plugins", "sync", "--json"], "offline-plugin-missing")]
+    #[case::update(&["--offline", "plugins", "update", "--json"], "offline-network-needed")]
+    #[case::add(
+        &["--offline", "plugins", "add", "other", "--source", "oci://registry.invalid/acme/other", "--json"],
+        "offline-network-needed"
+    )]
+    fn a_failing_json_run_prints_the_error_and_keeps_exit_2(
+        #[case] args: &[&str],
+        #[case] code: &str,
+    ) {
+        let sandbox = Sandbox::new();
+        sandbox.write_lock(SIGNED_UNCACHED);
+        fs::write(sandbox.project().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+        let (exit, stdout, stderr) = ran(sandbox.slopvac().args(args));
+        assert_eq!(exit, Some(2), "{stderr}");
+        assert!(stderr.starts_with(&format!("error[{code}]: ")), "{stderr}");
+        let doc = plugins_output::document(&stdout);
+        assert_eq!(doc["error"]["code"], code, "{stdout}");
+        assert!(doc.get("result").is_none(), "{stdout}");
+    }
+
+    /// A config that stops the group before the command runs still gives the document.
+    #[test]
+    fn a_json_run_that_the_config_stops_prints_the_error() {
+        let sandbox = Sandbox::new();
+        sandbox.write_lock(SIGNED_UNCACHED);
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            style_entry("http://registry.invalid/acme/style.tar.gz", None),
+        )
+        .unwrap();
+        let (exit, stdout, stderr) = ran(sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync", "--json"]));
+        assert_eq!(exit, Some(2), "{stderr}");
+        let doc = plugins_output::document(&stdout);
+        assert_eq!(doc["command"], "sync");
+        assert_eq!(doc["error"]["code"], "config-invalid-value");
+        assert!(!stdout.contains("registry.invalid"), "{stdout}");
+    }
+
+    /// `--json` stands for `--format json`, so the two do not combine, and the commands that
+    /// print no document take neither.
+    #[rstest::rstest]
+    #[case::with_format(&["plugins", "sync", "--json", "--format", "json"], "cannot be used with")]
+    #[case::with_text(&["plugins", "update", "--json", "--format", "text"], "cannot be used with")]
+    #[case::status(&["plugins", "status", "--json"], "unexpected argument")]
+    #[case::list(&["plugins", "list", "--format", "json"], "unexpected argument")]
+    fn json_flags_that_do_not_apply_are_usage_errors(#[case] args: &[&str], #[case] said: &str) {
+        let sandbox = Sandbox::new();
+        let (exit, stdout, stderr) = ran(sandbox.slopvac().arg("--offline").args(args));
+        assert_eq!(exit, Some(2), "{stderr}");
+        assert!(stdout.is_empty(), "{stdout}");
+        assert!(stderr.contains(said), "{stderr}");
     }
 
     /// Conformance: N7

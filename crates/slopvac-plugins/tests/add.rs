@@ -9,6 +9,7 @@
 
 mod common;
 mod oci_server;
+mod plugins_output;
 mod revocations;
 mod signed_fixture;
 mod support;
@@ -31,7 +32,7 @@ use slopvac_plugins::provenance::{ProvenanceHooks, ProvenanceStore};
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PinScope};
 use slopvac_plugins::sync::Network;
-use slopvac_plugins::{Dirs, ProjectConfig, RunError, Runner, command, run};
+use slopvac_plugins::{Dirs, ProjectConfig, RunError, Runner, command, run, run_json};
 
 const NOW: &str = "2026-11-22T00:00:00Z";
 
@@ -45,6 +46,8 @@ struct Fixture {
     index_key: Option<IndexKey>,
     /// Each time a run consults the revocation source: a refresh or a read of its cache.
     revocation_reads: Arc<AtomicUsize>,
+    /// Run with `--format json`, through [`run_json`].
+    json: bool,
 }
 
 /// What `run` printed and returned.
@@ -92,6 +95,7 @@ impl Fixture {
             indexes: Vec::new(),
             index_key: None,
             revocation_reads: Arc::default(),
+            json: false,
         };
         fs::create_dir_all(fixture.project()).unwrap();
         fixture
@@ -100,6 +104,12 @@ impl Fixture {
     /// The fixture with `specs` as the configured indexes, in search order.
     fn with_indexes(mut self, specs: Vec<IndexSpec>) -> Self {
         self.indexes = specs;
+        self
+    }
+
+    /// The fixture with every run through [`run_json`], so `out` holds the JSON document.
+    fn json(mut self) -> Self {
+        self.json = true;
         self
     }
 
@@ -227,7 +237,11 @@ impl Fixture {
         };
         let matches = command().try_get_matches_from(words).unwrap();
         let mut out = Vec::new();
-        let result = run(&matches, &runner, &mut out);
+        let result = if self.json {
+            run_json(&matches, &runner, &mut out)
+        } else {
+            run(&matches, &runner, &mut out)
+        };
         Ran {
             result,
             out: String::from_utf8(out).unwrap(),
@@ -388,6 +402,57 @@ fn a_code_plugin_is_added_untrusted_with_a_notice() {
     let lock = Lockfile::parse(&fs::read_to_string(f.lock_path()).unwrap()).unwrap();
     assert_eq!(lock.packs()[0].kind, PackKind::Code);
     assert!(!f.base.path().join("state").join("trust").exists());
+}
+
+#[test]
+fn add_json_holds_the_resolution_the_install_and_the_trust_notice() {
+    let f = Fixture::new().json();
+    f.write_config("schema_version = 3\n");
+    let p = style(CODE_TYPE, "1.3.0");
+    let server = style_registry(&["1.3.0"], "1.3.0", &p);
+    let source = format!("oci://{}/acme/style", server.registry());
+    let client = client();
+    let remote = Remote {
+        client: Some(&client),
+        policy: pinned(&server.registry(), &Key::primary()),
+    };
+
+    let ran = f.add_with(&["style", "--source", &source], &[], &Config::Own, &remote);
+
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    let doc = plugins_output::document(&ran.out);
+    assert_eq!(doc["command"], "add");
+    assert_eq!(
+        doc["result"],
+        serde_json::json!({
+            "id": "style",
+            "file": "slopvac.toml",
+            "version_requirement": "^1.3.0",
+            "version": "1.3.0",
+            "plugins": [{"id": "style", "version": "1.3.0", "change": "installed", "repaired": false}]
+        })
+    );
+    assert_eq!(
+        plugins_output::notice_codes(&doc),
+        ["plugins-add-trust-needed"]
+    );
+    assert_eq!(doc["notices"][0]["level"], "info");
+    assert_eq!(
+        doc["notices"][0]["message"],
+        "style: a code plugin loads only once trusted; run `slopvac plugins trust style`"
+    );
+}
+
+#[test]
+fn an_offline_add_json_prints_the_error_and_writes_nothing() {
+    let f = Fixture::new().json();
+    f.write_config(CONFIG);
+    let ran = f.add(&["style", "--source", "oci://r.example/acme/style"], &["first"], &Config::Own);
+    let (code, message) = refusal(&ran);
+    let doc = plugins_output::document(&ran.out);
+    assert_eq!(doc["error"]["code"], code);
+    assert_eq!(doc["error"]["message"], message);
+    assert!(f.nothing_locked_or_trusted());
 }
 
 #[rstest::rstest]
