@@ -202,7 +202,17 @@ impl<'de> Deserialize<'de> for HookDecl {
         let Wire { kind, id, formats } = Wire::deserialize(deserializer)?;
         let formats = if kind == HookKind::BinaryExtractor.as_str() {
             match formats {
-                Some(Formats::List(list)) if formats_have_shape(&list) => list,
+                Some(Formats::List(list)) if formats_have_shape(&list) => {
+                    if !list
+                        .iter()
+                        .all(|f| slopvac_extract::BinaryFormat::from_id(f).is_some())
+                    {
+                        return Err(serde::de::Error::custom(
+                            crate::messages::host::HostPhrase::BinaryFormatsUnlisted.as_static(),
+                        ));
+                    }
+                    list
+                }
                 _ => {
                     return Err(serde::de::Error::custom(
                         crate::messages::host::HostPhrase::BinaryFormatsShape.as_static(),
@@ -472,6 +482,22 @@ mod tests {
             serde_json::from_value::<HookDecl>(hook.clone()).is_err(),
             "{hook}"
         );
+        let reply = serde_json::from_value::<InitializeResult>(reply_with(&hook));
+        assert!(reply.is_err(), "the initialize reply: {hook}");
+        let manifest = serde_json::from_value::<PluginDeclaration>(declaration_with(&hook));
+        assert!(manifest.is_err(), "the manifest declaration: {hook}");
+    }
+
+    #[rstest::rstest]
+    #[case::unknown("pages")]
+    #[case::trailing_lf("docx\n")]
+    #[case::uppercase("DOCX")]
+    fn a_binary_extractor_hook_lists_only_protocol_formats(#[case] id: &str) {
+        let hook = serde_json::json!({"kind": "binary-extractor", "id": "office", "formats": ["docx", id]});
+        let refusal = serde_json::from_value::<HookDecl>(hook.clone())
+            .expect_err("an unlisted format id is refused")
+            .to_string();
+        assert!(refusal.contains("formats"), "{refusal}");
         let reply = serde_json::from_value::<InitializeResult>(reply_with(&hook));
         assert!(reply.is_err(), "the initialize reply: {hook}");
         let manifest = serde_json::from_value::<PluginDeclaration>(declaration_with(&hook));
