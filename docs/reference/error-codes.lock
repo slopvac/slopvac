@@ -106,6 +106,7 @@ cli-help-config text
 cli-help-doctor-about text
 cli-help-explain-about text
 cli-help-explain-rule text
+cli-help-format-alias text
 cli-help-init-about text
 cli-help-init-force text
 cli-help-init-harness text
