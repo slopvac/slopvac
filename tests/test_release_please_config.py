@@ -143,30 +143,14 @@ def _promote_section() -> str:
     return text.split("## Promote to stable", 1)[1].split("\n## ", 1)[0]
 
 
-def test_the_gate_refuses_an_automated_candidate_for_the_stable_tag():
-    # An automated candidate carries X.Y.Z-rc.N in its version files, so its
-    # tree differs from the stable tag's tree by version strings only.
-    candidate = "rc/v3.0.0-rc.4"
-    trees = {"v3.0.0": "stable-tree", candidate: "rc-version-files-tree"}
-
-    def runner(argv):
-        if argv[:2] == ["git", "rev-parse"]:
-            name, kind = argv[2].rsplit("^", 1)
-            return (trees[name] if kind == "{tree}" else f"sha-{name}") + "\n"
-        assert argv[:2] == ["git", "tag"], argv
-        return candidate + "\n"
-
-    with pytest.raises(ValueError, match="tree differs"):
-        provenance.check_stable("v3.0.0", "o/r", "sha-v3.0.0", runner)
-
-
-def test_the_promotion_doc_does_not_promise_an_automated_candidate_can_ship():
-    # While the gate above refuses version-only differences, the doc must say
-    # stable promotion is blocked on slopvac-8l4.13.127 and give the hand-pushed
-    # path from the final stable release PR.
+def test_the_promotion_doc_tracks_the_version_only_gate():
+    # The gate accepts version-only differences (slopvac-8l4.13.127), so the
+    # doc no longer calls stable promotion blocked. It keeps the path that cuts
+    # the final candidate from the stable release PR.
     section = _promote_section()
-    assert "slopvac-8l4.13.127" in section
-    assert "blocked" in section
+    assert "slopvac-8l4.13.127" not in section
+    assert "Stable promotion of an automated candidate is blocked" not in section
+    assert "differs only in the version that release-please promotes" in section
     assert "release-please--branches--main" in section
     assert "git push origin rc/v" in section
     assert "in one pull request" not in section

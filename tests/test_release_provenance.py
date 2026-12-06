@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import copy
 import fnmatch
 import importlib.util
 import json
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -75,16 +77,84 @@ def good_run(candidate: str, **overrides):
     return {**run, **overrides}
 
 
-def make_runner(trees: dict[str, str], tags: list[str], runs: dict[str, list[dict]]):
-    """Fake git and gh. ``runs`` maps a candidate commit sha to workflow run objects."""
+def _blob_id(content: str) -> str:
+    return "blob-" + str(sum(map(ord, content))) + "-" + str(len(content))
+
+
+def _raw_diff(old: dict, new: dict) -> str:
+    """``git diff-tree -r --no-renames -z`` output between two fake trees.
+
+    A file is ``content`` or ``(mode, content)``; a missing side is mode 000000.
+    """
+    absent = ("000000", "0" * 40)
+    out = []
+    for path in sorted(old.keys() | new.keys()):
+        sides = []
+        for files in (old, new):
+            entry = files.get(path)
+            if entry is None:
+                sides.append(absent)
+                continue
+            mode, content = entry if isinstance(entry, tuple) else ("100644", entry)
+            sides.append((mode, _blob_id(content)))
+        if sides[0] == sides[1]:
+            continue
+        status = "A" if path not in old else "D" if path not in new else "M"
+        (old_mode, old_id), (new_mode, new_id) = sides
+        out.append(f":{old_mode} {new_mode} {old_id} {new_id} {status}\0{path}\0")
+    return "".join(out)
+
+
+def make_runner(
+    trees: dict[str, str],
+    tags: list[str],
+    runs: dict[str, list[dict]],
+    files: dict[str, dict] | None = None,
+    fail: tuple[str, ...] = (),
+):
+    """Fake git and gh. ``runs`` maps a candidate commit sha to workflow run objects.
+
+    ``files`` maps a tree id to its files, for the diff of a candidate and a
+    stable tree. A git subcommand in ``fail``, or one without data, raises the
+    RuntimeError that ``run_command`` raises for a failed command.
+    """
+    files = files or {}
+
+    def blobs():
+        for tree in files.values():
+            for entry in tree.values():
+                content = entry[1] if isinstance(entry, tuple) else entry
+                yield _blob_id(content), content
 
     def runner(argv):
+        if argv[0] == "git" and argv[1] in fail:
+            raise RuntimeError(f"{' '.join(argv)} failed: fatal: simulated")
         if argv[:2] == ["git", "rev-parse"]:
             ref = argv[2]
             name, kind = ref.rsplit("^", 1)
             return (trees[name] if kind == "{tree}" else f"sha-{name}") + "\n"
         if argv[:2] == ["git", "tag"]:
             return "\n".join(t for t in tags if fnmatch.fnmatchcase(t, argv[3]))
+        if argv[:2] == ["git", "diff-tree"]:
+            assert argv[2:5] == ["-r", "--no-renames", "-z"]
+            old, new = argv[5:]
+            if old not in files or new not in files:
+                raise RuntimeError(f"{' '.join(argv)} failed: bad object")
+            return _raw_diff(files[old], files[new])
+        if argv[:3] == ["git", "cat-file", "blob"]:
+            rev = argv[3]
+            if ":" in rev:
+                tree, path = rev.split(":", 1)
+                entry = files.get(tree, {}).get(path)
+                if entry is not None:
+                    return entry[1] if isinstance(entry, tuple) else entry
+            else:
+                found = dict(blobs())
+                if rev in found:
+                    return found[rev]
+            raise RuntimeError(f"{' '.join(argv)} failed: not a valid object")
+        if argv[0] == "git":
+            raise RuntimeError(f"{' '.join(argv)} failed: unexpected command")
         assert argv[:2] == ["gh", "api"]
         query = dict(part.split("=") for part in argv[2].split("?")[1].split("&"))
         page, per_page = int(query["page"]), int(query["per_page"])
@@ -121,7 +191,8 @@ def test_stable_uses_a_later_candidate_when_the_first_failed():
     ("trees", "tags", "runs", "message"),
     [
         ({"v3.0.0": "T1"}, [], {}, "no candidate tag"),
-        ({"v3.0.0": "T1", RC1: "T0"}, [RC1], {}, "tree differs"),
+        # Trees without file data: the fake git fails, which fails the gate.
+        ({"v3.0.0": "T1", RC1: "T0"}, [RC1], {}, "cannot compare the trees"),
         ({"v3.0.0": "T1", RC1: "T1"}, [RC1], {}, "no successful"),
     ],
 )
@@ -207,6 +278,803 @@ def test_more_pages_than_the_cap_fail_closed():
     )
     with pytest.raises(ValueError, match="refusing to guess"):
         prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
+# A promotion: the stable tree is the candidate tree with the version swapped.
+RELEASE_CONFIG = json.dumps(
+    {
+        "packages": {
+            ".": {
+                "release-type": "simple",
+                "changelog-path": "CHANGELOG.md",
+                "extra-files": [
+                    "README.md",
+                    "packages/slopvac-lint/pyproject.toml",
+                    {"type": "toml", "path": "Cargo.toml", "jsonpath": "$.x"},
+                    {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.y"},
+                ],
+            },
+            "plugins/terms": {"extra-files": ["slopvac-plugin.toml"]},
+        }
+    },
+    indent=2,
+)
+
+
+def release_tree(
+    cargo: str, pypi: str, changelog: str = "", changes: dict | None = None
+) -> dict:
+    """The release files at ``cargo`` and ``pypi``.
+
+    ``changes`` sets files, or drops them with None.
+    """
+    files = {
+        "release-please-config.json": RELEASE_CONFIG,
+        ".release-please-manifest.json": (
+            f'{{\n  ".": "{cargo}",\n  "packages/slopvac-plugin": "0.1.0"\n}}\n'
+        ),
+        "Cargo.toml": f'[workspace.package]\nversion = "{cargo}"\nedition = "2024"\n',
+        "Cargo.lock": (
+            f'[[package]]\nname = "slopvac"\nversion = "{cargo}"\n\n'
+            '[[package]]\nname = "serde"\nversion = "1.0.0"\n'
+        ),
+        "packages/slopvac-lint/pyproject.toml": f'[project]\nversion = "{pypi}"\n',
+        "README.md": f"# slopvac\n\nInstall {cargo} with `pip install slopvac=={pypi}`.\n",
+        "CHANGELOG.md": f"# Changelog\n{changelog}",
+        "src/main.rs": "fn main() {}\n",
+        "plugins/terms/slopvac-plugin.toml": 'version = "0.1.0"\n',
+    }
+    for path, entry in (changes or {}).items():
+        if entry is None:
+            files.pop(path)
+        else:
+            files[path] = entry
+    return files
+
+
+def promotion_runner(stable: dict, candidate: dict | None = None, **kwargs):
+    candidate = candidate or release_tree("3.0.0-rc.2", "3.0.0rc2")
+    return make_runner(
+        {"v3.0.0": "TS", RC2: "TC"},
+        [RC2],
+        {f"sha-{RC2}": [good_run(RC2)]},
+        {"TS": stable, "TC": candidate},
+        **kwargs,
+    )
+
+
+def test_stable_passes_when_only_the_version_and_the_changelog_changed():
+    stable = release_tree("3.0.0", "3.0.0", "\n## 3.0.0\n\n* everything\n")
+    assert (
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, promotion_runner(stable)) == RC2
+    )
+
+
+def test_a_pep440_spelling_with_a_dash_is_also_a_version_swap():
+    candidate = release_tree(
+        "3.0.0-rc.2",
+        "3.0.0-rc2",
+        changes={"README.md": "Get 3.0.0rc2 or 3.0.0-rc.2.\n"},
+    )
+    stable = release_tree(
+        "3.0.0", "3.0.0", changes={"README.md": "Get 3.0.0 or 3.0.0.\n"}
+    )
+    runner = promotion_runner(stable, candidate)
+    assert prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner) == RC2
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("Get 3.0.0-rc.2.preview\n", "Get 3.0.0.preview\n"),
+        ("Get 3.0.0-rc.2.1\n", "Get 3.0.0.1\n"),
+        ("Get 3.0.0-rc.2-beta\n", "Get 3.0.0-beta\n"),
+        ("Get 3.0.0-rc.2+build\n", "Get 3.0.0+build\n"),
+        ("Get 3.0.0rc2x\n", "Get 3.0.0x\n"),
+        ("Get x3.0.0-rc.2\n", "Get x3.0.0\n"),
+        ("Get 1.3.0.0-rc.2\n", "Get 1.3.0.0\n"),
+        ("Get 1+3.0.0-rc.2\n", "Get 1+3.0.0\n"),
+        ("Get 1!3.0.0rc2\n", "Get 1!3.0.0\n"),
+        ("Get 3.0.0rc2_post1\n", "Get 3.0.0_post1\n"),
+        ("Get 3.0.0-rc.2_post1\n", "Get 3.0.0_post1\n"),
+        ("Get 3.0.0rc2+local\n", "Get 3.0.0+local\n"),
+        ("Get x_3.0.0rc2\n", "Get x_3.0.0\n"),
+    ],
+    ids=[
+        "dot-word",
+        "dot-number",
+        "dash",
+        "build",
+        "letter",
+        "letter-before",
+        "dot-before",
+        "plus-before",
+        "epoch",
+        "underscore",
+        "underscore-semver",
+        "local",
+        "underscore-before",
+    ],
+)
+def test_a_version_swap_must_replace_a_whole_version_token(before, after):
+    candidate = release_tree("3.0.0-rc.2", "3.0.0rc2", changes={"README.md": before})
+    stable = release_tree("3.0.0", "3.0.0", changes={"README.md": after})
+    with pytest.raises(
+        ValueError, match=re.escape("README.md: line 1 changes more than the version")
+    ):
+        prov.check_stable(
+            "v3.0.0", "o/r", STABLE_SHA, promotion_runner(stable, candidate)
+        )
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("Get 3.0.0-rc.2.\n", "Get 3.0.0.\n"),
+        ("Tag v3.0.0-rc.2 (3.0.0rc2).\n", "Tag v3.0.0 (3.0.0).\n"),
+        ('"3.0.0-rc.2", rc/v3.0.0-rc.2\n', '"3.0.0", rc/v3.0.0\n'),
+    ],
+    ids=["sentence-end", "v-prefix", "quoted"],
+)
+def test_a_version_swap_accepts_a_token_at_a_boundary(before, after):
+    candidate = release_tree("3.0.0-rc.2", "3.0.0rc2", changes={"README.md": before})
+    stable = release_tree("3.0.0", "3.0.0", changes={"README.md": after})
+    runner = promotion_runner(stable, candidate)
+    assert prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner) == RC2
+
+
+@pytest.mark.parametrize(
+    ("stable", "message"),
+    [
+        # A file that release-please does not version.
+        (
+            release_tree(
+                "3.0.0",
+                "3.0.0",
+                changes={"src/main.rs": 'fn main() { println!("hi") }\n'},
+            ),
+            "src/main.rs: not a version-bearing file",
+        ),
+        # Another package's extra file is not the root package's.
+        (
+            release_tree(
+                "3.0.0",
+                "3.0.0",
+                changes={"plugins/terms/slopvac-plugin.toml": 'version = "0.2.0"\n'},
+            ),
+            "plugins/terms/slopvac-plugin.toml: not a version-bearing file",
+        ),
+        # A version-bearing file with a change besides the version.
+        (
+            release_tree(
+                "3.0.0",
+                "3.0.0",
+                changes={
+                    "Cargo.toml": '[workspace.package]\nversion = "3.0.0"\nedition = "2021"\n'
+                },
+            ),
+            "Cargo.toml: line 3 changes more than the version",
+        ),
+        # The dependency version in the lock file is not the release version.
+        (
+            {
+                **release_tree("3.0.0", "3.0.0"),
+                "Cargo.lock": (
+                    '[[package]]\nname = "slopvac"\nversion = "3.0.0"\n\n'
+                    '[[package]]\nname = "serde"\nversion = "1.0.1"\n'
+                ),
+            },
+            "Cargo.lock: line 7 changes more than the version",
+        ),
+        # An added line in a version-bearing file.
+        (
+            release_tree(
+                "3.0.0",
+                "3.0.0",
+                changes={
+                    "README.md": (
+                        "# slopvac\n\nInstall 3.0.0 with `pip install slopvac==3.0.0`.\n"
+                        "new\n"
+                    )
+                },
+            ),
+            "README.md: lines added or removed",
+        ),
+        # A version bumped to a different stable version.
+        (
+            release_tree("3.0.1", "3.0.0"),
+            "Cargo.toml: line 2 changes more than the version",
+        ),
+        # A file added, removed, or with its mode changed.
+        (
+            release_tree("3.0.0", "3.0.0", changes={"src/new.rs": "\n"}),
+            "src/new.rs: added, removed or renamed",
+        ),
+        (
+            release_tree("3.0.0", "3.0.0", changes={"README.md": None}),
+            "README.md: added, removed or renamed",
+        ),
+        (
+            release_tree(
+                "3.0.0",
+                "3.0.0",
+                changes={
+                    "Cargo.toml": (
+                        "100755",
+                        '[workspace.package]\nversion = "3.0.0"\nedition = "2024"\n',
+                    )
+                },
+            ),
+            "Cargo.toml: mode changed",
+        ),
+        # A binary version-bearing file is never compared as text.
+        (
+            release_tree("3.0.0", "3.0.0", changes={"README.md": "Install 3.0.0\0\n"}),
+            "README.md: binary",
+        ),
+    ],
+)
+def test_stable_is_blocked_by_a_change_that_is_not_a_version_swap(stable, message):
+    with pytest.raises(ValueError, match=re.escape(message)):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, promotion_runner(stable))
+
+
+def test_a_candidate_of_another_version_cannot_promote_by_a_version_swap():
+    # The candidate's files say 3.0.1-rc.2, so the swap to 3.0.0 is no swap.
+    candidate = release_tree("3.0.1-rc.2", "3.0.1rc2")
+    stable = release_tree("3.0.0", "3.0.0")
+    with pytest.raises(ValueError, match="changes more than the version"):
+        prov.check_stable(
+            "v3.0.0", "o/r", STABLE_SHA, promotion_runner(stable, candidate)
+        )
+
+
+def test_a_candidate_tag_of_another_version_is_never_compared():
+    other = "rc/v3.0.1-rc.1"
+    inner = make_runner(
+        {"v3.0.0": "TS", other: "TC"},
+        [other],
+        {f"sha-{other}": [good_run(other)]},
+        {
+            "TS": release_tree("3.0.0", "3.0.0"),
+            "TC": release_tree("3.0.1-rc.1", "3.0.1rc1"),
+        },
+    )
+
+    def runner(argv):
+        # A tag listing that ignores its pattern must not let 3.0.1 through.
+        if argv[:2] == ["git", "tag"]:
+            return other + "\n"
+        return inner(argv)
+
+    with pytest.raises(
+        ValueError, match=r"rc/v3\.0\.1-rc\.1: not a candidate for 3\.0\.0"
+    ):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
+@pytest.mark.parametrize("command", ["diff-tree", "cat-file"])
+def test_a_git_error_in_the_promotion_diff_fails_closed(command):
+    stable = release_tree("3.0.0", "3.0.0")
+    with pytest.raises(ValueError, match="simulated"):
+        prov.check_stable(
+            "v3.0.0", "o/r", STABLE_SHA, promotion_runner(stable, fail=(command,))
+        )
+
+
+@pytest.mark.parametrize("command", ["diff-tree", "cat-file"])
+def test_a_git_error_on_one_candidate_fails_the_gate_at_once(command):
+    # RC1 has the stable tree and a passed run, but RC2 is compared first.
+    stable = release_tree("3.0.0", "3.0.0")
+    runner = make_runner(
+        {"v3.0.0": "TS", RC1: "TS", RC2: "TC"},
+        [RC1, RC2],
+        {f"sha-{RC1}": [good_run(RC1)], f"sha-{RC2}": [good_run(RC2)]},
+        {"TS": stable, "TC": release_tree("3.0.0-rc.2", "3.0.0rc2")},
+        fail=(command,),
+    )
+    with pytest.raises(ValueError, match=rf"{re.escape(RC2)}: .*simulated"):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
+def test_a_broken_release_config_fails_closed():
+    stable = release_tree("3.0.0", "3.0.0", changes={"release-please-config.json": "{"})
+    candidate = release_tree(
+        "3.0.0-rc.2", "3.0.0rc2", changes={"release-please-config.json": "{"}
+    )
+    with pytest.raises(ValueError, match="release-please-config.json"):
+        prov.check_stable(
+            "v3.0.0", "o/r", STABLE_SHA, promotion_runner(stable, candidate)
+        )
+
+
+def test_a_version_swap_still_needs_a_passed_candidate_run():
+    stable = release_tree("3.0.0", "3.0.0")
+    runner = make_runner(
+        {"v3.0.0": "TS", RC2: "TC"},
+        [RC2],
+        {f"sha-{RC2}": [good_run(RC2, conclusion="failure")]},
+        {"TS": stable, "TC": release_tree("3.0.0-rc.2", "3.0.0rc2")},
+    )
+    with pytest.raises(ValueError, match="no successful"):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
+# The root package while it cuts candidates, as release-please-config.json has it.
+RC_EXTRA_FILES = [
+    "packages/slopvac-lint/pyproject.toml",
+    {"type": "toml", "path": "Cargo.toml", "jsonpath": "$.x"},
+    {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.y"},
+]
+PIN_README = (
+    "# slopvac\n\n```yaml\nrepos:\n  - repo: https://github.com/slopvac/slopvac\n"
+    "    rev: v{rev} # x-release-please-version\n    hooks:\n      - id: slopvac\n```\n"
+)
+
+
+def candidate_config() -> dict:
+    return copy.deepcopy(
+        {
+            "draft": False,
+            "include-component-in-tag": False,
+            "packages": {
+                ".": {
+                    "release-type": "simple",
+                    "versioning": "prerelease",
+                    "prerelease": True,
+                    "prerelease-type": "rc",
+                    "component": "rc",
+                    "include-component-in-tag": True,
+                    "tag-separator": "/",
+                    "changelog-path": "CHANGELOG.md",
+                    "extra-files": list(RC_EXTRA_FILES),
+                },
+                "plugins/terms": {"extra-files": ["slopvac-plugin.toml"]},
+            },
+        }
+    )
+
+
+def going_stable_config(
+    readme: object = "README.md", prerelease: bool | None = False
+) -> dict:
+    """The candidate config after the going-stable pull request."""
+    config = candidate_config()
+    root = config["packages"]["."]
+    if prerelease is None:
+        del root["prerelease"]
+    else:
+        root["prerelease"] = prerelease
+    for key in ("component", "include-component-in-tag", "tag-separator"):
+        del root[key]
+    root["extra-files"] = [readme, *copy.deepcopy(RC_EXTRA_FILES)]
+    return config
+
+
+def going_stable_runner(
+    stable_config: object = None,
+    stable_readme: str | None = None,
+    candidate_config_text: str | None = None,
+    candidate_readme: str | None = None,
+):
+    """A candidate cut with README.md pinned to 2.18.1, and a stable tree."""
+    candidate = release_tree(
+        "3.0.0-rc.2",
+        "3.0.0rc2",
+        changes={
+            "release-please-config.json": candidate_config_text
+            or json.dumps(candidate_config(), indent=2),
+            "README.md": candidate_readme or PIN_README.format(rev="2.18.1"),
+        },
+    )
+    if stable_config is None:
+        stable_config = going_stable_config()
+    stable = release_tree(
+        "3.0.0",
+        "3.0.0",
+        changes={
+            "release-please-config.json": stable_config
+            if isinstance(stable_config, str)
+            else json.dumps(stable_config, indent=2),
+            "README.md": stable_readme
+            if stable_readme is not None
+            else PIN_README.format(rev="3.0.0"),
+        },
+    )
+    return promotion_runner(stable, candidate)
+
+
+@pytest.mark.parametrize(
+    "stable_config",
+    [
+        going_stable_config(),
+        going_stable_config(prerelease=None),
+        going_stable_config(readme={"type": "generic", "path": "README.md"}),
+    ],
+    ids=["prerelease-false", "prerelease-removed", "readme-object"],
+)
+def test_the_going_stable_config_and_readme_pin_pass(stable_config):
+    runner = going_stable_runner(stable_config)
+    assert prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner) == RC2
+
+
+def test_a_readme_pin_swap_needs_no_config_change():
+    runner = going_stable_runner(candidate_config())
+    assert prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner) == RC2
+
+
+def _changed_config(change: Callable[[dict], object]) -> dict:
+    config = going_stable_config()
+    change(config)
+    return config
+
+
+def _set_root(key: str, value: object) -> Callable[[dict], object]:
+    return lambda config: config["packages"]["."].__setitem__(key, value)
+
+
+@pytest.mark.parametrize(
+    ("change", "where"),
+    [
+        (lambda config: config.__setitem__("draft", True), '["draft"]'),
+        # False and 0 are equal in Python, but not the same JSON.
+        (lambda config: config.__setitem__("draft", 0), '["draft"]'),
+        (
+            lambda config: config["packages"]["plugins/terms"]["extra-files"].append(
+                "x.toml"
+            ),
+            '["packages"]["plugins/terms"]["extra-files"]',
+        ),
+        (
+            lambda config: config["packages"].__setitem__("new", {}),
+            '["packages"]["new"]',
+        ),
+        (
+            _set_root("release-type", "rust"),
+            '["packages"]["."]["release-type"]',
+        ),
+        (_set_root("prerelease", None), '["packages"]["."]["prerelease"]'),
+        (_set_root("prerelease", "false"), '["packages"]["."]["prerelease"]'),
+        (_set_root("draft", True), '["packages"]["."]["draft"]'),
+        (
+            lambda config: config["packages"]["."]["extra-files"].append("src/x.rs"),
+            '["packages"]["."]["extra-files"]',
+        ),
+        (
+            lambda config: config["packages"]["."]["extra-files"].pop(),
+            '["packages"]["."]["extra-files"]',
+        ),
+        (
+            lambda config: config["packages"]["."]["extra-files"].reverse(),
+            '["packages"]["."]["extra-files"]',
+        ),
+        (
+            lambda config: config["packages"]["."]["extra-files"][2].__setitem__(
+                "jsonpath", "$.z"
+            ),
+            '["packages"]["."]["extra-files"]',
+        ),
+    ],
+    ids=[
+        "draft",
+        "draft-zero",
+        "other-package",
+        "new-package",
+        "release-type",
+        "prerelease-null",
+        "prerelease-string",
+        "root-key-added",
+        "extra-file-added",
+        "extra-file-removed",
+        "extra-files-reordered",
+        "extra-file-changed",
+    ],
+)
+def test_a_config_change_beyond_going_stable_fails(change, where):
+    runner = going_stable_runner(_changed_config(change))
+    with pytest.raises(ValueError) as raised:
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+    assert f"release-please-config.json: changes {where}" in str(raised.value)
+
+
+def test_a_component_added_by_the_stable_config_fails():
+    config = going_stable_config()
+    config["packages"]["."]["component"] = "slopvac"
+    candidate = candidate_config()
+    del candidate["packages"]["."]["component"]
+    runner = going_stable_runner(config, candidate_config_text=json.dumps(candidate))
+    with pytest.raises(
+        ValueError,
+        match=re.escape(
+            'release-please-config.json: changes ["packages"]["."]["component"]'
+        ),
+    ):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
+def _without_extra_files(config: dict) -> dict:
+    del config["packages"]["."]["extra-files"]
+    return config
+
+
+def _promotion_with_configs(candidate: dict, stable: dict):
+    """Trees equal but for the two configs and the README pin."""
+    return promotion_runner(
+        release_tree(
+            "3.0.0",
+            "3.0.0",
+            changes={
+                "release-please-config.json": json.dumps(stable, indent=2),
+                "README.md": PIN_README.format(rev="3.0.0"),
+            },
+        ),
+        release_tree(
+            "3.0.0",
+            "3.0.0",
+            changes={
+                "release-please-config.json": json.dumps(candidate, indent=2),
+                "README.md": PIN_README.format(rev="2.18.1"),
+            },
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("candidate_files", "stable_files"),
+    [([], None), (None, []), (None, ["src/main.rs"]), (None, ["README.md", "x.toml"])],
+    ids=["removed", "added-empty", "added-other", "added-readme-and-other"],
+)
+def test_extra_files_presence_changes_only_by_a_readme_insertion(
+    candidate_files, stable_files
+):
+    candidate = _without_extra_files(candidate_config())
+    stable = _without_extra_files(going_stable_config())
+    for config, files in ((candidate, candidate_files), (stable, stable_files)):
+        if files is not None:
+            config["packages"]["."]["extra-files"] = files
+    with pytest.raises(
+        ValueError,
+        match=re.escape('release-please-config.json: changes ["packages"]["."]'),
+    ):
+        prov.check_stable(
+            "v3.0.0", "o/r", STABLE_SHA, _promotion_with_configs(candidate, stable)
+        )
+
+
+@pytest.mark.parametrize(
+    "stable_files",
+    [["README.md"], [{"type": "generic", "path": "README.md"}]],
+    ids=["string", "object"],
+)
+def test_extra_files_may_appear_with_only_readme_entries(stable_files):
+    candidate = _without_extra_files(candidate_config())
+    stable = _without_extra_files(going_stable_config())
+    stable["packages"]["."]["extra-files"] = stable_files
+    runner = _promotion_with_configs(candidate, stable)
+    assert prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner) == RC2
+
+
+@pytest.mark.parametrize(
+    ("readme", "message"),
+    [
+        # The pin moves to a version other than the stable one.
+        (PIN_README.format(rev="3.0.1"), "README.md: line 6 changes more than"),
+        (PIN_README.format(rev="3.0.0-rc.2"), "README.md: line 6 changes more than"),
+        (PIN_README.format(rev="3.0.0.1"), "README.md: line 6 changes more than"),
+        # Prose changes, on their own or beside the pin swap.
+        (
+            PIN_README.format(rev="3.0.0").replace("# slopvac", "# Slopvac"),
+            "README.md: line 1 changes more than",
+        ),
+        (
+            PIN_README.format(rev="3.0.0").replace(" # x-release-please-version", ""),
+            "README.md: line 6 changes more than",
+        ),
+        (
+            PIN_README.format(rev="2.18.1").replace("id: slopvac", "id: slop"),
+            "README.md: line 8 changes more than",
+        ),
+        (
+            PIN_README.format(rev="3.0.0").replace("repos:", "rev: v3.0.0"),
+            "README.md: line 4 changes more than",
+        ),
+        (PIN_README.format(rev="3.0.0") + "\n", "README.md: lines added or removed"),
+    ],
+    ids=[
+        "other-version",
+        "rc-version",
+        "longer-version",
+        "heading",
+        "pin-comment",
+        "hook-id",
+        "new-pin-line",
+        "added-line",
+    ],
+)
+def test_a_readme_change_beyond_the_pin_swap_fails(readme, message):
+    runner = going_stable_runner(stable_readme=readme)
+    with pytest.raises(ValueError, match=re.escape(message)):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["{", "[]", '{"packages": {}}', '{"packages": {".": []}}'],
+    ids=["syntax", "not-an-object", "no-root", "root-not-an-object"],
+)
+def test_an_unparseable_candidate_config_fails_closed(text):
+    runner = going_stable_runner(candidate_config_text=text)
+    with pytest.raises(
+        ValueError, match=re.escape("release-please-config.json: cannot read")
+    ):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
+@pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
+def test_a_candidate_config_with_a_non_json_constant_fails(constant):
+    # component goes away when going stable, so its value is never compared.
+    config = candidate_config()
+    config["packages"]["."]["component"] = "PLACEHOLDER"
+    text = json.dumps(config).replace('"PLACEHOLDER"', constant)
+    runner = going_stable_runner(candidate_config_text=text)
+    with pytest.raises(
+        ValueError, match=re.escape("release-please-config.json: cannot read")
+    ):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
+@pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
+def test_a_stable_config_with_a_non_json_constant_fails(constant):
+    config = going_stable_config()
+    config["packages"]["."]["component"] = "PLACEHOLDER"
+    text = json.dumps(config).replace('"PLACEHOLDER"', constant)
+    runner = going_stable_runner(text)
+    with pytest.raises(ValueError, match=f"cannot read.*{re.escape(constant)}"):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
+@pytest.mark.parametrize(
+    ("changelog", "changes", "message"),
+    [
+        # The config names itself and changes beyond going stable.
+        (
+            "release-please-config.json",
+            {},
+            'release-please-config.json: changes ["draft"] beyond going stable',
+        ),
+        (
+            "src/main.rs",
+            {"src/main.rs": "fn main() { evil() }\n"},
+            "src/main.rs: not a version-bearing file",
+        ),
+    ],
+    ids=["config-itself", "source-file"],
+)
+def test_the_config_cannot_move_the_changelog_exemption(changelog, changes, message):
+    # Both trees name ``changelog`` as the changelog; only CHANGELOG.md is exempt.
+    before = candidate_config()
+    before["packages"]["."]["changelog-path"] = changelog
+    after = going_stable_config()
+    after["packages"]["."]["changelog-path"] = changelog
+    if changelog == prov.RELEASE_PLEASE_CONFIG:
+        after["draft"] = True
+    candidate = release_tree(
+        "3.0.0-rc.2",
+        "3.0.0rc2",
+        changes={"release-please-config.json": json.dumps(before, indent=2)},
+    )
+    stable = release_tree(
+        "3.0.0",
+        "3.0.0",
+        changes={"release-please-config.json": json.dumps(after), **changes},
+    )
+    with pytest.raises(ValueError, match=re.escape(message)):
+        prov.check_stable(
+            "v3.0.0", "o/r", STABLE_SHA, promotion_runner(stable, candidate)
+        )
+
+
+@pytest.mark.parametrize("side", ["stable", "candidate"])
+def test_a_binary_changelog_blocks_the_promotion(side):
+    binary = {"CHANGELOG.md": "# Changelog\n\0\n"}
+    stable = release_tree("3.0.0", "3.0.0", changes=binary if side == "stable" else {})
+    candidate = release_tree(
+        "3.0.0-rc.2", "3.0.0rc2", changes=binary if side == "candidate" else {}
+    )
+    with pytest.raises(ValueError, match=re.escape("CHANGELOG.md: binary")):
+        prov.check_stable(
+            "v3.0.0", "o/r", STABLE_SHA, promotion_runner(stable, candidate)
+        )
+
+
+def _git_repo(path: Path, candidate: dict, stable: dict) -> Callable:
+    """A real repo with ``candidate`` tagged RC2 and ``stable`` tagged v3.0.0.
+
+    File contents are str or bytes. The runner sends git to ``run_command`` in
+    the repo and answers gh with one passed run of RC2 at its commit.
+    """
+
+    def git(*args: str) -> str:
+        return prov.run_command(["git", "-C", str(path), *args])
+
+    git("init", "-q")
+    for files, tag in ((candidate, RC2), (stable, "v3.0.0")):
+        for name in git("ls-files").splitlines():
+            (path / name).unlink()
+        for name, content in files.items():
+            target = path / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            data = content.encode() if isinstance(content, str) else content
+            target.write_bytes(data)
+        git("add", "-A")
+        git("commit", "-q", "--allow-empty", "-m", tag)
+        git("tag", tag)
+    candidate_sha = git("rev-parse", f"{RC2}^{{commit}}").strip()
+
+    def runner(argv):
+        if argv[0] == "git":
+            return prov.run_command(["git", "-C", str(path), *argv[1:]])
+        assert argv[:2] == ["gh", "api"]
+        page = 1 if "&page=1" in argv[2] else 2
+        runs = [good_run(RC2, head_sha=candidate_sha)] if page == 1 else []
+        return json.dumps({"workflow_runs": runs})
+
+    return runner
+
+
+@pytest.fixture
+def git_env(monkeypatch):
+    """Git with no user or system config, so autocrlf and signing stay off."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    for key in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{key}_NAME", "t")
+        monkeypatch.setenv(f"GIT_{key}_EMAIL", "t@example.com")
+
+
+@pytest.mark.usefixtures("git_env")
+def test_a_real_git_promotion_passes(tmp_path):
+    runner = _git_repo(
+        tmp_path,
+        release_tree("3.0.0-rc.2", "3.0.0rc2"),
+        release_tree("3.0.0", "3.0.0", "\n## 3.0.0\r\n"),
+    )
+    assert prov.check_stable("v3.0.0", "o/r", _head(tmp_path), runner) == RC2
+
+
+def _head(path: Path) -> str:
+    return prov.run_command(["git", "-C", str(path), "rev-parse", "HEAD"]).strip()
+
+
+@pytest.mark.parametrize(
+    ("path", "content", "message"),
+    [
+        # Line endings change on a line the version swap also touches.
+        (
+            "Cargo.toml",
+            '[workspace.package]\r\nversion = "3.0.0"\r\nedition = "2024"\r\n',
+            "Cargo.toml: line 1 changes more than the version",
+        ),
+        (
+            "README.md",
+            "# slopvac\r\rInstall 3.0.0 with `pip install slopvac==3.0.0`.\n",
+            "README.md: line 1 changes more than the version",
+        ),
+        # A blob that is not UTF-8 is never compared as text.
+        ("README.md", b"# slopvac \xff 3.0.0\n", "README.md: binary"),
+        ("CHANGELOG.md", b"# Changelog\n\xff\n", "CHANGELOG.md: binary"),
+    ],
+    ids=["crlf", "bare-cr", "not-utf8", "changelog-not-utf8"],
+)
+@pytest.mark.usefixtures("git_env")
+def test_a_real_git_blob_is_compared_byte_for_byte(tmp_path, path, content, message):
+    runner = _git_repo(
+        tmp_path,
+        release_tree("3.0.0-rc.2", "3.0.0rc2"),
+        release_tree("3.0.0", "3.0.0", changes={path: content}),
+    )
+    with pytest.raises(ValueError, match=re.escape(message)):
+        prov.check_stable("v3.0.0", "o/r", _head(tmp_path), runner)
 
 
 def remote(lines: str):
@@ -410,7 +1278,12 @@ def test_verify_tag_rejects_a_moved_sdk_tag():
 
 @pytest.mark.parametrize(
     "tag",
-    ["slopvac-plugin-v02.0.0", "slopvac-plugin-v0.2", "plugin-terms-0.2.0", "slopvac-plugin-0.2.0"],
+    [
+        "slopvac-plugin-v02.0.0",
+        "slopvac-plugin-v0.2",
+        "plugin-terms-0.2.0",
+        "slopvac-plugin-0.2.0",
+    ],
 )
 def test_verify_tag_rejects_other_sdk_like_tags(tag):
     with pytest.raises(ValueError, match="not a stable tag"):
@@ -452,7 +1325,9 @@ def _plugin(root: Path, name: str, body: str) -> None:
     (directory / "slopvac-plugin.toml").write_text(body, encoding="utf-8")
 
 
-def _manifest(plugin_id: str = "terms", version: str = "1.2.0", kind: str = "data", api: str = "1") -> str:
+def _manifest(
+    plugin_id: str = "terms", version: str = "1.2.0", kind: str = "data", api: str = "1"
+) -> str:
     return (
         f'schema_version = 3\nid = "{plugin_id}"\nversion = "{version}"\n'
         f'slopvac_api = {api}\nkind = "{kind}"\n'
@@ -479,21 +1354,59 @@ def test_route_plugin_splits_a_name_that_holds_a_v(tmp_path):
 @pytest.mark.parametrize(
     ("tag", "manifest", "message"),
     [
-        ("plugin-terms-v1.3.0", _manifest(), "names 1.3.0, but plugins/terms/slopvac-plugin.toml has '1.2.0'"),
-        ("plugin-terms-v1.2.0", _manifest(plugin_id="other"), "id 'other' does not match the tag name 'terms'"),
-        ("plugin-terms-v1.2.0", _manifest(kind="binary"), "kind 'binary' is not data or code"),
-        ("plugin-terms-v1.2.0", _manifest(kind="[]", api="1").replace('"[]"', "[]"), "kind [] is not data or code"),
-        ("plugin-terms-v1.2.0", _manifest(plugin_id="x").replace('id = "x"', "id = []"), "id [] does not match"),
-        ("plugin-terms-v1.2.0", _manifest(version="1").replace('version = "1"', "version = [1]"), "has [1]"),
-        ("plugin-terms-v1.2.0", _manifest(api="0"), "slopvac_api 0 is not a positive integer"),
-        ("plugin-terms-v1.2.0", _manifest(api="true"), "slopvac_api True is not a positive integer"),
-        ("plugin-terms-v1.2.0", _manifest(api='"1"'), "slopvac_api '1' is not a positive integer"),
+        (
+            "plugin-terms-v1.3.0",
+            _manifest(),
+            "names 1.3.0, but plugins/terms/slopvac-plugin.toml has '1.2.0'",
+        ),
+        (
+            "plugin-terms-v1.2.0",
+            _manifest(plugin_id="other"),
+            "id 'other' does not match the tag name 'terms'",
+        ),
+        (
+            "plugin-terms-v1.2.0",
+            _manifest(kind="binary"),
+            "kind 'binary' is not data or code",
+        ),
+        (
+            "plugin-terms-v1.2.0",
+            _manifest(kind="[]", api="1").replace('"[]"', "[]"),
+            "kind [] is not data or code",
+        ),
+        (
+            "plugin-terms-v1.2.0",
+            _manifest(plugin_id="x").replace('id = "x"', "id = []"),
+            "id [] does not match",
+        ),
+        (
+            "plugin-terms-v1.2.0",
+            _manifest(version="1").replace('version = "1"', "version = [1]"),
+            "has [1]",
+        ),
+        (
+            "plugin-terms-v1.2.0",
+            _manifest(api="0"),
+            "slopvac_api 0 is not a positive integer",
+        ),
+        (
+            "plugin-terms-v1.2.0",
+            _manifest(api="true"),
+            "slopvac_api True is not a positive integer",
+        ),
+        (
+            "plugin-terms-v1.2.0",
+            _manifest(api='"1"'),
+            "slopvac_api '1' is not a positive integer",
+        ),
         ("plugin-terms-v1.2.0", "id = ", "does not parse"),
         ("plugin-terms-v1.2.0-rc.1", _manifest(), "not a plugin tag"),
         ("v1.2.0", _manifest(), "not a plugin tag"),
     ],
 )
-def test_route_plugin_refuses_a_tag_the_manifest_does_not_match(tmp_path, tag, manifest, message):
+def test_route_plugin_refuses_a_tag_the_manifest_does_not_match(
+    tmp_path, tag, manifest, message
+):
     _plugin(tmp_path, "terms", manifest)
     with pytest.raises(ValueError, match=re.escape(message)):
         prov.route_plugin(tag, tmp_path)
@@ -507,10 +1420,14 @@ def test_route_plugin_refuses_a_name_that_is_no_plugin_id(tmp_path, name):
 
 
 def test_route_plugin_refuses_a_missing_directory_or_manifest(tmp_path):
-    with pytest.raises(ValueError, match=re.escape("plugins/terms/ is not a directory")):
+    with pytest.raises(
+        ValueError, match=re.escape("plugins/terms/ is not a directory")
+    ):
         prov.route_plugin("plugin-terms-v1.2.0", tmp_path)
     (tmp_path / "plugins" / "terms").mkdir(parents=True)
-    with pytest.raises(ValueError, match=re.escape("plugins/terms/slopvac-plugin.toml is missing")):
+    with pytest.raises(
+        ValueError, match=re.escape("plugins/terms/slopvac-plugin.toml is missing")
+    ):
         prov.route_plugin("plugin-terms-v1.2.0", tmp_path)
 
 
@@ -523,8 +1440,45 @@ def test_route_plugin_refuses_a_linked_directory(tmp_path):
 
 def test_route_plugin_prints_github_output_lines(tmp_path, capsys):
     _plugin(tmp_path, "terms", _manifest(kind="code", api="2"))
-    assert prov.main(["route-plugin", "plugin-terms-v1.2.0", "--root", str(tmp_path)]) == 0
+    assert (
+        prov.main(["route-plugin", "plugin-terms-v1.2.0", "--root", str(tmp_path)]) == 0
+    )
     assert capsys.readouterr().out == (
         "name=terms\nversion=1.2.0\nkind=code\n"
         "environment=plugins-signing-code\nslopvac_api=2\n"
     )
+
+
+def test_a_rev_line_without_the_release_marker_is_not_a_pin_swap():
+    other = PIN_README.format(rev="2.18.1") + "  - repo: x\n    rev: v{}\n"
+    runner = going_stable_runner(
+        stable_readme=PIN_README.format(rev="3.0.0") + "  - repo: x\n    rev: v3.0.0\n",
+        candidate_readme=other.format("2.18.1"),
+    )
+    with pytest.raises(
+        ValueError, match=re.escape("README.md: line 11 changes more than")
+    ):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
+def test_a_marked_pin_swaps_beside_another_hooks_unchanged_rev():
+    extra = "  - repo: x\n    rev: v2.18.1\n"
+    runner = going_stable_runner(
+        stable_readme=PIN_README.format(rev="3.0.0") + extra,
+        candidate_readme=PIN_README.format(rev="2.18.1") + extra,
+    )
+    assert prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner) == RC2
+
+
+def test_config_numbers_that_overflow_floats_are_compared_exactly():
+    def text(depth: str) -> str:
+        return json.dumps(going_stable_config(), indent=2).replace(
+            '"draft": false', f'"draft": false, "commit-search-depth": {depth}'
+        )
+
+    candidate = text("1e400").replace('"prerelease": false', '"prerelease": true')
+    runner = going_stable_runner(
+        stable_config=text("1e401"), candidate_config_text=candidate
+    )
+    with pytest.raises(ValueError, match=re.escape("commit-search-depth")):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)

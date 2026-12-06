@@ -2,8 +2,10 @@
 """Release tags and the provenance gate for stable releases.
 
 A candidate is an ``rc/vX.Y.Z-rc.N`` tag cut on demand. A stable ``vX.Y.Z`` tag
-may publish only when a passed candidate for the same version tested the exact
-tree being promoted. Both publish from publish-pypi.yml.
+may publish only when a passed candidate for the same version tested the tree
+being promoted: the same tree, or one that differs only in the changelog and in
+the files release-please versions, where each changed line swaps the
+candidate's version for ``X.Y.Z``. Both publish from publish-pypi.yml.
 
 Subcommands:
   parse-tag TAG
@@ -12,7 +14,7 @@ Subcommands:
       candidate, or a stable tag of major 3 or later)
   check-stable TAG --repo OWNER/NAME --sha SHA
       exit 0 when TAG points at SHA (the commit the workflow runs on) and a
-      passed candidate tested that tree
+      passed candidate tested that tree, up to the version swap described above
   verify-tag TAG SHA
       exit 0 when TAG on the remote still resolves to SHA; run it right before
       publishing, so a tag moved after the check cannot be released
@@ -55,6 +57,7 @@ Subcommands:
 from __future__ import annotations
 
 import argparse
+import decimal
 import email.parser
 import json
 import re
@@ -68,6 +71,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 # The repo's one escaper for text in the job log ships next to this script. Tests load this
 # file by path, so add its directory, as scripts/action_v3.py does.
@@ -428,18 +432,22 @@ def check_dist(
 
 
 def run_command(argv: Sequence[str], timeout: float | None = None) -> str:
-    """Run ``argv`` and return its output; ``timeout`` (seconds) turns a hang into an error."""
+    """Run ``argv`` and return its output; ``timeout`` (seconds) turns a hang into an error.
+
+    The output is decoded as strict UTF-8 with no newline translation, so a
+    git blob keeps its CRLF and CR line endings. Output that is not UTF-8
+    raises UnicodeDecodeError.
+    """
     try:
-        done = subprocess.run(
-            argv, capture_output=True, text=True, check=False, timeout=timeout
-        )
+        done = subprocess.run(argv, capture_output=True, check=False, timeout=timeout)
     except subprocess.TimeoutExpired as err:
         raise RuntimeError(
             f"{' '.join(argv)} timed out after {timeout} seconds"
         ) from err
     if done.returncode != 0:
-        raise RuntimeError(f"{' '.join(argv)} failed: {done.stderr.strip()}")
-    return done.stdout
+        stderr = done.stderr.decode("utf-8", errors="replace").strip()
+        raise RuntimeError(f"{' '.join(argv)} failed: {stderr}")
+    return done.stdout.decode("utf-8")
 
 
 def _run_proves(run: dict, candidate: str, sha: str) -> bool:
@@ -490,6 +498,276 @@ def _candidate_runs(repo: str, sha: str, runner: Runner) -> list[dict]:
     return _collect_pages(fetch, f"candidate runs at {sha}")
 
 
+RELEASE_PLEASE_CONFIG = "release-please-config.json"
+RELEASE_PLEASE_MANIFEST = ".release-please-manifest.json"
+# The root package's changelog. The gate never takes this path from the config
+# it checks, so a config cannot exempt itself or another file.
+CHANGELOG = "CHANGELOG.md"
+# The file each release type versions besides the extra files.
+_RELEASE_TYPE_FILES = {"simple": ("version.txt",)}
+_REGULAR_MODES = frozenset({"100644", "100755"})
+
+
+def _strict_json(text: str) -> Any:
+    """Parse ``text`` as JSON, rejecting ``NaN``, ``Infinity`` and ``-Infinity``."""
+
+    def reject(constant: str) -> object:
+        raise ValueError(f"{constant} is not JSON")
+
+    # Decimal keeps ``1e400`` and ``1e401`` apart; float makes both infinity.
+    return json.loads(text, parse_constant=reject, parse_float=decimal.Decimal)
+
+
+def _release_files(text: str) -> frozenset[str]:
+    """The files release-please versions for the root package, from its config text.
+
+    Those are the root package's ``extra-files``, the release-please manifest,
+    and the release type's own version file.
+    """
+    try:
+        config = _strict_json(text)
+        root = config["packages"]["."]
+        paths = {RELEASE_PLEASE_MANIFEST}
+        release_type = root.get("release-type", config.get("release-type"))
+        paths.update(_RELEASE_TYPE_FILES.get(release_type, ()))
+        for entry in root.get("extra-files", []):
+            path = entry if isinstance(entry, str) else entry["path"]
+            if not isinstance(path, str):
+                raise TypeError(f"extra file path {path!r}")
+            paths.add(path)
+    except (ValueError, KeyError, TypeError, AttributeError) as err:
+        raise ValueError(f"cannot read {RELEASE_PLEASE_CONFIG}: {err}") from err
+    return frozenset(paths)
+
+
+# A character that continues a version token: a SemVer identifier character,
+# or the dot, dash or plus that joins identifiers.
+_VERSION_CHARS = "0-9A-Za-z.+_!-"
+
+
+def _version_swap(base: str, n: str) -> Callable[[str], str]:
+    """Replace each spelling of the candidate version ``base`` rc ``n`` with ``base``.
+
+    The spellings are SemVer ``X.Y.Z-rc.N`` and PEP 440 ``X.Y.ZrcN`` or
+    ``X.Y.Z-rcN``. Only a whole version token is replaced: a token character
+    before it, other than a lone ``v`` prefix, or after it, other than a dot
+    that ends the token, means a longer version, which stays as it is.
+    """
+    spelled = re.compile(
+        rf"(?:(?<![{_VERSION_CHARS}])|(?<=(?<![{_VERSION_CHARS}])v))"
+        rf"{re.escape(base)}(?:-rc\.|rc|-rc){n}"
+        rf"(?![0-9A-Za-z_+-]|\.[{_VERSION_CHARS}])"
+    )
+    return lambda line: spelled.sub(base, line)
+
+
+def _swap_problem(old: str, new: str, swap: Callable[[str], str]) -> str | None:
+    """Why ``new`` is not ``old`` with the version swapped, or None when it is."""
+    old_lines = old.splitlines(keepends=True)
+    new_lines = new.splitlines(keepends=True)
+    if len(old_lines) != len(new_lines):
+        return "lines added or removed"
+    for number, (before, after) in enumerate(
+        zip(old_lines, new_lines, strict=True), start=1
+    ):
+        if before != after and swap(before) != after:
+            return f"line {number} changes more than the version"
+    return None
+
+
+def _text_blob(blob: str, runner: Runner) -> str | None:
+    """The text of ``blob``, line endings kept, or None when it is binary or not UTF-8."""
+    try:
+        content = runner(["git", "cat-file", "blob", blob])
+    except UnicodeDecodeError:
+        return None
+    return None if "\0" in content else content
+
+
+README = "README.md"
+# The root package keys the going-stable pull request removes or changes.
+_CANDIDATE_KEYS = ("component", "tag-separator", "include-component-in-tag")
+
+
+def _pin_swap(base: str) -> Callable[[str], str]:
+    """Replace the pre-commit pin ``rev: vA.B.C # x-release-please-version``.
+
+    Only the line that carries the release marker counts, so another hook's
+    ``rev:`` line is never a pin. The swap writes ``rev: v`` ``base``.
+
+    Candidates leave the README pin at the last stable release, and the stable
+    release moves it to ``base``. A longer version stays as it is.
+    """
+    pin = re.compile(
+        rf"^(\s*(?:-\s+)?rev: v){_BASE}(?![0-9A-Za-z.+_!-])"
+        r"(?P<rest>\s+#\s*x-release-please-version\s*)$"
+    )
+    return lambda line: pin.sub(lambda found: found[1] + base + found["rest"], line)
+
+
+def _json_differences(old: object, new: object, where: str = "") -> list[str]:
+    """The key paths at which the JSON values ``old`` and ``new`` differ.
+
+    Values of different JSON types differ, so ``false`` is not ``0``. A list
+    whose length changed differs as a whole.
+    """
+    if isinstance(old, dict) and isinstance(new, dict):
+        found: list[str] = []
+        for key in sorted(old.keys() | new.keys()):
+            path = f"{where}[{json.dumps(key)}]"
+            if key in old and key in new:
+                found.extend(_json_differences(old[key], new[key], path))
+            else:
+                found.append(path)
+        return found
+    if isinstance(old, list) and isinstance(new, list) and len(old) == len(new):
+        return [
+            path
+            for index, (before, after) in enumerate(zip(old, new, strict=True))
+            for path in _json_differences(before, after, f"{where}[{index}]")
+        ]
+    if type(old) is type(new) and old == new:
+        return []
+    return [where or "the whole file"]
+
+
+def _gains_only_readme(old: list, new: list) -> bool:
+    """Whether ``new`` is ``old`` in order with only README.md entries added."""
+    kept = 0
+    for entry in new:
+        if kept < len(old) and not _json_differences(old[kept], entry):
+            kept += 1
+        elif (entry.get("path") if isinstance(entry, dict) else entry) != README:
+            return False
+    return kept == len(old)
+
+
+def _drop_going_stable(old: dict, new: dict) -> None:
+    """Remove from root packages ``old`` and ``new`` what going stable changes.
+
+    That is ``prerelease`` from true to false or removed, the candidate tag
+    keys removed or changed, and README.md entries added to ``extra-files``.
+    The ``extra-files`` key may appear only with README.md entries in it, and
+    never goes away.
+    """
+    if old.get("prerelease") is True and new.get("prerelease", False) is False:
+        del old["prerelease"]
+        new.pop("prerelease", None)
+    for key in _CANDIDATE_KEYS:
+        if key in old:
+            del old[key]
+            new.pop(key, None)
+    if "extra-files" not in new:
+        return
+    new_files = new["extra-files"]
+    if "extra-files" in old:
+        old_files = old["extra-files"]
+    elif new_files:
+        old_files = []
+    else:
+        return
+    if (
+        isinstance(old_files, list)
+        and isinstance(new_files, list)
+        and _gains_only_readme(old_files, new_files)
+    ):
+        old.pop("extra-files", None)
+        del new["extra-files"]
+
+
+def _line_swap(
+    path: str,
+    versioned: frozenset[str],
+    swap: Callable[[str], str],
+    pin: Callable[[str], str],
+) -> Callable[[str], str]:
+    """How a line of ``path`` may change: the version swap, the README pin, or both."""
+    if path != README:
+        return swap
+    if path not in versioned:
+        return pin
+    return lambda line: pin(swap(line))
+
+
+def _config_problem(old_text: str, new_text: str) -> str | None:
+    """Why the stable release config is not the candidate's gone stable, or None."""
+    try:
+        old = _strict_json(old_text)
+        new = _strict_json(new_text)
+        old_root = old["packages"]["."]
+        new_root = new["packages"]["."]
+        if not isinstance(old_root, dict) or not isinstance(new_root, dict):
+            raise TypeError("the root package is not an object")
+    except (ValueError, KeyError, TypeError) as err:
+        return f"cannot read: {err}"
+    _drop_going_stable(old_root, new_root)
+    differences = _json_differences(old, new)
+    if differences:
+        return f"changes {', '.join(differences)} beyond going stable"
+    return None
+
+
+def _promotion_problems(
+    candidate_tree: str,
+    stable_tree: str,
+    base: str,
+    n: str,
+    runner: Runner,
+) -> list[str]:
+    """Why the stable tree is not the candidate tree with only its version promoted.
+
+    An empty list means each differing path is the text changelog, the release
+    config gone stable, or a file release-please versions whose differing lines
+    change only ``base`` rc ``n`` to ``base``. In README.md a line may also move
+    its ``rev: vA.B.C`` pin to ``base``. An added, removed, renamed, binary or
+    mode-changed path is a problem. Raises RuntimeError on a git error and
+    ValueError on a bad stable config.
+    """
+    versioned = _release_files(
+        runner(["git", "cat-file", "blob", f"{stable_tree}:{RELEASE_PLEASE_CONFIG}"])
+    )
+    raw = runner(
+        ["git", "diff-tree", "-r", "--no-renames", "-z", candidate_tree, stable_tree]
+    )
+    fields = raw.split("\0")
+    if fields[-1] != "" or len(fields) % 2 != 1:
+        raise RuntimeError(f"cannot parse git diff-tree output: {raw[:200]!r}")
+    swap = _version_swap(base, n)
+    pin = _pin_swap(base)
+    problems: list[str] = []
+    for meta, path in zip(fields[0:-1:2], fields[1:-1:2], strict=True):
+        parts = meta.lstrip(":").split(" ")
+        if not meta.startswith(":") or len(parts) != 5:
+            raise RuntimeError(f"cannot parse git diff-tree entry: {meta!r}")
+        old_mode, new_mode, old_blob, new_blob, status = parts
+        if status != "M":
+            problems.append(f"{path}: added, removed or renamed")
+        elif old_mode != new_mode or old_mode not in _REGULAR_MODES:
+            problems.append(f"{path}: mode changed or not a regular file")
+        elif path not in versioned and path not in (
+            RELEASE_PLEASE_CONFIG,
+            README,
+            CHANGELOG,
+        ):
+            problems.append(f"{path}: not a version-bearing file")
+        else:
+            old = _text_blob(old_blob, runner)
+            new = _text_blob(new_blob, runner)
+            if old is None or new is None:
+                problem = "binary"
+            elif path == CHANGELOG:
+                problem = None
+            elif path == RELEASE_PLEASE_CONFIG:
+                problem = _config_problem(old, new)
+            else:
+                problem = _swap_problem(
+                    old, new, _line_swap(path, versioned, swap, pin)
+                )
+            if problem:
+                problems.append(f"{path}: {problem}")
+    return problems
+
+
 def check_stable(
     tag: str, repo: str, event_sha: str, runner: Runner = run_command
 ) -> str:
@@ -509,17 +787,34 @@ def check_stable(
         )
     stable_tree = runner(["git", "rev-parse", f"{tag}^{{tree}}"]).strip()
     refs = runner(["git", "tag", "--list", f"rc/v{base}-rc.*"]).split()
-    candidates = [t for t in refs if _RC_TAG.fullmatch(t)]
+    candidates = [(t, m) for t in refs if (m := _RC_TAG.fullmatch(t)) is not None]
     if not candidates:
         raise ValueError(f"no candidate tag rc/v{base}-rc.N exists")
     # Newest candidate first, so the message names the closest miss.
-    candidates.sort(key=lambda t: int(_RC_TAG.fullmatch(t)["n"]), reverse=True)
+    candidates.sort(key=lambda found: int(found[1]["n"]), reverse=True)
     problems: list[str] = []
-    for candidate in candidates:
+    for candidate, parsed in candidates:
+        if parsed["base"] != base:
+            problems.append(f"{candidate}: not a candidate for {base}")
+            continue
         tree = runner(["git", "rev-parse", f"{candidate}^{{tree}}"]).strip()
         if tree != stable_tree:
-            problems.append(f"{candidate}: tree differs from {tag}")
-            continue
+            try:
+                diff = _promotion_problems(tree, stable_tree, base, parsed["n"], runner)
+            except RuntimeError as err:
+                # A git error is no verdict on this candidate, so an older
+                # candidate must not pass in its place.
+                raise ValueError(
+                    f"{candidate}: cannot compare the trees with {tag}: {err}"
+                ) from err
+            except ValueError as err:
+                diff = [f"cannot compare the trees: {err}"]
+            if diff:
+                problems.append(
+                    f"{candidate}: tree differs from {tag} beyond the version: "
+                    + ", ".join(diff)
+                )
+                continue
         sha = runner(["git", "rev-parse", f"{candidate}^{{commit}}"]).strip()
         if any(
             _run_proves(run, candidate, sha)
