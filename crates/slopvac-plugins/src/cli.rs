@@ -21,7 +21,7 @@ use crate::index::{
 };
 use crate::lock::{
     ConfiguredPack, ConfiguredSource, LockReadError, LockedPack, Lockfile, PackId, PackKind,
-    SourceKind, VersionReq, config_drift, entry_drift, outdated as lock_outdated,
+    Source, SourceKind, VersionReq, config_drift, entry_drift, outdated as lock_outdated,
     read_project_lock,
 };
 use crate::messages::cli::{AddNotice, CliText, Redacted, Reported, RunError, SearchNotice};
@@ -274,6 +274,10 @@ pub struct Runner<'a> {
     /// The plugins key that the default index verifies against, when a test sets one.
     #[cfg(feature = "test-support")]
     index_key: Option<IndexKey>,
+    /// The launcher program, and the URL prefix with its stand-in, that `sync` and `add` fetch
+    /// git sources with, when a test sets them.
+    #[cfg(feature = "test-support")]
+    git: Option<(PathBuf, String, String)>,
 }
 
 impl<'a> Runner<'a> {
@@ -311,6 +315,8 @@ impl<'a> Runner<'a> {
             provenance_hooks: crate::provenance::ProvenanceHooks::default(),
             #[cfg(feature = "test-support")]
             index_key: None,
+            #[cfg(feature = "test-support")]
+            git: None,
         }
     }
 
@@ -476,6 +482,17 @@ impl<'a> Runner<'a> {
     #[cfg(feature = "test-support")]
     pub fn with_index_key_for_tests(mut self, key: IndexKey) -> Self {
         self.index_key = Some(key);
+        self
+    }
+
+    /// Test seam: `sync` and `add` run `git` through the program `launcher` and fetch a git
+    /// source whose URL starts with `from` from `to` instead
+    /// ([`Syncer::with_git_rewrite_for_tests`]). Not part of the supported API.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_git_for_tests(mut self, launcher: PathBuf, from: &str, to: &str) -> Self {
+        self.git = Some((launcher, from.to_owned(), to.to_owned()));
         self
     }
 
@@ -1707,6 +1724,8 @@ struct AddRequest<'r> {
     /// The id as output shows it.
     shown: String,
     source: String,
+    /// `source` in the form a lock entry holds: a path is relative to the project root.
+    locked_source: Source,
     version: Option<String>,
     range: Option<VersionReq>,
     file: ConfigFile<'r>,
@@ -1810,13 +1829,14 @@ fn add_request<'r>(
     };
     let parsed = ConfiguredSource::parse(&source, root, config.path.parent().unwrap_or(root))
         .map_err(|_| invalid(&CliText::AddSourceInvalid { id: shown.clone() }))?;
-    if !matches!(&parsed, ConfiguredSource::Named(s) if matches!(s.kind(), SourceKind::Oci(_))) {
+    let ConfiguredSource::Named(locked_source) = parsed else {
         return Err(RunError::AddSourceUnsupported { id: shown });
-    }
+    };
     Ok(AddRequest {
         id,
         shown,
         source,
+        locked_source,
         version,
         range,
         file,
@@ -1970,6 +1990,7 @@ fn run_add(
         id,
         shown,
         source,
+        locked_source,
         version,
         range,
         file:
@@ -2007,8 +2028,9 @@ fn run_add(
     let added = updater(runner, &store, &provenance, false).add(
         root,
         &id,
-        &source,
+        &locked_source,
         range.as_ref(),
+        &syncer(runner, &store),
         |entry| {
             let req = version
                 .clone()
@@ -2164,10 +2186,18 @@ fn syncer<'r>(runner: &'r Runner<'_>, store: &'r Store) -> Syncer<'r> {
         &runner.dirs.project_root,
         runner.revocations,
     );
-    match runner.python {
+    let syncer = match runner.python {
         Some(python) => syncer.with_python(python),
         None => syncer,
-    }
+    };
+    #[cfg(feature = "test-support")]
+    let syncer = match &runner.git {
+        Some((launcher, from, to)) => syncer
+            .with_launcher(crate::launch::Launcher::Program(launcher.clone()))
+            .with_git_rewrite_for_tests(from, to),
+        None => syncer,
+    };
+    syncer
 }
 
 /// One line per installed plugin, then the revocation notices. Returns the same facts.
