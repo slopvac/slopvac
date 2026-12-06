@@ -1,8 +1,11 @@
 //! `slopvac prime report` through the built binary: the text follows the consent record in the
 //! state directory, and prime only reads that record.
 //!
-//! A test build is a stable build (its version has no pre-release part), so these tests see the
-//! stable branches. Every test points `XDG_STATE_HOME` and `XDG_CACHE_HOME` at its own temporary
+//! A development build is a stable build (its version has no pre-release part), so these tests
+//! see the stable branches. The build of a release PR is a candidate, so the test of a stable
+//! branch skips there; `slopvac-agents` tests the candidate branches through the library.
+//!
+//! Every test points `XDG_STATE_HOME` and `XDG_CACHE_HOME` at its own temporary
 //! directories and runs in an empty project, so no real record or config is read.
 #![allow(
     clippy::unwrap_used,
@@ -16,6 +19,7 @@ use std::fs;
 use std::path::Path;
 
 use rstest::rstest;
+use slopvac_cli::report::unattended::Channel;
 use snapbox::cmd::{Command, cargo_bin};
 
 /// A valid consent-on record, as `slopvac report consent on` writes it.
@@ -92,6 +96,9 @@ fn files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
 
 #[test]
 fn a_stable_build_with_consent_on_shows_the_attended_steps_and_no_unattended_filing() {
+    if Channel::of(env!("CARGO_PKG_VERSION")) != Channel::Stable {
+        return;
+    }
     let dirs = Dirs::new();
     dirs.stage(ON);
     let text = dirs.prime_report();
