@@ -873,6 +873,9 @@ fn a_frame_in_a_notes_heading_keeps_the_notes_role() {
     let extraction = read(BinaryFormat::Odp, &Odf::presentation(slide).build());
     assert_eq!(
         texts(&extraction),
-        [("A notes heading.", "heading"), ("In the heading.", "notes")]
+        [
+            ("A notes heading.", "heading"),
+            ("In the heading.", "notes")
+        ]
     );
 }
