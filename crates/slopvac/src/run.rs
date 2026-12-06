@@ -523,9 +523,13 @@ fn plugins(
     json_failure(m, ran, out)
 }
 
-/// Whether subcommand `m` of `plugins` prints the JSON document (plugins.md, section 8.1).
+/// Whether the subcommand of `plugins` that `m` selects prints the JSON document (plugins.md,
+/// section 8.1). Only the subcommands of `JSON_COMMANDS` declare `--format`.
 fn json_wanted(m: &ArgMatches) -> bool {
-    crate::output::format_value(m) == Some("json")
+    m.subcommand().is_some_and(|(name, sub)| {
+        slopvac_plugins::JSON_COMMANDS.contains(&name)
+            && crate::output::format_value(sub) == Some("json")
+    })
 }
 
 /// `ran`, after the document of a `--format json` run that stopped before the library ran the
@@ -539,8 +543,8 @@ fn json_failure(
     let Err(e) = ran else {
         return ran;
     };
-    if let Some((name, sub)) = m.subcommand()
-        && json_wanted(sub)
+    if let Some((name, _)) = m.subcommand()
+        && json_wanted(m)
     {
         slopvac_plugins::write_failed_json(name, e.code, e.message.clone(), out)
             .map_err(|w| CliError::new(w.code(), w.to_string()))?;
@@ -568,7 +572,7 @@ fn plugins_in(
         return plugin_search(search, offline, env, cwd, config, out, err_out);
     }
     let index_cache = add_index_cache(m, offline, env, config);
-    let json = m.subcommand().is_some_and(|(_, sub)| json_wanted(sub));
+    let json = json_wanted(m);
     with_plugin_runner(offline, env, cwd, config, |runner, _| {
         let runner = match index_cache {
             Some(Ok(cache)) => &runner.clone().with_index_cache(cache),
