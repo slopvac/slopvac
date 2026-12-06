@@ -78,7 +78,7 @@ use crate::extract::{
 };
 use crate::launch::Launcher;
 use crate::lock::{
-    LockedPack, Lockfile, PackId, PackKind, ResolvedPack, SourceKind, diff,
+    LockedPack, Lockfile, OutdatedPack, PackId, PackKind, ResolvedPack, SourceKind, diff,
     outdated as lock_outdated,
 };
 use crate::manifest_head::ManifestHead;
@@ -1646,18 +1646,28 @@ pub(crate) fn coded_update_notices(
     available: &BTreeMap<PackId, Vec<Version>>,
 ) -> Vec<(&'static str, String)> {
     lock_outdated(lock, ranges, available)
-        .into_iter()
+        .iter()
         .flat_map(|o| {
-            let mut lines = Vec::new();
-            if let Some(v) = &o.update {
-                lines.push(messages::notice_update(&o.id, v, &o.locked));
-            }
-            if let Some(v) = o.newest.as_ref().filter(|v| Some(*v) != o.update.as_ref()) {
-                lines.push(messages::notice_outside(&o.id, v));
-            }
-            lines
+            let outside = o.newest.as_ref().filter(|v| Some(*v) != o.update.as_ref());
+            pack_notices(o, outside)
         })
         .collect()
+}
+
+/// The notices of the outdated pack `o`: its update, then `outside`, a newer version that its
+/// range does not allow, each with the code of its message.
+pub(crate) fn pack_notices(
+    o: &OutdatedPack,
+    outside: Option<&Version>,
+) -> Vec<(&'static str, String)> {
+    let mut lines = Vec::new();
+    if let Some(v) = &o.update {
+        lines.push(messages::notice_update(&o.id, v, &o.locked));
+    }
+    if let Some(v) = outside {
+        lines.push(messages::notice_outside(&o.id, v));
+    }
+    lines
 }
 
 /// The semver tags of a repository, ascending. Tags that are not versions are

@@ -1379,6 +1379,38 @@ fn outdated_json_lists_the_update_and_holds_its_notice() {
     );
 }
 
+/// A stable version that the range allows is never `outside_range`, also when the update is a
+/// later prerelease in range.
+#[test]
+fn outdated_json_keeps_a_stable_version_in_range_out_of_outside_range() {
+    let f = Fixture::new();
+    let server = tag_registry(&["1.8.0", "1.9.0", "2.0.0-rc.1"]);
+    f.write_lock(&[oci_entry(
+        "style",
+        "data",
+        "1.8.0",
+        &server.registry(),
+        OTHER_HASH,
+    )]);
+    let ran = f.run_json(&["outdated"], true, |s| {
+        s.range("style", ">=1.0.0, <2.0.0-rc.2")
+    });
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    let doc = plugins_output::document(&ran.out);
+    assert_eq!(
+        doc["result"]["plugins"],
+        serde_json::json!([{ "id": "style", "locked": "1.8.0", "update": "2.0.0-rc.1" }]),
+        "{}",
+        ran.out
+    );
+    assert_eq!(
+        plugins_output::notice_codes(&doc),
+        ["plugins-sync-notice-update"],
+        "{}",
+        ran.out
+    );
+}
+
 #[test]
 fn outdated_json_with_a_refused_helper_holds_the_update_and_then_the_anonymous_notice() {
     let f = Fixture::new();

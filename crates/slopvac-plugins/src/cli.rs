@@ -20,8 +20,8 @@ use crate::index::{
     IndexSpec, MergedHit, SearchHit, listings_for_id, merge_search,
 };
 use crate::lock::{
-    ConfiguredPack, ConfiguredSource, LockReadError, LockedPack, Lockfile, PackId, PackKind,
-    SourceKind, VersionReq, config_drift, entry_drift, outdated as lock_outdated,
+    ConfiguredPack, ConfiguredSource, LockReadError, LockedPack, Lockfile, OutdatedPack, PackId,
+    PackKind, SourceKind, VersionReq, config_drift, entry_drift, outdated as lock_outdated,
     read_project_lock,
 };
 use crate::messages::cli::{AddNotice, CliText, Redacted, Reported, RunError, SearchNotice};
@@ -39,7 +39,7 @@ use crate::revoke::{RevocationError, RevocationNotice, Revocations};
 use crate::sign::{DEFAULT_REGISTRY, KeyPolicy, PinScope};
 use crate::sync::{
     Change, Network, PackState, PackStatus, PythonBuild, PythonState, Store, SyncError, SyncReport,
-    Syncer, coded_update_notices, status, status_with_python,
+    Syncer, coded_update_notices, pack_notices, status, status_with_python,
 };
 use crate::trust::{
     NamedFile, RotationFiles, TrustEnv, TrustError, TrustGate, TrustState, TrustStore,
@@ -2460,8 +2460,27 @@ fn run_outdated(
     let lock = read_lock(runner, false)?;
     let ranges = runner.ranges();
     let listed = list_candidates(client, &lock, &ranges, |_| true, LISTING_BUDGET_BYTES);
-    for (code, text) in coded_update_notices(&lock, &ranges, &listed.available) {
-        sink.plain_notice(code, text)?;
+    let outdated = lock_outdated(&lock, &ranges, &listed.available);
+    // The newest stable version that the range of `o` does not allow. The text report keeps
+    // its own lines, which name any newest stable version other than the update.
+    let outside = |o: &OutdatedPack| {
+        o.newest.clone().filter(|v| {
+            Some(v) != o.update.as_ref() && !ranges.get(&o.id).is_some_and(|r| r.matches(v))
+        })
+    };
+    match sink {
+        Sink::Text(_) => {
+            for (code, text) in coded_update_notices(&lock, &ranges, &listed.available) {
+                sink.plain_notice(code, text)?;
+            }
+        }
+        Sink::Json(_) => {
+            for o in &outdated {
+                for (code, text) in pack_notices(o, outside(o).as_ref()) {
+                    sink.plain_notice(code, text)?;
+                }
+            }
+        }
     }
     let mut result = OutdatedResult::default();
     for (id, e) in &listed.results {
@@ -2477,16 +2496,12 @@ fn run_outdated(
             reason,
         });
     }
-    // The pure query that the notice lines above come from.
-    result.plugins = lock_outdated(&lock, &ranges, &listed.available)
-        .into_iter()
+    result.plugins = outdated
+        .iter()
         .map(|o| OutdatedPlugin {
             id: line(o.id.as_str()),
-            outside_range: o
-                .newest
-                .filter(|v| Some(v) != o.update.as_ref())
-                .map(|v| v.to_string()),
-            update: o.update.map(|v| v.to_string()),
+            outside_range: outside(o).map(|v| v.to_string()),
+            update: o.update.as_ref().map(ToString::to_string),
             locked: o.locked.to_string(),
         })
         .collect();

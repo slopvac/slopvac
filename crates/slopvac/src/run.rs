@@ -610,8 +610,15 @@ fn plugins_in(
     printed: &mut bool,
 ) -> Result<u8, CliError> {
     if let Some(("search", search)) = m.subcommand() {
-        let json = json_wanted(m).then_some(printed);
-        return plugin_search(search, offline, env, cwd, config, out, err_out, json);
+        let streams = if json_wanted(m) {
+            SearchStreams::Json { out, printed }
+        } else {
+            SearchStreams::Text {
+                out,
+                notices: err_out,
+            }
+        };
+        return plugin_search(search, offline, env, cwd, config, streams);
     }
     let index_cache = add_index_cache(m, offline, env, config);
     let json = json_wanted(m);
@@ -758,22 +765,16 @@ pub(crate) fn with_plugin_runner<T>(
 /// reads no trust store: a compiled plugins key that does not parse, or a revocation source
 /// that cannot be set up, refuses the default index and still shows the extra indexes
 /// (plugin-index.md, section 5.1). The commands that run plugins keep `with_plugin_runner`.
-/// The credential helper notices go to `err_out`, as they do for the other commands. With no
-/// index selected it sets up nothing: no results, no notice, exit 0 (plugin-index.md). `json`
-/// is set for `--format json`, and the search sets it once it has printed the document.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the search entry takes the streams and the resolved context as they come"
-)]
+/// The streams of `streams` take the report and, in text mode, the credential helper notices,
+/// as they do for the other commands. With no index selected it sets up nothing: no results,
+/// no notice, exit 0 (plugin-index.md).
 fn plugin_search(
     m: &ArgMatches,
     offline: bool,
     env: &dyn Env,
     cwd: &std::path::Path,
     config: Option<&slopvac_config::LoadedConfig>,
-    out: &mut dyn std::io::Write,
-    err_out: &mut dyn std::io::Write,
-    json: Option<&mut bool>,
+    streams: SearchStreams<'_>,
 ) -> Result<u8, CliError> {
     use slopvac_plugins::{index, oci, revoke, sync};
     let specs = index_specs(config);
@@ -781,13 +782,13 @@ fn plugin_search(
     let selected = slopvac_plugins::select_indexes(&specs, index)
         .map_err(|e| CliError::new(e.code(), e.to_string()))?;
     if selected.is_empty() {
-        return match json {
-            Some(printed) => {
+        return match streams {
+            SearchStreams::Json { out, printed } => {
                 *printed = true;
                 slopvac_plugins::write_empty_search_json(out)
                     .map_err(|e| CliError::new(e.code(), e.to_string()))
             }
-            None => Ok(0),
+            SearchStreams::Text { .. } => Ok(0),
         };
     }
     let root = config.map_or_else(|| cwd.to_path_buf(), |c| c.root.clone());
@@ -813,14 +814,33 @@ fn plugin_search(
         Some(index::IndexCache::new(index_cache_dir(env)?)),
         now,
     );
-    match json {
-        Some(printed) => {
+    match streams {
+        SearchStreams::Json { out, printed } => {
             *printed = true;
             slopvac_plugins::search_json(&search, m, out, crate::redact::strip_url_userinfo)
         }
-        None => slopvac_plugins::search_with_notices(&search, m, out, err_out),
+        SearchStreams::Text { out, notices } => {
+            slopvac_plugins::search_with_notices(&search, m, out, notices)
+        }
     }
     .map_err(|e| CliError::new(e.code(), e.to_string()))
+}
+
+/// Where `plugins search` writes. The text report prints the credential helper notices as
+/// lines on `notices`, standard error. The JSON document carries them in its own `notices`,
+/// so the JSON variant holds no standard error writer: no notice line can reach standard error
+/// (plugins.md, section 8.1), and the library writes to no stream it is not given.
+enum SearchStreams<'a> {
+    /// The text report on `out`, and its notice lines on `notices`.
+    Text {
+        out: &'a mut dyn std::io::Write,
+        notices: &'a mut dyn std::io::Write,
+    },
+    /// The JSON document on `out`. `printed` is set once the search has printed it.
+    Json {
+        out: &'a mut dyn std::io::Write,
+        printed: &'a mut bool,
+    },
 }
 
 /// The indexes that `plugins search` reads, in search order: the default index unless
@@ -1778,9 +1798,10 @@ mod plugin_dir_tests {
                 &env,
                 dir.path(),
                 Some(&config),
-                &mut out,
-                &mut err,
-                None,
+                SearchStreams::Text {
+                    out: &mut out,
+                    notices: &mut err,
+                },
             );
 
             assert_eq!(code.map_err(|e| e.to_string()), Ok(0), "offline: {offline}");
@@ -1822,9 +1843,10 @@ mod plugin_dir_tests {
                 &env,
                 dir.path(),
                 Some(&config),
-                &mut out,
-                &mut Vec::new(),
-                None,
+                SearchStreams::Text {
+                    out: &mut out,
+                    notices: &mut Vec::new(),
+                },
             );
 
             let err = result.expect_err("an unknown index is refused");
