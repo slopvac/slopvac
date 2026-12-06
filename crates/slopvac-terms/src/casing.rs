@@ -3,7 +3,8 @@
 //! A term matches text case-insensitively on ASCII, at word boundaries. Text
 //! that differs from the canonical spelling and from every declared variant is
 //! a finding. Plurals (`GitHubs`) and possessives (`GitHub's`) need no
-//! declaration. Matches inside paths, domains, handles and identifiers are
+//! declaration; `es` is the plural only after a term ending in s, x, z, ch or sh, so `guides`
+//! is not `guid` plus `es`. Matches inside paths, domains, handles and identifiers are
 //! left alone, as are matches that overlap a caller-supplied skip range such
 //! as a code span.
 
@@ -228,8 +229,7 @@ fn left_ok(text: &str, at: usize) -> bool {
 }
 
 fn right_ok(text: &str, at: usize) -> bool {
-    let rest = &text[at..];
-    let rest = strip_suffix_forms(rest);
+    let rest = strip_suffix_forms(&text[..at], &text[at..]);
     let mut chars = rest.chars();
     match chars.next() {
         Some(c) if is_word(c) || "/@\\".contains(c) => false,
@@ -239,9 +239,17 @@ fn right_ok(text: &str, at: usize) -> bool {
 }
 
 /// Skip a plural or possessive ending, ignoring ASCII case, so it does not
-/// count as part of the next word. The ending stays outside the reported span.
-fn strip_suffix_forms(rest: &str) -> &str {
+/// count as part of the next word. The ending stays outside the reported span. `es` counts
+/// only after a term that ends in s, x, z, ch or sh, where it forms the English plural.
+fn strip_suffix_forms<'a>(term: &str, rest: &'a str) -> &'a str {
+    let lower = term.to_ascii_lowercase();
+    let takes_es = ["s", "x", "z", "ch", "sh"]
+        .iter()
+        .any(|e| lower.ends_with(e));
     for suffix in ["'s", "\u{2019}s", "s'", "s\u{2019}", "es", "s"] {
+        if suffix == "es" && !takes_es {
+            continue;
+        }
         if rest.len() >= suffix.len()
             && rest.is_char_boundary(suffix.len())
             && rest[..suffix.len()].eq_ignore_ascii_case(suffix)
