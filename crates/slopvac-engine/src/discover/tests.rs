@@ -1073,7 +1073,7 @@ fn a_named_file_outside_the_format_table_is_skipped_with_binary() {
     let path = write(dir.path(), "book.zip", "");
     let options = Options::default().with_binary(true);
     let found = discover(&[path.to_str().unwrap()], options).unwrap();
-    assert!(found.files.is_empty());
+    assert_eq!(found.files, []);
     assert_eq!(found.skipped.len(), 1);
 }
 
