@@ -41,7 +41,12 @@ The environment is separate from `release` so that adding `rc/v*` never lets a c
 
 Every job that mints a token from the release GitHub App runs in the `release-app` environment, which holds the App's private key. Those jobs are `release-please` in `release-please.yml`, `pin-check` in `pin-check.yml`, `comment` and `comment-v3` in `reviewdog.yml`, `ruleset` in `plugin-release.yml`, `prerelease` in `publish-pypi.yml`, `host`, `publish-homebrew-formula` and `publish-legacy-release` in `release.yml`, and `provenance` in `release-provenance.yml`. The `provenance` job joins the environment only on a tag or a manual run, because a pull request runs it without minting a token. In Settings, Environments, `release-app`:
 
-- Under deployment branches and tags, select the selected-refs option and allow the branch `main` and the tags `v*`, `rc/v*` and `plugin-*`.
+- Under deployment branches and tags, select the selected-refs option and allow the branch `main` and the tags `v*` and `rc/v*`. A tag push runs the workflow file at that tag with the key, so the environment admits a tag pattern only when a ruleset restricts who creates those tags. Add `plugin-*` only in this order:
+  1. Create the plugin tag creation ruleset from [protect plugin tags](distribution.md#protect-plugin-tags): the `creation` rule, with the release App as its bypass actor.
+  2. Pin the rulesets (see [pin the tag rulesets](#pin-the-tag-rulesets)).
+  3. Add `plugin-*` to the environment.
+
+  Until then a plugin release fails at the `ruleset` job, and the plugin ruleset check fails closed without the pin anyway.
 - Add no required reviewers. Release-please, the pin check and the reviewdog comment jobs run unattended, and a reviewer would stop them.
 - Leave admin bypass as the other environments have it.
 - Add the `RELEASE_APP_PRIVATE_KEY` environment secret: the private key of the release App. `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_SLUG` stay repository variables.
@@ -50,9 +55,9 @@ A reusable workflow cannot receive an environment secret from its caller, so `re
 
 ## Protect candidate tags
 
-Create a second ruleset that targets `refs/tags/rc/v*` with the same settings as the `v*` ruleset in [distribution](distribution.md#protect-version-tags): active, with the update, deletion and non-fast-forward rules. Name it `tags: rc/v* created by admins or the release app`. Its bypass list holds repository admins and the release App, so only they can create a candidate tag. Release-please creates the tag with the App token when the candidate release PR merges, and an admin can push one by hand as a fallback.
+Two rulesets cover `refs/tags/rc/v*`. The first is a creation-only ruleset named `tags: rc/v* created by admins or the release app`: active, with the `creation` rule, and the repository admin role and the release App as bypass actors, so only they can create a candidate tag. Immutability comes from the `tags: release tags immutable` ruleset, which has the update, deletion and non-fast-forward rules, no bypass, and also covers `v*` and `plugin-*`. Give the creation ruleset no update rule: a bypass on update would let the App move a tag. Release-please creates the tag with the App token when the candidate release PR merges, and an admin can push one by hand as a fallback.
 
-No workflow checks this ruleset, its name or its bypass list. `scripts/release_ruleset.py` accepts release `vX.Y.Z` tags and plugin tags, and it does not accept `rc/v*` candidate tags. The stable gate does not rely on it: it needs a passed `publish-pypi.yml` push run for the candidate tag at its current commit, so a moved tag has no passed run until its run passes. The ruleset keeps the tag that testers installed from fixed.
+No workflow checks these rulesets, their names or their bypass lists. `scripts/release_ruleset.py` accepts release `vX.Y.Z` tags and plugin tags, and it does not accept `rc/v*` candidate tags. The stable gate does not rely on it: it needs a passed `publish-pypi.yml` push run for the candidate tag at its current commit, so a moved tag has no passed run until its run passes. The immutability ruleset keeps the tag that testers installed from fixed.
 
 ## Pin the tag rulesets
 
