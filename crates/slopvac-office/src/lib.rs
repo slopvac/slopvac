@@ -19,6 +19,7 @@
 //! [`ReadError`] that carries the contract's `data.budget` or `data.check` name.
 #![warn(clippy::indexing_slicing, clippy::string_slice)]
 
+mod a1;
 mod central;
 mod eocd;
 mod error;
@@ -27,6 +28,7 @@ mod le;
 mod limits;
 mod ooxml;
 mod package;
+mod part;
 mod probe;
 mod view;
 mod xml;
