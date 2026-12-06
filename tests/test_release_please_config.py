@@ -1,16 +1,46 @@
 from __future__ import annotations
 
+import importlib.util
 import json
+import re
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "release_provenance.py"
+SPEC = importlib.util.spec_from_file_location("release_provenance", SCRIPT)
+assert SPEC is not None and SPEC.loader is not None
+provenance = importlib.util.module_from_spec(SPEC)
+sys.modules.setdefault(SPEC.name, provenance)
+SPEC.loader.exec_module(provenance)
+
+CONFIG = json.loads((ROOT / "release-please-config.json").read_text(encoding="utf-8"))
+MANIFEST = json.loads(
+    (ROOT / ".release-please-manifest.json").read_text(encoding="utf-8")
+)
+ROOT_PACKAGE = CONFIG["packages"]["."]
+PLUGIN_PATHS = [path for path in CONFIG["packages"] if path != "."]
+# Keys that switch release-please into candidate mode. Only the root package may
+# carry them, so the plugin packages keep cutting plain releases.
+CANDIDATE_KEYS = {"versioning", "prerelease", "prerelease-type", "tag-separator"}
+
+
+def _setting(package: dict, key: str, default=None):
+    """A package setting, falling back to the top level as release-please does."""
+    return package.get(key, CONFIG.get(key, default))
+
+
+def _tag(package: dict, version: str) -> str:
+    """The tag release-please 17 cuts for ``version`` (TagName.toString)."""
+    v = "v" if _setting(package, "include-v-in-tag", True) else ""
+    component = package.get("component")
+    if component and _setting(package, "include-component-in-tag", True):
+        return f"{component}{_setting(package, 'tag-separator', '-')}{v}{version}"
+    return f"{v}{version}"
 
 
 def _extra_files() -> list[dict]:
-    config = json.loads(
-        (ROOT / "release-please-config.json").read_text(encoding="utf-8")
-    )
-    return [f for f in config["packages"]["."]["extra-files"] if isinstance(f, dict)]
+    return [f for f in ROOT_PACKAGE["extra-files"] if isinstance(f, dict)]
 
 
 def test_every_workspace_crate_version_is_bumped_in_cargo_lock():
@@ -26,3 +56,49 @@ def test_every_workspace_crate_version_is_bumped_in_cargo_lock():
 def test_workspace_version_is_bumped_in_cargo_toml():
     paths = {(f["path"], f["jsonpath"]) for f in _extra_files() if f["type"] == "toml"}
     assert ("Cargo.toml", "$.workspace.package.version") in paths
+
+
+def test_the_root_package_cuts_rc_prereleases():
+    assert ROOT_PACKAGE["versioning"] == "prerelease"
+    assert ROOT_PACKAGE["prerelease"] is True
+    assert ROOT_PACKAGE["prerelease-type"] == "rc"
+
+
+def test_the_candidate_tag_keeps_the_rc_prefix():
+    # publish-pypi.yml, the candidate-signing environment, the rc/v* ruleset and
+    # the provenance gate all match rc/vX.Y.Z-rc.N.
+    tag = _tag(ROOT_PACKAGE, "3.0.0-rc.4")
+    assert tag == "rc/v3.0.0-rc.4"
+    assert provenance.tag_kind(tag) == "rc"
+    candidate = provenance.parse_candidate_tag(tag)
+    assert (candidate.cargo_version, candidate.pypi_version) == ("3.0.0-rc.4", "3.0.0rc4")
+
+
+def test_the_manifest_holds_the_last_candidate_so_the_next_bump_increments_n():
+    # The prerelease strategy bumps X.Y.Z-rc.N to X.Y.Z-rc.N+1. A stable version
+    # here would restart the count at rc.1 and reuse a published PyPI version.
+    version = MANIFEST["."]
+    assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*", version)
+    assert provenance.tag_kind(_tag(ROOT_PACKAGE, version)) == "rc"
+
+
+def test_no_release_as_pins_a_version():
+    # A left-over release-as would cut the same version again after it ships.
+    assert "release-as" not in CONFIG
+    assert all("release-as" not in p for p in CONFIG["packages"].values())
+
+
+def test_candidate_mode_is_set_on_the_root_package_only():
+    assert not CANDIDATE_KEYS & set(CONFIG)
+    for path in PLUGIN_PATHS:
+        assert not CANDIDATE_KEYS & set(CONFIG["packages"][path]), path
+
+
+def test_plugin_tags_are_unchanged():
+    assert PLUGIN_PATHS
+    for path in PLUGIN_PATHS:
+        package = CONFIG["packages"][path]
+        tag = _tag(package, "0.2.0")
+        assert tag == f"{package['component']}-v0.2.0", path
+        assert provenance.tag_kind(tag) is None, path
+        assert path in ROOT_PACKAGE["exclude-paths"], path

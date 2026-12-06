@@ -570,6 +570,18 @@ def test_the_prerelease_attaches_the_signatures_without_the_secret():
     assert "MINISIGN" not in str(JOBS["prerelease"])
 
 
+def test_the_prerelease_fills_the_draft_release_please_made():
+    # release-please cuts the candidate tag with a draft prerelease (`draft` and
+    # `force-tag-creation`); the assets go on that draft before it is published.
+    run = step("prerelease", "Create the prerelease")["run"]
+    upload = run.index('gh release upload "$TAG"')
+    publish = run.index("--draft=false --prerelease")
+    assert upload < publish
+    assert "isDraft" in run
+    # A hand-pushed tag has no draft, so the job still makes one.
+    assert 'gh release create "$TAG"' in run
+
+
 def test_candidate_signing_runs_in_its_own_environment():
     assert JOBS["sign"]["environment"] == "candidate-signing"
 

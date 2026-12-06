@@ -49,6 +49,12 @@
   "packages": {
     ".": {
       "release-type": "simple",
+      "versioning": "prerelease",
+      "prerelease": true,
+      "prerelease-type": "rc",
+      "component": "rc",
+      "include-component-in-tag": true,
+      "tag-separator": "/",
       "changelog-path": "CHANGELOG.md",
       "extra-files": [
         "packages/slopvac-lint/pyproject.toml",
