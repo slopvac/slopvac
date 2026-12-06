@@ -775,6 +775,8 @@ mod conformance {
         &["--offline", "plugins", "add", "other", "--source", "oci://registry.invalid/acme/other", "--json"],
         "offline-network-needed"
     )]
+    #[case::outdated(&["--offline", "plugins", "outdated", "--json"], "offline-network-needed")]
+    #[case::search(&["--offline", "plugins", "search", "acme", "--json"], "offline-network-needed")]
     fn a_failing_json_run_prints_the_error_and_keeps_exit_2(
         #[case] args: &[&str],
         #[case] code: &str,
@@ -845,6 +847,7 @@ mod conformance {
     #[rstest::rstest]
     #[case::sync("sync")]
     #[case::update("update")]
+    #[case::outdated("outdated")]
     fn a_json_run_on_a_malformed_config_prints_the_error_and_keeps_exit_2(#[case] command: &str) {
         let sandbox = Sandbox::new();
         fs::write(
@@ -874,6 +877,12 @@ mod conformance {
     #[rstest::rstest]
     #[case::with_format(&["plugins", "sync", "--json", "--format", "json"], "cannot be used with")]
     #[case::with_text(&["plugins", "update", "--json", "--format", "text"], "cannot be used with")]
+    #[case::outdated(&["plugins", "outdated", "--json", "--format", "json"], "cannot be used with")]
+    #[case::search(&["plugins", "search", "acme", "--format", "text", "--json"], "cannot be used with")]
+    #[case::publish(
+        &["plugins", "publish", "--to", "oci://ghcr.io/acme/x", "--signature", "s", "--json", "--format", "json"],
+        "cannot be used with"
+    )]
     #[case::status(&["plugins", "status", "--json"], "unexpected argument")]
     #[case::list(&["plugins", "list", "--format", "json"], "unexpected argument")]
     fn json_flags_that_do_not_apply_are_usage_errors(#[case] args: &[&str], #[case] said: &str) {

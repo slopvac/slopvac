@@ -1510,6 +1510,22 @@
     },
     {
       "catalog": "slopvac-plugins",
+      "code": "plugins-sync-notice-outside",
+      "kind": "notice",
+      "retired": false,
+      "source": "SyncText",
+      "summary": "A newer version outside the configured range is available."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-sync-notice-update",
+      "kind": "notice",
+      "retired": false,
+      "source": "SyncText",
+      "summary": "A newer version in the configured range is available."
+    },
+    {
+      "catalog": "slopvac-plugins",
       "code": "plugins-trust-inputs-failed",
       "kind": "error",
       "retired": false,

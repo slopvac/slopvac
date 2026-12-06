@@ -9,9 +9,10 @@ use slopvac_model::{
     x_extensions,
 };
 
-/// The document that `slopvac plugins sync`, `add` and `update` print with `--format json` or
-/// `--json`. It holds what the text report prints, and the notices that the text report prints
-/// as `notice[<code>]: <message>` lines. A run that completes has `result`; a run that stops has
+/// The document that `slopvac plugins sync`, `add`, `update`, `outdated`, `search` and `publish`
+/// print with `--format json` or `--json`. It holds what the text report prints, and the notices
+/// that the text report prints as `notice[<code>]: <message>` lines. A run that completes has
+/// `result`; a run that stops has
 /// `error` and no `result`. Both carry the notices raised so far. Exactly one of `result` and
 /// `error` is present, and `result` has the shape of `command`. The exit code is that of the
 /// text report. Unknown keys are errors, and keys that start with `x-` are ignored. Semantics
@@ -19,6 +20,8 @@ use slopvac_model::{
 #[derive(Debug, Serialize, JsonSchema)]
 #[schemars(
     transform = x_extensions,
+    // A new command adds a branch to `oneOf`, so the root is extensible (schema_compat.py).
+    extend("x-slopvac-extensible" = true),
     extend("oneOf" = [
         {"required": ["error"], "not": {"required": ["result"]}},
         {
@@ -35,6 +38,21 @@ use slopvac_model::{
             "required": ["result"],
             "not": {"required": ["error"]},
             "properties": {"command": {"const": "update"}, "result": {"$ref": "#/$defs/UpdateResult"}}
+        },
+        {
+            "required": ["result"],
+            "not": {"required": ["error"]},
+            "properties": {"command": {"const": "outdated"}, "result": {"$ref": "#/$defs/OutdatedResult"}}
+        },
+        {
+            "required": ["result"],
+            "not": {"required": ["error"]},
+            "properties": {"command": {"const": "search"}, "result": {"$ref": "#/$defs/SearchResult"}}
+        },
+        {
+            "required": ["result"],
+            "not": {"required": ["error"]},
+            "properties": {"command": {"const": "publish"}, "result": {"$ref": "#/$defs/PublishResult"}}
         }
     ])
 )]
@@ -71,6 +89,12 @@ pub enum CommandName {
     Add,
     /// `plugins update`.
     Update,
+    /// `plugins outdated`.
+    Outdated,
+    /// `plugins search`.
+    Search,
+    /// `plugins publish`.
+    Publish,
 }
 
 impl CommandName {
@@ -81,6 +105,9 @@ impl CommandName {
             "sync" => Some(Self::Sync),
             "add" => Some(Self::Add),
             "update" => Some(Self::Update),
+            "outdated" => Some(Self::Outdated),
+            "search" => Some(Self::Search),
+            "publish" => Some(Self::Publish),
             _ => None,
         }
     }
@@ -98,6 +125,12 @@ pub(crate) enum CommandResult {
     Add(AddResult),
     /// `plugins update`.
     Update(UpdateResult),
+    /// `plugins outdated`.
+    Outdated(OutdatedResult),
+    /// `plugins search`.
+    Search(SearchResult),
+    /// `plugins publish`.
+    Publish(PublishResult),
 }
 
 /// What `plugins sync` installed.
@@ -237,6 +270,167 @@ pub(crate) struct ApiChange {
     pub(crate) to: u64,
 }
 
+/// What `plugins outdated` found.
+#[derive(Debug, Default, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
+pub(crate) struct OutdatedResult {
+    /// One entry per locked plugin that has a newer version, in lock order.
+    pub(crate) plugins: Vec<OutdatedPlugin>,
+    /// One entry per plugin whose versions could not be listed, by id. The run exits 2 when
+    /// this list is not empty.
+    pub(crate) failed: Vec<OutdatedFailure>,
+}
+
+/// A locked plugin that has a newer version. It has `update`, `outside_range`, or both.
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(
+    transform = x_extensions,
+    extend("anyOf" = [{"required": ["update"]}, {"required": ["outside_range"]}])
+)]
+pub(crate) struct OutdatedPlugin {
+    /// The plugin id.
+    pub(crate) id: String,
+    /// The version that the lock pins.
+    pub(crate) locked: String,
+    /// The newest version that the configured range allows, which `plugins update` moves to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(transform = absent_not_null)]
+    pub(crate) update: Option<String>,
+    /// A newer stable version that the configured range does not allow.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(transform = absent_not_null)]
+    pub(crate) outside_range: Option<String>,
+}
+
+/// A plugin whose versions `plugins outdated` could not list.
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
+pub(crate) struct OutdatedFailure {
+    /// The plugin id.
+    pub(crate) id: String,
+    /// The code of the failure.
+    pub(crate) code: KebabName,
+    /// The reason, as the text report gives it.
+    pub(crate) reason: String,
+}
+
+/// What `plugins search` found.
+#[derive(Debug, Default, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
+pub(crate) struct SearchResult {
+    /// The listings that match the query, best first. Each is what its index claims, and none
+    /// is a verified identity.
+    pub(crate) listings: Vec<SearchListing>,
+}
+
+/// One listing that a search found, as the first index in search order that lists it gives it.
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
+pub(crate) struct SearchListing {
+    /// The namespace that the listing claims.
+    pub(crate) namespace: String,
+    /// The plugin id.
+    pub(crate) id: String,
+    /// The listed version.
+    pub(crate) version: String,
+    /// `data` or `code`.
+    pub(crate) kind: String,
+    /// The extension API that the listed version targets.
+    pub(crate) slopvac_api: u64,
+    /// The display name.
+    pub(crate) name: String,
+    /// The description.
+    pub(crate) description: String,
+    /// The source that the listing claims.
+    pub(crate) source: String,
+    /// The publisher key that the listing claims.
+    pub(crate) publisher_key: ListedKey,
+    /// Every index that lists it, in search order.
+    pub(crate) listed_by: Vec<ListedBy>,
+    /// True when another listing has the same namespace and id with another source or key.
+    pub(crate) conflicting: bool,
+    /// True when the listing claims the first-party namespace and the default index does not
+    /// list it.
+    pub(crate) not_in_default: bool,
+}
+
+/// The publisher key of a listing.
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
+pub(crate) struct ListedKey {
+    /// The minisign key id.
+    pub(crate) key_id: String,
+    /// The SHA-256 fingerprint of the public key.
+    pub(crate) fingerprint: String,
+}
+
+/// One index that lists a listing.
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
+pub(crate) struct ListedBy {
+    /// The index name.
+    pub(crate) index: String,
+    /// The time of the fetch of the cached copy that the search read. Absent when the search
+    /// read the index fresh.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(transform = absent_not_null)]
+    pub(crate) cached_at: Option<String>,
+}
+
+/// What `plugins publish` pushed.
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
+#[non_exhaustive]
+pub struct PublishResult {
+    /// The plugin id.
+    id: String,
+    /// The version, which is the tag.
+    version: String,
+    /// The repository, as `--to` named it.
+    destination: String,
+    /// The digest of the artifact that the tag names.
+    digest: String,
+    /// What the push did.
+    outcome: PublishOutcome,
+}
+
+/// What a push did.
+#[derive(Debug, Clone, Copy, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+enum PublishOutcome {
+    /// The artifact went up and the tag now names it.
+    Published,
+    /// The tag already named the artifact, so nothing was sent.
+    Unchanged,
+}
+
+impl PublishResult {
+    /// The result of a push of plugin `id` at `version` to `destination`, an artifact with
+    /// `digest`, that gave `pushed`. Each value is escaped for one line.
+    #[must_use]
+    pub fn new(
+        id: &str,
+        version: &str,
+        destination: &str,
+        digest: &str,
+        pushed: crate::publish::Pushed,
+    ) -> Self {
+        let outcome = match pushed {
+            crate::publish::Pushed::Unchanged => PublishOutcome::Unchanged,
+            // `Pushed` is non-exhaustive: an outcome other than `Unchanged` stored the artifact.
+            _ => PublishOutcome::Published,
+        };
+        let line = slopvac_sanitize::line;
+        Self {
+            id: line(id),
+            version: line(version),
+            destination: line(destination),
+            digest: line(digest),
+            outcome,
+        }
+    }
+}
+
 /// The failure that stopped the command: the code and the message of the `error[<code>]` line
 /// that the command prints on standard error.
 #[derive(Debug, Serialize, JsonSchema)]
@@ -281,6 +475,12 @@ impl PluginsOutput {
             notices: Vec::new(),
             error: Some(Failure::of(code, message)),
         }
+    }
+
+    /// The document with `notices` in place of its own.
+    pub(crate) fn with_notices(mut self, notices: Vec<Notice>) -> Self {
+        self.notices = notices;
+        self
     }
 
     /// The document as it prints: indented JSON and a newline.
@@ -343,4 +543,13 @@ pub(crate) fn notice(level: NoticeLevel, code: &str, message: String) -> Notice 
     let code = KebabName::new(code).expect("a notice code is kebab-case");
     let message = non_empty(message, &code);
     Notice::from_catalog(level, NoticeMessage::new(code, message))
+}
+
+/// The error code `code`, a registry constant.
+pub(crate) fn code(code: &str) -> KebabName {
+    #[expect(
+        clippy::expect_used,
+        reason = "every code of the group is a registry constant, which the registry tests hold to kebab-case"
+    )]
+    KebabName::new(code).expect("an error code is kebab-case")
 }
