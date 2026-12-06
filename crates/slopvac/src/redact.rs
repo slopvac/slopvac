@@ -84,23 +84,48 @@ pub fn strip_url_userinfo(text: &str) -> String {
     while let Some(pos) = rest.find("://") {
         let (head, tail) = rest.split_at(pos + 3);
         out.push_str(head);
-        let end = tail
-            .find(|c: char| c == '/' || c == '?' || c == '#' || c.is_whitespace())
-            .unwrap_or(tail.len());
-        let (authority, after) = tail.split_at(end);
-        let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+        let (host, end) = authority_host(tail);
         out.push_str(host);
-        rest = after;
+        rest = &tail[end..];
     }
     out.push_str(rest);
     out
 }
 
+/// The host and port of the authority that starts `after`, the text after a `://`, and the
+/// authority's length. The authority ends at the first `/`, `?`, `#` or whitespace (RFC 3986),
+/// and the host follows its last `@`.
+fn authority_host(after: &str) -> (&str, usize) {
+    let end = after
+        .find(|c: char| matches!(c, '/' | '?' | '#') || c.is_whitespace())
+        .unwrap_or(after.len());
+    let authority = &after[..end];
+    (
+        authority.rsplit_once('@').map_or(authority, |(_, h)| h),
+        end,
+    )
+}
+
+/// The length of the RFC 3986 scheme that starts `text` (`ALPHA *( ALPHA / DIGIT / "+" / "-" /
+/// "." ) ":"`), without its `:`, or `None` when `text` does not start with one.
+#[must_use]
+pub fn leading_scheme_len(text: &str) -> Option<usize> {
+    let (end, delimiter) = text.char_indices().find(|&(i, c)| {
+        let allowed = if i == 0 {
+            c.is_ascii_alphabetic()
+        } else {
+            c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')
+        };
+        !allowed
+    })?;
+    (end > 0 && delimiter == ':').then_some(end)
+}
+
 /// A config value that is a URL, as the explain output shows it: no user-info, query or fragment.
 ///
-/// The whole value is the URL when it starts with an RFC 3986 scheme (`ALPHA *( ALPHA / DIGIT /
-/// "+" / "-" / "." ) ":"`). A value without a scheme comes back unchanged, and so does a URL
-/// inside a longer string. The rule is conservative, so it over-redacts where it cannot tell.
+/// The whole value is the URL when it starts with a scheme ([`leading_scheme_len`]). A value
+/// without a scheme comes back unchanged, and so does a URL inside a longer string. The rule is
+/// conservative, so it over-redacts where it cannot tell.
 ///
 /// With an authority (`//`), the candidate runs from after `//` to the first `/`, and a `?`
 /// or `#` in it does not end it.
@@ -116,18 +141,7 @@ pub fn strip_url_userinfo(text: &str) -> String {
 /// Without an authority (`mailto:`), only the fragment and the query go.
 #[must_use]
 pub fn redact_url_value(text: &str) -> String {
-    let scheme_len = text
-        .char_indices()
-        .find(|&(i, c)| {
-            let allowed = if i == 0 {
-                c.is_ascii_alphabetic()
-            } else {
-                c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')
-            };
-            !allowed
-        })
-        .map(|(i, c)| (i, c == ':'));
-    let Some((colon, true)) = scheme_len.filter(|&(i, _)| i > 0) else {
+    let Some(colon) = leading_scheme_len(text) else {
         return text.to_owned();
     };
     let (scheme, rest) = text.split_at(colon + 1);
@@ -150,6 +164,96 @@ pub fn redact_url_value(text: &str) -> String {
         .split_once('?')
         .map_or(before_fragment, |(hier, _query)| hier);
     format!("{scheme}{hier}")
+}
+
+/// Shorten every `<scheme>://` URL in `text` to `<scheme>://<host>/...`, or
+/// `<scheme>://<host>:<port>/...` when it names a port: no user-info, path, query or fragment.
+///
+/// A URL runs from its scheme to the next whitespace, backtick, `"`, `<` or `>`, none of which
+/// a URL holds unescaped, and trailing `)`, `]`, `}`, `.`, `,`, `;`, `:`, `!`, `?` or `'` stay
+/// in the text after it, except the `]` that closes a bracketed IPv6 host and the `...` of a
+/// URL already shortened, so a second pass changes nothing. The host is that of
+/// [`strip_url_userinfo`]. An `@` after a `?` or `#` and before the path is ambiguous, because
+/// user-info may hold the `?` or `#`: the host is then left out when it holds a `:`, which may
+/// start a password. A `://` with no scheme before it stays as it is.
+#[must_use]
+pub fn redact_embedded_urls(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(pos) = rest.find("://") {
+        let (head, tail) = rest.split_at(pos);
+        let tail = &tail[3..];
+        out.push_str(head);
+        out.push_str("://");
+        let start = head.trim_end_matches(is_scheme_char).len();
+        if !head[start..].contains(|c: char| c.is_ascii_alphabetic()) {
+            rest = tail;
+            continue;
+        }
+        let end = tail.find(ends_url).unwrap_or(tail.len());
+        let raw = &tail[..end];
+        // A bracketed host keeps its `]`: trimming stops at the end of the brackets.
+        let (raw_host, raw_authority_end) = authority_host(raw);
+        let bracketed_end = raw_host
+            .strip_prefix('[')
+            .and_then(|_| raw_host.find(']'))
+            .map_or(0, |close| raw_authority_end - raw_host.len() + close + 1);
+        let trimmed = raw.trim_end_matches([')', ']', '}', '.', ',', ';', ':', '!', '?', '\'']);
+        // The path goes, so taking in the `...` of a shortened URL drops nothing that would show.
+        let shortened_end = if trimmed.ends_with('/') && raw[trimmed.len()..].starts_with("...") {
+            trimmed.len() + 3
+        } else {
+            0
+        };
+        let url = &raw[..trimmed.len().max(bracketed_end).max(shortened_end)];
+        let (host, authority_end) = authority_host(url);
+        let before_path = &url[..url.find('/').unwrap_or(url.len())];
+        let ambiguous = before_path
+            .get(authority_end..)
+            .is_some_and(|after| after.contains('@'));
+        if !(ambiguous && host.contains(':')) {
+            out.push_str(host);
+        }
+        out.push_str("/...");
+        rest = &tail[url.len()..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Shorten every `<scheme>:/` URL with no authority in `text`, such as `file:/etc/x`, to
+/// `<scheme>:/...`. The URL ends as in [`redact_embedded_urls`], which handles a `<scheme>://`
+/// URL, so this leaves one alone.
+#[must_use]
+pub fn redact_authorityless_urls(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(pos) = rest.find(":/") {
+        let (head, tail) = rest.split_at(pos);
+        let tail = &tail[2..];
+        out.push_str(head);
+        out.push_str(":/");
+        let scheme = &head[head.trim_end_matches(is_scheme_char).len()..];
+        if tail.starts_with('/') || !scheme.contains(|c: char| c.is_ascii_alphabetic()) {
+            rest = tail;
+            continue;
+        }
+        out.push_str("...");
+        rest = &tail[tail.find(ends_url).unwrap_or(tail.len())..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Whether `c` may sit in a URL scheme after its first letter (RFC 3986).
+fn is_scheme_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')
+}
+
+/// Whether `c` ends a URL in running text: whitespace, a backtick, `"`, `<` or `>`, none of
+/// which a URL holds unescaped.
+fn ends_url(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '`' | '"' | '<' | '>')
 }
 
 #[must_use]
@@ -410,6 +514,41 @@ mod tests {
         #[case] want: &str,
     ) {
         assert_eq!(redact_url_value(given), want);
+    }
+
+    #[rstest]
+    #[case::port(
+        "see https://u:SECRET@host.example:8443/SECRET?SECRET#SECRET now",
+        "see https://host.example:8443/... now"
+    )]
+    #[case::no_path("at http://host done", "at http://host/... done")]
+    #[case::query_ends_the_host("x https://host?SECRET", "x https://host/...")]
+    #[case::ambiguous_at("x https://host#SECRET@y/SECRET", "x https://host/...")]
+    #[case::quoted("`https://host/SECRET` is", "`https://host/...` is")]
+    #[case::two("a://h/SECRET b+c://u@k:1/SECRET", "a://h/... b+c://k:1/...")]
+    #[case::digit_prefix("1http://u:SECRET@host/x", "1http://host/...")]
+    #[case::no_scheme("x ://u:p@h/y", "x ://u:p@h/y")]
+    #[case::no_url("plain text", "plain text")]
+    #[case::closing_paren("see (https://host/SECRET) now", "see (https://host/...) now")]
+    #[case::trailing_period("at https://host/SECRET.", "at https://host/....")]
+    #[case::at_in_query("x https://host?contact=a@b", "x https://host/...")]
+    #[case::password_with_hash("x https://u:SE#CRET@host/y", "x https:///...")]
+    #[case::bare_ipv6("at https://[::1] done", "at https://[::1]/... done")]
+    #[case::ipv6_in_parens("see (https://[::1]) now", "see (https://[::1]/...) now")]
+    #[case::already_shortened("x https://host/...: y", "x https://host/...: y")]
+    fn redact_embedded_urls_keeps_scheme_host_and_port(#[case] given: &str, #[case] want: &str) {
+        assert_eq!(redact_embedded_urls(given), want);
+    }
+
+    #[rstest]
+    #[case::quoted("`file:/etc/SECRET/x.toml` is", "`file:/...` is")]
+    #[case::bare_at_end("see file:/SECRET", "see file:/...")]
+    #[case::already_shortened("see file:/... now", "see file:/... now")]
+    #[case::with_authority("x https://host/...: y", "x https://host/...: y")]
+    #[case::no_scheme("a :/SECRET b", "a :/SECRET b")]
+    #[case::digits_only("port 80:/x", "port 80:/x")]
+    fn redact_authorityless_urls_keeps_only_the_scheme(#[case] given: &str, #[case] want: &str) {
+        assert_eq!(redact_authorityless_urls(given), want);
     }
 
     proptest::proptest! {

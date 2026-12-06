@@ -1068,6 +1068,7 @@ not-initialized error
 offline error
 offline-network-needed error
 offline-plugin-missing error
+out-names-input error
 output-failed error
 pack-name-ambiguous error
 parse-body-span-invalid text
@@ -1965,8 +1966,8 @@ plugins-sync-manifest-no-kind text
 plugins-sync-manifest-not-image text
 plugins-sync-manifest-parse text
 plugins-sync-not-plain-file text
-plugins-sync-notice-outside text
-plugins-sync-notice-update text
+plugins-sync-notice-outside notice
+plugins-sync-notice-update notice
 plugins-sync-one-layer text
 plugins-sync-opening text
 plugins-sync-pack-env text

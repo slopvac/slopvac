@@ -66,15 +66,25 @@ pub(crate) fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
     }
 }
 
-/// Run `plugins publish` in `cwd`. `offline` is the resolved offline mode: the `--offline`
-/// flag, `SLOPVAC_OFFLINE` and the project's `[network] offline`. `config` is the project config
-/// that the preflight read. Notices of the push go to `err_out`.
+/// How `plugins publish` runs: `offline` is the resolved offline mode, from the `--offline`
+/// flag, `SLOPVAC_OFFLINE` and the project's `[network] offline`. `json` is set for
+/// `--format json`, and publish sets it once it has printed the document.
+pub(crate) struct Publish<'a> {
+    /// The resolved offline mode.
+    pub(crate) offline: bool,
+    /// Set for `--format json`: whether the document is printed.
+    pub(crate) json: Option<&'a mut bool>,
+}
+
+/// Run `plugins publish` in `cwd` as `how` says. `config` is the project config that the
+/// preflight read. Notices of the push go to `err_out`, or into the document with `--format
+/// json`.
 ///
 /// # Errors
 /// A [`CliError`], which exits 2.
 pub(crate) fn run_publish(
     m: &ArgMatches,
-    offline: bool,
+    how: Publish<'_>,
     env: &dyn crate::env::Env,
     cwd: &Path,
     config: Option<&slopvac_config::LoadedConfig>,
@@ -84,7 +94,7 @@ pub(crate) fn run_publish(
     match m.subcommand() {
         Some(("publish", m)) => {
             let at = publish::Place { cwd, config };
-            publish::publish(m, &plugin_dir(m), &at, offline, env, out, err_out)
+            publish::publish(m, &plugin_dir(m), &at, how, env, out, err_out)
         }
         _ => Ok(exit::INCOMPLETE),
     }

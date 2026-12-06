@@ -499,15 +499,17 @@ fn plugins(
     // or none, and move the root that keeps helpers out.
     if m.subcommand_name() == Some("publish") {
         let config = strict_config(preflight);
-        return crate::plugin_author::run_publish(
-            m,
+        let mut printed = false;
+        let at = crate::plugin_author::Publish {
             offline,
-            env,
-            &cwd,
-            config.as_deref(),
-            out,
-            err_out,
-        );
+            json: json_wanted(m).then_some(&mut printed),
+        };
+        let ran =
+            crate::plugin_author::run_publish(m, at, env, &cwd, config.as_deref(), out, err_out);
+        if printed {
+            return ran;
+        }
+        return json_failure(m, ran, out);
     }
     let presets = crate::lint_settings::presets();
     let config = slopvac_config::Discovery::new(presets)
@@ -608,7 +610,15 @@ fn plugins_in(
     printed: &mut bool,
 ) -> Result<u8, CliError> {
     if let Some(("search", search)) = m.subcommand() {
-        return plugin_search(search, offline, env, cwd, config, out, err_out);
+        let streams = if json_wanted(m) {
+            SearchStreams::Json { out, printed }
+        } else {
+            SearchStreams::Text {
+                out,
+                notices: err_out,
+            }
+        };
+        return plugin_search(search, offline, env, cwd, config, streams);
     }
     let index_cache = add_index_cache(m, offline, env, config);
     let json = json_wanted(m);
@@ -755,16 +765,16 @@ pub(crate) fn with_plugin_runner<T>(
 /// reads no trust store: a compiled plugins key that does not parse, or a revocation source
 /// that cannot be set up, refuses the default index and still shows the extra indexes
 /// (plugin-index.md, section 5.1). The commands that run plugins keep `with_plugin_runner`.
-/// The credential helper notices go to `err_out`, as they do for the other commands. With no
-/// index selected it sets up nothing: no results, no notice, exit 0 (plugin-index.md).
+/// The streams of `streams` take the report and, in text mode, the credential helper notices,
+/// as they do for the other commands. With no index selected it sets up nothing: no results,
+/// no notice, exit 0 (plugin-index.md).
 fn plugin_search(
     m: &ArgMatches,
     offline: bool,
     env: &dyn Env,
     cwd: &std::path::Path,
     config: Option<&slopvac_config::LoadedConfig>,
-    out: &mut dyn std::io::Write,
-    err_out: &mut dyn std::io::Write,
+    streams: SearchStreams<'_>,
 ) -> Result<u8, CliError> {
     use slopvac_plugins::{index, oci, revoke, sync};
     let specs = index_specs(config);
@@ -772,7 +782,14 @@ fn plugin_search(
     let selected = slopvac_plugins::select_indexes(&specs, index)
         .map_err(|e| CliError::new(e.code(), e.to_string()))?;
     if selected.is_empty() {
-        return Ok(0);
+        return match streams {
+            SearchStreams::Json { out, printed } => {
+                *printed = true;
+                slopvac_plugins::write_empty_search_json(out)
+                    .map_err(|e| CliError::new(e.code(), e.to_string()))
+            }
+            SearchStreams::Text { .. } => Ok(0),
+        };
     }
     let root = config.map_or_else(|| cwd.to_path_buf(), |c| c.root.clone());
     let offline = offline::project(offline, env, config);
@@ -797,8 +814,33 @@ fn plugin_search(
         Some(index::IndexCache::new(index_cache_dir(env)?)),
         now,
     );
-    slopvac_plugins::search_with_notices(&search, m, out, err_out)
-        .map_err(|e| CliError::new(e.code(), e.to_string()))
+    match streams {
+        SearchStreams::Json { out, printed } => {
+            *printed = true;
+            slopvac_plugins::search_json(&search, m, out, crate::redact::strip_url_userinfo)
+        }
+        SearchStreams::Text { out, notices } => {
+            slopvac_plugins::search_with_notices(&search, m, out, notices)
+        }
+    }
+    .map_err(|e| CliError::new(e.code(), e.to_string()))
+}
+
+/// Where `plugins search` writes. The text report prints the credential helper notices as
+/// lines on `notices`, standard error. The JSON document carries them in its own `notices`,
+/// so the JSON variant holds no standard error writer: no notice line can reach standard error
+/// (plugins.md, section 8.1), and the library writes to no stream it is not given.
+enum SearchStreams<'a> {
+    /// The text report on `out`, and its notice lines on `notices`.
+    Text {
+        out: &'a mut dyn std::io::Write,
+        notices: &'a mut dyn std::io::Write,
+    },
+    /// The JSON document on `out`. `printed` is set once the search has printed it.
+    Json {
+        out: &'a mut dyn std::io::Write,
+        printed: &'a mut bool,
+    },
 }
 
 /// The indexes that `plugins search` reads, in search order: the default index unless
@@ -1162,6 +1204,15 @@ fn lint(
         env,
         color: globals.color,
     };
+    // Before any path can deliver a report, even the refused report of a config that does
+    // not load, so no report replaces an input that the command line names. Options that
+    // `--stdin` refuses are a usage error, and the run reports that first.
+    if m.get_flag("stdin") {
+        stdin::plan(m)?;
+    }
+    if let Some(error) = out_names_operand(m, &std::env::current_dir().unwrap_or_default()) {
+        return out_refused(m, error, out);
+    }
     if let Some(error) = refusal {
         return lint_refused(m, error, console, out, err_out);
     }
@@ -1198,6 +1249,55 @@ fn lint_refused(
         output::deliver(m, &outcome, console, out, err_out)?;
     }
     Ok(exit::INCOMPLETE)
+}
+
+/// `out-names-input` when `--out` names an existing file that the command line names as a
+/// lint input: a target given as a path to a file, or standard input redirected from the
+/// file. Files compare by device and inode. A directory or glob target is checked after
+/// discovery, in the engine. A path, `--out` included, is read as discovery reads it.
+fn out_names_operand(m: &ArgMatches, root: &std::path::Path) -> Option<CliError> {
+    let out = m.get_one::<PathBuf>("out")?;
+    // The file that delivery would replace: `missing/../a.md` names `a.md`.
+    let report =
+        std::fs::metadata(root.join(slopvac_engine::discover::resolve_target(out))).ok()?;
+    let stdin = m.get_flag("stdin").then(stdin_metadata).flatten();
+    let named = m
+        .get_many::<PathBuf>("targets")
+        .into_iter()
+        .flatten()
+        .filter_map(|target| {
+            // The path that discovery would open: `missing/../a.md` names `a.md`.
+            std::fs::metadata(root.join(slopvac_engine::discover::resolve_target(target))).ok()
+        })
+        .chain(stdin)
+        .any(|input| input.is_file() && slopvac_fs::same_file(&input, &report));
+    named.then(|| IoMessage::out_names_input(crate::redact::shown_path(out, root)))
+}
+
+/// The metadata of the file behind standard input, as `fstat` on descriptor 0 reads it.
+fn stdin_metadata() -> Option<std::fs::Metadata> {
+    use std::os::fd::AsFd as _;
+    let fd = std::io::stdin().as_fd().try_clone_to_owned().ok()?;
+    std::fs::File::from(fd).metadata().ok()
+}
+
+/// Stop a run whose report would replace an input. With `--format json` the refused report
+/// goes to stdout, as for a run that could not start, and never to the `--out` file.
+fn out_refused(
+    m: &ArgMatches,
+    error: CliError,
+    out: &mut dyn std::io::Write,
+) -> Result<u8, CliError> {
+    if output::explicit_format(m) == Some(Format::Json) {
+        let report = slopvac_report::render(
+            Format::Json,
+            &crate::engine::failure_report(&error),
+            &slopvac_report::NoSources,
+        )
+        .map_err(|err| IoMessage::render_failed(err.to_string()))?;
+        write_stdout(out, report.as_bytes())?;
+    }
+    Err(error)
 }
 
 fn lint_with(
@@ -1243,6 +1343,7 @@ fn lint_with(
         config: m.get_one::<PathBuf>("config").cloned(),
         code_comments: m.get_one::<String>("mode").map(String::as_str) == Some("code-comments"),
         fix: m.get_flag("fix"),
+        out: m.get_one::<PathBuf>("out").cloned(),
         overrides: lint_settings::Overrides {
             min_score: m.get_one::<f64>("min-score").copied(),
             max_per_100_words: m.get_one::<f64>("max-per-100-words").copied(),
@@ -1283,6 +1384,9 @@ fn lint_with(
         });
     }
     let outcome = linter.lint(&request);
+    if let Some(refusal) = outcome.refusal {
+        return out_refused(m, refusal, out);
+    }
     for err in &outcome.incomplete {
         let _ = writeln!(err_out, "{err}");
     }
@@ -1756,8 +1860,10 @@ mod plugin_dir_tests {
                 &env,
                 dir.path(),
                 Some(&config),
-                &mut out,
-                &mut err,
+                SearchStreams::Text {
+                    out: &mut out,
+                    notices: &mut err,
+                },
             );
 
             assert_eq!(code.map_err(|e| e.to_string()), Ok(0), "offline: {offline}");
@@ -1799,8 +1905,10 @@ mod plugin_dir_tests {
                 &env,
                 dir.path(),
                 Some(&config),
-                &mut out,
-                &mut Vec::new(),
+                SearchStreams::Text {
+                    out: &mut out,
+                    notices: &mut Vec::new(),
+                },
             );
 
             let err = result.expect_err("an unknown index is refused");

@@ -1,0 +1,13 @@
+{
+  "schema_version": 3,
+  "slopvac_version": "3.0.0",
+  "command": "publish",
+  "result": {
+    "id": "acme",
+    "version": "0.1.0",
+    "destination": "oci://ghcr.io/acme/slopvac-acme",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "outcome": "published"
+  },
+  "notices": []
+}

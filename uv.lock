@@ -1628,7 +1628,7 @@ wheels = [
 
 [[package]]
 name = "slopvac"
-version = "2.18.1"
+version = "3.0.0-rc.4"
 source = { editable = "packages/slopvac-lint" }
 dependencies = [
     { name = "click" },

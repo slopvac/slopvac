@@ -14,7 +14,7 @@ use crate::lint_messages::{LintFixMessage, LintFixReason};
 use slopvac_comments::Language;
 use slopvac_config::{ConfigError, Discovery, LoadedConfig};
 use slopvac_engine::discover::{
-    DiscoverError, DiscoveredFile, FileKind, Options, Selection, Skipped, discover,
+    DiscoverError, DiscoveredFile, FileKind, Options, Selection, Skipped, discover, resolve_target,
 };
 use slopvac_engine::{
     AclCheckFailed, Engine, EngineError, FileContext, FileFix, FixError, Input, Kind, Preparsed,
@@ -22,8 +22,8 @@ use slopvac_engine::{
 };
 use slopvac_messages::Catalog as _;
 use slopvac_model::{
-    Document, KebabName, NonEmptyString, Notice, NoticeData, NoticeLevel, NoticeMessage, Report,
-    SchemaVersion,
+    ConfigSource, Document, KebabName, NonEmptyString, Notice, NoticeData, NoticeLevel,
+    NoticeMessage, Report, SchemaVersion,
 };
 use slopvac_sanitize::line;
 
@@ -61,6 +61,8 @@ pub struct LintRequest {
     pub overrides: Overrides,
     /// `--fix`: write the safe replacements back to each file before it is reported.
     pub fix: bool,
+    /// `--out`: the file the report goes to. It must not be an input.
+    pub out: Option<PathBuf>,
 }
 
 /// The result of one run.
@@ -76,6 +78,9 @@ pub struct RunOutcome {
     pub report: Report,
     /// Text of each checked document by report path, for formats that need columns.
     pub sources: HashMap<String, String>,
+    /// A refusal that stopped the run before anything was written, as when `--out` names an
+    /// input. The CLI reports it and writes no report.
+    pub refusal: Option<CliError>,
 }
 
 impl Default for RunOutcome {
@@ -86,6 +91,7 @@ impl Default for RunOutcome {
             incomplete: Vec::new(),
             report: assemble(&[], Vec::new(), true),
             sources: HashMap::new(),
+            refusal: None,
         }
     }
 }
@@ -153,6 +159,8 @@ struct Item {
 struct Run {
     incomplete: Vec<CliError>,
     notices: Vec<Notice>,
+    /// What stops a lint run before it writes a fix or a report.
+    refusal: Option<CliError>,
 }
 
 impl Run {
@@ -527,6 +535,12 @@ impl Linter for EngineLinter {
         let root = request.fix.then(|| Root::open(&request.root));
         match prepare(request, &mut run, Purpose::Match) {
             Ok((rules, items)) => {
+                if let Some(refusal) = run.refusal {
+                    return RunOutcome {
+                        refusal: Some(refusal),
+                        ..RunOutcome::default()
+                    };
+                }
                 run.content_not_applied(&rules);
                 lint_items(request, root.as_ref(), items, &rules, run)
             }
@@ -574,9 +588,13 @@ impl Linter for EngineLinter {
             }
             let mut explained = lint_settings::explain(&resolved, &catalog);
             for entry in &mut explained {
-                redact_urls(&mut entry.value);
+                let is_path = PATH_SETTINGS.contains(&entry.path.as_str());
+                redact_value(&mut entry.value, is_path.then_some((&entry.source, config)));
                 for replaced in &mut entry.overridden {
-                    redact_urls(&mut replaced.value);
+                    redact_value(
+                        &mut replaced.value,
+                        is_path.then_some((&replaced.source, config)),
+                    );
                 }
             }
             let root = redact::shown_path(&config.root, &request.root);
@@ -640,12 +658,44 @@ fn front_matter_resolved(config: Option<&LoadedConfig>) -> bool {
         .enabled
 }
 
-/// Strip user-info and query strings from every URL in a config value before it is printed.
-fn redact_urls(value: &mut serde_json::Value) {
+/// The settings whose values are file paths (`schemas/v3/config.schema.json`).
+const PATH_SETTINGS: [&str; 2] = ["terms.files", "terms.blocklists"];
+
+/// Redact a config value before it is printed (config.md, section 1.4.1). A string that starts
+/// with a scheme is one URL and loses its user-info, query and fragment; a URL inside a longer
+/// string keeps only its scheme, host and port. With `path`, the value of a path setting and
+/// its origin, each string is a path relative to the origin's file and shows relative to the
+/// config root, or as `<external>/<file name>` outside it.
+fn redact_value(value: &mut serde_json::Value, path: Option<(&ConfigSource, &LoadedConfig)>) {
     match value {
-        serde_json::Value::String(text) => *text = redact::redact_url_value(text),
-        serde_json::Value::Array(items) => items.iter_mut().for_each(redact_urls),
-        serde_json::Value::Object(map) => map.values_mut().for_each(redact_urls),
+        serde_json::Value::String(text) => {
+            // A value that starts with a scheme is one URL, whatever it holds after the scheme,
+            // so its query and fragment always go. A value with whitespace is also a longer
+            // value, so a URL inside it is shortened as well.
+            let one_url = redact::leading_scheme_len(text).is_some();
+            if one_url {
+                // A URL left in the path loses its user-info too.
+                *text = redact::strip_url_userinfo(&redact::redact_url_value(text));
+            }
+            if !one_url || text.contains(char::is_whitespace) {
+                *text = redact::redact_embedded_urls(text);
+            }
+            if let Some((source, config)) = path {
+                let base = source.file.as_deref().map_or_else(
+                    || config.root.clone(),
+                    |file| {
+                        config
+                            .root
+                            .join(file)
+                            .parent()
+                            .map_or_else(|| config.root.clone(), Path::to_path_buf)
+                    },
+                );
+                *text = redact::shown_path(&base.join(&*text), &config.root);
+            }
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(|v| redact_value(v, path)),
+        serde_json::Value::Object(map) => map.values_mut().for_each(|v| redact_value(v, path)),
         _ => {}
     }
 }
@@ -680,10 +730,39 @@ fn prepare(
     let plugins = RunPlugins::of(root_config.as_deref())?;
     let rules = Catalog::load_with(&plugins, &lint_settings::declared_contexts(), purpose)?;
     let targets = discover_targets(request);
+    if purpose == Purpose::Match {
+        run.refusal = out_names_input(request, &targets);
+        if run.refusal.is_some() {
+            return Ok((rules, Vec::new()));
+        }
+    }
     run.notices
         .extend(validate_configs(request, &targets, &configs, &rules)?);
     let items = collect(request, &targets, &configs, run)?;
     Ok((rules, items))
+}
+
+/// `out-names-input` when `--out` names a file that a target reaches, so the report would
+/// replace an input. Files compare by device and inode, so every path to the input counts:
+/// `./a.md`, a symlink and a hard link. An `--out` that does not exist yet names no input.
+fn out_names_input(
+    request: &LintRequest,
+    targets: &[Result<TargetFiles, DiscoverError>],
+) -> Option<CliError> {
+    let out = request.out.as_deref()?;
+    // The file that delivery would replace, read as discovery reads a path.
+    let report = std::fs::metadata(request.root.join(resolve_target(out))).ok()?;
+    let is_report = |path: &Path| {
+        std::fs::metadata(request.root.join(path)).is_ok_and(|m| slopvac_fs::same_file(&m, &report))
+    };
+    let named = targets.iter().flatten().any(|found| {
+        found
+            .files
+            .iter()
+            .any(|(_, resolved)| is_report(&resolved.path))
+            || found.skipped.iter().any(|skipped| is_report(&skipped.path))
+    });
+    named.then(|| IoMessage::out_names_input(redact::shown_path(out, &request.root)))
 }
 
 /// What discovery listed for one target, with each file resolved once. Config validation and
@@ -777,10 +856,14 @@ fn validate_configs(
     Ok(notices)
 }
 
-/// The notice that marks a refused run: the error's code, text and data.
-fn failure_notice(error: &CliError) -> Notice {
+/// The notice that marks a refused run: the error's code, text and data. The text quotes no
+/// absolute path, a URL in it keeps only its scheme, host and port, and a URL with no
+/// authority keeps only its scheme (config.md, 1.4.1).
+fn failure_notice(error: &CliError, root: &Path) -> Notice {
     // The notice keeps the raw text when the error text was escaped for stderr.
-    let notice_message = error.report_message.as_deref().unwrap_or(&error.message);
+    let raw = error.report_message.as_deref().unwrap_or(&error.message);
+    let urls = redact::redact_authorityless_urls(&redact::redact_embedded_urls(raw));
+    let notice_message = redact::redact_absolute(&urls, root);
     // The fallbacks are out of reach for an error from `CliError::new`, but the constructor
     // accepts an empty message, so they stay. The code is the registered `lint-failed` code.
     let fallback_code = EngineMessage::LintFailed {
@@ -796,7 +879,7 @@ fn failure_notice(error: &CliError) -> Notice {
         let code = KebabName::new(fallback_code).expect("lint-failed is kebab-case");
         code
     });
-    let text = NonEmptyString::new(notice_message.to_owned()).unwrap_or_else(|_| {
+    let text = NonEmptyString::new(notice_message).unwrap_or_else(|_| {
         #[expect(
             clippy::expect_used,
             reason = "a registered text template is never empty, so its text is not"
@@ -812,13 +895,14 @@ fn failure_notice(error: &CliError) -> Notice {
 /// The report of a command that was refused before it produced one: no documents, and a
 /// notice that carries the error, as a refused lint run reports it.
 pub(crate) fn failure_report(error: &CliError) -> Report {
-    assemble(&[], vec![failure_notice(error)], false)
+    let cwd = std::env::current_dir().unwrap_or_default();
+    assemble(&[], vec![failure_notice(error, &cwd)], false)
 }
 
 /// An outcome for a run that could not start.
-fn failed(_request: &LintRequest, mut run: Run, error: &CliError) -> RunOutcome {
+fn failed(request: &LintRequest, mut run: Run, error: &CliError) -> RunOutcome {
     // The report must not read as a clean run: a notice marks it unsuccessful.
-    run.notices.push(failure_notice(error));
+    run.notices.push(failure_notice(error, &request.root));
     run.incomplete.push(error.clone());
     RunOutcome {
         incomplete: run.incomplete,
@@ -1719,6 +1803,7 @@ fn lint_items(
         incomplete: run.incomplete,
         report: assemble(&documents, run.notices, complete),
         sources,
+        refusal: None,
     }
 }
 
@@ -1918,6 +2003,7 @@ mod read_tests {
             code_comments: false,
             overrides: Overrides::default(),
             fix: false,
+            out: None,
         }
     }
 
@@ -2337,6 +2423,7 @@ mod fix_tests {
             code_comments: false,
             overrides: crate::lint_settings::Overrides::default(),
             fix: true,
+            out: None,
         };
         let engine = Engine::new(
             Vec::new(),
@@ -2459,14 +2546,14 @@ mod input_phrase_tests {
 
     #[test]
     fn a_failure_notice_with_an_empty_message_reads_lint_failed() {
-        let notice = failure_notice(&CliError::new("input-unreadable", ""));
+        let notice = failure_notice(&CliError::new("input-unreadable", ""), Path::new("."));
         assert_eq!(notice.message.to_string(), "lint failed");
         assert_eq!(notice.code.to_string(), "input-unreadable");
     }
 
     #[test]
     fn a_failure_notice_with_a_code_that_is_not_kebab_case_takes_the_lint_failed_code() {
-        let notice = failure_notice(&CliError::new("Not Kebab", "refused"));
+        let notice = failure_notice(&CliError::new("Not Kebab", "refused"), Path::new("."));
         assert_eq!(notice.code.to_string(), "lint-failed");
         assert_eq!(notice.message.to_string(), "refused");
     }
