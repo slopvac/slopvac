@@ -93,6 +93,13 @@ impl Format {
         Self::ALL.into_iter().find(|f| f.name() == name)
     }
 
+    /// Whether the format is laid out for a person, which gets no `--<name>` shorthand:
+    /// `--format` covers it.
+    #[must_use]
+    pub const fn is_human(self) -> bool {
+        matches!(self, Self::Text | Self::Pretty)
+    }
+
     /// Whether the format styles its text when [`HumanStyle::with_color`] turns colour on.
     /// Only a styled format writes escape sequences of its own.
     #[must_use]

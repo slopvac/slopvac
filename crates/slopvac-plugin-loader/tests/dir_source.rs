@@ -6,7 +6,7 @@ use std::os::unix::fs::symlink;
 use std::path::Path;
 
 use rstest::rstest;
-use slopvac_packs::{DirSource, LoadedPack, MANIFEST_FILE, PackError, Source, SourceError};
+use slopvac_plugin_loader::{DirSource, LoadedPack, MANIFEST_FILE, PackError, Source, SourceError};
 
 const GENRE: &str = "schema_version: 3\nid: outside\n";
 

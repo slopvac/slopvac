@@ -66,8 +66,8 @@ mod accuracy {
     }
 
     fn core_engine() -> Engine {
-        let dir =
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../slopvac-packs/core/categories");
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../slopvac-plugin-loader/core/categories");
         let sources: Vec<(PathBuf, String)> = tracked_category_files(&dir)
             .into_iter()
             .map(|f| {

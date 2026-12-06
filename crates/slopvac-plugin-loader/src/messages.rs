@@ -1,4 +1,4 @@
-//! The messages `slopvac-packs` reports for synced plugins, as one catalog that the binary
+//! The messages `slopvac-plugin-loader` reports for synced plugins, as one catalog that the binary
 //! registers through [`message_entries`].
 //!
 //! [`PackMessage`] has one entry per published error code of the loader. Ids in the

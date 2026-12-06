@@ -7,7 +7,7 @@ Run from the repository root:
 It writes two things, and the Rust tests read both, so the expected values come from the
 Python implementation and never from the Rust code:
 
-* ``crates/slopvac-packs/core/categories/<category>.json``: the shipped 2.x rules converted to
+* ``crates/slopvac-plugin-loader/core/categories/<category>.json``: the shipped 2.x rules converted to
   v3 category files. The
   converter is ``scripts/contract/convert_rules_v2_to_v3.py``.
 * ``pattern-parity.json``: a frozen corpus of texts and, for every lexical rule, the spans
@@ -43,7 +43,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 RULES_DIR = ROOT / "packages/slopvac-lint/src/slopvac/rules"
 CONVERTER = ROOT / "scripts/contract/convert_rules_v2_to_v3.py"
-CORE = ROOT / "crates/slopvac-packs/core/categories"
+CORE = ROOT / "crates/slopvac-plugin-loader/core/categories"
 PARITY = HERE / "pattern-parity.json"
 
 PROSE_SOURCES = [

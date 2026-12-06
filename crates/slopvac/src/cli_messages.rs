@@ -150,8 +150,25 @@ pub(crate) enum IoMessage {
     },
     /// `--open` was combined with a format other than HTML.
     #[code("cli-open-needs-html")]
-    #[text("--open shows an HTML report; drop --format or use --format html.")]
-    OpenNeedsHtml,
+    #[text("--open shows an HTML report; remove {flag}, or use --html or --format html.")]
+    OpenNeedsHtml {
+        /// The option that named another format, as the user wrote it.
+        flag: String,
+    },
+    /// The spelling of `--format` with a value, as an error names it.
+    #[code("cli-format-option")]
+    #[text("--format {format}")]
+    FormatOption {
+        /// The format name, one of a fixed list.
+        format: String,
+    },
+    /// Help for a format shorthand such as `--json`.
+    #[code("cli-help-format-alias")]
+    #[text("Alias for --format {format}.")]
+    HelpFormatAlias {
+        /// The `--format` value the shorthand stands for, one of a fixed list.
+        format: String,
+    },
     /// The line `--out` prints on standard output after it writes the report.
     #[code("cli-output-report-path")]
     #[text("report: {path}")]
@@ -414,7 +431,7 @@ pub(crate) enum CliPhrase {
     /// Help for `lint --format`.
     #[code("cli-help-lint-format")]
     #[text(
-        "Report format. Without it, --out and --open write html, a terminal gets pretty, and other output gets text."
+        "Report format. Without --format or a shorthand such as --json, --out and --open write html, a terminal gets pretty, and other output gets text."
     )]
     HelpLintFormat,
     /// Help for `lint --language`.

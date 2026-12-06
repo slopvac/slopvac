@@ -2612,9 +2612,9 @@ dependencies = [
  "slopvac-messages",
  "slopvac-migrate",
  "slopvac-model",
- "slopvac-packs",
  "slopvac-parse",
  "slopvac-pcre2",
+ "slopvac-plugin-loader",
  "slopvac-plugins",
  "slopvac-pos",
  "slopvac-report",
@@ -2653,7 +2653,7 @@ dependencies = [
  "slopvac-messages",
  "slopvac-migrate",
  "slopvac-model",
- "slopvac-packs",
+ "slopvac-plugin-loader",
  "slopvac-plugins",
  "slopvac-sanitize",
  "slopvac-text",
@@ -2880,7 +2880,7 @@ dependencies = [
  "slopvac-fs",
  "slopvac-messages",
  "slopvac-model",
- "slopvac-packs",
+ "slopvac-plugin-loader",
  "slopvac-rules",
  "slopvac-sanitize",
  "slopvac-terms",
@@ -2921,35 +2921,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "slopvac-packs"
-version = "0.0.0"
-dependencies = [
- "cap-std",
- "flate2",
- "globset",
- "proptest",
- "regex",
- "rstest",
- "schemars",
- "semver",
- "serde_json",
- "slopvac-config",
- "slopvac-context",
- "slopvac-fs",
- "slopvac-messages",
- "slopvac-model",
- "slopvac-packs",
- "slopvac-plugins",
- "slopvac-rules",
- "slopvac-sanitize",
- "slopvac-styles",
- "tar",
- "tempfile",
- "thiserror",
- "toml",
-]
-
-[[package]]
 name = "slopvac-parse"
 version = "0.0.0"
 dependencies = [
@@ -2976,6 +2947,35 @@ dependencies = [
  "rstest",
  "slopvac-pcre2",
  "thiserror",
+]
+
+[[package]]
+name = "slopvac-plugin-loader"
+version = "0.0.0"
+dependencies = [
+ "cap-std",
+ "flate2",
+ "globset",
+ "proptest",
+ "regex",
+ "rstest",
+ "schemars",
+ "semver",
+ "serde_json",
+ "slopvac-config",
+ "slopvac-context",
+ "slopvac-fs",
+ "slopvac-messages",
+ "slopvac-model",
+ "slopvac-plugin-loader",
+ "slopvac-plugins",
+ "slopvac-rules",
+ "slopvac-sanitize",
+ "slopvac-styles",
+ "tar",
+ "tempfile",
+ "thiserror",
+ "toml",
 ]
 
 [[package]]
@@ -3098,7 +3098,7 @@ dependencies = [
  "slopvac-config",
  "slopvac-context",
  "slopvac-model",
- "slopvac-packs",
+ "slopvac-plugin-loader",
  "slopvac-plugins",
  "slopvac-rules",
  "slopvac-sanitize",

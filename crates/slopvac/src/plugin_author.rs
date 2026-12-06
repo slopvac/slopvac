@@ -17,7 +17,9 @@ use std::path::{Path, PathBuf};
 use clap::ArgMatches;
 use slopvac_messages::Catalog;
 use slopvac_model::{ApiVersion, PackId, RESERVED_ID};
-use slopvac_packs::{Limits, LoadedPack, PackError, PackSource, Packs, SourceError, SyncedError};
+use slopvac_plugin_loader::{
+    Limits, LoadedPack, PackError, PackSource, Packs, SourceError, SyncedError,
+};
 
 use crate::cli_messages::IoMessage;
 use crate::errors::CliError;
@@ -143,7 +145,7 @@ fn new(m: &ArgMatches, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> 
     let api = format!("slopvac_api = {}\n", ApiVersion::highest_supported().get());
     let files = [
         (
-            PathBuf::from(slopvac_packs::MANIFEST_FILE),
+            PathBuf::from(slopvac_plugin_loader::MANIFEST_FILE),
             MANIFEST_TEMPLATE
                 .replace("{id}", name)
                 .replace(TEMPLATE_API_LINE, &api),
@@ -257,7 +259,7 @@ fn load(dir: &Path, cwd: &Path) -> Result<Loaded, CliError> {
         Err(e) => return Err(unreadable(e.kind().to_string())),
     }
     let built_in = RuleCatalog::load()?;
-    let source = slopvac_packs::DirSource::new(dir);
+    let source = slopvac_plugin_loader::DirSource::new(dir);
     let root = cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority()).ok();
     if let Some(problem) = root.and_then(|root| excluded_input(&root, &source)) {
         return Ok(Loaded::Invalid(problem));
@@ -267,19 +269,22 @@ fn load(dir: &Path, cwd: &Path) -> Result<Loaded, CliError> {
 }
 
 /// The refusal of the plugin below `root` whose manifest, read from `source`, selects a file
-/// that the listing passes over, through [`slopvac_packs::excluded_input`]. `plugins validate`,
+/// that the listing passes over, through [`slopvac_plugin_loader::excluded_input`]. `plugins validate`,
 /// `plugins test` and `plugins build` all run it before the load. A manifest that cannot be
 /// read or parsed gives none, and the load reports it.
 fn excluded_input(root: &cap_std::fs::Dir, source: &dyn PackSource) -> Option<CliError> {
     let manifest =
-        slopvac_packs::Manifest::from_reader(source.manifest_text().ok()?.as_bytes()).ok()?;
-    let refused = match slopvac_packs::excluded_input(root, &manifest)? {
-        slopvac_packs::ExcludedInput::ScanLimit { glob, budget } => AuthorText::InputScanLimit {
-            glob,
-            budget,
-            depth: slopvac_packs::EXCLUDED_SCAN_DEPTH,
-        },
-        slopvac_packs::ExcludedInput::File(path) => AuthorText::InputExcluded { path },
+        slopvac_plugin_loader::Manifest::from_reader(source.manifest_text().ok()?.as_bytes())
+            .ok()?;
+    let refused = match slopvac_plugin_loader::excluded_input(root, &manifest)? {
+        slopvac_plugin_loader::ExcludedInput::ScanLimit { glob, budget } => {
+            AuthorText::InputScanLimit {
+                glob,
+                budget,
+                depth: slopvac_plugin_loader::EXCLUDED_SCAN_DEPTH,
+            }
+        }
+        slopvac_plugin_loader::ExcludedInput::File(path) => AuthorText::InputExcluded { path },
         // The enum is open; a new kind of problem names no file yet.
         _ => return None,
     };
@@ -291,7 +296,7 @@ fn excluded_input(root: &cap_std::fs::Dir, source: &dyn PackSource) -> Option<Cl
 fn load_captured(
     dir: &Path,
     cwd: &Path,
-    source: &slopvac_packs::MemorySource,
+    source: &slopvac_plugin_loader::MemorySource,
 ) -> Result<Loaded, CliError> {
     let built_in = RuleCatalog::load()?;
     let loaded = Packs::with_source_within(source, Limits::default(), &[], &built_in.built_in());
@@ -357,7 +362,7 @@ fn deferred(source: &dyn PackSource, packs: &Packs) -> Result<(), Deferred> {
     let manifest = pack.manifest();
     let id = manifest.id.as_str();
     let provides = &manifest.provides;
-    let read = |path: &slopvac_packs::PackPath| match source.read(path) {
+    let read = |path: &slopvac_plugin_loader::PackPath| match source.read(path) {
         Ok(text) => Ok(text),
         Err(SourceError::Read(e)) => Err(Deferred::Unreadable(e.to_string())),
         Err(e) => Err(Deferred::Invalid {
@@ -369,7 +374,7 @@ fn deferred(source: &dyn PackSource, packs: &Packs) -> Result<(), Deferred> {
         reason: e.to_string(),
         code: None,
     };
-    let stem = |path: &slopvac_packs::PackPath| {
+    let stem = |path: &slopvac_plugin_loader::PackPath| {
         Path::new(path.as_str())
             .file_stem()
             .and_then(|s| s.to_str())
@@ -398,7 +403,7 @@ fn deferred(source: &dyn PackSource, packs: &Packs) -> Result<(), Deferred> {
     // only the first.
     let mut names = std::collections::BTreeMap::new();
     for path in &provides.configs {
-        let name = slopvac_packs::stem(path);
+        let name = slopvac_plugin_loader::stem(path);
         if let Some(first) = names.insert(name, path) {
             return Err(Deferred::Invalid {
                 reason: slopvac_messages::render(&AuthorText::ConfigNameTaken {
@@ -452,7 +457,7 @@ fn validate(dir: &Path, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError>
                 id: manifest.id.as_str().to_owned(),
                 version: manifest.version.to_string(),
                 kind: match manifest.kind {
-                    slopvac_packs::PackKind::Data => "data",
+                    slopvac_plugin_loader::PackKind::Data => "data",
                     // The enum is open; every kind but data runs code.
                     _ => "code",
                 }

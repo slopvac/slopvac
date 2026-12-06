@@ -8,7 +8,7 @@ use std::sync::Arc;
 use slopvac_agents::prime::PluginNote;
 use slopvac_config::LoadedConfig;
 use slopvac_model::{PackId, PluginContentNotAppliedNoticeData};
-use slopvac_packs::{Limits, Packs, SyncedError, TrustQueryError};
+use slopvac_plugin_loader::{Limits, Packs, SyncedError, TrustQueryError};
 use slopvac_plugins::lock::read_project_lock;
 use slopvac_plugins::sync::Store;
 use slopvac_plugins::trust::TrustEnv;
@@ -46,7 +46,7 @@ impl RunPlugins {
                 let locked = slopvac_plugins::config_id(index + 1, id)
                     .map_err(crate::run::plugin_config_invalid)?;
                 // A lock id is a valid plugin id, so this refuses nothing `config_id` accepted.
-                let id = slopvac_packs::from_lock_id(&locked).map_err(|_| {
+                let id = slopvac_plugin_loader::from_lock_id(&locked).map_err(|_| {
                     crate::run::plugin_config_invalid(
                         slopvac_plugins::config_id(index + 1, "")
                             .err()

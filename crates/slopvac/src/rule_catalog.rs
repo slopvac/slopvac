@@ -11,7 +11,7 @@ use slopvac_engine::{Engine, EngineError, Settings, diagram_rule_set};
 use slopvac_model::PluginContentNotAppliedNoticeData;
 use slopvac_model::RuleId;
 use slopvac_model::{CategoryName, PackId};
-use slopvac_packs::{Packs, Registry};
+use slopvac_plugin_loader::{Packs, Registry};
 use slopvac_rules::{CompileOptions, LoadedCategory, LoadedRule, RuleSet};
 
 use crate::errors::CliError;
@@ -207,8 +207,8 @@ impl RunContext {
     pub(crate) fn check_style_names(
         &self,
         listed: &[String],
-        at: Option<&slopvac_packs::Reference>,
-    ) -> Result<(), slopvac_packs::RegistryError> {
+        at: Option<&slopvac_plugin_loader::Reference>,
+    ) -> Result<(), slopvac_plugin_loader::RegistryError> {
         self.presets.check_style_names(listed, at)
     }
 }
@@ -600,7 +600,7 @@ pub(crate) mod loads {
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
-    use slopvac_packs::Packs;
+    use slopvac_plugin_loader::Packs;
 
     use super::{Catalog, Purpose};
 

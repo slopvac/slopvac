@@ -3,9 +3,10 @@
 //! The CLI epic owns this tree. Other epics expose `command()` and `run()`
 //! for their commands and get wired in here.
 
-use clap::{Arg, ArgAction, Command, value_parser};
+use clap::{Arg, ArgAction, ArgGroup, Command, value_parser};
+use slopvac_report::Format;
 
-use crate::cli_messages::CliPhrase;
+use crate::cli_messages::{CliPhrase, IoMessage};
 
 /// Output formats accepted by `lint --format`, in help order.
 pub const LINT_FORMATS: [&str; 11] = [
@@ -67,6 +68,43 @@ fn format_arg(values: &'static [&'static str], help: &'static str) -> Arg {
         .value_parser(values.to_vec())
         .help(help)
 }
+
+/// The id of the group that holds a command's format shorthands.
+const SHORTHAND_GROUP: &str = "format-shorthand";
+
+/// The shorthand flags `names` declare, each an alias for `--format <name>`. At most one may be
+/// given, and none beside `--format`.
+fn with_shorthands(cmd: Command, names: impl IntoIterator<Item = &'static str>) -> Command {
+    let mut group = ArgGroup::new(SHORTHAND_GROUP).multiple(false);
+    let mut cmd = cmd;
+    for name in names {
+        group = group.arg(name);
+        cmd = cmd.arg(
+            Arg::new(name)
+                .long(name)
+                .action(ArgAction::SetTrue)
+                .conflicts_with("format")
+                .help(
+                    IoMessage::HelpFormatAlias {
+                        format: name.to_owned(),
+                    }
+                    .text(),
+                ),
+        );
+    }
+    cmd.group(group)
+}
+
+/// The shorthand names of `lint`: one per format that is not laid out for a person.
+pub(crate) fn lint_shorthands() -> impl Iterator<Item = &'static str> {
+    Format::ALL
+        .into_iter()
+        .filter(|f| !f.is_human())
+        .map(Format::name)
+}
+
+/// The shorthand names of `rules` and `explain`.
+pub(crate) const INSPECT_SHORTHANDS: [&str; 2] = ["json", "md"];
 
 fn config_arg() -> Arg {
     Arg::new("config")
@@ -135,7 +173,7 @@ fn lint() -> Command {
                 .action(ArgAction::SetTrue)
                 .help(CliPhrase::HelpLintOpen.as_static()),
         );
-    lint_run_args(cmd)
+    lint_run_args(with_shorthands(cmd, lint_shorthands()))
 }
 
 fn lint_run_args(cmd: Command) -> Command {
@@ -211,7 +249,10 @@ fn explain() -> Command {
                 .default_value("text"),
         )
         .arg(config_arg());
-    with_removed(cmd, &REMOVED_INSPECT_OPTIONS)
+    with_removed(
+        with_shorthands(cmd, INSPECT_SHORTHANDS),
+        &REMOVED_INSPECT_OPTIONS,
+    )
 }
 
 fn rules() -> Command {
@@ -247,7 +288,10 @@ fn rules() -> Command {
                 .default_value("text"),
         )
         .arg(config_arg());
-    with_removed(cmd, &REMOVED_INSPECT_OPTIONS)
+    with_removed(
+        with_shorthands(cmd, INSPECT_SHORTHANDS),
+        &REMOVED_INSPECT_OPTIONS,
+    )
 }
 
 fn init() -> Command {
@@ -292,13 +336,14 @@ fn init() -> Command {
 }
 
 fn doctor() -> Command {
-    Command::new("doctor")
+    let cmd = Command::new("doctor")
         .about(CliPhrase::HelpDoctorAbout.as_static())
         .arg(
             format_arg(&["text", "json"], CliPhrase::HelpOutputFormat.as_static())
                 .default_value("text"),
         )
-        .arg(config_arg())
+        .arg(config_arg());
+    with_shorthands(cmd, ["json"])
 }
 
 fn self_cmd() -> Command {

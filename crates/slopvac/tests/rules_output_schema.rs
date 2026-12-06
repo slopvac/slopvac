@@ -198,6 +198,6 @@ fn a_listing_entry_with_an_unknown_key_is_rejected() {
 /// The authoring file of one category, from the converted core rules.
 fn read_category_fixture() -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../slopvac-packs/core/categories/ai-residue.json");
+        .join("../slopvac-plugin-loader/core/categories/ai-residue.json");
     serde_json::from_str(&std::fs::read_to_string(path).expect("fixture")).expect("fixture json")
 }

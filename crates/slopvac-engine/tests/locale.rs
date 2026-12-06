@@ -42,7 +42,7 @@ fn pack() -> PackId {
 
 /// The core `ste-words` category: the base the generated rule joins.
 fn base() -> RuleSet {
-    let path = manifest().join("../slopvac-packs/core/categories/ste-words.json");
+    let path = manifest().join("../slopvac-plugin-loader/core/categories/ste-words.json");
     let text = std::fs::read_to_string(&path).unwrap();
     RuleSet::from_sources(&pack(), [(path, text)], &CompileOptions::default())
         .unwrap_or_else(|e| panic!("{e}"))

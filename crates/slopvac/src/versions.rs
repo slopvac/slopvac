@@ -45,7 +45,7 @@ pub fn supported() -> Supported {
             ("lint-report", vec![report]),
             (
                 "plugin-manifest",
-                vec![u64::from(slopvac_packs::MANIFEST_SCHEMA_VERSION)],
+                vec![u64::from(slopvac_plugin_loader::MANIFEST_SCHEMA_VERSION)],
             ),
             ("plugins-lock", vec![lock]),
             ("review-plan", vec![report]),

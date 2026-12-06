@@ -6,7 +6,7 @@ use std::num::NonZeroUsize;
 
 use rstest::rstest;
 use slopvac_config::Presets;
-use slopvac_packs::{
+use slopvac_plugin_loader::{
     ArtifactFault, DirSource, LoadedPack, MANIFEST_FILE, PackError, Packs, Source,
 };
 

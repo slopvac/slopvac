@@ -3,7 +3,9 @@
 
 use rstest::rstest;
 use slopvac_model::{PackId, RuleProvenance};
-use slopvac_packs::{Provenance, QualifiedName, Reference, Registry, RegistryError, Source};
+use slopvac_plugin_loader::{
+    Provenance, QualifiedName, Reference, Registry, RegistryError, Source,
+};
 
 fn prov(pack: &str, version: &str, source: Source, file: &str) -> Provenance {
     Provenance::new(

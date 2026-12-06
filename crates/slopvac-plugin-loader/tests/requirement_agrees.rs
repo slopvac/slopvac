@@ -10,7 +10,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use regex::Regex;
-use slopvac_packs::Manifest;
+use slopvac_plugin_loader::Manifest;
 
 fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")

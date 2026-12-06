@@ -8,7 +8,7 @@ use std::os::unix::fs::symlink;
 
 use proptest::prelude::*;
 use rstest::rstest;
-use slopvac_packs::{
+use slopvac_plugin_loader::{
     DirSource, LoadedPack, MANIFEST_FILE, MAX_PACK_FILES, PackError, PackSource, Packs, Source,
     SourceError,
 };

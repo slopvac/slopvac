@@ -462,7 +462,8 @@ fn coverage_flags_rules_that_match_nothing_in_the_corpus() {
 // ---- the shipped core rules ----
 
 fn core_engine() -> Engine {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../slopvac-packs/core/categories");
+    let dir =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../slopvac-plugin-loader/core/categories");
     let set = RuleSet::load_dir(
         &PackId::new("core").unwrap(),
         &dir,

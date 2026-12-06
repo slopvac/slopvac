@@ -16,7 +16,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use slopvac_model::PackId;
-use slopvac_packs::{SyncedError, Trust, TrustQuery, TrustQueryError, TrustSubject, load_synced};
+use slopvac_plugin_loader::{
+    SyncedError, Trust, TrustQuery, TrustQueryError, TrustSubject, load_synced,
+};
 use slopvac_plugins::extract::{Limits, extract_targz};
 use slopvac_plugins::lock::Lockfile;
 use slopvac_plugins::revoke::Revocations;

@@ -6,7 +6,7 @@
 use std::error::Error;
 
 use rstest::rstest;
-use slopvac_packs::Manifest;
+use slopvac_plugin_loader::Manifest;
 
 const SENTINEL: &str = "SENTINEL-t0ken";
 

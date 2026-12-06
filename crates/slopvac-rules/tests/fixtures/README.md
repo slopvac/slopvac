@@ -4,7 +4,7 @@
 | --- | --- |
 | `pattern-parity.json` | A frozen corpus and the spans Python's `regex` module finds in it for every lexical rule. Written by `generate.py`. |
 | `divergences.md` | Where PCRE2 and Python differ, and why. |
-| `generate.py` | Writes `pattern-parity.json` and the core category files in `crates/slopvac-packs/core/categories/`. `--check` fails when they are stale. |
+| `generate.py` | Writes `pattern-parity.json` and the core category files in `crates/slopvac-plugin-loader/core/categories/`. `--check` fails when they are stale. |
 
 Regenerate from the repository root:
 

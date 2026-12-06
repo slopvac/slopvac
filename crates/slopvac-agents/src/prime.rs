@@ -154,8 +154,8 @@ pub struct PluginNote {
     pub text: String,
 }
 
-impl From<slopvac_packs::PrimeSnippet<'_>> for PluginNote {
-    fn from(snippet: slopvac_packs::PrimeSnippet<'_>) -> Self {
+impl From<slopvac_plugin_loader::PrimeSnippet<'_>> for PluginNote {
+    fn from(snippet: slopvac_plugin_loader::PrimeSnippet<'_>) -> Self {
         Self {
             plugin: snippet.plugin.to_string(),
             path: snippet.path.to_owned(),
