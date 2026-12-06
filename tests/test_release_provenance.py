@@ -765,6 +765,68 @@ def test_a_component_added_by_the_stable_config_fails():
         prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
 
 
+def _without_extra_files(config: dict) -> dict:
+    del config["packages"]["."]["extra-files"]
+    return config
+
+
+def _promotion_with_configs(candidate: dict, stable: dict):
+    """Trees equal but for the two configs and the README pin."""
+    return promotion_runner(
+        release_tree(
+            "3.0.0",
+            "3.0.0",
+            changes={
+                "release-please-config.json": json.dumps(stable, indent=2),
+                "README.md": PIN_README.format(rev="3.0.0"),
+            },
+        ),
+        release_tree(
+            "3.0.0",
+            "3.0.0",
+            changes={
+                "release-please-config.json": json.dumps(candidate, indent=2),
+                "README.md": PIN_README.format(rev="2.18.1"),
+            },
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("candidate_files", "stable_files"),
+    [([], None), (None, []), (None, ["src/main.rs"]), (None, ["README.md", "x.toml"])],
+    ids=["removed", "added-empty", "added-other", "added-readme-and-other"],
+)
+def test_extra_files_presence_changes_only_by_a_readme_insertion(
+    candidate_files, stable_files
+):
+    candidate = _without_extra_files(candidate_config())
+    stable = _without_extra_files(going_stable_config())
+    for config, files in ((candidate, candidate_files), (stable, stable_files)):
+        if files is not None:
+            config["packages"]["."]["extra-files"] = files
+    with pytest.raises(
+        ValueError,
+        match=re.escape('release-please-config.json: changes ["packages"]["."]'),
+    ):
+        prov.check_stable(
+            "v3.0.0", "o/r", STABLE_SHA, _promotion_with_configs(candidate, stable)
+        )
+
+
+@pytest.mark.parametrize(
+    "stable_files",
+    [["README.md"], [{"type": "generic", "path": "README.md"}]],
+    ids=["string", "object"],
+)
+def test_extra_files_may_appear_with_only_readme_entries(stable_files):
+    candidate = _without_extra_files(candidate_config())
+    stable = _without_extra_files(going_stable_config())
+    stable["packages"]["."]["extra-files"] = stable_files
+    runner = _promotion_with_configs(candidate, stable)
+    assert prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner) == RC2
+
+
 @pytest.mark.parametrize(
     ("readme", "message"),
     [

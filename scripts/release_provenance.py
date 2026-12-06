@@ -639,6 +639,8 @@ def _drop_going_stable(old: dict, new: dict) -> None:
 
     That is ``prerelease`` from true to false or removed, the candidate tag
     keys removed or changed, and README.md entries added to ``extra-files``.
+    The ``extra-files`` key may appear only with README.md entries in it, and
+    never goes away.
     """
     if old.get("prerelease") is True and new.get("prerelease", False) is False:
         del old["prerelease"]
@@ -647,15 +649,22 @@ def _drop_going_stable(old: dict, new: dict) -> None:
         if key in old:
             del old[key]
             new.pop(key, None)
-    old_files = old.get("extra-files", [])
-    new_files = new.get("extra-files", [])
+    if "extra-files" not in new:
+        return
+    new_files = new["extra-files"]
+    if "extra-files" in old:
+        old_files = old["extra-files"]
+    elif new_files:
+        old_files = []
+    else:
+        return
     if (
         isinstance(old_files, list)
         and isinstance(new_files, list)
         and _gains_only_readme(old_files, new_files)
     ):
         old.pop("extra-files", None)
-        new.pop("extra-files", None)
+        del new["extra-files"]
 
 
 def _line_swap(

@@ -58,7 +58,7 @@ The stable tag starts two workflows: the cargo-dist release workflow, which make
   - `release-please-config.json` may carry the changes of the going-stable pull request, in the root package (`"."`) only. The gate parses both versions as JSON and ignores these changes:
     - `prerelease` goes from `true` to `false`, or the key goes away.
     - `component`, `tag-separator` and `include-component-in-tag` change or go away.
-    - `extra-files` gains entries for `README.md`, as a path string or as an object with that `path`. The other entries keep their content and order.
+    - `extra-files` gains entries for `README.md`, as a path string or as an object with that `path`. The other entries keep their content and order. The gate compares the key's presence too. The stable config can add the key only with `README.md` entries in it, and a removed key blocks the promotion.
 
     The rest of the two configs must be equal. The gate compares JSON types too, so `false` is not `0`. Any other difference blocks the promotion, and the message names its key path, such as `["packages"]["."]["draft"]`. A config that does not parse blocks it too, and so does one that holds `NaN`, `Infinity` or `-Infinity`, which are not JSON.
   - In `README.md`, a changed line may also move its pre-commit pin from `rev: vA.B.C` to `rev: vX.Y.Z`, the stable version that the gate promotes. Candidates leave that pin at the last stable release. These README changes block the promotion:
