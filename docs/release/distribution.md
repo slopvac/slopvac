@@ -157,6 +157,8 @@ Create a repository ruleset with these settings:
 
 The release flow creates only immutable `vX.Y.Z` tags, plus the release candidate and plugin tags, and never creates or moves a major tag such as `v3`. The ruleset would block moving one anyway. Documentation therefore pins the Action to a full commit SHA with the version as a trailing comment, for example `slopvac/slopvac@<SHA> # v3.0.0`. Before the `v3.0.0` tag exists, the docs show a placeholder in place of the SHA, and `tests/test_action_pin_docs.py` checks both forms.
 
+This ruleset does not limit who creates `v*` tags; that takes the separate `v*` creation ruleset described in [maintainer setup](maintainer-setup.md#the-release-app-environment).
+
 Without this ruleset, someone who can write tags could move a tag after the checks pass. The `verify-tag` check narrows that window, and the ruleset closes it.
 
 ### Protect plugin tags
