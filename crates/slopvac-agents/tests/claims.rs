@@ -1,9 +1,7 @@
 //! Behaviour tests for `slopvac claims`: segmentation, alignment, literal diff.
 
 use std::fs;
-use std::time::{Duration, Instant};
 
-use rstest::rstest;
 use slopvac_agents::claims::{self, Report, Summary, compare};
 
 const ORIGINAL: &str = include_str!("fixtures/claims/original.md");
@@ -426,51 +424,64 @@ fn a_refused_paragraph_names_the_sentence_budget_and_none_of_the_text() {
     assert_eq!(message, format!("the text has more than {limit} sentences"));
 }
 
-/// Repeats of the unit in the small input, about 16 KB; the large input has four times as many.
-const SMALL_REPEATS: usize = 8_000;
-/// Timed runs per input. The test keeps the fastest, so one slow run on a busy runner does
-/// not count.
-const RUNS: usize = 3;
-/// Bound on time(large) / time(small). A linear cost gives about 4, a quadratic one about 16.
-const MAX_TIME_RATIO: u32 = 8;
-/// Added to the bound, so start-up noise on a small input cannot fail the test.
-const TIME_FLOOR: Duration = Duration::from_millis(250);
+/// Timing budgets. Wall-clock ratios are noisy when other tests share the machine, so the
+/// `perf_budget::` prefix keeps these tests out of the parallel `ci` nextest profile. The serial
+/// `perf` profile runs them, one at a time, as it runs `crates/slopvac/tests/perf_budget.rs`.
+mod perf_budget {
+    use std::time::{Duration, Instant};
 
-/// The fastest of [`RUNS`] runs of `f`.
-fn fastest(mut f: impl FnMut()) -> Duration {
-    (0..RUNS)
-        .map(|_| {
-            let start = Instant::now();
-            f();
-            start.elapsed()
-        })
-        .min()
-        .unwrap_or_default()
-}
+    use rstest::rstest;
+    use slopvac_agents::claims::compare;
 
-/// Whether `cost`, timed on `unit` repeated [`SMALL_REPEATS`] times and four times as often,
-/// stays within the linear bound. Returns the two times for the failure message.
-fn grows_linearly(unit: &str, mut cost: impl FnMut(&str)) -> (bool, Duration, Duration) {
-    let small = unit.repeat(SMALL_REPEATS);
-    let large = unit.repeat(4 * SMALL_REPEATS);
-    let small_time = fastest(|| cost(&small));
-    let large_time = fastest(|| cost(&large));
-    let within = large_time < small_time * MAX_TIME_RATIO + TIME_FLOOR;
-    (within, small_time, large_time)
-}
+    /// Repeats of the unit in the small input, about 16 KB; the large input has four times as
+    /// many.
+    const SMALL_REPEATS: usize = 8_000;
+    /// Timed runs per input, after one warm-up run of each. The runs alternate between the
+    /// small and the large input, and the test keeps the fastest of each, so a slow spell on
+    /// the machine slows both inputs or neither.
+    const RUNS: usize = 3;
+    /// Bound on time(large) / time(small). A linear cost gives about 4, a quadratic one about 16.
+    const MAX_TIME_RATIO: u32 = 8;
+    /// Added to the bound, so start-up noise on a small input cannot fail the test.
+    const TIME_FLOOR: Duration = Duration::from_millis(250);
 
-/// A long run of one short word or number was quadratic: about 6 minutes for 1 MB of `"A "`
-/// before the sentence splitter (#467) and the word counter (#434) became linear. The text is
-/// one sentence, so this guards the text helpers, not the pairwise alignment of sentences.
-#[rstest]
-#[case::letter("A ")]
-#[case::number("1 ")]
-fn comparing_a_long_repetitive_text_takes_linear_time(#[case] unit: &str) {
-    let (within, small, large) = grows_linearly(unit, |text| {
-        compare(text, text).unwrap();
-    });
-    assert!(
-        within,
-        "{unit:?}: {small:?} for {SMALL_REPEATS} repeats, {large:?} for four times as many"
-    );
+    fn timed(f: &mut impl FnMut(&str), text: &str) -> Duration {
+        let start = Instant::now();
+        f(text);
+        start.elapsed()
+    }
+
+    /// Whether `cost`, timed on `unit` repeated [`SMALL_REPEATS`] times and four times as
+    /// often, stays within the linear bound. Returns the two times for the failure message.
+    fn grows_linearly(unit: &str, mut cost: impl FnMut(&str)) -> (bool, Duration, Duration) {
+        let small = unit.repeat(SMALL_REPEATS);
+        let large = unit.repeat(4 * SMALL_REPEATS);
+        timed(&mut cost, &small);
+        timed(&mut cost, &large);
+        let (mut small_time, mut large_time) = (Duration::MAX, Duration::MAX);
+        for _ in 0..RUNS {
+            small_time = small_time.min(timed(&mut cost, &small));
+            large_time = large_time.min(timed(&mut cost, &large));
+        }
+        let within = large_time < small_time * MAX_TIME_RATIO + TIME_FLOOR;
+        (within, small_time, large_time)
+    }
+
+    /// A long run of one short word or number was quadratic: about 6 minutes for 1 MB of
+    /// `"A "` before the sentence splitter (#467) and the tokenizer's PCRE2 wrapper behind
+    /// `slopvac_text::tokens` (#434) became linear. The text is one sentence, so this guards
+    /// the text helpers, not the pairwise alignment of sentences.
+    #[rstest]
+    #[case::letter("A ")]
+    #[case::number("1 ")]
+    fn comparing_a_long_repetitive_text_takes_linear_time(#[case] unit: &str) {
+        let (within, small, large) = grows_linearly(unit, |text| {
+            compare(text, text).unwrap();
+        });
+        eprintln!("{unit:?}: small {small:?}, large {large:?}");
+        assert!(
+            within,
+            "{unit:?}: {small:?} for {SMALL_REPEATS} repeats, {large:?} for four times as many"
+        );
+    }
 }
