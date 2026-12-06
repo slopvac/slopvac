@@ -1,8 +1,8 @@
 """Fail when a normal or build dependency edge, or a default feature, enables ``test-support``.
 
-Only a crate's own dev-dependency on itself may turn the seams on (see
-docs/engineering.md). A ``[features]`` table that forwards to another crate's
-``test-support`` is not a dependency entry and passes.
+A dev-dependency edge may turn the seams on (see docs/engineering.md). A
+``[features]`` table that forwards to another crate's ``test-support`` is not a
+dependency entry and passes.
 
 Usage: python3 scripts/ci/check_test_support_edges.py [METADATA_JSON]
 Without an argument the check runs ``cargo metadata``. ``-`` reads stdin.
