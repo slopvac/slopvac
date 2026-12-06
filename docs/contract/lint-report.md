@@ -120,7 +120,7 @@ These codes list rule ids in `data.rules`, an array of strings in sorted order:
 
 | Key | Meaning |
 | --- | --- |
-| `data.format` | The format of the whole input, which no extractor reads. It is a format id from [plugin-protocol.md, section 5.5.1](plugin-protocol.md#format-ids), such as `docx` or `drawio-png`, or one of the formats slopvac does not read: `epub` or `pdf`. |
+| `data.format` | The format of the whole input, which no extractor reads. It is a format id from [plugin-protocol.md, section 5.5.1](plugin-protocol.md#format-ids), such as `docx` or `drawio-png`. Slopvac does not read `epub` and `pdf`, so they are values too. |
 
 The same code as a root notice marks a named input that no reader takes, such as `book.zip`. That notice carries no `data`.
 
