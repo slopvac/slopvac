@@ -342,9 +342,8 @@ impl From<StateProblem> for ClaimError {
 /// sees through links and `..`. When one does not exist, the comparison is by file name in the
 /// resolved directory.
 fn same_file(a: &Path, b: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt as _;
     if let (Ok(x), Ok(y)) = (std::fs::metadata(a), std::fs::metadata(b)) {
-        return x.dev() == y.dev() && x.ino() == y.ino();
+        return slopvac_fs::same_file(&x, &y);
     }
     let resolved = |p: &Path| {
         let parent = p

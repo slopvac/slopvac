@@ -52,7 +52,8 @@ pub(super) fn lexical_clean(path: &Path) -> PathBuf {
 /// `..`, because `link/..` names the parent of the link's *target*. The final
 /// components stay as written, so a symlink named as a target remains one. A path
 /// without `..`, or one that does not exist, is only cleaned lexically.
-pub(super) fn resolve_target(path: &Path) -> PathBuf {
+#[must_use]
+pub fn resolve_target(path: &Path) -> PathBuf {
     let components: Vec<_> = path.components().collect();
     let Some(last_parent) = components.iter().rposition(|c| *c == Component::ParentDir) else {
         return lexical_clean(path);

@@ -146,6 +146,157 @@ fn the_report_goes_to_out_and_the_fix_is_still_written() -> TestResult {
     Ok(())
 }
 
+/// An `--out` that names a lint input, by any path to the same file, stops the run before any
+/// write: exit 2 with `out-names-input`, the input unchanged and no report written.
+#[rstest]
+#[case::fix_same_path(&["--fix"], "a.md", "a.md")]
+#[case::plain_same_path(&[], "a.md", "a.md")]
+#[case::fix_dot_slash(&["--fix"], "./a.md", "a.md")]
+#[case::plain_hard_link(&[], "hard.md", "a.md")]
+#[case::fix_symlink(&["--fix"], "soft.md", "a.md")]
+#[case::fix_directory_input(&["--fix"], "a.md", ".")]
+fn an_out_that_names_an_input_is_refused_and_nothing_is_written(
+    #[case] flags: &[&str],
+    #[case] out: &str,
+    #[case] target: &str,
+) -> TestResult {
+    let dir = project(FIXABLE)?;
+    let input = dir.path().join("a.md");
+    // A second name for the input, made only where the case uses it: a hard link would
+    // otherwise turn every `--fix` into a `fix-hardlinked` refusal.
+    match out {
+        "hard.md" => fs::hard_link(&input, dir.path().join(out))?,
+        "soft.md" => std::os::unix::fs::symlink("a.md", dir.path().join(out))?,
+        _ => {}
+    }
+    let absolute = dir.path().to_string_lossy().into_owned();
+    slopvac(dir.path())?
+        .arg("lint")
+        .args(flags)
+        .args(["--format", "json", "--out", out, target])
+        .assert()
+        .code(2)
+        .stdout(predicate::str::contains("report:").not())
+        .stderr(predicate::str::contains("error[out-names-input]"))
+        .stderr(predicate::str::contains(absolute.as_str()).not());
+    assert_eq!(fs::read_to_string(&input)?, FIXABLE);
+    Ok(())
+}
+
+#[test]
+fn an_out_that_does_not_exist_yet_is_not_an_input() -> TestResult {
+    let dir = project(FIXABLE)?;
+    slopvac(dir.path())?
+        .args(["lint", "--fix", "--out", "new.txt", "a.md"])
+        .assert()
+        .code(0)
+        .stdout(predicate::str::contains("report: new.txt"));
+    assert_eq!(fs::read_to_string(dir.path().join("a.md"))?, FIXED);
+    Ok(())
+}
+
+/// A run that stops before discovery, or a file that discovery rejects, still never replaces an
+/// input named on the command line: an invalid config, and a file the code-comments mode
+/// rejects. An `--out` through a directory that does not exist is compared as delivery will
+/// write it, and no directory is made.
+#[rstest]
+#[case::invalid_config(&["--fix", "--out", "a.md", "a.md"], true)]
+#[case::normalised_operand(&["--fix", "--out", "a.md", "missing/../a.md"], true)]
+#[case::rejected_file(&["--mode", "code-comments", "--out", "a.md", "a.md"], false)]
+#[case::normalised_out(&["--fix", "--out", "missing/../a.md", "a.md"], false)]
+#[case::normalised_out_directory(&["--fix", "--out", "missing/../a.md", "."], false)]
+fn an_out_that_names_an_operand_is_refused_before_any_report(
+    #[case] args: &[&str],
+    #[case] invalid_config: bool,
+) -> TestResult {
+    let dir = project(FIXABLE)?;
+    if invalid_config {
+        fs::write(dir.path().join("slopvac.toml"), "not = [valid\n")?;
+    }
+    slopvac(dir.path())?
+        .arg("lint")
+        .args(args)
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("error[out-names-input]"));
+    assert_eq!(fs::read(dir.path().join("a.md"))?, FIXABLE.as_bytes());
+    assert!(!dir.path().join("missing").exists());
+    Ok(())
+}
+
+/// Standard input redirected from the `--out` file is an input too. `assert_cmd` always pipes
+/// standard input, so the file goes in through `std::process`.
+#[test]
+fn an_out_that_standard_input_reads_is_refused() -> TestResult {
+    let dir = project(FIXABLE)?;
+    let output = std::process::Command::new(assert_cmd::cargo::cargo_bin("slopvac"))
+        .current_dir(dir.path())
+        .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .env_remove("SLOPVAC_OFFLINE")
+        .env_remove("SLOPVAC_LOG")
+        .env_remove("FORCE_COLOR")
+        .args(["lint", "--stdin", "--out", "a.md"])
+        .stdin(fs::File::open(dir.path().join("a.md"))?)
+        .output()?;
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8(output.stderr)?;
+    assert!(stderr.contains("error[out-names-input]"), "{stderr}");
+    assert_eq!(fs::read_to_string(dir.path().join("a.md"))?, FIXABLE);
+    Ok(())
+}
+
+/// With `--format json` the refusal prints the incomplete report, with the refusal as its
+/// notice, to stdout, and the `--out` file stays as it was: for a path that discovery
+/// reaches and for one that the command line names.
+#[rstest]
+#[case::discovered(&["lint", "--fix", "--format", "json", "--out", "a.md", "."])]
+#[case::named(&["lint", "--format", "json", "--out", "a.md", "a.md"])]
+fn a_json_out_refusal_prints_the_refused_report_to_stdout(#[case] args: &[&str]) -> TestResult {
+    let dir = project(FIXABLE)?;
+    let output = slopvac(dir.path())?.args(args).output()?;
+    assert_eq!(output.status.code(), Some(2));
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(report["notices"][0]["code"], "out-names-input", "{report}");
+    assert_eq!(report["documents"], serde_json::json!([]), "{report}");
+    assert_eq!(report["summary"]["passed"], false, "{report}");
+    assert_eq!(fs::read_to_string(dir.path().join("a.md"))?, FIXABLE);
+    Ok(())
+}
+
+/// `--fix` with `--stdin` is a `usage` error with empty stdout, also when standard input is
+/// the `--out` file and when the config does not load: the option check comes before the
+/// collision check and the refused report.
+#[rstest]
+#[case::valid_config(false)]
+#[case::invalid_config(true)]
+fn fix_with_stdin_is_a_usage_error_before_the_out_collision(
+    #[case] invalid_config: bool,
+) -> TestResult {
+    let dir = project(FIXABLE)?;
+    if invalid_config {
+        fs::write(dir.path().join("slopvac.toml"), "not = [valid\n")?;
+    }
+    let output = std::process::Command::new(assert_cmd::cargo::cargo_bin("slopvac"))
+        .current_dir(dir.path())
+        .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .env_remove("SLOPVAC_OFFLINE")
+        .env_remove("SLOPVAC_LOG")
+        .env_remove("FORCE_COLOR")
+        .args([
+            "lint", "--fix", "--stdin", "--format", "json", "--out", "a.md",
+        ])
+        .stdin(fs::File::open(dir.path().join("a.md"))?)
+        .output()?;
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty(), "{:?}", output.stdout);
+    let stderr = String::from_utf8(output.stderr)?;
+    assert!(stderr.contains("error[usage]"), "{stderr}");
+    assert_eq!(fs::read_to_string(dir.path().join("a.md"))?, FIXABLE);
+    Ok(())
+}
+
 #[test]
 fn standard_input_is_refused_as_a_usage_error_and_nothing_is_written() -> TestResult {
     let dir = empty_project()?;

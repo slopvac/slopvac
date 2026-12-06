@@ -1162,6 +1162,15 @@ fn lint(
         env,
         color: globals.color,
     };
+    // Before any path can deliver a report, even the refused report of a config that does
+    // not load, so no report replaces an input that the command line names. Options that
+    // `--stdin` refuses are a usage error, and the run reports that first.
+    if m.get_flag("stdin") {
+        stdin::plan(m)?;
+    }
+    if let Some(error) = out_names_operand(m, &std::env::current_dir().unwrap_or_default()) {
+        return out_refused(m, error, out);
+    }
     if let Some(error) = refusal {
         return lint_refused(m, error, console, out, err_out);
     }
@@ -1198,6 +1207,55 @@ fn lint_refused(
         output::deliver(m, &outcome, console, out, err_out)?;
     }
     Ok(exit::INCOMPLETE)
+}
+
+/// `out-names-input` when `--out` names an existing file that the command line names as a
+/// lint input: a target given as a path to a file, or standard input redirected from the
+/// file. Files compare by device and inode. A directory or glob target is checked after
+/// discovery, in the engine. A path, `--out` included, is read as discovery reads it.
+fn out_names_operand(m: &ArgMatches, root: &std::path::Path) -> Option<CliError> {
+    let out = m.get_one::<PathBuf>("out")?;
+    // The file that delivery would replace: `missing/../a.md` names `a.md`.
+    let report =
+        std::fs::metadata(root.join(slopvac_engine::discover::resolve_target(out))).ok()?;
+    let stdin = m.get_flag("stdin").then(stdin_metadata).flatten();
+    let named = m
+        .get_many::<PathBuf>("targets")
+        .into_iter()
+        .flatten()
+        .filter_map(|target| {
+            // The path that discovery would open: `missing/../a.md` names `a.md`.
+            std::fs::metadata(root.join(slopvac_engine::discover::resolve_target(target))).ok()
+        })
+        .chain(stdin)
+        .any(|input| input.is_file() && slopvac_fs::same_file(&input, &report));
+    named.then(|| IoMessage::out_names_input(crate::redact::shown_path(out, root)))
+}
+
+/// The metadata of the file behind standard input, as `fstat` on descriptor 0 reads it.
+fn stdin_metadata() -> Option<std::fs::Metadata> {
+    use std::os::fd::AsFd as _;
+    let fd = std::io::stdin().as_fd().try_clone_to_owned().ok()?;
+    std::fs::File::from(fd).metadata().ok()
+}
+
+/// Stop a run whose report would replace an input. With `--format json` the refused report
+/// goes to stdout, as for a run that could not start, and never to the `--out` file.
+fn out_refused(
+    m: &ArgMatches,
+    error: CliError,
+    out: &mut dyn std::io::Write,
+) -> Result<u8, CliError> {
+    if output::explicit_format(m) == Some(Format::Json) {
+        let report = slopvac_report::render(
+            Format::Json,
+            &crate::engine::failure_report(&error),
+            &slopvac_report::NoSources,
+        )
+        .map_err(|err| IoMessage::render_failed(err.to_string()))?;
+        write_stdout(out, report.as_bytes())?;
+    }
+    Err(error)
 }
 
 fn lint_with(
@@ -1243,6 +1301,7 @@ fn lint_with(
         config: m.get_one::<PathBuf>("config").cloned(),
         code_comments: m.get_one::<String>("mode").map(String::as_str) == Some("code-comments"),
         fix: m.get_flag("fix"),
+        out: m.get_one::<PathBuf>("out").cloned(),
         overrides: lint_settings::Overrides {
             min_score: m.get_one::<f64>("min-score").copied(),
             max_per_100_words: m.get_one::<f64>("max-per-100-words").copied(),
@@ -1283,6 +1342,9 @@ fn lint_with(
         });
     }
     let outcome = linter.lint(&request);
+    if let Some(refusal) = outcome.refusal {
+        return out_refused(m, refusal, out);
+    }
     for err in &outcome.incomplete {
         let _ = writeln!(err_out, "{err}");
     }
