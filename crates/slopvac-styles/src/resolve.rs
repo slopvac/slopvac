@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value as Json;
 use slopvac_config::Resolved;
@@ -79,12 +79,14 @@ pub(crate) fn apply_order(
     names: &[String],
     source: &dyn StyleSource,
 ) -> Result<Vec<(String, Style)>, StyleError> {
-    let mut loaded: Vec<(String, Style)> = Vec::new();
-    let mut missing = BTreeMap::new();
+    let mut state = Expansion::default();
     for name in names {
-        expand(name, source, &mut Vec::new(), &mut loaded, &mut missing)?;
+        if let Err(stop) = expand(name, source, &mut state) {
+            return Err(state.into_error(stop, name));
+        }
         // A style listed explicitly takes the position of its listing even if
         // an earlier style already pulled it in as an ancestor.
+        let loaded = &mut state.out;
         if let Some(pos) = loaded.iter().position(|(n, _)| n == name)
             && pos + 1 != loaded.len()
         {
@@ -92,68 +94,102 @@ pub(crate) fn apply_order(
             loaded.push(entry);
         }
     }
-    Ok(loaded)
+    Ok(state.out)
 }
 
-/// Expand `name` into `out`: its `extends` first, then itself, each name once.
-///
-/// Only a `NotFound` parent lets the loop go on to the next parent. Any other error returns at
-/// once, so an earlier cycle or load error is never replaced by a later one. An `Ambiguous`
-/// parent beats a missing one, so a missing name listed first cannot hide it. `missing` maps
-/// each name whose expansion failed with `NotFound` to the missing name, so a shared ancestor is
-/// expanded once and the work stays linear in the number of styles.
-fn expand(
-    name: &str,
-    source: &dyn StyleSource,
-    stack: &mut Vec<String>,
-    out: &mut Vec<(String, Style)>,
-    missing: &mut BTreeMap<String, String>,
-) -> Result<(), StyleError> {
-    if stack.iter().any(|s| s == name) {
-        let mut cycle = stack.clone();
-        cycle.push(name.to_owned());
-        return Err(StyleError::Cycle(cycle));
+/// The state threaded through [`expand`].
+#[derive(Default)]
+struct Expansion {
+    /// The styles expanded so far, in application order.
+    out: Vec<(String, Style)>,
+    /// The chain of styles being expanded, for cycle detection.
+    stack: Vec<String>,
+    /// The styles whose expansion failed with a missing name; one entry per failed style.
+    failed: BTreeSet<String>,
+    /// The first `NotFound`, the only copy of the missing name.
+    first_missing: Option<StyleError>,
+}
+
+/// Why an expansion stopped.
+enum Stop {
+    /// A name is missing; the error is in [`Expansion::first_missing`].
+    Missing,
+    /// Any other error.
+    Hard(StyleError),
+}
+
+impl Expansion {
+    /// The error to return for `stop`. An ambiguity wins over a missing name; any other hard
+    /// error loses to a missing name recorded before it.
+    fn into_error(mut self, stop: Stop, name: &str) -> StyleError {
+        match stop {
+            Stop::Hard(err @ StyleError::Ambiguous { .. }) => err,
+            Stop::Hard(err) => self.first_missing.take().unwrap_or(err),
+            Stop::Missing => self
+                .first_missing
+                .take()
+                .unwrap_or_else(|| StyleError::NotFound(name.to_owned())),
+        }
     }
-    if out.iter().any(|(n, _)| n == name) {
+}
+
+/// Expand `name` into `state.out`: its `extends` first, then itself, each name once.
+///
+/// - A parent that fails with `NotFound` is remembered (the first one only) and the loop goes on
+///   over the remaining parents.
+/// - A parent that fails with `Ambiguous` returns at once, so an ambiguity wins over an earlier
+///   missing parent.
+/// - A parent that fails with any other error (cycle, parse, invalid, too large, invalid name)
+///   stops at once. If a `NotFound` was already recorded, the caller returns that instead;
+///   otherwise it returns this error.
+/// - Each name is expanded at most once: loaded styles are in `out`, and a style that failed with
+///   a missing name is in `failed`, so a shared ancestor costs one visit and the work stays
+///   linear in the number of styles. The missing name is stored once, not per failed style.
+fn expand(name: &str, source: &dyn StyleSource, state: &mut Expansion) -> Result<(), Stop> {
+    if state.stack.iter().any(|s| s == name) {
+        let mut cycle = state.stack.clone();
+        cycle.push(name.to_owned());
+        return Err(Stop::Hard(StyleError::Cycle(cycle)));
+    }
+    if state.out.iter().any(|(n, _)| n == name) {
         return Ok(());
     }
-    if let Some(gone) = missing.get(name) {
-        return Err(StyleError::NotFound(gone.clone()));
+    if state.failed.contains(name) {
+        return Err(Stop::Missing);
     }
-    let result = expand_parents(name, source, stack, out, missing);
-    if let Err(StyleError::NotFound(gone)) = &result {
-        missing.insert(name.to_owned(), gone.clone());
+    let result = expand_parents(name, source, state);
+    if matches!(result, Err(Stop::Missing)) {
+        state.failed.insert(name.to_owned());
     }
     result
 }
 
-fn expand_parents(
-    name: &str,
-    source: &dyn StyleSource,
-    stack: &mut Vec<String>,
-    out: &mut Vec<(String, Style)>,
-    missing: &mut BTreeMap<String, String>,
-) -> Result<(), StyleError> {
-    let style = source.load(name)?;
-    stack.push(name.to_owned());
-    let mut first_missing = None;
+fn expand_parents(name: &str, source: &dyn StyleSource, state: &mut Expansion) -> Result<(), Stop> {
+    let style = match source.load(name) {
+        Ok(style) => style,
+        Err(err @ StyleError::NotFound(_)) => {
+            state.first_missing.get_or_insert(err);
+            return Err(Stop::Missing);
+        }
+        Err(err) => return Err(Stop::Hard(err)),
+    };
+    state.stack.push(name.to_owned());
+    let mut missing = false;
     for parent in &style.extends {
-        match expand(parent, source, stack, out, missing) {
+        match expand(parent, source, state) {
             Ok(()) => {}
-            Err(err @ StyleError::NotFound(_)) => {
-                first_missing.get_or_insert(err);
-            }
-            Err(err) => {
-                stack.pop();
-                return Err(err);
+            Err(Stop::Missing) => missing = true,
+            Err(hard) => {
+                state.stack.pop();
+                return Err(hard);
             }
         }
     }
-    stack.pop();
-    if let Some(err) = first_missing {
-        return Err(err);
+    state.stack.pop();
+    if missing {
+        return Err(Stop::Missing);
     }
-    out.push((name.to_owned(), style));
+    state.out.push((name.to_owned(), style));
     Ok(())
 }
 

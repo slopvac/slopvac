@@ -488,3 +488,57 @@ fn shared_ancestors_that_fail_are_expanded_once() {
         src.loads.get()
     );
 }
+
+/// A source where `huge` is too large and every other name comes from the map.
+struct HugeParent(MapSource);
+
+impl StyleSource for HugeParent {
+    fn load(&self, name: &str) -> Result<Style, StyleError> {
+        if name == "huge" {
+            return Err(StyleError::TooLarge {
+                style: name.to_owned(),
+                cap: 1,
+            });
+        }
+        self.0.load(name)
+    }
+}
+
+#[rstest::rstest]
+#[case::cycle("cyclic")]
+#[case::parse("broken")]
+#[case::invalid("invalid")]
+#[case::too_large("huge")]
+fn an_earlier_missing_parent_beats_a_later_hard_error(#[case] later: &str) {
+    let src = HugeParent(
+        MapSource::new()
+            .with(
+                "child",
+                &format!("schema_version = 3\nextends = [\"missing\", \"{later}\"]\n"),
+            )
+            .with("cyclic", "schema_version = 3\nextends = [\"cyclic2\"]\n")
+            .with("cyclic2", "schema_version = 3\nextends = [\"cyclic\"]\n")
+            .with("broken", "this is = = not toml")
+            .with("invalid", "schema_version = 3\nno_such_key = 1\n"),
+    );
+    let err = resolve(&names(&["child"]), &src, false).unwrap_err();
+    assert!(
+        matches!(&err, StyleError::NotFound(n) if n == "missing"),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn a_long_missing_name_comes_back_intact_through_shared_failed_ancestors() {
+    let long = "m".repeat(100_000);
+    let src = MapSource::new()
+        .with("top", "schema_version = 3\nextends = [\"a\", \"b\"]\n")
+        .with("a", "schema_version = 3\nextends = [\"c\"]\n")
+        .with("b", "schema_version = 3\nextends = [\"c\"]\n")
+        .with(
+            "c",
+            &format!("schema_version = 3\nextends = [\"{long}\"]\n"),
+        );
+    let err = resolve(&names(&["top"]), &src, false).unwrap_err();
+    assert!(matches!(&err, StyleError::NotFound(n) if *n == long));
+}
