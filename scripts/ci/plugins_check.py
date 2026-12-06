@@ -579,9 +579,11 @@ LAYOUT_SUBPATH = Path("target") / "plugin"
 # The form of an OCI manifest digest that `plugins build` writes. Two builds that both write
 # an empty or malformed digest must not pass as equal.
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
-# What clap prints when a release predates the `build` subcommand. Only this answer skips
-# the release double-build; any other probe failure is a problem.
-UNKNOWN_SUBCOMMAND = "unrecognized subcommand"
+# What clap prints, with its usage exit code, when a release predates the `build`
+# subcommand. Only this answer skips the release double-build; any other probe failure
+# is a problem.
+UNKNOWN_SUBCOMMAND = "unrecognized subcommand 'build'"
+USAGE_EXIT = 2
 
 
 def layout_digest(layout: Path) -> str:
@@ -658,7 +660,9 @@ def release_build_support(slopvac: str) -> bool | str:
     code, output = probe([slopvac, "plugins", "build", "--help"])
     if code == 0:
         return True
-    if UNKNOWN_SUBCOMMAND in output:
+    if code == USAGE_EXIT and any(
+        line.startswith("error") and UNKNOWN_SUBCOMMAND in line for line in output.splitlines()
+    ):
         return False
     return f"`plugins build --help` failed (exit {code})"
 

@@ -905,7 +905,7 @@ def test_missing_index_keeps_other_plugins_problems(monkeypatch, tmp_path):
     assert any("beta" in p and "attempt 1" in p and "index.json" in p for p in problems)
 
 
-UNKNOWN = (2, "error: unrecognized subcommand 'build'\n")
+UNKNOWN = (2, "error[usage]: unrecognized subcommand 'build'\n")
 
 
 def test_release_without_plugins_build_is_skipped_with_notice(monkeypatch, tmp_path, capsys):
@@ -932,6 +932,23 @@ def test_release_probe_failing_otherwise_is_a_problem(monkeypatch, tmp_path):
     assert len(problems) == 1
     for part in ("plugins/alpha", "v3.1.0", "exit 101"):
         assert part in problems[0]
+
+
+@pytest.mark.parametrize(
+    "probe",
+    [
+        # A panic that merely mentions the phrase is not clap's usage answer.
+        (101, "thread 'main' panicked: unrecognized subcommand 'build'\n"),
+        # The usage exit about another subcommand does not mean `build` is missing.
+        (2, "error[usage]: unrecognized subcommand 'plugins'\n"),
+        # The phrase outside an error line does not count.
+        (2, "note: unrecognized subcommand 'build'\n"),
+    ],
+)
+def test_incidental_unknown_subcommand_text_is_a_problem(monkeypatch, tmp_path, probe):
+    problems, builds = _run_builds(monkeypatch, tmp_path, [], probe=probe, release=True)
+    assert builds == []
+    assert len(problems) == 1
 
 
 def test_supported_release_build_that_fails_still_blocks(monkeypatch, tmp_path):
