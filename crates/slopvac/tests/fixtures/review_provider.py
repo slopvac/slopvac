@@ -27,7 +27,8 @@ the test writes before each run:
   null.
 - "init": how `initialize` fails. {"error": code} answers with a JSON-RPC error object, and
   {"error": code, "supported": text} adds `data.supported`. "exit" writes PLUGIN-SECRET-MESSAGE
-  to standard error and leaves. "duplicate_key" repeats the key PLUGIN-SECRET-KEY in the reply.
+  to standard error and leaves. "hang" never answers, so the host ends the plugin when the
+  `initialize` timer runs out. "duplicate_key" repeats the key PLUGIN-SECRET-KEY in the reply.
   "required_feature" lists PLUGIN-SECRET-FEATURE as a required feature.
 - "complete": how `provider/complete` fails. "exit" writes PLUGIN-SECRET-MESSAGE to standard
   error and leaves; "duplicate_key" repeats the key PLUGIN-SECRET-KEY in an entry.
@@ -39,6 +40,7 @@ import json
 import os
 import resource
 import sys
+import time
 
 log_dir = sys.argv[1]
 inp = sys.stdin.buffer
@@ -184,6 +186,8 @@ while True:
             send({"jsonrpc": "2.0", "id": id_, "error": error})
         elif init == "exit":
             leave_with_secret()
+        elif init == "hang":
+            time.sleep(300)
         elif init == "duplicate_key":
             send_raw(with_duplicate_key(id_, reply))
         else:

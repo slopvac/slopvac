@@ -1962,6 +1962,40 @@ mod python_env {
         assert_eq!(TrustStore::open(p.f.state()).records().unwrap().len(), 0);
     }
 
+    /// Hands out `py` whose loader found a request with no Python form, a pre-release suffix.
+    struct PreReleaseRuntime {
+        root: PathBuf,
+    }
+
+    impl PluginLoader for PreReleaseRuntime {
+        fn load(&self, _: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+            let (mut vp, spec) = PyLoader {
+                root: self.root.clone(),
+            }
+            .parts();
+            vp.runtime = Err(slopvac_plugins::pyenv::RuntimeError::PreRelease);
+            Ok((vp, spec))
+        }
+    }
+
+    #[test]
+    fn trust_refuses_a_plugin_whose_runtime_has_no_python_form() {
+        let p = project();
+        p.f.run(&["sync"], false, |s| s.python(p.build()))
+            .result
+            .unwrap();
+        let root = p.f.project().join("plugins/py");
+        let err =
+            p.f.run(&["trust", "py"], false, |s| {
+                s.envs(&p.envs).loader(PreReleaseRuntime { root })
+            })
+            .result
+            .unwrap_err();
+        assert_eq!(err.code(), "plugins-trust-inputs-failed");
+        assert_eq!(err.exit_code(), 2);
+        assert_eq!(TrustStore::open(p.f.state()).records().unwrap().len(), 0);
+    }
+
     /// Rewrites `pyvenv.cfg` of the environment in `dir` with other bytes of the same length and
     /// the old modification time, so only the full check, which hashes content, sees it.
     fn change_content_keeping_size_and_time(dir: &Path) {

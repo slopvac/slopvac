@@ -12,15 +12,30 @@
     reason = "bench code: a panic is a failed run"
 )]
 
+use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use divan::{Bencher, black_box};
 use slopvac_engine::{CORE_PACK, Engine, Input, Settings};
 use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PackId};
 use slopvac_rules::{CompileOptions, RuleSet};
 
-fn main() {
+/// The core category files, read once by `main` before any bench runs.
+static CORE_SOURCES: OnceLock<Vec<(PathBuf, String)>> = OnceLock::new();
+
+/// The Markdown fixtures of `scripts/perf/fixtures`, read once by `main`.
+static FIXTURES: OnceLock<Vec<(&'static str, String)>> = OnceLock::new();
+
+/// The fixtures that `lint_markdown` runs on.
+const FIXTURE_NAMES: [&str; 2] = ["clean.md", "readme.md"];
+
+fn main() -> io::Result<()> {
+    // `main` runs once, so the cells are empty.
+    let _ = CORE_SOURCES.set(read_core_sources()?);
+    let _ = FIXTURES.set(read_fixtures()?);
     divan::main();
+    Ok(())
 }
 
 fn repo_root() -> PathBuf {
@@ -30,22 +45,32 @@ fn repo_root() -> PathBuf {
 /// The core category files as the binary embeds them: every file of
 /// `crates/slopvac-plugin-loader/core/categories`, read before any timed loop starts, because
 /// the binary compiles them in and reads no file.
-fn core_sources() -> Vec<(PathBuf, String)> {
+fn read_core_sources() -> io::Result<Vec<(PathBuf, String)>> {
     let dir = repo_root().join("crates/slopvac-plugin-loader/core/categories");
-    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
-        .expect("read the core categories directory")
-        .map(|entry| entry.expect("a directory entry").path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
-        .collect();
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(&dir)? {
+        let path = entry?.path();
+        if path.extension().is_some_and(|ext| ext == "json") {
+            files.push(path);
+        }
+    }
     files.sort();
     files
         .into_iter()
         .map(|path| {
-            let text = std::fs::read_to_string(&path).expect("read a core category file");
-            let name = PathBuf::from(path.file_name().expect("a file name"));
-            (name, text)
+            let text = std::fs::read_to_string(&path)?;
+            let name = path
+                .file_name()
+                .map(PathBuf::from)
+                .ok_or_else(|| io::Error::other("a category path has no file name"))?;
+            Ok((name, text))
         })
         .collect()
+}
+
+/// The sources that `main` read.
+fn core_sources() -> Vec<(PathBuf, String)> {
+    CORE_SOURCES.get().cloned().unwrap_or_default()
 }
 
 /// An engine with `sources` compiled as the `core` pack (`crates/slopvac/src/rule_catalog.rs`,
@@ -65,21 +90,34 @@ fn core_engine(sources: Vec<(PathBuf, String)>) -> Engine {
     Engine::new(vec![rules], settings).expect("build the engine")
 }
 
-fn fixture(name: &str) -> String {
-    std::fs::read_to_string(repo_root().join("scripts/perf/fixtures").join(name))
-        .unwrap_or_else(|e| panic!("read scripts/perf/fixtures/{name}: {e}"))
+fn read_fixtures() -> io::Result<Vec<(&'static str, String)>> {
+    FIXTURE_NAMES
+        .into_iter()
+        .map(|name| {
+            let path = repo_root().join("scripts/perf/fixtures").join(name);
+            std::fs::read_to_string(path).map(|text| (name, text))
+        })
+        .collect()
+}
+
+/// The text of the fixture that `main` read.
+fn fixture(name: &str) -> &'static str {
+    FIXTURES
+        .get()
+        .and_then(|all| all.iter().find(|(n, _)| *n == name))
+        .map_or_else(|| panic!("fixture {name} was not read"), |(_, text)| text)
 }
 
 /// Lint a Markdown fixture of `scripts/perf/fixtures`: `clean.md` (252 bytes) and `readme.md`
 /// (27 KB), the inputs of the binary scenarios `lint fixture` and `lint README`.
-#[divan::bench(args = ["clean.md", "readme.md"], sample_count = 20)]
+#[divan::bench(args = FIXTURE_NAMES, sample_count = 20)]
 fn lint_markdown(bencher: Bencher<'_, '_>, name: &str) {
     let engine = core_engine(core_sources());
     let text = fixture(name);
     bencher.bench_local(|| {
         black_box(
             engine
-                .lint(&Input::markdown(name, black_box(&text)))
+                .lint(&Input::markdown(name, black_box(text)))
                 .expect("lint the fixture"),
         )
     });
