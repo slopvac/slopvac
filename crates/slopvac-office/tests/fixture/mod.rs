@@ -199,6 +199,13 @@ pub fn local_record(item: &Item) -> Vec<u8> {
 /// A container of `items`: their local records, the central directory, and the end
 /// record.
 pub fn build(items: &[Item]) -> Vec<u8> {
+    let order: Vec<usize> = (0..items.len()).collect();
+    build_listed(items, &order)
+}
+
+/// A container of `items`, with their local records in the order given and their central
+/// headers in the order `listed`, a list of indexes into `items`.
+pub fn build_listed(items: &[Item], listed: &[usize]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut offsets = Vec::new();
     for item in items {
@@ -208,11 +215,15 @@ pub fn build(items: &[Item]) -> Vec<u8> {
         }
     }
     let directory = u32::try_from(out.len()).expect("small container");
-    for (item, offset) in items.iter().zip(offsets) {
-        out.extend_from_slice(&central_header(item, item.central_offset.unwrap_or(offset)));
+    for &at in listed {
+        let item = &items[at];
+        out.extend_from_slice(&central_header(
+            item,
+            item.central_offset.unwrap_or(offsets[at]),
+        ));
     }
     let size = u32::try_from(out.len()).expect("small container") - directory;
-    let count = u16::try_from(items.len()).expect("few entries");
+    let count = u16::try_from(listed.len()).expect("few entries");
     out.extend_from_slice(&eocd(count, size, directory));
     out
 }

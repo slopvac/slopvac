@@ -2,14 +2,16 @@
 //!
 //! The package rules follow `OpenDocument` 1.3 Part 2:
 //!
-//! - The first entry is a stored `mimetype` whose value is the document or template
-//!   mimetype of the requested format (section 3.3). A deflated, missing or later one, or
-//!   one that names another format, is malformed.
+//! - The first file of the container, whose local header starts it, is a stored `mimetype`
+//!   whose value is the document or template mimetype of the requested format (section
+//!   3.3). Its place in the central directory does not count. A deflated, missing or later
+//!   one, or one that names another format, is malformed.
 //! - `META-INF/manifest.xml` must exist (section 3.2) and is read under the limits. A
 //!   `manifest:encryption-data` element on any entry (section 4.4) is `binary-encrypted`,
 //!   before any text part is read.
 //! - The reader reads `content.xml` and, for odt and ods, the master pages of `styles.xml`.
-//!   It follows no link and opens no embedded object. After the read, each other entry
+//!   It follows no link and opens no embedded object. A part that holds an embedded object
+//!   inline, or an ods hidden sheet, is one `unsupported` entry. After the read, each other entry
 //!   that may hold prose is one `unsupported` entry, with the media type the manifest
 //!   gives it. The entries that [`quiet`] names hold none and are never reported.
 //!
@@ -67,13 +69,13 @@ pub(crate) fn read(
     out: &mut Output,
 ) -> Result<(), Failure> {
     let mut package = Package::open(bytes, limits)?;
-    check_mimetype(&mut package, format)?;
+    let mimetype_at = check_mimetype(&mut package, format)?;
     let manifest_at = find(&package, MANIFEST_PART).ok_or_else(broken)?;
     let manifest_bytes = package.read_at(manifest_at)?;
     let manifest = parse_xml(&manifest_bytes, limits)?;
     let media_types = media_types(&manifest)?;
     let mut read = vec![false; package.len()];
-    for at in [0, manifest_at] {
+    for at in [mimetype_at, manifest_at] {
         mark(&mut read, at);
     }
 
@@ -87,6 +89,7 @@ pub(crate) fn read(
         BinaryFormat::Ods => ods::read(&mut walk, &doc, body)?,
         _ => walk.block(body, "body")?,
     }
+    walk.finish()?;
 
     // The master pages of odp, which hold slide layouts, are left for a later reader:
     // styles.xml stays unread, so it is reported.
@@ -104,6 +107,7 @@ pub(crate) fn read(
         for master in elements(root).filter(|e| e.has_name(Some(OFFICE), "master-styles")) {
             master_pages(&mut walk, master)?;
         }
+        walk.finish()?;
     }
     unread(&package, &read, &media_types, out)
 }
@@ -121,24 +125,27 @@ fn find(package: &Package<'_>, name: &str) -> Option<usize> {
     package.names().position(|raw| raw == name.as_bytes())
 }
 
-/// Check that the first entry is a stored `mimetype` that names `format` (Part 2,
-/// section 3.3). The comparison is exact: the value is a fixed ASCII string.
-fn check_mimetype(package: &mut Package<'_>, format: BinaryFormat) -> Result<(), Failure> {
-    if package.name(0) != Some(MIMETYPE.as_bytes()) {
+/// Check that the first file of the container is a stored `mimetype` that names `format`
+/// (Part 2, section 3.3), and return its index. The first file is the one whose local
+/// header is at offset 0, whatever the order of the central directory. The comparison is
+/// exact: the value is a fixed ASCII string.
+fn check_mimetype(package: &mut Package<'_>, format: BinaryFormat) -> Result<usize, Failure> {
+    let at = find(package, MIMETYPE).ok_or_else(broken)?;
+    if package.local_offset(at) != Some(0) {
         return Err(broken());
     }
-    let (_, stored) = package.data_span(0).ok_or_else(broken)?;
+    let (_, stored) = package.data_span(at).ok_or_else(broken)?;
     if !stored {
         return Err(broken());
     }
-    let value = package.read_at(0)?;
+    let value = package.read_at(at)?;
     let named = std::str::from_utf8(&value)
         .ok()
         .and_then(BinaryFormat::from_odf_mimetype);
     if named != Some(format) {
         return Err(broken());
     }
-    Ok(())
+    Ok(at)
 }
 
 /// The media type of each entry that the manifest lists, by full path. An encrypted entry
@@ -257,4 +264,73 @@ fn unread(
         out.skip(&name, media_types.get(name.as_ref()).copied())?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+pub(super) mod testkit {
+    //! Packages and checked reads for the unit tests that count the reader's work.
+    #![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
+
+    use std::io::{Cursor, Write as _};
+
+    use slopvac_extract::{BinaryFormat, Extraction, Extractor, Failure, Outcome, Reply, validate};
+    use zip::CompressionMethod;
+    use zip::write::{SimpleFileOptions, ZipWriter};
+
+    use crate::extract::{OutputLimits, run};
+    use crate::limits::Limits;
+
+    /// A stored package of `format` whose body element holds `body`.
+    pub(crate) fn package(format: BinaryFormat, body: &str) -> Vec<u8> {
+        let (mimetype, kind) = match format {
+            BinaryFormat::Odt => ("application/vnd.oasis.opendocument.text", "text"),
+            BinaryFormat::Odp => (
+                "application/vnd.oasis.opendocument.presentation",
+                "presentation",
+            ),
+            _ => (
+                "application/vnd.oasis.opendocument.spreadsheet",
+                "spreadsheet",
+            ),
+        };
+        let content = format!(
+            r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:{kind}>{body}</office:{kind}></office:body></office:document-content>"#
+        );
+        let manifest = format!(
+            r#"<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"><manifest:file-entry manifest:full-path="/" manifest:media-type="{mimetype}"/></manifest:manifest>"#
+        );
+        let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, data) in [
+            ("mimetype", mimetype),
+            ("META-INF/manifest.xml", manifest.as_str()),
+            ("content.xml", content.as_str()),
+        ] {
+            writer.start_file(name, stored).expect("start entry");
+            writer.write_all(data.as_bytes()).expect("write entry");
+        }
+        writer.finish().expect("finish").into_inner()
+    }
+
+    /// Read `bytes` as `format` under the contract budgets, and require the contract
+    /// validator to accept the reply.
+    pub(crate) fn checked(format: BinaryFormat, bytes: &[u8]) -> Result<Extraction, Failure> {
+        let result = run(format, bytes, &Limits::default(), OutputLimits::CONTRACT);
+        let reply = match result.clone() {
+            Ok(extraction) => Reply::Read(extraction),
+            Err(failure) => Reply::Failed(failure),
+        };
+        let outcome = validate(
+            u64::try_from(bytes.len()).expect("small package"),
+            reply,
+            Extractor::BuiltIn,
+        )
+        .expect("valid reply");
+        assert_eq!(
+            matches!(outcome, Outcome::Read(_)),
+            result.is_ok(),
+            "{outcome:?}"
+        );
+        result
+    }
 }

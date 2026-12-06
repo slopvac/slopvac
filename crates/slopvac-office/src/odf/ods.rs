@@ -15,7 +15,9 @@
 //!
 //! A sheet whose `table:style-name` names an automatic table style with
 //! `table:display="false"` is hidden, so it is not read. One `unsupported` entry for
-//! `content.xml` reports that one or more sheets were skipped.
+//! `content.xml` reports that one or more sheets, or an inline embedded object, were
+//! skipped. The change history, `table:tracked-changes` (section 9.9.1), holds earlier cell
+//! values, so it is not read either.
 //!
 //! A cell is `content.xml#table[<t>]/<A1>` and its annotation adds `/office:annotation`,
 //! where `t` is the position of the sheet among all sheets from 1, hidden ones included,
@@ -28,7 +30,7 @@ use std::collections::HashSet;
 use slopvac_extract::{ByteSpan, Failure};
 
 use super::text::{Line, Nested, Walk, inner};
-use super::{CONTENT, OFFICE, STYLE, TABLE, TEXT, broken};
+use super::{OFFICE, STYLE, TABLE, TEXT, broken};
 use crate::a1::a1;
 use crate::xml::{Document, Element, elements};
 
@@ -75,8 +77,10 @@ pub(super) fn read(
 ) -> Result<(), Failure> {
     let hidden = hidden_styles(doc);
     let mut table = 0u64;
-    let mut skipped = false;
     for child in elements(spreadsheet) {
+        if child.has_name(Some(TABLE), "tracked-changes") {
+            continue;
+        }
         if !child.has_name(Some(TABLE), "table") {
             walk.block(child, "body")?;
             continue;
@@ -86,7 +90,7 @@ pub(super) fn read(
             .attribute(Some(TABLE), "style-name")
             .is_some_and(|name| hidden.contains(name))
         {
-            skipped = true;
+            walk.not_read();
             continue;
         }
         Sheet {
@@ -95,9 +99,6 @@ pub(super) fn read(
             row: 0,
         }
         .rows(child)?;
-    }
-    if skipped {
-        walk.out.skip(CONTENT, None)?;
     }
     Ok(())
 }
@@ -219,7 +220,9 @@ impl Sheet<'_, '_, '_> {
 
     /// Read the text and annotation of `cell` once, with the content nested in it, such as
     /// a frame, which is read once as its own segments after the cell. The text is `None`
-    /// when the cell gives no segment of its own.
+    /// when the cell gives no segment of its own. The value type and formula rules apply to
+    /// the cell's own text only: a shape in any cell is read. The cell text and the
+    /// annotation are built together, so each counts the other in its growth checks.
     fn cell<'d>(&mut self, cell: Element<'d>) -> Result<(Option<Found>, Nested<'d>), Failure> {
         let text_cell = cell.attribute(Some(OFFICE), "value-type") == Some("string")
             && cell.attribute(Some(TABLE), "formula").is_none();
@@ -229,10 +232,12 @@ impl Sheet<'_, '_, '_> {
         for child in elements(cell) {
             if child.has_name(Some(OFFICE), "annotation") {
                 let mut text = Line::new();
+                text.beside(line.text.len());
                 self.joined(child, "comment", &mut text, &mut nested)?;
                 let range = text.bytes(child.span());
                 note = Some((text.text, range));
-            } else if text_cell {
+            } else if text_cell || child.namespace() != Some(TEXT) {
+                line.beside(note.as_ref().map_or(0, |(t, _): &(String, _)| t.len()));
                 self.joined_child(child, "cell", &mut line, &mut nested)?;
             }
         }
@@ -351,47 +356,26 @@ fn reference(column: u64, row: u64) -> Result<String, Failure> {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
+    use slopvac_extract::{BinaryFormat, BudgetName, Extraction, Failure, MAX_TEXT_BYTES};
 
-    use std::io::{Cursor, Write as _};
-
-    use slopvac_extract::{BinaryFormat, BudgetName, Extraction, Failure};
-    use zip::CompressionMethod;
-    use zip::write::{SimpleFileOptions, ZipWriter};
-
+    use super::super::testkit::{checked, package};
+    use super::super::text::STAGED;
     use super::{COPIES, VISITS};
-    use crate::extract::{OutputLimits, run};
-    use crate::limits::Limits;
 
     /// An ods whose one sheet holds `rows`.
     fn ods(rows: &str) -> Vec<u8> {
-        let content = format!(
-            r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:spreadsheet><table:table>{rows}</table:table></office:spreadsheet></office:body></office:document-content>"#
-        );
-        let manifest = r#"<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"><manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.spreadsheet"/></manifest:manifest>"#;
-        let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
-        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
-        for (name, data) in [
-            ("mimetype", "application/vnd.oasis.opendocument.spreadsheet"),
-            ("META-INF/manifest.xml", manifest),
-            ("content.xml", &content),
-        ] {
-            writer.start_file(name, stored).expect("start entry");
-            writer.write_all(data.as_bytes()).expect("write entry");
-        }
-        writer.finish().expect("finish").into_inner()
+        package(
+            BinaryFormat::Ods,
+            &format!("<table:table>{rows}</table:table>"),
+        )
     }
 
-    /// Read `bytes` under the output budgets, with the texts copied and the cells and rows
-    /// visited.
-    fn counted(segments: u64, bytes: &[u8]) -> (Result<Extraction, Failure>, u64, u64) {
-        let budget = OutputLimits {
-            segments,
-            text_bytes: u64::MAX,
-        };
+    /// Read `bytes` under the contract budgets, with the texts copied and the cells and rows
+    /// visited. The validator checks the reply.
+    fn counted(bytes: &[u8]) -> (Result<Extraction, Failure>, u64, u64) {
         COPIES.with(|c| c.set(0));
         VISITS.with(|c| c.set(0));
-        let result = run(BinaryFormat::Ods, bytes, &Limits::default(), budget);
+        let result = checked(BinaryFormat::Ods, bytes);
         (
             result,
             COPIES.with(std::cell::Cell::get),
@@ -399,23 +383,24 @@ mod tests {
         )
     }
 
-    /// A text cell that covers every cell of the sheet, under a budget of 100 segments,
-    /// fails on the segment budget after 100 copies: each occurrence is charged before
-    /// its text is copied.
+    /// A text cell of 64 KiB that covers every cell of the sheet fails on the text budget
+    /// after the 512 copies that fit it: each occurrence is charged before its text is
+    /// copied.
     #[test]
-    fn a_repeat_fan_out_fails_on_the_segment_budget_before_copying() {
-        let bytes = ods(
-            r#"<table:table-row table:number-rows-repeated="1048576"><table:table-cell table:number-columns-repeated="16384" office:value-type="string"><text:p>Repeated.</text:p></table:table-cell></table:table-row>"#,
-        );
-        let (result, copies, _) = counted(100, &bytes);
+    fn a_repeat_fan_out_fails_on_the_text_budget_before_copying() {
+        let text = "x".repeat(65_536);
+        let bytes = ods(&format!(
+            r#"<table:table-row table:number-rows-repeated="1048576"><table:table-cell table:number-columns-repeated="16384" office:value-type="string"><text:p>{text}</text:p></table:table-cell></table:table-row>"#,
+        ));
+        let (result, copies, _) = counted(&bytes);
         assert_eq!(
             result.map(|e| e.segments.len()),
             Err(Failure::Budget {
-                budget: BudgetName::Segments,
-                limit: 100,
+                budget: BudgetName::Text,
+                limit: MAX_TEXT_BYTES,
             })
         );
-        assert_eq!(copies, 100);
+        assert_eq!(copies, MAX_TEXT_BYTES / 65_536);
     }
 
     /// The work of a row of empty cells is the same for any repeat count: the cells are
@@ -426,7 +411,7 @@ mod tests {
             let bytes = ods(&format!(
                 r#"<table:table-row table:number-rows-repeated="{rows}"><table:table-cell table:number-columns-repeated="{columns}"/><table:table-cell office:value-type="float" table:number-columns-repeated="{columns}"><text:p>1</text:p></table:table-cell></table:table-row>"#
             ));
-            let (result, copies, visits) = counted(100, &bytes);
+            let (result, copies, visits) = counted(&bytes);
             assert_eq!(result.map(|e| e.segments.len()), Ok(0));
             assert_eq!(copies, 0);
             visits
@@ -442,10 +427,31 @@ mod tests {
             r#"<table:table-row table:number-rows-repeated="50">{}<table:table-cell office:value-type="string"><text:p>x</text:p></table:table-cell></table:table-row>"#,
             "<table:table-cell/>".repeat(1_000)
         ));
-        let (result, copies, visits) = counted(1_000, &bytes);
+        let (result, copies, visits) = counted(&bytes);
         assert_eq!(result.map(|e| e.segments.len()), Ok(50));
         assert_eq!(copies, 50);
         // 1,001 cells, then one visit per occurrence and per repeated row.
         assert_eq!(visits, 1_001 + 50 + 49);
+    }
+
+    /// A cell's text and its annotation are staged together, so together they never grow
+    /// past the text budget: each growth check counts both buffers.
+    #[test]
+    fn a_cell_text_and_its_annotation_stage_within_the_text_budget() {
+        let half = MAX_TEXT_BYTES / 2 + 1;
+        let paragraph = format!(r#"<text:p>a<text:s text:c="{half}"/>b</text:p>"#);
+        let bytes = ods(&format!(
+            r#"<table:table-row><table:table-cell office:value-type="string"><office:annotation>{paragraph}</office:annotation>{paragraph}</table:table-cell></table:table-row>"#
+        ));
+        STAGED.with(|c| c.set(0));
+        let result = checked(BinaryFormat::Ods, &bytes);
+        assert_eq!(
+            result.map(|e| e.segments.len()),
+            Err(Failure::Budget {
+                budget: BudgetName::Text,
+                limit: MAX_TEXT_BYTES,
+            })
+        );
+        assert!(STAGED.with(std::cell::Cell::get) <= MAX_TEXT_BYTES);
     }
 }

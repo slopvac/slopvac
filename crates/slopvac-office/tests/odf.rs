@@ -724,3 +724,123 @@ fn a_shape_in_a_repeated_cell_is_read_once_after_the_cell() {
     );
     assert_eq!(extraction.segments[2].role, "text-box");
 }
+
+/// The ods change history (`table:tracked-changes`, Part 3 section 9.9.1) holds earlier
+/// cell values, so only the current value of a changed cell is read.
+#[test]
+fn ods_tracked_changes_give_only_the_current_value() {
+    let history = concat!(
+        r#"<table:tracked-changes><table:cell-content-change table:id="ct1">"#,
+        r#"<table:cell-address table:column="0" table:row="0" table:table="0"/>"#,
+        "<office:change-info><dc:creator>Ann Author</dc:creator><dc:date>2024-01-02T03:04:05</dc:date></office:change-info>",
+        r#"<table:previous><table:change-track-table-cell office:value-type="string"><text:p>An old value.</text:p></table:change-track-table-cell></table:previous>"#,
+        "</table:cell-content-change></table:tracked-changes>",
+    );
+    let body = format!("{history}{}", sheet(&row(&cell("The current value."))));
+    let extraction = read(BinaryFormat::Ods, &Odf::spreadsheet(&body).build());
+    assert_eq!(texts(&extraction), [("The current value.", "cell")]);
+}
+
+/// The stored entries of a minimal odt: the mimetype, the manifest and a content part.
+fn odt_items() -> [fixture::Item; 3] {
+    let manifest = format!(
+        r#"<manifest:manifest xmlns:manifest="{MANIFEST}"><manifest:file-entry manifest:full-path="/" manifest:media-type="{ODT}"/></manifest:manifest>"#
+    );
+    let content = format!(
+        "<office:document-content{}><office:body><office:text>{}</office:text></office:body></office:document-content>",
+        odf::NS,
+        p("Text.")
+    );
+    [
+        fixture::Item::stored(b"mimetype", ODT.as_bytes()),
+        fixture::Item::stored(b"META-INF/manifest.xml", manifest.as_bytes()),
+        fixture::Item::stored(b"content.xml", content.as_bytes()),
+    ]
+}
+
+/// The mimetype must be the first file physically (Part 2, section 3.3), whatever the order
+/// of the central directory.
+#[test]
+fn the_mimetype_is_first_by_its_place_in_the_file_not_in_the_directory() {
+    let [mimetype, manifest, content] = odt_items();
+    let first_but_listed_second = fixture::build_listed(
+        &[mimetype.clone(), manifest.clone(), content.clone()],
+        &[1, 0, 2],
+    );
+    let extraction = read(BinaryFormat::Odt, &first_but_listed_second);
+    assert_eq!(texts(&extraction), [("Text.", "body")]);
+    assert!(
+        extraction.unsupported.is_empty(),
+        "{:?}",
+        extraction.unsupported
+    );
+    let listed_first_but_second = fixture::build_listed(&[manifest, mimetype, content], &[1, 0, 2]);
+    assert_eq!(
+        failed(BinaryFormat::Odt, &listed_first_but_second),
+        Failure::Malformed
+    );
+}
+
+/// An object embedded inline in `content.xml` (`draw:object` holding a document or a
+/// formula, Part 3 section 10.4.6) is not read: one `unsupported` entry names the part that
+/// holds it. A linked object stays reported by its own package entries.
+#[test]
+fn an_inline_embedded_object_is_one_unsupported_entry_for_its_part() {
+    let embedded = format!(
+        "<draw:frame><draw:object><office:document{}><office:body><office:text>{}</office:text></office:body></office:document></draw:object></draw:frame>",
+        odf::NS,
+        p("Embedded prose.")
+    );
+    let math = r#"<draw:frame><draw:object><math:math xmlns:math="http://www.w3.org/1998/Math/MathML"><math:mi>x</math:mi></math:math></draw:object></draw:frame>"#;
+    let body = format!(
+        "<text:p>Before.{embedded}</text:p>{}<text:p>{math}</text:p>",
+        p("After.")
+    );
+    let extraction = read(BinaryFormat::Odt, &Odf::text(&body).build());
+    assert_eq!(
+        texts(&extraction),
+        [("Before.", "body"), ("After.", "body")]
+    );
+    assert_eq!(skipped(&extraction), ["content.xml"]);
+
+    let linked = Odf::text(&format!(
+        r#"{}<text:p><draw:frame><draw:object xlink:href="./Object 1"/></draw:frame></text:p>"#,
+        p("Text.")
+    ))
+    .entry("Object 1/content.xml", b"<x/>");
+    assert_eq!(
+        skipped(&read(BinaryFormat::Odt, &linked.build())),
+        ["Object 1/content.xml"]
+    );
+}
+
+/// A shape anchored in a cell that is not a text cell keeps its prose: the value-type and
+/// formula rules apply to the cell's own paragraphs only.
+#[rstest]
+#[case::float(r#"office:value-type="float" office:value="1""#)]
+#[case::formula(r#"office:value-type="string" table:formula="of:=&quot;x&quot;""#)]
+fn a_shape_in_a_cell_that_is_not_text_is_read(#[case] attributes: &str) {
+    let rows = row(&format!(
+        "<table:table-cell {attributes}><draw:frame><draw:text-box>{}</draw:text-box></draw:frame>{}</table:table-cell>",
+        p("In a shape."),
+        p("1"),
+    ));
+    let extraction = read(BinaryFormat::Ods, &Odf::spreadsheet(&sheet(&rows)).build());
+    assert_eq!(texts(&extraction), [("In a shape.", "text-box")]);
+}
+
+/// A heading keeps the role `heading` inside a table cell or a text box.
+#[test]
+fn a_nested_heading_keeps_the_heading_role() {
+    let body = concat!(
+        "<table:table><table:table-row><table:table-cell>",
+        r#"<text:h text:outline-level="2">In a cell.</text:h>"#,
+        "</table:table-cell></table:table-row></table:table>",
+        r#"<text:p><draw:frame><draw:text-box><text:h text:outline-level="1">In a box.</text:h></draw:text-box></draw:frame></text:p>"#,
+    );
+    let extraction = read(BinaryFormat::Odt, &Odf::text(body).build());
+    assert_eq!(
+        texts(&extraction),
+        [("In a cell.", "heading"), ("In a box.", "heading")]
+    );
+}

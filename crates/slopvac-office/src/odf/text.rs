@@ -30,6 +30,28 @@ use crate::extract::Output;
 use crate::part::Part;
 use crate::xml::{Document, Element, Node, Text, elements};
 
+#[cfg(test)]
+thread_local! {
+    /// The bytes added to paragraph buffers so far, for the tests that bound the work and
+    /// the memory of text that is built but not given.
+    pub(crate) static STAGED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Count `n` bytes added to a paragraph buffer. A no-op outside tests.
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::missing_const_for_fn,
+        reason = "the test build updates a thread-local counter"
+    )
+)]
+fn staged(n: usize) {
+    #[cfg(test)]
+    STAGED.with(|c| c.set(c.get().saturating_add(u64::try_from(n).unwrap_or(u64::MAX))));
+    #[cfg(not(test))]
+    let _ = n;
+}
+
 /// The start offsets of the elements that locators count, each in document order.
 struct Starts {
     p: Vec<usize>,
@@ -99,8 +121,20 @@ fn collapse(s: &str, mut space: Space, mut keep: impl FnMut(char)) -> Space {
 }
 
 /// The text of one paragraph as it is built, with the part bytes it came from.
+///
+/// The white space that space elements and paragraph breaks keep before the first other
+/// character is held as runs, and copied into the text only when such a character
+/// follows. A paragraph of white space gives no segment, so it builds no text.
 pub(super) struct Line {
+    /// The text, empty until it holds a character that is not white space.
     pub(super) text: String,
+    /// The white space kept before the text, as runs of one character.
+    blank: Vec<(char, usize)>,
+    /// The bytes of `blank`.
+    blank_len: usize,
+    /// The bytes held in other buffers that are built with this one, which every growth
+    /// check counts.
+    beside: usize,
     space: Space,
     bytes: Option<Range<usize>>,
 }
@@ -109,9 +143,43 @@ impl Line {
     pub(super) const fn new() -> Self {
         Self {
             text: String::new(),
+            blank: Vec::new(),
+            blank_len: 0,
+            beside: 0,
             space: Space::Start,
             bytes: None,
         }
+    }
+
+    /// Count `bytes` held in other buffers in each growth check, such as the annotation of
+    /// the cell whose text this is.
+    pub(super) const fn beside(&mut self, bytes: usize) {
+        self.beside = bytes;
+    }
+
+    /// The bytes that a growth check counts as held.
+    const fn held(&self) -> usize {
+        self.beside.saturating_add(self.text.len())
+    }
+
+    /// Hold `n` copies of the white-space character `c` before the text.
+    fn defer(&mut self, c: char, n: usize) {
+        self.blank_len = self
+            .blank_len
+            .saturating_add(n.saturating_mul(c.len_utf8()));
+        match self.blank.last_mut() {
+            Some((last, count)) if *last == c => *count = count.saturating_add(n),
+            _ => self.blank.push((c, n)),
+        }
+    }
+
+    /// Copy the held white space into the text. The caller has charged it.
+    fn flush(&mut self) {
+        staged(self.blank_len);
+        for (c, n) in self.blank.drain(..) {
+            self.text.extend(std::iter::repeat_n(c, n));
+        }
+        self.blank_len = 0;
     }
 
     /// The part bytes of the text runs and space elements read, else `fallback`.
@@ -126,30 +194,46 @@ impl Line {
         }));
     }
 
-    /// Append the text run `run`, charged against the text budget before it is copied.
+    /// Append the text run `run`, charged against the text budget before it is copied. A
+    /// run that adds a character also adds one that is not white space, so the held white
+    /// space is charged and copied first.
     fn run(&mut self, run: Text<'_>, out: &Output) -> Result<(), Failure> {
         let s = run.text();
         let mut add = 0usize;
         collapse(s, self.space, |c| add = add.saturating_add(c.len_utf8()));
-        out.room(self.text.len(), add)?;
+        if add == 0 {
+            self.space = collapse(s, self.space, |_| {});
+            return Ok(());
+        }
+        out.room(self.held(), self.blank_len.saturating_add(add))?;
+        self.flush();
+        staged(add);
         let text = &mut self.text;
         self.space = collapse(s, self.space, |c| text.push(c));
-        if add > 0 {
-            self.cover(run.span());
-        }
+        self.cover(run.span());
         Ok(())
     }
 
     /// Append `n` copies of `c`, which the white-space rule keeps, for the element at
     /// `span`, charged first.
     fn kept(&mut self, c: char, n: usize, span: Range<usize>, out: &Output) -> Result<(), Failure> {
-        let pending = usize::from(self.space == Space::Pending);
-        let add = n.saturating_mul(c.len_utf8()).saturating_add(pending);
-        out.room(self.text.len(), add)?;
-        if pending == 1 {
-            self.text.push(' ');
+        let pending = self.space == Space::Pending;
+        if self.text.is_empty() {
+            if pending {
+                self.defer(' ', 1);
+            }
+            self.defer(c, n);
+        } else {
+            let add = n
+                .saturating_mul(c.len_utf8())
+                .saturating_add(usize::from(pending));
+            out.room(self.held(), add)?;
+            staged(add);
+            if pending {
+                self.text.push(' ');
+            }
+            self.text.extend(std::iter::repeat_n(c, n));
         }
-        self.text.extend(std::iter::repeat_n(c, n));
         self.space = Space::Kept;
         self.cover(span);
         Ok(())
@@ -158,8 +242,11 @@ impl Line {
     /// Start a new paragraph of the same text: a line break, unless nothing is kept yet.
     pub(super) fn next_paragraph(&mut self, out: &Output) -> Result<(), Failure> {
         if !self.text.is_empty() {
-            out.room(self.text.len(), 1)?;
+            out.room(self.held(), 1)?;
+            staged(1);
             self.text.push('\n');
+        } else if self.blank_len > 0 {
+            self.defer('\n', 1);
         }
         self.space = Space::Start;
         Ok(())
@@ -174,6 +261,9 @@ pub(super) struct Walk<'w, 'o> {
     pub(super) part: &'w Part,
     pub(super) out: &'o mut Output,
     starts: Starts,
+    /// Whether the part holds content that is not read, such as an inline embedded object
+    /// or a hidden sheet.
+    unread: bool,
 }
 
 impl<'w, 'o> Walk<'w, 'o> {
@@ -188,7 +278,32 @@ impl<'w, 'o> Walk<'w, 'o> {
             part,
             out,
             starts: Starts::of(doc),
+            unread: false,
         })
+    }
+
+    /// Record that the part holds content that is not read.
+    pub(super) const fn not_read(&mut self) {
+        self.unread = true;
+    }
+
+    /// End the walk: when the part held content that is not read, report the part as one
+    /// `unsupported` entry.
+    pub(super) fn finish(self) -> Result<(), Failure> {
+        if self.unread {
+            self.out.skip(&self.part.name, None)?;
+        }
+        Ok(())
+    }
+
+    /// Skip a `draw:object` or `draw:object-ole` (Part 3, sections 10.4.6.2 and 10.4.6.3).
+    /// One that links to a package entry has no content here, and the entry is reported on
+    /// its own. One whose content is inline, such as an `office:document` or a `math:math`,
+    /// is an embedded object of this part, which is not read.
+    fn object(&mut self, object: Element<'_>) {
+        if elements(object).next().is_some() {
+            self.not_read();
+        }
     }
 
     /// Read the block content of `container` with the role `role`: its paragraphs, and the
@@ -202,6 +317,7 @@ impl<'w, 'o> Walk<'w, 'o> {
             match (child.namespace(), child.local_name()) {
                 (Some(TEXT), "p" | "h") => self.paragraph(child, role)?,
                 (Some(TEXT), "tracked-changes") => {}
+                (Some(DRAW), "object" | "object-ole") => self.object(child),
                 (Some(PRESENTATION), "header-decl") => self.decl(child, "header")?,
                 (Some(PRESENTATION), "footer-decl") => self.decl(child, "footer")?,
                 _ => self.block(child, inner(child, role))?,
@@ -214,7 +330,8 @@ impl<'w, 'o> Walk<'w, 'o> {
     fn paragraph(&mut self, p: Element<'_>, role: &'static str) -> Result<(), Failure> {
         let mut line = Line::new();
         let mut nested = Vec::new();
-        let role = if p.local_name() == "h" && matches!(role, "body" | "list-item") {
+        // A heading keeps its role in every container, such as a table cell or a text box.
+        let role = if p.local_name() == "h" {
             "heading"
         } else {
             role
@@ -229,6 +346,10 @@ impl<'w, 'o> Walk<'w, 'o> {
         for (element, role) in nested {
             if element.has_name(Some(TEXT), "p") || element.has_name(Some(TEXT), "h") {
                 self.paragraph(element, role)?;
+            } else if element.has_name(Some(DRAW), "object")
+                || element.has_name(Some(DRAW), "object-ole")
+            {
+                self.object(element);
             } else {
                 self.block(element, role)?;
             }
@@ -376,5 +497,35 @@ pub(super) fn inner(e: Element<'_>, role: &'static str) -> &'static str {
         (Some(DRAW), "frame") if e.attribute(Some(PRESENTATION), "class").is_some() => "body",
         (Some(DRAW), _) => "text-box",
         _ => role,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use slopvac_extract::BinaryFormat;
+
+    use super::super::testkit::{checked, package};
+    use super::STAGED;
+
+    /// Paragraphs that hold only spaces give no segment and build no text, however many
+    /// spaces their `text:s` elements add.
+    #[test]
+    fn blank_paragraphs_build_no_text() {
+        let blank =
+            r#"<text:p><text:s text:c="100000"/><text:tab/><text:s text:c="100000"/></text:p>"#;
+        let bytes = package(
+            BinaryFormat::Odt,
+            &format!("{}<text:p>Text.</text:p>", blank.repeat(100)),
+        );
+        STAGED.with(|c| c.set(0));
+        let result = checked(BinaryFormat::Odt, &bytes);
+        let texts: Vec<String> = result
+            .expect("read")
+            .segments
+            .into_iter()
+            .map(|s| s.text)
+            .collect();
+        assert_eq!(texts, ["Text."]);
+        assert_eq!(STAGED.with(std::cell::Cell::get), 5);
     }
 }
