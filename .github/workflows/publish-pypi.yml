@@ -404,6 +404,10 @@ jobs:
       # accepts no new assets. release-please cuts the tag with a draft prerelease
       # (`draft` and `force-tag-creation` in release-please-config.json), so the
       # assets go on that draft. A hand-pushed tag has no draft, so one is made.
+      # release-please creates the tag before the draft, so an absent release is
+      # looked up again with a bounded backoff (5 tries over about 60 s) before the
+      # job makes one. Any lookup failure other than "release not found" stops the
+      # job before it creates a release.
       - name: Mint the release token
         id: release-token
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
@@ -420,13 +424,41 @@ jobs:
           PYPI_VERSION: ${{ needs.validate.outputs.pypi-version }}
         run: |
           set -euo pipefail
-          draft="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || true)"
-          if [[ "$draft" == "true" ]]; then
-            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" artifacts/*
-          else
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease \
-              --notes "Release candidate. Install with \`uvx slopvac==$PYPI_VERSION\`. Not a stable release." \
-              artifacts/*
-          fi
+          err="$(mktemp)"
+          # Prints the release's isDraft, or `absent` when gh reports no release.
+          lookup() {
+            local out
+            if out="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>"$err")"; then
+              echo "$out"
+            elif grep -qx 'release not found' "$err"; then
+              echo absent
+            else
+              echo "looking up the release for $TAG failed:" >&2
+              cat "$err" >&2
+              return 1
+            fi
+          }
+          draft=absent
+          for delay in 4 8 16 32 0; do
+            draft="$(lookup)"
+            if [[ "$draft" != absent || "$delay" == 0 ]]; then
+              break
+            fi
+            sleep "$delay"
+          done
+          case "$draft" in
+            true)
+              gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" artifacts/*
+              ;;
+            absent)
+              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease \
+                --notes "Release candidate. Install with \`uvx slopvac==$PYPI_VERSION\`. Not a stable release." \
+                artifacts/*
+              ;;
+            *)
+              echo "the release for $TAG is already published (isDraft: $draft); it takes no new assets" >&2
+              exit 1
+              ;;
+          esac
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
             --title "slopvac $PYPI_VERSION (release candidate)" --draft=false --prerelease

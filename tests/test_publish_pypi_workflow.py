@@ -586,6 +586,117 @@ def test_the_prerelease_fills_the_draft_release_please_made():
     assert 'gh release create "$TAG"' in run
 
 
+# The draft lookup, run against a fake `gh` on PATH. Each `gh release view` call
+# takes the next scripted answer: `true` or `false` (the release's isDraft),
+# `absent` (gh's "release not found") or `error` (any other failure).
+FAKE_GH = r"""#!/usr/bin/env bash
+printf '%s\n' "gh $*" >> "$FAKE_LOG"
+if [[ "$1 $2" == "release view" ]]; then
+  n=$(( $(cat "$FAKE_STATE/views" 2>/dev/null || echo 0) + 1 ))
+  echo "$n" > "$FAKE_STATE/views"
+  answer="$(sed -n "${n}p" "$FAKE_STATE/answers")"
+  case "$answer" in
+    true|false) echo "$answer" ;;
+    absent) echo "release not found" >&2; exit 1 ;;
+    *) echo "HTTP 502: Bad Gateway (https://api.github.com/graphql)" >&2; exit 1 ;;
+  esac
+fi
+"""
+FAKE_SLEEP = '#!/usr/bin/env bash\nprintf "sleep %s\\n" "$1" >> "$FAKE_LOG"\n'
+
+
+def run_the_prerelease_step(tmp_path: Path, answers: list[str]):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, body in (("gh", FAKE_GH), ("sleep", FAKE_SLEEP)):
+        (bin_dir / name).write_text(body)
+        (bin_dir / name).chmod(0o755)
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "answers").write_text("\n".join(answers) + "\n")
+    (tmp_path / "artifacts").mkdir()
+    (tmp_path / "artifacts" / "slopvac.whl").write_text("wheel")
+    log = tmp_path / "log"
+    log.touch()
+    script = step("prerelease", "Create the prerelease")["run"]
+    done = subprocess.run(
+        ["bash", "-c", script],
+        cwd=tmp_path,
+        env={
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "FAKE_LOG": str(log),
+            "FAKE_STATE": str(state),
+            "TAG": CANDIDATE_TAG,
+            "GITHUB_REPOSITORY": "slopvac/slopvac",
+            "PYPI_VERSION": "3.0.0rc2",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return done, log.read_text().splitlines()
+
+
+def _verbs(calls: list[str]) -> list[str]:
+    return [" ".join(c.split()[:3]) if c.startswith("gh ") else "sleep" for c in calls]
+
+
+def test_a_present_draft_gets_the_assets_and_is_published(tmp_path):
+    done, calls = run_the_prerelease_step(tmp_path, ["true"])
+    assert done.returncode == 0, done.stderr
+    assert _verbs(calls) == ["gh release view", "gh release upload", "gh release edit"]
+    assert "artifacts/slopvac.whl" in calls[1]
+    assert "--draft=false --prerelease" in calls[2]
+
+
+def test_a_draft_that_appears_late_is_filled_not_duplicated(tmp_path):
+    # release-please creates the tag before the draft, so the first lookups can
+    # miss a draft that is on its way.
+    done, calls = run_the_prerelease_step(tmp_path, ["absent", "absent", "true"])
+    assert done.returncode == 0, done.stderr
+    verbs = _verbs(calls)
+    assert "gh release create" not in verbs
+    assert verbs[-2:] == ["gh release upload", "gh release edit"]
+    assert verbs.count("gh release view") == 3
+
+
+def test_an_absent_release_is_created_after_a_bounded_backoff(tmp_path):
+    done, calls = run_the_prerelease_step(tmp_path, ["absent"] * 10)
+    assert done.returncode == 0, done.stderr
+    verbs = _verbs(calls)
+    assert verbs.count("gh release view") == 5
+    sleeps = [int(c.split()[1]) for c in calls if c.startswith("sleep ")]
+    assert len(sleeps) == 4
+    assert 45 <= sum(sleeps) <= 75
+    assert verbs[-2:] == ["gh release create", "gh release edit"]
+    create = calls[-2]
+    assert "--verify-tag --draft --prerelease" in create
+    assert "artifacts/slopvac.whl" in create
+    assert "gh release upload" not in verbs
+
+
+def test_a_lookup_error_fails_before_any_release_is_made(tmp_path):
+    done, calls = run_the_prerelease_step(tmp_path, ["error"])
+    assert done.returncode != 0
+    assert "Bad Gateway" in done.stderr
+    assert _verbs(calls) == ["gh release view"]
+
+
+def test_a_lookup_error_after_an_absence_still_fails(tmp_path):
+    done, calls = run_the_prerelease_step(tmp_path, ["absent", "error"])
+    assert done.returncode != 0
+    assert not {"gh release create", "gh release upload", "gh release edit"} & set(
+        _verbs(calls)
+    )
+
+
+def test_an_already_published_release_is_not_touched(tmp_path):
+    done, calls = run_the_prerelease_step(tmp_path, ["false"])
+    assert done.returncode != 0
+    assert "already published" in done.stderr
+    assert _verbs(calls) == ["gh release view"]
+
+
 def test_candidate_signing_runs_in_its_own_environment():
     assert JOBS["sign"]["environment"] == "candidate-signing"
 
