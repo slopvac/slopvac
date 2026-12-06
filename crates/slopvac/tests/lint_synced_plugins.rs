@@ -3008,8 +3008,8 @@ fn lint_rules_and_explain_accept_a_config_that_names_a_synced_style() {
 /// `rules --genre` resolves the genre through the run's plugins, the core included: a bare
 /// name that both define is refused with `plugin-name-ambiguous`, which names both genres. A
 /// plugin genre, qualified or bare, matches a category's `recommended_for` by its key
-/// `acme:g`, as lint matches `applies_to`, so the plugin category that lists the bare `g` is
-/// not kept. A core-only name filters as before.
+/// `acme:g`, as lint matches `applies_to`, so the plugin category that lists the bare `g`, and
+/// its rule restricted to the bare `g`, are not kept. A core-only name filters as before.
 #[rstest]
 #[case::ambiguous("reference", Some("plugin-name-ambiguous"), false)]
 #[case::qualified("acme:g", None, false)]
@@ -3020,7 +3020,8 @@ fn rules_genre_resolves_through_the_run_plugins(
     #[case] refused: Option<&str>,
     #[case] core_rules: bool,
 ) {
-    let recommended = category().replacen(
+    // The category lists the bare `g`, and so does its rule's `applies_to`: neither names `acme:g`.
+    let recommended = restricted_to_bare_g_category().replacen(
         r#""description":"D","#,
         r#""description":"D","recommended_for":["g"],"#,
         1,
@@ -3056,6 +3057,34 @@ fn rules_genre_resolves_through_the_run_plugins(
         .collect();
     assert!(!ids.contains(&"acme:c.hit"), "{ids:?}");
     assert_eq!(!ids.is_empty(), core_rules, "{ids:?}");
+}
+
+/// A bare `applies_to.genres` entry names a core genre only: a document of the plugin genre
+/// `acme:g` gets no finding from a rule restricted to the bare `g`.
+#[test]
+fn a_rule_restricted_to_a_bare_genre_skips_a_document_of_the_plugin_genre() {
+    let sandbox = acme_with(
+        "[[genres]]\nfiles = [\"doc.md\"]\ngenre = \"acme:g\"\n",
+        &[
+            ("categories/c.json", restricted_to_bare_g_category()),
+            ("genres/g.yaml", "schema_version: 3\nid: g\n".to_owned()),
+        ],
+    );
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(report_genre(&report), "acme:g", "{report}");
+    assert_eq!(hits(&report), 0, "{report}");
+}
+
+/// The plugin category `c`, whose one rule applies to the bare genre `g` only.
+fn restricted_to_bare_g_category() -> String {
+    category().replacen(
+        r#""severity":"warning","#,
+        r#""severity":"warning","applies_to":{"genres":["g"]},"#,
+        1,
+    )
 }
 
 /// A bare style name that both the core and a synced plugin define names no style, whether
