@@ -80,8 +80,9 @@ pub(crate) fn apply_order(
     source: &dyn StyleSource,
 ) -> Result<Vec<(String, Style)>, StyleError> {
     let mut loaded: Vec<(String, Style)> = Vec::new();
+    let mut missing = BTreeMap::new();
     for name in names {
-        expand(name, source, &mut Vec::new(), &mut loaded)?;
+        expand(name, source, &mut Vec::new(), &mut loaded, &mut missing)?;
         // A style listed explicitly takes the position of its listing even if
         // an earlier style already pulled it in as an ancestor.
         if let Some(pos) = loaded.iter().position(|(n, _)| n == name)
@@ -94,11 +95,19 @@ pub(crate) fn apply_order(
     Ok(loaded)
 }
 
+/// Expand `name` into `out`: its `extends` first, then itself, each name once.
+///
+/// Only a `NotFound` parent lets the loop go on to the next parent. Any other error returns at
+/// once, so an earlier cycle or load error is never replaced by a later one. An `Ambiguous`
+/// parent beats a missing one, so a missing name listed first cannot hide it. `missing` maps
+/// each name whose expansion failed with `NotFound` to the missing name, so a shared ancestor is
+/// expanded once and the work stays linear in the number of styles.
 fn expand(
     name: &str,
     source: &dyn StyleSource,
     stack: &mut Vec<String>,
     out: &mut Vec<(String, Style)>,
+    missing: &mut BTreeMap<String, String>,
 ) -> Result<(), StyleError> {
     if stack.iter().any(|s| s == name) {
         let mut cycle = stack.clone();
@@ -108,21 +117,40 @@ fn expand(
     if out.iter().any(|(n, _)| n == name) {
         return Ok(());
     }
+    if let Some(gone) = missing.get(name) {
+        return Err(StyleError::NotFound(gone.clone()));
+    }
+    let result = expand_parents(name, source, stack, out, missing);
+    if let Err(StyleError::NotFound(gone)) = &result {
+        missing.insert(name.to_owned(), gone.clone());
+    }
+    result
+}
+
+fn expand_parents(
+    name: &str,
+    source: &dyn StyleSource,
+    stack: &mut Vec<String>,
+    out: &mut Vec<(String, Style)>,
+    missing: &mut BTreeMap<String, String>,
+) -> Result<(), StyleError> {
     let style = source.load(name)?;
     stack.push(name.to_owned());
-    // Visit every parent, so an ambiguous name shows even after a missing one.
-    let mut first_error = None;
+    let mut first_missing = None;
     for parent in &style.extends {
-        if let Err(err) = expand(parent, source, stack, out) {
-            if matches!(err, StyleError::Ambiguous { .. }) {
+        match expand(parent, source, stack, out, missing) {
+            Ok(()) => {}
+            Err(err @ StyleError::NotFound(_)) => {
+                first_missing.get_or_insert(err);
+            }
+            Err(err) => {
                 stack.pop();
                 return Err(err);
             }
-            first_error.get_or_insert(err);
         }
     }
     stack.pop();
-    if let Some(err) = first_error {
+    if let Some(err) = first_missing {
         return Err(err);
     }
     out.push((name.to_owned(), style));

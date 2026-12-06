@@ -416,3 +416,75 @@ fn an_ambiguous_parent_is_reported_whatever_its_place_among_the_extends(#[case] 
         "{err:?}"
     );
 }
+
+#[rstest::rstest]
+#[case::cycle("cyclic", "Cycle")]
+#[case::parse("broken", "Parse")]
+#[case::invalid("invalid", "Invalid")]
+fn an_earlier_hard_error_beats_a_later_ambiguous_parent(#[case] first: &str, #[case] kind: &str) {
+    let src = AmbiguousGoogle(
+        MapSource::new()
+            .with(
+                "child",
+                &format!("schema_version = 3\nextends = [\"{first}\", \"google\"]\n"),
+            )
+            .with("cyclic", "schema_version = 3\nextends = [\"cyclic2\"]\n")
+            .with("cyclic2", "schema_version = 3\nextends = [\"cyclic\"]\n")
+            .with("broken", "this is = = not toml")
+            .with("invalid", "schema_version = 3\nno_such_key = 1\n"),
+    );
+    let err = resolve(&names(&["child"]), &src, false).unwrap_err();
+    let got = match err {
+        StyleError::Cycle(_) => "Cycle",
+        StyleError::Parse { .. } => "Parse",
+        StyleError::Invalid { .. } => "Invalid",
+        StyleError::Ambiguous { .. } => "Ambiguous",
+        _ => "other",
+    };
+    assert_eq!(got, kind);
+}
+
+/// A source that counts its loads.
+struct Counting {
+    inner: MapSource,
+    loads: std::cell::Cell<usize>,
+}
+
+impl StyleSource for Counting {
+    fn load(&self, name: &str) -> Result<Style, StyleError> {
+        self.loads.set(self.loads.get() + 1);
+        self.inner.load(name)
+    }
+}
+
+#[test]
+fn shared_ancestors_that_fail_are_expanded_once() {
+    const LEVELS: usize = 20;
+    let mut inner = MapSource::new();
+    for level in 0..LEVELS {
+        let next = level + 1;
+        let body = format!("schema_version = 3\nextends = [\"a{next}\", \"b{next}\"]\n");
+        inner = inner
+            .with(&format!("a{level}"), &body)
+            .with(&format!("b{level}"), &body);
+    }
+    let gone = "schema_version = 3\nextends = [\"gone\"]\n";
+    inner = inner
+        .with(&format!("a{LEVELS}"), gone)
+        .with(&format!("b{LEVELS}"), gone);
+    let src = Counting {
+        inner,
+        loads: std::cell::Cell::new(0),
+    };
+    let err = resolve(&names(&["a0"]), &src, false).unwrap_err();
+    assert!(
+        matches!(&err, StyleError::NotFound(n) if n == "gone"),
+        "{err:?}"
+    );
+    // Every distinct style once, plus the missing name.
+    assert!(
+        src.loads.get() <= 2 * (LEVELS + 1) + 1,
+        "{} loads",
+        src.loads.get()
+    );
+}
