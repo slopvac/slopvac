@@ -247,9 +247,7 @@ fn an_out_that_standard_input_reads_is_refused() -> TestResult {
 #[rstest]
 #[case::discovered(&["lint", "--fix", "--format", "json", "--out", "a.md", "."])]
 #[case::named(&["lint", "--format", "json", "--out", "a.md", "a.md"])]
-fn a_json_out_refusal_prints_the_refused_report_to_stdout(
-    #[case] args: &[&str],
-) -> TestResult {
+fn a_json_out_refusal_prints_the_refused_report_to_stdout(#[case] args: &[&str]) -> TestResult {
     let dir = project(FIXABLE)?;
     let output = slopvac(dir.path())?.args(args).output()?;
     assert_eq!(output.status.code(), Some(2));
