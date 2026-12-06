@@ -1775,6 +1775,7 @@ plugins-pyenv-reading-store text
 plugins-pyenv-record-damaged text
 plugins-pyenv-record-schema text
 plugins-pyenv-record-too-large text
+plugins-pyenv-record-unparsable text
 plugins-pyenv-removed-after-build text
 plugins-pyenv-removing text
 plugins-pyenv-replacing-record text

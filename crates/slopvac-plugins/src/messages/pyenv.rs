@@ -602,6 +602,11 @@ pub(crate) enum PyenvPhrase {
     #[code("plugins-pyenv-record-schema")]
     #[text("unsupported schema_version")]
     RecordSchema,
+    /// The record is not valid JSON of the expected shape. The parser's own text can quote a
+    /// field value, so the reason never carries it.
+    #[code("plugins-pyenv-record-unparsable")]
+    #[text("not a valid environment record")]
+    RecordUnparsable,
     /// A file name is not UTF-8.
     #[code("plugins-pyenv-file-name-not-utf8")]
     #[text("a file name is not UTF-8")]
@@ -927,9 +932,26 @@ pub(crate) enum PyenvPhrase {
 }
 
 /// Names a path in the `what` of an I/O failure as policies section 1.7 shows it: relative to
-/// the project `root` when it lies under it, else as `<external>/<file name>`.
-fn shown(path: &Path, root: &Path) -> String {
-    slopvac_fs::display_under_root(path, root)
+/// the project `root` when it lies physically under it, else as `<external>/<file name>`.
+///
+/// A relative path or root resolves against the working directory, and the operating system
+/// resolves links in both, so a link inside the project that points out of it shows as
+/// external. A path that cannot be resolved also shows as external
+/// ([`slopvac_fs::display_physical`] fails closed).
+pub(crate) fn shown(path: &Path, root: &Path) -> String {
+    let Ok(cwd) = std::env::current_dir() else {
+        return slopvac_fs::display_external(path);
+    };
+    let (path, root) = (cwd.join(path), cwd.join(root));
+    // Physical resolution only classifies; the name shown is the one the operation was given,
+    // never the target of a final symlink.
+    match (
+        slopvac_fs::resolve_physical(&path),
+        slopvac_fs::resolve_physical(&root),
+    ) {
+        (Some(p), Some(r)) if p.starts_with(&r) => slopvac_fs::display_under_root(&p, &r),
+        _ => slopvac_fs::display_external(&path),
+    }
 }
 
 /// `Reading` for `path`.
@@ -1038,6 +1060,20 @@ mod tests {
 
     fn s(text: &str) -> String {
         text.to_owned()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_final_symlink_out_of_the_project_shows_its_own_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let project = base.join("project");
+        std::fs::create_dir_all(project.join("inside")).unwrap();
+        std::fs::create_dir(base.join("outside")).unwrap();
+        std::fs::write(base.join("outside/target.txt"), b"x").unwrap();
+        let link = project.join("inside/link.txt");
+        std::os::unix::fs::symlink(base.join("outside/target.txt"), &link).unwrap();
+        assert_eq!(shown(&link, &project), "<external>/link.txt");
     }
 
     /// Every sentence with sample parameters, beside the text the code printed before the registry.
@@ -1450,7 +1486,7 @@ mod tests {
         reason = "one table pins every published text; splitting it would only move rows"
     )]
     fn every_phrase_keeps_its_published_wording_and_is_registered() {
-        let phrases: [(PyenvPhrase, &str); 115] = [
+        let phrases: [(PyenvPhrase, &str); 116] = [
             (
                 PyenvPhrase::UnsupportedPlatform,
                 "managed Python environments are not supported on Windows yet; slopvac refuses to build or run them",
@@ -1520,6 +1556,10 @@ mod tests {
             ),
             (PyenvPhrase::RecordTooLarge, "larger than 64 MiB"),
             (PyenvPhrase::RecordSchema, "unsupported schema_version"),
+            (
+                PyenvPhrase::RecordUnparsable,
+                "not a valid environment record",
+            ),
             (PyenvPhrase::FileNameNotUtf8, "a file name is not UTF-8"),
             (PyenvPhrase::ChangedWhileRead, "changed while it was read"),
             (PyenvPhrase::AddedAfterBuild, "added after the build"),
@@ -1762,5 +1802,29 @@ mod tests {
     #[case::outside_the_project("/elsewhere/a/b", "reading <external>/b")]
     fn path_helpers_show_a_path_under_the_project_root(#[case] path: &str, #[case] shown: &str) {
         assert_eq!(reading(Path::new(path), Path::new("/proj")), shown);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_through_a_link_that_leaves_the_project_shows_as_external() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("proj");
+        let outside = dir.path().join("outside");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, project.join("link")).unwrap();
+        std::os::unix::fs::symlink(project.join("loop"), project.join("loop")).unwrap();
+        assert_eq!(
+            reading(&project.join("link/secret.txt"), &project),
+            "reading <external>/secret.txt"
+        );
+        assert_eq!(
+            reading(&project.join("loop/x.txt"), &project),
+            "reading <external>/x.txt"
+        );
+        assert_eq!(
+            creating(&project.join("plain/x.txt"), &project),
+            "creating plain/x.txt"
+        );
     }
 }

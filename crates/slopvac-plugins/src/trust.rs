@@ -55,6 +55,7 @@ use crate::messages::trust::{self as messages, TrustPhrase, codes};
 use crate::oci::Digest;
 use crate::protocol::{HookDecl, PluginDeclaration};
 use crate::pyenv::{EnvStore, ManagedEnv, PYTHON_FLAGS, PyEnvError, PythonRuntime, RuntimeResult};
+use crate::redacted::ExternalPath;
 use crate::revoke::{RevocationError, RevocationList, RevocationNotice, Revocations};
 use crate::run_copy::{Cause, CopyFailure, RUN_DIR, RunCopy, resolve_run_dir};
 use crate::sign::{
@@ -80,8 +81,8 @@ pub enum TrustError {
     /// directory, outside every project (policies section 1.7).
     #[error("{}", messages::store_damaged(&slopvac_fs::display_external(.path), .why))]
     Corrupt {
-        /// The file.
-        path: PathBuf,
+        /// The file. `Debug` shows it as `<external>/<file name>`.
+        path: ExternalPath,
         /// What is wrong, as a fixed phrase that quotes nothing from the file.
         why: String,
         /// The text does not parse as JSON. A command then withholds even the fixed reason,
@@ -614,7 +615,7 @@ fn strip_extension_keys(v: &mut serde_json::Value) {
 
 fn parse_store_file(raw: &[u8], path: &Path) -> Result<StoreFile, TrustError> {
     let corrupt = |why: String| TrustError::Corrupt {
-        path: path.to_owned(),
+        path: path.into(),
         why,
         not_json: false,
     };
@@ -625,7 +626,7 @@ fn parse_store_file(raw: &[u8], path: &Path) -> Result<StoreFile, TrustError> {
     let invalid = |_| corrupt(TrustPhrase::StoreInvalid.as_static().into());
     let mut value: serde_json::Value =
         serde_json::from_slice(raw).map_err(|_| TrustError::Corrupt {
-            path: path.to_owned(),
+            path: path.into(),
             why: TrustPhrase::StoreInvalid.as_static().into(),
             not_json: true,
         })?;
@@ -826,7 +827,7 @@ impl TrustStore {
             ))))?;
         if raw.len() as u64 > MAX_STORE_BYTES {
             return Err(TrustError::Corrupt {
-                path,
+                path: path.into(),
                 why: TrustPhrase::StoreOverCap.as_static().into(),
                 not_json: false,
             });
@@ -868,7 +869,7 @@ impl TrustStore {
     ) -> Result<T, TrustError> {
         let mut file = self.read()?;
         let encode = |_| TrustError::Corrupt {
-            path: self.path(),
+            path: self.path().into(),
             why: TrustPhrase::StoreInvalid.as_static().into(),
             not_json: false,
         };
@@ -1156,7 +1157,7 @@ impl TrustStore {
                 });
             };
             let pinned = PublicKey::from_base64(&slot.key).map_err(|_| TrustError::Corrupt {
-                path: path.clone(),
+                path: path.clone().into(),
                 why: TrustPhrase::StorePinKey.as_static().into(),
                 not_json: false,
             })?;
@@ -1201,7 +1202,7 @@ impl TrustStore {
                 });
             }
             let key = PublicKey::from_base64(&p.key).map_err(|_| TrustError::Corrupt {
-                path: self.path(),
+                path: self.path().into(),
                 why: TrustPhrase::StorePinKey.as_static().into(),
                 not_json: false,
             })?;
@@ -2002,5 +2003,17 @@ mod launch_tests {
             refused.to_string(),
             "plugin failed to start: fake (preparing the plugin run directory: the home directory is not known)"
         );
+    }
+
+    #[test]
+    fn debug_of_a_damaged_store_names_no_absolute_path() {
+        let e = TrustError::Corrupt {
+            path: PathBuf::from("/home/alice/.local/state/slopvac/trust.json").into(),
+            why: "w".to_owned(),
+            not_json: false,
+        };
+        let chain = format!("{:?}", Some(&e));
+        assert!(chain.contains("<external>/trust.json"), "{chain}");
+        assert!(!chain.contains("alice"), "{chain}");
     }
 }
