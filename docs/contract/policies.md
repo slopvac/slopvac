@@ -345,7 +345,7 @@ Section 1.7 keeps the values out of logs and errors. The `Debug` form of a crede
 
 `--no-color` stays as an alias for `--color never`.
 
-Color styles only the `pretty` format of `lint` (section 2.2). The `text` format and the machine-readable formats carry no terminal escape code, whatever the color setting.
+Color styles only the `pretty` and `full` formats of `lint` (section 2.2). The `text` format and the machine-readable formats carry no terminal escape code, whatever the color setting.
 
 When color is `never`, output also drops bold, italic, underline, and cursor controls. Tables use ASCII borders when `TERM=dumb` or when the locale is not UTF-8.
 
@@ -357,7 +357,7 @@ Owners: `slopvac-8l4.12.1` for the flags, `slopvac-8l4.12.2` for the renderers.
   - 2.x text output prints `PASS`, `FAIL`, and `UNCHECKED` (`pipeline.py`).
   - 2.x HTML prints `PASS`, `FAIL`, the severity word of each finding, and a heading that counts the checks that did not run (`html.py`).
 - `lint` picks its format in this order:
-  1. The format that `--format` or a format shorthand names. A shorthand is `--json`, `--sarif`, `--github`, `--rdjsonl`, `--codeclimate`, `--junit`, `--checkstyle`, `--markdown` or `--html`, an alias for `--format` with that value. `text` and `pretty` have none. A second shorthand, or a shorthand beside `--format`, is a usage error (exit 2). `--open` takes `--html` and refuses every other shorthand, as it refuses `--format json`.
+  1. The format that `--format` or a format shorthand names. A shorthand is `--json`, `--sarif`, `--github`, `--rdjsonl`, `--codeclimate`, `--junit`, `--checkstyle`, `--markdown` or `--html`, an alias for `--format` with that value. `text`, `pretty` and `full` have none. A second shorthand, or a shorthand beside `--format`, is a usage error (exit 2). `--open` takes `--html` and refuses every other shorthand, as it refuses `--format json`.
   2. `html`, when the command has `--out` or `--open` and step 1 named no format. So `--json --out r.json` writes JSON.
   3. `pretty`, when stdout is a terminal.
   4. `text` otherwise.
@@ -371,6 +371,7 @@ Owners: `slopvac-8l4.12.1` for the flags, `slopvac-8l4.12.2` for the renderers.
   - the score
 
   A row for each finding follows in the form `line:column severity message rule-id`, so the location still comes first.
+- `full` is `pretty` with the source line of each finding quoted under a caret that marks the matched span. A finding prints as the severity word, the message and the rule ID, the location as `path:line:column`, and the line. Only `--format full` selects it, and a terminal still defaults to `pretty`. A finding with no span, a document with no source text (a run on stdin) and a document in a binary host print as the `pretty` row, with no snippet, as do the checks that did not run, the gate reasons and the notices. The quoted line is sanitized like any other output, so a control byte shows as `\u{..}`, and the caret stays under the span. When `pretty` would lay out to the width, a long source line is trimmed to it.
 - Text output has no spinners, progress bars, or animation. Progress goes to stderr. It appears only if stderr is a terminal and color is not `never`.
 - Symbols and emoji carry no meaning. Box-drawing characters are decoration, and each table row also reads in order as plain words.
 - `pretty` pads its rows into columns only when stdout is a terminal or color is on. It then lays its output out to the width in `COLUMNS`, or to the width of the terminal, or to 80 columns. A long message wraps inside its column. When the other columns leave the message fewer than 20 columns, each finding stacks instead. Its location and severity come first, then its message, then its rule ID, each starting on a new line. Other long lines wrap too, and a word longer than a line breaks into pieces. When color is `never` and stdout is not a terminal, or when that width is under 20 columns, the renderer adds no alignment padding and inserts no hard line breaks into messages. Each `pretty` row is then its fields joined by one space.
