@@ -196,6 +196,18 @@ impl Output {
         self.room(0, len)
     }
 
+    /// The number of segments given so far, which is the index of the next one.
+    pub(crate) const fn given(&self) -> usize {
+        self.segments.len()
+    }
+
+    /// The text of the segment given at `index`, or nothing past the last one. A reader
+    /// that gives one source text many times copies it from here, so it holds no copy
+    /// outside the output.
+    pub(crate) fn text_at(&self, index: usize) -> &str {
+        self.segments.get(index).map_or("", |s| s.text.as_str())
+    }
+
     /// Check a part name: its length budget, and no character section 5.5.3 forbids.
     pub(crate) fn check_part(part: &str) -> Result<(), Failure> {
         if wide(part.chars().count()) > MAX_PART_CHARS {

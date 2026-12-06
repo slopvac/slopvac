@@ -4,14 +4,17 @@
 //! order. A text cell is a `table:table-cell` (9.1.4) with `office:value-type="string"` and
 //! no `table:formula`: its text is its paragraphs joined by line breaks, one segment with
 //! the role `cell`. A cell with a formula, whatever its type, and a cell of any other type
-//! is skipped. A `table:covered-table-cell` (9.1.5) is skipped too, because a merge hides
-//! it. An `office:annotation` (14.1) in a cell is one segment with the role `comment`.
+//! is skipped, though a shape anchored in it is still read. A `table:covered-table-cell`
+//! (9.1.5) is skipped too, because a merge hides it. An `office:annotation` (14.1) in a
+//! cell is one segment with the role `comment`.
 //!
 //! `table:number-columns-repeated` and `table:number-rows-repeated` repeat a cell or a
 //! row. A repeated text cell is one occurrence per cell it covers, and each occurrence is
-//! charged as a segment before its text is copied, so a repeat count past the budgets
-//! fails on them with nothing allocated past them. A run of cells or rows without text
-//! costs the same for any repeat count.
+//! charged as a segment before its reference is built or its text copied. The first
+//! occurrence takes the cell text and each later one copies it from the output, so the
+//! text held is the text given, and a repeat count past the budgets fails on them with
+//! nothing allocated past them. A run of cells or rows without text costs the same for
+//! any repeat count.
 //!
 //! A sheet whose `table:style-name` names an automatic table style with
 //! `table:display="false"` is hidden, so it is not read. One `unsupported` entry for
@@ -36,14 +39,15 @@ use crate::xml::{Document, Element, elements};
 
 #[cfg(test)]
 thread_local! {
-    /// The segment texts copied so far, for the tests that bound repeat fan-out.
+    /// The bytes of the segment texts copied so far, for the tests that bound repeat
+    /// fan-out.
     pub(crate) static COPIES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     /// The cells and repeated rows visited so far, for the tests that bound the work of
     /// runs without text.
     pub(crate) static VISITS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// Count one segment text copy. A no-op outside tests.
+/// Count the copy of a segment text of `n` bytes. A no-op outside tests.
 #[cfg_attr(
     not(test),
     expect(
@@ -51,9 +55,11 @@ thread_local! {
         reason = "the test build updates a thread-local counter"
     )
 )]
-fn copied() {
+fn copied(n: usize) {
     #[cfg(test)]
-    COPIES.with(|c| c.set(c.get().saturating_add(1)));
+    COPIES.with(|c| c.set(c.get().saturating_add(u64::try_from(n).unwrap_or(u64::MAX))));
+    #[cfg(not(test))]
+    let _ = n;
 }
 
 /// Count one cell or repeated row visited. A no-op outside tests.
@@ -139,12 +145,19 @@ fn repeat(e: Element<'_>, name: &str) -> Result<u64, Failure> {
     }
 }
 
+/// A segment text of a cell: built and not given yet, then the index of the segment that
+/// took it, which each later occurrence copies.
+enum Source {
+    Built(String),
+    Given(usize),
+}
+
 /// The text of one cell, read once for all of its occurrences.
 struct Found {
     /// The cell text, when it is a text cell with text.
-    text: Option<String>,
+    text: Option<Source>,
     /// The annotation text, when it has one with text.
-    note: Option<String>,
+    note: Option<Source>,
     /// The span of the cell text.
     span: ByteSpan,
     /// The span of the annotation text.
@@ -198,8 +211,8 @@ impl Sheet<'_, '_, '_> {
                 continue;
             }
             let (found, nested) = self.cell(cell)?;
-            if let Some(found) = found {
-                self.occurrences(&found, first, start, columns)?;
+            if let Some(mut found) = found {
+                self.occurrences(&mut found, first, start, columns)?;
                 if repeats > 1 {
                     kept.push((found, start, columns));
                 }
@@ -211,7 +224,7 @@ impl Sheet<'_, '_, '_> {
         }
         for offset in 1..repeats {
             visited();
-            for (found, start, columns) in &kept {
+            for (found, start, columns) in &mut kept {
                 self.occurrences(found, first.saturating_add(offset), *start, *columns)?;
             }
         }
@@ -221,12 +234,17 @@ impl Sheet<'_, '_, '_> {
     /// Read the text and annotation of `cell` once, with the content nested in it, such as
     /// a frame, which is read once as its own segments after the cell. The text is `None`
     /// when the cell gives no segment of its own. The value type and formula rules apply to
-    /// the cell's own text only: a shape in any cell is read. The cell text and the
-    /// annotation are built together, so each counts the other in its growth checks.
+    /// the cell's own text only: the paragraphs of any other cell are walked for the content
+    /// nested in them, without their text. The cell text and the annotation are built
+    /// together, so each counts the other in its growth checks.
     fn cell<'d>(&mut self, cell: Element<'d>) -> Result<(Option<Found>, Nested<'d>), Failure> {
         let text_cell = cell.attribute(Some(OFFICE), "value-type") == Some("string")
             && cell.attribute(Some(TABLE), "formula").is_none();
-        let mut line = Line::new();
+        let mut line = if text_cell {
+            Line::new()
+        } else {
+            Line::muted()
+        };
         let mut note = None;
         let mut nested = Vec::new();
         for child in elements(cell) {
@@ -236,23 +254,23 @@ impl Sheet<'_, '_, '_> {
                 self.joined(child, "comment", &mut text, &mut nested)?;
                 let range = text.bytes(child.span());
                 note = Some((text.text, range));
-            } else if text_cell || child.namespace() != Some(TEXT) {
+            } else {
                 line.beside(note.as_ref().map_or(0, |(t, _): &(String, _)| t.len()));
                 self.joined_child(child, "cell", &mut line, &mut nested)?;
             }
         }
         let range = line.bytes(cell.span());
-        let text = Some(line.text).filter(|t| !t.trim().is_empty());
+        let text = Some(line.text).filter(|t| !t.is_empty());
         let (note, note_range) = match note {
-            Some((t, range)) if !t.trim().is_empty() => (Some(t), range),
+            Some((t, range)) if !t.is_empty() => (Some(t), range),
             _ => (None, cell.span()),
         };
         if text.is_none() && note.is_none() {
             return Ok((None, nested));
         }
         let found = Found {
-            text,
-            note,
+            text: text.map(Source::Built),
+            note: note.map(Source::Built),
             span: self.walk.part.span(range),
             note_span: self.walk.part.span(note_range),
         };
@@ -301,7 +319,7 @@ impl Sheet<'_, '_, '_> {
     /// Give the `columns` occurrences of `found` from column `start` of `row`.
     fn occurrences(
         &mut self,
-        found: &Found,
+        found: &mut Found,
         row: u64,
         start: u64,
         columns: u64,
@@ -309,15 +327,15 @@ impl Sheet<'_, '_, '_> {
         for offset in 0..columns {
             visited();
             let column = start.saturating_add(offset);
-            let reference = reference(column, row)?;
-            if let Some(text) = &found.text {
-                self.occurrence(&reference, "", text, found.span, "cell")?;
+            if let Some(text) = &mut found.text {
+                self.occurrence(text, column, row, "", found.span, "cell")?;
             }
-            if let Some(note) = &found.note {
+            if let Some(note) = &mut found.note {
                 self.occurrence(
-                    &reference,
-                    "/office:annotation",
                     note,
+                    column,
+                    row,
+                    "/office:annotation",
                     found.note_span,
                     "comment",
                 )?;
@@ -326,23 +344,41 @@ impl Sheet<'_, '_, '_> {
         Ok(())
     }
 
-    /// Give one occurrence of `text` at `reference`. The segment is charged before its text
-    /// is copied.
+    /// Give one occurrence of `source` at `column` and `row`. The segment is charged before
+    /// its reference is built or its text copied. The first occurrence takes the built text
+    /// and each later one copies it from the output, so the text held is the text given.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one occurrence names its text, place, span and role"
+    )]
     fn occurrence(
         &mut self,
-        reference: &str,
+        source: &mut Source,
+        column: u64,
+        row: u64,
         tail: &str,
-        text: &str,
         span: ByteSpan,
         role: &'static str,
     ) -> Result<(), Failure> {
-        self.walk.out.reserve(text.len())?;
-        copied();
-        let suffix = format!("#table[{}]/{reference}{tail}", self.table);
-        let part = &self.walk.part.name;
-        self.walk
-            .out
-            .push(part, &suffix, span, text.to_owned(), role)
+        let out = &mut *self.walk.out;
+        let len = match source {
+            Source::Built(text) => text.len(),
+            Source::Given(index) => out.text_at(*index).len(),
+        };
+        out.reserve(len)?;
+        let suffix = format!("#table[{}]/{}{tail}", self.table, reference(column, row)?);
+        let text = match source {
+            Source::Built(text) => {
+                let text = std::mem::take(text);
+                *source = Source::Given(out.given());
+                text
+            }
+            Source::Given(index) => {
+                copied(len);
+                out.text_at(*index).to_owned()
+            }
+        };
+        out.push(&self.walk.part.name, &suffix, span, text, role)
     }
 }
 
@@ -384,14 +420,37 @@ mod tests {
     }
 
     /// A text cell of 64 KiB that covers every cell of the sheet fails on the text budget
-    /// after the 512 copies that fit it: each occurrence is charged before its text is
-    /// copied.
+    /// after the 512 occurrences that fit it, the first of which takes the cell text and
+    /// the rest copy it: each occurrence is charged before its text is copied, and the
+    /// cells are visited only up to the refused occurrence.
     #[test]
     fn a_repeat_fan_out_fails_on_the_text_budget_before_copying() {
         let text = "x".repeat(65_536);
         let bytes = ods(&format!(
             r#"<table:table-row table:number-rows-repeated="1048576"><table:table-cell table:number-columns-repeated="16384" office:value-type="string"><text:p>{text}</text:p></table:table-cell></table:table-row>"#,
         ));
+        let (result, copies, visits) = counted(&bytes);
+        assert_eq!(
+            result.map(|e| e.segments.len()),
+            Err(Failure::Budget {
+                budget: BudgetName::Text,
+                limit: MAX_TEXT_BYTES,
+            })
+        );
+        assert_eq!(copies, MAX_TEXT_BYTES - 65_536);
+        // The cell, then one visit per occurrence up to the refused one.
+        assert_eq!(visits, 1 + MAX_TEXT_BYTES / 65_536 + 1);
+    }
+
+    /// A cell of more than half the text budget in a repeated row fails on the budget at
+    /// its second occurrence, and the text built and copied for it stays within the budget.
+    #[test]
+    fn a_repeated_cell_holds_no_text_past_the_text_budget() {
+        let half = MAX_TEXT_BYTES / 2;
+        let bytes = ods(&format!(
+            r#"<table:table-row table:number-rows-repeated="2"><table:table-cell office:value-type="string"><text:p>a<text:s text:c="{half}"/>b</text:p></table:table-cell></table:table-row>"#
+        ));
+        STAGED.with(|c| c.set(0));
         let (result, copies, _) = counted(&bytes);
         assert_eq!(
             result.map(|e| e.segments.len()),
@@ -400,7 +459,28 @@ mod tests {
                 limit: MAX_TEXT_BYTES,
             })
         );
-        assert_eq!(copies, MAX_TEXT_BYTES / 65_536);
+        let staged = STAGED.with(std::cell::Cell::get);
+        assert!(
+            staged + copies <= MAX_TEXT_BYTES,
+            "staged {staged} and copied {copies}"
+        );
+    }
+
+    /// An occurrence is charged before its reference is built, so an occurrence past the
+    /// last column that the budget refuses fails on the budget.
+    #[test]
+    fn an_occurrence_is_charged_before_its_reference_is_built() {
+        let half = MAX_TEXT_BYTES / 2;
+        let bytes = ods(&format!(
+            r#"<table:table-row><table:table-cell table:number-columns-repeated="16383"/><table:table-cell table:number-columns-repeated="2" office:value-type="string"><text:p>a<text:s text:c="{half}"/>b</text:p></table:table-cell></table:table-row>"#
+        ));
+        assert_eq!(
+            checked(BinaryFormat::Ods, &bytes).map(|e| e.segments.len()),
+            Err(Failure::Budget {
+                budget: BudgetName::Text,
+                limit: MAX_TEXT_BYTES,
+            })
+        );
     }
 
     /// The work of a row of empty cells is the same for any repeat count: the cells are
@@ -429,7 +509,8 @@ mod tests {
         ));
         let (result, copies, visits) = counted(&bytes);
         assert_eq!(result.map(|e| e.segments.len()), Ok(50));
-        assert_eq!(copies, 50);
+        // The first occurrence takes the one-byte text; each later one copies it.
+        assert_eq!(copies, 49);
         // 1,001 cells, then one visit per occurrence and per repeated row.
         assert_eq!(visits, 1_001 + 50 + 49);
     }

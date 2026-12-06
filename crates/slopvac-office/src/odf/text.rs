@@ -122,32 +122,62 @@ fn collapse(s: &str, mut space: Space, mut keep: impl FnMut(char)) -> Space {
 
 /// The text of one paragraph as it is built, with the part bytes it came from.
 ///
-/// The white space that space elements and paragraph breaks keep before the first other
-/// character is held as runs, and copied into the text only when such a character
-/// follows. A paragraph of white space gives no segment, so it builds no text.
+/// The white space kept before the first other character, from text runs, space elements
+/// and paragraph breaks, is held as runs, and copied into the text only when such a
+/// character follows. White space is any `char::is_whitespace` character, so `text` is
+/// empty exactly when the paragraph is blank: a blank paragraph gives no segment, and it
+/// builds no text.
 pub(super) struct Line {
     /// The text, empty until it holds a character that is not white space.
     pub(super) text: String,
-    /// The white space kept before the text, as runs of one character.
-    blank: Vec<(char, usize)>,
-    /// The bytes of `blank`.
-    blank_len: usize,
+    /// The white space kept before the text.
+    blank: Blank,
     /// The bytes held in other buffers that are built with this one, which every growth
     /// check counts.
     beside: usize,
     space: Space,
     bytes: Option<Range<usize>>,
+    /// Whether the line reads no text, for the value paragraphs of a cell that is not a
+    /// text cell, whose nested content is still read.
+    muted: bool,
+}
+
+/// White space held before the text of a line, as runs of one character.
+#[derive(Default)]
+struct Blank {
+    runs: Vec<(char, usize)>,
+    /// The bytes of the runs.
+    len: usize,
+}
+
+impl Blank {
+    /// Hold `n` copies of the white-space character `c`.
+    fn push(&mut self, c: char, n: usize) {
+        self.len = self.len.saturating_add(n.saturating_mul(c.len_utf8()));
+        match self.runs.last_mut() {
+            Some((last, count)) if *last == c => *count = count.saturating_add(n),
+            _ => self.runs.push((c, n)),
+        }
+    }
 }
 
 impl Line {
-    pub(super) const fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             text: String::new(),
-            blank: Vec::new(),
-            blank_len: 0,
+            blank: Blank::default(),
             beside: 0,
             space: Space::Start,
             bytes: None,
+            muted: false,
+        }
+    }
+
+    /// A line that reads no text, so it stays blank.
+    pub(super) fn muted() -> Self {
+        Self {
+            muted: true,
+            ..Self::new()
         }
     }
 
@@ -162,24 +192,13 @@ impl Line {
         self.beside.saturating_add(self.text.len())
     }
 
-    /// Hold `n` copies of the white-space character `c` before the text.
-    fn defer(&mut self, c: char, n: usize) {
-        self.blank_len = self
-            .blank_len
-            .saturating_add(n.saturating_mul(c.len_utf8()));
-        match self.blank.last_mut() {
-            Some((last, count)) if *last == c => *count = count.saturating_add(n),
-            _ => self.blank.push((c, n)),
-        }
-    }
-
     /// Copy the held white space into the text. The caller has charged it.
     fn flush(&mut self) {
-        staged(self.blank_len);
-        for (c, n) in self.blank.drain(..) {
+        staged(self.blank.len);
+        for (c, n) in self.blank.runs.drain(..) {
             self.text.extend(std::iter::repeat_n(c, n));
         }
-        self.blank_len = 0;
+        self.blank.len = 0;
     }
 
     /// The part bytes of the text runs and space elements read, else `fallback`.
@@ -195,17 +214,30 @@ impl Line {
     }
 
     /// Append the text run `run`, charged against the text budget before it is copied. A
-    /// run that adds a character also adds one that is not white space, so the held white
-    /// space is charged and copied first.
+    /// run that keeps only white space while the text is empty is held; one that keeps
+    /// another character is charged with the held white space, which is copied first.
     fn run(&mut self, run: Text<'_>, out: &Output) -> Result<(), Failure> {
+        if self.muted {
+            return Ok(());
+        }
         let s = run.text();
         let mut add = 0usize;
-        collapse(s, self.space, |c| add = add.saturating_add(c.len_utf8()));
+        let mut solid = false;
+        collapse(s, self.space, |c| {
+            add = add.saturating_add(c.len_utf8());
+            solid |= !c.is_whitespace();
+        });
         if add == 0 {
             self.space = collapse(s, self.space, |_| {});
             return Ok(());
         }
-        out.room(self.held(), self.blank_len.saturating_add(add))?;
+        if self.text.is_empty() && !solid {
+            let blank = &mut self.blank;
+            self.space = collapse(s, self.space, |c| blank.push(c, 1));
+            self.cover(run.span());
+            return Ok(());
+        }
+        out.room(self.held(), self.blank.len.saturating_add(add))?;
         self.flush();
         staged(add);
         let text = &mut self.text;
@@ -217,12 +249,15 @@ impl Line {
     /// Append `n` copies of `c`, which the white-space rule keeps, for the element at
     /// `span`, charged first.
     fn kept(&mut self, c: char, n: usize, span: Range<usize>, out: &Output) -> Result<(), Failure> {
+        if self.muted {
+            return Ok(());
+        }
         let pending = self.space == Space::Pending;
         if self.text.is_empty() {
             if pending {
-                self.defer(' ', 1);
+                self.blank.push(' ', 1);
             }
-            self.defer(c, n);
+            self.blank.push(c, n);
         } else {
             let add = n
                 .saturating_mul(c.len_utf8())
@@ -241,12 +276,15 @@ impl Line {
 
     /// Start a new paragraph of the same text: a line break, unless nothing is kept yet.
     pub(super) fn next_paragraph(&mut self, out: &Output) -> Result<(), Failure> {
+        if self.muted {
+            return Ok(());
+        }
         if !self.text.is_empty() {
             out.room(self.held(), 1)?;
             staged(1);
             self.text.push('\n');
-        } else if self.blank_len > 0 {
-            self.defer('\n', 1);
+        } else if self.blank.len > 0 {
+            self.blank.push('\n', 1);
         }
         self.space = Space::Start;
         Ok(())
@@ -326,18 +364,19 @@ impl<'w, 'o> Walk<'w, 'o> {
         Ok(())
     }
 
-    /// Read the paragraph `p` as one segment, then the content nested in it.
+    /// Read the paragraph `p` as one segment, then the content nested in it. A heading
+    /// keeps its role in every container, such as a table cell or a text box, and the
+    /// content nested in it takes the role of the container.
     fn paragraph(&mut self, p: Element<'_>, role: &'static str) -> Result<(), Failure> {
         let mut line = Line::new();
         let mut nested = Vec::new();
-        // A heading keeps its role in every container, such as a table cell or a text box.
-        let role = if p.local_name() == "h" {
+        self.inline(p, role, &mut line, &mut nested)?;
+        let own = if p.local_name() == "h" {
             "heading"
         } else {
             role
         };
-        self.inline(p, role, &mut line, &mut nested)?;
-        self.emit(p, role, line)?;
+        self.emit(p, own, line)?;
         self.nested(nested)
     }
 
@@ -375,7 +414,8 @@ impl<'w, 'o> Walk<'w, 'o> {
                 Node::Element(child) => child,
             };
             match (child.namespace(), child.local_name()) {
-                (Some(TEXT), "s") => {
+                // A muted line reads no text, so the count of its spaces is not parsed.
+                (Some(TEXT), "s") if !line.muted => {
                     let count = match child.attribute(Some(TEXT), "c") {
                         None => 1,
                         Some(c) => spaces(c)?,
@@ -409,7 +449,7 @@ impl<'w, 'o> Walk<'w, 'o> {
     /// Give `line`, the text of the element `e` of the part, to the output as one segment
     /// with `role`, unless it is blank. The span covers the text it read.
     fn emit(&mut self, e: Element<'_>, role: &'static str, line: Line) -> Result<(), Failure> {
-        if line.text.trim().is_empty() {
+        if line.text.is_empty() {
             return Ok(());
         }
         let (name, starts) = match (e.namespace(), e.local_name()) {
@@ -507,12 +547,15 @@ mod tests {
     use super::super::testkit::{checked, package};
     use super::STAGED;
 
-    /// Paragraphs that hold only spaces give no segment and build no text, however many
-    /// spaces their `text:s` elements add.
+    /// Paragraphs that hold only white space give no segment and build no text, however many
+    /// spaces their `text:s` elements add, and whatever Unicode white space their text runs
+    /// hold.
     #[test]
     fn blank_paragraphs_build_no_text() {
-        let blank =
-            r#"<text:p><text:s text:c="100000"/><text:tab/><text:s text:c="100000"/></text:p>"#;
+        let blank = concat!(
+            r#"<text:p><text:s text:c="100000"/><text:tab/><text:s text:c="100000"/></text:p>"#,
+            "<text:p><text:s text:c=\"100000\"/>\u{a0}<text:s text:c=\"100000\"/>\u{2003} \u{3000}</text:p>",
+        );
         let bytes = package(
             BinaryFormat::Odt,
             &format!("{}<text:p>Text.</text:p>", blank.repeat(100)),

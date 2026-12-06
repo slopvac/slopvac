@@ -844,3 +844,35 @@ fn a_nested_heading_keeps_the_heading_role() {
         [("In a cell.", "heading"), ("In a box.", "heading")]
     );
 }
+
+/// A shape anchored in the value paragraph of a cell that is not a text cell is read, and
+/// an object embedded in it is reported, while the cell's value text is not read.
+#[rstest]
+#[case::float(r#"office:value-type="float" office:value="1""#)]
+#[case::formula(r#"office:value-type="string" table:formula="of:=&quot;x&quot;""#)]
+fn a_shape_in_the_value_paragraph_of_a_cell_that_is_not_text_is_read(#[case] attributes: &str) {
+    let math = r#"<draw:frame><draw:object><math:math xmlns:math="http://www.w3.org/1998/Math/MathML"><math:mi>x</math:mi></math:math></draw:object></draw:frame>"#;
+    let rows = row(&format!(
+        "<table:table-cell {attributes}><text:p>1<draw:frame><draw:text-box>{}</draw:text-box></draw:frame>{math}</text:p></table:table-cell>",
+        p("In a shape."),
+    ));
+    let extraction = read(BinaryFormat::Ods, &Odf::spreadsheet(&sheet(&rows)).build());
+    assert_eq!(texts(&extraction), [("In a shape.", "text-box")]);
+    assert_eq!(skipped(&extraction), ["content.xml"]);
+}
+
+/// A frame anchored in a heading of the speaker notes keeps the role `notes`: the heading
+/// role applies to the heading's own text, not to the content nested in it.
+#[test]
+fn a_frame_in_a_notes_heading_keeps_the_notes_role() {
+    let slide = concat!(
+        r#"<draw:page draw:name="Slide1"><presentation:notes><draw:frame presentation:class="notes"><draw:text-box>"#,
+        "<text:h>A notes heading.<draw:frame><draw:text-box><text:p>In the heading.</text:p></draw:text-box></draw:frame></text:h>",
+        "</draw:text-box></draw:frame></presentation:notes></draw:page>",
+    );
+    let extraction = read(BinaryFormat::Odp, &Odf::presentation(slide).build());
+    assert_eq!(
+        texts(&extraction),
+        [("A notes heading.", "heading"), ("In the heading.", "notes")]
+    );
+}
