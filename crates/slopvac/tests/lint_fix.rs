@@ -195,6 +195,68 @@ fn an_out_that_does_not_exist_yet_is_not_an_input() -> TestResult {
     Ok(())
 }
 
+/// A run that stops before discovery, or a file that discovery rejects, still never replaces an
+/// input named on the command line: an invalid config, and a file the code-comments mode
+/// rejects.
+#[rstest]
+#[case::invalid_config(&["--fix", "--out", "a.md", "a.md"], true)]
+#[case::rejected_file(&["--mode", "code-comments", "--out", "a.md", "a.md"], false)]
+fn an_out_that_names_an_operand_is_refused_before_any_report(
+    #[case] args: &[&str],
+    #[case] invalid_config: bool,
+) -> TestResult {
+    let dir = project(FIXABLE)?;
+    if invalid_config {
+        fs::write(dir.path().join("slopvac.toml"), "not = [valid\n")?;
+    }
+    slopvac(dir.path())?
+        .arg("lint")
+        .args(args)
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("error[out-names-input]"));
+    assert_eq!(fs::read_to_string(dir.path().join("a.md"))?, FIXABLE);
+    Ok(())
+}
+
+/// Standard input redirected from the `--out` file is an input too. `assert_cmd` always pipes
+/// standard input, so the file goes in through `std::process`.
+#[test]
+fn an_out_that_standard_input_reads_is_refused() -> TestResult {
+    let dir = project(FIXABLE)?;
+    let output = std::process::Command::new(assert_cmd::cargo::cargo_bin("slopvac"))
+        .current_dir(dir.path())
+        .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .env_remove("SLOPVAC_OFFLINE")
+        .env_remove("SLOPVAC_LOG")
+        .env_remove("FORCE_COLOR")
+        .args(["lint", "--stdin", "--out", "a.md"])
+        .stdin(fs::File::open(dir.path().join("a.md"))?)
+        .output()?;
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8(output.stderr)?;
+    assert!(stderr.contains("error[out-names-input]"), "{stderr}");
+    assert_eq!(fs::read_to_string(dir.path().join("a.md"))?, FIXABLE);
+    Ok(())
+}
+
+/// With `--format json` the refusal prints the incomplete report, with the refusal as its
+/// notice, to stdout, and the `--out` file stays as it was.
+#[test]
+fn a_json_out_refusal_prints_the_refused_report_to_stdout() -> TestResult {
+    let dir = project(FIXABLE)?;
+    let output = slopvac(dir.path())?
+        .args(["lint", "--fix", "--format", "json", "--out", "a.md", "."])
+        .output()?;
+    assert_eq!(output.status.code(), Some(2));
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(report["notices"][0]["code"], "out-names-input", "{report}");
+    assert_eq!(report["documents"], serde_json::json!([]), "{report}");
+    assert_eq!(fs::read_to_string(dir.path().join("a.md"))?, FIXABLE);
+    Ok(())
+}
+
 #[test]
 fn standard_input_is_refused_as_a_usage_error_and_nothing_is_written() -> TestResult {
     let dir = empty_project()?;

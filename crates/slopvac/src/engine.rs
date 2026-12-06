@@ -713,12 +713,10 @@ fn out_names_input(
     request: &LintRequest,
     targets: &[Result<TargetFiles, DiscoverError>],
 ) -> Option<CliError> {
-    use std::os::unix::fs::MetadataExt as _;
     let out = request.out.as_deref()?;
     let report = std::fs::metadata(request.root.join(out)).ok()?;
     let is_report = |path: &Path| {
-        std::fs::metadata(request.root.join(path))
-            .is_ok_and(|m| m.dev() == report.dev() && m.ino() == report.ino())
+        std::fs::metadata(request.root.join(path)).is_ok_and(|m| slopvac_fs::same_file(&m, &report))
     };
     let named = targets.iter().flatten().any(|found| {
         found

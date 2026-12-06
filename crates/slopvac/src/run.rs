@@ -1066,6 +1066,11 @@ fn lint(
         env,
         color: globals.color,
     };
+    // Before any path can deliver a report, even the refused report of a config that does
+    // not load, so no report replaces an input that the command line names.
+    if let Some(error) = out_names_operand(m, &std::env::current_dir().unwrap_or_default()) {
+        return out_refused(m, error, out);
+    }
     if let Some(error) = refusal {
         return lint_refused(m, error, console, out, err_out);
     }
@@ -1102,6 +1107,50 @@ fn lint_refused(
         output::deliver(m, &outcome, console, out, err_out)?;
     }
     Ok(exit::INCOMPLETE)
+}
+
+/// `out-names-input` when `--out` names an existing file that the command line names as a
+/// lint input: a target given as a path to a file, or standard input redirected from the
+/// file. Files compare by device and inode. A directory or glob target is checked after
+/// discovery, in the engine.
+fn out_names_operand(m: &ArgMatches, root: &std::path::Path) -> Option<CliError> {
+    let out = m.get_one::<PathBuf>("out")?;
+    let report = std::fs::metadata(root.join(out)).ok()?;
+    let stdin = m.get_flag("stdin").then(stdin_metadata).flatten();
+    let named = m
+        .get_many::<PathBuf>("targets")
+        .into_iter()
+        .flatten()
+        .filter_map(|target| std::fs::metadata(root.join(target)).ok())
+        .chain(stdin)
+        .any(|input| input.is_file() && slopvac_fs::same_file(&input, &report));
+    named.then(|| IoMessage::out_names_input(crate::redact::shown_path(out, root)))
+}
+
+/// The metadata of the file behind standard input, as `fstat` on descriptor 0 reads it.
+fn stdin_metadata() -> Option<std::fs::Metadata> {
+    use std::os::fd::AsFd as _;
+    let fd = std::io::stdin().as_fd().try_clone_to_owned().ok()?;
+    std::fs::File::from(fd).metadata().ok()
+}
+
+/// Stop a run whose report would replace an input. With `--format json` the refused report
+/// goes to stdout, as for a run that could not start, and never to the `--out` file.
+fn out_refused(
+    m: &ArgMatches,
+    error: CliError,
+    out: &mut dyn std::io::Write,
+) -> Result<u8, CliError> {
+    if output::explicit_format(m) == Some(Format::Json) {
+        let report = slopvac_report::render(
+            Format::Json,
+            &crate::engine::failure_report(&error),
+            &slopvac_report::NoSources,
+        )
+        .map_err(|err| IoMessage::render_failed(err.to_string()))?;
+        write_stdout(out, report.as_bytes())?;
+    }
+    Err(error)
 }
 
 fn lint_with(
@@ -1188,8 +1237,8 @@ fn lint_with(
         });
     }
     let outcome = linter.lint(&request);
-    if let Some(refusal) = &outcome.refusal {
-        return Err(refusal.clone());
+    if let Some(refusal) = outcome.refusal {
+        return out_refused(m, refusal, out);
     }
     for err in &outcome.incomplete {
         let _ = writeln!(err_out, "{err}");

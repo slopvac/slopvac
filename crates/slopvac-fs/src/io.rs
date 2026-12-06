@@ -267,6 +267,14 @@ fn still_staged(parent: &Dir, temp: &OsStr, file: &File) -> std::io::Result<bool
     Ok(named.is_file() && named.dev() == opened.dev() && named.ino() == opened.ino())
 }
 
+/// Whether `a` and `b` describe one file: the same device and inode. A link, `..` or a hard
+/// link to the file all give the same pair.
+#[must_use]
+pub fn same_file(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    a.dev() == b.dev() && a.ino() == b.ino()
+}
+
 /// Flush the directory `dir` itself, so its entries survive a crash.
 ///
 /// Every directory sync goes through here. Under test, a thread-local hook can fail a chosen
