@@ -68,6 +68,9 @@ MUC = "MUC"
 # OpenDocument Format acronym, used in the binary-inputs design and the office extractors.
 ODF = "ODF"
 
+# XSL-FO namespace prefix in OpenDocument styles, used by the office ODF tests.
+fo = "fo"
+
 # Product name (Azure Kubernetes Service) in the bundled terms list,
 # crates/slopvac-terms/data/builtin.toml.
 AKS = "AKS"
