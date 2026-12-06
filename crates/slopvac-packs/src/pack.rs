@@ -1112,9 +1112,10 @@ impl Packs {
         Ok(&self.styles.resolve_at(name, at)?.provenance)
     }
 
-    /// Check that resolving the `styles` list `listed` meets no bare style name that two packs,
-    /// the core included, define: neither a listed name nor the `extends` parent of a style that
-    /// it reaches.
+    /// Check that resolving each name of the `styles` list `listed` meets no bare style name that
+    /// two packs, the core included, define: neither a listed name nor the `extends` parent of a
+    /// style that it reaches. Each listed name resolves on its own, so an unknown name earlier in
+    /// the list does not hide an ambiguity after it.
     ///
     /// # Errors
     /// [`RegistryError::Ambiguous`] for the first such name, pointing at `at` when given.
@@ -1123,9 +1124,13 @@ impl Packs {
         listed: &[String],
         at: Option<&Reference>,
     ) -> Result<(), RegistryError> {
-        let Err(StyleError::Ambiguous { name, .. }) =
-            slopvac_styles::resolve(listed, &PackStyles(&self.styles), false)
-        else {
+        let source = PackStyles(&self.styles);
+        let Some(name) = listed.iter().find_map(|one| {
+            match slopvac_styles::resolve(std::slice::from_ref(one), &source, false) {
+                Err(StyleError::Ambiguous { name, .. }) => Some(name),
+                _ => None,
+            }
+        }) else {
             return Ok(());
         };
         match at {

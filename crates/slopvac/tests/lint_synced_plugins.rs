@@ -3061,10 +3061,11 @@ fn rules_genre_resolves_through_the_run_plugins(
 /// A bare style name that both the core and a synced plugin define names no style, whether
 /// the config lists it or a listed style extends it. `lint`, `--explain-config`, `rules` and
 /// `explain` refuse it with `plugin-name-ambiguous`, which names both styles, and exit 2
-/// (plugins.md, section 2).
+/// (plugins.md, section 2), even after a listed name that names no style.
 #[rstest]
 #[case::listed("styles = [\"google\"]")]
 #[case::parent("styles = [\"acme:loud\"]")]
+#[case::after_unknown("styles = [\"missing\", \"google\"]")]
 fn a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous(#[case] config: &str) {
     let sandbox = acme_with(
         config,
