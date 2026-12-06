@@ -90,6 +90,7 @@ rust:
   - 'docs/contract/plugin-protocol.md'
   - 'docs/contract/policies.md'
   - 'docs/reference/cli.md'
+  - 'docs/reference/rules.md'
   - 'docs/site.toml'
   - 'docs/model-recommendations.md'
   - 'docs/migrate-2-to-3.md'

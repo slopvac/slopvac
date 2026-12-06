@@ -44,8 +44,6 @@ def test_the_wheel_built_from_the_sdist_vendors_the_schemas_byte_for_byte(tmp_pa
     subprocess.run(
         [uv, "build", "--out-dir", str(dist), str(source)],
         check=True,
-        capture_output=True,
-        text=True,
         timeout=600,
     )
     (wheel,) = dist.glob("*.whl")
