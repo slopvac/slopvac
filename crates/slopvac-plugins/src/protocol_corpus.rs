@@ -35,6 +35,7 @@ use std::path::{Path, PathBuf};
 
 use rstest::rstest;
 use serde_json::Value;
+use slopvac_extract::{Failure, Reply};
 
 use crate::PluginError;
 use crate::binary::{checked, decode_entry};
@@ -289,7 +290,12 @@ fn per_document_entry(
         .try_for_each(each)
 }
 
-fn decode(decoder: Decoder, value: Value) -> Result<(), String> {
+/// `budget_field` is the last field of the `cases.toml` pointer for an invalid file, and `None`
+/// for a valid one. A binary reply whose entry fails with `extract-budget` for that field is
+/// the host's refusal of the document, because the host checks the budgets before the schema
+/// pattern (plugin-protocol.md section 5.5.4). A budget failure for any other field is no
+/// refusal here.
+fn decode(decoder: Decoder, value: Value, budget_field: Option<&str>) -> Result<(), String> {
     let text = "x".repeat(usize::try_from(longest_span(&value).min(1 << 16)).unwrap());
     let outcome: Result<(), PluginError> = match decoder {
         Decoder::HostBuilt => {
@@ -339,7 +345,17 @@ fn decode(decoder: Decoder, value: Value) -> Result<(), String> {
             per_document_entry(&value, &ids, &|entry| match decode_entry(entry) {
                 // A per-document error outside the four of section 5.5.4 is a valid reply.
                 Err(PluginError::Rpc(_)) => Ok(()),
-                reply => reply.and_then(|r| checked(length, r)).map(drop),
+                reply => match reply.and_then(|r| checked(length, r))? {
+                    Reply::Failed(Failure::Budget { budget, limit })
+                        if budget_field == Some(budget.as_str()) =>
+                    {
+                        Err(PluginError::OutputInvalid(format!(
+                            "extract-budget: the `{}` budget of {limit} is exceeded",
+                            budget.as_str()
+                        )))
+                    }
+                    _ => Ok(()),
+                },
             })
         }
         Decoder::CompleteResult => {
@@ -354,11 +370,11 @@ fn decode(decoder: Decoder, value: Value) -> Result<(), String> {
 
 /// The host's decode of one corpus file: the frame body through `strict::parse`, then the
 /// check for the file's kind. The caller has already left out the files in the two tables.
-fn host_decode(name: &str, bytes: &[u8]) -> Result<(), String> {
+fn host_decode(name: &str, bytes: &[u8], budget_field: Option<&str>) -> Result<(), String> {
     let value = strict::parse(bytes)?;
     if let Some(def) = def_of(name) {
         let decoder = lookup(DEFS, def).unwrap_or_else(|| panic!("{name}: no DEFS row for {def}"));
-        return decode(decoder, value);
+        return decode(decoder, value, budget_field);
     }
     match check_envelope(&value)? {
         // A well-formed error object is a valid reply.
@@ -376,7 +392,7 @@ fn host_decode(name: &str, bytes: &[u8]) -> Result<(), String> {
                 .find(|(n, _)| *n == name)
                 .unwrap_or_else(|| panic!("{name}: no RESPONSES row for this reply"))
                 .1;
-            decoder.map_or(Ok(()), |d| decode(d, result))
+            decoder.map_or(Ok(()), |d| decode(d, result, budget_field))
         }
     }
 }
@@ -518,6 +534,13 @@ fn needle(name: &str, pointer: &str) -> String {
         .to_owned()
 }
 
+/// The last field of a `cases.toml` pointer, the one a budget failure must name.
+fn field_of(pointer: &str) -> Option<&str> {
+    pointer
+        .rsplit('/')
+        .find(|s| !s.is_empty() && s.parse::<u64>().is_err())
+}
+
 /// Whether `haystack` holds `needle` as a whole token: the characters around it are not letters,
 /// digits or underscores. This stops `id` from matching inside `outside`.
 fn contains_token(haystack: &str, needle: &str) -> bool {
@@ -579,7 +602,7 @@ fn valid_file_is_accepted(
         return;
     }
     let bytes = fs::read(&path).expect("read case");
-    if let Err(e) = host_decode(&name, &bytes) {
+    if let Err(e) = host_decode(&name, &bytes, None) {
         panic!("{name} should be accepted: {e}");
     }
 }
@@ -600,7 +623,7 @@ fn invalid_file_is_rejected_at_its_location(
             || panic!("{name} is missing from cases.toml"),
             str::to_owned,
         );
-    let Err(diagnostic) = host_decode(&name, &bytes) else {
+    let Err(diagnostic) = host_decode(&name, &bytes, field_of(&pointer)) else {
         panic!("{name} should be rejected at `{pointer}`, but the host accepted it");
     };
     let field = needle(&name, &pointer);
