@@ -194,11 +194,18 @@ _REMOVED_LOCAL_IDS = frozenset(key.split(".", 1)[1] for key in REMOVED_RULES)
 # Phrases that describe a removed rule without naming it; a sentence holding one is dropped.
 REMOVED_RULE_PHRASES = ("separate mechanizable rules",)
 # Category descriptions that name what a removed rule checked. The 2.x source is not edited;
-# these replace its text at conversion. Add an entry here when a removed rule leaves a
-# description stale. Keyed by category id.
+# a description equal to the stale text below is replaced at conversion, and any other
+# description is kept. Add an entry here when a removed rule leaves a description stale.
+# Keyed by category id: (stale source text, replacement).
 CATEGORY_DESCRIPTION_OVERRIDES = {
-    "ste-practices": "Covers rewriting when substitution fails, correct word sense, phrasal verbs, and the eight general recommendations.",
-    "ste-safety": "Governs how a document marks a risk and orders the command.",
+    "ste-practices": (
+        "Covers rewriting when substitution fails, correct word sense, phrasal verbs, consistency, and the eight general recommendations.",
+        "Covers rewriting when substitution fails, correct word sense, phrasal verbs, and the eight general recommendations.",
+    ),
+    "ste-safety": (
+        "Governs how a document marks a risk, orders the command, and explains the consequence.",
+        "Governs how a document marks a risk and orders the command.",
+    ),
 }
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
@@ -283,6 +290,14 @@ def _convert_rule(rule: dict) -> dict:
     return out
 
 
+def _category_description(category: dict) -> str:
+    description = str(category["description"])
+    override = CATEGORY_DESCRIPTION_OVERRIDES.get(category["id"])
+    if override is not None and description == override[0]:
+        return override[1]
+    return description
+
+
 def convert_category(category: dict) -> dict:
     """One 2.x category mapping to a v3 category instance."""
     if not CATEGORY_ID.fullmatch(str(category.get("id", ""))):
@@ -291,9 +306,7 @@ def convert_category(category: dict) -> dict:
         "schema_version": SCHEMA_VERSION,
         "id": category["id"],
         "title": category["title"],
-        "description": CATEGORY_DESCRIPTION_OVERRIDES.get(
-            category["id"], category["description"]
-        ),
+        "description": _category_description(category),
     }
     for key in ("weight", "max_per_100_words", "recommended_for"):
         if key in category:
