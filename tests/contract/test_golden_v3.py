@@ -194,6 +194,17 @@ def test_verify_pin_names_a_source_hash_mismatch(monkeypatch):
     assert any(p.startswith("python_src_sha256") for p in golden.verify_pin())
 
 
+def test_verify_pin_names_a_launcher_only_change(monkeypatch, tmp_path):
+    launcher = tmp_path / "golden_reference.py"
+    launcher.write_text(
+        golden.REFERENCE_LAUNCHER.read_text("utf-8") + "# no reference switch\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(golden, "REFERENCE_LAUNCHER", launcher)
+    problems = golden.verify_pin()
+    assert [p.split(":")[0] for p in problems] == ["launcher_sha256"]
+
+
 def test_verify_pin_names_a_vale_mismatch(monkeypatch):
     monkeypatch.setattr(golden, "vale_version", lambda: "0.0.1")
     assert any(p.startswith("vale") for p in golden.verify_pin())
