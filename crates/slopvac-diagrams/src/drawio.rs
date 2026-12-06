@@ -814,6 +814,41 @@ mod limit_tests {
         format!("<mxfile>{body}</mxfile>")
     }
 
+    /// A graph model whose one cell, labelled `Wide`, carries `attributes` attributes.
+    fn wide_model(attributes: usize) -> String {
+        let mut extra = String::new();
+        for i in 3..attributes {
+            write!(extra, " a{i}=\"\"").unwrap();
+        }
+        format!(
+            "<mxGraphModel><root><mxCell id=\"w\" value=\"Wide\" vertex=\"1\"{extra}/></root></mxGraphModel>"
+        )
+    }
+
+    fn too_many_attributes() -> ExtractionStatus {
+        ExtractionStatus::BudgetExhausted(BudgetHit::new("xml-attributes", 1024))
+    }
+
+    #[rstest]
+    #[case::plain(false)]
+    #[case::compressed(true)]
+    fn an_element_with_more_than_1024_attributes_is_refused(#[case] compressed: bool) {
+        let page = |n| {
+            let model = wide_model(n);
+            file(&[if compressed {
+                compressed_page(&model)
+            } else {
+                model
+            }])
+        };
+        let ex = extract_xml(&page(1025), 0);
+        assert_eq!(ex.status, too_many_attributes());
+        assert_eq!(ex.fragments, []);
+        let ex = extract_xml(&page(1024), 0);
+        assert_eq!(ex.status, ExtractionStatus::Ok);
+        assert_eq!(ex.fragments.len(), 1);
+    }
+
     #[rstest]
     #[case::internal_subset("<!DOCTYPE m [<!ENTITY e \"Expanded\">]>")]
     #[case::external_id_and_internal_subset(
