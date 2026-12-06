@@ -152,9 +152,20 @@ struct Item {
     dir: Option<PathBuf>,
     /// The file, canonical. Not set for standard input. `--fix` writes here.
     path: Option<PathBuf>,
-    /// The whole file of a binary container, which `Engine::lint_binary` reads. `text` is
-    /// then empty: the container has no text of its own to read, fix or show.
-    bytes: Option<Vec<u8>>,
+    /// A binary container, which `Engine::lint_binary` reads. `text` is then empty: the
+    /// container has no text of its own to read, fix or show.
+    container: Option<Container>,
+}
+
+/// A binary container to lint, as discovery found it.
+struct Container {
+    /// The whole file.
+    bytes: Vec<u8>,
+    /// The file name discovery selected it by, which picks the candidate format. For a
+    /// named symlink it is the link's name, not the name of the file it resolves to.
+    name: String,
+    /// Whether the user named the file, rather than a directory walk finding it.
+    named: bool,
 }
 
 /// The run so far.
@@ -317,13 +328,15 @@ fn kind_of_file(kind: &FileKind, file_name: &str) -> Result<Kind, &'static str> 
 
 /// [`kind_of_file`] for the file at `path`, which names the dialect.
 fn kind_of_path(kind: &FileKind, path: &Path) -> Result<Kind, &'static str> {
-    // The same lossy conversion as discovery (`discover::file_name`): invalid bytes become
-    // U+FFFD and the extension survives.
-    let name = path
-        .file_name()
+    kind_of_file(kind, &file_name(path))
+}
+
+/// The file name of `path`, with the same lossy conversion as discovery
+/// (`discover::file_name`): invalid bytes become U+FFFD and the extension survives.
+fn file_name(path: &Path) -> String {
+    path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    kind_of_file(kind, &name)
+        .unwrap_or_default()
 }
 
 fn kind_of_language(plan: &StdinPlan) -> Result<Kind, &'static str> {
@@ -1008,12 +1021,24 @@ fn collect_stdin(
             config: config_for(configs, &request.root, Path::new(shown))?,
             dir: None,
             path: None,
-            bytes: None,
+            container: None,
         }),
         (Err(why), _) => run.skip_unsupported(shown, why),
         (_, Err(_)) => run.skip_not_utf8(shown),
     }
     Ok(())
+}
+
+/// Mark the container already collected at `canonical` as named: a target named a file that
+/// an earlier target's walk found.
+fn mark_named(items: &mut [Item], canonical: &Path) {
+    let found = items
+        .iter_mut()
+        .filter(|item| item.path.as_deref() == Some(canonical))
+        .find_map(|item| item.container.as_mut());
+    if let Some(container) = found {
+        container.named = true;
+    }
 }
 
 /// Read a document found on disk. A symlink was resolved by the caller, so `path` names the
@@ -1078,6 +1103,9 @@ fn collect_targets(
         for (file, resolved) in &found.files {
             let canonical = resolved.path.clone();
             if !seen.insert(canonical.clone()) {
+                if file.named {
+                    mark_named(items, &canonical);
+                }
                 continue;
             }
             let shown = shower.shown(&file.path, resolved.canonical.as_deref());
@@ -1101,7 +1129,11 @@ fn collect_targets(
                     config,
                     dir: canonical.parent().map(Path::to_path_buf),
                     path: Some(canonical),
-                    bytes: Some(bytes),
+                    container: Some(Container {
+                        bytes,
+                        name: file_name(&file.path),
+                        named: file.named,
+                    }),
                 });
                 continue;
             }
@@ -1126,7 +1158,7 @@ fn collect_targets(
                 config,
                 dir: canonical.parent().map(Path::to_path_buf),
                 path: Some(canonical),
-                bytes: None,
+                container: None,
             });
         }
     }
@@ -1442,7 +1474,11 @@ fn preparse(request: &LintRequest, items: &[Item], rules: &Catalog) -> Reads {
     let mut by_config: BTreeMap<Option<usize>, Vec<usize>> = BTreeMap::new();
     // A binary container has no text to read: the engine chooses its genre from the
     // segments its extractor returns.
-    for (index, item) in items.iter().enumerate().filter(|(_, i)| i.bytes.is_none()) {
+    for (index, item) in items
+        .iter()
+        .enumerate()
+        .filter(|(_, i)| i.container.is_none())
+    {
         let key = item.config.as_ref().map(|(c, _)| Arc::as_ptr(c) as usize);
         by_config.entry(key).or_default().push(index);
     }
@@ -1650,7 +1686,7 @@ fn fix_group(
     for (position, &index) in indexes.iter().enumerate() {
         let item = &mut items[index];
         // `--fix` leaves a binary container as it is (`SkipReason::BinaryHost`).
-        let (Some(path), None) = (item.path.clone(), &item.bytes) else {
+        let (Some(path), None) = (item.path.clone(), &item.container) else {
             keep.push(true);
             continue;
         };
@@ -1776,8 +1812,8 @@ fn lint_items(
         let mut inputs: Vec<Input<'_>> = Vec::with_capacity(indexes.len());
         for (&i, (rel, genre)) in indexes.iter().zip(relatives.iter().zip(&declared)) {
             let item = &items[i];
-            if let Some(bytes) = &item.bytes {
-                documents[i] = lint_binary_item(&engine, item, bytes, rel.as_deref(), &mut run);
+            if let Some(container) = &item.container {
+                documents[i] = lint_binary_item(&engine, item, container, rel.as_deref(), &mut run);
                 continue;
             }
             let input = input_of(item, rel.as_deref(), genre.as_deref());
@@ -1828,7 +1864,7 @@ fn lint_items(
     // segment-local positions of their origin.
     let sources = items
         .into_iter()
-        .filter(|item| item.bytes.is_none())
+        .filter(|item| item.container.is_none())
         .map(|item| (item.shown, item.text))
         .collect();
     let complete = run.incomplete.is_empty();
@@ -1842,24 +1878,27 @@ fn lint_items(
     }
 }
 
-/// Lint the binary container `item`, whose whole file is `bytes`, and return its document.
+/// Lint the binary container `item`, whose file is `container`, and return its document.
 ///
-/// A file in a format that no extractor of `engine` reads, or that slopvac does not read,
-/// such as EPUB or PDF, is a document whose one `unchecked` entry is `input-unsupported`
-/// with `data.format` (plugin-protocol.md section 5.5.1). Any other failure leaves the file
-/// out of the report and the run incomplete, as for a text document.
+/// A named file in a format that no extractor of `engine` reads, or that slopvac does not
+/// read, such as EPUB or PDF, is a document whose one `unchecked` entry is
+/// `input-unsupported` with `data.format`. A walked file in such a format is passed over as
+/// discovery passes over an EPUB, so it leaves the run complete (plugin-protocol.md section
+/// 5.5.1). Any other failure leaves the file out of the report and the run incomplete, as
+/// for a text document.
 fn lint_binary_item(
     engine: &Engine,
     item: &Item,
-    bytes: &[u8],
+    container: &Container,
     rel: Option<&str>,
     run: &mut Run,
 ) -> Option<Document> {
-    let mut input = BinaryInput::new(&item.shown, bytes);
+    let mut input = BinaryInput::new(&item.shown, &container.bytes).with_name(&container.name);
     if let Some(rel) = rel {
         input = input.with_relative_path(rel);
     }
     let outcome = match engine.lint_binary(&input) {
+        Err(EngineError::Unsupported { format: Some(_) }) if !container.named => return None,
         Err(err @ EngineError::Unsupported { format: Some(id) }) => {
             match InputFormat::from_id(id) {
                 Some(format) => {
@@ -2507,7 +2546,7 @@ mod fix_tests {
             config: None,
             dir: Some(root.clone()),
             path: Some(path),
-            bytes: None,
+            container: None,
         }];
         let request = LintRequest {
             root,
@@ -2602,7 +2641,7 @@ mod fix_tests {
             config: None,
             dir: Some(root.clone()),
             path: Some(root.join("a.md")),
-            bytes: None,
+            container: None,
         }];
         let engine = bare_engine();
         let context = FixContext {

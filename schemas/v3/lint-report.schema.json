@@ -649,7 +649,7 @@
       ]
     },
     "InputUnsupportedNoticeData": {
-      "description": "A whole input that the user named, or a walk found, in a format that no extractor reads.",
+      "description": "A whole input that the user named in a format that no extractor reads.",
       "properties": {
         "format": {
           "$ref": "#/$defs/InputFormat",

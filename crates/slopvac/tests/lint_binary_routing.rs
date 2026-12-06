@@ -3,14 +3,15 @@
 //!
 //! A walk discovers `.drawio.png`, `.excalidraw.png` and the Office Open XML and
 //! `OpenDocument` names by their suffix, compared ASCII case-insensitively. A bare `.png` is
-//! read only when the user names it. A named EPUB or PDF file is a document with the
-//! `unchecked` entry `input-unsupported` and `data.format`, and the run exits 2. Standard
-//! input stays text, and a name outside the format table, such as `book.zip`, is not a
-//! binary input.
+//! read only when the user names it. A named file in a format no extractor reads, such as
+//! EPUB, PDF or `OpenDocument`, is a document with the `unchecked` entry `input-unsupported`
+//! and `data.format`, and the run exits 2. A walk passes over such a file and the run stays
+//! complete. Standard input stays text, and a name outside the format table, such as
+//! `book.zip`, is not a binary input.
 //!
-//! Whether an Office or `OpenDocument` file gets findings depends on the extractors the build
-//! registers, so those cases assert only that the file reaches the binary path: it is a
-//! document of the report, not a text-path `input-not-utf8` refusal or a discovery skip.
+//! Whether an Office file gets findings depends on the extractors the build registers, so
+//! those cases assert only what holds either way: a named one is a document of the report,
+//! not a text-path `input-not-utf8` refusal, and a walked one reaches binary detection.
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -110,7 +111,13 @@ fn lint(files: &[(&str, &[u8])], args: &[&str]) -> Run {
     for (name, bytes) in files {
         fs::write(dir.path().join(name), bytes).expect("write fixture");
     }
-    let output = command(dir.path())
+    lint_in(dir.path(), args)
+}
+
+/// Run `slopvac lint --format json <args>` in `dir`. The report must match the published
+/// schema.
+fn lint_in(dir: &Path, args: &[&str]) -> Run {
+    let output = command(dir)
         .args(["lint", "--format", "json"])
         .args(args)
         .output()
@@ -191,21 +198,6 @@ fn epub() -> Vec<u8> {
     zip(&[("mimetype", b"application/epub+zip")])
 }
 
-fn crc32(data: &[u8]) -> u32 {
-    let mut crc = 0xFFFF_FFFF_u32;
-    for &b in data {
-        crc ^= u32::from(b);
-        for _ in 0..8 {
-            crc = if crc & 1 == 1 {
-                (crc >> 1) ^ 0xEDB8_8320
-            } else {
-                crc >> 1
-            };
-        }
-    }
-    !crc
-}
-
 fn png_chunk(kind: [u8; 4], data: &[u8]) -> Vec<u8> {
     let mut out = u32::try_from(data.len())
         .expect("a small chunk")
@@ -215,7 +207,7 @@ fn png_chunk(kind: [u8; 4], data: &[u8]) -> Vec<u8> {
     out.extend_from_slice(data);
     let mut checked = kind.to_vec();
     checked.extend_from_slice(data);
-    out.extend_from_slice(&crc32(&checked).to_be_bytes());
+    out.extend_from_slice(&crc32fast::hash(&checked).to_be_bytes());
     out
 }
 
@@ -264,12 +256,10 @@ fn a_named_bare_png_is_read_for_its_embedded_source() {
     assert_rule_with_origin(run.document("figure.png"));
 }
 
-/// Each binary name a walk finds becomes a document of the report, whatever it holds.
+/// A walk sends each diagram PNG name to the built-in extractor, whatever the case of its
+/// suffix.
 #[rstest]
 #[case::excalidraw_png("board.excalidraw.png", EXCALIDRAW.to_vec())]
-#[case::docx("report.docx", docx("We leverage the data."))]
-#[case::odf_template("letter.ott", ott())]
-#[case::upper_case_office_suffix("REPORT.DOCX", docx("We leverage the data."))]
 #[case::mixed_case_drawio_suffix("flow.Drawio.PNG", drawio_png("We leverage the data."))]
 fn a_walk_routes_a_binary_name_to_the_binary_path(#[case] name: &str, #[case] bytes: Vec<u8>) {
     let run = lint(&[README, (name, &bytes)], &["."]);
@@ -280,6 +270,69 @@ fn a_walk_routes_a_binary_name_to_the_binary_path(#[case] name: &str, #[case] by
         run.report
     );
     assert!(!run.stderr.contains("input-not-utf8"), "{}", run.stderr);
+}
+
+/// A walk sends an Office or `OpenDocument` name to binary detection, whether or not an
+/// extractor reads the format: bytes that are no package of that kind are
+/// `binary-format-mismatch`, never a text document or a discovery skip.
+#[rstest]
+#[case::docx("report.docx")]
+#[case::odf_template("letter.ott")]
+#[case::upper_case_office_suffix("REPORT.DOCX")]
+fn a_walk_sends_an_office_name_to_binary_detection(#[case] name: &str) {
+    let run = lint(&[README, (name, b"Plain words.\n")], &["."]);
+    let codes: Vec<&Value> = run.document(name)["unchecked"]
+        .as_array()
+        .expect("unchecked")
+        .iter()
+        .map(|n| &n["code"])
+        .collect();
+    assert_eq!(
+        codes,
+        [&Value::from("binary-format-mismatch")],
+        "{}",
+        run.report
+    );
+}
+
+/// A named Office or `OpenDocument` file is a document of the report, with findings or with
+/// `input-unsupported` as the build's extractors decide, never a text-path refusal.
+#[rstest]
+#[case::docx("report.docx", docx("We leverage the data."))]
+#[case::odf_template("letter.ott", ott())]
+#[case::upper_case_office_suffix("REPORT.DOCX", docx("We leverage the data."))]
+fn a_named_office_file_reaches_the_binary_path(#[case] name: &str, #[case] bytes: Vec<u8>) {
+    let run = lint(&[(name, &bytes)], &[name]);
+    assert_eq!(run.paths(), [name], "{}", run.report);
+    assert!(!run.stderr.contains("input-not-utf8"), "{}", run.stderr);
+}
+
+/// A walked file whose format no extractor reads is passed over as a walked EPUB is, so the
+/// run stays complete. `OpenDocument` has no extractor in any build, and a clean Word
+/// document passes whether or not the build reads Office files.
+#[rstest]
+#[case::odf_template("letter.ott", ott())]
+#[case::docx("report.docx", docx("Plain words."))]
+fn a_walked_file_that_no_extractor_reads_leaves_the_run_complete(
+    #[case] name: &str,
+    #[case] bytes: Vec<u8>,
+) {
+    let run = lint(&[README, (name, &bytes)], &["."]);
+    assert_eq!(run.code, Some(0), "{}\n{}", run.stderr, run.report);
+}
+
+/// A named symlink is detected by its own name, so a link `flow.drawio.png` to an
+/// extensionless file of draw.io PNG bytes is read as a draw.io PNG.
+#[cfg(unix)]
+#[test]
+fn a_named_symlink_is_detected_by_its_link_name() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    fs::write(dir.path().join("blob"), drawio_png("We leverage the data.")).expect("write");
+    std::os::unix::fs::symlink("blob", dir.path().join("flow.drawio.png")).expect("symlink");
+    let run = lint_in(dir.path(), &["flow.drawio.png"]);
+    let paths = run.paths();
+    assert_eq!(paths.len(), 1, "{}", run.report);
+    assert_rule_with_origin(run.document(paths[0]));
 }
 
 /// A walk passes over a bare `.png` and the formats slopvac does not read, without a notice.
@@ -320,6 +373,7 @@ fn a_binary_document_on_stdin_is_refused_as_not_utf8() {
 #[rstest]
 #[case::epub("book.epub", epub(), "epub")]
 #[case::pdf("paper.pdf", b"%PDF-1.7\n".to_vec(), "pdf")]
+#[case::odf_template("letter.ott", ott(), "odt")]
 fn a_named_unread_format_is_unchecked_with_its_format(
     #[case] name: &str,
     #[case] bytes: Vec<u8>,
@@ -340,6 +394,19 @@ fn a_named_unread_format_is_unchecked_with_its_format(
             &Value::from("warning"),
             &Value::from(format)
         )],
+        "{}",
+        run.report
+    );
+}
+
+/// A file that a walk finds and a later target names counts as named.
+#[test]
+fn a_walked_file_that_is_also_named_is_unchecked_as_named() {
+    let run = lint(&[README, ("letter.ott", &ott())], &[".", "letter.ott"]);
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    assert_eq!(
+        run.document("letter.ott")["unchecked"][0]["code"],
+        "input-unsupported",
         "{}",
         run.report
     );

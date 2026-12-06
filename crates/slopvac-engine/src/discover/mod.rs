@@ -38,7 +38,8 @@ mod exclude;
 mod kind;
 mod syntax;
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
 
 use globset::GlobBuilder;
@@ -134,6 +135,10 @@ pub struct DiscoveredFile {
     pub path: PathBuf,
     /// What the file holds.
     pub kind: FileKind,
+    /// Whether the user named the file, as a target or through a glob, rather than a
+    /// directory walk finding it. A named file in a format no extractor reads is an error; a
+    /// walked one is passed over (plugin-protocol.md section 5.5.1).
+    pub named: bool,
 }
 
 /// A target that was asked for and not linted, with the reason.
@@ -222,9 +227,21 @@ pub fn discover<S: AsRef<str>>(
         }
     }
 
-    let mut seen = HashSet::new();
-    out.files
-        .retain(|f| seen.insert(std::fs::canonicalize(&f.path).unwrap_or_else(|_| f.path.clone())));
+    // The first listing of a file keeps its place, and it counts as named when any listing
+    // named it.
+    let mut first: HashMap<PathBuf, usize> = HashMap::new();
+    let mut files: Vec<DiscoveredFile> = Vec::with_capacity(out.files.len());
+    for file in std::mem::take(&mut out.files) {
+        let key = std::fs::canonicalize(&file.path).unwrap_or_else(|_| file.path.clone());
+        match first.entry(key) {
+            Entry::Occupied(at) => files[*at.get()].named |= file.named,
+            Entry::Vacant(slot) => {
+                slot.insert(files.len());
+                files.push(file);
+            }
+        }
+    }
+    out.files = files;
     Ok(out)
 }
 
@@ -272,6 +289,7 @@ fn explicit(path: &Path, options: &Options, out: &mut Discovery) -> Result<(), D
         Some(kind) => out.files.push(DiscoveredFile {
             path: path.to_path_buf(),
             kind,
+            named: true,
         }),
         None => out.skipped.push(Skipped {
             path: path.to_path_buf(),
@@ -341,7 +359,11 @@ fn walk_dir(root: &Path, options: &Options, out: &mut Discovery) -> Result<(), D
         let kind = select(&name, options.selection)
             .or_else(|| FileKind::walked_binary(&name).filter(|_| options.selects_binary()));
         if let Some(kind) = kind {
-            out.files.push(DiscoveredFile { path, kind });
+            out.files.push(DiscoveredFile {
+                path,
+                kind,
+                named: false,
+            });
         } else if options.selection != Selection::Prose && FileKind::prose(&name).is_none() {
             out.notes.push(
                 crate::messages::EngineDetails::DiscoverSkipped {

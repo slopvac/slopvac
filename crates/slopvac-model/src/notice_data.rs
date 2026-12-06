@@ -189,7 +189,7 @@ impl InputFormat {
     }
 }
 
-/// A whole input that the user named, or a walk found, in a format that no extractor reads.
+/// A whole input that the user named in a format that no extractor reads.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[non_exhaustive]
 pub struct InputUnsupportedNoticeData {

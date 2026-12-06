@@ -1089,3 +1089,54 @@ fn a_code_comment_walk_ignores_binary() {
     let kinds: Vec<FileKind> = found.files.into_iter().map(|f| f.kind).collect();
     assert_eq!(kinds, [FileKind::Source("rust")]);
 }
+
+/// Whether each file `targets` reach was named, by file name.
+fn provenance(targets: &[&Path]) -> Vec<(String, bool)> {
+    let targets: Vec<&str> = targets.iter().map(|t| t.to_str().unwrap()).collect();
+    let found = discover(&targets, Options::default().with_binary(true)).unwrap();
+    found
+        .files
+        .into_iter()
+        .map(|f| {
+            (
+                f.path.file_name().unwrap().to_string_lossy().into_owned(),
+                f.named,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_walked_file_is_not_named() {
+    let dir = TempDir::new().unwrap();
+    write(dir.path(), "letter.ott", "");
+    assert_eq!(
+        provenance(&[dir.path()]),
+        [("letter.ott".to_owned(), false)]
+    );
+}
+
+#[test]
+fn a_file_named_as_a_target_is_named() {
+    let dir = TempDir::new().unwrap();
+    let path = write(dir.path(), "letter.ott", "");
+    assert_eq!(provenance(&[&path]), [("letter.ott".to_owned(), true)]);
+}
+
+#[test]
+fn a_file_matched_by_a_glob_is_named() {
+    let dir = TempDir::new().unwrap();
+    write(dir.path(), "letter.ott", "");
+    let glob = dir.path().join("*.ott");
+    assert_eq!(provenance(&[&glob]), [("letter.ott".to_owned(), true)]);
+}
+
+#[test]
+fn a_walked_file_also_named_later_is_named() {
+    let dir = TempDir::new().unwrap();
+    let path = write(dir.path(), "letter.ott", "");
+    assert_eq!(
+        provenance(&[dir.path(), &path]),
+        [("letter.ott".to_owned(), true)]
+    );
+}

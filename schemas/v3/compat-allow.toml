@@ -2895,3 +2895,52 @@ pointer = "/$defs/PackId"
 kind = "def-removed"
 reason = "Drops the deprecated, unreferenced `PackId` alias that slopvac-q93 slice A kept so the baseline corpus instance still resolved; that instance is gone, and `PluginId` carries the same pattern (slopvac-xd0j). The 3.0 report surface is unreleased (no v3 tag), so no released consumer depends on the old name."
 approved_by = "lead (ruling 2026-12-04, slopvac-q93 option A; slopvac-xd0j; 3.0 surface unreleased)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/documents/items/$ref(lint-report.schema.json#/$defs/Document)/properties/unchecked/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/16/if"
+kind = "if-changed"
+reason = "input-unsupported now has a typed data shape (InputUnsupportedData { format }, slopvac-model). The engine wrote no other data for this code; the keys and types are the ones lint-report.md documents. Unknown keys stay allowed."
+approved_by = "lead contract sign-off (slopvac-8l4.20.13)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/16/if"
+kind = "if-changed"
+reason = "input-unsupported now has a typed data shape (InputUnsupportedData { format }, slopvac-model). The engine wrote no other data for this code; the keys and types are the ones lint-report.md documents. Unknown keys stay allowed."
+approved_by = "lead contract sign-off (slopvac-8l4.20.13)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Document/properties/unchecked/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/16/if"
+kind = "if-changed"
+reason = "input-unsupported now has a typed data shape (InputUnsupportedData { format }, slopvac-model). The engine wrote no other data for this code; the keys and types are the ones lint-report.md documents. Unknown keys stay allowed."
+approved_by = "lead contract sign-off (slopvac-8l4.20.13)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Notice/if"
+kind = "if-changed"
+reason = "input-unsupported now has a typed data shape (InputUnsupportedData { format }, slopvac-model). The engine wrote no other data for this code; the keys and types are the ones lint-report.md documents. Unknown keys stay allowed."
+approved_by = "lead contract sign-off (slopvac-8l4.20.13)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Notice/allOf/16/if"
+kind = "if-changed"
+reason = "input-unsupported now has a typed data shape (InputUnsupportedData { format }, slopvac-model). The engine wrote no other data for this code; the keys and types are the ones lint-report.md documents. Unknown keys stay allowed."
+approved_by = "lead contract sign-off (slopvac-8l4.20.13)"
+
+[[allow]]
+file = "plugins-output.schema.json"
+pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/16/if"
+kind = "if-changed"
+reason = "input-unsupported now has a typed data shape (InputUnsupportedData { format }, slopvac-model). The engine wrote no other data for this code; the keys and types are the ones lint-report.md documents. Unknown keys stay allowed."
+approved_by = "lead contract sign-off (slopvac-8l4.20.13)"
+
+[[allow]]
+file = "review-plan.schema.json"
+pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/16/if"
+kind = "if-changed"
+reason = "input-unsupported now has a typed data shape (InputUnsupportedData { format }, slopvac-model). The engine wrote no other data for this code; the keys and types are the ones lint-report.md documents. Unknown keys stay allowed."
+approved_by = "lead contract sign-off (slopvac-8l4.20.13)"

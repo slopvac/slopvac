@@ -38,13 +38,18 @@ use crate::messages::{EngineNotice, EnginePhrase, EngineText};
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct BinaryInput<'a> {
-    /// The path, as shown in the report. Its suffix picks the candidate format.
+    /// The path, as shown in the report. Its suffix picks the candidate format unless
+    /// [`BinaryInput::name`] is set.
     pub path: &'a str,
     /// The whole file.
     pub bytes: &'a [u8],
     /// The format the host detected already. When unset, the engine detects it from the
     /// name and the bytes by the rules of plugin-protocol.md section 5.5.1.
     pub format: Option<BinaryFormat>,
+    /// The name whose suffix picks the candidate format, when it is not the name of
+    /// [`BinaryInput::path`]: a symlink the user named is selected and detected by its own
+    /// name, while the report shows the file it resolves to.
+    pub name: Option<&'a str>,
     /// The path relative to the project root, for matching `[[genres]]` file patterns.
     pub relative_path: Option<&'a str>,
     /// The genre the document declares, as for [`Input::declared_genre`].
@@ -59,9 +64,17 @@ impl<'a> BinaryInput<'a> {
             path,
             bytes,
             format: None,
+            name: None,
             relative_path: None,
             declared_genre: None,
         }
+    }
+
+    /// The same input detected by the suffix of `name` instead of the suffix of its path.
+    #[must_use]
+    pub const fn with_name(mut self, name: &'a str) -> Self {
+        self.name = Some(name);
+        self
     }
 
     /// The same input with the format the host detected, so the engine does not detect it
@@ -742,7 +755,7 @@ impl Engine {
     pub fn lint_binary(&self, input: &BinaryInput<'_>) -> LintOutcome {
         let format = match input.format {
             Some(format) => format,
-            None => match detect(input.path, input.bytes) {
+            None => match detect(input.name.unwrap_or(input.path), input.bytes) {
                 Detected::Resolved(Detection::Format(format)) => format,
                 Detected::Resolved(Detection::NotBinary) => {
                     return Err(EngineError::Unsupported { format: None });

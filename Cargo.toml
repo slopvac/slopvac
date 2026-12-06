@@ -37,6 +37,8 @@ close_fds = "=0.3.2"
 comfy-table = { version = "8.0.1", default-features = false, features = [
   "custom_styling",
 ] }
+# Test-only: the PNG chunk checksums of the CLI binary-routing tests.
+crc32fast = "1.5"
 crossbeam-channel = "0.5"
 # Local benchmarks only (`just bench`); no CI job runs them.
 # `wrap_help` (a default feature) would reach the slopvac help output through feature
