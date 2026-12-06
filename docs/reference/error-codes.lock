@@ -2121,6 +2121,9 @@ prime-override-symlink notice
 prime-override-too-large notice
 prime-override-unknown-topic notice
 prime-override-unreadable notice
+prime-plugin-notes-end text
+prime-plugin-notes-heading text
+prime-plugin-notes-label text
 prime-syntax-failed text
 prime-topic-disabled text
 prime-topic-disabled-in text

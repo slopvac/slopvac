@@ -17,6 +17,7 @@ fn prime_out(root: &Path, args: &[&str]) -> Result<String, AgentsError> {
         root,
         prime::ReportChannel::default(),
         prime::ReportConsent::default(),
+        Vec::new(),
     )
 }
 

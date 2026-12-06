@@ -126,6 +126,30 @@ pub struct Settings {
     pub report_channel: ReportChannel,
     /// The recorded reporting consent, for the `report` topic.
     pub report_consent: ReportConsent,
+    /// The `prime` snippets of the synced plugins that the config lists, in load order. The
+    /// base topic shows them as data after the built-in guidance.
+    pub plugin_notes: Vec<PluginNote>,
+}
+
+/// One `prime` snippet of a synced plugin, as the checked prime load read it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginNote {
+    /// The plugin that ships the snippet.
+    pub plugin: String,
+    /// The snippet file, relative to the plugin root.
+    pub path: String,
+    /// The snippet text.
+    pub text: String,
+}
+
+impl From<slopvac_packs::PrimeSnippet<'_>> for PluginNote {
+    fn from(snippet: slopvac_packs::PrimeSnippet<'_>) -> Self {
+        Self {
+            plugin: snippet.plugin.to_string(),
+            path: snippet.path.to_owned(),
+            text: snippet.text.to_owned(),
+        }
+    }
 }
 
 /// The topic names, in index order.
@@ -266,21 +290,67 @@ fn project_notes(root: &Path, topic: &str) -> Notes {
     }
 }
 
-/// `text` as data: escaped for the terminal, in a fence longer than any backtick run in it.
-fn fenced_notes(text: &str) -> String {
+/// The info string of the fence around the project's notes, which agents parse as Markdown.
+const PROJECT_NOTES_INFO: &str = "text project-notes";
+
+/// The info string of the fence around one plugin snippet, which agents parse as Markdown.
+const PLUGIN_NOTES_INFO: &str = "text plugin-notes";
+
+/// `text` as data: escaped for the terminal, in a fence longer than any backtick run in it,
+/// with `info` after the opening fence.
+fn fenced(text: &str, info: &str) -> String {
     let mut body = slopvac_sanitize::terminal(text);
     if !body.ends_with('\n') {
         body.push('\n');
     }
     let longest = body.split(|c| c != '`').map(str::len).max().unwrap_or(0);
     let fence = "`".repeat((longest + 1).max(3));
-    // The fence is Markdown that agents parse as a delimiter around project data, not a message.
-    // ast-grep-ignore: user-text-literal
-    format!("{fence}text project-notes\n{body}{fence}\n")
+    // The fence is Markdown that agents parse as a delimiter around the data, not a message.
+    format!("{fence}{info}\n{body}{fence}\n")
+}
+
+/// After the built-in `out`, a blank line and `addition`.
+fn appended(mut out: String, addition: &str) -> String {
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push('\n');
+    out.push_str(addition);
+    out
+}
+
+/// After the built-in `out`, each plugin snippet in `notes` as data under one heading, each
+/// labelled with its plugin and file. With no snippet, `out` is unchanged.
+fn with_plugin_notes(out: String, notes: &[PluginNote]) -> String {
+    if notes.is_empty() {
+        return out;
+    }
+    let mut addition = format!(
+        "{}\n",
+        slopvac_messages::render(&PrimeText::PluginNotesHeading)
+    );
+    for note in notes {
+        let label = PrimeText::PluginNotesLabel {
+            plugin: slopvac_sanitize::line(&note.plugin),
+            path: slopvac_sanitize::line(&note.path),
+        };
+        let _ = write!(
+            addition,
+            "\n{}\n\n{}",
+            slopvac_messages::render(&label),
+            fenced(&note.text.replace("\r\n", "\n"), PLUGIN_NOTES_INFO),
+        );
+    }
+    let _ = writeln!(
+        addition,
+        "\n{}",
+        slopvac_messages::render(&PrimeText::PluginNotesEnd)
+    );
+    appended(out, &addition)
 }
 
 /// After the built-in `out`, append the project's notes or the notice for a refused file.
-fn with_project_notes(mut out: String, root: &Path, topic: &str) -> String {
+fn with_project_notes(out: String, root: &Path, topic: &str) -> String {
     let addition = match project_notes(root, topic) {
         Notes::None => return out,
         Notes::Refused(notice) => format!("{}\n", slopvac_messages::render(&notice)),
@@ -288,16 +358,11 @@ fn with_project_notes(mut out: String, root: &Path, topic: &str) -> String {
             "{}\n\n{}\n\n{}\n{}\n",
             slopvac_messages::render(&PrimeText::NotesHeading),
             slopvac_messages::render(&PrimeText::NotesLabel),
-            fenced_notes(&text),
+            fenced(&text, PROJECT_NOTES_INFO),
             slopvac_messages::render(&PrimeText::NotesEnd),
         ),
     };
-    if !out.ends_with('\n') {
-        out.push('\n');
-    }
-    out.push('\n');
-    out.push_str(&addition);
-    out
+    appended(out, &addition)
 }
 
 fn render_template(
@@ -377,8 +442,9 @@ fn render_template(
     })
 }
 
-/// Render a topic (`None` is the base topic) for `cli`, then append the project notes
-/// that `.slopvac/PRIME.md` under `root` holds for it.
+/// Render a topic (`None` is the base topic) for `cli`. The base topic then shows the plugin
+/// snippets of `settings`. Last come the project notes that `.slopvac/PRIME.md` under `root`
+/// holds for the topic.
 pub fn render(
     topic: Option<&str>,
     settings: &Settings,
@@ -409,6 +475,9 @@ pub fn render(
     let mut out = render_template(name, source, settings, cli)?;
     while out.contains("\n\n\n") {
         out = out.replace("\n\n\n", "\n\n");
+    }
+    if name.is_empty() {
+        out = with_plugin_notes(out, &settings.plugin_notes);
     }
     Ok(with_project_notes(out, root, name))
 }
@@ -537,13 +606,15 @@ pub fn command() -> Command {
 
 /// Run the parsed `prime` command. `cli` is the root command, so the base
 /// topic lists its subcommands. `root` is the project directory. The caller supplies the
-/// build channel and the recorded consent that the `report` topic follows.
+/// build channel and the recorded consent that the `report` topic follows, and the snippets
+/// of the synced plugins that the base topic shows.
 pub fn run(
     matches: &ArgMatches,
     cli: &Command,
     root: &Path,
     report_channel: ReportChannel,
     report_consent: ReportConsent,
+    plugin_notes: Vec<PluginNote>,
 ) -> Result<String, AgentsError> {
     let config = matches.get_one::<PathBuf>("config").map(PathBuf::as_path);
     let guidance = Guidance::load(root, config)?;
@@ -561,6 +632,7 @@ pub fn run(
             .and_then(|t| ReviewType::parse(t)),
         report_channel,
         report_consent,
+        plugin_notes,
     };
     let mut out = render(
         matches.get_one::<String>("topic").map(String::as_str),

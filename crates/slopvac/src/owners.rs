@@ -17,6 +17,7 @@ use slopvac_terms::TermsError;
 use crate::cli_messages::IoMessage;
 use crate::errors::CliError;
 use crate::report::unattended::Channel;
+use crate::rule_catalog::RunPlugins;
 use crate::severity::messages::SeverityMessage;
 use crate::{cli, engine, exit, redact};
 
@@ -270,17 +271,29 @@ fn report_channel(version: &str) -> prime::ReportChannel {
 
 /// `slopvac prime`. The `report` topic follows this build's channel, by the test that
 /// `report --unattended` uses, and the consent in the user's record, which prime only reads.
-pub fn prime(
+///
+/// The base topic shows the `prime` snippets of the synced plugins that `config`, the config
+/// the preflight resolved, lists, read by the checked prime load. A plugin that the load
+/// refuses adds no snippet: the built-in guidance still prints, and then the refusal stops the
+/// command, so it exits 2 under the refusal's code.
+pub(crate) fn prime(
     m: &ArgMatches,
+    config: Option<&slopvac_config::LoadedConfig>,
     env: &dyn crate::env::Env,
     out: &mut dyn Write,
 ) -> Result<u8, CliError> {
     let channel = report_channel(env!("CARGO_PKG_VERSION"));
     let consent = crate::report::consent::for_prime(env);
-    let text = prime::run(m, &cli::command(), &cwd(), channel, consent)
+    let (notes, refusal) = match RunPlugins::of(config)
+        .and_then(|plugins| plugins.prime_notes(&crate::lint_settings::declared_contexts()))
+    {
+        Ok(notes) => (notes, None),
+        Err(err) => (Vec::new(), Some(err)),
+    };
+    let text = prime::run(m, &cli::command(), &cwd(), channel, consent, notes)
         .map_err(|e| agents_error(&e, &cwd()))?;
     write(out, &text)?;
-    Ok(exit::PASS)
+    refusal.map_or(Ok(exit::PASS), Err)
 }
 
 /// `slopvac review`.

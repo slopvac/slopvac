@@ -24,7 +24,14 @@ Each file type has a schema in `schemas/v3/`, and the schema holds the field des
 | blocklist files | [`blocklist`](../../schemas/v3/blocklist.schema.json) | YAML, TOML or JSON (`.yml`, `.yaml`, `.toml` or `.json`; the suffix picks the format). The opt-in vocabulary check reads them. |
 | `.slopvac/plugins.lock` | [`plugins-lock`](../../schemas/v3/plugins-lock.schema.json) | Written by `slopvac plugins add` and `slopvac plugins update`. `plugins sync` reads it. |
 
-Every file carries `schema_version = 3`. Unknown keys are errors, and keys with the prefix `x-` are ignored. The manifest lists its files under `provides`. `slopvac lint` applies the rule categories, the genres and the taggers of a synced plugin, and a style of it that the config lists in `styles` (config.md, section 1.3.1). It applies the terms files of a plugin that the root config lists, and no terms file of a plugin that only a listed plugin requires. It applies no blocklist file that a plugin provides. A plugin that the root config lists may provide a blocklist file. Then `lint` reports the warning notice `plugin-content-not-applied` for that plugin, and the run exits 2. `slopvac lint --explain-config` lists the same plugins and kinds, and exits 0. The `prime` snippets are not lint content, and `slopvac prime` reads them. A path that leaves the plugin, by an absolute path, a drive letter, a backslash or a `..` segment, is invalid.
+Every file carries `schema_version = 3`. Unknown keys are errors, and keys with the prefix `x-` are ignored. The manifest lists its files under `provides`. `slopvac lint` applies the rule categories, the genres and the taggers of a synced plugin, and a style of it that the config lists in `styles` (config.md, section 1.3.1). It applies the terms files of a plugin that the root config lists, and no terms file of a plugin that only a listed plugin requires. It applies no blocklist file that a plugin provides. A plugin that the root config lists may provide a blocklist file. Then `lint` reports the warning notice `plugin-content-not-applied` for that plugin, and the run exits 2. `slopvac lint --explain-config` lists the same plugins and kinds, and exits 0. A path that leaves the plugin, by an absolute path, a drive letter, a backslash or a `..` segment, is invalid.
+
+The `prime` snippets are not lint content. `slopvac prime` reads them through the same checked load as `lint`:
+
+- It loads the plugins that the config lists, and the plugins that they need.
+- The trust, revocation, signature and provenance-floor checks apply.
+- The base topic prints each snippet after the built-in guidance, under `## Plugin notes`. A label names the plugin and the file, and marks the text as data.
+- When the load refuses a plugin, `prime` prints no snippet. It still prints the guidance, then exits 2 under the code of the refusal.
 
 ## 2. Manifest
 

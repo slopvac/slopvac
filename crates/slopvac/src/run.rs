@@ -405,7 +405,9 @@ fn dispatch(
         Some(("genre", m)) => owners::genre(m, out, err_out),
         Some(("validate", m)) => owners::validate(m, out),
         Some(("setup", m)) => owners::setup(m, out),
-        Some(("prime", m)) => owners::prime(m, env, out),
+        Some(("prime", m)) => {
+            owners::prime(m, strict_config(context.preflight).as_deref(), env, out)
+        }
         Some(("review", m)) => owners::review(m, globals.offline, env, out, err_out),
         Some(("claims", m)) => owners::claims(m, out),
         Some(("man", m)) => man(m, out),
@@ -486,7 +488,7 @@ fn plugins(
     // come from the one read of the strict preflight: a second read could find another config,
     // or none, and move the root that keeps helpers out.
     if m.subcommand_name() == Some("publish") {
-        let config = publish_config(preflight);
+        let config = strict_config(preflight);
         return crate::plugin_author::run_publish(
             m,
             offline,
@@ -551,10 +553,10 @@ fn add_index_cache(
     Some(index_cache_path(env).map(slopvac_plugins::index::IndexCache::new))
 }
 
-/// The project config of `plugins publish`: the one that the preflight loaded. Publish runs in
-/// the strict mode ([`preflight::Mode::of`]), so the preflight always ran and a config that did
-/// not resolve has already stopped the command.
-fn publish_config(preflight: &Preflight) -> Option<std::sync::Arc<slopvac_config::LoadedConfig>> {
+/// The project config of `plugins publish` and `prime`: the one that the preflight loaded.
+/// Both run in the strict mode ([`preflight::Mode::of`]), so the preflight always ran and a
+/// config that did not resolve has already stopped the command.
+fn strict_config(preflight: &Preflight) -> Option<std::sync::Arc<slopvac_config::LoadedConfig>> {
     match preflight.outcome() {
         Some(Ok(config)) => config.clone(),
         _ => None,
@@ -1357,7 +1359,7 @@ mod plugin_dir_tests {
         std::fs::create_dir(&sub).unwrap();
         let preflight = Preflight::run(preflight::Mode::Strict, &sub, None);
         std::fs::remove_file(&file).unwrap();
-        let config = publish_config(&preflight);
+        let config = strict_config(&preflight);
         assert_eq!(project_root(&sub, config.as_deref()), project);
     }
 
