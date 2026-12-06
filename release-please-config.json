@@ -49,11 +49,16 @@
   "packages": {
     ".": {
       "release-type": "simple",
+      "versioning": "prerelease",
+      "prerelease": true,
+      "prerelease-type": "rc",
+      "component": "rc",
+      "include-component-in-tag": true,
+      "tag-separator": "/",
       "changelog-path": "CHANGELOG.md",
       "extra-files": [
         "packages/slopvac-lint/pyproject.toml",
         "packages/slopvac-lint/src/slopvac/__init__.py",
-        "README.md",
         {
           "type": "toml",
           "path": "Cargo.toml",
@@ -203,6 +208,11 @@
           "type": "toml",
           "path": "Cargo.lock",
           "jsonpath": "$.package[?(@.name.value=='slopvac-update')].version"
+        },
+        {
+          "type": "toml",
+          "path": "uv.lock",
+          "jsonpath": "$.package[?(@.name.value=='slopvac')].version"
         }
       ],
       "exclude-paths": [
@@ -218,7 +228,14 @@
       "changelog-path": "CHANGELOG.md",
       "draft": true,
       "force-tag-creation": true,
-      "pull-request-title-pattern": "chore: release ${component} ${version}"
+      "pull-request-title-pattern": "chore: release ${component} ${version}",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "/uv.lock",
+          "jsonpath": "$.package[?(@.name.value=='slopvac-plugin')].version"
+        }
+      ]
     },
     "plugins/terms": {
       "release-type": "simple",
