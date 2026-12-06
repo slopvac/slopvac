@@ -14,9 +14,10 @@
 //! - Any other file is one whole JSON-RPC message, read as a frame body without framing.
 //!
 //! Two tables name files that the host does not decode, each by exact file name:
-//! - [`HOST_BUILT`]: messages the host builds and sends. It never reads them, so it has nothing
-//!   to accept or reject. The schema corpus run (`tests/contract/test_schemas.py`) covers them.
-//! - [`PENDING_BINARY`]: binary-extractor files. The host has no binary extractor yet.
+//! - [`HOST_BUILT`]: messages the host builds and sends, the `binary-extract-*` requests among
+//!   them. It never reads them, so it has nothing to accept or reject. The schema corpus run
+//!   (`tests/contract/test_schemas.py`) covers them.
+//! - [`SCHEMA_INVALID_HOST_IGNORES`]: replies that the schema refuses and the host drops.
 //!
 //! The inventory tests check that every corpus file is decoded or listed in exactly one table,
 //! and that every listed name exists. Every file outside the tables must behave as
@@ -36,6 +37,7 @@ use rstest::rstest;
 use serde_json::Value;
 
 use crate::PluginError;
+use crate::binary::{checked, decode_entry};
 use crate::hooks::{
     Finding, Span, match_entries, parse_completions, parse_edits, parse_error_object, parse_recipe,
     parse_rendered, parse_score, parse_segments, parse_tags,
@@ -88,8 +90,9 @@ enum Decoder {
     RenderResult,
     /// The host builds this kind. Its files sit in [`HOST_BUILT`].
     HostBuilt,
-    /// The host has no type for this kind yet. Its files sit in [`PENDING_BINARY`].
-    Pending,
+    /// `match_entries` on `document`, then the binary adapter's `decode_entry` and `checked`
+    /// per entry.
+    BinaryExtractResult,
 }
 
 /// Each `#/$defs/<Def>` in the corpus and the host entry that decodes it.
@@ -105,8 +108,7 @@ const DEFS: &[(&str, Decoder)] = &[
     ("RenderResult", Decoder::RenderResult),
     // The host sends `initialize` params from a `json!` literal and never reads them back.
     ("InitializeParams", Decoder::HostBuilt),
-    // The host has no binary-extractor hook yet.
-    ("BinaryExtractResult", Decoder::Pending),
+    ("BinaryExtractResult", Decoder::BinaryExtractResult),
 ];
 
 /// The result type of the request that a `response-*.json` file answers. The method comes from
@@ -175,32 +177,6 @@ const HOST_BUILT: &[(&str, &str)] = &[
     ("invalid", "tag-hook-id-uppercase.json"),
     ("invalid", "tag-parent-path.json"),
     ("invalid", "tag-path-trailing-newline.json"),
-];
-
-/// Schema-invalid, host ignores per plugin-protocol.md section 6.1: replies that the schema
-/// refuses but the host drops without a failure. [`host_drops_a_null_id_reply`] pins the
-/// outcome. Each entry is `(directory, file name)`.
-const SCHEMA_INVALID_HOST_IGNORES: &[(&str, &str)] =
-    &[("invalid", "response-null-id-success.json")];
-
-/// `STUB(slopvac-agx)`: binary-extractor files that wait for the host's binary-extractor
-/// adapter (plugin-protocol.md section 5.5). The swap removes this table and decodes the files
-/// through the real types. Each entry is `(directory, file name)`.
-const PENDING_BINARY: &[(&str, &str)] = &[
-    ("valid", "BinaryExtractResult--budget-error.json"),
-    ("valid", "BinaryExtractResult--declined.json"),
-    ("valid", "BinaryExtractResult--encrypted.json"),
-    ("valid", "BinaryExtractResult--extracted.json"),
-    ("valid", "BinaryExtractResult--locator-1024.json"),
-    ("valid", "BinaryExtractResult--media-type-1024.json"),
-    ("valid", "BinaryExtractResult--media-type-parameters.json"),
-    (
-        "valid",
-        "BinaryExtractResult--open-span-and-unknown-role.json",
-    ),
-    ("valid", "BinaryExtractResult--outcomes.json"),
-    ("valid", "BinaryExtractResult--role-64.json"),
-    ("valid", "BinaryExtractResult--unsupported-parts.json"),
     ("invalid", "binary-extract-bytes-line-break.json"),
     ("invalid", "binary-extract-bytes-trailing-lf.json"),
     ("invalid", "binary-extract-bytes-unpadded.json"),
@@ -215,94 +191,13 @@ const PENDING_BINARY: &[(&str, &str)] = &[
     ("invalid", "binary-extract-text-document.json"),
     ("invalid", "binary-extract-without-byte-length.json"),
     ("invalid", "binary-extract-without-format.json"),
-    ("invalid", "BinaryExtractResult--budget-as-outcome.json"),
-    (
-        "invalid",
-        "BinaryExtractResult--budget-without-budget-name.json",
-    ),
-    ("invalid", "BinaryExtractResult--budget-without-limit.json"),
-    (
-        "invalid",
-        "BinaryExtractResult--declined-unknown-reason.json",
-    ),
-    (
-        "invalid",
-        "BinaryExtractResult--declined-without-reason.json",
-    ),
-    ("invalid", "BinaryExtractResult--empty-with-segments.json"),
-    ("invalid", "BinaryExtractResult--error-with-segments.json"),
-    (
-        "invalid",
-        "BinaryExtractResult--error-with-unsupported.json",
-    ),
-    ("invalid", "BinaryExtractResult--extracted-no-segments.json"),
-    (
-        "invalid",
-        "BinaryExtractResult--extracted-without-segments.json",
-    ),
-    (
-        "invalid",
-        "BinaryExtractResult--locator-1024-trailing-lf.json",
-    ),
-    (
-        "invalid",
-        "BinaryExtractResult--locator-control-character.json",
-    ),
-    ("invalid", "BinaryExtractResult--locator-too-long.json"),
-    ("invalid", "BinaryExtractResult--negative-span.json"),
-    (
-        "invalid",
-        "BinaryExtractResult--no-source-with-unsupported.json",
-    ),
-    ("invalid", "BinaryExtractResult--outcome-and-error.json"),
-    ("invalid", "BinaryExtractResult--part-bidi-override.json"),
-    ("invalid", "BinaryExtractResult--part-too-long.json"),
-    ("invalid", "BinaryExtractResult--part-trailing-lf.json"),
-    ("invalid", "BinaryExtractResult--media-type-too-long.json"),
-    ("invalid", "BinaryExtractResult--role-too-long.json"),
-    ("invalid", "BinaryExtractResult--role-trailing-lf.json"),
-    ("invalid", "BinaryExtractResult--segment-empty-text.json"),
-    ("invalid", "BinaryExtractResult--segment-without-part.json"),
-    ("invalid", "BinaryExtractResult--segment-without-role.json"),
-    ("invalid", "BinaryExtractResult--unsupported-as-error.json"),
-    (
-        "invalid",
-        "BinaryExtractResult--unsupported-locator-trailing-lf.json",
-    ),
-    (
-        "invalid",
-        "BinaryExtractResult--unsupported-part-trailing-lf.json",
-    ),
-    (
-        "invalid",
-        "BinaryExtractResult--unsupported-without-part.json",
-    ),
-    ("invalid", "BinaryExtractResult--without-outcome.json"),
-    (
-        "invalid",
-        "InitializeResult--binary-extractor-without-formats.json",
-    ),
-    (
-        "invalid",
-        "PluginDeclaration--binary-extractor-duplicate-formats.json",
-    ),
-    (
-        "invalid",
-        "PluginDeclaration--binary-extractor-empty-formats.json",
-    ),
-    (
-        "invalid",
-        "PluginDeclaration--binary-extractor-format-trailing-lf.json",
-    ),
-    (
-        "invalid",
-        "PluginDeclaration--binary-extractor-unknown-format.json",
-    ),
-    (
-        "invalid",
-        "PluginDeclaration--binary-extractor-without-formats.json",
-    ),
 ];
+
+/// Schema-invalid, host ignores per plugin-protocol.md section 6.1: replies that the schema
+/// refuses but the host drops without a failure. [`host_drops_a_null_id_reply`] pins the
+/// outcome. Each entry is `(directory, file name)`.
+const SCHEMA_INVALID_HOST_IGNORES: &[(&str, &str)] =
+    &[("invalid", "response-null-id-success.json")];
 
 /// Error codes of plugin-protocol.md section 10, worked out from the document's table.
 const DOCUMENTED_CODES: &[(i64, &str)] = &[
@@ -332,7 +227,7 @@ fn listed(table: &[(&str, &str)], dir: &str, name: &str) -> bool {
     table.iter().any(|(d, n)| *d == dir && *n == name)
 }
 
-const TABLES: [&[(&str, &str)]; 3] = [HOST_BUILT, SCHEMA_INVALID_HOST_IGNORES, PENDING_BINARY];
+const TABLES: [&[(&str, &str)]; 2] = [HOST_BUILT, SCHEMA_INVALID_HOST_IGNORES];
 
 fn in_a_table(dir: &str, name: &str) -> bool {
     TABLES.iter().any(|t| listed(t, dir, name))
@@ -377,21 +272,27 @@ fn per_document(
     parse: &dyn Fn(&Value) -> Result<(), PluginError>,
 ) -> Result<(), PluginError> {
     let ids = sent_ids(result, "document");
-    for entry in match_entries(result, "document", &ids)? {
-        match entry.get("error") {
-            Some(e) => {
-                parse_error_object(e)?;
-            }
-            None => parse(entry)?,
-        }
-    }
-    Ok(())
+    per_document_entry(result, &ids, &|entry| match entry.get("error") {
+        Some(e) => parse_error_object(e).map(drop),
+        None => parse(entry),
+    })
+}
+
+/// `match_entries` on `document`, then `each` for every matched entry.
+fn per_document_entry(
+    result: &Value,
+    ids: &[&str],
+    each: &dyn Fn(&Value) -> Result<(), PluginError>,
+) -> Result<(), PluginError> {
+    match_entries(result, "document", ids)?
+        .into_iter()
+        .try_for_each(each)
 }
 
 fn decode(decoder: Decoder, value: Value) -> Result<(), String> {
     let text = "x".repeat(usize::try_from(longest_span(&value).min(1 << 16)).unwrap());
     let outcome: Result<(), PluginError> = match decoder {
-        Decoder::HostBuilt | Decoder::Pending => {
+        Decoder::HostBuilt => {
             panic!("{decoder:?} files are listed in a table and never decoded")
         }
         Decoder::InitializeResult => serde_json::from_value::<InitializeResult>(value)
@@ -429,6 +330,17 @@ fn decode(decoder: Decoder, value: Value) -> Result<(), String> {
                 })
                 .collect();
             per_document(&value, &|e| parse_edits(e, &text, &findings).map(drop))
+        }
+        Decoder::BinaryExtractResult => {
+            // The adapter validates against the file length. The corpus gives none, so the
+            // file is as long as its longest span.
+            let length = longest_span(&value);
+            let ids = sent_ids(&value, "document");
+            per_document_entry(&value, &ids, &|entry| match decode_entry(entry) {
+                // A per-document error outside the four of section 5.5.4 is a valid reply.
+                Err(PluginError::Rpc(_)) => Ok(()),
+                reply => reply.and_then(|r| checked(length, r)).map(drop),
+            })
         }
         Decoder::CompleteResult => {
             let ids = sent_ids(&value, "item");
@@ -508,6 +420,71 @@ const PINNED: &[(&str, &str)] = &[
         "no string `document`",
     ),
     ("TagResult--span-end-missing.json", "missing field `end`"),
+    // Binary extractor: the host rejects at the entry and says why, without naming the field.
+    (
+        "BinaryExtractResult--budget-as-outcome.json",
+        "unknown variant `budget`",
+    ),
+    (
+        "BinaryExtractResult--declined-without-reason.json",
+        "reason for declining",
+    ),
+    (
+        "BinaryExtractResult--error-with-segments.json",
+        "holds an error and a result",
+    ),
+    (
+        "BinaryExtractResult--error-with-unsupported.json",
+        "holds an error and a result",
+    ),
+    (
+        "BinaryExtractResult--outcome-and-error.json",
+        "holds an error and a result",
+    ),
+    (
+        "BinaryExtractResult--extracted-without-segments.json",
+        "has no segments",
+    ),
+    (
+        "BinaryExtractResult--media-type-too-long.json",
+        "media type is longer",
+    ),
+    (
+        "BinaryExtractResult--negative-span.json",
+        "integer `-1`, expected u64",
+    ),
+    (
+        "BinaryExtractResult--no-source-with-unsupported.json",
+        "lists skipped content",
+    ),
+    (
+        "BinaryExtractResult--segment-without-part.json",
+        "missing field `part`",
+    ),
+    (
+        "BinaryExtractResult--segment-without-role.json",
+        "missing field `role`",
+    ),
+    (
+        "BinaryExtractResult--unsupported-as-error.json",
+        "extract-unsupported notice",
+    ),
+    (
+        "BinaryExtractResult--unsupported-without-part.json",
+        "missing field `part`",
+    ),
+    (
+        "BinaryExtractResult--without-outcome.json",
+        "missing field `outcome`",
+    ),
+    (
+        "InitializeResult--binary-extractor-without-formats.json",
+        "must list its formats",
+    ),
+    (
+        "PluginDeclaration--binary-extractor-without-formats.json",
+        "must list its formats",
+    ),
     // The text names the value or variant, not the field.
     ("id-above-2-53.json", "integer 9007199254740992 outside"),
     (
@@ -586,18 +563,6 @@ fn eligible_host_built(name: &str, msg: &Value) -> bool {
                 .and_then(Value::as_str)
                 .is_some_and(|m| HOST_TO_PLUGIN_METHODS.contains(&m))
     })
-}
-
-/// Whether `name` may sit in [`PENDING_BINARY`]: only binary-extractor files.
-fn eligible_pending(name: &str) -> bool {
-    [
-        "BinaryExtractResult--",
-        "binary-extract-",
-        "PluginDeclaration--binary-extractor-",
-        "InitializeResult--binary-extractor-",
-    ]
-    .iter()
-    .any(|p| name.starts_with(p))
 }
 
 /// Whether `name` may sit in [`SCHEMA_INVALID_HOST_IGNORES`].
@@ -714,13 +679,6 @@ fn every_corpus_file_is_decoded_or_listed_in_exactly_one_table() {
                         "{dir}/{name}: add to HOST_BUILT"
                     );
                 }
-                Decoder::Pending => {
-                    assert!(
-                        listed(PENDING_BINARY, &dir, &name),
-                        "{dir}/{name}: add to PENDING_BINARY"
-                    );
-                }
-                // A decoded def may still hold binary files that wait for the adapter.
                 _ => assert!(
                     !listed(HOST_BUILT, &dir, &name),
                     "{dir}/{name} has a decoder but sits in HOST_BUILT"
@@ -736,7 +694,6 @@ fn every_name_in_a_table_exists_once() {
     for (label, table) in [
         ("HOST_BUILT", HOST_BUILT),
         ("SCHEMA_INVALID_HOST_IGNORES", SCHEMA_INVALID_HOST_IGNORES),
-        ("PENDING_BINARY", PENDING_BINARY),
     ] {
         let mut seen = BTreeSet::new();
         for (dir, name) in table {
@@ -757,12 +714,6 @@ fn every_table_entry_belongs_to_its_table() {
             "{dir}/{name} is not host-built"
         );
     }
-    for (dir, name) in PENDING_BINARY {
-        assert!(
-            eligible_pending(name),
-            "{dir}/{name} is not a binary-extractor file"
-        );
-    }
     for (dir, name) in SCHEMA_INVALID_HOST_IGNORES {
         assert!(eligible_ignored(name), "{dir}/{name} is not allowed here");
     }
@@ -775,13 +726,6 @@ fn a_reply_in_host_built_fails_the_check() {
     assert!(!eligible_host_built("TagResult--x.json", &reply));
     let request = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "shutdown"});
     assert!(eligible_host_built("request-shutdown.json", &request));
-}
-
-#[test]
-fn a_non_binary_file_in_the_pending_table_fails_the_check() {
-    assert!(!eligible_pending("TagResult--x.json"));
-    assert!(!eligible_pending("request-tag.json"));
-    assert!(eligible_pending("BinaryExtractResult--x.json"));
 }
 
 #[test]
