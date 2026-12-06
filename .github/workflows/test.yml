@@ -280,6 +280,9 @@ jobs:
             echo "::endgroup::"
           done
 
+      - name: No normal edge enables test-support
+        run: python3 scripts/ci/check_test_support_edges.py
+
       - name: Generated schemas
         run: cargo run -p slopvac-schemas --locked -- check
 
