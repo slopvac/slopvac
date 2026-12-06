@@ -140,9 +140,9 @@ impl<'a> Xml<'a> {
     }
 }
 
-/// Parse XML against the shared node budget, after the attribute bound.
+/// Parse XML against the shared node budget, after the pre-scan.
 fn parse<'a>(xml: &'a Xml<'_>, budget: &mut Budget) -> Result<Document<'a>, Failure> {
-    check_attributes(&xml.0)?;
+    prescan(&xml.0, budget.nodes)?;
     #[cfg(test)]
     limit_tests::DOM_PARSES.with(|n| n.set(n.get() + 1));
     let doc = Document::parse_with_options(
@@ -164,26 +164,38 @@ fn parse<'a>(xml: &'a Xml<'_>, budget: &mut Budget) -> Result<Document<'a>, Fail
     Ok(doc)
 }
 
-/// Refuse an element with more than [`MAX_ATTRIBUTES`] attributes. The scan stops at the
-/// first syntax error and leaves that error to the parse.
-fn check_attributes(xml: &str) -> Result<(), Failure> {
+/// Stream the document before the DOM parse. Refuse an element with more than
+/// [`MAX_ATTRIBUTES`] attributes, more elements than the `nodes` left, or any
+/// syntax error, so roxmltree only ever sees tags the scan read whole. quick-xml
+/// keeps the name of each open tag; the element count bounds that stack.
+fn prescan(xml: &str, nodes: u32) -> Result<(), Failure> {
+    let malformed = || ExtractionStatus::Malformed(DiagramPhrase::InvalidXml.as_static());
     let mut reader = quick_xml::Reader::from_str(xml);
+    let mut elements: u64 = 0;
     loop {
         match reader.read_event() {
             Ok(quick_xml::events::Event::Start(e) | quick_xml::events::Event::Empty(e)) => {
-                let count = e
-                    .attributes()
-                    .with_checks(false)
-                    .take(MAX_ATTRIBUTES + 1)
-                    .count();
-                if count > MAX_ATTRIBUTES {
+                elements += 1;
+                if elements > u64::from(nodes) {
                     return Err(ExtractionStatus::BudgetExhausted(BudgetHit::new(
-                        CAP_XML_ATTRIBUTES,
-                        MAX_ATTRIBUTES as u64,
+                        CAP_XML_NODES,
+                        u64::from(MAX_NODES),
                     )));
                 }
+                let mut count = 0;
+                for attribute in e.attributes().with_checks(false) {
+                    attribute.map_err(|_| malformed())?;
+                    count += 1;
+                    if count > MAX_ATTRIBUTES {
+                        return Err(ExtractionStatus::BudgetExhausted(BudgetHit::new(
+                            CAP_XML_ATTRIBUTES,
+                            MAX_ATTRIBUTES as u64,
+                        )));
+                    }
+                }
             }
-            Ok(quick_xml::events::Event::Eof) | Err(_) => return Ok(()),
+            Ok(quick_xml::events::Event::Eof) => return Ok(()),
+            Err(_) => return Err(malformed()),
             Ok(_) => {}
         }
     }
