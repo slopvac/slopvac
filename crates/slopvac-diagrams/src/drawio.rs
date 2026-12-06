@@ -883,6 +883,18 @@ mod limit_tests {
         ExtractionStatus::BudgetExhausted(BudgetHit::new("xml-attributes", 1024))
     }
 
+    /// A DOCTYPE with an internal subset stays invalid XML, whatever follows it.
+    #[test]
+    fn a_forbidden_doctype_beats_the_attribute_bound() {
+        let src = format!(
+            "<!DOCTYPE mxfile [<!ENTITY e \"x\">]>{}",
+            file(&[wide_model(1025)])
+        );
+        let ex = extract_xml(&src, 0);
+        assert_eq!(ex.status, ExtractionStatus::Malformed("invalid XML"));
+        assert_eq!(ex.fragments, []);
+    }
+
     #[rstest]
     #[case::plain(false)]
     #[case::compressed(true)]
