@@ -99,18 +99,18 @@ fn command(dir: &Path) -> Command {
         .timeout(Duration::from_secs(60))
 }
 
-/// Write `files` into a fresh directory and run `slopvac lint --format json <args>` there,
-/// with `stdin` piped in when given. The report must match the published schema.
-fn lint(files: &[(&str, &[u8])], args: &[&str], stdin: Option<&[u8]>) -> Run {
+/// Write `files` into a fresh directory and run `slopvac lint --format json <args>` there.
+/// The report must match the published schema.
+fn lint(files: &[(&str, &[u8])], args: &[&str]) -> Run {
     let dir = tempfile::tempdir().expect("temp dir");
     for (name, bytes) in files {
         fs::write(dir.path().join(name), bytes).expect("write fixture");
     }
-    let mut cmd = command(dir.path()).args(["lint", "--format", "json"]).args(args);
-    if let Some(bytes) = stdin {
-        cmd = cmd.stdin(bytes.to_vec());
-    }
-    let output = cmd.output().expect("slopvac runs");
+    let output = command(dir.path())
+        .args(["lint", "--format", "json"])
+        .args(args)
+        .output()
+        .expect("slopvac runs");
     let stdout = String::from_utf8(output.stdout).expect("UTF-8 stdout");
     let report: Value = serde_json::from_str(&stdout).expect("a JSON report");
     assert_valid(&report);
@@ -250,7 +250,7 @@ fn rules_with_origin(document: &Value) -> Vec<&str> {
 #[test]
 fn a_discovered_drawio_png_is_linted_with_the_origin_of_its_label() {
     let png = drawio_png("We leverage the data.");
-    let run = lint(&[README, ("flow.drawio.png", &png)], &["."], None);
+    let run = lint(&[README, ("flow.drawio.png", &png)], &["."]);
     assert_eq!(
         rules_with_origin(run.document("flow.drawio.png")),
         [RULE],
@@ -262,7 +262,7 @@ fn a_discovered_drawio_png_is_linted_with_the_origin_of_its_label() {
 #[test]
 fn a_named_bare_png_is_read_for_its_embedded_source() {
     let png = drawio_png("We leverage the data.");
-    let run = lint(&[("figure.png", &png)], &["figure.png"], None);
+    let run = lint(&[("figure.png", &png)], &["figure.png"]);
     assert_eq!(
         rules_with_origin(run.document("figure.png")),
         [RULE],
@@ -279,7 +279,7 @@ fn a_named_bare_png_is_read_for_its_embedded_source() {
 #[case::upper_case_office_suffix("REPORT.DOCX", docx("We leverage the data."))]
 #[case::mixed_case_drawio_suffix("flow.Drawio.PNG", drawio_png("We leverage the data."))]
 fn a_walk_routes_a_binary_name_to_the_binary_path(#[case] name: &str, #[case] bytes: Vec<u8>) {
-    let run = lint(&[README, (name, &bytes)], &["."], None);
+    let run = lint(&[README, (name, &bytes)], &["."]);
     assert!(run.paths().contains(&name), "{}", run.report);
     assert!(
         !run.notice_codes().contains(&"input-not-utf8"),
@@ -295,7 +295,7 @@ fn a_walk_routes_a_binary_name_to_the_binary_path(#[case] name: &str, #[case] by
 #[case::epub("book.epub", epub())]
 #[case::pdf("paper.pdf", b"%PDF-1.7\n".to_vec())]
 fn a_walk_skips_a_name_it_does_not_discover(#[case] name: &str, #[case] bytes: Vec<u8>) {
-    let run = lint(&[README, (name, &bytes)], &["."], None);
+    let run = lint(&[README, (name, &bytes)], &["."]);
     assert_eq!(run.paths(), ["readme.md"], "{}", run.report);
     assert_eq!(run.notice_codes(), Vec::<&str>::new(), "{}", run.report);
     assert_eq!(run.code, Some(0), "{}", run.stderr);
@@ -303,16 +303,23 @@ fn a_walk_skips_a_name_it_does_not_discover(#[case] name: &str, #[case] bytes: V
 
 // --- Rejections ---
 
+/// Standard input stays on the text path, so a binary document there is refused as any
+/// other input that is not UTF-8 is: the run stops and writes no report.
 #[test]
 fn a_binary_document_on_stdin_is_refused_as_not_utf8() {
-    let run = lint(&[], &["--stdin"], Some(&docx("We leverage the data.")));
-    assert_eq!(run.code, Some(2));
+    let dir = tempfile::tempdir().expect("temp dir");
+    let output = command(dir.path())
+        .args(["lint", "--format", "json", "--stdin"])
+        .stdin(docx("We leverage the data."))
+        .output()
+        .expect("slopvac runs");
+    let stderr = String::from_utf8(output.stderr).expect("UTF-8 stderr");
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
     assert!(
-        run.stderr.starts_with("error[input-not-utf8]: <stdin>: "),
-        "{}",
-        run.stderr
+        stderr.starts_with("error[input-not-utf8]: <stdin>: "),
+        "{stderr}"
     );
-    assert_eq!(run.notice_codes(), ["input-not-utf8"], "{}", run.report);
+    assert!(output.stdout.is_empty());
 }
 
 /// A named file in a format slopvac does not read is a document whose one `unchecked` entry
@@ -325,7 +332,7 @@ fn a_named_unread_format_is_unchecked_with_its_format(
     #[case] bytes: Vec<u8>,
     #[case] format: &str,
 ) {
-    let run = lint(&[(name, &bytes)], &[name], None);
+    let run = lint(&[(name, &bytes)], &[name]);
     assert_eq!(run.code, Some(2), "{}", run.stderr);
     let unchecked: Vec<(&Value, &Value, &Value)> = run.document(name)["unchecked"]
         .as_array()
@@ -347,7 +354,7 @@ fn a_named_unread_format_is_unchecked_with_its_format(
 
 #[test]
 fn a_named_file_outside_the_format_table_is_not_a_binary_input() {
-    let run = lint(&[("book.zip", &epub())], &["book.zip"], None);
+    let run = lint(&[("book.zip", &epub())], &["book.zip"]);
     assert_eq!(run.code, Some(2), "{}", run.stderr);
     assert_eq!(run.paths(), Vec::<&str>::new(), "{}", run.report);
     let notice = &run.report["notices"][0];
