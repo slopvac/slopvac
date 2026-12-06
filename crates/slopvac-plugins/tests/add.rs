@@ -23,11 +23,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use oci_server::{Response, Server};
 use revocations::{ListServer, Root, Signed, list_json};
 use signed_fixture::{CODE_TYPE, DATA_TYPE, Key, Published};
+use slopvac_plugins::extract::tree_hash;
 use slopvac_plugins::index::{
     Index, IndexCache, IndexEntry, IndexKey, IndexSpec, PackKind as ListedKind, PublisherKey,
 };
 use slopvac_plugins::lock::{ConfiguredPack, ConfiguredSource, Lockfile, PackKind};
-use slopvac_plugins::oci::{Anonymous, Client, MEDIA_MANIFEST};
+use slopvac_plugins::oci::{Anonymous, Client, Digest, MEDIA_MANIFEST};
 use slopvac_plugins::provenance::{ProvenanceHooks, ProvenanceStore};
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PinScope};
@@ -48,6 +49,8 @@ struct Fixture {
     revocation_reads: Arc<AtomicUsize>,
     /// Run with `--format json`, through [`run_json`].
     json: bool,
+    /// The `file://` prefix that stands in for [`GIT_HOST`], when a run fetches a git source.
+    git_from: Option<String>,
 }
 
 /// What `run` printed and returned.
@@ -96,6 +99,7 @@ impl Fixture {
             index_key: None,
             revocation_reads: Arc::default(),
             json: false,
+            git_from: None,
         };
         fs::create_dir_all(fixture.project()).unwrap();
         fixture
@@ -110,6 +114,13 @@ impl Fixture {
     /// The fixture with every run through [`run_json`], so `out` holds the JSON document.
     fn json(mut self) -> Self {
         self.json = true;
+        self
+    }
+
+    /// The fixture with git sources under [`GIT_HOST`] fetched from `served_from` through the
+    /// package's launcher.
+    fn with_git(mut self, served_from: String) -> Self {
+        self.git_from = Some(served_from);
         self
     }
 
@@ -221,6 +232,10 @@ impl Fixture {
             .with_provenance_hooks(hooks);
         if let Some(key) = &self.index_key {
             runner = runner.with_index_key_for_tests(key.clone());
+        }
+        if let Some(served_from) = &self.git_from {
+            let launcher = env!("CARGO_BIN_EXE_slopvac-plugin-launcher");
+            runner = runner.with_git_for_tests(launcher.into(), GIT_HOST, served_from);
         }
         runner = match config {
             Config::Missing => runner,
@@ -509,20 +524,170 @@ fn offline_add_needs_the_network_and_writes_nothing() {
     assert!(f.nothing_locked_or_trusted());
 }
 
-#[rstest::rstest]
-#[case::path("plugins/acme")]
-#[case::archive("https://example.com/acme.tar.gz")]
-#[case::git("git+https://example.com/acme.git@0123456789abcdef0123456789abcdef01234567")]
-fn a_source_that_is_not_oci_is_refused(#[case] source: &str) {
+#[test]
+fn a_path_outside_the_project_is_refused() {
     let f = Fixture::new();
     f.write_config(CONFIG);
-    let ran = f.add(&["acme", "--source", source], &["first"], &Config::Own);
+    let ran = f.add(
+        &["acme", "--source", "../elsewhere/acme"],
+        &["first"],
+        &Config::Own,
+    );
     let (code, message) = refusal(&ran);
     assert_eq!(code, "plugins-add-source-unsupported");
     assert!(message.contains("`acme`"), "{message}");
-    assert!(!message.contains(source), "{message}");
+    assert!(!message.contains("elsewhere"), "{message}");
     assert_eq!(f.config(), CONFIG);
     assert!(f.nothing_locked_or_trusted());
+}
+
+// ---- path, https archive and git sources (plugins.md, sections 7 and 8) ----
+
+/// The locked URL prefix of the test repository; the git seam maps it to a directory.
+const GIT_HOST: &str = "https://git.test/";
+
+/// The files of the data plugin `acme` 1.2.0 that each local source holds.
+fn acme_files() -> Vec<(&'static str, Vec<u8>)> {
+    vec![
+        (
+            "slopvac-plugin.toml",
+            common::plugin_manifest("acme", "1.2.0", "data").into_bytes(),
+        ),
+        ("rules/a.yml", b"rule: a\n".to_vec()),
+    ]
+}
+
+/// Write `files` under `dir`.
+fn write_files(dir: &Path, files: &[(&str, Vec<u8>)]) {
+    for (name, data) in files {
+        let path = dir.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, data).unwrap();
+    }
+}
+
+/// The tree hash of `files`, computed on a plain directory.
+fn tree_digest(files: &[(&str, Vec<u8>)]) -> String {
+    let dir = support::scratch();
+    write_files(dir.path(), files);
+    tree_hash(dir.path()).unwrap().to_string()
+}
+
+/// A scratch `git` run in `dir` with no user or system config.
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_AUTHOR_NAME", "t")
+        .env("GIT_AUTHOR_EMAIL", "t@example.invalid")
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@example.invalid")
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?} failed");
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+/// Run `plugins add acme --source <source>`, then `plugins sync`. Checks that the add wrote
+/// the config entry and a lock entry for `source` that pins `digest`, and that the sync
+/// installed the plugin and left the lock as it was.
+fn add_then_sync(f: &Fixture, source: &str, remote: &Remote<'_>, digest: &str) {
+    f.write_config("schema_version = 3\n");
+    let ran = f.add_with(&["acme", "--source", source], &[], &Config::Own, remote);
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    assert_eq!(
+        f.config(),
+        format!(
+            "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"{source}\"\nversion = \"^1.2.0\"\n"
+        )
+    );
+    let locked = fs::read_to_string(f.lock_path()).unwrap();
+    let lock = Lockfile::parse(&locked).unwrap();
+    let [entry] = lock.packs() else {
+        panic!("one entry: {locked}");
+    };
+    assert_eq!(entry.id.as_str(), "acme");
+    assert_eq!(entry.kind, PackKind::Data);
+    assert_eq!(entry.version.to_string(), "1.2.0");
+    assert_eq!(entry.slopvac_api, 1);
+    assert_eq!(entry.source.to_string(), source);
+    assert_eq!(entry.digest.as_str(), digest);
+    assert!(entry.signature.is_none());
+    assert_eq!(entry.requires, Vec::new());
+
+    let synced = f.run_words(&["plugins", "sync"], &[], &Config::Own, remote);
+    assert_eq!(synced.result.unwrap(), 0, "{}", synced.out);
+    assert!(synced.out.starts_with("acme 1.2.0: "), "{}", synced.out);
+    assert_eq!(fs::read_to_string(f.lock_path()).unwrap(), locked);
+}
+
+#[test]
+fn a_path_source_is_locked_by_its_tree_hash_offline_and_synced_unchanged() {
+    let f = Fixture::new();
+    let files = acme_files();
+    write_files(&f.project().join("plugins/acme"), &files);
+    add_then_sync(&f, "plugins/acme", &Remote::offline(), &tree_digest(&files));
+}
+
+#[test]
+fn a_path_add_json_holds_the_resolution_and_the_tree_used_in_place() {
+    let f = Fixture::new().json();
+    f.write_config("schema_version = 3\n");
+    write_files(&f.project().join("plugins/acme"), &acme_files());
+    let ran = f.add(&["acme", "--source", "plugins/acme"], &[], &Config::Own);
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    let doc = plugins_output::document(&ran.out);
+    assert_eq!(doc["command"], "add");
+    assert_eq!(
+        doc["result"],
+        serde_json::json!({
+            "id": "acme",
+            "file": "slopvac.toml",
+            "version_requirement": "^1.2.0",
+            "version": "1.2.0",
+            "plugins": [{"id": "acme", "version": "1.2.0", "change": "in-place", "repaired": false}]
+        })
+    );
+}
+
+#[test]
+fn an_https_archive_is_locked_by_its_digest_and_synced_unchanged() {
+    let files = acme_files();
+    let named: Vec<(&str, &[u8])> = files.iter().map(|(n, d)| (*n, d.as_slice())).collect();
+    let archive = signed_fixture::targz(&named);
+    let digest = Digest::of(&archive).to_string();
+    let server = Server::start(move |_| Response::new(200).body(archive.clone()));
+    let f = Fixture::new();
+    let client = client();
+    let remote = Remote {
+        client: Some(&client),
+        policy: KeyPolicy::default(),
+    };
+    let source = format!("https://{}/acme-1.2.0.tar.gz", server.registry());
+    add_then_sync(&f, &source, &remote, &digest);
+}
+
+#[test]
+fn a_git_commit_is_locked_by_its_tree_hash_and_synced_unchanged() {
+    let files = acme_files();
+    let repos = support::scratch();
+    let work = repos.path().join("acme");
+    fs::create_dir(&work).unwrap();
+    git(&work, &["init", "--quiet"]);
+    write_files(&work, &files);
+    git(&work, &["add", "--", "."]);
+    git(&work, &["commit", "--quiet", "-m", "acme"]);
+    let commit = git(&work, &["rev-parse", "HEAD"]);
+    let f = Fixture::new().with_git(format!("file://{}/", repos.path().display()));
+    let client = client();
+    let remote = Remote {
+        client: Some(&client),
+        policy: KeyPolicy::default(),
+    };
+    let source = format!("git+{GIT_HOST}acme@{commit}");
+    add_then_sync(&f, &source, &remote, &tree_digest(&files));
 }
 
 /// Each value that the config refuses is refused with the config's code, and the message never
@@ -829,18 +994,19 @@ fn an_incomplete_read_is_refused_after_its_notices(#[case] cached: bool) {
 }
 
 #[test]
-fn a_listing_whose_source_is_not_oci_is_refused() {
+fn a_listing_whose_source_is_an_https_archive_is_added_from_it() {
     let online = Online::new();
-    let archive = "https://example.com/style.tar.gz";
-    let server = index_server(vec![("acme", vec![listing("acme", archive)])]);
+    let manifest = common::plugin_manifest("style", "2.0.0", "data");
+    let archive = signed_fixture::targz(&[("slopvac-plugin.toml", manifest.as_bytes())]);
+    let archives = Server::start(move |_| Response::new(200).body(archive.clone()));
+    let source = format!("https://{}/style.tar.gz", archives.registry());
+    let server = index_server(vec![("acme", vec![listing("acme", &source)])]);
     let f = Fixture::new().with_indexes(vec![index_spec(&server, "acme")]);
     f.write_config(CONFIG);
     let ran = f.add_with(&["style"], &["first"], &Config::Own, &online.remote());
-    let (code, message) = refusal(&ran);
-    assert_eq!(code, "plugins-add-source-unsupported");
-    assert!(!message.contains("example.com"), "{message}");
-    assert_eq!(f.config(), CONFIG);
-    assert!(f.nothing_locked_or_trusted());
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    assert_eq!(ran.out, ADDED);
+    assert!(added_from(&f, &source), "{}", f.config());
 }
 
 /// A listing in the namespace `slopvac` that only an extra index lists is shown with its mark,

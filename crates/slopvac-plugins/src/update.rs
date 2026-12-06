@@ -84,8 +84,8 @@ use crate::provenance::{HeldRecord, ProvenanceError, ProvenanceStore};
 use crate::revoke::{RevocationError, RevocationList, RevocationNotice, Revocations};
 use crate::sign::{Expectation, KeyPolicy, fetch_and_verify};
 use crate::sync::{
-    ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, Network, Store, SyncError, payload_layer, update_layer,
-    verified_kind,
+    ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, Content, Network, Store, SyncError, Syncer,
+    payload_layer, refuse_listed_artifact, update_layer, verified_kind,
 };
 use crate::trust::DeclSummary;
 
@@ -611,11 +611,14 @@ impl<'a> Updater<'a> {
         }))
     }
 
-    /// `plugins add`: locks the highest version of the OCI repository `source` that `range`
-    /// allows, or the highest stable version when there is no range. The version is resolved and
-    /// verified as [`Updater::update`] does it, its layer is cached, and its entry joins the
-    /// lock, in place of an entry with the same id. That entry's signature is the rollback floor.
-    /// A missing `.slopvac` directory or lock file is created.
+    /// `plugins add`: locks `source` for plugin `id` and caches its content. An `oci://`
+    /// repository is locked at the highest version that `range` allows, or the highest stable
+    /// version when there is no range, resolved and verified as [`Updater::update`] does it.
+    /// A path, an `https://` archive or a git commit is read once through `syncer`, as sync
+    /// reads it, and locked at the version its manifest declares ([`Updater::content_entry`]).
+    /// Only a path needs no network. The entry joins the lock, in place of an entry with the
+    /// same id. That entry's signature is the rollback floor. A missing `.slopvac` directory or
+    /// lock file is created.
     ///
     /// With a provenance store, the verified entry is checked against the floor of its id under
     /// the record's write guard, as update checks an entry, before `commit` runs; its floor is
@@ -628,13 +631,15 @@ impl<'a> Updater<'a> {
         &self,
         project_root: &Path,
         id: &PackId,
-        source: &str,
+        source: &Source,
         range: Option<&VersionReq>,
+        syncer: &Syncer<'_>,
         commit: impl FnOnce(&LockedPack) -> Result<(), E>,
     ) -> Result<Added, AddError<E>> {
-        let Network::Online(client) = self.network else {
+        if matches!(self.network, Network::Offline) && !matches!(source.kind(), SourceKind::Path(_))
+        {
             return Err(UpdateError::Offline.into());
-        };
+        }
         let shown = project_root.join(LOCK_PATH).display().to_string();
         let lock_error = |message: String| UpdateError::Lock {
             path: shown.clone(),
@@ -647,15 +652,7 @@ impl<'a> Updater<'a> {
             None => Lockfile::new(Vec::new()),
         }
         .map_err(|e: LockError| lock_error(e.to_string()))?;
-        let current = self
-            .revocations
-            .refresh(client)
-            .map_err(UpdateError::from)?;
-        let (reference, version) = self
-            .newest(client, id, source, range)?
-            .ok_or(AddError::NoVersion)?;
-        let prior = lock.get(id);
-        let (entry, _) = self.resolve(client, &current.list, id, prior, &reference, &version)?;
+        let (entry, notices) = self.entry_for(id, source, range, lock.get(id), syncer)?;
         let mut next: Vec<LockedPack> = lock
             .packs()
             .iter()
@@ -720,10 +717,101 @@ impl<'a> Updater<'a> {
             held.clear_pending(project_root, moved)
                 .map_err(|e| AddError::Committed(UpdateError::from(e)))?;
         }
-        Ok(Added {
-            entry,
-            notices: current.notices,
-        })
+        Ok(Added { entry, notices })
+    }
+
+    /// The lock entry that `add` makes for plugin `id` from `source`, as [`Updater::add`] says,
+    /// with the notices of the revocation list that it checks the entry against: online the list
+    /// is refreshed, offline the cached one is read, as sync reads it. `prior` is the lock entry
+    /// that the new one replaces.
+    fn entry_for<E>(
+        &self,
+        id: &PackId,
+        source: &Source,
+        range: Option<&VersionReq>,
+        prior: Option<&LockedPack>,
+        syncer: &Syncer<'_>,
+    ) -> Result<(LockedPack, Vec<RevocationNotice>), AddError<E>> {
+        let online = || match self.network {
+            Network::Online(client) => Ok(client),
+            Network::Offline => Err(UpdateError::Offline),
+        };
+        let current = match self.network {
+            Network::Online(client) => self.revocations.refresh(client),
+            Network::Offline => self.revocations.cached(),
+        }
+        .map_err(UpdateError::from)?;
+        let revoked = &current.list;
+        let content = |content| self.content_entry(id, source, range, prior, content, revoked);
+        let entry = match source.kind() {
+            SourceKind::Oci(text) => {
+                let client = online()?;
+                let (reference, version) = self
+                    .newest(client, id, text, range)?
+                    .ok_or(AddError::NoVersion)?;
+                self.resolve(client, revoked, id, prior, &reference, &version)?
+                    .0
+            }
+            SourceKind::Path(rel) => content(syncer.path_content(id, rel)?)?,
+            SourceKind::Archive(url) => content(syncer.release_content(online()?, id, url)?)?,
+            SourceKind::Git { url, commit } => content(syncer.git_content(id, url, commit)?)?,
+        };
+        Ok((entry, current.notices))
+    }
+
+    /// The lock entry of plugin `id` from `source`, a path, an `https://` archive or a git
+    /// commit, whose `content` sync read. The manifest must declare `id`, and it gives the
+    /// version, the kind, `slopvac_api` and the `requires` ids, checked as for a version that
+    /// update locks. The entry records no signature. `prior` is the entry that it replaces.
+    ///
+    /// # Errors
+    /// [`AddError::NoVersion`] when `range` does not allow the version, and
+    /// [`AddError::Refused`] for a manifest that a lock entry cannot follow, an extension API
+    /// this slopvac does not implement, or a digest that `revoked` names.
+    fn content_entry<E>(
+        &self,
+        id: &PackId,
+        source: &Source,
+        range: Option<&VersionReq>,
+        prior: Option<&LockedPack>,
+        content: Content,
+        revoked: &RevocationList,
+    ) -> Result<LockedPack, AddError<E>> {
+        let mismatch = |field| SyncError::ManifestMismatch {
+            id: id.clone(),
+            field,
+        };
+        let head = ManifestHead::parse(id, content.manifest.as_deref())?;
+        let version: Version = head
+            .version()
+            .and_then(|v| v.parse().ok())
+            .ok_or_else(|| mismatch("version"))?;
+        let kind: PackKind = head.kind().parse().map_err(|_| mismatch("kind"))?;
+        let (slopvac_api, requires) = head.check_verified(id, &version, kind)?;
+        if slopvac_api > self.host_api {
+            return Err(SyncError::ApiUnsupported {
+                id: id.clone(),
+                version,
+                api: slopvac_api,
+                locked: prior.map(|p| p.slopvac_api),
+            }
+            .into());
+        }
+        if range.is_some_and(|r| !r.matches(&version)) {
+            return Err(AddError::NoVersion);
+        }
+        let entry = LockedPack {
+            id: id.clone(),
+            kind,
+            version,
+            slopvac_api,
+            source: source.clone(),
+            digest: content.digest,
+            signature: None,
+            requires,
+        };
+        refuse_listed_artifact(&entry, revoked)?;
+        Ok(entry)
     }
 
     /// Takes the guard lock in `dir`, the `.slopvac` directory under `project_root`, and reads
