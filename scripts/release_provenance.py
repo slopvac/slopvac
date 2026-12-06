@@ -528,14 +528,24 @@ def _release_files(text: str) -> frozenset[str]:
     return frozenset(paths)
 
 
+# A character that continues a version token: a SemVer identifier character,
+# or the dot, dash or plus that joins identifiers.
+_VERSION_CHARS = "0-9A-Za-z.+-"
+
+
 def _version_swap(base: str, n: str) -> Callable[[str], str]:
     """Replace each spelling of the candidate version ``base`` rc ``n`` with ``base``.
 
     The spellings are SemVer ``X.Y.Z-rc.N`` and PEP 440 ``X.Y.ZrcN`` or
-    ``X.Y.Z-rcN``. A digit or a dot before, or a digit after, means a longer
-    version, which stays as it is.
+    ``X.Y.Z-rcN``. Only a whole version token is replaced: a token character
+    before it, other than a lone ``v`` prefix, or after it, other than a dot
+    that ends the token, means a longer version, which stays as it is.
     """
-    spelled = re.compile(rf"(?<![0-9.]){re.escape(base)}(?:-rc\.|rc|-rc){n}(?![0-9])")
+    spelled = re.compile(
+        rf"(?:(?<![{_VERSION_CHARS}])|(?<=(?<![{_VERSION_CHARS}])v))"
+        rf"{re.escape(base)}(?:-rc\.|rc|-rc){n}"
+        rf"(?![0-9A-Za-z+-]|\.[{_VERSION_CHARS}])"
+    )
     return lambda line: spelled.sub(base, line)
 
 

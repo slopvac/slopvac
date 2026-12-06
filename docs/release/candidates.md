@@ -54,7 +54,7 @@ The stable tag starts two workflows: the cargo-dist release workflow, which make
     - the `extra-files` of the root package
     - `.release-please-manifest.json`
     - `version.txt`, for the `simple` release type
-  - In these files, each changed line must be the candidate's line with its version replaced by `X.Y.Z`. The gate reads each file as strict UTF-8 and compares lines with their endings. A change from LF to CRLF or CR blocks the promotion, and a file that is not UTF-8 counts as binary. The version can be `X.Y.Z-rc.N`, `X.Y.ZrcN` or `X.Y.Z-rcN`, with the candidate tag's own `X.Y.Z` and `N`. So a file that says `3.0.1-rc.2` blocks the promotion of `3.0.0`.
+  - In these files, each changed line must be the candidate's line with its version replaced by `X.Y.Z`. The gate reads each file as strict UTF-8 and compares lines with their endings. A change from LF to CRLF or CR blocks the promotion, and a file that is not UTF-8 counts as binary. The version can be `X.Y.Z-rc.N`, `X.Y.ZrcN` or `X.Y.Z-rcN`, with the candidate tag's own `X.Y.Z` and `N`. So a file that says `3.0.1-rc.2` blocks the promotion of `3.0.0`. The gate replaces only a whole version token. A letter, digit, dot, `+` or `-` before it, except a `v` prefix, keeps it as it is. So does any of them after it, except a dot that ends the token. So `3.0.0-rc.2.preview` to `3.0.0.preview` blocks the promotion.
   - `release-please-config.json` may carry the changes of the going-stable pull request, in the root package (`"."`) only. The gate parses both versions as JSON and ignores these changes:
     - `prerelease` goes from `true` to `false`, or the key goes away.
     - `component`, `tag-separator` and `include-component-in-tag` change or go away.

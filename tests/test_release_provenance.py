@@ -363,6 +363,56 @@ def test_a_pep440_spelling_with_a_dash_is_also_a_version_swap():
 
 
 @pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("Get 3.0.0-rc.2.preview\n", "Get 3.0.0.preview\n"),
+        ("Get 3.0.0-rc.2.1\n", "Get 3.0.0.1\n"),
+        ("Get 3.0.0-rc.2-beta\n", "Get 3.0.0-beta\n"),
+        ("Get 3.0.0-rc.2+build\n", "Get 3.0.0+build\n"),
+        ("Get 3.0.0rc2x\n", "Get 3.0.0x\n"),
+        ("Get x3.0.0-rc.2\n", "Get x3.0.0\n"),
+        ("Get 1.3.0.0-rc.2\n", "Get 1.3.0.0\n"),
+        ("Get 1+3.0.0-rc.2\n", "Get 1+3.0.0\n"),
+    ],
+    ids=[
+        "dot-word",
+        "dot-number",
+        "dash",
+        "build",
+        "letter",
+        "letter-before",
+        "dot-before",
+        "plus-before",
+    ],
+)
+def test_a_version_swap_must_replace_a_whole_version_token(before, after):
+    candidate = release_tree("3.0.0-rc.2", "3.0.0rc2", changes={"README.md": before})
+    stable = release_tree("3.0.0", "3.0.0", changes={"README.md": after})
+    with pytest.raises(
+        ValueError, match=re.escape("README.md: line 1 changes more than the version")
+    ):
+        prov.check_stable(
+            "v3.0.0", "o/r", STABLE_SHA, promotion_runner(stable, candidate)
+        )
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("Get 3.0.0-rc.2.\n", "Get 3.0.0.\n"),
+        ("Tag v3.0.0-rc.2 (3.0.0rc2).\n", "Tag v3.0.0 (3.0.0).\n"),
+        ('"3.0.0-rc.2", rc/v3.0.0-rc.2\n', '"3.0.0", rc/v3.0.0\n'),
+    ],
+    ids=["sentence-end", "v-prefix", "quoted"],
+)
+def test_a_version_swap_accepts_a_token_at_a_boundary(before, after):
+    candidate = release_tree("3.0.0-rc.2", "3.0.0rc2", changes={"README.md": before})
+    stable = release_tree("3.0.0", "3.0.0", changes={"README.md": after})
+    runner = promotion_runner(stable, candidate)
+    assert prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner) == RC2
+
+
+@pytest.mark.parametrize(
     ("stable", "message"),
     [
         # A file that release-please does not version.
