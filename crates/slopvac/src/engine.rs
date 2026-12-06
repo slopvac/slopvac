@@ -1772,7 +1772,7 @@ fn lint_items(
         }
         let declared: Vec<Option<String>> =
             reads.iter().map(DocumentBlocks::declared_genre).collect();
-        let mut text_indexes = Vec::with_capacity(indexes.len());
+        let mut texts = Vec::with_capacity(indexes.len());
         let mut inputs: Vec<Input<'_>> = Vec::with_capacity(indexes.len());
         for (&i, (rel, genre)) in indexes.iter().zip(relatives.iter().zip(&declared)) {
             let item = &items[i];
@@ -1785,12 +1785,9 @@ fn lint_items(
                 Some(pre) => input.with_preparsed(pre),
                 None => input,
             });
-            text_indexes.push(i);
+            texts.push(i);
         }
-        for (&index, result) in text_indexes
-            .iter()
-            .zip(engine.lint_all_with_notices(&inputs))
-        {
+        for (&index, result) in texts.iter().zip(engine.lint_all_with_notices(&inputs)) {
             match result {
                 Ok((document, notices)) => {
                     // Extraction notices of unsupported content: shown, never a failure.
