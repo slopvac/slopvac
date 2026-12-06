@@ -728,6 +728,37 @@ class Comparer:
         self._cuts: set[tuple] = set()
         self._cache: dict[tuple, list[Finding]] = {}
         self._ref_memo: dict[int, bool] = {}
+        self._nested_id_memo: dict[str, bool] = {}
+
+    def _nested_ids(self, doc: str) -> bool:
+        """True when a subschema of new-side ``doc`` below its root declares ``$id``."""
+        known = self._nested_id_memo.get(doc)
+        if known is None:
+            root = self.new.get(doc)
+            members = list(root.values()) if isinstance(root, dict) else []
+            known = False
+            while members and not known:
+                value = members.pop()
+                if isinstance(value, dict):
+                    known = "$id" in value
+                    members.extend(value.values())
+                elif isinstance(value, list):
+                    members.extend(value)
+            self._nested_id_memo[doc] = known
+        return known
+
+    def _added_ref_target(self, doc: Docs, o: dict, n: dict) -> dict | None:
+        """The ``$defs`` target of a ``$ref`` that ``n`` adds, when its scope is known.
+
+        The reference is resolved against the file's root ``$id``, so a file with a
+        nested ``$id`` (which rescopes references below it) returns None.
+        """
+        if "$ref" not in n or "$ref" in o or self._nested_ids(doc.new):
+            return None
+        target = _resolve(self.new, self._new_uris, doc.new, n["$ref"])
+        if target is None or not target[1].startswith("/$defs/"):
+            return None
+        return target[2] if isinstance(target[2], dict) else None
 
     def _has_ref(self, value: object) -> bool:
         if not isinstance(value, (dict, list)):
@@ -771,19 +802,15 @@ class Comparer:
         if not hop_root:
             yield from self._compare_effective(file, doc, ptr, o, n)
         removed = "$ref" in o and "$ref" not in n
-        target = (
-            _resolve(self.new, self._new_uris, doc.new, n["$ref"])
-            if "$ref" in n and "$ref" not in o
-            else None
-        )
-        if target is not None and isinstance(target[2], dict):
+        target = self._added_ref_target(doc, o, n)
+        if target is not None:
             # A reference added: a self-contained keyword that the target holds with
             # the same value still applies. Every other keyword the new schema no
             # longer writes in place is compared as removed.
             o = {
                 k: v
                 for k, v in o.items()
-                if k in n or k not in _SELF_CONTAINED or not _same(v, target[2].get(k))
+                if k in n or k not in _SELF_CONTAINED or not _same(v, target.get(k))
             }
         o = {k: v for k, v in o.items() if k != "$ref"}
         n = {k: v for k, v in n.items() if k != "$ref"}

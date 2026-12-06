@@ -929,6 +929,30 @@ def test_nested_def_moved_behind_a_ref_is_reported(tmp_path):
     assert ("/properties/p/$defs/X", "def-removed") in found
 
 
+def test_ref_added_inside_a_nested_resource_is_reported(tmp_path):
+    # Under Draft 2020-12 the nested $id rescopes "#/$defs/Id" to the nested
+    # resource's ^b$, so "a" stops validating; the root's ^a$ must not exempt it.
+    def nested(p: dict) -> dict:
+        return {
+            "$id": "https://example.test/nested.json",
+            "$defs": {"Id": {"type": "string", "pattern": "^b$"}},
+            "type": "object",
+            "properties": {"p": p},
+        }
+
+    root_defs = {"Id": {"type": "string", "pattern": "^a$"}}
+    inline = {"type": "string", "pattern": "^a$"}
+    old = {FILE: schema(**{"$defs": root_defs}, properties={"n": nested(inline)})}
+    new = {
+        FILE: schema(
+            **{"$defs": root_defs},
+            properties={"n": nested({"$ref": "#/$defs/Id"})},
+        )
+    }
+    found = [(f.pointer, f.kind) for f in run_files(tmp_path, old, new)]
+    assert ("/properties/n/properties/p/pattern", "pattern-changed") in found
+
+
 def tree(min_length: int) -> dict:
     return common(
         Tree={
