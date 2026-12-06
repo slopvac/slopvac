@@ -2239,18 +2239,25 @@ mod tests {
         );
     }
 
-    /// A write that finishes just before the binary hook's own deadline is in time, and one
-    /// that finishes just after is missed, so a blocked write is killed at the configured
-    /// timer and not at a later one. The deadline comes from `deadline_from`, and the writer's
-    /// stamp is taken now, so the call start is placed either side of the timer.
+    /// A write that finishes well inside the binary hook's own deadline is in time, and one
+    /// that finishes after it is missed, so a blocked write is killed at the configured timer
+    /// and not at a later one (a doubled deadline would judge the second case in time). The
+    /// deadline comes from `deadline_from`, and the writer's stamp is taken now, so the call
+    /// start is placed either side of the timer. The margins are tens of seconds, so a runner
+    /// that pauses this test between taking the start and stamping the write cannot flip the
+    /// in-time case.
     #[rstest::rstest]
-    #[case::just_inside_the_timer(Duration::from_millis(500), WriteState::InTime)]
-    #[case::just_past_the_timer(Duration::from_millis(1500), WriteState::Missed)]
+    #[case::inside_the_timer(Duration::from_secs(30), WriteState::InTime)]
+    #[case::past_the_timer(Duration::from_secs(90), WriteState::Missed)]
     fn a_write_is_judged_against_the_binary_hook_deadline(
         #[case] age: Duration,
         #[case] want: WriteState,
     ) {
-        let timeouts = short_hook();
+        let timeouts = Timeouts {
+            hook: Duration::from_secs(60),
+            provider: Duration::from_secs(300),
+            ..Timeouts::default()
+        };
         let budget = Arc::new(InFlightBudget::new(1024));
         let (frame, receipt) = Outgoing::held(vec![0; 8], budget.reserve(8).unwrap());
         let started = Instant::now().checked_sub(age).unwrap();
