@@ -41,11 +41,11 @@ The environment is separate from `release` so that adding `rc/v*` never lets a c
 
 Every job that mints a token from the release GitHub App runs in the `release-app` environment, which holds the App's private key. Those jobs are `release-please` in `release-please.yml`, `pin-check` in `pin-check.yml`, `comment` and `comment-v3` in `reviewdog.yml`, `ruleset` in `plugin-release.yml`, `prerelease` in `publish-pypi.yml`, `host`, `publish-homebrew-formula` and `publish-legacy-release` in `release.yml`, and `provenance` in `release-provenance.yml`. The `provenance` job joins the environment only on a tag or a manual run, because a pull request runs it without minting a token. In Settings, Environments, `release-app`:
 
-- Under deployment branches and tags, select the selected-refs option and allow the branch `main` and the tags `v*` and `rc/v*`. A tag push runs the workflow file at that tag with the key, so the environment admits a tag pattern only while a creation ruleset covers it. Create these two before you allow the patterns:
+- Under deployment branches and tags, select the selected-refs option and allow the branch `main` and the tags `v*` and `rc/v*`. A tag push runs the workflow file at that tag with the key, so the environment admits a tag pattern only while a creation ruleset covers it. Create these two before you allow the patterns, and make the shared `tags: release tags immutable` ruleset active first: it has the update, deletion and non-fast-forward rules, no bypass, and covers `v*`, `rc/v*` and `plugin-*`. A creation rule alone leaves an existing tag movable, and a moved tag would run another commit's workflow with the key:
   - `tags: v* created by the release app only`: the `creation` rule on `refs/tags/v*`, with the release App as its only bypass actor.
   - `tags: rc/v* created by admins or the release app`: the `creation` rule on `refs/tags/rc/v*`, with the repository admin role and the release App as bypass actors (see [protect candidate tags](#protect-candidate-tags)).
 
-  The [protect version tags](distribution.md#protect-version-tags) setup covers only updates and deletion, so it does not replace the `v*` creation ruleset. Add `plugin-*` only in this order:
+  The [protect version tags](distribution.md#protect-version-tags) setup covers only updates and deletion, so it does not replace the `v*` creation ruleset. The immutable ruleset already covers `plugin-*`. Add `plugin-*` only in this order:
   1. Create the plugin tag creation ruleset from [protect plugin tags](distribution.md#protect-plugin-tags): the `creation` rule, with the release App as its bypass actor.
   2. Pin the rulesets (see [pin the tag rulesets](#pin-the-tag-rulesets)).
   3. Add `plugin-*` to the environment.
