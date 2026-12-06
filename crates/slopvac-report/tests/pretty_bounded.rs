@@ -63,7 +63,12 @@ fn report_with_word(word: &str) -> Report {
 
 /// `report` in `pretty` on an 80-column terminal.
 fn on_a_terminal(report: &Report) -> String {
-    let style = HumanStyle::default().with_terminal(true).with_width(80);
+    on_a_terminal_of(report, 80)
+}
+
+/// `report` in `pretty` on a terminal `width` columns wide.
+fn on_a_terminal_of(report: &Report, width: u16) -> String {
+    let style = HumanStyle::default().with_terminal(true).with_width(width);
     render_human(
         Format::Pretty,
         report,
@@ -117,4 +122,46 @@ fn a_message_wider_than_the_table_counts_renders_whole() {
     let rendered = on_a_terminal(&report_with_word(&word));
 
     assert_whole_and_inside(&rendered, &word, 'q');
+}
+
+/// A word wider than the 4096-column line cap but narrower than its column stays whole: on a
+/// 4200-column terminal the message column holds it, so nothing splits it.
+#[test]
+fn a_word_wider_than_the_line_cap_stays_whole_in_a_wide_enough_column() {
+    let _serial = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    let word = "q".repeat(4097);
+
+    let rendered = on_a_terminal_of(&report_with_word(&word), 4200);
+
+    assert!(rendered.contains(&word), "the word split");
+}
+
+/// A word that starts with `::` and holds a long run of zero-width marks lays out in work
+/// linear in its length, after another word.
+///
+/// The guard turns a leading `::` into `\u{3a}:`, which is five columns wider, so the first
+/// piece that fits the column as raw text may not fit as a string. The run of marks adds bytes
+/// and no columns, so a split that probes the piece length by length works over the whole run
+/// for each probe.
+#[test]
+fn a_word_the_guard_widens_lays_out_in_linear_work() {
+    let _serial = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    let mark = '\u{301}';
+    let marks = mark.to_string().repeat(WORD_BYTES / mark.len_utf8());
+    let word = format!("::{}{marks}{}", "q".repeat(9), "q".repeat(60));
+    let report = report_with_word(&format!("first {word}"));
+
+    let before = ALLOCATOR.total_allocated();
+    let rendered = on_a_terminal(&report);
+    let allocated = ALLOCATOR.total_allocated() - before;
+
+    assert!(
+        allocated < BYTES_PER_WORD_BYTE * WORD_BYTES,
+        "the render allocated {allocated} bytes for a word of {} bytes",
+        word.len()
+    );
+    assert_eq!(rendered.matches(mark).count(), word.matches(mark).count());
+    for line in rendered.lines() {
+        assert!(common::display_width(line) <= 80, "{line:?}");
+    }
 }

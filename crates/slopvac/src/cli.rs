@@ -9,9 +9,10 @@ use slopvac_report::Format;
 use crate::cli_messages::{CliPhrase, IoMessage};
 
 /// Output formats accepted by `lint --format`, in help order.
-pub const LINT_FORMATS: [&str; 11] = [
+pub const LINT_FORMATS: [&str; 12] = [
     "text",
     "pretty",
+    "full",
     "json",
     "github",
     "sarif",

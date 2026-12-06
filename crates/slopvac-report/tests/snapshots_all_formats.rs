@@ -130,6 +130,40 @@ fn pretty_piped() {
     insta::assert_snapshot!(pretty(false, false, 80));
 }
 
+/// `full` for the same report, with the terminal settings of a run.
+fn full(color: bool, terminal: bool, width: u16) -> String {
+    let style = HumanStyle::default()
+        .with_color(color)
+        .with_terminal(terminal)
+        .with_width(width);
+    render_human(
+        Format::Full,
+        &report(),
+        &sources(),
+        &RenderOptions::default(),
+        style,
+    )
+    .unwrap()
+}
+
+/// Colour on at a terminal 80 columns wide: the escape sequences show in the snapshot.
+#[test]
+fn full_color() {
+    insta::assert_snapshot!(full(true, true, 80));
+}
+
+/// Colour off at a terminal 80 columns wide: the source lines trim to the width.
+#[test]
+fn full_terminal() {
+    insta::assert_snapshot!(full(false, true, 80));
+}
+
+/// Not a terminal and colour off: nothing trims.
+#[test]
+fn full_piped() {
+    insta::assert_snapshot!(full(false, false, 80));
+}
+
 /// On a terminal every line of `pretty` fits the width, for the rich report and the
 /// binary-host report (whose locations and rule IDs leave a row no room at 80 columns),
 /// with colour on and off.

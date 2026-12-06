@@ -18,7 +18,7 @@
 use anstyle::{AnsiColor, Effects, Style};
 use comfy_table::presets::NOTHING;
 use comfy_table::{ColumnConstraint, ContentArrangement, Table, Width};
-use slopvac_model::{Document, Report, Severity};
+use slopvac_model::{Document, Finding, Report, Severity};
 use slopvac_sanitize::{line, rewrapped};
 use unicode_width::{UnicodeWidthChar as _, UnicodeWidthStr as _};
 
@@ -29,43 +29,52 @@ use crate::origin::text_form;
 use crate::text::{notice_line, score_text, severity_word, verdict_word};
 
 /// The path in a document header and the totals line.
-const STRONG: Style = Style::new().effects(Effects::BOLD);
+pub(crate) const STRONG: Style = Style::new().effects(Effects::BOLD);
 /// A finding's location and rule ID.
-const DIM: Style = Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::BrightBlack)));
+pub(crate) const DIM: Style =
+    Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::BrightBlack)));
 /// The word `error` and the verdict `FAIL`.
-const ALARM: Style = Style::new()
+pub(crate) const ALARM: Style = Style::new()
     .fg_color(Some(anstyle::Color::Ansi(AnsiColor::Red)))
     .effects(Effects::BOLD);
 /// The word `warning` and a check that did not run.
-const CAUTION: Style = Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::Yellow)));
+pub(crate) const CAUTION: Style =
+    Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::Yellow)));
 /// The word `suggestion` and a run notice.
-const HINT: Style = Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::Cyan)));
+pub(crate) const HINT: Style = Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::Cyan)));
 /// The verdict `PASS`.
-const GOOD: Style = Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::Green)));
+pub(crate) const GOOD: Style = Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::Green)));
 
 /// Columns between the cells of a table row, and before the first cell.
 const GAP: u16 = 2;
 /// The narrowest width the output is laid out to. A narrower one gets the unpadded form, as
 /// off a terminal, because an indented line may have no room for one wide character.
-const LAYOUT_MIN: u16 = 20;
+pub(crate) const LAYOUT_MIN: u16 = 20;
+/// The columns that [`slopvac_sanitize::rewrapped`] adds to a piece that starts with `::`:
+/// `\u{3a}:` for `::`.
+const COMMAND_ESCAPE: usize = 5;
 /// The fewest columns a wrapped message gets.
 const MESSAGE_MIN: u16 = 20;
 /// Columns before the message and the rule ID of a stacked finding.
 const STACK_INDENT: u16 = 4;
-/// The widest line a cell hands the table. A longer line breaks at a word, because the table
-/// counts column widths in 16 bits.
+/// The widest line that a cell of a fixed-width column (the location and the rule ID) hands the
+/// table. A longer line breaks at a word, because the table counts column widths in 16 bits.
 const HARD_LINE: usize = 4096;
+/// The widest column the message gets, in columns. The table adds the widths of its four columns
+/// in 16 bits, so this leaves room for two fixed columns of [`HARD_LINE`] and their gaps under
+/// 65 535. A word wider than the column splits; a narrower one stays whole.
+const COLUMN_MAX: usize = 65_535 - 2 * HARD_LINE - 64;
 
 /// How this run paints and lays out text.
 #[derive(Debug, Clone, Copy)]
-struct Look {
-    color: bool,
-    table: bool,
-    width: u16,
+pub(crate) struct Look {
+    pub(crate) color: bool,
+    pub(crate) table: bool,
+    pub(crate) width: u16,
 }
 
 impl Look {
-    const fn new(style: HumanStyle) -> Self {
+    pub(crate) const fn new(style: HumanStyle) -> Self {
         Self {
             color: style.color(),
             // Padding is allowed on a terminal or with colour on (policies.md, section 2.1),
@@ -86,7 +95,7 @@ impl Look {
 
     /// `text`, already sanitized, made ready by [`fit`] for a line `indent` columns in, when
     /// the output is laid out. Unchanged otherwise.
-    fn fit(self, text: &str, indent: u16) -> String {
+    pub(crate) fn fit(self, text: &str, indent: u16) -> String {
         if self.table {
             fit(text, usize::from(self.width.saturating_sub(indent)))
         } else {
@@ -97,7 +106,7 @@ impl Look {
     /// One line of `text`, already fitted, `indent` columns in and wrapped to the width when
     /// the output is laid out, and as it is otherwise. With a `style`, each line that results
     /// is painted in it; without one, `text` comes painted.
-    fn block(self, out: &mut String, text: &str, indent: u16, style: Option<Style>) {
+    pub(crate) fn block(self, out: &mut String, text: &str, indent: u16, style: Option<Style>) {
         let paint = |line: &str| match style {
             Some(style) => self.paint(style, line),
             None => line.to_owned(),
@@ -125,7 +134,7 @@ impl Look {
     }
 }
 
-const fn severity_style(severity: Severity) -> Style {
+pub(crate) const fn severity_style(severity: Severity) -> Style {
     match severity {
         Severity::Error => ALARM,
         Severity::Warning => CAUTION,
@@ -166,10 +175,23 @@ fn counted(noun: Noun, count: usize) -> String {
 }
 
 pub(crate) fn render(report: &Report, style: HumanStyle) -> String {
+    render_by(report, style, &mut |out, doc, look| {
+        finding_rows(out, doc, doc.findings.iter(), look);
+    })
+}
+
+/// What lays out the findings of one document under its header: the output, the document and
+/// how this run paints and lays out text.
+pub(crate) type Body<'a> = dyn FnMut(&mut String, &Document, Look) + 'a;
+
+/// The `pretty` layout, with `body` laying out the findings of each document. The header, the
+/// checks that did not run, the gate reasons, the notices and the totals line are the same
+/// for every body.
+pub(crate) fn render_by(report: &Report, style: HumanStyle, body: &mut Body<'_>) -> String {
     let look = Look::new(style);
     let mut out = String::new();
     for doc in &report.documents {
-        document(&mut out, doc, look);
+        document(&mut out, doc, look, body);
     }
     for notice in &report.notices {
         let notice = look.fit(&notice_line(notice), 0);
@@ -197,9 +219,8 @@ struct Row {
     rule: String,
 }
 
-fn rows(doc: &Document) -> Vec<Row> {
-    doc.findings
-        .iter()
+fn rows<'a>(doc: &Document, findings: impl Iterator<Item = &'a Finding>) -> Vec<Row> {
+    findings
         .map(|f| {
             let location = match text_form(doc.path.as_str(), f) {
                 Some(form) => line(&form),
@@ -219,7 +240,7 @@ fn rows(doc: &Document) -> Vec<Row> {
         .collect()
 }
 
-fn document(out: &mut String, doc: &Document, look: Look) {
+fn document(out: &mut String, doc: &Document, look: Look, body: &mut Body<'_>) {
     let path = line(doc.path.as_str());
     let passed = doc.gate.is_passed();
     let header = Line::PrettyDocument {
@@ -229,20 +250,7 @@ fn document(out: &mut String, doc: &Document, look: Look) {
         score: score_text(doc.score),
     };
     look.block(out, &header.to_string(), 0, None);
-    let rows = rows(doc);
-    if look.table {
-        findings(out, rows, look);
-    } else {
-        for row in rows {
-            let flat = Line::PrettyRow {
-                location: look.paint(DIM, &row.location),
-                severity: look.paint(severity_style(row.severity), severity_word(row.severity)),
-                message: row.message,
-                rule: look.paint(DIM, &row.rule),
-            };
-            put(out, format_args!("{flat}\n"));
-        }
-    }
+    body(out, doc, look);
     for n in &doc.unchecked {
         let unchecked = Line::TextUnchecked {
             path: path.clone(),
@@ -258,6 +266,30 @@ fn document(out: &mut String, doc: &Document, look: Look) {
             reason: line(reason),
         };
         look.block(out, &look.fit(&reason.to_string(), 0), 0, None);
+    }
+}
+
+/// The `pretty` rows of `findings`, which belong to `doc`: a table, or stacked findings, or
+/// single-space rows, by `look`.
+pub(crate) fn finding_rows<'a>(
+    out: &mut String,
+    doc: &Document,
+    findings: impl Iterator<Item = &'a Finding>,
+    look: Look,
+) {
+    let rows = rows(doc, findings);
+    if look.table {
+        self::findings(out, rows, look);
+    } else {
+        for row in rows {
+            let flat = Line::PrettyRow {
+                location: look.paint(DIM, &row.location),
+                severity: look.paint(severity_style(row.severity), severity_word(row.severity)),
+                message: row.message,
+                rule: look.paint(DIM, &row.rule),
+            };
+            put(out, format_args!("{flat}\n"));
+        }
     }
 }
 
@@ -361,15 +393,17 @@ fn lines(out: &mut String, table: &Table) {
 ///   `limit` breaks, into pieces of at most `limit` columns joined by a space, so the table
 ///   never splits a word itself. Its own split copies the rest of the word for each line,
 ///   which takes time in the square of the word's length.
-/// - A line breaks at a word before it passes [`HARD_LINE`] columns.
+/// - A line breaks at a word before it passes `limit` columns, or [`HARD_LINE`] when `limit` is
+///   narrower, so a column wider than [`HARD_LINE`] keeps a word of that width whole.
 fn fit(text: &str, limit: usize) -> String {
-    let limit = limit.clamp(1, HARD_LINE);
+    let limit = limit.clamp(1, COLUMN_MAX);
+    let cap = limit.max(HARD_LINE);
     let mut out = String::with_capacity(text.len() + text.len() / limit + 8);
     // Columns since the last line break.
     let mut line = 0;
     let mut place = |out: &mut String, unit: &str, width: usize, first: bool| {
         if !first {
-            separate(out, &mut line, width);
+            separate(out, &mut line, width, cap);
         }
         out.push_str(unit);
         line += width;
@@ -397,15 +431,23 @@ fn fit(text: &str, limit: usize) -> String {
 /// line start, its width as a string, and the bytes of `rest` it takes.
 ///
 /// The piece is the longest start of `rest` whose characters, one by one, fit `limit`
-/// columns. A string can be wider than its characters, as with the
-/// escape of a `::`. Halving shortens such a piece until it fits. A piece holds at
+/// columns less the columns that the escape of a line start adds. That escape is
+/// known before the walk: a piece that starts with `::` gets [`COMMAND_ESCAPE`] more columns.
+/// Counting it first keeps the piece from being cut again, which would copy the whole piece
+/// for each probe. A string can still be wider than its characters when some other part
+/// of it needs an escape; halving shortens such a piece until it fits. A piece holds at
 /// least one character.
 fn piece(rest: &str, limit: usize) -> (String, usize, usize) {
+    let budget = if rest.starts_with("::") {
+        limit.saturating_sub(COMMAND_ESCAPE).max(1)
+    } else {
+        limit
+    };
     let mut end = 0;
     let mut columns = 0;
     for (at, c) in rest.char_indices() {
         let width = c.width().unwrap_or(0);
-        if at > 0 && columns + width > limit {
+        if at > 0 && columns + width > budget {
             break;
         }
         columns += width;
@@ -439,9 +481,9 @@ fn piece(rest: &str, limit: usize) -> (String, usize, usize) {
 }
 
 /// A space before the next word or piece, `next` columns wide, or a line break when the line
-/// would pass [`HARD_LINE`] columns.
-fn separate(out: &mut String, line: &mut usize, next: usize) {
-    if *line + 1 + next > HARD_LINE {
+/// would pass `cap` columns.
+fn separate(out: &mut String, line: &mut usize, next: usize, cap: usize) {
+    if *line + 1 + next > cap {
         out.push('\n');
         *line = 0;
     } else {

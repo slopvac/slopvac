@@ -100,6 +100,22 @@ fn pretty(out: &str) {
     assert!(!out.contains('\u{1b}'), "{out:?}");
 }
 
+/// Standard output is a pipe and colour is off: the finding is quoted under a caret, and the
+/// notice prints as in `pretty`.
+fn full(out: &str) {
+    assert!(out.contains(&format!("--> {PATH}:2:7\n")), "{out}");
+    assert!(
+        out.lines()
+            .any(|l| l.trim_start().starts_with('|') && l.contains("^^^^^^^^")),
+        "{out}"
+    );
+    assert!(
+        out.contains(&format!("notice[{NOTICE}]: {MESSAGE}\n")),
+        "{out}"
+    );
+    assert!(!out.contains('\u{1b}'), "{out:?}");
+}
+
 fn json(out: &str) {
     let schemas = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../schemas/v3");
     let common = read_json(&schemas.join("common.schema.json"));
@@ -335,9 +351,10 @@ fn html(out: &str) {
 
 /// Every `--format` value with the check of its output, in help order. Both tests below read
 /// this one table.
-const CASES: [(&str, Check); 11] = [
+const CASES: [(&str, Check); 12] = [
     ("text", text),
     ("pretty", pretty),
+    ("full", full),
     ("json", json),
     ("github", github),
     ("sarif", sarif),

@@ -3039,6 +3039,7 @@ dependencies = [
 name = "slopvac-report"
 version = "0.0.0"
 dependencies = [
+ "annotate-snippets",
  "anstyle",
  "cap",
  "comfy-table",
