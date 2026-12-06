@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shlex
 import sys
 import tomllib
 from pathlib import Path
@@ -420,7 +421,7 @@ def _shim(tmp_path, body):
     shim = tmp_path / "shim.py"
     shim.write_text(
         "import json, subprocess, sys\n"
-        f"p = subprocess.run([{REFERENCE!r}, *sys.argv[1:]], capture_output=True, text=True)\n"
+        f"p = subprocess.run([*{shlex.split(golden.REFERENCE_COMMAND)!r}, *sys.argv[1:]], capture_output=True, text=True)\n"
         "r = json.loads(p.stdout)\n" + body,
         encoding="utf-8",
     )
@@ -435,7 +436,7 @@ def test_diff_reports_a_changed_severity(tmp_path, capsys):
         "print(json.dumps(r))\n"
         "sys.exit(p.returncode)\n",
     )
-    code = golden.main(["diff", "--a", REFERENCE, "--b", shim, "--flavor", "2x"])
+    code = golden.main(["diff", "--a", golden.REFERENCE_COMMAND, "--b", shim, "--flavor", "2x"])
     assert code == 1
     assert "differs in" in capsys.readouterr().out
 
