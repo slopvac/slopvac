@@ -17,6 +17,7 @@ use slopvac_messages::Catalog as _;
 use slopvac_model::CategoryName;
 use slopvac_rules::LoadedRule;
 
+use crate::cli_messages::IoMessage;
 use crate::errors::CliError;
 use crate::lint_messages::LintOptionError;
 use crate::lint_settings::{self, Decided};
@@ -198,7 +199,12 @@ impl Severities {
             ));
         }
         for notice in lint_settings::validate(&config, &catalog)? {
-            let _ = writeln!(err, "{}", slopvac_report::render_notice(&notice));
+            // A failed write is an output failure, as for the lint report.
+            writeln!(err, "{}", slopvac_report::render_notice(&notice)).map_err(|e| {
+                IoMessage::output_failed(&IoMessage::RunOutputFailed {
+                    kind: e.kind().to_string(),
+                })
+            })?;
         }
         Ok((Self::from_config(&config, catalog.presets()), catalog))
     }

@@ -43,7 +43,7 @@ use crate::engine::{
     settings_for,
 };
 use crate::errors::CliError;
-use crate::lint_settings::{self, DocumentLayers, Located, Overrides};
+use crate::lint_settings::{self, DocumentBlocks, DocumentLayers, Located, Overrides};
 use crate::lint_terms;
 use crate::rule_catalog::{Catalog, Purpose, RunPlugins};
 
@@ -673,7 +673,8 @@ impl Project {
         // refused value, so they get it relative to the root (policies.md, section 1.7).
         let shown_path = slopvac_fs::display_under_root(file, &self.root);
         let kind = slopvac_lsp::buffer_kind(path);
-        let layers = DocumentLayers::read(text, &shown_path, kind, config.as_deref())
+        let blocks = DocumentBlocks::read(text, &shown_path, kind, config.as_deref());
+        let layers = DocumentLayers::from_blocks(&blocks)
             .with_detected_genre(self.detected_genre(epoch, path, text, config_ref, &rel, &roots));
         let (settings, terms, key, cached, sets, context) = {
             let loaded = self.loaded();
@@ -681,6 +682,10 @@ impl Project {
                 State::Ready(ready) => ready,
                 State::Failed(why) => return Err(LintError(why.clone())),
             };
+            // A front matter name that lint refuses stops the document here too, as an unknown
+            // genre does. The notice of an unknown rule id has no place in an editor.
+            lint_settings::validate_front_matter(&blocks, &ready.catalog, &self.root)
+                .map_err(shown)?;
             let (settings, terms, spelling, key) = settings_for(
                 &ready.catalog,
                 config_ref,

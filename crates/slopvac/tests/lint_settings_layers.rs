@@ -145,6 +145,45 @@ fn a_front_matter_category_that_no_plugin_defines_is_refused() {
     assert!(!stderr.contains("SENTINEL") && !stdout.contains("SENTINEL"));
 }
 
+/// A document with an unknown front matter category and a bad inline directive reports both.
+#[test]
+fn an_unknown_front_matter_category_still_reports_the_directive_errors() {
+    let doc = "---\nslopvac:\n  v: 3\n  categories:\n    no-such-category:\n      severity: error\n---\n<!-- slopvac: network.offline=true -->\n# Title\n";
+    let (_dir, path) = project(LEVELS_CONFIG, doc);
+    let out = slopvac()
+        .args(["lint", "--format", "json"])
+        .arg(&path)
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "stderr: {stderr}");
+    assert!(stderr.contains("config-unknown-category"), "{stderr}");
+    assert!(stderr.contains("config-unknown-key"), "{stderr}");
+}
+
+/// `--explain-config` refuses the same front matter as lint, drops the block and keeps the
+/// record of the input (`docs/contract/config.md`, section 1.4.1).
+#[test]
+fn explain_config_refuses_an_unknown_front_matter_category_as_lint_does() {
+    let doc = "---\nslopvac:\n  v: 3\n  categories:\n    no-such-category:\n      severity: error\n---\n# Title\n";
+    let (_dir, path) = project(LEVELS_CONFIG, doc);
+    let out = slopvac()
+        .args(["lint", "--explain-config"])
+        .arg(&path)
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(2), "stderr: {stderr}");
+    assert!(stderr.contains("config-unknown-category"), "{stderr}");
+    assert!(stderr.contains("doc.md"), "{stderr}");
+    assert!(
+        stdout.contains("doc.md"),
+        "the input keeps its record: {stdout}"
+    );
+    assert!(!stdout.contains("no-such-category"), "{stdout}");
+}
+
 #[test]
 fn an_inline_directive_sets_terms_allow_for_its_document() {
     let doc = format!("<!-- slopvac: terms.allow=zorblax -->\n{BODY}");
