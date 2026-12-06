@@ -220,6 +220,13 @@ pub(crate) enum IoMessage {
     #[code("no-input")]
     #[message("pass paths or use --stdin")]
     NoInput,
+    /// `--out` names a file that the lint run reads, so the report would replace it.
+    #[code("out-names-input")]
+    #[message("--out {path} names a lint input; write the report to another file")]
+    OutNamesInput {
+        /// The `--out` path, as shown.
+        path: String,
+    },
     /// The language server stopped with an error.
     #[code("lsp-failed")]
     #[message("{detail}")]
@@ -315,6 +322,11 @@ impl IoMessage {
     /// The `no-input` error.
     pub(crate) fn no_input() -> CliError {
         Self::NoInput.into_error()
+    }
+
+    /// The `out-names-input` error for the `--out` path `path`, as shown.
+    pub(crate) fn out_names_input(path: String) -> CliError {
+        Self::OutNamesInput { path }.into_error()
     }
 
     /// An `lsp-failed` error whose detail is the server's own reason.

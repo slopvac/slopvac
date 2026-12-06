@@ -146,6 +146,55 @@ fn the_report_goes_to_out_and_the_fix_is_still_written() -> TestResult {
     Ok(())
 }
 
+/// An `--out` that names a lint input, by any path to the same file, stops the run before any
+/// write: exit 2 with `out-names-input`, the input unchanged and no report written.
+#[rstest]
+#[case::fix_same_path(&["--fix"], "a.md", "a.md")]
+#[case::plain_same_path(&[], "a.md", "a.md")]
+#[case::fix_dot_slash(&["--fix"], "./a.md", "a.md")]
+#[case::plain_hard_link(&[], "hard.md", "a.md")]
+#[case::fix_symlink(&["--fix"], "soft.md", "a.md")]
+#[case::fix_directory_input(&["--fix"], "a.md", ".")]
+fn an_out_that_names_an_input_is_refused_and_nothing_is_written(
+    #[case] flags: &[&str],
+    #[case] out: &str,
+    #[case] target: &str,
+) -> TestResult {
+    let dir = project(FIXABLE)?;
+    let input = dir.path().join("a.md");
+    // A second name for the input, made only where the case uses it: a hard link would
+    // otherwise turn every `--fix` into a `fix-hardlinked` refusal.
+    match out {
+        "hard.md" => fs::hard_link(&input, dir.path().join(out))?,
+        "soft.md" => std::os::unix::fs::symlink("a.md", dir.path().join(out))?,
+        _ => {}
+    }
+    let absolute = dir.path().to_string_lossy().into_owned();
+    slopvac(dir.path())?
+        .arg("lint")
+        .args(flags)
+        .args(["--format", "json", "--out", out, target])
+        .assert()
+        .code(2)
+        .stdout(predicate::str::contains("report:").not())
+        .stderr(predicate::str::contains("error[out-names-input]"))
+        .stderr(predicate::str::contains(absolute.as_str()).not());
+    assert_eq!(fs::read_to_string(&input)?, FIXABLE);
+    Ok(())
+}
+
+#[test]
+fn an_out_that_does_not_exist_yet_is_not_an_input() -> TestResult {
+    let dir = project(FIXABLE)?;
+    slopvac(dir.path())?
+        .args(["lint", "--fix", "--out", "new.txt", "a.md"])
+        .assert()
+        .code(0)
+        .stdout(predicate::str::contains("report: new.txt"));
+    assert_eq!(fs::read_to_string(dir.path().join("a.md"))?, FIXED);
+    Ok(())
+}
+
 #[test]
 fn standard_input_is_refused_as_a_usage_error_and_nothing_is_written() -> TestResult {
     let dir = empty_project()?;

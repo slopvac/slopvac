@@ -948,6 +948,14 @@
     },
     {
       "catalog": "cli io",
+      "code": "out-names-input",
+      "kind": "error",
+      "retired": false,
+      "source": "IoMessage",
+      "summary": "`--out` names a file that the lint run reads, so the report would replace it."
+    },
+    {
+      "catalog": "cli io",
       "code": "output-failed",
       "kind": "error",
       "retired": false,

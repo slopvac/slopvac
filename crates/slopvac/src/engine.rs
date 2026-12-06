@@ -61,6 +61,8 @@ pub struct LintRequest {
     pub overrides: Overrides,
     /// `--fix`: write the safe replacements back to each file before it is reported.
     pub fix: bool,
+    /// `--out`: the file the report goes to. It must not be an input.
+    pub out: Option<PathBuf>,
 }
 
 /// The result of one run.
@@ -76,6 +78,9 @@ pub struct RunOutcome {
     pub report: Report,
     /// Text of each checked document by report path, for formats that need columns.
     pub sources: HashMap<String, String>,
+    /// A refusal that stopped the run before anything was written, as when `--out` names an
+    /// input. The CLI reports it and writes no report.
+    pub refusal: Option<CliError>,
 }
 
 impl Default for RunOutcome {
@@ -86,6 +91,7 @@ impl Default for RunOutcome {
             incomplete: Vec::new(),
             report: assemble(&[], Vec::new(), true),
             sources: HashMap::new(),
+            refusal: None,
         }
     }
 }
@@ -153,6 +159,8 @@ struct Item {
 struct Run {
     incomplete: Vec<CliError>,
     notices: Vec<Notice>,
+    /// What stops a lint run before it writes a fix or a report.
+    refusal: Option<CliError>,
 }
 
 impl Run {
@@ -527,6 +535,12 @@ impl Linter for EngineLinter {
         let root = request.fix.then(|| Root::open(&request.root));
         match prepare(request, &mut run, Purpose::Match) {
             Ok((rules, items)) => {
+                if let Some(refusal) = run.refusal {
+                    return RunOutcome {
+                        refusal: Some(refusal),
+                        ..RunOutcome::default()
+                    };
+                }
                 run.content_not_applied(&rules);
                 lint_items(request, root.as_ref(), items, &rules, run)
             }
@@ -680,10 +694,37 @@ fn prepare(
     let plugins = RunPlugins::of(root_config.as_deref())?;
     let rules = Catalog::load_with(&plugins, &lint_settings::declared_contexts(), purpose)?;
     let targets = discover_targets(request);
+    if purpose == Purpose::Match {
+        run.refusal = out_names_input(request, &targets);
+        if run.refusal.is_some() {
+            return Ok((rules, Vec::new()));
+        }
+    }
     run.notices
         .extend(validate_configs(request, &targets, &configs, &rules)?);
     let items = collect(request, &targets, &configs, run)?;
     Ok((rules, items))
+}
+
+/// `out-names-input` when `--out` names a file that a target reaches, so the report would
+/// replace an input. Files compare by device and inode, so every path to the input counts:
+/// `./a.md`, a symlink and a hard link. An `--out` that does not exist yet names no input.
+fn out_names_input(
+    request: &LintRequest,
+    targets: &[Result<TargetFiles, DiscoverError>],
+) -> Option<CliError> {
+    use std::os::unix::fs::MetadataExt as _;
+    let out = request.out.as_deref()?;
+    let report = std::fs::metadata(request.root.join(out)).ok()?;
+    let is_report = |path: &Path| {
+        std::fs::metadata(request.root.join(path))
+            .is_ok_and(|m| m.dev() == report.dev() && m.ino() == report.ino())
+    };
+    let named = targets.iter().flatten().any(|found| {
+        found.files.iter().any(|(_, resolved)| is_report(&resolved.path))
+            || found.skipped.iter().any(|skipped| is_report(&skipped.path))
+    });
+    named.then(|| IoMessage::out_names_input(redact::shown_path(out, &request.root)))
 }
 
 /// What discovery listed for one target, with each file resolved once. Config validation and
@@ -1719,6 +1760,7 @@ fn lint_items(
         incomplete: run.incomplete,
         report: assemble(&documents, run.notices, complete),
         sources,
+        refusal: None,
     }
 }
 
@@ -1918,6 +1960,7 @@ mod read_tests {
             code_comments: false,
             overrides: Overrides::default(),
             fix: false,
+            out: None,
         }
     }
 
@@ -2337,6 +2380,7 @@ mod fix_tests {
             code_comments: false,
             overrides: crate::lint_settings::Overrides::default(),
             fix: true,
+            out: None,
         };
         let engine = Engine::new(
             Vec::new(),

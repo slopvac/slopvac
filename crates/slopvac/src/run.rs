@@ -1147,6 +1147,7 @@ fn lint_with(
         config: m.get_one::<PathBuf>("config").cloned(),
         code_comments: m.get_one::<String>("mode").map(String::as_str) == Some("code-comments"),
         fix: m.get_flag("fix"),
+        out: m.get_one::<PathBuf>("out").cloned(),
         overrides: lint_settings::Overrides {
             min_score: m.get_one::<f64>("min-score").copied(),
             max_per_100_words: m.get_one::<f64>("max-per-100-words").copied(),
@@ -1187,6 +1188,9 @@ fn lint_with(
         });
     }
     let outcome = linter.lint(&request);
+    if let Some(refusal) = &outcome.refusal {
+        return Err(refusal.clone());
+    }
     for err in &outcome.incomplete {
         let _ = writeln!(err_out, "{err}");
     }
