@@ -2,8 +2,10 @@
 """Release tags and the provenance gate for stable releases.
 
 A candidate is an ``rc/vX.Y.Z-rc.N`` tag cut on demand. A stable ``vX.Y.Z`` tag
-may publish only when a passed candidate for the same version tested the exact
-tree being promoted. Both publish from publish-pypi.yml.
+may publish only when a passed candidate for the same version tested the tree
+being promoted: the same tree, or one that differs only in the changelog and in
+the files release-please versions, where each changed line swaps the
+candidate's version for ``X.Y.Z``. Both publish from publish-pypi.yml.
 
 Subcommands:
   parse-tag TAG
@@ -12,7 +14,7 @@ Subcommands:
       candidate, or a stable tag of major 3 or later)
   check-stable TAG --repo OWNER/NAME --sha SHA
       exit 0 when TAG points at SHA (the commit the workflow runs on) and a
-      passed candidate tested that tree
+      passed candidate tested that tree, up to the version swap described above
   verify-tag TAG SHA
       exit 0 when TAG on the remote still resolves to SHA; run it right before
       publishing, so a tag moved after the check cannot be released
@@ -490,6 +492,129 @@ def _candidate_runs(repo: str, sha: str, runner: Runner) -> list[dict]:
     return _collect_pages(fetch, f"candidate runs at {sha}")
 
 
+RELEASE_PLEASE_CONFIG = "release-please-config.json"
+RELEASE_PLEASE_MANIFEST = ".release-please-manifest.json"
+# The file each release type versions besides the extra files.
+_RELEASE_TYPE_FILES = {"simple": ("version.txt",)}
+_REGULAR_MODES = frozenset({"100644", "100755"})
+
+
+@dataclass(frozen=True)
+class _ReleaseFiles:
+    versioned: frozenset[str]
+    changelog: str
+
+
+def _release_files(text: str) -> _ReleaseFiles:
+    """The files release-please writes for the root package, from its config text.
+
+    Those are the root package's ``extra-files``, the release-please manifest,
+    the release type's own version file, and the changelog.
+    """
+    try:
+        config = json.loads(text)
+        root = config["packages"]["."]
+        paths = {RELEASE_PLEASE_MANIFEST}
+        release_type = root.get("release-type", config.get("release-type"))
+        paths.update(_RELEASE_TYPE_FILES.get(release_type, ()))
+        for entry in root.get("extra-files", []):
+            path = entry if isinstance(entry, str) else entry["path"]
+            if not isinstance(path, str):
+                raise TypeError(f"extra file path {path!r}")
+            paths.add(path)
+        changelog = root.get("changelog-path", "CHANGELOG.md")
+        if not isinstance(changelog, str):
+            raise TypeError(f"changelog-path {changelog!r}")
+    except (ValueError, KeyError, TypeError, AttributeError) as err:
+        raise ValueError(f"cannot read {RELEASE_PLEASE_CONFIG}: {err}") from err
+    return _ReleaseFiles(frozenset(paths), changelog)
+
+
+def _version_swap(base: str, n: str) -> Callable[[str], str]:
+    """Replace each spelling of the candidate version ``base`` rc ``n`` with ``base``.
+
+    The spellings are SemVer ``X.Y.Z-rc.N`` and PEP 440 ``X.Y.ZrcN`` or
+    ``X.Y.Z-rcN``. A digit or a dot before, or a digit after, means a longer
+    version, which stays as it is.
+    """
+    spelled = re.compile(rf"(?<![0-9.]){re.escape(base)}(?:-rc\.|rc|-rc){n}(?![0-9])")
+    return lambda line: spelled.sub(base, line)
+
+
+def _swap_problem(old: str, new: str, swap: Callable[[str], str]) -> str | None:
+    """Why ``new`` is not ``old`` with the version swapped, or None when it is."""
+    old_lines = old.splitlines(keepends=True)
+    new_lines = new.splitlines(keepends=True)
+    if len(old_lines) != len(new_lines):
+        return "lines added or removed"
+    for number, (before, after) in enumerate(
+        zip(old_lines, new_lines, strict=True), start=1
+    ):
+        if before != after and swap(before) != after:
+            return f"line {number} changes more than the version"
+    return None
+
+
+def _text_blob(blob: str, runner: Runner) -> str | None:
+    """The text of ``blob``, or None when it is binary."""
+    try:
+        content = runner(["git", "cat-file", "blob", blob])
+    except UnicodeDecodeError:
+        return None
+    return None if "\0" in content else content
+
+
+def _promotion_problems(
+    candidate_tree: str,
+    stable_tree: str,
+    base: str,
+    n: str,
+    runner: Runner,
+) -> list[str]:
+    """Why the stable tree is not the candidate tree with only its version promoted.
+
+    An empty list means each differing path is the changelog, or a file
+    release-please versions whose differing lines change only ``base`` rc ``n``
+    to ``base``. An added, removed, renamed, binary or mode-changed path is a
+    problem. Raises RuntimeError on a git error and ValueError on a bad config.
+    """
+    files = _release_files(
+        runner(["git", "cat-file", "blob", f"{stable_tree}:{RELEASE_PLEASE_CONFIG}"])
+    )
+    raw = runner(
+        ["git", "diff-tree", "-r", "--no-renames", "-z", candidate_tree, stable_tree]
+    )
+    fields = raw.split("\0")
+    if fields[-1] != "" or len(fields) % 2 != 1:
+        raise RuntimeError(f"cannot parse git diff-tree output: {raw[:200]!r}")
+    swap = _version_swap(base, n)
+    problems: list[str] = []
+    for meta, path in zip(fields[0:-1:2], fields[1:-1:2], strict=True):
+        parts = meta.lstrip(":").split(" ")
+        if not meta.startswith(":") or len(parts) != 5:
+            raise RuntimeError(f"cannot parse git diff-tree entry: {meta!r}")
+        old_mode, new_mode, old_blob, new_blob, status = parts
+        if status != "M":
+            problems.append(f"{path}: added, removed or renamed")
+        elif old_mode != new_mode or old_mode not in _REGULAR_MODES:
+            problems.append(f"{path}: mode changed or not a regular file")
+        elif path == files.changelog:
+            continue
+        elif path not in files.versioned:
+            problems.append(f"{path}: not a version-bearing file")
+        else:
+            old = _text_blob(old_blob, runner)
+            new = _text_blob(new_blob, runner)
+            problem = (
+                "binary"
+                if old is None or new is None
+                else _swap_problem(old, new, swap)
+            )
+            if problem:
+                problems.append(f"{path}: {problem}")
+    return problems
+
+
 def check_stable(
     tag: str, repo: str, event_sha: str, runner: Runner = run_command
 ) -> str:
@@ -509,17 +634,28 @@ def check_stable(
         )
     stable_tree = runner(["git", "rev-parse", f"{tag}^{{tree}}"]).strip()
     refs = runner(["git", "tag", "--list", f"rc/v{base}-rc.*"]).split()
-    candidates = [t for t in refs if _RC_TAG.fullmatch(t)]
+    candidates = [(t, m) for t in refs if (m := _RC_TAG.fullmatch(t)) is not None]
     if not candidates:
         raise ValueError(f"no candidate tag rc/v{base}-rc.N exists")
     # Newest candidate first, so the message names the closest miss.
-    candidates.sort(key=lambda t: int(_RC_TAG.fullmatch(t)["n"]), reverse=True)
+    candidates.sort(key=lambda found: int(found[1]["n"]), reverse=True)
     problems: list[str] = []
-    for candidate in candidates:
+    for candidate, parsed in candidates:
+        if parsed["base"] != base:
+            problems.append(f"{candidate}: not a candidate for {base}")
+            continue
         tree = runner(["git", "rev-parse", f"{candidate}^{{tree}}"]).strip()
         if tree != stable_tree:
-            problems.append(f"{candidate}: tree differs from {tag}")
-            continue
+            try:
+                diff = _promotion_problems(tree, stable_tree, base, parsed["n"], runner)
+            except (RuntimeError, ValueError) as err:
+                diff = [f"cannot compare the trees: {err}"]
+            if diff:
+                problems.append(
+                    f"{candidate}: tree differs from {tag} beyond the version: "
+                    + ", ".join(diff)
+                )
+                continue
         sha = runner(["git", "rev-parse", f"{candidate}^{{commit}}"]).strip()
         if any(
             _run_proves(run, candidate, sha)
