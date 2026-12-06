@@ -68,7 +68,8 @@ went, and the rules a consumer relies on. Field descriptions live in the schema.
 - `--out` with `--fix` takes the report. Slopvac still writes the fixes to the files in
   place.
 - `--out` must name a file apart from every lint input. When `--out` names a file that a
-  target reaches, by any path to it, such as `./a.md`, a symlink or a hard link, the run
+  target reaches, by any path to it, such as `./a.md`, `missing/../a.md`, a symlink or a
+  hard link, the run
   exits 2 with `out-names-input`, with or without `--fix`. Standard input redirected
   from the file counts too. Slopvac refuses before it writes anything: no fix and no
   report, so the input stays unchanged. A path that the command line names is refused

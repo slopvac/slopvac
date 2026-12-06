@@ -1067,7 +1067,11 @@ fn lint(
         color: globals.color,
     };
     // Before any path can deliver a report, even the refused report of a config that does
-    // not load, so no report replaces an input that the command line names.
+    // not load, so no report replaces an input that the command line names. Options that
+    // `--stdin` refuses are a usage error, and the run reports that first.
+    if m.get_flag("stdin") {
+        stdin::plan(m)?;
+    }
     if let Some(error) = out_names_operand(m, &std::env::current_dir().unwrap_or_default()) {
         return out_refused(m, error, out);
     }
@@ -1112,14 +1116,12 @@ fn lint_refused(
 /// `out-names-input` when `--out` names an existing file that the command line names as a
 /// lint input: a target given as a path to a file, or standard input redirected from the
 /// file. Files compare by device and inode. A directory or glob target is checked after
-/// discovery, in the engine. A path is read as discovery reads it.
+/// discovery, in the engine. A path, `--out` included, is read as discovery reads it.
 fn out_names_operand(m: &ArgMatches, root: &std::path::Path) -> Option<CliError> {
     let out = m.get_one::<PathBuf>("out")?;
-    let report = std::fs::metadata(root.join(out)).ok()?;
-    // Options that `--stdin` refuses are a usage error, and the run reports that first.
-    if m.get_flag("stdin") && stdin::plan(m).is_err() {
-        return None;
-    }
+    // The file that delivery would replace: `missing/../a.md` names `a.md`.
+    let report =
+        std::fs::metadata(root.join(slopvac_engine::discover::resolve_target(out))).ok()?;
     let stdin = m.get_flag("stdin").then(stdin_metadata).flatten();
     let named = m
         .get_many::<PathBuf>("targets")

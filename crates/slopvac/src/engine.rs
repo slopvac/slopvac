@@ -14,7 +14,7 @@ use crate::lint_messages::{LintFixMessage, LintFixReason};
 use slopvac_comments::Language;
 use slopvac_config::{ConfigError, Discovery, LoadedConfig};
 use slopvac_engine::discover::{
-    DiscoverError, DiscoveredFile, FileKind, Options, Selection, Skipped, discover,
+    DiscoverError, DiscoveredFile, FileKind, Options, Selection, Skipped, discover, resolve_target,
 };
 use slopvac_engine::{
     AclCheckFailed, Engine, EngineError, FileContext, FileFix, FixError, Input, Kind, Preparsed,
@@ -714,7 +714,8 @@ fn out_names_input(
     targets: &[Result<TargetFiles, DiscoverError>],
 ) -> Option<CliError> {
     let out = request.out.as_deref()?;
-    let report = std::fs::metadata(request.root.join(out)).ok()?;
+    // The file that delivery would replace, read as discovery reads a path.
+    let report = std::fs::metadata(request.root.join(resolve_target(out))).ok()?;
     let is_report = |path: &Path| {
         std::fs::metadata(request.root.join(path)).is_ok_and(|m| slopvac_fs::same_file(&m, &report))
     };

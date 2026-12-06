@@ -197,11 +197,14 @@ fn an_out_that_does_not_exist_yet_is_not_an_input() -> TestResult {
 
 /// A run that stops before discovery, or a file that discovery rejects, still never replaces an
 /// input named on the command line: an invalid config, and a file the code-comments mode
-/// rejects.
+/// rejects. An `--out` through a directory that does not exist is compared as delivery will
+/// write it, and no directory is made.
 #[rstest]
 #[case::invalid_config(&["--fix", "--out", "a.md", "a.md"], true)]
 #[case::normalised_operand(&["--fix", "--out", "a.md", "missing/../a.md"], true)]
 #[case::rejected_file(&["--mode", "code-comments", "--out", "a.md", "a.md"], false)]
+#[case::normalised_out(&["--fix", "--out", "missing/../a.md", "a.md"], false)]
+#[case::normalised_out_directory(&["--fix", "--out", "missing/../a.md", "."], false)]
 fn an_out_that_names_an_operand_is_refused_before_any_report(
     #[case] args: &[&str],
     #[case] invalid_config: bool,
@@ -216,7 +219,8 @@ fn an_out_that_names_an_operand_is_refused_before_any_report(
         .assert()
         .code(2)
         .stderr(predicate::str::contains("error[out-names-input]"));
-    assert_eq!(fs::read_to_string(dir.path().join("a.md"))?, FIXABLE);
+    assert_eq!(fs::read(dir.path().join("a.md"))?, FIXABLE.as_bytes());
+    assert!(!dir.path().join("missing").exists());
     Ok(())
 }
 
@@ -261,10 +265,18 @@ fn a_json_out_refusal_prints_the_refused_report_to_stdout(#[case] args: &[&str])
 }
 
 /// `--fix` with `--stdin` is a `usage` error with empty stdout, also when standard input is
-/// the `--out` file: the option check comes before the collision check.
-#[test]
-fn fix_with_stdin_is_a_usage_error_before_the_out_collision() -> TestResult {
+/// the `--out` file and when the config does not load: the option check comes before the
+/// collision check and the refused report.
+#[rstest]
+#[case::valid_config(false)]
+#[case::invalid_config(true)]
+fn fix_with_stdin_is_a_usage_error_before_the_out_collision(
+    #[case] invalid_config: bool,
+) -> TestResult {
     let dir = project(FIXABLE)?;
+    if invalid_config {
+        fs::write(dir.path().join("slopvac.toml"), "not = [valid\n")?;
+    }
     let output = std::process::Command::new(assert_cmd::cargo::cargo_bin("slopvac"))
         .current_dir(dir.path())
         .env("NO_COLOR", "1")
