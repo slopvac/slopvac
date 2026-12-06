@@ -182,7 +182,7 @@ A notice whose code this section does not list may still carry `data`. A consume
 `text` and `pretty` are for people. Neither has a schema.
 
 - `text` is the stable flat form. Each finding is one line, `path:line:column severity rule-id message`. After the findings of a document come its checks that did not run, its verdict and its gate reasons. The notices and a summary line end the output. It has no color and no padding, so its bytes depend only on the report. A program that reads human output reads `text`. `lint` prints it when stdout is not a terminal, and with `--format text`. With `--out` or `--open` and no `--format`, `lint` writes `html` instead, on a terminal or not.
-- `pretty` is for a person at a terminal, and its layout is not stable: it may change in any release. It groups the findings under one header line per document. It colors them when color is on ([policies, sections 2.1 and 2.2](policies.md#21-plain-and-no-color-output)). `lint` prints it on a terminal when the command names no format and neither `--out` nor `--open`.
+- `pretty` is for a person at a terminal, and its layout is not stable: it may change in any release. It groups the findings under one header per document, which can wrap. It colors them when color is on ([policies, sections 2.1 and 2.2](policies.md#21-plain-and-no-color-output)). `lint` prints it on a terminal when the command names no format and neither `--out` nor `--open`.
 
 A report that `--out` writes never has color or terminal padding, because a file is not a terminal.
 

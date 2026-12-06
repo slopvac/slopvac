@@ -364,7 +364,7 @@ Owners: `slopvac-8l4.12.1` for the flags, `slopvac-8l4.12.2` for the renderers.
 
   Color takes no part in the choice, so `--color always` on a pipe still prints `text`.
 - In `text`, each finding prints on its own line: `path:line:column severity rule-id message`. A screen reader reads the location first. `text` is the piped default and what `--format text` prints, on a terminal or not. It adds no padding and no color.
-- `pretty` prints one header line per document. The header holds:
+- `pretty` prints one header per document, which can wrap. The header holds:
   - the path
   - the number of findings
   - the verdict
