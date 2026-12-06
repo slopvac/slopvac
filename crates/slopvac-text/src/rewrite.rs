@@ -437,6 +437,7 @@ pub(crate) fn compat(pattern: &str) -> String {
 /// The plain spelling is kept when the pattern does not end cleanly (an open class, quote,
 /// comment or escape would swallow the group) or already uses the group name.
 pub(crate) fn compat_shared(pattern: &str) -> String {
+    use std::fmt::Write as _;
     let (tokens, clean) = scan(pattern);
     let boundary = tokens
         .iter()
@@ -444,7 +445,7 @@ pub(crate) fn compat_shared(pattern: &str) -> String {
     if boundary && clean && !pattern.contains(SHARED) {
         let mut out = render_with(&tokens, &format!("(?&{SHARED})"));
         // Appended, not prepended, so the numbers of the pattern's own groups do not move.
-        out.push_str(&format!("(?(DEFINE)(?<{SHARED}>[{WORD}]))"));
+        let _ = write!(out, "(?(DEFINE)(?<{SHARED}>[{WORD}]))");
         out
     } else {
         render(&tokens)
