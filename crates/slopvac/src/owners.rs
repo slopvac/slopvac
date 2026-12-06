@@ -346,7 +346,7 @@ pub fn claims(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
             // The JSON report is the default format. A refused budget reports as a lint run
             // does, so a program reads the budget and its limit from the notice data. The
             // text error still goes to stderr, and the exit code is the same.
-            let json = m.get_one::<String>("format").is_none_or(|f| f != "text");
+            let json = crate::output::format_value(m).is_none_or(|f| f != "text");
             if json && e.budget().is_some() {
                 let report = slopvac_report::render(
                     slopvac_report::Format::Json,

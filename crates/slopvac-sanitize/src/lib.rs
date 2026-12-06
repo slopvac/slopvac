@@ -8,6 +8,7 @@
 //! |---|---|
 //! | Terminal or log, several lines | [`terminal`] |
 //! | Terminal or log, one line | [`line()`] |
+//! | Escaped pieces that a layout wrapped onto new lines | [`rewrapped`] |
 //! | Markdown | [`markdown`] |
 //! | HTML text or attribute | [`html`] |
 //! | SARIF, `CodeClimate` and other JSON text fields | [`structured`] |
@@ -163,6 +164,24 @@ pub fn terminal(text: &str) -> String {
 #[must_use]
 pub fn line(text: &str) -> String {
     guard_commands(&visible(text, false))
+}
+
+/// Escapes the runner's command introducers again in text that a layout built from pieces
+/// that already went through [`line()`] or [`terminal`], such as a table that wraps a long
+/// cell onto more lines.
+///
+/// A wrap can move a `::` from the middle of a value to the start of a line, where a CI
+/// log reads it as a workflow command. This escapes the first `:` of a `::` that starts a
+/// line, after any leading whitespace, and every `##[`. It changes nothing else, so the
+/// pieces are not escaped twice.
+///
+/// ```
+/// assert_eq!(slopvac_sanitize::rewrapped("   ::warning::x"), "   \\u{3a}:warning::x");
+/// assert_eq!(slopvac_sanitize::rewrapped("a\\u{1b} ::b"), "a\\u{1b} ::b");
+/// ```
+#[must_use]
+pub fn rewrapped(text: &str) -> String {
+    guard_commands(text)
 }
 
 /// Makes text safe for a string field in SARIF, `CodeClimate` or another JSON

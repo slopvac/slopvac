@@ -21,9 +21,10 @@ name = "slopvac"
 path = "src/main.rs"
 
 [target.'cfg(unix)'.dependencies]
-rustix = { workspace = true, features = ["fs", "system"] }
+rustix = { workspace = true, features = ["fs", "system", "termios"] }
 
 [dependencies]
+anstream.workspace = true
 cap-std.workspace = true
 caseless.workspace = true
 clap.workspace = true
