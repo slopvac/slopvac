@@ -1,13 +1,6 @@
 //! A fix run lints a file the way the caller did: with the root-relative path that `[[genres]]`
 //! blocks match and the genre the document declares. The fix then acts on the findings that
 //! lint run reports, and on none that a run without that context would report.
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unwrap_used,
-    reason = "test code: a panic is a failed test"
-)]
-
 mod common;
 
 use std::path::Path;
@@ -45,6 +38,7 @@ impl Presets for NoPresets {
 
 /// `delta` is swapped only in the `reference` genre, `gamma` only in `consumer`, which is the
 /// run-wide default. The `[[genres]]` blocks come from the loaded `config`.
+#[expect(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 fn engine_for(config: &LoadedConfig) -> Engine {
     let swap = |id: &str, from: &str, to: &str, genre: &str| {
         common::rule(
@@ -89,6 +83,11 @@ fn declared_genre(config: &LoadedConfig, text: &str) -> Option<String> {
 
 /// Lint `text` with `context`, then dry-run the fix through the same context. Returns the
 /// findings, the fixed text and whether the file on disk is unchanged.
+#[expect(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
 fn lint_then_fix(
     engine: &Engine,
     text: &str,
@@ -169,4 +168,35 @@ fn the_fix_acts_on_the_findings_of_a_lint_run_with_the_same_context() {
             "---\nslopvac:\n  v: 3\n  genre: reference\n---\nUse delta and g.\n"
         )
     );
+}
+
+#[test]
+fn a_declared_genre_wins_over_a_path_assignment_and_the_fix_acts_on_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("slopvac.toml");
+    std::fs::write(&path, CONFIG).unwrap();
+    let config = slopvac_config::load(&path, &NoPresets).unwrap();
+    let engine = engine_for(&config);
+
+    // The path matches the `reference` block, but the document declares `consumer`. Front
+    // matter wins (`GenreRegistry::resolve`), so `gamma` is linted and `delta` is not.
+    let text = "---\nslopvac:\n  v: 3\n  genre: consumer\n---\nUse delta and gamma.\n";
+    let declared = declared_genre(&config, text);
+    assert_eq!(declared.as_deref(), Some("consumer"));
+    let both = FileContext::new(Kind::Markdown)
+        .with_relative_path(Some("docs/ref/doc.md"))
+        .with_declared_genre(declared.as_deref());
+    let (found, fixed, unchanged) = lint_then_fix(&engine, text, &both);
+    assert_eq!(
+        (found, fixed.as_str(), unchanged),
+        (
+            vec!["gamma".to_owned()],
+            "---\nslopvac:\n  v: 3\n  genre: consumer\n---\nUse delta and g.\n",
+            true
+        )
+    );
+    // The path alone would have chosen `reference`.
+    let by_path = FileContext::new(Kind::Markdown).with_relative_path(Some("docs/ref/doc.md"));
+    let (found, _, _) = lint_then_fix(&engine, text, &by_path);
+    assert_eq!(found, vec!["delta".to_owned()]);
 }

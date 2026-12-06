@@ -193,9 +193,11 @@ pub fn fix_file(
 /// [`FileResult::written`] to learn whether it was written. `Ok(`[`FileFix::Refused`]`)` is
 /// not a success: the file was not fixed, and the [`Refusal`] says why. It covers a path
 /// outside the root, a file the open refuses (a link, a non-regular file, a hard link,
-/// another owner, too large, an unsafe directory), and, at write time, a group that cannot
-/// be kept, an ACL, an unsupported platform, a file that changed since the read
-/// ([`Refusal::Changed`]), and a hook error at the group step. Nothing is written then.
+/// another owner, too large, an unsafe directory), and, at write time, a replacement text
+/// over the size cap ([`Refusal::TooLarge`]), a parent directory that fails the trust check
+/// again at commit ([`Refusal::UnsafeDirectory`]), a group that cannot be kept, an ACL, an
+/// unsupported platform, a file that changed since the read ([`Refusal::Changed`]), and a
+/// hook error at the group step. Nothing is written then.
 ///
 /// # Errors
 ///
