@@ -12,7 +12,7 @@
 #![allow(missing_docs, reason = "test crate: nothing public to document")]
 #![allow(
     clippy::assert_is_empty,
-    reason = "a failed `is_empty` check names the document that held the finding or notice"
+    reason = "each test lints one document, so a failed `is_empty` check already points at it"
 )]
 
 mod common;
