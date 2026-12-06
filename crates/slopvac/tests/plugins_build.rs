@@ -932,11 +932,20 @@ fn every_authoring_load_refuses_a_selected_file_under_a_dot_directory(#[case] ho
     );
     fs::create_dir_all(plugin.join("categories/.cache")).unwrap();
     fs::write(plugin.join("categories/.cache/bad.json"), "{").unwrap();
-    let wanted = "error[plugin-input-excluded]: ";
-    let file = "categories/.cache/bad.json";
+    refused_by_every_authoring_load(
+        &sandbox,
+        &plugin,
+        "error[plugin-input-excluded]: ",
+        "categories/.cache/bad.json",
+    );
+}
+
+/// `plugins validate` exits 1, and `plugins test` and `plugins build` exit 2, each with an
+/// error that starts with `wanted` and names `needle`, and the build writes no layout.
+fn refused_by_every_authoring_load(sandbox: &Sandbox, plugin: &Path, wanted: &str, needle: &str) {
     let validated = sandbox.plugins(None, &["validate", "acme"]).code(1);
     assert!(
-        validated.out.starts_with(wanted) && validated.out.contains(file),
+        validated.out.starts_with(wanted) && validated.out.contains(needle),
         "{}",
         validated.out
     );
@@ -944,13 +953,35 @@ fn every_authoring_load_refuses_a_selected_file_under_a_dot_directory(#[case] ho
         .plugins(None, &["test", "acme"])
         .code(2)
         .stderr_starts(wanted)
-        .stderr_has(file);
+        .stderr_has(needle);
     sandbox
         .build("acme")
         .code(2)
         .stderr_starts(wanted)
-        .stderr_has(file);
+        .stderr_has(needle);
     assert!(!plugin.join("target/plugin").exists());
+}
+
+/// A negated class can match the separator, so `x[!q].hidden.json` selects
+/// `categories/x/.hidden.json` one level below the glob's slashes. Every authoring load refuses
+/// it, where the scan once stopped at the depth of the glob's slashes and passed the plugin.
+#[test]
+fn every_authoring_load_refuses_a_class_match_across_a_separator() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "categories = [\"categories/*.json\"]",
+        "categories = [\"categories/*.json\", \"categories/x[!q].hidden.json\"]",
+    );
+    fs::create_dir_all(plugin.join("categories/x")).unwrap();
+    fs::write(plugin.join("categories/x/.hidden.json"), "{").unwrap();
+    refused_by_every_authoring_load(
+        &sandbox,
+        &plugin,
+        "error[plugin-input-excluded]: ",
+        "categories/x/.hidden.json",
+    );
 }
 
 /// The listings agree, and the output directory is a check of `plugins build` alone: a link

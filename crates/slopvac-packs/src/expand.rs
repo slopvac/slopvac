@@ -176,8 +176,9 @@ pub fn excluded_input(root: &cap_std::fs::Dir, manifest: &Manifest) -> Option<St
         .filter(|d| is_glob(d))
         .filter_map(|d| {
             let glob = d.as_str();
-            // Without `**`, a match has at most as many directories as the glob has slashes.
-            let deepest = (!glob.contains("**")).then(|| glob.matches('/').count());
+            // A match has at most as many directories as the glob has slashes only when the
+            // glob uses no `**`, class, alternation or escape: a negated class can match `/`.
+            let deepest = bounded(glob).then(|| glob.matches('/').count());
             Some((literal_dirs(glob), deepest, matcher(d).ok()?))
         })
         .collect();
@@ -196,6 +197,12 @@ pub fn excluded_input(root: &cap_std::fs::Dir, manifest: &Manifest) -> Option<St
     excluded_files_in(root, &reach).into_iter().find(|file| {
         PackPath::parse(file).is_ok() && globs.iter().any(|(_, _, m)| m.is_match(file.as_bytes()))
     })
+}
+
+/// Whether every segment of `glob` is literal characters, `*` and `?` only, none of which match
+/// a `/`, so that a match is exactly as deep as the glob.
+fn bounded(glob: &str) -> bool {
+    !glob.contains("**") && !glob.contains(['[', '{', '\\'])
 }
 
 /// The directory segments of `glob` before its first segment with a glob character.
