@@ -1092,6 +1092,7 @@ plugin-hash-mismatch error
 plugin-id-invalid error
 plugin-input-excluded error
 plugin-input-missing error
+plugin-input-scan-limit error
 plugin-invalid error
 plugin-key-id-invalid error
 plugin-kind-unsupported error

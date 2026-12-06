@@ -257,8 +257,33 @@ fn load(dir: &Path, cwd: &Path) -> Result<Loaded, CliError> {
         Err(e) => return Err(unreadable(e.kind().to_string())),
     }
     let built_in = RuleCatalog::load()?;
+    let source = slopvac_packs::DirSource::new(dir);
+    let root = cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority()).ok();
+    if let Some(problem) = root.and_then(|root| excluded_input(&root, &source)) {
+        return Ok(Loaded::Invalid(problem));
+    }
     let loaded = Packs::with_dir_within(dir, Limits::default(), &[], &built_in.built_in());
-    settle(dir, cwd, &slopvac_packs::DirSource::new(dir), loaded)
+    settle(dir, cwd, &source, loaded)
+}
+
+/// The refusal of the plugin below `root` whose manifest, read from `source`, selects a file
+/// that the listing passes over, through [`slopvac_packs::excluded_input`]. `plugins validate`,
+/// `plugins test` and `plugins build` all run it before the load. A manifest that cannot be
+/// read or parsed gives none, and the load reports it.
+fn excluded_input(root: &cap_std::fs::Dir, source: &dyn PackSource) -> Option<CliError> {
+    let manifest =
+        slopvac_packs::Manifest::from_reader(source.manifest_text().ok()?.as_bytes()).ok()?;
+    let refused = match slopvac_packs::excluded_input(root, &manifest)? {
+        slopvac_packs::ExcludedInput::ScanLimit { glob, budget } => AuthorText::InputScanLimit {
+            glob,
+            budget,
+            depth: slopvac_packs::EXCLUDED_SCAN_DEPTH,
+        },
+        slopvac_packs::ExcludedInput::File(path) => AuthorText::InputExcluded { path },
+        // The enum is open; a new kind of problem names no file yet.
+        _ => return None,
+    };
+    Some(refusal(&refused))
 }
 
 /// Load the plugin whose files `plugins build` captured from `dir` into `source`, with the
