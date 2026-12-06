@@ -22,9 +22,10 @@ pub fn link_shared_defs(
     link_shared_defs_keeping(file, root, imports, &[])
 }
 
-/// As [`link_shared_defs`], with the local definitions named in `keep` counted as roots. They
-/// stay, so does every local definition they reach, and their references link and qualify like
-/// those of the root shape.
+/// As [`link_shared_defs`], with the definitions named in `keep` counted as roots. A local one
+/// stays, so does every local definition it reaches, and their references link and qualify
+/// like those of the root shape. A kept name that an import publishes becomes a `$ref`-only
+/// definition that points at the owner, so a reference to this file's copy keeps resolving.
 pub fn link_shared_defs_keeping(
     file: &'static str,
     root: &mut Value,
@@ -39,18 +40,14 @@ pub fn link_shared_defs_keeping(
         Some(Value::Object(defs)) => defs,
         _ => Map::new(),
     };
+    let mut aliases = Map::new();
     for name in keep {
-        if !defs.contains_key(*name) {
+        if let Some((owner, _)) = owners.get(*name) {
+            aliases.insert((*name).to_owned(), alias(owner, name));
+        } else if !defs.contains_key(*name) {
             return Err(Error::UnknownKeep {
                 file,
                 def: (*name).to_owned(),
-            });
-        }
-        if let Some((owner, _)) = owners.get(*name) {
-            return Err(Error::KeptDefPublished {
-                file,
-                def: (*name).to_owned(),
-                owner,
             });
         }
     }
@@ -84,6 +81,7 @@ pub fn link_shared_defs_keeping(
         let reached = reachable(object, &defs, keep);
         defs.retain(|name, _| reached.contains(name));
     }
+    defs.extend(aliases);
     if !defs.is_empty() {
         object.insert("$defs".into(), Value::Object(defs));
     }
@@ -153,6 +151,20 @@ pub(crate) fn inline_defs(
         object.insert("$defs".into(), Value::Object(defs));
     }
     Ok(copies)
+}
+
+/// The definition that only forwards to `name` in `owner`.
+fn alias(owner: &str, name: &str) -> Value {
+    let mut object = Map::new();
+    object.insert("$ref".into(), format!("{owner}{LOCAL}{name}").into());
+    Value::Object(object)
+}
+
+/// Whether `def` has no keyword but a `$ref`: it republishes a definition that another file
+/// owns, so it is not a second definition of that name.
+pub(crate) fn is_alias(def: &Value) -> bool {
+    def.as_object()
+        .is_some_and(|map| map.len() == 1 && map.contains_key("$ref"))
 }
 
 /// Rewrite every reference in `schema` to name the file it resolves in: a local reference to
@@ -308,7 +320,7 @@ fn owners<'a>(
         let Some(defs) = schema.get("$defs").and_then(Value::as_object) else {
             continue;
         };
-        for (name, def) in defs {
+        for (name, def) in defs.iter().filter(|(_, def)| !is_alias(def)) {
             if let Some((first, _)) = owners.insert(name.as_str(), (import, def)) {
                 return Err(Error::AmbiguousOwner {
                     file,
@@ -527,11 +539,43 @@ mod tests {
     }
 
     #[test]
-    fn keeping_a_def_that_an_import_also_publishes_fails_instead_of_dropping_it() {
+    fn keeping_a_def_that_an_import_publishes_leaves_a_ref_only_alias() {
         let mut schema = json!({
             "type": "object",
             "$defs": {"Span": {"type": "object", "properties": {"start": {"type": "integer"}}}},
         });
+        link_shared_defs_keeping(
+            "x.schema.json",
+            &mut schema,
+            &[("common.schema.json", &common())],
+            &["Span"],
+        )
+        .unwrap();
+        assert_eq!(
+            schema["$defs"],
+            json!({"Span": {"$ref": "common.schema.json#/$defs/Span"}})
+        );
+    }
+
+    #[test]
+    fn a_kept_alias_needs_no_local_definition() {
+        let mut schema = json!({"type": "object"});
+        link_shared_defs_keeping(
+            "x.schema.json",
+            &mut schema,
+            &[("common.schema.json", &common())],
+            &["Span"],
+        )
+        .unwrap();
+        assert_eq!(
+            schema["$defs"],
+            json!({"Span": {"$ref": "common.schema.json#/$defs/Span"}})
+        );
+    }
+
+    #[test]
+    fn a_kept_def_that_differs_from_the_owners_is_an_error() {
+        let mut schema = json!({"type": "object", "$defs": {"Span": {"type": "string"}}});
         let err = link_shared_defs_keeping(
             "x.schema.json",
             &mut schema,
@@ -539,11 +583,7 @@ mod tests {
             &["Span"],
         )
         .unwrap_err();
-        assert!(
-            matches!(err, Error::KeptDefPublished { ref def, owner, .. }
-                if def == "Span" && owner == "common.schema.json"),
-            "{err:?}"
-        );
+        assert!(matches!(err, Error::SharedDefDiffers { ref def, .. } if def == "Span"));
     }
 
     #[test]

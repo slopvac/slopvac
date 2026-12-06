@@ -875,6 +875,32 @@ def test_ref_added_to_a_narrower_def_is_reported(tmp_path):
     ) in found
 
 
+def test_inline_def_replaced_by_a_ref_to_an_equal_def_passes(tmp_path):
+    inline = {"type": "string", "pattern": "^a"}
+    defs = common(D=inline)
+    old = {"common.schema.json": defs, FILE: schema(properties={"p": inline})}
+    new = {
+        "common.schema.json": defs,
+        FILE: schema(properties={"p": {"$ref": "common.schema.json#/$defs/D"}}),
+    }
+    assert run_files(tmp_path, old, new) == []
+
+
+def test_inline_def_replaced_by_a_ref_to_a_looser_def_is_reported(tmp_path):
+    inline = {"type": "string", "pattern": "^a"}
+    defs = common(D={"type": "string"})
+    old = {"common.schema.json": defs, FILE: schema(properties={"p": inline})}
+    new = {
+        "common.schema.json": defs,
+        FILE: schema(properties={"p": {"$ref": "common.schema.json#/$defs/D"}}),
+    }
+    found = [(f.pointer, f.kind) for f in run_files(tmp_path, old, new)]
+    assert (
+        "/properties/p/$ref(common.schema.json#/$defs/D)/pattern",
+        "pattern-changed",
+    ) in found
+
+
 def tree(min_length: int) -> dict:
     return common(
         Tree={

@@ -753,6 +753,14 @@ class Comparer:
         if not hop_root:
             yield from self._compare_effective(file, doc, ptr, o, n)
         removed = "$ref" in o and "$ref" not in n
+        if (
+            "$ref" in n
+            and "$ref" not in o
+            and _resolve(self.new, self._new_uris, doc.new, n["$ref"]) is not None
+        ):
+            # A reference added: the hop compared the old keywords with the target, so
+            # the ones the new schema no longer writes in place are covered there.
+            o = {k: v for k, v in o.items() if k in n}
         o = {k: v for k, v in o.items() if k != "$ref"}
         n = {k: v for k, v in n.items() if k != "$ref"}
         if removed and not set(o) - _ANNOTATIONS:

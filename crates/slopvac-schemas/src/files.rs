@@ -9,7 +9,7 @@ use slopvac_model::schema_id;
 use crate::artifacts::{ARTIFACTS, Artifact};
 use crate::canonical::to_canonical_json;
 use crate::error::{Error, Result};
-use crate::link::{inline_defs, link_shared_defs_keeping, resolve_refs};
+use crate::link::{inline_defs, is_alias, link_shared_defs_keeping, resolve_refs};
 
 /// Where the generated schemas live, relative to the repository root.
 pub const SCHEMA_DIR: &str = "schemas/v3";
@@ -106,6 +106,7 @@ pub fn generate_from(artifacts: &[Artifact]) -> Result<Vec<Generated>> {
             .and_then(Value::as_object)
             .into_iter()
             .flatten()
+            .filter(|(_, body)| !is_alias(body))
         {
             if let Some(first) = publisher.insert(def.0.clone(), artifact.file) {
                 return Err(Error::DuplicateDef {

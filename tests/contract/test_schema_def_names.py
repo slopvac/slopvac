@@ -4,7 +4,9 @@ Two artifacts can each define a `ConfigSource`, but a reader and a generator
 resolve a bare name by its meaning, so two definitions with one name and
 different content invite a wrong `$ref`. This test fails when two schemas
 define the same `$defs` name with different content. An identical copy is
-allowed only when it is listed in `INTENTIONAL_COPIES` with a reason.
+allowed only when it is listed in `INTENTIONAL_COPIES` with a reason. A
+definition that holds only a `$ref` is an alias for the definition it points
+at, so it is not a second definition of the name.
 """
 
 from __future__ import annotations
@@ -26,6 +28,8 @@ def _defs_by_name() -> dict[str, list[tuple[Path, object]]]:
     for path in SCHEMA_FILES:
         schema = json.loads(path.read_text(encoding="utf-8"))
         for name, body in schema.get("$defs", {}).items():
+            if isinstance(body, dict) and set(body) == {"$ref"}:
+                continue
             found[name].append((path, body))
     return found
 
