@@ -538,9 +538,7 @@ fn apply_deltas(want: &mut Value, deltas: &[toml::Table], profile: &str, input: 
             if delta["kind"] == "removed" {
                 findings.remove(hit[0]);
             } else {
-                for (k, v) in delta["set"].as_object().unwrap() {
-                    findings[hit[0]][k] = v.clone();
-                }
+                apply_change(&mut findings[hit[0]], &delta);
             }
         }
         for (k, v) in delta
@@ -554,6 +552,39 @@ fn apply_deltas(want: &mut Value, deltas: &[toml::Table], profile: &str, input: 
         want["exit_code"] = exit_code
             .clone()
             .unwrap_or_else(|| json!(exit_of(&want["document"])));
+    }
+}
+
+/// Merge `set` into a finding, then set each key of `clear` to null. TOML has no null, so
+/// `clear` lists the keys to null. A key in both lists, or one the finding lacks, panics.
+fn apply_change(finding: &mut Value, delta: &Value) {
+    let empty = serde_json::Map::new();
+    let patch = delta
+        .get("set")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
+    let clear: Vec<&str> = delta
+        .get("clear")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|k| k.as_str().unwrap())
+        .collect();
+    for k in &clear {
+        assert!(
+            !patch.contains_key(*k),
+            "delta lists `{k}` in both `set` and `clear`: {delta}"
+        );
+        assert!(
+            finding.get(*k).is_some(),
+            "delta clears unknown finding key `{k}`: {delta}"
+        );
+    }
+    for (k, v) in patch {
+        finding[k] = v.clone();
+    }
+    for k in clear {
+        finding[k] = Value::Null;
     }
 }
 

@@ -655,11 +655,26 @@ def apply_deltas(base: dict, profile: str, input_id: str, deltas: list[dict]) ->
             if d["kind"] == "removed":
                 findings.remove(hit[0])
             else:
-                hit[0].update(d["set"])
+                apply_change(hit[0], d)
         doc.update(d.get("document", {}))
         findings.sort(key=_sort_key)
     result["exit_code"] = exit_for(doc) if exit_code is None else exit_code
     return result
+
+
+def apply_change(finding: dict, delta: dict) -> None:
+    """Merge ``set`` into a finding, then set each key of ``clear`` to null.
+
+    TOML has no null, so ``clear`` lists the keys to null. A key in both lists, or one
+    the finding lacks, is an error.
+    """
+    patch, clear = delta.get("set", {}), delta.get("clear", [])
+    if both := set(patch) & set(clear):
+        raise ValueError(f"delta lists {sorted(both)} in both set and clear: {delta}")
+    if unknown := set(clear) - set(finding):
+        raise ValueError(f"delta clears unknown finding key {sorted(unknown)}: {delta}")
+    finding.update(patch)
+    finding.update(dict.fromkeys(clear))
 
 
 def apply_run_deltas(base: dict, profile: str, deltas: list[dict]) -> dict:
