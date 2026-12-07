@@ -32,6 +32,9 @@ pub(crate) struct Scan {
     pub(crate) steps: usize,
 }
 
+/// An open `${`: the template's quote and start, and the count of open `{` inside it.
+type Interpolation = (Quote, usize, usize);
+
 enum State {
     Code,
     Block {
@@ -61,6 +64,10 @@ pub(crate) struct OverBudget {
 
 /// Scan `source` for comments. The scan stops with [`OverBudget`] as soon as it has taken
 /// more than `max_steps` steps, so a small budget bounds both time and the comment list.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one state machine whose arms share the cursor, the comment list and the step count"
+)]
 pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Scan, OverBudget> {
     let bytes = source.as_bytes();
     let bom = if source.starts_with('\u{feff}') { 3 } else { 0 };
@@ -68,6 +75,7 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
     let mut strings = Vec::new();
     let collect = syntax.docstrings != Docstrings::None;
     let mut state = State::Code;
+    let mut templates: Vec<Interpolation> = Vec::new();
     let mut at = 0;
     let mut steps = 0;
     while at < bytes.len() {
@@ -80,8 +88,14 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
             State::Code => {
                 let place = (at, bom, at_line_start);
                 let strings = collect.then_some(&mut strings);
-                let (next, state) = code(source, syntax, place, &mut comments, strings)
-                    .unwrap_or((at + 1, State::Code));
+                let (next, state) = code_step(
+                    source,
+                    syntax,
+                    place,
+                    &mut comments,
+                    strings,
+                    &mut templates,
+                );
                 at = next;
                 state
             }
@@ -134,6 +148,13 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
                     }
                 }
             }
+            State::Quote { quote, start }
+                if syntax.templates && quote.delim == "`" && bytes[at..].starts_with(b"${") =>
+            {
+                templates.push((quote, start, 0));
+                at += 2;
+                State::Code
+            }
             State::Quote { quote, start } => in_quote(
                 bytes,
                 &mut at,
@@ -159,6 +180,42 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
         strings,
         steps,
     })
+}
+
+/// One step in code: a brace that belongs to a template interpolation, else whatever
+/// [`code`] finds, else the next byte.
+fn code_step(
+    source: &str,
+    syntax: &Syntax,
+    place: (usize, usize, bool),
+    comments: &mut Vec<Range<usize>>,
+    strings: Option<&mut Vec<Range<usize>>>,
+    templates: &mut Vec<Interpolation>,
+) -> (usize, State) {
+    let at = place.0;
+    let byte = source.as_bytes()[at];
+    if !templates.is_empty() && matches!(byte, b'{' | b'}') {
+        return (at + 1, interpolation_brace(templates, byte == b'{'));
+    }
+    code(source, syntax, place, comments, strings).unwrap_or((at + 1, State::Code))
+}
+
+/// A `{` or `}` in the code of the innermost `${ ... }`. A `}` that matches no `{` ends the
+/// interpolation and returns to the template string.
+fn interpolation_brace(templates: &mut Vec<Interpolation>, open: bool) -> State {
+    let Some((quote, start, depth)) = templates.last_mut() else {
+        return State::Code;
+    };
+    if open {
+        *depth += 1;
+    } else if *depth > 0 {
+        *depth -= 1;
+    } else {
+        let (quote, start) = (*quote, *start);
+        templates.pop();
+        return State::Quote { quote, start };
+    }
+    State::Code
 }
 
 /// One step inside a string that opened at `start`. Returns the state after it and moves

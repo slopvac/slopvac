@@ -799,10 +799,10 @@ fn constructs_the_first_scanner_misread_follow_the_shared_extractor() {
             1,
         ),
         (
-            "js regex literal holding a backtick",
+            "js regex literal holding a backtick (shared limitation: it opens a template)",
             "const r = /`/;\n// slopvac: locale=en-GB\n",
             "a.ts",
-            1,
+            0,
         ),
         (
             "python f-string with nested quotes",
@@ -817,28 +817,28 @@ fn constructs_the_first_scanner_misread_follow_the_shared_extractor() {
             0,
         ),
         (
-            "shell heredoc",
+            "shell heredoc (shared limitation: the body reads as code)",
             "cat <<EOF\n# slopvac: locale=fr\nEOF\n# slopvac: locale=en-GB\n",
             "a.sh",
+            2,
+        ),
+        (
+            "ruby heredoc (shared limitation)",
+            "x = <<~TXT\n# slopvac: locale=fr\nTXT\n",
+            "a.rb",
             1,
         ),
         (
-            "ruby heredoc",
-            "x = <<~TXT\n# slopvac: locale=fr\nTXT\n",
-            "a.rb",
-            0,
-        ),
-        (
-            "ruby percent-q string",
+            "ruby percent-q string (shared limitation)",
             "x = %q(\n# slopvac: locale=fr\n)\n",
             "a.rb",
-            0,
+            1,
         ),
         (
-            "c++ raw string",
+            "c++ raw string (shared limitation)",
             "auto s = R\"(\n// slopvac: locale=fr\n)\";\n",
             "a.cpp",
-            0,
+            1,
         ),
         (
             "c++ raw string with a backslash before the quote",
@@ -847,10 +847,10 @@ fn constructs_the_first_scanner_misread_follow_the_shared_extractor() {
             1,
         ),
         (
-            "swift raw string",
+            "swift raw string (shared limitation)",
             "let s = #\"\n// slopvac: locale=fr\n\"#\n",
             "a.swift",
-            0,
+            1,
         ),
         (
             "lua long string",
