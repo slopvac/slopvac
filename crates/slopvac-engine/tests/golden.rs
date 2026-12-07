@@ -1293,3 +1293,55 @@ fn a_changed_delta_refuses_to_clear_an_unknown_key() {
     let (_, document, deltas) = delta_fixture("changed", "clear = [\"no_such_key\"]\n");
     compare_run("normal", "issue-254", &deltas, document);
 }
+
+/// An `added` delta for `issue-254` at `normal`: the golden's first finding, moved to a new
+/// line, with `clear` listing keys the TOML table cannot hold as null.
+fn added_with_clear(clear: &str) -> (Value, Value, Vec<toml::Table>) {
+    let (_, document) = base_pair();
+    let mut finding = document["findings"][0].clone();
+    finding["line"] = json!(999);
+    let table: toml::Table = serde_json::from_value(json!({
+        "rule_id": finding["rule_id"],
+        "category": finding["category"],
+        "severity": finding["severity"],
+        "line": 999,
+        "column": finding["column"],
+        "matched_text": finding["matched_text"],
+        "message": finding["message"],
+        "ai_signal": finding["ai_signal"],
+        "end_line": 999,
+        "end_column": 1,
+    }))
+    .unwrap();
+    let source = format!(
+        "[[delta]]\ninput = \"issue-254\"\nprofile = \"normal\"\nkind = \"added\"\nmodes = [\"parity\"]\nclear = {clear}\n[delta.finding]\n{table}"
+    );
+    let mut got = document.clone();
+    finding["end_line"] = json!(999);
+    finding["end_column"] = json!(1);
+    finding["span"] = Value::Null;
+    finding["replacement"] = Value::Null;
+    got["findings"].as_array_mut().unwrap().push(finding);
+    (document, got, deltas_for(&source, "parity").unwrap())
+}
+
+#[test]
+fn an_added_delta_clears_the_keys_it_lists() {
+    let (_, got, deltas) = added_with_clear("[\"span\", \"replacement\"]");
+    let diff = compare_run("normal", "issue-254", &deltas, got);
+    assert!(diff.is_empty(), "{diff:?}");
+}
+
+#[test]
+#[should_panic(expected = "both `set` and `clear`")]
+fn an_added_delta_refuses_a_key_it_both_holds_and_clears() {
+    let (document, _, deltas) = added_with_clear("[\"message\"]");
+    compare_run("normal", "issue-254", &deltas, document);
+}
+
+#[test]
+#[should_panic(expected = "unknown finding key")]
+fn an_added_delta_refuses_to_clear_an_unknown_key() {
+    let (document, _, deltas) = added_with_clear("[\"no_such_key\"]");
+    compare_run("normal", "issue-254", &deltas, document);
+}
