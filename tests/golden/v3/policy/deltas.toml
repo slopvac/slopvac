@@ -1174,3 +1174,32 @@ reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#
 approved_by = "lead ruling 2026-12-03"
 modes = ["parity", "preserve", "policy"]
 document = { words = 250 }
+
+# --- slopvac-x458 r2: the prose:markdown run summaries follow the reviewed document deltas.
+
+[[delta]]
+input = "stacklok-after"
+profile = "strict"
+kind = "document"
+reason = "The prose:markdown run summary is the CLI sum of its documents (crates/slopvac/src/summary.rs). These values are that sum over the parity documents with every reviewed delta applied, so the run expectation carries the approved count and finding changes; the Vale and Block.position residue stays diagnosed."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+run = { group = "prose:markdown", summary = { words = 15500, findings = 973, errors = 574, warnings = 326, suggestions = 75, per_100_words = 6.277, score = 35.8, categories = { ai-tells-formatting = { findings = 28, per_100_words = 0.181, suggestions = 20 }, ai-tells-register = { per_100_words = 0.09 }, ai-tells-structure = { per_100_words = 0.452 }, docs-discipline = { errors = 30, findings = 30, per_100_words = 0.194, score = 89.7 }, prose-craft = { per_100_words = 0.961, score = 81.9 }, prose-inflation = { per_100_words = 0.277 }, prose-scope = { per_100_words = 0.09 }, ste-descriptive = { per_100_words = 0.29 }, ste-procedural = { errors = 25, findings = 60, per_100_words = 0.387, score = 92.0, suggestions = 35 }, ste-punctuation = { findings = 87, per_100_words = 0.561, score = 91.0, warnings = 87 }, ste-sentences = { errors = 45, findings = 45, per_100_words = 0.29, score = 94.6 }, ste-verbs = { per_100_words = 1.026, score = 54.4 }, ste-words = { per_100_words = 0.361 } }, ai_register = { strong = { findings = 12, errors = 12, warnings = 0, per_100_words = 0.077 }, weak = { findings = 134, errors = 47, warnings = 64, per_100_words = 0.865 } }, prose = { findings = 827, errors = 515, warnings = 260, per_100_words = 5.335 } } }
+
+[[delta]]
+input = "stacklok-after"
+profile = "normal"
+kind = "document"
+reason = "The prose:markdown run summary is the CLI sum of its documents (crates/slopvac/src/summary.rs). These values are that sum over the parity documents with every reviewed delta applied, so the run expectation carries the approved count and finding changes; the Vale and Block.position residue stays diagnosed."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+run = { group = "prose:markdown", summary = { words = 15500, findings = 959, warnings = 320, suggestions = 508, per_100_words = 6.187, score = 75.6, categories = { ai-tells-formatting = { findings = 28, per_100_words = 0.181, suggestions = 23 }, ai-tells-register = { per_100_words = 0.09 }, ai-tells-structure = { per_100_words = 0.452 }, docs-discipline = { findings = 30, per_100_words = 0.194, score = 95.2, warnings = 30 }, prose-craft = { per_100_words = 0.948, score = 94.3, suggestions = 94, warnings = 53 }, prose-inflation = { per_100_words = 0.277 }, prose-scope = { per_100_words = 0.09 }, ste-descriptive = { per_100_words = 0.29 }, ste-procedural = { findings = 60, per_100_words = 0.387, score = 97.3, suggestions = 35, warnings = 25 }, ste-punctuation = { findings = 87, per_100_words = 0.561, score = 99.1, suggestions = 87 }, ste-sentences = { findings = 45, per_100_words = 0.29, score = 99.1, suggestions = 8 }, ste-verbs = { per_100_words = 1.026, score = 97.5 }, ste-words = { per_100_words = 0.361 } }, ai_register = { strong = { findings = 12, errors = 8, warnings = 0, per_100_words = 0.077 }, weak = { findings = 134, errors = 36, warnings = 55, per_100_words = 0.865 } }, prose = { findings = 813, errors = 87, warnings = 265, per_100_words = 5.245 } } }
+
+[[delta]]
+input = "stacklok-after"
+profile = "relaxed"
+kind = "document"
+reason = "The prose:markdown run summary is the CLI sum of its documents (crates/slopvac/src/summary.rs). These values are that sum over the parity documents with every reviewed delta applied, so the run expectation carries the approved count and finding changes; the Vale and Block.position residue stays diagnosed."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+run = { group = "prose:markdown", summary = { words = 15500, per_100_words = 1.348, categories = { orwell = { per_100_words = 0.065 }, ste-sentences = { per_100_words = 0.252 } } } }
