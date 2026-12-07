@@ -140,6 +140,36 @@ def test_an_incomplete_run_cannot_pass_a_fixture_without_findings(
     assert json.loads(fixture.read_text(encoding="utf-8"))["documents"] == docs
 
 
+def test_a_write_refuses_an_incomplete_run_and_keeps_the_fixture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without --check or the requirement, partial findings must not overwrite the file."""
+    spec = importlib.util.spec_from_file_location("generate_vocabulary", GENERATOR)
+    assert spec is not None and spec.loader is not None
+    generator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(generator)
+    fixture = tmp_path / "vocabulary-parity.json"
+    docs = [
+        {
+            "name": "kept",
+            "text": "The cat sat on the mat.\n",
+            "findings": [{"stored": "finding"}],
+        }
+    ]
+    fixture.write_text(generator.render(docs), encoding="utf-8")
+    before = fixture.read_text(encoding="utf-8")
+    monkeypatch.setattr(generator, "FIXTURE", fixture)
+    monkeypatch.setattr(generator, "VALE", str(_stub(tmp_path, _FAILING_RUN)))
+    monkeypatch.setattr(generator, "REQUIRE_VALE", False)
+    monkeypatch.setattr(sys, "argv", [str(GENERATOR)])
+    with pytest.raises(SystemExit) as refused:
+        generator.main()
+    assert "unchecked" in str(refused.value)
+    assert "kept" in str(refused.value)
+    assert "simulated crash" in str(refused.value)
+    assert fixture.read_text(encoding="utf-8") == before
+
+
 def test_without_the_requirement_the_check_replays(tmp_path: Path) -> None:
     result = _check(_old_vale(tmp_path), require=False)
     assert result.returncode == 0, result.stderr or result.stdout
