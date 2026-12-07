@@ -63,14 +63,17 @@ def park():
         signal.pause()
 
 
-def park_after_head(script):
+def park_after_head(script, length):
     """Read the head of a large binary request, act on it as `script` says, then park.
 
     x-binary "early_reply": answer from the head, which starts with the id, and then stop
     reading, so the host's write of the rest blocks on the pipe. "stall": stop reading after
     the head too, and never answer. "close_stdin": as "stall", but close standard input and
     keep standard output open, so the host's write fails while the plugin stays alive.
+    "resume": with "early_reply" or "stall", read the rest of the request once SIGUSR1
+    arrives, so the host's write finishes when the test says, then park.
     """
+    resume = script.get("resume")
     head = inp.read(64)
     id_ = int(head.split(b",")[0].split(b":")[1])
     if pidfile:
@@ -87,7 +90,17 @@ def park_after_head(script):
     # that the request is registered and its write has started.
     sys.stderr.write("parked\n")
     sys.stderr.flush()
+    if resume:
+        await_resume()
+        inp.read(length - len(head))
     park()
+
+
+def await_resume():
+    """Wait for the test's SIGUSR1, which startup blocked for a script with "resume"."""
+    signal.alarm(PARK_SAFETY_EXIT)
+    signal.sigwait({signal.SIGUSR1})
+    signal.alarm(0)
 
 
 def read_msg():
@@ -108,7 +121,7 @@ def read_msg():
     parks = (script.get("early_reply") is not None or script.get("stall")
              or script.get("close_stdin"))
     if parks and (length or 0) > 65536:
-        park_after_head(script)
+        park_after_head(script, length)
     body = inp.read(length)
     if wire and pidfile:
         with open(pidfile + ".wire", "ab") as f:
@@ -225,6 +238,10 @@ def write_pids(path, pids):
         f.write("\n".join(map(str, pids)))
     os.rename(path + ".tmp", path)
 
+
+if overrides.get("x-binary", {}).get("resume"):
+    # Blocked before the test can learn the pid, so an early signal waits for sigwait.
+    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGUSR1})
 
 if pidfile:
     # The host's leader heads the plugin's process group: the launcher on
@@ -706,13 +723,23 @@ while True:
         result(id_, {"files": files})
     elif method == "binary-extractor/extract":
         # OVERRIDES_JSON key "x-binary" scripts the answer: "entry" is sent as the result
-        # entry, "hang" never answers, and "reply_size" pads the reply to that many bytes.
+        # entry, "hang" never answers, "await_cancel" answers only the request's
+        # "$/cancelRequest" (mode "cancel-ok"), "answer_after" waits that many seconds before
+        # it answers, "resume" answers a request it read whole once SIGUSR1 arrives, and
+        # "reply_size" pads the reply to that many bytes.
         # Without a script the plugin decodes the file and returns one segment that states
         # the decoded length, or extract-malformed when bytes and byte_length disagree.
         script = overrides.get("x-binary", {})
         doc = msg["params"]["documents"][0]
         if script.get("hang"):
             time.sleep(300)
+        if script.get("await_cancel"):
+            pending_tag = id_
+            continue
+        if "answer_after" in script:
+            time.sleep(script["answer_after"])
+        if script.get("resume"):
+            await_resume()
         entry = script.get("entry")
         if entry is None:
             raw = base64.b64decode(doc["bytes"], validate=True)

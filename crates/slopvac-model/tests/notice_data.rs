@@ -158,6 +158,10 @@ fn a_notice_built_from_data_takes_its_code_from_the_data_and_its_text_from_the_m
     NoticeData::rules_budget_exceeded("plugin-files", 256, Some("plugins/acme".to_owned())),
     "rules-budget-exceeded"
 )]
+#[case::input_unsupported(
+    NoticeData::input_unsupported(slopvac_model::InputFormat::Epub),
+    "input-unsupported"
+)]
 fn each_constructor_serves_one_code_and_builds_a_notice_that_reads_back(
     #[case] data: NoticeData,
     #[case] code: &str,
@@ -378,4 +382,31 @@ fn an_item_role_is_written_in_snake_case() {
             r#""revised_document""#
         ]
     );
+}
+
+/// The serialized name of each input format is the id that `as_str` gives, so `data.format`
+/// and the id that names the format in messages never differ.
+#[test]
+fn each_input_format_serializes_as_its_id() {
+    for &format in slopvac_model::InputFormat::ALL {
+        assert_eq!(
+            serde_json::to_value(format).unwrap(),
+            json!(format.as_str())
+        );
+    }
+}
+
+#[rstest]
+#[case::office("docx", "docx")]
+#[case::png("drawio-png", "drawio-png")]
+#[case::epub("epub", "epub")]
+#[case::pdf("pdf", "pdf")]
+fn an_input_format_id_reads_as_the_format_that_writes_it(#[case] id: &str, #[case] written: &str) {
+    let format = slopvac_model::InputFormat::from_id(id).unwrap();
+    assert_eq!(serde_json::to_value(format).unwrap(), json!(written));
+}
+
+#[test]
+fn an_id_outside_the_format_list_names_no_input_format() {
+    assert_eq!(slopvac_model::InputFormat::from_id("zip"), None);
 }

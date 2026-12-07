@@ -69,6 +69,8 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 
 [dev-dependencies]
 assert_cmd = "2.2.2"
+# The binary-routing tests checksum the PNG chunks they build.
+crc32fast.workspace = true
 flate2.workspace = true
 # The line index of the shared `doc_blocks` scanner, which docs/engineering.md names.
 frontmatter-spans.workspace = true
@@ -88,6 +90,8 @@ slopvac-pcre2.workspace = true
 slopvac-rules = { workspace = true, features = ["test-support"] }
 snapbox.workspace = true
 tar.workspace = true
+# The binary-routing tests build Office Open XML, OpenDocument and EPUB packages.
+zip.workspace = true
 
 [lints]
 workspace = true

@@ -13,10 +13,35 @@
 //! block scalar is never read as a key. `serde_json` exposes no spans, so a JSON text is read as
 //! JSON tokens up to the parser's position. When the loader cannot find the key, it keeps the
 //! table's position.
+//!
+//! Serde checks a table's required fields before it reads the flattened `x-` keys, so a
+//! misspelled required key reports the missing field. The loader then reads the members of the
+//! rejected table. It names a misspelling only when the table fits a schema object that
+//! requires the field: each other member is a member name of that object or a key whose nearest
+//! member name is the field, and the table does not hold the field. Of those keys, the one
+//! nearest the field is the misspelling, with the field as its nearest valid key. When no table
+//! fits, a table that fits holds no misspelling, two keys are equally near (two occurrences of
+//! one spelling count as two), two objects the table fits disagree, or the nearest key is not
+//! written in the table itself, the loader keeps the missing-field error.
+//!
+//! `serde-saphyr` reports a missing field of a nested mapping, such as a rule's `match`, at the
+//! key that holds it, so when the table fits no object that requires the field, the loader reads
+//! the mapping that key holds instead, but only when the key is a field the schema declares
+//! whose value must hold the missing field. Serde reads each value of a table before it checks
+//! the table's required fields, so a table that fits is the one that misses the field, and a
+//! mapping it holds, such as the value of an `x-` key that serde never reads, is not. A YAML
+//! merge (`<<`) adds the keys of its mapping to the table, except a key the table writes itself:
+//! they count as present, but the loader never names one, because the mapping can stand in more
+//! than one table. For the same reason it never names a key of an anchored mapping, or of a
+//! table that merges an alias.
+
+use std::collections::HashSet;
 
 use frontmatter_spans::LineIndex;
+use schemars::JsonSchema;
 
 use crate::error::LoadErrorKind;
+use crate::ext::{fields_holding, tables_requiring};
 
 /// A parse error with its one-based line and column, when they are known.
 pub(crate) struct Located {
@@ -44,13 +69,122 @@ impl Unknown {
     }
 }
 
+/// A key of a table, where the file writes it.
+#[derive(Debug, PartialEq, Eq)]
+struct Member {
+    at: usize,
+    name: String,
+    /// The table writes the key itself. A key a YAML merge brings in, or a key of an anchored
+    /// mapping, which an alias can copy into another table, is not the table's own.
+    own: bool,
+}
+
+impl Member {
+    fn own((at, name): (usize, String)) -> Self {
+        Self {
+            at,
+            name,
+            own: true,
+        }
+    }
+}
+
+/// A required field serde found missing, with the member names of each object schema that
+/// requires it.
+///
+/// Serde checks required fields before the flattened `x-` keys, so a misspelled required key
+/// reports the missing field, not itself.
+struct Missing {
+    field: String,
+    tables: Vec<Vec<String>>,
+}
+
+impl Missing {
+    /// The missing field of serde's ``missing field `f` `` message. `serde_json` appends the
+    /// position.
+    fn of<T: JsonSchema>(message: &str) -> Option<Self> {
+        let (field, _) = message.strip_prefix("missing field `")?.split_once('`')?;
+        Some(Self {
+            field: field.to_owned(),
+            tables: tables_requiring::<T>(field),
+        })
+    }
+
+    /// The key of `tables`, the rejected table and the tables it holds that the parser's
+    /// position points at, that misspells the missing field. Every schema object a table fits
+    /// must name the same key, and at least one must.
+    ///
+    /// A held table counts only when the rejected table fits no object that requires the field.
+    /// Serde reads the value of each key of a table before it checks the table's required
+    /// fields, so a table that fits is the one that misses the field, and a mapping it holds is
+    /// either valid or an `x-` value serde never reads. The YAML search holds only the value of
+    /// a declared field whose schema requires the field, never of an `x-` or undeclared key.
+    fn misspelling(&self, tables: &[Vec<Member>]) -> Option<(usize, String)> {
+        let (rejected, held) = tables.split_first()?;
+        let mut fitted = self.fits(rejected);
+        if fitted.is_empty() {
+            fitted = held.iter().flat_map(|members| self.fits(members)).collect();
+        }
+        let mut answers = fitted.iter().map(|candidates| self.nearest(candidates));
+        let first = answers.next()??;
+        answers
+            .all(|answer| answer == Some(first))
+            .then(|| (first.at, first.name.clone()))
+    }
+
+    /// The misspellings of the field in `members` for each schema object the table fits.
+    fn fits<'a>(&self, members: &'a [Member]) -> Vec<Vec<&'a Member>> {
+        self.tables
+            .iter()
+            .filter_map(|names| self.fit(names, members))
+            .collect()
+    }
+
+    /// The keys of `members` that misspell the field, when `members` fits the object with
+    /// member names `names`, which can be none. `None` when the table holds the field or holds
+    /// a key that is neither an `x-` key, a member name, nor a misspelling of the field.
+    fn fit<'a>(&self, names: &[String], members: &'a [Member]) -> Option<Vec<&'a Member>> {
+        let mut candidates = Vec::new();
+        for member in members {
+            let key = member.name.as_str();
+            if key == self.field {
+                return None;
+            }
+            if key.starts_with("x-") || names.iter().any(|n| n == key) {
+                continue;
+            }
+            if slopvac_messages::closest(key, names.iter().map(String::as_str))
+                != Some(self.field.as_str())
+            {
+                return None;
+            }
+            candidates.push(member);
+        }
+        Some(candidates)
+    }
+
+    /// The candidate nearest the field. `None` when there is none, when two are equally near,
+    /// including two occurrences of one spelling, or when the nearest is not the table's own
+    /// key.
+    fn nearest<'a>(&self, candidates: &[&'a Member]) -> Option<&'a Member> {
+        let keys = candidates.iter().map(|m| m.name.as_str());
+        // `closest` keeps the last of equally near keys, so the two orders differ on a tie.
+        let last = slopvac_messages::closest(&self.field, keys.clone())?;
+        let first = slopvac_messages::closest(&self.field, keys.rev())?;
+        let mut winners = candidates.iter().copied().filter(|m| m.name == last);
+        let winner = winners.next()?;
+        (first == last && winners.next().is_none() && winner.own).then_some(winner)
+    }
+}
+
 /// Locate a `serde_json` error. The parser's position is the end of the table that holds
 /// the unknown key, so the key is a member of the object that closes last before it.
-pub(crate) fn json(text: &str, e: &serde_json::Error) -> Located {
+pub(crate) fn json<T: JsonSchema>(text: &str, e: &serde_json::Error) -> Located {
     let reason = e.to_string();
     let anchor = json_offset(text, e.line(), e.column());
-    let find = |key: &str, at: usize| find_json_key(text, key, at);
-    locate(text, anchor, None, &find, unknown(&reason), reason)
+    let find = |pick: Pick<'_>, at: usize| own_table(find_json_member(text, pick, at));
+    let missing = Missing::of::<T>(&reason);
+    locate(text, anchor, None, &find, unknown(&reason), missing, reason)
 }
 
 /// Read a TOML rule file into `T`, locating the error of a rejected one.
@@ -58,14 +192,14 @@ pub(crate) fn json(text: &str, e: &serde_json::Error) -> Located {
 /// The text is parsed once. `T` is read from a copy of that parse (a linear copy, no second
 /// parse), and a rejected file's key spans come from the original. The parser's position is the
 /// start of the table it rejected.
-pub(crate) fn toml<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, Located> {
+pub(crate) fn toml<T: serde::de::DeserializeOwned + JsonSchema>(text: &str) -> Result<T, Located> {
     step(text.len());
     let root = match parse_toml(text) {
         Ok(root) => root,
-        Err(e) => return Err(locate_toml(text, None, &e)),
+        Err(e) => return Err(locate_toml::<T>(text, None, &e)),
     };
     T::deserialize(toml::de::Deserializer::from(root.clone()))
-        .map_err(|e| locate_toml(text, Some(&root), &e))
+        .map_err(|e| locate_toml::<T>(text, Some(&root), &e))
 }
 
 /// The one place a TOML rule file is parsed. A test counts the calls, so a second parse of the
@@ -76,20 +210,32 @@ fn parse_toml(text: &str) -> Result<toml::Spanned<toml::de::DeTable<'_>>, toml::
     toml::de::DeTable::parse(text)
 }
 
-fn locate_toml(
+fn locate_toml<T: JsonSchema>(
     text: &str,
     root: Option<&toml::Spanned<toml::de::DeTable<'_>>>,
     e: &toml::de::Error,
 ) -> Located {
     let anchor = e.span().map(|s| s.start);
     let unknown = unknown(e.message());
-    let find = |key: &str, at: usize| root.and_then(|root| find_toml_key(root, key, at));
-    locate(text, anchor, None, &find, unknown, e.message().to_owned())
+    let missing = Missing::of::<T>(e.message());
+    let find = |pick: Pick<'_>, at: usize| {
+        own_table(root.and_then(|root| find_toml_member(root, pick, at)))
+    };
+    locate(
+        text,
+        anchor,
+        None,
+        &find,
+        unknown,
+        missing,
+        e.message().to_owned(),
+    )
 }
 
 /// Locate a `serde-saphyr` error. The reason leaves out the snippet the parser can render,
-/// because the snippet quotes the document. The parser's position is the start of the table.
-pub(crate) fn yaml(text: &str, e: &serde_saphyr::Error) -> Located {
+/// because the snippet quotes the document. The parser's position is the start of the table,
+/// or for a missing field the last key it read in that table.
+pub(crate) fn yaml<T: JsonSchema>(text: &str, e: &serde_saphyr::Error) -> Located {
     let bare = e.without_snippet();
     let unknown = match bare {
         serde_saphyr::Error::SerdeUnknownField {
@@ -101,6 +247,7 @@ pub(crate) fn yaml(text: &str, e: &serde_saphyr::Error) -> Located {
         serde_saphyr::Error::Message { msg, .. } => unknown(msg),
         _ => None,
     };
+    let missing = Missing::of::<T>(&bare.to_string());
     let location = e.location();
     let anchor = location
         .and_then(|l| l.span().byte_offset())
@@ -109,18 +256,33 @@ pub(crate) fn yaml(text: &str, e: &serde_saphyr::Error) -> Located {
         let line = u32::try_from(l.line()).ok().filter(|n| *n > 0)?;
         Some((line, u32::try_from(l.column()).ok().filter(|n| *n > 0)))
     });
+    let holding = missing
+        .as_ref()
+        .map_or_else(Vec::new, |m| fields_holding::<T>(&m.field));
+    let holder = |key: &str| holding.iter().any(|h| h == key);
     locate(
         text,
         anchor,
         fallback,
-        &|key, at| find_yaml_key(text, key, at),
+        &|pick, at| find_yaml_member(text, pick, &holder, at),
         unknown,
+        missing,
         bare.to_string(),
     )
 }
 
-/// Finds where the file writes an unknown key, from the parser's position.
-type FindKey<'a> = &'a dyn Fn(&str, usize) -> Option<usize>;
+/// Which member name a key search looks for.
+type Pick<'a> = &'a dyn Fn(&str) -> bool;
+
+/// Finds where the file writes each member name `Pick` accepts in the tables at the parser's
+/// position, with the name: the table at the position first, which can be empty, then any table
+/// it holds there, each in the order the file writes them. An unknown key is a key of the first.
+type FindKey<'a> = &'a dyn Fn(Pick<'_>, usize) -> Option<Vec<Vec<Member>>>;
+
+/// The one table a TOML or JSON search finds, whose keys are all its own.
+fn own_table(found: Option<Vec<(usize, String)>>) -> Option<Vec<Vec<Member>>> {
+    found.map(|keys| vec![keys.into_iter().map(Member::own).collect()])
+}
 
 fn locate(
     text: &str,
@@ -128,11 +290,29 @@ fn locate(
     fallback: Option<(u32, Option<u32>)>,
     find: FindKey<'_>,
     unknown: Option<Unknown>,
+    missing: Option<Missing>,
     reason: String,
 ) -> Located {
-    let offset = match (&unknown, anchor) {
-        (Some(u), Some(at)) => find(&u.key, at).or(anchor),
-        _ => anchor,
+    let (offset, unknown) = match (unknown, missing, anchor) {
+        (Some(u), _, Some(at)) => {
+            let found = find(&|name| name == u.key, at)
+                .and_then(|tables| tables.into_iter().next()?.into_iter().next())
+                .map(|member| member.at);
+            (found.or(anchor), Some(u))
+        }
+        (None, Some(m), Some(at)) => {
+            match find(&|_| true, at).and_then(|tables| m.misspelling(&tables)) {
+                Some((offset, key)) => (
+                    Some(offset),
+                    Some(Unknown {
+                        key,
+                        expected: vec![m.field],
+                    }),
+                ),
+                None => (anchor, None),
+            }
+        }
+        (unknown, _, _) => (anchor, unknown),
     };
     let (line, column) = match offset {
         Some(offset) => {
@@ -186,19 +366,20 @@ fn unknown(message: &str) -> Option<Unknown> {
     })
 }
 
-/// The byte offset of `key` as a member name of the TOML table that starts at `anchor`.
+/// The byte offset and name of each member name `pick` accepts in the TOML table that starts
+/// at `anchor`.
 ///
 /// `toml` reports the span of the table it rejected, so the table is one that starts at
 /// `anchor` in the parser's spanned document, and the key is one of its members. The first such
-/// table, outer before inner, that has a member of the name gives the member's span. This runs
+/// table, outer before inner, that has such a member gives the members' spans. This runs
 /// only after [`toml()`] has rejected the text, and it reads the parse that call made, so the text
 /// is not parsed again. It costs one walk that visits each table, array and member once.
-/// `None` when no such table holds the key.
-fn find_toml_key(
+/// `None` when no such table holds one.
+fn find_toml_member(
     root: &toml::Spanned<toml::de::DeTable<'_>>,
-    key: &str,
+    pick: Pick<'_>,
     anchor: usize,
-) -> Option<usize> {
+) -> Option<Vec<(usize, String)>> {
     let mut tables: Vec<(usize, &toml::de::DeTable<'_>)> =
         vec![(root.span().start, root.get_ref())];
     let mut arrays = Vec::new();
@@ -210,13 +391,17 @@ fn find_toml_key(
             }
         }
         let (start, table) = tables.pop()?;
-        if start == anchor
-            && let Some(at) = table.keys().find_map(|name| {
-                step(1 + name.get_ref().len().min(key.len()));
-                (name.get_ref() == key).then(|| name.span().start)
-            })
-        {
-            return Some(at);
+        if start == anchor {
+            let found: Vec<_> = table
+                .keys()
+                .filter_map(|name| {
+                    step(1 + name.get_ref().len());
+                    pick(name.get_ref()).then(|| (name.span().start, name.get_ref().to_string()))
+                })
+                .collect();
+            if !found.is_empty() {
+                return Some(found);
+            }
         }
         for value in table.values() {
             step(1);
@@ -225,7 +410,7 @@ fn find_toml_key(
     }
 }
 
-/// Queues a TOML table, with its start, or an array for [`find_toml_key`]'s walk. Other values
+/// Queues a TOML table, with its start, or an array for [`find_toml_member`]'s walk. Other values
 /// hold no members.
 fn queue_toml_value<'a, 'i>(
     value: &'a toml::Spanned<toml::de::DeValue<'i>>,
@@ -239,28 +424,74 @@ fn queue_toml_value<'a, 'i>(
     }
 }
 
-/// One open mapping or sequence of a YAML document, as [`find_yaml_key`] reads its events.
-struct YamlFrame {
-    /// A mapping that starts at the parser's position, whose keys are the candidates.
-    at_anchor: bool,
-    mapping: bool,
-    /// The next node of the mapping is a key.
-    expects_key: bool,
-    /// The offset of the key with the name sought.
-    found: Option<usize>,
+/// What a value of a YAML mapping is to [`find_yaml_member`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum YamlValue {
+    /// The value of a key that needs no notice.
+    Plain,
+    /// The value of a `<<` merge key.
+    Merge,
+    /// The value of the key at the parser's position.
+    AtAnchor,
 }
 
-/// The byte offset of `key` as a key of the YAML mapping that starts at `anchor`.
+/// The next node of an open YAML mapping or sequence.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum YamlSlot {
+    /// An item of a sequence.
+    Item,
+    /// A key of a mapping.
+    Key,
+    /// A value of a mapping, as its key makes it.
+    Value(YamlValue),
+}
+
+/// One open mapping or sequence of a YAML document, as [`find_yaml_member`] reads its events.
+struct YamlFrame {
+    slot: YamlSlot,
+    /// What the node is as a value of the mapping that holds it.
+    role: YamlValue,
+    /// A mapping that starts, or has a key, at the parser's position, or that merges a mapping
+    /// that does, whose keys are the candidates.
+    at_anchor: bool,
+    /// The keys are not the table's own. The node is anchored, so an alias can copy it into
+    /// another table, or it is or sits in a merged mapping, or it merges an alias, whose keys the
+    /// search does not read.
+    borrowed: bool,
+    /// The stack index of the mapping that this merged mapping, or each mapping of this merged
+    /// sequence, adds its keys to.
+    merge_into: Option<usize>,
+    /// The offset and name of each key `pick` accepts.
+    found: Vec<(usize, String)>,
+    /// The keys `pick` accepts that merged mappings add.
+    merged: Vec<Member>,
+}
+
+/// The keys `pick` accepts in the YAML mapping at `anchor`, then in the mapping its key at
+/// `anchor` holds, when `holder` accepts that key.
 ///
-/// `serde-saphyr` reports the start of the mapping it rejected. One pass reads the document as
-/// the events of its parser, `granit-parser`, and notes the key of each mapping that starts at
-/// `anchor`: a scalar in key position whose value is the name. The parser reads block scalars
-/// and quoted scalars whole, so their text is never a key. The first such mapping to close with
-/// the key gives its mark. `None` when the events stop on an error or no such mapping holds it.
-fn find_yaml_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
+/// `serde-saphyr` reports the start of the mapping it rejected, or for a missing field the last
+/// key it read there. That key can hold a nested mapping whose field is missing, or come from a
+/// merged mapping. One pass reads the document as the events of its parser, `granit-parser`,
+/// and notes the accepted keys of each mapping: a scalar in key position. The parser reads
+/// block scalars and quoted scalars whole, so their text is never a key. A plain `<<` key is a
+/// merge, not a key: the keys of the mapping it merges, or of each mapping of the sequence it
+/// merges, join the merging mapping as keys that are not its own, unless it writes a key of that
+/// name itself, and a position in them is
+/// the merging mapping's. The first mapping to close that starts or has a key at `anchor` and
+/// holds such a key, or holds a mapping at that key that does, gives their marks. `None` when
+/// the events stop on an error or no such mapping holds one.
+fn find_yaml_member(
+    text: &str,
+    pick: Pick<'_>,
+    holder: Pick<'_>,
+    anchor: usize,
+) -> Option<Vec<Vec<Member>>> {
     use serde_saphyr::granit_parser::{Event, Parser};
 
     let mut stack: Vec<YamlFrame> = Vec::new();
+    // The tables of mappings at the key at `anchor`, until the mapping that holds the key closes.
+    let mut held: Vec<Vec<Member>> = Vec::new();
     for event in Parser::new_from_str(text) {
         let Ok((event, span)) = event else {
             return None;
@@ -274,39 +505,126 @@ fn find_yaml_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
                 | Event::MappingStart(..)
                 | Event::SequenceStart(..)
         );
-        if node && let Some(top) = stack.last_mut().filter(|top| top.mapping) {
-            let is_key = top.expects_key;
-            top.expects_key = !is_key;
-            if let Event::Scalar(value, ..) = &event
-                && is_key
-                && top.at_anchor
-                && top.found.is_none()
-            {
-                step(value.len().min(key.len()));
-                if value == key {
-                    top.found = span.start.byte_offset();
+        let (value, merge_into) = if node {
+            yaml_node(
+                &mut stack,
+                &event,
+                span.start.byte_offset(),
+                pick,
+                holder,
+                anchor,
+            )
+        } else {
+            (YamlValue::Plain, None)
+        };
+        match &event {
+            Event::Alias(..) | Event::UnresolvedAlias(..) => {
+                if let Some(into) = merge_into.and_then(|i| stack.get_mut(i)) {
+                    into.borrowed = true;
                 }
             }
-        }
-        match event {
-            Event::MappingStart(..) | Event::SequenceStart(..) => {
+            &Event::MappingStart(_, anchor_id, _) | &Event::SequenceStart(_, anchor_id, _) => {
                 let mapping = matches!(event, Event::MappingStart(..));
+                let borrowed = anchor_id != 0
+                    || merge_into.is_some()
+                    || stack.last().is_some_and(|top| top.borrowed);
                 stack.push(YamlFrame {
+                    slot: if mapping {
+                        YamlSlot::Key
+                    } else {
+                        YamlSlot::Item
+                    },
+                    role: value,
                     at_anchor: mapping && span.start.byte_offset() == Some(anchor),
-                    mapping,
-                    expects_key: mapping,
-                    found: None,
+                    borrowed,
+                    merge_into,
+                    found: Vec::new(),
+                    merged: Vec::new(),
                 });
             }
             Event::MappingEnd | Event::SequenceEnd => {
-                if let Some(found) = stack.pop().and_then(|frame| frame.found) {
-                    return Some(found);
+                let Some(frame) = stack.pop().filter(|frame| frame.slot != YamlSlot::Item) else {
+                    continue;
+                };
+                let own = !frame.borrowed;
+                // `serde-saphyr` drops a merged key that the mapping also writes itself.
+                let written: HashSet<&str> =
+                    frame.found.iter().map(|(_, name)| name.as_str()).collect();
+                let merged: Vec<Member> = frame
+                    .merged
+                    .into_iter()
+                    .filter(|m| !written.contains(m.name.as_str()))
+                    .collect();
+                let mut members: Vec<Member> = frame
+                    .found
+                    .into_iter()
+                    .map(|(at, name)| Member { at, name, own })
+                    .collect();
+                members.extend(merged);
+                if let Some(into) = frame.merge_into.and_then(|i| stack.get_mut(i)) {
+                    into.at_anchor |= frame.at_anchor;
+                    into.merged
+                        .extend(members.into_iter().map(|m| Member { own: false, ..m }));
+                } else if frame.role == YamlValue::AtAnchor {
+                    if !members.is_empty() {
+                        held.push(members);
+                    }
+                } else if frame.at_anchor && !(members.is_empty() && held.is_empty()) {
+                    let mut tables = vec![members];
+                    tables.append(&mut held);
+                    return Some(tables);
                 }
             }
             _ => {}
         }
     }
     None
+}
+
+/// Moves the innermost open node of [`find_yaml_member`]'s `stack` past `event`, a node that
+/// starts at `at`, and notes it when it is a key that `pick` accepts. Returns what the node is
+/// as a value of its mapping, and the stack index of the mapping it adds its keys to when it is
+/// merged. The value of the key at `anchor` is read only when `holder` accepts the key.
+fn yaml_node(
+    stack: &mut [YamlFrame],
+    event: &serde_saphyr::granit_parser::Event<'_>,
+    at: Option<usize>,
+    pick: Pick<'_>,
+    holder: Pick<'_>,
+    anchor: usize,
+) -> (YamlValue, Option<usize>) {
+    use serde_saphyr::granit_parser::{Event, ScalarStyle};
+
+    let depth = stack.len();
+    let Some(top) = stack.last_mut() else {
+        return (YamlValue::Plain, None);
+    };
+    match top.slot {
+        YamlSlot::Item => (YamlValue::Plain, top.merge_into),
+        YamlSlot::Key => {
+            let mut next = YamlValue::Plain;
+            if let Event::Scalar(key, style, ..) = event {
+                step(key.len());
+                if at == Some(anchor) {
+                    top.at_anchor = true;
+                    if holder(key) {
+                        next = YamlValue::AtAnchor;
+                    }
+                }
+                if key == "<<" && *style == ScalarStyle::Plain {
+                    next = YamlValue::Merge;
+                } else if let Some(at) = at.filter(|_| pick(key)) {
+                    top.found.push((at, key.to_string()));
+                }
+            }
+            top.slot = YamlSlot::Value(next);
+            (YamlValue::Plain, None)
+        }
+        YamlSlot::Value(of_key) => {
+            top.slot = YamlSlot::Key;
+            (of_key, (of_key == YamlValue::Merge).then(|| depth - 1))
+        }
+    }
 }
 
 /// The end, after the closing quote, of the string that `quote` opens at `start`. A backslash
@@ -326,25 +644,26 @@ fn quoted_end(bytes: &[u8], start: usize, quote: u8) -> Result<usize, usize> {
     end
 }
 
-/// One open object or array of a JSON text, as [`find_json_key`] reads it.
+/// One open object or array of a JSON text, as [`find_json_member`] reads it.
 struct Frame {
     object: bool,
     /// The next string of the object is a member name.
     expects_key: bool,
-    /// The offset of the first member named as the key sought.
-    found: Option<usize>,
+    /// The offset and name of each member name `pick` accepts.
+    found: Vec<(usize, String)>,
 }
 
-/// The byte offset of `key` as a member name of the object that `serde_json` rejected.
+/// The byte offset and name of each member name `pick` accepts in the object that
+/// `serde_json` rejected.
 ///
 /// `serde_json` stops on the closing brace of the object that holds the unknown key. So the
 /// object is the one whose brace is at `anchor`, or else, when no brace is there, the one whose
 /// brace is at `anchor - 1`. The brace at `anchor` wins even when another object closes right
 /// before it, so a nested `x-` object that ends beside its holder never stands for it. One
-/// forward pass reads the text as JSON up to the anchor and notes the first member of each
-/// object that has the name. A member of a nested object, such as an `x-` extension, belongs to
+/// forward pass reads the text as JSON up to the anchor and notes the accepted members of each
+/// object. A member of a nested object, such as an `x-` extension, belongs to
 /// that object only, so it never stands for a member of the object that holds it.
-fn find_json_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
+fn find_json_member(text: &str, pick: Pick<'_>, anchor: usize) -> Option<Vec<(usize, String)>> {
     let bytes = text.as_bytes();
     let mut stack: Vec<Frame> = Vec::new();
     let mut just_before = None;
@@ -355,15 +674,16 @@ fn find_json_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
             b'{' | b'[' => stack.push(Frame {
                 object: b == b'{',
                 expects_key: b == b'{',
-                found: None,
+                found: Vec::new(),
             }),
             b'}' | b']' => {
                 let frame = stack.pop();
                 if let Some(frame) = frame.filter(|_| b == b'}') {
+                    let found = Some(frame.found).filter(|found| !found.is_empty());
                     if i + 1 == anchor {
-                        just_before = frame.found;
+                        just_before = found;
                     } else if i == anchor {
-                        return frame.found;
+                        return found;
                     }
                 }
             }
@@ -380,12 +700,12 @@ fn find_json_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
                     && top.expects_key
                 {
                     top.expects_key = false;
-                    let named = text
+                    if let Some(name) = text
                         .get(i..end)
                         .and_then(|raw| serde_json::from_str::<String>(raw).ok())
-                        .is_some_and(|name| name == key);
-                    if named && top.found.is_none() {
-                        top.found = Some(i);
+                        .filter(|name| pick(name))
+                    {
+                        top.found.push((i, name));
                     }
                 }
                 i = end;
@@ -456,10 +776,63 @@ mod tests {
         );
     }
 
-    /// The TOML search of `text`, parsed here, for the cases that start from a text.
+    fn members(names: &[&str]) -> Vec<Member> {
+        names
+            .iter()
+            .enumerate()
+            .map(|(at, n)| Member::own((at, (*n).to_owned())))
+            .collect()
+    }
+
+    /// The misspelling of a missing field is a key the table's schema object does not define
+    /// whose nearest member name is the field, and the nearest such key to the field.
+    #[rstest]
+    #[case::misspelled(&["sourse", "note"], Some("sourse"))]
+    #[case::extension_ignored(&["x-sourse", "sourse"], Some("sourse"))]
+    #[case::nearest_wins(&["sourc", "sourse"], Some("sourc"))]
+    #[case::nearest_wins_reversed(&["sourse", "sourc"], Some("sourc"))]
+    #[case::equally_near(&["sourcx", "sourcy"], None)]
+    #[case::one_spelling_twice(&["sourse", "sourse"], None)]
+    #[case::unrelated_key(&["sourse", "colour"], None)]
+    #[case::absent(&["note"], None)]
+    #[case::present(&["source", "sourse"], None)]
+    fn a_missing_field_names_its_nearest_misspelling(
+        #[case] keys: &[&str],
+        #[case] want: Option<&str>,
+    ) {
+        let m = Missing::of::<crate::Citation>("missing field `source` at line 3 column 9")
+            .expect("a missing-field message");
+        assert_eq!(m.field, "source");
+        let got = m.misspelling(&[members(keys)]);
+        assert_eq!(got.as_ref().map(|(_, k)| k.as_str()), want, "{keys:?}");
+        assert!(Missing::of::<crate::Citation>("unknown field `source`").is_none());
+    }
+
+    fn first_offset(found: Option<Vec<(usize, String)>>) -> Option<usize> {
+        found?.first().map(|(at, _)| *at)
+    }
+
+    fn first_yaml_offset(found: Option<Vec<Vec<Member>>>) -> Option<usize> {
+        found?.into_iter().next()?.first().map(|m| m.at)
+    }
+
+    /// The TOML search of `text` for `key`, parsed here, for the cases that start from a text.
     fn find_toml_key_in_text(text: &str, key: &str, anchor: usize) -> Option<usize> {
         let root = parse_toml(text).expect("the case text is valid TOML");
-        find_toml_key(&root, key, anchor)
+        first_offset(find_toml_member(&root, &|name| name == key, anchor))
+    }
+
+    fn find_yaml_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
+        first_yaml_offset(find_yaml_member(
+            text,
+            &|name| name == key,
+            &|_| true,
+            anchor,
+        ))
+    }
+
+    fn find_json_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
+        first_offset(find_json_member(text, &|name| name == key, anchor))
     }
 
     /// The anchor is the start of the table the parser rejected, and the key is one of its
@@ -573,7 +946,7 @@ mod tests {
         assert!(u64::try_from(text.len()).unwrap() < crate::MAX_RULE_FILE_BYTES);
         STEPS.with(|s| s.set(0));
         let located = match syntax {
-            "json" => json(
+            "json" => json::<crate::Citation>(
                 &text,
                 &serde_json::from_str::<crate::Citation>(&text).unwrap_err(),
             ),

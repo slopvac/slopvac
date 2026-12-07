@@ -118,6 +118,14 @@ These codes list rule ids in `data.rules`, an array of strings in sorted order:
 | `data.kind` | The format of the diagram, with the diagram formats that `extract-unsupported` lists, and never a part name. |
 | `data.line` | The one-based line of the opening fence. Absent for a diagram file. |
 
+`input-unsupported` as an `unchecked` entry of a document has this key:
+
+| Key | Meaning |
+| --- | --- |
+| `data.format` | The format of the whole input, which no extractor reads. It is a format id from [plugin-protocol.md, section 5.5.1](plugin-protocol.md#format-ids), such as `docx` or `drawio-png`. Slopvac does not read `epub` and `pdf`, so they are values too. |
+
+The same code as a root notice marks a named input that no reader takes, such as `book.zip`. That notice carries no `data`.
+
 `review-model-same` and `review-model-reported-mismatch` locate a model. A notice carries no `path` and no document text. The keys of each code:
 
 | Key | Codes | Meaning |
@@ -228,6 +236,7 @@ and absent for plain text files.
 | `label` | Display name for people. Never an identity. |
 | `segment` | Segment id, unique within the document. |
 | `range` | Match range as UTF-8 byte offsets into the segment text, `[start, end)`. |
+| `kind` | Optional. What the locator names: `resource` for a container part, `element` for an XML element. The set is closed. Absent when the extractor gives no kind. |
 
 `range` uses the closed `SegmentRange` shape, not the common `Span`. A `Span` addresses
 the original file bytes, and a segment range does not. `SegmentRange` takes no `x-` keys.
@@ -294,8 +303,9 @@ result for a finding with an origin gets:
   `region`. A region would claim a position in the artifact bytes, and the segment-local
   line and column are not one.
 - `locations[0].logicalLocations[0].fullyQualifiedName` set to the escaped `locator`,
-  and `name` set to `label`. Its `kind` is `resource` for a container part and `element`
-  only for an XML element.
+  and `name` set to `label`. Its `kind` is the origin's `kind`: `resource` for a container
+  part and `element` only for an XML element. When the origin carries no kind, it is
+  `resource`.
 - `locations[0].properties["slopvac/local"]` holding the local start and end as a pair
   of `LineCol` values under `start` and `end`, plus `"unit": "code-point"` and
   `"base": 1`. SARIF omits `end` when the finding has no extent, as in

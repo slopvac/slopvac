@@ -5,9 +5,10 @@ use std::collections::HashSet;
 
 use crate::common::{CONTAINER, CONTAINER_FORM, S1, S2, S2_FORM, binary_host_report};
 use jsonschema::Registry;
+use rstest::rstest;
 use scraper::{Html, Selector};
 use serde_json::{Value, json};
-use slopvac_model::Report;
+use slopvac_model::{AiRegisterSummary, Report};
 use slopvac_report::{Format, NoSources, render};
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../schemas/v3");
@@ -406,14 +407,11 @@ fn github_anchors_at_line_1_and_ends_with_the_text_form() {
 
 /// A message that ends in whitespace gets one space before the text form, in every format
 /// that appends the form to the message, and the form does not start a line.
-#[test]
-fn trailing_whitespace_does_not_double_the_separator() {
-    for raw in ["Replace it.\n", "Replace it. \n", "Replace it.\t \r\n"] {
-        trailing_whitespace_case(raw);
-    }
-}
-
-fn trailing_whitespace_case(raw: &str) {
+#[rstest]
+#[case::newline("Replace it.\n")]
+#[case::space_newline("Replace it. \n")]
+#[case::tab_space_crlf("Replace it.\t \r\n")]
+fn trailing_whitespace_does_not_double_the_separator(#[case] raw: &str) {
     let mut value = serde_json::to_value(report()).unwrap();
     value["documents"][0]["findings"][0]["message"] = json!(raw);
     let r: Report = serde_json::from_value(value).unwrap();
@@ -441,23 +439,23 @@ fn trailing_whitespace_case(raw: &str) {
 }
 
 /// A file-scoped `extract-unsupported` notice is a `notice` annotation at every level.
-#[test]
-fn github_writes_a_notice_for_a_notice_at_every_level() {
-    for level in ["info", "warning"] {
-        let mut value = serde_json::to_value(report()).unwrap();
-        for n in value["notices"].as_array_mut().unwrap() {
-            if n["code"] == "extract-unsupported" {
-                n["level"] = json!(level);
-            }
+#[rstest]
+#[case::info("info")]
+#[case::warning("warning")]
+fn github_writes_a_notice_for_a_notice_at_every_level(#[case] level: &str) {
+    let mut value = serde_json::to_value(report()).unwrap();
+    for n in value["notices"].as_array_mut().unwrap() {
+        if n["code"] == "extract-unsupported" {
+            n["level"] = json!(level);
         }
-        let r: Report = serde_json::from_value(value).unwrap();
-        let gh = render(Format::Github, &r, &NoSources).unwrap();
-        assert_eq!(
-            gh.lines().last().unwrap(),
-            format!("::notice file=decks/q!1 %25.docx,line=1,title=extract-unsupported::{NOTICE}"),
-            "{level}: {gh}"
-        );
     }
+    let r: Report = serde_json::from_value(value).unwrap();
+    let gh = render(Format::Github, &r, &NoSources).unwrap();
+    assert_eq!(
+        gh.lines().last().unwrap(),
+        format!("::notice file=decks/q!1 %25.docx,line=1,title=extract-unsupported::{NOTICE}"),
+        "{level}: {gh}"
+    );
 }
 
 /// The run's category rollups count the findings of the documents, the binary host included.
@@ -490,6 +488,32 @@ fn the_category_rollups_count_the_findings() {
     assert_eq!(count(&all), got);
 }
 
+/// Each axis rollup, at document and run level, counts the findings of its own signal: the
+/// binary document holds three weak findings (two warnings, one suggestion) in 250 words, and
+/// the run holds 992 words.
+#[rstest]
+#[case::document_strong(|r: &Report| r.documents[3].ai_register.strong.clone(), (0, 0, 0, 0.0))]
+#[case::document_weak(|r: &Report| r.documents[3].ai_register.weak.clone(), (3, 0, 2, 1.2))]
+#[case::document_prose(|r: &Report| r.documents[3].prose.clone(), (0, 0, 0, 0.0))]
+#[case::run_strong(|r: &Report| r.summary.ai_register.strong.clone(), (1, 0, 1, 0.101))]
+#[case::run_weak(|r: &Report| r.summary.ai_register.weak.clone(), (4, 0, 2, 0.403))]
+#[case::run_prose(|r: &Report| r.summary.prose.clone(), (2, 1, 1, 0.202))]
+fn the_axis_rollups_count_the_findings_of_their_signal(
+    #[case] axis: fn(&Report) -> AiRegisterSummary,
+    #[case] want: (usize, usize, usize, f64),
+) {
+    let got = axis(&binary_host_report());
+    assert_eq!(
+        (
+            got.findings,
+            got.errors,
+            got.warnings,
+            got.per_100_words.get()
+        ),
+        want
+    );
+}
+
 /// A binary-host finding with no source range, such as a metric over a segment, has a local
 /// start and no local end, and needs no source text in any format.
 #[test]
@@ -512,5 +536,30 @@ fn a_binary_host_finding_without_a_range_has_a_start_only() {
     assert_eq!(
         sarif["runs"][0]["results"][0]["locations"][0]["properties"]["slopvac/local"],
         json!({"base": 1, "start": {"column": 1, "line": 1}, "unit": "code-point"})
+    );
+}
+
+/// SARIF writes the origin's `kind` as the logical location's kind, and `resource` when the
+/// origin carries none (positions.md, Binary hosts).
+#[rstest]
+#[case::element(Some("element"), "element")]
+#[case::resource(Some("resource"), "resource")]
+#[case::absent_defaults_to_resource(None, "resource")]
+fn sarif_writes_the_origin_kind_as_the_logical_location_kind(
+    #[case] kind: Option<&str>,
+    #[case] expected: &str,
+) {
+    let mut value = serde_json::to_value(report()).unwrap();
+    let origin = &mut value["documents"][0]["findings"][0]["origin"];
+    origin.as_object_mut().unwrap().remove("kind");
+    if let Some(kind) = kind {
+        origin["kind"] = json!(kind);
+    }
+    let r: Report = serde_json::from_value(value).unwrap();
+    let sarif: Value =
+        serde_json::from_str(&render(Format::Sarif, &r, &NoSources).unwrap()).unwrap();
+    assert_eq!(
+        sarif["runs"][0]["results"][0]["locations"][0]["logicalLocations"][0]["kind"],
+        expected
     );
 }
