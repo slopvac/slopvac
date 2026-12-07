@@ -774,12 +774,12 @@ def render_pin(pin: dict) -> str:
 # --- commands --------------------------------------------------------------
 
 
-def reference_interpreter(command: str) -> tuple[str | None, str]:
-    """The Python interpreter that the reference command runs, or why it is unknown.
+def reference_interpreter(command: str) -> tuple[str | None, str | None, str]:
+    """The interpreter and script that the reference command runs, or why not known.
 
     The program is the first token of the command, found on the run PATH. A console
-    script names its interpreter in its shebang; any other program is taken to be the
-    interpreter itself.
+    script names its interpreter in its shebang and is itself the script; any other
+    program is taken to be the interpreter, and its first argument, if any, the script.
     """
     words = shlex.split(command)
     path = execution_env()["PATH"]
@@ -787,19 +787,30 @@ def reference_interpreter(command: str) -> tuple[str | None, str]:
     if program is None:
         return (
             None,
+            None,
             f"cannot find the reference program {words[0] if words else command!r}",
         )
     with open(program, "rb") as handle:
         first = handle.readline()
     if not first.startswith(b"#!"):
-        return program, ""
+        script = words[1] if len(words) > 1 and not words[1].startswith("-") else None
+        return program, script, ""
     shebang = first[2:].decode(errors="replace").split()
     if shebang and Path(shebang[0]).name == "env":
         shebang = shebang[1:]
     found = shutil.which(shebang[0], path=path) if shebang else None
     if found is None:
-        return None, f"cannot find the interpreter in the shebang of {program}"
-    return found, ""
+        return None, None, f"cannot find the interpreter in the shebang of {program}"
+    return found, program, ""
+
+
+# How long the interpreter of the reference may take to report its slopvac package.
+PROBE_TIMEOUT = 60
+
+# Python puts the directory of the script first on sys.path, so the probe does too.
+_PROBE = (
+    "import sys; sys.path[0] = sys.argv[1]; import slopvac; print(slopvac.__file__)"
+)
 
 
 def installed_reference_problems(command: str) -> list[str]:
@@ -808,20 +819,26 @@ def installed_reference_problems(command: str) -> list[str]:
     `record` runs a separate reference command, so a stale virtualenv could record
     goldens from other source than the checkout. The pin keeps no package version (a
     release PR sets it), so this asks the command's own interpreter where its slopvac
-    package is and compares that source hash with the checkout's.
+    package is and compares that source hash with the checkout's. The probe searches
+    the directory of the script first, as the run does.
     """
-    interpreter, problem = reference_interpreter(command)
+    interpreter, script, problem = reference_interpreter(command)
     if interpreter is None:
         return [f"slopvac: {problem}"]
     with tempfile.TemporaryDirectory(prefix="golden-") as tmp:
-        proc = subprocess.run(
-            [interpreter, "-c", "import slopvac; print(slopvac.__file__)"],
-            cwd=tmp,
-            capture_output=True,
-            text=True,
-            check=False,
-            env=execution_env(),
-        )
+        first = str(Path(script).resolve().parent) if script else tmp
+        try:
+            proc = subprocess.run(
+                [interpreter, "-c", _PROBE, first],
+                cwd=tmp,
+                capture_output=True,
+                text=True,
+                check=False,
+                env=execution_env(),
+                timeout=PROBE_TIMEOUT,
+            )
+        except subprocess.TimeoutExpired:
+            return [f"slopvac: {interpreter} timed out after {PROBE_TIMEOUT} s"]
     if proc.returncode != 0 or not proc.stdout.strip():
         return [f"slopvac: {interpreter} cannot import the slopvac package"]
     installed = Path(proc.stdout.strip()).parent
@@ -831,20 +848,23 @@ def installed_reference_problems(command: str) -> list[str]:
 
 
 def cmd_record(args: argparse.Namespace) -> int:
-    problems = verify_pin() + installed_reference_problems(args.reference)
+    # Refuse a failed pin or another reference before the probe runs any program.
+    problems = verify_pin()
+    if not problems:
+        if args.reference != REFERENCE_COMMAND:
+            print(
+                "the golden is recorded from the default hybrid reference, not a plain"
+                " 2.x CLI; omit --reference",
+                file=sys.stderr,
+            )
+            return 2
+        problems = installed_reference_problems(args.reference)
     if problems:
         print("the reference checkout does not match pin.toml:", file=sys.stderr)
         for line in problems:
             print(f"  {line}", file=sys.stderr)
         print(
             "Run `golden.py pin` to move the pin, with an approved reason.",
-            file=sys.stderr,
-        )
-        return 2
-    if args.reference != REFERENCE_COMMAND:
-        print(
-            "the golden is recorded from the default hybrid reference, not a plain 2.x CLI;"
-            " omit --reference",
             file=sys.stderr,
         )
         return 2
