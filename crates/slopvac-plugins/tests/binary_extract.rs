@@ -96,6 +96,7 @@ fn overrides(hooks: &[HookDecl], max: u64, script: &Value) -> Value {
 struct Run {
     plugin: Plugin,
     pidfile: PathBuf,
+    _dir: ScratchDir,
 }
 
 impl Run {
@@ -114,7 +115,11 @@ fn start_with(name: &str, mode: &str, decl: PluginDeclaration, o: &Value, cfg: &
     let _ = fs::remove_file(log_path(&pidfile));
     let spec = spec_with(mode, o, Some(&pidfile), decl);
     let plugin = Plugin::start(&spec, cfg, &Allow).expect("plugin starts");
-    Run { plugin, pidfile }
+    Run {
+        plugin,
+        pidfile,
+        _dir: dir,
+    }
 }
 
 /// A plugin that offers [`HOOK`] for docx at the 16 MiB default and answers with `script`.
