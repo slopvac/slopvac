@@ -1862,7 +1862,29 @@ fn lint_items(
         ));
 
     let documents: Vec<Document> = documents.into_iter().flatten().collect();
-    for document in &documents {
+    push_incomplete(&documents, request, &mut run);
+    // A binary container has no text for the column-aware formats: its findings carry the
+    // segment-local positions of their origin.
+    let sources = items
+        .into_iter()
+        .filter(|item| item.container.is_none())
+        .map(|item| (item.shown, item.text))
+        .collect();
+    let complete = run.incomplete.is_empty();
+    RunOutcome {
+        documents: documents.len(),
+        gate_failed: documents.iter().any(|d| !d.gate.is_passed()),
+        incomplete: run.incomplete,
+        report: assemble(&documents, run.notices, complete),
+        sources,
+        refusal: None,
+    }
+}
+
+/// Record a `check-incomplete` error in `run` for each warning in the `unchecked` list of
+/// `documents`.
+fn push_incomplete(documents: &[Document], request: &LintRequest, run: &mut Run) {
+    for document in documents {
         for notice in &document.unchecked {
             if notice.level == NoticeLevel::Warning {
                 // Part of the check did not run, so the result cannot establish a pass.
@@ -1883,22 +1905,6 @@ fn lint_items(
                 ));
             }
         }
-    }
-    // A binary container has no text for the column-aware formats: its findings carry the
-    // segment-local positions of their origin.
-    let sources = items
-        .into_iter()
-        .filter(|item| item.container.is_none())
-        .map(|item| (item.shown, item.text))
-        .collect();
-    let complete = run.incomplete.is_empty();
-    RunOutcome {
-        documents: documents.len(),
-        gate_failed: documents.iter().any(|d| !d.gate.is_passed()),
-        incomplete: run.incomplete,
-        report: assemble(&documents, run.notices, complete),
-        sources,
-        refusal: None,
     }
 }
 
