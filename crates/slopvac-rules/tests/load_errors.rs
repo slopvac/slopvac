@@ -358,7 +358,12 @@ fn yaml_rule(members: &[&str]) -> String {
 
 /// The missing-field error of a file the loader names no misspelling for.
 fn missing_field(text: String, field: &str) {
-    let e = errors(&[("rules/cat.yaml", text)]);
+    missing_field_in("rules/cat.yaml", text, field);
+}
+
+/// The missing-field error of `file`, which the loader names no misspelling for.
+fn missing_field_in(file: &str, text: String, field: &str) {
+    let e = errors(&[(file, text)]);
     assert_eq!(e.errors().len(), 1, "{e}");
     let kind = &e.errors()[0].kind;
     assert!(
@@ -421,6 +426,144 @@ fn the_nearest_of_two_misspellings_is_named(#[case] keys: &[&str]) {
     assert_eq!(
         unknown_key(yaml_rule(&members)),
         ("mesage".to_owned(), Some("message".to_owned()))
+    );
+}
+
+/// The one-based line and column of the first occurrence of `written` in `text`.
+fn written_position(text: &str, written: &str) -> (u32, u32) {
+    let at = text.find(written).unwrap();
+    let line_start = text[..at].rfind('\n').map_or(0, |n| n + 1);
+    let line = text[..at].matches('\n').count() + 1;
+    (
+        u32::try_from(line).unwrap(),
+        u32::try_from(at - line_start + 1).unwrap(),
+    )
+}
+
+/// The error the loader gives for `text` in `file`, which must name `written` as a
+/// misspelling of `field` at the place `written` first occurs.
+fn names_misspelling(file: &str, text: &str, written: &str, key: &str, field: &str) {
+    let (line, column) = written_position(text, written);
+    let e = errors(&[(file, text.to_owned())]);
+    assert_eq!(e.errors().len(), 1, "{e}");
+    assert_eq!(
+        e.errors()[0].to_string(),
+        format!(
+            "{file}:{line}:{column}: unknown field `{key}`; the nearest valid key is `{field}`"
+        )
+    );
+}
+
+const CATEGORY_HEAD_TOML: &str = "schema_version = 3\nid = \"cat\"\ntitle = \"t\"\ndescription = \"d\"\n\n[[rules]]\nid = \"r\"\nname = \"n\"\nmessage = \"m\"\n";
+
+/// Serde reads the tagged `match` whole, and `serde-saphyr` reports its missing `tokens` at
+/// the rule's `match` key. The loader reads the mapping that key holds, against the matcher's
+/// members, and names its `toknes` where it is written, in flow and block style. TOML and JSON
+/// point at the matcher itself.
+#[rstest::rstest]
+#[case::yaml_flow("rules/cat.yaml", yaml_rule(&["name: n", "message: m", "match: {kind: tokens, toknes: [x]}", "citation: {source: s}"]), "toknes")]
+#[case::yaml_block("rules/cat.yaml", yaml_rule(&["name: n", "message: m", "match:", "  kind: tokens", "  toknes: [x]", "citation: {source: s}"]), "toknes")]
+#[case::yaml_last(
+    "rules/cat.yaml",
+    yaml_rule(&["name: n", "message: m", "citation: {source: s}", "match: {kind: tokens, toknes: [x]}"]),
+    "toknes"
+)]
+#[case::toml_inline(
+    "rules/cat.toml",
+    format!("{CATEGORY_HEAD_TOML}match = {{ kind = \"tokens\", toknes = [\"x\"] }}\ncitation = {{ source = \"s\" }}\n"),
+    "toknes"
+)]
+#[case::toml_table(
+    "rules/cat.toml",
+    format!("{CATEGORY_HEAD_TOML}citation = {{ source = \"s\" }}\n[rules.match]\nkind = \"tokens\"\ntoknes = [\"x\"]\n"),
+    "toknes"
+)]
+#[case::json(
+    "rules/cat.json",
+    JSON_MISSPELLED_REQUIRED
+        .replace("\"mesage\"", "\"message\"")
+        .replace("\"tokens\": [", "\"toknes\": ["),
+    "\"toknes\""
+)]
+fn a_misspelled_key_of_a_nested_match_is_named_where_it_is_written(
+    #[case] file: &str,
+    #[case] text: String,
+    #[case] written: &str,
+) {
+    names_misspelling(file, &text, written, "toknes", "tokens");
+}
+
+/// A merged mapping's keys count as present, and `<<` is no key of the rule, so the rule's own
+/// misspelling is named, wherever the merge is written.
+#[rstest::rstest]
+#[case::flow(&["<<: {name: n}", "mesage: m"])]
+#[case::block(&["<<:", "  name: n", "mesage: m"])]
+#[case::sequence(&["<<: [{name: n}, {fix: f}]", "mesage: m"])]
+#[case::after(&["mesage: m", "<<: {name: n}"])]
+#[case::merge_in_a_merge(&["<<: {<<: {name: n}, fix: f}", "mesage: m"])]
+fn a_misspelling_beside_a_yaml_merge_is_named(#[case] keys: &[&str]) {
+    let mut members = keys.to_vec();
+    members.extend([
+        "match: {kind: tokens, tokens: [x]}",
+        "citation: {source: s}",
+    ]);
+    names_misspelling(
+        "rules/cat.yaml",
+        &yaml_rule(&members),
+        "mesage",
+        "mesage",
+        "message",
+    );
+}
+
+/// A key of a merged mapping is never named, since the mapping can stand in more than one
+/// table, so these keep the missing-field error: a misspelling merged in, one merged in that is
+/// nearer than the rule's own, and a merge of an alias, whose keys the loader does not read.
+#[rstest::rstest]
+#[case::merged_in(yaml_rule(&["<<: {name: n, mesage: m}", "match: {kind: tokens, tokens: [x]}", "citation: {source: s}"]), "message")]
+#[case::merged_in_nearer(yaml_rule(&["<<: {name: n, mesage: m}", "mess: m", "match: {kind: tokens, tokens: [x]}", "citation: {source: s}"]), "message")]
+#[case::merged_alias(
+    "schema_version: 3\nid: cat\ntitle: t\ndescription: d\nx-d: &d {name: n}\nrules:\n  - id: r\n    <<: *d\n    mesage: m\n    match: {kind: tokens, tokens: [x]}\n    citation: {source: s}\n".to_owned(),
+    "message"
+)]
+#[case::merged_match(yaml_rule(&["name: n", "message: m", "<<: {match: {kind: tokens, toknes: [x]}}", "citation: {source: s}"]), "tokens")]
+#[case::anchored_match(yaml_rule(&["name: n", "message: m", "match: &m {kind: tokens, toknes: [x]}", "citation: {source: s}"]), "tokens")]
+fn a_merged_or_anchored_key_is_never_named(#[case] text: String, #[case] field: &str) {
+    missing_field(text, field);
+}
+
+/// Two occurrences of one misspelling are a tie, so the missing-field error stays. TOML and
+/// YAML refuse the duplicate key itself first.
+#[rstest::rstest]
+#[case::json_rule(
+    "rules/cat.json",
+    JSON_MISSPELLED_REQUIRED.replace("\"mesage\": \"m\",", "\"mesage\": \"m\",\n      \"mesage\": \"m\","),
+    Some("message")
+)]
+#[case::json_match(
+    "rules/cat.json",
+    JSON_MISSPELLED_REQUIRED
+        .replace("\"mesage\"", "\"message\"")
+        .replace("\"tokens\": [\"x\"]", "\"toknes\": [\"x\"], \"toknes\": [\"y\"]"),
+    Some("tokens")
+)]
+#[case::toml("rules/cat.toml", TOML_MISSPELLED_REQUIRED.replace("  mesage = \"m\"\n", "mesage = \"m\"\nmesage = \"m\"\n"), None)]
+#[case::yaml("rules/cat.yaml", YAML_MISSPELLED_REQUIRED.replace("    mesage: m\n", "    mesage: m\n    mesage: m\n"), None)]
+fn one_misspelling_written_twice_names_no_key(
+    #[case] file: &str,
+    #[case] text: String,
+    #[case] field: Option<&str>,
+) {
+    if let Some(field) = field {
+        missing_field_in(file, text, field);
+        return;
+    }
+    let e = errors(&[(file, text)]);
+    assert_eq!(e.errors().len(), 1, "{e}");
+    let kind = &e.errors()[0].kind;
+    assert!(
+        matches!(kind, LoadErrorKind::Parse(reason) if reason.contains("duplicate")),
+        "{kind:?}"
     );
 }
 

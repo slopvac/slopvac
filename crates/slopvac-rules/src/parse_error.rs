@@ -20,7 +20,14 @@
 //! requires the field: each other member is a member name of that object or a key whose nearest
 //! member name is the field, and the table does not hold the field. Of those keys, the one
 //! nearest the field is the misspelling, with the field as its nearest valid key. When no table
-//! fits, or two keys are equally near, the loader keeps the missing-field error.
+//! fits, two keys are equally near (two occurrences of one spelling count as two), or the
+//! nearest key is not written in the table itself, the loader keeps the missing-field error.
+//!
+//! `serde-saphyr` reports a missing field of a nested mapping, such as a rule's `match`, at the
+//! key that holds it, so the loader also reads the mapping that key holds. A YAML merge (`<<`)
+//! adds the keys of its mapping to the table: they count as present, but the loader never names
+//! one, because the mapping can stand in more than one table. For the same reason it never
+//! names a key of an anchored mapping, or of a table that merges an alias.
 
 use frontmatter_spans::LineIndex;
 use schemars::JsonSchema;
@@ -54,6 +61,26 @@ impl Unknown {
     }
 }
 
+/// A key of a table, where the file writes it.
+#[derive(Debug, PartialEq, Eq)]
+struct Member {
+    at: usize,
+    name: String,
+    /// The table writes the key itself. A key a YAML merge brings in, or a key of an anchored
+    /// mapping, which an alias can copy into another table, is not the table's own.
+    own: bool,
+}
+
+impl Member {
+    fn own((at, name): (usize, String)) -> Self {
+        Self {
+            at,
+            name,
+            own: true,
+        }
+    }
+}
+
 /// A required field serde found missing, with the member names of each object schema that
 /// requires it.
 ///
@@ -75,31 +102,31 @@ impl Missing {
         })
     }
 
-    /// The key of `members`, the rejected table, that misspells the missing field. Every
-    /// schema object the table fits must name the same key, and at least one must.
-    fn misspelling(&self, members: &[(usize, String)]) -> Option<(usize, String)> {
-        let mut answers = self
-            .tables
+    /// The key of `tables`, the rejected table and the tables it holds that the parser's
+    /// position points at, that misspells the missing field. Every schema object a table fits
+    /// must name the same key, and at least one must.
+    fn misspelling(&self, tables: &[Vec<Member>]) -> Option<(usize, String)> {
+        let mut answers = tables
             .iter()
-            .filter_map(|names| self.fit(names, members))
+            .flat_map(|members| {
+                self.tables
+                    .iter()
+                    .filter_map(move |names| self.fit(names, members))
+            })
             .map(|candidates| self.nearest(&candidates));
         let first = answers.next()??;
         answers
             .all(|answer| answer == Some(first))
-            .then(|| first.clone())
+            .then(|| (first.at, first.name.clone()))
     }
 
     /// The keys of `members` that misspell the field, when `members` fits the object with
     /// member names `names`. `None` when the table holds the field, holds no misspelling, or
     /// holds a key that is neither an `x-` key, a member name, nor a misspelling of the field.
-    fn fit<'a>(
-        &self,
-        names: &[String],
-        members: &'a [(usize, String)],
-    ) -> Option<Vec<&'a (usize, String)>> {
+    fn fit<'a>(&self, names: &[String], members: &'a [Member]) -> Option<Vec<&'a Member>> {
         let mut candidates = Vec::new();
         for member in members {
-            let key = member.1.as_str();
+            let key = member.name.as_str();
             if key == self.field {
                 return None;
             }
@@ -116,16 +143,16 @@ impl Missing {
         (!candidates.is_empty()).then_some(candidates)
     }
 
-    /// The candidate nearest the field. `None` when two are equally near.
-    fn nearest<'a>(&self, candidates: &[&'a (usize, String)]) -> Option<&'a (usize, String)> {
-        let keys = candidates.iter().map(|(_, key)| key.as_str());
+    /// The candidate nearest the field. `None` when two are equally near, including two
+    /// occurrences of one spelling, or when the nearest is not the table's own key.
+    fn nearest<'a>(&self, candidates: &[&'a Member]) -> Option<&'a Member> {
+        let keys = candidates.iter().map(|m| m.name.as_str());
         // `closest` keeps the last of equally near keys, so the two orders differ on a tie.
         let last = slopvac_messages::closest(&self.field, keys.clone())?;
         let first = slopvac_messages::closest(&self.field, keys.rev())?;
-        if first != last {
-            return None;
-        }
-        candidates.iter().copied().find(|(_, key)| key == last)
+        let mut winners = candidates.iter().copied().filter(|m| m.name == last);
+        let winner = winners.next()?;
+        (first == last && winners.next().is_none() && winner.own).then_some(winner)
     }
 }
 
@@ -134,7 +161,7 @@ impl Missing {
 pub(crate) fn json<T: JsonSchema>(text: &str, e: &serde_json::Error) -> Located {
     let reason = e.to_string();
     let anchor = json_offset(text, e.line(), e.column());
-    let find = |pick: Pick<'_>, at: usize| find_json_member(text, pick, at);
+    let find = |pick: Pick<'_>, at: usize| own_table(find_json_member(text, pick, at));
     let missing = Missing::of::<T>(&reason);
     locate(text, anchor, None, &find, unknown(&reason), missing, reason)
 }
@@ -170,7 +197,9 @@ fn locate_toml<T: JsonSchema>(
     let anchor = e.span().map(|s| s.start);
     let unknown = unknown(e.message());
     let missing = Missing::of::<T>(e.message());
-    let find = |pick: Pick<'_>, at: usize| root.and_then(|root| find_toml_member(root, pick, at));
+    let find = |pick: Pick<'_>, at: usize| {
+        own_table(root.and_then(|root| find_toml_member(root, pick, at)))
+    };
     locate(
         text,
         anchor,
@@ -220,9 +249,15 @@ pub(crate) fn yaml<T: JsonSchema>(text: &str, e: &serde_saphyr::Error) -> Locate
 /// Which member name a key search looks for.
 type Pick<'a> = &'a dyn Fn(&str) -> bool;
 
-/// Finds where the file writes each member name `Pick` accepts in the table at the parser's
-/// position, with the name, in the order the table writes them.
-type FindKey<'a> = &'a dyn Fn(Pick<'_>, usize) -> Option<Vec<(usize, String)>>;
+/// Finds where the file writes each member name `Pick` accepts in the tables at the parser's
+/// position, with the name: the table at the position first, which can be empty, then any table
+/// it holds there, each in the order the file writes them. An unknown key is a key of the first.
+type FindKey<'a> = &'a dyn Fn(Pick<'_>, usize) -> Option<Vec<Vec<Member>>>;
+
+/// The one table a TOML or JSON search finds, whose keys are all its own.
+fn own_table(found: Option<Vec<(usize, String)>>) -> Option<Vec<Vec<Member>>> {
+    found.map(|keys| vec![keys.into_iter().map(Member::own).collect()])
+}
 
 fn locate(
     text: &str,
@@ -236,12 +271,12 @@ fn locate(
     let (offset, unknown) = match (unknown, missing, anchor) {
         (Some(u), _, Some(at)) => {
             let found = find(&|name| name == u.key, at)
-                .and_then(|keys| keys.into_iter().next())
-                .map(|(offset, _)| offset);
+                .and_then(|tables| tables.into_iter().next()?.into_iter().next())
+                .map(|member| member.at);
             (found.or(anchor), Some(u))
         }
         (None, Some(m), Some(at)) => {
-            match find(&|_| true, at).and_then(|keys| m.misspelling(&keys)) {
+            match find(&|_| true, at).and_then(|tables| m.misspelling(&tables)) {
                 Some((offset, key)) => (
                     Some(offset),
                     Some(Unknown {
@@ -364,30 +399,68 @@ fn queue_toml_value<'a, 'i>(
     }
 }
 
-/// One open mapping or sequence of a YAML document, as [`find_yaml_member`] reads its events.
-struct YamlFrame {
-    /// A mapping that starts, or has a key, at the parser's position, whose keys are the
-    /// candidates.
-    at_anchor: bool,
-    mapping: bool,
-    /// The next node of the mapping is a key.
-    expects_key: bool,
-    /// The offset and name of each key `pick` accepts.
-    found: Vec<(usize, String)>,
+/// What a value of a YAML mapping is to [`find_yaml_member`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum YamlValue {
+    /// The value of a key that needs no notice.
+    Plain,
+    /// The value of a `<<` merge key.
+    Merge,
+    /// The value of the key at the parser's position.
+    AtAnchor,
 }
 
-/// The byte offset and name of each key `pick` accepts in the YAML mapping at `anchor`.
+/// The next node of an open YAML mapping or sequence.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum YamlSlot {
+    /// An item of a sequence.
+    Item,
+    /// A key of a mapping.
+    Key,
+    /// A value of a mapping, as its key makes it.
+    Value(YamlValue),
+}
+
+/// One open mapping or sequence of a YAML document, as [`find_yaml_member`] reads its events.
+struct YamlFrame {
+    slot: YamlSlot,
+    /// What the node is as a value of the mapping that holds it.
+    role: YamlValue,
+    /// A mapping that starts, or has a key, at the parser's position, or that merges a mapping
+    /// that does, whose keys are the candidates.
+    at_anchor: bool,
+    /// The keys are not the table's own. The node is anchored, so an alias can copy it into
+    /// another table, or it is or sits in a merged mapping, or it merges an alias, whose keys the
+    /// search does not read.
+    borrowed: bool,
+    /// The stack index of the mapping that this merged mapping, or each mapping of this merged
+    /// sequence, adds its keys to.
+    merge_into: Option<usize>,
+    /// The offset and name of each key `pick` accepts.
+    found: Vec<(usize, String)>,
+    /// The keys `pick` accepts that merged mappings add.
+    merged: Vec<Member>,
+}
+
+/// The keys `pick` accepts in the YAML mapping at `anchor`, then in the mapping its key at
+/// `anchor` holds.
 ///
 /// `serde-saphyr` reports the start of the mapping it rejected, or for a missing field the last
-/// key it read there. One pass reads the document as the events of its parser, `granit-parser`,
+/// key it read there. That key can hold a nested mapping whose field is missing, or come from a
+/// merged mapping. One pass reads the document as the events of its parser, `granit-parser`,
 /// and notes the accepted keys of each mapping: a scalar in key position. The parser reads
-/// block scalars and quoted scalars whole, so their text is never a key. The first mapping to
-/// close that starts or has a key at `anchor` and holds such a key gives their marks. `None` when the
-/// events stop on an error or no such mapping holds one.
-fn find_yaml_member(text: &str, pick: Pick<'_>, anchor: usize) -> Option<Vec<(usize, String)>> {
-    use serde_saphyr::granit_parser::{Event, Parser};
+/// block scalars and quoted scalars whole, so their text is never a key. A plain `<<` key is a
+/// merge, not a key: the keys of the mapping it merges, or of each mapping of the sequence it
+/// merges, join the merging mapping as keys that are not its own, and a position in them is
+/// the merging mapping's. The first mapping to close that starts or has a key at `anchor` and
+/// holds such a key, or holds a mapping at that key that does, gives their marks. `None` when
+/// the events stop on an error or no such mapping holds one.
+fn find_yaml_member(text: &str, pick: Pick<'_>, anchor: usize) -> Option<Vec<Vec<Member>>> {
+    use serde_saphyr::granit_parser::{Event, Parser, ScalarStyle};
 
     let mut stack: Vec<YamlFrame> = Vec::new();
+    // The tables of mappings at the key at `anchor`, until the mapping that holds the key closes.
+    let mut held: Vec<Vec<Member>> = Vec::new();
     for event in Parser::new_from_str(text) {
         let Ok((event, span)) = event else {
             return None;
@@ -401,37 +474,86 @@ fn find_yaml_member(text: &str, pick: Pick<'_>, anchor: usize) -> Option<Vec<(us
                 | Event::MappingStart(..)
                 | Event::SequenceStart(..)
         );
-        if node && let Some(top) = stack.last_mut().filter(|top| top.mapping) {
-            let is_key = top.expects_key;
-            top.expects_key = !is_key;
-            if let Event::Scalar(value, ..) = &event
-                && is_key
-            {
-                let at = span.start.byte_offset();
-                top.at_anchor |= at == Some(anchor);
-                step(value.len());
-                if let Some(at) = at.filter(|_| pick(value)) {
-                    top.found.push((at, value.to_string()));
+        let depth = stack.len();
+        let mut value = YamlValue::Plain;
+        let mut merge_into = None;
+        if node && let Some(top) = stack.last_mut() {
+            match top.slot {
+                YamlSlot::Item => merge_into = top.merge_into,
+                YamlSlot::Key => {
+                    let mut next = YamlValue::Plain;
+                    if let Event::Scalar(key, style, ..) = &event {
+                        let at = span.start.byte_offset();
+                        step(key.len());
+                        if at == Some(anchor) {
+                            top.at_anchor = true;
+                            next = YamlValue::AtAnchor;
+                        }
+                        if key == "<<" && *style == ScalarStyle::Plain {
+                            next = YamlValue::Merge;
+                        } else if let Some(at) = at.filter(|_| pick(key)) {
+                            top.found.push((at, key.to_string()));
+                        }
+                    }
+                    top.slot = YamlSlot::Value(next);
+                }
+                YamlSlot::Value(of_key) => {
+                    top.slot = YamlSlot::Key;
+                    value = of_key;
+                    if value == YamlValue::Merge {
+                        merge_into = Some(depth - 1);
+                    }
                 }
             }
         }
-        match event {
-            Event::MappingStart(..) | Event::SequenceStart(..) => {
+        match &event {
+            Event::Alias(..) | Event::UnresolvedAlias(..) => {
+                if let Some(into) = merge_into.and_then(|i| stack.get_mut(i)) {
+                    into.borrowed = true;
+                }
+            }
+            &Event::MappingStart(_, anchor_id, _) | &Event::SequenceStart(_, anchor_id, _) => {
                 let mapping = matches!(event, Event::MappingStart(..));
+                let borrowed = anchor_id != 0
+                    || merge_into.is_some()
+                    || stack.last().is_some_and(|top| top.borrowed);
                 stack.push(YamlFrame {
+                    slot: if mapping {
+                        YamlSlot::Key
+                    } else {
+                        YamlSlot::Item
+                    },
+                    role: value,
                     at_anchor: mapping && span.start.byte_offset() == Some(anchor),
-                    mapping,
-                    expects_key: mapping,
+                    borrowed,
+                    merge_into,
                     found: Vec::new(),
+                    merged: Vec::new(),
                 });
             }
             Event::MappingEnd | Event::SequenceEnd => {
-                if let Some(found) = stack
-                    .pop()
-                    .filter(|frame| frame.at_anchor && !frame.found.is_empty())
-                    .map(|frame| frame.found)
-                {
-                    return Some(found);
+                let Some(frame) = stack.pop().filter(|frame| frame.slot != YamlSlot::Item) else {
+                    continue;
+                };
+                let own = !frame.borrowed;
+                let mut members: Vec<Member> = frame
+                    .found
+                    .into_iter()
+                    .map(|(at, name)| Member { at, name, own })
+                    .collect();
+                members.extend(frame.merged);
+                if let Some(into) = frame.merge_into.and_then(|i| stack.get_mut(i)) {
+                    into.at_anchor |= frame.at_anchor;
+                    into.merged
+                        .extend(members.into_iter().map(|m| Member { own: false, ..m }));
+                } else if frame.role == YamlValue::AtAnchor {
+                    if !members.is_empty() {
+                        held.push(members);
+                    }
+                } else if frame.at_anchor && !(members.is_empty() && held.is_empty()) {
+                    let mut tables = vec![members];
+                    tables.append(&mut held);
+                    return Some(tables);
                 }
             }
             _ => {}
@@ -589,11 +711,11 @@ mod tests {
         );
     }
 
-    fn members(names: &[&str]) -> Vec<(usize, String)> {
+    fn members(names: &[&str]) -> Vec<Member> {
         names
             .iter()
             .enumerate()
-            .map(|(at, n)| (at, (*n).to_owned()))
+            .map(|(at, n)| Member::own((at, (*n).to_owned())))
             .collect()
     }
 
@@ -605,6 +727,7 @@ mod tests {
     #[case::nearest_wins(&["sourc", "sourse"], Some("sourc"))]
     #[case::nearest_wins_reversed(&["sourse", "sourc"], Some("sourc"))]
     #[case::equally_near(&["sourcx", "sourcy"], None)]
+    #[case::one_spelling_twice(&["sourse", "sourse"], None)]
     #[case::unrelated_key(&["sourse", "colour"], None)]
     #[case::absent(&["note"], None)]
     #[case::present(&["source", "sourse"], None)]
@@ -615,13 +738,17 @@ mod tests {
         let m = Missing::of::<crate::Citation>("missing field `source` at line 3 column 9")
             .expect("a missing-field message");
         assert_eq!(m.field, "source");
-        let got = m.misspelling(&members(keys));
+        let got = m.misspelling(&[members(keys)]);
         assert_eq!(got.as_ref().map(|(_, k)| k.as_str()), want, "{keys:?}");
         assert!(Missing::of::<crate::Citation>("unknown field `source`").is_none());
     }
 
     fn first_offset(found: Option<Vec<(usize, String)>>) -> Option<usize> {
         found?.first().map(|(at, _)| *at)
+    }
+
+    fn first_yaml_offset(found: Option<Vec<Vec<Member>>>) -> Option<usize> {
+        found?.into_iter().next()?.first().map(|m| m.at)
     }
 
     /// The TOML search of `text` for `key`, parsed here, for the cases that start from a text.
@@ -631,7 +758,7 @@ mod tests {
     }
 
     fn find_yaml_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
-        first_offset(find_yaml_member(text, &|name| name == key, anchor))
+        first_yaml_offset(find_yaml_member(text, &|name| name == key, anchor))
     }
 
     fn find_json_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
