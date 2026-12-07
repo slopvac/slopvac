@@ -509,6 +509,15 @@ mod tests {
     #[case::apostrophe_in_path("https://user:SECRET@host/x'y?token=SECRET", "https://host/x'y")]
     #[case::apostrophe_in_query("https://host/x?a='SECRET'&b=1", "https://host/x")]
     #[case::mailto_query("mailto:user@host?subject=SECRET", "mailto:user@host")]
+    #[case::mailto_whitespace_keeps_the_safe_prefix(
+        "mailto:user@example.test note?subject=SECRET",
+        "mailto:user@example.test note"
+    )]
+    #[case::mailto_whitespace_fragment(
+        "mailto:user@example.test note#SECRET",
+        "mailto:user@example.test note"
+    )]
+    #[case::ipv_future_host("https://[v1.example]/p?q=SECRET", "https://[v1.example]/p")]
     #[case::fragment_only("https://host/x#frag", "https://host/x")]
     #[case::query_and_fragment("https://host/x?token=SECRET#frag", "https://host/x")]
     #[case::question_mark_in_fragment("https://host/x#frag?not-a-query", "https://host/x")]
@@ -570,6 +579,10 @@ mod tests {
     #[case::bare_ipv6("at https://[::1] done", "at https://[::1]/... done")]
     #[case::ipv6_in_parens("see (https://[::1]) now", "see (https://[::1]/...) now")]
     #[case::already_shortened("x https://host/...: y", "x https://host/...: y")]
+    #[case::ipv_future_host(
+        "see https://[v1.example]/SECRET now",
+        "see https://[v1.example]/... now"
+    )]
     fn redact_embedded_urls_keeps_scheme_host_and_port(#[case] given: &str, #[case] want: &str) {
         assert_eq!(redact_embedded_urls(given), want);
     }

@@ -275,6 +275,30 @@ fn a_path_setting_through_a_link_named_like_a_url_shows_as_external() -> TestRes
     Ok(())
 }
 
+/// An ordinary path setting that resolves to an in-root file named like a URL shows its full
+/// resolved path: the target name is never scanned as a URL.
+#[cfg(unix)]
+#[test]
+fn a_path_setting_resolving_to_an_in_root_file_named_like_a_url_shows_its_full_path() -> TestResult
+{
+    let dir = project_with("schema_version = 3\n[terms]\nfiles = [\"alias\"]\n")?;
+    fs::create_dir(dir.path().join("lists:archive?old"))?;
+    fs::write(dir.path().join("lists:archive?old/list.toml"), "")?;
+    std::os::unix::fs::symlink("lists:archive?old/list.toml", dir.path().join("alias"))?;
+    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))?;
+    assert_eq!(
+        setting(&doc, "terms.files")?["value"],
+        json!(["lists:archive?old/list.toml"]),
+        "{doc}"
+    );
+    let text = explain(dir.path(), &["a.md"]);
+    assert!(
+        text.contains("terms.files = [\"lists:archive?old/list.toml\"]"),
+        "{text}"
+    );
+    Ok(())
+}
+
 /// A link under the config root to a directory outside it shows as external in both forms.
 #[cfg(unix)]
 #[test]
