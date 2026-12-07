@@ -54,10 +54,9 @@ FLAGS = [
 ]
 
 # Optional members, as (definition, property), that the schema lets a message omit but not set
-# to null. The generator types each one `X | None = None`, which also takes an explicit null;
+# to null. The generator types each one `X | None = None`, which also takes an explicit null.
 # `refuse_null` adds a validator that refuses it, and an omitted member stays unset. Every other
-# optional non-null member still takes a null: widening this set to all of them is the planned
-# follow-up.
+# optional non-null member still takes a null, because this set names only the members listed.
 NOT_NULL = {("BinarySegment", "kind")}
 
 

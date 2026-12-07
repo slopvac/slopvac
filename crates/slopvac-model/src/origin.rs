@@ -252,8 +252,7 @@ checked_string!(
 
 /// What the locator of an origin names: resource for a container part, element for an XML
 /// element. The set is closed. SARIF writes it as logicalLocations[].kind, and resource for
-/// an origin without one (positions.md, Binary hosts). It reads from a string only, so a tagged
-/// object such as `{"element": null}` is refused as the schema refuses it.
+/// an origin without one (positions.md, Binary hosts).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 #[schemars(inline)]
@@ -291,6 +290,8 @@ impl OriginKind {
     }
 }
 
+// The decoder reads a string only, so it refuses a tagged object such as `{"element": null}`,
+// as the schema does. A derived decoder would take that form.
 impl<'de> Deserialize<'de> for OriginKind {
     fn deserialize<D: serde::Deserializer<'de>>(
         deserializer: D,
