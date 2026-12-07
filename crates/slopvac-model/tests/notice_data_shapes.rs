@@ -75,6 +75,8 @@ fn item(role: &str, line: &Value) -> Value {
 })))]
 #[case::mismatch("review-model-reported-mismatch", mismatch(&json!({})))]
 #[case::mismatch_config("review-model-reported-mismatch", mismatch(&json!({"requested_source": "config"})))]
+#[case::input_unsupported_epub("input-unsupported", json!({"format": "epub"}))]
+#[case::input_unsupported_listed_format("input-unsupported", json!({"format": "drawio-png"}))]
 fn a_shape_that_matches_its_code_is_read_and_valid(#[case] code: &str, #[case] data: Value) {
     assert!(read_accepts(code, &data), "reader refused {data}");
     assert!(schema_accepts(code, &data), "schema refused {data}");
@@ -119,6 +121,9 @@ fn a_shape_that_matches_its_code_is_read_and_valid(#[case] code: &str, #[case] d
 #[case::mismatch_item_array("review-model-reported-mismatch", mismatch(&json!({"items": [["changed", 3]]})))]
 #[case::rules_budget_name_missing("rules-budget-exceeded", json!({"limit": 256, "path": "plugins/a"}))]
 #[case::rules_budget_limit_missing("rules-budget-exceeded", json!({"budget": "plugin-files", "path": "plugins/a"}))]
+#[case::input_unsupported_format_missing("input-unsupported", json!({}))]
+#[case::input_unsupported_format_unlisted("input-unsupported", json!({"format": "zip"}))]
+#[case::input_unsupported_format_wrong_type("input-unsupported", json!({"format": 1}))]
 fn a_shape_off_its_code_is_refused_by_the_reader_and_the_schema(
     #[case] code: &str,
     #[case] data: Value,

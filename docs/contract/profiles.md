@@ -1,6 +1,6 @@
 # Slopvac 3.0 profile and tier mapping
 
-Status: contract for 3.0. Bead `slopvac-8l4.2.10`. Plan: [slopvac-3.md](../design/slopvac-3.md). Config: `slopvac-8l4.2.5`. Plugins and styles: [plugins.md](plugins.md). Compatibility matrix: [compat/](compat/).
+Status: contract for 3.0. Plan: [slopvac-3.md](../design/slopvac-3.md). Config: [config.md](config.md). Plugins and styles: [plugins.md](plugins.md). Compatibility matrix: [compat/](compat/).
 
 A 2.x profile cannot be a threshold plus a severity shift. `profiles.py` sets a severity, a density budget and a weight for each category. It also sets per-rule defaults, and each rule YAML file carries a `tiers` entry per profile. The dispositions are not monotonic. `orwell-voice` is a warning at strict and an error at normal, and `meta` is an error at every profile. 3.0 removes `tiers` and gives a profile two jobs: gate thresholds and a severity shift. This document says where the rest goes.
 
@@ -54,7 +54,7 @@ A 3.0 profile sets these thresholds, which equal the 2.x values. An absent thres
 
 ## 3. Level resolution
 
-The mapping relies on this precedence for the level of one checked rule. It is a requirement on the config resolver (`slopvac-8l4.4.2`).
+The mapping relies on this precedence for the level of one checked rule. It is a requirement on the config resolver.
 
 1. The highest layer that names the rule or its category wins. The layers are the style layer, the project config, and then each matching override block in file order.
 2. Within one layer, a `rules` entry beats a `categories` entry.
@@ -66,7 +66,7 @@ The mapping relies on this precedence for the level of one checked rule. It is a
 
 ## 4. Preserve behavior
 
-`slopvac migrate --preserve-behavior` writes a 3.0 config that reproduces the 2.x gates. Without the flag, `migrate` writes only the profile name, the default 3.0 styles apply, and the golden suite policy mode reviews the deltas (`slopvac-8l4.2.7`). The expansion has these steps, and the tests in `tests/contract/test_profile_mapping.py` run each as a scenario against the 2.x engine.
+`slopvac migrate --preserve-behavior` writes a 3.0 config that reproduces the 2.x gates. Without the flag, `migrate` writes only the profile name, the default 3.0 styles apply, and the golden suite policy mode reviews the deltas. The expansion has these steps, and the tests in `tests/contract/test_profile_mapping.py` run each as a scenario against the 2.x engine.
 
 - **E1.** Set `profile` to the 2.x profile and `styles` to `["core:legacy-<profile>"]`. Copy the authored `categories` and `rules`. Every `core:legacy-*` style sets `genre_settings = false`, because 2.x had no genres (config.md, section 1.1), so a genre file cannot change a 2.x level.
 - **E2.** For each category that a layer authors, write into that layer a `rules` entry for each profile default of that category that the layer does not set itself. The value is the default for the profile in force in that layer. In 2.x a per-rule default beat an authored category level.
@@ -102,7 +102,7 @@ Limit for a word blocklist. `--preserve-behavior` refuses three layouts with `mi
 
 Known limit. A block without `profile` that authors a category takes its rule defaults from the top-level profile. When the block matches a file that a profile override also matches, three defaults can differ from 2.x: `orwell.compound-preposition`, `ai-tells-structure.definitional-negation-pair` and `ai-tells-structure.negative-guarantee-core`.
 
-The reference for E1 to E6 is `tests/contract/preserve_expansion.py`. Its glob handling is three pure functions (`parse_glob`, `relate`, `build_regions`) over that forest. `slopvac-migrate` (`slopvac-8l4.16.1`) ports them first.
+The reference for E1 to E6 is `tests/contract/preserve_expansion.py`. Its glob handling is three pure functions (`parse_glob`, `relate`, `build_regions`) over that forest. `slopvac-migrate` ports them first.
 
 ## 5. Tests
 

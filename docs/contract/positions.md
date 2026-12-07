@@ -5,7 +5,7 @@ line and column numbers, the mapping from extracted prose back to source bytes, 
 conversion to each output format and to LSP. It owns the semantics of three shared
 shapes: [`Span`](../../schemas/v3/common.schema.json#/$defs/Span),
 [`LineCol`](../../schemas/v3/common.schema.json#/$defs/LineCol) and
-[`Edit`](../../schemas/v3/common.schema.json#/$defs/Edit). Bead: slopvac-8l4.2.11.
+[`Edit`](../../schemas/v3/common.schema.json#/$defs/Edit).
 
 The words MUST, SHOULD and MAY carry their RFC 2119 meaning.
 
@@ -272,7 +272,7 @@ after it is at column 2. An invalid offset is invalid against the segment text.
   such as an empty file or a file with no source, is a document with no words and no
   findings, plus the notice of its outcome.
 
-The origin contract (bead slopvac-8l4.2.29) defines the locator grammar and the
+The origin contract in [lint-report.md](lint-report.md) defines the locator grammar and the
 `Finding.origin` field that carries it. Neither is defined here.
 
 ## Edit

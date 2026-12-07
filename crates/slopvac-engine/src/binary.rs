@@ -39,13 +39,18 @@ use crate::messages::{EngineNotice, EnginePhrase, EngineText};
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct BinaryInput<'a> {
-    /// The path, as shown in the report. Its suffix picks the candidate format.
+    /// The path, as shown in the report. Its suffix picks the candidate format unless
+    /// [`BinaryInput::name`] is set.
     pub path: &'a str,
     /// The whole file.
     pub bytes: &'a [u8],
     /// The format the host detected already. When unset, the engine detects it from the
     /// name and the bytes by the rules of plugin-protocol.md section 5.5.1.
     pub format: Option<BinaryFormat>,
+    /// The name whose suffix picks the candidate format, when it is not the name of
+    /// [`BinaryInput::path`]: a symlink the user named is selected and detected by its own
+    /// name, while the report shows the file it resolves to.
+    pub name: Option<&'a str>,
     /// The path relative to the project root, for matching `[[genres]]` file patterns.
     pub relative_path: Option<&'a str>,
     /// The genre the document declares, as for [`Input::declared_genre`].
@@ -60,9 +65,17 @@ impl<'a> BinaryInput<'a> {
             path,
             bytes,
             format: None,
+            name: None,
             relative_path: None,
             declared_genre: None,
         }
+    }
+
+    /// The same input detected by the suffix of `name` instead of the suffix of its path.
+    #[must_use]
+    pub const fn with_name(mut self, name: &'a str) -> Self {
+        self.name = Some(name);
+        self
     }
 
     /// The same input with the format the host detected, so the engine does not detect it
@@ -760,7 +773,7 @@ impl Engine {
     pub fn lint_binary(&self, input: &BinaryInput<'_>) -> LintOutcome {
         let format = match input.format {
             Some(format) => format,
-            None => match detect(input.path, input.bytes) {
+            None => match detect(input.name.unwrap_or(input.path), input.bytes) {
                 Detected::Resolved(Detection::Format(format)) => format,
                 Detected::Resolved(Detection::NotBinary) => {
                     return Err(EngineError::Unsupported { format: None });
@@ -813,7 +826,9 @@ impl Engine {
         }
         let (document, mut notices) = match validated.outcome() {
             ReadOutcome::Extracted => self.lint_segments(input, validated.segments())?,
-            ReadOutcome::NoSource => self.without_segments(input, no_source_effects(input.path))?,
+            ReadOutcome::NoSource => {
+                self.without_segments(input, no_source_effects(input.name.unwrap_or(input.path)))?
+            }
             // `Empty`, or an outcome added later with no segments.
             _ => self.without_segments(input, Effects::default())?,
         };
@@ -854,6 +869,19 @@ impl Engine {
             unchecked,
         );
         Ok((document, notices))
+    }
+
+    /// The document of a binary file that the host sends to no extractor: no words, no
+    /// findings, and `entry` as its one `unchecked` entry, with the input's path. The host
+    /// calls it for a file that [`Engine::lint_binary`] refused with
+    /// [`EngineError::Unsupported`] naming a format, so the file gets `input-unsupported`
+    /// with `data.format` (plugin-protocol.md section 5.5.1). The genre and the score are
+    /// chosen as for any container without segments.
+    ///
+    /// # Errors
+    /// The errors of genre selection, as for [`Engine::lint`].
+    pub fn binary_unchecked(&self, input: &BinaryInput<'_>, entry: Notice) -> LintOutcome {
+        self.without_segments(input, Effects::unchecked(entry))
     }
 
     /// Lint each segment as its own text run and merge the results into one document.

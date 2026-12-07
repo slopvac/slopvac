@@ -1,8 +1,8 @@
 # Lint report schema
 
 `slopvac lint --format json` writes one report that validates against
-[`schemas/v3/lint-report.schema.json`](../../schemas/v3/lint-report.schema.json). The
-bead is slopvac-8l4.2.2. This page states what the schema cannot: where each 2.x key
+[`schemas/v3/lint-report.schema.json`](../../schemas/v3/lint-report.schema.json).
+This page states what the schema cannot: where each 2.x key
 went, and the rules a consumer relies on. Field descriptions live in the schema.
 
 ## Read a report
@@ -118,6 +118,14 @@ These codes list rule ids in `data.rules`, an array of strings in sorted order:
 | `data.kind` | The format of the diagram, with the diagram formats that `extract-unsupported` lists, and never a part name. |
 | `data.line` | The one-based line of the opening fence. Absent for a diagram file. |
 
+`input-unsupported` as an `unchecked` entry of a document has this key:
+
+| Key | Meaning |
+| --- | --- |
+| `data.format` | The format of the whole input, which no extractor reads. It is a format id from [plugin-protocol.md, section 5.5.1](plugin-protocol.md#format-ids), such as `docx` or `drawio-png`. Slopvac does not read `epub` and `pdf`, so they are values too. |
+
+The same code as a root notice marks a named input that no reader takes, such as `book.zip`. That notice carries no `data`.
+
 `review-model-same` and `review-model-reported-mismatch` locate a model. A notice carries no `path` and no document text. The keys of each code:
 
 | Key | Codes | Meaning |
@@ -220,7 +228,7 @@ The text, pretty and full formats print each notice as `notice[<code>]: <message
 
 A container document, such as a Word file or a draw.io diagram, is linted as a list of
 extracted text segments. `origin` names the segment that holds a match. It is optional
-and absent for plain text files. The bead is slopvac-8l4.2.29.
+and absent for plain text files.
 
 | Key | Meaning |
 | --- | --- |
@@ -268,7 +276,7 @@ the original file bytes, and a segment range does not. `SegmentRange` takes no `
 - Uniqueness: within one document, a `locator` identifies one `segment` and a `segment`
   has one `locator`. Findings in the same segment share both and differ in `range`. Each pair of
   segments has distinct locators and distinct ids. JSON Schema cannot check this across findings, so the
-  producer validator of slopvac-8l4.20.1 enforces it, and a consumer may rely on it.
+  producer validator enforces it, and a consumer may rely on it.
 - The `label` holds at most 256 code points, with the same forbidden characters but no
   escaping. A segment id matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?![\s\S])`.
 
@@ -389,9 +397,9 @@ models in `slopvac.report` and `slopvac.model`.
 | `CategoryScore.score` | preserve | Unchanged. `budget` stays nullable. |
 | `CategoryScore.over_budget` | preserve | Unchanged. `budget` stays nullable. |
 | `Finding.path` | remove | Redundant with the owning document's `path`. A consumer that needs it reads the parent document. |
-| `Finding.line` | preserve | Same keys. `column` and `end_column` now follow the position rules of slopvac-8l4.2.11. `end_column` is present only with `span`. |
-| `Finding.column` | preserve | Same keys. `column` and `end_column` now follow the position rules of slopvac-8l4.2.11. `end_column` is present only with `span`. |
-| `Finding.end_column` | preserve | Same keys. `column` and `end_column` now follow the position rules of slopvac-8l4.2.11. `end_column` is present only with `span`. |
+| `Finding.line` | preserve | Same keys. `column` and `end_column` now follow the position rules in [positions.md](positions.md). `end_column` is present only with `span`. |
+| `Finding.column` | preserve | Same keys. `column` and `end_column` now follow the position rules in [positions.md](positions.md). `end_column` is present only with `span`. |
+| `Finding.end_column` | preserve | Same keys. `column` and `end_column` now follow the position rules in [positions.md](positions.md). `end_column` is present only with `span`. |
 | `Finding.rule_id` | preserve | Same key. The value uses the form `<plugin>:<id>`, such as `core:orwell.not-un`. 2.x emitted `<category>.<id>`. |
 | `Finding.category` | preserve | The value is the bare id for a `core` category and `<plugin>:<category>` for a category of another plugin, such as `acme:style`. |
 | `Finding.severity` | preserve | Unchanged. |
@@ -408,12 +416,11 @@ models in `slopvac.report` and `slopvac.model`.
 
 ## Consumers to migrate
 
-These 2.x readers and writers use the old keys. The 3.0 output beads own the move:
-slopvac-8l4.12.2 for the formats.
+These 2.x readers and writers use the old keys and must move to the 3.0 keys.
 
-- The SARIF builder in `report.py`. Owner: slopvac-8l4.12.2.
-- `html.py`. Owner: slopvac-8l4.12.2.
-- The annotation output in `pipeline.py`. Owner: slopvac-8l4.12.2.
+- The SARIF builder in `report.py`.
+- `html.py`.
+- The annotation output in `pipeline.py`.
 
 ## Conformance
 

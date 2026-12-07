@@ -287,28 +287,28 @@ fn typed_report() -> Report {
     base["documents"] = json!([doc]);
     let mut report: Report = serde_json::from_value(base).unwrap();
     let core = PackId::new("core").unwrap();
-    report.documents[0].findings.push(Finding {
-        rule_id: RuleId::new("core:test.rule").unwrap(),
-        pack: core.clone(),
-        category: CategoryName::new("orwell").unwrap(),
-        severity: Severity::Warning,
-        message: NonEmptyString::new("msg").unwrap(),
-        start: LineCol::new(1, 1).unwrap(),
-        extent: Some(Extent {
+    report.documents[0].findings.push(
+        Finding::new(
+            RuleId::new("core:test.rule").unwrap(),
+            core.clone(),
+            CategoryName::new("orwell").unwrap(),
+            Severity::Warning,
+            NonEmptyString::new("msg").unwrap(),
+            LineCol::new(1, 1).unwrap(),
+            AiSignal::None,
+        )
+        .with_extent(Some(Extent {
             span: Span::new(0, 1).unwrap(),
             end: LineCol::new(1, 2).unwrap(),
-        }),
-        contexts: Contexts::new(vec![ContextTag::new("prose").unwrap()]).unwrap(),
-        ai_signal: AiSignal::None,
-        matched_text: "x".into(),
-        fix: None,
-        provenance: Some(RuleProvenance {
+        }))
+        .with_contexts(Contexts::new(vec![ContextTag::new("prose").unwrap()]).unwrap())
+        .with_matched_text("x")
+        .with_provenance(Some(RuleProvenance {
             pack: core,
             version: Some("3.0.0".into()),
             source: None,
-        }),
-        origin: None,
-    });
+        })),
+    );
     report
 }
 

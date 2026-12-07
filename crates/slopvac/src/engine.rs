@@ -6,7 +6,7 @@
 //!
 //! Rules come from [`crate::rule_catalog`]; see that module for what is still a stub.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, hash_map};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -17,13 +17,13 @@ use slopvac_engine::discover::{
     DiscoverError, DiscoveredFile, FileKind, Options, Selection, Skipped, discover, resolve_target,
 };
 use slopvac_engine::{
-    AclCheckFailed, Engine, EngineError, FileContext, FileFix, FixError, Input, Kind, Preparsed,
-    Root, RootChanged, fix_file_in,
+    AclCheckFailed, BinaryInput, Engine, EngineError, FileContext, FileFix, FixError, Input, Kind,
+    Preparsed, Root, RootChanged, fix_file_in,
 };
 use slopvac_messages::Catalog as _;
 use slopvac_model::{
-    ConfigSource, Document, KebabName, NonEmptyString, Notice, NoticeData, NoticeLevel,
-    NoticeMessage, Report, SchemaVersion,
+    ConfigSource, Document, InputFormat, KebabName, NonEmptyString, Notice, NoticeData,
+    NoticeLevel, NoticeMessage, Report, SchemaVersion,
 };
 use slopvac_sanitize::line;
 
@@ -152,6 +152,20 @@ struct Item {
     dir: Option<PathBuf>,
     /// The file, canonical. Not set for standard input. `--fix` writes here.
     path: Option<PathBuf>,
+    /// A binary container, which `Engine::lint_binary` reads. `text` is then empty: the
+    /// container has no text of its own to read, fix or show.
+    container: Option<Container>,
+}
+
+/// A binary container to lint, as discovery found it.
+struct Container {
+    /// The whole file.
+    bytes: Vec<u8>,
+    /// The file name discovery selected it by, which picks the candidate format. For a
+    /// named symlink it is the link's name, not the name of the file it resolves to.
+    name: String,
+    /// Whether the user named the file, rather than a directory walk finding it.
+    named: bool,
 }
 
 /// The run so far.
@@ -307,18 +321,22 @@ fn kind_of_file(kind: &FileKind, file_name: &str) -> Result<Kind, &'static str> 
         FileKind::Source(name) => Language::from_name(name)
             .map(|language| Kind::Comments(language.refine(file_name)))
             .ok_or(InputPhrase::NoParser.as_static()),
+        // A container is read as bytes by `Engine::lint_binary`, never by a text parser.
+        FileKind::Binary => Err(InputPhrase::NoParser.as_static()),
     }
 }
 
 /// [`kind_of_file`] for the file at `path`, which names the dialect.
 fn kind_of_path(kind: &FileKind, path: &Path) -> Result<Kind, &'static str> {
-    // The same lossy conversion as discovery (`discover::file_name`): invalid bytes become
-    // U+FFFD and the extension survives.
-    let name = path
-        .file_name()
+    kind_of_file(kind, &file_name(path))
+}
+
+/// The file name of `path`, with the same lossy conversion as discovery
+/// (`discover::file_name`): invalid bytes become U+FFFD and the extension survives.
+fn file_name(path: &Path) -> String {
+    path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    kind_of_file(kind, &name)
+        .unwrap_or_default()
 }
 
 fn kind_of_language(plan: &StdinPlan) -> Result<Kind, &'static str> {
@@ -796,7 +814,9 @@ fn discover_targets(request: &LintRequest) -> Vec<Result<TargetFiles, DiscoverEr
         .map(|target| {
             let found = discover(
                 &[target.to_string_lossy().into_owned()],
-                Options::default().with_selection(selection),
+                Options::default()
+                    .with_selection(selection)
+                    .with_binary(true),
             )?;
             Ok(TargetFiles {
                 files: found
@@ -1009,6 +1029,7 @@ fn collect_stdin(
             config: config_for(configs, &request.root, Path::new(shown))?,
             dir: None,
             path: None,
+            container: None,
         }),
         (Err(why), _) => run.skip_unsupported(shown, why),
         (_, Err(_)) => run.skip_not_utf8(shown),
@@ -1058,8 +1079,18 @@ fn collect_targets(
     run: &mut Run,
     items: &mut Vec<Item>,
 ) -> Result<(), CliError> {
-    let mut seen = HashSet::new();
     let shower = redact::PathShower::new(&request.root);
+    // Every listing of one file merges before any file is read, so the kind and the name that
+    // format detection reads do not depend on which target listed the file first.
+    let mut merged: HashMap<PathBuf, DiscoveredFile> = HashMap::new();
+    for (file, resolved) in targets.iter().flatten().flat_map(|found| &found.files) {
+        match merged.entry(resolved.path.clone()) {
+            hash_map::Entry::Occupied(mut at) => at.get_mut().merge(file.clone()),
+            hash_map::Entry::Vacant(slot) => {
+                slot.insert(file.clone());
+            }
+        }
+    }
     for (target, found) in request.targets.iter().zip(targets) {
         let shown_target = redact::shown_path(target, &request.root);
         let found = match found {
@@ -1075,11 +1106,12 @@ fn collect_targets(
             let shown = redact::shown_path(&skipped.path, &request.root);
             run.skip_unsupported(&shown, &skipped.reason);
         }
-        for (file, resolved) in &found.files {
+        for (_, resolved) in &found.files {
             let canonical = resolved.path.clone();
-            if !seen.insert(canonical.clone()) {
+            // The first listing of a file reads the merged one; a later listing finds it taken.
+            let Some(file) = merged.remove(&canonical) else {
                 continue;
-            }
+            };
             let shown = shower.shown(&file.path, resolved.canonical.as_deref());
             let config = config_for(configs, &request.root, &canonical)?;
             // Exclusions apply first, whether the config was found or named with `--config`,
@@ -1087,6 +1119,26 @@ fn collect_targets(
             if let Some((loaded, rel)) = &config
                 && loaded.is_excluded(rel)
             {
+                continue;
+            }
+            if file.kind == FileKind::Binary {
+                let Some(bytes) = read_document(&canonical, &shown, run) else {
+                    continue;
+                };
+                items.push(Item {
+                    shown,
+                    text: String::new(),
+                    // Unused: `Engine::lint_binary` detects the format from the name and bytes.
+                    kind: Kind::Markdown,
+                    config,
+                    dir: canonical.parent().map(Path::to_path_buf),
+                    path: Some(canonical),
+                    container: Some(Container {
+                        bytes,
+                        name: file_name(&file.path),
+                        named: file.named,
+                    }),
+                });
                 continue;
             }
             let kind = match kind_of_path(&file.kind, &file.path) {
@@ -1110,6 +1162,7 @@ fn collect_targets(
                 config,
                 dir: canonical.parent().map(Path::to_path_buf),
                 path: Some(canonical),
+                container: None,
             });
         }
     }
@@ -1423,7 +1476,13 @@ fn preparse(request: &LintRequest, items: &[Item], rules: &Catalog) -> Reads {
         detected: vec![None; items.len()],
     };
     let mut by_config: BTreeMap<Option<usize>, Vec<usize>> = BTreeMap::new();
-    for (index, item) in items.iter().enumerate() {
+    // A binary container has no text to read: the engine chooses its genre from the
+    // segments its extractor returns.
+    for (index, item) in items
+        .iter()
+        .enumerate()
+        .filter(|(_, i)| i.container.is_none())
+    {
         let key = item.config.as_ref().map(|(c, _)| Arc::as_ptr(c) as usize);
         by_config.entry(key).or_default().push(index);
     }
@@ -1645,7 +1704,8 @@ fn fix_group(
     let mut keep = Vec::with_capacity(indexes.len());
     for (position, &index) in indexes.iter().enumerate() {
         let item = &mut items[index];
-        let Some(path) = item.path.clone() else {
+        // `--fix` leaves a binary container as it is (`SkipReason::BinaryHost`).
+        let (Some(path), None) = (item.path.clone(), &item.container) else {
             keep.push(true);
             continue;
         };
@@ -1765,18 +1825,22 @@ fn lint_items(
         }
         let declared: Vec<Option<String>> =
             reads.iter().map(DocumentBlocks::declared_genre).collect();
-        let inputs: Vec<Input<'_>> = indexes
-            .iter()
-            .zip(relatives.iter().zip(&declared))
-            .map(|(&i, (rel, genre))| {
-                let input = input_of(&items[i], rel.as_deref(), genre.as_deref());
-                match &preparsed[i] {
-                    Some(pre) => input.with_preparsed(pre),
-                    None => input,
-                }
-            })
-            .collect();
-        for (&index, result) in indexes.iter().zip(engine.lint_all_with_notices(&inputs)) {
+        let mut texts = Vec::with_capacity(indexes.len());
+        let mut inputs: Vec<Input<'_>> = Vec::with_capacity(indexes.len());
+        for (&i, (rel, genre)) in indexes.iter().zip(relatives.iter().zip(&declared)) {
+            let item = &items[i];
+            if let Some(container) = &item.container {
+                documents[i] = lint_binary_item(&engine, item, container, rel.as_deref(), &mut run);
+                continue;
+            }
+            let input = input_of(item, rel.as_deref(), genre.as_deref());
+            inputs.push(match &preparsed[i] {
+                Some(pre) => input.with_preparsed(pre),
+                None => input,
+            });
+            texts.push(i);
+        }
+        for (&index, result) in texts.iter().zip(engine.lint_all_with_notices(&inputs)) {
             match result {
                 Ok((document, notices)) => {
                     // Extraction notices of unsupported content: shown, never a failure.
@@ -1813,8 +1877,11 @@ fn lint_items(
             }
         }
     }
+    // A binary container has no text for the column-aware formats: its findings carry the
+    // segment-local positions of their origin.
     let sources = items
         .into_iter()
+        .filter(|item| item.container.is_none())
         .map(|item| (item.shown, item.text))
         .collect();
     let complete = run.incomplete.is_empty();
@@ -1826,6 +1893,68 @@ fn lint_items(
         sources,
         refusal: None,
     }
+}
+
+/// Lint the binary container `item`, whose file is `container`, and return its document.
+///
+/// A named file in a format that no extractor of `engine` reads, or that slopvac does not
+/// read, such as EPUB or PDF, is a document whose one `unchecked` entry is
+/// `input-unsupported` with `data.format`. A walked file in such a format is passed over as
+/// discovery passes over an EPUB, so it leaves the run complete (plugin-protocol.md section
+/// 5.5.1). Any other failure leaves the file out of the report and the run incomplete, as
+/// for a text document.
+fn lint_binary_item(
+    engine: &Engine,
+    item: &Item,
+    container: &Container,
+    rel: Option<&str>,
+    run: &mut Run,
+) -> Option<Document> {
+    let mut input = BinaryInput::new(&item.shown, &container.bytes).with_name(&container.name);
+    if let Some(rel) = rel {
+        input = input.with_relative_path(rel);
+    }
+    let outcome = match engine.lint_binary(&input) {
+        Err(EngineError::Unsupported { format: Some(_) }) if !container.named => return None,
+        Err(err @ EngineError::Unsupported { format: Some(id) }) => {
+            match InputFormat::from_id(id) {
+                Some(format) => match unsupported_entry(item, &err, format) {
+                    Some(entry) => engine.binary_unchecked(&input, entry),
+                    None => Err(err),
+                },
+                None => Err(err),
+            }
+        }
+        other => other,
+    };
+    match outcome {
+        Ok((document, notices)) => {
+            run.notices.extend(notices);
+            Some(document)
+        }
+        Err(err) => {
+            run.skip_engine_error(&item.shown, &err);
+            None
+        }
+    }
+}
+
+/// The `unchecked` entry `input-unsupported` of a binary container in `format`, whose text
+/// is the engine's reason after the shown path. `None` when the catalog entry does not
+/// yield a valid notice message.
+fn unsupported_entry(item: &Item, err: &EngineError, format: InputFormat) -> Option<Notice> {
+    let unsupported = EngineMessage::InputUnsupported {
+        shown: item.shown.clone(),
+        reason: err.raw_message(),
+    };
+    let Ok(message) = NoticeMessage::try_from_catalog(&unsupported) else {
+        return None;
+    };
+    Some(Notice::from_catalog_data(
+        NoticeLevel::Warning,
+        message,
+        NoticeData::input_unsupported(format),
+    ))
 }
 
 /// The display name of each config file and whether it was pulled in by `extends`.
@@ -2434,6 +2563,7 @@ mod fix_tests {
             config: None,
             dir: Some(root.clone()),
             path: Some(path),
+            container: None,
         }];
         let request = LintRequest {
             root,
@@ -2528,6 +2658,7 @@ mod fix_tests {
             config: None,
             dir: Some(root.clone()),
             path: Some(root.join("a.md")),
+            container: None,
         }];
         let engine = bare_engine();
         let context = FixContext {

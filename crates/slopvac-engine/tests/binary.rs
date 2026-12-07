@@ -938,6 +938,19 @@ fn a_drawio_png_lints_each_label_with_its_origin() {
     }
 }
 
+/// A host that names the file by another name, such as a symlink's, has the engine detect the
+/// format by that name while the document keeps the path.
+#[test]
+fn the_name_picks_the_format_of_an_extensionless_path() {
+    let rules = [tokens("greet", "hello", &json!({}))];
+    let input = BinaryInput::new("blob", SYNTHETIC_DRAWIO).with_name("flow.drawio.png");
+    let (doc, _) = engine(&rules).lint_binary(&input).unwrap();
+    assert_eq!(
+        (doc.path.as_str(), origins(&doc)),
+        ("blob", vec![("s3".to_owned(), 0, 5)])
+    );
+}
+
 #[test]
 fn a_drawio_png_finding_matches_the_text_path_for_its_label() {
     let rules = [tokens("greet", "hello", &json!({}))];

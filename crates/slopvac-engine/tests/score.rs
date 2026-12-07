@@ -14,26 +14,20 @@ use std::collections::BTreeMap;
 
 use slopvac_engine::{CategoryInfo, Thresholds, score_document};
 use slopvac_model::{
-    AiSignal, CategoryName, Contexts, Finding, LineCol, NonEmptyString, Notice, NoticeLevel,
-    PackId, RuleId, Severity,
+    AiSignal, CategoryName, Finding, LineCol, NonEmptyString, Notice, NoticeLevel, PackId, RuleId,
+    Severity,
 };
 
 fn finding(category: &str, severity: Severity) -> Finding {
-    Finding {
-        rule_id: RuleId::new(format!("core:{category}.r")).unwrap(),
-        pack: PackId::new("core").unwrap(),
-        category: CategoryName::new(category).unwrap(),
+    Finding::new(
+        RuleId::new(format!("core:{category}.r")).unwrap(),
+        PackId::new("core").unwrap(),
+        CategoryName::new(category).unwrap(),
         severity,
-        message: NonEmptyString::new("m").unwrap(),
-        start: LineCol::new(1, 1).unwrap(),
-        extent: None,
-        contexts: Contexts::default(),
-        ai_signal: AiSignal::None,
-        matched_text: String::new(),
-        fix: None,
-        provenance: None,
-        origin: None,
-    }
+        NonEmptyString::new("m").unwrap(),
+        LineCol::new(1, 1).unwrap(),
+        AiSignal::None,
+    )
 }
 
 fn categories(budget: Option<f64>) -> BTreeMap<CategoryName, CategoryInfo> {
