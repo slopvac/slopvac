@@ -257,6 +257,31 @@ fn the_notice_of_a_missing_file_through_a_link_to_an_outside_directory_shows_it_
     assert!(message.starts_with("<external>/list.toml: "), "{message}");
 }
 
+/// A link named with `:` and `?` is a legal Unix file name. The path resolves as the loader
+/// opens it, so a link out of the root shows as external in both forms.
+#[cfg(unix)]
+#[test]
+fn a_path_setting_through_a_link_named_like_a_url_shows_as_external() {
+    let outside = tempfile::tempdir().expect("tempdir");
+    let dir = project_with(
+        "schema_version = 3\n[terms]\nfiles = [\"lists:archive?old/list.toml\"]\n",
+    );
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("lists:archive?old"))
+        .expect("symlink");
+    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))
+        .expect("stdout is one JSON document");
+    assert_eq!(
+        setting(&doc, "terms.files")["value"],
+        json!(["<external>/list.toml"]),
+        "{doc}"
+    );
+    let text = explain(dir.path(), &["a.md"]);
+    assert!(
+        text.contains("terms.files = [\"<external>/list.toml\"]"),
+        "{text}"
+    );
+}
+
 /// A link under the config root to a directory outside it shows as external in both forms.
 #[cfg(unix)]
 #[test]
