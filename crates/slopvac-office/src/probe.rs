@@ -72,7 +72,8 @@ impl ZipMarkers {
 /// that function applies and refuses the same way. Then only the `mimetype` entry (when it
 /// is a marker, see [`ZipMarkers::mimetype`]) and `[Content_Types].xml` are read, each under
 /// the entry, container and ratio limits. `[Content_Types].xml` is parsed with
-/// [`parse_xml`], so a DTD, a breached XML limit or a part that does not parse is refused.
+/// [`parse_xml`], so a DTD with an internal subset, a breached XML limit or a part that does
+/// not parse is refused.
 /// A stored `mimetype` of `application/epub+zip` ends the probe before that part is read,
 /// so a broken part never hides the EPUB marker.
 pub fn probe_markers(bytes: &[u8], limits: &Limits) -> Result<ZipMarkers> {

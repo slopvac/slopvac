@@ -11,7 +11,8 @@
 //! - [`parse_xml`] parses one XML part into a [`Document`] in a single pass over a
 //!   `quick-xml` event stream. It bounds the part size, depth, attributes per element,
 //!   namespace declarations and stored nodes as it goes, reserves nothing from raw byte
-//!   counts, and refuses a DTD.
+//!   counts, and refuses a DTD with an internal subset. It skips a DOCTYPE without one
+//!   and never reads an external DTD.
 //! - [`probe_markers`] opens a package like [`Package::open`] and reads only the two
 //!   entries that detection needs: `mimetype` and `[Content_Types].xml`.
 //!

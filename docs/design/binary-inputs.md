@@ -178,7 +178,7 @@ First-party extractors enforce these limits. A breach makes the run incomplete a
   - no nested archives;
   - only known text parts and relationships are read;
   - entries with `..`, absolute paths, duplicate names or encryption are rejected.
-- XML: DTD disabled everywhere, about 1M nodes, depth 256, and caps on attributes per element and namespaces, all checked before the DOM is built.
+- XML: every reader refuses a DTD with an internal subset. It skips a DOCTYPE without one and never fetches its external DTD. A part has at most about 1M nodes and depth 256, with caps on attributes per element and namespaces. The reader checks them all before it builds the DOM.
 - PNG: signature and CRC checked, at most 10,000 chunks, at most 16 MiB per text chunk, at most 32 MiB inflated in total, and chunks after `IEND` ignored.
 - Extracted text: at most 32 MiB. Plugin requests and replies must fit the negotiated `maxMessageBytes`.
 
@@ -190,7 +190,7 @@ First-party timeouts are cooperative. An extractor checks its deadline between p
 
 The Office reader is in place:
 
-- It builds its own bounded tree from a streaming XML tokenizer and refuses DTDs.
+- It builds its own bounded tree from a streaming XML tokenizer. It refuses a DTD with an internal subset and skips a DOCTYPE without one.
 - It inflates entries itself under the caps.
 - It uses the ZIP library only for metadata and header-consistency checks, after its own preflight.
 
@@ -214,7 +214,7 @@ Each row needs a proving fixture. The threat model owner adds them to `docs/cont
 | Decompression bombs and ratio abuse | The ZIP and PNG limits above |
 | Parser memory blow-up through attributes, namespaces or depth | Bound them before building the DOM |
 | Aggregate and semantic expansion through shared-string references, segment counts or finding counts | Budget the counts before allocation |
-| DTD and entity expansion | `allow_dtd = false` everywhere, including `drawio.rs` |
+| DTD and entity expansion | Refuse a DTD with an internal subset everywhere, including `drawio.rs`. Skip a DOCTYPE without one and never fetch its external DTD |
 | A malformed payload hidden as a clean empty result | The five-outcome validator. Malformed exits 2 |
 
 ## Approved tradeoffs
