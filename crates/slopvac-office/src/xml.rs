@@ -9,8 +9,11 @@
 //! attributes of one element by [`Limits::xml_attributes`], which are counted in a first
 //! pass that stores nothing. Text and attribute values borrow from the part unless an
 //! entity, a character reference or a line end has to be replaced, so they never take more
-//! bytes than the part holds. A document type declaration is refused, so no entity is ever
-//! defined or expanded.
+//! bytes than the part holds. One well-formed document type declaration in the prolog,
+//! after any XML declaration and before the root element, is skipped when it has no
+//! internal subset, and its external DTD is never read. Every other document type
+//! declaration is refused, so no entity is ever defined or expanded (threat model C7, see
+//! the `doctype` module).
 //!
 //! Each charge comes before any allocation its node causes. The tokenizer copies the name
 //! of every open element, so the depth and node limits are checked before it reads a start
@@ -32,6 +35,8 @@ use quick_xml::name::{PrefixDeclaration, QName};
 use crate::error::{Budget, Check, ReadError, Result};
 use crate::limits::Limits;
 
+mod doctype;
+
 /// The namespace that the `xml` prefix is bound to in every part, for example in
 /// `xml:space`.
 pub const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
@@ -52,6 +57,14 @@ const CDATA_CLOSE: &str = "]]>";
 const fn syntax() -> ReadError {
     ReadError::malformed(Check::XmlSyntax)
 }
+
+/// A refusal for a document type declaration that is not skipped.
+const fn dtd() -> ReadError {
+    ReadError::malformed(Check::XmlDtd)
+}
+
+/// The keyword that opens a document type declaration.
+const DOCTYPE: &str = "<!DOCTYPE";
 
 #[cfg(test)]
 thread_local! {
@@ -392,8 +405,11 @@ impl<'d> Attribute<'d> {
 /// [`Limits::xml_depth`] levels, carry at most [`Limits::xml_attributes`] attributes on any
 /// element, declare at most [`Limits::xml_namespaces`] namespaces, and hold at most
 /// [`Limits::xml_nodes`] elements, text runs and attributes together. It must have exactly
-/// one root element, close every element, declare every prefix it uses, give no attribute
-/// twice, and have no document type declaration.
+/// one root element, close every element, declare every prefix it uses, and give no
+/// attribute twice. It may have one well-formed document type declaration without an
+/// internal subset, after any XML declaration and before the root element; the
+/// declaration is skipped and its external DTD is never read. Every other document type
+/// declaration is refused.
 pub fn parse_xml<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Document<'a>> {
     let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
     if len > limits.xml_bytes {
@@ -437,6 +453,8 @@ struct Builder<'a, 'l> {
     used: u32,
     /// Whether the root element has been seen.
     rooted: bool,
+    /// Whether a document type declaration has been seen.
+    doctype: bool,
     /// Each distinct namespace name declared so far, with its index in the namespace
     /// table. Equal names share an index, so the checks compare indices, not names.
     interned: HashMap<Cow<'a, str>, u32>,
@@ -464,6 +482,7 @@ impl<'a, 'l> Builder<'a, 'l> {
             declared: 0,
             used: 0,
             rooted: false,
+            doctype: false,
             interned: HashMap::from([(Cow::Borrowed(XML_NAMESPACE), XML_INDEX)]),
             prefixes: HashSet::new(),
             seen: HashSet::new(),
@@ -481,7 +500,7 @@ impl<'a, 'l> Builder<'a, 'l> {
         let mut at = 0;
         loop {
             self.admit(at)?;
-            let event = reader.read_event().map_err(|_| syntax())?;
+            let event = reader.read_event().map_err(|_| self.refusal(at))?;
             let end = usize::try_from(reader.buffer_position()).map_err(|_| syntax())?;
             let span = at..end;
             at = end;
@@ -492,7 +511,9 @@ impl<'a, 'l> Builder<'a, 'l> {
                 Event::Text(text) => self.text(span, true, || Ok(text.xml10_content()))?,
                 Event::CData(cdata) => self.cdata(span, || Ok(cdata.xml10_content()))?,
                 Event::GeneralRef(reference) => self.text(span, false, || resolve(&reference))?,
-                Event::DocType(_) => return Err(ReadError::malformed(Check::XmlDtd)),
+                Event::DocType(_) => self.doctype(span)?,
+                // A declaration after a skipped DOCTYPE puts the DOCTYPE out of place.
+                Event::Decl(_) if span.start != 0 && self.doctype => return Err(dtd()),
                 Event::Decl(_) if span.start != 0 => return Err(syntax()),
                 Event::Decl(_) | Event::Comment(_) | Event::PI(_) => {}
                 Event::Eof => break,
@@ -502,6 +523,32 @@ impl<'a, 'l> Builder<'a, 'l> {
             return Err(syntax());
         }
         self.finish()
+    }
+
+    /// The refusal for markup at `at` that the tokenizer cannot read: a DTD refusal when it
+    /// opens a document type declaration in any case, else a syntax refusal.
+    fn refusal(&self, at: usize) -> ReadError {
+        let keyword = self
+            .text
+            .get(at..)
+            .and_then(|rest| rest.get(..DOCTYPE.len()));
+        if keyword.is_some_and(|keyword| keyword.eq_ignore_ascii_case(DOCTYPE)) {
+            dtd()
+        } else {
+            syntax()
+        }
+    }
+
+    /// Skip the document type declaration whose markup spans `span`. Only the first one, in
+    /// the prolog, without an internal subset and with every token valid XML is skipped.
+    /// Anything else is refused as a DTD. Nothing is stored and nothing is read.
+    fn doctype(&mut self, span: Range<usize>) -> Result<()> {
+        let markup = self.text.get(span).ok_or_else(dtd)?;
+        if self.rooted || self.doctype || !doctype::skippable(markup) {
+            return Err(dtd());
+        }
+        self.doctype = true;
+        Ok(())
     }
 
     /// The document, with each namespace name moved into the table slot its index names.
@@ -846,9 +893,9 @@ const fn is_xml_char(ch: char) -> bool {
     matches!(ch, '\t' | '\n' | '\r' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..)
 }
 
-/// The text a character or predefined entity reference stands for. With no document
-/// type declaration, no other entity exists. A character reference must name an XML
-/// character.
+/// The text a character or predefined entity reference stands for. No document type
+/// declaration the reader admits declares an entity, so no other entity exists. A
+/// character reference must name an XML character.
 fn resolve<'a>(reference: &BytesRef<'a>) -> Result<Cow<'a, str>> {
     if let Some(ch) = reference.resolve_char_ref().map_err(|_| syntax())? {
         if !is_xml_char(ch) {
