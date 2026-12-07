@@ -80,8 +80,9 @@ An integer field of a report, such as a line, a column or a count, follows the [
   An `--out` path that slopvac cannot examine for a reason other than a missing file, such as
   a directory it may not search or a path under a regular file, stops the run with exit 2 and
   `output-failed`, before any file is linted or fixed. A failed probe of an operand, of
-  standard input or of a discovered input stops the run with `input-unreadable`. An operand
-  that cannot be a literal file name, such as a glob, is compared after discovery.
+  standard input or of a discovered input stops the run with `input-unreadable`. Only a
+  missing file, or a glob operand with a name over the limit, defers an operand: the report
+  compares it after discovery.
 - `--fix` with `--stdin` is a usage error (`usage`). The run exits 2, writes nothing to
   stdout, and changes no file.
 
