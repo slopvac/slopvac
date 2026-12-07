@@ -178,6 +178,41 @@ def test_a_string_field_does_not_take_a_number() -> None:
     assert [e["loc"] for e in caught.value.errors()] == [("message",)]
 
 
+OMITTED = object()
+
+
+def binary_result_with_kind(kind: object) -> dict:
+    """The `segment-kind-element` result with its segment's kind replaced, or removed."""
+    result = load("BinaryExtractResult--segment-kind-element.json")
+    assert isinstance(result, dict)
+    segment = result["results"][0]["segments"][0]
+    del segment["kind"]
+    if kind is not OMITTED:
+        segment["kind"] = kind
+    return result
+
+
+def test_a_segment_without_a_kind_is_accepted_and_not_written() -> None:
+    loaded = models()
+    result = loaded.BinaryExtractResult.model_validate(binary_result_with_kind(OMITTED))
+    written = result.model_dump(mode="json", exclude_unset=True)
+    assert "kind" not in written["results"][0]["segments"][0]
+
+
+def test_a_segment_kind_of_null_is_refused() -> None:
+    from pydantic import ValidationError
+
+    loaded = models()
+    with pytest.raises(ValidationError) as caught:
+        loaded.BinaryExtractResult.model_validate(binary_result_with_kind(None))
+    # Each result shape that takes segments refuses the null kind.
+    at_kind = [
+        e for e in caught.value.errors() if e["loc"][-3:] == ("segments", 0, "kind")
+    ]
+    assert at_kind
+    assert all(e["type"] == "value_error" for e in at_kind)
+
+
 def test_without_pydantic_the_import_names_the_extra(tmp_path: Path) -> None:
     # A `pydantic` package that fails to import stands in for one that is not installed.
     last = import_models_with(tmp_path, "raise ImportError('no pydantic')\n")

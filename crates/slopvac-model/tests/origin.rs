@@ -7,12 +7,12 @@
 
 mod common;
 
-use common::{corpus, load};
+use common::{corpus, load, published_lint_report};
 use rstest::rstest;
 use serde_json::{Value, json};
 use slopvac_model::{
-    Edit, Finding, FindingError, Fix, Origin, OriginKind, OriginLabel, OriginLocator, SegmentId,
-    SegmentRange, Span,
+    Edit, Finding, FindingError, Fix, Origin, OriginKind, OriginLabel, OriginLocator, Report,
+    SegmentId, SegmentRange, Span,
 };
 
 fn origin_json() -> Value {
@@ -81,6 +81,32 @@ fn an_origin_kind_outside_the_closed_set_is_refused(#[case] kind: Value) {
     let mut value = origin_json();
     value["kind"] = kind;
     assert!(serde_json::from_value::<Origin>(value).is_err());
+}
+
+/// The report reader and the published schema judge an origin kind the same way.
+#[rstest]
+#[case::resource(json!("resource"), true)]
+#[case::element(json!("element"), true)]
+#[case::unknown_value(json!("attribute"), false)]
+#[case::null(json!(null), false)]
+#[case::number(json!(1), false)]
+#[case::tagged_object(json!({"element": null}), false)]
+fn an_origin_kind_is_accepted_or_refused_alike_by_the_reader_and_the_schema(
+    #[case] kind: Value,
+    #[case] accepted: bool,
+) {
+    let mut report = load(&corpus().join("lint-report/valid/finding-origin.json"));
+    report["documents"][0]["findings"][1]["origin"]["kind"] = kind;
+    assert_eq!(
+        serde_json::from_value::<Report>(report.clone()).is_ok(),
+        accepted,
+        "reader"
+    );
+    assert_eq!(
+        published_lint_report().is_valid(&report),
+        accepted,
+        "schema"
+    );
 }
 
 #[test]

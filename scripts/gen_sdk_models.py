@@ -14,6 +14,7 @@ so the same schema and generator always write the same file.
 from __future__ import annotations
 
 import argparse
+import json
 import subprocess
 import sys
 import tempfile
@@ -51,6 +52,55 @@ FLAGS = [
     "--custom-file-header",
     HEADER,
 ]
+
+# Optional members, as (definition, property), that the schema lets a message omit but not set
+# to null. The generator types each one `X | None = None`, which also takes an explicit null;
+# `refuse_null` adds a validator that refuses it, and an omitted member stays unset. Every other
+# optional non-null member still takes a null: widening this set to all of them is the planned
+# follow-up.
+NOT_NULL = {("BinarySegment", "kind")}
+
+
+def admits_null(member: dict) -> bool:
+    """Whether a property schema lets the value be null."""
+    kinds = member.get("type")
+    if kinds == "null" or (isinstance(kinds, list) and "null" in kinds):
+        return True
+    if None in member.get("enum", []) or (
+        "const" in member and member["const"] is None
+    ):
+        return True
+    return any(
+        admits_null(alt) for alt in member.get("anyOf", []) + member.get("oneOf", [])
+    )
+
+
+def refuse_null(text: str, schema: dict) -> str:
+    """The models with a validator that refuses an explicit null for each `NOT_NULL` member."""
+    for definition, prop in sorted(NOT_NULL):
+        model = schema["$defs"][definition]
+        if prop in model.get("required", []) or admits_null(model["properties"][prop]):
+            raise RuntimeError(
+                f"{definition}.{prop} is not an optional non-null member"
+            )
+        start = text.index(f"\nclass {definition}(BaseModel):\n")
+        end = text.find("\n\n\n", start)
+        block = text[start:end]
+        if f"\n    {prop}: " not in block:
+            raise RuntimeError(f"the model {definition} has no field {prop}")
+        validator = (
+            f"\n\n    @field_validator('{prop}', mode='before')"
+            "\n    @classmethod"
+            "\n    def refuse_null(cls, value: Any) -> Any:"
+            "\n        if value is None:"
+            f"\n            raise ValueError('{prop} may be omitted but not null')"
+            "\n        return value"
+        )
+        text = text[:end] + validator + text[end:]
+    imports = "    constr,\n)\n"
+    if imports not in text:
+        raise RuntimeError("the pydantic import block has changed shape")
+    return text.replace(imports, "    constr,\n    field_validator,\n)\n", 1)
 
 
 class GeneratorMissing(RuntimeError):
@@ -98,7 +148,8 @@ def generate() -> str:
         )
         if done.returncode != 0:
             raise RuntimeError(f"datamodel-codegen failed:\n{done.stderr}")
-        return out.read_text(encoding="utf-8")
+        text = out.read_text(encoding="utf-8")
+    return refuse_null(text, json.loads(SCHEMA.read_text(encoding="utf-8")))
 
 
 def main(argv: list[str] | None = None) -> int:

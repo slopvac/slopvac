@@ -17,6 +17,7 @@ from pydantic import (
     confloat,
     conint,
     constr,
+    field_validator,
 )
 
 
@@ -495,6 +496,13 @@ class BinarySegment(BaseModel):
     role: constr(pattern=r'^[a-z][a-z0-9-]*(?![\s\S])', max_length=64, strict=True)
     span: BinarySpan
     text: constr(min_length=1, strict=True)
+
+    @field_validator('kind', mode='before')
+    @classmethod
+    def refuse_null(cls, value: Any) -> Any:
+        if value is None:
+            raise ValueError('kind may be omitted but not null')
+        return value
 
 
 class Edit(BaseModel):
