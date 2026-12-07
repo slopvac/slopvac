@@ -21,6 +21,7 @@
 mod common;
 
 use std::fs;
+use std::io::{Cursor, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,9 +34,10 @@ use base64::engine::general_purpose::STANDARD;
 use common::*;
 use rstest::rstest;
 use serde_json::{Value, json};
+use slopvac_engine::builtin_binary_extractor;
 use slopvac_extract::{
-    BinaryFormat, BudgetName, DeclineReason, Disposition, Extractor, Failure, Outcome, Reply,
-    validate,
+    BinaryFormat, BudgetName, DeclineReason, Disposition, Extractor, Failure, Outcome, ReadOutcome,
+    Reply, validate,
 };
 use slopvac_model::SegmentRange;
 use slopvac_plugins::protocol::{FeatureSet, HookDecl};
@@ -1420,4 +1422,286 @@ fn a_request_behind_a_full_budget_waits_past_its_hook_timer_until_room_comes_bac
     assert_eq!(budget.waited(), 1);
     assert_eq!(budget.held(), 0, "both reservations came back");
     assert_eq!(second.requests().len(), 1);
+}
+
+// The first-party extractors through the wire adapter. Each case builds a small real document,
+// runs the built-in extractor on it in this process, sends that native reply over the wire as
+// the scripted plugin's answer, and compares what the host decodes with the native reply.
+
+/// One draw.io PNG, one Excalidraw PNG and one `PlantUML` PNG of the diagrams crate.
+const DRAWIO_PNG: &[u8] =
+    include_bytes!("../../slopvac-diagrams/tests/fixtures/png/synthetic.drawio.png");
+const EXCALIDRAW_PNG: &[u8] =
+    include_bytes!("../../slopvac-diagrams/tests/fixtures/png/excalidraw-smiley_embedded_v2.png");
+const PLANTUML_PNG: &[u8] =
+    include_bytes!("../../slopvac-diagrams/tests/fixtures/png/plantuml-1.2026.10-itxt-hello.png");
+
+const OPC_NS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
+const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const ODF_NS: &str = concat!(
+    r#" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0""#,
+    r#" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0""#,
+    r#" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0""#,
+    r#" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0""#,
+);
+
+/// A ZIP package of stored entries.
+fn package(entries: &[(&str, &str)]) -> Vec<u8> {
+    let mut writer = zip::write::ZipWriter::new(Cursor::new(Vec::new()));
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for (name, data) in entries {
+        writer.start_file(*name, options).unwrap();
+        writer.write_all(data.as_bytes()).unwrap();
+    }
+    writer.finish().unwrap().into_inner()
+}
+
+/// An Office Open XML package whose main part `main` holds `xml`, with the content type of
+/// `format`. A presentation and a workbook also get the one slide or sheet they relate to.
+fn ooxml(format: BinaryFormat, main: &str, xml: &str) -> Vec<u8> {
+    let types = format!(
+        "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Override PartName=\"/{main}\" ContentType=\"{}\"/><Override PartName=\"/ppt/slides/slide1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.slide+xml\"/><Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/></Types>",
+        format.main_content_type().unwrap()
+    );
+    let root = format!(
+        "<Relationships xmlns=\"{OPC_NS}\"><Relationship Id=\"rId1\" Type=\"{REL}/officeDocument\" Target=\"{main}\"/></Relationships>"
+    );
+    let mut entries = vec![
+        ("[Content_Types].xml", types),
+        ("_rels/.rels", root),
+        (main, xml.to_owned()),
+    ];
+    let related = |id: &str, kind: &str, target: &str| {
+        format!(
+            "<Relationships xmlns=\"{OPC_NS}\"><Relationship Id=\"{id}\" Type=\"{REL}/{kind}\" Target=\"{target}\"/></Relationships>"
+        )
+    };
+    match main {
+        "ppt/presentation.xml" => {
+            entries.push((
+                "ppt/_rels/presentation.xml.rels",
+                related("s1", "slide", "slides/slide1.xml"),
+            ));
+            entries.push(("ppt/slides/slide1.xml", SLIDE.to_owned()));
+        }
+        "xl/workbook.xml" => {
+            entries.push((
+                "xl/_rels/workbook.xml.rels",
+                related("s1", "worksheet", "worksheets/sheet1.xml"),
+            ));
+            entries.push(("xl/worksheets/sheet1.xml", SHEET.to_owned()));
+        }
+        _ => {}
+    }
+    let entries: Vec<(&str, &str)> = entries.iter().map(|(n, d)| (*n, d.as_str())).collect();
+    package(&entries)
+}
+
+const SLIDE: &str = r#"<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id="5" name="S"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:p><a:r><a:t>Text.</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#;
+const SHEET: &str = r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Text.</t></is></c></row></sheetData></worksheet>"#;
+
+/// An `OpenDocument` package of `format` with `body` in its `content.xml`.
+fn odf(format: BinaryFormat, kind: &str, body: &str) -> Vec<u8> {
+    let mimetype = format!(
+        "application/vnd.oasis.opendocument.{}",
+        match format {
+            BinaryFormat::Odt => "text",
+            BinaryFormat::Odp => "presentation",
+            _ => "spreadsheet",
+        }
+    );
+    let content = format!(
+        "<office:document-content{ODF_NS} office:version=\"1.3\"><office:body><office:{kind}>{body}</office:{kind}></office:body></office:document-content>"
+    );
+    let manifest = format!(
+        "<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.3\"><manifest:file-entry manifest:full-path=\"/\" manifest:media-type=\"{mimetype}\"/><manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/></manifest:manifest>"
+    );
+    package(&[
+        ("mimetype", &mimetype),
+        ("META-INF/manifest.xml", &manifest),
+        ("content.xml", &content),
+    ])
+}
+
+/// A small real document of `format` that holds the text `Text.`.
+fn document(format: BinaryFormat) -> Vec<u8> {
+    use BinaryFormat::*;
+    let paragraph = "<w:p><w:r><w:t>Text.</w:t></w:r></w:p>";
+    match format {
+        Docx | Docm | Dotx | Dotm => ooxml(
+            format,
+            "word/document.xml",
+            &format!(
+                "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>{paragraph}</w:body></w:document>"
+            ),
+        ),
+        Pptx | Pptm | Ppsx | Ppsm | Potx | Potm => ooxml(
+            format,
+            "ppt/presentation.xml",
+            "<p:presentation xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><p:sldIdLst><p:sldId id=\"256\" r:id=\"s1\"/></p:sldIdLst></p:presentation>",
+        ),
+        Xlsx | Xlsm | Xltx | Xltm => ooxml(
+            format,
+            "xl/workbook.xml",
+            "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets><sheet name=\"Sheet1\" sheetId=\"1\" r:id=\"s1\"/></sheets></workbook>",
+        ),
+        Odt => odf(format, "text", "<text:p>Text.</text:p>"),
+        Odp => odf(
+            format,
+            "presentation",
+            "<draw:page><draw:frame><draw:text-box><text:p>Text.</text:p></draw:text-box></draw:frame></draw:page>",
+        ),
+        Ods => odf(
+            format,
+            "spreadsheet",
+            "<table:table table:name=\"Sheet\"><table:table-row><table:table-cell office:value-type=\"string\"><text:p>Text.</text:p></table:table-cell></table:table-row></table:table>",
+        ),
+        DrawioPng => DRAWIO_PNG.to_vec(),
+        ExcalidrawPng => EXCALIDRAW_PNG.to_vec(),
+        PlantumlPng => PLANTUML_PNG.to_vec(),
+        other => panic!("no first-party extractor reads {other:?}"),
+    }
+}
+
+/// The native reply as the `binary-extractor/extract` result entry of plugin-protocol.md
+/// section 5.5, without its `document` key.
+fn wire_entry(reply: &Reply) -> Value {
+    match reply {
+        Reply::Read(extraction) => {
+            let mut entry = json!({
+                "outcome": extraction.outcome.as_str(),
+                "segments": extraction.segments.iter().map(|s| {
+                    let mut segment = json!({
+                        "part": s.part, "locator": s.locator,
+                        "span": {"start": s.span.start(), "end": s.span.end()},
+                        "text": s.text, "context": s.context, "role": s.role,
+                    });
+                    if let Some(kind) = &s.kind {
+                        segment["kind"] = json!(kind);
+                    }
+                    segment
+                }).collect::<Vec<_>>(),
+            });
+            if !extraction.unsupported.is_empty() {
+                entry["unsupported"] = extraction
+                    .unsupported
+                    .iter()
+                    .map(|u| {
+                        let mut item = json!({"part": u.part});
+                        if let Some(locator) = &u.locator {
+                            item["locator"] = json!(locator);
+                        }
+                        if let Some(media_type) = &u.media_type {
+                            item["media_type"] = json!(media_type);
+                        }
+                        item
+                    })
+                    .collect();
+            }
+            entry
+        }
+        Reply::Failed(failure) => {
+            let mut data = json!({"slopvac_code": failure.code()});
+            match failure {
+                Failure::Declined(reason) => data["reason"] = json!(reason.as_str()),
+                Failure::Budget { budget, limit } => {
+                    data["budget"] = json!(budget.as_str());
+                    data["limit"] = json!(limit);
+                }
+                _ => {}
+            }
+            json!({"error": {"code": failure.rpc_code(), "message": failure.code(), "data": data}})
+        }
+        other => panic!("a reply this test cannot send: {other:?}"),
+    }
+}
+
+/// Run the built-in extractor on `bytes`, send its reply over the wire from the scripted
+/// plugin, and return both replies with the request the plugin received.
+fn through_the_wire(scratch: &str, format: BinaryFormat, bytes: &[u8]) -> (Reply, Reply, Value) {
+    let native = builtin_binary_extractor(format)
+        .expect("a built-in extractor reads the format")
+        .extract(format, bytes);
+    let hooks = vec![binary_hook(HOOK, &[format.as_str()])];
+    let script = json!({"entry": wire_entry(&native)});
+    let o = overrides(&hooks, 1 << 20, &script);
+    let run = start_with(
+        &format!("{scratch}-{}", format.as_str()),
+        "ok",
+        declaration(hooks, &[]),
+        &o,
+        &cfg(),
+    );
+    let decoded = run
+        .plugin
+        .binary_extract(HOOK, format, bytes, Some("docs/a"))
+        .unwrap();
+    let [request] = run.requests().try_into().unwrap();
+    (native, decoded, request)
+}
+
+#[rstest]
+fn a_first_party_reply_survives_the_wire_adapter(
+    #[values(
+        BinaryFormat::Docx,
+        BinaryFormat::Docm,
+        BinaryFormat::Dotx,
+        BinaryFormat::Dotm,
+        BinaryFormat::Pptx,
+        BinaryFormat::Pptm,
+        BinaryFormat::Ppsx,
+        BinaryFormat::Ppsm,
+        BinaryFormat::Potx,
+        BinaryFormat::Potm,
+        BinaryFormat::Xlsx,
+        BinaryFormat::Xlsm,
+        BinaryFormat::Xltx,
+        BinaryFormat::Xltm,
+        BinaryFormat::Odt,
+        BinaryFormat::Odp,
+        BinaryFormat::Ods,
+        BinaryFormat::DrawioPng,
+        BinaryFormat::ExcalidrawPng,
+        BinaryFormat::PlantumlPng
+    )]
+    format: BinaryFormat,
+) {
+    let bytes = document(format);
+    let (native, decoded, request) = through_the_wire("wire-read", format, &bytes);
+    let Reply::Read(extraction) = &native else {
+        panic!("{format:?}: the native extractor read the document: {native:?}");
+    };
+    assert_eq!(extraction.outcome, ReadOutcome::Extracted, "{format:?}");
+    assert!(!extraction.segments.is_empty(), "{format:?}: some prose");
+    assert_eq!(decoded, native, "{format:?}");
+    let document = &request["params"]["documents"][0];
+    assert_eq!(document["format"], format.as_str());
+    assert_eq!(document["bytes"], STANDARD.encode(&bytes));
+    assert_eq!(document["byte_length"], bytes.len());
+    let size = bytes.len() as u64;
+    assert_eq!(
+        validate(size, decoded, Extractor::Plugin).unwrap(),
+        validate(size, native, Extractor::Plugin).unwrap(),
+        "{format:?}"
+    );
+}
+
+#[rstest]
+#[case::office(BinaryFormat::Docx, b"PK\x03\x04 not a package".to_vec())]
+#[case::diagram(BinaryFormat::DrawioPng, b"\x89PNG\r\n\x1a\nnot a chunk".to_vec())]
+fn a_first_party_failure_survives_the_wire_adapter(
+    #[case] format: BinaryFormat,
+    #[case] bytes: Vec<u8>,
+) {
+    let (native, decoded, request) = through_the_wire("wire-fail", format, &bytes);
+    assert!(
+        matches!(native, Reply::Failed(_)),
+        "{format:?}: the native extractor failed the document: {native:?}"
+    );
+    assert_eq!(decoded, native, "{format:?}");
+    assert_eq!(
+        request["params"]["documents"][0]["bytes"],
+        STANDARD.encode(&bytes)
+    );
 }

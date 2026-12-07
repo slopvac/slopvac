@@ -119,6 +119,22 @@ pub trait BinaryExtractor: Send + Sync {
     }
 }
 
+/// The built-in extractor that reads `format`, or `None` when the engine ships none.
+///
+/// The conformance tests of the plugin host use it to run the first-party extractors through
+/// the wire adapter, and a host that embeds the engine can reuse it. It returns the same
+/// extractors that [`Engine`] uses for a file of `format`.
+#[must_use]
+pub fn builtin_binary_extractor(format: BinaryFormat) -> Option<&'static dyn BinaryExtractor> {
+    if PNG_READS.contains(&format) {
+        Some(&DiagramPng)
+    } else if slopvac_office::FORMATS.contains(&format) {
+        Some(&Office)
+    } else {
+        None
+    }
+}
+
 /// The binary extractors of one engine, at most one per format.
 #[derive(Clone)]
 pub(crate) struct Extractors {
