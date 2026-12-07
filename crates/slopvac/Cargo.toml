@@ -28,6 +28,7 @@ anstream.workspace = true
 cap-std.workspace = true
 caseless.workspace = true
 clap.workspace = true
+fluent-uri.workspace = true
 clap_complete = "4"
 clap_mangen = "0.3.3"
 crossbeam-channel.workspace = true

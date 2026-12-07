@@ -719,7 +719,11 @@ fn redact_value(value: &mut serde_json::Value, path: Option<(&ConfigSource, &Loa
                 return;
             };
             let is_url = text.contains("://");
-            let given = if is_url { redact_text(text) } else { text.clone() };
+            let given = if is_url {
+                redact_text(text)
+            } else {
+                text.clone()
+            };
             let base = source.file.as_deref().map_or_else(
                 || config.root.clone(),
                 |file| {

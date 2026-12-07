@@ -2587,6 +2587,7 @@ dependencies = [
  "crc32fast",
  "crossbeam-channel",
  "flate2",
+ "fluent-uri 0.1.4",
  "frontmatter-spans",
  "insta",
  "jsonschema",
