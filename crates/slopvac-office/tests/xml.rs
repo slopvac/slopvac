@@ -217,6 +217,7 @@ fn a_doctype_without_an_internal_subset_is_skipped(#[case] doctype: &str) {
 #[case::two_doctypes("<!DOCTYPE a><!DOCTYPE a><a/>")]
 #[case::after_the_root("<a/><!DOCTYPE a>")]
 #[case::inside_the_root("<a><!DOCTYPE a></a>")]
+#[case::before_the_declaration(r#"<!DOCTYPE a><?xml version="1.0"?><a/>"#)]
 #[case::unclosed("<!DOCTYPE a [<!ENTITY x 'y'>")]
 fn a_doctype_that_cannot_be_skipped_is_refused(#[case] text: &str) {
     let err = parse_xml(text.as_bytes(), &Limits::default()).expect_err("refuse");

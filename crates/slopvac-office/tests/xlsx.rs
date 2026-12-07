@@ -353,6 +353,7 @@ fn a_doctype_without_an_internal_subset_in_the_vml_drawing_is_skipped() {
 #[case::no_name("<!DOCTYPE>")]
 #[case::lower_case("<!doctype xml>")]
 #[case::unclosed("<!DOCTYPE xml [")]
+#[case::before_the_declaration(r#"<!DOCTYPE xml><?xml version="1.0"?>"#)]
 fn a_refused_doctype_in_the_vml_drawing_of_a_commented_sheet_fails_the_read(#[case] doctype: &str) {
     let xlsx = commented_with_vml(&format!("{doctype}{}", vml(&vml_shape("Note"))));
     assert_eq!(failed(&xlsx.build()), Failure::Malformed);
