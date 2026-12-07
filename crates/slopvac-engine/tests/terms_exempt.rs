@@ -42,7 +42,7 @@ fn lint(engine: &Engine, text: &str) -> Document {
 fn hits(doc: &Document) -> Vec<(String, String)> {
     doc.findings
         .iter()
-        .map(|f| (f.rule_id.to_string(), f.matched_text.clone()))
+        .map(|f| (f.rule_id().to_string(), f.matched_text().to_owned()))
         .collect()
 }
 

@@ -81,7 +81,7 @@ fn a_finding_names_its_category_by_plugin_unless_the_plugin_is_core() -> Result<
     let by_rule: Vec<(&str, &str)> = doc
         .findings
         .iter()
-        .map(|f| (f.rule_id.as_str(), f.category.as_str()))
+        .map(|f| (f.rule_id().as_str(), f.category().as_str()))
         .collect();
     assert_eq!(
         by_rule,
@@ -95,7 +95,7 @@ fn a_finding_names_its_category_by_plugin_unless_the_plugin_is_core() -> Result<
     let core = engine(&[tokens("hit", "leverage", &json!({}))]);
     let text = format!("leverage {}\n", "word ".repeat(99));
     let doc = core.lint(&Input::markdown("doc.md", &text))?;
-    assert_eq!(doc.findings[0].category.as_str(), "cat");
+    assert_eq!(doc.findings[0].category().as_str(), "cat");
     assert_eq!(doc.categories[0].category.as_str(), "cat");
     Ok(())
 }

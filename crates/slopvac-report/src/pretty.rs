@@ -225,16 +225,16 @@ fn rows<'a>(doc: &Document, findings: impl Iterator<Item = &'a Finding>) -> Vec<
             let location = match text_form(doc.path.as_str(), f) {
                 Some(form) => line(&form),
                 None => Line::PrettyLocation {
-                    line: f.start.line(),
-                    column: f.start.column(),
+                    line: f.start().line(),
+                    column: f.start().column(),
                 }
                 .to_string(),
             };
             Row {
                 location,
-                severity: f.severity,
-                message: line(f.message.as_str()),
-                rule: line(f.rule_id.as_str()),
+                severity: f.severity(),
+                message: line(f.message().as_str()),
+                rule: line(f.rule_id().as_str()),
             }
         })
         .collect()

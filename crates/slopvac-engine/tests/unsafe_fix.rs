@@ -60,10 +60,9 @@ fn swap(to: &str) -> TestResult<Engine> {
 fn fixes(doc: &Document) -> Vec<Option<Vec<String>>> {
     doc.findings
         .iter()
-        .filter(|f| f.rule_id.as_str() == "acme:style.swap")
+        .filter(|f| f.rule_id().as_str() == "acme:style.swap")
         .map(|f| {
-            f.fix
-                .as_ref()
+            f.fix()
                 .map(|fix| fix.edits().iter().map(|e| e.text.clone()).collect())
         })
         .collect()
@@ -237,12 +236,15 @@ fn fix_document_refuses_a_caller_built_unsafe_fix(
     let finding = doc.findings.first_mut().ok_or("no finding")?;
     // `delta` is at bytes 7 to 12.
     let span = Span::new(7, 12)?;
-    let end = finding.extent.ok_or("no extent")?.end;
-    finding.extent = Some(Extent { span, end });
-    finding.fix = Some(Fix::new(vec![Edit {
+    let end = finding.extent().ok_or("no extent")?.end;
+    let fix = Fix::new(vec![Edit {
         span,
         text: to.to_owned(),
-    }])?);
+    }])?;
+    *finding = finding
+        .clone()
+        .with_extent(Some(Extent { span, end }))
+        .with_fix(Some(fix))?;
     let report = fix_document(&engine, &input, &doc, None)?;
     assert_eq!(report.text, text);
     assert_eq!(report.applied, 0);
@@ -256,8 +258,7 @@ fn edit_spans(doc: &Document) -> TestResult<Vec<Span>> {
     doc.findings
         .iter()
         .map(|f| {
-            f.fix
-                .as_ref()
+            f.fix()
                 .and_then(|fix| fix.edits().first())
                 .map(|e| e.span)
                 .ok_or_else(|| "a finding has no fix".into())
@@ -278,7 +279,7 @@ fn fix_document_refuses_a_fix_whose_later_edit_is_unsafe() -> TestResult {
     };
     doc.findings.truncate(1);
     let finding = doc.findings.first_mut().ok_or("no finding")?;
-    finding.fix = Some(Fix::new(vec![
+    let fix = Fix::new(vec![
         Edit {
             span: first,
             text: "d".to_owned(),
@@ -287,7 +288,8 @@ fn fix_document_refuses_a_fix_whose_later_edit_is_unsafe() -> TestResult {
             span: second,
             text: RLO.to_owned(),
         },
-    ])?);
+    ])?;
+    *finding = finding.clone().with_fix(Some(fix))?;
     let report = fix_document(&engine, &input, &doc, None)?;
     assert_eq!(report.text, text);
     assert_eq!(report.applied, 0);
@@ -306,10 +308,11 @@ fn fix_document_applies_a_safe_fix_beside_a_refused_unsafe_one() -> TestResult {
         return Err("expected two findings".into());
     };
     let finding = doc.findings.get_mut(1).ok_or("no second finding")?;
-    finding.fix = Some(Fix::new(vec![Edit {
+    let fix = Fix::new(vec![Edit {
         span: second,
         text: RLO.to_owned(),
-    }])?);
+    }])?;
+    *finding = finding.clone().with_fix(Some(fix))?;
     let report = fix_document(&engine, &input, &doc, None)?;
     assert_eq!(report.text, "We use d and delta now.\n");
     assert_eq!(report.applied, 1);

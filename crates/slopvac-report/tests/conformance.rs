@@ -632,7 +632,7 @@ mod conformance {
     fn spanless_findings_need_no_source_in_sarif_and_rdjsonl() {
         let mut r = report();
         for doc in &mut r.documents {
-            doc.findings.retain(|f| f.extent.is_none());
+            doc.findings.retain(|f| f.extent().is_none());
         }
         for format in [Format::Sarif, Format::Rdjsonl] {
             render(format, &r, &NoSources).unwrap();

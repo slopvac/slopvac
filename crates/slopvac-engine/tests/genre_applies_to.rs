@@ -117,7 +117,7 @@ fn the_vocabulary_sweep_is_owned_by_a_rule_that_applies_to_the_document() {
     let owners = |d: &Document| -> Vec<String> {
         d.findings
             .iter()
-            .map(|f| f.rule_id.as_str().to_owned())
+            .map(|f| f.rule_id().as_str().to_owned())
             .collect()
     };
     assert_eq!(

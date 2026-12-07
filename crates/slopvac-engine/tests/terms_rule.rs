@@ -122,7 +122,7 @@ fn a_heading_scoped_rule_does_not_read_the_body() {
             "# Using Github\n\nBody about Github.\n",
         ))
         .unwrap();
-    let lines: Vec<usize> = doc.findings.iter().map(|f| f.start.line()).collect();
+    let lines: Vec<usize> = doc.findings.iter().map(|f| f.start().line()).collect();
     assert_eq!(lines, [1]);
 }
 

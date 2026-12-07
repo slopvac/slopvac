@@ -115,7 +115,7 @@ fn finding_with_the_whole_range_absent_round_trips_without_it() {
         object.remove(key);
     }
     let parsed: Finding = serde_json::from_value(finding.clone()).unwrap();
-    assert!(parsed.extent.is_none());
+    assert!(parsed.extent().is_none());
     assert_eq!(serde_json::to_value(&parsed).unwrap(), finding);
 }
 
@@ -123,7 +123,7 @@ fn finding_with_the_whole_range_absent_round_trips_without_it() {
 fn finding_with_the_whole_range_present_round_trips() {
     let finding = spanned_finding();
     let parsed: Finding = serde_json::from_value(finding.clone()).unwrap();
-    assert!(parsed.extent.is_some());
+    assert!(parsed.extent().is_some());
     assert_eq!(serde_json::to_value(&parsed).unwrap(), finding);
 }
 

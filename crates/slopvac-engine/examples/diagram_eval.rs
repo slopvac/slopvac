@@ -76,9 +76,9 @@ fn main() -> ExitCode {
             .findings
             .iter()
             .map(|f| {
-                let id = f.rule_id.as_str();
+                let id = f.rule_id().as_str();
                 let rule = id.split_once(':').map_or(id, |(_, local)| local);
-                json!({"rule": rule, "line": f.start.line(), "matched": f.matched_text})
+                json!({"rule": rule, "line": f.start().line(), "matched": f.matched_text()})
             })
             .collect();
         out.push(json!({"file": path, "findings": findings}));

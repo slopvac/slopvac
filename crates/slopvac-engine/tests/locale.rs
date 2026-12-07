@@ -252,15 +252,15 @@ fn rows_actual(engine: &Engine, name: &str, text: &str) -> Vec<Row> {
     doc.findings
         .iter()
         .map(|f| {
-            let end = f.extent.map_or(f.start, |e| e.end);
+            let end = f.extent().map_or(f.start(), |e| e.end);
             (
-                f.rule_id.to_string(),
-                f.start.line(),
-                f.start.column(),
+                f.rule_id().to_string(),
+                f.start().line(),
+                f.start().column(),
                 end.column(),
-                format!("{:?}", f.severity).to_lowercase(),
-                f.matched_text.clone(),
-                f.message.to_string(),
+                format!("{:?}", f.severity()).to_lowercase(),
+                f.matched_text().to_owned(),
+                f.message().to_string(),
             )
         })
         .collect()
@@ -401,7 +401,7 @@ fn the_generated_rule_replaces_a_spelling_rule_of_the_base() {
     let got: Vec<(String, String)> = doc
         .findings
         .iter()
-        .map(|f| (f.matched_text.clone(), format!("{:?}", f.severity)))
+        .map(|f| (f.matched_text().to_owned(), format!("{:?}", f.severity())))
         .collect();
     assert_eq!(got, [("colour".to_owned(), "Warning".to_owned())]);
 }

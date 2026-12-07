@@ -149,7 +149,7 @@ mod accuracy {
                 doc.unwrap_or_else(|e| panic!("{path}: {e}"))
                     .findings
                     .iter()
-                    .map(|f| (f.rule_id.to_string(), f.start.line()))
+                    .map(|f| (f.rule_id().to_string(), f.start().line()))
                     .collect()
             })
             .collect()

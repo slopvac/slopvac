@@ -19,14 +19,23 @@ use slopvac_model::{
 };
 
 fn finding(category: &str, severity: Severity) -> Finding {
+    finding_of(
+        &format!("core:{category}.r"),
+        category,
+        severity,
+        AiSignal::None,
+    )
+}
+
+fn finding_of(rule_id: &str, category: &str, severity: Severity, ai_signal: AiSignal) -> Finding {
     Finding::new(
-        RuleId::new(format!("core:{category}.r")).unwrap(),
+        RuleId::new(rule_id).unwrap(),
         PackId::new("core").unwrap(),
         CategoryName::new(category).unwrap(),
         severity,
         NonEmptyString::new("m").unwrap(),
         LineCol::new(1, 1).unwrap(),
-        AiSignal::None,
+        ai_signal,
     )
 }
 
@@ -222,8 +231,12 @@ fn a_warning_notice_makes_the_check_incomplete_and_an_info_notice_does_not() {
 
 #[test]
 fn the_unicode_dash_limit_counts_that_rule_at_any_severity() {
-    let mut dash = finding("prose-format", Severity::Suggestion);
-    dash.rule_id = RuleId::new("core:prose-format.no-unicode-dash").unwrap();
+    let dash = finding_of(
+        "core:prose-format.no-unicode-dash",
+        "prose-format",
+        Severity::Suggestion,
+        AiSignal::None,
+    );
     let s = one_category(
         &[dash.clone(), dash],
         100,
@@ -235,8 +248,7 @@ fn the_unicode_dash_limit_counts_that_rule_at_any_severity() {
 
 #[test]
 fn findings_are_counted_by_ai_signal() {
-    let mut strong = finding("a", Severity::Error);
-    strong.ai_signal = AiSignal::Strong;
+    let strong = finding_of("core:a.r", "a", Severity::Error, AiSignal::Strong);
     let plain = finding("a", Severity::Warning);
     let s = one_category(&[strong, plain], 100, None, &Thresholds::default());
     assert_eq!(s.ai_register.strong.findings, 1);

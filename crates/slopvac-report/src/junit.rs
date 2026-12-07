@@ -88,21 +88,21 @@ fn suite(out: &mut String, doc: &Document) {
     for f in &doc.findings {
         // A binary host names its place by the text form (positions.md, Binary hosts).
         let at = text_form(doc.path.as_str(), f)
-            .unwrap_or_else(|| format!("{}:{}", f.start.line(), f.start.column()));
+            .unwrap_or_else(|| format!("{}:{}", f.start().line(), f.start().column()));
         // ast-grep-ignore: user-text-literal
         let _ = write!(
             out,
             "    <testcase classname=\"{path}\" name=\"{} {}\">",
-            xml_attr(f.rule_id.as_str()),
+            xml_attr(f.rule_id().as_str()),
             xml_attr(&at)
         );
         let _ = write!(
             out,
             "<system-out>{} {} {}: {}</system-out>",
             xml(&at),
-            severity_word(f.severity),
-            xml(f.rule_id.as_str()),
-            xml(f.message.as_str())
+            severity_word(f.severity()),
+            xml(f.rule_id().as_str()),
+            xml(f.message().as_str())
         );
         out.push_str("</testcase>\n");
     }

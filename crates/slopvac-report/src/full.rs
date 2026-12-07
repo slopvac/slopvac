@@ -92,15 +92,15 @@ fn renderer(color: bool) -> Renderer {
 fn title(_doc: &Document, f: &Finding, look: Look) -> String {
     let word = format!(
         "{}[{}]",
-        severity_word(f.severity),
-        line(f.rule_id.as_str())
+        severity_word(f.severity()),
+        line(f.rule_id().as_str())
     );
-    let text = format!("{word}: {}", line(f.message.as_str()));
+    let text = format!("{word}: {}", line(f.message().as_str()));
     let mut laid = String::new();
     look.block(&mut laid, &look.fit(&text, 0), 0, None);
     match laid.strip_prefix(word.as_str()) {
         Some(rest) if look.color => {
-            let style = severity_style(f.severity);
+            let style = severity_style(f.severity());
             format!("{style}{word}{style:#}{rest}")
         }
         _ => laid,
@@ -126,10 +126,10 @@ struct Quote {
 /// The line of `text` that holds the start of `finding`'s span, as a [`Quote`]. `None` when
 /// the finding has none to give.
 fn quote(text: &str, index: &SourceIndex<'_>, finding: &Finding) -> Option<Quote> {
-    if finding.origin.is_some() {
+    if finding.origin().is_some() {
         return None;
     }
-    let span = finding.extent.as_ref()?.span;
+    let span = finding.extent()?.span;
     index.check_span(span).ok()?;
     let breaks = |c: char| c == '\n' || c == '\r';
     let start = span.start();
@@ -208,21 +208,21 @@ fn guards_before(joined: &str, at: usize) -> usize {
 
 /// One finding as a group.
 fn snippet(renderer: &Renderer, doc: &Document, f: &Finding, quote: &Quote) -> String {
-    let level = match f.severity {
+    let level = match f.severity() {
         Severity::Error => Level::ERROR,
         Severity::Warning => Level::WARNING,
         Severity::Suggestion => Level::INFO,
     }
-    .with_name(severity_word(f.severity));
+    .with_name(severity_word(f.severity()));
     let path = line(doc.path.as_str());
     let head = Group::with_level(level.clone()).element(
         Origin::path(path)
-            .line(f.start.line())
-            .char_column(f.start.column()),
+            .line(f.start().line())
+            .char_column(f.start().column()),
     );
     let body = Group::with_level(level).element(
         Snippet::source(quote.line.as_str())
-            .line_start(f.start.line())
+            .line_start(f.start().line())
             .fold(false)
             .annotation(AnnotationKind::Primary.span(quote.caret.clone())),
     );

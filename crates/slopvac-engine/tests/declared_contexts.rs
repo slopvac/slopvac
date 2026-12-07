@@ -50,7 +50,7 @@ fn a_gated_rule_fires_only_when_the_genre_declares_the_context(
     assert_eq!(
         doc.findings
             .iter()
-            .any(|f| f.rule_id.as_str().ends_with("gated")),
+            .any(|f| f.rule_id().as_str().ends_with("gated")),
         fires
     );
 }
@@ -77,7 +77,7 @@ fn the_genre_of_a_whole_run_declares_its_contexts_too() {
     assert!(
         doc.findings
             .iter()
-            .any(|f| f.rule_id.as_str().ends_with("gated"))
+            .any(|f| f.rule_id().as_str().ends_with("gated"))
     );
 }
 
@@ -268,7 +268,7 @@ fn a_path_assigned_context_survives_a_front_matter_genre() {
         assigned
             .findings
             .iter()
-            .any(|f| f.rule_id.as_str().ends_with("gated"))
+            .any(|f| f.rule_id().as_str().ends_with("gated"))
     );
     assert_eq!(assigned.genre.id.as_str(), "consumer");
     let elsewhere = lint("docs/a.md");

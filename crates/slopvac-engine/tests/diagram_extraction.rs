@@ -134,7 +134,7 @@ fn a_bad_later_draw_io_page_keeps_the_findings_of_the_earlier_page() {
         .unwrap();
     assert_eq!(doc.findings.len(), 1);
     assert_eq!(
-        doc.findings[0].matched_text,
+        doc.findings[0].matched_text(),
         "This label has far too many words in it"
     );
     assert_eq!(codes(&doc), ["extract-malformed"]);
@@ -259,7 +259,7 @@ fn a_second_plantuml_block_is_checked_and_a_valid_two_block_file_passes() {
         .lint(&Input::diagram("d.puml", &two, Format::PlantUml))
         .unwrap();
     assert_eq!(doc.findings.len(), 1);
-    assert_eq!(doc.findings[0].matched_text, LONG_LABEL);
+    assert_eq!(doc.findings[0].matched_text(), LONG_LABEL);
     assert!(doc.unchecked.is_empty(), "{:?}", codes(&doc));
 
     let valid = "@startuml\nA -> B : ok\n@enduml\n\n@startuml\nC -> D : fine\n@enduml\n";
@@ -280,7 +280,7 @@ fn an_unsupported_plantuml_block_after_a_supported_one_keeps_the_supported_findi
         .lint_with_notices(&Input::diagram("d.puml", &source, Format::PlantUml))
         .unwrap();
     assert_eq!(doc.findings.len(), 1);
-    assert_eq!(doc.findings[0].matched_text, LONG_LABEL);
+    assert_eq!(doc.findings[0].matched_text(), LONG_LABEL);
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert_eq!(notices[0].code.as_str(), "extract-unsupported");
     assert_eq!(notices[0].level, NoticeLevel::Info);
@@ -315,7 +315,7 @@ fn a_start_marker_inside_a_plantuml_comment_is_not_a_block() {
                 .lint_with_notices(&Input::diagram("d.puml", &source, Format::PlantUml))
                 .unwrap();
             assert_eq!(doc.findings.len(), 1, "{name} {place}");
-            assert_eq!(doc.findings[0].matched_text, LONG_LABEL, "{name} {place}");
+            assert_eq!(doc.findings[0].matched_text(), LONG_LABEL, "{name} {place}");
             assert!(notices.is_empty(), "{name} {place}: {notices:?}");
             assert!(
                 doc.unchecked.is_empty(),

@@ -34,23 +34,23 @@ fn a_match_reports_its_position_span_severity_and_message() {
     let doc = lint(&e, "Please leverage the tool.\n");
     assert_eq!(doc.findings.len(), 1);
     let f = &doc.findings[0];
-    assert_eq!(f.rule_id, id("core:cat.dull"));
-    assert_eq!(f.pack.as_str(), "core");
-    assert_eq!(f.category.as_str(), "cat");
-    assert_eq!((f.start.line(), f.start.column()), (1, 8));
-    let extent = f.extent.unwrap();
+    assert_eq!(*f.rule_id(), id("core:cat.dull"));
+    assert_eq!(f.pack().as_str(), "core");
+    assert_eq!(f.category().as_str(), "cat");
+    assert_eq!((f.start().line(), f.start().column()), (1, 8));
+    let extent = f.extent().unwrap();
     assert_eq!((extent.span.start(), extent.span.end()), (7, 15));
     assert_eq!((extent.end.line(), extent.end.column()), (1, 16));
-    assert_eq!(f.severity, Severity::Warning);
-    assert_eq!(f.message.as_str(), "Found leverage.");
-    assert_eq!(f.matched_text, "leverage");
+    assert_eq!(f.severity(), Severity::Warning);
+    assert_eq!(f.message().as_str(), "Found leverage.");
+    assert_eq!(f.matched_text(), "leverage");
 }
 
 #[test]
 fn a_match_inside_markup_maps_to_the_source_bytes() {
     let e = engine(&[tokens("dull", "leverage", &json!({}))]);
     let doc = lint(&e, "Use **leverage** now.\n");
-    let span = doc.findings[0].extent.unwrap().span;
+    let span = doc.findings[0].extent().unwrap().span;
     assert_eq!((span.start(), span.end()), (6, 14));
 }
 
@@ -110,7 +110,7 @@ fn a_document_rule_sees_text_across_blocks() {
     )]);
     let doc = lint(&e, "The first one.\n\nSecond block.\n");
     assert_eq!(doc.findings.len(), 1);
-    let span = doc.findings[0].extent.unwrap().span;
+    let span = doc.findings[0].extent().unwrap().span;
     assert_eq!((span.start(), span.end()), (4, 22));
 }
 
@@ -126,7 +126,7 @@ fn text_type_limits_a_rule_to_matching_sentences() {
         "Open the valve quickly.\n\nThe valve opens quickly in the summer heat.\n",
     );
     assert_eq!(matched(&doc), ["quickly"]);
-    assert_eq!(doc.findings[0].start.line(), 1);
+    assert_eq!(doc.findings[0].start().line(), 1);
 }
 
 #[test]
@@ -148,7 +148,7 @@ fn a_match_inside_an_allowlisted_phrase_is_skipped() {
     )]);
     let doc = lint(&e, "The financial leverage ratio and a leverage point.\n");
     assert_eq!(doc.findings.len(), 1);
-    assert_eq!(doc.findings[0].start.column(), 36);
+    assert_eq!(doc.findings[0].start().column(), 36);
 }
 
 #[test]
@@ -178,14 +178,14 @@ fn a_substitution_names_its_replacement_and_offers_one_edit() {
     )]);
     let doc = lint(&e, "We utilize it, e.g., here.\n");
     assert_eq!(doc.findings.len(), 2);
-    assert_eq!(doc.findings[0].message.as_str(), "Use use for utilize.");
-    let edit = &doc.findings[0].fix.as_ref().unwrap().edits()[0];
+    assert_eq!(doc.findings[0].message().as_str(), "Use use for utilize.");
+    let edit = &doc.findings[0].fix().unwrap().edits()[0];
     assert_eq!(
         (edit.span.start(), edit.span.end(), edit.text.as_str()),
         (3, 10, "use")
     );
     assert_eq!(
-        doc.findings[1].message.as_str(),
+        doc.findings[1].message().as_str(),
         "Use for example for e.g.."
     );
 }
@@ -199,7 +199,7 @@ fn a_replacement_with_alternatives_offers_no_edit() {
     )]);
     let doc = lint(&e, "Send it via mail.\n");
     assert_eq!(doc.findings.len(), 1);
-    assert!(doc.findings[0].fix.is_none());
+    assert!(doc.findings[0].fix().is_none());
 }
 
 #[test]
@@ -222,7 +222,7 @@ fn the_quotation_detector_drops_a_quoted_match() {
     )]);
     let doc = lint(&e, "Never say \"leverage\" here. Do leverage it.\n");
     assert_eq!(doc.findings.len(), 1);
-    assert_eq!(doc.findings[0].start.column(), 31);
+    assert_eq!(doc.findings[0].start().column(), 31);
 }
 
 #[test]
@@ -277,7 +277,7 @@ fn a_finding_lists_the_context_tags_that_cover_it() {
     let e = engine(&[tokens("dull", "leverage", &json!({}))]);
     let doc = lint(&e, "You must leverage the cache.\n");
     let tags: Vec<&str> = doc.findings[0]
-        .contexts
+        .contexts()
         .iter()
         .map(slopvac_model::ContextTag::as_str)
         .collect();
@@ -306,13 +306,13 @@ fn crlf_line_endings_keep_byte_exact_columns() {
     let e = engine(&[tokens("dull", "leverage", &json!({}))]);
     let doc = lint(&e, "One.\r\n\r\nUse leverage.\r\n");
     assert_eq!(places(&doc), [("core:cat.dull".to_owned(), 3, 5)]);
-    let span = doc.findings[0].extent.unwrap().span;
+    let span = doc.findings[0].extent().unwrap().span;
     assert_eq!((span.start(), span.end()), (12, 20));
 }
 
 /// The exclusive end of a finding as `(line, column)`, and its byte span.
 fn extent(doc: &slopvac_model::Document) -> ((usize, usize), (usize, usize)) {
-    let e = doc.findings[0].extent.unwrap();
+    let e = doc.findings[0].extent().unwrap();
     (
         (e.end.line(), e.end.column()),
         (e.span.start(), e.span.end()),
@@ -410,8 +410,8 @@ fn an_allowlisted_phrase_still_holds_when_other_text_changes_length_in_lower_cas
         "\u{130}stanbul: the financial leverage ratio and a leverage point.\n",
     );
     assert_eq!(doc.findings.len(), 1);
-    assert_eq!(doc.findings[0].matched_text, "leverage");
-    assert!(doc.findings[0].start.column() > 40);
+    assert_eq!(doc.findings[0].matched_text(), "leverage");
+    assert!(doc.findings[0].start().column() > 40);
 }
 
 #[test]
@@ -443,7 +443,7 @@ fn a_greek_final_sigma_does_not_defeat_an_allowlisted_phrase() {
     )]);
     let doc = lint(&e, "Ο ΟΣ leverage here and a leverage there.\n");
     assert_eq!(doc.findings.len(), 1);
-    assert_eq!(doc.findings[0].start.column(), 26);
+    assert_eq!(doc.findings[0].start().column(), 26);
 }
 
 #[test]
@@ -544,10 +544,10 @@ fn a_sentence_rule_matches_across_both_sentences_of_a_table_cell_at_exact_positi
     let doc = lint(&e, &source);
     assert_eq!(doc.findings.len(), 1);
     let f = &doc.findings[0];
-    let span = f.extent.unwrap().span;
+    let span = f.extent().unwrap().span;
     assert_eq!((span.start(), span.end()), (start, end));
-    assert_eq!((f.start.line(), f.start.column()), (3, 2));
-    assert_eq!(f.matched_text, &source[start..end]);
+    assert_eq!((f.start().line(), f.start().column()), (3, 2));
+    assert_eq!(f.matched_text(), &source[start..end]);
 }
 
 #[test]
@@ -646,7 +646,7 @@ fn a_sentence_match_across_html_elements_maps_to_the_source_extent() {
         )]);
         let doc = lint(&e, SPLIT_SENTENCE);
         assert_eq!(doc.findings.len(), 1, "{scope}");
-        let span = doc.findings[0].extent.unwrap().span;
+        let span = doc.findings[0].extent().unwrap().span;
         // "Fast" starts at byte 16 and "slow" ends at byte 37.
         assert_eq!((span.start(), span.end()), (16, 37), "{scope}");
     }
@@ -715,8 +715,8 @@ fn implementation_leak_is_silent_in_table_rows_and_reports_the_paragraph() {
     let leaks: Vec<(usize, usize)> = doc
         .findings
         .iter()
-        .filter(|f| f.rule_id == id("core:prose-scope.implementation-leak"))
-        .map(|f| (f.start.line(), f.start.column()))
+        .filter(|f| *f.rule_id() == id("core:prose-scope.implementation-leak"))
+        .map(|f| (f.start().line(), f.start().column()))
         .collect();
     assert_eq!(leaks, [(9, 40)]);
 }

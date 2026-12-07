@@ -52,7 +52,7 @@ fn covered<'a>(doc: &Document, source: &'a str) -> Vec<&'a str> {
     doc.findings
         .iter()
         .map(|f| {
-            let span = f.extent.unwrap().span;
+            let span = f.extent().unwrap().span;
             &source[span.start()..span.end()]
         })
         .collect()
@@ -60,7 +60,7 @@ fn covered<'a>(doc: &Document, source: &'a str) -> Vec<&'a str> {
 
 /// The line of each finding.
 fn lines(doc: &Document) -> Vec<usize> {
-    doc.findings.iter().map(|f| f.start.line()).collect()
+    doc.findings.iter().map(|f| f.start().line()).collect()
 }
 
 #[rstest]
@@ -97,7 +97,7 @@ fn a_trailing_comment_is_read_where_it_stands() {
     let source = "x = 1  # leverage\n";
     let doc = lint(Language::Python, source);
     assert_eq!(covered(&doc, source), ["leverage"]);
-    assert_eq!(doc.findings[0].start.column(), 10);
+    assert_eq!(doc.findings[0].start().column(), 10);
 }
 
 /// Where a directive reaches, from the 2.x rule: it covers the comment block that starts on
@@ -211,7 +211,7 @@ fn a_rule_limited_to_code_comments_stays_silent_in_prose() {
 #[test]
 fn a_finding_and_its_document_report_the_code_comment_context() {
     let doc = lint(Language::Shell, "# leverage it\n");
-    assert!(has_context(&doc.findings[0].contexts, "code-comment"));
+    assert!(has_context(&doc.findings[0].contexts(), "code-comment"));
     assert!(has_context(&doc.contexts_seen, "code-comment"));
 }
 
@@ -366,7 +366,7 @@ fn a_match_across_a_delimiter_is_reported_with_no_fix(#[case] source: &str) {
     let input = Input::comments("f", source, Language::Proto);
     let doc = e.lint(&input).unwrap();
     assert_eq!(doc.findings.len(), 1);
-    assert!(doc.findings[0].fix.is_none());
+    assert!(doc.findings[0].fix().is_none());
     let report = fix_document(&e, &input, &doc, None).unwrap();
     assert_eq!(report.text, source);
     assert_eq!(report.applied, 0);
@@ -383,16 +383,18 @@ fn a_fix_across_a_delimiter_is_refused() {
     let finding = doc.findings.first_mut().unwrap();
     // `make use\n// of` is at bytes 3 to 17.
     let span = Span::new(3, 17).unwrap();
-    let end = finding.extent.unwrap().end;
-    finding.extent = Some(Extent { span, end });
-    finding.matched_text = source[3..17].to_owned();
-    finding.fix = Some(
-        Fix::new(vec![Edit {
-            span,
-            text: "use".to_owned(),
-        }])
-        .unwrap(),
-    );
+    let end = finding.extent().unwrap().end;
+    let fix = Fix::new(vec![Edit {
+        span,
+        text: "use".to_owned(),
+    }])
+    .unwrap();
+    *finding = finding
+        .clone()
+        .with_extent(Some(Extent { span, end }))
+        .with_matched_text(&source[3..17])
+        .with_fix(Some(fix))
+        .unwrap();
     let report = fix_document(&e, &input, &doc, None).unwrap();
     assert_eq!(report.text, source);
     assert_eq!(report.applied, 0);
@@ -402,13 +404,12 @@ fn a_fix_across_a_delimiter_is_refused() {
 /// The first finding of `doc` with its fix replaced by one edit that writes `text` at
 /// `start..end`.
 fn with_edit(mut doc: Document, start: usize, end: usize, text: &str) -> Document {
-    doc.findings[0].fix = Some(
-        Fix::new(vec![Edit {
-            span: Span::new(start, end).unwrap(),
-            text: text.to_owned(),
-        }])
-        .unwrap(),
-    );
+    let fix = Fix::new(vec![Edit {
+        span: Span::new(start, end).unwrap(),
+        text: text.to_owned(),
+    }])
+    .unwrap();
+    doc.findings[0] = doc.findings[0].clone().with_fix(Some(fix)).unwrap();
     doc
 }
 
@@ -425,7 +426,7 @@ fn a_comment_marker_in_a_raw_string_is_string_text(#[case] source: &str) {
     let starts: Vec<usize> = doc
         .findings
         .iter()
-        .map(|f| f.extent.unwrap().span.start())
+        .map(|f| f.extent().unwrap().span.start())
         .collect();
     assert_eq!(starts, [source.rfind("leverage").unwrap()]);
 }

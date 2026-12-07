@@ -64,18 +64,18 @@ impl Item {
         // spelling, so the hover escapes it and it reads as literal text. The diagnostic
         // message and the fix keep it as it is.
         let mut hover = render(&LspMessage::HoverFinding {
-            rule: f.rule_id.to_string(),
-            severity: format!("{:?}", f.severity),
-            category: f.category.to_string(),
-            message: slopvac_sanitize::markdown(f.message.as_str()),
+            rule: f.rule_id().to_string(),
+            severity: format!("{:?}", f.severity()),
+            category: f.category().to_string(),
+            message: slopvac_sanitize::markdown(f.message().as_str()),
         });
-        if !f.matched_text.is_empty() {
+        if !f.matched_text().is_empty() {
             let matched = render(&LspMessage::HoverMatched {
-                text: f.matched_text.replace('`', "'"),
+                text: f.matched_text().replace('`', "'"),
             });
             let _ = write!(hover, "\n\n{matched}");
         }
-        if let Some(fix) = &f.fix {
+        if let Some(fix) = &f.fix() {
             let texts: Vec<String> = fix
                 .edits()
                 .iter()
@@ -87,13 +87,13 @@ impl Item {
             let _ = write!(hover, "\n\n{fix}");
         }
         Self {
-            span: f.extent.map(|e| e.span),
-            line: f.start.line() - 1,
-            severity: f.severity,
-            code: f.rule_id.to_string(),
-            message: f.message.to_string(),
-            fix: f.fix.map(|fix| fix.edits().to_vec()),
-            rule: Some(f.rule_id),
+            span: f.extent().map(|e| e.span),
+            line: f.start().line() - 1,
+            severity: f.severity(),
+            code: f.rule_id().to_string(),
+            message: f.message().to_string(),
+            fix: f.fix().map(|fix| fix.edits().to_vec()),
+            rule: Some(f.rule_id().clone()),
             hover,
         }
     }

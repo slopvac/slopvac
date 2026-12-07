@@ -350,7 +350,7 @@ impl Linter for EngineLinter {
                 })?;
                 unchecked(label, &doc.unchecked)?;
                 for finding in doc.findings {
-                    *counts.entry(finding.rule_id.to_string()).or_default() += 1;
+                    *counts.entry(finding.rule_id().to_string()).or_default() += 1;
                 }
             }
         }

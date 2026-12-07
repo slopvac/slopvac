@@ -63,25 +63,25 @@ fn the_native_sweep_matches_the_recorded_vale_results() {
         let mut got: Vec<Row> = doc
             .findings
             .iter()
-            .filter(|f| f.rule_id.as_str() == OWNER)
+            .filter(|f| f.rule_id().as_str() == OWNER)
             .map(|f| {
                 // Vale ends a match that spans lines at the end of its first line.
-                let end = f.extent.map_or(f.start, |e| e.end);
-                let end_column = if end.line() == f.start.line() {
+                let end = f.extent().map_or(f.start(), |e| e.end);
+                let end_column = if end.line() == f.start().line() {
                     end.column()
                 } else {
                     text.lines()
-                        .nth(f.start.line() - 1)
+                        .nth(f.start().line() - 1)
                         .map_or(0, |l| l.chars().count())
                         + 1
                 };
                 (
-                    f.rule_id.to_string(),
-                    f.start.line(),
-                    f.start.column(),
+                    f.rule_id().to_string(),
+                    f.start().line(),
+                    f.start().column(),
                     end_column,
-                    format!("{:?}", f.severity).to_lowercase(),
-                    f.matched_text.clone(),
+                    format!("{:?}", f.severity()).to_lowercase(),
+                    f.matched_text().to_owned(),
                 )
             })
             .collect();

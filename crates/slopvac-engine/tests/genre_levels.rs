@@ -58,7 +58,7 @@ fn lint_genre(settings: Settings, genre: &str) -> Document {
 }
 
 fn severities(doc: &Document) -> Vec<Severity> {
-    doc.findings.iter().map(|f| f.severity).collect()
+    doc.findings.iter().map(|f| f.severity()).collect()
 }
 
 #[test]
@@ -278,7 +278,7 @@ fn a_category_level_protects_only_its_own_plugins_rules_from_the_genre(
     let got: Vec<(&str, Severity)> = doc
         .findings
         .iter()
-        .map(|f| (f.rule_id.as_str(), f.severity))
+        .map(|f| (f.rule_id().as_str(), f.severity()))
         .collect();
     assert_eq!(
         got,
@@ -340,7 +340,7 @@ fn a_category_level_blocks_the_genre_for_its_own_plugin_only() -> Result<(), Box
     let got: Vec<(&str, Severity)> = doc
         .findings
         .iter()
-        .map(|f| (f.rule_id.as_str(), f.severity))
+        .map(|f| (f.rule_id().as_str(), f.severity()))
         .collect();
     assert_eq!(
         got,

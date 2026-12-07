@@ -158,7 +158,7 @@ fn a_match_that_spans_inline_code_is_not_fixed() {
     )]);
     let text = "Use alpha `code` beta.\n";
     let doc = spanning.lint(&Input::markdown("doc.md", text)).unwrap();
-    assert!(doc.findings[0].fix.is_some(), "the finding offers a fix");
+    assert!(doc.findings[0].fix().is_some(), "the finding offers a fix");
     let report = fix(&spanning, text, None);
     assert_eq!(report.text, text);
     assert_eq!(report.skipped[0].reason, SkipReason::Protected);
@@ -257,7 +257,7 @@ fn the_reported_edit_is_final_and_applying_it_equals_fix_document(
     )]);
     let input = Input::markdown("doc.md", text);
     let doc = all_caps.lint(&input).unwrap();
-    let edits = doc.findings[0].fix.as_ref().unwrap().edits().to_vec();
+    let edits = doc.findings[0].fix().unwrap().edits().to_vec();
     assert_eq!(edits.len(), 1);
     assert_eq!(edits[0].text, edit_text, "{text:?}");
     let direct = slopvac_model::apply_edits(text, &edits).unwrap();

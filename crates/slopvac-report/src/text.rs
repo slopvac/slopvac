@@ -71,9 +71,9 @@ pub(crate) fn render(report: &Report) -> String {
 fn document(out: &mut String, doc: &Document) {
     let path = line(doc.path.as_str());
     for f in &doc.findings {
-        let severity = severity_word(f.severity).to_owned();
-        let rule = line(f.rule_id.as_str());
-        let message = line(f.message.as_str());
+        let severity = severity_word(f.severity()).to_owned();
+        let rule = line(f.rule_id().as_str());
+        let message = line(f.message().as_str());
         let finding = match text_form(doc.path.as_str(), f) {
             Some(form) => Line::TextBinaryFinding {
                 location: line(&form),
@@ -83,8 +83,8 @@ fn document(out: &mut String, doc: &Document) {
             },
             None => Line::TextFinding {
                 path: path.clone(),
-                line: f.start.line(),
-                column: f.start.column(),
+                line: f.start().line(),
+                column: f.start().column(),
                 severity,
                 rule,
                 message,

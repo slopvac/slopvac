@@ -114,7 +114,7 @@ fn finding_keeps_its_origin_through_a_round_trip() {
     let value = finding_with_origin();
     assert_eq!(value["origin"]["segment"], "s0004");
     let finding: Finding = serde_json::from_value(value.clone()).unwrap();
-    assert!(finding.origin.is_some());
+    assert!(finding.origin().is_some());
     assert_eq!(serde_json::to_value(&finding).unwrap(), value);
 }
 
@@ -150,7 +150,7 @@ fn longest_extractor_locator_fits_the_report_origin_once_escaped() {
     let mut value = finding_with_origin();
     value["origin"]["locator"] = json!(escaped);
     let finding: Finding = serde_json::from_value(value.clone()).unwrap();
-    let origin = finding.origin.as_ref().unwrap();
+    let origin = finding.origin().unwrap();
     assert_eq!(origin.locator().as_str(), escaped);
     assert_eq!(serde_json::to_value(&finding).unwrap(), value);
 }
@@ -165,7 +165,7 @@ fn reversed_range_is_rejected_by_constructor_and_decode() {
 }
 
 #[test]
-fn origin_with_fix_is_rejected_at_decode_and_at_serialize() {
+fn origin_with_fix_is_rejected_at_decode_and_by_the_builder() {
     let mut value = finding_with_origin();
     value["fix"] = json!({"edits": [{"span": {"start": 0, "end": 1}, "text": "x"}]});
     let err = serde_json::from_value::<Finding>(value.clone()).unwrap_err();
@@ -174,16 +174,16 @@ fn origin_with_fix_is_rejected_at_decode_and_at_serialize() {
         "{err}"
     );
 
-    let mut finding: Finding = serde_json::from_value(finding_with_origin()).unwrap();
-    finding.fix = Some(
-        Fix::new(vec![Edit {
-            span: Span::new(0, 1).unwrap(),
-            text: "x".into(),
-        }])
-        .unwrap(),
+    let finding: Finding = serde_json::from_value(finding_with_origin()).unwrap();
+    let fix = Fix::new(vec![Edit {
+        span: Span::new(0, 1).unwrap(),
+        text: "x".into(),
+    }])
+    .unwrap();
+    assert_eq!(
+        finding.with_fix(Some(fix)),
+        Err(FindingError::OriginWithFix)
     );
-    assert_eq!(finding.validate(), Err(FindingError::OriginWithFix));
-    assert!(serde_json::to_value(&finding).is_err());
 }
 
 #[rstest]

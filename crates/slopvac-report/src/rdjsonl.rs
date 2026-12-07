@@ -116,7 +116,7 @@ fn placed<'a>(
             },
         },
     };
-    let suggestions = match &f.fix {
+    let suggestions = match &f.fix() {
         Some(fix) => {
             let mut suggestions = Vec::new();
             for edit in fix.edits() {
@@ -145,7 +145,7 @@ pub(crate) fn render(
     for document in &report.documents {
         let doc = DocIndex::new(document, sources, "rdjsonl");
         for f in &document.findings {
-            let severity = match f.severity {
+            let severity = match f.severity() {
                 Severity::Error => Level::Error,
                 Severity::Warning => Level::Warning,
                 Severity::Suggestion => Level::Info,
@@ -157,17 +157,22 @@ pub(crate) fn render(
                     (
                         Range::Point { start: FILE_START },
                         None,
-                        Cow::Owned(with_form(f.message.as_str(), &form)),
+                        Cow::Owned(with_form(f.message().as_str(), &form)),
                         Some(form),
                     )
                 } else {
                     let (range, suggestions) = placed(&doc, f)?;
-                    (range, suggestions, Cow::Borrowed(f.message.as_str()), None)
+                    (
+                        range,
+                        suggestions,
+                        Cow::Borrowed(f.message().as_str()),
+                        None,
+                    )
                 };
             let diagnostic = Diagnostic {
                 code: Code {
-                    url: options.rule_page(&f.rule_id, f.category.as_str()),
-                    value: f.rule_id.as_str(),
+                    url: options.rule_page(f.rule_id(), f.category().as_str()),
+                    value: f.rule_id().as_str(),
                 },
                 location: Location {
                     path: document.path.as_str(),

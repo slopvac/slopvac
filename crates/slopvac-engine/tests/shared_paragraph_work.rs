@@ -75,7 +75,7 @@ fn run() -> (MutexGuard<'static, ()>, Run) {
 fn of_rule<'a>(run: &'a Run, rule: &str) -> Vec<&'a Finding> {
     run.findings
         .iter()
-        .filter(|f| f.rule_id.as_str() == rule)
+        .filter(|f| f.rule_id().as_str() == rule)
         .collect()
 }
 
@@ -90,7 +90,7 @@ fn a_restatement_of_a_shared_paragraph_is_reported_once() {
     let (_guard, run) = run();
     let found = of_rule(&run, "core:diagram.prose-restates-labels");
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].matched_text, PARAGRAPH);
+    assert_eq!(found[0].matched_text(), PARAGRAPH);
 }
 
 #[test]
@@ -98,13 +98,13 @@ fn a_meta_reference_in_a_shared_paragraph_is_reported_once() {
     let (_guard, run) = run();
     let found = of_rule(&run, "core:diagram.meta-reference");
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].matched_text, META);
+    assert_eq!(found[0].matched_text(), META);
 }
 
 #[test]
 fn findings_retain_exactly_one_copy_of_the_paragraph() {
     let (_guard, run) = run();
-    let retained: usize = run.findings.iter().map(|f| f.matched_text.len()).sum();
+    let retained: usize = run.findings.iter().map(|f| f.matched_text().len()).sum();
     assert_eq!(retained, PARAGRAPH.len() + META.len());
 }
 

@@ -55,7 +55,10 @@ fn table() -> RenameTable {
 
 fn rules_found(source: &str) -> Vec<String> {
     let doc = engine().lint(&Input::markdown("a.md", source)).unwrap();
-    doc.findings.iter().map(|f| f.rule_id.to_string()).collect()
+    doc.findings
+        .iter()
+        .map(|f| f.rule_id().to_string())
+        .collect()
 }
 
 #[test]

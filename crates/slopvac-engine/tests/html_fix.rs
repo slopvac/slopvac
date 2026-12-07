@@ -24,7 +24,7 @@ fn swap() -> Engine {
 fn a_finding_carries_a_fix_only_outside_html(#[case] input: Input<'_>, #[case] fix: bool) {
     let doc = swap().lint(&input).expect("lint");
     assert_eq!(doc.findings.len(), 1, "{:?}", doc.findings);
-    assert_eq!(doc.findings[0].fix.is_some(), fix);
+    assert_eq!(doc.findings[0].fix().is_some(), fix);
 }
 
 #[test]
@@ -36,15 +36,17 @@ fn a_fix_run_on_an_html_file_edits_nothing_and_reports_each_fix_as_protected() {
     // A fix that a caller built itself: `delta` is at 10..15.
     let finding = &mut doc.findings[0];
     let span = Span::new(10, 15).expect("span");
-    let end = finding.extent.expect("extent").end;
-    finding.extent = Some(Extent { span, end });
-    finding.fix = Some(
-        Fix::new(vec![Edit {
-            span,
-            text: "d".to_owned(),
-        }])
-        .expect("fix"),
-    );
+    let end = finding.extent().expect("extent").end;
+    let fix = Fix::new(vec![Edit {
+        span,
+        text: "d".to_owned(),
+    }])
+    .expect("fix");
+    *finding = finding
+        .clone()
+        .with_extent(Some(Extent { span, end }))
+        .with_fix(Some(fix))
+        .expect("no origin");
     let report = fix_document(&engine, &input, &doc, None).expect("fix");
     assert_eq!(report.text, html);
     assert_eq!(report.applied, 0);

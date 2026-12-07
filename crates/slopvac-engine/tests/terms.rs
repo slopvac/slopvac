@@ -43,12 +43,12 @@ fn a_miscased_term_is_a_finding_with_the_canonical_fix() {
         "{doc:?}"
     );
     let finding = &doc.findings[0];
-    assert_eq!(finding.matched_text, "Github");
+    assert_eq!(finding.matched_text(), "Github");
     assert_eq!(
-        finding.message.as_str(),
+        finding.message().as_str(),
         "\"Github\" is not the canonical spelling: write \"GitHub\"."
     );
-    let edits = finding.fix.as_ref().unwrap().edits();
+    let edits = finding.fix().unwrap().edits();
     assert_eq!(edits.len(), 1);
     // "Open the repository on " is 23 bytes.
     assert_eq!((edits[0].span.start(), edits[0].span.end()), (23, 29));
@@ -75,7 +75,7 @@ fn the_rule_examples_flag_bad_text_with_the_good_text_as_its_fix() {
         assert!(!doc.findings.is_empty(), "{}", example.bad);
         let mut fixed = bad.clone();
         for f in doc.findings.iter().rev() {
-            let e = &f.fix.as_ref().unwrap().edits()[0];
+            let e = &f.fix().unwrap().edits()[0];
             fixed.replace_range(e.span.start()..e.span.end(), &e.text);
         }
         let good = example.good.as_ref().unwrap();
@@ -111,7 +111,7 @@ fn prose_around_a_code_span_is_still_checked() {
     let doc = lint("Run `Github` on Github.\n");
     assert_eq!(matched(&doc), ["Github"]);
     // "Run `Github` on " is 16 bytes.
-    assert_eq!(doc.findings[0].start.column(), 17);
+    assert_eq!(doc.findings[0].start().column(), 17);
 }
 
 #[test]
