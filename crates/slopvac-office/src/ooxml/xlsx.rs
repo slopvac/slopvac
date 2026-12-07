@@ -55,14 +55,16 @@
 //! sheets name it. Its shapes (`xdr:sp`), text boxes included, under every anchor, inside
 //! groups and in the first `mc:Choice` of a `mc:AlternateContent`, give one body segment
 //! per paragraph through the `DrawingML` text walker. A shape whose text links to a cell
-//! (`textlink`) holds a cached copy of that cell and is skipped, as a formula cell is. A
+//! (`textlink`) holds a cached copy of that cell, which may sit on a sheet the reader does
+//! not read: its text is not read, and text in it leaves the drawing reported. A
 //! graphic frame that holds a chart names the chart part, read once however many frames
 //! name it: the title of the chart is a heading and the title of each axis is body text,
 //! one segment per paragraph of rich text (`c:tx/c:rich`). A title given as a cell
-//! reference (`c:tx/c:strRef`) is formula-backed and skipped, and so are the cached cell
-//! values of series and categories. An external drawing or chart is never followed. A
-//! drawing or chart counts as read only when it holds nothing else: text outside what the
-//! reader reads, such as a data label, a literal series name or category, alternate text
+//! reference (`c:tx/c:strRef`) is formula-backed and skipped, and so are the cell references
+//! of a series name, its categories and its numeric values. An external drawing or chart is
+//! never followed. A drawing or chart counts as read only when it holds nothing else: text
+//! outside what the reader reads, such as a data label, also one that takes its text from a
+//! cell, a linked shape's cached text, a literal series name or category, alternate text
 //! (`descr`, `title`) or a tooltip, a graphic frame that is not a followed chart, such as
 //! `SmartArt`, or a chart whose target is external, leaves the part reported as
 //! unsupported, though the text it reads is still given.
@@ -92,7 +94,7 @@
 //! `<chart part>#c:title/a:p[<k>]` and an axis title `<chart part>#c:<axis>[<n>]/c:title/a:p[<k>]`,
 //! where `n` counts the axes of that kind in the plot area from 1.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::iter::Peekable;
 use std::ops::Range;
 use std::str::CharIndices;
@@ -1452,11 +1454,22 @@ enum Place {
     Run,
     /// The `a:t` of such a run, whose text the reader read.
     Text,
-    /// Inside a cell reference or a literal number of a chart (`c:strRef`, `c:numRef`,
-    /// `c:multiLvlStrRef`, `c:numLit`): formula-backed or numeric, never prose.
+    /// A chart or axis title (`c:title`).
+    Title,
+    /// A chart series (`c:ser`).
+    Series,
+    /// A place of a chart that may take its text or data from cells: the `c:tx` of a title
+    /// or series, and the categories (`c:cat`, `c:xVal`) of a series.
+    Source,
+    /// A place of a series that holds numbers: its values (`c:val`, `c:yVal`,
+    /// `c:bubbleSize`).
+    Numbers,
+    /// Inside a cell reference or a literal number at a [`Place::Source`] or
+    /// [`Place::Numbers`] (`c:strRef`, `c:numRef`, `c:multiLvlStrRef`, `c:numLit`):
+    /// formula-backed or numeric, never prose.
     Ref,
-    /// An element whose text is a value: an anchor position, a formula, a number format,
-    /// or a value inside [`Place::Ref`].
+    /// An element whose text is a value: an anchor position, or a formula, number format
+    /// or value inside [`Place::Ref`].
     Value,
 }
 
@@ -1558,17 +1571,28 @@ fn drawing(
     let Shapes { bodies, frames, .. } = walk;
     let chart_kind = format!("{REL}chart");
     let chart_rels = opc.relationships(&name, &[&chart_kind])?;
+    // Each relationship id is resolved once per drawing: frames that share one id reuse
+    // the answer, so the work does not grow with the frames times the target length.
+    let mut resolved: HashMap<&str, bool> = HashMap::new();
     let mut followed = HashSet::new();
     for (at, rid) in frames {
-        let Some(rel) = chart_rels.by_id(rid) else {
-            continue;
+        let is_followed = if let Some(known) = resolved.get(rid) {
+            *known
+        } else {
+            let chart = match chart_rels.by_id(rid) {
+                Some(rel) => named(opc, &chart_rels, rel, CHART_TYPE)?,
+                None => None,
+            };
+            if let Some(chart) = &chart
+                && done.insert(chart.to_ascii_lowercase())
+            {
+                read_chart(opc, chart, limits, out)?;
+            }
+            resolved.insert(rid, chart.is_some());
+            chart.is_some()
         };
-        let Some(chart) = named(opc, &chart_rels, rel, CHART_TYPE)? else {
-            continue;
-        };
-        followed.insert(at);
-        if done.insert(chart.to_ascii_lowercase()) {
-            read_chart(opc, &chart, limits, out)?;
+        if is_followed {
+            followed.insert(at);
         }
     }
     let read = whole(doc.root(), |at, e| match (e.namespace(), e.local_name()) {
@@ -1621,18 +1645,19 @@ impl<'d> Shapes<'_, 'd> {
 
     /// Read the text body of the shape `sp`, one segment per paragraph with text, role
     /// body. A shape whose text links to a cell (`textlink`) holds a cached copy of that
-    /// cell, which is formula-backed: it is accounted for and not read.
+    /// cell, which may sit on a sheet the reader does not read: its body is not read and
+    /// not accounted for, so text in it leaves the drawing reported.
     fn shape(&mut self, sp: Element<'d>) -> Result<(), Failure> {
         let Some(body) = elements(sp).find(|e| e.has_name(Some(XDR), "txBody")) else {
             return Ok(());
         };
-        self.bodies.insert(body.span().start);
         if sp
             .attribute(None, "textlink")
             .is_some_and(|l| !l.is_empty())
         {
             return Ok(());
         }
+        self.bodies.insert(body.span().start);
         let mut step: Option<String> = None;
         for (k, p) in drawingml::paragraphs(body).enumerate() {
             let Some(text) = drawingml::text(p, self.out)? else {
@@ -1683,10 +1708,11 @@ const AXES: &[&str] = &["catAx", "valAx", "dateAx", "serAx"];
 /// Read the chart part `name`: the title of `c:chart`, role heading, then the title of each
 /// axis of its plot area in document order, role body. A title of rich text (`c:tx/c:rich`)
 /// gives one segment per paragraph with text. A title given as a cell reference
-/// (`c:tx/c:strRef`) is formula-backed and not read, as a formula cell is not. The chart
-/// counts as read when [`whole`] finds no other text in it: a data label, a literal series
-/// name or category, or any other text outside the titles, cell references and number
-/// formats leaves it reported.
+/// (`c:tx/c:strRef`) is formula-backed and not read, as a formula cell is not, and so are
+/// the cell references of a series name, its categories and its numeric values. The chart
+/// counts as read when [`whole`] finds no other text in it: a data label, also one that
+/// takes its text from a cell, a literal series name or category, or any other text
+/// outside those places leaves it reported.
 fn read_chart(
     opc: &mut Opc<'_>,
     name: &str,
@@ -1737,10 +1763,15 @@ fn read_chart(
     let whole = whole(root, |at, e| {
         Some(match (at, e.namespace(), e.local_name()) {
             (_, Some(C), "rich") if read.contains(&e.span().start) => Place::Body,
-            (_, Some(C), "f" | "formatCode") | (Place::Ref, Some(C), "v") => Place::Value,
-            (_, Some(C), "strRef" | "numRef" | "multiLvlStrRef" | "numLit") | (Place::Ref, ..) => {
-                Place::Ref
-            }
+            (Place::Ref, Some(C), "f" | "formatCode" | "v") => Place::Value,
+            (Place::Ref, ..)
+            | (Place::Source, Some(C), "strRef" | "numRef" | "multiLvlStrRef" | "numLit")
+            | (Place::Numbers, Some(C), "numRef" | "numLit") => Place::Ref,
+            (Place::Title | Place::Series, Some(C), "tx")
+            | (Place::Series, Some(C), "cat" | "xVal") => Place::Source,
+            (Place::Series, Some(C), "val" | "yVal" | "bubbleSize") => Place::Numbers,
+            (_, Some(C), "title") => Place::Title,
+            (_, Some(C), "ser") => Place::Series,
             _ => text_path(at, e).unwrap_or(Place::Other),
         })
     });
