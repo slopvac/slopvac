@@ -239,7 +239,7 @@ pub struct FeatureSet {
 }
 
 /// The pre-spawn declaration in the trusted manifest (section 4.3).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 #[schemars(description = text::PLUGIN_DECLARATION, transform = bare_fields)]
 pub struct PluginDeclaration {
     /// Whether the plugin may open connections.
@@ -248,6 +248,41 @@ pub struct PluginDeclaration {
     pub hooks: Vec<HookDecl>,
     /// Features it may require or request.
     pub features: FeatureSet,
+}
+
+impl<'de> Deserialize<'de> for PluginDeclaration {
+    /// Decodes the declaration, then refuses a `binary-extractor` hook that lists a format the
+    /// protocol does not define (section 5.5.1). Only the manifest is held to that closed list:
+    /// an `initialize` reply that offers another format is decoded and then fails the match
+    /// against this declaration (`plugin-declaration-mismatch`, section 4.3).
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Wire {
+            network: bool,
+            hooks: Vec<HookDecl>,
+            features: FeatureSet,
+        }
+
+        let Wire {
+            network,
+            hooks,
+            features,
+        } = Wire::deserialize(deserializer)?;
+        let unlisted = hooks
+            .iter()
+            .flat_map(|h| &h.formats)
+            .any(|f| slopvac_extract::BinaryFormat::from_id(f).is_none());
+        if unlisted {
+            return Err(serde::de::Error::custom(
+                crate::messages::host::HostPhrase::BinaryFormatsUnlisted.as_static(),
+            ));
+        }
+        Ok(Self {
+            network,
+            hooks,
+            features,
+        })
+    }
 }
 
 /// Name and version pair.
@@ -476,5 +511,21 @@ mod tests {
         assert!(reply.is_err(), "the initialize reply: {hook}");
         let manifest = serde_json::from_value::<PluginDeclaration>(declaration_with(&hook));
         assert!(manifest.is_err(), "the manifest declaration: {hook}");
+    }
+
+    #[rstest::rstest]
+    #[case::unknown("pages")]
+    #[case::trailing_lf("docx\n")]
+    #[case::uppercase("DOCX")]
+    fn a_binary_extractor_hook_lists_only_protocol_formats(#[case] id: &str) {
+        let hook = serde_json::json!({"kind": "binary-extractor", "id": "office", "formats": ["docx", id]});
+        let refusal = serde_json::from_value::<PluginDeclaration>(declaration_with(&hook))
+            .expect_err("the manifest refuses an unlisted format id")
+            .to_string();
+        assert!(refusal.contains("formats"), "{refusal}");
+        // The shape is fine, so the hook and the reply decode; the host's match against the
+        // manifest then refuses the reply as a declaration mismatch.
+        assert!(serde_json::from_value::<HookDecl>(hook.clone()).is_ok());
+        assert!(serde_json::from_value::<InitializeResult>(reply_with(&hook)).is_ok());
     }
 }

@@ -795,6 +795,7 @@ fn a_format_the_hook_does_not_read_is_not_sent() {
 #[case::fewer_formats(&["docx", "pptx"], &["docx"], None)]
 #[case::same_formats(&["docx"], &["docx"], None)]
 #[case::an_undeclared_format(&["docx"], &["docx", "pptx"], Some("plugin-declaration-mismatch"))]
+#[case::a_format_the_protocol_does_not_list(&["docx"], &["docx", "pages"], Some("plugin-declaration-mismatch"))]
 fn a_reply_may_list_fewer_formats_than_the_manifest_but_no_other(
     #[case] declared: &[&str],
     #[case] offered: &[&str],
