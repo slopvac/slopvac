@@ -1263,3 +1263,93 @@ def test_vale_falls_back_to_the_original_path_when_the_python_dir_has_none(
     monkeypatch.setattr(sys, "executable", str(python_dir / "python"))
     monkeypatch.setenv("PATH", f"{other_dir}:/usr/bin:/bin")
     assert golden.vale_version() == "9.9.9"
+
+
+# --- residue: classified check lines -----------------------------------------
+
+LINE = "strict/stacklok-before: differs in ['findings']"
+
+
+def _residue(**kw):
+    return {
+        "line": LINE,
+        "class": "vale",
+        "reason": "r",
+        "modes": ["parity", "preserve"],
+        **kw,
+    }
+
+
+def _check(monkeypatch, mode, problems, *entries):
+    monkeypatch.setattr(golden, "compare", lambda *a, **k: list(problems))
+    monkeypatch.setattr(golden, "load_residue", lambda: list(entries))
+    return golden.main(["check", "--candidate", "unused", "--mode", mode])
+
+
+def test_an_unlisted_check_line_fails(monkeypatch, capsys):
+    code = _check(monkeypatch, "parity", [f"parity/{LINE}"])
+    assert code == 1
+    assert f"unclassified: parity/{LINE}" in capsys.readouterr().err
+
+
+def test_a_stale_residue_entry_fails(monkeypatch, capsys):
+    code = _check(monkeypatch, "parity", [], _residue())
+    assert code == 1
+    assert f"stale residue entry for parity: {LINE}" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("mode", ["parity", "preserve"])
+def test_a_fully_classified_run_passes_and_still_prints_the_residue(
+    monkeypatch, capsys, mode
+):
+    other = "normal: run prose:markdown summary differs in ['score']"
+    entries = (_residue(), _residue(line=other, **{"class": ["vale", "block-position"]}))
+    code = _check(monkeypatch, mode, [f"{mode}/{LINE}", f"{mode}/{other}"], *entries)
+    assert code == 0
+    err = capsys.readouterr().err
+    assert f"residue [vale]: {mode}/{LINE}" in err
+    assert f"residue [vale, block-position]: {mode}/{other}" in err
+
+
+def test_a_residue_entry_applies_only_to_its_modes(monkeypatch, capsys):
+    code = _check(monkeypatch, "policy", [f"policy/{LINE}"], _residue())
+    assert code == 1
+    err = capsys.readouterr().err
+    assert f"unclassified: policy/{LINE}" in err
+    assert "stale" not in err
+
+
+@pytest.mark.parametrize(
+    ("entry", "key"),
+    [
+        (_residue(**{"class": "other"}), "class"),
+        (_residue(**{"class": []}), "class"),
+        (_residue(**{"class": ["vale", "vale"]}), "class"),
+        (_residue(**{"class": ["vale", "other"]}), "class"),
+        (_residue(reason=""), "reason"),
+        (_residue(modes=[]), "modes"),
+        (_residue(modes=["lax"]), "modes"),
+        (_residue(line=""), "line"),
+        (_residue(reasn="typo"), "reasn"),
+    ],
+)
+def test_residue_for_refuses_a_malformed_entry(monkeypatch, entry, key):
+    monkeypatch.setattr(golden, "load_residue", lambda: [entry])
+    with pytest.raises(ValueError, match=key):
+        golden.residue_for("parity", "3x")
+
+
+def test_a_duplicate_residue_line_is_refused(monkeypatch):
+    monkeypatch.setattr(golden, "load_residue", lambda: [_residue(), _residue()])
+    with pytest.raises(ValueError, match="duplicate"):
+        golden.residue_for("parity", "3x")
+
+
+def test_the_2x_reference_gets_no_residue(monkeypatch):
+    monkeypatch.setattr(golden, "load_residue", lambda: [_residue()])
+    assert golden.residue_for("parity", "2x") == []
+
+
+@pytest.mark.parametrize("mode", golden.MODES)
+def test_the_recorded_residue_list_is_well_formed(mode):
+    golden.residue_for(mode, "3x")
