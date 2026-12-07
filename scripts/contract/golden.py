@@ -974,11 +974,24 @@ def cmd_record(args: argparse.Namespace) -> int:
     return 0
 
 
+def fingerprint(want: object, got: object) -> str:
+    """A sha256 over the canonical JSON of the expected and actual values of a line."""
+    text = json.dumps([want, got], sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
 def compare(
     mode: str, command: str, only_profile: str | None = None, flavor: str = "3x"
 ) -> list[str]:
+    return [line for line, _ in differences(mode, command, only_profile, flavor)]
+
+
+def differences(
+    mode: str, command: str, only_profile: str | None = None, flavor: str = "3x"
+) -> list[tuple[str, str]]:
+    """Each check line with the fingerprint of the full difference it describes."""
     inputs = load_inputs()
-    problems: list[str] = []
+    problems: list[tuple[str, str]] = []
     for profile in PROFILES:
         if only_profile and profile != only_profile:
             continue
@@ -988,26 +1001,40 @@ def compare(
             got = mask_unverified(want, results.get(entry["id"]))
             if got != want:
                 problems.append(
-                    f"{mode}/{profile}/{entry['id']}: {describe(want, got)}"
+                    (
+                        f"{mode}/{profile}/{entry['id']}: {describe(want, got)}",
+                        fingerprint(want, got),
+                    )
                 )
-        problems += describe_runs(
+        problems += run_differences(
             f"{mode}/{profile}", expected_runs(mode, profile, flavor), runs
         )
     return problems
 
 
 def describe_runs(where: str, want: dict, got: dict) -> list[str]:
+    return [line for line, _ in run_differences(where, want, got)]
+
+
+def run_differences(where: str, want: dict, got: dict) -> list[tuple[str, str]]:
     problems = []
     for key in sorted(set(want) | set(got)):
         w, g = want.get(key), got.get(key)
+        fp = fingerprint(w, g)
         if w is None or g is None:
             problems.append(
-                f"{where}: run {key} is {'missing' if g is None else 'unexpected'}"
+                (
+                    f"{where}: run {key} is {'missing' if g is None else 'unexpected'}",
+                    fp,
+                )
             )
             continue
         if w["exit_code"] != g["exit_code"]:
             problems.append(
-                f"{where}: run {key} exit status {g['exit_code']}, expected {w['exit_code']}"
+                (
+                    f"{where}: run {key} exit status {g['exit_code']}, expected {w['exit_code']}",
+                    fp,
+                )
             )
         if w["summary"] != g["summary"]:
             keys = sorted(
@@ -1015,7 +1042,7 @@ def describe_runs(where: str, want: dict, got: dict) -> list[str]:
                 for k in set(w["summary"]) | set(g["summary"])
                 if w["summary"].get(k) != g["summary"].get(k)
             )
-            problems.append(f"{where}: run {key} summary differs in {keys}")
+            problems.append((f"{where}: run {key} summary differs in {keys}", fp))
     return problems
 
 
@@ -1053,13 +1080,21 @@ def describe(want: dict, got: dict | None) -> str:
 # --- residue ---------------------------------------------------------------
 
 RESIDUE_CLASSES = ("vale", "block-position")
-RESIDUE_KEYS = ("line", "class", "reason", "modes")
+RESIDUE_KEYS = ("line", "fingerprint", "class", "reason", "modes")
+FINGERPRINT = re.compile(r"[0-9a-f]{64}")
 
 
 def load_residue() -> list[dict]:
+    """The ``[[residue]]`` entries; any other top-level key is refused."""
     if not RESIDUE_TOML.is_file():
         return []
-    return tomllib.loads(RESIDUE_TOML.read_text(encoding="utf-8")).get("residue", [])
+    data = tomllib.loads(RESIDUE_TOML.read_text(encoding="utf-8"))
+    if unknown := sorted(set(data) - {"residue"}):
+        raise ValueError(f"residue.toml has unknown top-level keys {unknown}")
+    entries = data.get("residue", [])
+    if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
+        raise ValueError("residue.toml key `residue` must be an array of tables")
+    return entries
 
 
 def check_residue(entry: dict) -> None:
@@ -1070,14 +1105,21 @@ def check_residue(entry: dict) -> None:
     for key in ("line", "reason"):
         if not isinstance(entry.get(key), str) or not entry[key].strip():
             raise ValueError(f"residue key `{key}` must be a nonempty string: {entry}")
+    if not FINGERPRINT.fullmatch(str(entry.get("fingerprint", ""))):
+        raise ValueError(f"residue key `fingerprint` must be a sha256 hex: {entry}")
     modes = entry.get("modes")
-    if not isinstance(modes, list) or not modes or not set(modes) <= set(MODES):
+    if (
+        not isinstance(modes, list)
+        or not modes
+        or not all(isinstance(m, str) and m in MODES for m in modes)
+    ):
         raise ValueError(f"residue key `modes` must list modes of {MODES}: {entry}")
     classes = entry.get("class")
     classes = [classes] if isinstance(classes, str) else classes
     if (
         not isinstance(classes, list)
         or not classes
+        or not all(isinstance(c, str) for c in classes)
         or len(set(classes)) != len(classes)
         or not set(classes) <= set(RESIDUE_CLASSES)
     ):
@@ -1107,14 +1149,20 @@ def residue_for(mode: str, flavor: str) -> list[dict]:
     return [e for e in entries if mode in e["modes"]]
 
 
-def classify(mode: str, problems: list[str], residue: list[dict]) -> list[str]:
-    """Label each check line as residue or unclassified, then name stale entries."""
+def classify(
+    mode: str, problems: list[tuple[str, str]], residue: list[dict]
+) -> list[str]:
+    """Label each check line as residue or unclassified, then name stale entries.
+
+    An entry matches a line only when its text and the fingerprint of the full
+    difference both agree, so a new change behind the same text is unclassified.
+    """
     entries = {e["line"]: e for e in residue}
     lines, matched = [], set()
-    for problem in problems:
+    for problem, fp in problems:
         entry = entries.get(problem.removeprefix(f"{mode}/"))
-        if entry is None:
-            lines.append(f"unclassified: {problem}")
+        if entry is None or entry["fingerprint"] != fp:
+            lines.append(f"unclassified: {problem} [fingerprint {fp}]")
             continue
         matched.add(entry["line"])
         classes = entry["class"]
@@ -1129,13 +1177,14 @@ def classify(mode: str, problems: list[str], residue: list[dict]) -> list[str]:
 
 
 def cmd_check(args: argparse.Namespace) -> int:
-    problems = compare(args.mode, args.candidate, flavor=args.flavor)
-    lines = classify(args.mode, problems, residue_for(args.mode, args.flavor))
+    residue = residue_for(args.mode, args.flavor)
+    problems = differences(args.mode, args.candidate, flavor=args.flavor)
+    lines = classify(args.mode, problems, residue)
     for line in lines:
         print(line, file=sys.stderr)
-    residue = sum(line.startswith("residue ") for line in lines)
-    failing = len(lines) - residue
-    print(f"{args.mode}: {residue} residue lines, {failing} failing", file=sys.stderr)
+    listed = sum(line.startswith("residue ") for line in lines)
+    failing = len(lines) - listed
+    print(f"{args.mode}: {listed} residue lines, {failing} failing", file=sys.stderr)
     return 1 if failing else 0
 
 
