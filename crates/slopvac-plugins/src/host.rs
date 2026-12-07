@@ -288,6 +288,12 @@ pub struct HostConfig {
     #[cfg(any(test, feature = "test-support"))]
     #[doc(hidden)]
     pub reply_hook: Option<ReadHook>,
+    /// Test seam: called by the caller of a binary request with its id once it has classified
+    /// the reply as in time, just before it waits for the request's write. A production build
+    /// has no such field.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub in_time_hook: Option<ReadHook>,
 }
 
 impl Default for HostConfig {
@@ -319,6 +325,8 @@ impl Default for HostConfig {
             binary_reserved_hook: None,
             #[cfg(any(test, feature = "test-support"))]
             reply_hook: None,
+            #[cfg(any(test, feature = "test-support"))]
+            in_time_hook: None,
         }
     }
 }
@@ -444,8 +452,25 @@ type Reply = Result<Value, PluginError>;
 type Stamped = (Instant, Reply);
 
 struct Pending {
-    reply: Sender<Stamped>,
+    /// Taken when the reply is delivered.
+    reply: Option<Sender<Stamped>>,
     cancel: Sender<()>,
+    /// A binary request: its caller waits for the frame's write after the reply, so the entry,
+    /// and with it the cancel, stays until the caller ends the registration.
+    until_written: bool,
+}
+
+/// A request's place in the pending map. Its drop ends the registration, so every return of
+/// the call removes the entry. Ids are never reused, so the removal reaches no other request.
+struct Registration<'a> {
+    pending: &'a Mutex<HashMap<u64, Pending>>,
+    id: u64,
+}
+
+impl Drop for Registration<'_> {
+    fn drop(&mut self) {
+        lock(self.pending).remove(&self.id);
+    }
 }
 
 struct Shared {
@@ -468,6 +493,8 @@ struct Shared {
     release_hook: Option<DrainHook>,
     #[cfg(any(test, feature = "test-support"))]
     reply_hook: Option<ReadHook>,
+    #[cfg(any(test, feature = "test-support"))]
+    in_time_hook: Option<ReadHook>,
     /// The end that failed the waiting requests during shutdown. Set and read under the
     /// `pending` lock, so a request that registers after the end still sees it.
     released: Mutex<Option<PluginError>>,
@@ -517,7 +544,9 @@ impl Shared {
         lock(&self.frames).take();
         let drained: Vec<Pending> = lock(&self.pending).drain().map(|(_, p)| p).collect();
         for p in drained {
-            let _ = p.reply.try_send((Instant::now(), Err(first.clone())));
+            if let Some(reply) = p.reply {
+                let _ = reply.try_send((Instant::now(), Err(first.clone())));
+            }
         }
         first
     }
@@ -551,7 +580,9 @@ impl Shared {
             pending.drain().map(|(_, p)| p).collect()
         };
         for p in drained {
-            let _ = p.reply.try_send((Instant::now(), Err(ended.clone())));
+            if let Some(reply) = p.reply {
+                let _ = reply.try_send((Instant::now(), Err(ended.clone())));
+            }
         }
         if let Some(hook) = &self.release_hook {
             (hook.0)();
@@ -652,19 +683,26 @@ impl Shared {
             Envelope::Unsolicited => return unmatched(unsolicited),
             Envelope::Reply { id, reply } => (id, reply),
         };
-        match lock(&self.pending).remove(&id) {
-            Some(p) => {
-                let _ = p.reply.try_send((Instant::now(), reply));
-                // After the queue: a test that sees the id knows the stamped reply waits for the
-                // caller.
-                #[cfg(any(test, feature = "test-support"))]
-                if let Some(hook) = &self.reply_hook {
-                    (hook.0)(id);
-                }
-                Ok(true)
-            }
-            None => unmatched(unsolicited),
+        let mut pending = lock(&self.pending);
+        let Some(entry) = pending.get_mut(&id) else {
+            return unmatched(unsolicited);
+        };
+        // A second reply to one id finds the sender taken (section 6.1).
+        let Some(tx) = entry.reply.take() else {
+            return unmatched(unsolicited);
+        };
+        // A binary request stays registered until its caller has waited for the write, so an
+        // explicit cancel still reaches it.
+        if !entry.until_written {
+            pending.remove(&id);
         }
+        let _ = tx.try_send((Instant::now(), reply));
+        // After the queue: a test that sees the id knows the stamped reply waits for the caller.
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(hook) = &self.reply_hook {
+            (hook.0)(id);
+        }
+        Ok(true)
     }
 }
 
@@ -914,7 +952,8 @@ enum Wake {
 /// caller that wakes late can find the reply, the closed cancel channel and
 /// the deadline ready at once, and `select!` picks among them at random, so
 /// every branch classifies the reply the same way. Delivering a reply drops
-/// the request's cancel sender. A closed cancel channel is therefore no
+/// the request's cancel sender, except for a binary request, which keeps it
+/// until its write wait ends. A closed cancel channel is therefore no
 /// cancel: the reply is already in `reply_rx`.
 fn wait_for(reply_rx: &Receiver<Stamped>, cancel_rx: &Receiver<()>, deadline: Instant) -> Wake {
     let classify = |got: Option<Stamped>, timed_out: bool| match got {
@@ -1048,15 +1087,17 @@ impl Conn {
             pending.insert(
                 id.get(),
                 Pending {
-                    reply: reply_tx,
+                    reply: Some(reply_tx),
                     cancel: cancel_tx,
+                    until_written: receipt.is_some(),
                 },
             );
         }
-        if let Err(e) = build().and_then(|frame| self.send_body(frame, deadline)) {
-            lock(&self.shared.pending).remove(&id.get());
-            return Err(e);
-        }
+        let _registered = Registration {
+            pending: &self.shared.pending,
+            id: id.get(),
+        };
+        build().and_then(|frame| self.send_body(frame, deadline))?;
         let wake = wait_for(&reply_rx, &cancel_rx, deadline);
         // At the deadline and at an explicit cancel the write comes first (section 6.3). A write
         // still blocked then ends with a kill now: a cancel frame would only queue behind it,
@@ -1064,9 +1105,9 @@ impl Conn {
         // timer.
         let checked = receipt.as_ref().and_then(|r| r.at_wake(&wake, deadline));
         if let Some(e) = checked.and_then(|state| self.write_failure(state)) {
-            lock(&self.shared.pending).remove(&id.get());
             return Err(e);
         }
+        let in_time = matches!(wake, Wake::Reply(Some(_)));
         let reply = match wake {
             Wake::Reply(r) => {
                 r.unwrap_or_else(|| Err(self.dead().unwrap_or(PluginError::Cancelled)))
@@ -1075,19 +1116,28 @@ impl Conn {
             Wake::Late(answer) => Err(self.settle(answer, true, method)),
             Wake::Cancel => self.cancel_and_wait(id, &reply_rx, false, method),
             Wake::Deadline if escalate => self.cancel_and_wait(id, &reply_rx, true, method),
-            Wake::Deadline => {
-                lock(&self.shared.pending).remove(&id.get());
-                Err(self.timeout(
-                    &HostText::MethodNoReply {
-                        method: method.to_owned(),
-                    }
-                    .to_string(),
-                ))
-            }
+            Wake::Deadline => Err(self.timeout(
+                &HostText::MethodNoReply {
+                    method: method.to_owned(),
+                }
+                .to_string(),
+            )),
         };
         match receipt {
             Some(receipt) => {
-                let state = checked.unwrap_or_else(|| receipt.written_by(deadline));
+                let state = checked.unwrap_or_else(|| {
+                    if in_time {
+                        #[cfg(any(test, feature = "test-support"))]
+                        if let Some(hook) = &self.shared.in_time_hook {
+                            (hook.0)(id.get());
+                        }
+                        // The request is still registered, so an explicit cancel ends this
+                        // wait as it ends the wait for the reply.
+                        receipt.after_reply(&cancel_rx, deadline)
+                    } else {
+                        receipt.written_by(deadline)
+                    }
+                });
                 self.confirm_written(state, reply)
             }
             None => reply,
@@ -1136,7 +1186,6 @@ impl Conn {
             self.cancel_grace,
         );
         let Ok((_, answer)) = rx.recv_timeout(self.cancel_grace) else {
-            lock(&self.shared.pending).remove(&id.get());
             let err = self.timeout(
                 &HostText::MethodIgnoredCancel {
                     method: method.to_owned(),
@@ -1843,10 +1892,24 @@ impl WriteReceipt {
     /// decides: a stamp that is already buffered when the caller looks still counts as missed
     /// when it is later than `deadline`. Call it once: the writer reports only once.
     fn written_by(&self, deadline: Instant) -> WriteState {
-        match self.done.recv_deadline(deadline) {
-            Ok(at) if at <= deadline => WriteState::InTime,
-            Ok(_) | Err(RecvTimeoutError::Timeout) => WriteState::Missed,
-            Err(RecvTimeoutError::Disconnected) => WriteState::Failed,
+        judge_write(self.done.recv_deadline(deadline), deadline)
+    }
+
+    /// Wait for the writer after an in-time reply, until `deadline` or an explicit cancel on
+    /// `cancel_rx`, which finds the write as it stands then, as [`Wake::Cancel`] does: a write
+    /// still blocked is [`WriteState::Missed`] at once. A write that finished in time leaves
+    /// the reply, which the plugin already sent, to stand. A closed cancel channel means the
+    /// connection ended, so the wait goes on for the writer's own end.
+    fn after_reply(&self, cancel_rx: &Receiver<()>, deadline: Instant) -> WriteState {
+        select! {
+            recv(self.done) -> at => {
+                judge_write(at.map_err(|_| RecvTimeoutError::Disconnected), deadline)
+            }
+            recv(cancel_rx) -> c => match c {
+                Ok(()) => self.written_by(Instant::now().min(deadline)),
+                Err(_) => self.written_by(deadline),
+            },
+            recv(crossbeam_channel::at(deadline)) -> _ => self.written_by(deadline),
         }
     }
 
@@ -1865,6 +1928,15 @@ impl WriteReceipt {
 impl Drop for WriteReceipt {
     fn drop(&mut self) {
         lock(&self.held).take();
+    }
+}
+
+/// The write state from the writer's stamp, or its absence, as seen by `deadline`.
+fn judge_write(got: Result<Instant, RecvTimeoutError>, deadline: Instant) -> WriteState {
+    match got {
+        Ok(at) if at <= deadline => WriteState::InTime,
+        Ok(_) | Err(RecvTimeoutError::Timeout) => WriteState::Missed,
+        Err(RecvTimeoutError::Disconnected) => WriteState::Failed,
     }
 }
 
@@ -2043,6 +2115,8 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
         release_hook: cfg.release_hook.clone(),
         #[cfg(any(test, feature = "test-support"))]
         reply_hook: cfg.reply_hook.clone(),
+        #[cfg(any(test, feature = "test-support"))]
+        in_time_hook: cfg.in_time_hook.clone(),
         released: Mutex::new(None),
         stderr_log: cfg.stderr_log,
         exit_timeout: cfg.timeouts.exit,

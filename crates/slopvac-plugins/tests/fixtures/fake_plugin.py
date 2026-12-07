@@ -706,13 +706,18 @@ while True:
         result(id_, {"files": files})
     elif method == "binary-extractor/extract":
         # OVERRIDES_JSON key "x-binary" scripts the answer: "entry" is sent as the result
-        # entry, "hang" never answers, and "reply_size" pads the reply to that many bytes.
+        # entry, "hang" never answers, "await_cancel" answers only the request's
+        # "$/cancelRequest" (mode "cancel-ok"), and "reply_size" pads the reply to that many
+        # bytes.
         # Without a script the plugin decodes the file and returns one segment that states
         # the decoded length, or extract-malformed when bytes and byte_length disagree.
         script = overrides.get("x-binary", {})
         doc = msg["params"]["documents"][0]
         if script.get("hang"):
             time.sleep(300)
+        if script.get("await_cancel"):
+            pending_tag = id_
+            continue
         entry = script.get("entry")
         if entry is None:
             raw = base64.b64decode(doc["bytes"], validate=True)
