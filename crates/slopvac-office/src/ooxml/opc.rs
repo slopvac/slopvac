@@ -18,13 +18,14 @@
 
 use std::collections::{HashMap, HashSet};
 
-use slopvac_extract::{ByteSpan, DeclineReason, Failure};
+use slopvac_extract::{DeclineReason, Failure};
 
 use crate::error::{Check, ReadError, Result};
 use crate::extract::Output;
 use crate::limits::Limits;
 use crate::package::Package;
-use crate::xml::{Element, Node, parse_xml};
+use crate::part::Part;
+use crate::xml::{elements, parse_xml};
 
 /// The namespace of `[Content_Types].xml`.
 const TYPES_NS: &str = "http://schemas.openxmlformats.org/package/2006/content-types";
@@ -132,35 +133,6 @@ thread_local! {
 fn resolved() {
     #[cfg(test)]
     RESOLVED.with(|r| r.set(r.get().saturating_add(1)));
-}
-
-/// One part a format read.
-pub(crate) struct Part {
-    /// The entry name as the container stores it.
-    pub(crate) name: String,
-    /// The part bytes.
-    pub(crate) bytes: Vec<u8>,
-    /// Where the entry data sits in the container.
-    data: std::ops::Range<usize>,
-    /// Whether the entry is stored, so part offsets map onto container offsets.
-    stored: bool,
-}
-
-impl Part {
-    /// The container span of the part bytes `range`: the same bytes for a stored entry,
-    /// the whole compressed data for a deflated one (plugin-protocol.md section 5.5.3).
-    pub(crate) fn span(&self, range: std::ops::Range<usize>) -> ByteSpan {
-        let (start, end) = if self.stored {
-            (
-                self.data.start.saturating_add(range.start),
-                self.data.start.saturating_add(range.end),
-            )
-        } else {
-            (self.data.start, self.data.end)
-        };
-        let wide = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
-        ByteSpan::new(wide(start), wide(end))
-    }
 }
 
 /// An open Office Open XML package.
@@ -308,15 +280,7 @@ impl<'a> Opc<'a> {
             return Err(broken());
         }
         let at = self.entry(name).ok_or_else(broken)?;
-        let stored = self.package.name(at).ok_or_else(broken)?;
-        let (data, is_stored) = self.package.data_span(at).ok_or_else(broken)?;
-        let bytes = self.package.read_at(at)?;
-        Ok(Part {
-            name: String::from_utf8_lossy(stored).into_owned(),
-            bytes,
-            data,
-            stored: is_stored,
-        })
+        Part::read(&mut self.package, at)
     }
 
     /// Mark the entry `name` read, so [`Opc::unread`] does not report it.
@@ -403,14 +367,6 @@ impl<'a> Opc<'a> {
         self.read.insert(at);
         self.package.read_at(at).map(Some)
     }
-}
-
-/// The child elements of `element`.
-pub(crate) fn elements(element: Element<'_>) -> impl Iterator<Item = Element<'_>> {
-    element.children().filter_map(|node| match node {
-        Node::Element(e) => Some(e),
-        Node::Text(_) => None,
-    })
 }
 
 /// The part name that `rel` of `rels` names, checked to have the content type `expected`.
