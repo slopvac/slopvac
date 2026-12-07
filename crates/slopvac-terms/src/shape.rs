@@ -110,8 +110,16 @@ pub(crate) const KIND_PATTERN: &str = slopvac_model::SLUG;
 
 /// The fewest characters of a term and of a variant, counted before any trimming. The schema
 /// states it as `minLength`, and the reader refuses a shorter one. A term must also have a
-/// character that is not white space, which the schema cannot say.
+/// character that is not white space, which [`TERM_PATTERN`] states.
 pub(crate) const MIN_TEXT_LEN: usize = 1;
+
+/// The pattern of a term: at least one character that is not white space, as `str::trim` reads
+/// it. The class lists the Unicode `White_Space` code points one by one, because the portable
+/// subset has no `\s` and the engines read `\s` differently at U+0085 and U+FEFF. A property
+/// test holds this pattern and the reader to one verdict. A variant has no such pattern: the
+/// reader does not trim it.
+pub(crate) const TERM_PATTERN: &str =
+    "[^\\u0009-\\u000D \\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]";
 
 /// Whether a casing mode is on when the file does not say. The schema publishes it as the
 /// `default` of both modes.

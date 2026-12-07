@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use slopvac_model::{SchemaVersion, absent_not_null, schema_settings, x_extensions};
 
 use crate::blocklist::{NON_BLANK_PATTERN, pos_names};
-use crate::shape::{KIND_PATTERN, MIN_TEXT_LEN, default_casing};
+use crate::shape::{KIND_PATTERN, MIN_TEXT_LEN, TERM_PATTERN, default_casing};
 
 /// The generator both schemas use: the shared v3 settings, for what a reader accepts. Every
 /// member is absent or a real value, never `null`, so each `Option` loses the `null`
@@ -50,6 +50,11 @@ pub fn blocklist_schema() -> Value {
 #[schemars(inline, with = "String", extend("minLength" = MIN_TEXT_LEN))]
 pub(crate) struct Text;
 
+// A string of at least `MIN_TEXT_LEN` characters, one of which is not white space.
+#[derive(JsonSchema)]
+#[schemars(inline, with = "String", extend("minLength" = MIN_TEXT_LEN, "pattern" = TERM_PATTERN))]
+pub(crate) struct TermText;
+
 #[derive(JsonSchema)]
 #[schemars(transform = x_extensions)]
 #[expect(
@@ -77,7 +82,7 @@ pub(crate) struct Term {
     /// The canonical spelling. When, trimmed, it holds an uppercase letter or a space, its
     /// occurrences exempt their span from the lexical rules (pattern, token, substitution and
     /// capitalization rules, spelling included). A lowercase single word exempts nothing.
-    term: Text,
+    term: TermText,
     /// More spellings of the term. The same exemption applies to each variant on its own.
     #[schemars(extend("uniqueItems" = true))]
     variants: Option<Vec<Text>>,
