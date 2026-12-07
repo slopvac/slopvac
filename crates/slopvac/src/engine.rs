@@ -1709,12 +1709,10 @@ fn fix_group(
             keep.push(true);
             continue;
         };
-        let file_context = FileContext {
-            kind: item.kind,
-            shown: Some(&item.shown),
-            relative_path: context.relatives[position].as_deref(),
-            declared_genre: context.declared[position].as_deref(),
-        };
+        let file_context = FileContext::new(item.kind)
+            .with_shown(&item.shown)
+            .with_relative_path(context.relatives[position].as_deref())
+            .with_declared_genre(context.declared[position].as_deref());
         let root = match context.root {
             Ok(root) => root,
             Err(err) => {

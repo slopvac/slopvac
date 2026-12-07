@@ -2737,6 +2737,7 @@ dependencies = [
  "base64",
  "flate2",
  "proptest",
+ "quick-xml",
  "roxmltree",
  "rstest",
  "slopvac-messages",
