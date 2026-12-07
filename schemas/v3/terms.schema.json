@@ -37,7 +37,7 @@
           "type": "string"
         },
         "term": {
-          "description": "The canonical spelling. When it holds an uppercase letter or a space, its occurrences exempt their span from the lexical rules (pattern, token, substitution and capitalization rules, spelling included). A lowercase single word exempts nothing.",
+          "description": "The canonical spelling. When, trimmed, it holds an uppercase letter or a space, its occurrences exempt their span from the lexical rules (pattern, token, substitution and capitalization rules, spelling included). A lowercase single word exempts nothing.",
           "minLength": 1,
           "type": "string"
         },

@@ -1509,7 +1509,7 @@
       "description": "The declared terms a notice is about.",
       "properties": {
         "terms": {
-          "description": "The spellings the notice names, each once, in the order the terms files list them.",
+          "description": "The spellings the notice names, each once, trimmed and sorted.",
           "items": {
             "type": "string"
           },

@@ -135,7 +135,7 @@ impl TermSet {
     #[must_use]
     pub fn check_casing(&self, text: &str, skip: &[Range<usize>]) -> Vec<CasingFinding> {
         let mut out = Vec::new();
-        self.scan(text, |span, term, accepted| {
+        self.scan(text, false, |span, term, accepted| {
             if !accepted
                 && !skip
                     .iter()
@@ -158,11 +158,13 @@ impl TermSet {
     /// not exempt `Seamless`, and one declared `Seamless` does not exempt `seamless`. A range
     /// takes in a plural or possessive ending.
     ///
-    /// The matching is the one of [`TermSet::check_casing`].
+    /// The matching is the one of [`TermSet::check_casing`], except that an occurrence does not
+    /// hide one that starts inside it: with `North HPE` and `HPE Synergy` declared, both
+    /// occurrences in `North HPE Synergy` exempt their span. Ranges may overlap.
     #[must_use]
     pub fn exempt_spans(&self, text: &str) -> Vec<Range<usize>> {
         let mut out = Vec::new();
-        self.scan(text, |span, term, accepted| {
+        self.scan(text, true, |span, term, accepted| {
             let found = &text[span.clone()];
             let declared = std::iter::once(&term.term)
                 .chain(&term.variants)
@@ -177,11 +179,18 @@ impl TermSet {
 
     /// Call `visit` with each term occurrence in `text`, in text order: its range without any
     /// plural or possessive ending, its term, and whether the text is an accepted spelling.
+    /// With `overlapping`, the scan also tries each position inside an occurrence, so a match
+    /// that starts there is visited too; otherwise it resumes after the occurrence.
     ///
     /// At each position, the longest spelling that matches wins, and among spellings of one
     /// length the earliest term's. The work at a position grows with the number of distinct
     /// spelling lengths, not with the number of spellings.
-    fn scan(&self, text: &str, mut visit: impl FnMut(Range<usize>, &TermEntry, bool)) {
+    fn scan(
+        &self,
+        text: &str,
+        overlapping: bool,
+        mut visit: impl FnMut(Range<usize>, &TermEntry, bool),
+    ) {
         let folded = text.to_ascii_lowercase();
         let folded = folded.as_bytes();
         let mut i = 0;
@@ -199,7 +208,7 @@ impl TermSet {
             let accepted =
                 term.ignore_case || found == term.term || term.variants.iter().any(|v| v == found);
             visit(i..end, term, accepted);
-            i = end;
+            i = if overlapping { i + 1 } else { end };
         }
     }
 
@@ -225,12 +234,14 @@ impl TermSet {
     }
 }
 
-/// Whether an occurrence spelled `spelling` may exempt its span from lexical rules: it holds
-/// an uppercase letter or a space. A lowercase single word such as `seamless` never does, so a
-/// term cannot whitelist an ordinary word. A hyphen does not make a spelling multi-word.
+/// Whether an occurrence spelled `spelling` may exempt its span from lexical rules: with
+/// leading and trailing white space trimmed, it holds an uppercase letter or a space. A
+/// lowercase single word such as `seamless` never does, padded or not, so a term cannot
+/// whitelist an ordinary word. A hyphen does not make a spelling multi-word.
 #[must_use]
 pub fn exempts_spans(spelling: &str) -> bool {
     spelling
+        .trim()
         .chars()
         .any(|c| c.is_uppercase() || c.is_whitespace())
 }

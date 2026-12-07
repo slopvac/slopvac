@@ -77,7 +77,7 @@ const TERMS_CODES: &[&str] = &[TERM_EXEMPTION_REFUSED];
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[non_exhaustive]
 pub struct TermsNoticeData {
-    /// The spellings the notice names, each once, in the order the terms files list them.
+    /// The spellings the notice names, each once, trimmed and sorted.
     pub terms: Vec<String>,
 }
 

@@ -184,3 +184,90 @@ fn a_finding_that_only_partly_overlaps_a_term_still_fires() {
     );
     assert!(has(&doc, LEXICON, "state of the Art"), "{:?}", hits(&doc));
 }
+
+/// Padding does not make a lowercase single word multi-word: it exempts nothing and the
+/// notice lists the trimmed spelling.
+#[rstest::rstest]
+#[case::trailing("seamless ")]
+#[case::leading(" seamless")]
+fn a_padded_lowercase_term_exempts_nothing_and_is_reported(#[case] declared: &str) {
+    let engine = engine(&[declared]);
+    let doc = lint(&engine, "The upgrade is seamless \u{2014} until Monday.\n");
+    assert!(has(&doc, LEXICON, "seamless"), "{:?}", hits(&doc));
+    let notices = engine.term_notices();
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices[0].data["terms"], serde_json::json!(["seamless"]));
+}
+
+/// A document-scope token rule on `Synergy`, with `terms` declared.
+fn document_engine(terms: &[&str]) -> Engine {
+    common::engine(&[common::tokens(
+        "synergy",
+        "Synergy",
+        &serde_json::json!({"scope": "document"}),
+    )])
+    .with_term_entries(terms.iter().map(|t| term(t)).collect())
+}
+
+#[test]
+fn a_term_is_not_assembled_across_blocks() {
+    let engine = document_engine(&["HPE Synergy"]);
+    let joined = lint(&engine, "The rack runs HPE Synergy.\n");
+    assert!(!has(&joined, "synergy", "Synergy"), "{:?}", hits(&joined));
+    let split = lint(&engine, "The vendor is HPE\n\nSynergy follows here.\n");
+    assert!(has(&split, "synergy", "Synergy"), "{:?}", hits(&split));
+}
+
+#[test]
+fn a_term_in_a_later_block_of_a_document_exempts_its_span() {
+    let doc = lint(
+        &document_engine(&["HPE Synergy"]),
+        "First paragraph.\n\nThe rack runs HPE Synergy.\n",
+    );
+    assert!(!has(&doc, "synergy", "Synergy"), "{:?}", hits(&doc));
+}
+
+/// `es` is a plural only after s, x, z, ch or sh, so `Synergies` is no occurrence of a term
+/// declared `Synergi`, and its jargon finding stays.
+#[test]
+#[ignore = "needs #1073"]
+fn an_invalid_plural_does_not_exempt_its_span() {
+    let doc = lint(
+        &engine(&["Synergi"]),
+        "The teams found Synergies in the plan.\n",
+    );
+    assert!(has(&doc, JARGON, "Synergies"), "{:?}", hits(&doc));
+}
+
+#[test]
+fn overlapping_terms_each_exempt_their_span() {
+    let doc = lint(
+        &engine(&["North HPE", "HPE Synergy"]),
+        "The North HPE Synergy cluster is ready.\n",
+    );
+    assert!(!has(&doc, JARGON, "Synergy"), "{:?}", hits(&doc));
+}
+
+/// A capitalization finding covers the whole heading, so a term exempts it only when the
+/// heading is the term and nothing more.
+#[test]
+fn a_heading_that_is_only_the_term_is_exempt_from_capitalization() {
+    let rule = common::rule(
+        "title-case",
+        &serde_json::json!({"kind": "capitalization", "style": "sentence", "allowed_words": []}),
+        &serde_json::json!({"scope": "heading"}),
+    );
+    let engine = common::engine(&[rule]).with_term_entries(vec![term("Deep Dive Labs")]);
+    let only = lint(&engine, "# Deep Dive Labs\n\nText.\n");
+    assert!(
+        !has(&only, "title-case", "Deep Dive Labs"),
+        "{:?}",
+        hits(&only)
+    );
+    let more = lint(&engine, "# Deep Dive Labs Overview Page\n\nText.\n");
+    assert!(
+        hits(&more).iter().any(|(id, _)| id.ends_with("title-case")),
+        "{:?}",
+        hits(&more)
+    );
+}

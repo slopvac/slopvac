@@ -245,13 +245,16 @@ fn projects_with_the_same_settings_and_different_terms_files_stay_apart() {
     let config = "schema_version = 3\n\n[terms]\nfiles = [\"terms.toml\"]\n";
     let doc = "# Title\n\nThe team deploys zorblax and quuxify on Friday.\n";
     let dir = tempfile::tempdir().expect("tempdir");
-    for (project, term) in [("a", "Zorblax"), ("b", "Quuxify")] {
+    // Each project also declares a lowercase single word, so each group refuses one.
+    for (project, term, lower) in [("a", "Zorblax", "wibble"), ("b", "Quuxify", "awoo")] {
         let root = dir.path().join(project);
         fs::create_dir_all(&root).expect("project");
         fs::write(root.join("slopvac.toml"), config).expect("config");
         fs::write(
             root.join("terms.toml"),
-            format!("schema_version = 3\n\n[[terms]]\nterm = \"{term}\"\n"),
+            format!(
+                "schema_version = 3\n\n[[terms]]\nterm = \"{term}\"\n\n[[terms]]\nterm = \"{lower}\"\n"
+            ),
         )
         .expect("terms");
         fs::write(root.join("doc.md"), doc).expect("doc");
@@ -277,6 +280,18 @@ fn projects_with_the_same_settings_and_different_terms_files_stay_apart() {
     };
     assert_eq!(matched("a/doc.md"), ["zorblax"]);
     assert_eq!(matched("b/doc.md"), ["quuxify"]);
+    // The run reports one refusal notice with the spellings of both groups, sorted.
+    let refused: Vec<&Value> = report["notices"]
+        .as_array()
+        .expect("notices")
+        .iter()
+        .filter(|n| n["code"] == "term-exemption-refused")
+        .collect();
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert_eq!(
+        refused[0]["data"]["terms"],
+        serde_json::json!(["awoo", "wibble"])
+    );
 }
 
 #[test]

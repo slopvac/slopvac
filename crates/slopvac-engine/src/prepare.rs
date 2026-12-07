@@ -778,6 +778,31 @@ impl<'a> Prepared<'a> {
             .map_err(Clone::clone)
     }
 
+    /// The parts of `unit`, a unit of `scope`, that each come from one block, with their
+    /// offsets in `unit.text`. The document unit joins its blocks with a synthetic space, so
+    /// text that crosses that space is no one block's text. Every other unit is one part. A
+    /// block whose text is not where the join puts it yields no part.
+    pub(crate) fn block_parts<'u>(&self, scope: Scope, unit: &Unit<'u>) -> Vec<(usize, &'u str)> {
+        if scope != Scope::Document {
+            return vec![(0, unit.text)];
+        }
+        let mut parts = Vec::new();
+        let mut at = 0;
+        // The same blocks and separators as `join`.
+        for block in self
+            .blocks
+            .iter()
+            .filter(|b| !b.projection.tokens().is_empty())
+        {
+            let text = block.projection.text();
+            if let Some(part) = unit.text.get(at..at + text.len()).filter(|p| *p == text) {
+                parts.push((at, part));
+            }
+            at += text.len() + 1;
+        }
+        parts
+    }
+
     /// The units a rule of `scope` matches in.
     pub(crate) fn units(&self, scope: Scope) -> Result<Vec<Unit<'_>>, EngineError> {
         let mut units = Vec::new();
