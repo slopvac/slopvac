@@ -26,18 +26,22 @@
 //!
 //! `serde-saphyr` reports a missing field of a nested mapping, such as a rule's `match`, at the
 //! key that holds it, so when the table fits no object that requires the field, the loader reads
-//! the mapping that key holds instead. Serde reads each value of a table before it checks the
-//! table's required fields, so a table that fits is the one that misses the field, and a mapping
-//! it holds, such as the value of an `x-` key that serde never reads, is not. A YAML merge (`<<`)
-//! adds the keys of its mapping to the table: they count as present, but the loader never names
-//! one, because the mapping can stand in more than one table. For the same reason it never
-//! names a key of an anchored mapping, or of a table that merges an alias.
+//! the mapping that key holds instead, but only when the key is a field the schema declares
+//! whose value must hold the missing field. Serde reads each value of a table before it checks
+//! the table's required fields, so a table that fits is the one that misses the field, and a
+//! mapping it holds, such as the value of an `x-` key that serde never reads, is not. A YAML
+//! merge (`<<`) adds the keys of its mapping to the table, except a key the table writes itself:
+//! they count as present, but the loader never names one, because the mapping can stand in more
+//! than one table. For the same reason it never names a key of an anchored mapping, or of a
+//! table that merges an alias.
+
+use std::collections::HashSet;
 
 use frontmatter_spans::LineIndex;
 use schemars::JsonSchema;
 
 use crate::error::LoadErrorKind;
-use crate::ext::tables_requiring;
+use crate::ext::{fields_holding, tables_requiring};
 
 /// A parse error with its one-based line and column, when they are known.
 pub(crate) struct Located {
@@ -113,7 +117,8 @@ impl Missing {
     /// A held table counts only when the rejected table fits no object that requires the field.
     /// Serde reads the value of each key of a table before it checks the table's required
     /// fields, so a table that fits is the one that misses the field, and a mapping it holds is
-    /// either valid or an `x-` value serde never reads.
+    /// either valid or an `x-` value serde never reads. The YAML search holds only the value of
+    /// a declared field whose schema requires the field, never of an `x-` or undeclared key.
     fn misspelling(&self, tables: &[Vec<Member>]) -> Option<(usize, String)> {
         let (rejected, held) = tables.split_first()?;
         let mut fitted = self.fits(rejected);
@@ -251,11 +256,15 @@ pub(crate) fn yaml<T: JsonSchema>(text: &str, e: &serde_saphyr::Error) -> Locate
         let line = u32::try_from(l.line()).ok().filter(|n| *n > 0)?;
         Some((line, u32::try_from(l.column()).ok().filter(|n| *n > 0)))
     });
+    let holding = missing
+        .as_ref()
+        .map_or_else(Vec::new, |m| fields_holding::<T>(&m.field));
+    let holder = |key: &str| holding.iter().any(|h| h == key);
     locate(
         text,
         anchor,
         fallback,
-        &|pick, at| find_yaml_member(text, pick, at),
+        &|pick, at| find_yaml_member(text, pick, &holder, at),
         unknown,
         missing,
         bare.to_string(),
@@ -459,7 +468,7 @@ struct YamlFrame {
 }
 
 /// The keys `pick` accepts in the YAML mapping at `anchor`, then in the mapping its key at
-/// `anchor` holds.
+/// `anchor` holds, when `holder` accepts that key.
 ///
 /// `serde-saphyr` reports the start of the mapping it rejected, or for a missing field the last
 /// key it read there. That key can hold a nested mapping whose field is missing, or come from a
@@ -467,11 +476,17 @@ struct YamlFrame {
 /// and notes the accepted keys of each mapping: a scalar in key position. The parser reads
 /// block scalars and quoted scalars whole, so their text is never a key. A plain `<<` key is a
 /// merge, not a key: the keys of the mapping it merges, or of each mapping of the sequence it
-/// merges, join the merging mapping as keys that are not its own, and a position in them is
+/// merges, join the merging mapping as keys that are not its own, unless it writes a key of that
+/// name itself, and a position in them is
 /// the merging mapping's. The first mapping to close that starts or has a key at `anchor` and
 /// holds such a key, or holds a mapping at that key that does, gives their marks. `None` when
 /// the events stop on an error or no such mapping holds one.
-fn find_yaml_member(text: &str, pick: Pick<'_>, anchor: usize) -> Option<Vec<Vec<Member>>> {
+fn find_yaml_member(
+    text: &str,
+    pick: Pick<'_>,
+    holder: Pick<'_>,
+    anchor: usize,
+) -> Option<Vec<Vec<Member>>> {
     use serde_saphyr::granit_parser::{Event, Parser};
 
     let mut stack: Vec<YamlFrame> = Vec::new();
@@ -491,7 +506,14 @@ fn find_yaml_member(text: &str, pick: Pick<'_>, anchor: usize) -> Option<Vec<Vec
                 | Event::SequenceStart(..)
         );
         let (value, merge_into) = if node {
-            yaml_node(&mut stack, &event, span.start.byte_offset(), pick, anchor)
+            yaml_node(
+                &mut stack,
+                &event,
+                span.start.byte_offset(),
+                pick,
+                holder,
+                anchor,
+            )
         } else {
             (YamlValue::Plain, None)
         };
@@ -525,12 +547,20 @@ fn find_yaml_member(text: &str, pick: Pick<'_>, anchor: usize) -> Option<Vec<Vec
                     continue;
                 };
                 let own = !frame.borrowed;
+                // `serde-saphyr` drops a merged key that the mapping also writes itself.
+                let written: HashSet<&str> =
+                    frame.found.iter().map(|(_, name)| name.as_str()).collect();
+                let merged: Vec<Member> = frame
+                    .merged
+                    .into_iter()
+                    .filter(|m| !written.contains(m.name.as_str()))
+                    .collect();
                 let mut members: Vec<Member> = frame
                     .found
                     .into_iter()
                     .map(|(at, name)| Member { at, name, own })
                     .collect();
-                members.extend(frame.merged);
+                members.extend(merged);
                 if let Some(into) = frame.merge_into.and_then(|i| stack.get_mut(i)) {
                     into.at_anchor |= frame.at_anchor;
                     into.merged
@@ -554,12 +584,13 @@ fn find_yaml_member(text: &str, pick: Pick<'_>, anchor: usize) -> Option<Vec<Vec
 /// Moves the innermost open node of [`find_yaml_member`]'s `stack` past `event`, a node that
 /// starts at `at`, and notes it when it is a key that `pick` accepts. Returns what the node is
 /// as a value of its mapping, and the stack index of the mapping it adds its keys to when it is
-/// merged.
+/// merged. The value of the key at `anchor` is read only when `holder` accepts the key.
 fn yaml_node(
     stack: &mut [YamlFrame],
     event: &serde_saphyr::granit_parser::Event<'_>,
     at: Option<usize>,
     pick: Pick<'_>,
+    holder: Pick<'_>,
     anchor: usize,
 ) -> (YamlValue, Option<usize>) {
     use serde_saphyr::granit_parser::{Event, ScalarStyle};
@@ -576,7 +607,9 @@ fn yaml_node(
                 step(key.len());
                 if at == Some(anchor) {
                     top.at_anchor = true;
-                    next = YamlValue::AtAnchor;
+                    if holder(key) {
+                        next = YamlValue::AtAnchor;
+                    }
                 }
                 if key == "<<" && *style == ScalarStyle::Plain {
                     next = YamlValue::Merge;
@@ -790,7 +823,12 @@ mod tests {
     }
 
     fn find_yaml_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
-        first_yaml_offset(find_yaml_member(text, &|name| name == key, anchor))
+        first_yaml_offset(find_yaml_member(
+            text,
+            &|name| name == key,
+            &|_| true,
+            anchor,
+        ))
     }
 
     fn find_json_key(text: &str, key: &str, anchor: usize) -> Option<usize> {

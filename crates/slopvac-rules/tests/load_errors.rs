@@ -533,7 +533,9 @@ fn a_merged_or_anchored_key_is_never_named(#[case] text: String, #[case] field: 
 }
 
 /// Serde never reads the value of an `x-` key, so a misspelling inside one is not the table's,
-/// even when the key is the last one read, where `serde-saphyr` reports the missing field.
+/// even when the key is the last one read, where `serde-saphyr` reports the missing field, and
+/// an undeclared key keeps the table from fitting. The value of an undeclared key is not read
+/// either, nor an `x-` value inside a matcher.
 #[rstest::rstest]
 #[case::rule_flow(yaml_rule(&["name: n", "match: {kind: tokens, tokens: [x]}", "citation: {source: s}", "x-note: {mesage: m}"]), "message")]
 #[case::rule_block(yaml_rule(&["name: n", "match: {kind: tokens, tokens: [x]}", "citation: {source: s}", "x-note:", "  mesage: m"]), "message")]
@@ -541,6 +543,14 @@ fn a_merged_or_anchored_key_is_never_named(#[case] text: String, #[case] field: 
     "schema_version: 3\nid: cat\ndescription: d\nrules: []\nx-meta: {sitle: t}\n".to_owned(),
     "title"
 )]
+#[case::rule_beside_an_undeclared_key(yaml_rule(&["name: n", "zzzzzz: 0", "match: {kind: tokens, tokens: [x]}", "citation: {source: s}", "x-note: {mesage: m}"]), "message")]
+#[case::rule_block_beside_an_undeclared_key(yaml_rule(&["name: n", "zzzzzz: 0", "match: {kind: tokens, tokens: [x]}", "citation: {source: s}", "x-note:", "  mesage: m"]), "message")]
+#[case::rule_undeclared_key_value(yaml_rule(&["name: n", "zzzzzz: 0", "match: {kind: tokens, tokens: [x]}", "citation: {source: s}", "zzzzzy: {mesage: m}"]), "message")]
+#[case::category_beside_an_undeclared_key(
+    "schema_version: 3\nid: cat\ndescription: d\nrules: []\nzzzzzz: 0\nx-meta: {sitle: t}\n".to_owned(),
+    "title"
+)]
+#[case::matcher(yaml_rule(&["name: n", "message: m", "citation: {source: s}", "match: {kind: tokens, zzzzzz: 0, x-note: {toknes: [x]}}"]), "tokens")]
 fn a_key_inside_an_extension_value_is_never_named(#[case] text: String, #[case] field: &str) {
     missing_field(text, field);
 }
@@ -558,6 +568,30 @@ fn an_own_misspelling_beside_one_inside_an_extension_value_is_named() {
             "x-note: {mesage: m}",
         ]),
         "mesage",
+        "mesage",
+        "message",
+    );
+}
+
+/// `serde-saphyr` drops a merged key that the table writes itself, so the table's own
+/// misspelling is named where it is written, whether the merge comes before or after it.
+#[rstest::rstest]
+#[case::flow_before(&["<<: {mesage: inherited}", "mesage: explicit"])]
+#[case::block_before(&["<<:", "  mesage: inherited", "mesage: explicit"])]
+#[case::flow_after(&["mesage: explicit", "<<: {mesage: inherited}"])]
+#[case::block_after(&["mesage: explicit", "<<:", "  mesage: inherited"])]
+#[case::sequence(&["<<: [{name: n}, {mesage: inherited}]", "mesage: explicit"])]
+fn an_own_misspelling_shadowing_a_merged_one_is_named(#[case] keys: &[&str]) {
+    let mut members = vec!["name: n"];
+    members.extend(keys);
+    members.extend([
+        "match: {kind: tokens, tokens: [x]}",
+        "citation: {source: s}",
+    ]);
+    names_misspelling(
+        "rules/cat.yaml",
+        &yaml_rule(&members),
+        "mesage: explicit",
         "mesage",
         "message",
     );

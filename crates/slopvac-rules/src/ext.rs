@@ -98,6 +98,73 @@ pub(crate) fn tables_requiring<T: JsonSchema>(field: &str) -> Vec<Vec<String>> {
     tables
 }
 
+/// The names of the fields, of any object schema in `T`'s schema, whose value schema requires
+/// `field`: an object schema that requires it, directly or through a `$ref`, `oneOf`, `anyOf`
+/// or `allOf`.
+pub(crate) fn fields_holding<T: JsonSchema>(field: &str) -> Vec<String> {
+    let schema = SchemaGenerator::default().into_root_schema_for::<T>();
+    let root = schema.as_value();
+    let mut holders = Vec::new();
+    let mut open = vec![root];
+    while let Some(value) = open.pop() {
+        match value {
+            serde_json::Value::Object(map) => {
+                if let Some(properties) =
+                    map.get("properties").and_then(serde_json::Value::as_object)
+                {
+                    holders.extend(
+                        properties
+                            .iter()
+                            .filter(|(_, value)| requires(root, value, field))
+                            .map(|(name, _)| name.clone()),
+                    );
+                }
+                open.extend(map.values());
+            }
+            serde_json::Value::Array(items) => open.extend(items),
+            _ => {}
+        }
+    }
+    holders
+}
+
+/// Whether `schema`, a subschema of `root`, is an object schema that requires `field`, directly
+/// or through a `$ref` into `root`, `oneOf`, `anyOf` or `allOf`. Each `$ref` is followed once.
+fn requires(root: &serde_json::Value, schema: &serde_json::Value, field: &str) -> bool {
+    let mut followed = HashSet::new();
+    let mut open = vec![schema];
+    while let Some(schema) = open.pop() {
+        let Some(map) = schema.as_object() else {
+            continue;
+        };
+        if map
+            .get("required")
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|r| r.iter().any(|n| n.as_str() == Some(field)))
+        {
+            return true;
+        }
+        if let Some(reference) = map.get("$ref").and_then(serde_json::Value::as_str)
+            && followed.insert(reference)
+        {
+            open.extend(
+                reference
+                    .strip_prefix('#')
+                    .and_then(|pointer| root.pointer(pointer)),
+            );
+        }
+        for combinator in ["oneOf", "anyOf", "allOf"] {
+            open.extend(
+                map.get(combinator)
+                    .and_then(serde_json::Value::as_array)
+                    .into_iter()
+                    .flatten(),
+            );
+        }
+    }
+    false
+}
+
 /// The error [`de::Error::unknown_field`] would give for `key`, with owned names.
 fn unknown_field<E: de::Error>(key: &str, expected: &[String]) -> E {
     if expected.is_empty() {
