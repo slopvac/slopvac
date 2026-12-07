@@ -2584,6 +2584,7 @@ dependencies = [
  "clap",
  "clap_complete",
  "clap_mangen",
+ "crc32fast",
  "crossbeam-channel",
  "flate2",
  "frontmatter-spans",
@@ -2631,6 +2632,7 @@ dependencies = [
  "toml",
  "tracing",
  "tracing-subscriber",
+ "zip",
 ]
 
 [[package]]
