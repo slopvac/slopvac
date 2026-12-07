@@ -42,7 +42,7 @@ The categories that only 3.0 reports are outside the projection too: `terms` and
 - Otherwise, if the match starts with an ASCII upper-case letter, the first character of the replacement becomes upper case when it is ASCII. The match `Start` changes `begin` to `Begin`.
 - Otherwise the replacement stays as recorded. The match `start` keeps `begin`.
 
-`recase_replacements` in `crates/slopvac-engine/tests/golden.rs` applies the same rule. The rule is ASCII-only because Python and Rust ship different Unicode versions, so Unicode-aware casing would make the two harnesses disagree. The recorded goldens hold no non-ASCII match or replacement. A future golden with one would make the harness differ from the engine's own casing, and the check would fail. The golden files stay as recorded, and a check of the 2.x reference compares them uncased.
+`recase_replacements` in `crates/slopvac-engine/tests/golden.rs` applies the same rule. The rule is ASCII-only because Python and Rust ship different Unicode versions, so Unicode-aware casing would make the two harnesses disagree. The recorded goldens hold no non-ASCII match or replacement. A future golden with one can make the harness differ from the engine's own casing, and the check can then fail. A match like `café` changing to `bistro` is the same under both rules. The golden files stay as recorded, and a check of the 2.x reference compares them uncased.
 
 2.x masks code spans and folds whitespace in `matched_text`. For those findings the end position cannot be proved from the source, so the golden keeps line and column and sets `end_line`, `end_column` and `span` to `null`. The check ignores the end position of such a finding in the candidate.
 

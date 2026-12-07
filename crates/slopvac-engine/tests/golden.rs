@@ -294,12 +294,19 @@ fn mask(want: &mut Value, got: &mut Value) {
     }
 }
 
+/// Whether an unchecked entry makes its document incomplete, as `incomplete` in
+/// `scripts/contract/golden.py` decides: a recorded 2.x entry is a string and always does, and
+/// a 3.x notice does unless its level is exactly `"info"`.
+fn incomplete(entry: &Value) -> bool {
+    entry["level"].as_str() != Some("info")
+}
+
 /// The exit status of one document: 2 when a check did not run, else 0 or 1 by its gate.
 fn exit_of(doc: &Value) -> i64 {
-    if doc["unchecked"].as_array().unwrap().is_empty() {
-        i64::from(!doc["gate"]["passed"].as_bool().unwrap())
-    } else {
+    if doc["unchecked"].as_array().unwrap().iter().any(incomplete) {
         2
+    } else {
+        i64::from(!doc["gate"]["passed"].as_bool().unwrap())
     }
 }
 
@@ -568,7 +575,7 @@ fn divergence_path() -> PathBuf {
 /// replacement, and a match that starts with an ASCII upper-case letter upper-cases the first
 /// character of the replacement if it is ASCII. The goldens hold only ASCII replacement
 /// matches, and Python and Rust ship different Unicode versions, so Unicode-aware casing would
-/// make the two harnesses disagree. A future golden with a non-ASCII match would differ from
+/// make the two harnesses disagree. A future golden with a non-ASCII match can differ from
 /// the engine's `preserve_case`: a loud false fail, not a false pass.
 ///
 /// A run without a `document` is left as it is. A `document` whose `findings` is not an

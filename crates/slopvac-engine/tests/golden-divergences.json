@@ -860,6 +860,7 @@
         "paragraphs": 4,
         "sentences": 5
       },
+      "exit": 1,
       "unchecked": [
         "comment-rules-not-run"
       ]
@@ -884,6 +885,7 @@
         "sentences": 5,
         "words": 33
       },
+      "exit": 1,
       "unchecked": [
         "comment-rules-not-run"
       ]
@@ -2822,6 +2824,7 @@
         "paragraphs": 4,
         "sentences": 5
       },
+      "exit": 0,
       "unchecked": [
         "comment-rules-not-run"
       ]
@@ -2843,6 +2846,7 @@
         "sentences": 5,
         "words": 33
       },
+      "exit": 0,
       "unchecked": [
         "comment-rules-not-run"
       ]
@@ -4308,6 +4312,7 @@
         "paragraphs": 4,
         "sentences": 5
       },
+      "exit": 1,
       "extra": [
         {
           "ai_signal": "none",
@@ -4358,6 +4363,7 @@
         "sentences": 5,
         "words": 33
       },
+      "exit": 1,
       "unchecked": [
         "comment-rules-not-run"
       ]
