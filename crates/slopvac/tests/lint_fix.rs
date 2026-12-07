@@ -224,6 +224,43 @@ fn a_long_glob_operand_is_not_refused_by_the_identity_check() -> TestResult {
         .args(["lint", "--out", "out.json", &glob])
         .assert()
         .stderr(predicate::str::contains("input-unreadable").not());
+    // Discovery expanded the glob: the completed report names the matched file.
+    assert!(fs::read_to_string(dir.path().join("out.json"))?.contains("a.md"));
+    Ok(())
+}
+
+/// A glob character does not hide a permission error. A literal `{left,right}` directory that
+/// cannot be searched shadows the expansion, because discovery prefers literal paths, so the
+/// run refuses with `input-unreadable` and writes no report.
+#[cfg(unix)]
+#[test]
+fn an_unsearchable_literal_glob_directory_is_refused() -> TestResult {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = project(FIXABLE)?;
+    fs::create_dir(dir.path().join("left"))?;
+    fs::write(dir.path().join("left/a.md"), FIXABLE)?;
+    let literal = dir.path().join("{left,right}");
+    fs::create_dir(&literal)?;
+    fs::write(literal.join("a.md"), FIXABLE)?;
+    fs::write(dir.path().join("out.json"), "")?;
+    fs::set_permissions(&literal, fs::Permissions::from_mode(0o600))?;
+    // A superuser searches the directory anyway, so the probe cannot fail.
+    let probe_can_fail = fs::metadata(literal.join("a.md")).is_err();
+    let result = slopvac(dir.path()).and_then(|mut cmd| {
+        Ok(cmd
+            .args(["lint", "--out", "out.json", "{left,right}/a.md"])
+            .output()?)
+    });
+    fs::set_permissions(&literal, fs::Permissions::from_mode(0o700))?;
+    if !probe_can_fail {
+        return Ok(());
+    }
+    let output = result?;
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8(output.stderr)?;
+    assert!(stderr.contains("error[input-unreadable]"), "{stderr}");
+    assert_eq!(fs::read_to_string(dir.path().join("out.json"))?, "");
     Ok(())
 }
 
@@ -242,7 +279,7 @@ fn an_out_that_cannot_be_examined_is_refused() -> TestResult {
     let probe_can_fail = fs::read_dir(&locked).is_err();
     let result = slopvac(dir.path()).and_then(|mut cmd| {
         Ok(cmd
-            .args(["lint", "--out", "locked/r.json", "a.md"])
+            .args(["lint", "--fix", "--out", "locked/r.json", "a.md"])
             .output()?)
     });
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o700))?;
