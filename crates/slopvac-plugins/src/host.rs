@@ -703,12 +703,14 @@ impl Shared {
         let Some(tx) = entry.reply.take() else {
             return unmatched(unsolicited);
         };
+        // Queue the reply before the entry goes: the removal drops the cancel sender, and a
+        // caller that finds its cancel channel closed takes the reply as already queued.
+        let _ = tx.try_send((Instant::now(), reply));
         // A binary request stays registered until its caller has waited for the write, so an
         // explicit cancel still reaches it.
         if !entry.until_written {
             pending.remove(&id);
         }
-        let _ = tx.try_send((Instant::now(), reply));
         // After the queue: a test that sees the id knows the stamped reply waits for the caller.
         #[cfg(any(test, feature = "test-support"))]
         if let Some(hook) = &self.reply_hook {

@@ -746,7 +746,7 @@ fn a_late_answer_queued_beside_a_cancel_ends_the_call_as_a_timeout() {
     let script = json!({"answer_after": hook.as_secs_f64()});
     let o = overrides(&hooks, 1 << 20, &script);
     let (replied_tx, replied_rx) = crossbeam_channel::unbounded();
-    let (wait_hook, hold) = Hold::new(false);
+    let (wait_hook, seam) = Hold::new(false);
     let config = HostConfig {
         binary_budget: Arc::clone(&budget),
         reply_hook: Some(ReadHook::new(move |id| {
@@ -764,7 +764,7 @@ fn a_late_answer_queued_beside_a_cancel_ends_the_call_as_a_timeout() {
     replied_rx
         .recv_timeout(NO_HANG)
         .expect("the initialize reply reached the seam");
-    hold.arm();
+    seam.arm();
     let (tx, rx) = mpsc::channel();
     let caller = Arc::clone(&run);
     let held_by = Arc::clone(&budget);
@@ -772,14 +772,14 @@ fn a_late_answer_queued_beside_a_cancel_ends_the_call_as_a_timeout() {
         let reply = extract(&caller, b"PK");
         let _ = tx.send((reply, held_by.held(), caller.plugin.failure()));
     });
-    let id = hold.caller();
+    let id = seam.caller();
     wait_written(&budget);
     let answered = replied_rx
         .recv_timeout(NO_HANG)
         .expect("the late answer is queued");
     assert_eq!(answered, id, "the binary request's own");
     run.plugin.cancel_pending();
-    hold.release();
+    seam.release();
     let (reply, held, failure) = rx.recv_timeout(NO_HANG).expect("the call ends, not hangs");
     let passed = "`binary-extractor/extract` passed its deadline";
     assert!(
@@ -803,7 +803,7 @@ fn a_cancel_before_the_write_ends_fails_an_early_answer_when_the_write_ends_firs
     let hooks = vec![binary_hook(HOOK, &["docx"])];
     let script = json!({"early_reply": {"outcome": "empty"}, "resume": true});
     let o = overrides(&hooks, 4 << 20, &script);
-    let (in_time_hook, hold) = Hold::new(true);
+    let (in_time_hook, seam) = Hold::new(true);
     let config = HostConfig {
         binary_budget: Arc::clone(&budget),
         in_time_hook: Some(in_time_hook),
@@ -823,7 +823,7 @@ fn a_cancel_before_the_write_ends_fails_an_early_answer_when_the_write_ends_firs
         let reply = extract(&caller, &vec![7_u8; 2 << 20]);
         let _ = tx.send((reply, held_by.held(), caller.plugin.failure()));
     });
-    let classified = hold.caller();
+    let classified = seam.caller();
     let file = fs::read_to_string(&run.pidfile).unwrap();
     let [pid, id] = file.lines().collect::<Vec<_>>().try_into().unwrap();
     let (pid, id): (i32, u64) = (pid.parse().unwrap(), id.parse().unwrap());
@@ -831,7 +831,7 @@ fn a_cancel_before_the_write_ends_fails_an_early_answer_when_the_write_ends_firs
     run.plugin.cancel_pending();
     resume(pid);
     wait_written(&budget);
-    hold.release();
+    seam.release();
     let (reply, held, failure) = rx
         .recv_timeout(NO_HANG)
         .expect("the cancel ends the call at once, not at the hook deadline");
@@ -863,7 +863,7 @@ fn a_cancel_before_the_write_ends_kills_the_plugin_when_the_write_ends_first() {
     let hooks = vec![binary_hook(HOOK, &["docx"])];
     let o = overrides(&hooks, 4 << 20, &json!({"stall": true, "resume": true}));
     let (parked_tx, parked_rx) = mpsc::channel();
-    let (wait_hook, hold) = Hold::new(false);
+    let (wait_hook, seam) = Hold::new(false);
     let config = HostConfig {
         binary_budget: Arc::clone(&budget),
         stderr_read_hook: Some(ReadHook::new(move |_| {
@@ -879,7 +879,7 @@ fn a_cancel_before_the_write_ends_kills_the_plugin_when_the_write_ends_first() {
     };
     let decl = declaration(hooks, &[]);
     let run = Arc::new(start_with("binary-stall-resume", "ok", decl, &o, &config));
-    hold.arm();
+    seam.arm();
     let (tx, rx) = mpsc::channel();
     let caller = Arc::clone(&run);
     let held_by = Arc::clone(&budget);
@@ -887,7 +887,7 @@ fn a_cancel_before_the_write_ends_kills_the_plugin_when_the_write_ends_first() {
         let reply = extract(&caller, &vec![7_u8; 2 << 20]);
         let _ = tx.send((reply, held_by.held(), caller.plugin.failure()));
     });
-    let waiting = hold.caller();
+    let waiting = seam.caller();
     parked_rx
         .recv_timeout(NO_HANG)
         .expect("the plugin read the head and stopped reading");
@@ -898,7 +898,7 @@ fn a_cancel_before_the_write_ends_kills_the_plugin_when_the_write_ends_first() {
     run.plugin.cancel_pending();
     resume(pid);
     wait_written(&budget);
-    hold.release();
+    seam.release();
     let (reply, held, failure) = rx
         .recv_timeout(NO_HANG)
         .expect("the cancel ends the call at once, not after the cancel grace");
