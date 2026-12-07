@@ -76,7 +76,6 @@ const TEXT_BOX: &str = concat!(
     r#"</v:textbox></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>"#,
 );
 
-// STUB(slopvac-8l4.20.office-document-extractors.implement.2): engine registration lands with slopvac-8l4.20.2; this test asserts extraction only
 #[rstest]
 #[case::body(Docx::new(&p("Body.")), &[("Body.", "body")])]
 #[case::comments(

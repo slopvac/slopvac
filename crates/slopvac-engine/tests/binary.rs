@@ -10,6 +10,7 @@
 
 mod common;
 
+use std::fmt::Write as _;
 use std::io::{Cursor, Write};
 
 use common::{category, engine, rule, ruleset, settings, tokens};
@@ -29,6 +30,8 @@ use zip::write::{SimpleFileOptions, ZipWriter};
 
 const DOCX_MAIN: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
+const XLSX_MAIN: &str =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
 const PPTX_MAIN: &str =
     "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml";
 const SYNTHETIC_DRAWIO: &[u8] =
@@ -79,10 +82,13 @@ fn dull() -> serde_json::Value {
 /// An engine with the `leverage` rule and a stub that reads docx with `reply`.
 fn docx_engine(reply: Reply) -> Engine {
     engine(&[dull()])
-        .with_binary_extractors(vec![Box::new(Stub {
-            formats: vec![BinaryFormat::Docx],
-            reply,
-        })])
+        .with_resolved_binary_extractor(
+            BinaryFormat::Docx,
+            Box::new(Stub {
+                formats: vec![BinaryFormat::Docx],
+                reply,
+            }),
+        )
         .unwrap()
 }
 
@@ -372,10 +378,13 @@ fn line_findings_in_a_many_line_segment_find_their_line_starts_in_linear_work() 
         &json!({"scope": "sentence", "message": "Long sentence."}),
     );
     let engine = engine(&[long])
-        .with_binary_extractors(vec![Box::new(Stub {
-            formats: vec![BinaryFormat::Docx],
-            reply: extracted(vec![segment("p[1]", &text)]),
-        })])
+        .with_resolved_binary_extractor(
+            BinaryFormat::Docx,
+            Box::new(Stub {
+                formats: vec![BinaryFormat::Docx],
+                reply: extracted(vec![segment("p[1]", &text)]),
+            }),
+        )
         .unwrap();
     let before = binary_offset_steps();
     let (doc, _) = engine
@@ -445,13 +454,16 @@ fn the_declared_genre_holds_for_every_segment() {
     let rules = [tokens("gated", "leverage", &only)];
     let engine = Engine::new(vec![ruleset(vec![category("cat", &rules)])], per_document)
         .unwrap()
-        .with_binary_extractors(vec![Box::new(Stub {
-            formats: vec![BinaryFormat::Docx],
-            reply: extracted(vec![
-                segment("p[1]", "We leverage."),
-                segment("p[2]", "They leverage."),
-            ]),
-        })])
+        .with_resolved_binary_extractor(
+            BinaryFormat::Docx,
+            Box::new(Stub {
+                formats: vec![BinaryFormat::Docx],
+                reply: extracted(vec![
+                    segment("p[1]", "We leverage."),
+                    segment("p[2]", "They leverage."),
+                ]),
+            }),
+        )
         .unwrap();
     let input = BinaryInput::new("a.docx", BYTES)
         .with_format(BinaryFormat::Docx)
@@ -492,10 +504,13 @@ fn lint_gated(gate: &serde_json::Value, segments: Vec<Segment>) -> Document {
     let rules = [tokens("gated", "leverage", gate)];
     let engine = Engine::new(vec![ruleset(vec![category("cat", &rules)])], settings())
         .unwrap()
-        .with_binary_extractors(vec![Box::new(Stub {
-            formats: vec![BinaryFormat::Docx],
-            reply: extracted(segments),
-        })])
+        .with_resolved_binary_extractor(
+            BinaryFormat::Docx,
+            Box::new(Stub {
+                formats: vec![BinaryFormat::Docx],
+                reply: extracted(segments),
+            }),
+        )
         .unwrap();
     let input = BinaryInput::new("a.docx", BYTES).with_format(BinaryFormat::Docx);
     engine.lint_binary(&input).unwrap().0
@@ -561,13 +576,16 @@ fn an_unregistered_segment_context_is_a_tag_that_adds_to_the_genre_tags() {
     ];
     let engine = Engine::new(vec![ruleset(vec![category("cat", &rules)])], per_document)
         .unwrap()
-        .with_binary_extractors(vec![Box::new(Stub {
-            formats: vec![BinaryFormat::Docx],
-            reply: extracted(vec![
-                in_context("p[1]", "We leverage.", "invented-tag"),
-                in_context("p[2]", "They leverage.", "prose"),
-            ]),
-        })])
+        .with_resolved_binary_extractor(
+            BinaryFormat::Docx,
+            Box::new(Stub {
+                formats: vec![BinaryFormat::Docx],
+                reply: extracted(vec![
+                    in_context("p[1]", "We leverage.", "invented-tag"),
+                    in_context("p[2]", "They leverage.", "prose"),
+                ]),
+            }),
+        )
         .unwrap();
     let input = BinaryInput::new("a.docx", BYTES)
         .with_format(BinaryFormat::Docx)
@@ -653,6 +671,17 @@ fn two_extractors_for_one_format_are_refused() {
     assert!(builtin.is_err(), "the built-in extractor reads drawio-png");
 }
 
+#[test]
+fn an_unresolved_extractor_for_an_office_format_is_refused() {
+    // The H43 shape: a hook claims docx, which the built-in extractor reads, and the host
+    // resolved nothing.
+    let err = engine(&[dull()])
+        .with_binary_extractors(vec![stub_of(&[BinaryFormat::Docx], "leverage")])
+        .err()
+        .expect("the built-in extractor reads docx");
+    assert!(matches!(err, EngineError::Internal(_)), "{err:?}");
+}
+
 /// A stub that reads `formats` and answers with one segment of `text`.
 fn stub_of(formats: &[BinaryFormat], text: &str) -> Box<dyn BinaryExtractor> {
     Box::new(Stub {
@@ -701,38 +730,42 @@ fn a_resolved_extractor_does_not_take_over_its_other_formats() {
             stub_of(&[BinaryFormat::DrawioPng, BinaryFormat::Docx], "leverage"),
         )
         .unwrap();
+    let locator = |engine: &Engine| {
+        let (doc, _) = engine
+            .lint_binary(&BinaryInput::new("a.docx", &docx_with_leverage()))
+            .unwrap();
+        assert_eq!(doc.findings.len(), 1);
+        doc.findings[0]
+            .origin
+            .as_ref()
+            .unwrap()
+            .locator()
+            .as_str()
+            .to_owned()
+    };
+    // Docx was not resolved to the extractor, so the built-in Office extractor reads it.
+    assert_eq!(locator(&engine), "word/document.xml#w:p[1]");
+    // A host extractor for docx is still refused without a resolution, since the built-in
+    // one reads docx.
     let err = engine
-        .lint_binary(&BinaryInput::new("a.docx", &ooxml(DOCX_MAIN)))
-        .expect_err("docx was not resolved to the extractor");
-    assert!(matches!(err, EngineError::Unsupported { .. }), "{err:?}");
-    // A host extractor for docx still registers, since the resolved one did not claim it.
-    let engine = engine
         .with_binary_extractors(vec![stub_of(&[BinaryFormat::Docx], "leverage")])
-        .unwrap();
-    let (doc, _) = engine
-        .lint_binary(&BinaryInput::new("a.docx", &ooxml(DOCX_MAIN)))
-        .unwrap();
-    assert_eq!(doc.findings.len(), 1);
+        .err()
+        .expect("the built-in extractor reads docx");
+    assert!(matches!(err, EngineError::Internal(_)), "{err:?}");
 }
 
 #[test]
 fn a_resolution_leaves_the_other_formats_of_the_old_reader() {
-    let old: Box<dyn BinaryExtractor> = Box::new(Stub {
-        formats: vec![BinaryFormat::Docx, BinaryFormat::Pptx],
-        reply: extracted(vec![segment("old/label", "leverage")]),
-    });
+    // The built-in Office extractor reads docx and pptx. Resolving docx takes docx from it
+    // and leaves pptx.
     let engine = engine(&[dull()])
-        .with_binary_extractors(vec![old])
-        .unwrap()
         .with_resolved_binary_extractor(
             BinaryFormat::Docx,
             stub_of(&[BinaryFormat::Docx], "leverage"),
         )
         .unwrap();
-    let locator = |path: &str, main: &str| {
-        let (doc, _) = engine
-            .lint_binary(&BinaryInput::new(path, &ooxml(main)))
-            .unwrap();
+    let locator = |path: &str, bytes: &[u8]| {
+        let (doc, _) = engine.lint_binary(&BinaryInput::new(path, bytes)).unwrap();
         assert_eq!(doc.findings.len(), 1, "{path}");
         doc.findings[0]
             .origin
@@ -742,8 +775,14 @@ fn a_resolution_leaves_the_other_formats_of_the_old_reader() {
             .as_str()
             .to_owned()
     };
-    assert_eq!(locator("a.pptx", PPTX_MAIN), "old/label");
-    assert_eq!(locator("a.docx", DOCX_MAIN), "replacement/label");
+    assert_eq!(
+        locator("a.pptx", &pptx_with_leverage()),
+        "ppt/slides/slide1.xml#p:sp[@id=2]/a:p[1]"
+    );
+    assert_eq!(
+        locator("a.docx", &docx_with_leverage()),
+        "replacement/label"
+    );
 }
 
 #[test]
@@ -773,30 +812,21 @@ fn detect(path: &str, bytes: &[u8]) -> Result<(Document, Vec<Notice>), EngineErr
 }
 
 #[test]
-fn a_format_no_extractor_reads_is_unsupported_with_its_id() {
-    let err = detect("guide.DOCX", &ooxml(DOCX_MAIN)).unwrap_err();
-    assert_eq!(
-        err,
-        EngineError::Unsupported {
-            format: Some("docx")
-        }
-    );
-    assert!(err.to_string().contains("docx"));
-}
-
-#[test]
 fn an_odf_template_maps_to_the_document_format() {
     let ott = zip(&[(
         "mimetype",
         b"application/vnd.oasis.opendocument.text-template",
     )]);
-    let err = detect("letter.ott", &ott).unwrap_err();
-    assert_eq!(
-        err,
-        EngineError::Unsupported {
-            format: Some("odt")
-        }
-    );
+    // A resolved odt stub takes the format over, so its segment proves the format.
+    let (doc, _) = engine(&[dull()])
+        .with_resolved_binary_extractor(
+            BinaryFormat::Odt,
+            stub_of(&[BinaryFormat::Odt], "We leverage."),
+        )
+        .unwrap()
+        .lint_binary(&BinaryInput::new("letter.ott", &ott))
+        .unwrap();
+    assert_eq!(origins(&doc), [("s1".to_owned(), 3, 11)]);
 }
 
 #[test]
@@ -1196,4 +1226,190 @@ fn fix_refuses_a_finding_of_a_binary_host() {
     assert_eq!(report.skipped.len(), 1);
     assert_eq!(report.skipped[0].reason, SkipReason::BinaryHost);
     assert_eq!(report.text, "We leverage.");
+}
+
+// --- The built-in Office adapter, on real packages ---
+
+const PACKAGE_RELS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
+const OFFICE_DOCUMENT: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument";
+const WORD_NS: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main""#;
+const PRESENTATION_NS: &str = concat!(
+    r#"xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" "#,
+    r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" "#,
+    r#"xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships""#,
+);
+const SHEET_NS: &str = concat!(
+    r#"xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" "#,
+    r#"xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships""#,
+);
+const ODF_NS: &str = concat!(
+    r#"xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" "#,
+    r#"xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" "#,
+    r#"xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" "#,
+    r#"xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0""#,
+);
+
+/// An OOXML package: `main` of content type `main_type`, related from the package root, and
+/// the other `parts`, each with its content type and XML.
+fn package(main: &str, main_type: &str, parts: &[(&str, &str, String)]) -> Vec<u8> {
+    let mut types = format!(
+        r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/{main}" ContentType="{main_type}"/>"#
+    );
+    for (name, content_type, _) in parts.iter().filter(|(name, _, _)| *name != main) {
+        write!(
+            types,
+            r#"<Override PartName="/{name}" ContentType="{content_type}"/>"#
+        )
+        .unwrap();
+    }
+    types.push_str("</Types>");
+    let root = format!(
+        r#"<Relationships xmlns="{PACKAGE_RELS}"><Relationship Id="rId1" Type="{OFFICE_DOCUMENT}" Target="{main}"/></Relationships>"#
+    );
+    let mut entries: Vec<(&str, &[u8])> = vec![
+        ("[Content_Types].xml", types.as_bytes()),
+        ("_rels/.rels", root.as_bytes()),
+    ];
+    entries.extend(parts.iter().map(|(n, _, xml)| (*n, xml.as_bytes())));
+    zip(&entries)
+}
+
+fn relationships(kind: &str, target: &str) -> String {
+    format!(
+        r#"<Relationships xmlns="{PACKAGE_RELS}"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/{kind}" Target="{target}"/></Relationships>"#
+    )
+}
+
+const SLIDE_TYPE: &str = "application/vnd.openxmlformats-officedocument.presentationml.slide+xml";
+const SHEET_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
+
+fn docx_with_leverage() -> Vec<u8> {
+    let document = format!(
+        "<w:document {WORD_NS}><w:body><w:p><w:r><w:t>We leverage.</w:t></w:r></w:p></w:body></w:document>"
+    );
+    package(
+        "word/document.xml",
+        DOCX_MAIN,
+        &[("word/document.xml", DOCX_MAIN, document)],
+    )
+}
+
+fn pptx_with_leverage() -> Vec<u8> {
+    let presentation = format!(
+        r#"<p:presentation {PRESENTATION_NS}><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>"#
+    );
+    let slide = format!(
+        r#"<p:sld {PRESENTATION_NS}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id="2" name="S"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:p><a:r><a:t>We leverage.</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#
+    );
+    package(
+        "ppt/presentation.xml",
+        PPTX_MAIN,
+        &[
+            ("ppt/presentation.xml", PPTX_MAIN, presentation),
+            (
+                "ppt/_rels/presentation.xml.rels",
+                "application/vnd.openxmlformats-package.relationships+xml",
+                relationships("slide", "slides/slide1.xml"),
+            ),
+            ("ppt/slides/slide1.xml", SLIDE_TYPE, slide),
+        ],
+    )
+}
+
+fn xlsx_with_leverage() -> Vec<u8> {
+    let workbook = format!(
+        r#"<workbook {SHEET_NS}><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>"#
+    );
+    let sheet = format!(
+        r#"<worksheet {SHEET_NS}><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>We leverage.</t></is></c></row></sheetData></worksheet>"#
+    );
+    package(
+        "xl/workbook.xml",
+        XLSX_MAIN,
+        &[
+            ("xl/workbook.xml", XLSX_MAIN, workbook),
+            (
+                "xl/_rels/workbook.xml.rels",
+                "application/vnd.openxmlformats-package.relationships+xml",
+                relationships("worksheet", "worksheets/sheet1.xml"),
+            ),
+            ("xl/worksheets/sheet1.xml", SHEET_TYPE, sheet),
+        ],
+    )
+}
+
+/// An `OpenDocument` package of `mimetype` whose `office:<kind>` body holds `body`.
+fn odf(mimetype: &str, kind: &str, body: &str) -> Vec<u8> {
+    let content = format!(
+        r#"<office:document-content {ODF_NS} office:version="1.3"><office:body><office:{kind}>{body}</office:{kind}></office:body></office:document-content>"#
+    );
+    let manifest = format!(
+        r#"<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.3"><manifest:file-entry manifest:full-path="/" manifest:media-type="{mimetype}"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>"#
+    );
+    zip(&[
+        ("mimetype", mimetype.as_bytes()),
+        ("META-INF/manifest.xml", manifest.as_bytes()),
+        ("content.xml", content.as_bytes()),
+    ])
+}
+
+const TEXT_P: &str = "<text:p>We leverage.</text:p>";
+
+fn odt_with_leverage() -> Vec<u8> {
+    odf("application/vnd.oasis.opendocument.text", "text", TEXT_P)
+}
+
+fn odp_with_leverage() -> Vec<u8> {
+    let body = format!("<draw:page><draw:custom-shape>{TEXT_P}</draw:custom-shape></draw:page>");
+    odf(
+        "application/vnd.oasis.opendocument.presentation",
+        "presentation",
+        &body,
+    )
+}
+
+fn ods_with_leverage() -> Vec<u8> {
+    let body = format!(
+        r#"<table:table table:name="Sheet"><table:table-row><table:table-cell office:value-type="string">{TEXT_P}</table:table-cell></table:table-row></table:table>"#
+    );
+    odf(
+        "application/vnd.oasis.opendocument.spreadsheet",
+        "spreadsheet",
+        &body,
+    )
+}
+
+/// With no extractor registered by the test, the engine reads each Office and ODF package
+/// itself: one finding at the matched word, with the origin of its paragraph, shape, cell or
+/// text block and no fix.
+#[rstest]
+#[case::docx("guide.docx", docx_with_leverage(), "word/document.xml#w:p[1]")]
+#[case::pptx(
+    "deck.pptx",
+    pptx_with_leverage(),
+    "ppt/slides/slide1.xml#p:sp[@id=2]/a:p[1]"
+)]
+#[case::xlsx("sheet.xlsx", xlsx_with_leverage(), "xl/worksheets/sheet1.xml#A1")]
+#[case::odt("letter.odt", odt_with_leverage(), "content.xml#text:p[1]")]
+#[case::odp("deck.odp", odp_with_leverage(), "content.xml#text:p[1]")]
+#[case::ods("sheet.ods", ods_with_leverage(), "content.xml#table[1]/A1")]
+fn the_builtin_office_extractor_lints_a_real_package_with_its_origin(
+    #[case] path: &str,
+    #[case] bytes: Vec<u8>,
+    #[case] locator: &str,
+) {
+    let (doc, _) = engine(&[dull()])
+        .lint_binary(&BinaryInput::new(path, &bytes))
+        .unwrap();
+    assert_eq!(doc.unchecked.len(), 0, "{path}: {:?}", doc.unchecked);
+    assert_eq!(doc.findings.len(), 1, "{path}");
+    let finding = &doc.findings[0];
+    let origin = finding.origin.as_ref().expect("an origin");
+    assert_eq!(origin.locator().as_str(), locator, "{path}");
+    assert_eq!(origin.segment().as_str(), "s1", "{path}");
+    assert_eq!((origin.range().start(), origin.range().end()), (3, 11));
+    assert_eq!(finding.matched_text, "leverage");
+    assert!(finding.fix.is_none(), "{path}");
 }

@@ -92,7 +92,6 @@ const MODERN: &str = concat!(
     r#"<p188:txBody><a:bodyPr/><a:p><a:r><a:t>Modern remark.</a:t></a:r></a:p></p188:txBody></p188:cm>"#,
 );
 
-// STUB(slopvac-8l4.20.office-document-extractors.implement.2): engine registration lands with slopvac-8l4.20.2; this test asserts extraction only
 #[rstest]
 #[case::shape(Pptx::with_slide(&sp("5", "", &["Hello."])), &[("Hello.", "body")])]
 #[case::title(

@@ -84,7 +84,6 @@ const MASTER: &str = concat!(
     "</style:master-page>",
 );
 
-// STUB(slopvac-8l4.20.office-document-extractors.implement.2): engine registration lands with slopvac-8l4.20.2; this test asserts extraction only
 #[rstest]
 #[case::heading_and_body(
     r#"<text:h text:outline-level="1">A title.</text:h><text:p>Body text.</text:p>"#,
