@@ -1725,8 +1725,9 @@ impl Plugin {
     /// Ask every pending request to stop, for example after a user interrupt.
     ///
     /// Each waiting caller sends `$/cancelRequest`, discards the answer and
-    /// returns [`PluginError::Cancelled`]. A plugin that stays silent is killed
-    /// after the grace period.
+    /// returns [`PluginError::Cancelled`]. A caller whose reply is already
+    /// queued ends with that reply, judged against its deadline as usual. A
+    /// plugin that stays silent is killed after the grace period.
     pub fn cancel_pending(&self) {
         self.conn.cancel_all();
     }
