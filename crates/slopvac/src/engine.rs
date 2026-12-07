@@ -768,30 +768,35 @@ fn prepare(
     Ok((rules, items))
 }
 
-/// The metadata of `path`, or `None` when no file is there: a missing path, or one under a
-/// file. Any other failure, such as a directory that the user cannot search, is an
-/// `input-unreadable` error for `shown`, because the run cannot tell whether `path` names an
-/// input.
-pub(crate) fn probe(path: &Path, shown: &str) -> Result<Option<std::fs::Metadata>, CliError> {
-    use std::io::ErrorKind;
+/// The metadata of `path`, or `None` when no file is there. Only a missing path counts as
+/// absence: a path under a regular file or a directory that the user cannot search could
+/// still be written or read through another route, so the run cannot tell whether `path`
+/// names an input. Each caller maps any other failure to the error of its own code.
+pub(crate) fn probe(path: &Path) -> std::io::Result<Option<std::fs::Metadata>> {
     match std::fs::metadata(path) {
         Ok(meta) => Ok(Some(meta)),
-        Err(err) if matches!(err.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
-            Ok(None)
-        }
-        Err(_) => Err(unreadable_probe(shown)),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err),
     }
 }
 
-/// The `input-unreadable` error of a path that a probe could not examine.
+/// The `input-unreadable` error of an input that a probe could not examine.
 pub(crate) fn unreadable_probe(shown: &str) -> CliError {
     IoMessage::input_unreadable(&IoMessage::StdinNotReadable { shown: line(shown) })
+}
+
+/// The `output-failed` error of an `--out` destination that a probe could not examine.
+pub(crate) fn destination_probe(err: &std::io::Error) -> CliError {
+    IoMessage::output_failed(&IoMessage::RunOutputFailed {
+        kind: err.kind().to_string(),
+    })
 }
 
 /// `out-names-input` when `--out` names a file that a target reaches, so the report would
 /// replace an input. Files compare by device and inode, so every path to the input counts:
 /// `./a.md`, a symlink and a hard link. An `--out` that does not exist yet names no input. A
-/// probe that fails otherwise refuses the run with `input-unreadable`.
+/// probe that fails otherwise refuses the run: `output-failed` for `--out`, `input-unreadable`
+/// for a discovered input.
 fn out_names_input(
     request: &LintRequest,
     targets: &[Result<TargetFiles, DiscoverError>],
@@ -809,14 +814,14 @@ fn names_input(
     targets: &[Result<TargetFiles, DiscoverError>],
 ) -> Result<(), CliError> {
     // The file that delivery would replace, read as discovery reads a path.
-    let Some(report) = probe(&request.root.join(resolve_target(out)), shown)? else {
+    let Some(report) =
+        probe(&request.root.join(resolve_target(out))).map_err(|err| destination_probe(&err))?
+    else {
         return Ok(());
     };
     let is_report = |path: &Path| -> Result<bool, CliError> {
-        let meta = probe(
-            &request.root.join(path),
-            &redact::shown_path(path, &request.root),
-        )?;
+        let meta = probe(&request.root.join(path))
+            .map_err(|_| unreadable_probe(&redact::shown_path(path, &request.root)))?;
         Ok(meta.is_some_and(|m| slopvac_fs::same_file(&m, &report)))
     };
     for found in targets.iter().flatten() {

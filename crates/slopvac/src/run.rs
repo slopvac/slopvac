@@ -10,7 +10,9 @@ use slopvac_report::Format;
 use crate::cli;
 use crate::cli_messages::IoMessage;
 use crate::color::{self, ColorChoice};
-use crate::engine::{EngineLinter, LintRequest, Linter, probe, unreadable_probe};
+use crate::engine::{
+    EngineLinter, LintRequest, Linter, destination_probe, probe, unreadable_probe,
+};
 use crate::env::Env;
 use crate::errors::CliError;
 use crate::preflight::{self, Preflight};
@@ -1262,10 +1264,8 @@ fn out_names_operand(m: &ArgMatches, root: &std::path::Path) -> Result<(), CliEr
     };
     let shown = crate::redact::shown_path(out, root);
     // The file that delivery would replace: `missing/../a.md` names `a.md`.
-    let Some(report) = probe(
-        &root.join(slopvac_engine::discover::resolve_target(out)),
-        &shown,
-    )?
+    let Some(report) = probe(&root.join(slopvac_engine::discover::resolve_target(out)))
+        .map_err(|err| destination_probe(&err))?
     else {
         return Ok(());
     };
@@ -1276,15 +1276,34 @@ fn out_names_operand(m: &ArgMatches, root: &std::path::Path) -> Result<(), CliEr
     }
     for target in m.get_many::<PathBuf>("targets").into_iter().flatten() {
         // The path that discovery would open: `missing/../a.md` names `a.md`.
-        let meta = probe(
-            &root.join(slopvac_engine::discover::resolve_target(target)),
-            &crate::redact::shown_path(target, root),
-        )?;
+        let meta = probe_operand(target, root)?;
         if meta.is_some_and(|input| names_report(&input)) {
             return Err(IoMessage::out_names_input(shown));
         }
     }
     Ok(())
+}
+
+/// The metadata of the file that the operand `target` names, or `None` when no literal file is
+/// there. An operand that fails to probe because it cannot be a literal file name is a glob,
+/// for discovery to expand: a pattern character, or a component over the name limit.
+fn probe_operand(
+    target: &std::path::Path,
+    root: &std::path::Path,
+) -> Result<Option<std::fs::Metadata>, CliError> {
+    let operand = root.join(slopvac_engine::discover::resolve_target(target));
+    match probe(&operand) {
+        Ok(meta) => Ok(meta),
+        Err(err) if err.kind() == std::io::ErrorKind::InvalidFilename || is_glob(target) => {
+            Ok(None)
+        }
+        Err(_) => Err(unreadable_probe(&crate::redact::shown_path(target, root))),
+    }
+}
+
+/// Whether `target` holds a character that discovery reads as part of a glob.
+fn is_glob(target: &std::path::Path) -> bool {
+    target.to_string_lossy().contains(['*', '?', '[', '{'])
 }
 
 /// The metadata of the file behind standard input, as `fstat` on descriptor 0 reads it.
