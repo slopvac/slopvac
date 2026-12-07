@@ -1372,8 +1372,9 @@ fn by_thread_author(mirrors: &[bool], comment: Element<'_>) -> bool {
 /// 18.3.1.32), in the order they are read.
 const VALIDATION_TEXT: &[&str] = &["promptTitle", "prompt", "errorTitle", "error"];
 
-/// The longest `sqref` that a data validation locator names, in bytes; a longer one gives
-/// the position, so a long range list does not breach the locator budget.
+/// The longest `sqref` that a data validation locator names, in bytes. A locator names a
+/// validation with a longer one by its position, so a long range list stays within the
+/// locator budget.
 const SQREF_MAX: usize = 256;
 
 /// Read the prompt and error text of each `dataValidation` of the worksheet `root` of
@@ -1454,8 +1455,8 @@ enum Place {
     /// Inside a cell reference or a literal number of a chart (`c:strRef`, `c:numRef`,
     /// `c:multiLvlStrRef`, `c:numLit`): formula-backed or numeric, never prose.
     Ref,
-    /// An element whose text is a value, not prose: an anchor position, a formula, a
-    /// number format, or a value inside [`Place::Ref`].
+    /// An element whose text is a value: an anchor position, a formula, a number format,
+    /// or a value inside [`Place::Ref`].
     Value,
 }
 
@@ -1586,7 +1587,7 @@ fn drawing(
 struct Shapes<'w, 'd> {
     part: &'w Part,
     out: &'w mut Output,
-    /// The shape ids this part has used in a locator.
+    /// The shape ids that a locator of the drawing used.
     ids: IdSet,
     /// The start of every `xdr:sp` of the part, in document order.
     starts: Vec<usize>,
@@ -2023,7 +2024,7 @@ mod tests {
     /// The paragraphs of drawing shapes count toward both output budgets.
     #[test]
     fn drawing_text_counts_toward_the_output_budgets() {
-        let shape = r#"<xdr:twoCellAnchor><xdr:sp><xdr:txBody><a:p><a:r><a:t>Shape text.</a:t></a:r></a:p></xdr:txBody></xdr:sp></xdr:twoCellAnchor>"#;
+        let shape = "<xdr:twoCellAnchor><xdr:sp><xdr:txBody><a:p><a:r><a:t>Shape text.</a:t></a:r></a:p></xdr:txBody></xdr:sp></xdr:twoCellAnchor>";
         let drawing = format!(
             r#"<xdr:wsDr xmlns:xdr="{XDR}" xmlns:a="{A}">{}</xdr:wsDr>"#,
             shape.repeat(3)
