@@ -1167,6 +1167,13 @@
         "^x-": true
       },
       "properties": {
+        "kind": {
+          "description": "What the locator of an origin names: resource for a container part, element for an XML element. The set is closed. SARIF writes it as logicalLocations[].kind, and resource for an origin without one (positions.md, Binary hosts).",
+          "enum": [
+            "resource",
+            "element"
+          ]
+        },
         "label": {
           "description": "Display name of the segment.",
           "maxLength": 256,

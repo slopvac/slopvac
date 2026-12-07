@@ -548,6 +548,65 @@ def load_deltas() -> list[dict]:
 
 
 DEFAULT_DELTA_MODES = ["policy"]
+# The top-level keys each delta kind takes, besides the ones every kind takes.
+COMMON_DELTA_KEYS = ("input", "profile", "kind", "reason", "approved_by", "modes")
+COMMON_DELTA_KEYS += ("document", "run")
+DELTA_KEYS = {
+    "removed": ("rule_id", "line", "column"),
+    "changed": ("rule_id", "line", "column", "set", "clear"),
+    "added": ("finding", "clear"),
+    "document": ("exit_code",),
+}
+# The range keys mark an unverifiable 2.x range when null, so no delta clears them.
+RANGE_KEYS = ("span", "end_line", "end_column")
+
+
+def check_delta(delta: dict, input_ids: set[str]) -> None:
+    """Refuse a delta whose shape or target this harness cannot apply as written."""
+    kind = delta.get("kind")
+    if kind not in DELTA_KEYS:
+        raise ValueError(f"delta has unknown kind {kind!r}: {delta}")
+    for key in delta:
+        if key not in COMMON_DELTA_KEYS + DELTA_KEYS[kind]:
+            raise ValueError(f"a {kind} delta does not take key `{key}`: {delta}")
+    if delta.get("input") not in input_ids:
+        raise ValueError(f"delta names unknown input {delta.get('input')!r}: {delta}")
+    if delta.get("profile") not in PROFILES:
+        raise ValueError(
+            f"delta names unknown profile {delta.get('profile')!r}: {delta}"
+        )
+    clear = delta.get("clear", [])
+    if not isinstance(clear, list) or not all(isinstance(k, str) for k in clear):
+        raise ValueError(f"delta key `clear` is not a list of strings: {delta}")
+    for key in RANGE_KEYS:
+        if key in clear:
+            raise ValueError(f"delta must not clear the range key `{key}`: {delta}")
+    if kind == "changed" and not (delta.get("set") or clear):
+        raise ValueError(f"a changed delta needs a nonempty `set` or `clear`: {delta}")
+    if "findings" in delta.get("document", {}):
+        raise ValueError(f"delta key `document` must not hold `findings`: {delta}")
+    # The payload tables may set only the facts the comparison reads.
+    for key, known in (("set", FINDING_KEYS), ("finding", FINDING_KEYS)) + (
+        ("document", DOCUMENT_KEYS),
+    ):
+        if key in delta and not isinstance(delta[key], dict):
+            raise ValueError(f"delta key `{key}` is not a table: {delta}")
+        if unknown := set(delta.get(key, {})) - known:
+            raise ValueError(
+                f"delta key `{key}` has unknown keys {sorted(unknown)}: {delta}"
+            )
+    if both := set(delta.get("set", {})) & set(clear):
+        raise ValueError(
+            f"delta lists {sorted(both)} both as a value and in clear: {delta}"
+        )
+
+
+# The document facts the comparison reads, which a ``document`` table may set.
+DOCUMENT_KEYS = frozenset(
+    {"words", "sentences", "paragraphs", "total_findings", "errors", "warnings"}
+    | {"suggestions", "per_100_words", "score", "gate", "categories"}
+    | {"unchecked", "ai_register", "prose"}
+)
 
 
 def deltas_for(mode: str, flavor: str) -> list[dict]:
@@ -555,11 +614,16 @@ def deltas_for(mode: str, flavor: str) -> list[dict]:
 
     A delta lists the modes it applies to in ``modes`` (default ``["policy"]``).
     The 2.x reference never gets a delta: it produces the parity output by
-    definition, and a delta describes how a 3.0 binary differs from it.
+    definition, and a delta describes how a 3.0 binary differs from it. Every
+    delta is checked first, whatever its modes (``check_delta``).
     """
     if flavor == "2x":
         return []
-    return [d for d in load_deltas() if mode in d.get("modes", DEFAULT_DELTA_MODES)]
+    deltas = load_deltas()
+    input_ids = {e["id"] for e in load_inputs()}
+    for d in deltas:
+        check_delta(d, input_ids)
+    return [d for d in deltas if mode in d.get("modes", DEFAULT_DELTA_MODES)]
 
 
 def expected(mode: str, profile: str, input_id: str, flavor: str = "3x") -> dict:
@@ -627,15 +691,22 @@ def apply_deltas(base: dict, profile: str, input_id: str, deltas: list[dict]) ->
     scores and gates are not patched here: a delta set that moves them records the
     new document-level values under ``document``. The expected exit status follows
     the resulting gate, so a delta that flips a gate flips the exit status too.
+
+    A ``document`` delta names no finding: it moves only the ``document`` values, and
+    its optional ``exit_code`` replaces the exit status. It records a change to the
+    counts, the unchecked notes or the exit that no single finding causes.
     """
     result = json.loads(json.dumps(base))
     doc = result["document"]
+    exit_code = None
     for d in deltas:
         if d["input"] != input_id or d["profile"] != profile:
             continue
         findings = doc["findings"]
-        if d["kind"] == "added":
-            findings.append(d["finding"])
+        if d["kind"] == "document":
+            exit_code = d.get("exit_code", exit_code)
+        elif d["kind"] == "added":
+            findings.append(patched({}, d["finding"], d))
         else:
             if "column" not in d:
                 raise ValueError(f"delta needs a column: {d}")
@@ -651,11 +722,67 @@ def apply_deltas(base: dict, profile: str, input_id: str, deltas: list[dict]) ->
             if d["kind"] == "removed":
                 findings.remove(hit[0])
             else:
-                hit[0].update(d["set"])
-        doc.update(d.get("document", {}))
+                hit[0].update(patched(hit[0], d.get("set", {}), d))
+        doc.update(merged(d.get("document", {}), doc))
         findings.sort(key=_sort_key)
-    result["exit_code"] = exit_for(doc)
+    result["exit_code"] = exit_for(doc) if exit_code is None else exit_code
     return result
+
+
+def merged(values: dict, recorded: dict) -> dict:
+    """``values`` with a keyed ``categories`` table merged into the recorded entries.
+
+    A ``categories`` list replaces the recorded one. A table keyed by category name
+    merges each entry into the recorded entry of that name, so the keys it leaves out
+    (a null ``budget`` among them) stay as recorded. An unknown name or key is an error.
+    """
+    table = values.get("categories")
+    if not isinstance(table, dict):
+        return values
+    entries = {c["category"]: c for c in recorded["categories"]}
+    for name, patch in table.items():
+        if name not in entries:
+            raise ValueError(f"delta names unknown category {name!r}")
+        if unknown := set(patch) - set(entries[name]):
+            raise ValueError(f"delta sets unknown key {sorted(unknown)} of {name!r}")
+    categories = [{**c, **table.get(c["category"], {})} for c in recorded["categories"]]
+    return {**values, "categories": categories}
+
+
+# The keys of a finding in the projection (``_finding_3``).
+FINDING_KEYS = frozenset(
+    {
+        "rule_id",
+        "category",
+        "severity",
+        "line",
+        "column",
+        "end_line",
+        "end_column",
+        "span",
+        "matched_text",
+        "message",
+        "ai_signal",
+        "replacement",
+    }
+)
+
+
+def patched(finding: dict, values: dict, delta: dict) -> dict:
+    """``finding`` with ``values`` merged in, then each key of ``clear`` set to null.
+
+    ``values`` is the ``set`` of a ``changed`` delta or the ``finding`` of an ``added``
+    one. TOML has no null, so ``clear`` lists the keys to null. A key in both, or one
+    outside the projection, is an error.
+    """
+    clear = delta.get("clear", [])
+    if both := set(values) & set(clear):
+        raise ValueError(
+            f"delta lists {sorted(both)} both as a value and in clear: {delta}"
+        )
+    if unknown := set(clear) - FINDING_KEYS:
+        raise ValueError(f"delta clears unknown finding key {sorted(unknown)}: {delta}")
+    return {**finding, **values, **dict.fromkeys(clear)}
 
 
 def apply_run_deltas(base: dict, profile: str, deltas: list[dict]) -> dict:
@@ -668,7 +795,7 @@ def apply_run_deltas(base: dict, profile: str, deltas: list[dict]) -> dict:
         group = result[patch["group"]]
         if "exit_code" in patch:
             group["exit_code"] = patch["exit_code"]
-        group["summary"].update(patch.get("summary", {}))
+        group["summary"].update(merged(patch.get("summary", {}), group["summary"]))
     return result
 
 

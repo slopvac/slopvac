@@ -130,7 +130,7 @@ def load(file: str) -> object:
 
 
 def test_every_valid_fixture_is_checked_or_listed_as_excluded() -> None:
-    assert len(VALID_FILES) == 60
+    assert len(VALID_FILES) == 61
     unmatched = [f for f in VALID_FILES if f not in EXCLUDED and not checks(f, load(f))]
     assert unmatched == []
     assert set(EXCLUDED) <= set(VALID_FILES)
@@ -176,6 +176,85 @@ def test_a_string_field_does_not_take_a_number() -> None:
     with pytest.raises(ValidationError) as caught:
         loaded.ErrorObject.model_validate({**error, "message": 1})
     assert [e["loc"] for e in caught.value.errors()] == [("message",)]
+
+
+OMITTED = object()
+
+
+def binary_result_with_kind(kind: object) -> dict:
+    """The `segment-kind-element` result with its segment's kind replaced, or removed."""
+    result = load("BinaryExtractResult--segment-kind-element.json")
+    assert isinstance(result, dict)
+    segment = result["results"][0]["segments"][0]
+    del segment["kind"]
+    if kind is not OMITTED:
+        segment["kind"] = kind
+    return result
+
+
+def test_a_segment_without_a_kind_is_accepted_and_not_written() -> None:
+    loaded = models()
+    result = loaded.BinaryExtractResult.model_validate(binary_result_with_kind(OMITTED))
+    written = result.model_dump(mode="json", exclude_unset=True)
+    assert "kind" not in written["results"][0]["segments"][0]
+
+
+def segment_without_kind(loaded):
+    """A `BinarySegment` built in code with no `kind`."""
+    return loaded.BinarySegment(
+        context="prose",
+        locator="w:p[1]",
+        part="word/document.xml",
+        role="body",
+        span={"start": 0, "end": 8},
+        text="We must.",
+    )
+
+
+def test_a_segment_built_without_a_kind_dumps_without_one() -> None:
+    segment = segment_without_kind(models())
+    assert "kind" not in segment.model_dump(mode="json")
+
+
+def test_the_serialization_schema_keeps_the_segment_fields() -> None:
+    schema = models().BinaryExtractResult.model_json_schema(mode="serialization")
+    segment = schema["$defs"]["BinarySegment"]
+    assert {"kind", "locator", "text", "span"} <= set(segment["properties"])
+    assert {"locator", "text", "span"} <= set(segment["required"])
+
+
+def test_a_segment_built_without_a_kind_dumps_json_without_one() -> None:
+    segment = segment_without_kind(models())
+    assert "kind" not in json.loads(segment.model_dump_json())
+
+
+def test_a_default_segment_dump_meets_the_published_schema() -> None:
+    from slopvac_plugin.conformance.schemas import Schemas
+
+    dumped = segment_without_kind(models()).model_dump(mode="json")
+    assert Schemas().errors("BinarySegment", dumped) == []
+
+
+def test_a_segment_with_a_kind_dumps_it() -> None:
+    loaded = models()
+    segment = loaded.BinarySegment.model_validate(
+        {**segment_without_kind(loaded).model_dump(mode="json"), "kind": "element"}
+    )
+    assert segment.model_dump(mode="json")["kind"] == "element"
+
+
+def test_a_segment_kind_of_null_is_refused() -> None:
+    from pydantic import ValidationError
+
+    loaded = models()
+    with pytest.raises(ValidationError) as caught:
+        loaded.BinaryExtractResult.model_validate(binary_result_with_kind(None))
+    # Each result shape that takes segments refuses the null kind.
+    at_kind = [
+        e for e in caught.value.errors() if e["loc"][-3:] == ("segments", 0, "kind")
+    ]
+    assert at_kind
+    assert all(e["type"] == "value_error" for e in at_kind)
 
 
 def test_without_pydantic_the_import_names_the_extra(tmp_path: Path) -> None:

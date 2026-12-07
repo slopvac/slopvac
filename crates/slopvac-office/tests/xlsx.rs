@@ -331,8 +331,30 @@ fn commented_with_vml(vml: &str) -> Xlsx {
 }
 
 #[test]
-fn a_dtd_in_the_vml_drawing_of_a_commented_sheet_is_refused() {
+fn a_doctype_without_an_internal_subset_in_the_vml_drawing_is_skipped() {
     let xlsx = commented_with_vml(&format!("<!DOCTYPE xml>{}", vml(&vml_shape("Note"))));
+    let extraction = read(&xlsx.build());
+    assert_eq!(
+        texts(&extraction),
+        [("Cell.", "cell"), ("A note.", "comment")]
+    );
+    assert!(
+        extraction.unsupported.is_empty(),
+        "{:?}",
+        extraction.unsupported
+    );
+}
+
+/// Every DOCTYPE the XML reader refuses fails the read, even in a VML drawing whose other
+/// XML errors only leave it unsupported.
+#[rstest]
+#[case::internal_subset(r#"<!DOCTYPE xml [<!ENTITY a "x">]>"#)]
+#[case::no_name("<!DOCTYPE>")]
+#[case::lower_case("<!doctype xml>")]
+#[case::unclosed("<!DOCTYPE xml [")]
+#[case::before_the_declaration(r#"<!DOCTYPE xml><?xml version="1.0"?>"#)]
+fn a_refused_doctype_in_the_vml_drawing_of_a_commented_sheet_fails_the_read(#[case] doctype: &str) {
+    let xlsx = commented_with_vml(&format!("{doctype}{}", vml(&vml_shape("Note"))));
     assert_eq!(failed(&xlsx.build()), Failure::Malformed);
 }
 
@@ -1082,12 +1104,22 @@ fn a_part_that_fails_its_type_or_relationship_check_is_malformed(#[case] xlsx: X
 #[case::sheet(Xlsx::new().sheet(1, "S", &format!(
     r#"<!DOCTYPE worksheet [<!ENTITY a "x">]><worksheet{NS}><sheetData/></worksheet>"#)))]
 #[case::strings(Xlsx::with_rows(&row(1, &shared("A1", 0))).strings_part(&format!(
-    "<!DOCTYPE sst><sst{NS}><si><t>S.</t></si></sst>")))]
+    r#"<!DOCTYPE sst [<!ENTITY a "x">]><sst{NS}><si><t>S.</t></si></sst>"#)))]
 #[case::comments(Xlsx::with_rows("").sheet_part(
     1, &format!("{REL}comments"), "xl/comments1.xml", Some(&part_type("comments")),
-    format!("<!DOCTYPE comments><comments{NS}/>").as_bytes()))]
-fn a_dtd_in_any_part_is_refused(#[case] xlsx: Xlsx) {
+    format!(r#"<!DOCTYPE comments [<!ENTITY a "x">]><comments{NS}/>"#).as_bytes()))]
+fn an_internal_subset_in_any_part_is_refused(#[case] xlsx: Xlsx) {
     assert_eq!(failed(&xlsx.build()), Failure::Malformed);
+}
+
+/// A DOCTYPE without an internal subset is skipped and its part is read.
+#[rstest]
+#[case::sheet(Xlsx::new().sheet(1, "S", &format!(
+    "<!DOCTYPE worksheet>{}", sheet_xml(&row(1, &inline("A1", "S.")), ""))))]
+#[case::strings(Xlsx::with_rows(&row(1, &shared("A1", 0))).strings_part(&format!(
+    "<!DOCTYPE sst><sst{NS}><si><t>S.</t></si></sst>")))]
+fn a_doctype_without_an_internal_subset_is_skipped(#[case] xlsx: Xlsx) {
+    assert_eq!(texts(&read(&xlsx.build())), [("S.", "cell")]);
 }
 
 #[test]

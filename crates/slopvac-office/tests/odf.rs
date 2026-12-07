@@ -670,13 +670,25 @@ fn a_span_covers_the_paragraph_text_in_a_stored_part() {
 }
 
 #[test]
-fn a_document_type_declaration_is_refused() {
+fn an_internal_subset_is_refused() {
+    let odt = Odf::text("").content(&format!(
+        r#"<!DOCTYPE office:document-content [<!ENTITY a "x">]><office:document-content{}><office:body><office:text>{}</office:text></office:body></office:document-content>"#,
+        odf::NS,
+        p("&a;")
+    ));
+    assert_eq!(failed(BinaryFormat::Odt, &odt.build()), Failure::Malformed);
+}
+
+/// A DOCTYPE without an internal subset is skipped and its part is read.
+#[test]
+fn a_doctype_without_an_internal_subset_is_skipped() {
     let odt = Odf::text("").content(&format!(
         "<!DOCTYPE office:document-content><office:document-content{}><office:body><office:text>{}</office:text></office:body></office:document-content>",
         odf::NS,
         p("Text.")
     ));
-    assert_eq!(failed(BinaryFormat::Odt, &odt.build()), Failure::Malformed);
+    let extraction = read(BinaryFormat::Odt, &odt.build());
+    assert_eq!(texts(&extraction), [("Text.", "body")]);
 }
 
 #[rstest]

@@ -37,7 +37,7 @@ pub use notice_data::{
     ReviewerSource, RulesNoticeData, UnknownRuleNoticeData, UnsupportedNoticeData,
 };
 pub use origin::{
-    Origin, OriginError, OriginLabel, OriginLocator, Result as OriginResult, SegmentId,
+    Origin, OriginError, OriginKind, OriginLabel, OriginLocator, Result as OriginResult, SegmentId,
     SegmentRange,
 };
 pub use report::{

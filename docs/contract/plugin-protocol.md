@@ -242,7 +242,7 @@ The plugin gets every byte of the file. That includes images, revision history, 
 
 #### 5.5.3 Segments
 
-A [`BinarySegment`](../../schemas/v3/plugin-protocol.schema.json#/$defs/BinarySegment) has six fields, and all six are required:
+A [`BinarySegment`](../../schemas/v3/plugin-protocol.schema.json#/$defs/BinarySegment) has six required fields and one optional field, `kind`:
 
 | Field | Meaning |
 |---|---|
@@ -252,6 +252,9 @@ A [`BinarySegment`](../../schemas/v3/plugin-protocol.schema.json#/$defs/BinarySe
 | `text` | The extracted prose in UTF-8, at least one character long. Rules match this text. |
 | `context` | A context tag, as for `extractor`. |
 | `role` | The structural role, such as `body` or `comment`. It is a slug of at most 64 characters. |
+| `kind` | Optional. What the locator names: `resource` for a container part, or `element` for an XML element. The set is closed. |
+
+The host copies a segment's `kind` into the `origin.kind` of each finding in that segment, and the SARIF report writes it as the kind of the logical location ([positions](positions.md#binary-hosts)). Any other value, `null` included, is `plugin-output-invalid`. A segment that yields no finding never becomes an origin: the host still validates its `kind`, and the kind then has no effect.
 
 The optional `media_type` of a BinaryDocument and of a BinaryUnsupported entry is at most 1024 characters, the bound that `part` uses. A longer value fails schema validation.
 

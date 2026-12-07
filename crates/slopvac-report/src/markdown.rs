@@ -4,6 +4,7 @@ use std::fmt::Write as _;
 
 use slopvac_model::{Document, Report};
 
+use crate::buffer::put;
 use crate::messages::{Label, Line};
 use crate::origin::text_form;
 use crate::text::{notice_level_name, score_text, severity_word, verdict_word};
@@ -124,7 +125,7 @@ fn document(out: &mut String, doc: &Document) {
                 message,
             },
         };
-        let _ = writeln!(out, "{row}");
+        put(out, format_args!("{row}\n"));
     }
     out.push('\n');
 }

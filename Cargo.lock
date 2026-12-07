@@ -2919,6 +2919,7 @@ dependencies = [
  "quick-xml",
  "rstest",
  "slopvac-extract",
+ "tempfile",
  "thiserror",
  "zip",
 ]

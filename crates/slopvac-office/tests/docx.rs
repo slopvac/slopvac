@@ -574,13 +574,25 @@ fn a_target_outside_the_package_on_a_part_that_is_not_read_is_skipped() {
     "comments",
     "comments.xml",
     Some(&part_type("comments")),
-    format!("<!DOCTYPE w:comments><w:comments{NS}/>").as_bytes(),
+    format!(r#"<!DOCTYPE w:comments [<!ENTITY a "x">]><w:comments{NS}/>"#).as_bytes(),
 ))]
-fn a_dtd_in_any_part_is_refused(#[case] docx: Docx) {
+fn an_internal_subset_in_any_part_is_refused(#[case] docx: Docx) {
     assert_eq!(
         failed(BinaryFormat::Docx, &docx.build()),
         Failure::Malformed
     );
+}
+
+/// A DOCTYPE without an internal subset is skipped and its part is read.
+#[rstest]
+#[case::bare("<!DOCTYPE w:document>")]
+#[case::system(r#"<!DOCTYPE w:document SYSTEM "http://example.com/w.dtd">"#)]
+fn a_doctype_without_an_internal_subset_is_skipped(#[case] doctype: &str) {
+    let docx = Docx::new("").document(&format!(
+        "{doctype}<w:document{NS}><w:body>{}</w:body></w:document>",
+        p("Body.")
+    ));
+    assert_eq!(plain(&docx.build()), ["Body."]);
 }
 
 #[test]

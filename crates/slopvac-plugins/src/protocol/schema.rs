@@ -16,7 +16,7 @@ use std::marker::PhantomData;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde_json::{Map, Value, json};
 use slopvac_model::{
-    ApiVersion, ContextTag, KEBAB, SLUG, SchemaVersion, absent_not_null as absent,
+    ApiVersion, ContextTag, KEBAB, OriginKind, SLUG, SchemaVersion, absent_not_null as absent,
 };
 
 use super::requests::{
@@ -683,6 +683,8 @@ struct BinarySegment {
     context: ContextTag,
     #[schemars(length(max = ROLE_MAX), extend("pattern" = SLUG))]
     role: String,
+    #[schemars(transform = absent)]
+    kind: Option<OriginKind>,
 }
 
 /// Content that a binary extractor skipped.
