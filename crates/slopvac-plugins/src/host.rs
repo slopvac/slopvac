@@ -3,8 +3,8 @@
 //! No async runtime. Each plugin has five threads: a reader that parses
 //! frames and routes responses by request id, a writer fed by a bounded
 //! channel, a stderr drain, a waiter that reaps the child and a watchdog for
-//! the lifetime cap and stalled frames. Callers block in
-//! `crossbeam_channel::select!` against a wall-clock deadline.
+//! the lifetime cap and stalled frames. Each caller waits on its request's
+//! ordering point, a `Call`, against a wall-clock deadline.
 //!
 //! On Unix the plugin starts through the [`launch`](crate::launch) launcher,
 //! which sets its resource limits and, on Linux, keeps the plugin's orphaned
@@ -24,11 +24,11 @@ use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, select};
+use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -288,6 +288,24 @@ pub struct HostConfig {
     #[cfg(any(test, feature = "test-support"))]
     #[doc(hidden)]
     pub reply_hook: Option<ReadHook>,
+    /// Test seam: called by the caller of a binary request with its id once it has classified
+    /// the reply as in time, just before it waits for the request's write. A production build
+    /// has no such field.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub in_time_hook: Option<ReadHook>,
+    /// Test seam: called by the caller of a request with its id once the frame is queued, just
+    /// before it waits for the reply, an explicit cancel or the deadline. A test can hold the
+    /// caller there until all three are ready. A production build has no such field.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub wait_hook: Option<ReadHook>,
+    /// Test seam: called by [`Plugin::cancel_pending`] before it reaches the waiting requests,
+    /// so a test can hold the cancel there while other events happen. A production build has
+    /// no such field.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub cancel_hook: Option<DrainHook>,
 }
 
 impl Default for HostConfig {
@@ -319,6 +337,12 @@ impl Default for HostConfig {
             binary_reserved_hook: None,
             #[cfg(any(test, feature = "test-support"))]
             reply_hook: None,
+            #[cfg(any(test, feature = "test-support"))]
+            in_time_hook: None,
+            #[cfg(any(test, feature = "test-support"))]
+            wait_hook: None,
+            #[cfg(any(test, feature = "test-support"))]
+            cancel_hook: None,
         }
     }
 }
@@ -440,18 +464,24 @@ impl IdAllocator {
 }
 
 type Reply = Result<Value, PluginError>;
-/// A reply and the moment the reader delivered it.
-type Stamped = (Instant, Reply);
 
-struct Pending {
-    reply: Sender<Stamped>,
-    cancel: Sender<()>,
+/// A request's place in the pending map. Its drop ends the registration, so every return of
+/// the call removes the entry. Ids are never reused, so the removal reaches no other request.
+struct Registration<'a> {
+    pending: &'a Mutex<HashMap<u64, Arc<Call>>>,
+    id: u64,
+}
+
+impl Drop for Registration<'_> {
+    fn drop(&mut self) {
+        lock(self.pending).remove(&self.id);
+    }
 }
 
 struct Shared {
     name: String,
     group: Arc<Group>,
-    pending: Mutex<HashMap<u64, Pending>>,
+    pending: Mutex<HashMap<u64, Arc<Call>>>,
     dead: Mutex<Option<PluginError>>,
     max_body: AtomicUsize,
     shutting_down: AtomicBool,
@@ -468,6 +498,12 @@ struct Shared {
     release_hook: Option<DrainHook>,
     #[cfg(any(test, feature = "test-support"))]
     reply_hook: Option<ReadHook>,
+    #[cfg(any(test, feature = "test-support"))]
+    in_time_hook: Option<ReadHook>,
+    #[cfg(any(test, feature = "test-support"))]
+    wait_hook: Option<ReadHook>,
+    #[cfg(any(test, feature = "test-support"))]
+    cancel_hook: Option<DrainHook>,
     /// The end that failed the waiting requests during shutdown. Set and read under the
     /// `pending` lock, so a request that registers after the end still sees it.
     released: Mutex<Option<PluginError>>,
@@ -515,9 +551,9 @@ impl Shared {
         };
         self.group.kill();
         lock(&self.frames).take();
-        let drained: Vec<Pending> = lock(&self.pending).drain().map(|(_, p)| p).collect();
-        for p in drained {
-            let _ = p.reply.try_send((Instant::now(), Err(first.clone())));
+        let drained: Vec<Arc<Call>> = lock(&self.pending).drain().map(|(_, c)| c).collect();
+        for call in drained {
+            call.deliver(Err(first.clone()));
         }
         first
     }
@@ -539,7 +575,7 @@ impl Shared {
     /// still waiting, but leave success and the kill to `Plugin::shutdown`.
     fn release_pending(&self) {
         let ended = PluginError::Usage(HostPhrase::ShutDown.as_static().into());
-        let drained: Vec<Pending> = {
+        let drained: Vec<Arc<Call>> = {
             let mut pending = lock(&self.pending);
             // Latched under the registration lock: a request that registers later fails
             // with the same end, so the end is never lost.
@@ -548,10 +584,10 @@ impl Shared {
                 *latch = Some(ended.clone());
             }
             drop(latch);
-            pending.drain().map(|(_, p)| p).collect()
+            pending.drain().map(|(_, c)| c).collect()
         };
-        for p in drained {
-            let _ = p.reply.try_send((Instant::now(), Err(ended.clone())));
+        for call in drained {
+            call.deliver(Err(ended.clone()));
         }
         if let Some(hook) = &self.release_hook {
             (hook.0)();
@@ -652,16 +688,23 @@ impl Shared {
             Envelope::Unsolicited => return unmatched(unsolicited),
             Envelope::Reply { id, reply } => (id, reply),
         };
-        match lock(&self.pending).remove(&id) {
-            Some(p) => {
-                let _ = p.reply.try_send((Instant::now(), reply));
-                // After the queue: a test that sees the id knows the stamped reply waits for the
+        // The entry stays until its caller returns, so a second reply to the id finds the
+        // first recorded (section 6.1).
+        let delivered = lock(&self.pending).get(&id).map(|call| call.deliver(reply));
+        match delivered {
+            Some(true) => {
+                // After the record: a test that sees the id knows the reply waits for the
                 // caller.
                 #[cfg(any(test, feature = "test-support"))]
                 if let Some(hook) = &self.reply_hook {
                     (hook.0)(id);
                 }
                 Ok(true)
+            }
+            Some(false) => {
+                // The id only: a reply's payload can carry document text.
+                tracing::debug!(plugin = %self.name, id, "dropped a second reply to a request");
+                unmatched(unsolicited)
             }
             None => unmatched(unsolicited),
         }
@@ -894,42 +937,218 @@ struct Conn {
     _watchdog_stop: Sender<()>,
 }
 
-/// What ended a caller's wait for a reply.
+/// One request's ordering point (plugin-protocol.md sections 6.2 and 6.3). The reader records
+/// the reply, the writer the end of a binary frame's write, and `cancel_pending` the cancel,
+/// each under the one lock in `events`, so the order in which they took that lock is the order
+/// in which they happened. The condition variable only wakes the caller, which then decides
+/// from what is recorded ([`decide`]), never from which event woke it.
+struct Call {
+    events: Mutex<Events>,
+    changed: Condvar,
+}
+
+/// What has happened to a request so far.
 #[derive(Debug)]
-enum Wake {
-    /// The reply arrived in time, or `None` when the request was dropped without one.
-    Reply(Option<Reply>),
-    /// The reply arrived, but after the deadline.
-    Late(Reply),
-    /// `cancel_pending` asked the request to stop.
+struct Events {
+    /// The reply and the moment the reader recorded it. The caller takes it when it decides.
+    reply: Option<(Instant, Reply)>,
+    /// A reply was recorded; a second reply to the same id is dropped (section 6.1).
+    replied: bool,
+    /// The write of the request's frame.
+    write: WriteState,
+    /// What was already recorded when the cancel came, if one did.
+    cancel: Option<Seen>,
+}
+
+/// The write of a request's frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WriteState {
+    /// A frame with no reservation: its caller does not wait for the write.
+    Untracked,
+    /// The writer has not finished the frame.
+    Pending,
+    /// The writer finished the frame at this moment.
+    Done(Instant),
+    /// The frame went unwritten: the connection ended.
+    Failed,
+}
+
+/// What a cancel found recorded when it reached the request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Seen {
+    /// The write had ended, or is not watched.
+    written: bool,
+    /// The reply had arrived.
+    replied: bool,
+}
+
+/// How the write of a binary frame fails its call (section 6.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Unwritten {
+    /// Not written before the cancel or by the deadline: the plugin is killed as a timeout.
+    Missed,
+    /// The write failed, so the connection is closed.
+    Failed,
+}
+
+/// The caller's decision from a request's events.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verdict {
+    /// The reply stands: it came in time and before any cancel, and so did the write.
+    Stands,
+    /// The reply came after the deadline: a timeout (section 6.2). A write still unfinished at
+    /// the deadline kills the plugin too.
+    Late(Option<Unwritten>),
+    /// The cancel came before a reply in time: the reply is discarded, and no second answer
+    /// is awaited.
+    Discarded,
+    /// The write fails the call.
+    Unwritten(Unwritten),
+    /// A cancel with the write done and no reply: `$/cancelRequest` and the cancel grace.
     Cancel,
-    /// The deadline passed with no reply.
+    /// The deadline passed with no reply and the write done.
     Deadline,
 }
 
-/// Wait for a reply, an explicit cancel or the deadline.
+impl Events {
+    /// How the write fails a call with `deadline`, once the write has ended or the deadline
+    /// has passed: a write still unfinished then, or finished after the deadline, is missed.
+    fn unwritten_by(&self, deadline: Instant) -> Option<Unwritten> {
+        match self.write {
+            WriteState::Untracked => None,
+            WriteState::Done(at) => (at > deadline).then_some(Unwritten::Missed),
+            WriteState::Pending => Some(Unwritten::Missed),
+            WriteState::Failed => Some(Unwritten::Failed),
+        }
+    }
+}
+
+/// The decision table over a request's events at `now`, or `None` while the caller waits:
 ///
-/// The reader stamps each reply when it delivers it, and that stamp alone
-/// decides whether the reply was in time (plugin-protocol.md section 6.3). A
-/// caller that wakes late can find the reply, the closed cancel channel and
-/// the deadline ready at once, and `select!` picks among them at random, so
-/// every branch classifies the reply the same way. Delivering a reply drops
-/// the request's cancel sender. A closed cancel channel is therefore no
-/// cancel: the reply is already in `reply_rx`.
-fn wait_for(reply_rx: &Receiver<Stamped>, cancel_rx: &Receiver<()>, deadline: Instant) -> Wake {
-    let classify = |got: Option<Stamped>, timed_out: bool| match got {
-        Some((at, r)) if at <= deadline => Wake::Reply(Some(r)),
-        Some((_, r)) => Wake::Late(r),
-        None if timed_out => Wake::Deadline,
-        None => Wake::Reply(None),
-    };
-    select! {
-        recv(reply_rx) -> r => classify(r.ok(), false),
-        recv(cancel_rx) -> c => match c {
-            Ok(()) => Wake::Cancel,
-            Err(_) => classify(reply_rx.try_recv().ok(), false),
-        },
-        recv(crossbeam_channel::at(deadline)) -> _ => classify(reply_rx.try_recv().ok(), true),
+/// 1. A reply after the deadline is a timeout, whatever else happened (section 6.2).
+/// 2. A cancel that came before the write ended kills the plugin now, with no cancel grace,
+///    as a timeout: a cancel frame would only queue behind the blocked write.
+/// 3. A cancel that came after the write and before a reply in time discards that reply.
+/// 4. A reply in time and the write, both before any cancel, stand.
+/// 5. A cancel after the write, with no reply, gets the cancel grace.
+/// 6. The deadline with no reply ends the wait.
+///
+/// From row 3 on, a write that failed, finished after the deadline or is still unfinished at
+/// the deadline fails the call (section 6.3).
+fn decide(ev: &Events, deadline: Instant, now: Instant) -> Option<Verdict> {
+    let replied = ev.reply.as_ref().map(|(at, _)| *at);
+    if replied.is_some_and(|at| at > deadline) {
+        return Some(Verdict::Late(ev.unwritten_by(deadline)));
+    }
+    if ev.cancel.is_some_and(|seen| !seen.written) {
+        return Some(Verdict::Unwritten(Unwritten::Missed));
+    }
+    let ended = ev.write != WriteState::Pending;
+    if (ended || now >= deadline)
+        && let Some(how) = ev.unwritten_by(deadline)
+    {
+        return Some(Verdict::Unwritten(how));
+    }
+    match (ev.cancel, replied) {
+        (Some(seen), _) if seen.replied => Some(Verdict::Stands),
+        (Some(_), Some(_)) => Some(Verdict::Discarded),
+        (Some(_), None) => Some(Verdict::Cancel),
+        (None, Some(_)) if ended => Some(Verdict::Stands),
+        (None, None) if now >= deadline => Some(Verdict::Deadline),
+        (None, _) => None,
+    }
+}
+
+impl Call {
+    fn new(write: WriteState) -> Arc<Self> {
+        Arc::new(Self {
+            events: Mutex::new(Events {
+                reply: None,
+                replied: false,
+                write,
+                cancel: None,
+            }),
+            changed: Condvar::new(),
+        })
+    }
+
+    /// Record an event under the lock, then wake the caller.
+    fn record<T>(&self, event: impl FnOnce(&mut Events) -> T) -> T {
+        let got = event(&mut lock(&self.events));
+        self.changed.notify_all();
+        got
+    }
+
+    /// Record the reply, stamped now. `false` when a reply was already recorded.
+    fn deliver(&self, reply: Reply) -> bool {
+        self.record(|ev| {
+            let first = !ev.replied;
+            if first {
+                ev.replied = true;
+                ev.reply = Some((Instant::now(), reply));
+            }
+            first
+        })
+    }
+
+    /// Record the cancel with what it finds recorded. A second cancel changes nothing.
+    fn cancel(&self) {
+        self.record(|ev| {
+            if ev.cancel.is_none() {
+                ev.cancel = Some(Seen {
+                    written: ev.write != WriteState::Pending,
+                    replied: ev.replied,
+                });
+            }
+        });
+    }
+
+    /// Record the end of the frame's write, stamped now: written, or gone unwritten.
+    fn wrote(&self, written: bool) {
+        self.record(|ev| {
+            if ev.write == WriteState::Pending {
+                ev.write = if written {
+                    WriteState::Done(Instant::now())
+                } else {
+                    WriteState::Failed
+                };
+            }
+        });
+    }
+
+    /// Wait until the events decide the call with `deadline`, then take the reply, if any.
+    /// `in_time` runs once, outside the lock, when a reply in time waits for its write.
+    fn decided(&self, deadline: Instant, in_time: impl Fn()) -> (Verdict, Option<Reply>) {
+        let mut told = false;
+        let mut ev = lock(&self.events);
+        loop {
+            let now = Instant::now();
+            if let Some(verdict) = decide(&ev, deadline, now) {
+                return (verdict, ev.reply.take().map(|(_, r)| r));
+            }
+            if ev.reply.is_some() && !told {
+                told = true;
+                drop(ev);
+                in_time();
+                ev = lock(&self.events);
+                continue;
+            }
+            let wait = deadline.saturating_duration_since(now);
+            ev = self
+                .changed
+                .wait_timeout(ev, wait)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+    }
+
+    /// Wait up to `grace` for the reply and take it.
+    fn reply_within(&self, grace: Duration) -> Option<Reply> {
+        let (mut ev, _) = self
+            .changed
+            .wait_timeout_while(lock(&self.events), grace, |ev| ev.reply.is_none())
+            .unwrap_or_else(PoisonError::into_inner);
+        ev.reply.take().map(|(_, r)| r)
     }
 }
 
@@ -1023,9 +1242,11 @@ impl Conn {
             .map_err(|e| self.shared.fail(e))
     }
 
-    /// Register request `id`, send the frame that `build` makes for it, and wait for the reply
-    /// until `deadline`. With a `receipt`, the reply counts only once the frame is written by
-    /// the same deadline: a missed write tears the connection down (section 6.3).
+    /// Register request `id`, send the frame that `build` makes for it, and wait until its
+    /// [`Call`] decides by `deadline`. With a `receipt`, the reply counts only once the frame
+    /// is written by the same deadline: a missed write tears the connection down (section
+    /// 6.3). The request stays registered until the call returns, so `cancel_pending` reaches
+    /// it while it waits for the write too.
     fn send_request(
         &self,
         id: RequestId,
@@ -1035,8 +1256,9 @@ impl Conn {
         receipt: Option<WriteReceipt>,
         build: impl FnOnce() -> Result<Outgoing, PluginError>,
     ) -> Reply {
-        let (reply_tx, reply_rx) = bounded::<Stamped>(1);
-        let (cancel_tx, cancel_rx) = bounded::<()>(1);
+        let call = receipt
+            .as_ref()
+            .map_or_else(|| Call::new(WriteState::Untracked), |r| Arc::clone(&r.call));
         {
             let mut pending = lock(&self.shared.pending);
             if let Some(e) = self.dead() {
@@ -1045,80 +1267,64 @@ impl Conn {
             if let Some(e) = lock(&self.shared.released).clone() {
                 return Err(e);
             }
-            pending.insert(
-                id.get(),
-                Pending {
-                    reply: reply_tx,
-                    cancel: cancel_tx,
-                },
-            );
+            pending.insert(id.get(), Arc::clone(&call));
         }
-        if let Err(e) = build().and_then(|frame| self.send_body(frame, deadline)) {
-            lock(&self.shared.pending).remove(&id.get());
-            return Err(e);
-        }
-        let wake = wait_for(&reply_rx, &cancel_rx, deadline);
-        // At the deadline and at an explicit cancel the write comes first (section 6.3). A write
-        // still blocked then ends with a kill now: a cancel frame would only queue behind it,
-        // and the cancel grace would keep the connection and the reservation past the hook
-        // timer.
-        let checked = receipt.as_ref().and_then(|r| r.at_wake(&wake, deadline));
-        if let Some(e) = checked.and_then(|state| self.write_failure(state)) {
-            lock(&self.shared.pending).remove(&id.get());
-            return Err(e);
-        }
-        let reply = match wake {
-            Wake::Reply(r) => {
-                r.unwrap_or_else(|| Err(self.dead().unwrap_or(PluginError::Cancelled)))
-            }
-            // The plugin answered, so there is nothing to cancel; the deadline still stands.
-            Wake::Late(answer) => Err(self.settle(answer, true, method)),
-            Wake::Cancel => self.cancel_and_wait(id, &reply_rx, false, method),
-            Wake::Deadline if escalate => self.cancel_and_wait(id, &reply_rx, true, method),
-            Wake::Deadline => {
-                lock(&self.shared.pending).remove(&id.get());
-                Err(self.timeout(
-                    &HostText::MethodNoReply {
-                        method: method.to_owned(),
-                    }
-                    .to_string(),
-                ))
-            }
+        let _registered = Registration {
+            pending: &self.shared.pending,
+            id: id.get(),
         };
-        match receipt {
-            Some(receipt) => {
-                let state = checked.unwrap_or_else(|| receipt.written_by(deadline));
-                self.confirm_written(state, reply)
+        build().and_then(|frame| self.send_body(frame, deadline))?;
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(hook) = &self.shared.wait_hook {
+            (hook.0)(id.get());
+        }
+        let (verdict, reply) = call.decided(deadline, || {
+            #[cfg(any(test, feature = "test-support"))]
+            if let Some(hook) = &self.shared.in_time_hook {
+                (hook.0)(id.get());
             }
-            None => reply,
-        }
+        });
+        let answer = || reply.unwrap_or_else(|| Err(self.dead().unwrap_or(PluginError::Cancelled)));
+        let result = match verdict {
+            Verdict::Stands => answer(),
+            // The plugin answered, so there is nothing to cancel; the deadline still stands.
+            Verdict::Late(unwritten) => {
+                let late = self.settle(answer(), true, method);
+                if let Some(how) = unwritten {
+                    // The kill is what counts here; the late answer's error is the result.
+                    let _ = self.write_failure(how);
+                }
+                Err(late)
+            }
+            Verdict::Discarded => Err(self.settle(answer(), false, method)),
+            // A write still blocked at the cancel or the deadline ends with a kill now: a cancel
+            // frame would only queue behind it, and the cancel grace would keep the connection
+            // and the reservation past the hook timer.
+            Verdict::Unwritten(how) => Err(self.write_failure(how)),
+            Verdict::Cancel => self.cancel_and_wait(id, &call, false, method),
+            Verdict::Deadline if escalate => self.cancel_and_wait(id, &call, true, method),
+            Verdict::Deadline => Err(self.timeout(
+                &HostText::MethodNoReply {
+                    method: method.to_owned(),
+                }
+                .to_string(),
+            )),
+        };
+        // The reservation goes back with the call, if the writer has not given it back.
+        drop(receipt);
+        result
     }
 
-    /// `reply`, once the writer has finished the frame by the deadline (`state`). A plugin can
-    /// answer from the head of a request while the rest of its write blocks. The write stays
-    /// under the hook timer. A missed write tears the connection down, and a write that failed
-    /// leaves the closed connection's error. Either way the reservation goes back when the
-    /// caller drops the receipt.
-    fn confirm_written(&self, state: WriteState, reply: Reply) -> Reply {
-        match self.write_failure(state) {
-            None => reply,
-            Some(e) => reply.and(Err(e)),
-        }
-    }
-
-    /// The error for a binary frame that was not written by the deadline, if any. A missed
-    /// write kills the plugin as a timeout.
-    fn write_failure(&self, state: WriteState) -> Option<PluginError> {
-        match state {
-            WriteState::InTime => None,
-            WriteState::Missed => Some(
-                self.shared
-                    .fail(self.timeout(HostPhrase::WriteBlocked.as_static())),
-            ),
-            WriteState::Failed => Some(
-                self.dead()
-                    .unwrap_or_else(|| PluginError::Usage(HostPhrase::Closed.as_static().into())),
-            ),
+    /// The error for a binary frame whose write fails its call: a missed write kills the
+    /// plugin as a timeout, and a failed one leaves the closed connection's error.
+    fn write_failure(&self, how: Unwritten) -> PluginError {
+        match how {
+            Unwritten::Missed => self
+                .shared
+                .fail(self.timeout(HostPhrase::WriteBlocked.as_static())),
+            Unwritten::Failed => self
+                .dead()
+                .unwrap_or_else(|| PluginError::Usage(HostPhrase::Closed.as_static().into())),
         }
     }
 
@@ -1126,7 +1332,7 @@ impl Conn {
     fn cancel_and_wait(
         &self,
         id: RequestId,
-        rx: &Receiver<Stamped>,
+        call: &Call,
         deadline_passed: bool,
         method: &str,
     ) -> Reply {
@@ -1135,8 +1341,7 @@ impl Conn {
             Some(&CancelParams { id }),
             self.cancel_grace,
         );
-        let Ok((_, answer)) = rx.recv_timeout(self.cancel_grace) else {
-            lock(&self.shared.pending).remove(&id.get());
+        let Some(answer) = call.reply_within(self.cancel_grace) else {
             let err = self.timeout(
                 &HostText::MethodIgnoredCancel {
                     method: method.to_owned(),
@@ -1163,8 +1368,12 @@ impl Conn {
     }
 
     fn cancel_all(&self) {
-        for p in lock(&self.shared.pending).values() {
-            let _ = p.cancel.try_send(());
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(hook) = &self.shared.cancel_hook {
+            hook.call();
+        }
+        for call in lock(&self.shared.pending).values() {
+            call.cancel();
         }
     }
 }
@@ -1610,8 +1819,10 @@ impl Plugin {
     /// Ask every pending request to stop, for example after a user interrupt.
     ///
     /// Each waiting caller sends `$/cancelRequest`, discards the answer and
-    /// returns [`PluginError::Cancelled`]. A plugin that stays silent is killed
-    /// after the grace period.
+    /// returns [`PluginError::Cancelled`]. A reply that arrived before the
+    /// cancel stands, judged against its deadline as usual. A binary request
+    /// whose write is still unfinished kills the plugin at once as a timeout.
+    /// A plugin that stays silent is killed after the grace period.
     pub fn cancel_pending(&self) {
         self.conn.cancel_all();
     }
@@ -1786,80 +1997,47 @@ impl Outgoing {
     /// waits on for the write (section 6.3: the hook timer governs the write too).
     pub(crate) fn held(body: Vec<u8>, held: Reservation) -> (Self, WriteReceipt) {
         let held = Arc::new(Mutex::new(Some(held)));
-        let (done_tx, done_rx) = bounded(1);
+        let call = Call::new(WriteState::Pending);
         let frame = Self {
             written: Some(Written {
                 held: Arc::clone(&held),
-                done: done_tx,
+                call: Arc::clone(&call),
             }),
             ..Self::new(body)
         };
-        (
-            frame,
-            WriteReceipt {
-                held,
-                done: done_rx,
-            },
-        )
+        (frame, WriteReceipt { held, call })
     }
 }
 
-/// The writer's half of a [`WriteReceipt`].
+/// The writer's half of a [`WriteReceipt`]. Dropped unwritten, it records the write as failed.
 struct Written {
     held: Arc<Mutex<Option<Reservation>>>,
-    done: Sender<Instant>,
+    call: Arc<Call>,
 }
 
 impl Written {
-    /// The frame is written: stamp the time, tell the caller, then give the reservation back.
-    /// The release takes the budget's lock, which every binary request shares, so a stamp
-    /// taken after it could make a write that finished in time look late.
+    /// The frame is written: record it, then give the reservation back. The release takes the
+    /// budget's lock, which every binary request shares, so a stamp taken after it could make a
+    /// write that finished in time look late.
     fn finish(self) {
-        let _ = self.done.try_send(Instant::now());
+        self.call.wrote(true);
         lock(&self.held).take();
     }
 }
 
-/// The caller's half of a binary frame: it learns when the writer finished the frame. Its drop
-/// gives the reservation back if the writer has not, so every return of the call releases it.
+impl Drop for Written {
+    fn drop(&mut self) {
+        // After `finish` the write is recorded, so this changes nothing.
+        self.call.wrote(false);
+    }
+}
+
+/// The caller's half of a binary frame: the call where the writer records the end of the
+/// frame's write. Its drop gives the reservation back if the writer has not, so every return
+/// of the call releases it.
 pub(crate) struct WriteReceipt {
     held: Arc<Mutex<Option<Reservation>>>,
-    done: Receiver<Instant>,
-}
-
-/// Whether the writer finished a binary frame by the hook deadline (section 6.3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum WriteState {
-    /// The writer finished the frame by the deadline.
-    InTime,
-    /// The frame was not written by the deadline.
-    Missed,
-    /// The write failed, so the connection is closed.
-    Failed,
-}
-
-impl WriteReceipt {
-    /// Wait until `deadline` for the writer to finish the frame. The writer's stamp alone
-    /// decides: a stamp that is already buffered when the caller looks still counts as missed
-    /// when it is later than `deadline`. Call it once: the writer reports only once.
-    fn written_by(&self, deadline: Instant) -> WriteState {
-        match self.done.recv_deadline(deadline) {
-            Ok(at) if at <= deadline => WriteState::InTime,
-            Ok(_) | Err(RecvTimeoutError::Timeout) => WriteState::Missed,
-            Err(RecvTimeoutError::Disconnected) => WriteState::Failed,
-        }
-    }
-
-    /// Whether the frame was written when `wake` ended the caller's wait, for the wakes that
-    /// the write decides: the deadline, and an explicit cancel, which finds the write as it
-    /// stands then. A reply leaves the write to [`written_by`](Self::written_by).
-    fn at_wake(&self, wake: &Wake, deadline: Instant) -> Option<WriteState> {
-        match wake {
-            Wake::Deadline => Some(self.written_by(deadline)),
-            Wake::Cancel => Some(self.written_by(Instant::now().min(deadline))),
-            Wake::Reply(_) | Wake::Late(_) => None,
-        }
-    }
+    call: Arc<Call>,
 }
 
 impl Drop for WriteReceipt {
@@ -2043,6 +2221,12 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
         release_hook: cfg.release_hook.clone(),
         #[cfg(any(test, feature = "test-support"))]
         reply_hook: cfg.reply_hook.clone(),
+        #[cfg(any(test, feature = "test-support"))]
+        in_time_hook: cfg.in_time_hook.clone(),
+        #[cfg(any(test, feature = "test-support"))]
+        wait_hook: cfg.wait_hook.clone(),
+        #[cfg(any(test, feature = "test-support"))]
+        cancel_hook: cfg.cancel_hook.clone(),
         released: Mutex::new(None),
         stderr_log: cfg.stderr_log,
         exit_timeout: cfg.timeouts.exit,
@@ -2132,76 +2316,96 @@ mod tests {
         assert_eq!(ids.next_id(), Err(PluginError::RequestIdExhausted));
     }
 
-    #[test]
-    fn a_delivered_reply_wins_over_the_closed_cancel_channel() {
-        // Delivery sends the reply, then drops the cancel sender, so both
-        // channels are ready. `select!` picks at random: 64 rounds would all
-        // miss a wrong pick with odds of 2^-64.
-        for round in 0..64 {
-            let (reply_tx, reply_rx) = bounded::<Stamped>(1);
-            let (cancel_tx, cancel_rx) = bounded::<()>(1);
-            reply_tx.send((Instant::now(), Ok(json!(round)))).unwrap();
-            drop(cancel_tx);
-            let far = Instant::now() + Duration::from_secs(60);
-            match wait_for(&reply_rx, &cancel_rx, far) {
-                Wake::Reply(Some(Ok(v))) => assert_eq!(v, json!(round)),
-                other => panic!("round {round}: {other:?}"),
-            }
-        }
+    /// A moment `secs` after a fixed base; the deadline of the table below is `at(60)`.
+    fn at(secs: u64) -> Instant {
+        static BASE: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
+        *BASE + Duration::from_secs(secs)
     }
 
-    /// A caller that wakes after its deadline finds the reply, the closed
-    /// cancel channel and the deadline all ready. The reply's arrival time
-    /// alone decides the outcome, whichever channel `select!` picks.
-    fn wake_late_with_reply_at(arrived: Instant, deadline: Instant) -> Vec<Wake> {
-        (0..64)
-            .map(|round| {
-                let (reply_tx, reply_rx) = bounded::<Stamped>(1);
-                let (cancel_tx, cancel_rx) = bounded::<()>(1);
-                reply_tx.send((arrived, Ok(json!(round)))).unwrap();
-                drop(cancel_tx);
-                wait_for(&reply_rx, &cancel_rx, deadline)
-            })
-            .collect()
+    fn done(secs: u64) -> WriteState {
+        WriteState::Done(at(secs))
     }
 
-    #[test]
-    fn a_reply_that_arrived_after_the_deadline_is_late_whatever_select_picks() {
-        let deadline = Instant::now();
-        let arrived = deadline + Duration::from_millis(1);
-        for (round, wake) in wake_late_with_reply_at(arrived, deadline)
-            .iter()
-            .enumerate()
-        {
-            assert!(matches!(wake, Wake::Late(Ok(_))), "round {round}: {wake:?}");
-        }
+    use Verdict::{Cancel, Deadline, Discarded, Late, Stands};
+    use WriteState::{Pending, Untracked};
+
+    const MISSED: Verdict = Verdict::Unwritten(Unwritten::Missed);
+
+    /// The decision table of [`decide`], with the deadline at `at(60)`: the reply recorded at
+    /// `reply`, the write, a cancel that found the write ended and the reply in (`cancel`),
+    /// and the caller deciding at `now`. The events are given, so no clock and no thread
+    /// decides the case.
+    #[rstest::rstest]
+    #[case::row1_late_beside_a_cancel(Some(70), done(5), Some((true, false)), 80, Some(Late(None)))]
+    #[case::row1_late_with_the_write_blocked(
+        Some(70),
+        Pending,
+        None,
+        80,
+        Some(Late(Some(Unwritten::Missed)))
+    )]
+    #[case::row2_cancel_before_the_write_after_a_reply(Some(10), done(20), Some((false, true)), 30, Some(MISSED))]
+    #[case::row2_cancel_before_the_write_at_the_deadline(None, done(20), Some((false, false)), 80, Some(MISSED))]
+    #[case::row3_reply_after_the_cancel(Some(30), done(5), Some((true, false)), 40, Some(Discarded))]
+    #[case::row3_reply_after_the_cancel_no_write_wait(Some(30), Untracked, Some((true, false)), 40, Some(Discarded))]
+    #[case::row4_reply_and_write_before_the_cancel(Some(10), done(20), Some((true, true)), 30, Some(Stands))]
+    #[case::row4_reply_in_time_caller_wakes_late(Some(10), Untracked, None, 80, Some(Stands))]
+    #[case::row5_cancel_after_the_write_no_reply(None, done(5), Some((true, false)), 30, Some(Cancel))]
+    #[case::row6_deadline_without_a_reply(None, done(5), None, 80, Some(Deadline))]
+    #[case::row6_write_unfinished_at_the_deadline(Some(10), Pending, None, 80, Some(MISSED))]
+    #[case::write_after_the_deadline(Some(10), done(70), None, 80, Some(MISSED))]
+    #[case::failed_write(
+        Some(10),
+        WriteState::Failed,
+        None,
+        30,
+        Some(Verdict::Unwritten(Unwritten::Failed))
+    )]
+    #[case::reply_in_time_waits_for_its_write(Some(10), Pending, None, 30, None)]
+    #[case::nothing_before_the_deadline(None, done(5), None, 30, None)]
+    fn the_recorded_events_decide_the_call(
+        #[case] reply: Option<u64>,
+        #[case] write: WriteState,
+        #[case] cancel: Option<(bool, bool)>,
+        #[case] now: u64,
+        #[case] want: Option<Verdict>,
+    ) {
+        let events = Events {
+            reply: reply.map(|secs| (at(secs), Ok(json!("answer")))),
+            replied: reply.is_some(),
+            write,
+            cancel: cancel.map(|(written, replied)| Seen { written, replied }),
+        };
+        assert_eq!(decide(&events, at(60), at(now)), want, "{events:?}");
     }
 
+    /// A cancel records what was recorded before it and nothing after: here the reply came
+    /// first and the write ended later.
     #[test]
-    fn a_reply_that_arrived_before_the_deadline_counts_when_the_caller_wakes_late() {
-        let arrived = Instant::now();
-        let deadline = arrived + Duration::from_millis(1);
-        std::thread::sleep(Duration::from_millis(5));
-        for (round, wake) in wake_late_with_reply_at(arrived, deadline)
-            .iter()
-            .enumerate()
-        {
-            assert!(
-                matches!(wake, Wake::Reply(Some(Ok(_)))),
-                "round {round}: {wake:?}"
-            );
-        }
+    fn a_cancel_records_the_events_that_came_before_it() {
+        let call = Call::new(WriteState::Pending);
+        assert!(call.deliver(Ok(json!(1))), "the first reply is recorded");
+        call.cancel();
+        call.wrote(true);
+        assert!(!call.deliver(Ok(json!(2))), "a second reply is dropped");
+        let events = lock(&call.events);
+        let seen = Seen {
+            written: false,
+            replied: true,
+        };
+        assert_eq!(events.cancel, Some(seen));
+        assert!(matches!(events.write, WriteState::Done(_)), "{events:?}");
     }
 
     /// The writer stamps a binary frame when it finishes, and that stamp alone decides whether
-    /// the write was in time (section 6.3). A caller that checks late finds the receipt already
-    /// buffered, so a write finished after the deadline must still count as missed.
+    /// the write was in time (section 6.3). A caller that checks late finds the write already
+    /// recorded, so a write finished after the deadline must still count as missed.
     #[rstest::rstest]
-    #[case::before_the_deadline(false, WriteState::InTime)]
-    #[case::after_the_deadline(true, WriteState::Missed)]
+    #[case::before_the_deadline(false, None)]
+    #[case::after_the_deadline(true, Some(Unwritten::Missed))]
     fn the_write_stamp_decides_whether_a_buffered_receipt_was_in_time(
         #[case] late: bool,
-        #[case] want: WriteState,
+        #[case] want: Option<Unwritten>,
     ) {
         let budget = Arc::new(InFlightBudget::new(1024));
         let (frame, receipt) = Outgoing::held(vec![0; 8], budget.reserve(8).unwrap());
@@ -2212,7 +2416,7 @@ mod tests {
             now + Duration::from_secs(60)
         };
         frame.written.unwrap().finish();
-        assert_eq!(receipt.written_by(deadline), want);
+        assert_eq!(lock(&receipt.call.events).unwritten_by(deadline), want);
     }
 
     fn short_hook() -> Timeouts {
@@ -2247,11 +2451,11 @@ mod tests {
     /// that pauses this test between taking the start and stamping the write cannot flip the
     /// in-time case.
     #[rstest::rstest]
-    #[case::inside_the_timer(Duration::from_secs(30), WriteState::InTime)]
-    #[case::past_the_timer(Duration::from_secs(90), WriteState::Missed)]
+    #[case::inside_the_timer(Duration::from_secs(30), None)]
+    #[case::past_the_timer(Duration::from_secs(90), Some(Unwritten::Missed))]
     fn a_write_is_judged_against_the_binary_hook_deadline(
         #[case] age: Duration,
-        #[case] want: WriteState,
+        #[case] want: Option<Unwritten>,
     ) {
         let timeouts = Timeouts {
             hook: Duration::from_secs(60),
@@ -2264,8 +2468,8 @@ mod tests {
         let deadline = timeouts.deadline_from(started, HookKind::BinaryExtractor);
         frame.written.unwrap().finish();
         assert_eq!(
-            receipt.at_wake(&Wake::Deadline, deadline),
-            Some(want),
+            lock(&receipt.call.events).unwritten_by(deadline),
+            want,
             "a call that started {age:?} ago, against a {:?} hook timer",
             timeouts.hook
         );
@@ -2282,10 +2486,18 @@ mod tests {
         let written = frame.written.unwrap();
         let busy = budget.hold_lock();
         let writer = std::thread::spawn(move || written.finish());
-        let stamped = receipt.done.recv_timeout(Duration::from_secs(20));
+        let (events, _) = receipt
+            .call
+            .changed
+            .wait_timeout_while(lock(&receipt.call.events), Duration::from_secs(20), |ev| {
+                ev.write == WriteState::Pending
+            })
+            .unwrap();
+        let stamped = matches!(events.write, WriteState::Done(_));
+        drop(events);
         drop(busy);
         writer.join().unwrap();
-        assert!(stamped.is_ok(), "the stamp waited for the budget's lock");
+        assert!(stamped, "the stamp waited for the budget's lock");
         drop(receipt);
         assert_eq!(budget.held(), 0, "the reservation came back");
     }
