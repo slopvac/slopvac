@@ -12,7 +12,7 @@ Supported formats:
 |---|---|---|
 | OOXML Word | `.docx`, `.docm`, `.dotx` | Body, comments, footnotes, endnotes, headers and footers, text boxes |
 | OOXML PowerPoint | `.pptx`, `.pptm` | Slides, speaker notes, comments |
-| OOXML Excel | `.xlsx`, `.xlsm` | Text cells, comments, headers and footers (see "xlsx") |
+| OOXML Excel | `.xlsx`, `.xlsm` | Text cells, comments, headers and footers, data validation prompts and errors, drawing shapes and text boxes, chart and axis titles (see "xlsx and ods") |
 | OpenDocument | `.odt`, `.odp`, `.ods` and their templates | Body, lists, tables, text boxes, annotations, footnotes and endnotes, and the master-page headers and footers of `.odt`. Slides, speaker notes and slide header and footer text of `.odp`. For `.ods`, see "xlsx and ods" |
 | PNG with a diagram source | `.drawio.png`, `.excalidraw.png`, and PNG files named by an explicit include | draw.io, Excalidraw and PlantUML sources |
 
@@ -136,6 +136,13 @@ The design also fixes these cases for xlsx:
 - The reader reports a defined name as unsupported when its `comment` or another text attribute holds text. The entry has the locator `definedName[<n>]`.
 - The reader decodes text in the `_xHHHH_` escape form, so `_x000D_` becomes a carriage return. An escape that holds a character reference, such as `_x&#48;00D_`, decodes the same way.
 - Header and footer text drops its format codes. For example, `&P` stands for the page number and `&"Arial,Bold"` sets the font. `&&` stands for a literal `&`. The left, center and right sections of one header or footer become one segment, with a line break between sections.
+- A data validation gives each of its `promptTitle`, `prompt`, `errorTitle` and `error` attributes that holds text as one body segment, in that order, after the sheet's comments. The reader decodes the `_xHHHH_` escapes, as in cell text. The locator names the sheet part and the validation's cell ranges, such as `xl/worksheets/sheet1.xml#dataValidation[sqref=B2:B9]@prompt`. When an earlier validation of the sheet used the same ranges, or the ranges are not plain cell references, the locator names the validation by its position, such as `dataValidation[2]`.
+- The reader follows the drawing that a sheet names with its `drawing` element, and the charts that the drawing's graphic frames name, when the target is a part of the package. These segments come after the sheet's data validations. The reader reads a drawing or chart that two sheets or frames share once. Each paragraph of a shape or text box is one body segment, under every anchor and inside groups, such as `xl/drawings/drawing1.xml#xdr:sp[@id=3]/a:p[1]`. A chart title is a heading segment, such as `xl/charts/chart1.xml#c:title/a:p[1]`, and an axis title is a body segment, such as `xl/charts/chart1.xml#c:valAx[1]/c:title/a:p[1]`.
+- A chart title or axis title given only as a cell reference is formula-backed, so the reader skips it, as it skips a formula cell. The same holds for the cached cell values of series names and categories, and for a shape whose text links to a cell.
+- A drawing or chart counts as read only when it holds nothing but the text the reader reads. The reader still gives that text, and reports the part as unsupported when it holds any of these:
+  - alternate text on a picture or shape, or a tooltip
+  - a `SmartArt` frame, or a chart with an external target
+  - a data label, or a literal series name or category
 
 The design fixes these cases for ods:
 
