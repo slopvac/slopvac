@@ -156,6 +156,12 @@ impl<'a> Package<'a> {
             .map(|e| (e.method, e.declared))
     }
 
+    /// The offset of the local header of the entry at `index`: where the entry starts in
+    /// the input.
+    pub(crate) fn local_offset(&self, index: usize) -> Option<u64> {
+        self.entries.get(index).map(Entry::local_offset)
+    }
+
     /// Where the stored or compressed data of the entry at `index` sits in the input, and
     /// whether it is stored.
     pub(crate) fn data_span(&self, index: usize) -> Option<(Range<usize>, bool)> {

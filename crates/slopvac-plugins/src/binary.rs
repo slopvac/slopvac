@@ -28,7 +28,7 @@ use crate::protocol::{
 };
 
 /// The id of the one document of each request.
-const DOCUMENT_ID: &str = "d1";
+pub(crate) const DOCUMENT_ID: &str = "d1";
 
 /// The keys of a result entry for a document the extractor read.
 const READ_KEYS: [&str; 3] = ["outcome", "segments", "unsupported"];
@@ -223,7 +223,7 @@ fn output_invalid(error: &ValidationError) -> PluginError {
 /// [`PluginError::OutputInvalid`] for an entry that breaks the result shape, and the
 /// plugin's [`PluginError::Rpc`] for a per-document error outside section 5.5.4, such as
 /// `message-too-large` for a reply that would not fit.
-fn decode_entry(entry: &Value) -> Result<Reply, PluginError> {
+pub(crate) fn decode_entry(entry: &Value) -> Result<Reply, PluginError> {
     let Some(error) = entry.get("error") else {
         return from::<WireRead>(entry, "binary result").map(|r| Reply::Read(r.into()));
     };
@@ -249,7 +249,7 @@ fn decode_entry(entry: &Value) -> Result<Reply, PluginError> {
 /// Pass `reply` through the shared validator. A breached budget, the locator cap included,
 /// fails the document with `extract-budget` (section 5.5.5). Any other broken rule is
 /// `plugin-output-invalid`.
-fn checked(byte_length: u64, reply: Reply) -> Result<Reply, PluginError> {
+pub(crate) fn checked(byte_length: u64, reply: Reply) -> Result<Reply, PluginError> {
     match validate(byte_length, reply.clone(), Extractor::Plugin) {
         Ok(_) => Ok(reply),
         Err(ValidationError::Budget { budget, limit }) => {
@@ -377,7 +377,7 @@ impl Plugin {
 }
 
 /// `match_entries` returns one entry per sent id, so a request with one document has one.
-fn unreachable_entry() -> Result<Reply, PluginError> {
+pub(crate) fn unreachable_entry() -> Result<Reply, PluginError> {
     Err(PluginError::OutputInvalid(
         HostText::ResultMissing {
             id: DOCUMENT_ID.to_owned(),

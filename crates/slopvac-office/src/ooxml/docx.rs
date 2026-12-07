@@ -22,10 +22,11 @@ use std::collections::HashSet;
 use slopvac_extract::{BinaryFormat, Failure};
 
 use super::ids::IdSet;
-use super::opc::{Opc, Part, REL, Relationships, Target, broken, elements};
+use super::opc::{Opc, REL, Relationships, Target, broken};
 use crate::extract::Output;
 use crate::limits::Limits;
-use crate::xml::{Document, Element, Node, parse_xml};
+use crate::part::Part;
+use crate::xml::{Document, Element, Node, elements, parse_xml};
 
 /// The `WordprocessingML` namespace.
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";

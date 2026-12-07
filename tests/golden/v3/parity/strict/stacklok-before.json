@@ -139,13 +139,13 @@
         "budget": 0.8,
         "category": "prose-craft",
         "errors": 0,
-        "findings": 6,
-        "gating_per_100_words": 0.083,
+        "findings": 8,
+        "gating_per_100_words": 0.11,
         "over_budget": false,
-        "per_100_words": 0.166,
-        "score": 96.9,
+        "per_100_words": 0.221,
+        "score": 95.9,
         "suggestions": 0,
-        "warnings": 6
+        "warnings": 8
       },
       {
         "budget": 0.4,
@@ -258,12 +258,12 @@
       {
         "budget": 0.4,
         "category": "ste-procedural",
-        "errors": 4,
-        "findings": 8,
-        "gating_per_100_words": 0.11,
+        "errors": 1,
+        "findings": 5,
+        "gating_per_100_words": 0.028,
         "over_budget": false,
-        "per_100_words": 0.221,
-        "score": 91.4,
+        "per_100_words": 0.138,
+        "score": 97.7,
         "suggestions": 4,
         "warnings": 0
       },
@@ -328,7 +328,7 @@
         "warnings": 0
       }
     ],
-    "errors": 82,
+    "errors": 79,
     "findings": [
       {
         "ai_signal": "none",
@@ -475,23 +475,6 @@
         "span": {
           "end": 2056,
           "start": 2055
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 33,
-        "end_column": 62,
-        "end_line": 52,
-        "line": 52,
-        "matched_text": "Skipped unless opted in, then",
-        "message": "This step carries more than one instruction (\"Skipped unless opted in, then\").",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-        "severity": "error",
-        "span": {
-          "end": 2189,
-          "start": 2160
         }
       },
       {
@@ -663,6 +646,23 @@
       },
       {
         "ai_signal": "none",
+        "category": "prose-craft",
+        "column": 1,
+        "end_column": 1,
+        "end_line": 89,
+        "line": 89,
+        "matched_text": "",
+        "message": "sentence of 35 words > 34 -- split it, or convert the enumeration to a list",
+        "replacement": null,
+        "rule_id": "core:prose-craft.sentence-length",
+        "severity": "warning",
+        "span": {
+          "end": 3946,
+          "start": 3946
+        }
+      },
+      {
+        "ai_signal": "none",
         "category": "ste-descriptive",
         "column": 1,
         "end_column": 1,
@@ -799,6 +799,23 @@
       },
       {
         "ai_signal": "none",
+        "category": "prose-craft",
+        "column": 1,
+        "end_column": 1,
+        "end_line": 131,
+        "line": 131,
+        "matched_text": "",
+        "message": "sentence of 42 words > 34 -- split it, or convert the enumeration to a list",
+        "replacement": null,
+        "rule_id": "core:prose-craft.sentence-length",
+        "severity": "warning",
+        "span": {
+          "end": 5818,
+          "start": 5818
+        }
+      },
+      {
+        "ai_signal": "none",
         "category": "ste-descriptive",
         "column": 1,
         "end_column": 1,
@@ -816,40 +833,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "prose-craft",
-        "column": 1,
-        "end_column": 3,
-        "end_line": 131,
-        "line": 131,
-        "matched_text": "If",
-        "message": "sentence of 41 words > 34 -- split it, or convert the enumeration to a list",
-        "replacement": null,
-        "rule_id": "core:prose-craft.sentence-length",
-        "severity": "warning",
-        "span": {
-          "end": 5820,
-          "start": 5818
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "prose-craft",
-        "column": 23,
-        "end_column": 25,
-        "end_line": 134,
-        "line": 134,
-        "matched_text": "If",
-        "message": "sentence of 39 words > 34 -- split it, or convert the enumeration to a list",
-        "replacement": null,
-        "rule_id": "core:prose-craft.sentence-length",
-        "severity": "warning",
-        "span": {
-          "end": 6075,
-          "start": 6073
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "ste-verbs",
         "column": 39,
         "end_column": 49,
@@ -863,40 +846,6 @@
         "span": {
           "end": 6099,
           "start": 6089
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "prose-craft",
-        "column": 21,
-        "end_column": 23,
-        "end_line": 138,
-        "line": 138,
-        "matched_text": "If",
-        "message": "sentence of 41 words > 34 -- split it, or convert the enumeration to a list",
-        "replacement": null,
-        "rule_id": "core:prose-craft.sentence-length",
-        "severity": "warning",
-        "span": {
-          "end": 6390,
-          "start": 6388
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 21,
-        "end_column": 72,
-        "end_line": 140,
-        "line": 138,
-        "matched_text": "If the session is waiting on an MCP server authorization,\ncompleting or cancelling that authorization records a result for the waiting\ntool call without running it or resuming the turn, and the session then",
-        "message": "This step carries more than one instruction (\"If the session is waiting on an MCP server authorization, completing or cancelling that authorization records a result for the waiting tool call without running it or resuming the turn, and the session then\").",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-        "severity": "error",
-        "span": {
-          "end": 6594,
-          "start": 6388
         }
       },
       {
@@ -931,6 +880,40 @@
         "span": {
           "end": 6470,
           "start": 6460
+        }
+      },
+      {
+        "ai_signal": "none",
+        "category": "prose-craft",
+        "column": 1,
+        "end_column": 1,
+        "end_line": 142,
+        "line": 142,
+        "matched_text": "",
+        "message": "sentence of 39 words > 34 -- split it, or convert the enumeration to a list",
+        "replacement": null,
+        "rule_id": "core:prose-craft.sentence-length",
+        "severity": "warning",
+        "span": {
+          "end": 6633,
+          "start": 6633
+        }
+      },
+      {
+        "ai_signal": "none",
+        "category": "prose-craft",
+        "column": 1,
+        "end_column": 1,
+        "end_line": 142,
+        "line": 142,
+        "matched_text": "",
+        "message": "sentence of 41 words > 34 -- split it, or convert the enumeration to a list",
+        "replacement": null,
+        "rule_id": "core:prose-craft.sentence-length",
+        "severity": "warning",
+        "span": {
+          "end": 6633,
+          "start": 6633
         }
       },
       {
@@ -1123,35 +1106,18 @@
       {
         "ai_signal": "none",
         "category": "ste-descriptive",
-        "column": 24,
-        "end_column": 26,
-        "end_line": 205,
-        "line": 205,
-        "matched_text": ". ",
+        "column": 1,
+        "end_column": 1,
+        "end_line": 204,
+        "line": 204,
+        "matched_text": "",
         "message": "This paragraph has 8 sentences. Use six or fewer.",
         "replacement": null,
         "rule_id": "core:ste-descriptive.paragraph-too-many-sentences",
         "severity": "error",
         "span": {
-          "end": 9723,
-          "start": 9721
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 70,
-        "end_column": 5,
-        "end_line": 207,
-        "line": 206,
-        "matched_text": "The checker\nthen",
-        "message": "This step carries more than one instruction (\"The checker then\").",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-        "severity": "error",
-        "span": {
-          "end": 9854,
-          "start": 9838
+          "end": 9618,
+          "start": 9618
         }
       },
       {
@@ -1575,6 +1541,23 @@
       },
       {
         "ai_signal": "none",
+        "category": "prose-craft",
+        "column": 1,
+        "end_column": 1,
+        "end_line": 287,
+        "line": 287,
+        "matched_text": "",
+        "message": "sentence of 41 words > 34 -- split it, or convert the enumeration to a list",
+        "replacement": null,
+        "rule_id": "core:prose-craft.sentence-length",
+        "severity": "warning",
+        "span": {
+          "end": 14566,
+          "start": 14566
+        }
+      },
+      {
+        "ai_signal": "none",
         "category": "ste-descriptive",
         "column": 1,
         "end_column": 1,
@@ -1605,23 +1588,6 @@
         "span": {
           "end": 14566,
           "start": 14566
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "prose-craft",
-        "column": 21,
-        "end_column": 23,
-        "end_line": 287,
-        "line": 287,
-        "matched_text": "If",
-        "message": "sentence of 36 words > 34 -- split it, or convert the enumeration to a list",
-        "replacement": null,
-        "rule_id": "core:prose-craft.sentence-length",
-        "severity": "warning",
-        "span": {
-          "end": 14588,
-          "start": 14586
         }
       },
       {
@@ -2470,6 +2436,23 @@
       },
       {
         "ai_signal": "none",
+        "category": "prose-craft",
+        "column": 1,
+        "end_column": 1,
+        "end_line": 481,
+        "line": 481,
+        "matched_text": "",
+        "message": "sentence of 38 words > 34 -- split it, or convert the enumeration to a list",
+        "replacement": null,
+        "rule_id": "core:prose-craft.sentence-length",
+        "severity": "warning",
+        "span": {
+          "end": 23085,
+          "start": 23085
+        }
+      },
+      {
+        "ai_signal": "none",
         "category": "ste-descriptive",
         "column": 1,
         "end_column": 1,
@@ -2625,29 +2608,29 @@
     "gate": {
       "passed": false,
       "reasons": [
-        "82 error(s), limit 0",
-        "2.95 severity-weighted findings per 100 words, budget 1.5",
-        "score 47.1, minimum 85.0",
+        "79 error(s), limit 0",
+        "2.90 severity-weighted findings per 100 words, budget 1.5",
+        "score 47.9, minimum 85.0",
         "ste-descriptive at 0.47 severity-weighted findings per 100 words, budget 0.4",
         "ste-verbs at 0.69 severity-weighted findings per 100 words, budget 0.4"
       ]
     },
     "paragraphs": 68,
     "path": "stacklok-before.md",
-    "per_100_words": 3.756,
+    "per_100_words": 3.728,
     "profile": "strict",
     "prose": {
-      "errors": 80,
-      "findings": 128,
-      "per_100_words": 3.535,
-      "warnings": 44
+      "errors": 77,
+      "findings": 127,
+      "per_100_words": 3.507,
+      "warnings": 46
     },
-    "score": 47.1,
+    "score": 47.9,
     "sentences": 302,
     "suggestions": 4,
-    "total_findings": 136,
+    "total_findings": 135,
     "unchecked": [],
-    "warnings": 50,
+    "warnings": 52,
     "words": 3621
   },
   "exit_code": 1

@@ -130,6 +130,18 @@ fn the_largest_exact_whole_float_reads_and_the_next_is_refused() {
 }
 
 #[test]
+fn a_number_that_rounds_to_a_whole_float_reads_as_that_whole_number() {
+    // The reader sees the number as an `f64`, so this reads as `3.0`, as a JSON Schema
+    // validator sees it.
+    assert_eq!(
+        serde_json::from_str::<ApiVersion>("3.0000000000000001")
+            .unwrap()
+            .get(),
+        3
+    );
+}
+
+#[test]
 fn a_whole_float_past_the_field_type_is_refused() {
     assert!(serde_json::from_str::<ApiVersion>("4294967296.0").is_err());
     assert_eq!(

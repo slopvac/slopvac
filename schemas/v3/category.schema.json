@@ -13,9 +13,8 @@
       "type": "string"
     },
     "id": {
-      "description": "Category id. The qualified rule id is `<plugin>:<category>.<rule>`.",
-      "pattern": "^[a-z][a-z0-9-]*(?![\\s\\S])",
-      "type": "string"
+      "$ref": "common.schema.json#/$defs/CategoryId",
+      "description": "Category id. The qualified rule id is `<plugin>:<category>.<rule>`."
     },
     "max_per_100_words": {
       "additionalProperties": {

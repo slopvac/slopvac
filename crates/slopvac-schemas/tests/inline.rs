@@ -245,6 +245,53 @@ fn the_shared_defs() -> Value {
     json!({"$defs": {"Shared": {"type": "boolean"}}})
 }
 
+fn a_forward_to_the_shared_def() -> Value {
+    json!({"type": "object"})
+}
+
+fn a_forward_to_another_def() -> Value {
+    json!({
+        "type": "object",
+        "$defs": {"Shared": {"$ref": "common.schema.json#/$defs/Other"}},
+    })
+}
+
+#[test]
+fn a_kept_def_that_an_import_publishes_is_an_alias_not_a_duplicate() {
+    let owner = Artifact {
+        file: "common.schema.json",
+        ..artifact(&[], the_shared_defs)
+    };
+    let importer = Artifact {
+        imports: &["common.schema.json"],
+        keep: &["Shared"],
+        ..artifact(&[], a_forward_to_the_shared_def)
+    };
+    let files = generate_from(&[owner, importer]).unwrap();
+    let schema: Value = serde_json::from_str(&files[1].text).unwrap();
+    assert_eq!(
+        schema["$defs"],
+        json!({"Shared": {"$ref": "common.schema.json#/$defs/Shared"}})
+    );
+}
+
+#[test]
+fn a_ref_only_def_that_forwards_to_another_def_is_a_duplicate() {
+    let owner = Artifact {
+        file: "common.schema.json",
+        ..artifact(&[], the_shared_defs)
+    };
+    let other = Artifact {
+        keep: &["Shared"],
+        ..artifact(&[], a_forward_to_another_def)
+    };
+    let err = generate_from(&[owner, other]).unwrap_err();
+    assert!(
+        matches!(&err, Error::DuplicateDef { def, .. } if def == "Shared"),
+        "{err:?}"
+    );
+}
+
 #[test]
 fn a_kept_def_is_a_root_so_its_references_resolve_and_qualify() {
     let owner = Artifact {

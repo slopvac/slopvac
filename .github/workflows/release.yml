@@ -158,8 +158,6 @@ jobs:
       # A gate that fails in the PyPI workflow stops this release too.
       peer-workflow: publish-pypi.yml
       own-workflow: release.yml
-    secrets:
-      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
   # Build and packages all the platform-specific things
   build-local-artifacts:
@@ -385,6 +383,7 @@ jobs:
     if: ${{ always() && needs.release-gate.result == 'success' && needs.plan.result == 'success' && needs.custom-release-provenance.result == 'success' && needs.plan.outputs.publishing == 'true' && (needs.build-global-artifacts.result == 'skipped' || needs.build-global-artifacts.result == 'success') && (needs.build-local-artifacts.result == 'skipped' || needs.build-local-artifacts.result == 'success') && needs.sign.result == 'success' }}
     permissions:
       "contents": "read"
+    environment: release-app
     runs-on: "ubuntu-22.04"
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -458,6 +457,7 @@ jobs:
     needs:
       - plan
       - host
+    environment: release-app
     runs-on: "ubuntu-22.04"
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -545,6 +545,7 @@ jobs:
     name: Publish the release-please release (before 3.0)
     needs: route
     if: ${{ needs.route.outputs.gated == 'false' }}
+    environment: release-app
     runs-on: "ubuntu-22.04"
     permissions:
       "contents": "read"

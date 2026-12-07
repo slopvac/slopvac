@@ -3008,8 +3008,8 @@ fn lint_rules_and_explain_accept_a_config_that_names_a_synced_style() {
 /// `rules --genre` resolves the genre through the run's plugins, the core included: a bare
 /// name that both define is refused with `plugin-name-ambiguous`, which names both genres. A
 /// plugin genre, qualified or bare, matches a category's `recommended_for` by its key
-/// `acme:g`, as lint matches `applies_to`, so the plugin category that lists the bare `g` is
-/// not kept. A core-only name filters as before.
+/// `acme:g`, so the plugin category that lists the bare `g` is not kept. A core-only name
+/// filters as before.
 #[rstest]
 #[case::ambiguous("reference", Some("plugin-name-ambiguous"), false)]
 #[case::qualified("acme:g", None, false)]
@@ -3020,11 +3020,9 @@ fn rules_genre_resolves_through_the_run_plugins(
     #[case] refused: Option<&str>,
     #[case] core_rules: bool,
 ) {
-    let recommended = category().replacen(
-        r#""description":"D","#,
-        r#""description":"D","recommended_for":["g"],"#,
-        1,
-    );
+    // The category lists the bare `g` and its rule has no `applies_to`: only `recommended_for`
+    // can drop it.
+    let recommended = recommended_for_category(&["g"]);
     let sandbox = acme_with(
         "",
         &[
@@ -3058,15 +3056,127 @@ fn rules_genre_resolves_through_the_run_plugins(
     assert_eq!(!ids.is_empty(), core_rules, "{ids:?}");
 }
 
+/// A bare `applies_to.genres` entry names a core genre only, in `rules --genre` too. The
+/// category also lists the bare `g`, so the plugin genre `acme:g` keeps the rule only if the
+/// matching strips the plugin namespace.
+#[test]
+fn rules_genre_drops_a_rule_restricted_to_a_bare_genre_for_the_plugin_genre() {
+    let sandbox = acme_with(
+        "",
+        &[
+            (
+                "categories/c.json",
+                recommended_for_category(&["consumer", "g"]).replacen(
+                    r#""severity":"warning","#,
+                    r#""severity":"warning","applies_to":{"genres":["g"]},"#,
+                    1,
+                ),
+            ),
+            ("genres/g.yaml", "schema_version: 3\nid: g\n".to_owned()),
+        ],
+    );
+
+    assert!(!listed_rules(&sandbox, "acme:g").contains(&"acme:c.hit".to_owned()));
+    // The rule is restricted to `g`, so a core genre that the category lists drops it too.
+    assert!(!listed_rules(&sandbox, "consumer").contains(&"acme:c.hit".to_owned()));
+}
+
+/// Control for the two tests around it: a category and a rule that name the core genre
+/// `consumer` are listed under `rules --genre consumer`, with `recommended_for` alone and with
+/// `applies_to` as well, so the absences above come from the plugin genre and not from a broken
+/// fixture.
+#[rstest]
+#[case::recommended_for_only(false)]
+#[case::with_applies_to(true)]
+fn rules_genre_lists_a_rule_that_names_the_core_genre(#[case] restricted: bool) {
+    let mut category = recommended_for_category(&["consumer"]);
+    if restricted {
+        category = category.replacen(
+            r#""severity":"warning","#,
+            r#""severity":"warning","applies_to":{"genres":["consumer"]},"#,
+            1,
+        );
+    }
+    let sandbox = acme_with(
+        "",
+        &[
+            ("categories/c.json", category),
+            ("genres/g.yaml", "schema_version: 3\nid: g\n".to_owned()),
+        ],
+    );
+
+    assert!(listed_rules(&sandbox, "consumer").contains(&"acme:c.hit".to_owned()));
+}
+
+/// The plugin category `c` with `recommended_for` set and no `applies_to` on its rule.
+fn recommended_for_category(genres: &[&str]) -> String {
+    let list = genres
+        .iter()
+        .map(|g| format!("\"{g}\""))
+        .collect::<Vec<_>>()
+        .join(",");
+    category().replacen(
+        r#""description":"D","#,
+        &format!(r#""description":"D","recommended_for":[{list}],"#),
+        1,
+    )
+}
+
+/// The ids that `rules --genre <genre>` lists, which must exit 0.
+fn listed_rules(sandbox: &Sandbox, genre: &str) -> Vec<String> {
+    let (code, out, stderr) = sandbox.run(&["rules", "--genre", genre, "--format", "json"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    let doc: Value = serde_json::from_str(&out).expect("one JSON document");
+    doc["rules"]
+        .as_array()
+        .expect("rules array")
+        .iter()
+        .filter_map(|r| r["id"].as_str().map(str::to_owned))
+        .collect()
+}
+
+/// A bare `applies_to.genres` entry names a core genre only: a document of the plugin genre
+/// `acme:g` gets no finding from a rule restricted to the bare `g`.
+#[test]
+fn a_rule_restricted_to_a_bare_genre_skips_a_document_of_the_plugin_genre() {
+    let sandbox = acme_with(
+        "[[genres]]\nfiles = [\"doc.md\"]\ngenre = \"acme:g\"\n",
+        &[
+            ("categories/c.json", restricted_to_bare_g_category()),
+            ("genres/g.yaml", "schema_version: 3\nid: g\n".to_owned()),
+        ],
+    );
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(report_genre(&report), "acme:g", "{report}");
+    assert_eq!(hits(&report), 0, "{report}");
+}
+
+/// The plugin category `c`, whose one rule applies to the bare genre `g` only.
+fn restricted_to_bare_g_category() -> String {
+    category().replacen(
+        r#""severity":"warning","#,
+        r#""severity":"warning","applies_to":{"genres":["g"]},"#,
+        1,
+    )
+}
+
 /// A bare style name that both the core and a synced plugin define names no style, whether
 /// the config lists it or a listed style extends it. `lint`, `--explain-config`, `rules` and
 /// `explain` refuse it with `plugin-name-ambiguous`, which names both styles, and exit 2
 /// (plugins.md, section 2), even after a listed name that names no style.
 #[rstest]
-#[case::listed("styles = [\"google\"]")]
-#[case::parent("styles = [\"acme:loud\"]")]
-#[case::after_unknown("styles = [\"missing\", \"google\"]")]
-fn a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous(#[case] config: &str) {
+#[case::listed("styles = [\"google\"]", "google")]
+#[case::parent("styles = [\"acme:loud\"]", "google")]
+#[case::after_unknown("styles = [\"missing\", \"google\"]", "google")]
+#[case::parent_after_unknown("styles = [\"acme:loud\"]", "missing\", \"google")]
+#[case::parent_before_unknown("styles = [\"acme:loud\"]", "google\", \"missing")]
+fn a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous(
+    #[case] config: &str,
+    #[case] extends: &str,
+) {
     let sandbox = acme_with(
         config,
         &[
@@ -3074,7 +3184,7 @@ fn a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous(#[case] confi
             ("styles/google.toml", QUIET.to_owned()),
             (
                 "styles/loud.toml",
-                "schema_version = 3\ndescription = \"Loud.\"\nextends = [\"google\"]\n".to_owned(),
+                format!("schema_version = 3\ndescription = \"Loud.\"\nextends = [\"{extends}\"]\n"),
             ),
         ],
     );

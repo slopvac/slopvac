@@ -8,6 +8,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
+use pulldown_cmark::{Event, Options, Parser, Tag};
 
 use crate::edit::{TermsDoc, infer_ignore_case};
 use crate::import::{self, Source};
@@ -166,66 +167,30 @@ fn line_col(text: &str, at: usize) -> (usize, usize) {
     (line, col.chars().count() + 1)
 }
 
-/// Byte ranges of fenced code blocks and inline code spans in Markdown.
+/// Byte ranges of fenced and indented code blocks and inline code spans in
+/// Markdown.
+///
+/// Block containers (quotes, lists) are resolved by the `CommonMark` parser.
 #[must_use]
 pub fn markdown_code_ranges(text: &str) -> Vec<Range<usize>> {
-    let mut out = Vec::new();
-    let mut offset = 0;
-    let mut fence: Option<usize> = None;
-    let mut spans: Vec<(usize, &str)> = Vec::new();
-    for line in text.split_inclusive('\n') {
-        let t = line.trim_start();
-        if t.starts_with("```") || t.starts_with("~~~") {
-            match fence.take() {
-                Some(start) => out.push(start..offset + line.len()),
-                None => fence = Some(offset),
-            }
-        } else if fence.is_none() {
-            spans.push((offset, line));
-        }
-        offset += line.len();
-    }
-    if let Some(start) = fence {
-        out.push(start..text.len());
-    }
-    for (base, line) in spans {
-        inline_spans(line, base, &mut out);
-    }
-    out.sort_by_key(|r| r.start);
-    out
+    markdown_ranges(text, false)
 }
 
-/// Inline code spans in one line. A span opens with a run of backticks and
-/// closes at the next run of the same length, so ``` `` a`b `` ``` is one span.
-fn inline_spans(line: &str, base: usize, out: &mut Vec<Range<usize>>) {
-    let runs: Vec<(usize, usize)> = {
-        let mut runs = Vec::new();
-        let mut start = None;
-        for (i, c) in line.char_indices() {
-            match (c == '`', start) {
-                (true, None) => start = Some(i),
-                (false, Some(s)) => {
-                    runs.push((s, i - s));
-                    start = None;
-                }
-                _ => {}
-            }
-        }
-        if let Some(s) = start {
-            runs.push((s, line.len() - s));
-        }
-        runs
-    };
-    let mut k = 0;
-    while k < runs.len() {
-        let (s, n) = runs[k];
-        if let Some(j) = (k + 1..runs.len()).find(|&j| runs[j].1 == n) {
-            out.push(base + s..base + runs[j].0 + n);
-            k = j + 1;
-        } else {
-            k += 1;
+/// Code ranges plus parser-confirmed HTML, which `terms suggest` skips.
+fn markdown_skip_ranges(text: &str) -> Vec<Range<usize>> {
+    markdown_ranges(text, true)
+}
+
+fn markdown_ranges(text: &str, html: bool) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    for (event, range) in Parser::new_ext(text, Options::empty()).into_offset_iter() {
+        match event {
+            Event::Start(Tag::CodeBlock(_)) | Event::Code(_) => out.push(range),
+            Event::Html(_) | Event::InlineHtml(_) if html => out.push(range),
+            _ => {}
         }
     }
+    out
 }
 
 fn rows(project: &[TermEntry], builtin: bool) -> Vec<(TermEntry, &'static str)> {
@@ -410,7 +375,7 @@ fn cmd_suggest(
     }
     let inputs: Vec<_> = texts
         .iter()
-        .map(|(n, t)| (n.as_str(), t.as_str(), markdown_code_ranges(t)))
+        .map(|(n, t)| (n.as_str(), t.as_str(), markdown_skip_ranges(t)))
         .collect();
     let min = *m.get_one::<usize>("min").expect("has a default");
     let found = crate::suggest::suggest(&inputs, &known, min);

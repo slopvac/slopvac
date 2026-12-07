@@ -1426,7 +1426,7 @@
       "kind": "error",
       "retired": false,
       "source": "RunError",
-      "summary": "No tag of the repository is a version that the requirement allows."
+      "summary": "No version at the source is one that the requirement allows: no tag of an `oci://` repository, or not the version that the manifest of another source declares."
     },
     {
       "catalog": "slopvac-plugins",
@@ -1450,7 +1450,7 @@
       "kind": "error",
       "retired": false,
       "source": "RunError",
-      "summary": "`add` got a valid source that is not an `oci://` reference."
+      "summary": "`add` got a path that leads outside the project root, or a directory that holds the config file or the lock, which no lock entry can hold."
     },
     {
       "catalog": "slopvac-plugins",

@@ -7,6 +7,8 @@ went, and the rules a consumer relies on. Field descriptions live in the schema.
 
 ## Read a report
 
+An integer field of a report, such as a line, a column or a count, follows the [whole-number rule](README.md#whole-numbers): a reader takes `3.0` as `3`.
+
 - `schema_version` is 3. Lint JSON jumps from 1 to 3, so no report carries 2.
 - Consumers must branch on `notices[].code` and `unchecked[].code`, never on the message
   text. A code keeps its meaning for the whole 3.x line. Codes are kebab-case.
@@ -107,13 +109,13 @@ These codes list rule ids in `data.rules`, an array of strings in sorted order:
 | Key | Meaning |
 | --- | --- |
 | `data.document` | The path of the document that holds the skipped content, as shown in the report. |
-| `data.kind` | What was skipped: the format of the diagram, such as `mermaid`, `plantuml`, `excalidraw`, `drawio`, `drawio-svg` or `drawio-png`. |
+| `data.kind` | What was skipped. For skipped diagram content, the format of the diagram, such as `mermaid`, `plantuml`, `excalidraw`, `drawio`, `drawio-svg` or `drawio-png`. For content that a binary extractor skipped inside a container, the name of the container member, such as `word/embeddings/oleObject1.bin`. |
 
 `diagram-unchecked` has these keys:
 
 | Key | Meaning |
 | --- | --- |
-| `data.kind` | The format of the diagram, with the same values as `extract-unsupported`. |
+| `data.kind` | The format of the diagram, with the diagram formats that `extract-unsupported` lists, and never a part name. |
 | `data.line` | The one-based line of the opening fence. Absent for a diagram file. |
 
 `input-unsupported` as an `unchecked` entry of a document has this key:

@@ -13,6 +13,7 @@ use slopvac_extract::{
 
 use crate::error::ReadError;
 use crate::limits::Limits;
+use crate::odf;
 use crate::ooxml::{docx, pptx, xlsx};
 
 /// The context tag of every segment: Office text is prose.
@@ -40,10 +41,34 @@ impl From<ReadError> for Failure {
     }
 }
 
+/// Every format [`extract`] reads: the Office Open XML formats and odt, odp and ods. Each
+/// other format is declined with `unknown-format`.
+pub const FORMATS: &[BinaryFormat] = &[
+    BinaryFormat::Docx,
+    BinaryFormat::Docm,
+    BinaryFormat::Dotx,
+    BinaryFormat::Dotm,
+    BinaryFormat::Pptx,
+    BinaryFormat::Pptm,
+    BinaryFormat::Ppsx,
+    BinaryFormat::Ppsm,
+    BinaryFormat::Potx,
+    BinaryFormat::Potm,
+    BinaryFormat::Xlsx,
+    BinaryFormat::Xlsm,
+    BinaryFormat::Xltx,
+    BinaryFormat::Xltm,
+    BinaryFormat::Odt,
+    BinaryFormat::Odp,
+    BinaryFormat::Ods,
+];
+
 /// Extract the prose of a container of `format` under the contract limits.
 ///
-/// This crate reads docx, docm, dotx and dotm, pptx, pptm, ppsx, ppsm, potx and potm, and
-/// xlsx, xlsm, xltx and xltm. It declines every other format with `unknown-format`.
+/// This crate reads docx, docm, dotx and dotm, pptx, pptm, ppsx, ppsm, potx and potm, xlsx,
+/// xlsm, xltx and xltm, and the `OpenDocument` formats odt, odp and ods, each with its
+/// template form. [`FORMATS`] lists them. It declines every other format with
+/// `unknown-format`.
 #[must_use]
 pub fn extract(format: BinaryFormat, bytes: &[u8]) -> Reply {
     extract_with(format, bytes, &Limits::default())
@@ -80,6 +105,9 @@ pub(crate) fn run(
         }
         BinaryFormat::Xlsx | BinaryFormat::Xlsm | BinaryFormat::Xltx | BinaryFormat::Xltm => {
             xlsx::read(format, bytes, limits, &mut out)?;
+        }
+        BinaryFormat::Odt | BinaryFormat::Odp | BinaryFormat::Ods => {
+            odf::read(format, bytes, limits, &mut out)?;
         }
         _ => return Err(Failure::Declined(DeclineReason::UnknownFormat)),
     }
@@ -166,6 +194,18 @@ impl Output {
     pub(crate) fn reserve(&self, len: usize) -> Result<(), Failure> {
         self.charge_entry()?;
         self.room(0, len)
+    }
+
+    /// The number of segments given so far, which is the index of the next one.
+    pub(crate) const fn given(&self) -> usize {
+        self.segments.len()
+    }
+
+    /// The text of the segment given at `index`, or nothing past the last one. A reader
+    /// that gives one source text many times copies it from here, so it holds no copy
+    /// outside the output.
+    pub(crate) fn text_at(&self, index: usize) -> &str {
+        self.segments.get(index).map_or("", |s| s.text.as_str())
     }
 
     /// Check a part name: its length budget, and no character section 5.5.3 forbids.

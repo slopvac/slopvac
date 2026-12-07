@@ -106,6 +106,13 @@ class ApiVersion(RootModel[conint(ge=1, strict=True)]):
     )
 
 
+class CategoryId(RootModel[str]):
+    model_config = ConfigDict(
+        regex_engine="python-re",
+    )
+    root: constr(pattern=r'^[a-z][a-z0-9-]*(?![\s\S])', strict=True)
+
+
 class Layer(Enum):
     core = 'core'
     style = 'style'

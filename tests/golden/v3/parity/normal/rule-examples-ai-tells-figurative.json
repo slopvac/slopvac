@@ -259,13 +259,13 @@
         "budget": 1.0,
         "category": "ste-procedural",
         "errors": 0,
-        "findings": 1,
-        "gating_per_100_words": 0.175,
+        "findings": 0,
+        "gating_per_100_words": 0.0,
         "over_budget": false,
-        "per_100_words": 0.351,
-        "score": 94.7,
+        "per_100_words": 0.0,
+        "score": 100.0,
         "suggestions": 0,
-        "warnings": 1
+        "warnings": 0
       },
       {
         "budget": 1.5,
@@ -345,23 +345,6 @@
         "span": {
           "end": 38,
           "start": 11
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 1,
-        "end_column": 33,
-        "end_line": 3,
-        "line": 3,
-        "matched_text": "The loader parses the file, then",
-        "message": "This step carries more than one instruction (\"The loader parses the file, then\").",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-        "severity": "warning",
-        "span": {
-          "end": 96,
-          "start": 64
         }
       },
       {
@@ -743,27 +726,27 @@
       "passed": false,
       "reasons": [
         "1 error(s), limit 0",
-        "3.86 severity-weighted findings per 100 words, budget 3.0",
-        "score 60.7, minimum 70.0",
+        "3.68 severity-weighted findings per 100 words, budget 3.0",
+        "score 62.0, minimum 70.0",
         "ai-tells-figurative at 3.16 severity-weighted findings per 100 words, budget 0.8"
       ]
     },
     "paragraphs": 36,
     "path": "rule-examples-ai-tells-figurative.md",
-    "per_100_words": 8.421,
+    "per_100_words": 8.07,
     "profile": "normal",
     "prose": {
       "errors": 1,
-      "findings": 5,
-      "per_100_words": 1.754,
-      "warnings": 2
+      "findings": 4,
+      "per_100_words": 1.404,
+      "warnings": 1
     },
-    "score": 60.7,
+    "score": 62.0,
     "sentences": 36,
     "suggestions": 3,
-    "total_findings": 24,
+    "total_findings": 23,
     "unchecked": [],
-    "warnings": 20,
+    "warnings": 19,
     "words": 285
   },
   "exit_code": 1
