@@ -36,9 +36,16 @@ DOCX_MAIN = (
 ZIP_DATE = (1980, 1, 1, 0, 0, 0)
 RELS_TYPE = "application/vnd.openxmlformats-package.relationships+xml"
 PACKAGE_RELS_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
+TRANSITIONAL_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+STRICT_DOCUMENT = f"{{{STRICT_NS}}}document"
 STRICT_OFFICE_DOCUMENT = (
     "http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument"
 )
+
+
+def _root_tag(xml: bytes) -> str:
+    """The expanded ``{namespace}local`` tag of the root element."""
+    return ElementTree.fromstring(xml).tag
 
 
 def _zip(entries: dict[str, bytes]) -> bytes:
@@ -376,7 +383,17 @@ def test_the_strict_package_relationship_resolves_to_the_strict_main_part() -> N
     assert len(main) == 1
     target = main[0].get("Target")
     assert target == "word/document.xml"
-    assert STRICT_NS.encode() in package.read(target)
+    assert _root_tag(package.read(target)) == STRICT_DOCUMENT
+
+
+def test_a_transitional_document_that_declares_the_strict_namespace_is_not_strict() -> (
+    None
+):
+    body = (
+        f'<w:document xmlns:w="{TRANSITIONAL_NS}" xmlns:s="{STRICT_NS}"><w:body/></w:document>'
+    ).encode()
+    assert STRICT_NS.encode() in body  # the old substring check would accept it
+    assert _root_tag(body) != STRICT_DOCUMENT
 
 
 if __name__ == "__main__":
