@@ -9,9 +9,11 @@
 //! attributes of one element by [`Limits::xml_attributes`], which are counted in a first
 //! pass that stores nothing. Text and attribute values borrow from the part unless an
 //! entity, a character reference or a line end has to be replaced, so they never take more
-//! bytes than the part holds. A document type declaration with an internal subset is
-//! refused, and one without is skipped and its external DTD is never read, so no entity is
-//! ever defined or expanded (threat model C7, see the `doctype` module).
+//! bytes than the part holds. One well-formed document type declaration in the prolog,
+//! after any XML declaration and before the root element, is skipped when it has no
+//! internal subset, and its external DTD is never read. Every other document type
+//! declaration is refused, so no entity is ever defined or expanded (threat model C7, see
+//! the `doctype` module).
 //!
 //! Each charge comes before any allocation its node causes. The tokenizer copies the name
 //! of every open element, so the depth and node limits are checked before it reads a start
@@ -404,9 +406,10 @@ impl<'d> Attribute<'d> {
 /// element, declare at most [`Limits::xml_namespaces`] namespaces, and hold at most
 /// [`Limits::xml_nodes`] elements, text runs and attributes together. It must have exactly
 /// one root element, close every element, declare every prefix it uses, and give no
-/// attribute twice. It may have one document type declaration before the root element,
-/// without an internal subset; the declaration is skipped and its external DTD is never
-/// read.
+/// attribute twice. It may have one well-formed document type declaration without an
+/// internal subset, after any XML declaration and before the root element; the
+/// declaration is skipped and its external DTD is never read. Every other document type
+/// declaration is refused.
 pub fn parse_xml<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Document<'a>> {
     let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
     if len > limits.xml_bytes {
@@ -509,6 +512,8 @@ impl<'a, 'l> Builder<'a, 'l> {
                 Event::CData(cdata) => self.cdata(span, || Ok(cdata.xml10_content()))?,
                 Event::GeneralRef(reference) => self.text(span, false, || resolve(&reference))?,
                 Event::DocType(_) => self.doctype(span)?,
+                // A declaration after a skipped DOCTYPE puts the DOCTYPE out of place.
+                Event::Decl(_) if span.start != 0 && self.doctype => return Err(dtd()),
                 Event::Decl(_) if span.start != 0 => return Err(syntax()),
                 Event::Decl(_) | Event::Comment(_) | Event::PI(_) => {}
                 Event::Eof => break,
