@@ -196,8 +196,39 @@ fn an_out_that_names_an_input_is_refused_and_nothing_is_written(
     Ok(())
 }
 
+/// An `--out` beneath a regular file can never be written. The run refuses with
+/// `output-failed` before linting, so `--fix` leaves the input as it was.
+#[cfg(unix)]
+#[test]
+fn an_out_beneath_a_file_is_refused_before_fix_runs() -> TestResult {
+    let dir = project(FIXABLE)?;
+    fs::write(dir.path().join("plain"), "x")?;
+    slopvac(dir.path())?
+        .args(["lint", "--fix", "--out", "plain/x.json", "a.md"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("error[output-failed]"));
+    assert_eq!(fs::read_to_string(dir.path().join("a.md"))?, FIXABLE);
+    Ok(())
+}
+
+/// A glob operand with a component over the file name limit cannot be a literal file, so the
+/// early identity check leaves it to discovery instead of refusing with `input-unreadable`.
+#[cfg(unix)]
+#[test]
+fn a_long_glob_operand_is_not_refused_by_the_identity_check() -> TestResult {
+    let dir = project(FIXABLE)?;
+    fs::write(dir.path().join("out.json"), "")?;
+    let glob = format!("{{a,{}}}.md", "x".repeat(300));
+    slopvac(dir.path())?
+        .args(["lint", "--out", "out.json", &glob])
+        .assert()
+        .stderr(predicate::str::contains("input-unreadable").not());
+    Ok(())
+}
+
 /// A probe of the `--out` path that fails for a reason other than a missing file stops the run
-/// with `input-unreadable`, instead of linting as if no input were named.
+/// with `output-failed`, instead of linting as if no input were named.
 #[cfg(unix)]
 #[test]
 fn an_out_that_cannot_be_examined_is_refused() -> TestResult {
@@ -222,7 +253,7 @@ fn an_out_that_cannot_be_examined_is_refused() -> TestResult {
     assert_eq!(output.status.code(), Some(2));
     let stderr = String::from_utf8(output.stderr)?;
     assert!(
-        stderr.contains("error[input-unreadable]") && stderr.contains("r.json: cannot read"),
+        stderr.contains("error[output-failed]") && !stderr.contains("input-unreadable"),
         "{stderr}"
     );
     assert!(!locked.join("r.json").exists());
