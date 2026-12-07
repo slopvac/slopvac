@@ -606,7 +606,10 @@ fn an_internal_subset_in_any_part_is_refused(#[case] pptx: Pptx) {
 /// A DOCTYPE without an internal subset is skipped and its part is read.
 #[test]
 fn a_doctype_without_an_internal_subset_is_skipped() {
-    let slide = format!("<!DOCTYPE p:sld>{}", slide_xml("sld", &sp("5", "", &["S."])));
+    let slide = format!(
+        "<!DOCTYPE p:sld>{}",
+        slide_xml("sld", &sp("5", "", &["S."]))
+    );
     let extraction = read(&Pptx::new().slide_xml(1, &slide).build());
     assert_eq!(texts(&extraction), [("S.", "body")]);
 }

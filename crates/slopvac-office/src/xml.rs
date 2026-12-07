@@ -523,7 +523,10 @@ impl<'a, 'l> Builder<'a, 'l> {
     /// The refusal for markup at `at` that the tokenizer cannot read: a DTD refusal when it
     /// opens a document type declaration in any case, else a syntax refusal.
     fn refusal(&self, at: usize) -> ReadError {
-        let keyword = self.text.get(at..).and_then(|rest| rest.get(..DOCTYPE.len()));
+        let keyword = self
+            .text
+            .get(at..)
+            .and_then(|rest| rest.get(..DOCTYPE.len()));
         if keyword.is_some_and(|keyword| keyword.eq_ignore_ascii_case(DOCTYPE)) {
             dtd()
         } else {

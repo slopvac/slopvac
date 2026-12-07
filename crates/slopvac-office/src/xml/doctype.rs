@@ -112,7 +112,15 @@ mod tests {
             assert!(is_name_start_char(c), "{:#x}", u32::from(c));
         }
         for c in [
-            '0', '-', '.', '\u{b7}', '\u{300}', '\u{d7}', '\u{f7}', '\u{37e}', '\u{f0000}',
+            '0',
+            '-',
+            '.',
+            '\u{b7}',
+            '\u{300}',
+            '\u{d7}',
+            '\u{f7}',
+            '\u{37e}',
+            '\u{f0000}',
         ] {
             assert!(!is_name_start_char(c), "{:#x}", u32::from(c));
         }
