@@ -280,7 +280,10 @@ impl OriginKind {
     /// The kind whose wire name is `value`, or `None` for a name outside the closed set.
     #[must_use]
     pub fn parse(value: &str) -> Option<Self> {
-        Self::ALL.iter().copied().find(|kind| kind.as_str() == value)
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|kind| kind.as_str() == value)
     }
 }
 

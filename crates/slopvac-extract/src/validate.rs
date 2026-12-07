@@ -577,7 +577,10 @@ fn segment_fault(byte_length: u64, segment: &Segment) -> Option<FieldFault> {
     .or_else(|| (!is_slug(&segment.role)).then_some(FieldFault::Role))
     .or_else(|| over(&segment.role, MAX_ROLE_CHARS).then_some(FieldFault::RoleLength))
     .or_else(|| {
-        let unknown = segment.kind.as_deref().is_some_and(|k| OriginKind::parse(k).is_none());
+        let unknown = segment
+            .kind
+            .as_deref()
+            .is_some_and(|k| OriginKind::parse(k).is_none());
         unknown.then_some(FieldFault::Kind)
     })
 }
