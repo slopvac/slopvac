@@ -1,16 +1,16 @@
 # Slopvac 3.0 plugin protocol v1
 
-Status: contract for 3.0. Bead `slopvac-8l4.2.6`. Plan: [slopvac-3.md](../design/slopvac-3.md). Decision: [0001-slopvac-3-architecture.md](../design/0001-slopvac-3-architecture.md), decisions 8 and 9. Policies: [policies.md](policies.md).
+Status: contract for 3.0. Plan: [slopvac-3.md](../design/slopvac-3.md). Decision: [0001-slopvac-3-architecture.md](../design/0001-slopvac-3-architecture.md), decisions 8 and 9. Policies: [policies.md](policies.md).
 
 A code plugin is a separate program, and its manifest declares `kind = "code"` ([plugins.md](plugins.md), section 2). The host starts it as a subprocess and speaks JSON-RPC 2.0 to it over the plugin's standard input and output. This document fixes the wire format, the lifecycle, and the hooks. The schema is [`plugin-protocol.schema.json`](../../schemas/v3/plugin-protocol.schema.json). It holds the message shapes and their field descriptions. This document does not repeat them.
 
-2.x has no plugin API. Its only subprocess is Vale, which `vale.py` starts with a timeout and which 3.0 removes (`slopvac-8l4.16.4`). Every statement below is a 3.0 requirement.
+2.x has no plugin API. Its only subprocess is Vale, which `vale.py` starts with a timeout and which 3.0 removes. Every statement below is a 3.0 requirement.
 
 "Must" binds the party named in the sentence. The host is the slopvac binary, and the plugin is the subprocess.
 
 ## 1. Constraints from the plan
 
-- The host uses no async runtime. It runs one reader thread per plugin, joined to the work threads by `crossbeam-channel`, and enforces deadlines with `recv_deadline` or `select!`. The spike in `slopvac-8l4.2.17` ran this design with three children, one of which hung, in 49 lines.
+- The host uses no async runtime. It runs one reader thread per plugin, joined to the work threads by `crossbeam-channel`, and enforces deadlines with `recv_deadline` or `select!`.
 - The host starts a plugin only after its content hash is trusted: `slopvac plugins trust` records trust, and in CI the `SLOPVAC_TRUST` exception of policies.md section 1.6 applies. Nothing in this protocol records or implies trust. Nothing from a code plugin that `slopvac.toml` lists under `[[plugins]]` without trust loads: neither its process nor its data files. A command that would call one of its hooks or read one of its data files exits 2. It reports the refusal with its code, such as `plugin-untrusted`, or `plugin-hash-mismatch` for files changed after trust (section 10). A command that uses neither, such as `lint` for a plugin with only a provider hook and no data files, reports nothing about it, and its exit code does not change.
 - A plugin that may open connections declares it in its trusted manifest (section 4.3). The host spawns it only when offline mode is off, and policies.md sections 1.5 and 1.6 apply.
 - The unknown-field rule of policies.md section 3.3 applies in both directions (section 9).
@@ -157,7 +157,7 @@ Each request names one hook id, so a batch holds documents for a single hook.
 
 The rules below cover hooks that receive a UTF-8 `PluginDocument`. Spans from a binary extractor follow section 5.5.3 instead.
 
-Spans use the `Span` def in `common.schema.json`. They are half-open byte ranges into the UTF-8 `text` of the document in the same request. A span must lie inside the text and on character boundaries. The host drops a span that does not. It counts that as `plugin-output-invalid`, which makes the run incomplete. Semantics for line and column conversion belong to `slopvac-8l4.2.11`. A plugin reports spans in bytes.
+Spans use the `Span` def in `common.schema.json`. They are half-open byte ranges into the UTF-8 `text` of the document in the same request. A span must lie inside the text and on character boundaries. The host drops a span that does not. It counts that as `plugin-output-invalid`, which makes the run incomplete. Semantics for line and column conversion are in the position rules in [positions.md](positions.md). A plugin reports spans in bytes.
 
 A segment from an extractor keeps the span of the source it came from. When the converted `text` differs from the source, a finding inside it maps to the whole segment span. Finer mapping is outside v1.
 
@@ -379,7 +379,7 @@ The host owns every timeout. The plugin has no way to ask for more time.
 
 Every deadline is wall-clock time from the moment the host starts the operation. It covers the write of the request, the plugin's work, and the read of the reply. A frame that arrives only in part when the deadline passes counts as no reply. A write to a full input pipe counts the same way. The host writes on its own thread, and a blocked write ends at the deadline with a kill. A stalled frame outside any request, with no bytes for 10 s, is a `plugin-protocol-violation`.
 
-The config can change the hook timeouts for each plugin. The config bead owns that key (`slopvac-8l4.4.2`). A value of 0 is invalid. A plugin killed by a timeout is not reused in the run, and its pending requests fail with `plugin-timeout`. A run with a timeout exits 2. A timeout never changes a lint verdict into a pass.
+The config can change the hook timeouts for each plugin. A value of 0 is invalid. A plugin killed by a timeout is not reused in the run, and its pending requests fail with `plugin-timeout`. A run with a timeout exits 2. A timeout never changes a lint verdict into a pass.
 
 ## 7. Standard error
 
@@ -477,7 +477,7 @@ Exit codes stay as policies.md section 3.5 defines them. The run exits 2 wheneve
 
 ## 11. Security
 
-The following hand-offs go to the threat-model bead. The threat model and independent review in `slopvac-8l4.9.11` set the final controls. The list says what the protocol exposes and what the host design has to settle. Items marked "3.0 gap" have no control yet.
+The following hand-offs go to the threat model ([threat-model.md](threat-model.md)), which sets the final controls. The list says what the protocol exposes and what the host design has to settle. Items marked "3.0 gap" have no control yet.
 
 ### 11.1 What the protocol fixes
 
@@ -489,7 +489,7 @@ The following hand-offs go to the threat-model bead. The threat model and indepe
 - The host sends only document text, findings and options. A binary extractor is the exception: it gets every byte of the file (section 5.5.2). Paths, when granted, are relative.
 - The host validates every result before use and never executes any part of it.
 
-### 11.2 Hand-offs to `slopvac-8l4.9.11`
+### 11.2 Hand-offs to the threat model
 
 | Area | Question for the threat model | Starting position |
 |---|---|---|
@@ -515,7 +515,7 @@ The following hand-offs go to the threat-model bead. The threat model and indepe
 
 ## 12. Conformance test outline
 
-The schema and the instances under `schemas/v3/conformance/plugin-protocol/` check message shapes. The tests below check behavior. The host suite belongs to `slopvac-8l4.9.6` and the plugin suite to `slopvac-8l4.9.7`. Policies.md tests V3, V4, N8 and N12 depend on the rows marked with them.
+The schema and the instances under `schemas/v3/conformance/plugin-protocol/` check message shapes. The tests below check behavior. Policies.md tests V3, V4, N8 and N12 depend on the rows marked with them.
 
 A host passes when it satisfies every H test against a scripted fake plugin. A plugin passes when it satisfies every P test against a scripted fake host. Both suites replay the schema instances first and treat any message that fails the schema as a failure.
 
@@ -598,20 +598,3 @@ A host passes when it satisfies every H test against a scripted fake plugin. A p
 | P22 | A document whose segments do not fit `maxMessageBytes`. | That document gets `message-too-large`. The reply fits, and no segment is truncated. |
 | P23 | The request in `binary-unknown-format.json`: one known format and one id the plugin does not know. | The plugin declines the unknown document with -32008 `binary-input-declined` and `data.reason` `unknown-format`, and answers the other. It does not answer `invalid-params`. |
 | P24 | A file in a declared format with an embedded object the plugin does not read. | The result is `extracted` or `empty` with the object in `unsupported`. It carries no error number, and the host reports an `info` notice `extract-unsupported`. |
-
-## 13. Owners
-
-| Topic | Bead |
-|---|---|
-| Host: threads, framing, timeouts, kill | `slopvac-8l4.9.6` |
-| Python SDK and the plugin conformance suite | `slopvac-8l4.9.7` |
-| Trust store and `plugins trust` | `slopvac-8l4.9.4` |
-| Schema publication from Rust types | `slopvac-8l4.19.1` |
-| Generated plugin docs | `slopvac-8l4.19.5` |
-| Span and edit semantics | `slopvac-8l4.2.11` |
-| Threat model and review | `slopvac-8l4.9.11` |
-| Config keys for timeouts and the provider | `slopvac-8l4.4.2` |
-| Plugin manifest embeds `PluginDeclaration` | `slopvac-8l4.2.4` |
-| Binary extraction contract (section 5.5) | This document |
-| Shared binary extraction types and validator | The shared extraction crate |
-| Wire adapter for `binary-extractor/extract`, and the Python SDK `binary-extractor` decorator | The wire adapter and the Python SDK |
