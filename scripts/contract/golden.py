@@ -774,43 +774,8 @@ def render_pin(pin: dict) -> str:
 # --- commands --------------------------------------------------------------
 
 
-def reference_interpreter(command: str) -> tuple[str | None, str | None, str]:
-    """The interpreter and script that the reference command runs, or why not known.
-
-    The program is the first token of the command, found on the run PATH. A console
-    script names its interpreter in its shebang and is itself the script; any other
-    program is taken to be the interpreter, and its first argument, if any, the script.
-    """
-    words = shlex.split(command)
-    path = execution_env()["PATH"]
-    program = shutil.which(words[0], path=path) if words else None
-    if program is None:
-        return (
-            None,
-            None,
-            f"cannot find the reference program {words[0] if words else command!r}",
-        )
-    with open(program, "rb") as handle:
-        first = handle.readline()
-    if not first.startswith(b"#!"):
-        script = words[1] if len(words) > 1 and not words[1].startswith("-") else None
-        return program, script, ""
-    shebang = first[2:].decode(errors="replace").split()
-    if shebang and Path(shebang[0]).name == "env":
-        shebang = shebang[1:]
-    found = shutil.which(shebang[0], path=path) if shebang else None
-    if found is None:
-        return None, None, f"cannot find the interpreter in the shebang of {program}"
-    return found, program, ""
-
-
-# How long the interpreter of the reference may take to report its slopvac package.
+# How long the reference may take to report its slopvac source.
 PROBE_TIMEOUT = 60
-
-# Python puts the directory of the script first on sys.path, so the probe does too.
-_PROBE = (
-    "import sys; sys.path[0] = sys.argv[1]; import slopvac; print(slopvac.__file__)"
-)
 
 
 def installed_reference_problems(command: str) -> list[str]:
@@ -818,18 +783,14 @@ def installed_reference_problems(command: str) -> list[str]:
 
     `record` runs a separate reference command, so a stale virtualenv could record
     goldens from other source than the checkout. The pin keeps no package version (a
-    release PR sets it), so this asks the command's own interpreter where its slopvac
-    package is and compares that source hash with the checkout's. The probe searches
-    the directory of the script first, as the run does.
+    release PR sets it), so this runs the reference command itself with
+    ``--print-slopvac-source`` and compares the source hash of the package it
+    imports with the checkout's.
     """
-    interpreter, script, problem = reference_interpreter(command)
-    if interpreter is None:
-        return [f"slopvac: {problem}"]
     with tempfile.TemporaryDirectory(prefix="golden-") as tmp:
-        first = str(Path(script).resolve().parent) if script else tmp
         try:
             proc = subprocess.run(
-                [interpreter, "-c", _PROBE, first],
+                [*shlex.split(command), "--print-slopvac-source"],
                 cwd=tmp,
                 capture_output=True,
                 text=True,
@@ -838,10 +799,15 @@ def installed_reference_problems(command: str) -> list[str]:
                 timeout=PROBE_TIMEOUT,
             )
         except subprocess.TimeoutExpired:
-            return [f"slopvac: {interpreter} timed out after {PROBE_TIMEOUT} s"]
+            return [f"slopvac: {command} timed out after {PROBE_TIMEOUT} s"]
+        except OSError as error:
+            return [f"slopvac: {command} cannot report its slopvac source: {error}"]
     if proc.returncode != 0 or not proc.stdout.strip():
-        return [f"slopvac: {interpreter} cannot import the slopvac package"]
-    installed = Path(proc.stdout.strip()).parent
+        exit_code = proc.returncode
+        return [
+            f"slopvac: {command} cannot report its slopvac source (exit {exit_code})"
+        ]
+    installed = Path(proc.stdout.strip())
     if reference_tree_hash(installed) != reference_tree_hash(REFERENCE_SRC):
         return [f"slopvac: installed source at {installed} differs from the checkout"]
     return []
