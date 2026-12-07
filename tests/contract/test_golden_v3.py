@@ -1336,3 +1336,185 @@ def test_vale_falls_back_to_the_original_path_when_the_python_dir_has_none(
     monkeypatch.setattr(sys, "executable", str(python_dir / "python"))
     monkeypatch.setenv("PATH", f"{other_dir}:/usr/bin:/bin")
     assert golden.vale_version() == "9.9.9"
+
+
+# --- residue: classified check lines -----------------------------------------
+
+LINE = "strict/stacklok-before: differs in ['findings']"
+FP = "0" * 64
+
+
+def _residue(**kw):
+    return {
+        "line": LINE,
+        "fingerprint": FP,
+        "class": "vale",
+        "reason": "r",
+        "modes": ["parity", "preserve"],
+        **kw,
+    }
+
+
+def _check(monkeypatch, mode, problems, *entries):
+    pairs = [(p, FP) if isinstance(p, str) else p for p in problems]
+    monkeypatch.setattr(golden, "differences", lambda *a, **k: list(pairs))
+    monkeypatch.setattr(golden, "load_residue", lambda: list(entries))
+    return golden.main(["check", "--candidate", "unused", "--mode", mode])
+
+
+def test_an_unlisted_check_line_fails(monkeypatch, capsys):
+    code = _check(monkeypatch, "parity", [f"parity/{LINE}"])
+    assert code == 1
+    assert f"unclassified: parity/{LINE}" in capsys.readouterr().err
+
+
+def test_a_listed_line_with_another_fingerprint_fails(monkeypatch, capsys):
+    code = _check(monkeypatch, "parity", [(f"parity/{LINE}", "1" * 64)], _residue())
+    assert code == 1
+    err = capsys.readouterr().err
+    assert f"unclassified: parity/{LINE} [fingerprint {'1' * 64}]" in err
+    assert f"stale residue entry for parity: {LINE}" in err
+
+
+def test_a_stale_residue_entry_fails(monkeypatch, capsys):
+    code = _check(monkeypatch, "parity", [], _residue())
+    assert code == 1
+    assert f"stale residue entry for parity: {LINE}" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("mode", ["parity", "preserve"])
+def test_a_fully_classified_run_passes_and_still_prints_the_residue(
+    monkeypatch, capsys, mode
+):
+    other = "normal: run prose:markdown summary differs in ['score']"
+    entries = (
+        _residue(),
+        _residue(line=other, **{"class": ["vale", "block-position"]}),
+    )
+    code = _check(monkeypatch, mode, [f"{mode}/{LINE}", f"{mode}/{other}"], *entries)
+    assert code == 0
+    err = capsys.readouterr().err
+    assert f"residue [vale]: {mode}/{LINE}" in err
+    assert f"residue [vale, block-position]: {mode}/{other}" in err
+
+
+def test_a_residue_entry_applies_only_to_its_modes(monkeypatch, capsys):
+    code = _check(monkeypatch, "policy", [f"policy/{LINE}"], _residue())
+    assert code == 1
+    err = capsys.readouterr().err
+    assert f"unclassified: policy/{LINE}" in err
+    assert "stale" not in err
+
+
+def _golden_binary(monkeypatch, mutate):
+    """A fake binary that reports the expected documents, changed by ``mutate``."""
+
+    def run(command, mode, profile, inputs, flavor="3x"):
+        results = {e["id"]: golden.expected(mode, profile, e["id"]) for e in inputs}
+        if profile == "normal":
+            mutate(results)
+        return results, golden.expected_runs(mode, profile)
+
+    monkeypatch.setattr(golden, "run_binary", run)
+
+
+def test_a_new_change_in_a_listed_document_fails_though_its_line_is_the_same(
+    monkeypatch, capsys
+):
+    # A document with a replacement and another finding: move the other finding, list
+    # that line, then also change the replacement. The line text stays the same.
+    doc_id, rep, other = next(
+        (e["id"], i, j)
+        for e in INPUTS
+        for fs in [golden.expected("parity", "normal", e["id"])["document"]["findings"]]
+        for i, f in enumerate(fs)
+        if f.get("replacement")
+        for j in range(len(fs))
+        if j != i
+    )
+
+    def moved(results):
+        results[doc_id]["document"]["findings"][other]["column"] += 1000
+
+    def moved_and_replaced(results):
+        moved(results)
+        results[doc_id]["document"]["findings"][rep]["replacement"] = "zzz"
+
+    _golden_binary(monkeypatch, moved)
+    ((line, fingerprint),) = golden.differences("parity", "unused")
+    entry = _residue(line=line.removeprefix("parity/"), fingerprint=fingerprint)
+    monkeypatch.setattr(golden, "load_residue", lambda: [entry])
+    assert golden.main(["check", "--candidate", "unused"]) == 0
+
+    _golden_binary(monkeypatch, moved_and_replaced)
+    ((changed, _),) = golden.differences("parity", "unused")
+    assert changed == line
+    assert golden.main(["check", "--candidate", "unused"]) == 1
+    assert f"unclassified: {line} [fingerprint " in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("entry", "key"),
+    [
+        (_residue(**{"class": "other"}), "class"),
+        (_residue(**{"class": []}), "class"),
+        (_residue(**{"class": ["vale", "vale"]}), "class"),
+        (_residue(**{"class": ["vale", "other"]}), "class"),
+        (_residue(reason=""), "reason"),
+        (_residue(modes=[]), "modes"),
+        (_residue(modes=["lax"]), "modes"),
+        (_residue(line=""), "line"),
+        (_residue(fingerprint="abc"), "fingerprint"),
+        (_residue(reasn="typo"), "reasn"),
+    ],
+)
+def test_residue_for_refuses_a_malformed_entry(monkeypatch, entry, key):
+    monkeypatch.setattr(golden, "load_residue", lambda: [entry])
+    with pytest.raises(ValueError, match=key):
+        golden.residue_for("parity", "3x")
+
+
+ENTRY_TOML = (
+    f'[[residue]]\nline = "x"\nreason = "r"\nmodes = ["parity"]\nfingerprint = "{FP}"\n'
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "key"),
+    [
+        ("resdiue = []\n", "resdiue"),
+        ("residue = 1\n", "residue"),
+        ("residue = [1]\n", "residue"),
+        (ENTRY_TOML + 'class = [["vale"]]\n', "class"),
+        (ENTRY_TOML + "class = 1\n", "class"),
+        (ENTRY_TOML.replace('["parity"]', "[1]") + 'class = "vale"\n', "modes"),
+        (ENTRY_TOML.replace('"r"', "1") + 'class = "vale"\n', "reason"),
+        (
+            ENTRY_TOML.replace(f'fingerprint = "{FP}"\n', "") + 'class = "vale"\n',
+            "fingerprint",
+        ),
+    ],
+)
+def test_check_refuses_a_malformed_residue_file(monkeypatch, tmp_path, text, key):
+    path = tmp_path / "residue.toml"
+    path.write_text(text, encoding="utf-8")
+    monkeypatch.setattr(golden, "RESIDUE_TOML", path)
+    monkeypatch.setattr(golden, "differences", lambda *a, **k: [])
+    with pytest.raises(ValueError, match=key):
+        golden.main(["check", "--candidate", "unused"])
+
+
+def test_a_duplicate_residue_line_is_refused(monkeypatch):
+    monkeypatch.setattr(golden, "load_residue", lambda: [_residue(), _residue()])
+    with pytest.raises(ValueError, match="duplicate"):
+        golden.residue_for("parity", "3x")
+
+
+def test_the_2x_reference_gets_no_residue(monkeypatch):
+    monkeypatch.setattr(golden, "load_residue", lambda: [_residue()])
+    assert golden.residue_for("parity", "2x") == []
+
+
+@pytest.mark.parametrize("mode", golden.MODES)
+def test_the_recorded_residue_list_is_well_formed(mode):
+    golden.residue_for(mode, "3x")
