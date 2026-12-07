@@ -302,7 +302,7 @@ fn right_ok(text: &str, at: usize) -> bool {
 /// Where an occurrence that ends at `end` in `text` ends with its plural ending, if any. A
 /// possessive ending stays outside: of `'s` nothing is taken in, and of `s'` only the `s`.
 fn plural_end(text: &str, end: usize) -> usize {
-    let ending = &text[end..text.len() - strip_suffix_forms(&text[end..]).len()];
+    let ending = &text[end..text.len() - strip_suffix_forms(text, end).len()];
     end + ending.find(['\'', '\u{2019}']).unwrap_or(ending.len())
 }
 
