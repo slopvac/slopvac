@@ -13,7 +13,8 @@ use fixture::odf::{self, Odf};
 use fixture::pptx::{Pptx, sp};
 use fixture::xlsx::{Xlsx, inline, row};
 use slopvac_extract::{
-    BinaryFormat, DeclineReason, Extractor, Failure, Outcome, ReadOutcome, Reply, validate,
+    BinaryFormat, DeclineReason, Extractor, Failure, OriginKind, Outcome, ReadOutcome, Reply,
+    validate,
 };
 use slopvac_office::{FORMATS, extract};
 
@@ -66,6 +67,14 @@ fn every_listed_format_extracts_and_every_other_format_declines() {
                 .map(|s| s.text.as_str())
                 .collect();
             assert_eq!(texts, ["Text."], "{format:?}");
+            for segment in &extraction.segments {
+                assert_eq!(
+                    segment.kind.as_deref(),
+                    Some(OriginKind::Element.as_str()),
+                    "{format:?}: {}",
+                    segment.locator
+                );
+            }
             let outcome =
                 validate(bytes.len() as u64, reply, Extractor::BuiltIn).expect("valid output");
             assert!(
