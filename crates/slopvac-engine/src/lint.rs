@@ -22,9 +22,9 @@ use slopvac_diagrams::{
 };
 use slopvac_model::{
     AiSignal, BomMode, CategoryId, CategoryName, ContextTag, Contexts, Document, Edit, Extent,
-    Finding, Fix, GenreId, GenreReason, GenreRef, GenreResult, GenreSource, KebabName, LineCol,
-    NonEmptyString, Notice, NoticeData, NoticeLevel, PackId, PositionError, RuleId, RuleProvenance,
-    Severity, SourceIndex, Span, SpanError,
+    Finding, FindingError, Fix, GenreId, GenreReason, GenreRef, GenreResult, GenreSource,
+    KebabName, LineCol, NonEmptyString, Notice, NoticeData, NoticeLevel, PackId, PositionError,
+    RuleId, RuleProvenance, Severity, SourceIndex, Span, SpanError,
 };
 use slopvac_parse::{BlockKind, Document as Parsed, ParseError, parse_markdown, parse_mdx};
 use slopvac_rules::{LoadedRule, Match, MatchKind, RuleSet, Scope};
@@ -352,6 +352,10 @@ pub enum EngineError {
     /// error stays the source.
     #[error("{}", crate::messages::internal(.0))]
     Span(#[from] SpanError),
+    /// A finding the engine built broke a model invariant. This is a bug, and the finding
+    /// error stays the source.
+    #[error("{}", crate::messages::internal(.0))]
+    Finding(#[from] FindingError),
 }
 
 /// A rule that runs.
@@ -1860,7 +1864,7 @@ impl Run<'_> {
             source: None,
         }))
         .with_fix(c.fix)
-        .map_err(|e| EngineError::Internal(e.to_string()))
+        .map_err(EngineError::from)
     }
 
     /// Whether a directive covers a finding of `id` that starts at `span`.

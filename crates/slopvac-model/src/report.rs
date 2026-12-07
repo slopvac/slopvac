@@ -590,11 +590,16 @@ impl Finding {
     /// Check the rules that the public fields cannot hold: a finding with an `origin`
     /// carries no `fix`. Serialization runs the same check.
     pub fn validate(&self) -> Result<(), FindingError> {
-        if self.origin.is_some() && self.fix.is_some() {
-            Err(FindingError::OriginWithFix)
-        } else {
-            Ok(())
-        }
+        check_origin_fix(self.origin.as_ref(), self.fix.as_ref())
+    }
+}
+
+/// A finding with an `origin` carries no `fix`; the one rule behind `validate` and the wire decode.
+fn check_origin_fix(origin: Option<&Origin>, fix: Option<&Fix>) -> Result<(), FindingError> {
+    if origin.is_some() && fix.is_some() {
+        Err(FindingError::OriginWithFix)
+    } else {
+        Ok(())
     }
 }
 
@@ -700,6 +705,7 @@ struct FindingWire {
 impl TryFrom<FindingWire> for Finding {
     type Error = FindingError;
     fn try_from(w: FindingWire) -> Result<Self, FindingError> {
+        check_origin_fix(w.origin.as_ref(), w.fix.as_ref())?;
         let extent = match (w.span, w.end_line, w.end_column) {
             (None, None, None) => None,
             (Some(span), Some(line), Some(column)) => Some(Extent {
