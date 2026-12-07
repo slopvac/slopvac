@@ -143,7 +143,11 @@ An unregistered tag is still a tag: it affects only rules that name it.
 
 `applies_to` narrows the rule by lint `modes` and by `genres`.
 An absent key means no restriction.
-`genres` lists bare genre ids, so it names core genres only. It cannot name a genre that a plugin supplies yet: a document of a plugin genre has the qualified id `<plugin>:<genre>`, which no `genres` entry matches. A category's `recommended_for` follows the same rule. Lint and `slopvac rules --genre` both match a bare entry in `genres` or `recommended_for` against core genres only.
+`genres` lists bare genre ids, so it names core genres only. A document of a plugin genre has the qualified id `<plugin>:<genre>`, which no bare entry matches, so `acme:g` never matches a bare `g`.
+
+- `applies_to.genres` restricts the rule in `slopvac lint`, and in `slopvac rules --genre`. A rule that names other genres does not report on the document, and `rules --genre` leaves it out unless `--include-excluded` is given.
+- A category's `recommended_for` is only a filter of `slopvac rules --genre`. It does not restrict lint.
+- In both, a bare entry matches a core genre only.
 
 ## Exceptions
 

@@ -28,6 +28,7 @@ The schemas in schemas/v3 are generated from the Rust types by slopvac-schemas. 
 ## Conventions
 
 - Schemas use the JSON Schema 2020-12 dialect.
+- <a id="whole-numbers"></a>Whole numbers: a JSON integer field takes a number written with a fraction or an exponent, such as `2.0` or `2e0`, as JSON Schema does. slopvac reads such a number as a 64-bit float, so it counts as whole when that float is whole, such as `3.0000000000000001`, which rounds to `3.0`. The whole float must lie within the field's bounds and must not exceed 2^53 - 1 (9007199254740991), because a larger float can stand for several integers. An integer written without a fraction or exponent is read exactly, up to the field's bounds. The plugin protocol is the exception: its reader is strict and refuses `1.0` for an integer field ([plugin-protocol.md](plugin-protocol.md), section 5).
 - `$id` is `https://slopvac.github.io/slopvac/schemas/v3/<file>`. It never changes.
 - Every root instance carries `schema_version` set to 3. Lint JSON jumps from 1 to 3.
   Minor changes are additive only. `slopvac_api` in plugin manifests is a separate version.
