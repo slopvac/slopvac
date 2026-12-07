@@ -1303,7 +1303,10 @@ def test_a_fully_classified_run_passes_and_still_prints_the_residue(
     monkeypatch, capsys, mode
 ):
     other = "normal: run prose:markdown summary differs in ['score']"
-    entries = (_residue(), _residue(line=other, **{"class": ["vale", "block-position"]}))
+    entries = (
+        _residue(),
+        _residue(line=other, **{"class": ["vale", "block-position"]}),
+    )
     code = _check(monkeypatch, mode, [f"{mode}/{LINE}", f"{mode}/{other}"], *entries)
     assert code == 0
     err = capsys.readouterr().err

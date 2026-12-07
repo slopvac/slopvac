@@ -47,6 +47,7 @@ GOLDEN = ROOT / "tests" / "golden" / "v3"
 INPUTS_TOML = GOLDEN / "inputs.toml"
 PIN_TOML = GOLDEN / "pin.toml"
 DELTAS_TOML = GOLDEN / "policy" / "deltas.toml"
+RESIDUE_TOML = GOLDEN / "policy" / "residue.toml"
 RULE_EXAMPLES = GOLDEN / "inputs" / "rule-examples"
 LEGACY_STYLES = ROOT / "docs" / "contract" / "compat" / "profiles"
 PROFILES = ("strict", "normal", "relaxed")
@@ -1027,11 +1028,93 @@ def describe(want: dict, got: dict | None) -> str:
     return f"differs in {keys}"
 
 
+# --- residue ---------------------------------------------------------------
+
+RESIDUE_CLASSES = ("vale", "block-position")
+RESIDUE_KEYS = ("line", "class", "reason", "modes")
+
+
+def load_residue() -> list[dict]:
+    if not RESIDUE_TOML.is_file():
+        return []
+    return tomllib.loads(RESIDUE_TOML.read_text(encoding="utf-8")).get("residue", [])
+
+
+def check_residue(entry: dict) -> None:
+    """Refuse a residue entry that does not name one line, its class and its modes."""
+    for key in entry:
+        if key not in RESIDUE_KEYS:
+            raise ValueError(f"residue entry does not take key `{key}`: {entry}")
+    for key in ("line", "reason"):
+        if not isinstance(entry.get(key), str) or not entry[key].strip():
+            raise ValueError(f"residue key `{key}` must be a nonempty string: {entry}")
+    modes = entry.get("modes")
+    if not isinstance(modes, list) or not modes or not set(modes) <= set(MODES):
+        raise ValueError(f"residue key `modes` must list modes of {MODES}: {entry}")
+    classes = entry.get("class")
+    classes = [classes] if isinstance(classes, str) else classes
+    if (
+        not isinstance(classes, list)
+        or not classes
+        or len(set(classes)) != len(classes)
+        or not set(classes) <= set(RESIDUE_CLASSES)
+    ):
+        raise ValueError(
+            f"residue key `class` must be one of {RESIDUE_CLASSES} or a list of "
+            f"distinct ones: {entry}"
+        )
+
+
+def residue_for(mode: str, flavor: str) -> list[dict]:
+    """The residue entries of ``mode``: diagnosed check lines that are not deltas.
+
+    An entry names a check line without its mode prefix, so one entry can cover
+    several modes. The 2.x reference gets none. Every entry is checked first.
+    """
+    if flavor == "2x":
+        return []
+    entries = load_residue()
+    for entry in entries:
+        check_residue(entry)
+    seen: set[tuple[str, str]] = set()
+    for entry in entries:
+        for m in entry["modes"]:
+            if (m, entry["line"]) in seen:
+                raise ValueError(f"duplicate residue line for {m}: {entry['line']}")
+            seen.add((m, entry["line"]))
+    return [e for e in entries if mode in e["modes"]]
+
+
+def classify(mode: str, problems: list[str], residue: list[dict]) -> list[str]:
+    """Label each check line as residue or unclassified, then name stale entries."""
+    entries = {e["line"]: e for e in residue}
+    lines, matched = [], set()
+    for problem in problems:
+        entry = entries.get(problem.removeprefix(f"{mode}/"))
+        if entry is None:
+            lines.append(f"unclassified: {problem}")
+            continue
+        matched.add(entry["line"])
+        classes = entry["class"]
+        classes = [classes] if isinstance(classes, str) else classes
+        lines.append(f"residue [{', '.join(classes)}]: {problem}")
+    lines += [
+        f"stale residue entry for {mode}: {line}"
+        for line in entries
+        if line not in matched
+    ]
+    return lines
+
+
 def cmd_check(args: argparse.Namespace) -> int:
     problems = compare(args.mode, args.candidate, flavor=args.flavor)
-    for p in problems:
-        print(p, file=sys.stderr)
-    return 1 if problems else 0
+    lines = classify(args.mode, problems, residue_for(args.mode, args.flavor))
+    for line in lines:
+        print(line, file=sys.stderr)
+    residue = sum(line.startswith("residue ") for line in lines)
+    failing = len(lines) - residue
+    print(f"{args.mode}: {residue} residue lines, {failing} failing", file=sys.stderr)
+    return 1 if failing else 0
 
 
 def cmd_diff(args: argparse.Namespace) -> int:
