@@ -13,10 +13,19 @@
 //! block scalar is never read as a key. `serde_json` exposes no spans, so a JSON text is read as
 //! JSON tokens up to the parser's position. When the loader cannot find the key, it keeps the
 //! table's position.
+//!
+//! Serde checks a table's required fields before it reads the flattened `x-` keys, so a
+//! misspelled required key reports the missing field. The loader then looks in the rejected
+//! table for a key the schema does not define whose nearest member name is the missing field,
+//! and reports that key, with the missing field as its nearest valid key.
+
+use std::collections::HashSet;
 
 use frontmatter_spans::LineIndex;
+use schemars::JsonSchema;
 
 use crate::error::LoadErrorKind;
+use crate::ext::schema_keys;
 
 /// A parse error with its one-based line and column, when they are known.
 pub(crate) struct Located {
@@ -44,13 +53,44 @@ impl Unknown {
     }
 }
 
+/// A required field serde found missing, with every member name the file's schema defines.
+///
+/// Serde checks required fields before the flattened `x-` keys, so a misspelled required key
+/// reports the missing field, not itself. The loader then looks in the rejected table for a
+/// key the schema does not define whose nearest member name is the missing field.
+struct Missing {
+    field: String,
+    known: HashSet<String>,
+}
+
+impl Missing {
+    /// The missing field of serde's ``missing field `f` `` message. `serde_json` appends the
+    /// position.
+    fn of<T: JsonSchema>(message: &str) -> Option<Self> {
+        let (field, _) = message.strip_prefix("missing field `")?.split_once('`')?;
+        Some(Self {
+            field: field.to_owned(),
+            known: schema_keys::<T>(),
+        })
+    }
+
+    /// `name` is not a member name, and the missing field is the member nearest to it.
+    fn misspelled_as(&self, name: &str) -> bool {
+        !name.starts_with("x-")
+            && !self.known.contains(name)
+            && slopvac_messages::closest(name, self.known.iter().map(String::as_str))
+                == Some(self.field.as_str())
+    }
+}
+
 /// Locate a `serde_json` error. The parser's position is the end of the table that holds
 /// the unknown key, so the key is a member of the object that closes last before it.
-pub(crate) fn json(text: &str, e: &serde_json::Error) -> Located {
+pub(crate) fn json<T: JsonSchema>(text: &str, e: &serde_json::Error) -> Located {
     let reason = e.to_string();
     let anchor = json_offset(text, e.line(), e.column());
-    let find = |key: &str, at: usize| find_json_key(text, key, at);
-    locate(text, anchor, None, &find, unknown(&reason), reason)
+    let find = |pick: Pick<'_>, at: usize| find_json_member(text, pick, at);
+    let missing = Missing::of::<T>(&reason);
+    locate(text, anchor, None, &find, unknown(&reason), missing, reason)
 }
 
 /// Read a TOML rule file into `T`, locating the error of a rejected one.
@@ -58,14 +98,14 @@ pub(crate) fn json(text: &str, e: &serde_json::Error) -> Located {
 /// The text is parsed once. `T` is read from a copy of that parse (a linear copy, no second
 /// parse), and a rejected file's key spans come from the original. The parser's position is the
 /// start of the table it rejected.
-pub(crate) fn toml<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, Located> {
+pub(crate) fn toml<T: serde::de::DeserializeOwned + JsonSchema>(text: &str) -> Result<T, Located> {
     step(text.len());
     let root = match parse_toml(text) {
         Ok(root) => root,
-        Err(e) => return Err(locate_toml(text, None, &e)),
+        Err(e) => return Err(locate_toml::<T>(text, None, &e)),
     };
     T::deserialize(toml::de::Deserializer::from(root.clone()))
-        .map_err(|e| locate_toml(text, Some(&root), &e))
+        .map_err(|e| locate_toml::<T>(text, Some(&root), &e))
 }
 
 /// The one place a TOML rule file is parsed. A test counts the calls, so a second parse of the
@@ -76,20 +116,30 @@ fn parse_toml(text: &str) -> Result<toml::Spanned<toml::de::DeTable<'_>>, toml::
     toml::de::DeTable::parse(text)
 }
 
-fn locate_toml(
+fn locate_toml<T: JsonSchema>(
     text: &str,
     root: Option<&toml::Spanned<toml::de::DeTable<'_>>>,
     e: &toml::de::Error,
 ) -> Located {
     let anchor = e.span().map(|s| s.start);
     let unknown = unknown(e.message());
-    let find = |key: &str, at: usize| root.and_then(|root| find_toml_key(root, key, at));
-    locate(text, anchor, None, &find, unknown, e.message().to_owned())
+    let missing = Missing::of::<T>(e.message());
+    let find = |pick: Pick<'_>, at: usize| root.and_then(|root| find_toml_member(root, pick, at));
+    locate(
+        text,
+        anchor,
+        None,
+        &find,
+        unknown,
+        missing,
+        e.message().to_owned(),
+    )
 }
 
 /// Locate a `serde-saphyr` error. The reason leaves out the snippet the parser can render,
-/// because the snippet quotes the document. The parser's position is the start of the table.
-pub(crate) fn yaml(text: &str, e: &serde_saphyr::Error) -> Located {
+/// because the snippet quotes the document. The parser's position is the start of the table,
+/// or for a missing field the last key it read in that table.
+pub(crate) fn yaml<T: JsonSchema>(text: &str, e: &serde_saphyr::Error) -> Located {
     let bare = e.without_snippet();
     let unknown = match bare {
         serde_saphyr::Error::SerdeUnknownField {
@@ -101,6 +151,7 @@ pub(crate) fn yaml(text: &str, e: &serde_saphyr::Error) -> Located {
         serde_saphyr::Error::Message { msg, .. } => unknown(msg),
         _ => None,
     };
+    let missing = Missing::of::<T>(&bare.to_string());
     let location = e.location();
     let anchor = location
         .and_then(|l| l.span().byte_offset())
@@ -113,14 +164,19 @@ pub(crate) fn yaml(text: &str, e: &serde_saphyr::Error) -> Located {
         text,
         anchor,
         fallback,
-        &|key, at| find_yaml_key(text, key, at),
+        &|pick, at| find_yaml_member(text, pick, at),
         unknown,
+        missing,
         bare.to_string(),
     )
 }
 
-/// Finds where the file writes an unknown key, from the parser's position.
-type FindKey<'a> = &'a dyn Fn(&str, usize) -> Option<usize>;
+/// Which member name a key search looks for.
+type Pick<'a> = &'a dyn Fn(&str) -> bool;
+
+/// Finds where the file writes the first member name `Pick` accepts, from the parser's position,
+/// with the name.
+type FindKey<'a> = &'a dyn Fn(Pick<'_>, usize) -> Option<(usize, String)>;
 
 fn locate(
     text: &str,
@@ -128,11 +184,25 @@ fn locate(
     fallback: Option<(u32, Option<u32>)>,
     find: FindKey<'_>,
     unknown: Option<Unknown>,
+    missing: Option<Missing>,
     reason: String,
 ) -> Located {
-    let offset = match (&unknown, anchor) {
-        (Some(u), Some(at)) => find(&u.key, at).or(anchor),
-        _ => anchor,
+    let (offset, unknown) = match (unknown, missing, anchor) {
+        (Some(u), _, Some(at)) => {
+            let found = find(&|name| name == u.key, at).map(|(offset, _)| offset);
+            (found.or(anchor), Some(u))
+        }
+        (None, Some(m), Some(at)) => match find(&|name| m.misspelled_as(name), at) {
+            Some((offset, key)) => (
+                Some(offset),
+                Some(Unknown {
+                    key,
+                    expected: vec![m.field],
+                }),
+            ),
+            None => (anchor, None),
+        },
+        (unknown, _, _) => (anchor, unknown),
     };
     let (line, column) = match offset {
         Some(offset) => {
@@ -186,19 +256,20 @@ fn unknown(message: &str) -> Option<Unknown> {
     })
 }
 
-/// The byte offset of `key` as a member name of the TOML table that starts at `anchor`.
+/// The byte offset and name of the first member name `pick` accepts in the TOML table that
+/// starts at `anchor`.
 ///
 /// `toml` reports the span of the table it rejected, so the table is one that starts at
 /// `anchor` in the parser's spanned document, and the key is one of its members. The first such
-/// table, outer before inner, that has a member of the name gives the member's span. This runs
+/// table, outer before inner, that has such a member gives the member's span. This runs
 /// only after [`toml()`] has rejected the text, and it reads the parse that call made, so the text
 /// is not parsed again. It costs one walk that visits each table, array and member once.
-/// `None` when no such table holds the key.
-fn find_toml_key(
+/// `None` when no such table holds one.
+fn find_toml_member(
     root: &toml::Spanned<toml::de::DeTable<'_>>,
-    key: &str,
+    pick: Pick<'_>,
     anchor: usize,
-) -> Option<usize> {
+) -> Option<(usize, String)> {
     let mut tables: Vec<(usize, &toml::de::DeTable<'_>)> =
         vec![(root.span().start, root.get_ref())];
     let mut arrays = Vec::new();
@@ -212,8 +283,8 @@ fn find_toml_key(
         let (start, table) = tables.pop()?;
         if start == anchor
             && let Some(at) = table.keys().find_map(|name| {
-                step(1 + name.get_ref().len().min(key.len()));
-                (name.get_ref() == key).then(|| name.span().start)
+                step(1 + name.get_ref().len());
+                pick(name.get_ref()).then(|| (name.span().start, name.get_ref().to_string()))
             })
         {
             return Some(at);
@@ -225,7 +296,7 @@ fn find_toml_key(
     }
 }
 
-/// Queues a TOML table, with its start, or an array for [`find_toml_key`]'s walk. Other values
+/// Queues a TOML table, with its start, or an array for [`find_toml_member`]'s walk. Other values
 /// hold no members.
 fn queue_toml_value<'a, 'i>(
     value: &'a toml::Spanned<toml::de::DeValue<'i>>,
@@ -239,25 +310,27 @@ fn queue_toml_value<'a, 'i>(
     }
 }
 
-/// One open mapping or sequence of a YAML document, as [`find_yaml_key`] reads its events.
+/// One open mapping or sequence of a YAML document, as [`find_yaml_member`] reads its events.
 struct YamlFrame {
-    /// A mapping that starts at the parser's position, whose keys are the candidates.
+    /// A mapping that starts, or has a key, at the parser's position, whose keys are the
+    /// candidates.
     at_anchor: bool,
     mapping: bool,
     /// The next node of the mapping is a key.
     expects_key: bool,
-    /// The offset of the key with the name sought.
-    found: Option<usize>,
+    /// The offset and name of the first key `pick` accepts.
+    found: Option<(usize, String)>,
 }
 
-/// The byte offset of `key` as a key of the YAML mapping that starts at `anchor`.
+/// The byte offset and name of the first key `pick` accepts in the YAML mapping at `anchor`.
 ///
-/// `serde-saphyr` reports the start of the mapping it rejected. One pass reads the document as
-/// the events of its parser, `granit-parser`, and notes the key of each mapping that starts at
-/// `anchor`: a scalar in key position whose value is the name. The parser reads block scalars
-/// and quoted scalars whole, so their text is never a key. The first such mapping to close with
-/// the key gives its mark. `None` when the events stop on an error or no such mapping holds it.
-fn find_yaml_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
+/// `serde-saphyr` reports the start of the mapping it rejected, or for a missing field the last
+/// key it read there. One pass reads the document as the events of its parser, `granit-parser`,
+/// and notes the first accepted key of each mapping: a scalar in key position. The parser reads
+/// block scalars and quoted scalars whole, so their text is never a key. The first mapping to
+/// close that starts or has a key at `anchor` and holds such a key gives its mark. `None` when the
+/// events stop on an error or no such mapping holds one.
+fn find_yaml_member(text: &str, pick: Pick<'_>, anchor: usize) -> Option<(usize, String)> {
     use serde_saphyr::granit_parser::{Event, Parser};
 
     let mut stack: Vec<YamlFrame> = Vec::new();
@@ -279,12 +352,12 @@ fn find_yaml_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
             top.expects_key = !is_key;
             if let Event::Scalar(value, ..) = &event
                 && is_key
-                && top.at_anchor
-                && top.found.is_none()
             {
-                step(value.len().min(key.len()));
-                if value == key {
-                    top.found = span.start.byte_offset();
+                let at = span.start.byte_offset();
+                top.at_anchor |= at == Some(anchor);
+                if top.found.is_none() {
+                    step(value.len());
+                    top.found = at.filter(|_| pick(value)).map(|at| (at, value.to_string()));
                 }
             }
         }
@@ -299,7 +372,11 @@ fn find_yaml_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
                 });
             }
             Event::MappingEnd | Event::SequenceEnd => {
-                if let Some(found) = stack.pop().and_then(|frame| frame.found) {
+                if let Some(found) = stack
+                    .pop()
+                    .filter(|frame| frame.at_anchor)
+                    .and_then(|frame| frame.found)
+                {
                     return Some(found);
                 }
             }
@@ -326,25 +403,26 @@ fn quoted_end(bytes: &[u8], start: usize, quote: u8) -> Result<usize, usize> {
     end
 }
 
-/// One open object or array of a JSON text, as [`find_json_key`] reads it.
+/// One open object or array of a JSON text, as [`find_json_member`] reads it.
 struct Frame {
     object: bool,
     /// The next string of the object is a member name.
     expects_key: bool,
-    /// The offset of the first member named as the key sought.
-    found: Option<usize>,
+    /// The offset and name of the first member name `pick` accepts.
+    found: Option<(usize, String)>,
 }
 
-/// The byte offset of `key` as a member name of the object that `serde_json` rejected.
+/// The byte offset and name of the first member name `pick` accepts in the object that
+/// `serde_json` rejected.
 ///
 /// `serde_json` stops on the closing brace of the object that holds the unknown key. So the
 /// object is the one whose brace is at `anchor`, or else, when no brace is there, the one whose
 /// brace is at `anchor - 1`. The brace at `anchor` wins even when another object closes right
 /// before it, so a nested `x-` object that ends beside its holder never stands for it. One
-/// forward pass reads the text as JSON up to the anchor and notes the first member of each
-/// object that has the name. A member of a nested object, such as an `x-` extension, belongs to
+/// forward pass reads the text as JSON up to the anchor and notes the first accepted member of
+/// each object. A member of a nested object, such as an `x-` extension, belongs to
 /// that object only, so it never stands for a member of the object that holds it.
-fn find_json_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
+fn find_json_member(text: &str, pick: Pick<'_>, anchor: usize) -> Option<(usize, String)> {
     let bytes = text.as_bytes();
     let mut stack: Vec<Frame> = Vec::new();
     let mut just_before = None;
@@ -380,12 +458,13 @@ fn find_json_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
                     && top.expects_key
                 {
                     top.expects_key = false;
-                    let named = text
-                        .get(i..end)
-                        .and_then(|raw| serde_json::from_str::<String>(raw).ok())
-                        .is_some_and(|name| name == key);
-                    if named && top.found.is_none() {
-                        top.found = Some(i);
+                    if top.found.is_none()
+                        && let Some(name) = text
+                            .get(i..end)
+                            .and_then(|raw| serde_json::from_str::<String>(raw).ok())
+                            .filter(|name| pick(name))
+                    {
+                        top.found = Some((i, name));
                     }
                 }
                 i = end;
@@ -456,10 +535,38 @@ mod tests {
         );
     }
 
-    /// The TOML search of `text`, parsed here, for the cases that start from a text.
+    /// A missing field is a candidate for a misspelled key: the missing name, and a key the
+    /// schema does not define whose nearest member name it is.
+    #[test]
+    fn a_missing_field_names_the_misspelling_it_could_be() {
+        let m = Missing::of::<crate::Citation>("missing field `source` at line 3 column 9")
+            .expect("a missing-field message");
+        assert_eq!(m.field, "source");
+        assert!(m.misspelled_as("sourse"));
+        assert!(
+            !m.misspelled_as("source"),
+            "a member name is not a misspelling"
+        );
+        assert!(!m.misspelled_as("x-sourse"), "an extension key is allowed");
+        assert!(
+            !m.misspelled_as("colour"),
+            "an unrelated key is not this field"
+        );
+        assert!(Missing::of::<crate::Citation>("unknown field `source`").is_none());
+    }
+
+    /// The TOML search of `text` for `key`, parsed here, for the cases that start from a text.
     fn find_toml_key_in_text(text: &str, key: &str, anchor: usize) -> Option<usize> {
         let root = parse_toml(text).expect("the case text is valid TOML");
-        find_toml_key(&root, key, anchor)
+        find_toml_member(&root, &|name| name == key, anchor).map(|(at, _)| at)
+    }
+
+    fn find_yaml_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
+        find_yaml_member(text, &|name| name == key, anchor).map(|(at, _)| at)
+    }
+
+    fn find_json_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
+        find_json_member(text, &|name| name == key, anchor).map(|(at, _)| at)
     }
 
     /// The anchor is the start of the table the parser rejected, and the key is one of its
@@ -573,7 +680,7 @@ mod tests {
         assert!(u64::try_from(text.len()).unwrap() < crate::MAX_RULE_FILE_BYTES);
         STEPS.with(|s| s.set(0));
         let located = match syntax {
-            "json" => json(
+            "json" => json::<crate::Citation>(
                 &text,
                 &serde_json::from_str::<crate::Citation>(&text).unwrap_err(),
             ),

@@ -69,6 +69,26 @@ fn members<T: JsonSchema>() -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Every member name that `T`'s schema or a schema it refers to defines.
+pub(crate) fn schema_keys<T: JsonSchema>() -> HashSet<String> {
+    let schema = SchemaGenerator::default().into_root_schema_for::<T>();
+    let mut keys = HashSet::new();
+    let mut open = vec![schema.as_value()];
+    while let Some(value) = open.pop() {
+        match value {
+            serde_json::Value::Object(map) => {
+                if let Some(properties) = map.get("properties").and_then(|p| p.as_object()) {
+                    keys.extend(properties.keys().cloned());
+                }
+                open.extend(map.values());
+            }
+            serde_json::Value::Array(items) => open.extend(items),
+            _ => {}
+        }
+    }
+    keys
+}
+
 /// The error [`de::Error::unknown_field`] would give for `key`, with owned names.
 fn unknown_field<E: de::Error>(key: &str, expected: &[String]) -> E {
     if expected.is_empty() {

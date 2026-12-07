@@ -316,6 +316,34 @@ fn a_misspelled_rule_key_names_its_file_line_column_and_the_nearest_valid_key(
     );
 }
 
+/// A rule that misspells a required key with no valid twin: serde reports the missing field
+/// before the flattened extension keys see the misspelling.
+const TOML_MISSPELLED_REQUIRED: &str = "schema_version = 3\nid = \"cat\"\ntitle = \"t\"\ndescription = \"d\"\n\n[[rules]]\nid = \"r\"\nname = \"n\"\n  mesage = \"m\"\nmatch = { kind = \"tokens\", tokens = [\"x\"] }\ncitation = { source = \"s\" }\n";
+
+const JSON_MISSPELLED_REQUIRED: &str = "{\n  \"schema_version\": 3,\n  \"id\": \"cat\",\n  \"title\": \"t\",\n  \"description\": \"d\",\n  \"rules\": [\n    {\n      \"id\": \"r\",\n      \"name\": \"n\",\n      \"mesage\": \"m\",\n      \"match\": {\"kind\": \"tokens\", \"tokens\": [\"x\"]},\n      \"citation\": {\"source\": \"s\"}\n    }\n  ]\n}\n";
+
+const YAML_MISSPELLED_REQUIRED: &str = "schema_version: 3\nid: cat\ntitle: t\ndescription: d\nrules:\n  - id: r\n    name: n\n    mesage: m\n    match: {kind: tokens, tokens: [x]}\n    citation: {source: s}\n";
+
+#[rstest::rstest]
+#[case::toml("rules/cat.toml", TOML_MISSPELLED_REQUIRED, "mesage")]
+#[case::json("rules/cat.json", JSON_MISSPELLED_REQUIRED, "\"mesage\"")]
+#[case::yaml("rules/cat.yaml", YAML_MISSPELLED_REQUIRED, "mesage")]
+fn a_misspelled_required_key_names_the_key_and_the_missing_field_as_nearest(
+    #[case] file: &str,
+    #[case] text: &str,
+    #[case] written: &str,
+) {
+    let (line, column) = key_position(text, written);
+    let e = errors(&[(file, text.to_owned())]);
+    assert_eq!(e.errors().len(), 1, "{e}");
+    assert_eq!(
+        e.errors()[0].to_string(),
+        format!(
+            "{file}:{line}:{column}: unknown field `mesage`; the nearest valid key is `message`"
+        )
+    );
+}
+
 /// A rule that misspells `severity` and holds the same misspelling as a key of a later `x-`
 /// extension object, which the loader ignores.
 const JSON_MISSPELLED_WITH_EXTENSION: &str = "{\n  \"schema_version\": 3,\n  \"id\": \"cat\",\n  \"title\": \"t\",\n  \"description\": \"d\",\n  \"rules\": [\n    {\n      \"id\": \"r\",\n      \"name\": \"n\",\n      \"message\": \"m\",\n      \"severty\": \"warning\",\n      \"match\": {\"kind\": \"tokens\", \"tokens\": [\"x\"]},\n      \"citation\": {\"source\": \"s\"},\n      \"x-notes\": {\n        \"severty\": \"kept\"\n      }\n    }\n  ]\n}\n";
