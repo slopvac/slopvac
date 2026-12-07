@@ -585,6 +585,28 @@ def check_delta(delta: dict, input_ids: set[str]) -> None:
         raise ValueError(f"a changed delta needs a nonempty `set` or `clear`: {delta}")
     if "findings" in delta.get("document", {}):
         raise ValueError(f"delta key `document` must not hold `findings`: {delta}")
+    # The payload tables may set only the facts the comparison reads.
+    for key, known in (("set", FINDING_KEYS), ("finding", FINDING_KEYS)) + (
+        ("document", DOCUMENT_KEYS),
+    ):
+        if key in delta and not isinstance(delta[key], dict):
+            raise ValueError(f"delta key `{key}` is not a table: {delta}")
+        if unknown := set(delta.get(key, {})) - known:
+            raise ValueError(
+                f"delta key `{key}` has unknown keys {sorted(unknown)}: {delta}"
+            )
+    if both := set(delta.get("set", {})) & set(clear):
+        raise ValueError(
+            f"delta lists {sorted(both)} both as a value and in clear: {delta}"
+        )
+
+
+# The document facts the comparison reads, which a ``document`` table may set.
+DOCUMENT_KEYS = frozenset(
+    {"words", "sentences", "paragraphs", "total_findings", "errors", "warnings"}
+    | {"suggestions", "per_100_words", "score", "gate", "categories"}
+    | {"unchecked", "ai_register", "prose"}
+)
 
 
 def deltas_for(mode: str, flavor: str) -> list[dict]:

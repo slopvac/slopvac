@@ -555,6 +555,36 @@ fn check_delta(d: &toml::Table, input_ids: &[String]) -> Result<(), String> {
             "delta key `document` must not hold `findings`: {d}"
         ));
     }
+    // The payload tables may set only the facts the comparison reads.
+    let document_keys =
+        |k: &str| DOCUMENT.iter().any(|(n, _)| *n == k) || ["categories", "unchecked"].contains(&k);
+    let finding_keys = |k: &str| FINDING_KEYS.contains(&k);
+    let payloads: [(&str, &dyn Fn(&str) -> bool); 3] = [
+        ("set", &finding_keys),
+        ("finding", &finding_keys),
+        ("document", &document_keys),
+    ];
+    for (key, known) in payloads {
+        let Some(value) = d.get(key) else { continue };
+        let table = value
+            .as_table()
+            .ok_or_else(|| format!("delta key `{key}` is not a table: {d}"))?;
+        if let Some(unknown) = table.keys().find(|k| !known(k)) {
+            return Err(format!(
+                "delta key `{key}` has unknown key `{unknown}`: {d}"
+            ));
+        }
+    }
+    let set = d.get("set").and_then(toml::Value::as_table);
+    if let Some(both) = clear
+        .iter()
+        .filter_map(toml::Value::as_str)
+        .find(|k| set.is_some_and(|t| t.contains_key(*k)))
+    {
+        return Err(format!(
+            "delta lists `{both}` both as a value and in `clear`: {d}"
+        ));
+    }
     Ok(())
 }
 
