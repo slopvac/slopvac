@@ -687,6 +687,22 @@ fn front_matter_resolved(config: Option<&LoadedConfig>) -> bool {
 /// The settings whose values are file paths (`schemas/v3/config.schema.json`).
 const PATH_SETTINGS: [&str; 2] = ["terms.files", "terms.blocklists"];
 
+/// Redact one string of a config value: a string that starts with a scheme is one URL, whatever
+/// it holds after the scheme, so its query and fragment always go. A value with whitespace is
+/// also a longer value, so a URL inside it is shortened as well.
+fn redact_text(text: &str) -> String {
+    let one_url = redact::leading_scheme_len(text).is_some();
+    let mut out = text.to_owned();
+    if one_url {
+        // A URL left in the path loses its user-info too.
+        out = redact::strip_url_userinfo(&redact::redact_url_value(&out));
+    }
+    if !one_url || out.contains(char::is_whitespace) {
+        out = redact::redact_embedded_urls(&out);
+    }
+    out
+}
+
 /// Redact a config value before it is printed (config.md, section 1.4.1). A string that starts
 /// with a scheme is one URL and loses its user-info, query and fragment; a URL inside a longer
 /// string keeps only its scheme, host and port. With `path`, the value of a path setting and
@@ -695,30 +711,27 @@ const PATH_SETTINGS: [&str; 2] = ["terms.files", "terms.blocklists"];
 fn redact_value(value: &mut serde_json::Value, path: Option<(&ConfigSource, &LoadedConfig)>) {
     match value {
         serde_json::Value::String(text) => {
-            // A value that starts with a scheme is one URL, whatever it holds after the scheme,
-            // so its query and fragment always go. A value with whitespace is also a longer
-            // value, so a URL inside it is shortened as well.
-            let one_url = redact::leading_scheme_len(text).is_some();
-            if one_url {
-                // A URL left in the path loses its user-info too.
-                *text = redact::strip_url_userinfo(&redact::redact_url_value(text));
-            }
-            if !one_url || text.contains(char::is_whitespace) {
-                *text = redact::redact_embedded_urls(text);
-            }
-            if let Some((source, config)) = path {
-                let base = source.file.as_deref().map_or_else(
-                    || config.root.clone(),
-                    |file| {
-                        config
-                            .root
-                            .join(file)
-                            .parent()
-                            .map_or_else(|| config.root.clone(), Path::to_path_buf)
-                    },
-                );
-                *text = redact::shown_path(&base.join(&*text), &config.root);
-            }
+            // The loader opens the original text, so a path resolves before any sanitizing and
+            // only its display form is sanitized. A value with `://` is a URL: it is sanitized
+            // first, and the path form shows what is left.
+            let Some((source, config)) = path else {
+                *text = redact_text(text);
+                return;
+            };
+            let is_url = text.contains("://");
+            let given = if is_url { redact_text(text) } else { text.clone() };
+            let base = source.file.as_deref().map_or_else(
+                || config.root.clone(),
+                |file| {
+                    config
+                        .root
+                        .join(file)
+                        .parent()
+                        .map_or_else(|| config.root.clone(), Path::to_path_buf)
+                },
+            );
+            let shown = redact::shown_path(&base.join(given), &config.root);
+            *text = if is_url { shown } else { redact_text(&shown) };
         }
         serde_json::Value::Array(items) => items.iter_mut().for_each(|v| redact_value(v, path)),
         serde_json::Value::Object(map) => map.values_mut().for_each(|v| redact_value(v, path)),
