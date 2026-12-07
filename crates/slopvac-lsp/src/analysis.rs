@@ -59,7 +59,7 @@ const fn severity_of(level: NoticeLevel) -> Severity {
 }
 
 impl Item {
-    fn from_finding(f: Finding) -> Self {
+    fn from_finding(f: &Finding) -> Self {
         // The message can carry text that a plugin supplies, such as a term's canonical
         // spelling, so the hover escapes it and it reads as literal text. The diagnostic
         // message and the fix keep it as it is.
@@ -75,7 +75,7 @@ impl Item {
             });
             let _ = write!(hover, "\n\n{matched}");
         }
-        if let Some(fix) = &f.fix() {
+        if let Some(fix) = f.fix() {
             let texts: Vec<String> = fix
                 .edits()
                 .iter()
@@ -187,7 +187,7 @@ pub(crate) fn analyze(
         Ok(linted) => linted
             .findings
             .into_iter()
-            .map(Item::from_finding)
+            .map(|f| Item::from_finding(&f))
             .chain(linted.unchecked.into_iter().map(|n| Item::from_notice(&n)))
             .chain(linted.notices.iter().filter_map(Item::from_root_notice))
             .collect(),

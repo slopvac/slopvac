@@ -99,7 +99,7 @@ pub fn matched(doc: &Document) -> Vec<&str> {
     doc.findings
         .iter()
         .filter(|f| !f.rule_id().as_str().contains("meta."))
-        .map(|f| f.matched_text())
+        .map(slopvac_model::Finding::matched_text)
         .collect()
 }
 

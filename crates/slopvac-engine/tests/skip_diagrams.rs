@@ -375,7 +375,11 @@ fn a_custom_checker_reports_under_its_own_pack() {
         .unwrap()
         .with_diagram_checker(Box::new(EveryFragment));
     let doc = e.lint(&Input::markdown("a.md", MERMAID)).unwrap();
-    let texts: Vec<_> = doc.findings.iter().map(|f| f.matched_text()).collect();
+    let texts: Vec<_> = doc
+        .findings
+        .iter()
+        .map(slopvac_model::Finding::matched_text)
+        .collect();
     assert_eq!(texts, ["This label has far too many words in it", "End"]);
     assert!(doc.findings.iter().all(|f| f.pack().as_str() == "acme"));
 }

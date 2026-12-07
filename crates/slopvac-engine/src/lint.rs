@@ -702,10 +702,12 @@ fn withhold_fixes(kind: Kind, findings: &mut [Finding]) -> usize {
     if kind != Kind::Html {
         return 0;
     }
-    findings
-        .iter_mut()
-        .filter_map(|finding| finding.fix())
-        .count()
+    let mut withheld = 0;
+    for finding in findings.iter_mut().filter(|f| f.fix().is_some()) {
+        finding.clear_fix();
+        withheld += 1;
+    }
+    withheld
 }
 
 /// A notice for a typed code. The code comes from `data`, which only a constructor of one

@@ -27,7 +27,7 @@ fn at(line: usize, column: usize) -> (String, usize, usize) {
 fn spans(doc: &Document) -> Vec<(usize, usize)> {
     doc.findings
         .iter()
-        .filter_map(|f| f.extent())
+        .filter_map(slopvac_model::Finding::extent)
         .map(|e| (e.span.start(), e.span.end()))
         .collect()
 }

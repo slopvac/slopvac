@@ -1251,7 +1251,7 @@ fn a_sentence_with_inline_code_and_a_parenthesis_matches_whole() {
         .findings
         .iter()
         .filter(|f| f.rule_id().as_str() == "core:ste-procedural.condition-after-command")
-        .map(|f| f.matched_text())
+        .map(slopvac_model::Finding::matched_text)
         .collect();
     assert_eq!(
         hits,

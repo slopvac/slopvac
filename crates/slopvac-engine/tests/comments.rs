@@ -211,7 +211,7 @@ fn a_rule_limited_to_code_comments_stays_silent_in_prose() {
 #[test]
 fn a_finding_and_its_document_report_the_code_comment_context() {
     let doc = lint(Language::Shell, "# leverage it\n");
-    assert!(has_context(&doc.findings[0].contexts(), "code-comment"));
+    assert!(has_context(doc.findings[0].contexts(), "code-comment"));
     assert!(has_context(&doc.contexts_seen, "code-comment"));
 }
 

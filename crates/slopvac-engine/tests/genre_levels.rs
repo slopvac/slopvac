@@ -58,7 +58,10 @@ fn lint_genre(settings: Settings, genre: &str) -> Document {
 }
 
 fn severities(doc: &Document) -> Vec<Severity> {
-    doc.findings.iter().map(|f| f.severity()).collect()
+    doc.findings
+        .iter()
+        .map(slopvac_model::Finding::severity)
+        .collect()
 }
 
 #[test]

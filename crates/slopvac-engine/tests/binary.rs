@@ -17,14 +17,14 @@ use common::{category, engine, rule, ruleset, settings, tokens};
 use rstest::rstest;
 use serde_json::json;
 use slopvac_engine::{
-    BinaryExtractor, BinaryInput, Engine, EngineError, Input, SkipReason,
-    binary_notice_comparisons, binary_offset_steps, fix_document,
+    BinaryExtractor, BinaryInput, Engine, EngineError, Input, binary_notice_comparisons,
+    binary_offset_steps,
 };
 use slopvac_extract::{
     BinaryFormat, BudgetName, ByteSpan, Extraction, Failure, ReadOutcome, Reply, Segment,
     Unsupported,
 };
-use slopvac_model::{Document, Edit, Fix, Notice, NoticeLevel, Span};
+use slopvac_model::{Document, Edit, FindingError, Fix, Notice, NoticeLevel, Span};
 use zip::CompressionMethod;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
@@ -1096,7 +1096,11 @@ fn a_plantuml_png_lints_its_message_and_note_whatever_its_chunk_type(#[case] byt
             ),
         ]
     );
-    let matched: Vec<_> = doc.findings.iter().map(|f| f.matched_text()).collect();
+    let matched: Vec<_> = doc
+        .findings
+        .iter()
+        .map(slopvac_model::Finding::matched_text)
+        .collect();
     assert_eq!(matched, ["Hello there", "A note"]);
     assert_eq!(doc.words, 4, "Hello there, A note");
 }
@@ -1219,27 +1223,17 @@ fn an_id_that_spells_a_suffix_takes_or_leaves_the_next_free_ordinal(
 // --- Fix ---
 
 #[test]
-fn fix_refuses_a_finding_of_a_binary_host() {
-    let (mut doc, _) = lint_docx(extracted(vec![segment("p[1]", "We leverage.")]));
+fn a_fix_cannot_be_put_on_a_finding_of_a_binary_host() {
+    let (doc, _) = lint_docx(extracted(vec![segment("p[1]", "We leverage.")]));
     let fix = Fix::new(vec![Edit {
         span: Span::new(3, 11).unwrap(),
         text: "use".to_owned(),
     }])
     .unwrap();
-    let finding = &mut doc.findings[0];
-    *finding = finding.clone().with_fix(Some(fix)).unwrap();
-    let engine = engine(&[dull()]);
-    let report = fix_document(
-        &engine,
-        &Input::markdown("a.md", "We leverage."),
-        &doc,
-        None,
-    )
-    .unwrap();
-    assert_eq!(report.applied, 0);
-    assert_eq!(report.skipped.len(), 1);
-    assert_eq!(report.skipped[0].reason, SkipReason::BinaryHost);
-    assert_eq!(report.text, "We leverage.");
+    assert_eq!(
+        doc.findings[0].clone().with_fix(Some(fix)),
+        Err(FindingError::OriginWithFix)
+    );
 }
 
 // --- The built-in Office adapter, on real packages ---
