@@ -7,8 +7,9 @@
 //! (threat model C11). A worksheet relationship that the list does not name is left
 //! unread, so it is reported too.
 //!
-//! Each worksheet gives its text cells, then its headers and footers, then its comments.
-//! A text cell holds a shared string (`t="s"`) or an inline string (`t="inlineStr"`). A
+//! Each worksheet gives its text cells, then its headers and footers, then its comments,
+//! then the prompt and error text of its data validations, then its drawing and the charts
+//! of that drawing. A text cell holds a shared string (`t="s"`) or an inline string (`t="inlineStr"`). A
 //! cell with a formula (`f`) is skipped whatever its type, and so are cached formula
 //! strings (`t="str"`), numbers, booleans, errors and dates. The text of a string is its
 //! `t` and the `t` of its rich-text runs (`r`), joined; phonetic runs (`rPh`) and phonetic
@@ -47,11 +48,31 @@
 //! read, as in every other part. That covers an internal subset, a DOCTYPE that does not
 //! parse and one out of place.
 //!
-//! Drawings, text boxes, charts, table parts, pivot tables and caches, external links and
-//! data validation are not read. Each part of those is reported as unsupported. Defined
-//! names are not read either: one with a prose attribute, such as a `comment`, is reported
-//! with the part `xl/workbook.xml` and the locator `definedName[<n>]`. Data validation
-//! sits inside the worksheet and holds no cell text.
+//! A data validation (ECMA-376 part 1, section 18.3.1.32) gives each of its attributes
+//! `promptTitle`, `prompt`, `errorTitle` and `error` that is not blank as one body segment,
+//! in that order, with its `_xHHHH_` escapes decoded.
+//!
+//! The drawing is the part that the sheet's `<drawing r:id>` names, read once however many
+//! sheets name it. Its shapes (`xdr:sp`), text boxes included, under every anchor, inside
+//! groups and in the first `mc:Choice` of a `mc:AlternateContent`, give one body segment
+//! per paragraph through the `DrawingML` text walker. A shape whose text links to a cell
+//! (`textlink`) holds a cached copy of that cell, which may sit on a sheet the reader does
+//! not read: its text is not read, and text in it leaves the drawing reported. A
+//! graphic frame that holds a chart names the chart part, read once however many frames
+//! name it: the title of the chart is a heading and the title of each axis is body text,
+//! one segment per paragraph of rich text (`c:tx/c:rich`). A title given as a cell
+//! reference (`c:tx/c:strRef`) is formula-backed and skipped. The rest of a chart, such as
+//! its data labels and series names, is not read, so a chart part always stays reported as
+//! unsupported. An external drawing or chart is never followed. A drawing counts as read
+//! only when it holds nothing else. Text outside what the reader reads, such as a linked
+//! shape's cached text, alternate text (`descr`, `title`) or a tooltip, a graphic frame
+//! that is not a followed chart, such as `SmartArt`, or a chart whose target is external,
+//! leaves the drawing reported as unsupported, though the text it reads is still given.
+//!
+//! Table parts, pivot tables and caches and external links are not read. Each part of
+//! those is reported as unsupported. Defined names are not read either: one with a prose
+//! attribute, such as a `comment`, is reported with the part `xl/workbook.xml` and the
+//! locator `definedName[<n>]`.
 //!
 //! A locator is `<sheet part>#<ref>`, such as `xl/worksheets/sheet1.xml#B4`, for a cell,
 //! also when its text sits in the shared-strings part. A cell without `r` takes the column
@@ -62,14 +83,25 @@
 //! `<part>#threadedComment[@id=<id>]` for an id in GUID form that no earlier locator of the
 //! part used, else `<part>#threadedComment[<n>]`; a legacy comment is `<part>#<ref>`, else
 //! `<part>#comment[<n>]`.
+//!
+//! A data validation is `<sheet part>#dataValidation[sqref=<sqref>]@<attribute>` for a
+//! non-empty `sqref` of cell ranges, at most 256 bytes, that no earlier validation of the
+//! part with text used, else `<sheet part>#dataValidation[<n>]@<attribute>`, where `n` counts every
+//! `dataValidation` of the part from 1. A drawing shape is
+//! `<drawing part>#xdr:sp[@id=<id>]/a:p[<k>]`, with the `cNvPr` id when it is a plain
+//! decimal number that no earlier locator of the part used, else `xdr:sp[<n>]`, where `n`
+//! counts every `xdr:sp` of the part from 1. A chart title is
+//! `<chart part>#c:title/a:p[<k>]` and an axis title `<chart part>#c:<axis>[<n>]/c:title/a:p[<k>]`,
+//! where `n` counts the axes of that kind in the plot area from 1.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::iter::Peekable;
 use std::ops::Range;
 use std::str::CharIndices;
 
 use slopvac_extract::{BinaryFormat, Failure};
 
+use super::drawingml::{self, A};
 use super::ids::IdSet;
 use super::opc::{Opc, REL, Relationships, broken, named};
 use crate::a1::{MAX_COLUMN, MAX_ROW, a1};
@@ -103,6 +135,16 @@ const V: &str = "urn:schemas-microsoft-com:vml";
 const O: &str = "urn:schemas-microsoft-com:office:office";
 /// The VML Excel namespace, which holds `x:ClientData`.
 const X: &str = "urn:schemas-microsoft-com:office:excel";
+/// The `DrawingML` spreadsheet drawing namespace, `xdr`.
+const XDR: &str = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+/// The `DrawingML` chart namespace, `c`, which is also the `graphicData` URI of a chart.
+const C: &str = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+/// The markup compatibility namespace.
+const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+/// The content type of a drawing part.
+const DRAWING_TYPE: &str = "application/vnd.openxmlformats-officedocument.drawing+xml";
+/// The content type of a chart part.
+const CHART_TYPE: &str = "application/vnd.openxmlformats-officedocument.drawingml.chart+xml";
 
 /// The content types of `SpreadsheetML` parts that hold no prose.
 const QUIET: &[&str] = &[
@@ -137,6 +179,9 @@ thread_local! {
     /// The children of legacy comment authors visited so far, for the test that bounds the
     /// author matching of many notes by one author.
     pub(crate) static AUTHOR_VISITS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The chart relationship ids cached so far, for the test that bounds the cache by the
+    /// relationships of a drawing.
+    pub(crate) static CACHED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 /// Count one child of a legacy comment author visited. A no-op outside tests.
@@ -230,6 +275,13 @@ pub(crate) fn read(
     };
     let strings = Strings::of(strings_part.as_ref(), strings_doc.as_ref())?;
     let mut done = HashSet::from([main.to_ascii_lowercase()]);
+    let sheet_kinds = [
+        format!("{REL}comments"),
+        THREADED_REL.to_owned(),
+        format!("{REL}vmlDrawing"),
+        format!("{REL}drawing"),
+    ];
+    let sheet_kinds: Vec<&str> = sheet_kinds.iter().map(String::as_str).collect();
     let list = elements(doc.root()).find(|e| e.has_name(Some(S), "sheets"));
     for sheet in list
         .into_iter()
@@ -256,8 +308,20 @@ pub(crate) fn read(
             continue;
         }
         let part = opc.part(&name, &sheet_type)?;
-        read_sheet(&part, &strings, limits, out)?;
-        comments(&mut opc, &name, limits, &mut done, out)?;
+        Output::check_part(&part.name)?;
+        let sheet_doc = parse_xml(&part.bytes, limits)?;
+        read_sheet(&part, &sheet_doc, &strings, out)?;
+        let sheet_rels = opc.relationships(&name, &sheet_kinds)?;
+        comments(&mut opc, &sheet_rels, limits, &mut done, out)?;
+        validations(&part, sheet_doc.root(), out)?;
+        drawing(
+            &mut opc,
+            &sheet_rels,
+            sheet_doc.root(),
+            limits,
+            &mut done,
+            out,
+        )?;
     }
     opc.unread(QUIET, out)
 }
@@ -618,15 +682,14 @@ fn row_number(row: &str) -> Option<u32> {
     row.parse().ok().filter(|r| (1..=MAX_ROW).contains(r))
 }
 
-/// Read the cells and the headers and footers of the worksheet `part`.
+/// Read the cells and the headers and footers of the worksheet `doc` of `part`, whose name
+/// was checked.
 fn read_sheet(
     part: &Part,
+    doc: &Document<'_>,
     strings: &Strings<'_>,
-    limits: &Limits,
     out: &mut Output,
 ) -> Result<(), Failure> {
-    Output::check_part(&part.name)?;
-    let doc = parse_xml(&part.bytes, limits)?;
     let root = doc.root();
     if !root.has_name(Some(S), "worksheet") {
         return Err(broken().into());
@@ -936,22 +999,21 @@ fn targets(
     Ok(names)
 }
 
-/// Read the comments of the worksheet `sheet`: its threaded comments, then the legacy
-/// comments that are not proven to mirror one of them ([`Notes::legacy`]). Then count each
-/// VML drawing that only backs those comments as read.
+/// Read the comments of a worksheet whose relationships are `rels`: its threaded comments,
+/// then the legacy comments that are not proven to mirror one of them ([`Notes::legacy`]).
+/// Then count each VML drawing that only backs those comments as read.
 fn comments(
     opc: &mut Opc<'_>,
-    sheet: &str,
+    rels: &Relationships,
     limits: &Limits,
     done: &mut HashSet<String>,
     out: &mut Output,
 ) -> Result<(), Failure> {
     let legacy_kind = format!("{REL}comments");
     let vml_kind = format!("{REL}vmlDrawing");
-    let rels = opc.relationships(sheet, &[&legacy_kind, THREADED_REL, &vml_kind])?;
-    let threaded = targets(opc, &rels, THREADED_REL, THREADED_TYPE)?;
+    let threaded = targets(opc, rels, THREADED_REL, THREADED_TYPE)?;
     let legacy_type = part_type("comments");
-    let legacy = targets(opc, &rels, &legacy_kind, &legacy_type)?;
+    let legacy = targets(opc, rels, &legacy_kind, &legacy_type)?;
     let mut threads = Threads::default();
     for name in &threaded {
         if done.insert(name.to_ascii_lowercase()) {
@@ -971,7 +1033,7 @@ fn comments(
         return Ok(());
     }
     for rel in rels.of(&vml_kind) {
-        let Some(name) = named(opc, &rels, rel, VML_TYPE)? else {
+        let Some(name) = named(opc, rels, rel, VML_TYPE)? else {
             continue;
         };
         if done.contains(&name.to_ascii_lowercase()) {
@@ -1312,6 +1374,384 @@ fn by_thread_author(mirrors: &[bool], comment: Element<'_>) -> bool {
         .unwrap_or(false)
 }
 
+/// The attributes of a data validation that hold prose (ECMA-376 part 1, section
+/// 18.3.1.32), in the order they are read.
+const VALIDATION_TEXT: &[&str] = &["promptTitle", "prompt", "errorTitle", "error"];
+
+/// The longest `sqref` that a data validation locator names, in bytes. A locator names a
+/// validation with a longer one by its position, so a long range list stays within the
+/// locator budget.
+const SQREF_MAX: usize = 256;
+
+/// Read the prompt and error text of each `dataValidation` of the worksheet `root` of
+/// `part`: each non-blank attribute of [`VALIDATION_TEXT`] is one body segment, with its
+/// `ST_Xstring` escapes decoded, charged before it is copied. The locator is
+/// `#dataValidation[sqref=<sqref>]@<attribute>` for an `sqref` of cell ranges that no
+/// earlier validation of the part used, else `#dataValidation[<n>]@<attribute>`, where `n`
+/// counts every `dataValidation` from 1. The span is the validation's start tag.
+fn validations(part: &Part, root: Element<'_>, out: &mut Output) -> Result<(), Failure> {
+    let mut ids = IdSet::default();
+    let list = elements(root)
+        .find(|e| e.has_name(Some(S), "dataValidations"))
+        .into_iter()
+        .flat_map(elements)
+        .filter(|e| e.has_name(Some(S), "dataValidation"));
+    for (n, validation) in list.enumerate() {
+        let mut step: Option<String> = None;
+        for name in VALIDATION_TEXT {
+            let Some(value) = validation.attribute(None, name) else {
+                continue;
+            };
+            let runs = std::iter::once(value);
+            let (len, has_text) = unescaped(runs.clone()).fold((0usize, false), |(len, has), c| {
+                (len.saturating_add(c.len_utf8()), has || !c.is_whitespace())
+            });
+            if !has_text {
+                continue;
+            }
+            let step = step.get_or_insert_with(|| {
+                validation
+                    .attribute(None, "sqref")
+                    .filter(|s| {
+                        !s.is_empty()
+                            && s.len() <= SQREF_MAX
+                            && s.bytes().all(|b| {
+                                b.is_ascii_uppercase()
+                                    || b.is_ascii_digit()
+                                    || b == b':'
+                                    || b == b' '
+                            })
+                    })
+                    .filter(|s| ids.claim(s))
+                    .map_or_else(
+                        || format!("dataValidation[{}]", n.saturating_add(1)),
+                        |s| format!("dataValidation[sqref={s}]"),
+                    )
+            });
+            out.reserve(len)?;
+            copied();
+            let mut text = String::with_capacity(len);
+            text.extend(unescaped(runs));
+            let span = part.span(validation.span());
+            out.push(&part.name, &format!("#{step}@{name}"), span, text, "body")?;
+        }
+    }
+    Ok(())
+}
+
+/// The attributes, by local name, that hold prose on any element of a drawing:
+/// the alternate text of an object (`descr` and `title` of its `cNvPr`) and the tooltip of
+/// a hyperlink. The reader reads none of them.
+const PROSE_ATTRIBUTES: &[&str] = &["descr", "title", "tooltip"];
+
+/// Where an element of a drawing sits, for [`whole`]: the path of a text body that
+/// the reader read, down to its text, or a place whose text is a value, not prose.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// Anywhere else: text here is not read.
+    Other,
+    /// A text body that the reader read.
+    Body,
+    /// An `a:p` of such a body.
+    Para,
+    /// An `a:r` or `a:fld` of such a paragraph.
+    Run,
+    /// The `a:t` of such a run, whose text the reader read.
+    Text,
+    /// An element whose text is a value: an anchor position.
+    Value,
+}
+
+/// The place of the `DrawingML` text element `e` inside `at`, on the path that
+/// [`drawingml::text`] reads, else `None`.
+fn text_path(at: Place, e: Element<'_>) -> Option<Place> {
+    match (at, e.namespace(), e.local_name()) {
+        (Place::Body, Some(A), "p") => Some(Place::Para),
+        (Place::Para, Some(A), "r" | "fld") => Some(Place::Run),
+        (Place::Run, Some(A), "t") => Some(Place::Text),
+        _ => None,
+    }
+}
+
+/// Whether the drawing `root` holds only what the reader read: every text run that
+/// is not blank sits in an element whose place, as `step` gives it from its parent's, is
+/// [`Place::Text`] or [`Place::Value`], no element holds a non-blank attribute of
+/// [`PROSE_ATTRIBUTES`], and `step` refuses no element (`None`). The walk keeps its own
+/// stack, so it visits each node once and does not recurse.
+fn whole(root: Element<'_>, step: impl Fn(Place, Element<'_>) -> Option<Place>) -> bool {
+    let Some(start) = step(Place::Other, root) else {
+        return false;
+    };
+    let mut stack = vec![(root, start)];
+    while let Some((e, at)) = stack.pop() {
+        let prose = e
+            .attributes()
+            .any(|a| PROSE_ATTRIBUTES.contains(&a.local_name()) && !a.value().trim().is_empty());
+        if prose {
+            return false;
+        }
+        for node in e.children() {
+            match node {
+                Node::Text(run) => {
+                    if !matches!(at, Place::Text | Place::Value) && !run.text().trim().is_empty() {
+                        return false;
+                    }
+                }
+                Node::Element(child) => match step(at, child) {
+                    Some(place) => stack.push((child, place)),
+                    None => return false,
+                },
+            }
+        }
+    }
+    true
+}
+
+/// Read the drawing that the worksheet `root` names with `<drawing r:id>`, through the
+/// sheet's relationships `rels`, then the charts its frames name. A drawing or chart that
+/// an earlier sheet or frame read is not read again, and an external target is never
+/// followed. The drawing counts as read when [`whole`] finds nothing else in it and every
+/// graphic frame names a chart that was followed, else it stays reported, though its text
+/// is read. A chart part always stays reported ([`read_chart`]).
+fn drawing(
+    opc: &mut Opc<'_>,
+    rels: &Relationships,
+    root: Element<'_>,
+    limits: &Limits,
+    done: &mut HashSet<String>,
+    out: &mut Output,
+) -> Result<(), Failure> {
+    let kind = format!("{REL}drawing");
+    let rel = elements(root)
+        .find(|e| e.has_name(Some(S), "drawing"))
+        .and_then(|d| d.attribute(Some(R), "id"))
+        .and_then(|rid| rels.by_id(rid))
+        .filter(|rel| rel.kind == kind);
+    let Some(rel) = rel else {
+        return Ok(());
+    };
+    let Some(name) = named(opc, rels, rel, DRAWING_TYPE)? else {
+        return Ok(());
+    };
+    if !done.insert(name.to_ascii_lowercase()) {
+        return Ok(());
+    }
+    let part = opc.peek(&name, DRAWING_TYPE)?;
+    Output::check_part(&part.name)?;
+    let doc = parse_xml(&part.bytes, limits)?;
+    if !doc.root().has_name(Some(XDR), "wsDr") {
+        return Err(broken().into());
+    }
+    let mut walk = Shapes {
+        part: &part,
+        out: &mut *out,
+        ids: IdSet::default(),
+        starts: doc
+            .nodes()
+            .filter_map(|n| match n {
+                Node::Element(e) if e.has_name(Some(XDR), "sp") => Some(e.span().start),
+                _ => None,
+            })
+            .collect(),
+        bodies: HashSet::new(),
+        frames: Vec::new(),
+    };
+    walk.tree(doc.root())?;
+    let Shapes { bodies, frames, .. } = walk;
+    let chart_kind = format!("{REL}chart");
+    let chart_rels = opc.relationships(&name, &[&chart_kind])?;
+    // Each relationship id is resolved once per drawing: frames that share one id reuse
+    // the answer, so the work does not grow with the frames times the target length.
+    let mut resolved: HashMap<&str, bool> = HashMap::new();
+    let mut followed = HashSet::new();
+    for (at, rid) in frames {
+        // A frame whose id names no relationship is not followed and is not cached, so the
+        // cache holds at most one entry per relationship.
+        let Some(rel) = chart_rels.by_id(rid) else {
+            continue;
+        };
+        let is_followed = if let Some(known) = resolved.get(rid) {
+            *known
+        } else {
+            let chart = named(opc, &chart_rels, rel, CHART_TYPE)?;
+            if let Some(chart) = &chart
+                && done.insert(chart.to_ascii_lowercase())
+            {
+                read_chart(opc, chart, limits, out)?;
+            }
+            #[cfg(test)]
+            CACHED.with(|c| c.set(c.get().saturating_add(1)));
+            resolved.insert(rid, chart.is_some());
+            chart.is_some()
+        };
+        if is_followed {
+            followed.insert(at);
+        }
+    }
+    let read = whole(doc.root(), |at, e| match (e.namespace(), e.local_name()) {
+        (Some(XDR), "graphicFrame") if !followed.contains(&e.span().start) => None,
+        (Some(XDR), "txBody") if bodies.contains(&e.span().start) => Some(Place::Body),
+        (Some(XDR), "col" | "colOff" | "row" | "rowOff") => Some(Place::Value),
+        _ => Some(text_path(at, e).unwrap_or(Place::Other)),
+    });
+    if read {
+        opc.mark(&name);
+    }
+    Ok(())
+}
+
+/// The walk over the shapes of one drawing part.
+struct Shapes<'w, 'd> {
+    part: &'w Part,
+    out: &'w mut Output,
+    /// The shape ids that a locator of the drawing used.
+    ids: IdSet,
+    /// The start of every `xdr:sp` of the part, in document order.
+    starts: Vec<usize>,
+    /// The start of each `xdr:txBody` that the walk accounted for.
+    bodies: HashSet<usize>,
+    /// The start and chart `r:id` of each graphic frame that holds a chart, in order.
+    frames: Vec<(usize, &'d str)>,
+}
+
+impl<'d> Shapes<'_, 'd> {
+    /// Read the objects inside `container`: the drawing root, an anchor, a group, or the
+    /// first `mc:Choice` of a `mc:AlternateContent`.
+    fn tree(&mut self, container: Element<'d>) -> Result<(), Failure> {
+        for child in elements(container) {
+            match (child.namespace(), child.local_name()) {
+                (Some(XDR), "twoCellAnchor" | "oneCellAnchor" | "absoluteAnchor" | "grpSp") => {
+                    self.tree(child)?;
+                }
+                (Some(XDR), "sp") => self.shape(child)?,
+                (Some(XDR), "graphicFrame") => self.frame(child),
+                (Some(MC), "AlternateContent") => {
+                    if let Some(choice) = elements(child).find(|e| e.has_name(Some(MC), "Choice")) {
+                        self.tree(choice)?;
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Read the text body of the shape `sp`, one segment per paragraph with text, role
+    /// body. A shape whose text links to a cell (`textlink`) holds a cached copy of that
+    /// cell, which may sit on a sheet the reader does not read: its body is not read and
+    /// not accounted for, so text in it leaves the drawing reported.
+    fn shape(&mut self, sp: Element<'d>) -> Result<(), Failure> {
+        let Some(body) = elements(sp).find(|e| e.has_name(Some(XDR), "txBody")) else {
+            return Ok(());
+        };
+        if sp
+            .attribute(None, "textlink")
+            .is_some_and(|l| !l.is_empty())
+        {
+            return Ok(());
+        }
+        self.bodies.insert(body.span().start);
+        let mut step: Option<String> = None;
+        for (k, p) in drawingml::paragraphs(body).enumerate() {
+            let Some(text) = drawingml::text(p, self.out)? else {
+                continue;
+            };
+            let step = step.get_or_insert_with(|| {
+                let id = elements(sp)
+                    .find(|e| e.has_name(Some(XDR), "nvSpPr"))
+                    .and_then(|nv| elements(nv).find(|e| e.has_name(Some(XDR), "cNvPr")))
+                    .and_then(|c| c.attribute(None, "id"))
+                    .filter(|v| {
+                        (1..=10).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_digit())
+                    });
+                if let Some(id) = id.filter(|id| self.ids.claim(id)) {
+                    format!("xdr:sp[@id={id}]")
+                } else {
+                    let at = sp.span().start;
+                    let n = self.starts.partition_point(|s| *s < at).saturating_add(1);
+                    format!("xdr:sp[{n}]")
+                }
+            });
+            let suffix = format!("#{step}/a:p[{}]", k.saturating_add(1));
+            let span = self.part.span(text.bytes);
+            self.out
+                .push(&self.part.name, &suffix, span, text.text, "body")?;
+        }
+        Ok(())
+    }
+
+    /// Note the graphic frame `frame` when it holds a chart (`a:graphicData` with the chart
+    /// URI and a `c:chart r:id`). Any other frame, such as `SmartArt`, is not read.
+    fn frame(&mut self, frame: Element<'d>) {
+        let rid = elements(frame)
+            .find(|e| e.has_name(Some(A), "graphic"))
+            .and_then(|g| elements(g).find(|e| e.has_name(Some(A), "graphicData")))
+            .filter(|d| d.attribute(None, "uri") == Some(C))
+            .and_then(|d| elements(d).find(|e| e.has_name(Some(C), "chart")))
+            .and_then(|c| c.attribute(Some(R), "id"));
+        if let Some(rid) = rid {
+            self.frames.push((frame.span().start, rid));
+        }
+    }
+}
+
+/// The axes of a chart's plot area, by local name in the chart namespace.
+const AXES: &[&str] = &["catAx", "valAx", "dateAx", "serAx"];
+
+/// Read the chart part `name`: the title of `c:chart`, role heading, then the title of each
+/// axis of its plot area in document order, role body. A title of rich text (`c:tx/c:rich`)
+/// gives one segment per paragraph with text. A title given as a cell reference
+/// (`c:tx/c:strRef`) is formula-backed and not read, as a formula cell is not. The rest of
+/// the chart, such as its data labels and series names, is not read, so the chart part
+/// always stays reported as unsupported.
+fn read_chart(
+    opc: &mut Opc<'_>,
+    name: &str,
+    limits: &Limits,
+    out: &mut Output,
+) -> Result<(), Failure> {
+    let part = opc.peek(name, CHART_TYPE)?;
+    Output::check_part(&part.name)?;
+    let doc = parse_xml(&part.bytes, limits)?;
+    let root = doc.root();
+    if !root.has_name(Some(C), "chartSpace") {
+        return Err(broken().into());
+    }
+    let chart = elements(root).find(|e| e.has_name(Some(C), "chart"));
+    if let Some(chart) = chart {
+        let mut title = |e: Element<'_>, at: &str, role: &str| -> Result<(), Failure> {
+            let rich = elements(e)
+                .find(|t| t.has_name(Some(C), "title"))
+                .and_then(|t| elements(t).find(|x| x.has_name(Some(C), "tx")))
+                .and_then(|tx| elements(tx).find(|r| r.has_name(Some(C), "rich")));
+            let Some(rich) = rich else {
+                return Ok(());
+            };
+            for (k, p) in drawingml::paragraphs(rich).enumerate() {
+                if let Some(text) = drawingml::text(p, out)? {
+                    let suffix = format!("#{at}c:title/a:p[{}]", k.saturating_add(1));
+                    out.push(&part.name, &suffix, part.span(text.bytes), text.text, role)?;
+                }
+            }
+            Ok(())
+        };
+        title(chart, "", "heading")?;
+        let mut seen = [0usize; 4];
+        let plot = elements(chart).find(|e| e.has_name(Some(C), "plotArea"));
+        for axis in plot.into_iter().flat_map(elements) {
+            let Some(i) = AXES.iter().position(|a| axis.has_name(Some(C), a)) else {
+                continue;
+            };
+            let (Some(n), Some(local)) = (seen.get_mut(i), AXES.get(i)) else {
+                continue;
+            };
+            *n = n.saturating_add(1);
+            title(axis, &format!("c:{local}[{n}]/"), "body")?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
@@ -1319,16 +1759,17 @@ mod tests {
     use std::fmt::Write as _;
     use std::io::{Cursor, Write as _};
 
-    use slopvac_extract::{BinaryFormat, BudgetName, Extraction, Failure};
+    use slopvac_extract::{BinaryFormat, BudgetName, Extraction, Extractor, Failure, Reply};
     use zip::CompressionMethod;
     use zip::write::{SimpleFileOptions, ZipWriter};
 
     use super::{
-        AUTHOR_VISITS, COPIES, REL, S, SCANNED, SCRATCH, TC, THREADED_REL, THREADED_TYPE, a1,
-        cell_ref, part_type, unescaped,
+        A, AUTHOR_VISITS, C, CACHED, CHART_TYPE, COPIES, DRAWING_TYPE, REL, S, SCANNED, SCRATCH,
+        TC, THREADED_REL, THREADED_TYPE, XDR, a1, cell_ref, part_type, unescaped,
     };
     use crate::extract::{OutputLimits, run};
     use crate::limits::Limits;
+    use crate::ooxml::opc::RESOLVED;
 
     /// An xlsx with one sheet of `cells` cells that all reference shared string 0, whose
     /// text is `text`, stored uncompressed.
@@ -1559,6 +2000,172 @@ mod tests {
             [visits(1, false), visits(1_000, false), visits(1_000, true)],
             [0, 0, with_one]
         );
+    }
+
+    /// Each prose attribute of a data validation is charged before its text is copied: of
+    /// four 10-byte texts under a text budget of 25, two are copied and the third fails.
+    #[test]
+    fn data_validation_text_fails_on_the_text_budget_before_copying() {
+        let text = "Validated.";
+        let bytes = package(
+            &format!(
+                r#"<sheetData/><dataValidations count="1"><dataValidation promptTitle="{text}" prompt="{text}" errorTitle="{text}" error="{text}" sqref="A1"/></dataValidations>"#
+            ),
+            "",
+        );
+        let (result, copies) = counted(u64::MAX, 25, &bytes);
+        assert_eq!(
+            segment_texts(result),
+            Err(Failure::Budget {
+                budget: BudgetName::Text,
+                limit: 25,
+            })
+        );
+        assert_eq!(copies, 2);
+    }
+
+    /// The paragraphs of drawing shapes count toward both output budgets.
+    #[test]
+    fn drawing_text_counts_toward_the_output_budgets() {
+        let shape = "<xdr:twoCellAnchor><xdr:sp><xdr:txBody><a:p><a:r><a:t>Shape text.</a:t></a:r></a:p></xdr:txBody></xdr:sp></xdr:twoCellAnchor>";
+        let drawing = format!(
+            r#"<xdr:wsDr xmlns:xdr="{XDR}" xmlns:a="{A}">{}</xdr:wsDr>"#,
+            shape.repeat(3)
+        );
+        let bytes = package_with(
+            r#"<sheetData/><drawing xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="x0"/>"#,
+            "",
+            &[(
+                "xl/drawings/drawing1.xml",
+                DRAWING_TYPE.to_owned(),
+                format!("{REL}drawing"),
+                drawing,
+            )],
+        );
+        let read = |segments, text_bytes| segment_texts(counted(segments, text_bytes, &bytes).0);
+        assert_eq!(read(u64::MAX, u64::MAX).map(|t| t.len()), Ok(3));
+        assert_eq!(
+            read(2, u64::MAX),
+            Err(Failure::Budget {
+                budget: BudgetName::Segments,
+                limit: 2,
+            })
+        );
+        assert_eq!(
+            read(u64::MAX, 30),
+            Err(Failure::Budget {
+                budget: BudgetName::Text,
+                limit: 30,
+            })
+        );
+    }
+
+    /// A sheet whose drawing holds `frames` graphic frames that all name one chart through
+    /// the relationship `c1`, whose target is padded to a long path.
+    fn shared_chart(frames: usize) -> Vec<u8> {
+        chart_frames(frames, |_| "c1".to_owned())
+    }
+
+    /// [`shared_chart`], with the chart `r:id` of frame `n` given by `rid`.
+    fn chart_frames(frames: usize, rid: impl Fn(usize) -> String) -> Vec<u8> {
+        let r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        let mut all = String::new();
+        for n in 0..frames {
+            write!(
+                all,
+                r#"<xdr:twoCellAnchor><xdr:graphicFrame><a:graphic><a:graphicData uri="{C}"><c:chart r:id="{}"/></a:graphicData></a:graphic></xdr:graphicFrame></xdr:twoCellAnchor>"#,
+                rid(n)
+            )
+            .expect("write to a String");
+        }
+        let drawing = format!(
+            r#"<xdr:wsDr xmlns:xdr="{XDR}" xmlns:a="{A}" xmlns:c="{C}" xmlns:r="{r}">{all}</xdr:wsDr>"#
+        );
+        let chart = format!(
+            r#"<c:chartSpace xmlns:c="{C}" xmlns:a="{A}"><c:chart><c:title><c:tx><c:rich><a:p><a:r><a:t>Title.</a:t></a:r></a:p></c:rich></c:tx></c:title></c:chart></c:chartSpace>"#
+        );
+        let target = format!("{}../charts/chart1.xml", "./".repeat(200));
+        let chart_rels = format!(
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="c1" Type="{REL}chart" Target="{target}"/></Relationships>"#
+        );
+        package_with(
+            &format!(r#"<sheetData/><drawing xmlns:r="{r}" r:id="x0"/>"#),
+            "",
+            &[
+                (
+                    "xl/drawings/drawing1.xml",
+                    DRAWING_TYPE.to_owned(),
+                    format!("{REL}drawing"),
+                    drawing,
+                ),
+                (
+                    "xl/charts/chart1.xml",
+                    CHART_TYPE.to_owned(),
+                    format!("{REL}chart"),
+                    chart,
+                ),
+                (
+                    "xl/drawings/_rels/drawing1.xml.rels",
+                    "application/vnd.openxmlformats-package.relationships+xml".to_owned(),
+                    format!("{REL}none"),
+                    chart_rels,
+                ),
+            ],
+        )
+    }
+
+    /// Frames that share one chart relationship resolve its target once per drawing, so
+    /// the work does not grow with the frames, and the result is the same as for one frame
+    /// (CWE-400).
+    #[test]
+    fn frames_that_share_a_chart_relationship_resolve_it_once() {
+        let work = |frames| {
+            RESOLVED.with(|c| c.set(0));
+            let result = validated(&shared_chart(frames));
+            let found = result.map(|e| {
+                let parts: Vec<String> = e.unsupported.iter().map(|u| u.part.clone()).collect();
+                (
+                    e.segments.into_iter().map(|s| s.text).collect::<Vec<_>>(),
+                    parts,
+                )
+            });
+            (found, RESOLVED.with(std::cell::Cell::get))
+        };
+        let (one, one_work) = work(1);
+        let (many, many_work) = work(1_000);
+        let chart = vec!["xl/charts/chart1.xml".to_owned()];
+        assert_eq!(one, Ok((vec!["Title.".to_owned()], chart)));
+        assert_eq!(many, one);
+        assert_eq!(many_work, one_work);
+    }
+
+    /// Read `bytes` and require the contract validator to accept the reply.
+    fn validated(bytes: &[u8]) -> Result<Extraction, Failure> {
+        let reply = crate::extract(BinaryFormat::Xlsx, bytes);
+        let len = u64::try_from(bytes.len()).expect("a u64");
+        slopvac_extract::validate(len, reply.clone(), Extractor::BuiltIn).expect("valid output");
+        match reply {
+            Reply::Read(extraction) => Ok(extraction),
+            Reply::Failed(failure) => Err(failure),
+            _ => panic!("an unknown reply"),
+        }
+    }
+
+    /// Frames whose chart ids the drawing's relationships do not hold add nothing to the
+    /// cache of resolved ids, so the cache stays bounded by the relationships however many
+    /// distinct missing ids the frames name (CWE-400). Those frames are not followed, so the
+    /// drawing stays reported.
+    #[test]
+    fn missing_chart_ids_are_not_cached() {
+        CACHED.with(|c| c.set(0));
+        let extraction = validated(&chart_frames(1_000, |n| format!("m{n}"))).expect("a read");
+        assert!(
+            extraction
+                .unsupported
+                .iter()
+                .any(|u| u.part == "xl/drawings/drawing1.xml")
+        );
+        assert_eq!(CACHED.with(std::cell::Cell::get), 0);
     }
 
     /// A sheet with one odd header of the raw text `raw`.

@@ -29,6 +29,17 @@ pub const THREADED_TYPE: &str = "application/vnd.ms-excel.threadedcomments+xml";
 pub const TC: &str = "http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments";
 /// The content type of a VML drawing.
 pub const VML_TYPE: &str = "application/vnd.openxmlformats-officedocument.vmlDrawing";
+/// The content type of a `DrawingML` drawing part.
+pub const DRAWING_TYPE: &str = "application/vnd.openxmlformats-officedocument.drawing+xml";
+/// The content type of a `DrawingML` chart part.
+pub const CHART_TYPE: &str = "application/vnd.openxmlformats-officedocument.drawingml.chart+xml";
+/// The namespace declarations of a drawing or chart root: `xdr`, `a`, `c` and `r`.
+pub const DRAWING_NS: &str = concat!(
+    r#" xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing""#,
+    r#" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main""#,
+    r#" xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart""#,
+    r#" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships""#,
+);
 /// The namespace declarations of a `SpreadsheetML` root.
 pub const NS: &str = concat!(
     r#" xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main""#,
@@ -122,6 +133,89 @@ pub fn comments_xml_by(authors: &[&str], inner: &str) -> String {
         write!(list, "<author>{a}</author>").expect("write to a String");
     }
     format!("<comments{NS}><authors>{list}</authors><commentList>{inner}</commentList></comments>")
+}
+
+/// A drawing part whose `xdr:wsDr` holds `anchors`.
+pub fn drawing_xml(anchors: &str) -> String {
+    format!("<xdr:wsDr{DRAWING_NS}>{anchors}</xdr:wsDr>")
+}
+
+/// A `twoCellAnchor` around the object `object`, with its cell positions.
+pub fn anchor(object: &str) -> String {
+    let at = "<xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>2</xdr:row><xdr:rowOff>0</xdr:rowOff>";
+    format!(
+        "<xdr:twoCellAnchor><xdr:from>{at}</xdr:from><xdr:to>{at}</xdr:to>{object}<xdr:clientData/></xdr:twoCellAnchor>"
+    )
+}
+
+/// A shape with the `cNvPr` id `id` whose text body holds one paragraph `text`.
+pub fn text_shape(id: u32, text: &str) -> String {
+    format!(
+        r#"<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="{id}" name="TextBox {id}"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr><xdr:spPr/><xdr:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US"/><a:t>{text}</a:t></a:r></a:p></xdr:txBody></xdr:sp>"#
+    )
+}
+
+/// A graphic frame with the `cNvPr` id `id` that holds the chart of relationship `rid`.
+pub fn chart_frame(id: u32, rid: &str) -> String {
+    format!(
+        r#"<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="{id}" name="Chart {id}"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart r:id="{rid}"/></a:graphicData></a:graphic></xdr:graphicFrame>"#
+    )
+}
+
+/// A chart part whose `c:chart` holds `inner`.
+pub fn chart_xml(inner: &str) -> String {
+    format!("<c:chartSpace{DRAWING_NS}><c:chart>{inner}</c:chart></c:chartSpace>")
+}
+
+/// A chart or axis title of rich text with one paragraph `text`.
+pub fn rich_title(text: &str) -> String {
+    format!(
+        r#"<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr/></a:pPr><a:r><a:rPr lang="en-US"/><a:t>{text}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>"#
+    )
+}
+
+/// A title given as the cell reference `f`, with the cached text `cached`.
+pub fn ref_title(f: &str, cached: &str) -> String {
+    format!(
+        r#"<c:title><c:tx><c:strRef><c:f>{f}</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>{cached}</c:v></c:pt></c:strCache></c:strRef></c:tx><c:overlay val="0"/></c:title>"#
+    )
+}
+
+/// A bar chart plot area with one series, `series_extra` inside the series, and a category
+/// and a value axis with the titles `cat_title` and `val_title`.
+pub fn plot_area(series_extra: &str, cat_title: &str, val_title: &str) -> String {
+    format!(
+        concat!(
+            r#"<c:plotArea><c:layout/><c:barChart><c:barDir val="col"/><c:ser><c:idx val="0"/><c:order val="0"/>"#,
+            r#"<c:tx><c:strRef><c:f>Sheet1!$B$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>Sales</c:v></c:pt></c:strCache></c:strRef></c:tx>"#,
+            r#"{}<c:cat><c:strRef><c:f>Sheet1!$A$2</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>2024</c:v></c:pt></c:strCache></c:strRef></c:cat>"#,
+            r#"<c:val><c:numRef><c:f>Sheet1!$B$2</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="1"/><c:pt idx="0"><c:v>12</c:v></c:pt></c:numCache></c:numRef></c:val>"#,
+            r#"</c:ser><c:axId val="1"/><c:axId val="2"/></c:barChart>"#,
+            r#"<c:catAx><c:axId val="1"/><c:delete val="0"/>{}<c:crossAx val="2"/></c:catAx>"#,
+            r#"<c:valAx><c:axId val="2"/><c:delete val="0"/>{}<c:numFmt formatCode="General" sourceLinked="1"/><c:crossAx val="1"/></c:valAx></c:plotArea>"#,
+        ),
+        series_extra, cat_title, val_title
+    )
+}
+
+/// The relationships part of a drawing or chart: each `(id, type, target, external)`.
+pub fn rels_xml(rels: &[(&str, &str, &str, bool)]) -> String {
+    let mut inner = String::new();
+    for (id, kind, target, external) in rels {
+        let mode = if *external {
+            r#" TargetMode="External""#
+        } else {
+            ""
+        };
+        write!(
+            inner,
+            r#"<Relationship Id="{id}" Type="{kind}" Target="{target}"{mode}/>"#
+        )
+        .expect("write to a String");
+    }
+    format!(
+        r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{inner}</Relationships>"#
+    )
 }
 
 /// One sheet of the workbook.
@@ -287,6 +381,18 @@ impl Xlsx {
             &format!("xl/drawings/vmlDrawing{n}.vml"),
             Some(VML_TYPE),
             vml(shapes).as_bytes(),
+        )
+    }
+
+    /// The drawing of sheet `n`, `xl/drawings/drawing<n>.xml` with the XML `xml`. The sheet
+    /// names it with `<drawing r:id>` itself.
+    pub fn drawing(self, n: u32, xml: &str) -> Self {
+        self.sheet_part(
+            n,
+            &format!("{REL}drawing"),
+            &format!("xl/drawings/drawing{n}.xml"),
+            Some(DRAWING_TYPE),
+            xml.as_bytes(),
         )
     }
 

@@ -10,8 +10,9 @@
 mod fixture;
 
 use fixture::xlsx::{
-    NS, REL, THREADED_TYPE, VML_TYPE, Xlsx, inline, note, note_by, part_type, row, shared,
-    sheet_xml, threaded, vml, vml_note_text, vml_shape,
+    CHART_TYPE, NS, REL, THREADED_TYPE, VML_TYPE, Xlsx, anchor, chart_frame, chart_xml,
+    drawing_xml, inline, note, note_by, part_type, plot_area, ref_title, rels_xml, rich_title, row,
+    shared, sheet_xml, text_shape, threaded, vml, vml_note_text, vml_shape,
 };
 use fixture::{Item, build};
 use rstest::rstest;
@@ -1141,4 +1142,369 @@ fn a_workbook_with_no_text_cells_is_empty() {
 fn a_workbook_with_no_sheets_is_empty() {
     let extraction = read(&Xlsx::new().build());
     assert_eq!(extraction.outcome, ReadOutcome::Empty);
+}
+
+/// A one-cell anchor around `object`.
+fn one_cell_anchor(object: &str) -> String {
+    format!(
+        r#"<xdr:oneCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="10" cy="10"/>{object}<xdr:clientData/></xdr:oneCellAnchor>"#
+    )
+}
+
+/// An absolute anchor around a group whose `cNvPr` id is `id` and that holds `inner`.
+fn grouped(id: u32, inner: &str) -> String {
+    format!(
+        r#"<xdr:absoluteAnchor><xdr:pos x="0" y="0"/><xdr:ext cx="10" cy="10"/><xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="{id}" name="Group {id}"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr/>{inner}</xdr:grpSp><xdr:clientData/></xdr:absoluteAnchor>"#
+    )
+}
+
+/// A sheet with the cell `Cell.` and `rest` after its `sheetData`, whose drawing holds
+/// `anchors`, relates the charts `charts` (each `(id, target, external)`) and whose package
+/// holds the chart part `xl/charts/chart1.xml` with the XML `chart`, when given.
+fn drawn(rest: &str, anchors: &str, charts: &[(&str, &str, bool)], chart: Option<&str>) -> Xlsx {
+    let kind = format!("{REL}chart");
+    let rels: Vec<(&str, &str, &str, bool)> = charts
+        .iter()
+        .map(|(id, target, external)| (*id, kind.as_str(), *target, *external))
+        .collect();
+    let mut xlsx = Xlsx::new()
+        .sheet(
+            1,
+            "Sheet1",
+            &sheet_xml(&row(1, &inline("A1", "Cell.")), rest),
+        )
+        .drawing(1, &drawing_xml(anchors));
+    if !rels.is_empty() {
+        xlsx = xlsx.entry(
+            "xl/drawings/_rels/drawing1.xml.rels",
+            None,
+            rels_xml(&rels).as_bytes(),
+        );
+    }
+    if let Some(chart) = chart {
+        xlsx = xlsx.entry("xl/charts/chart1.xml", Some(CHART_TYPE), chart.as_bytes());
+    }
+    xlsx
+}
+
+/// The `<drawing>` element that names the first relationship of a sheet.
+const DRAWING: &str = r#"<drawing r:id="rId1"/>"#;
+
+/// A shape, a text box and a shape inside a group, under each kind of anchor, are read
+/// after the sheet's cells, headers, comments and data validations, with locators that
+/// carry the drawing part, and the drawing gives no unsupported entry.
+#[test]
+fn drawing_shapes_and_text_boxes_are_read_after_the_sheet_text() {
+    let rest = concat!(
+        r#"<dataValidations count="1"><dataValidation type="list" sqref="B2:B9" prompt="Pick one."><formula1>$D$1:$D$3</formula1></dataValidation></dataValidations>"#,
+        "<headerFooter><oddHeader>Head.</oddHeader></headerFooter>",
+        r#"<drawing r:id="rId2"/>"#,
+    );
+    let anchors = [
+        anchor(&text_shape(2, "Shape text.")),
+        one_cell_anchor(&text_shape(3, "Box text.")),
+        grouped(4, &text_shape(5, "Grouped text.")),
+    ]
+    .concat();
+    let xlsx = Xlsx::new()
+        .sheet(
+            1,
+            "Sheet1",
+            &sheet_xml(&row(1, &inline("A1", "Cell.")), rest),
+        )
+        .comments(1, &note("A1", "Note."))
+        .drawing(1, &drawing_xml(&anchors));
+    let extraction = read(&xlsx.build());
+    assert_eq!(
+        texts(&extraction),
+        [
+            ("Cell.", "cell"),
+            ("Head.", "header"),
+            ("Note.", "comment"),
+            ("Pick one.", "body"),
+            ("Shape text.", "body"),
+            ("Box text.", "body"),
+            ("Grouped text.", "body"),
+        ]
+    );
+    assert_eq!(
+        locators(&extraction),
+        [
+            "xl/worksheets/sheet1.xml#A1",
+            "xl/worksheets/sheet1.xml#headerFooter/oddHeader",
+            "xl/comments1.xml#A1",
+            "xl/worksheets/sheet1.xml#dataValidation[sqref=B2:B9]@prompt",
+            "xl/drawings/drawing1.xml#xdr:sp[@id=2]/a:p[1]",
+            "xl/drawings/drawing1.xml#xdr:sp[@id=3]/a:p[1]",
+            "xl/drawings/drawing1.xml#xdr:sp[@id=5]/a:p[1]",
+        ]
+    );
+    assert_eq!(skipped(&extraction), Vec::<&str>::new());
+}
+
+/// The chart title is a heading and each axis title is body text, with locators that
+/// carry the chart part. The rest of the chart is not read, so the chart part stays
+/// reported, also when it holds only titles, while the drawing counts as read.
+#[test]
+fn chart_and_axis_titles_are_read() {
+    let chart = chart_xml(&format!(
+        "{}{}",
+        rich_title("Revenue by year"),
+        plot_area("", &rich_title("Year"), &rich_title("Revenue"))
+    ));
+    let xlsx = drawn(
+        DRAWING,
+        &anchor(&chart_frame(2, "rId1")),
+        &[("rId1", "../charts/chart1.xml", false)],
+        Some(&chart),
+    );
+    let extraction = read(&xlsx.build());
+    assert_eq!(
+        texts(&extraction),
+        [
+            ("Cell.", "cell"),
+            ("Revenue by year", "heading"),
+            ("Year", "body"),
+            ("Revenue", "body"),
+        ]
+    );
+    assert_eq!(
+        locators(&extraction)[1..],
+        [
+            "xl/charts/chart1.xml#c:title/a:p[1]",
+            "xl/charts/chart1.xml#c:catAx[1]/c:title/a:p[1]",
+            "xl/charts/chart1.xml#c:valAx[1]/c:title/a:p[1]",
+        ]
+    );
+    assert_eq!(skipped(&extraction), ["xl/charts/chart1.xml"]);
+}
+
+/// A title given only as a cell reference is formula-backed: its cached text is not read,
+/// as a formula cell's is not, and the chart stays reported.
+#[test]
+fn a_title_given_as_a_cell_reference_is_skipped() {
+    let chart = chart_xml(&format!(
+        "{}{}",
+        ref_title("Sheet1!$A$1", "Cached title"),
+        plot_area("", &ref_title("Sheet1!$A$2", "Cached axis"), "")
+    ));
+    let xlsx = drawn(
+        DRAWING,
+        &anchor(&chart_frame(2, "rId1")),
+        &[("rId1", "../charts/chart1.xml", false)],
+        Some(&chart),
+    );
+    let extraction = read(&xlsx.build());
+    assert_eq!(texts(&extraction), [("Cell.", "cell")]);
+    assert_eq!(skipped(&extraction), ["xl/charts/chart1.xml"]);
+}
+
+/// A drawing object that holds text the reader does not read, such as the alternate text
+/// of a picture or a `SmartArt` frame, leaves the drawing reported; its shape text is
+/// still read. A picture without alternate text holds no prose (threat model C11).
+#[rstest]
+#[case::picture_alt_text(
+    r#"<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="3" name="Picture 3" descr="A photo of the team."/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId9"/></xdr:blipFill><xdr:spPr/></xdr:pic>"#,
+    &["xl/drawings/drawing1.xml"]
+)]
+#[case::smartart(
+    r#"<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="3" name="Diagram 3"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/diagram"/></a:graphic></xdr:graphicFrame>"#,
+    &["xl/drawings/drawing1.xml"]
+)]
+#[case::shape_alt_text(
+    r#"<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="3" name="Shape 3" title="A caption only the drawing holds."/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr/></xdr:sp>"#,
+    &["xl/drawings/drawing1.xml"]
+)]
+#[case::picture_without_alt_text(
+    r#"<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="3" name="Picture 3" descr=""/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId9"/></xdr:blipFill><xdr:spPr/></xdr:pic>"#,
+    &[]
+)]
+fn unread_drawing_content_leaves_the_drawing_reported(
+    #[case] object: &str,
+    #[case] expected: &[&str],
+) {
+    let anchors = format!(
+        "{}{}",
+        anchor(&text_shape(2, "Shape text.")),
+        anchor(object)
+    );
+    let extraction = read(&drawn(DRAWING, &anchors, &[], None).build());
+    assert_eq!(
+        texts(&extraction),
+        [("Cell.", "cell"), ("Shape text.", "body")]
+    );
+    assert_eq!(skipped(&extraction), expected);
+}
+
+/// An external chart target is never followed, so the drawing that names it stays
+/// reported; its shapes are still read.
+#[test]
+fn an_external_chart_is_not_followed() {
+    let anchors = format!(
+        "{}{}",
+        anchor(&text_shape(2, "Shape text.")),
+        anchor(&chart_frame(3, "rId1"))
+    );
+    let xlsx = drawn(
+        DRAWING,
+        &anchors,
+        &[("rId1", "http://127.0.0.1:9/chart1.xml", true)],
+        None,
+    );
+    let extraction = read(&xlsx.build());
+    assert_eq!(
+        texts(&extraction),
+        [("Cell.", "cell"), ("Shape text.", "body")]
+    );
+    assert_eq!(skipped(&extraction), ["xl/drawings/drawing1.xml"]);
+}
+
+/// An external drawing target is never followed.
+#[test]
+fn an_external_drawing_is_not_followed() {
+    let xlsx = Xlsx::new()
+        .sheet(
+            1,
+            "Sheet1",
+            &sheet_xml(&row(1, &inline("A1", "Cell.")), DRAWING),
+        )
+        .sheet_rel(
+            1,
+            &format!("{REL}drawing"),
+            "http://127.0.0.1:9/drawing1.xml",
+            true,
+        );
+    let extraction = read(&xlsx.build());
+    assert_eq!(texts(&extraction), [("Cell.", "cell")]);
+    assert_eq!(skipped(&extraction), Vec::<&str>::new());
+}
+
+/// A drawing that two sheets share, and a chart that two frames share, are read once. The
+/// chart part stays reported.
+#[test]
+fn a_shared_drawing_and_a_shared_chart_are_read_once() {
+    let anchors = format!(
+        "{}{}{}",
+        anchor(&text_shape(2, "Shape text.")),
+        anchor(&chart_frame(3, "rId1")),
+        anchor(&chart_frame(4, "rId2"))
+    );
+    let chart = chart_xml(&rich_title("Title."));
+    let xlsx = drawn(
+        DRAWING,
+        &anchors,
+        &[
+            ("rId1", "../charts/chart1.xml", false),
+            ("rId2", "/xl/charts/chart1.xml", false),
+        ],
+        Some(&chart),
+    )
+    .sheet(2, "Sheet2", &sheet_xml("", DRAWING))
+    .sheet_rel(
+        2,
+        &format!("{REL}drawing"),
+        "/xl/drawings/drawing1.xml",
+        false,
+    );
+    let extraction = read(&xlsx.build());
+    assert_eq!(
+        texts(&extraction),
+        [
+            ("Cell.", "cell"),
+            ("Shape text.", "body"),
+            ("Title.", "heading")
+        ]
+    );
+    assert_eq!(skipped(&extraction), ["xl/charts/chart1.xml"]);
+}
+
+/// A sheet whose `dataValidations` holds `inner`.
+fn validated(inner: &str) -> Xlsx {
+    Xlsx::new().sheet(
+        1,
+        "Sheet1",
+        &sheet_xml(
+            "",
+            &format!(r#"<dataValidations count="1">{inner}</dataValidations>"#),
+        ),
+    )
+}
+
+/// Each non-empty prose attribute of a data validation is one body segment, in the order
+/// prompt title, prompt, error title, error, with a locator that carries the sheet part
+/// and the validation's `sqref`. Escapes decode as in cell text.
+#[test]
+fn a_data_validation_gives_its_prompt_and_error_text() {
+    let extraction = read(&validated(concat!(
+        r#"<dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" "#,
+        r#"errorTitle="Wrong value" error="Pick a listed value._x000A_Try again." "#,
+        r#"promptTitle="Choose" prompt="Pick from the list." sqref="B2:B9">"#,
+        "<formula1>$D$1:$D$3</formula1></dataValidation>",
+    ))
+    .build());
+    assert_eq!(
+        texts(&extraction),
+        [
+            ("Choose", "body"),
+            ("Pick from the list.", "body"),
+            ("Wrong value", "body"),
+            ("Pick a listed value.\nTry again.", "body"),
+        ]
+    );
+    let at = "xl/worksheets/sheet1.xml#dataValidation[sqref=B2:B9]";
+    assert_eq!(
+        locators(&extraction),
+        [
+            format!("{at}@promptTitle"),
+            format!("{at}@prompt"),
+            format!("{at}@errorTitle"),
+            format!("{at}@error"),
+        ]
+    );
+}
+
+/// Empty or absent prose attributes give nothing.
+#[test]
+fn a_data_validation_with_empty_text_gives_nothing() {
+    let extraction = read(&validated(concat!(
+        r#"<dataValidation type="list" promptTitle="" prompt="" errorTitle="" error="" sqref="B2"/>"#,
+        r#"<dataValidation type="whole" sqref="C2"/>"#,
+    ))
+    .build());
+    assert_eq!(extraction.outcome, ReadOutcome::Empty);
+    assert_eq!(skipped(&extraction), Vec::<&str>::new());
+}
+
+/// A validation whose `sqref` an earlier one used is named by its position.
+#[test]
+fn a_repeated_sqref_gives_the_position() {
+    let extraction = read(
+        &validated(concat!(
+            r#"<dataValidation prompt="First." sqref="B2"/>"#,
+            r#"<dataValidation prompt="Second." sqref="B2"/>"#,
+        ))
+        .build(),
+    );
+    assert_eq!(
+        locators(&extraction),
+        [
+            "xl/worksheets/sheet1.xml#dataValidation[sqref=B2]@prompt",
+            "xl/worksheets/sheet1.xml#dataValidation[2]@prompt",
+        ]
+    );
+}
+
+/// A shape whose text links to a cell holds a cached copy of that cell, which may sit on a
+/// sheet the reader does not read. The reader does not read the cached text, so the drawing
+/// stays reported (threat model C11).
+#[test]
+fn a_shape_linked_to_a_cell_leaves_the_drawing_reported() {
+    let linked = text_shape(2, "Cached cell text.").replacen(
+        r#"textlink="""#,
+        r#"textlink="Hidden!$A$1""#,
+        1,
+    );
+    let extraction = read(&drawn(DRAWING, &anchor(&linked), &[], None).build());
+    assert_eq!(texts(&extraction), [("Cell.", "cell")]);
+    assert_eq!(skipped(&extraction), ["xl/drawings/drawing1.xml"]);
 }
