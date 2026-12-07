@@ -451,6 +451,15 @@ fn external_links_and_embedded_objects_are_not_followed() {
             "http://127.0.0.1:9/n.xml",
             true,
         )
+        .slide_rel(
+            1,
+            &format!("{REL}slideLayout"),
+            "http://127.0.0.1:9/l.xml",
+            true,
+        )
+        .raw_rel(&format!(
+            r#"<Relationship Id="x9" Type="{REL}slideMaster" Target="http://127.0.0.1:9/m.xml" TargetMode="External"/>"#
+        ))
         .slide_part(
             1,
             &format!("{REL}oleObject"),
@@ -469,28 +478,14 @@ fn external_links_and_embedded_objects_are_not_followed() {
 }
 
 #[test]
-fn masters_and_layouts_are_unsupported_and_metadata_parts_are_quiet() {
-    let master = part_type("slideMaster");
+fn a_layout_no_slide_or_master_relates_is_unsupported_and_metadata_parts_are_quiet() {
     let layout = part_type("slideLayout");
-    let notes_master = part_type("notesMaster");
     let pptx = Pptx::with_slide(&sp("5", "", &["Slide."]))
-        .related(
-            "slideMaster",
-            "ppt/slideMasters/slideMaster1.xml",
-            Some(&master),
-            b"<p:sldMaster/>",
-        )
         .related(
             "slideLayout",
             "ppt/slideLayouts/slideLayout1.xml",
             Some(&layout),
             b"<p:sldLayout/>",
-        )
-        .related(
-            "notesMaster",
-            "ppt/notesMasters/notesMaster1.xml",
-            Some(&notes_master),
-            b"<p:notesMaster/>",
         )
         .related(
             "presProps",
@@ -546,12 +541,174 @@ fn masters_and_layouts_are_unsupported_and_metadata_parts_are_quiet() {
         .iter()
         .map(|u| u.part.as_str())
         .collect();
+    assert_eq!(skipped, ["ppt/slideLayouts/slideLayout1.xml"]);
+}
+
+const MASTER: &str = "ppt/slideMasters/slideMaster1.xml";
+
+/// The part name of slide layout `n`.
+fn layout_name(n: u32) -> String {
+    format!("ppt/slideLayouts/slideLayout{n}.xml")
+}
+
+/// A body placeholder as a master writes it: `p:ph` with an index and no type.
+fn body_placeholder(id: &str, text: &str) -> String {
+    sp(id, "", &[text]).replacen("<p:nvPr>", r#"<p:nvPr><p:ph idx="1"/>"#, 1)
+}
+
+/// Slide 1 with the text "Slide." on layout 1, and the slide master `MASTER` holding
+/// `master`. Layout `n` holds `layouts[n - 1]`. The presentation relates the master, the
+/// master relates every layout, and every layout relates the master.
+fn layered(master: &str, layouts: &[&str]) -> Pptx {
+    let layout_kind = format!("{REL}slideLayout");
+    let master_kind = format!("{REL}slideMaster");
+    let mut pptx = Pptx::with_slide(&sp("5", "", &["Slide."]))
+        .slide_rel(1, &layout_kind, &format!("/{}", layout_name(1)), false)
+        .related(
+            "slideMaster",
+            MASTER,
+            Some(&part_type("slideMaster")),
+            slide_xml("sldMaster", master).as_bytes(),
+        );
+    for (n, shapes) in (1..).zip(layouts) {
+        let name = layout_name(n);
+        pptx = pptx
+            .entry(
+                &name,
+                Some(&part_type("slideLayout")),
+                slide_xml("sldLayout", shapes).as_bytes(),
+            )
+            .part_rel(&name, &master_kind, &format!("/{MASTER}"))
+            .part_rel(MASTER, &layout_kind, &format!("/{name}"));
+    }
+    pptx
+}
+
+/// The notes master or handout master `kind`, the part `name`, holding `shapes`.
+fn presentation_master(pptx: Pptx, kind: &str, name: &str, shapes: &str) -> Pptx {
+    pptx.related(
+        kind,
+        name,
+        Some(&part_type(kind)),
+        slide_xml(kind, shapes).as_bytes(),
+    )
+}
+
+#[test]
+fn the_shapes_of_masters_and_layouts_are_read_without_their_placeholders() {
+    let master = format!(
+        "{}{}{}{}{TABLE}",
+        sp("2", "title", &["Click to edit Master title style"]),
+        body_placeholder("3", "Click to edit Master text styles"),
+        sp("4", "", &["Master note."]),
+        group(&format!(
+            "{}{}",
+            sp("21", "", &["Grouped."]),
+            sp("22", "ftr", &["Footer prompt"])
+        )),
+    );
+    let layout = format!(
+        "{}{}",
+        sp("2", "title", &["Click to edit"]),
+        sp("6", "", &["Layout note."])
+    );
+    let pptx = layered(&master, &[&layout]);
+    let pptx = presentation_master(
+        pptx,
+        "notesMaster",
+        "ppt/notesMasters/notesMaster1.xml",
+        &format!(
+            "{}{}",
+            sp("2", "body", &["Notes prompt"]),
+            sp("7", "", &["Notes master note."])
+        ),
+    );
+    let pptx = presentation_master(
+        pptx,
+        "handoutMaster",
+        "ppt/handoutMasters/handoutMaster1.xml",
+        &sp("3", "", &["Handout note."]),
+    );
+    let extraction = read(&pptx.build());
     assert_eq!(
-        skipped,
+        texts(&extraction),
         [
-            "ppt/slideMasters/slideMaster1.xml",
-            "ppt/slideLayouts/slideLayout1.xml",
-            "ppt/notesMasters/notesMaster1.xml",
+            ("Slide.", "body"),
+            ("Handout note.", "body"),
+            ("Notes master note.", "body"),
+            ("Layout note.", "body"),
+            ("Master note.", "body"),
+            ("Grouped.", "body"),
+            ("A1", "table-cell"),
+            ("B1", "table-cell"),
+            ("A2", "table-cell"),
+        ]
+    );
+    assert_eq!(
+        locators(&extraction),
+        [
+            "ppt/slides/slide1.xml#p:sp[@id=5]/a:p[1]",
+            "ppt/handoutMasters/handoutMaster1.xml#p:sp[@id=3]/a:p[1]",
+            "ppt/notesMasters/notesMaster1.xml#p:sp[@id=7]/a:p[1]",
+            "ppt/slideLayouts/slideLayout1.xml#p:sp[@id=6]/a:p[1]",
+            "ppt/slideMasters/slideMaster1.xml#p:sp[@id=4]/a:p[1]",
+            "ppt/slideMasters/slideMaster1.xml#p:sp[@id=21]/a:p[1]",
+            "ppt/slideMasters/slideMaster1.xml#p:graphicFrame[@id=7]/a:tbl/a:tr[1]/a:tc[1]/a:p[1]",
+            "ppt/slideMasters/slideMaster1.xml#p:graphicFrame[@id=7]/a:tbl/a:tr[1]/a:tc[2]/a:p[1]",
+            "ppt/slideMasters/slideMaster1.xml#p:graphicFrame[@id=7]/a:tbl/a:tr[2]/a:tc[1]/a:p[1]",
+        ]
+    );
+    assert!(
+        extraction.unsupported.is_empty(),
+        "{:?}",
+        extraction.unsupported
+    );
+}
+
+#[test]
+fn masters_and_layouts_of_placeholders_only_give_no_notice() {
+    let master = format!(
+        "{}{}",
+        sp("2", "title", &["Click to edit Master title style"]),
+        body_placeholder("3", "Click to edit Master text styles"),
+    );
+    let title = sp("2", "ctrTitle", &["Click to edit Master title style"]);
+    let unused = body_placeholder("3", "Click to edit Master text styles");
+    let pptx = presentation_master(
+        layered(&master, &[&title, &unused]),
+        "notesMaster",
+        "ppt/notesMasters/notesMaster1.xml",
+        &format!("{}{}", sp("2", "sldImg", &[]), sp("3", "body", &["Prompt"])),
+    );
+    let extraction = read(&pptx.build());
+    assert_eq!(extraction.outcome, ReadOutcome::Extracted);
+    assert_eq!(texts(&extraction), [("Slide.", "body")]);
+    assert!(
+        extraction.unsupported.is_empty(),
+        "{:?}",
+        extraction.unsupported
+    );
+}
+
+#[test]
+fn a_master_or_layout_that_many_parts_relate_is_read_once() {
+    let layout_kind = format!("{REL}slideLayout");
+    let pptx = layered(
+        &sp("4", "", &["Master note."]),
+        &[&sp("6", "", &["First layout."]), &sp("6", "", &["Second layout."])],
+    )
+    .slide(2, &sp("5", "", &["Slide two."]))
+    .slide_rel(2, &layout_kind, &format!("/{}", layout_name(1)), false)
+    .slide_rel(2, &layout_kind, &format!("/{}", layout_name(2)), false);
+    let extraction = read(&pptx.build());
+    assert_eq!(
+        texts(&extraction),
+        [
+            ("Slide.", "body"),
+            ("Slide two.", "body"),
+            ("First layout.", "body"),
+            ("Second layout.", "body"),
+            ("Master note.", "body"),
         ]
     );
 }
@@ -586,6 +743,16 @@ fn masters_and_layouts_are_unsupported_and_metadata_parts_are_quiet() {
     r#"<Relationship Id="x9" Type="{REL}slide" Target="slides/slide9.xml"/>"#)).raw_type(&format!(
     r#"<Override PartName="/ppt/slides/slide9.xml" ContentType="{}"/>"#, part_type("slide"))))]
 #[case::no_main(Pptx::with_slide(&sp("5", "", &["S."])).office_document(&format!("{REL}other")))]
+#[case::missing_layout(Pptx::with_slide(&sp("5", "", &["S."]))
+    .slide_rel(1, &format!("{REL}slideLayout"), "/ppt/slideLayouts/none.xml", false))]
+#[case::layout_type(Pptx::with_slide(&sp("5", "", &["S."])).slide_part(
+    1, &format!("{REL}slideLayout"), "ppt/slideLayouts/slideLayout1.xml", Some("application/xml"),
+    slide_xml("sldLayout", &sp("3", "", &["L."])).as_bytes()))]
+#[case::master_root(Pptx::with_slide(&sp("5", "", &["S."])).related(
+    "slideMaster", "ppt/slideMasters/slideMaster1.xml", Some(&part_type("slideMaster")),
+    slide_xml("sldLayout", &sp("3", "", &["M."])).as_bytes()))]
+#[case::outside_master(Pptx::with_slide(&sp("5", "", &["S."])).raw_rel(&format!(
+    r#"<Relationship Id="x9" Type="{REL}handoutMaster" Target="../../x.xml"/>"#)))]
 fn a_part_that_fails_its_type_or_relationship_check_is_malformed(#[case] pptx: Pptx) {
     assert_eq!(failed(&pptx.build()), Failure::Malformed);
 }
@@ -599,6 +766,9 @@ fn a_part_that_fails_its_type_or_relationship_check_is_malformed(#[case] pptx: P
 #[case::comments(Pptx::with_slide(&sp("5", "", &["S."])).slide_part(
     1, &format!("{REL}comments"), "ppt/comments/comment1.xml", Some(COMMENTS_TYPE),
     format!("<!DOCTYPE p:cmLst><p:cmLst{NS}/>").as_bytes()))]
+#[case::master(Pptx::with_slide(&sp("5", "", &["S."])).related(
+    "notesMaster", "ppt/notesMasters/notesMaster1.xml", Some(&part_type("notesMaster")),
+    format!("<!DOCTYPE p:notesMaster><p:notesMaster{NS}/>").as_bytes()))]
 fn a_dtd_in_any_part_is_refused(#[case] pptx: Pptx) {
     assert_eq!(failed(&pptx.build()), Failure::Malformed);
 }

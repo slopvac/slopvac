@@ -84,6 +84,7 @@ pub struct Pptx {
     order: Option<Vec<u32>>,
     hidden: Vec<u32>,
     slide_rels: BTreeMap<u32, String>,
+    part_rels: BTreeMap<String, String>,
     entries: Vec<(String, Option<String>, Vec<u8>)>,
     rels: String,
     types: String,
@@ -102,6 +103,7 @@ impl Pptx {
             order: None,
             hidden: Vec::new(),
             slide_rels: BTreeMap::new(),
+            part_rels: BTreeMap::new(),
             entries: Vec::new(),
             rels: String::new(),
             types: String::new(),
@@ -233,6 +235,18 @@ impl Pptx {
         .expect("write to a String");
     }
 
+    /// A relationship of the part `source`, which is not a slide, to `target`.
+    pub fn part_rel(mut self, source: &str, kind: &str, target: &str) -> Self {
+        let rels = self.part_rels.entry(source.to_owned()).or_default();
+        let id = rels.matches("<Relationship ").count() + 1;
+        write!(
+            rels,
+            r#"<Relationship Id="rId{id}" Type="{kind}" Target="{target}"/>"#
+        )
+        .expect("write to a String");
+        self
+    }
+
     /// Raw XML appended to the relationships of the presentation part.
     pub fn raw_rel(mut self, xml: &str) -> Self {
         self.rels.push_str(xml);
@@ -345,6 +359,13 @@ impl Pptx {
                     format!("{rels_open}{rels}</Relationships>"),
                 )
             })
+            .chain(self.part_rels.iter().map(|(source, rels)| {
+                let (dir, file) = source.rsplit_once('/').unwrap_or(("", source));
+                (
+                    format!("{dir}/_rels/{file}.rels"),
+                    format!("{rels_open}{rels}</Relationships>"),
+                )
+            }))
             .collect();
         let slide_names: Vec<String> = all_slides
             .iter()
