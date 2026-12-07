@@ -222,20 +222,21 @@ def test_record_refuses_a_checkout_that_does_not_match_the_pin(monkeypatch, caps
 
 
 def _stale_reference(tmp_path):
-    """A console script whose interpreter imports a slopvac tree other than the checkout."""
+    """A virtualenv interpreter that imports a slopvac tree other than the checkout,
+    and a console script whose shebang names it."""
+    import venv
+
     stale = tmp_path / "stale" / "slopvac"
     stale.mkdir(parents=True)
     (stale / "__init__.py").write_text("# an older build\n")
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    python = bin_dir / "python"
-    python.write_text(
-        f"#!/bin/sh\nPYTHONPATH={shlex.quote(str(stale.parent))} exec {shlex.quote(sys.executable)} \"$@\"\n"
-    )
-    script = bin_dir / "slopvac"
+    env = tmp_path / "venv"
+    venv.create(env, with_pip=False, symlinks=True)
+    python = env / "bin" / "python"
+    site = env / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}"
+    (site / "site-packages" / "stale.pth").write_text(f"{stale.parent}\n")
+    script = env / "bin" / "slopvac"
     script.write_text(f"#!{python}\nimport slopvac\n")
-    for path in (python, script):
-        path.chmod(0o755)
+    script.chmod(0o755)
     return python, script
 
 

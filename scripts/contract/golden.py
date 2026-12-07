@@ -774,28 +774,64 @@ def render_pin(pin: dict) -> str:
 # --- commands --------------------------------------------------------------
 
 
-def installed_reference_problems() -> list[str]:
-    """Why the installed slopvac package is not the pinned reference source.
+def reference_interpreter(command: str) -> tuple[str | None, str]:
+    """The Python interpreter that the reference command runs, or why it is unknown.
+
+    The program is the first token of the command, found on the run PATH. A console
+    script names its interpreter in its shebang; any other program is taken to be the
+    interpreter itself.
+    """
+    words = shlex.split(command)
+    path = execution_env()["PATH"]
+    program = shutil.which(words[0], path=path) if words else None
+    if program is None:
+        return (
+            None,
+            f"cannot find the reference program {words[0] if words else command!r}",
+        )
+    with open(program, "rb") as handle:
+        first = handle.readline()
+    if not first.startswith(b"#!"):
+        return program, ""
+    shebang = first[2:].decode(errors="replace").split()
+    if shebang and Path(shebang[0]).name == "env":
+        shebang = shebang[1:]
+    found = shutil.which(shebang[0], path=path) if shebang else None
+    if found is None:
+        return None, f"cannot find the interpreter in the shebang of {program}"
+    return found, ""
+
+
+def installed_reference_problems(command: str) -> list[str]:
+    """Why the slopvac package that the reference command runs is not the checkout.
 
     `record` runs a separate reference command, so a stale virtualenv could record
     goldens from other source than the checkout. The pin keeps no package version (a
-    release PR sets it), so this compares the installed package's source hash instead.
+    release PR sets it), so this asks the command's own interpreter where its slopvac
+    package is and compares that source hash with the checkout's.
     """
-    from importlib.util import find_spec
-
-    spec = find_spec("slopvac")
-    if spec is None or spec.origin is None:
-        return ["slopvac: no installed package to compare with the checkout"]
-    installed = reference_tree_hash(Path(spec.origin).parent)
-    if installed != reference_tree_hash(REFERENCE_SRC):
-        return [
-            f"slopvac: installed source at {Path(spec.origin).parent} differs from the checkout"
-        ]
+    interpreter, problem = reference_interpreter(command)
+    if interpreter is None:
+        return [f"slopvac: {problem}"]
+    with tempfile.TemporaryDirectory(prefix="golden-") as tmp:
+        proc = subprocess.run(
+            [interpreter, "-c", "import slopvac; print(slopvac.__file__)"],
+            cwd=tmp,
+            capture_output=True,
+            text=True,
+            check=False,
+            env=execution_env(),
+        )
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return [f"slopvac: {interpreter} cannot import the slopvac package"]
+    installed = Path(proc.stdout.strip()).parent
+    if reference_tree_hash(installed) != reference_tree_hash(REFERENCE_SRC):
+        return [f"slopvac: installed source at {installed} differs from the checkout"]
     return []
 
 
 def cmd_record(args: argparse.Namespace) -> int:
-    problems = verify_pin() + installed_reference_problems()
+    problems = verify_pin() + installed_reference_problems(args.reference)
     if problems:
         print("the reference checkout does not match pin.toml:", file=sys.stderr)
         for line in problems:
