@@ -16,8 +16,10 @@ from pydantic import (
     StrictStr,
     confloat,
     conint,
+    SerializerFunctionWrapHandler,
     constr,
     field_validator,
+    model_serializer,
 )
 
 
@@ -510,6 +512,13 @@ class BinarySegment(BaseModel):
         if value is None:
             raise ValueError('kind may be omitted but not null')
         return value
+
+    @model_serializer(mode='wrap')
+    def omit_unset(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if self.kind is None:
+            data.pop('kind', None)
+        return data
 
 
 class Edit(BaseModel):

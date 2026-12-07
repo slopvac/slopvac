@@ -55,7 +55,8 @@ FLAGS = [
 
 # Optional members, as (definition, property), that the schema lets a message omit but not set
 # to null. The generator types each one `X | None = None`, which also takes an explicit null.
-# `refuse_null` adds a validator that refuses it, and an omitted member stays unset. Every other
+# `refuse_null` adds a validator that refuses it, and a serializer that leaves the member out of
+# every dump while it is None, so a default dump never writes the null. Every other
 # optional non-null member still takes a null, because this set names only the members listed.
 NOT_NULL = {("BinarySegment", "kind")}
 
@@ -94,12 +95,23 @@ def refuse_null(text: str, schema: dict) -> str:
             "\n        if value is None:"
             f"\n            raise ValueError('{prop} may be omitted but not null')"
             "\n        return value"
+            "\n\n    @model_serializer(mode='wrap')"
+            "\n    def omit_unset(self, handler: SerializerFunctionWrapHandler) -> Any:"
+            "\n        data = handler(self)"
+            f"\n        if self.{prop} is None:"
+            f"\n            data.pop('{prop}', None)"
+            "\n        return data"
         )
         text = text[:end] + validator + text[end:]
     imports = "    constr,\n)\n"
     if imports not in text:
         raise RuntimeError("the pydantic import block has changed shape")
-    return text.replace(imports, "    constr,\n    field_validator,\n)\n", 1)
+    return text.replace(
+        imports,
+        "    SerializerFunctionWrapHandler,\n    constr,\n    field_validator,\n"
+        "    model_serializer,\n)\n",
+        1,
+    )
 
 
 class GeneratorMissing(RuntimeError):

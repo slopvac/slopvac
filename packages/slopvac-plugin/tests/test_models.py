@@ -199,6 +199,43 @@ def test_a_segment_without_a_kind_is_accepted_and_not_written() -> None:
     assert "kind" not in written["results"][0]["segments"][0]
 
 
+def segment_without_kind(loaded):
+    """A `BinarySegment` built in code with no `kind`."""
+    return loaded.BinarySegment(
+        context="prose",
+        locator="w:p[1]",
+        part="word/document.xml",
+        role="body",
+        span={"start": 0, "end": 8},
+        text="We must.",
+    )
+
+
+def test_a_segment_built_without_a_kind_dumps_without_one() -> None:
+    segment = segment_without_kind(models())
+    assert "kind" not in segment.model_dump(mode="json")
+
+
+def test_a_segment_built_without_a_kind_dumps_json_without_one() -> None:
+    segment = segment_without_kind(models())
+    assert "kind" not in json.loads(segment.model_dump_json())
+
+
+def test_a_default_segment_dump_meets_the_published_schema() -> None:
+    from slopvac_plugin.conformance.schemas import Schemas
+
+    dumped = segment_without_kind(models()).model_dump(mode="json")
+    assert Schemas().errors("BinarySegment", dumped) == []
+
+
+def test_a_segment_with_a_kind_dumps_it() -> None:
+    loaded = models()
+    segment = loaded.BinarySegment.model_validate(
+        {**segment_without_kind(loaded).model_dump(mode="json"), "kind": "element"}
+    )
+    assert segment.model_dump(mode="json")["kind"] == "element"
+
+
 def test_a_segment_kind_of_null_is_refused() -> None:
     from pydantic import ValidationError
 
