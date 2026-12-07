@@ -6,11 +6,14 @@
     reason = "each test binary that declares `mod binary_run;` uses a subset"
 )]
 
+use std::fmt::Write as _;
 use std::fs;
 use std::io::{Cursor, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use flate2::Compression;
+use flate2::write::ZlibEncoder;
 use serde_json::Value;
 use snapbox::cmd::{Command, cargo_bin};
 use zip::CompressionMethod;
@@ -143,7 +146,18 @@ pub(crate) fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
     }
     writer.finish().expect("finish zip").into_inner()
 }
-pub(crate) fn png_chunk(kind: [u8; 4], data: &[u8]) -> Vec<u8> {
+
+/// Append formatted text to `out`.
+#[expect(
+    clippy::let_underscore_must_use,
+    reason = "writing to a `String` cannot fail"
+)]
+pub(crate) fn push_fmt(out: &mut String, args: std::fmt::Arguments<'_>) {
+    let _ = out.write_fmt(args);
+}
+
+/// One PNG chunk: length, kind, data and CRC.
+fn png_chunk(kind: [u8; 4], data: &[u8]) -> Vec<u8> {
     let mut out = u32::try_from(data.len())
         .expect("a small chunk")
         .to_be_bytes()
@@ -153,5 +167,50 @@ pub(crate) fn png_chunk(kind: [u8; 4], data: &[u8]) -> Vec<u8> {
     let mut checked = kind.to_vec();
     checked.extend_from_slice(data);
     out.extend_from_slice(&crc32fast::hash(&checked).to_be_bytes());
+    out
+}
+
+/// `bytes` as a zlib stream.
+pub(crate) fn zlib(bytes: &[u8]) -> Vec<u8> {
+    let mut enc = ZlibEncoder::new(Vec::new(), Compression::fast());
+    enc.write_all(bytes).expect("compress");
+    enc.finish().expect("finish")
+}
+
+/// A valid 2x2 RGB PNG: the signature, an `IHDR`, the optional text chunk, a zlib `IDAT` and
+/// an `IEND`. The text chunk is `(kind, keyword, value)` with `kind` one of `tEXt`, `zTXt`
+/// or `iTXt`; `None` gives an image with no source.
+pub(crate) fn png(text: Option<(&str, &str, &[u8])>) -> Vec<u8> {
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    out.extend(png_chunk(
+        *b"IHDR",
+        &[0, 0, 0, 2, 0, 0, 0, 2, 8, 2, 0, 0, 0],
+    ));
+    if let Some((kind, keyword, value)) = text {
+        let mut data = keyword.as_bytes().to_vec();
+        let chunk_kind = match kind {
+            "tEXt" => {
+                data.push(0);
+                data.extend_from_slice(value);
+                *b"tEXt"
+            }
+            "zTXt" => {
+                data.extend_from_slice(&[0, 0]);
+                data.extend_from_slice(&zlib(value));
+                *b"zTXt"
+            }
+            "iTXt" => {
+                // Compressed flag 1, method 0, empty language tag and translated keyword.
+                data.extend_from_slice(&[0, 1, 0, 0, 0]);
+                data.extend_from_slice(&zlib(value));
+                *b"iTXt"
+            }
+            other => panic!("unknown text chunk kind {other}"),
+        };
+        out.extend(png_chunk(chunk_kind, &data));
+    }
+    // Two scanlines of a filter byte and two RGB pixels.
+    out.extend(png_chunk(*b"IDAT", &zlib(&[0; 14])));
+    out.extend(png_chunk(*b"IEND", &[]));
     out
 }

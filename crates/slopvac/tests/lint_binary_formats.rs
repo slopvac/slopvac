@@ -16,12 +16,7 @@
 
 mod binary_run;
 
-use std::fmt::Write as _;
-use std::io::Write as _;
-
-use binary_run::{RULE, Run, lint, png_chunk, zip};
-use flate2::Compression;
-use flate2::write::ZlibEncoder;
+use binary_run::{RULE, Run, lint, png, push_fmt, zip};
 use rstest::rstest;
 use serde_json::Value;
 
@@ -55,11 +50,10 @@ fn ooxml(main_type: &str, parts: &[PartDef<'_>], rels: &[RelDef<'_>]) -> Vec<u8>
         if content_type.is_empty() {
             continue;
         }
-        write!(
-            types,
-            "<Override PartName=\"/{name}\" ContentType=\"{content_type}\"/>"
-        )
-        .expect("write to a String");
+        push_fmt(
+            &mut types,
+            format_args!("<Override PartName=\"/{name}\" ContentType=\"{content_type}\"/>"),
+        );
     }
     types.push_str("</Types>");
     let rels_open = "<?xml version=\"1.0\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">";
@@ -76,11 +70,12 @@ fn ooxml(main_type: &str, parts: &[PartDef<'_>], rels: &[RelDef<'_>]) -> Vec<u8>
         let mut own = String::new();
         for RelDef(source, id, kind, target) in rels.iter().filter(|r| r.0 == *name) {
             let _ = source;
-            write!(
-                own,
-                "<Relationship Id=\"{id}\" Type=\"{REL}{kind}\" Target=\"/{target}\"/>"
-            )
-            .expect("write to a String");
+            push_fmt(
+                &mut own,
+                format_args!(
+                    "<Relationship Id=\"{id}\" Type=\"{REL}{kind}\" Target=\"/{target}\"/>"
+                ),
+            );
         }
         if !own.is_empty() {
             let (dir, file) = name.rsplit_once('/').expect("a part in a directory");
@@ -474,45 +469,6 @@ fn an_odf_id_is_linted_in_its_body_and_in_an_annotation_or_note(
 
 // --- PNG diagrams ---
 
-fn zlib(bytes: &[u8]) -> Vec<u8> {
-    let mut enc = ZlibEncoder::new(Vec::new(), Compression::fast());
-    enc.write_all(bytes).expect("compress");
-    enc.finish().expect("finish")
-}
-
-/// A PNG with one text chunk of `kind` (`tEXt`, `zTXt` or `iTXt`) that holds `value` under
-/// `keyword`.
-fn png_with(kind: &str, keyword: &str, value: &[u8]) -> Vec<u8> {
-    let mut data = keyword.as_bytes().to_vec();
-    let chunk_kind = match kind {
-        "tEXt" => {
-            data.push(0);
-            data.extend_from_slice(value);
-            *b"tEXt"
-        }
-        "zTXt" => {
-            data.extend_from_slice(&[0, 0]);
-            data.extend_from_slice(&zlib(value));
-            *b"zTXt"
-        }
-        _ => {
-            // Compressed flag 1, method 0, empty language tag and translated keyword.
-            data.extend_from_slice(&[0, 1, 0, 0, 0]);
-            data.extend_from_slice(&zlib(value));
-            *b"iTXt"
-        }
-    };
-    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
-    out.extend(png_chunk(
-        *b"IHDR",
-        &[0, 0, 0, 2, 0, 0, 0, 2, 8, 2, 0, 0, 0],
-    ));
-    out.extend(png_chunk(chunk_kind, &data));
-    out.extend(png_chunk(*b"IDAT", b"pixels"));
-    out.extend(png_chunk(*b"IEND", &[]));
-    out
-}
-
 /// The legacy Excalidraw export: a bare scene with one text element.
 fn excalidraw_scene() -> Vec<u8> {
     format!(
@@ -526,56 +482,59 @@ fn plantuml_source() -> Vec<u8> {
     format!("@startuml\nAlice -> Bob : {TEXT}\n@enduml\n").into_bytes()
 }
 
-/// An Excalidraw source in a `tEXt` chunk, which is the only chunk type the Excalidraw reader
-/// reads, or a `PlantUML` source in each kind of text chunk, gives a finding with an origin. The `PlantUML` PNG has no name suffix, so it is named as a bare `.png`, which
-/// the keyword of the chunk decides.
+/// An Excalidraw source in a `tEXt` chunk, and a `PlantUML` source in each kind of text
+/// chunk, give one finding at the locator of the label. The `PlantUML` PNG has no name
+/// suffix, so it is named as a bare `.png`, and the keyword of the chunk decides.
 #[rstest]
 #[case::excalidraw_text(
     "board.excalidraw.png",
     "tEXt",
     "application/vnd.excalidraw+json",
-    excalidraw_scene()
+    excalidraw_scene(),
+    "excalidraw/text[t1]"
 )]
 #[case::excalidraw_bare_name(
     "board.png",
     "tEXt",
     "application/vnd.excalidraw+json",
-    excalidraw_scene()
+    excalidraw_scene(),
+    "excalidraw/text[t1]"
 )]
-#[case::plantuml_text("uml.png", "tEXt", "plantuml", plantuml_source())]
-#[case::plantuml_ztxt("uml.png", "zTXt", "plantuml", plantuml_source())]
-#[case::plantuml_itxt("uml.png", "iTXt", "plantuml", plantuml_source())]
+#[case::plantuml_text(
+    "uml.png",
+    "tEXt",
+    "plantuml",
+    plantuml_source(),
+    "plantuml.sequence/message[Alice -> Bob]"
+)]
+#[case::plantuml_ztxt(
+    "uml.png",
+    "zTXt",
+    "plantuml",
+    plantuml_source(),
+    "plantuml.sequence/message[Alice -> Bob]"
+)]
+#[case::plantuml_itxt(
+    "uml.png",
+    "iTXt",
+    "plantuml",
+    plantuml_source(),
+    "plantuml.sequence/message[Alice -> Bob]"
+)]
 fn a_diagram_png_source_is_linted_with_an_origin(
     #[case] name: &str,
     #[case] chunk: &str,
     #[case] keyword: &str,
     #[case] source: Vec<u8>,
+    #[case] locator: &str,
 ) {
-    let png = png_with(chunk, keyword, &source);
-    let run = lint(&[(name, &png)], &[name]);
-    assert_eq!(run.code, Some(1), "{}\n{}", run.stderr, run.report);
-    let document = run.document(name);
-    let locators: Vec<&str> = document["findings"]
-        .as_array()
-        .expect("findings")
-        .iter()
-        .filter(|f| f["rule_id"] == RULE)
-        .map(|f| f["origin"]["locator"].as_str().unwrap_or_default())
-        .collect();
-    assert_eq!(locators.len(), 1, "{}", run.report);
-    assert!(!locators[0].is_empty(), "{}", run.report);
+    assert_findings(name, &png(Some((chunk, keyword, &source))), &[locator]);
 }
 
 /// A bare `.png` that the user names and that holds no source is a notice, not a failure.
 #[test]
 fn a_named_png_without_a_source_is_an_info_notice_and_exit_0() {
-    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
-    png.extend(png_chunk(
-        *b"IHDR",
-        &[0, 0, 0, 2, 0, 0, 0, 2, 8, 2, 0, 0, 0],
-    ));
-    png.extend(png_chunk(*b"IDAT", b"pixels"));
-    png.extend(png_chunk(*b"IEND", &[]));
+    let png = png(None);
     let run = lint(&[("photo.png", &png)], &["photo.png"]);
     assert_eq!(run.code, Some(0), "{}\n{}", run.stderr, run.report);
     let notices: Vec<(&Value, &Value)> = run.report["notices"]
@@ -594,12 +553,12 @@ fn a_named_png_without_a_source_is_an_info_notice_and_exit_0() {
 
 // --- Failures ---
 
-/// A file with an Office name that is an OLE compound file is an encrypted package.
+/// A password-encrypted docx (made with `msoffcrypto-tool -e`, password `test`) is an OLE
+/// compound file under an Office name: `binary-encrypted`, exit 2.
 #[test]
 fn an_encrypted_docx_is_unchecked_and_exits_2() {
-    let mut bytes = b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1".to_vec();
-    bytes.extend_from_slice(&[0; 504]);
-    let run = lint(&[("secret.docx", &bytes)], &["secret.docx"]);
+    let bytes = include_bytes!("fixtures/binary/encrypted.docx");
+    let run = lint(&[("secret.docx", bytes)], &["secret.docx"]);
     assert_eq!(run.code, Some(2), "{}\n{}", run.stderr, run.report);
     let codes: Vec<&Value> = run.document("secret.docx")["unchecked"]
         .as_array()

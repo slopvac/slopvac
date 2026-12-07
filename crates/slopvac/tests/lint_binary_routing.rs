@@ -22,7 +22,7 @@ mod binary_run;
 
 use std::fs;
 
-use binary_run::{RULE, command, lint, lint_in, png_chunk, zip};
+use binary_run::{RULE, command, lint, lint_in, png, zip};
 use rstest::rstest;
 use serde_json::Value;
 
@@ -74,18 +74,7 @@ fn drawio_png(label: &str) -> Vec<u8> {
     let source = format!(
         "<mxfile><diagram name=\"Page-1\"><mxGraphModel><root><mxCell id=\"c1\" value=\"{label}\" vertex=\"1\"/></root></mxGraphModel></diagram></mxfile>"
     );
-    let mut text = b"mxfile".to_vec();
-    text.push(0);
-    text.extend_from_slice(source.as_bytes());
-    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
-    out.extend(png_chunk(
-        *b"IHDR",
-        &[0, 0, 0, 2, 0, 0, 0, 2, 8, 2, 0, 0, 0],
-    ));
-    out.extend(png_chunk(*b"tEXt", &text));
-    out.extend(png_chunk(*b"IDAT", b"pixels"));
-    out.extend(png_chunk(*b"IEND", &[]));
-    out
+    png(Some(("tEXt", "mxfile", source.as_bytes())))
 }
 
 /// Whether `document` has a finding of `RULE`, and every finding carries an `origin`.
@@ -195,14 +184,8 @@ fn a_named_symlink_is_detected_by_its_link_name() {
 #[test]
 fn a_named_diagram_link_without_source_is_unchecked() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
-    png.extend(png_chunk(
-        *b"IHDR",
-        &[0, 0, 0, 2, 0, 0, 0, 2, 8, 2, 0, 0, 0],
-    ));
-    png.extend(png_chunk(*b"IDAT", b"pixels"));
-    png.extend(png_chunk(*b"IEND", &[]));
-    fs::write(dir.path().join("blob"), png).expect("write");
+    let bytes = png(None);
+    fs::write(dir.path().join("blob"), bytes).expect("write");
     std::os::unix::fs::symlink("blob", dir.path().join("flow.drawio.png")).expect("symlink");
     let run = lint_in(dir.path(), &["flow.drawio.png"]);
     assert_eq!(run.code, Some(2), "{}\n{}", run.report, run.stderr);
