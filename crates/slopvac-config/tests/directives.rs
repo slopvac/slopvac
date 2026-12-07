@@ -788,3 +788,139 @@ fn a_key_of_thousands_of_segments_is_refused() {
     let doc = format!("<!-- slopvac: {key}=1 -->\n");
     assert_eq!(refusal(&doc), Some(limit(2_274)));
 }
+
+#[test]
+fn constructs_the_first_scanner_misread_follow_the_shared_extractor() {
+    let cases = [
+        (
+            "js regex literal holding a quote",
+            "const r = /'/;\n// slopvac: locale=en-GB\n",
+            "a.js",
+            1,
+        ),
+        (
+            "js regex literal holding a backtick",
+            "const r = /`/;\n// slopvac: locale=en-GB\n",
+            "a.ts",
+            1,
+        ),
+        (
+            "python f-string with nested quotes",
+            "s = f\"{d[\"k\"]}\"\n# slopvac: locale=en-GB\n",
+            "a.py",
+            1,
+        ),
+        (
+            "python triple-quoted string",
+            "s = \"\"\"\n# slopvac: locale=fr\n\"\"\"\n",
+            "a.py",
+            0,
+        ),
+        (
+            "shell heredoc",
+            "cat <<EOF\n# slopvac: locale=fr\nEOF\n# slopvac: locale=en-GB\n",
+            "a.sh",
+            1,
+        ),
+        (
+            "ruby heredoc",
+            "x = <<~TXT\n# slopvac: locale=fr\nTXT\n",
+            "a.rb",
+            0,
+        ),
+        (
+            "ruby percent-q string",
+            "x = %q(\n# slopvac: locale=fr\n)\n",
+            "a.rb",
+            0,
+        ),
+        (
+            "c++ raw string",
+            "auto s = R\"(\n// slopvac: locale=fr\n)\";\n",
+            "a.cpp",
+            0,
+        ),
+        (
+            "c++ raw string with a backslash before the quote",
+            "auto s = R\"(a\\)\";\n// slopvac: locale=en-GB\n",
+            "a.cpp",
+            1,
+        ),
+        (
+            "swift raw string",
+            "let s = #\"\n// slopvac: locale=fr\n\"#\n",
+            "a.swift",
+            0,
+        ),
+        (
+            "lua long string",
+            "x = [[\n-- slopvac: locale=fr\n]]\n",
+            "a.lua",
+            0,
+        ),
+        (
+            "kotlin raw string",
+            "val s = \"\"\"\n// slopvac: locale=fr\n\"\"\"\n",
+            "a.kt",
+            0,
+        ),
+        (
+            "css has no line comments",
+            "a { background: url(\n//x.test/a.png\n) }\n// slopvac: locale=fr\n",
+            "a.css",
+            0,
+        ),
+        (
+            "css block comment",
+            "/* slopvac: locale=en-GB */\n",
+            "a.css",
+            1,
+        ),
+    ];
+    for (name, doc, file, want) in cases {
+        assert_eq!(found(doc, file), want, "{name}");
+    }
+}
+
+#[test]
+fn a_docstring_is_a_string_not_a_directive() {
+    assert_eq!(
+        found(
+            "def f():\n    \"\"\"\n    slopvac: locale=fr\n    \"\"\"\n",
+            "a.py"
+        ),
+        0
+    );
+}
+
+#[test]
+fn formats_without_a_comment_language_still_read_line_markers() {
+    let cases = [
+        ("a.yaml", "# slopvac: locale=en-GB\nk: v\n"),
+        ("a.sql", "-- slopvac: locale=en-GB\n"),
+        ("a.lisp", "; slopvac: locale=en-GB\n"),
+        ("a.ini", "; slopvac: locale=en-GB\n"),
+        ("a.m", "// slopvac: locale=en-GB\n"),
+        ("a.toml", "# slopvac: locale=en-GB\n"),
+        ("a.tsx", "// slopvac: locale=en-GB\n"),
+    ];
+    for (file, doc) in cases {
+        assert_eq!(found(doc, file), 1, "{file}");
+    }
+}
+
+#[test]
+fn a_source_the_extractor_refuses_still_yields_its_directives() {
+    // One byte past the extractor's 64 MiB cap.
+    let mut doc = String::from("# slopvac: locale=en-GB\n");
+    doc.push_str(&" ".repeat(64 * 1024 * 1024));
+    assert_eq!(found(&doc, "big.py"), 1);
+}
+
+#[test]
+fn a_multi_line_block_comment_reads_as_one_directive() {
+    assert_eq!(
+        found("/* slopvac: locale=en-GB\n   genre=how-to */\n", "a.c"),
+        1
+    );
+}

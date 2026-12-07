@@ -9,7 +9,6 @@
     reason = "TEMPORARY: burn-down in slopvac-8l4.2.32"
 )]
 
-mod comments;
 pub mod diag;
 pub mod directives;
 pub mod discover;

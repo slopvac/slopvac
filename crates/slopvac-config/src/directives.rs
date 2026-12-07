@@ -17,13 +17,13 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::path::Path;
 
-use crate::comments::{Family, family_of, family_of_name, scan};
 use crate::diag::{Code, Diagnostic};
 use crate::flatten::{Origin, flatten_with};
 use crate::frontmatter::{Policy, Read, denied};
 use crate::messages::{ConfigPhrase, ConfigText};
 use crate::schema::validate_directive;
 use crate::tree::{Entry, LineIndex, Node, Value};
+use slopvac_comments::{CommentKind, Fragment, Language, TokenKind};
 use slopvac_model::ConfigLayer;
 
 /// One directive comment: where it is and the fields it sets.
@@ -37,8 +37,9 @@ pub struct Directive {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Style {
-    /// Source code whose comment syntax is known, so strings can be told from comments.
-    Code(Family),
+    /// Source code whose comment syntax the shared extractor knows, so strings can be told
+    /// from comments.
+    Code(Language),
     /// Text with no known comment syntax: a marker at the start of a line counts.
     Plain,
     Html,
@@ -47,6 +48,7 @@ enum Style {
 
 fn style_of(file: &str) -> Style {
     let path = Path::new(file);
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or(file);
     let extension = path
         .extension()
         .and_then(|e| e.to_str())
@@ -54,13 +56,60 @@ fn style_of(file: &str) -> Style {
     match extension.as_deref() {
         Some("md" | "markdown" | "mdx" | "html" | "htm") => Style::Html,
         Some("rst") => Style::Rst,
-        Some(other) => family_of(other).map_or(Style::Plain, Style::Code),
-        None => path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .and_then(family_of_name)
-            .map_or(Style::Plain, Style::Code),
+        Some(other) => {
+            language_of_extension(other).map_or(Style::Plain, |l| Style::Code(l.refine(name)))
+        }
+        None => language_of_name(name).map_or(Style::Plain, Style::Code),
     }
+}
+
+/// The comment language of a file extension, as file discovery assigns it. Formats that
+/// `Language` lacks (YAML, INI, SQL, Lisp, assembly) read as [`Style::Plain`].
+fn language_of_extension(extension: &str) -> Option<Language> {
+    let name = match extension {
+        "py" | "pyi" | "pyw" => "python",
+        "js" | "jsx" | "mjs" | "cjs" => "javascript",
+        "ts" | "tsx" => "typescript",
+        "rs" => "rust",
+        "go" => "go",
+        "java" => "java",
+        "c" | "h" => "c",
+        "cc" | "cpp" | "cxx" | "hh" | "hpp" | "hxx" => "cpp",
+        "cs" => "csharp",
+        "rb" => "ruby",
+        "php" => "php",
+        "swift" => "swift",
+        "kt" | "kts" => "kotlin",
+        "scala" => "scala",
+        "sh" | "bash" | "zsh" => "shell",
+        "lua" => "lua",
+        "pl" | "pm" => "perl",
+        "r" => "r",
+        "ex" | "exs" => "elixir",
+        "hs" => "haskell",
+        "fs" | "fsx" => "fsharp",
+        "jl" => "julia",
+        "ps1" | "psm1" => "powershell",
+        "proto" => "proto",
+        "css" => "css",
+        "scss" => "scss",
+        "less" => "less",
+        "clj" | "cljs" => "clojure",
+        "dart" => "dart",
+        "toml" => "toml",
+        _ => return None,
+    };
+    Language::from_name(name)
+}
+
+/// The comment language of a file known by its whole name, such as `Rakefile`.
+fn language_of_name(name: &str) -> Option<Language> {
+    let language = match name.to_ascii_lowercase().as_str() {
+        "sconstruct" => "python",
+        "gemfile" | "rakefile" | "brewfile" => "ruby",
+        _ => return None,
+    };
+    Language::from_name(language)
 }
 
 /// Find the directives in `doc`. `file` picks the comment style by its extension.
@@ -124,9 +173,19 @@ impl Budget {
 /// charged to `budget` before it is kept.
 fn locate(doc: &str, file: &str, budget: &mut Budget) -> Result<Vec<Range<usize>>, Over> {
     let style = style_of(file);
-    if let Style::Code(family) = style {
-        return locate_in_code(doc, family, budget);
+    if let Style::Code(language) = style {
+        // A refused extraction (size or walk budget) reads line by line, so no directive
+        // is lost that the old scanner found.
+        return match slopvac_comments::extract(language, doc) {
+            Ok(fragments) => locate_in_code(doc, &fragments, budget),
+            Err(_) => locate_lines(doc, Style::Plain, budget),
+        };
     }
+    locate_lines(doc, style, budget)
+}
+
+/// Directives in `doc` found line by line, skipping code blocks and literal blocks.
+fn locate_lines(doc: &str, style: Style, budget: &mut Budget) -> Result<Vec<Range<usize>>, Over> {
     let mut literal = Literals::new(style);
     let mut out = Vec::new();
     let mut offset = 0;
@@ -141,43 +200,92 @@ fn locate(doc: &str, file: &str, budget: &mut Budget) -> Result<Vec<Range<usize>
     Ok(out)
 }
 
-/// Directives in the comments of source code, found with a scanner that knows the language's
-/// strings. A comment counts when it is the first thing on its line. The scanner hands over
-/// one comment at a time and keeps none, so a source file with many ordinary comments costs
-/// nothing here.
+/// Directives in the comments the shared extractor found, the same comments that code-comment
+/// mode lints. A comment counts when it is the first thing on its line. Each line of a line
+/// comment is its own candidate. A block comment is one candidate that starts at its first
+/// text and runs to its last.
 fn locate_in_code(
     doc: &str,
-    family: Family,
+    fragments: &[Fragment],
     budget: &mut Budget,
 ) -> Result<Vec<Range<usize>>, Over> {
     let mut out = Vec::new();
-    let mut over = false;
-    scan(doc, family, |c| {
-        let line_start = doc.as_bytes()[..c.marker]
-            .iter()
-            .rposition(|&b| b == b'\n' || b == b'\r')
-            .map_or(0, |p| p + 1);
-        if !doc[line_start..c.marker].trim().is_empty() {
-            return true;
+    let mut i = 0;
+    while i < fragments.len() {
+        let fragment = &fragments[i];
+        i += 1;
+        let comment = fragment.comment_span();
+        let marker = doc.as_bytes().get(comment.start()).copied().unwrap_or(b' ');
+        // A docstring is a string, not a comment: it opens with a quote or a prefix letter.
+        if marker.is_ascii_alphanumeric() || matches!(marker, b'"' | b'\'' | b'~') {
+            continue;
         }
-        let body = &doc[c.body.clone()];
-        let text = body.trim_start();
-        let Some(rest) = text.strip_prefix("slopvac:") else {
-            return true;
-        };
-        if is_steering_marker(rest) {
-            return true;
+        let own_line = doc[..comment.start()]
+            .rsplit(['\n', '\r'])
+            .next()
+            .is_some_and(|before| before.trim().is_empty());
+        let block = fragment.kind() == CommentKind::Block
+            || (fragment.kind() == CommentKind::Doc && doc[comment.start()..].starts_with("/*"));
+        if block {
+            // The paragraphs of one block comment share its span.
+            let first = fragment.text_span();
+            let mut last = first;
+            while let Some(next) = fragments.get(i).filter(|f| f.comment_span() == comment) {
+                last = next.text_span();
+                i += 1;
+            }
+            if own_line && !first.is_empty() {
+                charge_directive(
+                    doc,
+                    first.start()..last.end().max(first.end()),
+                    budget,
+                    &mut out,
+                )?;
+            }
+            continue;
         }
-        if budget.charge(1).is_err() {
-            over = true;
-            return false;
+        let mut lines: Vec<(usize, usize)> = Vec::new();
+        let mut open = false;
+        for token in fragment.projection().tokens() {
+            if token.kind == TokenKind::Wrap {
+                open = false;
+            } else if open {
+                if let Some(line) = lines.last_mut() {
+                    line.1 = token.src.end();
+                }
+            } else {
+                lines.push((token.src.start(), token.src.end()));
+                open = true;
+            }
         }
-        let start = c.body.start + (body.len() - rest.len());
-        let end = (c.body.start + body.trim_end().len()).max(start);
-        out.push(start..end);
-        true
-    });
-    if over { Err(Over) } else { Ok(out) }
+        for (n, (start, end)) in lines.into_iter().enumerate() {
+            if n > 0 || own_line {
+                charge_directive(doc, start..end, budget, &mut out)?;
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Push the payload of `doc[text]` when the comment text opens with `slopvac:`.
+fn charge_directive(
+    doc: &str,
+    text: Range<usize>,
+    budget: &mut Budget,
+    out: &mut Vec<Range<usize>>,
+) -> Result<(), Over> {
+    let body = &doc[text.clone()];
+    let Some(rest) = body.trim_start().strip_prefix("slopvac:") else {
+        return Ok(());
+    };
+    if is_steering_marker(rest) {
+        return Ok(());
+    }
+    budget.charge(1)?;
+    let start = text.start + (body.len() - rest.len());
+    let end = (text.start + body.trim_end().len()).max(start);
+    out.push(start..end);
+    Ok(())
 }
 
 /// Tracks, line by line, whether the text is inside a code block or string.

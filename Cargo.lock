@@ -2695,6 +2695,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "slopvac-comments",
  "slopvac-fs",
  "slopvac-messages",
  "slopvac-model",
