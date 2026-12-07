@@ -70,14 +70,21 @@ fn a_hyphenated_capitalised_term_exempts_its_span() {
     assert!(!lexical_hit(&doc), "{:?}", hits(&doc));
 }
 
-// The jargon pattern carves out `Well-Architected` itself, so this test passes without the
-// exemption too. It keeps the term from bringing a finding back.
+// The jargon pattern carves out `Well-Architected` itself, so these two pass without the
+// exemption too. They keep the terms from bringing a finding back.
 #[test]
 fn the_well_architected_term_produces_no_jargon_finding() {
     let doc = lint(
         &engine(&["Well-Architected"]),
         "The review follows Well-Architected guidance.\n",
     );
+    assert!(!lexical_hit(&doc), "{:?}", hits(&doc));
+}
+
+#[test]
+fn the_aws_well_architected_framework_term_produces_no_jargon_finding() {
+    let text = "The AWS Well-Architected Framework guides the review.\n";
+    let doc = lint(&engine(&["AWS Well-Architected Framework"]), text);
     assert!(!lexical_hit(&doc), "{:?}", hits(&doc));
 }
 
