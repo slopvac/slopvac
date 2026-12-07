@@ -659,10 +659,30 @@ def apply_deltas(base: dict, profile: str, input_id: str, deltas: list[dict]) ->
                 findings.remove(hit[0])
             else:
                 hit[0].update(patched(hit[0], d.get("set", {}), d))
-        doc.update(d.get("document", {}))
+        doc.update(merged(d.get("document", {}), doc))
         findings.sort(key=_sort_key)
     result["exit_code"] = exit_for(doc) if exit_code is None else exit_code
     return result
+
+
+def merged(values: dict, recorded: dict) -> dict:
+    """``values`` with a keyed ``categories`` table merged into the recorded entries.
+
+    A ``categories`` list replaces the recorded one. A table keyed by category name
+    merges each entry into the recorded entry of that name, so the keys it leaves out
+    (a null ``budget`` among them) stay as recorded. An unknown name or key is an error.
+    """
+    table = values.get("categories")
+    if not isinstance(table, dict):
+        return values
+    entries = {c["category"]: c for c in recorded["categories"]}
+    for name, patch in table.items():
+        if name not in entries:
+            raise ValueError(f"delta names unknown category {name!r}")
+        if unknown := set(patch) - set(entries[name]):
+            raise ValueError(f"delta sets unknown key {sorted(unknown)} of {name!r}")
+    categories = [{**c, **table.get(c["category"], {})} for c in recorded["categories"]]
+    return {**values, "categories": categories}
 
 
 # The keys of a finding in the projection (``_finding_3``).
@@ -711,7 +731,7 @@ def apply_run_deltas(base: dict, profile: str, deltas: list[dict]) -> dict:
         group = result[patch["group"]]
         if "exit_code" in patch:
             group["exit_code"] = patch["exit_code"]
-        group["summary"].update(patch.get("summary", {}))
+        group["summary"].update(merged(patch.get("summary", {}), group["summary"]))
     return result
 
 

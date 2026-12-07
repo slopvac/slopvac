@@ -556,11 +556,36 @@ fn apply_deltas(want: &mut Value, deltas: &[toml::Table], profile: &str, input: 
             .into_iter()
             .flatten()
         {
-            doc[k] = v.clone();
+            if k == "categories" && v.is_object() {
+                merge_categories(&mut doc[k], v);
+            } else {
+                doc[k] = v.clone();
+            }
         }
         want["exit_code"] = exit_code
             .clone()
             .unwrap_or_else(|| json!(exit_of(&want["document"])));
+    }
+}
+
+/// Merge a `categories` table keyed by category name into the recorded entries: each entry
+/// takes the keys its table sets and keeps the rest (a null `budget` among them). An unknown
+/// name or key panics. A `categories` list replaces the recorded one instead.
+fn merge_categories(recorded: &mut Value, table: &Value) {
+    for (name, patch) in table.as_object().unwrap() {
+        let entry = recorded
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|c| c["category"] == name.as_str())
+            .unwrap_or_else(|| panic!("delta names unknown category `{name}`"));
+        for (k, v) in patch.as_object().unwrap() {
+            assert!(
+                entry.get(k).is_some(),
+                "delta sets unknown key `{k}` of `{name}`"
+            );
+            entry[k] = v.clone();
+        }
     }
 }
 
