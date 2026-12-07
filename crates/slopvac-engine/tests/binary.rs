@@ -743,8 +743,7 @@ fn a_resolved_extractor_does_not_take_over_its_other_formats() {
             .unwrap();
         assert_eq!(doc.findings.len(), 1);
         doc.findings[0]
-            .origin
-            .as_ref()
+            .origin()
             .unwrap()
             .locator()
             .as_str()
@@ -1414,10 +1413,10 @@ fn the_builtin_office_extractor_lints_a_real_package_with_its_origin(
     assert_eq!(doc.unchecked.len(), 0, "{path}: {:?}", doc.unchecked);
     assert_eq!(doc.findings.len(), 1, "{path}");
     let finding = &doc.findings[0];
-    let origin = finding.origin.as_ref().expect("an origin");
+    let origin = finding.origin().expect("an origin");
     assert_eq!(origin.locator().as_str(), locator, "{path}");
     assert_eq!(origin.segment().as_str(), "s1", "{path}");
     assert_eq!((origin.range().start(), origin.range().end()), (3, 11));
-    assert_eq!(finding.matched_text, "leverage");
-    assert!(finding.fix.is_none(), "{path}");
+    assert_eq!(finding.matched_text(), "leverage");
+    assert!(finding.fix().is_none(), "{path}");
 }
