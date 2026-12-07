@@ -357,6 +357,11 @@ def test_the_generated_error_codes_file_routes_to_rust():
     assert in_class("rust", "docs/reference/error-codes.json")
 
 
+def test_the_generated_rules_reference_routes_to_rust():
+    # crates/slopvac/tests/reference.rs compares the committed file in the Rust job.
+    assert in_class("rust", "docs/reference/rules.md")
+
+
 def test_the_generated_codes_file_routes_to_rust_and_the_docs_site():
     # `slopvac-schemas check` regenerates the file in the Rust job, and the site reads it.
     path = "docs/reference/plugin-protocol-codes.json"
