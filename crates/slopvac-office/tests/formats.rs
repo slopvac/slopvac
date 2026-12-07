@@ -50,7 +50,6 @@ fn minimal(format: BinaryFormat) -> Vec<u8> {
     }
 }
 
-// STUB(slopvac-8l4.20.office-document-extractors.implement.2): engine registration lands with slopvac-8l4.20.2; this test asserts extraction only
 #[test]
 fn every_listed_format_extracts_and_every_other_format_declines() {
     for &format in BinaryFormat::ALL {

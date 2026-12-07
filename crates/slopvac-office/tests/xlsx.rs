@@ -86,7 +86,6 @@ const MIRROR: &str = concat!(
 const ROOT_ID: &str = "{6F1B0C52-0000-4000-8000-000000000001}";
 const REPLY_ID: &str = "{6F1B0C52-0000-4000-8000-000000000002}";
 
-// STUB(slopvac-8l4.20.office-document-extractors.implement.2): engine registration lands with slopvac-8l4.20.2; this test asserts extraction only
 #[test]
 fn one_shared_string_in_two_cells_gives_two_occurrences() {
     let xlsx = Xlsx::with_rows(&format!(
