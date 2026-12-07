@@ -344,6 +344,112 @@ fn a_misspelled_required_key_names_the_key_and_the_missing_field_as_nearest(
     );
 }
 
+/// A YAML category with one rule whose members are `members`, one per line.
+fn yaml_rule(members: &[&str]) -> String {
+    let mut text =
+        "schema_version: 3\nid: cat\ntitle: t\ndescription: d\nrules:\n  - id: r\n".to_owned();
+    for member in members {
+        text.push_str("    ");
+        text.push_str(member);
+        text.push('\n');
+    }
+    text
+}
+
+/// The missing-field error of a file the loader names no misspelling for.
+fn missing_field(text: String, field: &str) {
+    let e = errors(&[("rules/cat.yaml", text)]);
+    assert_eq!(e.errors().len(), 1, "{e}");
+    let kind = &e.errors()[0].kind;
+    assert!(
+        matches!(kind, LoadErrorKind::Parse(reason) if reason.starts_with(&format!("missing field `{field}`"))),
+        "{kind:?}"
+    );
+}
+
+/// The unknown key and nearest valid key the loader names for a YAML file.
+fn unknown_key(text: String) -> (String, Option<String>) {
+    let e = errors(&[("rules/cat.yaml", text)]);
+    assert_eq!(e.errors().len(), 1, "{e}");
+    match &e.errors()[0].kind {
+        LoadErrorKind::UnknownKey { key, nearest } => (key.clone(), nearest.clone()),
+        kind => panic!("not an unknown key: {kind:?}"),
+    }
+}
+
+/// Serde reads the internally tagged `match` whole before it finds `tokens` missing, so the
+/// parser points at the rule. A rule-level `toknes` is not a misspelling of a member the rule
+/// defines, so the loader keeps the missing-field error.
+#[test]
+fn a_key_of_the_enclosing_table_is_not_named_for_a_missing_nested_field() {
+    missing_field(
+        yaml_rule(&[
+            "name: n",
+            "message: m",
+            "toknes: [x]",
+            "match: {kind: tokens}",
+            "citation: {source: s}",
+        ]),
+        "tokens",
+    );
+}
+
+/// A field that is absent, with no key that misspells it, keeps the missing-field error.
+#[test]
+fn an_absent_required_field_keeps_the_missing_field_error() {
+    missing_field(
+        yaml_rule(&[
+            "name: n",
+            "match: {kind: tokens, tokens: [x]}",
+            "citation: {source: s}",
+        ]),
+        "message",
+    );
+}
+
+/// Of two keys that misspell the missing field, the nearer one is named, in either order.
+#[rstest::rstest]
+#[case::nearer_last(&["mess: m", "mesage: m"])]
+#[case::nearer_first(&["mesage: m", "mess: m"])]
+fn the_nearest_of_two_misspellings_is_named(#[case] keys: &[&str]) {
+    let mut members = vec!["name: n"];
+    members.extend(keys);
+    members.extend([
+        "match: {kind: tokens, tokens: [x]}",
+        "citation: {source: s}",
+    ]);
+    assert_eq!(
+        unknown_key(yaml_rule(&members)),
+        ("mesage".to_owned(), Some("message".to_owned()))
+    );
+}
+
+/// Two keys equally near the missing field name no misspelling.
+#[test]
+fn two_equally_near_misspellings_keep_the_missing_field_error() {
+    missing_field(
+        yaml_rule(&[
+            "name: n",
+            "messag: m",
+            "messae: m",
+            "match: {kind: tokens, tokens: [x]}",
+            "citation: {source: s}",
+        ]),
+        "message",
+    );
+}
+
+/// The nearest valid key comes from the members of the rejected table, not from another table
+/// of the schema: a category's `sitle` is nearer a matcher's `style` than `title`.
+#[test]
+fn a_misspelled_category_key_is_matched_against_the_category_members() {
+    let text = "schema_version: 3\nid: cat\nsitle: t\ndescription: d\nrules: []\n".to_owned();
+    assert_eq!(
+        unknown_key(text),
+        ("sitle".to_owned(), Some("title".to_owned()))
+    );
+}
+
 /// A rule that misspells `severity` and holds the same misspelling as a key of a later `x-`
 /// extension object, which the loader ignores.
 const JSON_MISSPELLED_WITH_EXTENSION: &str = "{\n  \"schema_version\": 3,\n  \"id\": \"cat\",\n  \"title\": \"t\",\n  \"description\": \"d\",\n  \"rules\": [\n    {\n      \"id\": \"r\",\n      \"name\": \"n\",\n      \"message\": \"m\",\n      \"severty\": \"warning\",\n      \"match\": {\"kind\": \"tokens\", \"tokens\": [\"x\"]},\n      \"citation\": {\"source\": \"s\"},\n      \"x-notes\": {\n        \"severty\": \"kept\"\n      }\n    }\n  ]\n}\n";

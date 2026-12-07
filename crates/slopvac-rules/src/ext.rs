@@ -69,16 +69,25 @@ fn members<T: JsonSchema>() -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Every member name that `T`'s schema or a schema it refers to defines.
-pub(crate) fn schema_keys<T: JsonSchema>() -> HashSet<String> {
+/// The member names of each object schema in `T`'s schema, or in a schema it refers to, that
+/// requires `field`.
+pub(crate) fn tables_requiring<T: JsonSchema>(field: &str) -> Vec<Vec<String>> {
     let schema = SchemaGenerator::default().into_root_schema_for::<T>();
-    let mut keys = HashSet::new();
+    let mut tables = Vec::new();
     let mut open = vec![schema.as_value()];
     while let Some(value) = open.pop() {
         match value {
             serde_json::Value::Object(map) => {
-                if let Some(properties) = map.get("properties").and_then(|p| p.as_object()) {
-                    keys.extend(properties.keys().cloned());
+                let requires = map
+                    .get("required")
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(|r| r.iter().any(|n| n.as_str() == Some(field)));
+                if let Some(properties) = map
+                    .get("properties")
+                    .and_then(serde_json::Value::as_object)
+                    .filter(|_| requires)
+                {
+                    tables.push(properties.keys().cloned().collect());
                 }
                 open.extend(map.values());
             }
@@ -86,7 +95,7 @@ pub(crate) fn schema_keys<T: JsonSchema>() -> HashSet<String> {
             _ => {}
         }
     }
-    keys
+    tables
 }
 
 /// The error [`de::Error::unknown_field`] would give for `key`, with owned names.
