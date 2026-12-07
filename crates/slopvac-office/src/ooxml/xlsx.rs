@@ -60,17 +60,13 @@
 //! graphic frame that holds a chart names the chart part, read once however many frames
 //! name it: the title of the chart is a heading and the title of each axis is body text,
 //! one segment per paragraph of rich text (`c:tx/c:rich`). A title given as a cell
-//! reference (`c:tx/c:strRef`) is formula-backed and skipped, and so are the cell references
-//! of a series name, its categories and its numeric values, and numeric literals
-//! (`c:numLit`) in categories and values, on their formula and cache paths only: the `c:f`,
-//! the `c:formatCode`, the `c:ptCount` and the `c:v` of each `c:pt`. An external drawing or
-//! chart is never followed. A drawing or chart counts as read only when it holds nothing
-//! else. Text outside what the reader reads, such as a data label, also one that takes its
-//! text from a cell, a linked shape's cached text, a literal series name or a string
-//! literal category (`c:strLit`), any other element inside a reference, such as an
-//! extension, alternate text (`descr`, `title`) or a tooltip, a graphic frame that is not a
-//! followed chart, such as `SmartArt`, or a chart whose target is external, leaves the part
-//! reported as unsupported, though the text it reads is still given.
+//! reference (`c:tx/c:strRef`) is formula-backed and skipped. The rest of a chart, such as
+//! its data labels and series names, is not read, so a chart part always stays reported as
+//! unsupported. An external drawing or chart is never followed. A drawing counts as read
+//! only when it holds nothing else. Text outside what the reader reads, such as a linked
+//! shape's cached text, alternate text (`descr`, `title`) or a tooltip, a graphic frame
+//! that is not a followed chart, such as `SmartArt`, or a chart whose target is external,
+//! leaves the drawing reported as unsupported, though the text it reads is still given.
 //!
 //! Table parts, pivot tables and caches and external links are not read. Each part of
 //! those is reported as unsupported. Defined names are not read either: one with a prose
@@ -1441,12 +1437,12 @@ fn validations(part: &Part, root: Element<'_>, out: &mut Output) -> Result<(), F
     Ok(())
 }
 
-/// The attributes, by local name, that hold prose on any element of a drawing or chart:
+/// The attributes, by local name, that hold prose on any element of a drawing:
 /// the alternate text of an object (`descr` and `title` of its `cNvPr`) and the tooltip of
 /// a hyperlink. The reader reads none of them.
 const PROSE_ATTRIBUTES: &[&str] = &["descr", "title", "tooltip"];
 
-/// Where an element of a drawing or chart sits, for [`whole`]: the path of a text body that
+/// Where an element of a drawing sits, for [`whole`]: the path of a text body that
 /// the reader read, down to its text, or a place whose text is a value, not prose.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Place {
@@ -1460,38 +1456,7 @@ enum Place {
     Run,
     /// The `a:t` of such a run, whose text the reader read.
     Text,
-    /// A chart or axis title (`c:title`).
-    Title,
-    /// A chart series (`c:ser`).
-    Series,
-    /// A place of a chart that may take its text or data from cells: the `c:tx` of a title
-    /// or series, and the categories (`c:cat`, `c:xVal`) of a series.
-    Source,
-    /// A place of a series that holds numbers: its values (`c:val`, `c:yVal`,
-    /// `c:bubbleSize`).
-    Numbers,
-    /// A `c:strRef` at a [`Place::Source`]: a formula and a cache of cell strings.
-    StrRef,
-    /// A `c:numRef` at a [`Place::Source`] or [`Place::Numbers`]: a formula and a cache of
-    /// numbers.
-    NumRef,
-    /// A `c:multiLvlStrRef` at a [`Place::Source`]: a formula and a cache of levels.
-    MultiRef,
-    /// The `c:strCache` of a [`Place::StrRef`].
-    StrCache,
-    /// The `c:numCache` of a [`Place::NumRef`], or a `c:numLit` at a [`Place::Source`] or
-    /// [`Place::Numbers`].
-    NumCache,
-    /// The `c:multiLvlStrCache` of a [`Place::MultiRef`].
-    MultiCache,
-    /// A `c:lvl` of a [`Place::MultiCache`].
-    Level,
-    /// A `c:pt` of a cache or level.
-    Point,
-    /// The `c:ptCount` of a cache: a count, with no text.
-    Count,
-    /// An element whose text is a value: an anchor position; the `c:f` of a reference; the
-    /// `c:formatCode` of a [`Place::NumCache`]; the `c:v` of a [`Place::Point`].
+    /// An element whose text is a value: an anchor position.
     Value,
 }
 
@@ -1506,7 +1471,7 @@ fn text_path(at: Place, e: Element<'_>) -> Option<Place> {
     }
 }
 
-/// Whether the drawing or chart `root` holds only what the reader read: every text run that
+/// Whether the drawing `root` holds only what the reader read: every text run that
 /// is not blank sits in an element whose place, as `step` gives it from its parent's, is
 /// [`Place::Text`] or [`Place::Value`], no element holds a non-blank attribute of
 /// [`PROSE_ATTRIBUTES`], and `step` refuses no element (`None`). The walk keeps its own
@@ -1544,8 +1509,8 @@ fn whole(root: Element<'_>, step: impl Fn(Place, Element<'_>) -> Option<Place>) 
 /// sheet's relationships `rels`, then the charts its frames name. A drawing or chart that
 /// an earlier sheet or frame read is not read again, and an external target is never
 /// followed. The drawing counts as read when [`whole`] finds nothing else in it and every
-/// graphic frame names a chart that was followed; a chart counts as read on the same terms
-/// ([`read_chart`]). Either one stays reported otherwise, though its text is read.
+/// graphic frame names a chart that was followed, else it stays reported, though its text
+/// is read. A chart part always stays reported ([`read_chart`]).
 fn drawing(
     opc: &mut Opc<'_>,
     rels: &Relationships,
@@ -1734,13 +1699,9 @@ const AXES: &[&str] = &["catAx", "valAx", "dateAx", "serAx"];
 /// Read the chart part `name`: the title of `c:chart`, role heading, then the title of each
 /// axis of its plot area in document order, role body. A title of rich text (`c:tx/c:rich`)
 /// gives one segment per paragraph with text. A title given as a cell reference
-/// (`c:tx/c:strRef`) is formula-backed and not read, as a formula cell is not, and so are
-/// the cell references of a series name, its categories and its numeric values, and the
-/// numeric literals of categories and values, each on its formula and cache paths only.
-/// The chart counts as read when [`whole`] finds no other text in it: a data label, also
-/// one that takes its text from a cell, a literal series name, a string literal category,
-/// an element of a reference off those paths, or any other text outside those places
-/// leaves it reported.
+/// (`c:tx/c:strRef`) is formula-backed and not read, as a formula cell is not. The rest of
+/// the chart, such as its data labels and series names, is not read, so the chart part
+/// always stays reported as unsupported.
 fn read_chart(
     opc: &mut Opc<'_>,
     name: &str,
@@ -1754,7 +1715,6 @@ fn read_chart(
     if !root.has_name(Some(C), "chartSpace") {
         return Err(broken().into());
     }
-    let mut read = HashSet::new();
     let chart = elements(root).find(|e| e.has_name(Some(C), "chart"));
     if let Some(chart) = chart {
         let mut title = |e: Element<'_>, at: &str, role: &str| -> Result<(), Failure> {
@@ -1765,7 +1725,6 @@ fn read_chart(
             let Some(rich) = rich else {
                 return Ok(());
             };
-            read.insert(rich.span().start);
             for (k, p) in drawingml::paragraphs(rich).enumerate() {
                 if let Some(text) = drawingml::text(p, out)? {
                     let suffix = format!("#{at}c:title/a:p[{}]", k.saturating_add(1));
@@ -1787,51 +1746,6 @@ fn read_chart(
             *n = n.saturating_add(1);
             title(axis, &format!("c:{local}[{n}]/"), "body")?;
         }
-    }
-    let whole = whole(root, |at, e| {
-        // Inside a reference, only its formula and cache paths are exempt. Any other
-        // element, such as an extension, leaves the chart reported.
-        let place = match (at, e.namespace(), e.local_name()) {
-            (Place::StrRef | Place::NumRef | Place::MultiRef, Some(C), "f")
-            | (Place::NumCache, Some(C), "formatCode")
-            | (Place::Point, Some(C), "v") => Place::Value,
-            (Place::StrRef, Some(C), "strCache") => Place::StrCache,
-            (Place::NumRef, Some(C), "numCache")
-            | (Place::Source | Place::Numbers, Some(C), "numLit") => Place::NumCache,
-            (Place::MultiRef, Some(C), "multiLvlStrCache") => Place::MultiCache,
-            (Place::StrCache | Place::NumCache | Place::MultiCache, Some(C), "ptCount") => {
-                Place::Count
-            }
-            (Place::StrCache | Place::NumCache | Place::Level, Some(C), "pt") => Place::Point,
-            (Place::MultiCache, Some(C), "lvl") => Place::Level,
-            (
-                Place::StrRef
-                | Place::NumRef
-                | Place::MultiRef
-                | Place::StrCache
-                | Place::NumCache
-                | Place::MultiCache
-                | Place::Level
-                | Place::Point
-                | Place::Count
-                | Place::Value,
-                ..,
-            ) => return None,
-            (_, Some(C), "rich") if read.contains(&e.span().start) => Place::Body,
-            (Place::Source, Some(C), "strRef") => Place::StrRef,
-            (Place::Source | Place::Numbers, Some(C), "numRef") => Place::NumRef,
-            (Place::Source, Some(C), "multiLvlStrRef") => Place::MultiRef,
-            (Place::Title | Place::Series, Some(C), "tx")
-            | (Place::Series, Some(C), "cat" | "xVal") => Place::Source,
-            (Place::Series, Some(C), "val" | "yVal" | "bubbleSize") => Place::Numbers,
-            (_, Some(C), "title") => Place::Title,
-            (_, Some(C), "ser") => Place::Series,
-            _ => text_path(at, e).unwrap_or(Place::Other),
-        };
-        Some(place)
-    });
-    if whole {
-        opc.mark(name);
     }
     Ok(())
 }
@@ -2217,7 +2131,8 @@ mod tests {
         };
         let (one, one_work) = work(1);
         let (many, many_work) = work(1_000);
-        assert_eq!(one, Ok((vec!["Title.".to_owned()], Vec::new())));
+        let chart = vec!["xl/charts/chart1.xml".to_owned()];
+        assert_eq!(one, Ok((vec!["Title.".to_owned()], chart)));
         assert_eq!(many, one);
         assert_eq!(many_work, one_work);
     }

@@ -1212,8 +1212,8 @@ fn drawing_shapes_and_text_boxes_are_read_after_the_sheet_text() {
 }
 
 /// The chart title is a heading and each axis title is body text, with locators that
-/// carry the chart part. The series name and categories, given as cell references, are
-/// not read, and neither the drawing nor the chart gives an unsupported entry.
+/// carry the chart part. The rest of the chart is not read, so the chart part stays
+/// reported, also when it holds only titles, while the drawing counts as read.
 #[test]
 fn chart_and_axis_titles_are_read() {
     let chart = chart_xml(&format!(
@@ -1245,11 +1245,11 @@ fn chart_and_axis_titles_are_read() {
             "xl/charts/chart1.xml#c:valAx[1]/c:title/a:p[1]",
         ]
     );
-    assert_eq!(skipped(&extraction), Vec::<&str>::new());
+    assert_eq!(skipped(&extraction), ["xl/charts/chart1.xml"]);
 }
 
 /// A title given only as a cell reference is formula-backed: its cached text is not read,
-/// as a formula cell's is not, and the chart still counts as read.
+/// as a formula cell's is not, and the chart stays reported.
 #[test]
 fn a_title_given_as_a_cell_reference_is_skipped() {
     let chart = chart_xml(&format!(
@@ -1265,7 +1265,7 @@ fn a_title_given_as_a_cell_reference_is_skipped() {
     );
     let extraction = read(&xlsx.build());
     assert_eq!(texts(&extraction), [("Cell.", "cell")]);
-    assert_eq!(skipped(&extraction), Vec::<&str>::new());
+    assert_eq!(skipped(&extraction), ["xl/charts/chart1.xml"]);
 }
 
 /// A drawing object that holds text the reader does not read, such as the alternate text
@@ -1303,37 +1303,6 @@ fn unread_drawing_content_leaves_the_drawing_reported(
         [("Cell.", "cell"), ("Shape text.", "body")]
     );
     assert_eq!(skipped(&extraction), expected);
-}
-
-/// A chart that holds literal text the reader does not read, such as a data label, a
-/// literal category or a literal series name, stays reported; its titles are still read
-/// and the drawing that holds it counts as read.
-#[rstest]
-#[case::data_label(
-    r#"<c:dLbls><c:dLbl><c:idx val="0"/><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>Record year</a:t></a:r></a:p></c:rich></c:tx><c:showVal val="1"/></c:dLbl></c:dLbls>"#
-)]
-#[case::literal_category(
-    r#"<c:cat><c:strLit><c:ptCount val="1"/><c:pt idx="0"><c:v>Literal category</c:v></c:pt></c:strLit></c:cat>"#
-)]
-#[case::literal_series_name(r"<c:tx><c:v>Literal name</c:v></c:tx>")]
-fn unread_chart_text_leaves_the_chart_reported(#[case] series_extra: &str) {
-    let chart = chart_xml(&format!(
-        "{}{}",
-        rich_title("Title."),
-        plot_area(series_extra, "", "")
-    ));
-    let xlsx = drawn(
-        DRAWING,
-        &anchor(&chart_frame(2, "rId1")),
-        &[("rId1", "../charts/chart1.xml", false)],
-        Some(&chart),
-    );
-    let extraction = read(&xlsx.build());
-    assert_eq!(
-        texts(&extraction),
-        [("Cell.", "cell"), ("Title.", "heading")]
-    );
-    assert_eq!(skipped(&extraction), ["xl/charts/chart1.xml"]);
 }
 
 /// An external chart target is never followed, so the drawing that names it stays
@@ -1379,7 +1348,8 @@ fn an_external_drawing_is_not_followed() {
     assert_eq!(skipped(&extraction), Vec::<&str>::new());
 }
 
-/// A drawing that two sheets share, and a chart that two frames share, are read once.
+/// A drawing that two sheets share, and a chart that two frames share, are read once. The
+/// chart part stays reported.
 #[test]
 fn a_shared_drawing_and_a_shared_chart_are_read_once() {
     let anchors = format!(
@@ -1414,7 +1384,7 @@ fn a_shared_drawing_and_a_shared_chart_are_read_once() {
             ("Title.", "heading")
         ]
     );
-    assert_eq!(skipped(&extraction), Vec::<&str>::new());
+    assert_eq!(skipped(&extraction), ["xl/charts/chart1.xml"]);
 }
 
 /// A sheet whose `dataValidations` holds `inner`.
@@ -1506,99 +1476,4 @@ fn a_shape_linked_to_a_cell_leaves_the_drawing_reported() {
     let extraction = read(&drawn(DRAWING, &anchor(&linked), &[], None).build());
     assert_eq!(texts(&extraction), [("Cell.", "cell")]);
     assert_eq!(skipped(&extraction), ["xl/drawings/drawing1.xml"]);
-}
-
-/// A data label backed by a cell reference holds the cached cell text, which the reader
-/// does not read, so the chart stays reported; only titles, series names and the data
-/// references of a series are exempt.
-#[test]
-fn a_data_label_linked_to_a_cell_leaves_the_chart_reported() {
-    let label = concat!(
-        r#"<c:dLbls><c:dLbl><c:idx val="0"/><c:tx><c:strRef><c:f>Hidden!$A$1</c:f>"#,
-        r#"<c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>Linked label</c:v></c:pt></c:strCache>"#,
-        r#"</c:strRef></c:tx><c:showVal val="1"/></c:dLbl></c:dLbls>"#,
-    );
-    let chart = chart_xml(&format!(
-        "{}{}",
-        rich_title("Title."),
-        plot_area(label, "", "")
-    ));
-    let xlsx = drawn(
-        DRAWING,
-        &anchor(&chart_frame(2, "rId1")),
-        &[("rId1", "../charts/chart1.xml", false)],
-        Some(&chart),
-    );
-    let extraction = read(&xlsx.build());
-    assert_eq!(
-        texts(&extraction),
-        [("Cell.", "cell"), ("Title.", "heading")]
-    );
-    assert_eq!(skipped(&extraction), ["xl/charts/chart1.xml"]);
-}
-
-/// A category reference whose `c:strRef` holds `inner` after its formula.
-fn category_ref(inner: &str) -> String {
-    format!(r"<c:cat><c:strRef><c:f>Sheet1!$A$2</c:f>{inner}</c:strRef></c:cat>")
-}
-
-/// Text in an extension or an unknown element of a cell reference sits outside the formula
-/// and cache paths the reader exempts, so it leaves the chart reported, also as a `c:v` or
-/// a `c:f`.
-#[rstest]
-#[case::extension_value(category_ref(concat!(
-    r#"<c:extLst><c:ext uri="{02D57815-91ED-43cb-92C2-25804820EDAC}" xmlns:c15="http://schemas.microsoft.com/office/drawing/2012/chart">"#,
-    "<c15:extra><c:v>Prose in an extension.</c:v></c15:extra></c:ext></c:extLst>",
-)))]
-#[case::unknown_cache_child(category_ref(
-    r#"<c:strCache><c:ptCount val="1"/><c:extra><c:v>Prose in an unknown element.</c:v></c:extra></c:strCache>"#
-))]
-#[case::formula_outside_its_path(category_ref(
-    r#"<c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:f>Prose as a formula.</c:f></c:pt></c:strCache>"#
-))]
-fn text_off_the_reference_paths_leaves_the_chart_reported(#[case] series_extra: String) {
-    let chart = chart_xml(&format!(
-        "{}{}",
-        rich_title("Title."),
-        plot_area(&series_extra, "", "")
-    ));
-    let xlsx = drawn(
-        DRAWING,
-        &anchor(&chart_frame(2, "rId1")),
-        &[("rId1", "../charts/chart1.xml", false)],
-        Some(&chart),
-    );
-    let extraction = read(&xlsx.build());
-    assert_eq!(
-        texts(&extraction),
-        [("Cell.", "cell"), ("Title.", "heading")]
-    );
-    assert_eq!(skipped(&extraction), ["xl/charts/chart1.xml"]);
-}
-
-/// Multi-level categories and numeric literals on their cache paths are formula-backed or
-/// numeric, so the chart that holds them counts as read.
-#[rstest]
-#[case::multi_level(concat!(
-    r#"<c:cat><c:multiLvlStrRef><c:f>Sheet1!$A$2:$B$3</c:f><c:multiLvlStrCache><c:ptCount val="1"/>"#,
-    r#"<c:lvl><c:pt idx="0"><c:v>North</c:v></c:pt></c:lvl></c:multiLvlStrCache></c:multiLvlStrRef></c:cat>"#,
-))]
-#[case::numeric_literal(concat!(
-    r#"<c:cat><c:numLit><c:formatCode>General</c:formatCode><c:ptCount val="1"/>"#,
-    r#"<c:pt idx="0"><c:v>2024</c:v></c:pt></c:numLit></c:cat>"#,
-))]
-fn references_on_their_cache_paths_count_as_read(#[case] series_extra: &str) {
-    let chart = chart_xml(&format!(
-        "{}{}",
-        rich_title("Title."),
-        plot_area(series_extra, "", "")
-    ));
-    let xlsx = drawn(
-        DRAWING,
-        &anchor(&chart_frame(2, "rId1")),
-        &[("rId1", "../charts/chart1.xml", false)],
-        Some(&chart),
-    );
-    let extraction = read(&xlsx.build());
-    assert_eq!(skipped(&extraction), Vec::<&str>::new());
 }
