@@ -685,8 +685,8 @@ fn resume(pid: i32) {
     assert!(sent.success(), "SIGUSR1 reached the plugin");
 }
 
-/// A caller-side seam that holds the caller's thread at its first call once armed. The seam
-/// passes the request id to `held` and waits until `release`, or until the test drops it.
+/// A seam that holds the thread that reaches it first once armed. The seam passes the request
+/// id to `held` and waits until `release`, or until the test drops it.
 struct Hold {
     armed: Arc<AtomicBool>,
     held: crossbeam_channel::Receiver<u64>,
@@ -695,18 +695,29 @@ struct Hold {
 
 impl Hold {
     fn new(armed: bool) -> (ReadHook, Self) {
+        let (gate, hold) = Self::gate(armed);
+        (ReadHook::new(gate), hold)
+    }
+
+    /// [`Hold::new`] for a seam that passes no id: the hold reports 0.
+    fn drain(armed: bool) -> (DrainHook, Self) {
+        let (gate, hold) = Self::gate(armed);
+        (DrainHook::new(move || gate(0)), hold)
+    }
+
+    fn gate(armed: bool) -> (impl Fn(u64) + Send + Sync + 'static, Self) {
         let armed = Arc::new(AtomicBool::new(armed));
         let (held_tx, held) = crossbeam_channel::unbounded();
         let (release, release_rx) = crossbeam_channel::bounded::<()>(1);
         let flag = Arc::clone(&armed);
-        let hook = ReadHook::new(move |id| {
+        let gate = move |id| {
             if flag.swap(false, Ordering::SeqCst) {
                 let _ = held_tx.send(id);
                 let _ = release_rx.recv();
             }
-        });
+        };
         (
-            hook,
+            gate,
             Self {
                 armed,
                 held,
@@ -719,10 +730,10 @@ impl Hold {
         self.armed.store(true, Ordering::SeqCst);
     }
 
-    fn caller(&self) -> u64 {
+    fn reached(&self) -> u64 {
         self.held
             .recv_timeout(NO_HANG)
-            .expect("the caller reached the seam")
+            .expect("a thread reached the seam")
     }
 
     fn release(&self) {
@@ -772,7 +783,7 @@ fn a_late_answer_queued_beside_a_cancel_ends_the_call_as_a_timeout() {
         let reply = extract(&caller, b"PK");
         let _ = tx.send((reply, held_by.held(), caller.plugin.failure()));
     });
-    let id = seam.caller();
+    let id = seam.reached();
     wait_written(&budget);
     let answered = replied_rx
         .recv_timeout(NO_HANG)
@@ -823,7 +834,7 @@ fn a_cancel_before_the_write_ends_fails_an_early_answer_when_the_write_ends_firs
         let reply = extract(&caller, &vec![7_u8; 2 << 20]);
         let _ = tx.send((reply, held_by.held(), caller.plugin.failure()));
     });
-    let classified = seam.caller();
+    let classified = seam.reached();
     let file = fs::read_to_string(&run.pidfile).unwrap();
     let [pid, id] = file.lines().collect::<Vec<_>>().try_into().unwrap();
     let (pid, id): (i32, u64) = (pid.parse().unwrap(), id.parse().unwrap());
@@ -887,7 +898,7 @@ fn a_cancel_before_the_write_ends_kills_the_plugin_when_the_write_ends_first() {
         let reply = extract(&caller, &vec![7_u8; 2 << 20]);
         let _ = tx.send((reply, held_by.held(), caller.plugin.failure()));
     });
-    let waiting = seam.caller();
+    let waiting = seam.reached();
     parked_rx
         .recv_timeout(NO_HANG)
         .expect("the plugin read the head and stopped reading");
@@ -914,6 +925,125 @@ fn a_cancel_before_the_write_ends_kills_the_plugin_when_the_write_ends_first() {
     );
     assert!(wait_gone(&[pid]), "the cancel killed the plugin");
     drop(run);
+}
+
+/// The plugin's own pid, which the fixture writes at startup.
+fn plugin_pid(pidfile: &Path) -> i32 {
+    let mut file = pidfile.as_os_str().to_owned();
+    file.push(".plugin");
+    let [pid] = pids_n(Path::new(&file), 1).try_into().unwrap();
+    pid
+}
+
+/// Section 6.2 when the cancel comes first: the write of a small request finished,
+/// `cancel_pending` reached the request, and only then did the plugin answer, in time. The
+/// caller's wait seam holds it until the writer has finished, the cancel is recorded, and the
+/// plugin, released by SIGUSR1, has answered (the reply seam, by id). The host discards the
+/// answer: the call ends as cancelled at once and the plugin keeps running. The plugin has
+/// answered, so the host waits for no second answer; the hook timer and the grace are far
+/// longer than the wait for the call.
+#[test]
+fn an_answer_after_the_cancel_is_discarded_without_waiting_out_the_grace() {
+    let budget = Arc::new(InFlightBudget::new(16 << 20));
+    let hooks = vec![binary_hook(HOOK, &["docx"])];
+    let o = overrides(&hooks, 1 << 20, &json!({"resume": true}));
+    let (replied_tx, replied_rx) = crossbeam_channel::unbounded();
+    let (wait_hook, seam) = Hold::new(false);
+    let config = HostConfig {
+        binary_budget: Arc::clone(&budget),
+        reply_hook: Some(ReadHook::new(move |id| {
+            let _ = replied_tx.send(id);
+        })),
+        wait_hook: Some(wait_hook),
+        timeouts: Timeouts {
+            hook: LONG,
+            cancel_grace: LONG,
+            ..tight().timeouts
+        },
+        ..tight()
+    };
+    let decl = declaration(hooks, &[]);
+    let run = Arc::new(start_with("binary-cancel-answer", "ok", decl, &o, &config));
+    replied_rx
+        .recv_timeout(NO_HANG)
+        .expect("the initialize reply reached the seam");
+    seam.arm();
+    let (tx, rx) = mpsc::channel();
+    let caller = Arc::clone(&run);
+    let held_by = Arc::clone(&budget);
+    thread::spawn(move || {
+        let reply = extract(&caller, b"PK");
+        let _ = tx.send((reply, held_by.held(), caller.plugin.failure()));
+    });
+    let id = seam.reached();
+    wait_written(&budget);
+    run.plugin.cancel_pending();
+    resume(plugin_pid(&run.pidfile));
+    let answered = replied_rx
+        .recv_timeout(NO_HANG)
+        .expect("the answer after the cancel is queued");
+    assert_eq!(answered, id, "the binary request's own");
+    seam.release();
+    let (reply, held, failure) = rx
+        .recv_timeout(NO_HANG)
+        .expect("the call ends at once, not after the cancel grace");
+    assert!(matches!(&reply, Err(PluginError::Cancelled)), "{reply:?}");
+    assert_eq!(held, 0, "the reservation came back with the call");
+    assert_eq!(failure, None, "the plugin keeps running");
+}
+
+/// The answer stands when it and the write both came before the cancel reached the request,
+/// however the cancel was timed before that. The plugin answers early, in time, while the write
+/// blocks, and the caller's in-time seam holds the caller. `cancel_pending` starts, and its
+/// own seam holds it before it reaches the request. The plugin then reads the rest of the
+/// request (SIGUSR1) and the writer finishes the write. Only then does the cancel reach the
+/// request, and the caller resumes after it. The extraction succeeds and the plugin keeps
+/// running. The hook timer and the grace are far longer than the wait for the call.
+#[test]
+fn a_cancel_that_reaches_the_call_after_its_answer_and_write_leaves_the_answer_standing() {
+    let budget = Arc::new(InFlightBudget::new(16 << 20));
+    let hooks = vec![binary_hook(HOOK, &["docx"])];
+    let script = json!({"early_reply": {"outcome": "empty"}, "resume": true});
+    let o = overrides(&hooks, 4 << 20, &script);
+    let (in_time_hook, caller_seam) = Hold::new(true);
+    let (cancel_hook, cancel_seam) = Hold::drain(true);
+    let config = HostConfig {
+        binary_budget: Arc::clone(&budget),
+        in_time_hook: Some(in_time_hook),
+        cancel_hook: Some(cancel_hook),
+        timeouts: Timeouts {
+            hook: LONG,
+            cancel_grace: LONG,
+            ..tight().timeouts
+        },
+        ..tight()
+    };
+    let decl = declaration(hooks, &[]);
+    let run = Arc::new(start_with("binary-cancel-after", "ok", decl, &o, &config));
+    let (tx, rx) = mpsc::channel();
+    let caller = Arc::clone(&run);
+    let held_by = Arc::clone(&budget);
+    thread::spawn(move || {
+        let reply = extract(&caller, &vec![7_u8; 2 << 20]);
+        let _ = tx.send((reply, held_by.held(), caller.plugin.failure()));
+    });
+    let classified = caller_seam.reached();
+    let file = fs::read_to_string(&run.pidfile).unwrap();
+    let [pid, id] = file.lines().collect::<Vec<_>>().try_into().unwrap();
+    let (pid, id): (i32, u64) = (pid.parse().unwrap(), id.parse().unwrap());
+    assert_eq!(classified, id, "the binary request's own");
+    let canceller = Arc::clone(&run);
+    let cancel = thread::spawn(move || canceller.plugin.cancel_pending());
+    cancel_seam.reached();
+    resume(pid);
+    wait_written(&budget);
+    cancel_seam.release();
+    cancel.join().unwrap();
+    caller_seam.release();
+    let (reply, held, failure) = rx.recv_timeout(NO_HANG).expect("the call ends, not hangs");
+    assert!(reply.is_ok(), "{reply:?}");
+    assert_eq!(held, 0, "the reservation came back with the call");
+    assert_eq!(failure, None, "the plugin keeps running");
 }
 
 /// A plugin that closes its standard input and keeps its standard output open fails the

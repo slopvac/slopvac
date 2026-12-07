@@ -74,9 +74,6 @@ def park_after_head(script, length):
     arrives, so the host's write finishes when the test says, then park.
     """
     resume = script.get("resume")
-    if resume:
-        # Blocked before the test can learn the pid, so an early signal waits for sigwait.
-        signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGUSR1})
     head = inp.read(64)
     id_ = int(head.split(b",")[0].split(b":")[1])
     if pidfile:
@@ -94,10 +91,16 @@ def park_after_head(script, length):
     sys.stderr.write("parked\n")
     sys.stderr.flush()
     if resume:
-        signal.alarm(PARK_SAFETY_EXIT)
-        signal.sigwait({signal.SIGUSR1})
+        await_resume()
         inp.read(length - len(head))
     park()
+
+
+def await_resume():
+    """Wait for the test's SIGUSR1, which startup blocked for a script with "resume"."""
+    signal.alarm(PARK_SAFETY_EXIT)
+    signal.sigwait({signal.SIGUSR1})
+    signal.alarm(0)
 
 
 def read_msg():
@@ -235,6 +238,10 @@ def write_pids(path, pids):
         f.write("\n".join(map(str, pids)))
     os.rename(path + ".tmp", path)
 
+
+if overrides.get("x-binary", {}).get("resume"):
+    # Blocked before the test can learn the pid, so an early signal waits for sigwait.
+    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGUSR1})
 
 if pidfile:
     # The host's leader heads the plugin's process group: the launcher on
@@ -718,7 +725,8 @@ while True:
         # OVERRIDES_JSON key "x-binary" scripts the answer: "entry" is sent as the result
         # entry, "hang" never answers, "await_cancel" answers only the request's
         # "$/cancelRequest" (mode "cancel-ok"), "answer_after" waits that many seconds before
-        # it answers, and "reply_size" pads the reply to that many bytes.
+        # it answers, "resume" answers a request it read whole once SIGUSR1 arrives, and
+        # "reply_size" pads the reply to that many bytes.
         # Without a script the plugin decodes the file and returns one segment that states
         # the decoded length, or extract-malformed when bytes and byte_length disagree.
         script = overrides.get("x-binary", {})
@@ -730,6 +738,8 @@ while True:
             continue
         if "answer_after" in script:
             time.sleep(script["answer_after"])
+        if script.get("resume"):
+            await_resume()
         entry = script.get("entry")
         if entry is None:
             raw = base64.b64decode(doc["bytes"], validate=True)
