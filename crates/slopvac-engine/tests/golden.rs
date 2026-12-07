@@ -509,10 +509,10 @@ fn check_delta(d: &toml::Table, input_ids: &[String]) -> Result<(), String> {
             return Err(format!("delta key `clear` is not a list of strings: {d}"));
         }
     }
-    if kind == "document" {
-        if let Some(key) = FINDING_SELECTORS.iter().find(|k| d.contains_key(**k)) {
-            return Err(format!("document delta has finding key `{key}`: {d}"));
-        }
+    if kind == "document"
+        && let Some(key) = FINDING_SELECTORS.iter().find(|k| d.contains_key(**k))
+    {
+        return Err(format!("document delta has finding key `{key}`: {d}"));
     }
     Ok(())
 }
