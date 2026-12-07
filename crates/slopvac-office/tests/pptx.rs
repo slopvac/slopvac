@@ -695,7 +695,10 @@ fn a_master_or_layout_that_many_parts_relate_is_read_once() {
     let layout_kind = format!("{REL}slideLayout");
     let pptx = layered(
         &sp("4", "", &["Master note."]),
-        &[&sp("6", "", &["First layout."]), &sp("6", "", &["Second layout."])],
+        &[
+            &sp("6", "", &["First layout."]),
+            &sp("6", "", &["Second layout."]),
+        ],
     )
     .slide(2, &sp("5", "", &["Slide two."]))
     .slide_rel(2, &layout_kind, &format!("/{}", layout_name(1)), false)

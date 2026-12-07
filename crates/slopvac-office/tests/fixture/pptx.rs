@@ -83,7 +83,7 @@ pub struct Pptx {
     unlisted: Vec<(u32, String)>,
     order: Option<Vec<u32>>,
     hidden: Vec<u32>,
-    slide_rels: BTreeMap<u32, String>,
+    /// The relationships of each part other than the presentation, by source part name.
     part_rels: BTreeMap<String, String>,
     entries: Vec<(String, Option<String>, Vec<u8>)>,
     rels: String,
@@ -102,7 +102,6 @@ impl Pptx {
             unlisted: Vec::new(),
             order: None,
             hidden: Vec::new(),
-            slide_rels: BTreeMap::new(),
             part_rels: BTreeMap::new(),
             entries: Vec::new(),
             rels: String::new(),
@@ -221,7 +220,11 @@ impl Pptx {
     }
 
     fn add_slide_rel(&mut self, n: u32, kind: &str, target: &str, external: bool) {
-        let rels = self.slide_rels.entry(n).or_default();
+        self.add_rel(&format!("ppt/slides/slide{n}.xml"), kind, target, external);
+    }
+
+    fn add_rel(&mut self, source: &str, kind: &str, target: &str, external: bool) {
+        let rels = self.part_rels.entry(source.to_owned()).or_default();
         let id = rels.matches("<Relationship ").count() + 1;
         let mode = if external {
             r#" TargetMode="External""#
@@ -235,15 +238,9 @@ impl Pptx {
         .expect("write to a String");
     }
 
-    /// A relationship of the part `source`, which is not a slide, to `target`.
+    /// An internal relationship of the part `source` to `target`.
     pub fn part_rel(mut self, source: &str, kind: &str, target: &str) -> Self {
-        let rels = self.part_rels.entry(source.to_owned()).or_default();
-        let id = rels.matches("<Relationship ").count() + 1;
-        write!(
-            rels,
-            r#"<Relationship Id="rId{id}" Type="{kind}" Target="{target}"/>"#
-        )
-        .expect("write to a String");
+        self.add_rel(source, kind, target, false);
         self
     }
 
@@ -350,22 +347,16 @@ impl Pptx {
             format!("<p:presentation{NS}><p:sldIdLst>{list}</p:sldIdLst></p:presentation>")
         });
         let presentation_rels = format!("{rels_open}{presentation_rels}</Relationships>");
-        let slide_rels: Vec<(String, String)> = self
-            .slide_rels
+        let part_rels: Vec<(String, String)> = self
+            .part_rels
             .iter()
-            .map(|(n, rels)| {
-                (
-                    format!("ppt/slides/_rels/slide{n}.xml.rels"),
-                    format!("{rels_open}{rels}</Relationships>"),
-                )
-            })
-            .chain(self.part_rels.iter().map(|(source, rels)| {
+            .map(|(source, rels)| {
                 let (dir, file) = source.rsplit_once('/').unwrap_or(("", source));
                 (
                     format!("{dir}/_rels/{file}.rels"),
                     format!("{rels_open}{rels}</Relationships>"),
                 )
-            }))
+            })
             .collect();
         let slide_names: Vec<String> = all_slides
             .iter()
@@ -389,7 +380,7 @@ impl Pptx {
         for (name, xml) in slide_names.iter().zip(&slide_xmls) {
             all.push((name, xml.as_bytes(), m));
         }
-        for (name, xml) in &slide_rels {
+        for (name, xml) in &part_rels {
             all.push((name, xml.as_bytes(), m));
         }
         for (name, _, bytes) in &self.entries {
