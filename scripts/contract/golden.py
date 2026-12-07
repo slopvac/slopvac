@@ -901,41 +901,63 @@ def render_pin(pin: dict) -> str:
 # --- commands --------------------------------------------------------------
 
 
-def installed_reference_problems() -> list[str]:
-    """Why the installed slopvac package is not the pinned reference source.
+# How long the reference may take to report its slopvac source.
+PROBE_TIMEOUT = 60
+
+
+def installed_reference_problems(command: str) -> list[str]:
+    """Why the slopvac package that the reference command runs is not the checkout.
 
     `record` runs a separate reference command, so a stale virtualenv could record
     goldens from other source than the checkout. The pin keeps no package version (a
-    release PR sets it), so this compares the installed package's source hash instead.
+    release PR sets it), so this runs the reference command itself with
+    ``--print-slopvac-source`` and compares the source hash of the package it
+    imports with the checkout's.
     """
-    from importlib.util import find_spec
-
-    spec = find_spec("slopvac")
-    if spec is None or spec.origin is None:
-        return ["slopvac: no installed package to compare with the checkout"]
-    installed = reference_tree_hash(Path(spec.origin).parent)
-    if installed != reference_tree_hash(REFERENCE_SRC):
+    with tempfile.TemporaryDirectory(prefix="golden-") as tmp:
+        try:
+            proc = subprocess.run(
+                [*shlex.split(command), "--print-slopvac-source"],
+                cwd=tmp,
+                capture_output=True,
+                text=True,
+                check=False,
+                env=execution_env(),
+                timeout=PROBE_TIMEOUT,
+            )
+        except subprocess.TimeoutExpired:
+            return [f"slopvac: {command} timed out after {PROBE_TIMEOUT} s"]
+        except OSError as error:
+            return [f"slopvac: {command} cannot report its slopvac source: {error}"]
+    if proc.returncode != 0 or not proc.stdout.strip():
+        exit_code = proc.returncode
         return [
-            f"slopvac: installed source at {Path(spec.origin).parent} differs from the checkout"
+            f"slopvac: {command} cannot report its slopvac source (exit {exit_code})"
         ]
+    installed = Path(proc.stdout.strip())
+    if reference_tree_hash(installed) != reference_tree_hash(REFERENCE_SRC):
+        return [f"slopvac: installed source at {installed} differs from the checkout"]
     return []
 
 
 def cmd_record(args: argparse.Namespace) -> int:
-    problems = verify_pin() + installed_reference_problems()
+    # Refuse a failed pin or another reference before the probe runs any program.
+    problems = verify_pin()
+    if not problems:
+        if args.reference != REFERENCE_COMMAND:
+            print(
+                "the golden is recorded from the default hybrid reference, not a plain"
+                " 2.x CLI; omit --reference",
+                file=sys.stderr,
+            )
+            return 2
+        problems = installed_reference_problems(args.reference)
     if problems:
         print("the reference checkout does not match pin.toml:", file=sys.stderr)
         for line in problems:
             print(f"  {line}", file=sys.stderr)
         print(
             "Run `golden.py pin` to move the pin, with an approved reason.",
-            file=sys.stderr,
-        )
-        return 2
-    if args.reference != REFERENCE_COMMAND:
-        print(
-            "the golden is recorded from the default hybrid reference, not a plain 2.x CLI;"
-            " omit --reference",
             file=sys.stderr,
         )
         return 2
