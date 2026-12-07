@@ -11,7 +11,7 @@ Supported formats:
 | Family | Variants | Text that is linted |
 |---|---|---|
 | OOXML Word | `.docx`, `.docm`, `.dotx` | Body, comments, footnotes, endnotes, headers and footers, text boxes |
-| OOXML PowerPoint | `.pptx`, `.pptm` | Slides, speaker notes, comments |
+| OOXML PowerPoint | `.pptx`, `.pptm` | Slides, speaker notes, comments, and the non-placeholder shapes of masters and layouts |
 | OOXML Excel | `.xlsx`, `.xlsm` | Text cells, comments, headers and footers (see "xlsx") |
 | OpenDocument | `.odt`, `.odp`, `.ods` and their templates | Body, lists, tables, text boxes, annotations, footnotes and endnotes, and the master-page headers and footers of `.odt`. Slides, speaker notes and slide header and footer text of `.odp`. For `.ods`, see "xlsx and ods" |
 | PNG with a diagram source | `.drawio.png`, `.excalidraw.png`, and PNG files named by an explicit include | draw.io, Excalidraw and PlantUML sources |
