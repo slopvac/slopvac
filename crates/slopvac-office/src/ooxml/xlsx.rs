@@ -179,6 +179,9 @@ thread_local! {
     /// The children of legacy comment authors visited so far, for the test that bounds the
     /// author matching of many notes by one author.
     pub(crate) static AUTHOR_VISITS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The chart relationship ids cached so far, for the test that bounds the cache by the
+    /// relationships of a drawing.
+    pub(crate) static CACHED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 /// Count one child of a legacy comment author visited. A no-op outside tests.
@@ -1588,6 +1591,8 @@ fn drawing(
             {
                 read_chart(opc, chart, limits, out)?;
             }
+            #[cfg(test)]
+            CACHED.with(|c| c.set(c.get().saturating_add(1)));
             resolved.insert(rid, chart.is_some());
             chart.is_some()
         };
@@ -1788,13 +1793,13 @@ mod tests {
     use std::fmt::Write as _;
     use std::io::{Cursor, Write as _};
 
-    use slopvac_extract::{BinaryFormat, BudgetName, Extraction, Failure};
+    use slopvac_extract::{BinaryFormat, BudgetName, Extraction, Extractor, Failure, Reply};
     use zip::CompressionMethod;
     use zip::write::{SimpleFileOptions, ZipWriter};
 
     use super::{
-        A, AUTHOR_VISITS, C, CHART_TYPE, COPIES, DRAWING_TYPE, REL, S, SCANNED, SCRATCH, TC,
-        THREADED_REL, THREADED_TYPE, XDR, a1, cell_ref, part_type, unescaped,
+        A, AUTHOR_VISITS, C, CACHED, CHART_TYPE, COPIES, DRAWING_TYPE, REL, S, SCANNED, SCRATCH,
+        TC, THREADED_REL, THREADED_TYPE, XDR, a1, cell_ref, part_type, unescaped,
     };
     use crate::extract::{OutputLimits, run};
     use crate::limits::Limits;
@@ -2092,11 +2097,23 @@ mod tests {
     /// A sheet whose drawing holds `frames` graphic frames that all name one chart through
     /// the relationship `c1`, whose target is padded to a long path.
     fn shared_chart(frames: usize) -> Vec<u8> {
-        let frame = r#"<xdr:twoCellAnchor><xdr:graphicFrame><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart r:id="c1"/></a:graphicData></a:graphic></xdr:graphicFrame></xdr:twoCellAnchor>"#;
+        chart_frames(frames, |_| "c1".to_owned())
+    }
+
+    /// [`shared_chart`], with the chart `r:id` of frame `n` given by `rid`.
+    fn chart_frames(frames: usize, rid: impl Fn(usize) -> String) -> Vec<u8> {
         let r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        let mut all = String::new();
+        for n in 0..frames {
+            write!(
+                all,
+                r#"<xdr:twoCellAnchor><xdr:graphicFrame><a:graphic><a:graphicData uri="{C}"><c:chart r:id="{}"/></a:graphicData></a:graphic></xdr:graphicFrame></xdr:twoCellAnchor>"#,
+                rid(n)
+            )
+            .expect("write to a String");
+        }
         let drawing = format!(
-            r#"<xdr:wsDr xmlns:xdr="{XDR}" xmlns:a="{A}" xmlns:c="{C}" xmlns:r="{r}">{}</xdr:wsDr>"#,
-            frame.repeat(frames)
+            r#"<xdr:wsDr xmlns:xdr="{XDR}" xmlns:a="{A}" xmlns:c="{C}" xmlns:r="{r}">{all}</xdr:wsDr>"#
         );
         let chart = format!(
             r#"<c:chartSpace xmlns:c="{C}" xmlns:a="{A}"><c:chart><c:title><c:tx><c:rich><a:p><a:r><a:t>Title.</a:t></a:r></a:p></c:rich></c:tx></c:title></c:chart></c:chartSpace>"#
@@ -2138,7 +2155,7 @@ mod tests {
     fn frames_that_share_a_chart_relationship_resolve_it_once() {
         let work = |frames| {
             RESOLVED.with(|c| c.set(0));
-            let (result, _) = counted(u64::MAX, u64::MAX, &shared_chart(frames));
+            let result = validated(&shared_chart(frames));
             let found = result.map(|e| {
                 let parts: Vec<String> = e.unsupported.iter().map(|u| u.part.clone()).collect();
                 (
@@ -2153,6 +2170,35 @@ mod tests {
         assert_eq!(one, Ok((vec!["Title.".to_owned()], Vec::new())));
         assert_eq!(many, one);
         assert_eq!(many_work, one_work);
+    }
+
+    /// Read `bytes` and require the contract validator to accept the reply.
+    fn validated(bytes: &[u8]) -> Result<Extraction, Failure> {
+        let reply = crate::extract(BinaryFormat::Xlsx, bytes);
+        let len = u64::try_from(bytes.len()).expect("a u64");
+        slopvac_extract::validate(len, reply.clone(), Extractor::BuiltIn).expect("valid output");
+        match reply {
+            Reply::Read(extraction) => Ok(extraction),
+            Reply::Failed(failure) => Err(failure),
+            _ => panic!("an unknown reply"),
+        }
+    }
+
+    /// Frames whose chart ids the drawing's relationships do not hold add nothing to the
+    /// cache of resolved ids, so the cache stays bounded by the relationships however many
+    /// distinct missing ids the frames name (CWE-400). Those frames are not followed, so the
+    /// drawing stays reported.
+    #[test]
+    fn missing_chart_ids_are_not_cached() {
+        CACHED.with(|c| c.set(0));
+        let extraction = validated(&chart_frames(1_000, |n| format!("m{n}"))).expect("a read");
+        assert!(
+            extraction
+                .unsupported
+                .iter()
+                .any(|u| u.part == "xl/drawings/drawing1.xml")
+        );
+        assert_eq!(CACHED.with(std::cell::Cell::get), 0);
     }
 
     /// A sheet with one odd header of the raw text `raw`.
