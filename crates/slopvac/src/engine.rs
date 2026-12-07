@@ -687,26 +687,6 @@ fn front_matter_resolved(config: Option<&LoadedConfig>) -> bool {
 /// The settings whose values are file paths (`schemas/v3/config.schema.json`).
 const PATH_SETTINGS: [&str; 2] = ["terms.files", "terms.blocklists"];
 
-/// Redact one string of a config value: a string that starts with a scheme is one URL, whatever
-/// it holds after the scheme, so its query and fragment always go. A value with whitespace is
-/// also a longer value, so a URL inside it is shortened as well.
-fn redact_text(text: &str) -> String {
-    redact_text_as(text, redact::leading_scheme_len(text).is_some())
-}
-
-/// [`redact_text`] with the caller's decision on whether the text is one URL.
-fn redact_text_as(text: &str, one_url: bool) -> String {
-    let mut out = text.to_owned();
-    if one_url {
-        // A URL left in the path loses its user-info too.
-        out = redact::strip_url_userinfo(&redact::redact_url_value(&out));
-    }
-    if !one_url || out.contains(char::is_whitespace) {
-        out = redact::redact_embedded_urls(&out);
-    }
-    out
-}
-
 /// Redact a config value before it is printed (config.md, section 1.4.1). A string that starts
 /// with a scheme is one URL and loses its user-info, query and fragment; a URL inside a longer
 /// string keeps only its scheme, host and port. With `path`, the value of a path setting and
@@ -715,30 +695,30 @@ fn redact_text_as(text: &str, one_url: bool) -> String {
 fn redact_value(value: &mut serde_json::Value, path: Option<(&ConfigSource, &LoadedConfig)>) {
     match value {
         serde_json::Value::String(text) => {
-            // The loader opens the original text, so identity comes from it alone: a value
-            // that is an external path shows as one, whatever its text looks like.
-            let Some((source, config)) = path else {
-                *text = redact_text(text);
-                return;
-            };
-            let base = source.file.as_deref().map_or_else(
-                || config.root.clone(),
-                |file| {
-                    config
-                        .root
-                        .join(file)
-                        .parent()
-                        .map_or_else(|| config.root.clone(), Path::to_path_buf)
-                },
-            );
-            // The path resolves once, from the original operand, as the loader opens it. Only
-            // the display is redacted: whether it holds a URL comes from the operand.
-            let shown = redact::shown_path(&base.join(&*text), &config.root);
-            let holds_url = redact::leading_scheme_len(text).is_some();
-            *text = match shown.strip_prefix("<external>/") {
-                Some(name) => format!("<external>/{}", redact_text_as(name, holds_url)),
-                None => redact_text_as(&shown, holds_url),
-            };
+            // A value that starts with a scheme is one URL, whatever it holds after the scheme,
+            // so its query and fragment always go. A value with whitespace is also a longer
+            // value, so a URL inside it is shortened as well.
+            let one_url = redact::leading_scheme_len(text).is_some();
+            if one_url {
+                // A URL left in the path loses its user-info too.
+                *text = redact::strip_url_userinfo(&redact::redact_url_value(text));
+            }
+            if !one_url || text.contains(char::is_whitespace) {
+                *text = redact::redact_embedded_urls(text);
+            }
+            if let Some((source, config)) = path {
+                let base = source.file.as_deref().map_or_else(
+                    || config.root.clone(),
+                    |file| {
+                        config
+                            .root
+                            .join(file)
+                            .parent()
+                            .map_or_else(|| config.root.clone(), Path::to_path_buf)
+                    },
+                );
+                *text = redact::shown_path(&base.join(&*text), &config.root);
+            }
         }
         serde_json::Value::Array(items) => items.iter_mut().for_each(|v| redact_value(v, path)),
         serde_json::Value::Object(map) => map.values_mut().for_each(|v| redact_value(v, path)),

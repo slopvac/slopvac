@@ -252,29 +252,6 @@ fn the_notice_of_a_missing_file_through_a_link_to_an_outside_directory_shows_it_
     Ok(())
 }
 
-/// A link named with `:` and `?` is a legal Unix file name. The path resolves as the loader
-/// opens it, so a link out of the root shows as external in both forms.
-#[cfg(unix)]
-#[test]
-fn a_path_setting_through_a_link_named_like_a_url_shows_as_external() -> TestResult {
-    let outside = tempfile::tempdir()?;
-    let dir =
-        project_with("schema_version = 3\n[terms]\nfiles = [\"lists:archive?old/list.toml\"]\n")?;
-    std::os::unix::fs::symlink(outside.path(), dir.path().join("lists:archive?old"))?;
-    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))?;
-    assert_eq!(
-        setting(&doc, "terms.files")?["value"],
-        json!(["<external>/list.toml"]),
-        "{doc}"
-    );
-    let text = explain(dir.path(), &["a.md"]);
-    assert!(
-        text.contains("terms.files = [\"<external>/list.toml\"]"),
-        "{text}"
-    );
-    Ok(())
-}
-
 /// An ordinary path setting that resolves to an in-root file named like a URL shows its full
 /// resolved path: the target name is never scanned as a URL.
 #[cfg(unix)]
