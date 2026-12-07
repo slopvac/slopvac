@@ -60,6 +60,10 @@ A golden file changes only with an approved reason. Record the reason in the pul
 
 Policy deltas are different: each entry in `policy/deltas.toml` needs `reason` and `approved_by`, and a test rejects an entry without them. A delta names its finding by rule id, line and column. A delta that changes a gate also changes the expected exit status, and one that moves a run summary records it in a `run` table.
 
+- A `document` delta names a document and no finding. It records a change that no single finding causes, such as a count, an unchecked note or the exit status. It sets the document values in `document` and, when given, the exit status in `exit_code`.
+- TOML has no null. A `changed` or `added` delta lists the finding keys that hold null in `clear`. A key in both `clear` and `set` (or `finding`) is an error, and so is a key that the projection does not have.
+- In a `document` or run `summary` table, `categories` is either a list, which replaces the recorded one, or a table keyed by category name. A table entry merges into the recorded entry of that name and keeps the keys it leaves out. An unknown name or key is an error.
+
 ### Delta modes
 
 A delta applies to the `policy` mode unless it lists other modes in `modes`. The list holds any of `parity`, `preserve` and `policy`. Use a wider list for a change that a 3.0 binary makes under every configuration, such as a rule that a context tag gates. The 2.x reference has no context taggers, so it still reports those findings, and the parity golden keeps them.

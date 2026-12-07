@@ -4,12 +4,13 @@
 # policy mode equals the parity mode until the engine beads add STE, context and
 # terms behavior and a maintainer reviews each change.
 #
-# Entry shape (every key but `modes`, `finding`, `set`, `document` and `run` is required):
+# Entry shape (every key but `modes`, `finding`, `set`, `clear`, `document`, `exit_code`
+# and `run` is required; a `document` delta has no `rule_id`, `line` or `column`):
 #
 #   [[delta]]
 #   input = "stacklok-after"        # id from inputs.toml
 #   profile = "normal"
-#   kind = "removed"                # added | removed | changed
+#   kind = "removed"                # added | removed | changed | document
 #   rule_id = "core:ste-verbs.passive-voice"
 #   line = 12
 #   column = 4                      # a rule can match twice on one line
@@ -18,7 +19,10 @@
 #   modes = ["policy"]              # optional; parity | preserve | policy, default ["policy"]
 #   set = { severity = "suggestion" }   # kind = changed
 #   finding = { ... }                   # kind = added
+#   clear = ["replacement"]             # kind = changed | added: finding keys set to null
 #   document = { score = 71.2 }         # document-level values the delta moves
+#   document = { categories = { orwell = { score = 90.0 } } }  # merged by category name
+#   exit_code = 1                       # kind = document: the expected exit status
 #   run = { group = "prose:markdown", exit_code = 1, summary = { passed = false } }
 
 # --- slopvac-8l4.6.3
