@@ -165,10 +165,61 @@ fn attribute_values_are_unescaped_and_normalized() {
     assert_eq!(doc.root().attribute(None, "v"), Some("x & y\nz w"));
 }
 
-#[test]
-fn a_doctype_is_refused() {
-    let text = br#"<?xml version="1.0"?><!DOCTYPE a [<!ENTITY x "xxxxxxxx">]><a>&x;</a>"#;
-    let err = parse_xml(text, &Limits::default()).expect_err("refuse");
+/// A DOCTYPE without an internal subset declares nothing, so the part reads as if it had
+/// none: the text after it keeps the bytes it came from.
+#[rstest::rstest]
+#[case::bare("<!DOCTYPE a>")]
+#[case::space_before_the_end("<!DOCTYPE a >")]
+#[case::system(r#"<!DOCTYPE a SYSTEM "a.dtd">"#)]
+#[case::system_in_single_quotes("<!DOCTYPE a SYSTEM 'a.dtd'>")]
+#[case::public(r#"<!DOCTYPE a PUBLIC "-//A//DTD A 1.0//EN" "http://example.com/a.dtd">"#)]
+#[case::brackets_in_a_literal(r#"<!DOCTYPE a SYSTEM "x[<!ENTITY y 'z'>]>.dtd">"#)]
+#[case::line_ends("<!DOCTYPE\r\na\nSYSTEM\t'a.dtd'\n>")]
+#[case::prefixed_name("<!DOCTYPE w:a>")]
+#[case::after_a_comment("<!-- c --><!DOCTYPE a>")]
+#[case::after_the_declaration(r#"<?xml version="1.0"?><!DOCTYPE a>"#)]
+fn a_doctype_without_an_internal_subset_is_skipped(#[case] doctype: &str) {
+    let text = format!("\u{FEFF}{doctype}\n<a>Text.</a>");
+    let doc = parse(&text);
+    assert!(doc.root().has_name(None, "a"));
+    let runs: Vec<(&str, &str)> = doc
+        .nodes()
+        .filter_map(|node| match node {
+            Node::Text(run) => Some((run.text(), &text[run.span()])),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(runs, [("Text.", "Text.")]);
+    assert_eq!(&text[doc.root().span()], "<a>");
+}
+
+/// A DOCTYPE with an internal subset, out of place, or with any token outside the XML 1.0
+/// grammar is refused as a DTD.
+#[rstest::rstest]
+#[case::internal_subset(r#"<!DOCTYPE a [<!ENTITY x "xxxxxxxx">]><a>&x;</a>"#)]
+#[case::empty_internal_subset("<!DOCTYPE a []><a/>")]
+#[case::system_and_internal_subset(r#"<!DOCTYPE a SYSTEM "a.dtd" [<!ENTITY x "y">]><a/>"#)]
+#[case::subset_after_a_bracket_in_a_literal(r#"<!DOCTYPE a SYSTEM "[" [<!ENTITY x "y">]><a/>"#)]
+#[case::subset_after_a_close_in_a_literal(r#"<!DOCTYPE a SYSTEM "]>" [<!ENTITY x "y">]><a/>"#)]
+#[case::lower_case("<!doctype a><a/>")]
+#[case::mixed_case("<!DocType a><a/>")]
+#[case::lower_case_system(r#"<!DOCTYPE a system "a.dtd"><a/>"#)]
+#[case::no_name("<!DOCTYPE><a/>")]
+#[case::no_space_after_the_keyword("<!DOCTYPEa><a/>")]
+#[case::name_starts_with_a_digit("<!DOCTYPE 1a><a/>")]
+#[case::system_without_a_literal("<!DOCTYPE a SYSTEM><a/>")]
+#[case::system_without_a_space(r#"<!DOCTYPE a SYSTEM"a.dtd"><a/>"#)]
+#[case::public_without_a_system_literal(r#"<!DOCTYPE a PUBLIC "-//A//EN"><a/>"#)]
+#[case::bracket_in_a_public_id(r#"<!DOCTYPE a PUBLIC "[" "a.dtd"><a/>"#)]
+#[case::unknown_keyword(r#"<!DOCTYPE a FILE "a.dtd"><a/>"#)]
+#[case::literal_without_a_keyword(r#"<!DOCTYPE a "a.dtd"><a/>"#)]
+#[case::control_character("<!DOCTYPE a SYSTEM \"\u{1}\"><a/>")]
+#[case::two_doctypes("<!DOCTYPE a><!DOCTYPE a><a/>")]
+#[case::after_the_root("<a/><!DOCTYPE a>")]
+#[case::inside_the_root("<a><!DOCTYPE a></a>")]
+#[case::unclosed("<!DOCTYPE a [<!ENTITY x 'y'>")]
+fn a_doctype_that_cannot_be_skipped_is_refused(#[case] text: &str) {
+    let err = parse_xml(text.as_bytes(), &Limits::default()).expect_err("refuse");
     assert_eq!(
         err,
         ReadError::Malformed {
@@ -176,6 +227,36 @@ fn a_doctype_is_refused() {
         }
     );
     assert_eq!(err.check(), Some("xml-dtd"));
+}
+
+/// The external DTD a DOCTYPE names is never read, so an entity only it declares stays
+/// undefined and its reference is refused.
+#[test]
+fn an_external_dtd_is_never_read() {
+    let path = std::env::temp_dir().join(format!("slopvac-office-dtd-{}.dtd", std::process::id()));
+    std::fs::write(&path, r#"<!ENTITY x "Leaked.">"#).expect("write the DTD");
+    let system = path.to_str().expect("a UTF-8 path");
+    let results: Vec<_> = [system.to_owned(), format!("file://{system}")]
+        .iter()
+        .map(|id| {
+            let text = format!(r#"<!DOCTYPE a SYSTEM "{id}"><a>&x;</a>"#);
+            parse_xml(text.as_bytes(), &Limits::default()).map(|_| ())
+        })
+        .collect();
+    std::fs::remove_file(&path).expect("remove the DTD");
+    assert_eq!(results, [Err(syntax()), Err(syntax())]);
+}
+
+/// The DOCTYPE counts toward the part size.
+#[test]
+fn a_doctype_counts_toward_the_byte_cap() {
+    let text = format!(r#"<!DOCTYPE a SYSTEM "{}"><a/>"#, "x".repeat(100));
+    let limits = Limits {
+        xml_bytes: 100,
+        ..Limits::default()
+    };
+    let err = parse_xml(text.as_bytes(), &limits).expect_err("refuse");
+    assert_eq!(err, budget(Budget::XmlBytes, 100));
 }
 
 #[test]
