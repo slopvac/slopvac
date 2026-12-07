@@ -77,6 +77,8 @@ An integer field of a report, such as a line, a column or a count, follows the [
   refused even when the config does not load or the run rejects the file. With
   `--format json`, stdout carries the incomplete report with the refusal as its notice, and
   the `--out` file is not written. An `--out` file that does not exist yet names no input.
+  A path that slopvac cannot examine for a reason other than a missing file, such as a
+  directory it may not search, also stops the run with exit 2 and `input-unreadable`.
 - `--fix` with `--stdin` is a usage error (`usage`). The run exits 2, writes nothing to
   stdout, and changes no file.
 

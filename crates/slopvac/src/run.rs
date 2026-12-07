@@ -10,7 +10,7 @@ use slopvac_report::Format;
 use crate::cli;
 use crate::cli_messages::IoMessage;
 use crate::color::{self, ColorChoice};
-use crate::engine::{EngineLinter, LintRequest, Linter};
+use crate::engine::{EngineLinter, LintRequest, Linter, probe, unreadable_probe};
 use crate::env::Env;
 use crate::errors::CliError;
 use crate::preflight::{self, Preflight};
@@ -1210,7 +1210,7 @@ fn lint(
     if m.get_flag("stdin") {
         stdin::plan(m)?;
     }
-    if let Some(error) = out_names_operand(m, &std::env::current_dir().unwrap_or_default()) {
+    if let Err(error) = out_names_operand(m, &std::env::current_dir().unwrap_or_default()) {
         return out_refused(m, error, out);
     }
     if let Some(error) = refusal {
@@ -1254,31 +1254,49 @@ fn lint_refused(
 /// `out-names-input` when `--out` names an existing file that the command line names as a
 /// lint input: a target given as a path to a file, or standard input redirected from the
 /// file. Files compare by device and inode. A directory or glob target is checked after
-/// discovery, in the engine. A path, `--out` included, is read as discovery reads it.
-fn out_names_operand(m: &ArgMatches, root: &std::path::Path) -> Option<CliError> {
-    let out = m.get_one::<PathBuf>("out")?;
+/// discovery, in the engine. A path, `--out` included, is read as discovery reads it. A probe
+/// that fails for a reason other than a missing file refuses the run with `input-unreadable`.
+fn out_names_operand(m: &ArgMatches, root: &std::path::Path) -> Result<(), CliError> {
+    let Some(out) = m.get_one::<PathBuf>("out") else {
+        return Ok(());
+    };
+    let shown = crate::redact::shown_path(out, root);
     // The file that delivery would replace: `missing/../a.md` names `a.md`.
-    let report =
-        std::fs::metadata(root.join(slopvac_engine::discover::resolve_target(out))).ok()?;
-    let stdin = m.get_flag("stdin").then(stdin_metadata).flatten();
-    let named = m
-        .get_many::<PathBuf>("targets")
-        .into_iter()
-        .flatten()
-        .filter_map(|target| {
-            // The path that discovery would open: `missing/../a.md` names `a.md`.
-            std::fs::metadata(root.join(slopvac_engine::discover::resolve_target(target))).ok()
-        })
-        .chain(stdin)
-        .any(|input| input.is_file() && slopvac_fs::same_file(&input, &report));
-    named.then(|| IoMessage::out_names_input(crate::redact::shown_path(out, root)))
+    let Some(report) = probe(
+        &root.join(slopvac_engine::discover::resolve_target(out)),
+        &shown,
+    )?
+    else {
+        return Ok(());
+    };
+    let names_report =
+        |input: &std::fs::Metadata| input.is_file() && slopvac_fs::same_file(input, &report);
+    if m.get_flag("stdin") && names_report(&stdin_metadata()?) {
+        return Err(IoMessage::out_names_input(shown));
+    }
+    for target in m.get_many::<PathBuf>("targets").into_iter().flatten() {
+        // The path that discovery would open: `missing/../a.md` names `a.md`.
+        let meta = probe(
+            &root.join(slopvac_engine::discover::resolve_target(target)),
+            &crate::redact::shown_path(target, root),
+        )?;
+        if meta.is_some_and(|input| names_report(&input)) {
+            return Err(IoMessage::out_names_input(shown));
+        }
+    }
+    Ok(())
 }
 
 /// The metadata of the file behind standard input, as `fstat` on descriptor 0 reads it.
-fn stdin_metadata() -> Option<std::fs::Metadata> {
+fn stdin_metadata() -> Result<std::fs::Metadata, CliError> {
     use std::os::fd::AsFd as _;
-    let fd = std::io::stdin().as_fd().try_clone_to_owned().ok()?;
-    std::fs::File::from(fd).metadata().ok()
+    let fd = std::io::stdin()
+        .as_fd()
+        .try_clone_to_owned()
+        .map_err(|_| unreadable_probe(crate::redact::STDIN_NAME))?;
+    std::fs::File::from(fd)
+        .metadata()
+        .map_err(|_| unreadable_probe(crate::redact::STDIN_NAME))
 }
 
 /// Stop a run whose report would replace an input. With `--format json` the refused report
