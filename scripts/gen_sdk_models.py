@@ -96,7 +96,7 @@ def refuse_null(text: str, schema: dict) -> str:
             f"\n            raise ValueError('{prop} may be omitted but not null')"
             "\n        return value"
             "\n\n    @model_serializer(mode='wrap')"
-            "\n    def omit_unset(self, handler: SerializerFunctionWrapHandler) -> Any:"
+            "\n    def omit_unset(self, handler: SerializerFunctionWrapHandler):"
             "\n        data = handler(self)"
             f"\n        if self.{prop} is None:"
             f"\n            data.pop('{prop}', None)"

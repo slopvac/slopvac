@@ -514,7 +514,7 @@ class BinarySegment(BaseModel):
         return value
 
     @model_serializer(mode='wrap')
-    def omit_unset(self, handler: SerializerFunctionWrapHandler) -> Any:
+    def omit_unset(self, handler: SerializerFunctionWrapHandler):
         data = handler(self)
         if self.kind is None:
             data.pop('kind', None)

@@ -216,6 +216,13 @@ def test_a_segment_built_without_a_kind_dumps_without_one() -> None:
     assert "kind" not in segment.model_dump(mode="json")
 
 
+def test_the_serialization_schema_keeps_the_segment_fields() -> None:
+    schema = models().BinaryExtractResult.model_json_schema(mode="serialization")
+    segment = schema["$defs"]["BinarySegment"]
+    assert {"kind", "locator", "text", "span"} <= set(segment["properties"])
+    assert {"locator", "text", "span"} <= set(segment["required"])
+
+
 def test_a_segment_built_without_a_kind_dumps_json_without_one() -> None:
     segment = segment_without_kind(models())
     assert "kind" not in json.loads(segment.model_dump_json())
