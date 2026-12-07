@@ -8,7 +8,7 @@
     clippy::unwrap_used,
     reason = "test code: a panic is a failed test"
 )]
-#![allow(missing_docs)]
+#![allow(missing_docs, reason = "test crate: nothing public to document")]
 
 mod common;
 
@@ -103,7 +103,11 @@ fn casing_still_flags_a_miscased_term_and_its_jargon_stays() {
         &engine(&["Well-Architected"]),
         "The review follows well-architected guidance.\n",
     );
-    assert!(has(&doc, "terms.casing", "well-architected"), "{:?}", hits(&doc));
+    assert!(
+        has(&doc, "terms.casing", "well-architected"),
+        "{:?}",
+        hits(&doc)
+    );
     assert!(has(&doc, JARGON, "architected"), "{:?}", hits(&doc));
 }
 

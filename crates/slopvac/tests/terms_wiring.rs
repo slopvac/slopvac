@@ -105,7 +105,8 @@ fn the_built_in_terms_still_apply_next_to_project_terms() {
 #[test]
 fn a_lowercase_single_word_term_is_reported_once_and_the_run_exits_0() {
     let config = "schema_version = 3\n\n[terms]\nfiles = [\"terms.toml\"]\n";
-    let terms = "schema_version = 3\n\n[[terms]]\nterm = \"seamless\"\n\n[[terms]]\nterm = \"Zorblax\"\n";
+    let terms =
+        "schema_version = 3\n\n[[terms]]\nterm = \"seamless\"\n\n[[terms]]\nterm = \"Zorblax\"\n";
     let doc = "# Title\n\nThe team deploys Zorblax on Friday.\n";
     let (dir, path) = project(config, &[("terms.toml", terms), ("other.md", doc)], doc);
     let out = slopvac()
@@ -114,7 +115,12 @@ fn a_lowercase_single_word_term_is_reported_once_and_the_run_exits_0() {
         .arg(dir.path().join("other.md"))
         .output()
         .expect("run");
-    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stdout));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
     let report: Value = serde_json::from_slice(&out.stdout).expect("json report");
     let refused: Vec<&Value> = report["notices"]
         .as_array()

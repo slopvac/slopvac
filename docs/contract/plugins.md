@@ -105,9 +105,12 @@ Casing has three modes:
 
 The two flags cannot combine.
 
-A term occurrence also exempts its span from lexical rules: pattern, token, substitution and capitalization rules, the spelling rule included. A finding of such a rule is dropped when its match lies wholly inside an occurrence of a term or variant. The occurrence must be a spelling that the casing check accepts, and the match takes in a plural or possessive ending. A finding that only partly overlaps an occurrence still fires. The exemption never covers `terms.casing`, vocabulary blocklist rules, or sentence- and block-level rules such as sentence length and readability.
+A term occurrence also exempts its span from the lexical rules. A lint run drops a finding of such a rule when the match lies wholly inside an occurrence of a term or variant. The occurrence is a spelling that the casing check accepts, plus any plural or possessive ending. A finding that only partly overlaps an occurrence still fires.
 
-A spelling exempts only when it holds an uppercase letter or a space, such as `Well-Architected` or `HPE Synergy`. A hyphen does not make a spelling multi-word, so `well-architected` is one lowercase word. For an `ignore_case` term, both the declared spelling and the text of the occurrence must pass this test. A lowercase single-word spelling still drives casing and the spelling allowlist, but it exempts nothing. When a project, plugin or style terms file declares one, the run raises one `term-exemption-refused` info notice that lists it (policies.md, section 3.5). Built-in terms such as `npm` are never listed.
+- Exempt: pattern, token, substitution and capitalization rules, the spelling rule included.
+- Not exempt: `terms.casing`, the vocabulary blocklist rules, and sentence- and block-level rules such as sentence length and readability.
+
+A spelling exempts only when it holds an uppercase letter or a space, such as `Well-Architected` or `HPE Synergy`. A hyphen does not join words for this test, so `well-architected` is one lowercase word. For an `ignore_case` term, both the declared spelling and the text of the occurrence must pass the test. A lowercase single-word spelling still drives casing and the spelling allowlist, but it exempts nothing. When a project, plugin or style terms file declares one, the run raises one `term-exemption-refused` info notice that lists it (policies.md, section 3.5). The notice leaves out built-in terms such as `npm`.
 
 The project file `.slopvac/terms.toml` and the terms files from plugins and styles merge. A term from the project file wins over a plugin term with the same text, and a plugin term wins over a built-in term with the same text.
 

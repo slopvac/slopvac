@@ -136,7 +136,11 @@ impl TermSet {
     pub fn check_casing(&self, text: &str, skip: &[Range<usize>]) -> Vec<CasingFinding> {
         let mut out = Vec::new();
         self.scan(text, |span, term, accepted| {
-            if !accepted && !skip.iter().any(|r| r.start < span.end && span.start < r.end) {
+            if !accepted
+                && !skip
+                    .iter()
+                    .any(|r| r.start < span.end && span.start < r.end)
+            {
                 out.push(CasingFinding {
                     found: text[span.clone()].to_owned(),
                     span,
@@ -226,7 +230,9 @@ impl TermSet {
 /// term cannot whitelist an ordinary word. A hyphen does not make a spelling multi-word.
 #[must_use]
 pub fn exempts_spans(spelling: &str) -> bool {
-    spelling.chars().any(|c| c.is_uppercase() || c.is_whitespace())
+    spelling
+        .chars()
+        .any(|c| c.is_uppercase() || c.is_whitespace())
 }
 
 fn is_word(c: char) -> bool {

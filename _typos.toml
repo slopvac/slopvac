@@ -72,6 +72,10 @@ ODF = "ODF"
 # crates/slopvac-terms/data/builtin.toml.
 AKS = "AKS"
 
+# Product name (HPE Synergy) that the declared-terms exemption tests and docs/contract/plugins.md
+# section 6 use as a multi-word term.
+HPE = "HPE"
+
 # `Caf\u{e9}` escapes in slopvac-pos test strings.
 Caf = "Caf"
 
