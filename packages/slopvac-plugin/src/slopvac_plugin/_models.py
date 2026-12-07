@@ -91,6 +91,11 @@ class BinaryFormat(Enum):
     plantuml_png = 'plantuml-png'
 
 
+class Kind(Enum):
+    resource = 'resource'
+    element = 'element'
+
+
 class ContextTag(RootModel[str]):
     model_config = ConfigDict(
         regex_engine="python-re",
@@ -478,6 +483,7 @@ class BinarySegment(BaseModel):
         regex_engine="python-re",
     )
     context: ContextTag
+    kind: Kind | None = None
     locator: constr(
         pattern=r'^[^\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]{1,1024}(?![\s\S])',
         strict=True,

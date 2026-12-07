@@ -226,6 +226,7 @@ and absent for plain text files. The bead is slopvac-8l4.2.29.
 | `label` | Display name for people. Never an identity. |
 | `segment` | Segment id, unique within the document. |
 | `range` | Match range as UTF-8 byte offsets into the segment text, `[start, end)`. |
+| `kind` | Optional. What the locator names: `resource` for a container part, `element` for an XML element. The set is closed. Absent when the extractor gives no kind. |
 
 `range` uses the closed `SegmentRange` shape, not the common `Span`. A `Span` addresses
 the original file bytes, and a segment range does not. `SegmentRange` takes no `x-` keys.
@@ -292,8 +293,9 @@ result for a finding with an origin gets:
   `region`. A region would claim a position in the artifact bytes, and the segment-local
   line and column are not one.
 - `locations[0].logicalLocations[0].fullyQualifiedName` set to the escaped `locator`,
-  and `name` set to `label`. Its `kind` is `resource` for a container part and `element`
-  only for an XML element.
+  and `name` set to `label`. Its `kind` is the origin's `kind`: `resource` for a container
+  part and `element` only for an XML element. When the origin carries no kind, it is
+  `resource`.
 - `locations[0].properties["slopvac/local"]` holding the local start and end as a pair
   of `LineCol` values under `start` and `end`, plus `"unit": "code-point"` and
   `"base": 1`. SARIF omits `end` when the finding has no extent, as in

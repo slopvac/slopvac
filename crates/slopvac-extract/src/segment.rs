@@ -50,10 +50,13 @@ pub struct Segment {
     pub context: String,
     /// The structural role.
     pub role: String,
+    /// What the locator names, as sent: `resource` or `element`. `None` when the extractor
+    /// sends no kind.
+    pub kind: Option<String>,
 }
 
 impl Segment {
-    /// A segment from its six fields.
+    /// A segment from its six required fields, with no kind.
     #[must_use]
     pub fn new(
         part: impl Into<String>,
@@ -70,7 +73,15 @@ impl Segment {
             text: text.into(),
             context: context.into(),
             role: role.into(),
+            kind: None,
         }
+    }
+
+    /// The same segment with `kind` as what its locator names.
+    #[must_use]
+    pub fn with_kind(mut self, kind: impl Into<String>) -> Self {
+        self.kind = Some(kind.into());
+        self
     }
 }
 

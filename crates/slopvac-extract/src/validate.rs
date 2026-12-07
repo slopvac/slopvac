@@ -9,7 +9,7 @@ use std::fmt;
 
 use slopvac_messages::Catalog;
 use slopvac_model::{
-    ContextTag, Origin, OriginLabel, OriginLocator, SegmentId, SegmentRange, is_slug,
+    ContextTag, Origin, OriginKind, OriginLabel, OriginLocator, SegmentId, SegmentRange, is_slug,
 };
 
 use crate::budget::{
@@ -71,6 +71,8 @@ pub enum FieldFault {
     Role,
     /// The role is longer than [`MAX_ROLE_CHARS`].
     RoleLength,
+    /// The kind is not `resource` or `element`.
+    Kind,
     /// The media type is empty.
     MediaTypeEmpty,
     /// The media type is longer than [`MAX_MEDIA_TYPE_CHARS`].
@@ -96,6 +98,7 @@ impl FieldFault {
             Self::Context => ExtractPhrase::Context,
             Self::Role => ExtractPhrase::Role,
             Self::RoleLength => ExtractPhrase::RoleLength,
+            Self::Kind => ExtractPhrase::Kind,
             Self::MediaTypeEmpty => ExtractPhrase::MediaTypeEmpty,
             Self::MediaTypeLength => ExtractPhrase::MediaTypeLength,
         }
@@ -265,6 +268,7 @@ pub struct ValidSegment {
     text: String,
     context: ContextTag,
     role: String,
+    kind: Option<OriginKind>,
     id: SegmentId,
     origin_locator: OriginLocator,
     label: OriginLabel,
@@ -307,6 +311,12 @@ impl ValidSegment {
         &self.role
     }
 
+    /// What the locator names, or `None` when the extractor sent no kind.
+    #[must_use]
+    pub const fn kind(&self) -> Option<OriginKind> {
+        self.kind
+    }
+
     /// The segment id: `s` and the 1-based position in reading order.
     #[must_use]
     pub const fn id(&self) -> &SegmentId {
@@ -331,12 +341,16 @@ impl ValidSegment {
     #[must_use]
     pub fn origin(&self, range: SegmentRange) -> Option<Origin> {
         self.text.get(range.start()..range.end())?;
-        Some(Origin::new(
+        let origin = Origin::new(
             self.origin_locator.clone(),
             self.label.clone(),
             self.id.clone(),
             range,
-        ))
+        );
+        Some(match self.kind {
+            Some(kind) => origin.with_kind(kind),
+            None => origin,
+        })
     }
 }
 
@@ -562,6 +576,10 @@ fn segment_fault(byte_length: u64, segment: &Segment) -> Option<FieldFault> {
     .or_else(|| (!is_slug(&segment.context)).then_some(FieldFault::Context))
     .or_else(|| (!is_slug(&segment.role)).then_some(FieldFault::Role))
     .or_else(|| over(&segment.role, MAX_ROLE_CHARS).then_some(FieldFault::RoleLength))
+    .or_else(|| {
+        let unknown = segment.kind.as_deref().is_some_and(|k| OriginKind::parse(k).is_none());
+        unknown.then_some(FieldFault::Kind)
+    })
 }
 
 fn unsupported_fault(entry: &Unsupported) -> Option<FieldFault> {
@@ -649,6 +667,11 @@ fn build(extraction: Extraction, extractor: Extractor) -> Result<Validated> {
         let id = SegmentId::new(format!("s{ordinal}"))
             .map_err(|_| breach(BudgetName::Segments, MAX_SEGMENTS))?;
         let context = ContextTag::new(segment.context).map_err(|_| fault(FieldFault::Context))?;
+        let kind = segment
+            .kind
+            .as_deref()
+            .map(|k| OriginKind::parse(k).ok_or_else(|| fault(FieldFault::Kind)))
+            .transpose()?;
         valid.push(ValidSegment {
             part: segment.part,
             locator: segment.locator,
@@ -656,6 +679,7 @@ fn build(extraction: Extraction, extractor: Extractor) -> Result<Validated> {
             text: segment.text,
             context,
             role: segment.role,
+            kind,
             id,
             origin_locator,
             label,

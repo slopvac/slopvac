@@ -250,6 +250,40 @@ checked_string!(
     })
 );
 
+/// What the locator of an origin names: resource for a container part, element for an XML
+/// element. The set is closed. SARIF writes it as logicalLocations[].kind, and resource for
+/// an origin without one (positions.md, Binary hosts).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+#[schemars(inline)]
+#[non_exhaustive]
+pub enum OriginKind {
+    /// A part of the container, or a place inside one.
+    Resource,
+    /// An XML element.
+    Element,
+}
+
+impl OriginKind {
+    /// Every kind, in the order the schema lists them.
+    pub const ALL: &'static [Self] = &[Self::Resource, Self::Element];
+
+    /// The name the kind has on the wire.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Resource => "resource",
+            Self::Element => "element",
+        }
+    }
+
+    /// The kind whose wire name is `value`, or `None` for a name outside the closed set.
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|kind| kind.as_str() == value)
+    }
+}
+
 /// Where a finding sits in a container document such as a Word file or a diagram.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(try_from = "OriginWire", into = "OriginWire")]
@@ -259,6 +293,7 @@ pub struct Origin {
     label: OriginLabel,
     segment: SegmentId,
     range: SegmentRange,
+    kind: Option<OriginKind>,
 }
 
 /// Wire shape of [`Origin`].
@@ -273,6 +308,14 @@ struct OriginWire {
     segment: SegmentId,
     /// Extracted match range in UTF-8 bytes, local to the segment's text.
     range: SegmentRange,
+    /// What the locator names. Absent when the extractor gives no kind.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::values::present"
+    )]
+    #[schemars(transform = crate::schema::absent_not_null)]
+    kind: Option<OriginKind>,
 }
 
 impl TryFrom<OriginWire> for Origin {
@@ -283,6 +326,7 @@ impl TryFrom<OriginWire> for Origin {
             label: w.label,
             segment: w.segment,
             range: w.range,
+            kind: w.kind,
         })
     }
 }
@@ -294,12 +338,13 @@ impl From<Origin> for OriginWire {
             label: o.label,
             segment: o.segment,
             range: o.range,
+            kind: o.kind,
         }
     }
 }
 
 impl Origin {
-    /// Build an origin from already validated parts.
+    /// Build an origin from already validated parts, with no kind.
     #[must_use]
     pub const fn new(
         locator: OriginLocator,
@@ -312,7 +357,15 @@ impl Origin {
             label,
             segment,
             range,
+            kind: None,
         }
+    }
+
+    /// The same origin with `kind` as what its locator names.
+    #[must_use]
+    pub const fn with_kind(mut self, kind: OriginKind) -> Self {
+        self.kind = Some(kind);
+        self
     }
 
     /// Percent-escaped locator.
@@ -337,5 +390,11 @@ impl Origin {
     #[must_use]
     pub const fn range(&self) -> SegmentRange {
         self.range
+    }
+
+    /// What the locator names, or `None` when the extractor gave no kind.
+    #[must_use]
+    pub const fn kind(&self) -> Option<OriginKind> {
+        self.kind
     }
 }

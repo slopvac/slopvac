@@ -5,6 +5,7 @@ use std::collections::HashSet;
 
 use crate::common::{CONTAINER, CONTAINER_FORM, S1, S2, S2_FORM, binary_host_report};
 use jsonschema::Registry;
+use rstest::rstest;
 use scraper::{Html, Selector};
 use serde_json::{Value, json};
 use slopvac_model::Report;
@@ -512,5 +513,30 @@ fn a_binary_host_finding_without_a_range_has_a_start_only() {
     assert_eq!(
         sarif["runs"][0]["results"][0]["locations"][0]["properties"]["slopvac/local"],
         json!({"base": 1, "start": {"column": 1, "line": 1}, "unit": "code-point"})
+    );
+}
+
+/// SARIF writes the origin's `kind` as the logical location's kind, and `resource` when the
+/// origin carries none (positions.md, Binary hosts).
+#[rstest]
+#[case::element(Some("element"), "element")]
+#[case::resource(Some("resource"), "resource")]
+#[case::absent_defaults_to_resource(None, "resource")]
+fn sarif_writes_the_origin_kind_as_the_logical_location_kind(
+    #[case] kind: Option<&str>,
+    #[case] expected: &str,
+) {
+    let mut value = serde_json::to_value(report()).unwrap();
+    let origin = &mut value["documents"][0]["findings"][0]["origin"];
+    origin.as_object_mut().unwrap().remove("kind");
+    if let Some(kind) = kind {
+        origin["kind"] = json!(kind);
+    }
+    let r: Report = serde_json::from_value(value).unwrap();
+    let sarif: Value =
+        serde_json::from_str(&render(Format::Sarif, &r, &NoSources).unwrap()).unwrap();
+    assert_eq!(
+        sarif["runs"][0]["results"][0]["locations"][0]["logicalLocations"][0]["kind"],
+        expected
     );
 }

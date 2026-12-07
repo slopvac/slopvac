@@ -130,7 +130,7 @@ def load(file: str) -> object:
 
 
 def test_every_valid_fixture_is_checked_or_listed_as_excluded() -> None:
-    assert len(VALID_FILES) == 60
+    assert len(VALID_FILES) == 61
     unmatched = [f for f in VALID_FILES if f not in EXCLUDED and not checks(f, load(f))]
     assert unmatched == []
     assert set(EXCLUDED) <= set(VALID_FILES)
