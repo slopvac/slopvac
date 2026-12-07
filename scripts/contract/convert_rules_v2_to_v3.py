@@ -191,8 +191,11 @@ def _convert_exception(name: str) -> dict:
 
 
 _REMOVED_LOCAL_IDS = frozenset(key.split(".", 1)[1] for key in REMOVED_RULES)
-# Phrases that describe a removed rule without naming it; a sentence holding one is dropped.
-REMOVED_RULE_PHRASES = ("separate mechanizable rules",)
+# Sentences that describe a removed rule without naming it; a sentence equal to one is dropped.
+# Exact match only, so a custom rule that uses similar words is kept.
+REMOVED_RULE_SENTENCES = (
+    "The formatting sub-requirements of this rule are separate mechanizable rules below.",
+)
 # Category descriptions that name what a removed rule checked. The 2.x source is not edited;
 # a description equal to the stale text below is replaced at conversion, and any other
 # description is kept. Add an entry here when a removed rule leaves a description stale.
@@ -213,7 +216,7 @@ _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 def mentions_removed_rule(text: str) -> bool:
     """Whether ``text`` names a removed rule by id, or describes one by a listed phrase."""
     return any(local in text for local in _REMOVED_LOCAL_IDS) or any(
-        phrase in text for phrase in REMOVED_RULE_PHRASES
+        sentence in text for sentence in REMOVED_RULE_SENTENCES
     )
 
 

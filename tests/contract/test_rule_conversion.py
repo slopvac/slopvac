@@ -412,3 +412,21 @@ def test_text_that_names_only_a_removed_rule_fails_conversion() -> None:
     removed = min(convert.REMOVED_RULES).split(".", 1)[1]
     with pytest.raises(convert.ConversionError):
         convert.scrub_removed_rules(f"See {removed}.")
+
+
+def test_an_unrelated_custom_citation_with_the_same_words_survives() -> None:
+    text = (
+        "Our product groups independent requirements into separate mechanizable rules."
+    )
+    rule = {
+        "id": "custom.rule",
+        "citation": text,
+        "note": text,
+    }
+    assert convert.scrub_removed_rules(text) == text
+    assert convert._scrub_rule(rule) == rule
+
+
+def test_the_exact_stale_sentence_is_still_dropped() -> None:
+    (stale,) = convert.REMOVED_RULE_SENTENCES
+    assert convert.scrub_removed_rules(f"Keep this. {stale}") == "Keep this."
