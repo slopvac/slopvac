@@ -106,5 +106,6 @@
 "BinaryExtractResult--declined-unknown-reason.json" = "/results/0/error/data/reason"
 "BinaryExtractResult--unsupported-as-error.json" = "/results/0/error/data/slopvac_code"
 "BinaryExtractResult--role-too-long.json" = "/results/0/segments/0/role"
+"BinaryExtractResult--segment-kind-unknown.json" = "/results/0/segments/0/kind"
 "BinaryExtractResult--media-type-too-long.json" = "/results/0/unsupported/0/media_type"
 "binary-extract-media-type-too-long.json" = "/params/documents/0/media_type"

@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use serde::Serialize;
-use slopvac_model::{ColumnUnit, Finding, NoticeLevel, Report, Severity};
+use slopvac_model::{ColumnUnit, Finding, NoticeLevel, OriginKind, Report, Severity};
 
 use crate::locate::DocIndex;
 use crate::origin::{text_form, with_form};
@@ -128,8 +128,8 @@ struct ResultLocation<'a> {
     properties: Option<LocationProperties>,
 }
 
-/// The segment of a binary host (positions.md, Binary hosts). `kind` is `resource`: the
-/// locator names a part of the container.
+/// The segment of a binary host (positions.md, Binary hosts). `kind` is the origin's kind,
+/// or `resource` when the origin carries none.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct LogicalLocation<'a> {
@@ -305,7 +305,7 @@ fn result<'a>(
                 locations: [ResultLocation {
                     logical_locations: Some([LogicalLocation {
                         fully_qualified_name: origin.locator().as_str(),
-                        kind: "resource",
+                        kind: origin.kind().map_or("resource", OriginKind::as_str),
                         name: origin.label().as_str(),
                     }]),
                     physical_location: PhysicalLocation {

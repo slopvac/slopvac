@@ -81,6 +81,9 @@ struct WireSegment {
     text: String,
     context: String,
     role: String,
+    /// A present key holds a string; the shared validator checks the value.
+    #[serde(default, deserialize_with = "present_string")]
+    kind: Option<String>,
 }
 
 /// A byte range as the wire carries it (`BinarySpan`).
@@ -150,7 +153,11 @@ impl From<WireRead> for Extraction {
             .into_iter()
             .map(|s| {
                 let span = ByteSpan::new(s.span.start, s.span.end);
-                Segment::new(s.part, s.locator, span, s.text, s.context, s.role)
+                let segment = Segment::new(s.part, s.locator, span, s.text, s.context, s.role);
+                match s.kind {
+                    Some(kind) => segment.with_kind(kind),
+                    None => segment,
+                }
             })
             .collect();
         let unsupported = read
@@ -720,6 +727,10 @@ mod tests {
     #[case::unsupported_media_type_null(json!({"outcome": "empty", "unsupported": [
         {"part": "p", "media_type": null}
     ]}))]
+    #[case::segment_kind_null(json!({"outcome": "extracted", "segments": [
+        {"part": "p", "locator": "l", "span": {"start": 0, "end": 1}, "text": "t",
+         "context": "prose", "role": "body", "kind": null}
+    ]}))]
     fn a_malformed_result_entry_is_invalid_output(#[case] body: Value) {
         let mut entry = body;
         entry["document"] = json!(DOCUMENT_ID);
@@ -737,6 +748,10 @@ mod tests {
     #[case::duplicate_locator(
         json!({"outcome": "extracted", "segments": [segment("a"), segment("a")]})
     )]
+    #[case::unknown_kind(json!({"outcome": "extracted", "segments": [
+        {"part": "p", "locator": "l", "span": {"start": 0, "end": 1}, "text": "t",
+         "context": "prose", "role": "body", "kind": "attribute"}
+    ]}))]
     fn an_outcome_the_validator_refuses_is_invalid_output(#[case] body: Value) {
         let mut entry = body;
         entry["document"] = json!(DOCUMENT_ID);
@@ -760,6 +775,17 @@ mod tests {
         let skipped = &extraction.unsupported[0];
         assert_eq!(skipped.media_type.as_deref(), Some("image/x-emf"));
         assert_eq!(skipped.locator, None);
+    }
+
+    #[test]
+    fn a_segment_keeps_the_kind_it_was_sent() {
+        let mut sent = segment("a");
+        sent["kind"] = json!("element");
+        let entry = json!({"document": DOCUMENT_ID, "outcome": "extracted", "segments": [sent]});
+        let Reply::Read(extraction) = checked(8, decode_entry(&entry).unwrap()).unwrap() else {
+            panic!("a read");
+        };
+        assert_eq!(extraction.segments[0].kind.as_deref(), Some("element"));
     }
 
     /// The sent locator of a `binary-locator-escape.json` case.
