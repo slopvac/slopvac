@@ -393,9 +393,6 @@ pub enum FindingError {
 /// One violation at one position. `line`, `column`, `end_line` and `end_column` are the display
 /// position; `span` is the byte range. A finding with no source range, such as a metric over a
 /// whole document, omits `span`, `end_line` and `end_column`.
-///
-/// Build a finding with [`Finding::new`] and the `with_*` methods, and read it through the
-/// accessors. The fields stay public until every caller has moved to them.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(try_from = "FindingWire")]
 #[schemars(with = "FindingWire")]
@@ -428,6 +425,8 @@ pub struct Finding {
     pub origin: Option<Origin>,
 }
 
+// Build a finding with `Finding::new` and the `with_*` methods, and read it through the
+// accessors. The fields stay public until every caller has moved to them.
 impl Finding {
     /// Build a finding from the fields every finding has. It starts with no extent (a
     /// whole-document finding), no contexts, empty matched text, and no fix, provenance or
