@@ -393,32 +393,6 @@ pub enum FindingError {
 /// One violation at one position. `line`, `column`, `end_line` and `end_column` are the display
 /// position; `span` is the byte range. A finding with no source range, such as a metric over a
 /// whole document, omits `span`, `end_line` and `end_column`.
-///
-/// The fields are private: build a finding with [`Finding::new`] and the `with_*` methods, so a
-/// struct literal does not compile outside this crate.
-///
-/// ```compile_fail,E0451
-/// use slopvac_model::{
-///     AiSignal, CategoryName, Contexts, Finding, LineCol, NonEmptyString, PackId, RuleId,
-///     Severity,
-/// };
-///
-/// let finding = Finding {
-///     rule_id: RuleId::new("core:cat.rule").unwrap(),
-///     pack: PackId::new("core").unwrap(),
-///     category: CategoryName::new("cat").unwrap(),
-///     severity: Severity::Warning,
-///     message: NonEmptyString::new("m").unwrap(),
-///     start: LineCol::new(1, 1).unwrap(),
-///     extent: None,
-///     contexts: Contexts::default(),
-///     ai_signal: AiSignal::None,
-///     matched_text: String::new(),
-///     fix: None,
-///     provenance: None,
-///     origin: None,
-/// };
-/// ```
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(try_from = "FindingWire")]
 #[schemars(with = "FindingWire")]
@@ -459,6 +433,32 @@ impl Finding {
     /// Build a finding from the fields every finding has. It starts with no extent (a
     /// whole-document finding), no contexts, empty matched text, and no fix, provenance or
     /// origin; the `with_*` methods add them.
+    ///
+    /// The fields are private: build a finding with [`Finding::new`] and the `with_*` methods, so a
+    /// struct literal does not compile outside this crate.
+    ///
+    /// ```compile_fail,E0451
+    /// use slopvac_model::{
+    ///     AiSignal, CategoryName, Contexts, Finding, LineCol, NonEmptyString, PackId, RuleId,
+    ///     Severity,
+    /// };
+    ///
+    /// let finding = Finding {
+    ///     rule_id: RuleId::new("core:cat.rule").unwrap(),
+    ///     pack: PackId::new("core").unwrap(),
+    ///     category: CategoryName::new("cat").unwrap(),
+    ///     severity: Severity::Warning,
+    ///     message: NonEmptyString::new("m").unwrap(),
+    ///     start: LineCol::new(1, 1).unwrap(),
+    ///     extent: None,
+    ///     contexts: Contexts::default(),
+    ///     ai_signal: AiSignal::None,
+    ///     matched_text: String::new(),
+    ///     fix: None,
+    ///     provenance: None,
+    ///     origin: None,
+    /// };
+    /// ```
     #[must_use]
     pub fn new(
         rule_id: RuleId,
