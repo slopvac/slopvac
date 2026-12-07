@@ -70,6 +70,8 @@ offsets.
 - A span addresses source bytes. A projected range addresses extracted text, and the
   projection mapping converts one to the other.
 
+A span or position field follows the [whole-number rule](README.md#whole-numbers): a reader takes `3.0` as `3`.
+
 JSON Schema cannot state `start <= end` or the boundary rules. The schema checks
 integer and minimum only, so a consumer MUST validate the rest. The reference converter
 and the vectors define the checks.
