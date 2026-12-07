@@ -125,7 +125,7 @@ impl Extractors {
         if extractor
             .formats()
             .iter()
-            .any(|&format| false && self.find(format).is_some())
+            .any(|&format| self.find(format).is_some())
         {
             return Err(EngineError::Internal(
                 EnginePhrase::BinaryExtractorTwice.text(),
