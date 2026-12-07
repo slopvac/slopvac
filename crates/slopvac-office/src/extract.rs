@@ -261,11 +261,30 @@ impl Output {
             return Err(locator_budget(MAX_ESCAPED_LOCATOR_CHARS));
         }
         self.text = self.text.saturating_add(wide(text.len()));
-        // Every office locator is `owner` + a `#` suffix naming an element in the part.
+        // Every office locator is `owner` + a `#` suffix naming an element in the part,
+        // except the expanded copies that `push_expanded` adds.
         self.segments.push(
             Segment::new(part, locator, span, text, CONTEXT, role)
                 .with_kind(OriginKind::Element.as_str()),
         );
+        Ok(())
+    }
+
+    /// Add a segment like `push`, for a place that no XML element occupies: a later
+    /// occurrence of a repeated ODS cell, whose locator names a grid place. It carries no
+    /// kind, so the origin reads as a resource place.
+    pub(crate) fn push_expanded(
+        &mut self,
+        part: &str,
+        suffix: &str,
+        span: ByteSpan,
+        text: String,
+        role: &str,
+    ) -> Result<(), Failure> {
+        self.push(part, suffix, span, text, role)?;
+        if let Some(segment) = self.segments.last_mut() {
+            segment.kind = None;
+        }
         Ok(())
     }
 
