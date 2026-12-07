@@ -259,13 +259,13 @@
         "budget": 1.0,
         "category": "ste-procedural",
         "errors": 0,
-        "findings": 8,
-        "gating_per_100_words": 1.124,
-        "over_budget": true,
-        "per_100_words": 2.996,
-        "score": 65.2,
+        "findings": 7,
+        "gating_per_100_words": 0.936,
+        "over_budget": false,
+        "per_100_words": 2.622,
+        "score": 70.0,
         "suggestions": 2,
-        "warnings": 6
+        "warnings": 5
       },
       {
         "budget": 1.5,
@@ -759,23 +759,6 @@
         "ai_signal": "none",
         "category": "ste-procedural",
         "column": 1,
-        "end_column": 35,
-        "end_line": 41,
-        "line": 41,
-        "matched_text": "Nuke the cache directory and start",
-        "message": "This step carries more than one instruction (\"Nuke the cache directory and start\").",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-        "severity": "warning",
-        "span": {
-          "end": 1211,
-          "start": 1177
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 1,
         "end_column": 37,
         "end_line": 43,
         "line": 43,
@@ -862,28 +845,27 @@
       "passed": false,
       "reasons": [
         "1 error(s), limit 0",
-        "3.93 severity-weighted findings per 100 words, budget 3.0",
-        "score 52.4, minimum 70.0",
-        "ste-procedural at 1.12 severity-weighted findings per 100 words, budget 1.0",
+        "3.75 severity-weighted findings per 100 words, budget 3.0",
+        "score 53.9, minimum 70.0",
         "ste-words at 1.69 severity-weighted findings per 100 words, budget 1.5"
       ]
     },
     "paragraphs": 28,
     "path": "rule-examples-ste-words.md",
-    "per_100_words": 11.61,
+    "per_100_words": 11.236,
     "profile": "normal",
     "prose": {
       "errors": 1,
-      "findings": 31,
-      "per_100_words": 11.61,
-      "warnings": 19
+      "findings": 30,
+      "per_100_words": 11.236,
+      "warnings": 18
     },
-    "score": 52.4,
+    "score": 53.9,
     "sentences": 30,
     "suggestions": 11,
-    "total_findings": 31,
+    "total_findings": 30,
     "unchecked": [],
-    "warnings": 19,
+    "warnings": 18,
     "words": 267
   },
   "exit_code": 1

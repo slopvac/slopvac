@@ -8,6 +8,7 @@
     reason = "test code: a panic is a failed test"
 )]
 
+use std::fmt::Write as _;
 use std::io::Write as _;
 
 use flate2::Compression;
@@ -1024,4 +1025,32 @@ fn the_carried_plantuml_text_counts_toward_the_retained_byte_budget() {
     }
     // 16,241 fragments of 1,033 bytes fit in 16,777,216 bytes, and one more does not.
     assert_eq!(ex.fragments.len(), 16_241);
+}
+
+/// A draw.io PNG whose `mxfile` chunk holds one cell, labelled `Wide`, with `attributes`
+/// attributes. The XML needs no percent-encoding: the decoder keeps bytes other than `%`.
+fn wide_drawio_png(attributes: usize) -> Vec<u8> {
+    let extra = (3..attributes).fold(String::new(), |mut out, i| {
+        write!(out, " a{i}=\"\"").unwrap();
+        out
+    });
+    let xml = format!(
+        "<mxfile><diagram name=\"P\"><mxGraphModel><root><mxCell id=\"w\" value=\"Wide\" vertex=\"1\"{extra}/></root></mxGraphModel></diagram></mxfile>"
+    );
+    png(&[text("mxfile", xml.as_bytes())])
+}
+
+#[test]
+fn a_drawio_png_element_with_more_than_1024_attributes_is_refused() {
+    let ex = extract_bytes(Format::DrawioPng, &wide_drawio_png(1025), 0);
+    match ex.status {
+        ExtractionStatus::BudgetExhausted(hit) => {
+            assert_eq!((hit.cap, hit.limit), ("xml-attributes", 1024));
+        }
+        other => panic!("expected a budget status, got {other:?}"),
+    }
+    assert_eq!(ex.fragments, []);
+    let ex = extract_bytes(Format::DrawioPng, &wide_drawio_png(1024), 0);
+    assert_eq!(ex.status, ExtractionStatus::Ok);
+    assert_eq!(ex.fragments.len(), 1);
 }

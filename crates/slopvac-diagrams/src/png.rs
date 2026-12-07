@@ -127,7 +127,7 @@ pub(crate) struct Source<'a> {
 impl Source<'_> {
     /// The text of the chunk. A compressed chunk is inflated against `inflated_left`, the
     /// bytes the file may still inflate, which this lowers by the inflated size.
-    pub(crate) fn text(&self, inflated_left: &mut u64) -> Result<String, DecodeError> {
+    pub(crate) fn text(&self, inflated_left: &mut u64) -> Result<String> {
         match self.body {
             Body::Latin1(bytes) => Ok(latin1(bytes)),
             Body::ZlibLatin1(bytes) => inflate(bytes, inflated_left).map(|b| latin1(&b)),
@@ -305,6 +305,9 @@ fn split_nul(bytes: &[u8], max: usize) -> Option<(&[u8], &[u8])> {
     Some((head, tail.get(1..)?))
 }
 
+/// The result of a decode, failing with [`DecodeError`] unless another error is named.
+pub(crate) type Result<T, E = DecodeError> = std::result::Result<T, E>;
+
 /// Why the text of a source chunk did not decode.
 ///
 /// A variant keeps the decoder error as its source. The caller turns it into the fixed
@@ -343,7 +346,7 @@ impl From<DecodeError> for ExtractionStatus {
 ///
 /// The stream must fill the whole compressed field: bytes after its end, such as a second
 /// stream, make it malformed.
-pub(crate) fn inflate(stream: &[u8], inflated_left: &mut u64) -> Result<Vec<u8>, DecodeError> {
+pub(crate) fn inflate(stream: &[u8], inflated_left: &mut u64) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     let mut decoder = ZlibDecoder::new(stream);
     (&mut decoder)
@@ -363,7 +366,7 @@ fn latin1(bytes: &[u8]) -> String {
 }
 
 /// Read UTF-8 text. The error keeps only the position of the bad byte, not the bytes.
-pub(crate) fn utf8(bytes: Vec<u8>) -> Result<String, DecodeError> {
+pub(crate) fn utf8(bytes: Vec<u8>) -> Result<String> {
     String::from_utf8(bytes).map_err(|e| DecodeError::NotUtf8(e.utf8_error()))
 }
 

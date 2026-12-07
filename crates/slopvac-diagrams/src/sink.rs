@@ -25,6 +25,8 @@ pub(crate) const CAP_RETAINED_BYTES: &str = "retained-bytes";
 pub(crate) const CAP_INFLATED_BYTES: &str = "inflated-bytes";
 /// Cap name: the XML nodes of one draw.io file.
 pub(crate) const CAP_XML_NODES: &str = "xml-nodes";
+/// Cap name: the attributes of one XML element.
+pub(crate) const CAP_XML_ATTRIBUTES: &str = "xml-attributes";
 /// Cap name: the chunks of one PNG.
 pub(crate) const CAP_PNG_CHUNKS: &str = "png-chunks";
 /// Cap name: the data bytes of one PNG text chunk.

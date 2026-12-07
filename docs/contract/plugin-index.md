@@ -11,7 +11,7 @@ The plugin index is a JSON document that lists data plugins and code plugins for
 The root holds `schema_version = 3` and `plugins`, an array with one entry per plugin. An entry lists `id`, `namespace`, `name`, `description`, `version`, `kind`, `slopvac_api`, `source` and `publisher_key`. The `id`, `kind`, `version` and `slopvac_api` fields have the meaning that they have in the plugin manifest, so `kind` is `data` or `code`. The `slopvac_api` field is the lowest extension API that the host must implement, so a host with a lower API shows the entry and cannot load the plugin.
 
 - Unknown keys are errors, and keys with the prefix `x-` are ignored. A repeated key is an error, and that includes a repeated `x-` key.
-- `slopvac_api` is a whole number from 1 to 4294967295. Major, minor and patch of `version` are at most 999999999. A whole number written with a fraction, such as `2.0`, counts as an integer, as in JSON Schema.
+- `slopvac_api` is a whole number from 1 to 4294967295. Major, minor and patch of `version` are at most 999999999. The whole-number rule of the [contract conventions](README.md#whole-numbers) applies, so `2.0` is a valid `slopvac_api`.
 - Entries are sorted by `namespace` and then `id`. A pair of `namespace` and `id` appears once. The same `id` may appear under two namespaces.
 - `core` is reserved (plugins.md, section 9). An entry with the id `core` or the namespace `core` makes the document invalid, and a reader refuses the whole document.
 - A `source` is an `oci://` reference, an `https://` release archive or a `git+https://` URL pinned to a full commit hash. It carries no user-info. A path source and `http://` are invalid. The lock accepts a path source, because a lock belongs to a project. A public listing has no project root.

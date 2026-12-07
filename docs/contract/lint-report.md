@@ -7,6 +7,8 @@ went, and the rules a consumer relies on. Field descriptions live in the schema.
 
 ## Read a report
 
+An integer field of a report, such as a line, a column or a count, follows the [whole-number rule](README.md#whole-numbers): a reader takes `3.0` as `3`.
+
 - `schema_version` is 3. Lint JSON jumps from 1 to 3, so no report carries 2.
 - Consumers must branch on `notices[].code` and `unchecked[].code`, never on the message
   text. A code keeps its meaning for the whole 3.x line. Codes are kebab-case.

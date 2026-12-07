@@ -258,12 +258,12 @@
       {
         "budget": 0.4,
         "category": "ste-procedural",
-        "errors": 1,
-        "findings": 1,
-        "gating_per_100_words": 0.389,
+        "errors": 0,
+        "findings": 0,
+        "gating_per_100_words": 0.0,
         "over_budget": false,
-        "per_100_words": 0.389,
-        "score": 70.8,
+        "per_100_words": 0.0,
+        "score": 100.0,
         "suggestions": 0,
         "warnings": 0
       },
@@ -328,25 +328,8 @@
         "warnings": 0
       }
     ],
-    "errors": 9,
+    "errors": 8,
     "findings": [
-      {
-        "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 71,
-        "end_column": 41,
-        "end_line": 4,
-        "line": 3,
-        "matched_text": "For\nexample, failing to read a file and then",
-        "message": "This step carries more than one instruction (\"For example, failing to read a file and then\").",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-        "severity": "error",
-        "span": {
-          "end": 132,
-          "start": 88
-        }
-      },
       {
         "ai_signal": "none",
         "category": "prose-inflation",
@@ -521,27 +504,27 @@
     "gate": {
       "passed": false,
       "reasons": [
-        "9 error(s), limit 0",
-        "3.89 severity-weighted findings per 100 words, budget 1.5",
-        "score 32.8, minimum 85.0",
+        "8 error(s), limit 0",
+        "3.50 severity-weighted findings per 100 words, budget 1.5",
+        "score 38.9, minimum 85.0",
         "prose-inflation at 1.17 severity-weighted findings per 100 words, budget 0.3",
         "ste-verbs at 1.56 severity-weighted findings per 100 words, budget 0.4"
       ]
     },
     "paragraphs": 6,
     "path": "corpus-tutorials.rust-lang-rust-by-example.src-error-md.bfa0b4.md",
-    "per_100_words": 4.28,
+    "per_100_words": 3.891,
     "profile": "strict",
     "prose": {
-      "errors": 9,
-      "findings": 11,
-      "per_100_words": 4.28,
+      "errors": 8,
+      "findings": 10,
+      "per_100_words": 3.891,
       "warnings": 2
     },
-    "score": 32.8,
+    "score": 38.9,
     "sentences": 17,
     "suggestions": 0,
-    "total_findings": 11,
+    "total_findings": 10,
     "unchecked": [],
     "warnings": 2,
     "words": 257

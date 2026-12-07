@@ -1617,7 +1617,7 @@ Keep a noun stack to three words
 
 ### STE Writing Practices (`core:ste-practices`)
 
-Covers rewriting when substitution fails, correct word sense, phrasal verbs, consistency, and the eight general recommendations.
+Covers rewriting when substitution fails, correct word sense, phrasal verbs, and the eight general recommendations.
 
 Weight **0.8**. Recommended for `consumer`, `reference`, `internal`, `change-comms`.
 
@@ -1843,7 +1843,7 @@ Do not use a semicolon
 
 ### STE Safety Instructions (`core:ste-safety`)
 
-Governs how a document marks a risk, orders the command, and explains the consequence.
+Governs how a document marks a risk and orders the command.
 
 Weight **1.5**. Recommended for `consumer`, `reference`, `internal`, `change-comms`.
 
@@ -2891,7 +2891,7 @@ Give a short form for a long domain term
 
 ### STE Writing Practices (`core:ste-practices`)
 
-Covers rewriting when substitution fails, correct word sense, phrasal verbs, consistency, and the eight general recommendations.
+Covers rewriting when substitution fails, correct word sense, phrasal verbs, and the eight general recommendations.
 
 Weight **0.8**. Recommended for `consumer`, `reference`, `internal`, `change-comms`.
 
@@ -2957,7 +2957,7 @@ Use parentheses only for the listed purposes
 
 ### STE Safety Instructions (`core:ste-safety`)
 
-Governs how a document marks a risk, orders the command, and explains the consequence.
+Governs how a document marks a risk and orders the command.
 
 Weight **1.5**. Recommended for `consumer`, `reference`, `internal`, `change-comms`.
 

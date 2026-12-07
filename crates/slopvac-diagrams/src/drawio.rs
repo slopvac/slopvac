@@ -31,10 +31,15 @@ use roxmltree::{Document, Node, ParsingOptions};
 use crate::messages::DiagramPhrase;
 use crate::png;
 use crate::prolog;
-use crate::sink::{CAP_INFLATED_BYTES, CAP_XML_NODES, MAX_INFLATED, Origin, Sink, clip};
+use crate::sink::{
+    CAP_INFLATED_BYTES, CAP_XML_ATTRIBUTES, CAP_XML_NODES, MAX_INFLATED, Origin, Sink, clip,
+};
 use crate::{BudgetHit, Extraction, ExtractionStatus, Format, Fragment, Role};
 
 const MAX_NODES: u32 = 1_000_000;
+/// Most attributes on one XML element. roxmltree checks duplicate attributes in
+/// quadratic time, so a streaming scan counts them before the parse.
+const MAX_ATTRIBUTES: usize = 1_024;
 
 /// Limits shared by every page and every nested document of one file, so a file
 /// of many small pages cannot add up to more than one large page.
@@ -135,8 +140,11 @@ impl<'a> Xml<'a> {
     }
 }
 
-/// Parse XML against the shared node budget.
+/// Parse XML against the shared node budget, after the pre-scan.
 fn parse<'a>(xml: &'a Xml<'_>, budget: &mut Budget) -> Result<Document<'a>, Failure> {
+    prescan(&xml.0, budget.nodes)?;
+    #[cfg(test)]
+    limit_tests::DOM_PARSES.with(|n| n.set(n.get() + 1));
     let doc = Document::parse_with_options(
         &xml.0,
         ParsingOptions {
@@ -154,6 +162,44 @@ fn parse<'a>(xml: &'a Xml<'_>, budget: &mut Budget) -> Result<Document<'a>, Fail
     let used = u32::try_from(doc.descendants().count()).unwrap_or(u32::MAX);
     budget.nodes = budget.nodes.saturating_sub(used);
     Ok(doc)
+}
+
+/// Stream the document before the DOM parse. Refuse an element with more than
+/// [`MAX_ATTRIBUTES`] attributes, more elements than the `nodes` left, or any
+/// syntax error, so roxmltree only ever sees tags the scan read whole. quick-xml
+/// keeps the name of each open tag; the element count bounds that stack.
+fn prescan(xml: &str, nodes: u32) -> Result<(), Failure> {
+    let malformed = || ExtractionStatus::Malformed(DiagramPhrase::InvalidXml.as_static());
+    let mut reader = quick_xml::Reader::from_str(xml);
+    let mut elements: u64 = 0;
+    loop {
+        match reader.read_event() {
+            Ok(quick_xml::events::Event::Start(e) | quick_xml::events::Event::Empty(e)) => {
+                elements += 1;
+                if elements > u64::from(nodes) {
+                    return Err(ExtractionStatus::BudgetExhausted(BudgetHit::new(
+                        CAP_XML_NODES,
+                        u64::from(MAX_NODES),
+                    )));
+                }
+                let mut count = 0;
+                for attribute in e.attributes().with_checks(false) {
+                    attribute.map_err(|_| malformed())?;
+                    count += 1;
+                    if count > MAX_ATTRIBUTES {
+                        return Err(ExtractionStatus::BudgetExhausted(BudgetHit::new(
+                            CAP_XML_ATTRIBUTES,
+                            MAX_ATTRIBUTES as u64,
+                        )));
+                    }
+                }
+            }
+            Ok(quick_xml::events::Event::Eof) => return Ok(()),
+            // A DOCTYPE that blanking left is forbidden: roxmltree refuses it.
+            Err(_) | Ok(quick_xml::events::Event::DocType(_)) => return Err(malformed()),
+            Ok(_) => {}
+        }
+    }
 }
 
 /// Walk one XML document. A page that fails stops the walk, and earlier pages stay in `out`.
@@ -781,6 +827,15 @@ mod limit_tests {
 
     use super::*;
 
+    thread_local! {
+        /// DOM parses started on this thread, so a test can show the pre-scan stopped first.
+        pub(super) static DOM_PARSES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+
+    fn dom_parses() -> u32 {
+        DOM_PARSES.with(std::cell::Cell::get)
+    }
+
     /// Deflate and base64 `xml` the way draw.io stores a compressed page.
     fn compressed_page(xml: &str) -> String {
         let encoded: String = xml
@@ -812,6 +867,88 @@ mod limit_tests {
             write!(body, "<diagram name=\"P{i}\">{p}</diagram>").unwrap();
         }
         format!("<mxfile>{body}</mxfile>")
+    }
+
+    /// A graph model whose one cell, labelled `Wide`, carries `attributes` attributes.
+    fn wide_model(attributes: usize) -> String {
+        let mut extra = String::new();
+        for i in 3..attributes {
+            write!(extra, " a{i}=\"\"").unwrap();
+        }
+        format!(
+            "<mxGraphModel><root><mxCell id=\"w\" value=\"Wide\" vertex=\"1\"{extra}/></root></mxGraphModel>"
+        )
+    }
+
+    fn too_many_attributes() -> ExtractionStatus {
+        ExtractionStatus::BudgetExhausted(BudgetHit::new("xml-attributes", 1024))
+    }
+
+    /// A DOCTYPE with an internal subset stays invalid XML, whatever follows it.
+    #[test]
+    fn a_forbidden_doctype_beats_the_attribute_bound() {
+        let src = format!(
+            "<!DOCTYPE mxfile [<!ENTITY e \"x\">]>{}",
+            file(&[wide_model(1025)])
+        );
+        let ex = extract_xml(&src, 0);
+        assert_eq!(ex.status, ExtractionStatus::Malformed("invalid XML"));
+        assert_eq!(ex.fragments, []);
+    }
+
+    #[rstest]
+    #[case::plain(false)]
+    #[case::compressed(true)]
+    fn an_element_with_more_than_1024_attributes_is_refused(#[case] compressed: bool) {
+        let page = |n| {
+            let model = wide_model(n);
+            file(&[if compressed {
+                compressed_page(&model)
+            } else {
+                model
+            }])
+        };
+        let ex = extract_xml(&page(1025), 0);
+        assert_eq!(ex.status, too_many_attributes());
+        assert_eq!(ex.fragments, []);
+        let ex = extract_xml(&page(1024), 0);
+        assert_eq!(ex.status, ExtractionStatus::Ok);
+        assert_eq!(ex.fragments.len(), 1);
+    }
+
+    #[test]
+    fn an_unfinished_start_tag_never_reaches_the_dom_parser() {
+        let mut src = String::from("<mxfile");
+        for i in 0..1_100 {
+            write!(src, " xmlns:n{i}=\"u{i}\"").unwrap();
+        }
+        let before = dom_parses();
+        let ex = extract_xml(&src, 0);
+        assert_eq!(ex.status, ExtractionStatus::Malformed("invalid XML"));
+        assert_eq!(dom_parses(), before);
+    }
+
+    #[test]
+    fn nesting_past_the_node_budget_stops_in_the_scan() {
+        let src = format!("{}{}", "<a>".repeat(100), "</a>".repeat(100));
+        let mut budget = Budget {
+            inflated: MAX_INFLATED,
+            nodes: 50,
+        };
+        let before = dom_parses();
+        let ex = extract_xml_with(&src, 0, &mut budget);
+        assert_eq!(
+            ex.status,
+            ExtractionStatus::BudgetExhausted(BudgetHit::new("xml-nodes", 1_000_000))
+        );
+        assert_eq!(dom_parses(), before);
+    }
+
+    #[test]
+    fn a_malformed_attribute_after_1024_valid_ones_is_malformed() {
+        let model = wide_model(1024).replace("/></root>", " bad/></root>");
+        let ex = extract_xml(&file(&[model]), 0);
+        assert_eq!(ex.status, ExtractionStatus::Malformed("invalid XML"));
     }
 
     #[rstest]
