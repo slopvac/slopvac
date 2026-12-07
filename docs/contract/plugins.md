@@ -103,7 +103,16 @@ Casing has three modes:
 - `ignore_case = true`: any casing passes. The entry works as an allow-list entry.
 - `case_sensitive = true`: only the exact spelling of `term` and its variants match. Other casings are different words and never flag. Use it for names that are also common words, such as Go, Rust, React, Windows and REST, so that `go` in running text is not a finding.
 
-The two flags cannot combine. The project file `.slopvac/terms.toml` and the terms files from plugins and styles merge. A term from the project file wins over a plugin term with the same text, and a plugin term wins over a built-in term with the same text.
+The two flags cannot combine.
+
+A term occurrence also exempts its span from the lexical rules. A lint run drops a finding of such a rule when the match lies wholly inside an occurrence of a term or variant within one block. The occurrence is a spelling that the casing check accepts, plus any plural ending such as `s`; a possessive ending such as `'s` stays outside it. A finding that only partly overlaps an occurrence still fires.
+
+- Exempt: pattern, token, substitution and capitalization rules, the spelling rule included. A capitalization finding covers its whole unit, so a term exempts it only when that unit lies inside one occurrence, such as a heading that is only the term.
+- Not exempt: `terms.casing`, the vocabulary blocklist rules, and sentence- and block-level rules such as sentence length and readability.
+
+A spelling exempts only when, with leading and trailing white space trimmed, it holds an uppercase letter or a space, such as `Well-Architected` or `HPE Synergy`. A hyphen does not join words for this test, so `well-architected` is one lowercase word. For an `ignore_case` term, both the declared spelling and the text of the occurrence must pass the test. A lowercase single-word spelling still drives casing, but it exempts nothing. When a project, plugin or style terms file declares one, the run raises one `term-exemption-refused` info notice that lists it (policies.md, section 3.5). The notice leaves out built-in terms such as `npm`.
+
+The project file `.slopvac/terms.toml` and the terms files from plugins and styles merge. A term from the project file wins over a plugin term with the same text, and a plugin term wins over a built-in term with the same text.
 
 A blocklist file holds an `entries` list (`[[entries]]` in TOML) with `word`, `pos`, `reason` and an optional `replacement`. The loader trims `word` and folds it to lowercase. It rejects a repeated word and part-of-speech pair. An entry with no reason is invalid. A style or config names blocklists under `terms.blocklists`.
 

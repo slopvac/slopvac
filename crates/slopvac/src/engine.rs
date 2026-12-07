@@ -1790,6 +1790,8 @@ fn lint_items(
         preparsed.fill_with(|| None);
     }
     let mut documents: Vec<Option<Document>> = vec![None; items.len()];
+    // The term spellings that exempt nothing, joined over the groups for one run notice.
+    let mut refused_terms = std::collections::BTreeSet::new();
     for (settings, terms, spelling, indexes) in groups.into_values() {
         // Every group's engine shares the run's one catalogue, with the spelling rule of the
         // group's locale and `terms.allow` words, and the genres and taggers of its plugins.
@@ -1797,6 +1799,7 @@ fn lint_items(
             Ok(engine) => engine.with_project_roots(project_roots(request, &items)),
             Err(err) => return failed(request, run, &err),
         };
+        refused_terms.extend(engine.refused_terms().iter().cloned());
         let relatives: Vec<Option<String>> = indexes
             .iter()
             .map(|&i| items[i].config.as_ref().map(|(_, rel)| rel_text(rel)))
@@ -1853,9 +1856,35 @@ fn lint_items(
             }
         }
     }
+    run.notices
+        .extend(slopvac_engine::Engine::term_exemption_notice(
+            &refused_terms,
+        ));
 
     let documents: Vec<Document> = documents.into_iter().flatten().collect();
-    for document in &documents {
+    push_incomplete(&documents, request, &mut run);
+    // A binary container has no text for the column-aware formats: its findings carry the
+    // segment-local positions of their origin.
+    let sources = items
+        .into_iter()
+        .filter(|item| item.container.is_none())
+        .map(|item| (item.shown, item.text))
+        .collect();
+    let complete = run.incomplete.is_empty();
+    RunOutcome {
+        documents: documents.len(),
+        gate_failed: documents.iter().any(|d| !d.gate.is_passed()),
+        incomplete: run.incomplete,
+        report: assemble(&documents, run.notices, complete),
+        sources,
+        refusal: None,
+    }
+}
+
+/// Record a `check-incomplete` error in `run` for each warning in the `unchecked` list of
+/// `documents`.
+fn push_incomplete(documents: &[Document], request: &LintRequest, run: &mut Run) {
+    for document in documents {
         for notice in &document.unchecked {
             if notice.level == NoticeLevel::Warning {
                 // Part of the check did not run, so the result cannot establish a pass.
@@ -1876,22 +1905,6 @@ fn lint_items(
                 ));
             }
         }
-    }
-    // A binary container has no text for the column-aware formats: its findings carry the
-    // segment-local positions of their origin.
-    let sources = items
-        .into_iter()
-        .filter(|item| item.container.is_none())
-        .map(|item| (item.shown, item.text))
-        .collect();
-    let complete = run.incomplete.is_empty();
-    RunOutcome {
-        documents: documents.len(),
-        gate_failed: documents.iter().any(|d| !d.gate.is_passed()),
-        incomplete: run.incomplete,
-        report: assemble(&documents, run.notices, complete),
-        sources,
-        refusal: None,
     }
 }
 

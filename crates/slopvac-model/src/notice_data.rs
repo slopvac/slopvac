@@ -32,6 +32,7 @@ const REVIEW_MODEL_SAME: &str = "review-model-same";
 const REVIEW_MODEL_REPORTED_MISMATCH: &str = "review-model-reported-mismatch";
 const PLUGIN_CONTENT_NOT_APPLIED: &str = "plugin-content-not-applied";
 const PLUGIN_SETTING_IGNORED: &str = "plugin-setting-ignored";
+const TERM_EXEMPTION_REFUSED: &str = "term-exemption-refused";
 const INPUT_UNSUPPORTED: &str = "input-unsupported";
 
 /// Notice codes whose `data` is a [`RulesNoticeData`].
@@ -69,6 +70,17 @@ const CONTENT_NOT_APPLIED_CODES: &[&str] = &[PLUGIN_CONTENT_NOT_APPLIED];
 
 /// Notice codes whose `data` is a [`PluginSettingIgnoredNoticeData`].
 const SETTING_IGNORED_CODES: &[&str] = &[PLUGIN_SETTING_IGNORED];
+
+/// Notice codes whose `data` is a [`TermsNoticeData`].
+const TERMS_CODES: &[&str] = &[TERM_EXEMPTION_REFUSED];
+
+/// The declared terms a notice is about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+pub struct TermsNoticeData {
+    /// The spellings the notice names, each once, trimmed and sorted.
+    pub terms: Vec<String>,
+}
 
 /// Notice codes whose `data` is an [`InputUnsupportedNoticeData`].
 const INPUT_UNSUPPORTED_CODES: &[&str] = &[INPUT_UNSUPPORTED];
@@ -830,6 +842,7 @@ enum Shape {
     ModelMismatch(ModelMismatchNoticeData),
     ContentNotApplied(PluginContentNotAppliedNoticeData),
     SettingIgnored(PluginSettingIgnoredNoticeData),
+    Terms(TermsNoticeData),
     InputUnsupported(InputUnsupportedNoticeData),
 }
 
@@ -1070,6 +1083,22 @@ impl NoticeData {
         }
     }
 
+    /// Data for `term-exemption-refused`: the spellings of project, plugin or style terms that
+    /// exempt no span from lexical rules, because each is a lowercase single word.
+    #[must_use]
+    pub fn term_exemption_refused<I, S>(terms: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        Self {
+            code: TERM_EXEMPTION_REFUSED,
+            shape: Shape::Terms(TermsNoticeData {
+                terms: terms.into_iter().map(Into::into).collect(),
+            }),
+        }
+    }
+
     /// Data for `input-unsupported` on a document's `unchecked`: a whole input of `format`
     /// that no extractor reads (plugin-protocol.md section 5.5.1).
     #[must_use]
@@ -1116,6 +1145,8 @@ impl NoticeData {
             PluginContentNotAppliedNoticeData::deserialize(data).is_ok()
         } else if SETTING_IGNORED_CODES.contains(&code) {
             PluginSettingIgnoredNoticeData::deserialize(data).is_ok()
+        } else if TERMS_CODES.contains(&code) {
+            TermsNoticeData::deserialize(data).is_ok()
         } else if INPUT_UNSUPPORTED_CODES.contains(&code) {
             InputUnsupportedNoticeData::deserialize(data).is_ok()
         } else {
@@ -1153,6 +1184,7 @@ pub(crate) fn data_schema(generator: &mut schemars::SchemaGenerator) -> schemars
     generator.subschema_for::<DiagramUncheckedNoticeData>();
     generator.subschema_for::<PluginContentNotAppliedNoticeData>();
     generator.subschema_for::<PluginSettingIgnoredNoticeData>();
+    generator.subschema_for::<TermsNoticeData>();
     generator.subschema_for::<InputUnsupportedNoticeData>();
     schemars::json_schema!({ "type": "object" })
 }
@@ -1161,7 +1193,7 @@ pub(crate) fn data_schema(generator: &mut schemars::SchemaGenerator) -> schemars
 /// shape. A code with no typed shape keeps the generic object. New groups go last, so the
 /// entries before them keep their index.
 pub(crate) fn data_conditions() -> Value {
-    let groups: [(&[&str], &str); 11] = [
+    let groups: [(&[&str], &str); 12] = [
         (RULES_CODES, "RulesNoticeData"),
         (UNSUPPORTED_CODES, "UnsupportedNoticeData"),
         (BUDGET_CODES, "BudgetNoticeData"),
@@ -1176,6 +1208,7 @@ pub(crate) fn data_conditions() -> Value {
         ),
         (SETTING_IGNORED_CODES, "PluginSettingIgnoredNoticeData"),
         (INPUT_UNSUPPORTED_CODES, "InputUnsupportedNoticeData"),
+        (TERMS_CODES, "TermsNoticeData"),
     ];
     Value::Array(
         groups

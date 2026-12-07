@@ -221,35 +221,108 @@ def test_record_refuses_a_checkout_that_does_not_match_the_pin(monkeypatch, caps
     assert "does not match pin.toml" in capsys.readouterr().err
 
 
-def test_record_refuses_an_installed_reference_built_from_other_source(
-    monkeypatch, capsys, tmp_path
+def _stale_tree(root):
+    """A slopvac package other than the checkout, with the modules the launcher loads."""
+    stale = root / "slopvac"
+    stale.mkdir(parents=True)
+    for name in ("__init__.py", "cli.py", "pipeline.py"):
+        (stale / name).write_text("# an older build\n")
+    return stale
+
+
+def _marker_command(tmp_path):
+    marker = tmp_path / "ran"
+    script = tmp_path / "reference"
+    script.write_text(f"#!/bin/sh\ntouch {shlex.quote(str(marker))}\n")
+    script.chmod(0o755)
+    return str(script), marker
+
+
+def test_the_launcher_reports_the_slopvac_source_it_imports():
+    argv = [*shlex.split(golden.REFERENCE_COMMAND), "--print-slopvac-source"]
+    proc = golden.subprocess.run(argv, capture_output=True, text=True, check=True)
+    assert Path(proc.stdout.strip()) == golden.REFERENCE_SRC
+
+
+def test_the_default_reference_from_the_checkout_passes():
+    assert golden.installed_reference_problems(golden.REFERENCE_COMMAND) == []
+
+
+@pytest.mark.parametrize("safe_path", [None, "1"], ids=["plain", "safe-path"])
+def test_record_refuses_a_stale_slopvac_first_on_pythonpath(
+    monkeypatch, capsys, tmp_path, safe_path
 ):
-    stale = tmp_path / "slopvac"
-    stale.mkdir()
-    (stale / "__init__.py").write_text("# an older build\n")
-
-    class Spec:
-        origin = str(stale / "__init__.py")
-
-    import importlib.util
-
+    stale = _stale_tree(tmp_path)
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    if safe_path:
+        monkeypatch.setenv("PYTHONSAFEPATH", safe_path)
     monkeypatch.setattr(golden, "verify_pin", list)
-    monkeypatch.setattr(importlib.util, "find_spec", lambda name: Spec())
     ran = []
     monkeypatch.setattr(golden, "run_binary", lambda *a, **k: ran.append(a))
-    assert golden.main(["record", "--reference", REFERENCE]) == 2
+    assert golden.main(["record"]) == 2
     assert ran == []
-    assert "installed source" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "installed source" in err
+    assert str(stale) in err
 
 
-def test_an_installed_reference_from_the_checkout_passes(monkeypatch):
-    class Spec:
-        origin = str(golden.REFERENCE_SRC / "__init__.py")
+def test_a_slopvac_next_to_the_launcher_is_the_one_checked(monkeypatch, tmp_path):
+    launcher = tmp_path / "launch" / "golden_reference.py"
+    stale = _stale_tree(launcher.parent)
+    launcher.write_text(golden.REFERENCE_LAUNCHER.read_text("utf-8"))
+    command = shlex.join([sys.executable, str(launcher)])
+    problems = golden.installed_reference_problems(command)
+    assert len(problems) == 1
+    assert str(stale) in problems[0]
 
-    import importlib.util
 
-    monkeypatch.setattr(importlib.util, "find_spec", lambda name: Spec())
-    assert golden.installed_reference_problems() == []
+@pytest.mark.parametrize("default", [False, True], ids=["other", "bad-pin-default"])
+def test_a_rejected_reference_starts_no_process(monkeypatch, tmp_path, default):
+    command, marker = _marker_command(tmp_path)
+    monkeypatch.setattr(golden, "run_binary", lambda *a, **k: ({}, {}))
+    if default:
+        monkeypatch.setattr(golden, "REFERENCE_COMMAND", command)
+        monkeypatch.setattr(golden, "verify_pin", lambda: ["vale: pinned 'x'"])
+        assert golden.main(["record"]) == 2
+    else:
+        monkeypatch.setattr(golden, "verify_pin", list)
+        assert golden.main(["record", "--reference", command]) == 2
+    assert not marker.exists()
+
+
+def test_a_reference_program_that_cannot_be_found_fails_closed(tmp_path):
+    problems = golden.installed_reference_problems(str(tmp_path / "no-such-slopvac"))
+    assert len(problems) == 1
+    assert "cannot report" in problems[0]
+
+
+@pytest.mark.parametrize(
+    "body", ["exit 3\n", "exit 0\n"], ids=["non-zero-exit", "empty-output"]
+)
+def test_a_reference_that_reports_no_source_fails_closed(tmp_path, body):
+    script = tmp_path / "reference"
+    script.write_text(f"#!/bin/sh\n{body}")
+    script.chmod(0o755)
+    problems = golden.installed_reference_problems(str(script))
+    assert len(problems) == 1
+    assert "cannot report" in problems[0]
+    assert str(script) in problems[0]
+
+
+def test_a_probe_that_times_out_fails_closed(monkeypatch):
+    timeouts = []
+
+    def stall(argv, **kwargs):
+        timeouts.append(kwargs.get("timeout"))
+        raise golden.subprocess.TimeoutExpired(argv, kwargs.get("timeout"))
+
+    monkeypatch.setattr(golden.subprocess, "run", stall)
+    problems = golden.installed_reference_problems(golden.REFERENCE_COMMAND)
+    assert len(timeouts) == 1
+    assert isinstance(timeouts[0], (int, float)) and 0 < timeouts[0] < float("inf")
+    assert len(problems) == 1
+    assert "timed out" in problems[0]
+    assert str(golden.REFERENCE_LAUNCHER) in problems[0]
 
 
 # --- how a binary is run ---------------------------------------------------
@@ -337,7 +410,7 @@ def test_the_python_reference_matches_its_golden(mode):
 
 def test_record_runs_the_golden_reference_by_default(monkeypatch, tmp_path):
     monkeypatch.setattr(golden, "verify_pin", list)
-    monkeypatch.setattr(golden, "installed_reference_problems", list)
+    monkeypatch.setattr(golden, "installed_reference_problems", lambda command: [])
     monkeypatch.setattr(golden, "golden_path", lambda p, i: tmp_path / p / f"{i}.json")
     monkeypatch.setattr(golden, "runs_path", lambda p: tmp_path / f"{p}.json")
     ran = []
@@ -355,7 +428,7 @@ def test_record_refuses_a_reference_other_than_the_golden_reference(
     monkeypatch, capsys
 ):
     monkeypatch.setattr(golden, "verify_pin", list)
-    monkeypatch.setattr(golden, "installed_reference_problems", list)
+    monkeypatch.setattr(golden, "installed_reference_problems", lambda command: [])
     ran = []
     monkeypatch.setattr(golden, "run_binary", lambda *a, **k: ran.append(a))
     assert golden.main(["record", "--reference", "slopvac"]) == 2

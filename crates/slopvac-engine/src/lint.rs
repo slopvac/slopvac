@@ -5,7 +5,7 @@
 //! one [`Input`] and returns the `slopvac-model` [`Document`] that the report contract
 //! describes. [`Engine::lint_all`] runs many inputs in parallel and keeps their order.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::num::NonZeroUsize;
 use std::ops::Range;
 use std::sync::Arc;
@@ -42,7 +42,7 @@ use crate::matching::{
 };
 use crate::messages::EngineNotice;
 use crate::metrics::{self, Subject};
-use crate::prepare::{Prepared, ProseBlock, Unit, html_file, with_html_prose};
+use crate::prepare::{Frame, Prepared, ProseBlock, Unit, html_file, with_html_prose};
 use crate::rst::{RstAdapter, RstError, RstOptions};
 use crate::score::{CategoryInfo, score_document};
 use crate::settings::{Level, Settings};
@@ -438,8 +438,10 @@ pub struct Engine {
     vocabulary: Vocabulary,
     /// Term-casing rules that run.
     casing_rules: Vec<Active>,
-    /// The terms the casing rules enforce.
+    /// The terms the casing rules enforce. Their occurrences also exempt lexical matches.
     pub(crate) terms: TermSet,
+    /// The project, plugin and style term spellings that exempt nothing, trimmed and sorted.
+    refused_terms: BTreeSet<String>,
     /// Metric rules that run.
     metrics: Vec<Active>,
     /// Structure rules that run, with their checks.
@@ -503,6 +505,66 @@ struct DiagramResult {
     /// Info notices for diagrams of an unsupported type.
     notices: Vec<Notice>,
 }
+
+/// Term occurrences sorted by start, with the largest end of each prefix, so whether a range
+/// lies wholly inside one of them takes a binary search. Overlapping occurrences stay apart:
+/// merging them would exempt a range that no single occurrence holds.
+struct TermIndex {
+    starts: Vec<usize>,
+    max_ends: Vec<usize>,
+}
+
+impl TermIndex {
+    fn new(mut spans: Vec<Range<usize>>) -> Self {
+        spans.sort_unstable_by_key(|r| r.start);
+        let max_ends = spans
+            .iter()
+            .scan(0, |max, r| {
+                *max = r.end.max(*max);
+                Some(*max)
+            })
+            .collect();
+        Self {
+            starts: spans.iter().map(|r| r.start).collect(),
+            max_ends,
+        }
+    }
+
+    /// Whether `range` lies wholly inside one occurrence, so a declared term exempts the
+    /// match. Of the occurrences that start at or before `range`, the one that ends last holds
+    /// it if any does.
+    fn holds(&self, range: &Range<usize>) -> bool {
+        let before = self.starts.partition_point(|&start| {
+            count_term_probe();
+            start <= range.start
+        });
+        before > 0 && self.max_ends[before - 1] >= range.end
+    }
+}
+
+#[cfg(feature = "test-counters")]
+thread_local! {
+    /// Term occurrences compared on this thread to decide whether a match is exempt.
+    static TERM_PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The term occurrences compared so far on this thread to decide whether a lexical match lies
+/// inside a declared term. A test that lints many matches, each inside a term, and reads the
+/// difference shows whether the lookup grows with the matches or with their square.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn term_probes() -> usize {
+    TERM_PROBES.get()
+}
+
+#[cfg(feature = "test-counters")]
+fn count_term_probe() {
+    TERM_PROBES.set(TERM_PROBES.get() + 1);
+}
+
+#[cfg(not(feature = "test-counters"))]
+const fn count_term_probe() {}
 
 /// The notice for rules that code-comment mode cannot run, with their ids in `data.rules`.
 fn comment_not_run(level: NoticeLevel, ids: &[&str], named: bool) -> Notice {
@@ -724,6 +786,7 @@ impl Engine {
             vocabulary: Vocabulary::default(),
             casing_rules: Vec::new(),
             terms: TermSet::default(),
+            refused_terms: BTreeSet::new(),
             metrics: Vec::new(),
             structure: Vec::new(),
             diagram_rules: HashMap::new(),
@@ -737,9 +800,9 @@ impl Engine {
             binary: crate::binary::Extractors::builtin(),
         };
         engine.resolve();
-        if !engine.casing_rules.is_empty() {
-            engine.terms = TermSet::builtin();
-        }
+        // The built-in terms also exempt their spans, so they load even when no casing rule
+        // runs. They never raise a refusal notice.
+        engine.terms = TermSet::builtin();
         engine.add_signal_checker();
         engine.plan_vocabulary(&Blocklist::default());
         Ok(engine)
@@ -788,9 +851,51 @@ impl Engine {
     /// list. No file is read, so a caller that validated its files reads each only once.
     #[must_use]
     pub fn with_term_entries(mut self, mut entries: Vec<slopvac_terms::TermEntry>) -> Self {
+        self.refused_terms = entries
+            .iter()
+            .flat_map(|e| std::iter::once(&e.term).chain(&e.variants))
+            .filter(|s| !slopvac_terms::exempts_spans(s))
+            .map(|s| s.trim().to_owned())
+            .collect();
         entries.extend(slopvac_terms::TermsFile::builtin().terms);
         self.terms = TermSet::new(entries);
         self
+    }
+
+    /// The project, plugin and style term spellings that exempt no span, because each is a
+    /// lowercase single word, trimmed and sorted. Built-in terms are never listed.
+    #[must_use]
+    pub const fn refused_terms(&self) -> &BTreeSet<String> {
+        &self.refused_terms
+    }
+
+    /// The run-level notices about this engine's terms: the
+    /// [`term_exemption_notice`](Self::term_exemption_notice) of its
+    /// [`refused_terms`](Self::refused_terms), or none.
+    #[must_use]
+    pub fn term_notices(&self) -> Vec<Notice> {
+        Self::term_exemption_notice(&self.refused_terms)
+            .into_iter()
+            .collect()
+    }
+
+    /// The one `info` `term-exemption-refused` notice that lists `refused`, or `None` when it
+    /// is empty. A run with several engines joins their [`refused_terms`](Self::refused_terms)
+    /// and reports this notice once.
+    #[must_use]
+    pub fn term_exemption_notice(refused: &BTreeSet<String>) -> Option<Notice> {
+        if refused.is_empty() {
+            return None;
+        }
+        let terms: Vec<&str> = refused.iter().map(String::as_str).collect();
+        Some(notice_with_data(
+            NoticeLevel::Info,
+            &EngineNotice::TermExemptionRefused {
+                count: terms.len(),
+                terms: terms.join(", "),
+            },
+            NoticeData::term_exemption_refused(terms),
+        ))
     }
 
     /// Replace the exception detectors.
@@ -1907,6 +2012,9 @@ impl Run<'_> {
         let comments = matches!(self.input.kind, Kind::Comments(_));
         let inline_code = skip::build(self.parsed, &[], None, true);
         let mut out = Vec::new();
+        // The term occurrences in the text each unit is cut from, built once on the first match
+        // there. Each is found within one block, so a term is never assembled across blocks.
+        let mut term_spans: HashMap<Frame, TermIndex> = HashMap::new();
         for active in &engine.active {
             let set = &engine.sets[active.set];
             let loaded = &set.categories()[active.category].rules()[active.rule];
@@ -1954,10 +2062,25 @@ impl Run<'_> {
                     rule: loaded.id().clone(),
                     source,
                 })?;
+                if ranges.is_empty() {
+                    continue;
+                }
+                let terms = term_spans.entry(unit.frame()).or_insert_with(|| {
+                    let spans = self
+                        .prepared
+                        .block_ranges(unit.frame(), |text| engine.terms.exempt_spans(text));
+                    TermIndex::new(spans)
+                });
                 for range in ranges {
-                    if let Some(c) =
-                        self.candidate(active, set, loaded, &unit, &range, skip, &detectors)?
-                    {
+                    if let Some(c) = self.candidate(
+                        active,
+                        set,
+                        loaded,
+                        &unit,
+                        &range,
+                        (skip, terms),
+                        &detectors,
+                    )? {
                         if self.suppressed(loaded.id().as_str(), &exceptions, c.span) {
                             continue;
                         }
@@ -2262,7 +2385,8 @@ impl Run<'_> {
         Ok(out)
     }
 
-    /// The finding for one match, or `None` when a filter drops it.
+    /// The finding for one match, or `None` when a filter drops it. `skip` hides masked
+    /// blocks, and a match wholly inside a term occurrence of `terms` is exempt.
     #[allow(clippy::too_many_arguments)]
     fn candidate<'s>(
         &self,
@@ -2271,14 +2395,15 @@ impl Run<'_> {
         loaded: &'s LoadedRule,
         unit: &Unit<'_>,
         range: &Range<usize>,
-        skip: &SkipRanges,
+        (skip, terms): (&SkipRanges, &TermIndex),
         detectors: &[&str],
     ) -> Result<Option<Candidate<'s>>, EngineError> {
         let rule = loaded.rule();
         if !has_text_type(rule.text_type, unit.sentences, unit.base() + range.start) {
             return Ok(None);
         }
-        if allowlisted(loaded, unit.text, range) {
+        let in_frame = unit.base() + range.start..unit.base() + range.end;
+        if allowlisted(loaded, unit.text, range) || terms.holds(&in_frame) {
             return Ok(None);
         }
         let matched = &unit.text[range.clone()];
