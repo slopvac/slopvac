@@ -103,7 +103,13 @@ Casing has three modes:
 - `ignore_case = true`: any casing passes. The entry works as an allow-list entry.
 - `case_sensitive = true`: only the exact spelling of `term` and its variants match. Other casings are different words and never flag. Use it for names that are also common words, such as Go, Rust, React, Windows and REST, so that `go` in running text is not a finding.
 
-The two flags cannot combine. The project file `.slopvac/terms.toml` and the terms files from plugins and styles merge. A term from the project file wins over a plugin term with the same text, and a plugin term wins over a built-in term with the same text.
+The two flags cannot combine.
+
+A term occurrence also exempts its span from lexical rules: pattern, token, substitution and capitalization rules, the spelling rule included. A finding of such a rule is dropped when its match lies wholly inside an occurrence of a term or variant. The occurrence must be a spelling that the casing check accepts, and the match takes in a plural or possessive ending. A finding that only partly overlaps an occurrence still fires. The exemption never covers `terms.casing`, vocabulary blocklist rules, or sentence- and block-level rules such as sentence length and readability.
+
+A spelling exempts only when it holds an uppercase letter or a space, such as `Well-Architected` or `HPE Synergy`. A hyphen does not make a spelling multi-word, so `well-architected` is one lowercase word. For an `ignore_case` term, both the declared spelling and the text of the occurrence must pass this test. A lowercase single-word spelling still drives casing and the spelling allowlist, but it exempts nothing. When a project, plugin or style terms file declares one, the run raises one `term-exemption-refused` info notice that lists it (policies.md, section 3.5). Built-in terms such as `npm` are never listed.
+
+The project file `.slopvac/terms.toml` and the terms files from plugins and styles merge. A term from the project file wins over a plugin term with the same text, and a plugin term wins over a built-in term with the same text.
 
 A blocklist file holds an `entries` list (`[[entries]]` in TOML) with `word`, `pos`, `reason` and an optional `replacement`. The loader trims `word` and folds it to lowercase. It rejects a repeated word and part-of-speech pair. An entry with no reason is invalid. A style or config names blocklists under `terms.blocklists`.
 

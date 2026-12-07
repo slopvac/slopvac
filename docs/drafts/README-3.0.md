@@ -126,7 +126,7 @@ slopvac lint --explain-config README.md
 It prints the layer, the file, and the line for each value, and what the value overrode. Add `--format json` to print the same data as one JSON document. An unknown
 key in a user file is an error. Keys that start with `x-` are ignored.
 
-Terms live in `.slopvac/terms.toml`. Each term needs only `term`.
+Terms live in `.slopvac/terms.toml`. Each term needs only `term`. A term sets the spelling that the casing rule checks, and the spelling rule accepts it. A term that holds an uppercase letter or a space, such as `HPE Synergy`, also hides lexical findings inside it, so a product name is not flagged as jargon. A lowercase single word such as `seamless` hides nothing.
 
 ## Network use
 

@@ -151,6 +151,27 @@ fn built_in_lowercase_terms_are_not_reported() {
     assert_eq!(engine(&["Zorblax"]).term_notices(), Vec::new());
 }
 
+/// An `ignore_case` term exempts an occurrence only when both the declared spelling and the
+/// text pass the guard, so no casing of a lowercase single word is exempt.
+#[rstest::rstest]
+#[case::declared_lowercase("seamless", "Seamless upgrades help every team.\n", "Seamless")]
+#[case::declared_capitalised("Seamless", "The upgrade is seamless for every team.\n", "seamless")]
+fn an_ignore_case_term_does_not_exempt_a_lowercase_single_word(
+    #[case] declared: &str,
+    #[case] text: &str,
+    #[case] matched: &str,
+) {
+    let casing = terms_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
+    let engine = Engine::new(vec![core_set(), casing], settings())
+        .unwrap()
+        .with_term_entries(vec![TermEntry {
+            ignore_case: true,
+            ..term(declared)
+        }]);
+    let doc = lint(&engine, text);
+    assert!(has(&doc, LEXICON, matched), "{:?}", hits(&doc));
+}
+
 #[test]
 fn a_finding_that_only_partly_overlaps_a_term_still_fires() {
     let doc = lint(

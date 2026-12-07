@@ -2250,6 +2250,14 @@
       "summary": "A tagger pattern is longer than the pattern cap."
     },
     {
+      "catalog": "slopvac-engine-notices",
+      "code": "term-exemption-refused",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "Lowercase single-word terms exempt no span from lexical rules."
+    },
+    {
       "catalog": "owners",
       "code": "terms-entry",
       "kind": "error",

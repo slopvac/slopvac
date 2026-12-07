@@ -551,6 +551,7 @@ Owners: `slopvac-8l4.2.6`, `slopvac-8l4.9.6`, `slopvac-8l4.9.1`.
   | `plugin-setting-ignored` | warning | A genre or style file of a synced plugin sets a `categories` or `rules` key that names another plugin, `core` included, or a style sets a `terms` setting such as `terms.allow`, or a genre sets `profile`. The run dropped that setting (config.md, section 1.3.1; threat-model.md, X6). `data.plugin` names the plugin, and `data.key` the key. The notice leaves the run complete and does not change its exit status. |
   | `vocabulary-no-blocklist` | info | Active vocabulary rules did not run, because no word blocklist is set. |
   | `vocabulary-no-taggable-entries` | info | Active vocabulary rules did not run, because the blocklist holds no noun, verb, adjective or adverb entry of three or more letters. |
+  | `term-exemption-refused` | info | A project, plugin or style terms file declares a spelling that is a lowercase single word, so it exempts no span from lexical rules (plugins.md, section 6). `data.terms` lists each such spelling once. The entry still drives casing and the spelling allowlist. Built-in terms are never listed. The run reports the notice once, and it leaves the run complete. |
   | `vocabulary-sweep-shared` | info | Several vocabulary rules share one blocklist sweep, and it runs once under one of them. |
   | `rst-converter-missing` | warning | The reStructuredText converter or its Python interpreter is missing, so the file was not checked. |
   | `rst-unchecked` | warning | The converter failed on the file, so it was not checked. |

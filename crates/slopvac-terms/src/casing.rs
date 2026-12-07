@@ -149,15 +149,21 @@ impl TermSet {
 
     /// The byte ranges of the term occurrences in `text` that exempt their span from lexical
     /// rules, in text order. An occurrence exempts when its text is an accepted spelling, so
-    /// the casing check does not flag it, and [`exempts_spans`] holds for that text. A range
+    /// the casing check does not flag it, and [`exempts_spans`] holds both for that text and
+    /// for the declared spelling it matches. So an `ignore_case` term declared `seamless` does
+    /// not exempt `Seamless`, and one declared `Seamless` does not exempt `seamless`. A range
     /// takes in a plural or possessive ending.
     ///
     /// The matching is the one of [`TermSet::check_casing`].
     #[must_use]
     pub fn exempt_spans(&self, text: &str) -> Vec<Range<usize>> {
         let mut out = Vec::new();
-        self.scan(text, |span, _, accepted| {
-            if accepted && exempts_spans(&text[span.clone()]) {
+        self.scan(text, |span, term, accepted| {
+            let found = &text[span.clone()];
+            let declared = std::iter::once(&term.term)
+                .chain(&term.variants)
+                .any(|s| s.eq_ignore_ascii_case(found) && exempts_spans(s));
+            if accepted && declared && exempts_spans(found) {
                 let end = text.len() - strip_suffix_forms(&text[span.end..]).len();
                 out.push(span.start..end);
             }

@@ -74,7 +74,11 @@ pub(crate) struct TermsDocument {
     reason = "the member is named `term` in the published file"
 )]
 pub(crate) struct Term {
+    /// The canonical spelling. When it holds an uppercase letter or a space, its occurrences
+    /// exempt their span from the lexical rules (pattern, token, substitution and
+    /// capitalization rules, spelling included). A lowercase single word exempts nothing.
     term: Text,
+    /// More spellings of the term. The same exemption applies to each variant on its own.
     #[schemars(extend("uniqueItems" = true))]
     variants: Option<Vec<Text>>,
     /// What the term is, as a kebab-case label. Known values: product, language, protocol,

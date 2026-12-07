@@ -1062,6 +1062,25 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "term-exemption-refused"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/TermsNoticeData"
+              }
+            }
+          }
         }
       ],
       "description": "A stable, machine-readable fact with a human message. Consumers branch on `code`, never on `message`.",
@@ -1483,6 +1502,22 @@
       "required": [
         "start",
         "end"
+      ],
+      "type": "object"
+    },
+    "TermsNoticeData": {
+      "description": "The declared terms a notice is about.",
+      "properties": {
+        "terms": {
+          "description": "The spellings the notice names, each once, in the order the terms files list them.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "terms"
       ],
       "type": "object"
     },
