@@ -1762,11 +1762,12 @@ mod tests {
     use zip::write::{SimpleFileOptions, ZipWriter};
 
     use super::{
-        A, AUTHOR_VISITS, COPIES, DRAWING_TYPE, REL, S, SCANNED, SCRATCH, TC, THREADED_REL,
-        THREADED_TYPE, XDR, a1, cell_ref, part_type, unescaped,
+        A, AUTHOR_VISITS, C, CHART_TYPE, COPIES, DRAWING_TYPE, REL, S, SCANNED, SCRATCH, TC,
+        THREADED_REL, THREADED_TYPE, XDR, a1, cell_ref, part_type, unescaped,
     };
     use crate::extract::{OutputLimits, run};
     use crate::limits::Limits;
+    use crate::ooxml::opc::RESOLVED;
 
     /// An xlsx with one sheet of `cells` cells that all reference shared string 0, whose
     /// text is `text`, stored uncompressed.
@@ -2055,6 +2056,72 @@ mod tests {
                 limit: 30,
             })
         );
+    }
+
+    /// A sheet whose drawing holds `frames` graphic frames that all name one chart through
+    /// the relationship `c1`, whose target is padded to a long path.
+    fn shared_chart(frames: usize) -> Vec<u8> {
+        let frame = r#"<xdr:twoCellAnchor><xdr:graphicFrame><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart r:id="c1"/></a:graphicData></a:graphic></xdr:graphicFrame></xdr:twoCellAnchor>"#;
+        let r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        let drawing = format!(
+            r#"<xdr:wsDr xmlns:xdr="{XDR}" xmlns:a="{A}" xmlns:c="{C}" xmlns:r="{r}">{}</xdr:wsDr>"#,
+            frame.repeat(frames)
+        );
+        let chart = format!(
+            r#"<c:chartSpace xmlns:c="{C}" xmlns:a="{A}"><c:chart><c:title><c:tx><c:rich><a:p><a:r><a:t>Title.</a:t></a:r></a:p></c:rich></c:tx></c:title></c:chart></c:chartSpace>"#
+        );
+        let target = format!("{}../charts/chart1.xml", "./".repeat(200));
+        let chart_rels = format!(
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="c1" Type="{REL}chart" Target="{target}"/></Relationships>"#
+        );
+        package_with(
+            &format!(r#"<sheetData/><drawing xmlns:r="{r}" r:id="x0"/>"#),
+            "",
+            &[
+                (
+                    "xl/drawings/drawing1.xml",
+                    DRAWING_TYPE.to_owned(),
+                    format!("{REL}drawing"),
+                    drawing,
+                ),
+                (
+                    "xl/charts/chart1.xml",
+                    CHART_TYPE.to_owned(),
+                    format!("{REL}chart"),
+                    chart,
+                ),
+                (
+                    "xl/drawings/_rels/drawing1.xml.rels",
+                    "application/vnd.openxmlformats-package.relationships+xml".to_owned(),
+                    format!("{REL}none"),
+                    chart_rels,
+                ),
+            ],
+        )
+    }
+
+    /// Frames that share one chart relationship resolve its target once per drawing, so
+    /// the work does not grow with the frames, and the result is the same as for one frame
+    /// (CWE-400).
+    #[test]
+    fn frames_that_share_a_chart_relationship_resolve_it_once() {
+        let work = |frames| {
+            RESOLVED.with(|c| c.set(0));
+            let (result, _) = counted(u64::MAX, u64::MAX, &shared_chart(frames));
+            let found = result.map(|e| {
+                let parts: Vec<String> = e.unsupported.iter().map(|u| u.part.clone()).collect();
+                (
+                    e.segments.into_iter().map(|s| s.text).collect::<Vec<_>>(),
+                    parts,
+                )
+            });
+            (found, RESOLVED.with(std::cell::Cell::get))
+        };
+        let (one, one_work) = work(1);
+        let (many, many_work) = work(1_000);
+        assert_eq!(one, Ok((vec!["Title.".to_owned()], Vec::new())));
+        assert_eq!(many, one);
+        assert_eq!(many_work, one_work);
     }
 
     /// A sheet with one odd header of the raw text `raw`.

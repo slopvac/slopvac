@@ -1492,3 +1492,47 @@ fn a_repeated_sqref_gives_the_position() {
         ]
     );
 }
+
+/// A shape whose text links to a cell holds a cached copy of that cell, which may sit on a
+/// sheet the reader does not read. The reader does not read the cached text, so the drawing
+/// stays reported (threat model C11).
+#[test]
+fn a_shape_linked_to_a_cell_leaves_the_drawing_reported() {
+    let linked = text_shape(2, "Cached cell text.").replacen(
+        r#"textlink="""#,
+        r#"textlink="Hidden!$A$1""#,
+        1,
+    );
+    let extraction = read(&drawn(DRAWING, &anchor(&linked), &[], None).build());
+    assert_eq!(texts(&extraction), [("Cell.", "cell")]);
+    assert_eq!(skipped(&extraction), ["xl/drawings/drawing1.xml"]);
+}
+
+/// A data label backed by a cell reference holds the cached cell text, which the reader
+/// does not read, so the chart stays reported; only titles, series names and the data
+/// references of a series are exempt.
+#[test]
+fn a_data_label_linked_to_a_cell_leaves_the_chart_reported() {
+    let label = concat!(
+        r#"<c:dLbls><c:dLbl><c:idx val="0"/><c:tx><c:strRef><c:f>Hidden!$A$1</c:f>"#,
+        r#"<c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>Linked label</c:v></c:pt></c:strCache>"#,
+        r#"</c:strRef></c:tx><c:showVal val="1"/></c:dLbl></c:dLbls>"#,
+    );
+    let chart = chart_xml(&format!(
+        "{}{}",
+        rich_title("Title."),
+        plot_area(label, "", "")
+    ));
+    let xlsx = drawn(
+        DRAWING,
+        &anchor(&chart_frame(2, "rId1")),
+        &[("rId1", "../charts/chart1.xml", false)],
+        Some(&chart),
+    );
+    let extraction = read(&xlsx.build());
+    assert_eq!(
+        texts(&extraction),
+        [("Cell.", "cell"), ("Title.", "heading")]
+    );
+    assert_eq!(skipped(&extraction), ["xl/charts/chart1.xml"]);
+}
