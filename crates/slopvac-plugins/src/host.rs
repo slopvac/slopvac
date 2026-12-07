@@ -1064,7 +1064,8 @@ impl Conn {
 
     /// Register request `id`, send the frame that `build` makes for it, and wait for the reply
     /// until `deadline`. With a `receipt`, the reply counts only once the frame is written by
-    /// the same deadline: a missed write tears the connection down (section 6.3).
+    /// the same deadline: a missed write tears the connection down (section 6.3). The request
+    /// stays registered until that write wait ends, so `cancel_pending` reaches it there too.
     fn send_request(
         &self,
         id: RequestId,
@@ -1915,7 +1916,8 @@ impl WriteReceipt {
 
     /// Whether the frame was written when `wake` ended the caller's wait, for the wakes that
     /// the write decides: the deadline, and an explicit cancel, which finds the write as it
-    /// stands then. A reply leaves the write to [`written_by`](Self::written_by).
+    /// stands then. A reply leaves the write to [`written_by`](Self::written_by), or to
+    /// [`after_reply`](Self::after_reply) for a reply in time.
     fn at_wake(&self, wake: &Wake, deadline: Instant) -> Option<WriteState> {
         match wake {
             Wake::Deadline => Some(self.written_by(deadline)),
