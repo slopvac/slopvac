@@ -434,8 +434,10 @@ pub struct Engine {
     vocabulary: Vocabulary,
     /// Term-casing rules that run.
     casing_rules: Vec<Active>,
-    /// The terms the casing rules enforce.
+    /// The terms the casing rules enforce. Their occurrences also exempt lexical matches.
     pub(crate) terms: TermSet,
+    /// The project, plugin and style term spellings that exempt nothing, each once.
+    refused_terms: Vec<String>,
     /// Metric rules that run.
     metrics: Vec<Active>,
     /// Structure rules that run, with their checks.
@@ -498,6 +500,14 @@ struct DiagramResult {
     unchecked: Vec<Notice>,
     /// Info notices for diagrams of an unsupported type.
     notices: Vec<Notice>,
+}
+
+/// Whether `range` lies wholly inside one of the term occurrences `terms`, so a declared term
+/// exempts the match.
+fn within_term(terms: &[Range<usize>], range: &Range<usize>) -> bool {
+    terms
+        .iter()
+        .any(|t| t.start <= range.start && range.end <= t.end)
 }
 
 /// The notice for rules that code-comment mode cannot run, with their ids in `data.rules`.
@@ -720,6 +730,7 @@ impl Engine {
             vocabulary: Vocabulary::default(),
             casing_rules: Vec::new(),
             terms: TermSet::default(),
+            refused_terms: Vec::new(),
             metrics: Vec::new(),
             structure: Vec::new(),
             diagram_rules: HashMap::new(),
@@ -784,9 +795,34 @@ impl Engine {
     /// list. No file is read, so a caller that validated its files reads each only once.
     #[must_use]
     pub fn with_term_entries(mut self, mut entries: Vec<slopvac_terms::TermEntry>) -> Self {
+        let mut seen = HashSet::new();
+        self.refused_terms = entries
+            .iter()
+            .flat_map(|e| std::iter::once(&e.term).chain(&e.variants))
+            .filter(|s| !slopvac_terms::exempts_spans(s) && seen.insert(s.as_str()))
+            .cloned()
+            .collect();
         entries.extend(slopvac_terms::TermsFile::builtin().terms);
         self.terms = TermSet::new(entries);
         self
+    }
+
+    /// The run-level notices about the terms: one `info` `term-exemption-refused` that lists
+    /// the project, plugin and style spellings that exempt no span, because each is a
+    /// lowercase single word, or none. Built-in terms are never listed.
+    #[must_use]
+    pub fn term_notices(&self) -> Vec<Notice> {
+        if self.refused_terms.is_empty() {
+            return Vec::new();
+        }
+        vec![notice_with_data(
+            NoticeLevel::Info,
+            &EngineNotice::TermExemptionRefused {
+                count: self.refused_terms.len(),
+                terms: self.refused_terms.join(", "),
+            },
+            NoticeData::term_exemption_refused(self.refused_terms.iter().map(String::as_str)),
+        )]
     }
 
     /// Replace the exception detectors.
@@ -1902,6 +1938,8 @@ impl Run<'_> {
         let comments = matches!(self.input.kind, Kind::Comments(_));
         let inline_code = skip::build(self.parsed, &[], None, true);
         let mut out = Vec::new();
+        // The term occurrences of each unit, built once on the first match in it.
+        let mut term_spans: HashMap<(Scope, usize), Vec<Range<usize>>> = HashMap::new();
         for active in &engine.active {
             let set = &engine.sets[active.set];
             let loaded = &set.categories()[active.category].rules()[active.rule];
@@ -1937,7 +1975,7 @@ impl Run<'_> {
                 }
                 _ => None,
             };
-            for unit in self.prepared.units(scope)? {
+            for (index, unit) in self.prepared.units(scope)?.into_iter().enumerate() {
                 matcher_work::entered(loaded.kind());
                 let ranges: Vec<Range<usize>> = match &sentence_case {
                     Some(check) => check
@@ -1949,10 +1987,22 @@ impl Run<'_> {
                     rule: loaded.id().clone(),
                     source,
                 })?;
+                if ranges.is_empty() {
+                    continue;
+                }
+                let terms = term_spans
+                    .entry((scope, index))
+                    .or_insert_with(|| engine.terms.exempt_spans(unit.text));
                 for range in ranges {
-                    if let Some(c) =
-                        self.candidate(active, set, loaded, &unit, &range, skip, &detectors)?
-                    {
+                    if let Some(c) = self.candidate(
+                        active,
+                        set,
+                        loaded,
+                        &unit,
+                        &range,
+                        (skip, terms),
+                        &detectors,
+                    )? {
                         if self.suppressed(loaded.id().as_str(), &exceptions, c.span) {
                             continue;
                         }
@@ -2258,7 +2308,8 @@ impl Run<'_> {
         Ok(out)
     }
 
-    /// The finding for one match, or `None` when a filter drops it.
+    /// The finding for one match, or `None` when a filter drops it. `skip` hides masked
+    /// blocks, and a match wholly inside a term occurrence of `terms` is exempt.
     #[allow(clippy::too_many_arguments)]
     fn candidate<'s>(
         &self,
@@ -2267,14 +2318,14 @@ impl Run<'_> {
         loaded: &'s LoadedRule,
         unit: &Unit<'_>,
         range: &Range<usize>,
-        skip: &SkipRanges,
+        (skip, terms): (&SkipRanges, &[Range<usize>]),
         detectors: &[&str],
     ) -> Result<Option<Candidate<'s>>, EngineError> {
         let rule = loaded.rule();
         if !has_text_type(rule.text_type, unit.sentences, unit.base() + range.start) {
             return Ok(None);
         }
-        if allowlisted(loaded, unit.text, range) {
+        if allowlisted(loaded, unit.text, range) || within_term(terms, range) {
             return Ok(None);
         }
         let matched = &unit.text[range.clone()];

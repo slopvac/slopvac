@@ -164,6 +164,16 @@ struct Run {
 }
 
 impl Run {
+    /// Add each of `notices` that the run does not hold yet. Groups with the same terms raise
+    /// the same term notice, and the run reports it once.
+    fn notice_once(&mut self, notices: Vec<Notice>) {
+        for notice in notices {
+            if !self.notices.contains(&notice) {
+                self.notices.push(notice);
+            }
+        }
+    }
+
     /// Record an input that was not checked: an exit-2 error and a report notice.
     ///
     /// `message` is raw text that may hold a hostile file name. The report formats escape it
@@ -1716,6 +1726,7 @@ fn lint_items(
             Ok(engine) => engine.with_project_roots(project_roots(request, &items)),
             Err(err) => return failed(request, run, &err),
         };
+        run.notice_once(engine.term_notices());
         let relatives: Vec<Option<String>> = indexes
             .iter()
             .map(|&i| items[i].config.as_ref().map(|(_, rel)| rel_text(rel)))

@@ -1021,6 +1021,16 @@ pub(crate) enum EngineNotice {
         count: usize,
         owner: String,
     },
+    /// Lowercase single-word terms exempt no span from lexical rules.
+    #[code("term-exemption-refused")]
+    #[notice(
+        "{count} declared term spelling(s) exempt no span from lexical rules, because each is a lowercase single word: {terms}"
+    )]
+    TermExemptionRefused {
+        #[count]
+        count: usize,
+        terms: String,
+    },
     /// RST nodes have no usable source lines.
     #[code("rst-prose-unplaced")]
     #[notice("{message}")]

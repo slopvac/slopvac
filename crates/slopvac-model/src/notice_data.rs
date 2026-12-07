@@ -32,6 +32,7 @@ const REVIEW_MODEL_SAME: &str = "review-model-same";
 const REVIEW_MODEL_REPORTED_MISMATCH: &str = "review-model-reported-mismatch";
 const PLUGIN_CONTENT_NOT_APPLIED: &str = "plugin-content-not-applied";
 const PLUGIN_SETTING_IGNORED: &str = "plugin-setting-ignored";
+const TERM_EXEMPTION_REFUSED: &str = "term-exemption-refused";
 
 /// Notice codes whose `data` is a [`RulesNoticeData`].
 const RULES_CODES: &[&str] = &[
@@ -68,6 +69,17 @@ const CONTENT_NOT_APPLIED_CODES: &[&str] = &[PLUGIN_CONTENT_NOT_APPLIED];
 
 /// Notice codes whose `data` is a [`PluginSettingIgnoredNoticeData`].
 const SETTING_IGNORED_CODES: &[&str] = &[PLUGIN_SETTING_IGNORED];
+
+/// Notice codes whose `data` is a [`TermsNoticeData`].
+const TERMS_CODES: &[&str] = &[TERM_EXEMPTION_REFUSED];
+
+/// The declared terms a notice is about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+pub struct TermsNoticeData {
+    /// The spellings the notice names, each once, in the order the terms files list them.
+    pub terms: Vec<String>,
+}
 
 /// A key that a synced plugin's genre or style sets but may not set, which the run drops.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -701,6 +713,7 @@ enum Shape {
     ModelMismatch(ModelMismatchNoticeData),
     ContentNotApplied(PluginContentNotAppliedNoticeData),
     SettingIgnored(PluginSettingIgnoredNoticeData),
+    Terms(TermsNoticeData),
 }
 
 impl NoticeData {
@@ -940,6 +953,22 @@ impl NoticeData {
         }
     }
 
+    /// Data for `term-exemption-refused`: the spellings of project, plugin or style terms that
+    /// exempt no span from lexical rules, because each is a lowercase single word.
+    #[must_use]
+    pub fn term_exemption_refused<I, S>(terms: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        Self {
+            code: TERM_EXEMPTION_REFUSED,
+            shape: Shape::Terms(TermsNoticeData {
+                terms: terms.into_iter().map(Into::into).collect(),
+            }),
+        }
+    }
+
     /// The notice code this data belongs to.
     #[must_use]
     pub const fn code(&self) -> &'static str {
@@ -976,6 +1005,8 @@ impl NoticeData {
             PluginContentNotAppliedNoticeData::deserialize(data).is_ok()
         } else if SETTING_IGNORED_CODES.contains(&code) {
             PluginSettingIgnoredNoticeData::deserialize(data).is_ok()
+        } else if TERMS_CODES.contains(&code) {
+            TermsNoticeData::deserialize(data).is_ok()
         } else {
             true
         }
@@ -1011,6 +1042,7 @@ pub(crate) fn data_schema(generator: &mut schemars::SchemaGenerator) -> schemars
     generator.subschema_for::<DiagramUncheckedNoticeData>();
     generator.subschema_for::<PluginContentNotAppliedNoticeData>();
     generator.subschema_for::<PluginSettingIgnoredNoticeData>();
+    generator.subschema_for::<TermsNoticeData>();
     schemars::json_schema!({ "type": "object" })
 }
 
@@ -1018,7 +1050,7 @@ pub(crate) fn data_schema(generator: &mut schemars::SchemaGenerator) -> schemars
 /// shape. A code with no typed shape keeps the generic object. New groups go last, so the
 /// entries before them keep their index.
 pub(crate) fn data_conditions() -> Value {
-    let groups: [(&[&str], &str); 10] = [
+    let groups: [(&[&str], &str); 11] = [
         (RULES_CODES, "RulesNoticeData"),
         (UNSUPPORTED_CODES, "UnsupportedNoticeData"),
         (BUDGET_CODES, "BudgetNoticeData"),
@@ -1032,6 +1064,7 @@ pub(crate) fn data_conditions() -> Value {
             "PluginContentNotAppliedNoticeData",
         ),
         (SETTING_IGNORED_CODES, "PluginSettingIgnoredNoticeData"),
+        (TERMS_CODES, "TermsNoticeData"),
     ];
     Value::Array(
         groups

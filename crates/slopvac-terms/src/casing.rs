@@ -132,18 +132,50 @@ impl TermSet {
 
     /// Find case mismatches in `text`, in text order. Matches that overlap a
     /// range in `skip` are ignored.
+    #[must_use]
+    pub fn check_casing(&self, text: &str, skip: &[Range<usize>]) -> Vec<CasingFinding> {
+        let mut out = Vec::new();
+        self.scan(text, |span, term, accepted| {
+            if !accepted && !skip.iter().any(|r| r.start < span.end && span.start < r.end) {
+                out.push(CasingFinding {
+                    found: text[span.clone()].to_owned(),
+                    span,
+                    expected: term.term.clone(),
+                });
+            }
+        });
+        out
+    }
+
+    /// The byte ranges of the term occurrences in `text` that exempt their span from lexical
+    /// rules, in text order. An occurrence exempts when its text is an accepted spelling, so
+    /// the casing check does not flag it, and [`exempts_spans`] holds for that text. A range
+    /// takes in a plural or possessive ending.
+    ///
+    /// The matching is the one of [`TermSet::check_casing`].
+    #[must_use]
+    pub fn exempt_spans(&self, text: &str) -> Vec<Range<usize>> {
+        let mut out = Vec::new();
+        self.scan(text, |span, _, accepted| {
+            if accepted && exempts_spans(&text[span.clone()]) {
+                let end = text.len() - strip_suffix_forms(&text[span.end..]).len();
+                out.push(span.start..end);
+            }
+        });
+        out
+    }
+
+    /// Call `visit` with each term occurrence in `text`, in text order: its range without any
+    /// plural or possessive ending, its term, and whether the text is an accepted spelling.
     ///
     /// At each position, the longest spelling that matches wins, and among spellings of one
     /// length the earliest term's. The work at a position grows with the number of distinct
     /// spelling lengths, not with the number of spellings.
-    #[must_use]
-    pub fn check_casing(&self, text: &str, skip: &[Range<usize>]) -> Vec<CasingFinding> {
-        let bytes = text.as_bytes();
+    fn scan(&self, text: &str, mut visit: impl FnMut(Range<usize>, &TermEntry, bool)) {
         let folded = text.to_ascii_lowercase();
         let folded = folded.as_bytes();
-        let mut out = Vec::new();
         let mut i = 0;
-        while i < bytes.len() {
+        while i < text.len() {
             if !text.is_char_boundary(i) {
                 i += 1;
                 continue;
@@ -156,16 +188,9 @@ impl TermSet {
             let found = &text[i..end];
             let accepted =
                 term.ignore_case || found == term.term || term.variants.iter().any(|v| v == found);
-            if !accepted && !skip.iter().any(|r| r.start < end && i < r.end) {
-                out.push(CasingFinding {
-                    span: i..end,
-                    found: found.to_owned(),
-                    expected: term.term.clone(),
-                });
-            }
+            visit(i..end, term, accepted);
             i = end;
         }
-        out
     }
 
     /// The end and the term of the spelling that matches `text` at `at`, if any. `folded` is
@@ -188,6 +213,14 @@ impl TermSet {
                 .then_some((end, first.term))
         })
     }
+}
+
+/// Whether an occurrence spelled `spelling` may exempt its span from lexical rules: it holds
+/// an uppercase letter or a space. A lowercase single word such as `seamless` never does, so a
+/// term cannot whitelist an ordinary word. A hyphen does not make a spelling multi-word.
+#[must_use]
+pub fn exempts_spans(spelling: &str) -> bool {
+    spelling.chars().any(|c| c.is_uppercase() || c.is_whitespace())
 }
 
 fn is_word(c: char) -> bool {
