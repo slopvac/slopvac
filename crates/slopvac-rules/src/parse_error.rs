@@ -24,7 +24,10 @@
 //! nearest key is not written in the table itself, the loader keeps the missing-field error.
 //!
 //! `serde-saphyr` reports a missing field of a nested mapping, such as a rule's `match`, at the
-//! key that holds it, so the loader also reads the mapping that key holds. A YAML merge (`<<`)
+//! key that holds it, so when the table fits no object that requires the field, the loader reads
+//! the mapping that key holds instead. Serde reads each value of a table before it checks the
+//! table's required fields, so a table that fits is the one that misses the field, and a mapping
+//! it holds, such as the value of an `x-` key that serde never reads, is not. A YAML merge (`<<`)
 //! adds the keys of its mapping to the table: they count as present, but the loader never names
 //! one, because the mapping can stand in more than one table. For the same reason it never
 //! names a key of an anchored mapping, or of a table that merges an alias.
@@ -105,24 +108,35 @@ impl Missing {
     /// The key of `tables`, the rejected table and the tables it holds that the parser's
     /// position points at, that misspells the missing field. Every schema object a table fits
     /// must name the same key, and at least one must.
+    ///
+    /// A held table counts only when the rejected table fits no object that requires the field.
+    /// Serde reads the value of each key of a table before it checks the table's required
+    /// fields, so a table that fits is the one that misses the field, and a mapping it holds is
+    /// either valid or an `x-` value serde never reads.
     fn misspelling(&self, tables: &[Vec<Member>]) -> Option<(usize, String)> {
-        let mut answers = tables
-            .iter()
-            .flat_map(|members| {
-                self.tables
-                    .iter()
-                    .filter_map(move |names| self.fit(names, members))
-            })
-            .map(|candidates| self.nearest(&candidates));
+        let (rejected, held) = tables.split_first()?;
+        let mut fitted = self.fits(rejected);
+        if fitted.is_empty() {
+            fitted = held.iter().flat_map(|members| self.fits(members)).collect();
+        }
+        let mut answers = fitted.iter().map(|candidates| self.nearest(candidates));
         let first = answers.next()??;
         answers
             .all(|answer| answer == Some(first))
             .then(|| (first.at, first.name.clone()))
     }
 
+    /// The misspellings of the field in `members` for each schema object the table fits.
+    fn fits<'a>(&self, members: &'a [Member]) -> Vec<Vec<&'a Member>> {
+        self.tables
+            .iter()
+            .filter_map(|names| self.fit(names, members))
+            .collect()
+    }
+
     /// The keys of `members` that misspell the field, when `members` fits the object with
-    /// member names `names`. `None` when the table holds the field, holds no misspelling, or
-    /// holds a key that is neither an `x-` key, a member name, nor a misspelling of the field.
+    /// member names `names`, which can be none. `None` when the table holds the field or holds
+    /// a key that is neither an `x-` key, a member name, nor a misspelling of the field.
     fn fit<'a>(&self, names: &[String], members: &'a [Member]) -> Option<Vec<&'a Member>> {
         let mut candidates = Vec::new();
         for member in members {
@@ -140,11 +154,12 @@ impl Missing {
             }
             candidates.push(member);
         }
-        (!candidates.is_empty()).then_some(candidates)
+        Some(candidates)
     }
 
-    /// The candidate nearest the field. `None` when two are equally near, including two
-    /// occurrences of one spelling, or when the nearest is not the table's own key.
+    /// The candidate nearest the field. `None` when there is none, when two are equally near,
+    /// including two occurrences of one spelling, or when the nearest is not the table's own
+    /// key.
     fn nearest<'a>(&self, candidates: &[&'a Member]) -> Option<&'a Member> {
         let keys = candidates.iter().map(|m| m.name.as_str());
         // `closest` keeps the last of equally near keys, so the two orders differ on a tie.
@@ -456,7 +471,7 @@ struct YamlFrame {
 /// holds such a key, or holds a mapping at that key that does, gives their marks. `None` when
 /// the events stop on an error or no such mapping holds one.
 fn find_yaml_member(text: &str, pick: Pick<'_>, anchor: usize) -> Option<Vec<Vec<Member>>> {
-    use serde_saphyr::granit_parser::{Event, Parser, ScalarStyle};
+    use serde_saphyr::granit_parser::{Event, Parser};
 
     let mut stack: Vec<YamlFrame> = Vec::new();
     // The tables of mappings at the key at `anchor`, until the mapping that holds the key closes.
@@ -474,38 +489,11 @@ fn find_yaml_member(text: &str, pick: Pick<'_>, anchor: usize) -> Option<Vec<Vec
                 | Event::MappingStart(..)
                 | Event::SequenceStart(..)
         );
-        let depth = stack.len();
-        let mut value = YamlValue::Plain;
-        let mut merge_into = None;
-        if node && let Some(top) = stack.last_mut() {
-            match top.slot {
-                YamlSlot::Item => merge_into = top.merge_into,
-                YamlSlot::Key => {
-                    let mut next = YamlValue::Plain;
-                    if let Event::Scalar(key, style, ..) = &event {
-                        let at = span.start.byte_offset();
-                        step(key.len());
-                        if at == Some(anchor) {
-                            top.at_anchor = true;
-                            next = YamlValue::AtAnchor;
-                        }
-                        if key == "<<" && *style == ScalarStyle::Plain {
-                            next = YamlValue::Merge;
-                        } else if let Some(at) = at.filter(|_| pick(key)) {
-                            top.found.push((at, key.to_string()));
-                        }
-                    }
-                    top.slot = YamlSlot::Value(next);
-                }
-                YamlSlot::Value(of_key) => {
-                    top.slot = YamlSlot::Key;
-                    value = of_key;
-                    if value == YamlValue::Merge {
-                        merge_into = Some(depth - 1);
-                    }
-                }
-            }
-        }
+        let (value, merge_into) = if node {
+            yaml_node(&mut stack, &event, span.start.byte_offset(), pick, anchor)
+        } else {
+            (YamlValue::Plain, None)
+        };
         match &event {
             Event::Alias(..) | Event::UnresolvedAlias(..) => {
                 if let Some(into) = merge_into.and_then(|i| stack.get_mut(i)) {
@@ -560,6 +548,49 @@ fn find_yaml_member(text: &str, pick: Pick<'_>, anchor: usize) -> Option<Vec<Vec
         }
     }
     None
+}
+
+/// Moves the innermost open node of [`find_yaml_member`]'s `stack` past `event`, a node that
+/// starts at `at`, and notes it when it is a key that `pick` accepts. Returns what the node is
+/// as a value of its mapping, and the stack index of the mapping it adds its keys to when it is
+/// merged.
+fn yaml_node(
+    stack: &mut [YamlFrame],
+    event: &serde_saphyr::granit_parser::Event<'_>,
+    at: Option<usize>,
+    pick: Pick<'_>,
+    anchor: usize,
+) -> (YamlValue, Option<usize>) {
+    use serde_saphyr::granit_parser::{Event, ScalarStyle};
+
+    let depth = stack.len();
+    let Some(top) = stack.last_mut() else {
+        return (YamlValue::Plain, None);
+    };
+    match top.slot {
+        YamlSlot::Item => (YamlValue::Plain, top.merge_into),
+        YamlSlot::Key => {
+            let mut next = YamlValue::Plain;
+            if let Event::Scalar(key, style, ..) = event {
+                step(key.len());
+                if at == Some(anchor) {
+                    top.at_anchor = true;
+                    next = YamlValue::AtAnchor;
+                }
+                if key == "<<" && *style == ScalarStyle::Plain {
+                    next = YamlValue::Merge;
+                } else if let Some(at) = at.filter(|_| pick(key)) {
+                    top.found.push((at, key.to_string()));
+                }
+            }
+            top.slot = YamlSlot::Value(next);
+            (YamlValue::Plain, None)
+        }
+        YamlSlot::Value(of_key) => {
+            top.slot = YamlSlot::Key;
+            (of_key, (of_key == YamlValue::Merge).then(|| depth - 1))
+        }
+    }
 }
 
 /// The end, after the closing quote, of the string that `quote` opens at `start`. A backslash

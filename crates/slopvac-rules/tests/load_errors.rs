@@ -532,6 +532,37 @@ fn a_merged_or_anchored_key_is_never_named(#[case] text: String, #[case] field: 
     missing_field(text, field);
 }
 
+/// Serde never reads the value of an `x-` key, so a misspelling inside one is not the table's,
+/// even when the key is the last one read, where `serde-saphyr` reports the missing field.
+#[rstest::rstest]
+#[case::rule_flow(yaml_rule(&["name: n", "match: {kind: tokens, tokens: [x]}", "citation: {source: s}", "x-note: {mesage: m}"]), "message")]
+#[case::rule_block(yaml_rule(&["name: n", "match: {kind: tokens, tokens: [x]}", "citation: {source: s}", "x-note:", "  mesage: m"]), "message")]
+#[case::category(
+    "schema_version: 3\nid: cat\ndescription: d\nrules: []\nx-meta: {titel: t}\n".to_owned(),
+    "title"
+)]
+fn a_key_inside_an_extension_value_is_never_named(#[case] text: String, #[case] field: &str) {
+    missing_field(text, field);
+}
+
+/// The rule's own misspelling is named when an `x-` value after it holds the same spelling.
+#[test]
+fn an_own_misspelling_beside_one_inside_an_extension_value_is_named() {
+    names_misspelling(
+        "rules/cat.yaml",
+        &yaml_rule(&[
+            "name: n",
+            "mesage: m",
+            "match: {kind: tokens, tokens: [x]}",
+            "citation: {source: s}",
+            "x-note: {mesage: m}",
+        ]),
+        "mesage",
+        "mesage",
+        "message",
+    );
+}
+
 /// Two occurrences of one misspelling are a tie, so the missing-field error stays. TOML and
 /// YAML refuse the duplicate key itself first.
 #[rstest::rstest]
