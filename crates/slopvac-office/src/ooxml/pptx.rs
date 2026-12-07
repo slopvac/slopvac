@@ -35,6 +35,7 @@
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashSet};
+use std::rc::Rc;
 
 use slopvac_extract::{BinaryFormat, Failure};
 
@@ -139,12 +140,14 @@ impl Master {
 }
 
 /// The masters and layouts found so far, keyed by part name ASCII lower-cased, so that
-/// each one is read once and in part-name order.
+/// each one is read once and in part-name order. Each name is stored once and shared with
+/// the queue, and only a name the package holds is kept, so what is kept is bounded by the
+/// ZIP directory.
 #[derive(Default)]
 struct Masters {
-    found: BTreeMap<String, (String, Master)>,
+    found: BTreeMap<Rc<str>, Master>,
     /// The masters found whose own relationships are not followed yet.
-    pending: Vec<(String, Master)>,
+    pending: Vec<(Rc<str>, Master)>,
 }
 
 impl Masters {
@@ -154,18 +157,23 @@ impl Masters {
     }
 
     /// Add each master of a kind in `of` that `rels` relates. An external target is not
-    /// followed, and an unsafe one or one of another content type is malformed.
+    /// followed, and an unsafe one, a missing one or one of another content type is
+    /// malformed, as for a slide.
     fn add(&mut self, opc: &Opc<'_>, rels: &Relationships, of: &[Master]) -> Result<(), Failure> {
         for &master in of {
             let kind = master.rel();
             let content_type = part_type(master.kind());
             for rel in rels.of(&kind) {
-                let Some(name) = named(opc, rels, rel, &content_type)? else {
+                let Some(mut name) = named(opc, rels, rel, &content_type)? else {
                     continue;
                 };
-                if let Entry::Vacant(slot) = self.found.entry(name.to_ascii_lowercase()) {
-                    slot.insert((name.clone(), master));
-                    self.pending.push((name, master));
+                if !opc.contains(&name) {
+                    return Err(broken().into());
+                }
+                name.make_ascii_lowercase();
+                if let Entry::Vacant(slot) = self.found.entry(Rc::from(name)) {
+                    self.pending.push((Rc::clone(slot.key()), master));
+                    slot.insert(master);
                 }
             }
         }
@@ -173,15 +181,19 @@ impl Masters {
     }
 
     /// Follow the relationships of every master found to the masters they relate, then
-    /// read each one in part-name order.
+    /// read each one in part-name order. A master that relates no kind of master, a notes
+    /// or handout master, has its relationships left unread.
     fn read(mut self, opc: &mut Opc<'_>, limits: &Limits, out: &mut Output) -> Result<(), Failure> {
         while let Some((name, master)) = self.pending.pop() {
+            if master.relates().is_empty() {
+                continue;
+            }
             let kinds = Self::kinds(master.relates());
             let kinds: Vec<&str> = kinds.iter().map(String::as_str).collect();
             let rels = opc.relationships(&name, &kinds)?;
             self.add(opc, &rels, master.relates())?;
         }
-        for (name, master) in self.found.into_values() {
+        for (name, master) in self.found {
             let part = opc.part(&name, &part_type(master.kind()))?;
             let doc = parse_xml(&part.bytes, limits)?;
             walk_tree(&part, &doc, master.root(), Tree::Master, out)?;
