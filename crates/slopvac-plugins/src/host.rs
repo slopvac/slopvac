@@ -19,6 +19,7 @@
 //! the reader never sees end of stream. Dropping a plugin waits for the reap,
 //! up to five seconds after the kill.
 
+use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -294,6 +295,12 @@ pub struct HostConfig {
     #[cfg(any(test, feature = "test-support"))]
     #[doc(hidden)]
     pub in_time_hook: Option<ReadHook>,
+    /// Test seam: called by the caller of a request with its id once the frame is queued, just
+    /// before it waits for the reply, an explicit cancel or the deadline. A test can hold the
+    /// caller there until all three are ready. A production build has no such field.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub wait_hook: Option<ReadHook>,
 }
 
 impl Default for HostConfig {
@@ -327,6 +334,8 @@ impl Default for HostConfig {
             reply_hook: None,
             #[cfg(any(test, feature = "test-support"))]
             in_time_hook: None,
+            #[cfg(any(test, feature = "test-support"))]
+            wait_hook: None,
         }
     }
 }
@@ -454,7 +463,8 @@ type Stamped = (Instant, Reply);
 struct Pending {
     /// Taken when the reply is delivered.
     reply: Option<Sender<Stamped>>,
-    cancel: Sender<()>,
+    /// `cancel_pending` sends the moment it asked the request to stop.
+    cancel: Sender<Instant>,
     /// A binary request: its caller waits for the frame's write after the reply, so the entry,
     /// and with it the cancel, stays until the caller ends the registration.
     until_written: bool,
@@ -495,6 +505,8 @@ struct Shared {
     reply_hook: Option<ReadHook>,
     #[cfg(any(test, feature = "test-support"))]
     in_time_hook: Option<ReadHook>,
+    #[cfg(any(test, feature = "test-support"))]
+    wait_hook: Option<ReadHook>,
     /// The end that failed the waiting requests during shutdown. Set and read under the
     /// `pending` lock, so a request that registers after the end still sees it.
     released: Mutex<Option<PluginError>>,
@@ -949,13 +961,14 @@ enum Wake {
 ///
 /// The reader stamps each reply when it delivers it, and that stamp alone
 /// decides whether the reply was in time (plugin-protocol.md section 6.3). A
-/// caller that wakes late can find the reply, the closed cancel channel and
-/// the deadline ready at once, and `select!` picks among them at random, so
-/// every branch classifies the reply the same way. Delivering a reply drops
-/// the request's cancel sender, except for a binary request, which keeps it
-/// until its write wait ends. A closed cancel channel is therefore no
-/// cancel: the reply is already in `reply_rx`.
-fn wait_for(reply_rx: &Receiver<Stamped>, cancel_rx: &Receiver<()>, deadline: Instant) -> Wake {
+/// caller that wakes late can find the reply, the cancel and the deadline
+/// ready at once, and `select!` picks among them at random, so every branch
+/// classifies a queued reply the same way: a cancel is unanswered only when
+/// no reply waits. The cancel's stamp stays in `cancel` for the write wait.
+/// Delivering a reply drops the request's cancel sender, except for a binary
+/// request, which keeps it until its write wait ends. A closed cancel channel
+/// is therefore no cancel: the reply is already in `reply_rx`.
+fn wait_for(reply_rx: &Receiver<Stamped>, cancel: &CancelSignal, deadline: Instant) -> Wake {
     let classify = |got: Option<Stamped>, timed_out: bool| match got {
         Some((at, r)) if at <= deadline => Wake::Reply(Some(r)),
         Some((_, r)) => Wake::Late(r),
@@ -964,11 +977,55 @@ fn wait_for(reply_rx: &Receiver<Stamped>, cancel_rx: &Receiver<()>, deadline: In
     };
     select! {
         recv(reply_rx) -> r => classify(r.ok(), false),
-        recv(cancel_rx) -> c => match c {
-            Ok(()) => Wake::Cancel,
+        recv(cancel.rx) -> c => match c {
+            Ok(at) => {
+                cancel.keep(at);
+                reply_rx
+                    .try_recv()
+                    .map_or(Wake::Cancel, |got| classify(Some(got), false))
+            }
             Err(_) => classify(reply_rx.try_recv().ok(), false),
         },
         recv(crossbeam_channel::at(deadline)) -> _ => classify(reply_rx.try_recv().ok(), true),
+    }
+}
+
+/// The caller's end of a request's cancel. `cancel_pending` sends the moment it asked, and the
+/// first stamp the caller reads is kept, so the write wait still sees a cancel that the wait for
+/// the reply took.
+struct CancelSignal {
+    rx: Receiver<Instant>,
+    at: Cell<Option<Instant>>,
+}
+
+impl CancelSignal {
+    fn new(rx: Receiver<Instant>) -> Self {
+        Self {
+            rx,
+            at: Cell::new(None),
+        }
+    }
+
+    /// Keep `at`, a stamp the caller took from the channel, unless an earlier one is kept.
+    fn keep(&self, at: Instant) {
+        if self.at.get().is_none() {
+            self.at.set(Some(at));
+        }
+    }
+
+    /// When `cancel_pending` asked the request to stop, if it has: a stamp already kept, or
+    /// one waiting on the channel.
+    fn asked(&self) -> Option<Instant> {
+        if let Ok(at) = self.rx.try_recv() {
+            self.keep(at);
+        }
+        self.at.get()
+    }
+
+    /// The moment a write must be stamped by: the deadline, or an earlier cancel. A write still
+    /// unfinished when the cancel came is missed (section 6.3), however soon it ends after.
+    fn cutoff(&self, deadline: Instant) -> Instant {
+        self.asked().map_or(deadline, |at| at.min(deadline))
     }
 }
 
@@ -1076,7 +1133,7 @@ impl Conn {
         build: impl FnOnce() -> Result<Outgoing, PluginError>,
     ) -> Reply {
         let (reply_tx, reply_rx) = bounded::<Stamped>(1);
-        let (cancel_tx, cancel_rx) = bounded::<()>(1);
+        let (cancel_tx, cancel_rx) = bounded::<Instant>(1);
         {
             let mut pending = lock(&self.shared.pending);
             if let Some(e) = self.dead() {
@@ -1099,12 +1156,19 @@ impl Conn {
             id: id.get(),
         };
         build().and_then(|frame| self.send_body(frame, deadline))?;
-        let wake = wait_for(&reply_rx, &cancel_rx, deadline);
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(hook) = &self.shared.wait_hook {
+            (hook.0)(id.get());
+        }
+        let cancel = CancelSignal::new(cancel_rx);
+        let wake = wait_for(&reply_rx, &cancel, deadline);
         // At the deadline and at an explicit cancel the write comes first (section 6.3). A write
         // still blocked then ends with a kill now: a cancel frame would only queue behind it,
         // and the cancel grace would keep the connection and the reservation past the hook
         // timer.
-        let checked = receipt.as_ref().and_then(|r| r.at_wake(&wake, deadline));
+        let checked = receipt
+            .as_ref()
+            .and_then(|r| r.at_wake(&wake, &cancel, deadline));
         if let Some(e) = checked.and_then(|state| self.write_failure(state)) {
             return Err(e);
         }
@@ -1134,7 +1198,7 @@ impl Conn {
                         }
                         // The request is still registered, so an explicit cancel ends this
                         // wait as it ends the wait for the reply.
-                        receipt.after_reply(&cancel_rx, deadline)
+                        receipt.after_reply(&cancel, deadline)
                     } else {
                         receipt.written_by(deadline)
                     }
@@ -1213,8 +1277,9 @@ impl Conn {
     }
 
     fn cancel_all(&self) {
+        let at = Instant::now();
         for p in lock(&self.shared.pending).values() {
-            let _ = p.cancel.try_send(());
+            let _ = p.cancel.try_send(at);
         }
     }
 }
@@ -1896,32 +1961,40 @@ impl WriteReceipt {
         judge_write(self.done.recv_deadline(deadline), deadline)
     }
 
-    /// Wait for the writer after an in-time reply, until `deadline` or an explicit cancel on
-    /// `cancel_rx`, which finds the write as it stands then, as [`Wake::Cancel`] does: a write
-    /// still blocked is [`WriteState::Missed`] at once. A write that finished in time leaves
-    /// the reply, which the plugin already sent, to stand. A closed cancel channel means the
-    /// connection ended, so the wait goes on for the writer's own end.
-    fn after_reply(&self, cancel_rx: &Receiver<()>, deadline: Instant) -> WriteState {
+    /// Wait for the writer after an in-time reply, until `deadline` or an explicit cancel. A
+    /// cancel ends the wait at once and judges the write by the cancel's own stamp, whichever
+    /// of the two the caller finds first: a write stamped after the cancel, or not at all, is
+    /// [`WriteState::Missed`]. A write that finished before the cancel leaves the reply, which
+    /// the plugin already sent, to stand. A closed cancel channel means the connection ended,
+    /// so the wait goes on for the writer's own end.
+    fn after_reply(&self, cancel: &CancelSignal, deadline: Instant) -> WriteState {
+        if let Some(at) = cancel.asked() {
+            return self.written_by(at.min(deadline));
+        }
         select! {
             recv(self.done) -> at => {
-                judge_write(at.map_err(|_| RecvTimeoutError::Disconnected), deadline)
+                let at = at.map_err(|_| RecvTimeoutError::Disconnected);
+                judge_write(at, cancel.cutoff(deadline))
             }
-            recv(cancel_rx) -> c => match c {
-                Ok(()) => self.written_by(Instant::now().min(deadline)),
+            recv(cancel.rx) -> c => match c {
+                Ok(at) => {
+                    cancel.keep(at);
+                    self.written_by(at.min(deadline))
+                }
                 Err(_) => self.written_by(deadline),
             },
-            recv(crossbeam_channel::at(deadline)) -> _ => self.written_by(deadline),
+            recv(crossbeam_channel::at(deadline)) -> _ => self.written_by(cancel.cutoff(deadline)),
         }
     }
 
     /// Whether the frame was written when `wake` ended the caller's wait, for the wakes that
-    /// the write decides: the deadline, and an explicit cancel, which finds the write as it
-    /// stands then. A reply leaves the write to [`written_by`](Self::written_by), or to
+    /// the write decides: the deadline, and an explicit cancel, which judges the write by the
+    /// cancel's stamp. A reply leaves the write to [`written_by`](Self::written_by), or to
     /// [`after_reply`](Self::after_reply) for a reply in time.
-    fn at_wake(&self, wake: &Wake, deadline: Instant) -> Option<WriteState> {
+    fn at_wake(&self, wake: &Wake, cancel: &CancelSignal, deadline: Instant) -> Option<WriteState> {
         match wake {
             Wake::Deadline => Some(self.written_by(deadline)),
-            Wake::Cancel => Some(self.written_by(Instant::now().min(deadline))),
+            Wake::Cancel => Some(self.written_by(cancel.cutoff(deadline))),
             Wake::Reply(_) | Wake::Late(_) => None,
         }
     }
@@ -2119,6 +2192,8 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
         reply_hook: cfg.reply_hook.clone(),
         #[cfg(any(test, feature = "test-support"))]
         in_time_hook: cfg.in_time_hook.clone(),
+        #[cfg(any(test, feature = "test-support"))]
+        wait_hook: cfg.wait_hook.clone(),
         released: Mutex::new(None),
         stderr_log: cfg.stderr_log,
         exit_timeout: cfg.timeouts.exit,
@@ -2215,11 +2290,11 @@ mod tests {
         // miss a wrong pick with odds of 2^-64.
         for round in 0..64 {
             let (reply_tx, reply_rx) = bounded::<Stamped>(1);
-            let (cancel_tx, cancel_rx) = bounded::<()>(1);
+            let (cancel_tx, cancel_rx) = bounded::<Instant>(1);
             reply_tx.send((Instant::now(), Ok(json!(round)))).unwrap();
             drop(cancel_tx);
             let far = Instant::now() + Duration::from_secs(60);
-            match wait_for(&reply_rx, &cancel_rx, far) {
+            match wait_for(&reply_rx, &CancelSignal::new(cancel_rx), far) {
                 Wake::Reply(Some(Ok(v))) => assert_eq!(v, json!(round)),
                 other => panic!("round {round}: {other:?}"),
             }
@@ -2233,10 +2308,10 @@ mod tests {
         (0..64)
             .map(|round| {
                 let (reply_tx, reply_rx) = bounded::<Stamped>(1);
-                let (cancel_tx, cancel_rx) = bounded::<()>(1);
+                let (cancel_tx, cancel_rx) = bounded::<Instant>(1);
                 reply_tx.send((arrived, Ok(json!(round)))).unwrap();
                 drop(cancel_tx);
-                wait_for(&reply_rx, &cancel_rx, deadline)
+                wait_for(&reply_rx, &CancelSignal::new(cancel_rx), deadline)
             })
             .collect()
     }
@@ -2299,6 +2374,11 @@ mod tests {
         }
     }
 
+    /// A cancel channel that `cancel_pending` never signals.
+    fn no_cancel() -> CancelSignal {
+        CancelSignal::new(bounded::<Instant>(1).1)
+    }
+
     /// The binary hook's deadline is exactly the call start plus the configured hook timer
     /// (section 6.3): not the provider timer, and not a later instant.
     #[test]
@@ -2340,7 +2420,7 @@ mod tests {
         let deadline = timeouts.deadline_from(started, HookKind::BinaryExtractor);
         frame.written.unwrap().finish();
         assert_eq!(
-            receipt.at_wake(&Wake::Deadline, deadline),
+            receipt.at_wake(&Wake::Deadline, &no_cancel(), deadline),
             Some(want),
             "a call that started {age:?} ago, against a {:?} hook timer",
             timeouts.hook

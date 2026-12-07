@@ -63,14 +63,20 @@ def park():
         signal.pause()
 
 
-def park_after_head(script):
+def park_after_head(script, length):
     """Read the head of a large binary request, act on it as `script` says, then park.
 
     x-binary "early_reply": answer from the head, which starts with the id, and then stop
     reading, so the host's write of the rest blocks on the pipe. "stall": stop reading after
     the head too, and never answer. "close_stdin": as "stall", but close standard input and
     keep standard output open, so the host's write fails while the plugin stays alive.
+    "resume": with "early_reply" or "stall", read the rest of the request once SIGUSR1
+    arrives, so the host's write finishes when the test says, then park.
     """
+    resume = script.get("resume")
+    if resume:
+        # Blocked before the test can learn the pid, so an early signal waits for sigwait.
+        signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGUSR1})
     head = inp.read(64)
     id_ = int(head.split(b",")[0].split(b":")[1])
     if pidfile:
@@ -87,6 +93,10 @@ def park_after_head(script):
     # that the request is registered and its write has started.
     sys.stderr.write("parked\n")
     sys.stderr.flush()
+    if resume:
+        signal.alarm(PARK_SAFETY_EXIT)
+        signal.sigwait({signal.SIGUSR1})
+        inp.read(length - len(head))
     park()
 
 
@@ -108,7 +118,7 @@ def read_msg():
     parks = (script.get("early_reply") is not None or script.get("stall")
              or script.get("close_stdin"))
     if parks and (length or 0) > 65536:
-        park_after_head(script)
+        park_after_head(script, length)
     body = inp.read(length)
     if wire and pidfile:
         with open(pidfile + ".wire", "ab") as f:
@@ -707,8 +717,8 @@ while True:
     elif method == "binary-extractor/extract":
         # OVERRIDES_JSON key "x-binary" scripts the answer: "entry" is sent as the result
         # entry, "hang" never answers, "await_cancel" answers only the request's
-        # "$/cancelRequest" (mode "cancel-ok"), and "reply_size" pads the reply to that many
-        # bytes.
+        # "$/cancelRequest" (mode "cancel-ok"), "answer_after" waits that many seconds before
+        # it answers, and "reply_size" pads the reply to that many bytes.
         # Without a script the plugin decodes the file and returns one segment that states
         # the decoded length, or extract-malformed when bytes and byte_length disagree.
         script = overrides.get("x-binary", {})
@@ -718,6 +728,8 @@ while True:
         if script.get("await_cancel"):
             pending_tag = id_
             continue
+        if "answer_after" in script:
+            time.sleep(script["answer_after"])
         entry = script.get("entry")
         if entry is None:
             raw = base64.b64decode(doc["bytes"], validate=True)
