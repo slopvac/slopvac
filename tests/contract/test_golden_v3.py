@@ -941,6 +941,39 @@ def test_a_run_delta_patches_the_run_summary_and_exit_status():
     }
 
 
+def _document_delta(**kw):
+    return {"input": "x", "profile": "normal", "kind": "document", **kw}
+
+
+def test_a_document_delta_moves_document_values_and_names_no_finding():
+    base = _base()
+    out = golden.apply_deltas(
+        base, "normal", "x", [_document_delta(document={"score": 80.0})]
+    )
+    assert out["document"]["score"] == 80.0
+    assert _rules(out) == _rules(base)
+
+
+def test_a_document_delta_sets_the_expected_exit_status():
+    # A recorded 2.x note makes the document exit 2; the delta records the 3.x exit.
+    base = _base()
+    base["document"]["unchecked"] = ["comment rules did not run"]
+    assert golden.apply_deltas(base, "normal", "x", [])["exit_code"] == 2
+    out = golden.apply_deltas(
+        base,
+        "normal",
+        "x",
+        [_document_delta(document={"unchecked": ["notice"]}, exit_code=0)],
+    )
+    assert (out["document"]["unchecked"], out["exit_code"]) == (["notice"], 0)
+
+
+def test_a_document_delta_for_another_input_is_ignored():
+    base = _base()
+    delta = _document_delta(input="y", document={"score": 1.0}, exit_code=2)
+    assert golden.apply_deltas(base, "normal", "x", [delta]) == base
+
+
 def _mode_deltas(monkeypatch, *deltas):
     monkeypatch.setattr(golden, "load_deltas", lambda: list(deltas))
 
