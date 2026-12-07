@@ -312,8 +312,6 @@ jobs:
       # A gate that fails in the cargo-dist workflow stops this upload too.
       peer-workflow: release.yml
       own-workflow: publish-pypi.yml
-    secrets:
-      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
   # The job that uploads to PyPI holds only id-token. The prerelease job below has
   # broader rights and stays separate. No skip-existing: re-running an
@@ -377,6 +375,7 @@ jobs:
   # Runs after the PyPI approval, so one approval covers the whole candidate.
   prerelease:
     name: GitHub prerelease
+    environment: release-app
     needs: [validate, release-gate, publish, wheels, archives, sign]
     if: ${{ needs.validate.outputs.publish == 'true' && needs.validate.outputs.stable != 'true' }}
     runs-on: ubuntu-24.04

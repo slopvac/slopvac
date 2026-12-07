@@ -32,13 +32,6 @@ on:
           push's own run, so a caller that sets peer-workflow sets this too.
         type: string
         default: ""
-    secrets:
-      RELEASE_APP_PRIVATE_KEY:
-        description: >-
-          Private key of the release GitHub App, whose installation on this
-          repository needs Administration: read so the tag ruleset check can see
-          bypass actors.
-        required: true
   workflow_dispatch:
     inputs:
       tag:
@@ -53,6 +46,11 @@ permissions:
 jobs:
   provenance:
     name: Stable release has a passed candidate
+    # The release App key lives in this environment, so no caller passes it. Pull
+    # requests run this job without minting, and their ref is not a deployable ref, so
+    # the environment applies only when the mint step below runs: keep the two
+    # conditions identical. An empty string means no environment.
+    environment: ${{ (github.ref_type == 'tag' || inputs.tag != '') && 'release-app' || '' }}
     runs-on: ubuntu-24.04
     # The peer check waits up to two hours (scripts/release_provenance.py).
     timeout-minutes: 135
