@@ -1193,3 +1193,28 @@ fn a_document_delta_sets_the_expected_exit_status() {
 fn document_words() -> Value {
     base_pair().1["words"].clone()
 }
+
+#[test]
+fn a_changed_delta_clears_the_keys_it_lists() {
+    let (_, document, deltas) = delta_fixture("changed", "clear = [\"replacement\"]\n");
+    let mut got = document;
+    got["findings"][0]["replacement"] = Value::Null;
+    assert!(compare_run("normal", "issue-254", &deltas, got).is_empty());
+}
+
+#[test]
+#[should_panic(expected = "both `set` and `clear`")]
+fn a_changed_delta_refuses_a_key_it_both_sets_and_clears() {
+    let (_, document, deltas) = delta_fixture(
+        "changed",
+        "set = { message = \"x\" }\nclear = [\"message\"]\n",
+    );
+    compare_run("normal", "issue-254", &deltas, document);
+}
+
+#[test]
+#[should_panic(expected = "unknown finding key")]
+fn a_changed_delta_refuses_to_clear_an_unknown_key() {
+    let (_, document, deltas) = delta_fixture("changed", "clear = [\"no_such_key\"]\n");
+    compare_run("normal", "issue-254", &deltas, document);
+}

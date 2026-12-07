@@ -878,6 +878,29 @@ def test_changed_delta_patches_the_finding_and_the_document():
     assert out["document"]["score"] == 95.0
 
 
+def test_changed_delta_clears_the_keys_it_lists():
+    base = _base()
+    base["document"]["findings"][0]["replacement"] = "begin"
+    out = golden.apply_deltas(
+        base, "normal", "x", [_delta(kind="changed", clear=["replacement"])]
+    )
+    assert out["document"]["findings"][0]["replacement"] is None
+
+
+@pytest.mark.parametrize(
+    ("extra", "error"),
+    [
+        ({"set": {"severity": "error"}, "clear": ["severity"]}, "both"),
+        ({"clear": ["no_such_key"]}, "unknown"),
+    ],
+)
+def test_changed_delta_refuses_a_bad_clear(extra, error):
+    with pytest.raises(ValueError, match=error):
+        golden.apply_deltas(
+            _base(), "normal", "x", [_delta(kind="changed", **extra)]
+        )
+
+
 def test_delta_for_another_input_is_ignored():
     base = _base()
     assert golden.apply_deltas(base, "normal", "y", [_delta()]) == base
