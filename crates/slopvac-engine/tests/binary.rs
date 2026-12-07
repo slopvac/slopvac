@@ -553,11 +553,6 @@ fn an_unregistered_segment_context_is_a_tag_that_adds_to_the_genre_tags() {
             "leverage",
             &json!({"contexts": {"only": ["security"]}}),
         ),
-        tokens(
-            "exc",
-            "leverage",
-            &json!({"exceptions": [{"name": "invented-tag", "detector": "invented-tag"}]}),
-        ),
     ];
     let engine = Engine::new(vec![ruleset(vec![category("cat", &rules)])], per_document)
         .unwrap()
@@ -584,8 +579,32 @@ fn an_unregistered_segment_context_is_a_tag_that_adds_to_the_genre_tags() {
     assert_eq!(by_rule(".off"), ["p[2]"]);
     // The genre's own tag still holds in both segments.
     assert_eq!(by_rule(".genre"), ["p[1]", "p[2]"]);
-    // A rule that only names the tag as an exception detector is not exempted by it.
-    assert_eq!(by_rule(".exc"), ["p[1]", "p[2]"]);
+}
+
+#[test]
+fn a_rule_that_only_names_a_segment_tag_as_an_exception_detector_is_not_exempted_by_it() {
+    let mut per_document = settings();
+    per_document.genre_assignments = Some(Vec::new());
+    let rules = [tokens(
+        "exc",
+        "leverage",
+        &json!({"exceptions": [{"name": "invented-tag", "detector": "invented-tag"}]}),
+    )];
+    let engine = Engine::new(vec![ruleset(vec![category("cat", &rules)])], per_document)
+        .unwrap()
+        .with_binary_extractors(vec![Box::new(Stub {
+            formats: vec![BinaryFormat::Docx],
+            reply: extracted(vec![
+                in_context("p[1]", "We leverage.", "invented-tag"),
+                in_context("p[2]", "They leverage.", "prose"),
+            ]),
+        })])
+        .unwrap();
+    let input = BinaryInput::new("a.docx", BYTES)
+        .with_format(BinaryFormat::Docx)
+        .with_declared_genre("security");
+    let (doc, _) = engine.lint_binary(&input).unwrap();
+    assert_eq!(locators(&doc), ["p[1]", "p[2]"]);
 }
 
 // --- Extractor outcomes and the validator ---
