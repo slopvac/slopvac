@@ -1578,6 +1578,22 @@ fn a_keyed_categories_table_refuses_an_unknown_key() {
     "kind = \"added\"\nfinding = {}\nclear = [\"end_column\"]",
     "end_column"
 )]
+#[case::set_is_a_list(
+    "kind = \"changed\"\nrule_id = \"a\"\nline = 1\ncolumn = 1\nset = [\"replacement\"]",
+    "set"
+)]
+#[case::finding_is_a_list("kind = \"added\"\nfinding = []", "finding")]
+#[case::document_is_a_list("kind = \"document\"\ndocument = []", "document")]
+#[case::set_and_clear_overlap(
+    "kind = \"changed\"\nrule_id = \"a\"\nline = 1\ncolumn = 1\nset = { message = \"x\" }\nclear = [\"message\"]",
+    "message"
+)]
+#[case::set_typo(
+    "kind = \"changed\"\nrule_id = \"a\"\nline = 1\ncolumn = 1\nset = { mesage = \"x\" }",
+    "mesage"
+)]
+#[case::finding_typo("kind = \"added\"\nfinding = { rule = \"a\" }", "rule")]
+#[case::document_typo("kind = \"document\"\ndocument = { categroies = [] }", "categroies")]
 fn deltas_for_refuses_a_malformed_delta(
     #[case] body: &str,
     #[case] key: &str,

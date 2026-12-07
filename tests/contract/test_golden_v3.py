@@ -1087,6 +1087,13 @@ def _known(**kw):
         (_known(kind="changed", clear=["span"]), "span"),
         (_known(kind="changed", clear=["end_line"]), "end_line"),
         (_known(kind="added", finding={}, clear=["end_column"]), "end_column"),
+        (_known(kind="changed", set=["replacement"]), "set"),
+        (_known(kind="added", finding=[]), "finding"),
+        (_document_delta(input="issue-254", document=[]), "document"),
+        (_known(kind="changed", set={"message": "x"}, clear=["message"]), "message"),
+        (_known(kind="changed", set={"mesage": "x"}), "mesage"),
+        (_known(kind="added", finding={"rule": "a"}), "rule"),
+        (_document_delta(input="issue-254", document={"categroies": []}), "categroies"),
     ],
 )
 @pytest.mark.parametrize("mode", ["parity", "policy"])
