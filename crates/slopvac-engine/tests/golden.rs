@@ -505,8 +505,11 @@ fn deltas_for(source: &str, mode: &str) -> Result<Vec<toml::Table>, String> {
 }
 
 /// The expectation of the engine run: the parity golden with the reviewed deltas that list
-/// `parity` applied, as `scripts/contract/golden.py` does for a 3.0 candidate.
+/// `parity` applied, as `scripts/contract/golden.py` does for a 3.0 candidate. A `document`
+/// delta names no finding: it moves only the `document` facts, and its optional `exit_code`
+/// replaces the expected exit status.
 fn apply_deltas(want: &mut Value, deltas: &[toml::Table], profile: &str, input: &str) {
+    let mut exit_code = None;
     for d in deltas {
         if d["input"].as_str() != Some(input) || d["profile"].as_str() != Some(profile) {
             continue;
@@ -514,7 +517,11 @@ fn apply_deltas(want: &mut Value, deltas: &[toml::Table], profile: &str, input: 
         let delta = serde_json::to_value(d).unwrap();
         let doc = &mut want["document"];
         let findings = doc["findings"].as_array_mut().unwrap();
-        if delta["kind"] == "added" {
+        if delta["kind"] == "document" {
+            if let Some(code) = delta.get("exit_code") {
+                exit_code = Some(code.clone());
+            }
+        } else if delta["kind"] == "added" {
             findings.push(delta["finding"].clone());
         } else {
             let hit: Vec<usize> = findings
@@ -544,7 +551,9 @@ fn apply_deltas(want: &mut Value, deltas: &[toml::Table], profile: &str, input: 
         {
             doc[k] = v.clone();
         }
-        want["exit_code"] = json!(exit_of(&want["document"]));
+        want["exit_code"] = exit_code
+            .clone()
+            .unwrap_or_else(|| json!(exit_of(&want["document"])));
     }
 }
 

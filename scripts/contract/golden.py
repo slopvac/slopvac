@@ -624,14 +624,21 @@ def apply_deltas(base: dict, profile: str, input_id: str, deltas: list[dict]) ->
     scores and gates are not patched here: a delta set that moves them records the
     new document-level values under ``document``. The expected exit status follows
     the resulting gate, so a delta that flips a gate flips the exit status too.
+
+    A ``document`` delta names no finding: it moves only the ``document`` values, and
+    its optional ``exit_code`` replaces the exit status. It records a change to the
+    counts, the unchecked notes or the exit that no single finding causes.
     """
     result = json.loads(json.dumps(base))
     doc = result["document"]
+    exit_code = None
     for d in deltas:
         if d["input"] != input_id or d["profile"] != profile:
             continue
         findings = doc["findings"]
-        if d["kind"] == "added":
+        if d["kind"] == "document":
+            exit_code = d.get("exit_code", exit_code)
+        elif d["kind"] == "added":
             findings.append(d["finding"])
         else:
             if "column" not in d:
@@ -651,7 +658,7 @@ def apply_deltas(base: dict, profile: str, input_id: str, deltas: list[dict]) ->
                 hit[0].update(d["set"])
         doc.update(d.get("document", {}))
         findings.sort(key=_sort_key)
-    result["exit_code"] = exit_for(doc)
+    result["exit_code"] = exit_for(doc) if exit_code is None else exit_code
     return result
 
 
