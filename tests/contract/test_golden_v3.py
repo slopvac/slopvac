@@ -221,31 +221,41 @@ def test_record_refuses_a_checkout_that_does_not_match_the_pin(monkeypatch, caps
     assert "does not match pin.toml" in capsys.readouterr().err
 
 
-def _stale_reference(tmp_path):
-    """A virtualenv interpreter that imports a slopvac tree other than the checkout,
-    and a console script whose shebang names it."""
-    import venv
-
-    stale = tmp_path / "stale" / "slopvac"
+def _stale_tree(root):
+    """A slopvac package other than the checkout, with the modules the launcher loads."""
+    stale = root / "slopvac"
     stale.mkdir(parents=True)
-    (stale / "__init__.py").write_text("# an older build\n")
-    env = tmp_path / "venv"
-    venv.create(env, with_pip=False, symlinks=True)
-    python = env / "bin" / "python"
-    site = env / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}"
-    (site / "site-packages" / "stale.pth").write_text(f"{stale.parent}\n")
-    script = env / "bin" / "slopvac"
-    script.write_text(f"#!{python}\nimport slopvac\n")
+    for name in ("__init__.py", "cli.py", "pipeline.py"):
+        (stale / name).write_text("# an older build\n")
+    return stale
+
+
+def _marker_command(tmp_path):
+    marker = tmp_path / "ran"
+    script = tmp_path / "reference"
+    script.write_text(f"#!/bin/sh\ntouch {shlex.quote(str(marker))}\n")
     script.chmod(0o755)
-    return python, script
+    return str(script), marker
 
 
-def test_record_refuses_a_reference_whose_interpreter_imports_other_source(
-    monkeypatch, capsys, tmp_path
+def test_the_launcher_reports_the_slopvac_source_it_imports():
+    argv = [*shlex.split(golden.REFERENCE_COMMAND), "--print-slopvac-source"]
+    proc = golden.subprocess.run(argv, capture_output=True, text=True, check=True)
+    assert Path(proc.stdout.strip()) == golden.REFERENCE_SRC
+
+
+def test_the_default_reference_from_the_checkout_passes():
+    assert golden.installed_reference_problems(golden.REFERENCE_COMMAND) == []
+
+
+@pytest.mark.parametrize("safe_path", [None, "1"], ids=["plain", "safe-path"])
+def test_record_refuses_a_stale_slopvac_first_on_pythonpath(
+    monkeypatch, capsys, tmp_path, safe_path
 ):
-    python, _ = _stale_reference(tmp_path)
-    command = shlex.join([str(python), str(golden.REFERENCE_LAUNCHER)])
-    monkeypatch.setattr(golden, "REFERENCE_COMMAND", command)
+    stale = _stale_tree(tmp_path)
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    if safe_path:
+        monkeypatch.setenv("PYTHONSAFEPATH", safe_path)
     monkeypatch.setattr(golden, "verify_pin", list)
     ran = []
     monkeypatch.setattr(golden, "run_binary", lambda *a, **k: ran.append(a))
@@ -253,93 +263,66 @@ def test_record_refuses_a_reference_whose_interpreter_imports_other_source(
     assert ran == []
     err = capsys.readouterr().err
     assert "installed source" in err
-    assert str(tmp_path / "stale" / "slopvac") in err
+    assert str(stale) in err
 
 
-def test_a_console_script_reference_checks_the_interpreter_of_its_shebang(tmp_path):
-    _, script = _stale_reference(tmp_path)
-    problems = golden.installed_reference_problems(str(script))
-    assert len(problems) == 1
-    assert str(tmp_path / "stale" / "slopvac") in problems[0]
-
-
-@pytest.mark.parametrize(
-    "pin", [[], ["vale: pinned '3.24.0', checkout has '9'"]], ids=["other", "bad-pin"]
-)
-def test_a_rejected_reference_starts_no_process(monkeypatch, tmp_path, pin):
-    marker = tmp_path / "ran"
-    python = tmp_path / "python"
-    python.write_text(f"#!/bin/sh\ntouch {shlex.quote(str(marker))}\nexit 1\n")
-    python.chmod(0o755)
-    script = tmp_path / "slopvac"
-    script.write_text(f"#!{python}\n")
-    script.chmod(0o755)
-    monkeypatch.setattr(golden, "verify_pin", lambda: pin)
-    monkeypatch.setattr(golden, "run_binary", lambda *a, **k: ({}, {}))
-    assert golden.main(["record", "--reference", str(script)]) == 2
-    assert not marker.exists()
-
-
-def test_the_probe_imports_slopvac_from_the_launcher_directory(tmp_path):
+def test_a_slopvac_next_to_the_launcher_is_the_one_checked(monkeypatch, tmp_path):
     launcher = tmp_path / "launch" / "golden_reference.py"
-    (launcher.parent / "slopvac").mkdir(parents=True)
-    (launcher.parent / "slopvac" / "__init__.py").write_text("# a shadow copy\n")
-    launcher.write_text("")
+    stale = _stale_tree(launcher.parent)
+    launcher.write_text(golden.REFERENCE_LAUNCHER.read_text("utf-8"))
     command = shlex.join([sys.executable, str(launcher)])
     problems = golden.installed_reference_problems(command)
     assert len(problems) == 1
-    assert str(launcher.parent / "slopvac") in problems[0]
+    assert str(stale) in problems[0]
+
+
+@pytest.mark.parametrize("default", [False, True], ids=["other", "bad-pin-default"])
+def test_a_rejected_reference_starts_no_process(monkeypatch, tmp_path, default):
+    command, marker = _marker_command(tmp_path)
+    monkeypatch.setattr(golden, "run_binary", lambda *a, **k: ({}, {}))
+    if default:
+        monkeypatch.setattr(golden, "REFERENCE_COMMAND", command)
+        monkeypatch.setattr(golden, "verify_pin", lambda: ["vale: pinned 'x'"])
+        assert golden.main(["record"]) == 2
+    else:
+        monkeypatch.setattr(golden, "verify_pin", list)
+        assert golden.main(["record", "--reference", command]) == 2
+    assert not marker.exists()
+
+
+def test_a_reference_program_that_cannot_be_found_fails_closed(tmp_path):
+    problems = golden.installed_reference_problems(str(tmp_path / "no-such-slopvac"))
+    assert len(problems) == 1
+    assert "cannot report" in problems[0]
+
+
+@pytest.mark.parametrize(
+    "body", ["exit 3\n", "exit 0\n"], ids=["non-zero-exit", "empty-output"]
+)
+def test_a_reference_that_reports_no_source_fails_closed(tmp_path, body):
+    script = tmp_path / "reference"
+    script.write_text(f"#!/bin/sh\n{body}")
+    script.chmod(0o755)
+    problems = golden.installed_reference_problems(str(script))
+    assert len(problems) == 1
+    assert "cannot report" in problems[0]
+    assert str(script) in problems[0]
 
 
 def test_a_probe_that_times_out_fails_closed(monkeypatch):
+    timeouts = []
+
     def stall(argv, **kwargs):
+        timeouts.append(kwargs.get("timeout"))
         raise golden.subprocess.TimeoutExpired(argv, kwargs.get("timeout"))
 
     monkeypatch.setattr(golden.subprocess, "run", stall)
     problems = golden.installed_reference_problems(golden.REFERENCE_COMMAND)
+    assert len(timeouts) == 1
+    assert isinstance(timeouts[0], (int, float)) and 0 < timeouts[0] < float("inf")
     assert len(problems) == 1
     assert "timed out" in problems[0]
-    assert sys.executable in problems[0]
-
-
-def test_the_default_launcher_form_checks_the_interpreter_it_names(tmp_path):
-    python, _ = _stale_reference(tmp_path)
-    command = shlex.join([str(python), str(golden.REFERENCE_LAUNCHER)])
-    problems = golden.installed_reference_problems(command)
-    assert len(problems) == 1
-    assert str(tmp_path / "stale" / "slopvac") in problems[0]
-
-
-def test_the_default_reference_from_the_checkout_passes():
-    assert golden.installed_reference_problems(golden.REFERENCE_COMMAND) == []
-
-
-def test_a_reference_program_that_cannot_be_found_fails_closed(tmp_path):
-    missing = str(tmp_path / "no-such-slopvac")
-    problems = golden.installed_reference_problems(missing)
-    assert len(problems) == 1
-    assert "cannot find" in problems[0]
-
-
-def test_a_shebang_interpreter_that_cannot_be_found_fails_closed(tmp_path):
-    script = tmp_path / "slopvac"
-    script.write_text(f"#!{tmp_path / 'no-such-python'}\n")
-    script.chmod(0o755)
-    problems = golden.installed_reference_problems(str(script))
-    assert len(problems) == 1
-    assert "shebang" in problems[0]
-
-
-def test_an_interpreter_without_slopvac_fails_closed(tmp_path):
-    python = tmp_path / "python"
-    python.write_text("#!/bin/sh\nexit 1\n")
-    python.chmod(0o755)
-    script = tmp_path / "slopvac"
-    script.write_text(f"#!{python}\n")
-    script.chmod(0o755)
-    problems = golden.installed_reference_problems(str(script))
-    assert len(problems) == 1
-    assert "cannot import" in problems[0]
+    assert str(golden.REFERENCE_LAUNCHER) in problems[0]
 
 
 # --- how a binary is run ---------------------------------------------------
