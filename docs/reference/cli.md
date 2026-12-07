@@ -429,13 +429,13 @@ List the built-in core and each plugin that the config names.
 
 #### `slopvac plugins add`
 
-Add a plugin to the project config, lock its newest allowed version and install it. Without --source, the source comes from the one listing of the id in the configured indexes.
+Add a plugin to the project config, lock its version and install it: the newest allowed version of an oci:// source, or the version in the manifest of any other source. Without --source, the source comes from the one listing of the id in the configured indexes.
 
 | Argument | Description |
 | --- | --- |
 | `<ID>` | The plugin id. |
-| `--source` | The oci:// reference of the plugin's repository. |
-| `--version` | The version requirement of the entry, such as `^1.2`. Without it, add takes the newest stable version X.Y.Z and writes `^X.Y.Z`. |
+| `--source` | The plugin's source: an oci:// repository, a path in the project, an https:// archive or a git+https:// URL pinned to a commit. |
+| `--version` | The version requirement of the entry, such as `^1.2`. Without it, add locks version X.Y.Z and writes `^X.Y.Z`: the newest stable version of an `oci://` source, or the version in the manifest of any other source. |
 | `--namespace` | Take the listing in this namespace, when the indexes list the id in several. |
 | `--index` | Search only the configured index with this name. |
 | `--format` | Output format. |

@@ -167,6 +167,7 @@ jobs:
   ruleset:
     name: Require the plugin tag rulesets
     needs: route
+    environment: release-app
     if: ${{ github.repository == 'slopvac/slopvac' && needs.route.outputs.publish == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10

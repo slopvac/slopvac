@@ -198,6 +198,26 @@ fn check_names(
     Ok(())
 }
 
+/// Check the names in a document's `slopvac:` front matter as a config file's are: an unknown
+/// or ambiguous category and an ambiguous rule id stop the document, and an unknown rule id is
+/// a warning notice. The message names the document, not its text.
+///
+/// # Errors
+/// `config-unknown-category`, `ambiguous-category` or `ambiguous-rule`.
+pub(crate) fn validate_front_matter(
+    blocks: &DocumentBlocks,
+    rules: &Catalog,
+    root: &Path,
+) -> Result<Vec<Notice>, CliError> {
+    let mut unknown = Vec::new();
+    check_names(&blocks.front_matter.settings, rules, root, &mut unknown)
+        .map_err(|located| located.error)?;
+    without_repeats(unknown)
+        .iter()
+        .map(unknown_rule_notice)
+        .collect()
+}
+
 /// The warning notice of a rule id that no loaded rule has. It names the config file as the
 /// report may show it (policies.md, 1.7) and carries `rule`, `line` and `column` in its data.
 fn unknown_rule_notice(unknown: &UnknownRule) -> Result<Notice, CliError> {

@@ -726,6 +726,29 @@ fn a_bad_inline_directive_is_a_diagnostic_of_the_buffer() -> TestResult {
     Ok(())
 }
 
+/// A front matter category that no plugin defines is refused in the editor as lint refuses it.
+#[test]
+fn an_unknown_front_matter_category_is_a_diagnostic_of_the_buffer() -> TestResult {
+    let dir = project(
+        "schema_version = 3\n\n[frontmatter]\nallow = [\"categories\"]\n",
+        &[],
+    )?;
+    let root = dir.path().canonicalize()?;
+    let mut session = Session::start(&root)?;
+    session.open(
+        &root,
+        "a.md",
+        "---\nslopvac:\n  v: 3\n  categories:\n    no-such-category:\n      severity: error\n---\n# T\n",
+    )?;
+    let diagnostics = diagnostics_on(&session, &uri_of(&root, "a.md"))?.to_string();
+    session.finish()?;
+    assert!(
+        diagnostics.contains("unknown category \\\"no-such-category\\\""),
+        "{diagnostics}"
+    );
+    Ok(())
+}
+
 /// What a fake docutils driver prints for one RST document: a title and a paragraph, as the
 /// real driver reports them, with 1-based lines.
 fn rst_driver_output(title: &str, paragraph: &str) -> String {

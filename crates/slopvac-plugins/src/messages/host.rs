@@ -811,6 +811,11 @@ pub(crate) enum HostPhrase {
     #[code("plugins-api-binary-formats-shape")]
     #[text("a binary-extractor hook must list its formats, at least one and each once")]
     BinaryFormatsShape,
+    /// A `binary-extractor` hook declaration lists a format id that section 5.5.1 does not
+    /// define.
+    #[code("plugins-api-binary-formats-unlisted")]
+    #[text("a binary-extractor hook must list only formats the protocol defines in its formats")]
+    BinaryFormatsUnlisted,
     /// The plugin handle was dropped.
     #[code("plugins-host-dropped")]
     #[text("plugin dropped")]
@@ -1835,6 +1840,10 @@ mod tests {
             (
                 HostPhrase::BinaryFormatsShape,
                 "a binary-extractor hook must list its formats, at least one and each once",
+            ),
+            (
+                HostPhrase::BinaryFormatsUnlisted,
+                "a binary-extractor hook must list only formats the protocol defines in its formats",
             ),
             (HostPhrase::NoSlot, "no request slot became free"),
             (HostPhrase::Unknown, "unknown"),
