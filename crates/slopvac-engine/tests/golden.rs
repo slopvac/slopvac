@@ -1361,3 +1361,54 @@ fn an_added_delta_refuses_to_clear_an_unknown_key() {
     let (document, _, deltas) = added_with_clear("[\"no_such_key\"]");
     compare_run("normal", "issue-254", &deltas, document);
 }
+
+/// A `document` delta for `issue-254` at `normal` whose `categories` is a table keyed by
+/// category name.
+fn categories_delta(table: &str) -> Vec<toml::Table> {
+    let source = format!(
+        "[[delta]]\ninput = \"issue-254\"\nprofile = \"normal\"\nkind = \"document\"\nmodes = [\"parity\"]\n[delta.document.categories]\n{table}\n"
+    );
+    deltas_for(&source, "parity").unwrap()
+}
+
+#[test]
+fn a_keyed_categories_table_merges_into_the_recorded_entry() {
+    let (_, document) = base_pair();
+    let name = document["categories"][0]["category"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut got = document.clone();
+    got["categories"][0]["findings"] = json!(99);
+    let deltas = categories_delta(&format!("\"{name}\" = {{ findings = 99 }}"));
+    let diff = compare_run("normal", "issue-254", &deltas, got);
+    assert!(diff.is_empty(), "{diff:?}");
+}
+
+#[test]
+#[should_panic(expected = "unknown category")]
+fn a_keyed_categories_table_refuses_an_unknown_category() {
+    let (_, document) = base_pair();
+    compare_run(
+        "normal",
+        "issue-254",
+        &categories_delta("zzz = { findings = 1 }"),
+        document,
+    );
+}
+
+#[test]
+#[should_panic(expected = "unknown key")]
+fn a_keyed_categories_table_refuses_an_unknown_key() {
+    let (_, document) = base_pair();
+    let name = document["categories"][0]["category"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    compare_run(
+        "normal",
+        "issue-254",
+        &categories_delta(&format!("\"{name}\" = {{ nope = 1 }}")),
+        document,
+    );
+}

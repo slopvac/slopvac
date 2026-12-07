@@ -1016,6 +1016,45 @@ def test_a_document_delta_for_another_input_is_ignored():
     assert golden.apply_deltas(base, "normal", "x", [delta]) == base
 
 
+def _categories():
+    return [
+        {"category": "a", "findings": 1, "budget": None, "score": 90.0},
+        {"category": "b", "findings": 0, "budget": None, "score": 100.0},
+    ]
+
+
+def test_a_keyed_categories_table_merges_into_the_recorded_entries():
+    base = _base()
+    base["document"]["categories"] = _categories()
+    patch = {"categories": {"a": {"findings": 2, "score": 80.0}}}
+    out = golden.apply_deltas(base, "normal", "x", [_document_delta(document=patch)])
+    want = _categories()
+    want[0].update(findings=2, score=80.0)
+    assert out["document"]["categories"] == want
+
+
+def test_a_run_delta_merges_a_keyed_categories_table():
+    base = {"prose:mdx": {"exit_code": 0, "summary": {"categories": _categories()}}}
+    run = {"group": "prose:mdx", "summary": {"categories": {"b": {"findings": 3}}}}
+    out = golden.apply_run_deltas(base, "normal", [{"profile": "normal", "run": run}])
+    assert [c["findings"] for c in out["prose:mdx"]["summary"]["categories"]] == [1, 3]
+
+
+@pytest.mark.parametrize(
+    ("patch", "error"),
+    [
+        ({"zzz": {"findings": 1}}, "unknown category"),
+        ({"a": {"nope": 1}}, "unknown key"),
+    ],
+)
+def test_a_keyed_categories_table_refuses_unknown_names(patch, error):
+    base = _base()
+    base["document"]["categories"] = _categories()
+    delta = _document_delta(document={"categories": patch})
+    with pytest.raises(ValueError, match=error):
+        golden.apply_deltas(base, "normal", "x", [delta])
+
+
 def _mode_deltas(monkeypatch, *deltas):
     monkeypatch.setattr(golden, "load_deltas", lambda: list(deltas))
 
