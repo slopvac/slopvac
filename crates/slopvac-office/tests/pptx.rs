@@ -716,6 +716,74 @@ fn a_master_or_layout_that_many_parts_relate_is_read_once() {
     );
 }
 
+/// A deck whose second slide holds more XML nodes than the limit that
+/// [`a_missing_master_fails_before_a_later_part_is_read`] sets, so reading it is a budget
+/// failure.
+fn deck_with_a_large_second_slide() -> Pptx {
+    let many: String = (10..40)
+        .map(|id| sp(&id.to_string(), "", &["Big."]))
+        .collect();
+    Pptx::with_slide(&sp("5", "", &["S."])).slide(2, &many)
+}
+
+/// A `Default` that gives the extension `lay` the content type of a part `kind`, so a
+/// target with that extension passes the type check whether or not it exists.
+fn default_type(kind: &str) -> String {
+    format!(
+        r#"<Default Extension="lay" ContentType="{}"/>"#,
+        part_type(kind)
+    )
+}
+
+#[rstest]
+#[case::presentation_master(deck_with_a_large_second_slide()
+    .raw_type(&default_type("notesMaster"))
+    .raw_rel(&format!(
+        r#"<Relationship Id="x9" Type="{REL}notesMaster" Target="notesMasters/none.lay"/>"#)))]
+#[case::slide_layout(deck_with_a_large_second_slide()
+    .raw_type(&default_type("slideLayout"))
+    .slide_rel(1, &format!("{REL}slideLayout"), "/ppt/slideLayouts/none.lay", false))]
+fn a_missing_master_fails_before_a_later_part_is_read(#[case] pptx: Pptx) {
+    let bytes = pptx.build();
+    let limits = Limits {
+        xml_nodes: 60,
+        ..Limits::default()
+    };
+    let complete = Pptx::with_slide(&sp("5", "", &["S."])).build();
+    assert!(
+        matches!(
+            extract_with(BinaryFormat::Pptx, &complete, &limits),
+            Reply::Read(_)
+        ),
+        "the limit admits the first slide"
+    );
+    let reply = extract_with(BinaryFormat::Pptx, &bytes, &limits);
+    assert_eq!(reply, Reply::Failed(Failure::Malformed));
+    validate(bytes.len() as u64, reply, Extractor::BuiltIn).expect("valid output");
+}
+
+#[rstest]
+#[case::notes_master("notesMaster", "ppt/notesMasters/notesMaster1.xml")]
+#[case::handout_master("handoutMaster", "ppt/handoutMasters/handoutMaster1.xml")]
+fn a_master_that_relates_no_master_ignores_its_relationships(
+    #[case] kind: &str,
+    #[case] name: &str,
+) {
+    let (dir, file) = name.rsplit_once('/').expect("a directory");
+    let pptx = presentation_master(
+        Pptx::with_slide(&sp("5", "", &["Slide."])),
+        kind,
+        name,
+        &sp("7", "", &["Master note."]),
+    )
+    .entry(&format!("{dir}/_rels/{file}.rels"), None, b"<Relationships");
+    let extraction = read(&pptx.build());
+    assert_eq!(
+        texts(&extraction),
+        [("Slide.", "body"), ("Master note.", "body")]
+    );
+}
+
 #[rstest]
 #[case::slide_type(Pptx::new().slide(1, &sp("5", "", &["S."])).raw_type(
     r#"<Override PartName="/ppt/slides/slide1.xml" ContentType="application/xml"/>"#))]
