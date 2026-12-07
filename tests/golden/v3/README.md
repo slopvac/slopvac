@@ -63,6 +63,7 @@ Policy deltas are different: each entry in `policy/deltas.toml` needs `reason` a
 - A `document` delta names a document and no finding. It records a change that no single finding causes, such as a count, an unchecked note or the exit status. It sets the document values in `document` and, when given, the exit status in `exit_code`.
 - TOML has no null. A `changed` or `added` delta lists the finding keys that hold null in `clear`. A key in both `clear` and `set` (or `finding`) is an error, and so is a key that the projection does not have.
 - In a `document` or run `summary` table, `categories` is either a list, which replaces the recorded one, or a table keyed by category name. A table entry merges into the recorded entry of that name and keeps the keys it leaves out. An unknown name or key is an error.
+- Both harnesses check every delta before they filter by mode. The kind, input and profile must be known. `clear` must be a list of strings. A `document` delta must not carry `rule_id`, `line`, `column`, `finding`, `set` or `clear`. A refusal names the key and the delta.
 
 ### Delta modes
 
