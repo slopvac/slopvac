@@ -1125,6 +1125,47 @@ jobs:
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: python3 scripts/ci/plugins_check.py run --slopvac "$RELEASE_BIN" --label "$RELEASE_TAG" --release
 
+  # The golden suite run against the release binary: the Rust `golden::` tests check the
+  # engine only. Parity and preserve must equal the recorded goldens, apart from the
+  # classified residue in tests/golden/v3/policy/residue.toml. Its own job, because the
+  # Full test suite is near its time limit. Policy mode joins with slopvac-8l4.2.21.
+  golden:
+    name: Golden check
+    needs: changes
+    if: >-
+      github.event_name != 'push' &&
+      (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.code == 'true'
+      )
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Build the release binary
+        run: cargo build --release --locked -p slopvac
+
+      # The RST sample runs rst2html. Same pinned install as the Rust job.
+      - name: Install the pinned docutils
+        run: |
+          python3 -m venv "$RUNNER_TEMP/rst-venv"
+          "$RUNNER_TEMP/rst-venv/bin/python" -m pip install --quiet --require-hashes \
+            -r crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip
+          echo "$RUNNER_TEMP/rst-venv/bin" >> "$GITHUB_PATH"
+
+      - name: Golden check (parity)
+        run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode parity
+
+      - name: Golden check (preserve)
+        run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode preserve
+
   # Keep the established required-check name, but make it the single source of
   # truth for the whole CI graph. It enforces exact skip semantics: a suite must
   # succeed when its path class matched and must be skipped when it did not.
@@ -1150,6 +1191,7 @@ jobs:
       - evals-ratchet
       - docs-site
       - plugins
+      - golden
     if: always() && github.event_name != 'push'
     steps:
       - name: Verify required runs and valid skips
@@ -1227,6 +1269,7 @@ jobs:
               "evals-ratchet": force_all or evals,
               "docs-site": force_all or docs_site,
               "plugins": force_all or plugins,
+              "golden": force_all or code,
           }
 
           # The Rust scope only narrows a pull request. The queue and main, and any run

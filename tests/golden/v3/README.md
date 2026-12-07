@@ -71,6 +71,16 @@ A delta applies to the `policy` mode unless it lists other modes in `modes`. The
 
 The runner applies deltas only when it checks a 3.0 binary. A 2.x reference run (`--flavor 2x`) gets none, in every mode, so the Python reference is checked against the parity golden alone.
 
+### Residue
+
+Some `parity` and `preserve` check lines have a diagnosed cause but are not deltas. Examples are Vale cross-line matches and Block.position sentence-start moves. `policy/residue.toml` lists them, one `[[residue]]` entry per check line:
+
+- `line` is the check line without its mode prefix, so one entry can cover several modes.
+- `class` is `vale` or `block-position`, or a list of both for a line that mixes them.
+- `reason` names the cause, and `modes` lists the modes the entry applies to.
+
+`check` prints each listed line as residue with its class. It exits 0 only when every differing line has an entry and every entry of the mode still matches a line. An unlisted line prints as `unclassified`, and an entry that matches no line prints as a stale entry. Both fail the check. The 2.x reference gets no residue. CI runs `parity` and `preserve` on a release build in the `Golden check` job and in the release gate.
+
 ## Run
 
 ```sh
