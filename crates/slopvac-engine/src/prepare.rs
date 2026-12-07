@@ -513,6 +513,17 @@ enum Map<'p> {
     Source,
 }
 
+/// The text a unit is cut from, in whose offsets the unit's `base` counts.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Frame {
+    /// The source, for a `raw` line.
+    Source,
+    /// The joined text of the document scope.
+    Document,
+    /// The projection of the prose block at this index.
+    Block(usize),
+}
+
 /// One text a lexical rule matches in.
 pub(crate) struct Unit<'p> {
     /// The text to match.
@@ -520,6 +531,7 @@ pub(crate) struct Unit<'p> {
     /// Where `text` starts: in the projection, or in the source for a `raw` unit.
     base: usize,
     map: Map<'p>,
+    frame: Frame,
     /// The sentences of the projection that holds `text`, in the projection's offsets.
     pub(crate) sentences: Option<&'p [Sentence]>,
 }
@@ -528,6 +540,11 @@ impl<'p> Unit<'p> {
     /// Where `text` starts in the projection `sentences` was cut from.
     pub(crate) const fn base(&self) -> usize {
         self.base
+    }
+
+    /// The text this unit is cut from.
+    pub(crate) const fn frame(&self) -> Frame {
+        self.frame
     }
 
     /// Where `text` sits in the projection it was cut from, for a detector that reads the
@@ -576,6 +593,8 @@ pub(crate) struct ProseBlock<'a> {
     pub(crate) kind: &'a BlockKind,
     /// Whether a list item or a block quote holds the block.
     pub(crate) contained: bool,
+    /// The source extent of the block.
+    span: Span,
     pub(crate) projection: &'a Projection,
     pub(crate) sentences: Vec<Sentence>,
 }
@@ -708,6 +727,7 @@ impl<'a> Prepared<'a> {
             blocks.push(ProseBlock {
                 kind: &block.kind,
                 contained: !block.containers.is_empty(),
+                span: block.span,
                 projection,
                 sentences,
             });
@@ -778,29 +798,54 @@ impl<'a> Prepared<'a> {
             .map_err(Clone::clone)
     }
 
-    /// The parts of `unit`, a unit of `scope`, that each come from one block, with their
-    /// offsets in `unit.text`. The document unit joins its blocks with a synthetic space, so
-    /// text that crosses that space is no one block's text. Every other unit is one part. A
-    /// block whose text is not where the join puts it yields no part.
-    pub(crate) fn block_parts<'u>(&self, scope: Scope, unit: &Unit<'u>) -> Vec<(usize, &'u str)> {
-        if scope != Scope::Document {
-            return vec![(0, unit.text)];
-        }
-        let mut parts = Vec::new();
-        let mut at = 0;
-        // The same blocks and separators as `join`.
-        for block in self
-            .blocks
-            .iter()
-            .filter(|b| !b.projection.tokens().is_empty())
-        {
-            let text = block.projection.text();
-            if let Some(part) = unit.text.get(at..at + text.len()).filter(|p| *p == text) {
-                parts.push((at, part));
+    /// The ranges that `find` gives in the text of `frame`, in its offsets, each found in the
+    /// text of one block: a block's projection, its place in the joined document text, or its
+    /// source extent for `raw` lines. So a range never crosses from one block into the next,
+    /// and a sentence of a block gets the ranges of the whole block, even one that crosses a
+    /// sentence split. A block whose text is not where the join puts it gives no range.
+    pub(crate) fn block_ranges(
+        &self,
+        frame: Frame,
+        find: impl Fn(&str) -> Vec<Range<usize>>,
+    ) -> Vec<Range<usize>> {
+        let shifted = |at: usize, text: &str| {
+            find(text)
+                .into_iter()
+                .map(move |r| r.start + at..r.end + at)
+        };
+        match frame {
+            Frame::Block(index) => find(self.blocks[index].projection.text()),
+            Frame::Source => self
+                .blocks
+                .iter()
+                .filter_map(|b| {
+                    let (start, end) = (b.span.start(), b.span.end());
+                    self.source.get(start..end).map(|text| shifted(start, text))
+                })
+                .flatten()
+                .collect(),
+            Frame::Document => {
+                let Ok(composite) = self.composite() else {
+                    return Vec::new();
+                };
+                let joined = composite.projection.text();
+                let mut out = Vec::new();
+                let mut at = 0;
+                // The same blocks and separators as `join`.
+                for block in self
+                    .blocks
+                    .iter()
+                    .filter(|b| !b.projection.tokens().is_empty())
+                {
+                    let text = block.projection.text();
+                    if joined.get(at..at + text.len()) == Some(text) {
+                        out.extend(shifted(at, text));
+                    }
+                    at += text.len() + 1;
+                }
+                out
             }
-            at += text.len() + 1;
         }
-        parts
     }
 
     /// The units a rule of `scope` matches in.
@@ -814,6 +859,7 @@ impl<'a> Prepared<'a> {
                         text,
                         base: lines.start(number),
                         map: Map::Source,
+                        frame: Frame::Source,
                         sentences: None,
                     });
                 }
@@ -825,12 +871,13 @@ impl<'a> Prepared<'a> {
                         text: composite.projection.text(),
                         base: 0,
                         map: Map::Projected(&composite.projection),
+                        frame: Frame::Document,
                         sentences: Some(&composite.sentences),
                     });
                 }
             }
             Scope::Prose | Scope::Paragraph | Scope::Heading => {
-                for block in &self.blocks {
+                for (index, block) in self.blocks.iter().enumerate() {
                     if !block_scoped(scope, block.kind) {
                         continue;
                     }
@@ -838,12 +885,13 @@ impl<'a> Prepared<'a> {
                         text: block.projection.text(),
                         base: 0,
                         map: Map::Projected(block.projection),
+                        frame: Frame::Block(index),
                         sentences: Some(&block.sentences),
                     });
                 }
             }
             Scope::Sentence | Scope::BodySentence => {
-                for block in &self.blocks {
+                for (index, block) in self.blocks.iter().enumerate() {
                     if scope == Scope::BodySentence
                         && matches!(
                             block.kind,
@@ -857,6 +905,7 @@ impl<'a> Prepared<'a> {
                             text: &block.projection.text()[s.start..s.end],
                             base: s.start,
                             map: Map::Projected(block.projection),
+                            frame: Frame::Block(index),
                             sentences: Some(&block.sentences),
                         });
                     }

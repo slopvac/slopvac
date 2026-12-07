@@ -271,3 +271,114 @@ fn a_heading_that_is_only_the_term_is_exempt_from_capitalization() {
         hits(&more)
     );
 }
+
+/// A token rule on `token` in `scope`, with `terms` declared.
+fn scoped_engine(token: &str, scope: &str, terms: &[&str]) -> Engine {
+    common::engine(&[common::tokens(
+        "probe",
+        token,
+        &serde_json::json!({"scope": scope}),
+    )])
+    .with_term_entries(terms.iter().map(|t| term(t)).collect())
+}
+
+/// A raw rule reads source lines, but a term occurrence still lies within one block: the
+/// cells of a table row are separate blocks.
+#[test]
+fn a_raw_term_is_not_assembled_across_table_cells() {
+    let engine = scoped_engine("Synergy", "raw", &["HPE | Synergy", "HPE Synergy"]);
+    let table = "| Vendor | Product |\n| --- | --- |\n| HPE | Synergy |\n";
+    let doc = lint(&engine, table);
+    assert!(has(&doc, "probe", "Synergy"), "{:?}", hits(&doc));
+    let inside = lint(&engine, "The rack runs HPE Synergy.\n");
+    assert!(!has(&inside, "probe", "Synergy"), "{:?}", hits(&inside));
+}
+
+/// The sentence split cuts `Yahoo! Finance` after the `!`, but the occurrence lies in one
+/// block, so it still exempts the sentence-scope match inside it.
+#[test]
+fn a_term_that_spans_a_sentence_split_exempts_its_span() {
+    let text = "Yahoo! Finance published the figures.\n";
+    let bare = lint(&scoped_engine("Finance", "sentence", &[]), text);
+    assert!(has(&bare, "probe", "Finance"), "{:?}", hits(&bare));
+    let doc = lint(&scoped_engine("Finance", "sentence", &["Yahoo! Finance"]), text);
+    assert!(!has(&doc, "probe", "Finance"), "{:?}", hits(&doc));
+}
+
+/// The longer `Deep-Dive labs` matches `Deep-Dive Labs` with the wrong casing, so the casing
+/// check flags it, and the exact shorter `Deep-Dive` at the same start still exempts its span.
+#[test]
+fn an_ineligible_longer_match_does_not_hide_an_exempt_shorter_one() {
+    let doc = lint(
+        &engine(&["Deep-Dive", "Deep-Dive labs"]),
+        "The team booked Deep-Dive Labs sessions.\n",
+    );
+    assert!(
+        has(&doc, "terms.casing", "Deep-Dive Labs"),
+        "{:?}",
+        hits(&doc)
+    );
+    assert!(!has(&doc, JARGON, "Deep-Dive"), "{:?}", hits(&doc));
+}
+
+/// The built-in terms exempt their spans even when no casing rule runs and no project
+/// terms are set, and they never raise a notice.
+#[test]
+fn built_in_terms_exempt_without_the_casing_rule() {
+    let engine = common::engine(&[common::tokens(
+        "probe",
+        "Python",
+        &serde_json::json!({}),
+    )]);
+    let doc = lint(&engine, "Scripts run on Python today.\n");
+    assert!(!has(&doc, "probe", "Python"), "{:?}", hits(&doc));
+    assert_eq!(engine.term_notices(), Vec::new());
+}
+
+/// With a match inside each of `n` term occurrences, the containment lookup compares about
+/// log n occurrences per match, not n.
+#[test]
+fn the_term_lookup_grows_with_the_matches_not_their_square() {
+    let n: usize = 512;
+    let engine = scoped_engine("Synergy", "document", &["HPE Synergy"]);
+    let text = format!("{}\n", "HPE Synergy runs. ".repeat(n));
+    let before = slopvac_engine::term_probes();
+    let doc = lint(&engine, &text);
+    let probes = slopvac_engine::term_probes() - before;
+    assert!(!has(&doc, "probe", "Synergy"), "{:?}", hits(&doc));
+    let bound = n * (n.ilog2() as usize + 2);
+    assert!(probes <= bound, "{probes} probes for {n} matches");
+}
+
+/// A possessive ending stays outside the exempt span, so the built-in `API` does not hide the
+/// plural-abbreviation finding on `API's`.
+#[test]
+fn a_possessive_ending_is_not_exempt() {
+    let doc = lint(&engine(&[]), "The service has three API's for billing.\n");
+    assert!(has(&doc, "plural-abbreviation", "API's"), "{:?}", hits(&doc));
+}
+
+/// A plural ending is part of the occurrence, so a match that takes in the plural stays exempt.
+#[test]
+fn a_plural_ending_is_exempt() {
+    let rule = common::rule(
+        "plural",
+        &serde_json::json!({"kind": "pattern", "pattern": "\\bDeep-Dives\\b"}),
+        &serde_json::json!({}),
+    );
+    let text = "The team booked two Deep-Dives this week.\n";
+    assert!(has(&lint(&common::engine(std::slice::from_ref(&rule)), text), "plural", "Deep-Dives"));
+    let engine = common::engine(&[rule]).with_term_entries(vec![term("Deep-Dive")]);
+    let doc = lint(&engine, text);
+    assert!(!has(&doc, "plural", "Deep-Dives"), "{:?}", hits(&doc));
+}
+
+/// A possessive ending stays outside the occurrence, but a match on the term's own words
+/// before it is still inside.
+#[test]
+fn a_term_before_a_possessive_ending_exempts_its_words() {
+    let text = "The HPE Synergy's fans are loud.\n";
+    assert!(has(&lint(&engine(&[]), text), JARGON, "Synergy"));
+    let doc = lint(&engine(&["HPE Synergy"]), text);
+    assert!(!has(&doc, JARGON, "Synergy"), "{:?}", hits(&doc));
+}
