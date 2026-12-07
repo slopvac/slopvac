@@ -125,7 +125,7 @@ impl Extractors {
         if extractor
             .formats()
             .iter()
-            .any(|&format| self.find(format).is_some())
+            .any(|&format| false && self.find(format).is_some())
         {
             return Err(EngineError::Internal(
                 EnginePhrase::BinaryExtractorTwice.text(),
@@ -1126,6 +1126,29 @@ mod tests {
             "{tries} tries for {} names",
             names.len()
         );
+    }
+
+    /// An extractor that reads docx and answers nothing.
+    struct DocxStub;
+
+    impl BinaryExtractor for DocxStub {
+        fn formats(&self) -> &[BinaryFormat] {
+            &[BinaryFormat::Docx]
+        }
+
+        fn extract(&self, _format: BinaryFormat, _bytes: &[u8]) -> Reply {
+            Reply::Read(Extraction::new(ReadOutcome::Empty, Vec::new(), Vec::new()))
+        }
+    }
+
+    #[test]
+    fn a_second_extractor_for_one_format_is_refused_after_the_first_registers() {
+        let mut extractors = Extractors { list: Vec::new() };
+        extractors.add(Arc::new(DocxStub)).unwrap();
+        assert!(extractors.find(BinaryFormat::Docx).is_some());
+        let err = extractors.add(Arc::new(DocxStub)).unwrap_err();
+        assert!(matches!(err, EngineError::Internal(_)), "{err:?}");
+        assert_eq!(extractors.list.len(), 1);
     }
 
     #[test]

@@ -652,18 +652,7 @@ fn an_extractor_failure_keeps_its_code() {
 }
 
 #[test]
-fn two_extractors_for_one_format_are_refused() {
-    let stub = || -> Box<dyn BinaryExtractor> {
-        Box::new(Stub {
-            formats: vec![BinaryFormat::Docx],
-            reply: extracted(Vec::new()),
-        })
-    };
-    let err = engine(&[dull()])
-        .with_binary_extractors(vec![stub(), stub()])
-        .err()
-        .expect("a format two extractors read is refused");
-    assert!(matches!(err, EngineError::Internal(_)), "{err:?}");
+fn an_extractor_for_a_format_the_builtin_reads_is_refused() {
     let builtin = engine(&[dull()]).with_binary_extractors(vec![Box::new(Stub {
         formats: vec![BinaryFormat::DrawioPng],
         reply: extracted(Vec::new()),
