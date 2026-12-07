@@ -556,20 +556,19 @@ fn check_delta(d: &toml::Table, input_ids: &[String]) -> Result<(), String> {
         ));
     }
     // The payload tables may set only the facts the comparison reads.
-    let document_keys =
-        |k: &str| DOCUMENT.iter().any(|(n, _)| *n == k) || ["categories", "unchecked"].contains(&k);
-    let finding_keys = |k: &str| FINDING_KEYS.contains(&k);
-    let payloads: [(&str, &dyn Fn(&str) -> bool); 3] = [
-        ("set", &finding_keys),
-        ("finding", &finding_keys),
-        ("document", &document_keys),
-    ];
-    for (key, known) in payloads {
+    let known = |key: &str, k: &str| {
+        if key == "document" {
+            DOCUMENT.iter().any(|(n, _)| *n == k) || ["categories", "unchecked"].contains(&k)
+        } else {
+            FINDING_KEYS.contains(&k)
+        }
+    };
+    for key in ["set", "finding", "document"] {
         let Some(value) = d.get(key) else { continue };
         let table = value
             .as_table()
             .ok_or_else(|| format!("delta key `{key}` is not a table: {d}"))?;
-        if let Some(unknown) = table.keys().find(|k| !known(k)) {
+        if let Some(unknown) = table.keys().find(|k| !known(key, k)) {
             return Err(format!(
                 "delta key `{key}` has unknown key `{unknown}`: {d}"
             ));
@@ -1619,11 +1618,14 @@ fn a_keyed_categories_table_refuses_an_unknown_key() {
     "message"
 )]
 #[case::set_typo(
-    "kind = \"changed\"\nrule_id = \"a\"\nline = 1\ncolumn = 1\nset = { mesage = \"x\" }",
-    "mesage"
+    "kind = \"changed\"\nrule_id = \"a\"\nline = 1\ncolumn = 1\nset = { note_text = \"x\" }",
+    "note_text"
 )]
 #[case::finding_typo("kind = \"added\"\nfinding = { rule = \"a\" }", "rule")]
-#[case::document_typo("kind = \"document\"\ndocument = { categroies = [] }", "categroies")]
+#[case::document_typo(
+    "kind = \"document\"\ndocument = { category_scores = [] }",
+    "category_scores"
+)]
 fn deltas_for_refuses_a_malformed_delta(
     #[case] body: &str,
     #[case] key: &str,

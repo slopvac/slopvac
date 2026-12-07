@@ -1091,9 +1091,12 @@ def _known(**kw):
         (_known(kind="added", finding=[]), "finding"),
         (_document_delta(input="issue-254", document=[]), "document"),
         (_known(kind="changed", set={"message": "x"}, clear=["message"]), "message"),
-        (_known(kind="changed", set={"mesage": "x"}), "mesage"),
+        (_known(kind="changed", set={"note_text": "x"}), "note_text"),
         (_known(kind="added", finding={"rule": "a"}), "rule"),
-        (_document_delta(input="issue-254", document={"categroies": []}), "categroies"),
+        (
+            _document_delta(input="issue-254", document={"category_scores": []}),
+            "category_scores",
+        ),
     ],
 )
 @pytest.mark.parametrize("mode", ["parity", "policy"])
