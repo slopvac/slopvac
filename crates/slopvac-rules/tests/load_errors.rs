@@ -538,7 +538,7 @@ fn a_merged_or_anchored_key_is_never_named(#[case] text: String, #[case] field: 
 #[case::rule_flow(yaml_rule(&["name: n", "match: {kind: tokens, tokens: [x]}", "citation: {source: s}", "x-note: {mesage: m}"]), "message")]
 #[case::rule_block(yaml_rule(&["name: n", "match: {kind: tokens, tokens: [x]}", "citation: {source: s}", "x-note:", "  mesage: m"]), "message")]
 #[case::category(
-    "schema_version: 3\nid: cat\ndescription: d\nrules: []\nx-meta: {titel: t}\n".to_owned(),
+    "schema_version: 3\nid: cat\ndescription: d\nrules: []\nx-meta: {sitle: t}\n".to_owned(),
     "title"
 )]
 fn a_key_inside_an_extension_value_is_never_named(#[case] text: String, #[case] field: &str) {

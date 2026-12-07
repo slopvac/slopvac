@@ -20,8 +20,9 @@
 //! requires the field: each other member is a member name of that object or a key whose nearest
 //! member name is the field, and the table does not hold the field. Of those keys, the one
 //! nearest the field is the misspelling, with the field as its nearest valid key. When no table
-//! fits, two keys are equally near (two occurrences of one spelling count as two), or the
-//! nearest key is not written in the table itself, the loader keeps the missing-field error.
+//! fits, a table that fits holds no misspelling, two keys are equally near (two occurrences of
+//! one spelling count as two), two objects the table fits disagree, or the nearest key is not
+//! written in the table itself, the loader keeps the missing-field error.
 //!
 //! `serde-saphyr` reports a missing field of a nested mapping, such as a rule's `match`, at the
 //! key that holds it, so when the table fits no object that requires the field, the loader reads
