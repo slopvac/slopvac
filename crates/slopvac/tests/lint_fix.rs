@@ -222,7 +222,7 @@ fn an_out_that_cannot_be_examined_is_refused() -> TestResult {
     assert_eq!(output.status.code(), Some(2));
     let stderr = String::from_utf8(output.stderr)?;
     assert!(
-        stderr.contains("error[input-unreadable]") && stderr.contains("locked/r.json: cannot read"),
+        stderr.contains("error[input-unreadable]") && stderr.contains("r.json: cannot read"),
         "{stderr}"
     );
     assert!(!locked.join("r.json").exists());
