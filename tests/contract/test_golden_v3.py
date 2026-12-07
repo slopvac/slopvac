@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shlex
 import sys
 import tomllib
 from pathlib import Path
@@ -110,7 +111,7 @@ def test_pin_matches_the_reference_in_use():
 
 def test_pin_records_no_commit():
     recorded = tomllib.loads(golden.PIN_TOML.read_text("utf-8"))
-    assert set(recorded) == {"python_src_sha256", "vale"}
+    assert set(recorded) == {"python_src_sha256", "launcher_sha256", "vale"}
 
 
 def test_verify_pin_runs_no_subprocess(monkeypatch):
@@ -191,6 +192,17 @@ def test_verify_pin_names_a_source_hash_mismatch(monkeypatch):
         golden, "current_pin", lambda src: {**real(src), "python_src_sha256": "0" * 64}
     )
     assert any(p.startswith("python_src_sha256") for p in golden.verify_pin())
+
+
+def test_verify_pin_names_a_launcher_only_change(monkeypatch, tmp_path):
+    launcher = tmp_path / "golden_reference.py"
+    launcher.write_text(
+        golden.REFERENCE_LAUNCHER.read_text("utf-8") + "# no reference switch\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(golden, "REFERENCE_LAUNCHER", launcher)
+    problems = golden.verify_pin()
+    assert [p.split(":")[0] for p in problems] == ["launcher_sha256"]
 
 
 def test_verify_pin_names_a_vale_mismatch(monkeypatch):
@@ -320,7 +332,109 @@ def test_staged_files_keep_their_real_extension(captured):
 
 @pytest.mark.parametrize("mode", ["parity"])
 def test_the_python_reference_matches_its_golden(mode):
-    assert golden.compare(mode, REFERENCE, flavor="2x") == []
+    assert golden.compare(mode, golden.REFERENCE_COMMAND, flavor="2x") == []
+
+
+def test_record_runs_the_golden_reference_by_default(monkeypatch, tmp_path):
+    monkeypatch.setattr(golden, "verify_pin", list)
+    monkeypatch.setattr(golden, "installed_reference_problems", list)
+    monkeypatch.setattr(golden, "golden_path", lambda p, i: tmp_path / p / f"{i}.json")
+    monkeypatch.setattr(golden, "runs_path", lambda p: tmp_path / f"{p}.json")
+    ran = []
+
+    def fake_run(command, mode, profile, inputs, flavor):
+        ran.append((command, flavor))
+        return {}, {}
+
+    monkeypatch.setattr(golden, "run_binary", fake_run)
+    assert golden.main(["record"]) == 0
+    assert ran == [(golden.REFERENCE_COMMAND, "2x")] * len(golden.PROFILES)
+
+
+def test_record_refuses_a_reference_other_than_the_golden_reference(
+    monkeypatch, capsys
+):
+    monkeypatch.setattr(golden, "verify_pin", list)
+    monkeypatch.setattr(golden, "installed_reference_problems", list)
+    ran = []
+    monkeypatch.setattr(golden, "run_binary", lambda *a, **k: ran.append(a))
+    assert golden.main(["record", "--reference", "slopvac"]) == 2
+    assert ran == []
+    assert "hybrid reference" in capsys.readouterr().err
+
+
+def _rule(rule_id):
+    from slopvac.rules import load_ruleset
+
+    return next(r for r in load_ruleset().rules if r.qualified_id == rule_id)
+
+
+def test_the_reference_runs_metric_and_text_type_rules_natively():
+    from slopvac.model import RuleKind, TextType
+    from slopvac.pipeline import reference_native_rules
+
+    lexical = _rule("prose-craft.wordiness")
+    assert lexical.kind is not RuleKind.METRIC and lexical.text_type is TextType.ANY
+    metric = lexical.model_copy(
+        update={"id": "metric", "kind": RuleKind.METRIC, "metric": "sentence_words"}
+    )
+    typed = lexical.model_copy(update={"id": "typed", "text_type": TextType.PROCEDURAL})
+    assert reference_native_rules([lexical, metric, typed]) == {
+        metric.qualified_id,
+        typed.qualified_id,
+    }
+
+
+def _vale_finding(rule_id, matched):
+    from slopvac.enums import Severity
+    from slopvac.model import Finding
+
+    return Finding(
+        path="doc.md",
+        line=1,
+        column=1,
+        rule_id=rule_id,
+        category=rule_id.split(".")[0],
+        severity=Severity.ERROR,
+        message="m",
+        matched_text=matched,
+    )
+
+
+def test_the_reference_drops_vale_all_caps_matches_of_rules_that_skip_them():
+    from slopvac.pipeline import reference_vale_findings
+
+    rules = [
+        _rule("docs-discipline.internal-refs"),
+        _rule("docs-discipline.status-language"),
+    ]
+    assert not rules[0].match_all_caps and rules[1].match_all_caps
+    kept = reference_vale_findings(
+        [
+            _vale_finding("docs-discipline.internal-refs", "ADR"),
+            _vale_finding("docs-discipline.internal-refs", "adr"),
+            _vale_finding("docs-discipline.status-language", "TBD"),
+        ],
+        rules,
+    )
+    assert [(f.rule_id, f.matched_text) for f in kept] == [
+        ("docs-discipline.internal-refs", "adr"),
+        ("docs-discipline.status-language", "TBD"),
+    ]
+
+
+def test_the_reference_drops_vale_findings_of_natively_run_rules():
+    from slopvac.pipeline import reference_vale_findings
+
+    rules = [_rule("prose-craft.sentence-length"), _rule("prose-craft.wordiness")]
+    kept = reference_vale_findings(
+        [
+            _vale_finding("prose-craft.sentence-length", "We"),
+            _vale_finding("prose-craft.wordiness", "utilize"),
+        ],
+        rules,
+    )
+    assert [f.rule_id for f in kept] == ["prose-craft.wordiness"]
 
 
 def test_diff_of_a_binary_with_itself_is_empty():
@@ -333,7 +447,7 @@ def _shim(tmp_path, body):
     shim = tmp_path / "shim.py"
     shim.write_text(
         "import json, subprocess, sys\n"
-        f"p = subprocess.run([{REFERENCE!r}, *sys.argv[1:]], capture_output=True, text=True)\n"
+        f"p = subprocess.run([*{shlex.split(golden.REFERENCE_COMMAND)!r}, *sys.argv[1:]], capture_output=True, text=True)\n"
         "r = json.loads(p.stdout)\n" + body,
         encoding="utf-8",
     )
@@ -348,7 +462,9 @@ def test_diff_reports_a_changed_severity(tmp_path, capsys):
         "print(json.dumps(r))\n"
         "sys.exit(p.returncode)\n",
     )
-    code = golden.main(["diff", "--a", REFERENCE, "--b", shim, "--flavor", "2x"])
+    code = golden.main(
+        ["diff", "--a", golden.REFERENCE_COMMAND, "--b", shim, "--flavor", "2x"]
+    )
     assert code == 1
     assert "differs in" in capsys.readouterr().out
 

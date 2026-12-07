@@ -281,6 +281,14 @@ impl<'d> Element<'d> {
     }
 }
 
+/// The child elements of `element`, without its text runs.
+pub(crate) fn elements(element: Element<'_>) -> impl Iterator<Item = Element<'_>> {
+    element.children().filter_map(|node| match node {
+        Node::Element(e) => Some(e),
+        Node::Text(_) => None,
+    })
+}
+
 /// The children of an element, from [`Element::children`].
 #[derive(Debug, Clone)]
 pub struct Children<'d> {

@@ -70,11 +70,13 @@ use std::str::CharIndices;
 use slopvac_extract::{BinaryFormat, Failure};
 
 use super::ids::IdSet;
-use super::opc::{Opc, Part, REL, Relationships, broken, elements, named};
+use super::opc::{Opc, REL, Relationships, broken, named};
+use crate::a1::{MAX_COLUMN, MAX_ROW, a1};
 use crate::error::{Check, ReadError};
 use crate::extract::Output;
 use crate::limits::Limits;
-use crate::xml::{Document, Element, Node, parse_xml};
+use crate::part::Part;
+use crate::xml::{Document, Element, Node, elements, parse_xml};
 
 /// The `SpreadsheetML` namespace.
 const S: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -115,11 +117,6 @@ const QUIET: &[&str] = &[
     // Cell and value metadata: type flags for dynamic arrays and rich values, by index.
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml",
 ];
-
-/// The last column of a sheet, `XFD`.
-const MAX_COLUMN: u32 = 16_384;
-/// The last row of a sheet.
-const MAX_ROW: u32 = 1_048_576;
 
 /// The content type of the `SpreadsheetML` part `kind`.
 fn part_type(kind: &str) -> String {
@@ -618,24 +615,6 @@ fn row_number(row: &str) -> Option<u32> {
         return None;
     }
     row.parse().ok().filter(|r| (1..=MAX_ROW).contains(r))
-}
-
-/// The A1 reference of `column` and `row`, when both are on the sheet.
-fn a1(column: u32, row: u32) -> Option<String> {
-    if !(1..=MAX_COLUMN).contains(&column) || !(1..=MAX_ROW).contains(&row) {
-        return None;
-    }
-    let mut letters = Vec::new();
-    let mut n = column;
-    while n > 0 {
-        let rest = (n - 1) % 26;
-        letters.push(char::from(b'A' + u8::try_from(rest).ok()?));
-        n = (n - 1) / 26;
-    }
-    letters.reverse();
-    let mut out: String = letters.into_iter().collect();
-    out.push_str(&row.to_string());
-    Some(out)
 }
 
 /// Read the cells and the headers and footers of the worksheet `part`.

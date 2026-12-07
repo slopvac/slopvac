@@ -42,7 +42,7 @@ The categories that only 3.0 reports are outside the projection too: `terms` and
 - Otherwise, if the match starts with an ASCII upper-case letter, the first character of the replacement becomes upper case when it is ASCII. The match `Start` changes `begin` to `Begin`.
 - Otherwise the replacement stays as recorded. The match `start` keeps `begin`.
 
-`recase_replacements` in `crates/slopvac-engine/tests/golden.rs` applies the same rule. The rule is ASCII-only because Python and Rust ship different Unicode versions, so Unicode-aware casing would make the two harnesses disagree. The recorded goldens hold no non-ASCII match or replacement. A future golden with one would make the harness differ from the engine's own casing, and the check would fail. The golden files stay as recorded, and a check of the 2.x reference compares them uncased.
+`recase_replacements` in `crates/slopvac-engine/tests/golden.rs` applies the same rule. The rule is ASCII-only because Python and Rust ship different Unicode versions, so Unicode-aware casing would make the two harnesses disagree. The recorded goldens hold no non-ASCII match or replacement. A future golden with one can make the harness differ from the engine's own casing, and the check can then fail. A match like `café` changing to `bistro` is the same under both rules. The golden files stay as recorded, and a check of the 2.x reference compares them uncased.
 
 2.x masks code spans and folds whitespace in `matched_text`. For those findings the end position cannot be proved from the source, so the golden keeps line and column and sets `end_line`, `end_column` and `span` to `null`. The check ignores the end position of such a finding in the candidate.
 
@@ -52,7 +52,7 @@ Each run of a binary has a process exit status and a summary that the document g
 
 ## Pin
 
-`pin.toml` records the reference: a hash of its source and rule data, and the Vale version. It holds no package version, because a release PR sets that. `record` refuses to run when the checkout does not match the pin. The pin test fails when the reference changes. A fix to rule data lands in the Python package first, then `golden.py pin` moves the pin, and then the golden is recorded again. The pin holds no commit, because a branch commit disappears at squash-merge. Every field is a version or a content hash, so the check reads no git state and gives the same result in a shallow clone. The source hash covers the `.py`, `.yml`, `.yaml`, `.toml` and `.json` files under `packages/slopvac-lint/src/slopvac`, outside `__pycache__`, in order of relative path, with POSIX path separators. The hash leaves out the version on a line marked `x-release-please-version`. The inputs, including the corpus subset, are pinned by hash in `inputs.toml` and checked by the inputs test.
+`pin.toml` records the reference: a hash of its source and rule data, a hash of its launcher (`scripts/contract/golden_reference.py`, which sets the native reference switch), and the Vale version. It holds no package version, because a release PR sets that. `record` refuses to run when the checkout does not match the pin. The pin test fails when the reference changes. A fix to rule data lands in the Python package first, then `golden.py pin` moves the pin, and then the golden is recorded again. The pin holds no commit, because a branch commit disappears at squash-merge. Every field is a version or a content hash, so the check reads no git state and gives the same result in a shallow clone. The source hash covers the `.py`, `.yml`, `.yaml`, `.toml` and `.json` files under `packages/slopvac-lint/src/slopvac`, outside `__pycache__`, in order of relative path, with POSIX path separators. The hash leaves out the version on a line marked `x-release-please-version`. The inputs, including the corpus subset, are pinned by hash in `inputs.toml` and checked by the inputs test.
 
 ## Approved changes
 
@@ -69,11 +69,13 @@ The runner applies deltas only when it checks a 3.0 binary. A 2.x reference run 
 ## Run
 
 ```sh
-python scripts/contract/golden.py record --reference "<2.x slopvac>"   # runs with --flavor 2x
+python scripts/contract/golden.py record   # runs scripts/contract/golden_reference.py with --flavor 2x
 python scripts/contract/golden.py check  --candidate "<3.0 slopvac>" --mode parity
 python scripts/contract/golden.py check  --candidate "<3.0 slopvac>" --mode preserve
 python scripts/contract/golden.py check  --candidate "<3.0 slopvac>" --mode policy
 python scripts/contract/golden.py diff   --a "<binary>" --b "<binary>" --mode parity
 ```
+
+`record` always runs the hybrid golden reference, `scripts/contract/golden_reference.py`: the 2.x CLI with the metric and text-type rules in the native engine. The plain 2.x CLI is not the golden reference, and `record` refuses any other `--reference`.
 
 `diff` compares two binaries with each other, with no golden file. A command is a program prefix. The runner appends `lint <files> --config <config> --profile <profile> --format json`.

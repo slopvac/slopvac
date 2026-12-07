@@ -657,3 +657,30 @@ fn a_document_one_byte_over_the_cap_is_refused_by_the_casing_check() {
         "{err}"
     );
 }
+
+fn guid_found(text: &str) -> Vec<String> {
+    TermSet::new([term("GUID"), term("Redis")])
+        .check_casing(text, &[])
+        .into_iter()
+        .map(|f| f.found)
+        .collect()
+}
+
+#[rstest]
+#[case::guides("Read the guides before you start.")]
+#[case::guidance("Follow the guidance.")]
+#[case::guideline("Follow the guideline.")]
+#[case::canonical("A GUID, two GUIDs and the GUID's owner.")]
+#[case::es_plural_in_canonical_case("Two Redises run.")]
+fn whole_words_only_gives_no_finding(#[case] text: &str) {
+    assert!(guid_found(text).is_empty(), "{text}");
+}
+
+#[rstest]
+#[case::lower("Pass the guid.", "guid")]
+#[case::title("Pass the Guid.", "Guid")]
+#[case::plural("Pass the guids.", "guid")]
+#[case::es_plural("Two redises run.", "redis")]
+fn a_wrong_case_whole_word_is_a_finding(#[case] text: &str, #[case] want: &str) {
+    assert_eq!(guid_found(text), [want]);
+}

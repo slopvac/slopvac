@@ -33,10 +33,11 @@ use slopvac_extract::{BinaryFormat, Failure};
 
 use super::drawingml::{self, A};
 use super::ids::IdSet;
-use super::opc::{Opc, Part, REL, Relationships, broken, elements, named};
+use super::opc::{Opc, REL, Relationships, broken, named};
 use crate::extract::Output;
 use crate::limits::Limits;
-use crate::xml::{Document, Element, Node, parse_xml};
+use crate::part::Part;
+use crate::xml::{Document, Element, Node, elements, parse_xml};
 
 /// The `PresentationML` namespace.
 const P: &str = "http://schemas.openxmlformats.org/presentationml/2006/main";

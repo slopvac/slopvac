@@ -128,17 +128,18 @@ PER_DOCUMENT = (
 )
 
 
-def incomplete(names: list[str], unchecked: list[str]) -> str:
+def incomplete(names: list[str], unchecked: list[str], lead: str | None = None) -> str:
     """The refusal for a Vale run that left documents unchecked.
 
     A note in a ``PER_DOCUMENT`` form covers that document. Any other note covers the
-    run, so it leaves every document unchecked. Every note is kept as a cause.
+    run, so it leaves every document unchecked. Every note is kept as a cause. ``lead``
+    names why the run must be complete; it defaults to the strict-run reason.
     """
     per_document = {form.format(n): n for n in names for form in PER_DOCUMENT}
     covered = {per_document.get(note) for note in unchecked}
     named = names if None in covered else [n for n in names if n in covered]
     return (
-        "SLOPVAC_REQUIRE_VALE=1, but Vale left these documents of"
+        f"{lead or 'SLOPVAC_REQUIRE_VALE=1'}, but Vale left these documents of"
         f" vocabulary-parity.json unchecked: {', '.join(named)}."
         f" Cause: {' '.join(unchecked)}"
     )
@@ -178,10 +179,11 @@ def main() -> None:
     else:
         rules = load_ruleset()
         swept, unchecked = vocabulary_findings(rules, pairs)
-        # Only the strict run refuses an incomplete result; elsewhere it is compared or
-        # written as before.
-        if REQUIRE_VALE and unchecked:
-            raise SystemExit(incomplete([n for n, _ in pairs], unchecked))
+        # The strict run and a write refuse an incomplete result, which would overwrite
+        # the fixture with partial findings. A non-strict --check still compares it.
+        if unchecked and (REQUIRE_VALE or not check):
+            lead = None if REQUIRE_VALE else "refusing to write the fixture"
+            raise SystemExit(incomplete([n for n, _ in pairs], unchecked, lead))
         found = {name: [row(f) for f in findings] for name, findings in swept.items()}
     docs = [{"name": n, "text": t, "findings": found[n]} for n, t in pairs]
     text = render(docs)
