@@ -180,6 +180,121 @@ fn an_out_that_names_an_input_is_refused_and_nothing_is_written(
         .stderr(predicate::str::contains("error[out-names-input]"))
         .stderr(predicate::str::contains(absolute.as_str()).not());
     assert_eq!(fs::read_to_string(&input)?, FIXABLE);
+    // The alias is unchanged too: a rename over it would leave `a.md` as it was.
+    match out {
+        "hard.md" => assert_eq!(fs::read_to_string(dir.path().join(out))?, FIXABLE),
+        "soft.md" => {
+            assert!(fs::symlink_metadata(dir.path().join(out))?.is_symlink());
+            assert_eq!(
+                fs::read_link(dir.path().join(out))?,
+                std::path::Path::new("a.md")
+            );
+            assert_eq!(fs::read_to_string(dir.path().join(out))?, FIXABLE);
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// An `--out` beneath a regular file can never be written. The run refuses with
+/// `output-failed` before linting, so `--fix` leaves the input as it was.
+#[cfg(unix)]
+#[test]
+fn an_out_beneath_a_file_is_refused_before_fix_runs() -> TestResult {
+    let dir = project(FIXABLE)?;
+    fs::write(dir.path().join("plain"), "x")?;
+    slopvac(dir.path())?
+        .args(["lint", "--fix", "--out", "plain/x.json", "a.md"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("error[output-failed]"));
+    assert_eq!(fs::read_to_string(dir.path().join("a.md"))?, FIXABLE);
+    Ok(())
+}
+
+/// A glob operand with a component over the file name limit cannot be a literal file, so the
+/// early identity check leaves it to discovery instead of refusing with `input-unreadable`.
+#[cfg(unix)]
+#[test]
+fn a_long_glob_operand_is_not_refused_by_the_identity_check() -> TestResult {
+    let dir = project(FIXABLE)?;
+    fs::write(dir.path().join("out.json"), "")?;
+    let glob = format!("{{a,{}}}.md", "x".repeat(300));
+    slopvac(dir.path())?
+        .args(["lint", "--out", "out.json", &glob])
+        .assert()
+        .stderr(predicate::str::contains("input-unreadable").not());
+    // Discovery expanded the glob: the completed report names the matched file.
+    assert!(fs::read_to_string(dir.path().join("out.json"))?.contains("a.md"));
+    Ok(())
+}
+
+/// A glob character does not hide a permission error. A literal `{left,right}` directory that
+/// cannot be searched shadows the expansion, because discovery prefers literal paths, so the
+/// run refuses with `input-unreadable` and writes no report.
+#[cfg(unix)]
+#[test]
+fn an_unsearchable_literal_glob_directory_is_refused() -> TestResult {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = project(FIXABLE)?;
+    fs::create_dir(dir.path().join("left"))?;
+    fs::write(dir.path().join("left/a.md"), FIXABLE)?;
+    let literal = dir.path().join("{left,right}");
+    fs::create_dir(&literal)?;
+    fs::write(literal.join("a.md"), FIXABLE)?;
+    fs::write(dir.path().join("out.json"), "")?;
+    fs::set_permissions(&literal, fs::Permissions::from_mode(0o600))?;
+    // A superuser searches the directory anyway, so the probe cannot fail.
+    let probe_can_fail = fs::metadata(literal.join("a.md")).is_err();
+    let result = slopvac(dir.path()).and_then(|mut cmd| {
+        Ok(cmd
+            .args(["lint", "--out", "out.json", "{left,right}/a.md"])
+            .output()?)
+    });
+    fs::set_permissions(&literal, fs::Permissions::from_mode(0o700))?;
+    if !probe_can_fail {
+        return Ok(());
+    }
+    let output = result?;
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8(output.stderr)?;
+    assert!(stderr.contains("error[input-unreadable]"), "{stderr}");
+    assert_eq!(fs::read_to_string(dir.path().join("out.json"))?, "");
+    Ok(())
+}
+
+/// A probe of the `--out` path that fails for a reason other than a missing file stops the run
+/// with `output-failed`, instead of linting as if no input were named.
+#[cfg(unix)]
+#[test]
+fn an_out_that_cannot_be_examined_is_refused() -> TestResult {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = project(FIXABLE)?;
+    let locked = dir.path().join("locked");
+    fs::create_dir(&locked)?;
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000))?;
+    // A superuser reads the directory anyway, so the probe cannot fail.
+    let probe_can_fail = fs::read_dir(&locked).is_err();
+    let result = slopvac(dir.path()).and_then(|mut cmd| {
+        Ok(cmd
+            .args(["lint", "--fix", "--out", "locked/r.json", "a.md"])
+            .output()?)
+    });
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o700))?;
+    if !probe_can_fail {
+        return Ok(());
+    }
+    let output = result?;
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8(output.stderr)?;
+    assert!(
+        stderr.contains("error[output-failed]") && !stderr.contains("input-unreadable"),
+        "{stderr}"
+    );
+    assert!(!locked.join("r.json").exists());
+    assert_eq!(fs::read_to_string(dir.path().join("a.md"))?, FIXABLE);
     Ok(())
 }
 

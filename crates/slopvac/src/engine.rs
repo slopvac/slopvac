@@ -768,27 +768,75 @@ fn prepare(
     Ok((rules, items))
 }
 
+/// The metadata of `path`, or `None` when no file is there. Only a missing path counts as
+/// absence: a path under a regular file or a directory that the user cannot search could
+/// still be written or read through another route, so the run cannot tell whether `path`
+/// names an input. Each caller maps any other failure to the error of its own code.
+pub(crate) fn probe(path: &Path) -> std::io::Result<Option<std::fs::Metadata>> {
+    match std::fs::metadata(path) {
+        Ok(meta) => Ok(Some(meta)),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err),
+    }
+}
+
+/// The `input-unreadable` error of an input that a probe could not examine.
+pub(crate) fn unreadable_probe(shown: &str) -> CliError {
+    IoMessage::input_unreadable(&IoMessage::StdinNotReadable { shown: line(shown) })
+}
+
+/// The `output-failed` error of an `--out` destination that a probe could not examine.
+pub(crate) fn destination_probe(err: &std::io::Error) -> CliError {
+    IoMessage::output_failed(&IoMessage::RunOutputFailed {
+        kind: err.kind().to_string(),
+    })
+}
+
 /// `out-names-input` when `--out` names a file that a target reaches, so the report would
 /// replace an input. Files compare by device and inode, so every path to the input counts:
-/// `./a.md`, a symlink and a hard link. An `--out` that does not exist yet names no input.
+/// `./a.md`, a symlink and a hard link. An `--out` that does not exist yet names no input. A
+/// probe that fails otherwise refuses the run: `output-failed` for `--out`, `input-unreadable`
+/// for a discovered input.
 fn out_names_input(
     request: &LintRequest,
     targets: &[Result<TargetFiles, DiscoverError>],
 ) -> Option<CliError> {
     let out = request.out.as_deref()?;
+    let shown = redact::shown_path(out, &request.root);
+    names_input(request, out, &shown, targets).err()
+}
+
+/// `Err` with the refusal when `out` names a file that `targets` reach.
+fn names_input(
+    request: &LintRequest,
+    out: &Path,
+    shown: &str,
+    targets: &[Result<TargetFiles, DiscoverError>],
+) -> Result<(), CliError> {
     // The file that delivery would replace, read as discovery reads a path.
-    let report = std::fs::metadata(request.root.join(resolve_target(out))).ok()?;
-    let is_report = |path: &Path| {
-        std::fs::metadata(request.root.join(path)).is_ok_and(|m| slopvac_fs::same_file(&m, &report))
+    let Some(report) =
+        probe(&request.root.join(resolve_target(out))).map_err(|err| destination_probe(&err))?
+    else {
+        return Ok(());
     };
-    let named = targets.iter().flatten().any(|found| {
-        found
+    let is_report = |path: &Path| -> Result<bool, CliError> {
+        let meta = probe(&request.root.join(path))
+            .map_err(|_| unreadable_probe(&redact::shown_path(path, &request.root)))?;
+        Ok(meta.is_some_and(|m| slopvac_fs::same_file(&m, &report)))
+    };
+    for found in targets.iter().flatten() {
+        let paths = found
             .files
             .iter()
-            .any(|(_, resolved)| is_report(&resolved.path))
-            || found.skipped.iter().any(|skipped| is_report(&skipped.path))
-    });
-    named.then(|| IoMessage::out_names_input(redact::shown_path(out, &request.root)))
+            .map(|(_, resolved)| &resolved.path)
+            .chain(found.skipped.iter().map(|skipped| &skipped.path));
+        for path in paths {
+            if is_report(path)? {
+                return Err(IoMessage::out_names_input(shown.to_owned()));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// What discovery listed for one target, with each file resolved once. Config validation and
