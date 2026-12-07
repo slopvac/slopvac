@@ -477,6 +477,46 @@ fn classes_of(diff: &serde_json::Map<String, Value>) -> Vec<&'static str> {
 /// The golden modes a delta can list (`tests/golden/v3/README.md`).
 const MODES: [&str; 3] = ["parity", "preserve", "policy"];
 
+/// The delta kinds, and the keys that name a finding, which a `document` delta must not carry.
+const DELTA_KINDS: [&str; 4] = ["added", "removed", "changed", "document"];
+const FINDING_SELECTORS: [&str; 6] = ["rule_id", "line", "column", "finding", "set", "clear"];
+
+/// Refuse a delta whose shape or target this harness cannot apply as written, as
+/// `check_delta` in `scripts/contract/golden.py` does.
+fn check_delta(d: &toml::Table, input_ids: &[String]) -> Result<(), String> {
+    let text = |k: &str| d.get(k).and_then(toml::Value::as_str).unwrap_or_default();
+    let kind = text("kind");
+    if !DELTA_KINDS.contains(&kind) {
+        return Err(format!("delta has unknown kind `{kind}`: {d}"));
+    }
+    if !input_ids.iter().any(|i| i == text("input")) {
+        return Err(format!(
+            "delta names unknown input `{}`: {d}",
+            text("input")
+        ));
+    }
+    if !PROFILES.contains(&text("profile")) {
+        return Err(format!(
+            "delta names unknown profile `{}`: {d}",
+            text("profile")
+        ));
+    }
+    if let Some(clear) = d.get("clear") {
+        let strings = clear
+            .as_array()
+            .is_some_and(|keys| keys.iter().all(toml::Value::is_str));
+        if !strings {
+            return Err(format!("delta key `clear` is not a list of strings: {d}"));
+        }
+    }
+    if kind == "document" {
+        if let Some(key) = FINDING_SELECTORS.iter().find(|k| d.contains_key(**k)) {
+            return Err(format!("document delta has finding key `{key}`: {d}"));
+        }
+    }
+    Ok(())
+}
+
 /// The deltas of `source` that apply in `mode`. A delta without `modes` applies to
 /// `policy`. Every entry is validated first, so a misspelled mode is an error even when
 /// no listed mode would select the entry.
@@ -489,7 +529,9 @@ fn deltas_for(source: &str, mode: &str) -> Result<Vec<toml::Table>, String> {
         .flatten()
         .map(|d| d.as_table().unwrap().clone())
         .collect();
+    let input_ids: Vec<String> = inputs().into_iter().map(|e| e.id).collect();
     for d in &all {
+        check_delta(d, &input_ids)?;
         let Some(list) = d.get("modes") else { continue };
         for m in list.as_array().ok_or("`modes` is not a list")? {
             let m = m.as_str().ok_or("a mode is not a string")?;
@@ -1151,12 +1193,18 @@ fn a_sentence_with_inline_code_and_a_parenthesis_matches_whole() {
 
 const SAMPLE: &str = r#"
 [[delta]]
-input = "a"
+input = "issue-252"
+profile = "normal"
+kind = "document"
 [[delta]]
-input = "b"
+input = "issue-253"
+profile = "normal"
+kind = "document"
 modes = ["parity", "policy"]
 [[delta]]
-input = "c"
+input = "issue-254"
+profile = "normal"
+kind = "document"
 modes = ["parity", "preserve", "policy"]
 "#;
 
@@ -1170,20 +1218,23 @@ fn sample_inputs(mode: &str) -> Vec<String> {
 
 #[test]
 fn a_delta_without_modes_applies_to_policy_only() {
-    assert_eq!(sample_inputs("preserve"), ["c"]);
-    assert!(sample_inputs("policy").contains(&"a".to_owned()));
-    assert!(!sample_inputs("parity").contains(&"a".to_owned()));
+    assert_eq!(sample_inputs("preserve"), ["issue-254"]);
+    assert!(sample_inputs("policy").contains(&"issue-252".to_owned()));
+    assert!(!sample_inputs("parity").contains(&"issue-252".to_owned()));
 }
 
 #[test]
 fn a_delta_applies_to_the_modes_it_lists() {
-    assert_eq!(sample_inputs("parity"), ["b", "c"]);
-    assert_eq!(sample_inputs("policy"), ["a", "b", "c"]);
+    assert_eq!(sample_inputs("parity"), ["issue-253", "issue-254"]);
+    assert_eq!(
+        sample_inputs("policy"),
+        ["issue-252", "issue-253", "issue-254"]
+    );
 }
 
 #[test]
 fn a_delta_that_lists_only_a_misspelled_mode_is_an_error() {
-    let source = "[[delta]]\ninput = \"a\"\nmodes = [\"not-a-mode\"]\n";
+    let source = "[[delta]]\ninput = \"issue-254\"\nprofile = \"normal\"\nkind = \"document\"\nmodes = [\"not-a-mode\"]\n";
     for mode in MODES {
         assert_eq!(
             deltas_for(source, mode).unwrap_err(),

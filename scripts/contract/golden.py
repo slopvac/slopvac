@@ -548,6 +548,28 @@ def load_deltas() -> list[dict]:
 
 
 DEFAULT_DELTA_MODES = ["policy"]
+DELTA_KINDS = {"added", "removed", "changed", "document"}
+# Keys that name a finding, which a ``document`` delta must not carry.
+FINDING_SELECTORS = ("rule_id", "line", "column", "finding", "set", "clear")
+
+
+def check_delta(delta: dict, input_ids: set[str]) -> None:
+    """Refuse a delta whose shape or target this harness cannot apply as written."""
+    if delta.get("kind") not in DELTA_KINDS:
+        raise ValueError(f"delta has unknown kind {delta.get('kind')!r}: {delta}")
+    if delta.get("input") not in input_ids:
+        raise ValueError(f"delta names unknown input {delta.get('input')!r}: {delta}")
+    if delta.get("profile") not in PROFILES:
+        raise ValueError(
+            f"delta names unknown profile {delta.get('profile')!r}: {delta}"
+        )
+    clear = delta.get("clear", [])
+    if not isinstance(clear, list) or not all(isinstance(k, str) for k in clear):
+        raise ValueError(f"delta key `clear` is not a list of strings: {delta}")
+    if delta["kind"] == "document":
+        for key in FINDING_SELECTORS:
+            if key in delta:
+                raise ValueError(f"document delta has finding key `{key}`: {delta}")
 
 
 def deltas_for(mode: str, flavor: str) -> list[dict]:
@@ -555,11 +577,16 @@ def deltas_for(mode: str, flavor: str) -> list[dict]:
 
     A delta lists the modes it applies to in ``modes`` (default ``["policy"]``).
     The 2.x reference never gets a delta: it produces the parity output by
-    definition, and a delta describes how a 3.0 binary differs from it.
+    definition, and a delta describes how a 3.0 binary differs from it. Every
+    delta is checked first, whatever its modes (``check_delta``).
     """
     if flavor == "2x":
         return []
-    return [d for d in load_deltas() if mode in d.get("modes", DEFAULT_DELTA_MODES)]
+    deltas = load_deltas()
+    input_ids = {e["id"] for e in load_inputs()}
+    for d in deltas:
+        check_delta(d, input_ids)
+    return [d for d in deltas if mode in d.get("modes", DEFAULT_DELTA_MODES)]
 
 
 def expected(mode: str, profile: str, input_id: str, flavor: str = "3x") -> dict:
