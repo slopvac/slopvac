@@ -8,7 +8,6 @@
     clippy::unwrap_used,
     reason = "test code: a panic is a failed test"
 )]
-#![allow(missing_docs, reason = "test crate: nothing public to document")]
 
 mod common;
 
@@ -71,8 +70,8 @@ fn a_hyphenated_capitalised_term_exempts_its_span() {
     assert!(!lexical_hit(&doc), "{:?}", hits(&doc));
 }
 
-// The jargon pattern carves out `Well-Architected` itself, so these two pass without the
-// exemption too. They keep the terms from bringing a finding back.
+// The jargon pattern carves out `Well-Architected` itself, so this test passes without the
+// exemption too. It keeps the term from bringing a finding back.
 #[test]
 fn the_well_architected_term_produces_no_jargon_finding() {
     let doc = lint(
@@ -82,10 +81,12 @@ fn the_well_architected_term_produces_no_jargon_finding() {
     assert!(!lexical_hit(&doc), "{:?}", hits(&doc));
 }
 
+// Every letter is lowercase, so only the space makes the term exempt.
 #[test]
-fn a_multi_word_term_exempts_its_span() {
-    let text = "The AWS Well-Architected Framework guides the review.\n";
-    let doc = lint(&engine(&["AWS Well-Architected Framework"]), text);
+fn a_lowercase_multi_word_term_exempts_its_span() {
+    let text = "The team ships seamless sync today.\n";
+    assert!(has(&lint(&engine(&[]), text), LEXICON, "seamless"));
+    let doc = lint(&engine(&["seamless sync"]), text);
     assert!(!lexical_hit(&doc), "{:?}", hits(&doc));
 }
 
