@@ -141,6 +141,29 @@ pub struct DiscoveredFile {
     pub named: bool,
 }
 
+impl DiscoveredFile {
+    /// Fold `other`, another listing of the same file, into this one. The file counts as named
+    /// when either listing named it. A named binary listing gives its kind and path, the name
+    /// that format detection reads, over any other listing, so a named `flow.drawio.png` link
+    /// to a walked `blob.md` reads as the diagram whichever listing came first. Otherwise this
+    /// listing keeps its kind and path.
+    pub fn merge(&mut self, other: Self) {
+        let named = self.named || other.named;
+        if other.outranks(self) {
+            *self = other;
+        }
+        self.named = named;
+    }
+
+    /// Whether this listing's kind and path win over `other`'s: a named listing over a walked
+    /// one, then a binary kind over a text kind. Two text listings keep the first, as before
+    /// binary containers were selected.
+    fn outranks(&self, other: &Self) -> bool {
+        let binary = |f: &Self| f.kind == FileKind::Binary;
+        (binary(self) || binary(other)) && (self.named, binary(self)) > (other.named, binary(other))
+    }
+}
+
 /// A target that was asked for and not linted, with the reason.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Skipped {
@@ -227,14 +250,14 @@ pub fn discover<S: AsRef<str>>(
         }
     }
 
-    // The first listing of a file keeps its place, and it counts as named when any listing
-    // named it.
+    // The first listing of a file keeps its place. The listings merge into one
+    // (`DiscoveredFile::merge`), whatever their order.
     let mut first: HashMap<PathBuf, usize> = HashMap::new();
     let mut files: Vec<DiscoveredFile> = Vec::with_capacity(out.files.len());
     for file in std::mem::take(&mut out.files) {
         let key = std::fs::canonicalize(&file.path).unwrap_or_else(|_| file.path.clone());
         match first.entry(key) {
-            Entry::Occupied(at) => files[*at.get()].named |= file.named,
+            Entry::Occupied(at) => files[*at.get()].merge(file),
             Entry::Vacant(slot) => {
                 slot.insert(files.len());
                 files.push(file);

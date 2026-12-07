@@ -1140,3 +1140,37 @@ fn a_walked_file_also_named_later_is_named() {
         [("letter.ott".to_owned(), true)]
     );
 }
+
+/// The kind, file name and provenance of each file that `targets` reach, in order.
+#[cfg(unix)]
+fn listings(root: &Path, targets: &[&str]) -> Vec<(String, FileKind, bool)> {
+    let targets: Vec<String> = targets
+        .iter()
+        .map(|t| root.join(t).to_string_lossy().into_owned())
+        .collect();
+    let found = discover(&targets, Options::default().with_binary(true)).unwrap();
+    found
+        .files
+        .into_iter()
+        .map(|f| {
+            let name = f.path.file_name().unwrap().to_string_lossy().into_owned();
+            (name, f.kind, f.named)
+        })
+        .collect()
+}
+
+/// A named `flow.drawio.png` link to a walked `blob.md` lists the file once, as the named
+/// diagram, whichever target comes first.
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::walk_first(&["docs", "flow.drawio.png"])]
+#[case::link_first(&["flow.drawio.png", "docs"])]
+fn a_named_binary_link_to_a_walked_file_takes_the_link_kind(#[case] targets: &[&str]) {
+    let dir = TempDir::new().unwrap();
+    write(dir.path(), "docs/blob.md", "");
+    std::os::unix::fs::symlink("docs/blob.md", dir.path().join("flow.drawio.png")).unwrap();
+    assert_eq!(
+        listings(dir.path(), targets),
+        [("flow.drawio.png".to_owned(), FileKind::Binary, true)]
+    );
+}

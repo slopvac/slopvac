@@ -6,7 +6,7 @@
 //!
 //! Rules come from [`crate::rule_catalog`]; see that module for what is still a stub.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, hash_map};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -1029,18 +1029,6 @@ fn collect_stdin(
     Ok(())
 }
 
-/// Mark the container already collected at `canonical` as named: a target named a file that
-/// an earlier target's walk found.
-fn mark_named(items: &mut [Item], canonical: &Path) {
-    let found = items
-        .iter_mut()
-        .filter(|item| item.path.as_deref() == Some(canonical))
-        .find_map(|item| item.container.as_mut());
-    if let Some(container) = found {
-        container.named = true;
-    }
-}
-
 /// Read a document found on disk. A symlink was resolved by the caller, so `path` names the
 /// target. The read refuses a FIFO or device there instead of blocking on it. On a failure the
 /// run records a skip and the result is `None`.
@@ -1083,8 +1071,18 @@ fn collect_targets(
     run: &mut Run,
     items: &mut Vec<Item>,
 ) -> Result<(), CliError> {
-    let mut seen = HashSet::new();
     let shower = redact::PathShower::new(&request.root);
+    // Every listing of one file merges before any file is read, so the kind and the name that
+    // format detection reads do not depend on which target listed the file first.
+    let mut merged: HashMap<PathBuf, DiscoveredFile> = HashMap::new();
+    for (file, resolved) in targets.iter().flatten().flat_map(|found| &found.files) {
+        match merged.entry(resolved.path.clone()) {
+            hash_map::Entry::Occupied(mut at) => at.get_mut().merge(file.clone()),
+            hash_map::Entry::Vacant(slot) => {
+                slot.insert(file.clone());
+            }
+        }
+    }
     for (target, found) in request.targets.iter().zip(targets) {
         let shown_target = redact::shown_path(target, &request.root);
         let found = match found {
@@ -1100,14 +1098,12 @@ fn collect_targets(
             let shown = redact::shown_path(&skipped.path, &request.root);
             run.skip_unsupported(&shown, &skipped.reason);
         }
-        for (file, resolved) in &found.files {
+        for (_, resolved) in &found.files {
             let canonical = resolved.path.clone();
-            if !seen.insert(canonical.clone()) {
-                if file.named {
-                    mark_named(items, &canonical);
-                }
+            // The first listing of a file reads the merged one; a later listing finds it taken.
+            let Some(file) = merged.remove(&canonical) else {
                 continue;
-            }
+            };
             let shown = shower.shown(&file.path, resolved.canonical.as_deref());
             let config = config_for(configs, &request.root, &canonical)?;
             // Exclusions apply first, whether the config was found or named with `--config`,

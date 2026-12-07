@@ -210,6 +210,16 @@ and `.html` files. An explicitly named TOML file is accepted only in
 code-comments mode, where Slopvac checks its comments. Comment-mode directory
 scans also include TOML files.
 
+Prose targets also select binary containers by name, matched ASCII
+case-insensitively. A directory walk reads `.drawio.png` and `.excalidraw.png`
+diagrams, and Office Open XML and OpenDocument files when an extractor reads
+their format; it passes over an office file that no extractor reads. A file
+named on the command line or matched by a glob may also be a bare `.png`, read
+for its embedded diagram source. A named EPUB or PDF file, or a named office
+file that no extractor reads, reports `input-unsupported` and exits 2. The
+[format table](../../docs/contract/plugin-protocol.md#format-ids) lists every
+suffix. Standard input is always read as text.
+
 RST processing needs Docutils's `rst2html` or `rst2html.py` command on `PATH`.
 Install it with `pip install docutils`. A selected RST target without the
 converter reports an incomplete check and exits 2.

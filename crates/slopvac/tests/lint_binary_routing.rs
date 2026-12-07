@@ -335,6 +335,29 @@ fn a_named_symlink_is_detected_by_its_link_name() {
     assert_rule_with_origin(run.document(paths[0]));
 }
 
+/// A named `flow.drawio.png` link to a file that a walk finds as `blob.md` is read as the
+/// named diagram under the file's own path, whichever target comes first.
+#[cfg(unix)]
+#[rstest]
+#[case::walk_first(&["docs", "flow.drawio.png"])]
+#[case::link_first(&["flow.drawio.png", "docs"])]
+fn a_named_binary_link_to_a_walked_file_is_read_as_the_link(#[case] targets: &[&str]) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    fs::create_dir(dir.path().join("docs")).expect("mkdir");
+    fs::write(
+        dir.path().join("docs/blob.md"),
+        drawio_png("We leverage the data."),
+    )
+    .expect("write");
+    std::os::unix::fs::symlink("docs/blob.md", dir.path().join("flow.drawio.png"))
+        .expect("symlink");
+    let run = lint_in(dir.path(), targets);
+    assert_eq!(run.paths(), ["docs/blob.md"], "{}", run.report);
+    assert_eq!(run.notice_codes(), Vec::<&str>::new(), "{}", run.report);
+    assert_rule_with_origin(run.document("docs/blob.md"));
+    assert_eq!(run.code, Some(1), "{}", run.stderr);
+}
+
 /// A walk passes over a bare `.png` and the formats slopvac does not read, without a notice.
 #[rstest]
 #[case::bare_png("figure.png", drawio_png("We leverage the data."))]
