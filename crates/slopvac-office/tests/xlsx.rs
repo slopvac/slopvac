@@ -346,12 +346,15 @@ fn a_doctype_without_an_internal_subset_in_the_vml_drawing_is_skipped() {
     );
 }
 
-#[test]
-fn an_internal_subset_in_the_vml_drawing_of_a_commented_sheet_is_refused() {
-    let xlsx = commented_with_vml(&format!(
-        r#"<!DOCTYPE xml [<!ENTITY a "x">]>{}"#,
-        vml(&vml_shape("Note"))
-    ));
+/// Every DOCTYPE the XML reader refuses fails the read, even in a VML drawing whose other
+/// XML errors only leave it unsupported.
+#[rstest]
+#[case::internal_subset(r#"<!DOCTYPE xml [<!ENTITY a "x">]>"#)]
+#[case::no_name("<!DOCTYPE>")]
+#[case::lower_case("<!doctype xml>")]
+#[case::unclosed("<!DOCTYPE xml [")]
+fn a_refused_doctype_in_the_vml_drawing_of_a_commented_sheet_fails_the_read(#[case] doctype: &str) {
+    let xlsx = commented_with_vml(&format!("{doctype}{}", vml(&vml_shape("Note"))));
     assert_eq!(failed(&xlsx.build()), Failure::Malformed);
 }
 

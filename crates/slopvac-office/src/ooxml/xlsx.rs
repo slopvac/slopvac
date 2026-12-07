@@ -42,9 +42,10 @@
 //! notes, each with an empty textbox, is counted as read once the sheet's comments are
 //! read, because the note text comes from the comments part. Any element or attribute
 //! outside that allow-list, such as a `v:textpath` or an `alt` text, leaves the drawing
-//! unread. Any other VML drawing is reported
-//! as unsupported, and so is one that is not well-formed XML; a DTD with an internal subset
-//! or a broken XML limit in it fails the read, as in every other part.
+//! unread. Any other VML drawing is reported as unsupported, and so is one that is not
+//! well-formed XML. A broken XML limit or a DOCTYPE that the XML reader refuses fails the
+//! read, as in every other part. That covers an internal subset, a DOCTYPE that does not
+//! parse and one out of place.
 //!
 //! Drawings, text boxes, charts, table parts, pivot tables and caches, external links and
 //! data validation are not read. Each part of those is reported as unsupported. Defined
@@ -979,8 +980,8 @@ fn comments(
         let part = opc.peek(&name, VML_TYPE)?;
         let doc = match parse_xml(&part.bytes, limits) {
             Ok(doc) => doc,
-            // VML that is not well-formed XML stays unread, so it is reported. A DTD with an
-            // internal subset and a broken XML limit are refused as in every other part
+            // VML that is not well-formed XML stays unread, so it is reported. Every DOCTYPE
+            // refusal (`XmlDtd`) and a broken XML limit fail the read as in every other part
             // (threat model C7).
             Err(ReadError::Malformed {
                 check: Check::XmlSyntax,

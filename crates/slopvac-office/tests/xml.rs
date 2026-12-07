@@ -233,7 +233,8 @@ fn a_doctype_that_cannot_be_skipped_is_refused(#[case] text: &str) {
 /// undefined and its reference is refused.
 #[test]
 fn an_external_dtd_is_never_read() {
-    let path = std::env::temp_dir().join(format!("slopvac-office-dtd-{}.dtd", std::process::id()));
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let path = dir.path().join("a.dtd");
     std::fs::write(&path, r#"<!ENTITY x "Leaked.">"#).expect("write the DTD");
     let system = path.to_str().expect("a UTF-8 path");
     let results: Vec<_> = [system.to_owned(), format!("file://{system}")]
@@ -243,7 +244,6 @@ fn an_external_dtd_is_never_read() {
             parse_xml(text.as_bytes(), &Limits::default()).map(|_| ())
         })
         .collect();
-    std::fs::remove_file(&path).expect("remove the DTD");
     assert_eq!(results, [Err(syntax()), Err(syntax())]);
 }
 
