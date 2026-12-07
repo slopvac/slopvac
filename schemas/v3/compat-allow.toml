@@ -2993,3 +2993,17 @@ pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)
 kind = "if-changed"
 reason = "A new notice code arm only adds a branch for a new code, term-exemption-refused. Notices with every earlier code validate as before."
 approved_by = "lead contract sign-off (slopvac-8l4.8.13)"
+
+[[allow]]
+file = "terms.schema.json"
+pointer = "/properties/terms/items/$ref(terms.schema.json#/$defs/Term)/properties/term/pattern"
+kind = "pattern-changed"
+reason = "8l4.8.15: the schema matches the reader; whitespace-only terms were never accepted"
+approved_by = "lead"
+
+[[allow]]
+file = "terms.schema.json"
+pointer = "/$defs/Term/properties/term/pattern"
+kind = "pattern-changed"
+reason = "8l4.8.15: the schema matches the reader; whitespace-only terms were never accepted"
+approved_by = "lead"

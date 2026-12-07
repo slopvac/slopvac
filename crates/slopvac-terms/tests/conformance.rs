@@ -46,7 +46,8 @@ mod conformance {
     /// Files the loader turns away while parsing, before its own checks, show the parser's message.
     /// That includes `no-version.toml`: unlike a blocklist, a terms file with no `schema_version`
     /// gets a generic parse error, not a "missing `schema_version`" diagnostic.
-    const TERMS_REASONS: [(&str, &[&str]); 8] = [
+    const TERMS_REASONS: [(&str, &[&str]); 9] = [
+        ("blank-term.toml", &["term 1 is empty"]),
         (
             "both-casing-modes.toml",
             &["sets both ignore_case and case_sensitive"],
