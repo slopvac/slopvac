@@ -1,13 +1,14 @@
 //! Candidate terms inferred from text, for the user to confirm.
 //!
-//! STUB(slopvac-8l4.8.9): a local heuristic. The real inference is the
-//! doc- and repo-level proper-noun inference of rule-propernoun
-//! (slopvac-8l4.6.2). A token is a candidate when it is mixed case inside
-//! (`GitHub`, `tRPC`), a short all-caps acronym (`SLO`), or a capitalised word
-//! that does not start a sentence. Code spans and fences are skipped.
+//! Capitalised words and phrases come from the proper-noun inference of
+//! [`crate::propernoun`], run over all inputs together. Acronyms and
+//! mixed-case tokens (`SLO`, `GitHub`, `tRPC`) need no inference, so their
+//! shape alone makes them candidates. Code spans and fences are skipped.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
+
+use crate::propernoun::{Counts, Dictionary, infer, other_shaped_words};
 
 /// A candidate with the evidence for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,66 +23,24 @@ pub struct Suggestion {
     pub first: String,
 }
 
-fn tokens(text: &str) -> impl Iterator<Item = Range<usize>> + '_ {
-    let mut start: Option<usize> = None;
-    let mut chars = text.char_indices();
-    let mut done = false;
-    std::iter::from_fn(move || {
-        loop {
-            if done {
-                return None;
-            }
-            match chars.next() {
-                Some((i, c)) if c.is_alphanumeric() => {
-                    start.get_or_insert(i);
-                }
-                Some((i, _)) => {
-                    if let Some(s) = start.take() {
-                        return Some(s..i);
-                    }
-                }
-                None => {
-                    done = true;
-                    return start.take().map(|s| s..text.len());
-                }
-            }
-        }
-    })
-}
-
-fn starts_sentence(text: &str, at: usize) -> bool {
-    let line_start = text[..at].rfind('\n').map_or(0, |i| i + 1);
-    let prefix = text[line_start..at].trim_start();
-    let prefix = prefix
-        .trim_start_matches(['#', '>', '-', '*', '+'])
-        .trim_start();
-    let prefix = prefix
-        .trim_start_matches(|c: char| c.is_ascii_digit())
-        .trim_start_matches(['.', ')'])
-        .trim();
-    let prefix = prefix.trim_end_matches(['"', '\'', '(', '*', '_', '[', '\u{201c}', '\u{2018}']);
-    prefix.is_empty() || prefix.ends_with(['.', '?', '!', ':'])
-}
-
 /// Longest all-caps token that counts as an acronym.
 const MAX_ACRONYM: usize = 6;
 
-fn is_candidate(word: &str, text: &str, at: usize) -> bool {
+/// Whether a word of non-plain shape is an acronym or mixed case.
+fn is_shape_candidate(word: &str) -> bool {
     let chars: Vec<char> = word.chars().collect();
     let letters = chars.iter().filter(|c| c.is_alphabetic()).count();
-    if letters < 2 || !chars.iter().any(|c| c.is_alphabetic()) {
+    if letters < 2 {
         return false;
     }
     let upper = chars.iter().filter(|c| c.is_uppercase()).count();
-    let first_upper = chars[0].is_uppercase();
     if upper == letters {
         // Short all-caps tokens are acronyms; longer ones are shouting.
         return letters <= MAX_ACRONYM;
     }
-    if upper >= 2 || (!first_upper && upper >= 1) {
-        return chars.len() >= 3;
-    }
-    first_upper && letters >= 3 && !starts_sentence(text, at)
+    let first_upper = chars[0].is_uppercase();
+    // A lone leading capital is a capitalised word, which inference judges.
+    (upper >= 2 || (!first_upper && upper >= 1)) && chars.len() >= 3
 }
 
 fn location(text: &str, at: usize) -> (usize, usize) {
@@ -89,6 +48,44 @@ fn location(text: &str, at: usize) -> (usize, usize) {
     let line = before.matches('\n').count() + 1;
     let col = before.rfind('\n').map_or(before, |i| &before[i + 1..]);
     (line, col.chars().count() + 1)
+}
+
+/// `text` with the chars in `skip` hidden, so offsets, lines and columns stay
+/// valid. A line that a range covers from its first byte through its newline
+/// becomes spaces, so a block still ends the paragraph. Other covered chars
+/// become `\u{1}` bytes of the same length: the filler is neither a word char
+/// nor whitespace nor sentence punctuation, so it never joins tokens or opens a
+/// blank line or sentence. Newlines always stay.
+fn blank_ranges(text: &str, skip: &[Range<usize>]) -> String {
+    let mut hidden = vec![false; text.len()];
+    for r in skip {
+        let end = r.end.min(text.len());
+        if r.start < end {
+            hidden[r.start..end].fill(true);
+        }
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut start = 0;
+    while start < text.len() {
+        let end = text[start..]
+            .find('\n')
+            .map_or(text.len(), |i| start + i + 1);
+        let line = &text[start..end];
+        let whole = hidden[start..end].iter().all(|h| *h);
+        for (i, c) in line.char_indices() {
+            if c == '\n' {
+                out.push(c);
+            } else if whole {
+                out.push_str(&" ".repeat(c.len_utf8()));
+            } else if hidden[start + i] {
+                out.push_str(&"\u{1}".repeat(c.len_utf8()));
+            } else {
+                out.push(c);
+            }
+        }
+        start = end;
+    }
+    out
 }
 
 /// Infer candidate terms from `(name, text, skip ranges)` inputs.
@@ -102,17 +99,30 @@ pub fn suggest(
     known: &BTreeSet<String>,
     min: usize,
 ) -> Vec<Suggestion> {
+    let blanked: Vec<String> = inputs
+        .iter()
+        .map(|(_, text, skip)| blank_ranges(text, skip))
+        .collect();
+    let mut counts = Counts::default();
+    for text in &blanked {
+        counts.observe(text);
+    }
+    let inferred = infer(&counts, &Dictionary::from_counts(&counts));
     let mut found: BTreeMap<String, (usize, BTreeSet<usize>, String)> = BTreeMap::new();
-    for (n, (name, text, skip)) in inputs.iter().enumerate() {
-        for r in tokens(text) {
+    for (n, ((name, original, _), text)) in inputs.iter().zip(&blanked).enumerate() {
+        let mut spans = inferred.names(text);
+        spans.extend(
+            other_shaped_words(text)
+                .into_iter()
+                .filter(|r| is_shape_candidate(&text[r.clone()])),
+        );
+        spans.sort_by_key(|r| r.start);
+        for r in spans {
             let word = &text[r.clone()];
-            if known.contains(&word.to_lowercase())
-                || skip.iter().any(|s| s.start < r.end && r.start < s.end)
-                || !is_candidate(word, text, r.start)
-            {
+            if known.contains(&word.to_lowercase()) {
                 continue;
             }
-            let (line, col) = location(text, r.start);
+            let (line, col) = location(original, r.start);
             let entry = found
                 .entry(word.to_owned())
                 .or_insert_with(|| (0, BTreeSet::new(), format!("{name}:{line}:{col}")));

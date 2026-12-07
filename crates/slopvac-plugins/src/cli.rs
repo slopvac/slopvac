@@ -21,7 +21,7 @@ use crate::index::{
 };
 use crate::lock::{
     ConfiguredPack, ConfiguredSource, LockReadError, LockedPack, Lockfile, OutdatedPack, PackId,
-    PackKind, SourceKind, VersionReq, config_drift, entry_drift, outdated as lock_outdated,
+    PackKind, Source, SourceKind, VersionReq, config_drift, entry_drift, outdated as lock_outdated,
     read_project_lock,
 };
 use crate::messages::cli::{AddNotice, CliText, Redacted, Reported, RunError, SearchNotice};
@@ -46,8 +46,8 @@ use crate::trust::{
     VerifiedPlugin,
 };
 use crate::update::{
-    AddError, LISTING_BUDGET_BYTES, Outcome, UpdateError, UpdateFailure, UpdateReport, Updater,
-    list_candidates,
+    AddError, Added, LISTING_BUDGET_BYTES, Outcome, UpdateError, UpdateFailure, UpdateReport,
+    Updater, list_candidates,
 };
 
 /// Parse the id of the plugin entry at `position` (counted from 1) in the config.
@@ -275,6 +275,10 @@ pub struct Runner<'a> {
     /// The plugins key that the default index verifies against, when a test sets one.
     #[cfg(feature = "test-support")]
     index_key: Option<IndexKey>,
+    /// The launcher program, and the URL prefix with its stand-in, that `sync` and `add` fetch
+    /// git sources with, when a test sets them.
+    #[cfg(feature = "test-support")]
+    git: Option<(PathBuf, String, String)>,
 }
 
 impl<'a> Runner<'a> {
@@ -312,6 +316,8 @@ impl<'a> Runner<'a> {
             provenance_hooks: crate::provenance::ProvenanceHooks::default(),
             #[cfg(feature = "test-support")]
             index_key: None,
+            #[cfg(feature = "test-support")]
+            git: None,
         }
     }
 
@@ -477,6 +483,17 @@ impl<'a> Runner<'a> {
     #[cfg(feature = "test-support")]
     pub fn with_index_key_for_tests(mut self, key: IndexKey) -> Self {
         self.index_key = Some(key);
+        self
+    }
+
+    /// Test seam: `sync` and `add` run `git` through the program `launcher` and fetch a git
+    /// source whose URL starts with `from` from `to` instead
+    /// ([`Syncer::with_git_rewrite_for_tests`]). Not part of the supported API.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_git_for_tests(mut self, launcher: PathBuf, from: &str, to: &str) -> Self {
+        self.git = Some((launcher, from.to_owned(), to.to_owned()));
         self
     }
 
@@ -1897,6 +1914,8 @@ struct AddRequest<'r> {
     /// The id as output shows it.
     shown: String,
     source: String,
+    /// `source` in the form a lock entry holds: a path is relative to the project root.
+    locked_source: Source,
     version: Option<String>,
     range: Option<VersionReq>,
     file: ConfigFile<'r>,
@@ -2000,17 +2019,39 @@ fn add_request<'r>(
     };
     let parsed = ConfiguredSource::parse(&source, root, config.path.parent().unwrap_or(root))
         .map_err(|_| invalid(&CliText::AddSourceInvalid { id: shown.clone() }))?;
-    if !matches!(&parsed, ConfiguredSource::Named(s) if matches!(s.kind(), SourceKind::Oci(_))) {
+    let ConfiguredSource::Named(locked_source) = parsed else {
+        return Err(RunError::AddSourceUnsupported { id: shown });
+    };
+    if let SourceKind::Path(rel) = locked_source.kind()
+        && holds_config_or_lock(root, &config.path, rel)
+    {
         return Err(RunError::AddSourceUnsupported { id: shown });
     }
     Ok(AddRequest {
         id,
         shown,
         source,
+        locked_source,
         version,
         range,
         file,
     })
+}
+
+/// True when the path source `rel` under `root` holds the config file `config` or the lock
+/// destination. Add writes both after it hashes the source, so a directory that holds either
+/// would no longer have the tree hash that its lock entry pins. Links are resolved where the
+/// paths exist.
+fn holds_config_or_lock(root: &Path, config: &Path, rel: &str) -> bool {
+    let resolved =
+        |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| slopvac_fs::lexical_normalize(p));
+    let dir = resolved(&root.join(rel));
+    let lock = Path::new(crate::update::LOCK_PATH);
+    let lock_dir = lock
+        .parent()
+        .map_or_else(|| resolved(root), |d| resolved(&root.join(d)));
+    let lock = lock_dir.join(lock.file_name().unwrap_or_default());
+    resolved(config).starts_with(&dir) || lock.starts_with(&dir)
 }
 
 /// The source of plugin `id` (shown as `shown`) from the one listing of it in the indexes that
@@ -2160,6 +2201,7 @@ fn run_add(
         id,
         shown,
         source,
+        locked_source,
         version,
         range,
         file:
@@ -2194,11 +2236,14 @@ fn run_add(
     let store = Store::new(&runner.dirs.cache_dir);
     let mut written: Option<(String, String)> = None;
     let provenance = runner.provenance_store();
+    let mut raised = Vec::new();
     let added = updater(runner, &store, &provenance, false).add(
         root,
         &id,
-        &source,
+        &locked_source,
         range.as_ref(),
+        &syncer(runner, &store),
+        &mut raised,
         |entry| {
             let req = version
                 .clone()
@@ -2211,13 +2256,15 @@ fn run_add(
     );
     let added = match added {
         Ok(added) => added,
-        // The config and the lock are both written: keep them together and report the failure.
-        // A later `plugins sync` installs the entry and completes its floor.
-        Err(e @ AddError::Committed(_)) => return Err(add_failed(root, e, shown)),
         Err(e) => {
-            // The lock write failed after the config was written: put the config back, so the
-            // project is as it was. A file changed since then is left alone.
-            if let Some((after, _)) = &written {
+            sink.revocation_notices_of_a_failure(&raised);
+            // When the config and the lock are both written, they stay together and the failure
+            // is reported: a later `plugins sync` installs the entry and completes its floor.
+            // Otherwise the lock write failed after the config was written: put the config back,
+            // so the project is as it was. A file changed since then is left alone.
+            if !matches!(e, AddError::Committed(_))
+                && let Some((after, _)) = &written
+            {
                 let _ = replace_config(&handle, name, after, &before);
             }
             return Err(add_failed(root, e, shown));
@@ -2231,8 +2278,8 @@ fn run_add(
         req: line(&req),
         version: version.clone(),
     })?;
-    sink.revocation_notices(&added.notices)?;
-    let (status, installed) = add_install(runner, &store, &added.entry, &shown, sink)?;
+    sink.revocation_notices(&raised)?;
+    let (status, installed) = add_install(runner, &store, added, &raised, &shown, sink)?;
     Ok((
         status,
         AddResult {
@@ -2271,25 +2318,37 @@ fn add_failed(root: &Path, e: AddError<RunError>, shown: String) -> RunError {
     }
 }
 
-/// Installs the entry that `add` locked, alone, as `sync` installs a lock. A failure leaves the
-/// config and the lock written, and `plugins sync` finishes the install.
+/// Installs the entry that `add` locked, alone, as `sync` installs a lock, from the git tree
+/// that add fetched when it holds one. The sync's revocation notices that `said` holds were
+/// already reported and are not repeated. A failure leaves the config and the lock written,
+/// and `plugins sync` finishes the install.
 fn add_install(
     runner: &Runner<'_>,
     store: &Store,
-    entry: &LockedPack,
+    added: Added,
+    said: &[RevocationNotice],
     shown: &str,
     sink: &mut Sink<'_>,
 ) -> Result<(u8, SyncResult), RunError> {
-    let lock = Lockfile::new(vec![entry.clone()]).map_err(|e| RunError::Failed {
+    let Added { entry, fetched } = added;
+    let kind = entry.kind;
+    let lock = Lockfile::new(vec![entry]).map_err(|e| RunError::Failed {
         source: Reported::new("sync-failed", e.to_string()),
     })?;
-    let report = syncer(runner, store)
-        .sync(&lock)
-        .map_err(|e| RunError::Failed {
-            source: cause::sync(&runner.dirs.project_root, &e),
+    let unsaid = |list: &mut Vec<RevocationNotice>| list.retain(|n| !said.contains(n));
+    let mut raised = Vec::new();
+    let mut report = syncer(runner, store)
+        .sync_noting(&lock, &mut raised, fetched)
+        .map_err(|e| {
+            unsaid(&mut raised);
+            sink.revocation_notices_of_a_failure(&raised);
+            RunError::Failed {
+                source: cause::sync(&runner.dirs.project_root, &e),
+            }
         })?;
+    unsaid(&mut report.notices);
     let installed = say_sync(sink, &report)?;
-    if entry.kind == PackKind::Code {
+    if kind == PackKind::Code {
         sink.hint(&CliText::AddTrustNeeded {
             id: shown.to_owned(),
         })?;
@@ -2354,10 +2413,18 @@ fn syncer<'r>(runner: &'r Runner<'_>, store: &'r Store) -> Syncer<'r> {
         &runner.dirs.project_root,
         runner.revocations,
     );
-    match runner.python {
+    let syncer = match runner.python {
         Some(python) => syncer.with_python(python),
         None => syncer,
-    }
+    };
+    #[cfg(feature = "test-support")]
+    let syncer = match &runner.git {
+        Some((launcher, from, to)) => syncer
+            .with_launcher(crate::launch::Launcher::Program(launcher.clone()))
+            .with_git_rewrite_for_tests(from, to),
+        None => syncer,
+    };
+    syncer
 }
 
 /// One line per installed plugin, then the revocation notices. Returns the same facts.
@@ -2429,7 +2496,7 @@ fn run_sync(
     // The revocation notices, once the sync has collected them, for a failure after that.
     let mut raised = Vec::new();
     let report = syncer(runner, &store)
-        .sync_noting(&lock, &mut raised)
+        .sync_noting(&lock, &mut raised, None)
         .map_err(|e| {
             sink.revocation_notices_of_a_failure(&raised);
             RunError::Failed {

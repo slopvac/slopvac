@@ -319,6 +319,7 @@ def harden(text: str) -> str:
     text = _isolate_tap_push(text)
     text = _route_by_major_version(text)
     text = _add_release_gate(text)
+    text = _use_release_app_environment(text)
     text = _install_toolchain(text)
     _assert_clean(text)
     _assert_no_download_to_shell(text)
@@ -343,8 +344,6 @@ _CUSTOM_NEW = """\
       # A gate that fails in the PyPI workflow stops this release too.
       peer-workflow: publish-pypi.yml
       own-workflow: release.yml
-    secrets:
-      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 """
 _HOST_NEEDS_OLD = "  host:\n    needs:\n      - plan\n"
 _HOST_NEEDS_NEW = "  host:\n    needs:\n      - plan\n      - custom-release-provenance\n      - sign\n"
@@ -1140,6 +1139,25 @@ def _add_tag_flag_env(text: str) -> str:
             )
         out.append(chunk)
     return "".join(out)
+
+
+# The release App key is an environment secret, so each job that mints a token from it
+# runs in `release-app`. The provenance job's own environment is conditional and lives
+# in release-provenance.yml, since a `uses:` job cannot declare one.
+_RELEASE_APP_JOBS = ("host", "publish-homebrew-formula", "publish-legacy-release")
+
+
+def _use_release_app_environment(text: str) -> str:
+    chunks = _split_jobs(text)
+    for job in _RELEASE_APP_JOBS:
+        found = [i for i, chunk in enumerate(chunks) if chunk.startswith(f"  {job}:\n")]
+        if len(found) != 1 or chunks[found[0]].count("\n    runs-on: ") != 1:
+            raise ValueError(f"expected one {job} job with one runs-on line")
+        chunk = chunks[found[0]]
+        chunks[found[0]] = chunk.replace(
+            "\n    runs-on: ", "\n    environment: release-app\n    runs-on: "
+        )
+    return "".join(chunks)
 
 
 def _split_jobs(text: str) -> list[str]:

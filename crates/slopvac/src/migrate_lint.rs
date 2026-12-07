@@ -114,6 +114,7 @@ impl Configure for MigrateConfigure {
             .map_err(lint_error)?;
         let probe = Engine::new_shared(self.rules.shared_sets(), settings)
             .map_err(|e| Error::Lint(e.to_string()))?;
+        let root = dir.to_path_buf();
         Ok(Box::new(move |rel, text| {
             let shown = rel.display().to_string();
             let kind = slopvac_lsp::buffer_kind(&shown);
@@ -123,6 +124,9 @@ impl Configure for MigrateConfigure {
             if let Some(failure) = block_errors(&shown, text, &blocks).into_iter().next() {
                 return Err(Error::Lint(format!("{}: {}", failure.code, failure.raw)));
             }
+            // Lint refuses a front matter name that no plugin has or that two share.
+            lint_settings::validate_front_matter(&blocks, &self.rules, &root)
+                .map_err(|e| Error::Lint(format!("{}: {}", e.code, e.message)))?;
             let relative = rel_text(rel);
             let mut input = Input::new(&shown, text)
                 .with_kind(kind)

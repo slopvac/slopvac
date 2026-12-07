@@ -1488,3 +1488,128 @@ fn lint_keeps_an_off_category_off_under_a_higher_floor() {
         .collect();
     assert_eq!(reported, Vec::<&str>::new(), "lint");
 }
+
+/// The exit code and error code of `args` in `dir`, as `outcome` reads them but without
+/// folding exit 1 into 0, and the whole stderr.
+fn refusal(dir: &Path, args: &[&str]) -> (Option<i32>, Option<String>, String) {
+    let out = slopvac(dir).args(args).output().expect("run");
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    let code = stderr
+        .lines()
+        .find_map(|l| l.strip_prefix("error["))
+        .and_then(|rest| rest.split_once(']'))
+        .map(|(code, _)| code.to_owned());
+    (out.status.code(), code, stderr)
+}
+
+// config.md, section 4: an unknown category key is refused with exit 2, by every command.
+#[rstest]
+fn every_command_refuses_an_unknown_category_key(#[values("lint", "rules", "explain")] cmd: &str) {
+    let dir = project("schema_version = 3\n\n[categories.no-such-category]\nseverity = \"off\"\n");
+    let (exit, code, stderr) = refusal(dir.path(), &command(cmd));
+    assert_eq!(
+        (exit, code.as_deref()),
+        (Some(2), Some("config-unknown-category")),
+        "{cmd}: {stderr}"
+    );
+}
+
+/// Data plugin `acme`, synced into `dir`'s own cache, that ships a category and a rule
+/// whose ids the core also ships, so the bare names `diagram` and `ste-practices.latin-abbreviation`
+/// name two entries.
+fn with_clashing_plugin(config: &str) -> (tempfile::TempDir, Vec<(String, String)>) {
+    let dir = project(config);
+    let root = dir.path();
+    let home = root.join("home");
+    let env: Vec<(String, String)> = [
+        ("HOME", home.clone()),
+        ("SLOPVAC_CACHE_DIR", home.join("cache")),
+        ("XDG_CACHE_HOME", home.join("cache")),
+        ("XDG_CONFIG_HOME", home.join("config")),
+        ("XDG_DATA_HOME", home.join("data")),
+        ("XDG_STATE_HOME", home.join("state")),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v.to_string_lossy().into_owned()))
+    .collect();
+    let plugin = root.join("plugins/acme");
+    fs::create_dir_all(plugin.join("categories")).expect("plugin dir");
+    fs::write(
+        plugin.join("slopvac-plugin.toml"),
+        "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"data\"\n\n\
+         [provides]\ncategories = [\"categories/diagram.json\"]\n",
+    )
+    .expect("manifest");
+    fs::write(
+        plugin.join("categories/diagram.json"),
+        r#"{"schema_version":3,"id":"diagram","title":"T","description":"D","rules":[{"id":"hit","name":"N","message":"Found {match}.","severity":"warning","match":{"kind":"tokens","tokens":["zorbleflux"]},"citation":{"source":"s"}}]}"#,
+    )
+    .expect("category");
+    let digest = slopvac_plugins::extract::tree_hash(&plugin).expect("hash");
+    let mut text = fs::read_to_string(root.join("slopvac.toml")).expect("config");
+    text.push_str("\n[[plugins]]\nid = \"acme\"\nsource = \"plugins/acme\"\n");
+    fs::write(root.join("slopvac.toml"), text).expect("config");
+    fs::create_dir_all(root.join(".slopvac")).expect("lock dir");
+    fs::write(
+        root.join(".slopvac/plugins.lock"),
+        format!(
+            "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"data\"\nversion = \"1.0.0\"\n\
+             slopvac_api = 1\nsource = \"plugins/acme\"\ndigest = \"{digest}\"\n"
+        ),
+    )
+    .expect("lock");
+    let sync = slopvac(root)
+        .envs(env.iter().map(|(k, v)| (k, v)))
+        .args(["--offline", "plugins", "sync"])
+        .output()
+        .expect("sync");
+    assert!(sync.status.success(), "sync: {sync:?}");
+    (dir, env)
+}
+
+// config.md, section 4: a bare key that two plugins share is ambiguous, for every command.
+#[rstest]
+fn every_command_refuses_an_ambiguous_bare_category_key(
+    #[values("lint", "rules", "explain")] cmd: &str,
+) {
+    let (dir, env) =
+        with_clashing_plugin("schema_version = 3\n\n[categories.diagram]\nseverity = \"off\"\n");
+    let out = slopvac(dir.path())
+        .envs(env.iter().map(|(k, v)| (k, v)))
+        .args(command(cmd))
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{cmd}: {stderr}");
+    assert!(
+        stderr.contains("error[ambiguous-category]"),
+        "{cmd}: {stderr}"
+    );
+}
+
+// A config that lists one level in the root and another in a nested directory: `lint` for a
+// file in the subdirectory, and `rules` and `explain` run from it, give the same level.
+#[test]
+fn a_nested_config_with_a_profile_shift_gives_every_command_one_level() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let sub = dir.path().join("sub");
+    fs::create_dir(&sub).expect("sub");
+    fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").expect("root config");
+    fs::write(
+        sub.join("slopvac.toml"),
+        "schema_version = 3\nstyles = [\"google\"]\n\n[profile]\nname = \"normal\"\nseverity_shift = 1\n",
+    )
+    .expect("nested config");
+    fs::write(sub.join("doc.md"), DOC).expect("doc");
+    let report = json_stdout(dir.path(), &["lint", "--format", "json", "sub/doc.md"]);
+    let linted: Vec<&str> = report["documents"][0]["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .filter(|f| f["rule_id"] == RULE)
+        .map(|f| f["severity"].as_str().expect("severity"))
+        .collect();
+    assert_eq!(linted, ["error"], "lint");
+    assert_eq!(rules_level(&sub, RULE), "error", "rules");
+    assert_eq!(explain_level(&sub, RULE), "error", "explain");
+}

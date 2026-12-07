@@ -96,6 +96,15 @@
       }
     },
     {
+      "code": "extract-unsupported",
+      "level": "info",
+      "message": "Notice for extract-unsupported.",
+      "data": {
+        "document": "docs/a.docx",
+        "kind": "word/embeddings/oleObject1.bin"
+      }
+    },
+    {
       "code": "extract-budget",
       "level": "warning",
       "message": "Notice for extract-budget.",

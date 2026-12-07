@@ -32,7 +32,7 @@ Release-please owns the version, the tag, and the release notes. dist owns the a
 4. The `host` job checks every signature against the committed key. It then mints the release token and uploads the verified artifacts and signatures to the unpublished release. It runs no dist. Right before it publishes, it checks again that the tag still points at the workflow commit. Then it publishes the release (`create-release = false` in `dist-workspace.toml`, so the release stays the one release-please made).
 5. Last, the Homebrew job mints a short-lived token from the release App, pushes the formula to the tap with it, and the smoke test installs the result.
 
-The release-please token matters. A tag that the default `GITHUB_TOKEN` creates does not start `release.yml`, because GitHub runs no workflow for events that token causes. The release-please workflow uses the GitHub App token when `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY` are set, and falls back to `GITHUB_TOKEN` otherwise. With the fallback, the release stays unpublished: nothing runs to publish it. Configure the App before relying on this flow.
+The release-please token matters. A tag that the default `GITHUB_TOKEN` creates does not start `release.yml`, because GitHub runs no workflow for events that token causes. The release-please workflow mints the GitHub App token from the `RELEASE_APP_CLIENT_ID` variable and the `RELEASE_APP_PRIVATE_KEY` secret of the `release-app` environment. A failed mint fails the job, so the workflow never falls back to `GITHUB_TOKEN`, whose tags would leave the release unpublished. Configure the App before relying on this flow.
 
 ### Releases before 3.0
 
@@ -138,7 +138,7 @@ dist build --artifacts=local --tag v<version>
 A maintainer must do these once. No workflow does them.
 
 - Create the `MINISIGN_SECRET_KEY` secret from the key described in [maintainer setup](maintainer-setup.md#release-signing-key) in the `release`, `candidate-signing` and `revocations` environments. No repository-level copy exists, and a test fails when a job reads a `MINISIGN_*` secret without declaring an environment. Release and candidate jobs stop without the secret or the committed public key.
-- Create the `slopvac/homebrew-tap` repository and install the release GitHub App on it (Contents: read and write). The Homebrew job mints a short-lived token from the App credentials `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY`, so no tap token secret exists.
+- Create the `slopvac/homebrew-tap` repository and install the release GitHub App on it (Contents: read and write). The Homebrew job mints a short-lived token from the App credentials, the `RELEASE_APP_CLIENT_ID` variable and the `RELEASE_APP_PRIVATE_KEY` secret of the `release-app` environment, so no tap token secret exists.
 - Configure the release-please GitHub App, as the flow section describes, and set the repository variable `RELEASE_APP_SLUG` to the App's slug. It is required: the 2.x publish job accepts only releases authored by `github-actions[bot]` or `<slug>[bot]`, and stops otherwise.
 - Give the release GitHub App the repository permission Administration: Read-only, and accept the new permission on the organization installation. The tag ruleset check mints a token from the App with only that permission to read bypass actors. If minting fails, the release stops with a message that names the permission.
 - Create the tag ruleset described next.
@@ -156,6 +156,8 @@ Create a repository ruleset with these settings:
 - Bypass list: empty, or only the repository admin role. Any other bypass actor (a write role, a team, an app, a user, or a deploy key) lets that actor move the tag, so the check rejects the ruleset whatever the bypass mode.
 
 The release flow creates only immutable `vX.Y.Z` tags, plus the release candidate and plugin tags, and never creates or moves a major tag such as `v3`. The ruleset would block moving one anyway. Documentation therefore pins the Action to a full commit SHA with the version as a trailing comment, for example `slopvac/slopvac@<SHA> # v3.0.0`. Before the `v3.0.0` tag exists, the docs show a placeholder in place of the SHA, and `tests/test_action_pin_docs.py` checks both forms.
+
+This ruleset does not limit who creates `v*` tags; that takes the separate `v*` creation ruleset described in [maintainer setup](maintainer-setup.md#the-release-app-environment).
 
 Without this ruleset, someone who can write tags could move a tag after the checks pass. The `verify-tag` check narrows that window, and the ruleset closes it.
 
@@ -206,7 +208,7 @@ A git tag name can hold `$(...)` or backticks, and the generated workflow pastes
 - Only tags that match `v<digits>.<digits>.<digits>` start the workflow.
 - The first step of the plan job rejects any tag that is not exactly `vX.Y.Z`, before dist runs.
 - The tag reaches every shell step through an environment variable, never through `${{ }}` inside the script.
-- The `custom-release-provenance` plan job runs `release-provenance.yml` and passes it only the `RELEASE_APP_PRIVATE_KEY` secret, never `secrets: inherit`. The `host` job needs it, so a failed gate cannot let a release through when dist skips the build jobs. The gate runs on every `vX.Y.Z` tag of major 3 and later. It can pass only when a passed [candidate](candidates.md) run exists.
+- The `custom-release-provenance` plan job runs `release-provenance.yml` and passes it no secrets, and never `secrets: inherit`. The called workflow reads `RELEASE_APP_PRIVATE_KEY` from its own `release-app` environment on a tag or a manual run, and mints nothing on a pull request. The `host` job needs it, so a failed gate cannot let a release through when dist skips the build jobs. The gate runs on every `vX.Y.Z` tag of major 3 and later. It can pass only when a passed [candidate](candidates.md) run exists.
 - The gate binds to the commit. `release_provenance.py check-stable` takes the commit the workflow runs on (`$GITHUB_SHA`) and fails when the tag points anywhere else. It reads the candidate runs page by page, up to 1000 runs, and fails closed beyond that.
 - The host job re-resolves the tag on the remote (`release_provenance.py verify-tag`, peeled for annotated tags) before it downloads any artifact and again right before it publishes the release. It fails unless the tag still equals `$GITHUB_SHA`. The host job installs and runs no dist and no downloaded file. It verifies every signature against the committed key, then mints the release token and uploads only the verified files. The tag and commit reach the script through environment variables only.
 - The build step runs under bash, and the dist flags reach it through environment variables.

@@ -10,9 +10,8 @@ use std::ops::Range;
 
 use slopvac_extract::Failure;
 
-use super::opc::elements;
 use crate::extract::Output;
-use crate::xml::{Element, Node};
+use crate::xml::{Element, Node, elements};
 
 /// The `DrawingML` main namespace.
 pub(crate) const A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";

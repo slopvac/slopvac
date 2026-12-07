@@ -64,6 +64,13 @@ pub(crate) struct Entry {
     descriptor_agrees: bool,
 }
 
+impl Entry {
+    /// The offset of the local header, where the entry starts in the input.
+    pub(crate) const fn local_offset(&self) -> u64 {
+        self.span.start
+    }
+}
+
 /// A structural refusal.
 const fn broken() -> ReadError {
     ReadError::malformed(Check::ZipStructure)

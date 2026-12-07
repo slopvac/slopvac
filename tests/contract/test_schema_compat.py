@@ -875,6 +875,84 @@ def test_ref_added_to_a_narrower_def_is_reported(tmp_path):
     ) in found
 
 
+def test_inline_def_replaced_by_a_ref_to_an_equal_def_passes(tmp_path):
+    inline = {"type": "string", "pattern": "^a"}
+    defs = common(D=inline)
+    old = {"common.schema.json": defs, FILE: schema(properties={"p": inline})}
+    new = {
+        "common.schema.json": defs,
+        FILE: schema(properties={"p": {"$ref": "common.schema.json#/$defs/D"}}),
+    }
+    assert run_files(tmp_path, old, new) == []
+
+
+def test_inline_def_replaced_by_a_ref_to_a_looser_def_is_reported(tmp_path):
+    inline = {"type": "string", "pattern": "^a"}
+    defs = common(D={"type": "string"})
+    old = {"common.schema.json": defs, FILE: schema(properties={"p": inline})}
+    new = {
+        "common.schema.json": defs,
+        FILE: schema(properties={"p": {"$ref": "common.schema.json#/$defs/D"}}),
+    }
+    found = [(f.pointer, f.kind) for f in run_files(tmp_path, old, new)]
+    assert (
+        "/properties/p/$ref(common.schema.json#/$defs/D)/pattern",
+        "pattern-changed",
+    ) in found
+
+
+def test_properties_moved_behind_a_ref_beside_additional_properties_is_reported(
+    tmp_path,
+):
+    # additionalProperties does not see properties behind a $ref, so {"a": 1}
+    # stops validating.
+    props = {"a": {"type": "integer"}}
+    defs = common(D={"type": "object", "properties": props})
+    inline = {"type": "object", "properties": props, "additionalProperties": False}
+    moved = {"$ref": "common.schema.json#/$defs/D", "additionalProperties": False}
+    old = {"common.schema.json": defs, FILE: schema(properties={"p": inline})}
+    new = {"common.schema.json": defs, FILE: schema(properties={"p": moved})}
+    found = [(f.pointer, f.kind) for f in run_files(tmp_path, old, new)]
+    assert ("/properties/p/properties/a", "property-removed") in found
+
+
+def test_nested_def_moved_behind_a_ref_is_reported(tmp_path):
+    nested = {"X": {"type": "string"}}
+    defs = common(D={"type": "object", "$defs": nested})
+    inline = {"type": "object", "$defs": nested}
+    old = {"common.schema.json": defs, FILE: schema(properties={"p": inline})}
+    new = {
+        "common.schema.json": defs,
+        FILE: schema(properties={"p": {"$ref": "common.schema.json#/$defs/D"}}),
+    }
+    found = [(f.pointer, f.kind) for f in run_files(tmp_path, old, new)]
+    assert ("/properties/p/$defs/X", "def-removed") in found
+
+
+def test_ref_added_inside_a_nested_resource_is_reported(tmp_path):
+    # Under Draft 2020-12 the nested $id rescopes "#/$defs/Id" to the nested
+    # resource's ^b$, so "a" stops validating; the root's ^a$ must not exempt it.
+    def nested(p: dict) -> dict:
+        return {
+            "$id": "https://example.test/nested.json",
+            "$defs": {"Id": {"type": "string", "pattern": "^b$"}},
+            "type": "object",
+            "properties": {"p": p},
+        }
+
+    root_defs = {"Id": {"type": "string", "pattern": "^a$"}}
+    inline = {"type": "string", "pattern": "^a$"}
+    old = {FILE: schema(**{"$defs": root_defs}, properties={"n": nested(inline)})}
+    new = {
+        FILE: schema(
+            **{"$defs": root_defs},
+            properties={"n": nested({"$ref": "#/$defs/Id"})},
+        )
+    }
+    found = [(f.pointer, f.kind) for f in run_files(tmp_path, old, new)]
+    assert ("/properties/n/properties/p/pattern", "pattern-changed") in found
+
+
 def tree(min_length: int) -> dict:
     return common(
         Tree={

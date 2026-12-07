@@ -404,7 +404,7 @@ def generate_schemas(site: Site, schemas_dir: Path = SCHEMAS_DIR) -> Pages:
     use the same prefix and end it with its own file name. Publishing replaces
     that prefix with the configured site URL.
     """
-    # STUB(slopvac-8l4.19.9): copies hand-written schemas; swap for schemars output from slopvac-model.
+    # The site publishes the committed schemas; `slopvac-schemas check` keeps them equal to the generator output.
     sources = {
         path.name: path.read_text()
         for path in sorted(schemas_dir.glob("*.schema.json"))
