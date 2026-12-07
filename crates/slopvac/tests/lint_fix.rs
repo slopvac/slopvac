@@ -180,6 +180,53 @@ fn an_out_that_names_an_input_is_refused_and_nothing_is_written(
         .stderr(predicate::str::contains("error[out-names-input]"))
         .stderr(predicate::str::contains(absolute.as_str()).not());
     assert_eq!(fs::read_to_string(&input)?, FIXABLE);
+    // The alias is unchanged too: a rename over it would leave `a.md` as it was.
+    match out {
+        "hard.md" => assert_eq!(fs::read_to_string(dir.path().join(out))?, FIXABLE),
+        "soft.md" => {
+            assert!(fs::symlink_metadata(dir.path().join(out))?.is_symlink());
+            assert_eq!(
+                fs::read_link(dir.path().join(out))?,
+                std::path::Path::new("a.md")
+            );
+            assert_eq!(fs::read_to_string(dir.path().join(out))?, FIXABLE);
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// A probe of the `--out` path that fails for a reason other than a missing file stops the run
+/// with `input-unreadable`, instead of linting as if no input were named.
+#[cfg(unix)]
+#[test]
+fn an_out_that_cannot_be_examined_is_refused() -> TestResult {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = project(FIXABLE)?;
+    let locked = dir.path().join("locked");
+    fs::create_dir(&locked)?;
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000))?;
+    // A superuser reads the directory anyway, so the probe cannot fail.
+    let probe_can_fail = fs::read_dir(&locked).is_err();
+    let result = slopvac(dir.path()).and_then(|mut cmd| {
+        Ok(cmd
+            .args(["lint", "--out", "locked/r.json", "a.md"])
+            .output()?)
+    });
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o700))?;
+    if !probe_can_fail {
+        return Ok(());
+    }
+    let output = result?;
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8(output.stderr)?;
+    assert!(
+        stderr.contains("error[input-unreadable]") && stderr.contains("locked/r.json: cannot read"),
+        "{stderr}"
+    );
+    assert!(!locked.join("r.json").exists());
+    assert_eq!(fs::read_to_string(dir.path().join("a.md"))?, FIXABLE);
     Ok(())
 }
 
