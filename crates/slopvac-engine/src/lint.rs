@@ -22,9 +22,9 @@ use slopvac_diagrams::{
 };
 use slopvac_model::{
     AiSignal, BomMode, CategoryId, CategoryName, ContextTag, Contexts, Document, Edit, Extent,
-    Finding, Fix, GenreId, GenreReason, GenreRef, GenreResult, GenreSource, KebabName, LineCol,
-    NonEmptyString, Notice, NoticeData, NoticeLevel, PackId, PositionError, RuleId, RuleProvenance,
-    Severity, SourceIndex, Span, SpanError,
+    Finding, FindingError, Fix, GenreId, GenreReason, GenreRef, GenreResult, GenreSource,
+    KebabName, LineCol, NonEmptyString, Notice, NoticeData, NoticeLevel, PackId, PositionError,
+    RuleId, RuleProvenance, Severity, SourceIndex, Span, SpanError,
 };
 use slopvac_parse::{BlockKind, Document as Parsed, ParseError, parse_markdown, parse_mdx};
 use slopvac_rules::{LoadedRule, Match, MatchKind, RuleSet, Scope};
@@ -352,6 +352,10 @@ pub enum EngineError {
     /// error stays the source.
     #[error("{}", crate::messages::internal(.0))]
     Span(#[from] SpanError),
+    /// A finding the engine built broke a model invariant. This is a bug, and the finding
+    /// error stays the source.
+    #[error("{}", crate::messages::internal(.0))]
+    Finding(#[from] FindingError),
 }
 
 /// A rule that runs.
@@ -1945,26 +1949,27 @@ impl Run<'_> {
         {
             kinds.push(extra);
         }
-        Ok(Finding {
-            rule_id: c.rule_id.clone(),
-            pack: c.pack.clone(),
-            category: c.category,
-            severity: c.severity,
-            message: NonEmptyString::new(c.message)
-                .map_err(|e| EngineError::Internal(e.to_string()))?,
+        let message =
+            NonEmptyString::new(c.message).map_err(|e| EngineError::Internal(e.to_string()))?;
+        Finding::new(
+            c.rule_id.clone(),
+            c.pack.clone(),
+            c.category,
+            c.severity,
+            message,
             start,
-            extent: Some(Extent { span: c.span, end }),
-            contexts: contexts(kinds),
-            ai_signal: c.ai_signal,
-            matched_text: c.matched_text,
-            fix: c.fix,
-            provenance: Some(RuleProvenance {
-                pack: c.pack.clone(),
-                version: None,
-                source: None,
-            }),
-            origin: None,
-        })
+            c.ai_signal,
+        )
+        .with_extent(Some(Extent { span: c.span, end }))
+        .with_contexts(contexts(kinds))
+        .with_matched_text(c.matched_text)
+        .with_provenance(Some(RuleProvenance {
+            pack: c.pack.clone(),
+            version: None,
+            source: None,
+        }))
+        .with_fix(c.fix)
+        .map_err(EngineError::from)
     }
 
     /// Whether a directive covers a finding of `id` that starts at `span`.
@@ -2258,31 +2263,30 @@ impl Run<'_> {
                     continue;
                 }
                 let line = self.index.line_col(hit.at)?.line();
-                out.push(Finding {
-                    rule_id: loaded.id().clone(),
-                    pack: set.pack().clone(),
-                    category: CategoryName::of(set.pack(), loaded.category()),
-                    severity: active.severity,
-                    message: NonEmptyString::new(format_message(
-                        rule.message.as_str(),
-                        &hit.shown,
-                        &hit.limit,
-                    ))
-                    .map_err(|e| EngineError::Internal(e.to_string()))?,
-                    start: LineCol::new(line, 1)
-                        .map_err(|e| EngineError::Internal(e.to_string()))?,
-                    extent: None,
-                    contexts: Contexts::default(),
-                    ai_signal: rule.ai_signal,
-                    matched_text: String::new(),
-                    fix: None,
-                    provenance: Some(RuleProvenance {
+                let message = NonEmptyString::new(format_message(
+                    rule.message.as_str(),
+                    &hit.shown,
+                    &hit.limit,
+                ))
+                .map_err(|e| EngineError::Internal(e.to_string()))?;
+                let start =
+                    LineCol::new(line, 1).map_err(|e| EngineError::Internal(e.to_string()))?;
+                out.push(
+                    Finding::new(
+                        loaded.id().clone(),
+                        set.pack().clone(),
+                        CategoryName::of(set.pack(), loaded.category()),
+                        active.severity,
+                        message,
+                        start,
+                        rule.ai_signal,
+                    )
+                    .with_provenance(Some(RuleProvenance {
                         pack: set.pack().clone(),
                         version: None,
                         source: None,
-                    }),
-                    origin: None,
-                });
+                    })),
+                );
             }
         }
         Ok(out)

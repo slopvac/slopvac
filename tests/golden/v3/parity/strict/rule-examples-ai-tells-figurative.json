@@ -258,12 +258,12 @@
       {
         "budget": 0.4,
         "category": "ste-procedural",
-        "errors": 1,
-        "findings": 1,
-        "gating_per_100_words": 0.351,
+        "errors": 0,
+        "findings": 0,
+        "gating_per_100_words": 0.0,
         "over_budget": false,
-        "per_100_words": 0.351,
-        "score": 73.7,
+        "per_100_words": 0.0,
+        "score": 100.0,
         "suggestions": 0,
         "warnings": 0
       },
@@ -328,7 +328,7 @@
         "warnings": 0
       }
     ],
-    "errors": 5,
+    "errors": 4,
     "findings": [
       {
         "ai_signal": "weak",
@@ -345,23 +345,6 @@
         "span": {
           "end": 38,
           "start": 11
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 1,
-        "end_column": 33,
-        "end_line": 3,
-        "line": 3,
-        "matched_text": "The loader parses the file, then",
-        "message": "This step carries more than one instruction (\"The loader parses the file, then\").",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-        "severity": "error",
-        "span": {
-          "end": 96,
-          "start": 64
         }
       },
       {
@@ -742,9 +725,9 @@
     "gate": {
       "passed": false,
       "reasons": [
-        "5 error(s), limit 0",
-        "5.09 severity-weighted findings per 100 words, budget 1.5",
-        "score 14.2, minimum 85.0",
+        "4 error(s), limit 0",
+        "4.74 severity-weighted findings per 100 words, budget 1.5",
+        "score 19.6, minimum 85.0",
         "ai-tells-figurative at 3.16 severity-weighted findings per 100 words, budget 0.4",
         "ai-tells-structure at 0.35 severity-weighted findings per 100 words, budget 0.3",
         "prose-inflation at 0.35 severity-weighted findings per 100 words, budget 0.3",
@@ -753,18 +736,18 @@
     },
     "paragraphs": 36,
     "path": "rule-examples-ai-tells-figurative.md",
-    "per_100_words": 8.421,
+    "per_100_words": 8.07,
     "profile": "strict",
     "prose": {
-      "errors": 4,
-      "findings": 5,
-      "per_100_words": 1.754,
+      "errors": 3,
+      "findings": 4,
+      "per_100_words": 1.404,
       "warnings": 1
     },
-    "score": 14.2,
+    "score": 19.6,
     "sentences": 36,
     "suggestions": 0,
-    "total_findings": 24,
+    "total_findings": 23,
     "unchecked": [],
     "warnings": 19,
     "words": 285

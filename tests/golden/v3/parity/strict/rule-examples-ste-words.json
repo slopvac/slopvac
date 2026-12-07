@@ -258,11 +258,11 @@
       {
         "budget": 0.4,
         "category": "ste-procedural",
-        "errors": 6,
-        "findings": 8,
-        "gating_per_100_words": 2.247,
+        "errors": 5,
+        "findings": 7,
+        "gating_per_100_words": 1.873,
         "over_budget": true,
-        "per_100_words": 2.996,
+        "per_100_words": 2.622,
         "score": 0.0,
         "suggestions": 2,
         "warnings": 0
@@ -328,7 +328,7 @@
         "warnings": 0
       }
     ],
-    "errors": 22,
+    "errors": 21,
     "findings": [
       {
         "ai_signal": "none",
@@ -759,23 +759,6 @@
         "ai_signal": "none",
         "category": "ste-procedural",
         "column": 1,
-        "end_column": 35,
-        "end_line": 41,
-        "line": 41,
-        "matched_text": "Nuke the cache directory and start",
-        "message": "This step carries more than one instruction (\"Nuke the cache directory and start\").",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-        "severity": "error",
-        "span": {
-          "end": 1211,
-          "start": 1177
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 1,
         "end_column": 37,
         "end_line": 43,
         "line": 43,
@@ -861,30 +844,30 @@
     "gate": {
       "passed": false,
       "reasons": [
-        "22 error(s), limit 0",
-        "9.55 severity-weighted findings per 100 words, budget 1.5",
+        "21 error(s), limit 0",
+        "9.18 severity-weighted findings per 100 words, budget 1.5",
         "score 0.0, minimum 85.0",
         "prose-craft at 1.31 severity-weighted findings per 100 words, budget 0.8",
         "prose-inflation at 0.75 severity-weighted findings per 100 words, budget 0.3",
-        "ste-procedural at 2.25 severity-weighted findings per 100 words, budget 0.4",
+        "ste-procedural at 1.87 severity-weighted findings per 100 words, budget 0.4",
         "ste-verbs at 0.75 severity-weighted findings per 100 words, budget 0.4",
         "ste-words at 4.12 severity-weighted findings per 100 words, budget 0.5"
       ]
     },
     "paragraphs": 28,
     "path": "rule-examples-ste-words.md",
-    "per_100_words": 11.61,
+    "per_100_words": 11.236,
     "profile": "strict",
     "prose": {
-      "errors": 22,
-      "findings": 31,
-      "per_100_words": 11.61,
+      "errors": 21,
+      "findings": 30,
+      "per_100_words": 11.236,
       "warnings": 7
     },
     "score": 0.0,
     "sentences": 30,
     "suggestions": 2,
-    "total_findings": 31,
+    "total_findings": 30,
     "unchecked": [],
     "warnings": 7,
     "words": 267

@@ -87,6 +87,14 @@ Caf = "Caf"
 eror = "eror"
 modee = "modee"
 
+# Deliberate misspellings in slopvac-rules tests: the nearest valid key for a key that
+# misspells a missing required field (`mesage` -> `message`, `sourse` -> `source`).
+mesage = "mesage"
+messag = "messag"
+messae = "messae"
+sourc = "sourc"
+sourse = "sourse"
+
 # Mixed-case YAML boolean probe in frontmatter-spans tests.
 [default.extend-identifiers]
 TrUe = "TrUe"

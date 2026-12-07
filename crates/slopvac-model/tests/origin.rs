@@ -116,3 +116,22 @@ fn origin_with_fix_is_rejected_at_decode_and_at_serialize() {
     assert_eq!(finding.validate(), Err(FindingError::OriginWithFix));
     assert!(serde_json::to_value(&finding).is_err());
 }
+
+#[rstest]
+#[case::partial_extent("end_line")]
+#[case::zero_position("line")]
+fn origin_with_fix_wins_over_other_wire_failures(#[case] broken: &str) {
+    let mut value = finding_with_origin();
+    value["fix"] = json!({"edits": [{"span": {"start": 0, "end": 1}, "text": "x"}]});
+    let object = value.as_object_mut().unwrap();
+    if broken == "line" {
+        object.insert("line".into(), json!(0));
+    } else {
+        object.remove(broken);
+    }
+    let err = serde_json::from_value::<Finding>(value).unwrap_err();
+    assert!(
+        err.to_string().contains("origin cannot carry a fix"),
+        "{err}"
+    );
+}

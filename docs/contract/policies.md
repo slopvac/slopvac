@@ -1,10 +1,10 @@
 # Slopvac 3.0 policies: network, accessibility and API lifecycle
 
-Status: contract for 3.0. Bead `slopvac-8l4.2.12`. Plan: [slopvac-3.md](../design/slopvac-3.md).
+Status: contract for 3.0. Plan: [slopvac-3.md](../design/slopvac-3.md).
 
 This document sets three policies that the 3.0 binary, its schemas, and its plugin protocol must follow.
 
-Paragraphs and bullets labeled **2.x behavior** describe `packages/slopvac-lint`, and each names the source file. Every other statement is a 3.0 requirement, and an owning bead follows it. The release-readiness gate (`slopvac-8l4.13.9`) lists this document and blocks on its conformance tests (section 4). An unowned requirement is a gap to close before the gate.
+Paragraphs and bullets labeled **2.x behavior** describe `packages/slopvac-lint`, and each names the source file. Every other statement is a 3.0 requirement. The release-readiness gate lists this document and blocks on its conformance tests (section 4).
 
 "Must" is a requirement on the 3.0 binary. "Network" means any connection outside the local machine, including DNS lookups and registry or API calls.
 
@@ -20,21 +20,21 @@ Paragraphs and bullets labeled **2.x behavior** describe `packages/slopvac-lint`
 
 ### 1.2 Inventory of network features
 
-| Feature | 2.x behavior | 3.0 requirement | Owner |
-|---|---|---|---|
-| Update check | A detached process asks `https://pypi.org/pypi/slopvac/json` for the latest version and caches the result for 24 hours (`update_notice.py`). Any command except `prime` may start it. Machine-readable output or a report file prevents it (`cli.py`). It runs only when stderr is a TTY. | Check the registry that matches the install method (`update-informer`). Only `lint`, `doctor`, `prime`, and `self update` may start it. Cache the result for 24 hours. Show it in `prime`, in JSON `notices`, and in `--version --json`, so agents see it. | `slopvac-8l4.12.4` |
-| `self update` | None. | Runs only for installs from the slopvac installer. It downloads the release archive, verifies the minisign signature, and then replaces the binary. | `slopvac-8l4.12.4`, `slopvac-8l4.13.3` |
-| OCI plugin fetch | None. 2.x has no plugins. | `plugins sync`, `plugins update`, and `plugins publish` pull or push OCI artifacts. The client is hand-written on `ureq`. Initial support covers the documented GHCR flows (anonymous and basic tokens). `docker_credential` helpers extend this to other registries within the tested scope of the owning bead. | `slopvac-8l4.9.2`, `slopvac-8l4.9.3`, `slopvac-8l4.9.9` |
-| Release-archive plugins | None. | `plugins sync` downloads a plugin archive over HTTPS and checks the digest that the lockfile pins. | `slopvac-8l4.9.3` |
-| Git plugins | None. | A plugin pinned to a git commit clones during `plugins sync` only. | `slopvac-8l4.9.3` |
-| Outdated check | None. | `plugins outdated` lists newer digests and versions from the pinned sources. | `slopvac-8l4.9.3` |
-| Plugin index search | None. | `plugins search` fetches the signed first-party index from `oci://ghcr.io/slopvac/plugin-index` and each extra index that the project config names (`https://` or `oci://`), and verifies only the first-party one. Each index is cached in the per-user cache. A failed fetch shows the cache and exits 2, and offline reads the cache only ([plugin-index.md](plugin-index.md), sections 5 to 9). | `slopvac-8l4.9.8`, `slopvac-8l4.9.62` |
-| Issue submission | `prime report` prints a workflow that tells an agent to run `gh issue create` after the user approves the exact post (`guidance.py`). The `gh` program connects. | `slopvac report` posts nothing itself. It prints the exact `gh issue create` command, and `--gh --yes` runs it through the GitHub CLI, which holds the login. Slopvac never reads a token. Without `gh`, the user opens a prefilled issue-form URL. Both paths need the consent step in section 1.5. `--gh --unattended` files without the preview step, only on a release candidate with the user's recorded consent (section 1.5). Before it files, `--unattended` runs one `gh issue list` search for an open issue with the same title. | `slopvac-8l4.12.6` |
-| Model-provider hooks | None. | A plugin that implements the model-provider hook may contact a model service. Slopvac core does not. Consent rules apply (section 1.5). | `slopvac-8l4.9.6`, `slopvac-8l4.11.3` |
-| LSP server | None. | `slopvac lsp` talks to the editor over stdio and opens no connection. | `slopvac-8l4.12.7` |
-| Code plugins in general | None. | A plugin process is a separate program, and 3.0 leaves its network access unsandboxed. The trust command (section 1.6) is the control. The threat model records the residual risk. | `slopvac-8l4.9.4`, `slopvac-8l4.9.11` |
+| Feature | 2.x behavior | 3.0 requirement |
+|---|---|---|
+| Update check | A detached process asks `https://pypi.org/pypi/slopvac/json` for the latest version and caches the result for 24 hours (`update_notice.py`). Any command except `prime` may start it. Machine-readable output or a report file prevents it (`cli.py`). It runs only when stderr is a TTY. | Check the registry that matches the install method (`update-informer`). Only `lint`, `doctor`, `prime`, and `self update` may start it. Cache the result for 24 hours. Show it in `prime`, in JSON `notices`, and in `--version --json`, so agents see it. |
+| `self update` | None. | Runs only for installs from the slopvac installer. It downloads the release archive, verifies the minisign signature, and then replaces the binary. |
+| OCI plugin fetch | None. 2.x has no plugins. | `plugins sync`, `plugins update`, and `plugins publish` pull or push OCI artifacts. The client is hand-written on `ureq`. Initial support covers the documented GHCR flows (anonymous and basic tokens). `docker_credential` helpers extend this to other registries within the tested scope of the owning bead. |
+| Release-archive plugins | None. | `plugins sync` downloads a plugin archive over HTTPS and checks the digest that the lockfile pins. |
+| Git plugins | None. | A plugin pinned to a git commit clones during `plugins sync` only. |
+| Outdated check | None. | `plugins outdated` lists newer digests and versions from the pinned sources. |
+| Plugin index search | None. | `plugins search` fetches the signed first-party index from `oci://ghcr.io/slopvac/plugin-index` and each extra index that the project config names (`https://` or `oci://`), and verifies only the first-party one. Each index is cached in the per-user cache. A failed fetch shows the cache and exits 2, and offline reads the cache only ([plugin-index.md](plugin-index.md), sections 5 to 9). |
+| Issue submission | `prime report` prints a workflow that tells an agent to run `gh issue create` after the user approves the exact post (`guidance.py`). The `gh` program connects. | `slopvac report` posts nothing itself. It prints the exact `gh issue create` command, and `--gh --yes` runs it through the GitHub CLI, which holds the login. Slopvac never reads a token. Without `gh`, the user opens a prefilled issue-form URL. Both paths need the consent step in section 1.5. `--gh --unattended` files without the preview step, only on a release candidate with the user's recorded consent (section 1.5). Before it files, `--unattended` runs one `gh issue list` search for an open issue with the same title. |
+| Model-provider hooks | None. | A plugin that implements the model-provider hook may contact a model service. Slopvac core does not. Consent rules apply (section 1.5). |
+| LSP server | None. | `slopvac lsp` talks to the editor over stdio and opens no connection. |
+| Code plugins in general | None. | A plugin process is a separate program, and 3.0 leaves its network access unsandboxed. The trust command (section 1.6) is the control. The threat model records the residual risk. |
 
-Downloads at install time sit outside the binary. In this repository, `scripts/install_vale.py` downloads Vale for development, and 3.0 removes Vale (`slopvac-8l4.16.4`).
+Downloads at install time sit outside the binary. In this repository, `scripts/install_vale.py` downloads Vale for development, and 3.0 removes Vale.
 
 ### 1.3 Offline mode and opt-outs
 
@@ -73,8 +73,6 @@ These opt-outs apply to the update check only:
 | `update_check = false` under `[network]` | Project-level opt-out. |
 | `CI` | No background check and no notice, as in 2.x. |
 
-Owners: `slopvac-8l4.12.1` for the global flag and environment, `slopvac-8l4.4.2` for the config keys, `slopvac-8l4.12.4` for the update check.
-
 ### 1.4 CI defaults
 
 - Slopvac detects CI from the `CI` variable, as 2.x does.
@@ -92,8 +90,6 @@ Owners: `slopvac-8l4.12.1` for the global flag and environment, `slopvac-8l4.4.2
 - A GitHub Action run that needs plugins runs `plugins sync` as a separate, named step. The lint step runs with `--offline`.
 - When `GITHUB_ACTIONS` is set, with any value, the binary escapes each line it writes to stderr for the job log with the workflow-command escape of the Action. LF stays the record separator: each LF ends one escaped line. Within a line, `%` becomes `%25`, CR `%0D` and `::` `%3A%3A`, `##[` is neutralised, and a backslash is doubled, so a visible escape such as `\u{1b}` reads `\\u{1b}`. A CR just before an LF is dropped, and so is a CR at the end of a last record that has no LF. Bytes that are not UTF-8 show as U+FFFD. A workflow that runs the binary directly, without the Action, now gets the same escaped stderr that the Action shows. Stdout and the report files do not change.
 - `SLOPVAC_STDERR_RELAYED` with a non-empty value turns that escape off, and only that escape: the binary writes raw stderr, and nothing else that depends on CI changes. The Action sets it on each binary whose stderr it relays and escapes itself. That is any binary whose `--version` does not show 3.0.0-rc.3 or later, including a build from a checkout, which shows 0.0.0. For a binary at 3.0.0-rc.3 or later, the Action leaves the variable unset and passes the stderr straight to the job log. In both cases, each line of the stderr is escaped once, with the same bytes as before. Two things differ from the relay of earlier releases: stderr that the binary escapes reaches the job log while the binary runs, not after it exits, so it can interleave with the lines of the Action in another order, and a panic report is the text of the default hook as the binary formats it.
-
-Owners: `slopvac-8l4.9.3` for lockfile behavior, `slopvac-8l4.13.6` for the Action.
 
 ### 1.5 Consent
 
@@ -160,20 +156,16 @@ Two features need consent beyond installing slopvac: issue submission and model-
   - The comparison drops a `#variant` suffix, keeps the text after the last `/`, trims the name and lower-cases it. It does not resolve aliases or model families.
   - A dry-run plan carries the pre-call `review-model-same` notice, so the user learns of it before any paid call.
 
-Owners: `slopvac-8l4.12.6`, `slopvac-8l4.9.6`, `slopvac-8l4.11.3`.
-
 ### 1.6 Trust and signatures
 
 - The plugin host refuses to load a code plugin until its content hash is trusted. A hash change revokes trust.
 - `slopvac plugins trust` records trust. `sync`, `update`, and flags such as `--yes` never record it.
-- One exception exists, for CI: the `SLOPVAC_TRUST` environment variable, which `slopvac-8l4.9.4` defines. A person writes it into the CI configuration, and it names the hashes to trust. It is configuration, not a prompt, and no tool sets it on its own. Slopvac checks it when a command first needs a trust answer for a code plugin. The `lint` command asks after the checks of that plugin's installed files, so a damaged install reports its own code first, such as `plugin-tampered` or `plugin-store-unreadable`. The commands `plugins status`, `plugins trust` and `review` check the variable before they read the install, so there a bad entry reports `trust-env-invalid` first. An invalid value stops only a command that needs a trust answer, with `trust-env-invalid`. A command that needs no trust answer does not check it. An example is `lint` when no code plugin that the config lists, or that a listed plugin requires, provides a file that `lint` reads. Slopvac does not check whether `CI` is set, because any process can set `CI`, so that check would protect nothing.
+- One exception exists, for CI: the `SLOPVAC_TRUST` environment variable. A person writes it into the CI configuration, and it names the hashes to trust. It is configuration, not a prompt, and no tool sets it on its own. Slopvac checks it when a command first needs a trust answer for a code plugin. The `lint` command asks after the checks of that plugin's installed files, so a damaged install reports its own code first, such as `plugin-tampered` or `plugin-store-unreadable`. The commands `plugins status`, `plugins trust` and `review` check the variable before they read the install, so there a bad entry reports `trust-env-invalid` first. An invalid value stops only a command that needs a trust answer, with `trust-env-invalid`. A command that needs no trust answer does not check it. An example is `lint` when no code plugin that the config lists, or that a listed plugin requires, provides a file that `lint` reads. Slopvac does not check whether `CI` is set, because any process can set `CI`, so that check would protect nothing.
 - OCI artifacts carry minisign signatures as manifest layers. Slopvac verifies the signature before extraction, and a missing or invalid signature makes `sync` fail with exit 2.
 - Release archives verify against the release signature (`self update`).
 - The binary compiles in two keys. The release key signs release archives and the revocation list, and it is the revocation root. The plugins key signs first-party plugins in the `slopvac` namespace and the first-party plugin index. The release key can revoke the plugins key ([plugins.md](plugins.md), section 10).
 - The namespace `slopvac` verifies against the compiled plugins key only, and no user pin applies to it. `core` is reserved for the built-in plugin and fails closed ([plugins.md](plugins.md), section 9).
 - Local folders and git commits carry no signature. A git pin names a commit, and the trust hash covers the content.
-
-Owners: `slopvac-8l4.9.4`, `slopvac-8l4.9.5`, `slopvac-8l4.9.11`.
 
 ### 1.7 Logging and redaction
 
@@ -192,8 +184,6 @@ Owners: `slopvac-8l4.9.4`, `slopvac-8l4.9.5`, `slopvac-8l4.9.11`.
 - Panic and error output follow the same rules.
 - `SLOPVAC_LOG=trace` lifts none of these rules.
 
-Owners: `slopvac-8l4.12.1` for the logging setup, `slopvac-8l4.12.9` for stdin.
-
 ### 1.8 Data written to disk
 
 - Caches and state go to the per-user directories that `etcetera` reports. `SLOPVAC_CACHE_DIR` overrides the cache location, as in 2.x (`vale_cache.py`).
@@ -203,8 +193,6 @@ Owners: `slopvac-8l4.12.1` for the logging setup, `slopvac-8l4.12.9` for stdin.
 - `slopvac reference --write <path>` follows a symbolic link in the working directory and in the directories above it. Below the working directory, it refuses a link in any directory of the path and a link at the file itself. For a path outside the working directory, it follows links in the directories and refuses only a link at the file. The path resolves one component at a time, so `..` after a link leaves the link's target. A path through a directory that does not exist names no file for `--check`. A later `..` that leads back to an existing directory does not change this. `--check` reports such a path as stale at line 1 and exits 1. It looks up nothing after the missing directory and reads no file. `--write` applies a `..` after such a directory to the names alone. Otherwise `--check` reads the file that `--write` writes. A refused write exits 2 with `output-failed` and leaves the target unchanged.
 - In a standalone HTML file, findings carry no fix. `--fix` leaves the file unchanged, and no report format or language server code action has an edit for it. When a finding in the file would otherwise carry a fix, `--fix` reports one `fix-html-unavailable` notice at level `info` for the file. Every machine format except `github` carries the notice with its code, its level and its path (SARIF in the message text), as [lint-report.md](lint-report.md#root-notices-in-other-formats) maps them. The `github` format prints findings only, apart from `extract-unsupported` notices, so it leaves this notice out. The notice does not change the exit code.
 - The engine drops the fix of a finding when a replacement holds a character that `slopvac-sanitize` treats as unsafe, other than a newline or a tab. The finding still reports, without its fix. So `--fix`, the code actions of the language server and the fix fields of the JSON, SARIF and rdjsonl reports do not offer that text.
-
-Owners: `slopvac-8l4.9.3`, `slopvac-8l4.9.4`.
 
 ### 1.9 Input size caps
 
@@ -290,8 +278,6 @@ Reserved for a later 3.x release, and not emitted yet: the codes `rules-file-unr
 
 Output and protocol caps are separate and already hold: plugin frames 16 MiB, reStructuredText converter output 16 MiB, and fixer edits 1 MiB.
 
-Owner: `slopvac-8l4.21.8`.
-
 ### 1.10 Registry credentials
 
 **3.0 requirement.** Slopvac does not discover registry logins from the project's configuration. It reads them from the user's environment and home directory, and from the credential files that environment variables select, such as `REGISTRY_AUTH_FILE`. It does not exclude a project path from those files. A credential helper is the exception: slopvac starts one only from a trusted directory outside the project. Three environment variables supply a login to any registry, and a pair of per-registry variables supplies one for a single registry:
@@ -349,8 +335,6 @@ Color styles only the `pretty` and `full` formats of `lint` (section 2.2). The `
 
 When color is `never`, output also drops bold, italic, underline, and cursor controls. Tables use ASCII borders when `TERM=dumb` or when the locale is not UTF-8.
 
-Owners: `slopvac-8l4.12.1` for the flags, `slopvac-8l4.12.2` for the renderers.
-
 ### 2.2 Text that does not depend on sight
 
 - Words carry every signal, and color only reinforces them. Every severity, verdict, and status appears as a word.
@@ -376,8 +360,6 @@ Owners: `slopvac-8l4.12.1` for the flags, `slopvac-8l4.12.2` for the renderers.
 - Symbols and emoji carry no meaning. Box-drawing characters are decoration, and each table row also reads in order as plain words.
 - `pretty` pads its rows into columns only when stdout is a terminal or color is on. It then lays its output out to the width in `COLUMNS`, or to the width of the terminal, or to 80 columns. A long message wraps inside its column. When the other columns leave the message fewer than 20 columns, each finding stacks instead. Its location and severity come first, then its message, then its rule ID, each starting on a new line. Other long lines wrap too, and a word longer than a line breaks into pieces. When color is `never` and stdout is not a terminal, or when that width is under 20 columns, the renderer adds no alignment padding and inserts no hard line breaks into messages. Each `pretty` row is then its fields joined by one space.
 
-Owner: `slopvac-8l4.12.2`.
-
 ### 2.3 Accessible HTML report
 
 **2.x behavior** (`html.py`):
@@ -400,36 +382,32 @@ Owner: `slopvac-8l4.12.2`.
 
 An automated checker (axe-core) finds only part of the WCAG 2.2 AA failures. The release checklist adds a manual keyboard and screen-reader pass.
 
-Owner: `slopvac-8l4.12.2`.
-
 ### 2.4 Language
 
-- 3.0 messages, rule explanations, and generated pages are English only. `slopvac-8l4.18.2` tracks other languages after 3.0.
+- 3.0 messages, rule explanations, and generated pages are English only.
 - Message text is not an interface. Consumers branch on rule IDs, error codes, and exit codes (section 3.5).
 - The HTML report sets `lang="en"`.
-
-Owners: `slopvac-8l4.12.1` for CLI messages, `slopvac-8l4.4.7` for config diagnostics, `slopvac-8l4.12.2` for the HTML report.
 
 ## 3. API lifecycle
 
 ### 3.1 Versioned surfaces
 
-| Surface | Version field | Where it lives | Schema | Owner |
-|---|---|---|---|---|
-| Lint JSON report | `schema_version` (integer) | Report root | `lint-report` | `slopvac-8l4.2.2` |
-| Claims JSON | `schema_version` (integer) | Report root | `claims` | `slopvac-8l4.11.40` |
-| Review plan JSON | `schema_version` (integer) | Plan root | `review-plan` | `slopvac-8l4.11.40` |
-| Version JSON (`slopvac --version --json`) | `schema_version` (integer) | Document root | `version` | `slopvac-8l4.12.89` |
-| Explain-config JSON | `schema_version` (integer) | Document root | `explain-config` | `slopvac-1kz.8` |
-| Plugins output JSON (`slopvac plugins sync`, `add`, `update`, `outdated`, `search` and `publish` with `--format json`) | `schema_version` (integer) | Document root | `plugins-output` | `slopvac-8l4.9.170` |
-| Config file | `schema_version` (integer) | `slopvac.toml` root | `config` | `slopvac-8l4.2.5` |
-| Front matter block | `v` | `slopvac:` key | `frontmatter` | `slopvac-8l4.2.5` |
-| Rule, category, style, genre, and terms files | `schema_version` (integer) | File root | One per artifact | `slopvac-8l4.2.3`, `slopvac-8l4.2.4` |
-| Plugin manifest | `slopvac_api` (integer) | `slopvac-plugin.toml` | `plugin-manifest` | `slopvac-8l4.2.4` |
-| Lockfile | `schema_version` (integer) | `.slopvac/plugins.lock` | `plugins-lock` | `slopvac-8l4.2.4` |
-| Plugin protocol | `protocolVersion` (integer) | `initialize` request and response | `plugin-protocol` | `slopvac-8l4.2.6` |
+| Surface | Version field | Where it lives | Schema |
+|---|---|---|---|
+| Lint JSON report | `schema_version` (integer) | Report root | `lint-report` |
+| Claims JSON | `schema_version` (integer) | Report root | `claims` |
+| Review plan JSON | `schema_version` (integer) | Plan root | `review-plan` |
+| Version JSON (`slopvac --version --json`) | `schema_version` (integer) | Document root | `version` |
+| Explain-config JSON | `schema_version` (integer) | Document root | `explain-config` |
+| Plugins output JSON (`slopvac plugins sync`, `add`, `update`, `outdated`, `search` and `publish` with `--format json`) | `schema_version` (integer) | Document root | `plugins-output` |
+| Config file | `schema_version` (integer) | `slopvac.toml` root | `config` |
+| Front matter block | `v` | `slopvac:` key | `frontmatter` |
+| Rule, category, style, genre, and terms files | `schema_version` (integer) | File root | One per artifact |
+| Plugin manifest | `slopvac_api` (integer) | `slopvac-plugin.toml` | `plugin-manifest` |
+| Lockfile | `schema_version` (integer) | `.slopvac/plugins.lock` | `plugins-lock` |
+| Plugin protocol | `protocolVersion` (integer) | `initialize` request and response | `plugin-protocol` |
 
-The shared definitions are `SchemaVersion` and `ApiVersion` in `schemas/v3/common.schema.json`. The scaffold bead `slopvac-8l4.2.19` freezes their shape, and `slopvac-8l4.2.12` owns their meaning (section 3.2).
+The shared definitions are `SchemaVersion` and `ApiVersion` in `schemas/v3/common.schema.json`. Section 3.2 defines their meaning.
 
 The agent commands write two public JSON documents. `slopvac claims` prints the claims report by default. It lists the sentences a revision changed or added and the original sentences it dropped, and the schema is `claims`. `slopvac review` prints the review plan, and the schema is `review-plan`. The plan holds the review type and why it was chosen, the change stats, the scope budget, the exact payload a provider receives and the model notices. A plan that uses a provider also holds `request`: the `task`, the `model` when one is set, and the `items` of the `provider/complete` call, each with its `id`, `instruction` and `text`. A run that calls the provider sends exactly these values, and `--dry-run` prints them without a call. A plan from a provider call also holds the provider's report. The report starts with a line that marks it as untrusted provider output (`review-report-untrusted`), and then gives one section for each payload item, in payload order. A run that needs a provider exits 2 in four cases. It reports `review-provider-missing` when `[review] provider` is not set, or names a plugin that loads but has no provider hook. When that plugin cannot load or start, it reports the refusal with its own code, such as `plugin-untrusted`, `plugin-tampered` or `plugins-unknown-plugin`. It reports `review-model-missing` when no reviewer model is set, and `offline-network-needed` when it runs offline. `--dry-run`, the mechanical type and a payload with no items print a plan without a provider call. Both documents follow section 3.2. A `claims` run with JSON output that stops at the sentence budget prints a lint report that carries the refusal, not a claims report (section 1.9).
 
@@ -461,8 +439,6 @@ The agent commands write two public JSON documents. `slopvac claims` prints the 
 - A config file without `schema_version` is a 2.x config and is rejected (section 3.7). Any other 3.0 artifact without a version is an error.
 - A version higher than the binary supports is an error. The message names the file, the version found, and the versions supported. It also prints the upgrade command for the install method, built as `upgrade_hint` builds it in 2.x.
 
-Owners: `slopvac-8l4.2.12` for the semantics, `slopvac-8l4.4.5` for the config version check.
-
 ### 3.3 Unknown-field handling
 
 The rule depends on who wrote the file.
@@ -480,8 +456,6 @@ The schema marks which output positions can grow. A position is an `enum`, or an
 
 The marker is written by the Rust types for generated files (`extend("x-slopvac-extensible" = true)`) and by hand in the files that are not generated yet. Severity, the AI signal scale, notice levels and the genre source stay closed, because gate and score logic depend on exactly those values. Open string patterns such as hook kinds and feature names have no enum to mark: a reader ignores a name it does not know.
 
-Owners: `slopvac-8l4.2.3`, `slopvac-8l4.2.4`, `slopvac-8l4.2.5`, `slopvac-8l4.2.6`.
-
 ### 3.4 Capability negotiation
 
 The plugin protocol follows LSP. The `initialize` request carries the host's `protocolVersion`, its supported hook points, and its feature flags. The response carries the plugin's `protocolVersion`, the hooks the plugin implements, and the features it needs.
@@ -493,8 +467,6 @@ The plugin protocol follows LSP. The `initialize` request carries the host's `pr
 - A data plugin has no handshake. The host compares `slopvac_api` with the range it supports. It loads the plugin only if the value is in range.
 
 The plugin protocol bead defines the message shapes.
-
-Owners: `slopvac-8l4.2.6`, `slopvac-8l4.9.6`, `slopvac-8l4.9.1`.
 
 ### 3.5 Error codes
 
@@ -536,7 +508,7 @@ Owners: `slopvac-8l4.2.6`, `slopvac-8l4.9.6`, `slopvac-8l4.9.1`.
   - A fenced block is a diagram when the first word of its info string is `mermaid`, `plantuml` or `puml`, in any case. A fence with the info string `mermaid title=x` is a diagram too. A block with any other first word, `drawio` included, is a code block.
   - A `.dio` file is a draw.io file, the same as `.drawio`.
   - When no diagram rule runs on a document, each diagram fence in it adds one `diagram-unchecked` entry to `unchecked`, and the run exits 2. This holds for every diagram type, because slopvac does not extract a diagram that no rule reads.
-  - The diagram rules are experimental and ship off, so by default each diagram fence adds `diagram-unchecked` as the previous item says. Only a `categories` or `rules` entry turns one on. A genre or style level does not turn on a rule that ships off. Genre opt-in is open work under `slopvac-8l4.12.121`. A fence that an active diagram rule reads adds no `diagram-unchecked`.
+  - The diagram rules are experimental and ship off, so by default each diagram fence adds `diagram-unchecked` as the previous item says. Only a `categories` or `rules` entry turns one on. A genre or style level does not turn on a rule that ships off. A fence that an active diagram rule reads adds no `diagram-unchecked`.
   - `lint` does not read a standalone diagram file. A diagram file that the user names is `input-unsupported`, and the run exits 2. A directory walk skips diagram files and reports nothing, as it does for every format slopvac does not read.
 - When one `lint` or gate run holds both an incomplete input and a failed gate, exit 2 wins over exit 1. An incomplete run cannot establish its own result, and the report still lists the failed gates. This rule is for lint and gate results. The case runner orders its exits the other way: it exits 1 when any case fails, otherwise 2 when a check was incomplete, otherwise 0.
 - The engine emits these notice codes, each at the level shown. A warning makes the run incomplete and exits 2, except where its row says it leaves the run complete. An info notice leaves the run complete and exits 0:
@@ -636,16 +608,12 @@ Two notices come from the same revocation list. Neither blocks the run, so each 
 
 `plugins search` prints its three `index-` notices as `notice[<code>]` lines after its results, one for each index that it could not read fresh. [plugin-index.md](plugin-index.md), section 9, gives the cases. The search also reports `offline-network-needed` (section 1.3) for an index with no cache while offline.
 
-Owners: `slopvac-8l4.2.6` for the protocol, `slopvac-8l4.4.7` for config diagnostics, `slopvac-8l4.12.1` for the CLI.
-
 ### 3.6 Breaking changes
 
 3.0 carries no deprecation machinery. A breaking change takes effect at a major version, and the release notes list it.
 
 - Minor and patch releases of 3.x make additive changes only (section 3.2). A removal or rename needs a major version.
 - Warning periods, deprecated aliases, and flags that emit old output formats do not exist. Slopvac 3.0 rejects removed flags, options and hooks with an error and exit 2. A rule ID in config that no rule has, a removed rule included, is the warning notice `config-unknown-rule`. The notice does not make the run incomplete and does not change its exit status. [`compat/removed-rules.toml`](compat/removed-rules.toml) lists the rule IDs that 3.0 removed.- Plugin `slopvac_api` and code plugin `protocolVersion` follow the same rule. The host loads a plugin whose versions it supports, as section 3.4 describes. A plugin outside that range stays unloaded, and the error names both versions. No grace period applies.
-
-Owners: `slopvac-8l4.12.1`, `slopvac-8l4.9.1`.
 
 ### 3.7 2.x surfaces at 3.0
 
@@ -655,10 +623,8 @@ Owners: `slopvac-8l4.12.1`, `slopvac-8l4.9.1`.
 - Slopvac lints nothing while it holds a 2.x config. No partial run happens.
 - `slopvac migrate` is the only path from 2.x. It previews the changes, rewrites the config with comments kept, updates directive IDs and steering blocks in documents, and compares findings before and after.
 - The mapping covers every 2.x setting, including negated globs, category budgets and weights, per-path locale, vocabulary files, and guidance controls. A setting with no 3.0 equivalent produces a `config-legacy-dropped` error in `migrate` and never disappears silently.
-- A 2.x flag, option, or hook that 3.0 removes fails with an error and exit 2. The compatibility matrix (`slopvac-8l4.2.9`) lists each one with the disposition `remove`.
+- A 2.x flag, option, or hook that 3.0 removes fails with an error and exit 2. The compatibility matrix (compat/matrix.md) lists each one with the disposition `remove`.
 - Lint JSON from 3.0 has `schema_version` 3 only. No flag emits the 2.x format.
-
-Owners: `slopvac-8l4.4.5` for the version check, `slopvac-8l4.2.5` for the mapping table, `slopvac-8l4.16.1` for `migrate`, `slopvac-8l4.16.2` for `prime migrate`.
 
 ### 3.8 SDK support
 
@@ -667,8 +633,6 @@ Owners: `slopvac-8l4.4.5` for the version check, `slopvac-8l4.2.5` for the mappi
 - The SDK validates messages against the published `plugin-protocol` schema, so a protocol mistake shows up in the plugin's own tests.
 - SDK releases follow semantic versioning. A minor release can add optional capabilities. A protocol-incompatible change needs an SDK major release (section 3.6).
 - An SDK in another language builds on the published JSON Schemas.
-
-Owners: `slopvac-8l4.9.7`, `slopvac-8l4.19.1`.
 
 ### 3.9 Schema source
 
@@ -706,50 +670,48 @@ It then validates every `valid/` instance of the baseline corpus against the new
 
 **Allow-file.** `schemas/v3/compat-allow.toml` is the path for a reviewed breaking change. Each `[[allow]]` entry names the `file`, `pointer` and `kind` of one finding, a `reason`, and the reviewer in `approved_by`. Only the entries that the change adds can go stale. An entry that the baseline's allow file already holds approved a change that has landed, so it never counts as stale. It still suppresses a finding that the baseline also has against itself, unchanged, such as a `$ref` that does not resolve on either side. It suppresses nothing else. So an entry keeps passing after its change reaches the base. A different finding at the same pointer, such as a changed reference, needs a new entry and a new review. An added entry that matches a finding suppresses it. An added entry that matches no finding fails the check, so stale entries cannot pile up. `--allow-file` replaces the tree's allow file. The baseline's allow file is always read from the baseline. The file starts empty.
 
-Owner: `slopvac-8l4.2.50`.
-
 ## 4. Conformance tests
 
-The 3.0 binary must pass these tests. Each runs the installed binary with an isolated home and cache directory. `slopvac-8l4.13.9` blocks the release until all pass. Each N row has at least one Rust test under the `conformance::` module path, with the doc comment `/// Conformance: <ID>` on the test. A pytest in `tests/contract` fails when an N row has no such test, or when a marker names an ID that the table does not have.
+The 3.0 binary must pass these tests. Each runs the installed binary with an isolated home and cache directory. The release is blocked until all pass. Each N row has at least one Rust test under the `conformance::` module path, with the doc comment `/// Conformance: <ID>` on the test. A pytest in `tests/contract` fails when an N row has no such test, or when a marker names an ID that the table does not have.
 
-| ID | Test | Owner |
-|---|---|---|
-| N1 | With the update check disabled, `lint`, `validate`, `rules`, `explain`, `prime`, `claims` and `reference` each finish under a network sandbox that fails any connection. | `slopvac-8l4.12.1` |
-| N2 | `--offline`, `SLOPVAC_OFFLINE=1`, and `[network] offline = true` each make `plugins sync` exit 2 with the code `offline-plugin-missing` when the cache lacks a plugin. A command with no network path exits 2 with `offline-network-needed`. | `slopvac-8l4.9.3` |
-| N3 | `SLOPVAC_OFFLINE=1` with `[network] offline = false` in the config stays offline. The CLI help lists no flag that turns offline mode off. | `slopvac-8l4.12.1` |
-| N4 | With a populated cache and a lockfile, `plugins sync --offline` succeeds and verifies digests. | `slopvac-8l4.9.3` |
-| N5 | No update check starts under `CI`, `NO_UPDATE_NOTIFIER`, `SLOPVAC_NO_UPDATE_CHECK`, `DO_NOT_TRACK`, `update_check = false`, or `--offline`. The test extends the 2.x test `test_environment_suppression_prevents_refresh_and_notice`. | `slopvac-8l4.12.4` |
-| N6 | Machine formats keep stdout free of update notices. `slopvac --version --json` carries the update notice in its `notices` field, and `lint --format json` carries no update notice. | `slopvac-8l4.12.4` |
-| N7 | `plugins sync` in CI exits 2 on a missing lockfile or a digest mismatch and leaves the lockfile unchanged. | `slopvac-8l4.9.3` |
-| N8 | `sync` and `update` never record trust. Neither command takes `--yes`, and each refuses it. Only `plugins trust` and `SLOPVAC_TRUST` record trust. | `slopvac-8l4.9.4` |
-| N9 | `slopvac report` without `--gh --yes` starts no process and sends zero requests, and it prints the full body. With `--gh --yes`, a fake `gh` in a trusted `PATH` directory receives exactly the arguments of the printed command. | `slopvac-8l4.12.6` |
-| N10 | The issue body for a run in a directory with a unique marker path and user name contains neither. | `slopvac-8l4.12.6` |
-| N11 | A review run with a model provider and `--dry-run` leaves the provider uncalled and prints the payload. A `lint` run leaves every provider uncalled. | `slopvac-8l4.11.3` |
-| N12 | A model provider that is untrusted or absent from the config never starts. | `slopvac-8l4.9.6` |
-| N13 | Under `CI` or `GITHUB_ACTIONS`, `report consent on` and `report consent off` each exit 2 with `report-ci-refused`, and the state directory stays empty. | `slopvac-94j` |
-| N14 | On a build that is not a release candidate, `report --gh --unattended` exits 2 with `report-unattended-stable`, starts no `gh` process and leaves the state directory as it was. | `slopvac-94j` |
-| N17 | A review run that would call a trusted provider, with no `--reviewer-model` and no `[review] model`, exits 2 with `review-model-missing` and starts no process. The same run with `--dry-run` prints the plan and exits 0. | `slopvac-8l4.11.8` |
-| R1 | With `SLOPVAC_LOG=trace`, a run over a document with a unique sentinel string logs no copy of the sentinel from the text, matches, front matter, or terms. | `slopvac-8l4.12.1` |
-| R2 | The same run over stdin logs `<stdin>` and no temporary path, in logs, errors, and panics. | `slopvac-8l4.12.9` |
-| R3 | Paths inside the project root log relative to it. Paths outside log as `<external>/<file name>`. | `slopvac-8l4.12.1` |
-| R4 | A token in `GH_TOKEN` and credentials in a registry URL appear in no log, error, or notice. | `slopvac-8l4.9.2` |
-| C1 | With stdout piped, no format contains an escape byte. | `slopvac-8l4.12.2` |
-| C2 | `NO_COLOR=1`, `--color never`, and `--no-color` each remove all escape codes, including bold and italic, even when `FORCE_COLOR=1` is set. | `slopvac-8l4.12.1` |
-| C3 | `--color always` forces color on a pipe, and `--color` wins over `NO_COLOR`. | `slopvac-8l4.12.1` |
-| C4 | Every severity and verdict in text output appears as a word. A snapshot test strips all escape codes and compares. | `slopvac-8l4.12.2` |
-| C5 | `TERM=dumb` output uses ASCII borders and no cursor controls. | `slopvac-8l4.12.2` |
-| H1 | The HTML report passes axe-core with no violations, has `lang="en"`, one `<h1>`, table captions and `scope`, and no remote resource. | `slopvac-8l4.12.2` |
-| H2 | The report stylesheet meets the contrast ratios in section 2.3, computed from its variables in both schemes. | `slopvac-8l4.12.2` |
-| V1 | Every published schema accepts its conformance instances and rejects the invalid ones. | `slopvac-8l4.2.19` |
-| V2 | An artifact with a `schema_version` above the supported range fails with the code, the versions, and the upgrade command. | `slopvac-8l4.4.5` |
-| V3 | A user-written file with an unknown key fails with file, line, and column, and an `x-` key passes. A plugin message with an unknown field is ignored. | `slopvac-8l4.2.5`, `slopvac-8l4.2.6` |
-| V4 | A handshake with no common protocol version, a missing required feature, or an unknown capability produces the behavior in section 3.4. | `slopvac-8l4.9.6` |
-| V5 | A plugin with an unsupported `slopvac_api` stays unloaded, and the error names both versions. | `slopvac-8l4.9.1` |
-| V6 | Every error code in the generated docs is unique and kebab-case, and a later release keeps every code of the earlier one. | `slopvac-8l4.19.1` |
-| V7 | A config without `schema_version`, or with a 2.x value, exits 2 with `config-legacy-version` and a pointer to `slopvac migrate`, and lints nothing. | `slopvac-8l4.4.5` |
-| V8 | Each removed 2.x flag, option, and hook fails with an error and exit 2. No 2.x JSON format flag exists. | `slopvac-8l4.2.9` |
-| V9 | The Python SDK example plugin passes the conformance suite. | `slopvac-8l4.9.7` |
-| V10 | Each 2.x setting listed in section 3.7 maps in `slopvac migrate`, or produces `config-legacy-dropped`. | `slopvac-8l4.2.5`, `slopvac-8l4.16.1` |
+| ID | Test |
+|---|---|
+| N1 | With the update check disabled, `lint`, `validate`, `rules`, `explain`, `prime`, `claims` and `reference` each finish under a network sandbox that fails any connection. |
+| N2 | `--offline`, `SLOPVAC_OFFLINE=1`, and `[network] offline = true` each make `plugins sync` exit 2 with the code `offline-plugin-missing` when the cache lacks a plugin. A command with no network path exits 2 with `offline-network-needed`. |
+| N3 | `SLOPVAC_OFFLINE=1` with `[network] offline = false` in the config stays offline. The CLI help lists no flag that turns offline mode off. |
+| N4 | With a populated cache and a lockfile, `plugins sync --offline` succeeds and verifies digests. |
+| N5 | No update check starts under `CI`, `NO_UPDATE_NOTIFIER`, `SLOPVAC_NO_UPDATE_CHECK`, `DO_NOT_TRACK`, `update_check = false`, or `--offline`. The test extends the 2.x test `test_environment_suppression_prevents_refresh_and_notice`. |
+| N6 | Machine formats keep stdout free of update notices. `slopvac --version --json` carries the update notice in its `notices` field, and `lint --format json` carries no update notice. |
+| N7 | `plugins sync` in CI exits 2 on a missing lockfile or a digest mismatch and leaves the lockfile unchanged. |
+| N8 | `sync` and `update` never record trust. Neither command takes `--yes`, and each refuses it. Only `plugins trust` and `SLOPVAC_TRUST` record trust. |
+| N9 | `slopvac report` without `--gh --yes` starts no process and sends zero requests, and it prints the full body. With `--gh --yes`, a fake `gh` in a trusted `PATH` directory receives exactly the arguments of the printed command. |
+| N10 | The issue body for a run in a directory with a unique marker path and user name contains neither. |
+| N11 | A review run with a model provider and `--dry-run` leaves the provider uncalled and prints the payload. A `lint` run leaves every provider uncalled. |
+| N12 | A model provider that is untrusted or absent from the config never starts. |
+| N13 | Under `CI` or `GITHUB_ACTIONS`, `report consent on` and `report consent off` each exit 2 with `report-ci-refused`, and the state directory stays empty. |
+| N14 | On a build that is not a release candidate, `report --gh --unattended` exits 2 with `report-unattended-stable`, starts no `gh` process and leaves the state directory as it was. |
+| N17 | A review run that would call a trusted provider, with no `--reviewer-model` and no `[review] model`, exits 2 with `review-model-missing` and starts no process. The same run with `--dry-run` prints the plan and exits 0. |
+| R1 | With `SLOPVAC_LOG=trace`, a run over a document with a unique sentinel string logs no copy of the sentinel from the text, matches, front matter, or terms. |
+| R2 | The same run over stdin logs `<stdin>` and no temporary path, in logs, errors, and panics. |
+| R3 | Paths inside the project root log relative to it. Paths outside log as `<external>/<file name>`. |
+| R4 | A token in `GH_TOKEN` and credentials in a registry URL appear in no log, error, or notice. |
+| C1 | With stdout piped, no format contains an escape byte. |
+| C2 | `NO_COLOR=1`, `--color never`, and `--no-color` each remove all escape codes, including bold and italic, even when `FORCE_COLOR=1` is set. |
+| C3 | `--color always` forces color on a pipe, and `--color` wins over `NO_COLOR`. |
+| C4 | Every severity and verdict in text output appears as a word. A snapshot test strips all escape codes and compares. |
+| C5 | `TERM=dumb` output uses ASCII borders and no cursor controls. |
+| H1 | The HTML report passes axe-core with no violations, has `lang="en"`, one `<h1>`, table captions and `scope`, and no remote resource. |
+| H2 | The report stylesheet meets the contrast ratios in section 2.3, computed from its variables in both schemes. |
+| V1 | Every published schema accepts its conformance instances and rejects the invalid ones. |
+| V2 | An artifact with a `schema_version` above the supported range fails with the code, the versions, and the upgrade command. |
+| V3 | A user-written file with an unknown key fails with file, line, and column, and an `x-` key passes. A plugin message with an unknown field is ignored. |
+| V4 | A handshake with no common protocol version, a missing required feature, or an unknown capability produces the behavior in section 3.4. |
+| V5 | A plugin with an unsupported `slopvac_api` stays unloaded, and the error names both versions. |
+| V6 | Every error code in the generated docs is unique and kebab-case, and a later release keeps every code of the earlier one. |
+| V7 | A config without `schema_version`, or with a 2.x value, exits 2 with `config-legacy-version` and a pointer to `slopvac migrate`, and lints nothing. |
+| V8 | Each removed 2.x flag, option, and hook fails with an error and exit 2. No 2.x JSON format flag exists. |
+| V9 | The Python SDK example plugin passes the conformance suite. |
+| V10 | Each 2.x setting listed in section 3.7 maps in `slopvac migrate`, or produces `config-legacy-dropped`. |
 
 The Python 2.x tests that cover current behavior sit in `packages/slopvac-lint/tests/`:
 
@@ -758,9 +720,3 @@ The Python 2.x tests that cover current behavior sit in `packages/slopvac-lint/t
 - piped text output without escape codes, forced-terminal color codes, and `--no-color` without color codes: `test_cli.py`.
 
 `NO_COLOR` has no 2.x test, because 2.x ignores the variable (section 2.1).
-
-## 5. Follow-up for bead owners
-
-- `slopvac-8l4.12.6` adds the preview and `--gh --yes` behavior from section 1.5.
-- `slopvac-8l4.13.6` is the Action bead. Its description lists reviewdog, SARIF, and CodeClimate, so it needs the `plugins sync` step and the `--offline` lint step from section 1.4.
-- `slopvac-8l4.12.4` confirms which commands may start the update check (section 1.2).

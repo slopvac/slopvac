@@ -353,30 +353,29 @@ struct Params {
 }
 
 fn built_finding(with_extent: bool) -> Finding {
-    Finding {
-        rule_id: RuleId::new("core:x.y").unwrap(),
-        pack: PackId::new("core").unwrap(),
-        category: CategoryName::new("orwell").unwrap(),
-        severity: Severity::Warning,
-        message: NonEmptyString::new("m").unwrap(),
-        start: LineCol::new(1, 1).unwrap(),
-        extent: with_extent.then(|| Extent {
+    Finding::new(
+        RuleId::new("core:x.y").unwrap(),
+        PackId::new("core").unwrap(),
+        CategoryName::new("orwell").unwrap(),
+        Severity::Warning,
+        NonEmptyString::new("m").unwrap(),
+        LineCol::new(1, 1).unwrap(),
+        AiSignal::Weak,
+    )
+    .with_extent(with_extent.then(|| Extent {
+        span: Span::new(0, 4).unwrap(),
+        end: LineCol::new(1, 5).unwrap(),
+    }))
+    .with_contexts(Contexts::new(vec![ContextTag::new("prose").unwrap()]).unwrap())
+    .with_matched_text("text")
+    .with_fix(Some(
+        Fix::new(vec![Edit {
             span: Span::new(0, 4).unwrap(),
-            end: LineCol::new(1, 5).unwrap(),
-        }),
-        contexts: Contexts::new(vec![ContextTag::new("prose").unwrap()]).unwrap(),
-        ai_signal: AiSignal::Weak,
-        matched_text: "text".into(),
-        fix: Some(
-            Fix::new(vec![Edit {
-                span: Span::new(0, 4).unwrap(),
-                text: "t".into(),
-            }])
-            .unwrap(),
-        ),
-        provenance: None,
-        origin: None,
-    }
+            text: "t".into(),
+        }])
+        .unwrap(),
+    ))
+    .unwrap()
 }
 
 fn built_report(p: &Params) -> Report {

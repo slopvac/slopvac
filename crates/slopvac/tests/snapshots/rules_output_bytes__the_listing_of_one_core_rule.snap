@@ -240,7 +240,7 @@ expression: "raw(&[\"rules\", \"--category\", \"ai-residue\", \"--format\", \"js
       "weight": 1.0
     },
     {
-      "description": "Covers rewriting when substitution fails, correct word sense, phrasal verbs, consistency, and the eight general recommendations.",
+      "description": "Covers rewriting when substitution fails, correct word sense, phrasal verbs, and the eight general recommendations.",
       "id": "ste-practices",
       "plugin": "core",
       "recommended_for": [
@@ -276,7 +276,7 @@ expression: "raw(&[\"rules\", \"--category\", \"ai-residue\", \"--format\", \"js
       "weight": 1.0
     },
     {
-      "description": "Governs how a document marks a risk, orders the command, and explains the consequence.",
+      "description": "Governs how a document marks a risk and orders the command.",
       "id": "ste-safety",
       "plugin": "core",
       "recommended_for": [

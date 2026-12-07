@@ -259,13 +259,13 @@
         "budget": 1.0,
         "category": "ste-procedural",
         "errors": 0,
-        "findings": 4,
-        "gating_per_100_words": 0.057,
+        "findings": 1,
+        "gating_per_100_words": 0.014,
         "over_budget": false,
-        "per_100_words": 0.114,
-        "score": 98.3,
+        "per_100_words": 0.028,
+        "score": 99.6,
         "suggestions": 0,
-        "warnings": 4
+        "warnings": 1
       },
       {
         "budget": 1.5,
@@ -720,40 +720,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 15,
-        "end_column": 78,
-        "end_line": 202,
-        "line": 202,
-        "matched_text": "The server cancels the pending request without running it, then",
-        "message": "This step carries more than one instruction (\"The server cancels the pending request without running it, then\").",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-        "severity": "warning",
-        "span": {
-          "end": 9815,
-          "start": 9752
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 44,
-        "end_column": 60,
-        "end_line": 207,
-        "line": 207,
-        "matched_text": "The session then",
-        "message": "This step carries more than one instruction (\"The session then\").",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-        "severity": "warning",
-        "span": {
-          "end": 10176,
-          "start": 10160
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "ste-sentences",
         "column": 1,
         "end_column": 1,
@@ -856,36 +822,19 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 1,
-        "end_column": 17,
-        "end_line": 270,
-        "line": 270,
-        "matched_text": "The checker then",
-        "message": "This step carries more than one instruction (\"The checker then\").",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-        "severity": "warning",
-        "span": {
-          "end": 12866,
-          "start": 12850
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "ste-descriptive",
-        "column": 62,
-        "end_column": 64,
+        "column": 1,
+        "end_column": 1,
         "end_line": 270,
         "line": 270,
-        "matched_text": ". ",
+        "matched_text": "",
         "message": "This paragraph has 7 sentences. Use six or fewer.",
         "replacement": null,
         "rule_id": "core:ste-descriptive.paragraph-too-many-sentences",
         "severity": "warning",
         "span": {
-          "end": 12913,
-          "start": 12911
+          "end": 12850,
+          "start": 12850
         }
       },
       {
@@ -1603,20 +1552,20 @@
     },
     "paragraphs": 85,
     "path": "stacklok-after.md",
-    "per_100_words": 2.132,
+    "per_100_words": 2.047,
     "profile": "normal",
     "prose": {
       "errors": 0,
-      "findings": 71,
-      "per_100_words": 2.018,
-      "warnings": 29
+      "findings": 68,
+      "per_100_words": 1.933,
+      "warnings": 26
     },
-    "score": 92.3,
+    "score": 92.8,
     "sentences": 342,
     "suggestions": 42,
-    "total_findings": 75,
+    "total_findings": 72,
     "unchecked": [],
-    "warnings": 33,
+    "warnings": 30,
     "words": 3518
   },
   "exit_code": 0

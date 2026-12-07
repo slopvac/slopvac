@@ -25,7 +25,10 @@ use slopvac_engine::diff_scope::{
     ChangedLines, DiffError, DiffScope, Limits, Options, changed_lines, changed_lines_with,
     finding_fixable, finding_in_scope, retain_in_scope,
 };
-use slopvac_model::Finding;
+use slopvac_model::{
+    AiSignal, CategoryName, Edit, Extent, Finding, Fix, LineCol, NonEmptyString, PackId, RuleId,
+    Severity, Span,
+};
 use tempfile::TempDir;
 
 struct Repo {
@@ -597,28 +600,30 @@ mod hardening {
 
 /// Build a finding spanning `start_line..=end_line`; a fix is present when `fix` is true.
 fn finding(start_line: usize, end_line: usize, matched: &str, fix: bool) -> Finding {
-    let mut value = serde_json::json!({
-        "rule_id": "prose-test:rule",
-        "plugin": "prose-test",
-        "category": "test",
-        "severity": "warning",
-        "message": "m",
-        "line": start_line,
-        "column": 1,
-        "contexts": [],
-        "ai_signal": "none",
-        "matched_text": matched,
+    let extent = (!matched.is_empty()).then(|| Extent {
+        span: Span::new(0, matched.len()).unwrap(),
+        end: LineCol::new(end_line, 2).unwrap(),
     });
-    if !matched.is_empty() {
-        value["span"] = serde_json::json!({"start": 0, "end": matched.len()});
-        value["end_line"] = serde_json::json!(end_line);
-        value["end_column"] = serde_json::json!(2);
-    }
-    if fix {
-        value["fix"] =
-            serde_json::json!({"edits": [{"span": {"start": 0, "end": 1}, "text": "x"}]});
-    }
-    serde_json::from_value(value).unwrap()
+    let fix = fix.then(|| {
+        Fix::new(vec![Edit {
+            span: Span::new(0, 1).unwrap(),
+            text: "x".into(),
+        }])
+        .unwrap()
+    });
+    Finding::new(
+        RuleId::new("prose-test:rule").unwrap(),
+        PackId::new("prose-test").unwrap(),
+        CategoryName::new("test").unwrap(),
+        Severity::Warning,
+        NonEmptyString::new("m").unwrap(),
+        LineCol::new(start_line, 1).unwrap(),
+        AiSignal::None,
+    )
+    .with_extent(extent)
+    .with_matched_text(matched)
+    .with_fix(fix)
+    .unwrap()
 }
 
 #[test]

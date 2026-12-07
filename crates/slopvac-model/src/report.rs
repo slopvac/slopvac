@@ -425,15 +425,180 @@ pub struct Finding {
     pub origin: Option<Origin>,
 }
 
+// Build a finding with `Finding::new` and the `with_*` methods, and read it through the
+// accessors. The fields stay public until every caller has moved to them.
 impl Finding {
+    /// Build a finding from the fields every finding has. It starts with no extent (a
+    /// whole-document finding), no contexts, empty matched text, and no fix, provenance or
+    /// origin; the `with_*` methods add them.
+    #[must_use]
+    pub fn new(
+        rule_id: RuleId,
+        pack: PackId,
+        category: CategoryName,
+        severity: Severity,
+        message: NonEmptyString,
+        start: LineCol,
+        ai_signal: AiSignal,
+    ) -> Self {
+        Self {
+            rule_id,
+            pack,
+            category,
+            severity,
+            message,
+            start,
+            extent: None,
+            contexts: Contexts::default(),
+            ai_signal,
+            matched_text: String::new(),
+            fix: None,
+            provenance: None,
+            origin: None,
+        }
+    }
+
+    /// Set the byte range and end position; `None` makes a whole-document finding.
+    #[must_use]
+    pub fn with_extent(mut self, extent: Option<Extent>) -> Self {
+        self.extent = extent;
+        self
+    }
+
+    /// Set the text contexts the match sits in.
+    #[must_use]
+    pub fn with_contexts(mut self, contexts: Contexts) -> Self {
+        self.contexts = contexts;
+        self
+    }
+
+    /// Set the matched source text.
+    #[must_use]
+    pub fn with_matched_text(mut self, matched_text: impl Into<String>) -> Self {
+        self.matched_text = matched_text.into();
+        self
+    }
+
+    /// Set the rule provenance.
+    #[must_use]
+    pub fn with_provenance(mut self, provenance: Option<RuleProvenance>) -> Self {
+        self.provenance = provenance;
+        self
+    }
+
+    /// Set the suggested fix.
+    ///
+    /// # Errors
+    ///
+    /// [`FindingError::OriginWithFix`] when `fix` is `Some` and the finding has an origin.
+    pub fn with_fix(mut self, fix: Option<Fix>) -> Result<Self, FindingError> {
+        self.fix = fix;
+        self.validate()?;
+        Ok(self)
+    }
+
+    /// Set the segment of a container document that holds the match.
+    ///
+    /// # Errors
+    ///
+    /// [`FindingError::OriginWithFix`] when `origin` is `Some` and the finding has a fix.
+    pub fn with_origin(mut self, origin: Option<Origin>) -> Result<Self, FindingError> {
+        self.origin = origin;
+        self.validate()?;
+        Ok(self)
+    }
+
+    /// Qualified rule id.
+    #[must_use]
+    pub fn rule_id(&self) -> &RuleId {
+        &self.rule_id
+    }
+
+    /// Owning plugin.
+    #[must_use]
+    pub fn pack(&self) -> &PackId {
+        &self.pack
+    }
+
+    /// Category: its bare id for the `core` plugin, `<plugin>:<category>` for another plugin.
+    #[must_use]
+    pub fn category(&self) -> &CategoryName {
+        &self.category
+    }
+
+    /// Severity.
+    #[must_use]
+    pub fn severity(&self) -> Severity {
+        self.severity
+    }
+
+    /// Message.
+    #[must_use]
+    pub fn message(&self) -> &NonEmptyString {
+        &self.message
+    }
+
+    /// Display position of the start.
+    #[must_use]
+    pub fn start(&self) -> LineCol {
+        self.start
+    }
+
+    /// Byte range and end position; `None` for a whole-document finding.
+    #[must_use]
+    pub fn extent(&self) -> Option<Extent> {
+        self.extent
+    }
+
+    /// Text contexts the match sits in.
+    #[must_use]
+    pub fn contexts(&self) -> &Contexts {
+        &self.contexts
+    }
+
+    /// AI signal.
+    #[must_use]
+    pub fn ai_signal(&self) -> AiSignal {
+        self.ai_signal
+    }
+
+    /// Matched source text.
+    #[must_use]
+    pub fn matched_text(&self) -> &str {
+        &self.matched_text
+    }
+
+    /// Suggested fix.
+    #[must_use]
+    pub fn fix(&self) -> Option<&Fix> {
+        self.fix.as_ref()
+    }
+
+    /// Rule provenance.
+    #[must_use]
+    pub fn provenance(&self) -> Option<&RuleProvenance> {
+        self.provenance.as_ref()
+    }
+
+    /// Segment of a container document that holds the match, if any.
+    #[must_use]
+    pub fn origin(&self) -> Option<&Origin> {
+        self.origin.as_ref()
+    }
+
     /// Check the rules that the public fields cannot hold: a finding with an `origin`
     /// carries no `fix`. Serialization runs the same check.
     pub fn validate(&self) -> Result<(), FindingError> {
-        if self.origin.is_some() && self.fix.is_some() {
-            Err(FindingError::OriginWithFix)
-        } else {
-            Ok(())
-        }
+        check_origin_fix(self.origin.as_ref(), self.fix.as_ref())
+    }
+}
+
+/// A finding with an `origin` carries no `fix`; the one rule behind `validate` and the wire decode.
+fn check_origin_fix(origin: Option<&Origin>, fix: Option<&Fix>) -> Result<(), FindingError> {
+    if origin.is_some() && fix.is_some() {
+        Err(FindingError::OriginWithFix)
+    } else {
+        Ok(())
     }
 }
 
@@ -539,9 +704,7 @@ struct FindingWire {
 impl TryFrom<FindingWire> for Finding {
     type Error = FindingError;
     fn try_from(w: FindingWire) -> Result<Self, FindingError> {
-        if w.origin.is_some() && w.fix.is_some() {
-            return Err(FindingError::OriginWithFix);
-        }
+        check_origin_fix(w.origin.as_ref(), w.fix.as_ref())?;
         let extent = match (w.span, w.end_line, w.end_column) {
             (None, None, None) => None,
             (Some(span), Some(line), Some(column)) => Some(Extent {
@@ -550,21 +713,21 @@ impl TryFrom<FindingWire> for Finding {
             }),
             _ => return Err(FindingError::PartialExtent),
         };
-        Ok(Self {
-            rule_id: w.rule_id,
-            pack: w.pack,
-            category: w.category,
-            severity: w.severity,
-            message: w.message,
-            start: LineCol::new(w.line, w.column)?,
-            extent,
-            contexts: w.contexts,
-            ai_signal: w.ai_signal,
-            matched_text: w.matched_text,
-            fix: w.fix,
-            provenance: w.provenance,
-            origin: w.origin,
-        })
+        Self::new(
+            w.rule_id,
+            w.pack,
+            w.category,
+            w.severity,
+            w.message,
+            LineCol::new(w.line, w.column)?,
+            w.ai_signal,
+        )
+        .with_extent(extent)
+        .with_contexts(w.contexts)
+        .with_matched_text(w.matched_text)
+        .with_provenance(w.provenance)
+        .with_fix(w.fix)?
+        .with_origin(w.origin)
     }
 }
 

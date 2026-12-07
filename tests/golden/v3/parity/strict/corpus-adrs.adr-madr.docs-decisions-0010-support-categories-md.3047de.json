@@ -102,11 +102,11 @@
       {
         "budget": 0.2,
         "category": "docs-discipline",
-        "errors": 7,
-        "findings": 7,
-        "gating_per_100_words": 2.09,
+        "errors": 6,
+        "findings": 6,
+        "gating_per_100_words": 1.791,
         "over_budget": true,
-        "per_100_words": 2.09,
+        "per_100_words": 1.791,
         "score": 0.0,
         "suggestions": 0,
         "warnings": 0
@@ -328,7 +328,7 @@
         "warnings": 0
       }
     ],
-    "errors": 18,
+    "errors": 17,
     "findings": [
       {
         "ai_signal": "weak",
@@ -621,23 +621,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "docs-discipline",
-        "column": 57,
-        "end_column": 60,
-        "end_line": 95,
-        "line": 95,
-        "matched_text": "ADR",
-        "message": "internal reference: ADR -- consumer docs describe the released artifact only",
-        "replacement": null,
-        "rule_id": "core:docs-discipline.internal-refs",
-        "severity": "error",
-        "span": {
-          "end": 2818,
-          "start": 2815
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "ste-verbs",
         "column": 28,
         "end_column": 49,
@@ -759,27 +742,27 @@
     "gate": {
       "passed": false,
       "reasons": [
-        "18 error(s), limit 0",
-        "5.52 severity-weighted findings per 100 words, budget 1.5",
-        "score 3.0, minimum 85.0",
-        "docs-discipline at 2.09 severity-weighted findings per 100 words, budget 0.2",
+        "17 error(s), limit 0",
+        "5.22 severity-weighted findings per 100 words, budget 1.5",
+        "score 7.6, minimum 85.0",
+        "docs-discipline at 1.79 severity-weighted findings per 100 words, budget 0.2",
         "ste-verbs at 2.69 severity-weighted findings per 100 words, budget 0.4"
       ]
     },
     "paragraphs": 9,
     "path": "corpus-adrs.adr-madr.docs-decisions-0010-support-categories-md.3047de.md",
-    "per_100_words": 7.463,
+    "per_100_words": 7.164,
     "profile": "strict",
     "prose": {
-      "errors": 18,
-      "findings": 19,
-      "per_100_words": 5.672,
+      "errors": 17,
+      "findings": 18,
+      "per_100_words": 5.373,
       "warnings": 1
     },
-    "score": 3.0,
+    "score": 7.6,
     "sentences": 61,
     "suggestions": 6,
-    "total_findings": 25,
+    "total_findings": 24,
     "unchecked": [],
     "warnings": 1,
     "words": 335
