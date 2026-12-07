@@ -95,7 +95,7 @@ The run exits 2 with `plugin-tagger-collision`, and nothing from the plugin load
 
 ## 6. Terms and blocklists
 
-A terms entry needs `term`. `variants` lists spellings that checks may accept or flag and correct to `term`. `kind` is an optional kebab-case label.
+A terms entry needs `term`. The `term` must hold at least one character that is not white space. This rule does not apply to `variants`. `variants` lists spellings that checks may accept or flag and correct to `term`. `kind` is an optional kebab-case label.
 
 Casing has three modes:
 
