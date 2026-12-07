@@ -41,8 +41,8 @@ modes = ["parity", "preserve"]
 [[residue]]
 line = "strict/corpus-product.kubernetes-website.content-en-docs-concepts-services-networking-ser.bbb967: differs in ['findings']; missing [('core:ste-descriptive.sentence-too-long-descriptive', 34, 1)], extra [('core:ste-descriptive.sentence-too-long-descriptive', 30, 1)]"
 fingerprint = "a5385f267ced8d3fc19b10e88fb5a0712af1641f97eaeb702f7c4c78b8deb52b"
-class = "block-position"
-reason = "Block.position sentence-start move: sentence-too-long-descriptive at 34:1 in 2.x, 30:1 in 3.x."
+class = ["block-position", "vale"]
+reason = "Block.position sentence-start move (sentence-too-long-descriptive 34:1 in 2.x, 30:1 in 3.x) and a Vale cross-line match (passive-voice at 63:73 folds `are\\nconsidered`)."
 modes = ["parity", "preserve"]
 
 [[residue]]
@@ -90,8 +90,8 @@ modes = ["parity", "preserve"]
 [[residue]]
 line = "normal/corpus-product.kubernetes-website.content-en-docs-concepts-services-networking-ser.bbb967: differs in ['findings']; missing [('core:ste-descriptive.sentence-too-long-descriptive', 34, 1)], extra [('core:ste-descriptive.sentence-too-long-descriptive', 30, 1)]"
 fingerprint = "b96e35c481f2dbaa2d1088c300af293d973c8dfaf6aa2311fc516613588743fb"
-class = "block-position"
-reason = "Block.position sentence-start move: sentence-too-long-descriptive at 34:1 in 2.x, 30:1 in 3.x."
+class = ["block-position", "vale"]
+reason = "Block.position sentence-start move (sentence-too-long-descriptive 34:1 in 2.x, 30:1 in 3.x) and a Vale cross-line match (passive-voice at 63:73 folds `are\\nconsidered`)."
 modes = ["parity", "preserve"]
 
 [[residue]]
