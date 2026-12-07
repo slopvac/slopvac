@@ -274,8 +274,9 @@ fn a_walk_routes_a_binary_name_to_the_binary_path(#[case] name: &str, #[case] by
     assert!(!run.stderr.contains("input-not-utf8"), "{}", run.stderr);
 }
 
-/// A walk sends an Office or `OpenDocument` name to binary detection: bytes that are no package of that kind are
-/// `binary-format-mismatch`, never a text document or a discovery skip.
+/// A walk sends an Office or `OpenDocument` name to binary detection: bytes that are no
+/// package of that kind are `binary-format-mismatch`, never a text document or a discovery
+/// skip.
 #[rstest]
 #[case::docx("report.docx")]
 #[case::odf_template("letter.ott")]
