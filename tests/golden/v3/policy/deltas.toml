@@ -515,3 +515,658 @@ document = { categories = [
   "ste-descriptive at 0.47 severity-weighted findings per 100 words, budget 0.4",
   "ste-verbs at 0.69 severity-weighted findings per 100 words, budget 0.4",
 ] }, per_100_words = 3.645, prose = { findings = 124, errors = 77, warnings = 44, per_100_words = 3.424 }, score = 48.4, suggestions = 3, total_findings = 132 }
+
+# --- slopvac-x458, slopvac-dsl1 (lead ruling 2026-12-03)
+# Reviewed 3.x departures from 2.x that are not Vale-only. The values are what the
+# 3.x binary reports. Vale and Block.position residue stays a diagnosed divergence.
+
+[[delta]]
+input = "format-html"
+profile = "strict"
+kind = "changed"
+rule_id = "core:prose-discipline.phrasal-verb"
+line = 6
+column = 44
+reason = "Departure from 2.x by maintainer ruling (slopvac-8l4.3.84): a finding in a standalone HTML file carries no fix in rc.1, so the replacement is null. 2.x rewrote the file with no HTML protection."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+clear = ["replacement"]
+
+[[delta]]
+input = "format-html"
+profile = "strict"
+kind = "changed"
+rule_id = "core:ste-practices.false-friend-term"
+line = 6
+column = 14
+reason = "Departure from 2.x by maintainer ruling (slopvac-8l4.3.84): a finding in a standalone HTML file carries no fix in rc.1, so the replacement is null. 2.x rewrote the file with no HTML protection."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+clear = ["replacement"]
+
+[[delta]]
+input = "format-mdx"
+profile = "strict"
+kind = "document"
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads the line `import { Callout } from \"../components\"` as MDX ESM, not prose; 2.x counted it as a paragraph with one sentence and 4 words."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+document = { paragraphs = 4, sentences = 7, words = 41 }
+run = { group = "prose:mdx", summary = { words = 41, per_100_words = 34.146, prose = { findings = 14, errors = 11, warnings = 3, per_100_words = 34.146 }, categories = { ai-residue = { per_100_words = 2.439 }, orwell = { per_100_words = 7.317 }, prose-craft = { per_100_words = 4.878 }, prose-discipline = { per_100_words = 2.439 }, prose-inflation = { per_100_words = 14.634 }, ste-practices = { per_100_words = 2.439 } } } }
+
+[[delta]]
+input = "format-rst"
+profile = "strict"
+kind = "document"
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads the directive `.. note::` and the literal-block marker `::` as RST markup; 2.x parsed the file as Markdown and counted them as prose."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+document = { paragraphs = 4, sentences = 7, words = 41 }
+run = { group = "prose:rst", summary = { words = 41, per_100_words = 34.146, prose = { findings = 14, errors = 11, warnings = 3, per_100_words = 34.146 }, categories = { ai-residue = { per_100_words = 2.439 }, orwell = { per_100_words = 7.317 }, prose-craft = { per_100_words = 4.878 }, prose-discipline = { per_100_words = 2.439 }, prose-inflation = { per_100_words = 14.634 }, ste-practices = { per_100_words = 2.439 } } } }
+
+[[delta]]
+input = "issue-256"
+profile = "strict"
+kind = "document"
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads the admonition opener `:::info[...]` and the closing `:::` as admonition markup; 2.x counted them as prose (+2 paragraphs, +1 sentence, +4 words)."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+document = { paragraphs = 2, sentences = 4, words = 33 }
+
+[[delta]]
+input = "stacklok-after"
+profile = "strict"
+kind = "document"
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads the admonition opener `:::info[...]` and the closing `:::` as admonition markup; 2.x counted them as prose (+2 paragraphs, +1 sentence, +4 words)."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+document = { paragraphs = 83, sentences = 341, words = 3514 }
+
+[[delta]]
+input = "issue-254"
+profile = "strict"
+kind = "changed"
+rule_id = "core:ste-procedural.condition-after-command"
+line = 13
+column = 1
+reason = "2.x masks inline code spans in the matched text and message (`****`); 3.x reports the source text (slopvac-8l4.3.41 diagnosis, issue-254)."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+set = { matched_text = "Choose `auto` when you want the checker to block findings.", message = "The condition follows the command (\"Choose `auto` when you want the checker to block findings.\"). Put the condition first." }
+
+[[delta]]
+input = "stacklok-before"
+profile = "strict"
+kind = "changed"
+rule_id = "core:ste-procedural.condition-after-command"
+line = 42
+column = 1
+reason = "2.x masks inline code spans in the matched text and message (`****`); 3.x reports the source text (slopvac-8l4.3.41 diagnosis, issue-254)."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+set = { matched_text = "Pass `--permission-mode` when you start `mecated`, `mecatui`, `mecak8s`, or\n`mecatequi`.", message = "The condition follows the command (\"Pass `--permission-mode` when you start `mecated`, `mecatui`, `mecak8s`, or\n`mecatequi`.\"). Put the condition first." }
+
+[[delta]]
+input = "stacklok-before"
+profile = "strict"
+kind = "changed"
+rule_id = "core:ste-procedural.condition-after-command"
+line = 212
+column = 71
+reason = "2.x masks inline code spans in the matched text and message (`****`); 3.x reports the source text (slopvac-8l4.3.41 diagnosis, issue-254)."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+set = { matched_text = "Choose\n`auto` when you want the checker to block findings.", message = "The condition follows the command (\"Choose\n`auto` when you want the checker to block findings.\"). Put the condition first." }
+
+[[delta]]
+input = "format-python-comments"
+profile = "strict"
+kind = "document"
+reason = "docs/contract/policies.md section 3.5: in code-comment mode 3.x reports `comment-rules-not-run` as an info notice and the gate decides the exit status (1 or 0); 2.x reported the skipped rules as an incomplete check and exited 2. 3.x also counts the comment text 2.x did not."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+exit_code = 1
+document = { gate = { passed = false, reasons = [
+  "10 error(s), limit 0",
+  "score 0.0, minimum 85.0",
+] }, paragraphs = 5, sentences = 5, unchecked = [
+  "14 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:ste-descriptive.paragraph-too-many-sentences, core:ste-descriptive.sentence-too-long-descriptive, core:ste-nouns.multiword-noun-too-long, core:ste-procedural.sentence-too-long-procedural, core:ste-punctuation.colon-terminates-sentence-for-count, core:ste-sentences.complex-text-not-in-vertical-list",
+], words = 33 }
+run = { group = "code-comments:python", exit_code = 1, summary = { words = 33, per_100_words = 39.394, prose = { findings = 13, errors = 10, warnings = 3, per_100_words = 39.394 }, categories = { ai-residue = { per_100_words = 3.03 }, orwell = { per_100_words = 9.091 }, prose-craft = { per_100_words = 6.061 }, prose-discipline = { per_100_words = 3.03 }, prose-inflation = { per_100_words = 15.152 }, ste-practices = { per_100_words = 3.03 } } } }
+
+[[delta]]
+input = "format-javascript-comments"
+profile = "strict"
+kind = "changed"
+rule_id = "core:ste-practices.unclear-demonstrative-this"
+line = 1
+column = 34
+reason = "3.x extracts a comment's lines joined with a synthetic space (docs/contract/positions.md), so a match across two lines of one comment reports a space where 2.x kept the line break."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+set = { matched_text = ". This can" }
+
+[[delta]]
+input = "format-javascript-comments"
+profile = "strict"
+kind = "document"
+reason = "docs/contract/policies.md section 3.5: in code-comment mode 3.x reports `comment-rules-not-run` as an info notice and the gate decides the exit status (1 or 0); 2.x reported the skipped rules as an incomplete check and exited 2. 3.x also counts the comment text 2.x did not."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+exit_code = 1
+document = { gate = { passed = false, reasons = [
+  "8 error(s), limit 0",
+  "score 0.0, minimum 85.0",
+] }, paragraphs = 4, sentences = 5, unchecked = [
+  "14 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:ste-descriptive.paragraph-too-many-sentences, core:ste-descriptive.sentence-too-long-descriptive, core:ste-nouns.multiword-noun-too-long, core:ste-procedural.sentence-too-long-procedural, core:ste-punctuation.colon-terminates-sentence-for-count, core:ste-sentences.complex-text-not-in-vertical-list",
+] }
+run = { group = "code-comments:javascript", exit_code = 1 }
+
+[[delta]]
+input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
+profile = "strict"
+kind = "removed"
+rule_id = "core:prose-craft.hyphens"
+line = 65
+column = 48
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
+profile = "strict"
+kind = "removed"
+rule_id = "core:ste-punctuation.hyphen-group-too-long"
+line = 25
+column = 40
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
+profile = "strict"
+kind = "removed"
+rule_id = "core:ste-punctuation.hyphen-group-too-long"
+line = 45
+column = 36
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
+profile = "strict"
+kind = "removed"
+rule_id = "core:ste-punctuation.hyphen-group-too-long"
+line = 65
+column = 42
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
+profile = "strict"
+kind = "added"
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:ai-tells-formatting.title-case-heading", category = "ai-tells-formatting", severity = "suggestion", line = 25, column = 4, end_line = 25, end_column = 37, span = { start = 817, end = 850 }, matched_text = "Rendering an Element into the DOM", message = "title-case heading: Rendering an Element into the DOM -- use sentence case unless house style says otherwise", ai_signal = "weak" }
+clear = ["replacement"]
+
+[[delta]]
+input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
+profile = "strict"
+kind = "added"
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:ai-tells-formatting.title-case-heading", category = "ai-tells-formatting", severity = "suggestion", line = 45, column = 4, end_line = 45, end_column = 33, span = { start = 1599, end = 1628 }, matched_text = "Updating the Rendered Element", message = "title-case heading: Updating the Rendered Element -- use sentence case unless house style says otherwise", ai_signal = "weak" }
+clear = ["replacement"]
+
+[[delta]]
+input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
+profile = "strict"
+kind = "added"
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:ai-tells-formatting.title-case-heading", category = "ai-tells-formatting", severity = "suggestion", line = 65, column = 4, end_line = 65, end_column = 39, span = { start = 2663, end = 2698 }, matched_text = "React Only Updates What's Necessary", message = "title-case heading: React Only Updates What's Necessary -- use sentence case unless house style says otherwise", ai_signal = "weak" }
+clear = ["replacement"]
+
+[[delta]]
+input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
+profile = "strict"
+kind = "document"
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+document = { ai_register = { strong = { findings = 1, errors = 1, warnings = 0, per_100_words = 0.256 }, weak = { findings = 3, errors = 0, warnings = 0, per_100_words = 0.769 } }, categories = { ai-tells-formatting = { findings = 3, suggestions = 3, per_100_words = 0.769, score = 98.1 }, ai-tells-structure = { per_100_words = 0.256, gating_per_100_words = 0.256, score = 74.4 }, prose-craft = { findings = 17, warnings = 17, per_100_words = 4.359, gating_per_100_words = 2.179, score = 29.8 }, prose-discipline = { per_100_words = 0.256, gating_per_100_words = 0.256, score = 80.8 }, prose-inflation = { per_100_words = 0.256, gating_per_100_words = 0.256, score = 74.4 }, ste-descriptive = { per_100_words = 0.769, gating_per_100_words = 0.769, score = 48.5 }, ste-nouns = { per_100_words = 0.256, gating_per_100_words = 0.256, score = 74.4 }, ste-procedural = { per_100_words = 0.256, gating_per_100_words = 0.256, score = 80.8 }, ste-punctuation = { findings = 0, warnings = 0, per_100_words = 0.0, gating_per_100_words = -0.0, score = 100.0 }, ste-verbs = { per_100_words = 0.769, gating_per_100_words = 0.769, score = 48.5 }, ste-words = { per_100_words = 0.256, gating_per_100_words = 0.256, score = 84.6 } }, gate = { passed = false, reasons = [
+  "12 error(s), limit 0",
+  "5.26 severity-weighted findings per 100 words, budget 1.5",
+  "score 9.6, minimum 85.0",
+  "prose-craft at 2.18 severity-weighted findings per 100 words, budget 0.8",
+  "ste-descriptive at 0.77 severity-weighted findings per 100 words, budget 0.4",
+  "ste-verbs at 0.77 severity-weighted findings per 100 words, budget 0.4",
+] }, paragraphs = 20, per_100_words = 8.205, prose = { findings = 28, errors = 11, warnings = 17, per_100_words = 7.179 }, score = 9.6, suggestions = 3, total_findings = 32, warnings = 17, words = 390 }
+
+[[delta]]
+input = "corpus-reference.kubernetes-website.content-en-docs-reference-setup-tools-kubeadm-ku.0cbbcf"
+profile = "strict"
+kind = "removed"
+rule_id = "core:ste-punctuation.hyphen-group-too-long"
+line = 20
+column = 35
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "corpus-reference.kubernetes-website.content-en-docs-reference-setup-tools-kubeadm-ku.0cbbcf"
+profile = "strict"
+kind = "removed"
+rule_id = "core:ste-punctuation.hyphen-group-too-long"
+line = 28
+column = 47
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "corpus-reference.kubernetes-website.content-en-docs-reference-setup-tools-kubeadm-ku.0cbbcf"
+profile = "strict"
+kind = "removed"
+rule_id = "core:ste-punctuation.hyphen-group-too-long"
+line = 41
+column = 39
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "corpus-reference.kubernetes-website.content-en-docs-reference-setup-tools-kubeadm-ku.0cbbcf"
+profile = "strict"
+kind = "removed"
+rule_id = "core:ste-punctuation.hyphen-group-too-long"
+line = 49
+column = 44
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "corpus-reference.kubernetes-website.content-en-docs-reference-setup-tools-kubeadm-ku.0cbbcf"
+profile = "strict"
+kind = "document"
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+document = { categories = { ste-descriptive = { per_100_words = 0.8, gating_per_100_words = 0.8, score = 46.7 }, ste-punctuation = { findings = 0, warnings = 0, per_100_words = 0.0, gating_per_100_words = -0.0, score = 100.0, over_budget = false } }, gate = { passed = false, reasons = [
+  "2 error(s), limit 0",
+  "score 84.0, minimum 85.0",
+  "ste-descriptive at 0.80 severity-weighted findings per 100 words, budget 0.4",
+] }, per_100_words = 0.8, prose = { findings = 2, errors = 2, warnings = 0, per_100_words = 0.8 }, score = 84.0, total_findings = 2, warnings = 0, words = 250 }
+
+[[delta]]
+input = "format-html"
+profile = "normal"
+kind = "changed"
+rule_id = "core:prose-discipline.phrasal-verb"
+line = 6
+column = 44
+reason = "Departure from 2.x by maintainer ruling (slopvac-8l4.3.84): a finding in a standalone HTML file carries no fix in rc.1, so the replacement is null. 2.x rewrote the file with no HTML protection."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+clear = ["replacement"]
+
+[[delta]]
+input = "format-html"
+profile = "normal"
+kind = "changed"
+rule_id = "core:ste-practices.false-friend-term"
+line = 6
+column = 14
+reason = "Departure from 2.x by maintainer ruling (slopvac-8l4.3.84): a finding in a standalone HTML file carries no fix in rc.1, so the replacement is null. 2.x rewrote the file with no HTML protection."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+clear = ["replacement"]
+
+[[delta]]
+input = "format-mdx"
+profile = "normal"
+kind = "document"
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads the line `import { Callout } from \"../components\"` as MDX ESM, not prose; 2.x counted it as a paragraph with one sentence and 4 words."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+document = { paragraphs = 4, sentences = 7, words = 41 }
+run = { group = "prose:mdx", summary = { words = 41, per_100_words = 34.146, prose = { findings = 14, errors = 11, warnings = 0, per_100_words = 34.146 }, categories = { ai-residue = { per_100_words = 2.439 }, orwell = { per_100_words = 7.317 }, prose-craft = { per_100_words = 4.878 }, prose-discipline = { per_100_words = 2.439 }, prose-inflation = { per_100_words = 14.634 }, ste-practices = { per_100_words = 2.439 } } } }
+
+[[delta]]
+input = "format-rst"
+profile = "normal"
+kind = "document"
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads the directive `.. note::` and the literal-block marker `::` as RST markup; 2.x parsed the file as Markdown and counted them as prose."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+document = { paragraphs = 4, sentences = 7, words = 41 }
+run = { group = "prose:rst", summary = { words = 41, per_100_words = 34.146, prose = { findings = 14, errors = 11, warnings = 0, per_100_words = 34.146 }, categories = { ai-residue = { per_100_words = 2.439 }, orwell = { per_100_words = 7.317 }, prose-craft = { per_100_words = 4.878 }, prose-discipline = { per_100_words = 2.439 }, prose-inflation = { per_100_words = 14.634 }, ste-practices = { per_100_words = 2.439 } } } }
+
+[[delta]]
+input = "issue-256"
+profile = "normal"
+kind = "document"
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads the admonition opener `:::info[...]` and the closing `:::` as admonition markup; 2.x counted them as prose (+2 paragraphs, +1 sentence, +4 words)."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+document = { paragraphs = 2, sentences = 4, words = 33 }
+
+[[delta]]
+input = "stacklok-after"
+profile = "normal"
+kind = "document"
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads the admonition opener `:::info[...]` and the closing `:::` as admonition markup; 2.x counted them as prose (+2 paragraphs, +1 sentence, +4 words)."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+document = { paragraphs = 83, sentences = 341, words = 3514 }
+
+[[delta]]
+input = "issue-254"
+profile = "normal"
+kind = "changed"
+rule_id = "core:ste-procedural.condition-after-command"
+line = 13
+column = 1
+reason = "2.x masks inline code spans in the matched text and message (`****`); 3.x reports the source text (slopvac-8l4.3.41 diagnosis, issue-254)."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+set = { matched_text = "Choose `auto` when you want the checker to block findings.", message = "The condition follows the command (\"Choose `auto` when you want the checker to block findings.\"). Put the condition first." }
+
+[[delta]]
+input = "stacklok-before"
+profile = "normal"
+kind = "changed"
+rule_id = "core:ste-procedural.condition-after-command"
+line = 42
+column = 1
+reason = "2.x masks inline code spans in the matched text and message (`****`); 3.x reports the source text (slopvac-8l4.3.41 diagnosis, issue-254)."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+set = { matched_text = "Pass `--permission-mode` when you start `mecated`, `mecatui`, `mecak8s`, or\n`mecatequi`.", message = "The condition follows the command (\"Pass `--permission-mode` when you start `mecated`, `mecatui`, `mecak8s`, or\n`mecatequi`.\"). Put the condition first." }
+
+[[delta]]
+input = "stacklok-before"
+profile = "normal"
+kind = "changed"
+rule_id = "core:ste-procedural.condition-after-command"
+line = 212
+column = 71
+reason = "2.x masks inline code spans in the matched text and message (`****`); 3.x reports the source text (slopvac-8l4.3.41 diagnosis, issue-254)."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+set = { matched_text = "Choose\n`auto` when you want the checker to block findings.", message = "The condition follows the command (\"Choose\n`auto` when you want the checker to block findings.\"). Put the condition first." }
+
+[[delta]]
+input = "format-python-comments"
+profile = "normal"
+kind = "document"
+reason = "docs/contract/policies.md section 3.5: in code-comment mode 3.x reports `comment-rules-not-run` as an info notice and the gate decides the exit status (1 or 0); 2.x reported the skipped rules as an incomplete check and exited 2. 3.x also counts the comment text 2.x did not."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+exit_code = 1
+document = { gate = { passed = false, reasons = [
+  "10 error(s), limit 0",
+  "score 0.0, minimum 70.0",
+] }, paragraphs = 5, sentences = 5, unchecked = [
+  "14 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:ste-descriptive.paragraph-too-many-sentences, core:ste-descriptive.sentence-too-long-descriptive, core:ste-nouns.multiword-noun-too-long, core:ste-procedural.sentence-too-long-procedural, core:ste-punctuation.colon-terminates-sentence-for-count, core:ste-sentences.complex-text-not-in-vertical-list",
+], words = 33 }
+run = { group = "code-comments:python", exit_code = 1, summary = { words = 33, per_100_words = 39.394, prose = { findings = 13, errors = 10, warnings = 0, per_100_words = 39.394 }, categories = { ai-residue = { per_100_words = 3.03 }, orwell = { per_100_words = 9.091 }, prose-craft = { per_100_words = 6.061 }, prose-discipline = { per_100_words = 3.03 }, prose-inflation = { per_100_words = 15.152 }, ste-practices = { per_100_words = 3.03 } } } }
+
+[[delta]]
+input = "format-javascript-comments"
+profile = "normal"
+kind = "document"
+reason = "docs/contract/policies.md section 3.5: in code-comment mode 3.x reports `comment-rules-not-run` as an info notice and the gate decides the exit status (1 or 0); 2.x reported the skipped rules as an incomplete check and exited 2. 3.x also counts the comment text 2.x did not."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+exit_code = 1
+document = { gate = { passed = false, reasons = [
+  "8 error(s), limit 0",
+  "score 0.0, minimum 70.0",
+] }, paragraphs = 4, sentences = 5, unchecked = [
+  "14 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:ste-descriptive.paragraph-too-many-sentences, core:ste-descriptive.sentence-too-long-descriptive, core:ste-nouns.multiword-noun-too-long, core:ste-procedural.sentence-too-long-procedural, core:ste-punctuation.colon-terminates-sentence-for-count, core:ste-sentences.complex-text-not-in-vertical-list",
+] }
+run = { group = "code-comments:javascript", exit_code = 1 }
+
+[[delta]]
+input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
+profile = "normal"
+kind = "removed"
+rule_id = "core:prose-craft.hyphens"
+line = 65
+column = 48
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
+profile = "normal"
+kind = "removed"
+rule_id = "core:ste-punctuation.hyphen-group-too-long"
+line = 25
+column = 40
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
+profile = "normal"
+kind = "removed"
+rule_id = "core:ste-punctuation.hyphen-group-too-long"
+line = 45
+column = 36
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
+profile = "normal"
+kind = "removed"
+rule_id = "core:ste-punctuation.hyphen-group-too-long"
+line = 65
+column = 42
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
+profile = "normal"
+kind = "added"
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:ai-tells-formatting.title-case-heading", category = "ai-tells-formatting", severity = "suggestion", line = 25, column = 4, end_line = 25, end_column = 37, span = { start = 817, end = 850 }, matched_text = "Rendering an Element into the DOM", message = "title-case heading: Rendering an Element into the DOM -- use sentence case unless house style says otherwise", ai_signal = "weak" }
+clear = ["replacement"]
+
+[[delta]]
+input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
+profile = "normal"
+kind = "added"
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:ai-tells-formatting.title-case-heading", category = "ai-tells-formatting", severity = "suggestion", line = 45, column = 4, end_line = 45, end_column = 33, span = { start = 1599, end = 1628 }, matched_text = "Updating the Rendered Element", message = "title-case heading: Updating the Rendered Element -- use sentence case unless house style says otherwise", ai_signal = "weak" }
+clear = ["replacement"]
+
+[[delta]]
+input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
+profile = "normal"
+kind = "added"
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:ai-tells-formatting.title-case-heading", category = "ai-tells-formatting", severity = "suggestion", line = 65, column = 4, end_line = 65, end_column = 39, span = { start = 2663, end = 2698 }, matched_text = "React Only Updates What's Necessary", message = "title-case heading: React Only Updates What's Necessary -- use sentence case unless house style says otherwise", ai_signal = "weak" }
+clear = ["replacement"]
+
+[[delta]]
+input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
+profile = "normal"
+kind = "document"
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+document = { ai_register = { strong = { findings = 1, errors = 1, warnings = 0, per_100_words = 0.256 }, weak = { findings = 3, errors = 0, warnings = 0, per_100_words = 0.769 } }, categories = { ai-tells-formatting = { findings = 3, suggestions = 3, per_100_words = 0.769, score = 98.1 }, ai-tells-structure = { per_100_words = 0.256, gating_per_100_words = 0.256, score = 87.2 }, prose-craft = { findings = 17, warnings = 3, per_100_words = 4.359, gating_per_100_words = 0.385, score = 83.3 }, prose-discipline = { per_100_words = 0.256, gating_per_100_words = 0.256, score = 90.4 }, prose-inflation = { per_100_words = 0.256 }, ste-descriptive = { per_100_words = 0.769, gating_per_100_words = 0.385 }, ste-nouns = { per_100_words = 0.256 }, ste-procedural = { per_100_words = 0.256, gating_per_100_words = 0.128 }, ste-punctuation = { findings = 0, suggestions = 0, per_100_words = 0.0, score = 100.0 }, ste-verbs = { per_100_words = 0.769 }, ste-words = { per_100_words = 0.256 } }, paragraphs = 20, per_100_words = 8.205, prose = { findings = 28, errors = 1, warnings = 7, per_100_words = 7.179 }, score = 71.2, total_findings = 32, warnings = 7, words = 390 }
+
+[[delta]]
+input = "corpus-reference.kubernetes-website.content-en-docs-reference-setup-tools-kubeadm-ku.0cbbcf"
+profile = "normal"
+kind = "removed"
+rule_id = "core:ste-punctuation.hyphen-group-too-long"
+line = 20
+column = 35
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "corpus-reference.kubernetes-website.content-en-docs-reference-setup-tools-kubeadm-ku.0cbbcf"
+profile = "normal"
+kind = "removed"
+rule_id = "core:ste-punctuation.hyphen-group-too-long"
+line = 28
+column = 47
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "corpus-reference.kubernetes-website.content-en-docs-reference-setup-tools-kubeadm-ku.0cbbcf"
+profile = "normal"
+kind = "removed"
+rule_id = "core:ste-punctuation.hyphen-group-too-long"
+line = 41
+column = 39
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "corpus-reference.kubernetes-website.content-en-docs-reference-setup-tools-kubeadm-ku.0cbbcf"
+profile = "normal"
+kind = "removed"
+rule_id = "core:ste-punctuation.hyphen-group-too-long"
+line = 49
+column = 44
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "corpus-reference.kubernetes-website.content-en-docs-reference-setup-tools-kubeadm-ku.0cbbcf"
+profile = "normal"
+kind = "document"
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+document = { categories = { ste-descriptive = { per_100_words = 0.8, gating_per_100_words = 0.4, score = 88.0 }, ste-punctuation = { findings = 0, suggestions = 0, per_100_words = 0.0, score = 100.0 } }, per_100_words = 0.8, prose = { findings = 2, errors = 0, warnings = 2, per_100_words = 0.8 }, score = 96.0, suggestions = 0, total_findings = 2, words = 250 }
+
+[[delta]]
+input = "format-html"
+profile = "relaxed"
+kind = "changed"
+rule_id = "core:prose-discipline.phrasal-verb"
+line = 6
+column = 44
+reason = "Departure from 2.x by maintainer ruling (slopvac-8l4.3.84): a finding in a standalone HTML file carries no fix in rc.1, so the replacement is null. 2.x rewrote the file with no HTML protection."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+clear = ["replacement"]
+
+[[delta]]
+input = "format-mdx"
+profile = "relaxed"
+kind = "document"
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads the line `import { Callout } from \"../components\"` as MDX ESM, not prose; 2.x counted it as a paragraph with one sentence and 4 words."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+document = { paragraphs = 4, sentences = 7, words = 41 }
+run = { group = "prose:mdx", summary = { words = 41, per_100_words = 26.829, prose = { findings = 11, errors = 1, warnings = 5, per_100_words = 26.829 }, categories = { ai-residue = { per_100_words = 2.439 }, orwell = { per_100_words = 7.317 }, prose-discipline = { per_100_words = 2.439 }, prose-inflation = { per_100_words = 14.634 } } } }
+
+[[delta]]
+input = "format-rst"
+profile = "relaxed"
+kind = "document"
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads the directive `.. note::` and the literal-block marker `::` as RST markup; 2.x parsed the file as Markdown and counted them as prose."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+document = { paragraphs = 4, sentences = 7, words = 41 }
+run = { group = "prose:rst", summary = { words = 41, per_100_words = 26.829, prose = { findings = 11, errors = 1, warnings = 5, per_100_words = 26.829 }, categories = { ai-residue = { per_100_words = 2.439 }, orwell = { per_100_words = 7.317 }, prose-discipline = { per_100_words = 2.439 }, prose-inflation = { per_100_words = 14.634 } } } }
+
+[[delta]]
+input = "issue-256"
+profile = "relaxed"
+kind = "document"
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads the admonition opener `:::info[...]` and the closing `:::` as admonition markup; 2.x counted them as prose (+2 paragraphs, +1 sentence, +4 words)."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+document = { paragraphs = 2, sentences = 4, words = 33 }
+
+[[delta]]
+input = "stacklok-after"
+profile = "relaxed"
+kind = "document"
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads the admonition opener `:::info[...]` and the closing `:::` as admonition markup; 2.x counted them as prose (+2 paragraphs, +1 sentence, +4 words)."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+document = { paragraphs = 83, sentences = 341, words = 3514 }
+
+[[delta]]
+input = "format-python-comments"
+profile = "relaxed"
+kind = "document"
+reason = "docs/contract/policies.md section 3.5: in code-comment mode 3.x reports `comment-rules-not-run` as an info notice and the gate decides the exit status (1 or 0); 2.x reported the skipped rules as an incomplete check and exited 2. 3.x also counts the comment text 2.x did not."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+exit_code = 0
+document = { gate = { passed = true, reasons = [
+] }, paragraphs = 5, sentences = 5, unchecked = [
+  "3 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:prose-discipline.run-on, core:prose-format.prose-block, core:ste-sentences.complex-text-not-in-vertical-list",
+], words = 33 }
+run = { group = "code-comments:python", exit_code = 0, summary = { words = 33, passed = true, per_100_words = 30.303, prose = { findings = 10, errors = 1, warnings = 4, per_100_words = 30.303 }, categories = { ai-residue = { per_100_words = 3.03 }, orwell = { per_100_words = 9.091 }, prose-discipline = { per_100_words = 3.03 }, prose-inflation = { per_100_words = 15.152 } } } }
+
+[[delta]]
+input = "format-javascript-comments"
+profile = "relaxed"
+kind = "document"
+reason = "docs/contract/policies.md section 3.5: in code-comment mode 3.x reports `comment-rules-not-run` as an info notice and the gate decides the exit status (1 or 0); 2.x reported the skipped rules as an incomplete check and exited 2. 3.x also counts the comment text 2.x did not."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+exit_code = 0
+document = { gate = { passed = true, reasons = [
+] }, paragraphs = 4, sentences = 5, unchecked = [
+  "3 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:prose-discipline.run-on, core:prose-format.prose-block, core:ste-sentences.complex-text-not-in-vertical-list",
+] }
+run = { group = "code-comments:javascript", exit_code = 0, summary = { passed = true } }
+
+[[delta]]
+input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
+profile = "relaxed"
+kind = "document"
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+document = { ai_register = { strong = { findings = 1, errors = 0, warnings = 0, per_100_words = 0.256 }, weak = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 } }, categories = { ai-tells-structure = { per_100_words = 0.256 }, prose-discipline = { per_100_words = 0.256 } }, paragraphs = 20, per_100_words = 0.513, prose = { findings = 1, errors = 0, warnings = 0, per_100_words = 0.256 }, words = 390 }
+
+[[delta]]
+input = "corpus-reference.kubernetes-website.content-en-docs-reference-setup-tools-kubeadm-ku.0cbbcf"
+profile = "relaxed"
+kind = "document"
+reason = "Markup by design (slopvac-8l4.3.41): 3.x reads a heading attribute `{#id}` as heading syntax, not heading text, so the hyphen findings on it go and the title-case rule sees the heading words; 2.x counted each attribute as one extra word."
+approved_by = "lead ruling 2026-12-03"
+modes = ["parity", "preserve", "policy"]
+document = { words = 250 }
