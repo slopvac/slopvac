@@ -269,6 +269,9 @@ impl OriginKind {
     /// Every kind, in the order the schema lists them.
     pub const ALL: &'static [Self] = &[Self::Resource, Self::Element];
 
+    /// The wire name of each kind, in the order of [`Self::ALL`].
+    const NAMES: &'static [&'static str] = &[Self::Resource.as_str(), Self::Element.as_str()];
+
     /// The name the kind has on the wire.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -293,8 +296,7 @@ impl<'de> Deserialize<'de> for OriginKind {
         deserializer: D,
     ) -> std::result::Result<Self, D::Error> {
         let value = String::deserialize(deserializer)?;
-        Self::parse(&value)
-            .ok_or_else(|| serde::de::Error::unknown_variant(&value, &["resource", "element"]))
+        Self::parse(&value).ok_or_else(|| serde::de::Error::unknown_variant(&value, Self::NAMES))
     }
 }
 
