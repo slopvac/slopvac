@@ -9,7 +9,7 @@ Field descriptions live in the schemas. This page states the semantics the schem
 
 A category file holds one category and its rules.
 A plugin ships many category files.
-A rule can also stand alone in its own file, which then carries `schema_version`.
+A rule can also stand alone in its own file, which then carries `schema_version`, a [whole number](README.md#whole-numbers).
 
 A rule has a local `id` ([`LocalRuleId`](../../schemas/v3/rule.schema.json#/$defs/LocalRuleId)).
 Its qualified form is [`RuleId`](../../schemas/v3/common.schema.json#/$defs/RuleId):
