@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use slopvac_model::{Document, Notice, NoticeLevel, Report, Score, Severity};
 use slopvac_sanitize::line;
 
+use crate::buffer::put;
 use crate::messages::{Label, Line};
 use crate::origin::text_form;
 
@@ -89,7 +90,7 @@ fn document(out: &mut String, doc: &Document) {
                 message,
             },
         };
-        let _ = writeln!(out, "{finding}");
+        put(out, format_args!("{finding}\n"));
     }
     for n in &doc.unchecked {
         let _ = writeln!(
