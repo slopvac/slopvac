@@ -1284,9 +1284,11 @@ fn out_names_operand(m: &ArgMatches, root: &std::path::Path) -> Result<(), CliEr
     Ok(())
 }
 
-/// The metadata of the file that the operand `target` names, or `None` when no literal file is
-/// there. An operand that fails to probe because it cannot be a literal file name is a glob,
-/// for discovery to expand: a pattern character, or a component over the name limit.
+/// The metadata of the file that the operand `target` names, or `None` when the probe proves
+/// that no literal file can be there, for discovery to settle after expansion: the file is
+/// missing, or a glob-shaped operand has a component over the name limit. Any other error,
+/// permission denial included, refuses the run, whatever the operand looks like: discovery
+/// prefers a literal path to its expansion.
 fn probe_operand(
     target: &std::path::Path,
     root: &std::path::Path,
@@ -1294,7 +1296,7 @@ fn probe_operand(
     let operand = root.join(slopvac_engine::discover::resolve_target(target));
     match probe(&operand) {
         Ok(meta) => Ok(meta),
-        Err(err) if err.kind() == std::io::ErrorKind::InvalidFilename || is_glob(target) => {
+        Err(err) if err.kind() == std::io::ErrorKind::InvalidFilename && is_glob(target) => {
             Ok(None)
         }
         Err(_) => Err(unreadable_probe(&crate::redact::shown_path(target, root))),
