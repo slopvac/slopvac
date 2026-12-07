@@ -5,6 +5,10 @@
       "minimum": 1,
       "type": "integer"
     },
+    "CategoryId": {
+      "pattern": "^[a-z][a-z0-9-]*(?![\\s\\S])",
+      "type": "string"
+    },
     "ConfigSource": {
       "additionalProperties": false,
       "description": "Config layer and location a setting came from. Layer order and file semantics are in docs/contract/config.md.",

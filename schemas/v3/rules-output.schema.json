@@ -13,8 +13,7 @@
           "type": "string"
         },
         "id": {
-          "pattern": "^[a-z][a-z0-9-]*(?![\\s\\S])",
-          "type": "string"
+          "$ref": "common.schema.json#/$defs/CategoryId"
         },
         "plugin": {
           "$ref": "common.schema.json#/$defs/PluginId",
@@ -135,9 +134,8 @@
           "type": "array"
         },
         "category": {
-          "description": "The category that holds the rule.",
-          "pattern": "^[a-z][a-z0-9-]*(?![\\s\\S])",
-          "type": "string"
+          "$ref": "common.schema.json#/$defs/CategoryId",
+          "description": "The category that holds the rule."
         },
         "citation": {
           "$ref": "rule.schema.json#/$defs/Citation"
@@ -333,9 +331,8 @@
           "type": "array"
         },
         "category": {
-          "description": "The category that holds the rule.",
-          "pattern": "^[a-z][a-z0-9-]*(?![\\s\\S])",
-          "type": "string"
+          "$ref": "common.schema.json#/$defs/CategoryId",
+          "description": "The category that holds the rule."
         },
         "citation": {
           "$ref": "rule.schema.json#/$defs/Citation"
