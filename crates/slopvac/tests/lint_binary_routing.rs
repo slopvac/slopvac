@@ -4,14 +4,14 @@
 //! A walk discovers `.drawio.png`, `.excalidraw.png` and the Office Open XML and
 //! `OpenDocument` names by their suffix, compared ASCII case-insensitively. A bare `.png` is
 //! read only when the user names it. A named file in a format no extractor reads, such as
-//! EPUB, PDF or `OpenDocument`, is a document with the `unchecked` entry `input-unsupported`
-//! and `data.format`, and the run exits 2. A walk passes over such a file and the run stays
+//! EPUB or PDF, is a document with the `unchecked` entry `input-unsupported` and
+//! `data.format`, and the run exits 2. A walk passes over such a file and the run stays
 //! complete. Standard input stays text, and a name outside the format table, such as
 //! `book.zip`, is not a binary input.
 //!
-//! Whether an Office file gets findings depends on the extractors the build registers, so
-//! those cases assert only what holds either way: a named one is a document of the report,
-//! not a text-path `input-not-utf8` refusal, and a walked one reaches binary detection.
+//! The built-in `Office` extractor reads the Office Open XML and `OpenDocument` formats, so
+//! the cases for those names assert only that a named one is a document of the report, not a
+//! text-path `input-not-utf8` refusal, and that a walked one reaches binary detection.
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -176,8 +176,10 @@ fn docx(text: &str) -> Vec<u8> {
     let document = format!(
         "<?xml version=\"1.0\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>"
     );
+    let rels = "<?xml version=\"1.0\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>";
     zip(&[
         ("[Content_Types].xml", types.as_bytes()),
+        ("_rels/.rels", rels.as_bytes()),
         ("word/document.xml", document.as_bytes()),
     ])
 }
@@ -272,8 +274,7 @@ fn a_walk_routes_a_binary_name_to_the_binary_path(#[case] name: &str, #[case] by
     assert!(!run.stderr.contains("input-not-utf8"), "{}", run.stderr);
 }
 
-/// A walk sends an Office or `OpenDocument` name to binary detection, whether or not an
-/// extractor reads the format: bytes that are no package of that kind are
+/// A walk sends an Office or `OpenDocument` name to binary detection: bytes that are no package of that kind are
 /// `binary-format-mismatch`, never a text document or a discovery skip.
 #[rstest]
 #[case::docx("report.docx")]
@@ -295,8 +296,8 @@ fn a_walk_sends_an_office_name_to_binary_detection(#[case] name: &str) {
     );
 }
 
-/// A named Office or `OpenDocument` file is a document of the report, with findings or with
-/// `input-unsupported` as the build's extractors decide, never a text-path refusal.
+/// A named Office or `OpenDocument` file is a document of the report, never a text-path
+/// refusal.
 #[rstest]
 #[case::docx("report.docx", docx("We leverage the data."))]
 #[case::odf_template("letter.ott", ott())]
@@ -307,18 +308,13 @@ fn a_named_office_file_reaches_the_binary_path(#[case] name: &str, #[case] bytes
     assert!(!run.stderr.contains("input-not-utf8"), "{}", run.stderr);
 }
 
-/// A walked file whose format no extractor reads is passed over as a walked EPUB is, so the
-/// run stays complete. `OpenDocument` has no extractor in any build, and a clean Word
-/// document passes whether or not the build reads Office files.
-#[rstest]
-#[case::odf_template("letter.ott", ott())]
-#[case::docx("report.docx", docx("Plain words."))]
-fn a_walked_file_that_no_extractor_reads_leaves_the_run_complete(
-    #[case] name: &str,
-    #[case] bytes: Vec<u8>,
-) {
-    let run = lint(&[README, (name, &bytes)], &["."]);
+/// A walked clean Word document is read by the `Office` extractor and checks, so the run
+/// stays complete.
+#[test]
+fn a_walked_clean_office_document_leaves_the_run_complete() {
+    let run = lint(&[README, ("report.docx", &docx("Plain words."))], &["."]);
     assert_eq!(run.code, Some(0), "{}\n{}", run.stderr, run.report);
+    assert!(run.paths().contains(&"report.docx"), "{}", run.report);
 }
 
 /// A named symlink is detected by its own name, so a link `flow.drawio.png` to an
@@ -419,7 +415,6 @@ fn a_binary_document_on_stdin_is_refused_as_not_utf8() {
 #[rstest]
 #[case::epub("book.epub", epub(), "epub")]
 #[case::pdf("paper.pdf", b"%PDF-1.7\n".to_vec(), "pdf")]
-#[case::odf_template("letter.ott", ott(), "odt")]
 fn a_named_unread_format_is_unchecked_with_its_format(
     #[case] name: &str,
     #[case] bytes: Vec<u8>,
@@ -448,10 +443,10 @@ fn a_named_unread_format_is_unchecked_with_its_format(
 /// A file that a walk finds and a later target names counts as named.
 #[test]
 fn a_walked_file_that_is_also_named_is_unchecked_as_named() {
-    let run = lint(&[README, ("letter.ott", &ott())], &[".", "letter.ott"]);
+    let run = lint(&[README, ("book.epub", &epub())], &[".", "book.epub"]);
     assert_eq!(run.code, Some(2), "{}", run.stderr);
     assert_eq!(
-        run.document("letter.ott")["unchecked"][0]["code"],
+        run.document("book.epub")["unchecked"][0]["code"],
         "input-unsupported",
         "{}",
         run.report
