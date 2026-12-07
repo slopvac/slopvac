@@ -3,7 +3,8 @@
 //! A term matches text case-insensitively on ASCII, at word boundaries. Text
 //! that differs from the canonical spelling and from every declared variant is
 //! a finding. Plurals (`GitHubs`) and possessives (`GitHub's`) need no
-//! declaration. Matches inside paths, domains, handles and identifiers are
+//! declaration; `es` is the plural only after a term ending in s, x, z, ch or sh, so `guides`
+//! is not `guid` plus `es`. Matches inside paths, domains, handles and identifiers are
 //! left alone, as are matches that overlap a caller-supplied skip range such
 //! as a code span.
 
@@ -228,8 +229,7 @@ fn left_ok(text: &str, at: usize) -> bool {
 }
 
 fn right_ok(text: &str, at: usize) -> bool {
-    let rest = &text[at..];
-    let rest = strip_suffix_forms(rest);
+    let rest = strip_suffix_forms(text, at);
     let mut chars = rest.chars();
     match chars.next() {
         Some(c) if is_word(c) || "/@\\".contains(c) => false,
@@ -239,9 +239,24 @@ fn right_ok(text: &str, at: usize) -> bool {
 }
 
 /// Skip a plural or possessive ending, ignoring ASCII case, so it does not
-/// count as part of the next word. The ending stays outside the reported span.
-fn strip_suffix_forms(rest: &str) -> &str {
+/// count as part of the next word. The ending stays outside the reported span. `es` counts
+/// only after a term that ends in s, x, z, ch or sh, where it forms the English plural.
+/// The term is the text before `at`; only its last two bytes are read, so the work does not
+/// grow with the text.
+fn strip_suffix_forms(text: &str, at: usize) -> &str {
+    let rest = &text[at..];
+    let before = &text.as_bytes()[..at];
+    let tail = &before[before.len().saturating_sub(2)..];
+    let takes_es = tail
+        .last()
+        .is_some_and(|b| matches!(b.to_ascii_lowercase(), b's' | b'x' | b'z'))
+        || ["ch", "sh"]
+            .iter()
+            .any(|e| tail.eq_ignore_ascii_case(e.as_bytes()));
     for suffix in ["'s", "\u{2019}s", "s'", "s\u{2019}", "es", "s"] {
+        if suffix == "es" && !takes_es {
+            continue;
+        }
         if rest.len() >= suffix.len()
             && rest.is_char_boundary(suffix.len())
             && rest[..suffix.len()].eq_ignore_ascii_case(suffix)
@@ -499,6 +514,19 @@ mod tests {
             comparisons <= q_positions * 2,
             "{comparisons} comparisons for {q_positions} positions"
         );
+    }
+
+    /// A match at each of 200,000 positions of one unit costs work that does not grow with the
+    /// text before it. Reading the whole prefix at each match took about 100 GiB of work on
+    /// 1 MiB, so the run would end only at the harness timeout.
+    #[test]
+    fn a_large_unit_of_repeated_matches_is_checked_in_linear_work() {
+        let set = TermSet::new([entry("GUID", false)]);
+        let text = "GUID ".repeat(1 << 18);
+
+        let found = set.check_casing(&text, &[]);
+
+        assert_eq!(found, Vec::new());
     }
 
     fn strict(term: &str) -> TermEntry {
