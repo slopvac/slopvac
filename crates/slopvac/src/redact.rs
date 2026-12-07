@@ -146,7 +146,8 @@ pub fn leading_scheme_len(text: &str) -> Option<usize> {
 ///   `?` or `#`. The value prints as `<scheme>://` and nothing else, so `https://host#frag@x/p`
 ///   prints as `https://`.
 /// - Text that does not parse because of whitespace parses up to its first whitespace. The rest
-///   stays when the text holds no `?` or `#` and goes otherwise, as in a `mailto:` subject.
+///   stays up to the first `?` or `#`, and goes from there on, as in a `mailto:` subject. With
+///   an authority, the rest goes whenever the text holds a `?` or `#`.
 ///   Text that still does not parse prints as its scheme, with `//` when the text has an
 ///   authority.
 ///
@@ -170,7 +171,13 @@ pub fn redact_url_value(text: &str) -> String {
         Ok(uri) => (uri, ""),
         // Whitespace outside a query or fragment is part of the path, and stays.
         Err(_) => match Uri::parse(first_word) {
-            Ok(uri) if !text.contains(['?', '#']) => (uri, &text[first_word.len()..]),
+            // The query or fragment starts at the first `?` or `#`, whatever the parser says.
+            // The text before it is safe without an authority; with one, the user-info may sit
+            // in it, so the rule fails closed there.
+            Ok(uri) if !has_authority || !text.contains(['?', '#']) => {
+                let boundary = text.find(['?', '#']).unwrap_or(text.len());
+                (uri, text[..boundary].get(first_word.len()..).unwrap_or(""))
+            }
             Ok(uri) => (uri, ""),
             Err(_) => return closed(),
         },

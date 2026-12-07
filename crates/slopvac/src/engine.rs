@@ -735,7 +735,9 @@ fn redact_value(value: &mut serde_json::Value, path: Option<(&ConfigSource, &Loa
                 },
             );
             let shown = redact::shown_path(&base.join(given), &config.root);
-            *text = if is_url { shown } else { redact_text(&shown) };
+            // The display form of an ordinary path is final: its resolved name is a file name,
+            // never a URL, so it is not scanned for one.
+            *text = shown;
         }
         serde_json::Value::Array(items) => items.iter_mut().for_each(|v| redact_value(v, path)),
         serde_json::Value::Object(map) => map.values_mut().for_each(|v| redact_value(v, path)),
