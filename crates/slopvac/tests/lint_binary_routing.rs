@@ -335,6 +335,29 @@ fn a_named_symlink_is_detected_by_its_link_name() {
     assert_rule_with_origin(run.document(paths[0]));
 }
 
+/// A named `flow.drawio.png` link to an extensionless file of PNG bytes without draw.io
+/// source is a diagram without its source: the link name decides the `unchecked` warning
+/// `binary-no-source` and the run exits 2, not an info notice and exit 0.
+#[cfg(unix)]
+#[test]
+fn a_named_diagram_link_without_source_is_unchecked() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.extend(png_chunk(
+        *b"IHDR",
+        &[0, 0, 0, 2, 0, 0, 0, 2, 8, 2, 0, 0, 0],
+    ));
+    png.extend(png_chunk(*b"IDAT", b"pixels"));
+    png.extend(png_chunk(*b"IEND", &[]));
+    fs::write(dir.path().join("blob"), png).expect("write");
+    std::os::unix::fs::symlink("blob", dir.path().join("flow.drawio.png")).expect("symlink");
+    let run = lint_in(dir.path(), &["flow.drawio.png"]);
+    assert_eq!(run.code, Some(2), "{}\n{}", run.report, run.stderr);
+    let entry = &run.document("blob")["unchecked"][0];
+    assert_eq!(entry["code"], "binary-no-source", "{}", run.report);
+    assert_eq!(entry["level"], "warning", "{}", run.report);
+}
+
 /// A named `flow.drawio.png` link to a file that a walk finds as `blob.md` is read as the
 /// named diagram under the file's own path, whichever target comes first.
 #[cfg(unix)]

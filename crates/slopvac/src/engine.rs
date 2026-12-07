@@ -1897,9 +1897,10 @@ fn lint_binary_item(
         Err(EngineError::Unsupported { format: Some(_) }) if !container.named => return None,
         Err(err @ EngineError::Unsupported { format: Some(id) }) => {
             match InputFormat::from_id(id) {
-                Some(format) => {
-                    engine.binary_unchecked(&input, unsupported_entry(item, &err, format))
-                }
+                Some(format) => match unsupported_entry(item, &err, format) {
+                    Some(entry) => engine.binary_unchecked(&input, entry),
+                    None => Err(err),
+                },
                 None => Err(err),
             }
         }
@@ -1918,22 +1919,21 @@ fn lint_binary_item(
 }
 
 /// The `unchecked` entry `input-unsupported` of a binary container in `format`, whose text
-/// is the engine's reason after the shown path.
-fn unsupported_entry(item: &Item, err: &EngineError, format: InputFormat) -> Notice {
+/// is the engine's reason after the shown path. `None` when the catalog entry does not
+/// yield a valid notice message.
+fn unsupported_entry(item: &Item, err: &EngineError, format: InputFormat) -> Option<Notice> {
     let unsupported = EngineMessage::InputUnsupported {
         shown: item.shown.clone(),
         reason: err.raw_message(),
     };
-    let message = NoticeMessage::new(
-        KebabName::new(unsupported.code()).expect("the code is kebab-case"),
-        NonEmptyString::new(slopvac_messages::render(&unsupported))
-            .expect("the message is not empty"),
-    );
-    Notice::from_catalog_data(
+    let Ok(message) = NoticeMessage::try_from_catalog(&unsupported) else {
+        return None;
+    };
+    Some(Notice::from_catalog_data(
         NoticeLevel::Warning,
         message,
         NoticeData::input_unsupported(format),
-    )
+    ))
 }
 
 /// The display name of each config file and whether it was pulled in by `extends`.

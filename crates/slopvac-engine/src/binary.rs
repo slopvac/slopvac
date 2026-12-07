@@ -808,7 +808,9 @@ impl Engine {
         }
         let (document, mut notices) = match validated.outcome() {
             ReadOutcome::Extracted => self.lint_segments(input, validated.segments())?,
-            ReadOutcome::NoSource => self.without_segments(input, no_source_effects(input.path))?,
+            ReadOutcome::NoSource => {
+                self.without_segments(input, no_source_effects(input.name.unwrap_or(input.path)))?
+            }
             // `Empty`, or an outcome added later with no segments.
             _ => self.without_segments(input, Effects::default())?,
         };
