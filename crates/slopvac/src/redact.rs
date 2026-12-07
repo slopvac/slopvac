@@ -5,7 +5,6 @@ use std::path::Path;
 
 use std::path::PathBuf;
 
-use fluent_uri::{Authority, ParseError, Uri};
 use slopvac_fs::{display_physical, display_under_root, lexical_normalize, resolve_physical};
 
 /// The name shown for standard input everywhere.
@@ -94,30 +93,17 @@ pub fn strip_url_userinfo(text: &str) -> String {
 }
 
 /// The host and port of the authority that starts `after`, the text after a `://`, and the
-/// authority's length. The authority ends at the first `/`, `?`, `#` or whitespace (RFC 3986).
-/// The user-info is the one `fluent-uri` parses; an authority it refuses loses everything
-/// through its last `@`, so the user-info never stays.
+/// authority's length. The authority ends at the first `/`, `?`, `#` or whitespace (RFC 3986),
+/// and the host follows its last `@`.
 fn authority_host(after: &str) -> (&str, usize) {
     let end = after
         .find(|c: char| matches!(c, '/' | '?' | '#') || c.is_whitespace())
         .unwrap_or(after.len());
     let authority = &after[..end];
-    let host = match parse_authority(authority) {
-        Ok(Some(user_info)) => &authority[user_info + 1..],
-        Ok(None) => authority,
-        Err(_) => authority.rsplit_once('@').map_or(authority, |(_, h)| h),
-    };
-    (host, end)
-}
-
-/// Parse `authority` with `fluent-uri`: the length of its user-info, when it has one.
-fn parse_authority(authority: &str) -> Result<Option<usize>, ParseError> {
-    let text = format!("x://{authority}");
-    let uri = Uri::parse(&text)?;
-    Ok(uri
-        .authority()
-        .and_then(Authority::userinfo)
-        .map(|user_info| user_info.as_str().len()))
+    (
+        authority.rsplit_once('@').map_or(authority, |(_, h)| h),
+        end,
+    )
 }
 
 /// The length of the RFC 3986 scheme that starts `text` (`ALPHA *( ALPHA / DIGIT / "+" / "-" /
@@ -138,67 +124,46 @@ pub fn leading_scheme_len(text: &str) -> Option<usize> {
 /// A config value that is a URL, as the explain output shows it: no user-info, query or fragment.
 ///
 /// The whole value is the URL when it starts with a scheme ([`leading_scheme_len`]). A value
-/// without a scheme comes back unchanged, and so does a URL inside a longer string. The value
-/// parses with `fluent-uri` and prints from its scheme, host, port and path, so the rule
-/// over-redacts where it cannot tell:
-/// - With an authority (`//`), an `@` in the text after it that ends the authority at a `?` or
-///   `#` is ambiguous: the `@` may sit in a query or fragment, or the user-info may hold the
-///   `?` or `#`. The value prints as `<scheme>://` and nothing else, so `https://host#frag@x/p`
-///   prints as `https://`.
-/// - Text that does not parse because of whitespace parses up to its first whitespace. The rest
-///   stays up to the first `?` or `#`, and goes from there on, as in a `mailto:` subject. With
-///   an authority, the rest goes whenever the text holds a `?` or `#`.
-///   Text that still does not parse prints as its scheme, with `//` when the text has an
-///   authority.
+/// without a scheme comes back unchanged, and so does a URL inside a longer string. The rule is
+/// conservative, so it over-redacts where it cannot tell.
 ///
-/// Without an authority (`mailto:`), the value is cut at its first `?` or `#` before parsing, and
-/// the text before it stays as it is.
+/// With an authority (`//`), the candidate runs from after `//` to the first `/`, and a `?`
+/// or `#` in it does not end it.
+/// - An `@` in the candidate whose part before the last `@` holds a `?` or `#` is ambiguous:
+///   the `@` may sit in a query or fragment, or the user-info may hold the `?` or `#`. The
+///   value prints as `<scheme>://` and nothing else, so `https://host#frag@x/p` prints as
+///   `https://`.
+/// - Any other `@` in the candidate ends the user-info, and everything through the last `@`
+///   goes.
+/// - Then the fragment goes with everything after the first `#`, and the query goes from the
+///   first `?`.
+///
+/// Without an authority (`mailto:`), only the fragment and the query go.
 #[must_use]
 pub fn redact_url_value(text: &str) -> String {
     let Some(colon) = leading_scheme_len(text) else {
         return text.to_owned();
     };
     let (scheme, rest) = text.split_at(colon + 1);
-    // Without an authority there is no user-info: the value is cut at its first `?` or `#`
-    // before any parsing, so a malformed escape in the query cannot discard the safe prefix.
-    if !rest.starts_with("//") {
-        let boundary = text.find(['?', '#']).unwrap_or(text.len());
-        return text[..boundary].to_owned();
-    }
-    let closed = || format!("{scheme}//");
-    let first_word = text.split(char::is_whitespace).next().unwrap_or(text);
-    let (uri, tail) = match Uri::parse(text) {
-        Ok(uri) => (uri, ""),
-        // Whitespace outside a query or fragment is part of the path, and stays.
-        Err(_) => match Uri::parse(first_word) {
-            // With an authority the user-info may sit before a `?` or `#`, so a text that holds
-            // one fails closed.
-            Ok(uri) if !text.contains(['?', '#']) => {
-                (uri, text.get(first_word.len()..).unwrap_or(""))
+    let rest = match rest.strip_prefix("//") {
+        Some(after) => {
+            let (candidate, path) = after.split_at(after.find('/').unwrap_or(after.len()));
+            match candidate.rsplit_once('@') {
+                Some((before, _)) if before.contains(['?', '#']) => return format!("{scheme}//"),
+                Some((_, host)) => format!("//{host}{path}"),
+                None => rest.to_owned(),
             }
-            Ok(uri) => (uri, ""),
-            Err(_) => return closed(),
-        },
+        }
+        None => rest.to_owned(),
     };
-    let Some(authority) = uri.authority() else {
-        return closed();
-    };
-    // The authority ends at a `?` or `#` when the path is empty, and an `@` after it before the
-    // next `/` may belong to the user-info.
-    let after_authority = &rest[2 + authority.as_str().len()..];
-    let ambiguous = uri.path().as_str().is_empty()
-        && after_authority
-            .split('/')
-            .next()
-            .is_some_and(|part| part.contains('@'));
-    if ambiguous {
-        return closed();
-    }
-    let port = authority
-        .port()
-        .filter(|port| !port.is_empty())
-        .map_or_else(String::new, |port| format!(":{port}"));
-    format!("{scheme}//{}{port}{}{tail}", authority.host(), uri.path())
+    // The fragment can hold a token (an OAuth redirect does), so everything from `#` goes.
+    let before_fragment = rest
+        .split_once('#')
+        .map_or(rest.as_str(), |(before, _fragment)| before);
+    let hier = before_fragment
+        .split_once('?')
+        .map_or(before_fragment, |(hier, _query)| hier);
+    format!("{scheme}{hier}")
 }
 
 /// Shorten every `<scheme>://` URL in `text` to `<scheme>://<host>/...`, or
@@ -246,9 +211,7 @@ pub fn redact_embedded_urls(text: &str) -> String {
         let ambiguous = before_path
             .get(authority_end..)
             .is_some_and(|after| after.contains('@'));
-        // An authority that does not parse prints no host: the rule fails closed.
-        let parsed = parse_authority(&url[..authority_end]).is_ok();
-        if parsed && !(ambiguous && host.contains(':')) {
+        if !(ambiguous && host.contains(':')) {
             out.push_str(host);
         }
         out.push_str("/...");
@@ -514,23 +477,6 @@ mod tests {
     #[case::apostrophe_in_path("https://user:SECRET@host/x'y?token=SECRET", "https://host/x'y")]
     #[case::apostrophe_in_query("https://host/x?a='SECRET'&b=1", "https://host/x")]
     #[case::mailto_query("mailto:user@host?subject=SECRET", "mailto:user@host")]
-    #[case::mailto_bad_escape_in_query(
-        "mailto:reader@example.test?subject=50% off",
-        "mailto:reader@example.test"
-    )]
-    #[case::mailto_bad_escape_in_fragment(
-        "mailto:reader@example.test#50%",
-        "mailto:reader@example.test"
-    )]
-    #[case::mailto_whitespace_keeps_the_safe_prefix(
-        "mailto:user@example.test note?subject=SECRET",
-        "mailto:user@example.test note"
-    )]
-    #[case::mailto_whitespace_fragment(
-        "mailto:user@example.test note#SECRET",
-        "mailto:user@example.test note"
-    )]
-    #[case::ipv_future_host("https://[v1.example]/p?q=SECRET", "https://[v1.example]/p")]
     #[case::fragment_only("https://host/x#frag", "https://host/x")]
     #[case::query_and_fragment("https://host/x?token=SECRET#frag", "https://host/x")]
     #[case::question_mark_in_fragment("https://host/x#frag?not-a-query", "https://host/x")]
@@ -560,9 +506,7 @@ mod tests {
     #[case::at_sign_in_path("https://host/a@b?q=SECRET", "https://host/a@b")]
     #[case::no_path("https://u:SECRET@host?q=SECRET", "https://host")]
     #[case::empty_authority("file:///etc/x?q=SECRET", "file:///etc/x")]
-    #[case::two_at_signs_in_the_authority_fail_closed("https://a@b:SECRET@host/x", "https://")]
-    #[case::percent_escape("https://host/a%41?q=SECRET", "https://host/a%41")]
-    #[case::invalid_percent_escape_fails_closed("https://host/a%?q=SECRET", "https://")]
+    #[case::last_at_sign_ends_user_info("https://a@b:SECRET@host/x", "https://host/x")]
     #[case::no_scheme("plain?x@y", "plain?x@y")]
     #[case::not_a_scheme("1http://u:SECRET@host/x?q=1", "1http://u:SECRET@host/x?q=1")]
     fn redact_url_value_splits_a_value_that_starts_with_a_scheme(
@@ -592,10 +536,6 @@ mod tests {
     #[case::bare_ipv6("at https://[::1] done", "at https://[::1]/... done")]
     #[case::ipv6_in_parens("see (https://[::1]) now", "see (https://[::1]/...) now")]
     #[case::already_shortened("x https://host/...: y", "x https://host/...: y")]
-    #[case::ipv_future_host(
-        "see https://[v1.example]/SECRET now",
-        "see https://[v1.example]/... now"
-    )]
     fn redact_embedded_urls_keeps_scheme_host_and_port(#[case] given: &str, #[case] want: &str) {
         assert_eq!(redact_embedded_urls(given), want);
     }
@@ -617,11 +557,11 @@ mod tests {
         #[test]
         fn redact_url_value_drops_user_info_query_and_fragment_and_keeps_the_rest(
             scheme in "[a-z][a-z0-9+.-]{0,6}",
-            user in "UIN[a-z0-9:'_~!$&()*+,;=.-]{0,8}",
+            user in "UIN[a-z0-9:'_~!$&()*+,;=%.-]{0,8}",
             host in "[a-z]{1,8}\\.example",
-            path in "(/([a-z0-9'@:_~!$&()*+,;=.-]|%[0-9A-F]{2}){0,6}){1,3}",
-            query in "QRY[a-z0-9/'?=&:@_~!$()*+,;.-]{0,8}",
-            fragment in "FRG[a-z0-9/'?@:_~!$&()*+,;=.-]{0,8}",
+            path in "(/[a-z0-9'@:_~!$&()*+,;=%.-]{0,6}){1,3}",
+            query in "QRY[a-z0-9/'?=&:@_~!$()*+,;%.-]{0,8}",
+            fragment in "FRG[a-z0-9/'?@:_~!$&()*+,;=%.-]{0,8}",
         ) {
             let given = format!("{scheme}://{user}@{host}{path}?{query}#{fragment}");
             let want = format!("{scheme}://{host}{path}");

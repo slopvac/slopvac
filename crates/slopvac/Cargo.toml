@@ -31,7 +31,6 @@ clap.workspace = true
 clap_complete = "4"
 clap_mangen = "0.3.3"
 crossbeam-channel.workspace = true
-fluent-uri = { workspace = true, features = ["ipv_future"] }
 schemars.workspace = true
 semver.workspace = true
 serde.workspace = true

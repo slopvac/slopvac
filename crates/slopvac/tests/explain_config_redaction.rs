@@ -413,3 +413,67 @@ fn a_path_setting_through_a_link_with_a_bare_percent_shows_as_external() -> Test
     );
     Ok(())
 }
+
+/// An external config's `mailto:` path setting shows as external with no query, in both forms.
+#[test]
+fn an_external_authorityless_url_path_setting_shows_no_query() -> TestResult {
+    let outer = tempfile::tempdir()?;
+    let proj = outer.path().join("proj");
+    let shared = outer.path().join("shared");
+    fs::create_dir(&proj)?;
+    fs::create_dir(&shared)?;
+    fs::write(
+        proj.join("slopvac.toml"),
+        "schema_version = 3\nextends = [\"../shared/base.toml\"]\n",
+    )?;
+    fs::write(proj.join("a.md"), "# Title\n\nText.\n")?;
+    fs::write(
+        shared.join("base.toml"),
+        "schema_version = 3\n[terms]\nfiles = [\"mailto:reader@example.test?subject=PRIVATE\"]\n",
+    )?;
+    let json_out = explain(&proj, &["--format", "json", "a.md"]);
+    let text = explain(&proj, &["a.md"]);
+    for out in [&json_out, &text] {
+        assert!(!out.contains("PRIVATE"), "{out}");
+        assert!(!out.contains("subject"), "{out}");
+    }
+    let doc: Value = serde_json::from_str(&json_out)?;
+    assert_eq!(
+        setting(&doc, "terms.files")?["value"],
+        json!(["<external>/mailto:reader@example.test"]),
+        "{doc}"
+    );
+    Ok(())
+}
+
+/// A real in-root path `lists://archive%/list.toml` shows as that path, not as `lists:`.
+#[cfg(unix)]
+#[test]
+fn an_in_root_path_with_a_bare_percent_shows_in_full() -> TestResult {
+    let dir =
+        project_with("schema_version = 3\n[terms]\nfiles = [\"lists://archive%/list.toml\"]\n")?;
+    fs::create_dir_all(dir.path().join("lists:/archive%"))?;
+    fs::write(dir.path().join("lists:/archive%/list.toml"), "")?;
+    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))?;
+    assert_eq!(
+        setting(&doc, "terms.files")?["value"],
+        json!(["lists:/archive%/list.toml"]),
+        "{doc}"
+    );
+    Ok(())
+}
+
+/// A URL value with a bare percent in its query keeps its scheme, host and path.
+#[test]
+fn a_url_with_a_bare_percent_in_its_query_keeps_its_path() -> TestResult {
+    let dir = project_with(
+        "schema_version = 3\n[terms]\nallow = [\"https://example.test/list?discount=50%\"]\n",
+    )?;
+    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))?;
+    assert_eq!(
+        setting(&doc, "terms.allow")?["value"],
+        json!(["https://example.test/list"]),
+        "{doc}"
+    );
+    Ok(())
+}

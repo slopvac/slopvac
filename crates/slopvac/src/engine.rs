@@ -691,7 +691,11 @@ const PATH_SETTINGS: [&str; 2] = ["terms.files", "terms.blocklists"];
 /// it holds after the scheme, so its query and fragment always go. A value with whitespace is
 /// also a longer value, so a URL inside it is shortened as well.
 fn redact_text(text: &str) -> String {
-    let one_url = redact::leading_scheme_len(text).is_some();
+    redact_text_as(text, redact::leading_scheme_len(text).is_some())
+}
+
+/// [`redact_text`] with the caller's decision on whether the text is one URL.
+fn redact_text_as(text: &str, one_url: bool) -> String {
     let mut out = text.to_owned();
     if one_url {
         // A URL left in the path loses its user-info too.
@@ -727,15 +731,13 @@ fn redact_value(value: &mut serde_json::Value, path: Option<(&ConfigSource, &Loa
                         .map_or_else(|| config.root.clone(), Path::to_path_buf)
                 },
             );
+            // The path resolves once, from the original operand, as the loader opens it. Only
+            // the display is redacted: whether it holds a URL comes from the operand.
             let shown = redact::shown_path(&base.join(&*text), &config.root);
-            // Whether the operand holds a URL comes from the operand, never from where it
-            // resolves. Only the display of a path inside the root can carry its text, so
-            // that display is rebuilt from the redacted operand.
-            let holds_url = redact::leading_scheme_len(text).is_some() || text.contains("://");
-            *text = if holds_url && !shown.starts_with("<external>/") {
-                redact::shown_path(&base.join(redact_text(text)), &config.root)
-            } else {
-                shown
+            let holds_url = redact::leading_scheme_len(text).is_some();
+            *text = match shown.strip_prefix("<external>/") {
+                Some(name) => format!("<external>/{}", redact_text_as(name, holds_url)),
+                None => redact_text_as(&shown, holds_url),
             };
         }
         serde_json::Value::Array(items) => items.iter_mut().for_each(|v| redact_value(v, path)),
