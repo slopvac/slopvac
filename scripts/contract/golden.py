@@ -642,7 +642,7 @@ def apply_deltas(base: dict, profile: str, input_id: str, deltas: list[dict]) ->
         if d["kind"] == "document":
             exit_code = d.get("exit_code", exit_code)
         elif d["kind"] == "added":
-            findings.append(d["finding"])
+            findings.append(patched({}, d["finding"], d))
         else:
             if "column" not in d:
                 raise ValueError(f"delta needs a column: {d}")
@@ -658,26 +658,47 @@ def apply_deltas(base: dict, profile: str, input_id: str, deltas: list[dict]) ->
             if d["kind"] == "removed":
                 findings.remove(hit[0])
             else:
-                apply_change(hit[0], d)
+                hit[0].update(patched(hit[0], d.get("set", {}), d))
         doc.update(d.get("document", {}))
         findings.sort(key=_sort_key)
     result["exit_code"] = exit_for(doc) if exit_code is None else exit_code
     return result
 
 
-def apply_change(finding: dict, delta: dict) -> None:
-    """Merge ``set`` into a finding, then set each key of ``clear`` to null.
+# The keys of a finding in the projection (``_finding_3``).
+FINDING_KEYS = frozenset(
+    {
+        "rule_id",
+        "category",
+        "severity",
+        "line",
+        "column",
+        "end_line",
+        "end_column",
+        "span",
+        "matched_text",
+        "message",
+        "ai_signal",
+        "replacement",
+    }
+)
 
-    TOML has no null, so ``clear`` lists the keys to null. A key in both lists, or one
-    the finding lacks, is an error.
+
+def patched(finding: dict, values: dict, delta: dict) -> dict:
+    """``finding`` with ``values`` merged in, then each key of ``clear`` set to null.
+
+    ``values`` is the ``set`` of a ``changed`` delta or the ``finding`` of an ``added``
+    one. TOML has no null, so ``clear`` lists the keys to null. A key in both, or one
+    outside the projection, is an error.
     """
-    patch, clear = delta.get("set", {}), delta.get("clear", [])
-    if both := set(patch) & set(clear):
-        raise ValueError(f"delta lists {sorted(both)} in both set and clear: {delta}")
-    if unknown := set(clear) - set(finding):
+    clear = delta.get("clear", [])
+    if both := set(values) & set(clear):
+        raise ValueError(
+            f"delta lists {sorted(both)} both as a value and in clear: {delta}"
+        )
+    if unknown := set(clear) - FINDING_KEYS:
         raise ValueError(f"delta clears unknown finding key {sorted(unknown)}: {delta}")
-    finding.update(patch)
-    finding.update(dict.fromkeys(clear))
+    return {**finding, **values, **dict.fromkeys(clear)}
 
 
 def apply_run_deltas(base: dict, profile: str, deltas: list[dict]) -> dict:

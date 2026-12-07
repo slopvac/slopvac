@@ -896,9 +896,7 @@ def test_changed_delta_clears_the_keys_it_lists():
 )
 def test_changed_delta_refuses_a_bad_clear(extra, error):
     with pytest.raises(ValueError, match=error):
-        golden.apply_deltas(
-            _base(), "normal", "x", [_delta(kind="changed", **extra)]
-        )
+        golden.apply_deltas(_base(), "normal", "x", [_delta(kind="changed", **extra)])
 
 
 def test_added_delta_clears_the_keys_it_lists():

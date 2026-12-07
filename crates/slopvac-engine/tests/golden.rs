@@ -529,7 +529,9 @@ fn apply_deltas(want: &mut Value, deltas: &[toml::Table], profile: &str, input: 
                 exit_code = Some(code.clone());
             }
         } else if delta["kind"] == "added" {
-            findings.push(delta["finding"].clone());
+            let mut finding = json!({});
+            apply_change(&mut finding, &delta["finding"], &delta);
+            findings.push(finding);
         } else {
             let hit: Vec<usize> = findings
                 .iter()
@@ -545,7 +547,7 @@ fn apply_deltas(want: &mut Value, deltas: &[toml::Table], profile: &str, input: 
             if delta["kind"] == "removed" {
                 findings.remove(hit[0]);
             } else {
-                apply_change(&mut findings[hit[0]], &delta);
+                apply_change(&mut findings[hit[0]], &delta["set"], &delta);
             }
         }
         for (k, v) in delta
@@ -562,14 +564,28 @@ fn apply_deltas(want: &mut Value, deltas: &[toml::Table], profile: &str, input: 
     }
 }
 
-/// Merge `set` into a finding, then set each key of `clear` to null. TOML has no null, so
-/// `clear` lists the keys to null. A key in both lists, or one the finding lacks, panics.
-fn apply_change(finding: &mut Value, delta: &Value) {
+/// The keys of a finding in the golden projection (`_finding_3` in `golden.py`).
+const FINDING_KEYS: [&str; 12] = [
+    "rule_id",
+    "category",
+    "severity",
+    "line",
+    "column",
+    "end_line",
+    "end_column",
+    "span",
+    "matched_text",
+    "message",
+    "ai_signal",
+    "replacement",
+];
+
+/// Merge `values` (the `set` of a `changed` delta, the `finding` of an `added` one) into a
+/// finding, then set each key of the delta's `clear` to null. TOML has no null, so `clear`
+/// lists the keys to null. A key in both, or one outside the projection, panics.
+fn apply_change(finding: &mut Value, values: &Value, delta: &Value) {
     let empty = serde_json::Map::new();
-    let patch = delta
-        .get("set")
-        .and_then(Value::as_object)
-        .unwrap_or(&empty);
+    let patch = values.as_object().unwrap_or(&empty);
     let clear: Vec<&str> = delta
         .get("clear")
         .and_then(Value::as_array)
@@ -580,10 +596,10 @@ fn apply_change(finding: &mut Value, delta: &Value) {
     for k in &clear {
         assert!(
             !patch.contains_key(*k),
-            "delta lists `{k}` in both `set` and `clear`: {delta}"
+            "delta lists `{k}` both as a value and in `clear`: {delta}"
         );
         assert!(
-            finding.get(*k).is_some(),
+            FINDING_KEYS.contains(k),
             "delta clears unknown finding key `{k}`: {delta}"
         );
     }
@@ -1278,7 +1294,7 @@ fn a_changed_delta_clears_the_keys_it_lists() {
 }
 
 #[test]
-#[should_panic(expected = "both `set` and `clear`")]
+#[should_panic(expected = "both as a value and in `clear`")]
 fn a_changed_delta_refuses_a_key_it_both_sets_and_clears() {
     let (_, document, deltas) = delta_fixture(
         "changed",
@@ -1333,7 +1349,7 @@ fn an_added_delta_clears_the_keys_it_lists() {
 }
 
 #[test]
-#[should_panic(expected = "both `set` and `clear`")]
+#[should_panic(expected = "both as a value and in `clear`")]
 fn an_added_delta_refuses_a_key_it_both_holds_and_clears() {
     let (document, _, deltas) = added_with_clear("[\"message\"]");
     compare_run("normal", "issue-254", &deltas, document);
