@@ -1149,3 +1149,38 @@ fn a_changed_delta_makes_the_comparison_expect_the_new_value() {
     assert_eq!(identity(&changed[0]), identity(&document["findings"][0]));
     assert_eq!(diff.len(), 1, "{diff:?}");
 }
+
+/// A `document` delta for `issue-254` at `normal` that names no finding.
+fn document_delta(extra: &str) -> Vec<toml::Table> {
+    let source = format!(
+        "[[delta]]\ninput = \"issue-254\"\nprofile = \"normal\"\nkind = \"document\"\nmodes = [\"parity\"]\ndocument = {{ words = 1 }}\n{extra}"
+    );
+    deltas_for(&source, "parity").unwrap()
+}
+
+#[test]
+fn a_document_delta_moves_document_facts_without_naming_a_finding() {
+    let (_, document) = base_pair();
+    let mut got = document.clone();
+    got["words"] = json!(1);
+    assert!(compare_run("normal", "issue-254", &document_delta(""), got).is_empty());
+    // The golden count no longer matches: only the document fact differs.
+    let diff = compare_run("normal", "issue-254", &document_delta(""), document);
+    assert_eq!(diff["document"], json!({"words": document_words()}));
+    assert_eq!(diff.len(), 1, "{diff:?}");
+}
+
+#[test]
+fn a_document_delta_sets_the_expected_exit_status() {
+    let (want, document) = base_pair();
+    let mut got = document;
+    got["words"] = json!(1);
+    let deltas = document_delta("exit_code = 2\n");
+    let diff = compare_run("normal", "issue-254", &deltas, got);
+    assert_eq!(diff["exit"], want["exit_code"]);
+    assert_eq!(diff.len(), 1, "{diff:?}");
+}
+
+fn document_words() -> Value {
+    base_pair().1["words"].clone()
+}
