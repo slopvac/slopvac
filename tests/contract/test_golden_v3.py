@@ -221,35 +221,76 @@ def test_record_refuses_a_checkout_that_does_not_match_the_pin(monkeypatch, caps
     assert "does not match pin.toml" in capsys.readouterr().err
 
 
-def test_record_refuses_an_installed_reference_built_from_other_source(
+def _stale_reference(tmp_path):
+    """A console script whose interpreter imports a slopvac tree other than the checkout."""
+    stale = tmp_path / "stale" / "slopvac"
+    stale.mkdir(parents=True)
+    (stale / "__init__.py").write_text("# an older build\n")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    python = bin_dir / "python"
+    python.write_text(
+        f"#!/bin/sh\nPYTHONPATH={shlex.quote(str(stale.parent))} exec {shlex.quote(sys.executable)} \"$@\"\n"
+    )
+    script = bin_dir / "slopvac"
+    script.write_text(f"#!{python}\nimport slopvac\n")
+    for path in (python, script):
+        path.chmod(0o755)
+    return python, script
+
+
+def test_record_refuses_a_reference_whose_interpreter_imports_other_source(
     monkeypatch, capsys, tmp_path
 ):
-    stale = tmp_path / "slopvac"
-    stale.mkdir()
-    (stale / "__init__.py").write_text("# an older build\n")
-
-    class Spec:
-        origin = str(stale / "__init__.py")
-
-    import importlib.util
-
+    _, script = _stale_reference(tmp_path)
     monkeypatch.setattr(golden, "verify_pin", list)
-    monkeypatch.setattr(importlib.util, "find_spec", lambda name: Spec())
     ran = []
     monkeypatch.setattr(golden, "run_binary", lambda *a, **k: ran.append(a))
-    assert golden.main(["record", "--reference", REFERENCE]) == 2
+    assert golden.main(["record", "--reference", str(script)]) == 2
     assert ran == []
-    assert "installed source" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "installed source" in err
+    assert str(tmp_path / "stale" / "slopvac") in err
 
 
-def test_an_installed_reference_from_the_checkout_passes(monkeypatch):
-    class Spec:
-        origin = str(golden.REFERENCE_SRC / "__init__.py")
+def test_the_default_launcher_form_checks_the_interpreter_it_names(tmp_path):
+    python, _ = _stale_reference(tmp_path)
+    command = shlex.join([str(python), str(golden.REFERENCE_LAUNCHER)])
+    problems = golden.installed_reference_problems(command)
+    assert len(problems) == 1
+    assert str(tmp_path / "stale" / "slopvac") in problems[0]
 
-    import importlib.util
 
-    monkeypatch.setattr(importlib.util, "find_spec", lambda name: Spec())
-    assert golden.installed_reference_problems() == []
+def test_the_default_reference_from_the_checkout_passes():
+    assert golden.installed_reference_problems(golden.REFERENCE_COMMAND) == []
+
+
+def test_a_reference_program_that_cannot_be_found_fails_closed(tmp_path):
+    missing = str(tmp_path / "no-such-slopvac")
+    problems = golden.installed_reference_problems(missing)
+    assert len(problems) == 1
+    assert "cannot find" in problems[0]
+
+
+def test_a_shebang_interpreter_that_cannot_be_found_fails_closed(tmp_path):
+    script = tmp_path / "slopvac"
+    script.write_text(f"#!{tmp_path / 'no-such-python'}\n")
+    script.chmod(0o755)
+    problems = golden.installed_reference_problems(str(script))
+    assert len(problems) == 1
+    assert "shebang" in problems[0]
+
+
+def test_an_interpreter_without_slopvac_fails_closed(tmp_path):
+    python = tmp_path / "python"
+    python.write_text("#!/bin/sh\nexit 1\n")
+    python.chmod(0o755)
+    script = tmp_path / "slopvac"
+    script.write_text(f"#!{python}\n")
+    script.chmod(0o755)
+    problems = golden.installed_reference_problems(str(script))
+    assert len(problems) == 1
+    assert "cannot import" in problems[0]
 
 
 # --- how a binary is run ---------------------------------------------------
@@ -337,7 +378,7 @@ def test_the_python_reference_matches_its_golden(mode):
 
 def test_record_runs_the_golden_reference_by_default(monkeypatch, tmp_path):
     monkeypatch.setattr(golden, "verify_pin", list)
-    monkeypatch.setattr(golden, "installed_reference_problems", list)
+    monkeypatch.setattr(golden, "installed_reference_problems", lambda command: [])
     monkeypatch.setattr(golden, "golden_path", lambda p, i: tmp_path / p / f"{i}.json")
     monkeypatch.setattr(golden, "runs_path", lambda p: tmp_path / f"{p}.json")
     ran = []
@@ -355,7 +396,7 @@ def test_record_refuses_a_reference_other_than_the_golden_reference(
     monkeypatch, capsys
 ):
     monkeypatch.setattr(golden, "verify_pin", list)
-    monkeypatch.setattr(golden, "installed_reference_problems", list)
+    monkeypatch.setattr(golden, "installed_reference_problems", lambda command: [])
     ran = []
     monkeypatch.setattr(golden, "run_binary", lambda *a, **k: ran.append(a))
     assert golden.main(["record", "--reference", "slopvac"]) == 2
