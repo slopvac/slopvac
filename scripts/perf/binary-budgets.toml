@@ -3,73 +3,65 @@
 # The release gate's perf-installed-binary item enforces them.
 #
 # Reference: GitHub runner ubuntu-24.04, linux-x86_64, 4 CPUs. Release build
-# of 825ea30caf, 20 runs after 3 warm-ups, rust-perf.yml runs 46221700109 and
-# 46222532009, 2026-11-29. Each base is the worse of the two runs; each
-# `# measured` comment gives that base.
+# of aee8595828 (main), 20 runs after 3 warm-ups, rust-perf.yml runs
+# 47688060627 and 47688809584, 2026-12-06. Each base is the worse of the two
+# runs; each `# measured` comment gives that base.
 # Budget = max(floor, factor x base), rounded up:
 #   peak_rss_kb       = 1.25 x base, rounded up to 1024
 #   binary_size_bytes = 1.25 x base, rounded up to 1048576
 #   median_ms         = max(50, 1.5 x base), rounded up to 25
 #   p95_ms            = max(100, 2 x base), rounded up to 50
-# The five lint scenarios' peak_rss_kb was re-derived after core patterns moved
-# to the JIT (slopvac-8l4.14.84): base is the worse of the lint scenarios in
-# rust-perf run 46754976571 (ubuntu-24.04, built from 41511bc6ca, the branch before
-# it merged main and before the migrate change), factor 1.35 because the second
-# run (46754977121) had not finished, rounded up to 1024. Other scenarios keep the
-# references above.
 # The rules are in "Installed binary budgets" in docs/release/readiness-gate.md.
 # Every scenario in binary-scenarios.toml needs an entry (tests enforce it).
 
-binary_size_bytes = 37748736 # measured 29391592
+binary_size_bytes = 30408704 # measured 24053800
 
 [scenario."startup --version"]
-median_ms = 50      # measured 1.554
-p95_ms = 100        # measured 1.638
-peak_rss_kb = 13312 # measured 9860
+median_ms = 50      # measured 1.324
+p95_ms = 100        # measured 1.37
+peak_rss_kb = 12288 # measured 9708
 
 [scenario."startup rules json"]
-median_ms = 175     # measured 107.209
-p95_ms = 250        # measured 111.514
-peak_rss_kb = 30720 # measured 24064
+median_ms = 75      # measured 39.589
+p95_ms = 100        # measured 39.748
+peak_rss_kb = 27648 # measured 21916
 
 [scenario."startup rules judgement json"]
-median_ms = 175     # measured 104.639
-p95_ms = 250        # measured 106.417
-peak_rss_kb = 28672 # measured 22324
+median_ms = 75      # measured 37.086
+p95_ms = 100        # measured 37.6
+peak_rss_kb = 25600 # measured 20080
 
 [scenario."startup explain"]
-median_ms = 175     # measured 104.008
-p95_ms = 250        # measured 105.695
-peak_rss_kb = 27648 # measured 21732
+median_ms = 75      # measured 36.595
+p95_ms = 100        # measured 36.807
+peak_rss_kb = 24576 # measured 19360
 
 [scenario."lint fixture warm"]
-median_ms = 200     # measured 127.777
-p95_ms = 300        # measured 128.59
-peak_rss_kb = 36864 # measured 28708
+median_ms = 100     # measured 66.207
+p95_ms = 150        # measured 67.118
+peak_rss_kb = 31744 # measured 24776
 
 [scenario."lint fixture cold"]
-median_ms = 200     # measured 127.366
-p95_ms = 300        # measured 128.502
-peak_rss_kb = 35840 # measured 28444
+median_ms = 100     # measured 65.891
+p95_ms = 150        # measured 66.338
+peak_rss_kb = 31744 # measured 24684
 
 [scenario."lint README warm"]
-median_ms = 1875    # measured 1247.576
-p95_ms = 2550       # measured 1273.449
-peak_rss_kb = 36864 # measured 28800
+median_ms = 425     # measured 279.456
+p95_ms = 600        # measured 280.125
+peak_rss_kb = 31744 # measured 24816
 
 [scenario."lint README cold"]
-median_ms = 1875    # measured 1246.931
-p95_ms = 2550       # measured 1270.131
-peak_rss_kb = 36864 # measured 28940
+median_ms = 425     # measured 279.873
+p95_ms = 600        # measured 282.563
+peak_rss_kb = 31744 # measured 24828
 
 [scenario."lint comments source"]
-median_ms = 200     # measured 120.307
-p95_ms = 250        # measured 121.204
-peak_rss_kb = 35840 # measured 28460
+median_ms = 100     # measured 64.24
+p95_ms = 150        # measured 65.006
+peak_rss_kb = 31744 # measured 24616
 
-# Measured later than the rest, with the same rules: release build of
-# f13d4b330c, rust-perf.yml runs 46718679063 and 46720883376, 2026-12-01.
 [scenario."startup review plugin"]
-median_ms = 150     # measured 95.367
-p95_ms = 350        # measured 155.706
-peak_rss_kb = 28672 # measured 22236
+median_ms = 100     # measured 50.668
+p95_ms = 150        # measured 51.423
+peak_rss_kb = 24576 # measured 18992
