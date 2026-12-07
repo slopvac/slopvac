@@ -8,7 +8,7 @@
 use slopvac_extract::{
     BinaryFormat, BudgetName, ByteSpan, DeclineReason, Extraction, Failure,
     MAX_ESCAPED_LOCATOR_CHARS, MAX_LOCATOR_CHARS, MAX_PART_CHARS, MAX_SEGMENTS, MAX_TEXT_BYTES,
-    ReadOutcome, Reply, Segment, Unsupported, escaped_len,
+    OriginKind, ReadOutcome, Reply, Segment, Unsupported, escaped_len,
 };
 
 use crate::error::ReadError;
@@ -261,8 +261,11 @@ impl Output {
             return Err(locator_budget(MAX_ESCAPED_LOCATOR_CHARS));
         }
         self.text = self.text.saturating_add(wide(text.len()));
-        self.segments
-            .push(Segment::new(part, locator, span, text, CONTEXT, role));
+        // Every office locator is `owner` + a `#` suffix naming an element in the part.
+        self.segments.push(
+            Segment::new(part, locator, span, text, CONTEXT, role)
+                .with_kind(OriginKind::Element.as_str()),
+        );
         Ok(())
     }
 

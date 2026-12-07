@@ -57,6 +57,8 @@ pub use segment::{
     ByteSpan, DeclineReason, Extraction, Extractor, Failure, ReadOutcome, Reply, Segment,
     Unsupported,
 };
+/// The kind an extractor names on a segment, re-exported so extractors need no model edge.
+pub use slopvac_model::OriginKind;
 pub use validate::{
     FieldFault, InvalidReason, KNOWN_ROLES, Outcome, Result, ValidSegment, Validated,
     ValidationError, validate,
