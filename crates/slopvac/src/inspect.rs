@@ -89,8 +89,8 @@ impl From<Severities> for Levels {
 /// The catalogue as the config of the command describes it: the rules of the synced plugins
 /// that the config lists, and the spelling rule of the config's locale and `terms.allow`, as
 /// for `slopvac lint`.
-fn load(m: &ArgMatches) -> Result<(Catalog, Levels), CliError> {
-    let (severities, catalog) = Severities::load(m)?;
+fn load(m: &ArgMatches, err: &mut dyn std::io::Write) -> Result<(Catalog, Levels), CliError> {
+    let (severities, catalog) = Severities::load(m, err)?;
     let choice = Spelling::of(severities.resolved(), None);
     let catalog = catalog.with_spelling(&choice)?;
     let levels = Levels {
@@ -241,8 +241,12 @@ fn selected<'a>(set: &'a Catalog, filter: &Filter) -> Vec<(&'a LoadedCategory, &
 ///
 /// # Errors
 /// A usage error for a bad `--genre`, or a load error.
-pub fn rules(m: &ArgMatches, out: &mut dyn std::io::Write) -> Result<u8, CliError> {
-    let (set, sev) = load(m)?;
+pub fn rules(
+    m: &ArgMatches,
+    out: &mut dyn std::io::Write,
+    err: &mut dyn std::io::Write,
+) -> Result<u8, CliError> {
+    let (set, sev) = load(m, err)?;
     rules_in(&set, &sev, m, out)
 }
 
@@ -557,8 +561,12 @@ fn suppression(rule: &LoadedRule) -> Option<String> {
 /// # Errors
 /// `unknown-rule` when the ID matches no shipped rule; a bare 2.x ID gets a pointer to
 /// `slopvac migrate`.
-pub fn explain(m: &ArgMatches, out: &mut dyn std::io::Write) -> Result<u8, CliError> {
-    let (set, sev) = load(m)?;
+pub fn explain(
+    m: &ArgMatches,
+    out: &mut dyn std::io::Write,
+    err: &mut dyn std::io::Write,
+) -> Result<u8, CliError> {
+    let (set, sev) = load(m, err)?;
     explain_in(&set, &sev, m, out)
 }
 

@@ -400,11 +400,11 @@ fn dispatch(
         Some(("init", m)) => init::run(m, out),
         Some(("rules", m)) => {
             reject_removed(m, &cli::REMOVED_INSPECT_OPTIONS)?;
-            inspect::rules(m, out)
+            inspect::rules(m, out, err_out)
         }
         Some(("explain", m)) => {
             reject_removed(m, &cli::REMOVED_INSPECT_OPTIONS)?;
-            inspect::explain(m, out)
+            inspect::explain(m, out, err_out)
         }
         Some(("terms", m)) => owners::terms(m, out),
         Some(("genre", m)) => owners::genre(m, out, err_out),
