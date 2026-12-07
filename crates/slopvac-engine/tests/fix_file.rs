@@ -22,7 +22,7 @@ use common::{engine, rule};
 use serde_json::json;
 use slopvac_engine::{Engine, FileFix, FileResult, Kind, Refusal, fix_file};
 #[cfg(unix)]
-use slopvac_engine::{Root, Step, fix_file_hooked};
+use slopvac_engine::{FileContext, Root, Step, fix_file_in};
 
 const DOC: &str = "Use delta here.\n";
 const FIXED: &str = "Use d here.\n";
@@ -250,11 +250,11 @@ fn at(
         path: "root".to_owned(),
         source,
     })?;
-    fix_file_hooked(
+    fix_file_in(
         &swaps(),
         &root,
         Path::new("doc.md"),
-        Kind::Markdown,
+        &FileContext::new(Kind::Markdown),
         false,
         None,
         &mut |now| if now == step { tamper() } else { Ok(()) },
@@ -786,11 +786,11 @@ fn an_absolute_path_into_the_directory_a_swapped_root_now_points_at_is_refused()
     std::os::unix::fs::symlink(outside.path(), &root).unwrap();
     let target = outside.path().canonicalize().unwrap().join("doc.md");
 
-    let out = fix_file_hooked(
+    let out = fix_file_in(
         &swaps(),
         &held,
         &target,
-        Kind::Markdown,
+        &FileContext::new(Kind::Markdown),
         false,
         None,
         &mut |_| Ok(()),
@@ -818,11 +818,11 @@ fn a_root_swapped_for_a_link_after_it_was_opened_still_writes_in_the_original_ro
     std::fs::rename(&root, parent.path().join("moved")).unwrap();
     std::os::unix::fs::symlink(outside.path(), &root).unwrap();
 
-    let out = fix_file_hooked(
+    let out = fix_file_in(
         &swaps(),
         &held,
         Path::new("doc.md"),
-        Kind::Markdown,
+        &FileContext::new(Kind::Markdown),
         false,
         None,
         &mut |_| Ok(()),

@@ -294,12 +294,19 @@ fn mask(want: &mut Value, got: &mut Value) {
     }
 }
 
+/// Whether an unchecked entry makes its document incomplete, as `incomplete` in
+/// `scripts/contract/golden.py` decides: a recorded 2.x entry is a string and always does, and
+/// a 3.x notice does unless its level is exactly `"info"`.
+fn incomplete(entry: &Value) -> bool {
+    entry["level"].as_str() != Some("info")
+}
+
 /// The exit status of one document: 2 when a check did not run, else 0 or 1 by its gate.
 fn exit_of(doc: &Value) -> i64 {
-    if doc["unchecked"].as_array().unwrap().is_empty() {
-        i64::from(!doc["gate"]["passed"].as_bool().unwrap())
-    } else {
+    if doc["unchecked"].as_array().unwrap().iter().any(incomplete) {
         2
+    } else {
+        i64::from(!doc["gate"]["passed"].as_bool().unwrap())
     }
 }
 
@@ -608,7 +615,7 @@ fn divergence_path() -> PathBuf {
 /// replacement, and a match that starts with an ASCII upper-case letter upper-cases the first
 /// character of the replacement if it is ASCII. The goldens hold only ASCII replacement
 /// matches, and Python and Rust ship different Unicode versions, so Unicode-aware casing would
-/// make the two harnesses disagree. A future golden with a non-ASCII match would differ from
+/// make the two harnesses disagree. A future golden with a non-ASCII match can differ from
 /// the engine's `preserve_case`: a loud false fail, not a false pass.
 ///
 /// A run without a `document` is left as it is. A `document` whose `findings` is not an
@@ -964,10 +971,47 @@ fn recasing_looks_at_ascii_letters_only(
     #[case] replacement: &str,
     #[case] cased: &str,
 ) {
-    let mut want =
-        json!({"document": {"findings": [{"matched_text": matched, "replacement": replacement}]}});
+    let (mut want, mut got) = base_pair();
+    want["document"]["findings"][0]["matched_text"] = json!(matched);
+    want["document"]["findings"][0]["replacement"] = json!(replacement);
+    set_first(&mut got, "matched_text", json!(matched));
+    set_first(&mut got, "replacement", json!(cased));
     recase_replacements("test", &mut want);
-    assert_eq!(want["document"]["findings"][0]["replacement"], json!(cased));
+    assert!(differences(&want, &got).is_empty());
+    // A report that keeps the uncased replacement differs exactly when the rule recases.
+    set_first(&mut got, "replacement", json!(replacement));
+    assert_eq!(differences(&want, &got).is_empty(), cased == replacement);
+}
+
+/// Only a 3.x notice below warning level leaves a document complete, as in `incomplete` of
+/// `scripts/contract/golden.py`. A recorded 2.x entry is a string and always makes it incomplete.
+#[rstest]
+#[case::info_notice(json!([{"code": "comment-rules-not-run", "level": "info", "message": "m"}]), None)]
+#[case::warning_notice(json!([{"code": "c", "level": "warning", "message": "m"}]), Some(2))]
+#[case::notice_without_level(json!([{"code": "c", "message": "m"}]), Some(2))]
+#[case::notice_with_null_level(json!([{"code": "c", "level": null, "message": "m"}]), Some(2))]
+#[case::info_beside_warning(json!([{"code": "a", "level": "info", "message": "m"}, {"code": "b", "level": "warning", "message": "n"}]), Some(2))]
+#[case::recorded_string(json!(["m"]), Some(2))]
+fn only_a_non_info_notice_or_a_2x_string_exits_2(
+    #[case] unchecked: Value,
+    #[case] exit: Option<i64>,
+) {
+    let (mut want, mut got) = base_pair();
+    want["exit_code"] = json!(0);
+    want["document"]["gate"]["passed"] = json!(true);
+    got["gate"]["passed"] = json!(true);
+    let messages: Vec<Value> = unchecked
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n.get("message").map_or_else(|| n.clone(), Clone::clone))
+        .collect();
+    want["document"]["unchecked"] = json!(messages);
+    got["unchecked"] = unchecked;
+    assert_eq!(
+        differences(&want, &got).get("exit"),
+        exit.map(Value::from).as_ref()
+    );
 }
 
 /// A run without a document is left alone, and a normal one is recased.

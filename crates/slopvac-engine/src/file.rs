@@ -84,10 +84,14 @@ pub struct FileResult {
 /// path, a root-relative path for `[[genres]]` matching or a declared genre sets the same
 /// here, or the fix could act on findings the lint run did not report.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct FileContext<'a> {
     /// The kind of file.
     pub kind: Kind,
-    /// The path to show in the report and in errors. Defaults to `path`.
+    /// The path to show in the report and in errors. Without it the engine shows the
+    /// normalized path relative to the opened root, so an absolute target never appears in
+    /// full. A caller-supplied value must already be redacted for display
+    /// (`docs/contract/policies.md`, section 1.7); the engine shows it as given.
     pub shown: Option<&'a str>,
     /// The path relative to the project root, for matching `[[genres]]` file patterns.
     pub relative_path: Option<&'a str>,
@@ -95,7 +99,7 @@ pub struct FileContext<'a> {
     pub declared_genre: Option<&'a str>,
 }
 
-impl FileContext<'_> {
+impl<'a> FileContext<'a> {
     /// A context that knows only the kind of file.
     #[must_use]
     pub const fn new(kind: Kind) -> Self {
@@ -105,6 +109,27 @@ impl FileContext<'_> {
             relative_path: None,
             declared_genre: None,
         }
+    }
+
+    /// Set the path to show in the report and in errors; it must already be redacted.
+    #[must_use]
+    pub const fn with_shown(mut self, shown: &'a str) -> Self {
+        self.shown = Some(shown);
+        self
+    }
+
+    /// Set the path relative to the project root, for `[[genres]]` file patterns.
+    #[must_use]
+    pub const fn with_relative_path(mut self, relative_path: Option<&'a str>) -> Self {
+        self.relative_path = relative_path;
+        self
+    }
+
+    /// Set the genre the document declares.
+    #[must_use]
+    pub const fn with_declared_genre(mut self, declared_genre: Option<&'a str>) -> Self {
+        self.declared_genre = declared_genre;
+        self
     }
 }
 
@@ -126,43 +151,62 @@ pub fn fix_file(
         path: slopvac_fs::display_under_root(path, root),
         source,
     })?;
-    fix_file_hooked(
+    fix_file_in(
         engine,
         &root,
         path,
-        kind,
+        &FileContext::new(kind),
         dry_run,
         changed_lines,
         &mut |_| Ok(()),
     )
 }
 
-/// [`fix_file`] with a callback that runs before each [`Step`] of the write. An error from
-/// it fails that step. Tests use it to inject failures and to change files at the worst
-/// moment.
-#[doc(hidden)]
-pub fn fix_file_hooked(
-    engine: &Engine,
-    root: &Root,
-    path: &Path,
-    kind: Kind,
-    dry_run: bool,
-    changed_lines: Option<&[RangeInclusive<usize>]>,
-    hook: &mut dyn FnMut(Step) -> std::io::Result<()>,
-) -> Result<FileFix, FixError> {
-    fix_file_in(
-        engine,
-        root,
-        path,
-        &FileContext::new(kind),
-        dry_run,
-        changed_lines,
-        hook,
-    )
-}
-
-/// [`fix_file_hooked`] with the lint context of the caller (see [`FileContext`]).
-#[doc(hidden)]
+/// [`fix_file`] on an opened [`Root`], with the lint context of the caller and a hook.
+///
+/// `context` says how the caller linted the file (see [`FileContext`]), so the fix acts on
+/// the findings that lint run reported. `root` is the project root the caller trusts;
+/// `path` is absolute inside it or relative to it, with no `..`. `dry_run` is as in
+/// [`fix_file`]. `changed_lines` limits fixes to edits whose every line is in one of the
+/// one-based inclusive ranges, as in [`fix_document`].
+///
+/// `hook` runs before each write step, named by the [`Step`] it receives. An error from it
+/// fails that step: it becomes a [`FixError`], except at the group step, where it is a
+/// [`Refusal::GroupMismatch`] (see the results below). The steps run in this order, each
+/// after the checks that precede it:
+///
+/// 1. `Create`: before the temporary file is created next to the original.
+/// 2. `Write`: before the fixed text is written to it.
+/// 3. `Group`: before it is given the original's group.
+/// 4. `Flush`: before its mode is set and it is flushed.
+/// 5. `Verify`: before the original is re-checked for changes since the read.
+/// 6. `Rename`: before the temporary file is renamed over the original.
+///
+/// `Step` is hidden from the generated docs because it exists for tests, which use the hook
+/// to inject failures and to change files at the worst moment; a caller with no use for it
+/// passes `&mut |_| Ok(())`. A dry run, an unchanged text and a standalone HTML file never
+/// reach a write step, so the hook does not run for them.
+///
+/// # Results
+///
+/// `Ok(`[`FileFix::Done`]`)` means the file was linted and fixed; check
+/// [`FileResult::written`] to learn whether it was written. `Ok(`[`FileFix::Refused`]`)` is
+/// not a success: the file was not fixed, and the [`Refusal`] says why. It covers a path
+/// outside the root, a file the open refuses (a link, a non-regular file, a hard link,
+/// another owner, too large, an unsafe directory), and, at write time, a replacement text
+/// over the size cap ([`Refusal::TooLarge`]), a parent directory that fails the trust check
+/// again at commit ([`Refusal::UnsafeDirectory`]), a group that cannot be kept, an ACL, an
+/// unsupported platform, a file that changed since the read ([`Refusal::Changed`]), and a
+/// hook error at the group step. Nothing is written then.
+///
+/// # Errors
+///
+/// Returns a [`FixError`] when the file cannot be read, is not UTF-8, fails to lint or fix,
+/// or a write step other than the ones above fails with an I/O error (including a hook
+/// error at any other step).
+///
+/// `context.shown`, when set, goes into the report and into errors as given. It must
+/// already be redacted for display (`docs/contract/policies.md`, section 1.7).
 pub fn fix_file_in(
     engine: &Engine,
     root: &Root,
