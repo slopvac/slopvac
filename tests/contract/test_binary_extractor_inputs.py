@@ -177,13 +177,7 @@ def _read_cfb_streams(data: bytes) -> dict[str, bytes]:
     return streams
 
 
-def _strict_docx() -> bytes:
-    """A Strict Open XML document: the strict namespace marks the variant.
-
-    The package relationship points at the main part, as in every real package, so an
-    extractor that follows relationships finds the Strict part before it checks the namespace.
-    """
-    body = f'<w:document xmlns:w="{STRICT_NS}"><w:body/></w:document>'.encode()
+def _docx_with_main_part(body: bytes) -> bytes:
     relationships = (
         f'<Relationships xmlns="{PACKAGE_RELS_NS}">'
         f'<Relationship Id="rId1" Type="{STRICT_OFFICE_DOCUMENT}" '
@@ -197,6 +191,23 @@ def _strict_docx() -> bytes:
             "word/document.xml": body,
         }
     )
+
+
+def _strict_docx() -> bytes:
+    """A Strict Open XML document: the strict namespace marks the variant.
+
+    The package relationship points at the main part, as in every real package, so an
+    extractor that follows relationships finds the Strict part before it checks the namespace.
+    """
+    body = f'<w:document xmlns:w="{STRICT_NS}"><w:body/></w:document>'.encode()
+    return _docx_with_main_part(body)
+
+
+def _transitional_docx_declaring_strict() -> bytes:
+    body = (
+        f'<w:document xmlns:w="{TRANSITIONAL_NS}" xmlns:s="{STRICT_NS}"><w:body/></w:document>'
+    ).encode()
+    return _docx_with_main_part(body)
 
 
 def _chunk(kind: bytes, data: bytes) -> bytes:
@@ -363,9 +374,8 @@ def test_the_builders_make_the_failures_they_claim() -> None:
     assert b"iTXt" not in png
 
 
-def test_the_strict_package_relationship_resolves_to_the_strict_main_part() -> None:
-    case = next(c for c in CASES if c["id"] == "strict-docx")
-    data = base64.b64decode(case["document"]["bytes"], validate=True)
+def _main_part_root_tag(data: bytes) -> str:
+    """Open the package, follow the officeDocument relationship, return the part's root tag."""
     package = zipfile.ZipFile(io.BytesIO(data))
     types = ElementTree.fromstring(package.read("[Content_Types].xml"))
     ns = "{http://schemas.openxmlformats.org/package/2006/content-types}"
@@ -383,17 +393,39 @@ def test_the_strict_package_relationship_resolves_to_the_strict_main_part() -> N
     assert len(main) == 1
     target = main[0].get("Target")
     assert target == "word/document.xml"
-    assert _root_tag(package.read(target)) == STRICT_DOCUMENT
+    return _root_tag(package.read(target))
 
 
-def test_a_transitional_document_that_declares_the_strict_namespace_is_not_strict() -> (
-    None
-):
-    body = (
-        f'<w:document xmlns:w="{TRANSITIONAL_NS}" xmlns:s="{STRICT_NS}"><w:body/></w:document>'
-    ).encode()
-    assert STRICT_NS.encode() in body  # the old substring check would accept it
-    assert _root_tag(body) != STRICT_DOCUMENT
+def _is_strict_package(data: bytes) -> bool:
+    return _main_part_root_tag(data) == STRICT_DOCUMENT
+
+
+@pytest.mark.parametrize(
+    ("builder", "strict"),
+    [
+        pytest.param(_strict_docx, True, id="strict-root-accepted"),
+        pytest.param(
+            _transitional_docx_declaring_strict,
+            False,
+            id="transitional-root-declaring-strict-rejected",
+        ),
+    ],
+)
+def test_the_package_root_check_tells_strict_from_transitional(
+    builder, strict: bool
+) -> None:
+    data = builder()
+    assert STRICT_NS.encode() in zipfile.ZipFile(io.BytesIO(data)).read(
+        "word/document.xml"
+    )  # a substring check accepts both
+    assert _is_strict_package(data) is strict
+
+
+def test_the_committed_strict_case_passes_the_package_root_check() -> None:
+    case = next(c for c in CASES if c["id"] == "strict-docx")
+    assert _is_strict_package(
+        base64.b64decode(case["document"]["bytes"], validate=True)
+    )
 
 
 if __name__ == "__main__":
