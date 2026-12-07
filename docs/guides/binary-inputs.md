@@ -12,7 +12,7 @@ slopvac lint docs/
 The file name suffix picks the format. A suffix matches without regard to case, and the longest suffix wins, so `.drawio.png` wins over `.png`. The bytes must agree with the name. An Office Open XML suffix has its own format id, and the package must name the main content type of that id in `[Content_Types].xml`: a `.docx` file must hold a Word document main part, not a macro-enabled or template one, and a `.dotx` file must hold the template one. An OpenDocument package stores a `mimetype`, and it must be of the same family as the suffix. A template suffix has no format id of its own: `.ott` and `.odt` both read as `odt`, and either text `mimetype` fits either suffix. The presentation and spreadsheet pairs work the same way. A file that does not match is not linted. slopvac reports `binary-format-mismatch`, and the run exits 2. Two cases get another code:
 
 - A ZIP package whose `mimetype` is `application/epub+zip` is an EPUB under any suffix in the table. slopvac reports `input-unsupported`, not a mismatch.
-- An OLE compound file under an Office Open XML suffix is a password-protected file. slopvac reports `binary-encrypted`. The same bytes under an OpenDocument suffix are a mismatch.
+- An OLE compound file under an Office Open XML suffix is treated as encrypted, from its signature alone. slopvac does not check whether the file has a password. It reports `binary-encrypted` and exits 2. The same bytes under an OpenDocument suffix are a mismatch.
 
 | Reader family | Suffixes | Reader |
 | --- | --- | --- |

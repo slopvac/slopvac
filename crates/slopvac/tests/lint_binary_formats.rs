@@ -130,7 +130,7 @@ fn slides(main_type: &str) -> Vec<u8> {
         )
     };
     let presentation = format!(
-        "<p:presentation {ns}><p:sldIdLst><p:sldId id=\"256\" r:id=\"s1\"/></p:sldIdLst></p:presentation>"
+        "<p:presentation {ns}><p:sldIdLst><p:sldId id=\"256\" r:id=\"s1\"/></p:sldIdLst><p:notesSz cx=\"6858000\" cy=\"9144000\"/></p:presentation>"
     );
     ooxml(
         main_type,
