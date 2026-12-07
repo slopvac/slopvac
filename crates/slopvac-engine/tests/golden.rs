@@ -1507,6 +1507,35 @@ fn a_keyed_categories_table_refuses_an_unknown_key() {
 #[case::document_with_set("kind = \"document\"\nset = {}", "set")]
 #[case::document_with_clear("kind = \"document\"\nclear = []", "clear")]
 #[case::unknown_kind("kind = \"moved\"", "moved")]
+#[case::misspelled_clear(
+    "kind = \"changed\"\nrule_id = \"a\"\nline = 1\ncolumn = 1\ncleer = [\"replacement\"]",
+    "cleer"
+)]
+#[case::changed_without_a_change(
+    "kind = \"changed\"\nrule_id = \"a\"\nline = 1\ncolumn = 1",
+    "set"
+)]
+#[case::changed_with_empty_lists(
+    "kind = \"changed\"\nrule_id = \"a\"\nline = 1\ncolumn = 1\nset = {}\nclear = []",
+    "set"
+)]
+#[case::unknown_key(
+    "kind = \"removed\"\nrule_id = \"a\"\nline = 1\ncolumn = 1\nreasn = \"typo\"",
+    "reasn"
+)]
+#[case::document_findings("kind = \"document\"\ndocument = { findings = [] }", "findings")]
+#[case::clear_span(
+    "kind = \"changed\"\nrule_id = \"a\"\nline = 1\ncolumn = 1\nclear = [\"span\"]",
+    "span"
+)]
+#[case::clear_end_line(
+    "kind = \"changed\"\nrule_id = \"a\"\nline = 1\ncolumn = 1\nclear = [\"end_line\"]",
+    "end_line"
+)]
+#[case::clear_end_column(
+    "kind = \"added\"\nfinding = {}\nclear = [\"end_column\"]",
+    "end_column"
+)]
 fn deltas_for_refuses_a_malformed_delta(
     #[case] body: &str,
     #[case] key: &str,
