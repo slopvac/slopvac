@@ -1437,3 +1437,50 @@ fn a_keyed_categories_table_refuses_an_unknown_key() {
         document,
     );
 }
+
+/// Every entry is checked before the mode filter, so a parity-only delta is refused in a
+/// policy run too. The refusal names the key and the delta.
+#[rstest]
+#[case::clear_is_a_table(
+    "kind = \"changed\"\nrule_id = \"a\"\nline = 1\ncolumn = 1\nclear = { replacement = true }",
+    "clear"
+)]
+#[case::clear_holds_a_number(
+    "kind = \"changed\"\nrule_id = \"a\"\nline = 1\ncolumn = 1\nclear = [\"replacement\", 1]",
+    "clear"
+)]
+#[case::document_with_rule_id("kind = \"document\"\nrule_id = \"a\"", "rule_id")]
+#[case::document_with_line("kind = \"document\"\nline = 3", "line")]
+#[case::document_with_column("kind = \"document\"\ncolumn = 1", "column")]
+#[case::document_with_finding("kind = \"document\"\nfinding = {}", "finding")]
+#[case::document_with_set("kind = \"document\"\nset = {}", "set")]
+#[case::document_with_clear("kind = \"document\"\nclear = []", "clear")]
+#[case::unknown_kind("kind = \"moved\"", "moved")]
+fn deltas_for_refuses_a_malformed_delta(
+    #[case] body: &str,
+    #[case] key: &str,
+    #[values("parity", "policy")] mode: &str,
+) {
+    let source = format!(
+        "[[delta]]\ninput = \"issue-254\"\nprofile = \"normal\"\nmodes = [\"parity\"]\n{body}\n"
+    );
+    let refusal = deltas_for(&source, mode).unwrap_err();
+    assert!(refusal.contains(key), "{refusal}");
+    assert!(refusal.contains("issue-254"), "{refusal}");
+}
+
+#[rstest]
+#[case::document_input(
+    "input = \"issue-25x\"\nprofile = \"normal\"\nkind = \"document\"",
+    "issue-25x"
+)]
+#[case::finding_input(
+    "input = \"issue-25x\"\nprofile = \"normal\"\nkind = \"removed\"\nrule_id = \"a\"\nline = 1\ncolumn = 1",
+    "issue-25x"
+)]
+#[case::profile("input = \"issue-254\"\nprofile = \"lax\"\nkind = \"document\"", "lax")]
+fn deltas_for_refuses_an_unknown_target(#[case] body: &str, #[case] name: &str) {
+    let source = format!("[[delta]]\nmodes = [\"parity\"]\n{body}\n");
+    let refusal = deltas_for(&source, "parity").unwrap_err();
+    assert!(refusal.contains(name), "{refusal}");
+}

@@ -1059,12 +1059,44 @@ def _mode_deltas(monkeypatch, *deltas):
     monkeypatch.setattr(golden, "load_deltas", lambda: list(deltas))
 
 
+def _known(**kw):
+    """A delta for a real golden input, which ``deltas_for`` validates."""
+    return _delta(input="issue-254", **kw)
+
+
+@pytest.mark.parametrize(
+    ("delta", "key"),
+    [
+        (_known(kind="changed", clear={"replacement": True}), "clear"),
+        (_known(kind="changed", clear=["replacement", 1]), "clear"),
+        (_known(kind="document"), "rule_id"),
+        (_document_delta(input="issue-254", line=3), "line"),
+        (_document_delta(input="issue-254", column=1), "column"),
+        (_document_delta(input="issue-254", finding={}), "finding"),
+        (_document_delta(input="issue-254", set={}), "set"),
+        (_document_delta(input="issue-254", clear=[]), "clear"),
+        (_document_delta(input="issue-25x"), "issue-25x"),
+        (_known(input="issue-25x"), "issue-25x"),
+        (_known(profile="lax"), "lax"),
+        (_known(kind="moved"), "moved"),
+    ],
+)
+@pytest.mark.parametrize("mode", ["parity", "policy"])
+def test_deltas_for_refuses_a_malformed_delta(monkeypatch, delta, key, mode):
+    # Every entry is checked before the mode filter, so a parity-only delta is
+    # refused in a policy run too. The refusal names the key and the delta.
+    _mode_deltas(monkeypatch, {**delta, "modes": ["parity"]})
+    with pytest.raises(ValueError, match=key) as refusal:
+        golden.deltas_for(mode, "3x")
+    assert "issue-25" in str(refusal.value)
+
+
 @pytest.mark.parametrize(
     ("mode", "applies"),
     [("parity", False), ("preserve", False), ("policy", True)],
 )
 def test_a_delta_without_modes_applies_to_policy_only(monkeypatch, mode, applies):
-    _mode_deltas(monkeypatch, _delta())
+    _mode_deltas(monkeypatch, _known())
     assert bool(golden.deltas_for(mode, "3x")) is applies
 
 
@@ -1073,13 +1105,13 @@ def test_a_delta_without_modes_applies_to_policy_only(monkeypatch, mode, applies
     [("parity", True), ("preserve", False), ("policy", True)],
 )
 def test_a_delta_applies_to_the_modes_it_lists(monkeypatch, mode, applies):
-    _mode_deltas(monkeypatch, _delta(modes=["parity", "policy"]))
+    _mode_deltas(monkeypatch, _known(modes=["parity", "policy"]))
     assert bool(golden.deltas_for(mode, "3x")) is applies
 
 
 @pytest.mark.parametrize("mode", ["parity", "preserve", "policy"])
 def test_the_2x_reference_never_gets_a_delta(monkeypatch, mode):
-    _mode_deltas(monkeypatch, _delta(modes=["parity", "preserve", "policy"]))
+    _mode_deltas(monkeypatch, _known(modes=["parity", "preserve", "policy"]))
     assert golden.deltas_for(mode, "2x") == []
 
 
