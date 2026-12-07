@@ -1061,7 +1061,7 @@ def _mode_deltas(monkeypatch, *deltas):
 
 def _known(**kw):
     """A delta for a real golden input, which ``deltas_for`` validates."""
-    return _delta(input="issue-254", **kw)
+    return _delta(**{"input": "issue-254", **kw})
 
 
 @pytest.mark.parametrize(
