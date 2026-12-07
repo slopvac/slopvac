@@ -11,7 +11,7 @@
     clippy::unwrap_used,
     reason = "test code: a panic is a failed test"
 )]
-#![allow(missing_docs)]
+#![allow(missing_docs, reason = "test code")]
 
 mod common;
 
@@ -120,7 +120,7 @@ fn a_blocked_word_after_an_opener() {
 
 #[test]
 fn deploy_as_a_verb_only_matches_the_verb_form() {
-    // "deployment" is a different word, so the second paragraph is clean.
+    // Only the verb form is on the blocklist; the noun "deployment" on line 3 is not reported.
     let text = "The deploy failed because the image tag was missing.\n\nThe deployment failed because the image tag was missing.\n";
     assert_eq!(sweep(text), rows(&[(1, 5, 11, "deploy")]));
 }

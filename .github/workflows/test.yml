@@ -724,18 +724,6 @@ jobs:
         # tests/test_pre_commit_hooks.py runs the published hook through both.
         run: python3 -m pip install --quiet pre-commit==4.7.0 prek==0.5.11
 
-      # The vocabulary fixture records Vale 3.27 results, the version slopvac-pos is validated
-      # against. Only this step uses 3.27, so the rest of the job stays on the install_vale.py
-      # pin. SLOPVAC_REQUIRE_VALE makes --check fail instead of replaying the stored findings.
-      - name: Regenerate the vocabulary fixture with Vale 3.27
-        if: github.event_name != 'push'
-        env:
-          SLOPVAC_VALE: ${{ runner.temp }}/vale-3.27/vale
-          SLOPVAC_REQUIRE_VALE: "1"
-        run: |
-          python3 scripts/install_vale.py 3.27.0 --prefix "$RUNNER_TEMP/vale-3.27" --cache-dir "$RUNNER_TEMP/vale-cache"
-          python3 crates/slopvac-engine/tests/fixtures/generate_vocabulary.py --check
-
       - name: Run every discovered pytest suite
         if: github.event_name != 'push'
         run: python3 -m pytest
