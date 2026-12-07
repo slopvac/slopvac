@@ -70,12 +70,14 @@ pub(crate) enum CliText {
     /// Help for `plugins add`.
     #[code("plugins-help-add")]
     #[text(
-        "Add a plugin to the project config, lock its newest allowed version and install it. Without --source, the source comes from the one listing of the id in the configured indexes."
+        "Add a plugin to the project config, lock its version and install it: the newest allowed version of an oci:// source, or the version in the manifest of any other source. Without --source, the source comes from the one listing of the id in the configured indexes."
     )]
     HelpAdd,
     /// Help for the `--source` option of `add`.
     #[code("plugins-help-arg-source")]
-    #[text("The oci:// reference of the plugin's repository.")]
+    #[text(
+        "The plugin's source: an oci:// repository, a path in the project, an https:// archive or a git+https:// URL pinned to a commit."
+    )]
     ArgSource,
     /// Help for the `--namespace` option of `add`.
     #[code("plugins-help-arg-add-namespace")]
@@ -84,7 +86,7 @@ pub(crate) enum CliText {
     /// Help for the `--version` option of `add`.
     #[code("plugins-help-arg-version")]
     #[text(
-        "The version requirement of the entry, such as `^1.2`. Without it, add takes the newest stable version X.Y.Z and writes `^X.Y.Z`."
+        "The version requirement of the entry, such as `^1.2`. Without it, add locks version X.Y.Z and writes `^X.Y.Z`: the newest stable version of an `oci://` source, or the version in the manifest of any other source."
     )]
     ArgVersion,
     /// Help for `plugins sync`.
@@ -704,10 +706,11 @@ pub enum RunError {
     #[code("plugins-add-no-config")]
     #[message("no `slopvac.toml` holds this project's config; run `slopvac init` first")]
     AddNoConfig,
-    /// `add` got a valid source that is not an `oci://` reference.
+    /// `add` got a path that leads outside the project root, or a directory that holds the
+    /// config file or the lock, which no lock entry can hold.
     #[code("plugins-add-source-unsupported")]
     #[message(
-        "`plugins add` locks `oci://` sources only; for a path, https or git source of `{id}`, write its entry in `slopvac.toml` and its lock entry in `.slopvac/plugins.lock`, then run `slopvac plugins sync`"
+        "the path source of plugin `{id}` leads outside the project root or holds the config file or the lock, and a lock entry holds only a path inside the root that holds neither"
     )]
     AddSourceUnsupported {
         /// The plugin id.
@@ -754,9 +757,10 @@ pub enum RunError {
         /// The plugin id.
         id: String,
     },
-    /// No tag of the repository is a version that the requirement allows.
+    /// No version at the source is one that the requirement allows: no tag of an `oci://`
+    /// repository, or not the version that the manifest of another source declares.
     #[code("plugins-add-no-version")]
-    #[message("no version of plugin `{id}` in its repository matches the version requirement")]
+    #[message("no version of plugin `{id}` at its source matches the version requirement")]
     AddNoVersion {
         /// The plugin id.
         id: String,
