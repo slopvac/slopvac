@@ -9,7 +9,7 @@ slopvac lint docs/
 
 ## Formats slopvac reads
 
-The file name suffix picks the format. A suffix matches without regard to case, and the longest suffix wins, so `.drawio.png` wins over `.png`. The bytes must agree with the name. Each suffix has its own format id, and the package must carry the marker of that id: an Office Open XML package names its main content type, and an OpenDocument package stores its `mimetype`. A `.docx` file must hold a Word document main part, not a macro-enabled or template one, and a `.dotx` file must hold the template one. A file that does not match is not linted. slopvac reports `binary-format-mismatch`, and the run exits 2. Two cases get another code:
+The file name suffix picks the format. A suffix matches without regard to case, and the longest suffix wins, so `.drawio.png` wins over `.png`. The bytes must agree with the name. An Office Open XML suffix has its own format id, and the package must name the main content type of that id in `[Content_Types].xml`: a `.docx` file must hold a Word document main part, not a macro-enabled or template one, and a `.dotx` file must hold the template one. An OpenDocument package stores a `mimetype`, and it must be of the same family as the suffix. A template suffix has no format id of its own: `.ott` and `.odt` both read as `odt`, and either text `mimetype` fits either suffix. The presentation and spreadsheet pairs work the same way. A file that does not match is not linted. slopvac reports `binary-format-mismatch`, and the run exits 2. Two cases get another code:
 
 - A ZIP package whose `mimetype` is `application/epub+zip` is an EPUB under any suffix in the table. slopvac reports `input-unsupported`, not a mismatch.
 - An OLE compound file under an Office Open XML suffix is a password-protected file. slopvac reports `binary-encrypted`. The same bytes under an OpenDocument suffix are a mismatch.
@@ -26,7 +26,7 @@ The file name suffix picks the format. A suffix matches without regard to case, 
 | Excalidraw image | `.excalidraw.png` | `excalidraw-png` |
 | Any PNG you name | `.png` | Decided by the diagram source inside the file |
 
-The macro-enabled variants (`m` as the last letter) and the template variants are read by the same reader as their plain forms, and each keeps its own marker. They are read-only, because slopvac reports findings in them and never rewrites them. slopvac does not read macro code.
+The macro-enabled variants (`m` as the last letter) and the template variants are read by the same reader as their plain forms. In Office Open XML, each variant keeps its own content type marker. In OpenDocument, a template and its plain form are one format. They are read-only, because slopvac reports findings in them and never rewrites them. slopvac does not read macro code.
 
 ## Parts that are linted
 
@@ -93,9 +93,9 @@ Parts that hold no prose are skipped without a notice:
 ## How slopvac finds files
 
 - A directory walk selects files by the suffixes in the table above, except the bare `.png`. A walk does not pick a `.png` that has no `.drawio` or `.excalidraw` part in its name, because only its bytes say whether it holds a source. To lint a PlantUML PNG, name it on the command line.
-- A bare `.png` is read only when you name it on the command line. When you name a `.png` with no source, slopvac prints the `info` notice `binary-no-source` and exits 0.
+- A bare `.png` is read only when a command-line argument selects it. A file path selects it, and so does a glob such as `images/*.png`, which selects every match without a path for each file. When a selected `.png` holds no source, slopvac prints the `info` notice `binary-no-source` and exits 0.
 - A `.drawio.png` or `.excalidraw.png` promises a source. When it has none, slopvac reports `binary-no-source` as a warning on the document, and the run exits 2.
-- Standard input is always text. A binary file piped to `slopvac lint --stdin` is refused as not UTF-8.
+- Standard input is read as text only. Bytes that are not valid UTF-8 are refused with `input-not-utf8`, and the run exits 2, so a binary file piped to `slopvac lint --stdin` is refused. Standard input is never read as a binary format: input that is valid UTF-8 goes to the text pipeline, whatever the file it came from.
 
 ## What is not supported
 
@@ -117,4 +117,4 @@ The `line` and `column` of a finding count in the extracted text of that unit, n
 
 ## Plugins
 
-The plugin protocol specifies binary extractors, so a plugin can add a format. The CLI does not send binary inputs to plugin hooks yet. Today only the built-in readers above run. Routing binary files to plugins is follow-up work.
+The plugin protocol specifies binary extractors. A plugin can supply an extractor for a format in the list above, and the host refuses a plugin that declares any other format id. The CLI does not send binary inputs to plugin hooks yet. Today only the built-in readers above run. Routing binary files to plugins is follow-up work.

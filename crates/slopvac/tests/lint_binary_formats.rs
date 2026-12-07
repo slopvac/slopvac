@@ -216,8 +216,13 @@ fn odf(mimetype: &str, kind: &str, body: &str, styles: Option<&str>) -> Vec<u8> 
     let content = format!(
         "<office:document-content {ns}><office:body><office:{kind}>{body}</office:{kind}></office:body></office:document-content>"
     );
+    let styles_entry = if styles.is_some() {
+        "<manifest:file-entry manifest:full-path=\"styles.xml\" manifest:media-type=\"text/xml\"/>"
+    } else {
+        ""
+    };
     let manifest = format!(
-        "<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\"><manifest:file-entry manifest:full-path=\"/\" manifest:media-type=\"{mimetype}\"/></manifest:manifest>"
+        "<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.3\"><manifest:file-entry manifest:full-path=\"/\" manifest:media-type=\"{mimetype}\"/><manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/>{styles_entry}</manifest:manifest>"
     );
     let styles = styles.map(|master| {
         format!(
