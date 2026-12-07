@@ -363,3 +363,53 @@ fn a_whole_value_url_loses_the_whole_query(#[case] value: &str) -> TestResult {
     );
     Ok(())
 }
+
+/// An authorityless URL in a path setting loses its query in both forms, also with a malformed
+/// escape in the query.
+#[rstest]
+#[case::subject("mailto:reader@example.test?subject=REDACT_ME")]
+#[case::fragment("mailto:reader@example.test#REDACT_ME")]
+#[case::bad_escape("mailto:reader@example.test?subject=50% REDACT_ME")]
+fn an_authorityless_url_in_a_path_setting_loses_its_query(#[case] value: &str) -> TestResult {
+    let dir = project_with(&format!(
+        "schema_version = 3\n[terms]\nfiles = [{value:?}]\n"
+    ))?;
+    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))?;
+    assert!(!doc.to_string().contains("REDACT_ME"), "{doc}");
+    assert_eq!(
+        setting(&doc, "terms.files")?["value"],
+        json!(["mailto:reader@example.test"]),
+        "{doc}"
+    );
+    let text = explain(dir.path(), &["a.md"]);
+    assert!(!text.contains("REDACT_ME"), "{text}");
+    assert!(
+        text.contains("terms.files = [\"mailto:reader@example.test\"]"),
+        "{text}"
+    );
+    Ok(())
+}
+
+/// `lists://archive%/list.toml` is a legal Unix path the loader follows: a link `archive%` out
+/// of the root shows as external in both forms, though the text is not a valid URL.
+#[cfg(unix)]
+#[test]
+fn a_path_setting_through_a_link_with_a_bare_percent_shows_as_external() -> TestResult {
+    let outside = tempfile::tempdir()?;
+    let dir =
+        project_with("schema_version = 3\n[terms]\nfiles = [\"lists://archive%/list.toml\"]\n")?;
+    fs::create_dir(dir.path().join("lists:"))?;
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("lists:/archive%"))?;
+    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))?;
+    assert_eq!(
+        setting(&doc, "terms.files")?["value"],
+        json!(["<external>/list.toml"]),
+        "{doc}"
+    );
+    let text = explain(dir.path(), &["a.md"]);
+    assert!(
+        text.contains("terms.files = [\"<external>/list.toml\"]"),
+        "{text}"
+    );
+    Ok(())
+}

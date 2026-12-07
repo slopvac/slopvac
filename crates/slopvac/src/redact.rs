@@ -516,6 +516,14 @@ mod tests {
     #[case::apostrophe_in_path("https://user:SECRET@host/x'y?token=SECRET", "https://host/x'y")]
     #[case::apostrophe_in_query("https://host/x?a='SECRET'&b=1", "https://host/x")]
     #[case::mailto_query("mailto:user@host?subject=SECRET", "mailto:user@host")]
+    #[case::mailto_bad_escape_in_query(
+        "mailto:reader@example.test?subject=50% off",
+        "mailto:reader@example.test"
+    )]
+    #[case::mailto_bad_escape_in_fragment(
+        "mailto:reader@example.test#50%",
+        "mailto:reader@example.test"
+    )]
     #[case::mailto_whitespace_keeps_the_safe_prefix(
         "mailto:user@example.test note?subject=SECRET",
         "mailto:user@example.test note"
