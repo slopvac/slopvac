@@ -243,15 +243,63 @@ def _stale_reference(tmp_path):
 def test_record_refuses_a_reference_whose_interpreter_imports_other_source(
     monkeypatch, capsys, tmp_path
 ):
-    _, script = _stale_reference(tmp_path)
+    python, _ = _stale_reference(tmp_path)
+    command = shlex.join([str(python), str(golden.REFERENCE_LAUNCHER)])
+    monkeypatch.setattr(golden, "REFERENCE_COMMAND", command)
     monkeypatch.setattr(golden, "verify_pin", list)
     ran = []
     monkeypatch.setattr(golden, "run_binary", lambda *a, **k: ran.append(a))
-    assert golden.main(["record", "--reference", str(script)]) == 2
+    assert golden.main(["record"]) == 2
     assert ran == []
     err = capsys.readouterr().err
     assert "installed source" in err
     assert str(tmp_path / "stale" / "slopvac") in err
+
+
+def test_a_console_script_reference_checks_the_interpreter_of_its_shebang(tmp_path):
+    _, script = _stale_reference(tmp_path)
+    problems = golden.installed_reference_problems(str(script))
+    assert len(problems) == 1
+    assert str(tmp_path / "stale" / "slopvac") in problems[0]
+
+
+@pytest.mark.parametrize(
+    "pin", [[], ["vale: pinned '3.24.0', checkout has '9'"]], ids=["other", "bad-pin"]
+)
+def test_a_rejected_reference_starts_no_process(monkeypatch, tmp_path, pin):
+    marker = tmp_path / "ran"
+    python = tmp_path / "python"
+    python.write_text(f"#!/bin/sh\ntouch {shlex.quote(str(marker))}\nexit 1\n")
+    python.chmod(0o755)
+    script = tmp_path / "slopvac"
+    script.write_text(f"#!{python}\n")
+    script.chmod(0o755)
+    monkeypatch.setattr(golden, "verify_pin", lambda: pin)
+    monkeypatch.setattr(golden, "run_binary", lambda *a, **k: ({}, {}))
+    assert golden.main(["record", "--reference", str(script)]) == 2
+    assert not marker.exists()
+
+
+def test_the_probe_imports_slopvac_from_the_launcher_directory(tmp_path):
+    launcher = tmp_path / "launch" / "golden_reference.py"
+    (launcher.parent / "slopvac").mkdir(parents=True)
+    (launcher.parent / "slopvac" / "__init__.py").write_text("# a shadow copy\n")
+    launcher.write_text("")
+    command = shlex.join([sys.executable, str(launcher)])
+    problems = golden.installed_reference_problems(command)
+    assert len(problems) == 1
+    assert str(launcher.parent / "slopvac") in problems[0]
+
+
+def test_a_probe_that_times_out_fails_closed(monkeypatch):
+    def stall(argv, **kwargs):
+        raise golden.subprocess.TimeoutExpired(argv, kwargs.get("timeout"))
+
+    monkeypatch.setattr(golden.subprocess, "run", stall)
+    problems = golden.installed_reference_problems(golden.REFERENCE_COMMAND)
+    assert len(problems) == 1
+    assert "timed out" in problems[0]
+    assert sys.executable in problems[0]
 
 
 def test_the_default_launcher_form_checks_the_interpreter_it_names(tmp_path):
