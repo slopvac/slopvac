@@ -135,29 +135,27 @@ impl TermSet {
     /// range in `skip` are ignored.
     ///
     /// At each position, the longest spelling that matches wins, and among spellings of one
-    /// length the earliest term's. The work at a position grows with the number of distinct
-    /// spelling lengths, not with the number of spellings.
+    /// length the earliest term's. The scan then resumes after that occurrence. The work at a
+    /// position grows with the number of distinct spelling lengths, not with the number of
+    /// spellings.
     #[must_use]
     pub fn check_casing(&self, text: &str, skip: &[Range<usize>]) -> Vec<CasingFinding> {
-        let bytes = text.as_bytes();
         let folded = text.to_ascii_lowercase();
         let folded = folded.as_bytes();
         let mut out = Vec::new();
         let mut i = 0;
-        while i < bytes.len() {
+        while i < text.len() {
             if !text.is_char_boundary(i) {
                 i += 1;
                 continue;
             }
-            let Some((end, term)) = self.match_at(text, folded, i) else {
+            let Some((end, term)) = self.matches_at(text, folded, i).next() else {
                 i += 1;
                 continue;
             };
             let term = &self.terms[term];
             let found = &text[i..end];
-            let accepted =
-                term.ignore_case || found == term.term || term.variants.iter().any(|v| v == found);
-            if !accepted && !skip.iter().any(|r| r.start < end && i < r.end) {
+            if !accepted(term, found) && !skip.iter().any(|r| r.start < end && i < r.end) {
                 out.push(CasingFinding {
                     span: i..end,
                     found: found.to_owned(),
@@ -169,26 +167,89 @@ impl TermSet {
         out
     }
 
-    /// The end and the term of the spelling that matches `text` at `at`, if any. `folded` is
-    /// `text` with ASCII letters lowercased, so it has the same length and char boundaries.
-    fn match_at(&self, text: &str, folded: &[u8], at: usize) -> Option<(usize, usize)> {
-        let lengths = self.lengths.get(&folded[at])?;
-        lengths.iter().find_map(|&len| {
+    /// The byte ranges of the term occurrences in `text` that exempt their span from lexical
+    /// rules, in text order. An occurrence exempts when its text is an accepted spelling, so
+    /// the casing check does not flag it, and [`exempts_spans`] holds both for that text and
+    /// for the declared spelling it matches. So an `ignore_case` term declared `seamless` does
+    /// not exempt `Seamless`, and one declared `Seamless` does not exempt `seamless`. A range
+    /// takes in a plural ending such as `s`; a possessive ending such as `'s` stays outside it.
+    ///
+    /// The matching is the one of [`TermSet::check_casing`], except that every position is
+    /// tried and every spelling that matches there, longest first, until one exempts. So an
+    /// occurrence does not hide one that starts inside it: with `North HPE` and `HPE Synergy`
+    /// declared, both occurrences in `North HPE Synergy` exempt their span. And a longer
+    /// match that does not exempt does not hide a shorter one at its start: with `Deep-Dive`
+    /// and `Deep-Dive labs` declared, `Deep-Dive` in `Deep-Dive Labs` exempts its span, while
+    /// the casing check flags the longer match. Ranges may overlap.
+    #[must_use]
+    pub fn exempt_spans(&self, text: &str) -> Vec<Range<usize>> {
+        let folded = text.to_ascii_lowercase();
+        let folded = folded.as_bytes();
+        (0..text.len())
+            .filter(|&i| text.is_char_boundary(i))
+            .filter_map(|i| {
+                self.matches_at(text, folded, i).find_map(|(end, term)| {
+                    let term = &self.terms[term];
+                    let found = &text[i..end];
+                    let declared = std::iter::once(&term.term)
+                        .chain(&term.variants)
+                        .any(|s| s.eq_ignore_ascii_case(found) && exempts_spans(s));
+                    (accepted(term, found) && declared && exempts_spans(found))
+                        .then(|| i..plural_end(text, end))
+                })
+            })
+            .collect()
+    }
+
+    /// Each spelling that matches `text` at `at`, longest first, as its end and its term.
+    /// Among the spellings of one length, the earliest term's comes first. `folded` is `text`
+    /// with ASCII letters lowercased, so it has the same length and char boundaries. The
+    /// iterator is lazy, so a caller that takes the first match does no work on shorter ones.
+    fn matches_at<'s>(
+        &'s self,
+        text: &'s str,
+        folded: &'s [u8],
+        at: usize,
+    ) -> impl Iterator<Item = (usize, usize)> + 's {
+        let lengths = self.lengths.get(&folded[at]).map_or(&[][..], Vec::as_slice);
+        lengths.iter().flat_map(move |&len| {
             count_comparison();
             let end = at + len;
-            if end > text.len() || !text.is_char_boundary(end) {
-                return None;
+            let mut pair = [None, None];
+            if end <= text.len()
+                && text.is_char_boundary(end)
+                && let Some(slot) = self.by_key.get(&folded[at..end])
+                && left_ok(text, at)
+                && right_ok(text, end)
+                && token_ok(text, at, end)
+            {
+                pair = [
+                    slot.loose,
+                    slot.exact.get(&text.as_bytes()[at..end]).copied(),
+                ];
+                pair.sort_by_key(|c| c.map_or(usize::MAX, |c| c.order));
             }
-            let slot = self.by_key.get(&folded[at..end])?;
-            let exact = slot.exact.get(&text.as_bytes()[at..end]).copied();
-            let first = match (slot.loose, exact) {
-                (Some(a), Some(b)) => Some(if a.order < b.order { a } else { b }),
-                (a, b) => a.or(b),
-            }?;
-            (left_ok(text, at) && right_ok(text, end) && token_ok(text, at, end))
-                .then_some((end, first.term))
+            pair.into_iter().flatten().map(move |c| (end, c.term))
         })
     }
+}
+
+/// Whether `found`, the text of an occurrence of `term`, is an accepted spelling of it, so the
+/// casing check does not flag it.
+fn accepted(term: &TermEntry, found: &str) -> bool {
+    term.ignore_case || found == term.term || term.variants.iter().any(|v| v == found)
+}
+
+/// Whether an occurrence spelled `spelling` may exempt its span from lexical rules: with
+/// leading and trailing white space trimmed, it holds an uppercase letter or a space. A
+/// lowercase single word such as `seamless` never does, padded or not, so a term cannot
+/// whitelist an ordinary word. A hyphen does not make a spelling multi-word.
+#[must_use]
+pub fn exempts_spans(spelling: &str) -> bool {
+    spelling
+        .trim()
+        .chars()
+        .any(|c| c.is_uppercase() || c.is_whitespace())
 }
 
 fn is_word(c: char) -> bool {
@@ -236,6 +297,13 @@ fn right_ok(text: &str, at: usize) -> bool {
         Some('.') => !chars.next().is_some_and(is_word),
         _ => true,
     }
+}
+
+/// Where an occurrence that ends at `end` in `text` ends with its plural ending, if any. A
+/// possessive ending stays outside: of `'s` nothing is taken in, and of `s'` only the `s`.
+fn plural_end(text: &str, end: usize) -> usize {
+    let ending = &text[end..text.len() - strip_suffix_forms(text, end).len()];
+    end + ending.find(['\'', '\u{2019}']).unwrap_or(ending.len())
 }
 
 /// Skip a plural or possessive ending, ignoring ASCII case, so it does not
