@@ -610,13 +610,16 @@ fn a_rule_that_only_names_a_segment_tag_as_an_exception_detector_is_not_exempted
     )];
     let engine = Engine::new(vec![ruleset(vec![category("cat", &rules)])], per_document)
         .unwrap()
-        .with_binary_extractors(vec![Box::new(Stub {
-            formats: vec![BinaryFormat::Docx],
-            reply: extracted(vec![
-                in_context("p[1]", "We leverage.", "invented-tag"),
-                in_context("p[2]", "They leverage.", "prose"),
-            ]),
-        })])
+        .with_resolved_binary_extractor(
+            BinaryFormat::Docx,
+            Box::new(Stub {
+                formats: vec![BinaryFormat::Docx],
+                reply: extracted(vec![
+                    in_context("p[1]", "We leverage.", "invented-tag"),
+                    in_context("p[2]", "They leverage.", "prose"),
+                ]),
+            }),
+        )
         .unwrap();
     let input = BinaryInput::new("a.docx", BYTES)
         .with_format(BinaryFormat::Docx)
