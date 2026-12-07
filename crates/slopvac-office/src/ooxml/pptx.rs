@@ -16,8 +16,14 @@
 //! `http://schemas.microsoft.com/office/powerpoint/2018/8/main`, with each reply after
 //! its comment.
 //!
-//! Slide masters, slide layouts, notes masters and handout masters are not read: each one
-//! is reported as unsupported (threat model C11).
+//! After the slides come the slide masters, slide layouts, notes masters and handout
+//! masters, each read once, in part-name order. They are reached through relationships
+//! only: the presentation relates its slide, notes and handout masters, a slide relates its
+//! layout, a layout its master, and a slide master its layouts. A master or layout gives
+//! the shapes that are not placeholders (no `p:nvPr/p:ph`), with groups and tables read
+//! as on a slide. A placeholder holds prompt text such as "Click to edit Master title
+//! style" or the formatting that slides inherit, so it is left out. A master or layout
+//! that no relationship reaches is reported as unsupported (threat model C11).
 //!
 //! A locator is `<part>#<path>`: `p:sp[@id=<id>]/a:p[<k>]` for a shape,
 //! `p:graphicFrame[@id=<id>]/a:tbl/a:tr[<r>]/a:tc[<c>]/a:p[<k>]` for a table cell,
@@ -27,7 +33,9 @@
 //! part used. Otherwise the element is named by position, `p:sp[<n>]`, where `n` counts
 //! every element of that name in the part in document order from 1.
 
-use std::collections::HashSet;
+use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, HashSet};
+use std::rc::Rc;
 
 use slopvac_extract::{BinaryFormat, Failure};
 
@@ -79,6 +87,119 @@ fn part_type(kind: &str) -> String {
 enum Tree {
     Slide,
     Notes,
+    /// A master or layout, whose placeholders are left out.
+    Master,
+}
+
+/// A part that holds the shapes behind the slides, notes or handouts.
+#[derive(Clone, Copy)]
+enum Master {
+    Slide,
+    Layout,
+    Notes,
+    Handout,
+}
+
+impl Master {
+    /// The kinds of master that the presentation relates.
+    const OF_PRESENTATION: &[Self] = &[Self::Slide, Self::Notes, Self::Handout];
+
+    /// The part kind, as in the relationship type and the content type.
+    const fn kind(self) -> &'static str {
+        match self {
+            Self::Slide => "slideMaster",
+            Self::Layout => "slideLayout",
+            Self::Notes => "notesMaster",
+            Self::Handout => "handoutMaster",
+        }
+    }
+
+    /// The local name of the root element of the part.
+    const fn root(self) -> &'static str {
+        match self {
+            Self::Slide => "sldMaster",
+            Self::Layout => "sldLayout",
+            Self::Notes => "notesMaster",
+            Self::Handout => "handoutMaster",
+        }
+    }
+
+    /// The kinds of master that a part of this kind relates.
+    const fn relates(self) -> &'static [Self] {
+        match self {
+            Self::Slide => &[Self::Layout],
+            Self::Layout => &[Self::Slide],
+            Self::Notes | Self::Handout => &[],
+        }
+    }
+
+    /// The relationship type that names a part of this kind.
+    fn rel(self) -> String {
+        format!("{REL}{}", self.kind())
+    }
+}
+
+/// The masters and layouts found so far, keyed by part name ASCII lower-cased, so that
+/// each one is read once and in part-name order. Each name is stored once and shared with
+/// the queue, and only a name the package holds is kept, so what is kept is bounded by the
+/// ZIP directory.
+#[derive(Default)]
+struct Masters {
+    found: BTreeMap<Rc<str>, Master>,
+    /// The masters found whose own relationships are not followed yet.
+    pending: Vec<(Rc<str>, Master)>,
+}
+
+impl Masters {
+    /// The relationship types of the masters of `of`.
+    fn kinds(of: &[Master]) -> Vec<String> {
+        of.iter().map(|m| m.rel()).collect()
+    }
+
+    /// Add each master of a kind in `of` that `rels` relates. An external target is not
+    /// followed, and an unsafe one, a missing one or one of another content type is
+    /// malformed, as for a slide.
+    fn add(&mut self, opc: &Opc<'_>, rels: &Relationships, of: &[Master]) -> Result<(), Failure> {
+        for &master in of {
+            let kind = master.rel();
+            let content_type = part_type(master.kind());
+            for rel in rels.of(&kind) {
+                let Some(mut name) = named(opc, rels, rel, &content_type)? else {
+                    continue;
+                };
+                if !opc.contains(&name) {
+                    return Err(broken().into());
+                }
+                name.make_ascii_lowercase();
+                if let Entry::Vacant(slot) = self.found.entry(Rc::from(name)) {
+                    self.pending.push((Rc::clone(slot.key()), master));
+                    slot.insert(master);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Follow the relationships of every master found to the masters they relate, then
+    /// read each one in part-name order. A master that relates no kind of master, a notes
+    /// or handout master, has its relationships left unread.
+    fn read(mut self, opc: &mut Opc<'_>, limits: &Limits, out: &mut Output) -> Result<(), Failure> {
+        while let Some((name, master)) = self.pending.pop() {
+            if master.relates().is_empty() {
+                continue;
+            }
+            let kinds = Self::kinds(master.relates());
+            let kinds: Vec<&str> = kinds.iter().map(String::as_str).collect();
+            let rels = opc.relationships(&name, &kinds)?;
+            self.add(opc, &rels, master.relates())?;
+        }
+        for (name, master) in self.found {
+            let part = opc.part(&name, &part_type(master.kind()))?;
+            let doc = parse_xml(&part.bytes, limits)?;
+            walk_tree(&part, &doc, master.root(), Tree::Master, out)?;
+        }
+        Ok(())
+    }
 }
 
 /// A part that a slide relates, in reading order.
@@ -100,7 +221,10 @@ pub(crate) fn read(
     let mut opc = Opc::open(bytes, limits)?;
     let (main, part) = opc.main_part(main_type)?;
     let slide_kind = format!("{REL}slide");
-    let rels = opc.relationships(&main, &[&slide_kind])?;
+    let mut main_kinds = Masters::kinds(Master::OF_PRESENTATION);
+    main_kinds.push(slide_kind.clone());
+    let main_kinds: Vec<&str> = main_kinds.iter().map(String::as_str).collect();
+    let rels = opc.relationships(&main, &main_kinds)?;
     let doc = parse_xml(&part.bytes, limits)?;
     if !doc.root().has_name(Some(P), "presentation") {
         return Err(broken().into());
@@ -124,7 +248,14 @@ pub(crate) fn read(
             Related::Modern,
         ),
     ];
-    let kinds: Vec<&str> = related.iter().map(|(kind, ..)| kind.as_str()).collect();
+    let layout_kind = Master::Layout.rel();
+    let kinds: Vec<&str> = related
+        .iter()
+        .map(|(kind, ..)| kind.as_str())
+        .chain([layout_kind.as_str()])
+        .collect();
+    let mut masters = Masters::default();
+    masters.add(&opc, &rels, Master::OF_PRESENTATION)?;
     let mut done = HashSet::from([main.to_ascii_lowercase()]);
     let list = elements(doc.root()).find(|e| e.has_name(Some(P), "sldIdLst"));
     for id in list.into_iter().flat_map(elements) {
@@ -144,7 +275,8 @@ pub(crate) fn read(
         let slide_doc = parse_xml(&slide.bytes, limits)?;
         walk_tree(&slide, &slide_doc, "sld", Tree::Slide, out)?;
         let slide_rels = opc.relationships(&name, &kinds)?;
-        for ((kind, content_type, what), _) in related.iter().zip(&kinds) {
+        masters.add(&opc, &slide_rels, &[Master::Layout])?;
+        for (kind, content_type, what) in &related {
             for rel in slide_rels.of(kind) {
                 let Some(target) = named(&opc, &slide_rels, rel, content_type)? else {
                     continue;
@@ -162,6 +294,7 @@ pub(crate) fn read(
             }
         }
     }
+    masters.read(&mut opc, limits, out)?;
     opc.unread(QUIET, out)
 }
 
@@ -304,7 +437,7 @@ impl<'w> Walk<'w> {
         // attribute on the element itself; a comment uses its own attribute `key`.
         let raw = match kind {
             Kind::Shape | Kind::Frame => cnvpr_id(e),
-            _ => e.attribute(None, key),
+            Kind::Comment | Kind::Reply => e.attribute(None, key),
         };
         let id = decimal(raw);
         if let Some(id) = id.filter(|id| ids.claim(&format!("{tag}:{id}"))) {
@@ -371,10 +504,11 @@ impl<'w> Walk<'w> {
             .and_then(|nv| elements(nv).find(|e| e.has_name(Some(P), "ph")))
             .map(|ph| ph.attribute(None, "type").unwrap_or("obj"));
         let role = match (tree, placeholder) {
-            (Tree::Notes, Some("sldImg" | "sldNum" | "dt" | "hdr" | "ftr")) => return Ok(()),
+            (Tree::Master, Some(_))
+            | (Tree::Notes, Some("sldImg" | "sldNum" | "dt" | "hdr" | "ftr")) => return Ok(()),
             (Tree::Notes, _) => "notes",
             (Tree::Slide, Some("title" | "ctrTitle")) => "heading",
-            (Tree::Slide, _) => "body",
+            (Tree::Slide, _) | (Tree::Master, None) => "body",
         };
         let mut step = Step::new(Kind::Shape, "p:sp", "id", sp);
         self.body(&mut [&mut step], "", body, role)
@@ -479,7 +613,8 @@ fn cnvpr_id(e: Element<'_>) -> Option<&str> {
         .and_then(|c| c.attribute(None, "id"))
 }
 
-/// Read the shape tree of a slide or notes slide `doc`, whose root is `p:<root>`.
+/// Read the shape tree of a slide, notes slide, master or layout `doc`, whose root is
+/// `p:<root>`.
 fn walk_tree(
     part: &Part,
     doc: &Document<'_>,
