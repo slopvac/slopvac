@@ -570,9 +570,12 @@ def expected(mode: str, profile: str, input_id: str, flavor: str = "3x") -> dict
     return result
 
 
+_ASCII_UPPER = str.maketrans("abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+
+
 def _ascii_upper(text: str) -> str:
     """Upper-case the ASCII letters of ``text`` and leave every other character."""
-    return "".join(c.upper() if "a" <= c <= "z" else c for c in text)
+    return text.translate(_ASCII_UPPER)
 
 
 def recased(matched: str, replacement: str) -> str:
@@ -587,7 +590,7 @@ def recased(matched: str, replacement: str) -> str:
     The rule is ASCII-only on purpose. Python 3.14 ships Unicode 16 case data and the
     pinned Rust ships Unicode 17, so Unicode-aware casing would make the two harnesses
     disagree. The recorded goldens hold no non-ASCII match or replacement, so the
-    rule loses nothing today. A future golden with a non-ASCII match would make the
+    rule loses nothing today. A future golden with a non-ASCII match can make the
     harness differ from the engine's own ``preserve_case``: a loud false fail, not a
     false pass.
     """
