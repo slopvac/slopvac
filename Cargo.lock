@@ -3135,6 +3135,7 @@ dependencies = [
  "clap",
  "jsonschema",
  "proptest",
+ "pulldown-cmark",
  "rstest",
  "schemars",
  "serde",

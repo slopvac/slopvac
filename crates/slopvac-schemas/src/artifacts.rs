@@ -2,8 +2,8 @@ use schemars::generate::Contract;
 use schemars::{JsonSchema, SchemaGenerator};
 use serde_json::{Map, Value};
 use slopvac_model::{
-    ApiVersion, ConfigSource, ContextTag, Edit, ExternalPluginId, LineCol, PackId, Report, RuleId,
-    RuleProvenance, SchemaVersion, Severity, Span, schema_settings,
+    ApiVersion, CategoryId, ConfigSource, ContextTag, Edit, ExternalPluginId, LineCol, PackId,
+    Report, RuleId, RuleProvenance, SchemaVersion, Severity, Span, schema_settings,
 };
 use slopvac_rules::{Category, RuleFile, schema_generator};
 
@@ -26,8 +26,10 @@ pub struct Artifact {
     /// `schemas/v3`. Each copy must equal the definition the other file publishes, and
     /// generation fails when it does not. A boolean definition cannot be inlined.
     pub inline: &'static [&'static str],
-    /// Local definitions that stay under `$defs` although nothing in the file refers to them,
-    /// because another file's schema does. The build must generate each one.
+    /// Definitions that stay under `$defs` although nothing in the file refers to them,
+    /// because another file's schema does. The build must generate each one, unless an
+    /// imported file publishes it: the file then keeps a `$ref`-only alias to that definition,
+    /// so a reference to the name in this file keeps resolving.
     pub keep: &'static [&'static str],
     /// Build the schema: a root type's schema with its `$defs`, or `$defs` alone.
     pub build: fn() -> Value,
@@ -136,7 +138,7 @@ pub const ARTIFACTS: &[Artifact] = &[
         title: "slopvac v3 category",
         description: None,
         imports: &["common.schema.json", "rule.schema.json"],
-        inline: &["CategoryId", "Density"],
+        inline: &["Density"],
         keep: &[],
         build: category,
     },
@@ -366,9 +368,7 @@ pub const ARTIFACTS: &[Artifact] = &[
         ),
         // Not lint-report.schema.json: importing it would bring its definitions here too.
         imports: &["common.schema.json", "rule.schema.json"],
-        // Written in place: lint-report.schema.json publishes `CategoryId`, which a definition
-        // name allows one file to do. The generator holds the two copies equal.
-        inline: &["CategoryId"],
+        inline: &[],
         keep: &["ExplainOutput"],
         build: rules_output,
     },
@@ -498,6 +498,7 @@ fn common() -> Value {
         define::<ContextTag>,
         define::<SchemaVersion>,
         define::<ApiVersion>,
+        define::<CategoryId>,
     ];
     for define in defs {
         define(&mut generator);
@@ -584,22 +585,8 @@ fn category() -> Value {
 /// The producer contract: what `Report` serializes, so a member the producer always writes
 /// stays required even where `Deserialize` would accept it absent.
 fn lint_report() -> Value {
-    let mut root = schema_settings(Contract::Serialize)
+    schema_settings(Contract::Serialize)
         .into_generator()
         .into_root_schema_for::<Report>()
-        .to_value();
-    // No report member is a bare `CategoryId` any more, but the rules output refers to this
-    // definition, so the file keeps it (see `Artifact::keep`).
-    let mut bare = schema_settings(Contract::Serialize)
-        .into_generator()
-        .into_root_schema_for::<slopvac_model::CategoryId>()
-        .to_value();
-    if let Some(object) = bare.as_object_mut() {
-        object.remove("$schema");
-        object.remove("title");
-    }
-    if let Some(defs) = root.get_mut("$defs").and_then(Value::as_object_mut) {
-        defs.insert("CategoryId".to_owned(), bare);
-    }
-    root
+        .to_value()
 }

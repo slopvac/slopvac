@@ -174,52 +174,49 @@ fn real(file: &str) -> Artifact {
     *ARTIFACTS.iter().find(|a| a.file == file).unwrap()
 }
 
-fn drift_category_id(mut schema: Value) -> Value {
-    schema["$defs"]["CategoryId"]["pattern"] = "^drifted$".into();
+fn drift_def(mut schema: Value, def: &str) -> Value {
+    schema["$defs"][def]["pattern"] = "^drifted$".into();
     schema
 }
 
 fn drifted_category() -> Value {
-    drift_category_id((real("category.schema.json").build)())
+    drift_def((real("category.schema.json").build)(), "Density")
 }
 
-fn drifted_rules_output() -> Value {
-    drift_category_id((real("rules-output.schema.json").build)())
-}
-
-/// Give the first reference to `CategoryId` found a `pattern` of its own beside it, and leave
-/// every other reference as it is. Returns whether it found one.
-fn add_sibling_pattern(schema: &mut Value) -> bool {
+/// Give the first reference to `def` found a `pattern` of its own beside it, and leave every
+/// other reference as it is. Returns whether it found one.
+fn add_sibling_pattern(schema: &mut Value, def: &str) -> bool {
     match schema {
         Value::Object(map) => {
-            if map.get("$ref").and_then(Value::as_str) == Some("#/$defs/CategoryId") {
+            if map.get("$ref").and_then(Value::as_str) == Some(&format!("#/$defs/{def}")) {
                 map.insert("pattern".into(), "^drifted$".into());
                 return true;
             }
-            map.values_mut().any(add_sibling_pattern)
+            map.values_mut()
+                .any(|member| add_sibling_pattern(member, def))
         }
-        Value::Array(items) => items.iter_mut().any(add_sibling_pattern),
+        Value::Array(items) => items.iter_mut().any(|item| add_sibling_pattern(item, def)),
         _ => false,
     }
 }
 
-/// rules-output with one `CategoryId` site changed, so a check that compares only one copy
-/// per definition can miss it.
-fn rules_output_with_a_sibling_pattern() -> Value {
-    let mut schema = (real("rules-output.schema.json").build)();
+/// category with one `Density` site changed, so a check that compares only one copy per
+/// definition can miss it.
+fn category_with_a_sibling_pattern() -> Value {
+    let mut schema = (real("category.schema.json").build)();
     assert!(
-        add_sibling_pattern(&mut schema),
-        "rules-output has no reference to CategoryId"
+        add_sibling_pattern(&mut schema, "Density"),
+        "category has no reference to Density"
     );
     schema
 }
 
 #[rstest]
-#[case::category("category.schema.json", drifted_category)]
-#[case::rules_output("rules-output.schema.json", drifted_rules_output)]
-#[case::rules_output_sibling("rules-output.schema.json", rules_output_with_a_sibling_pattern)]
-fn the_published_artifacts_compare_their_category_id_copy(
+#[case::category("category.schema.json", "Density", drifted_category)]
+#[case::category_sibling("category.schema.json", "Density", category_with_a_sibling_pattern)]
+fn the_published_artifacts_compare_their_inlined_copies(
     #[case] file: &'static str,
+    #[case] def_name: &'static str,
     #[case] build: fn() -> Value,
 ) {
     let artifacts: Vec<Artifact> = ARTIFACTS
@@ -235,7 +232,7 @@ fn the_published_artifacts_compare_their_category_id_copy(
     let err = generate_from(&artifacts).unwrap_err();
     assert!(
         matches!(&err, Error::InlinedDefDiffers { file: f, def, owner: "lint-report.schema.json" }
-            if *f == file && def == "CategoryId"),
+            if *f == file && def == def_name),
         "{err:?}"
     );
 }

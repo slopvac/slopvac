@@ -644,7 +644,6 @@ fn a_reader_limit_is_a_budget_failure_with_its_name() {
 }
 
 #[rstest]
-#[case::odt(BinaryFormat::Odt)]
 #[case::drawio_png(BinaryFormat::DrawioPng)]
 fn a_format_this_crate_does_not_read_yet_is_declined(#[case] format: BinaryFormat) {
     let bytes = Pptx::with_slide(&sp("5", "", &["S."]))

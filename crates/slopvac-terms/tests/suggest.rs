@@ -39,16 +39,18 @@ fn lists_candidates_with_counts_files_and_first_location() {
     let (code, out) = terms(&dir, &["suggest", "a.md", "b.md"]);
     assert_eq!(code, 0);
     // Worked by hand, line by line:
-    // - FluxCD: twice on a.md line 3 (first at col 53) and once in b.md.
-    // - Platform: the heading "# Acme Platform" (col 8) and line 3.
-    // - QZX: twice on line 4, first at col 5.
-    // - Acme starts a sentence in the heading and on line 3, and appears
-    //   mid-sentence once, so it stays under the minimum of 2.
-    // - Quarkus is mid-sentence once and starts a sentence once.
-    // - ZetaCorp is in a code span.
+    // - FluxCD: mixed case, twice on a.md line 3 (first at col 53) and once in
+    //   b.md.
+    // - Acme Platform: propernoun infers the pair from "the Acme Platform" on
+    //   line 3 and suggests it as one phrase. It counts the heading (col 3) and
+    //   line 3, so the first location is the heading. Acme alone is not a
+    //   suggestion: its other use, "Acme builds", is part of no phrase and
+    //   counts once, under the minimum of 2.
+    // - QZX: an acronym, twice on line 4, first at col 5.
+    // - Quarkus is a known term, and ZetaCorp is in a code span.
     assert_eq!(
         out,
-        "FluxCD\t3\t2\ta.md:3:53\nPlatform\t2\t1\ta.md:1:8\nQZX\t2\t1\ta.md:4:5\n"
+        "FluxCD\t3\t2\ta.md:3:53\nAcme Platform\t2\t1\ta.md:1:3\nQZX\t2\t1\ta.md:4:5\n"
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -169,5 +171,125 @@ fn accepting_something_that_is_not_a_suggestion_changes_nothing() {
     let e = run(&m, &dir, &mut Vec::new()).unwrap_err().to_string();
     assert!(e.contains("`Nope` is not a suggestion"), "{e}");
     assert!(!dir.join(".slopvac/terms.toml").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_word_used_in_lower_case_mid_sentence_is_not_suggested() {
+    let dir = scratch("lower-case-use");
+    std::fs::write(
+        dir.join("a.md"),
+        "We use Zorblax and Zorblax. The zorblax client talks to a zorblax broker and a zorblax topic.\n",
+    )
+    .unwrap();
+    let (code, out) = terms(&dir, &["suggest", "a.md"]);
+    // Two capitalised and three lower-case uses: 40% is under the 80% ratio.
+    assert_eq!((code, out.as_str()), (0, ""));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_inferred_phrase_is_suggested_as_one_entry() {
+    let dir = scratch("phrase");
+    std::fs::write(
+        dir.join("a.md"),
+        "We deploy the Acme Platform daily. Teams love the Acme Platform.\n",
+    )
+    .unwrap();
+    let (_, out) = terms(&dir, &["suggest", "a.md"]);
+    assert_eq!(out, "Acme Platform\t2\t1\ta.md:1:15\n");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_quoted_fence_is_neither_counted_nor_reported_as_the_first_location() {
+    let dir = scratch("quoted-fence");
+    std::fs::write(
+        dir.join("a.md"),
+        "> ```\n> Zorblax\n> ```\n\nWe use Zorblax.\n",
+    )
+    .unwrap();
+    let (code, out) = terms(&dir, &["suggest", "a.md", "--min", "1"]);
+    // Only the body use on line 5 counts; the fenced line 2 is code.
+    assert_eq!((code, out.as_str()), (0, "Zorblax\t1\t1\ta.md:5:8\n"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn visible_anchor_link_labels_still_give_shape_candidates() {
+    let dir = scratch("anchor-labels");
+    std::fs::write(
+        dir.join("a.md"),
+        "See [eWidget](#setup) and [eWidget](#setup).\n",
+    )
+    .unwrap();
+    let (code, out) = terms(&dir, &["suggest", "a.md"]);
+    assert_eq!((code, out.as_str()), (0, "eWidget\t2\t1\ta.md:1:6\n"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn skipped_fence_content_does_not_lower_the_ratio() {
+    let dir = scratch("skip-evidence-fence");
+    std::fs::write(
+        dir.join("a.md"),
+        "```text\n> ```\nthe zorblax tool and zorblax again and zorblax\n```\n\nWe use Zorblax.\n",
+    )
+    .unwrap();
+    let (code, out) = terms(&dir, &["suggest", "a.md", "--min", "1"]);
+    assert_eq!((code, out.as_str()), (0, "Zorblax\t1\t1\ta.md:6:8\n"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_multi_line_inline_span_does_not_lower_the_ratio() {
+    let dir = scratch("skip-evidence-span");
+    std::fs::write(
+        dir.join("a.md"),
+        "Run `the zorblax tool\nand zorblax again` now.\n\nWe use Zorblax.\n",
+    )
+    .unwrap();
+    let (code, out) = terms(&dir, &["suggest", "a.md", "--min", "1"]);
+    assert_eq!((code, out.as_str()), (0, "Zorblax\t1\t1\ta.md:4:8\n"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_line_of_only_inline_code_is_not_a_paragraph_break() {
+    let dir = scratch("code-only-line");
+    std::fs::write(
+        dir.join("a.md"),
+        "We configure\n`--target`\nZorblax before deployment.\n",
+    )
+    .unwrap();
+    let (code, out) = terms(&dir, &["suggest", "a.md", "--min", "1"]);
+    // Zorblax continues the sentence; the code line does not start a new one.
+    assert_eq!((code, out.as_str()), (0, "Zorblax\t1\t1\ta.md:3:1\n"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_fence_without_blank_lines_still_ends_the_paragraph() {
+    let dir = scratch("tight-fence");
+    let para = "We configure\n```\ncode\n```\nVerify the result.\n\n";
+    std::fs::write(dir.join("a.md"), format!("{para}{para}")).unwrap();
+    let (code, out) = terms(&dir, &["suggest", "a.md"]);
+    assert_eq!((code, out.as_str()), (0, ""));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_comparison_is_not_an_html_tag_for_shape_candidates() {
+    let dir = scratch("comparison");
+    std::fs::write(dir.join("a.md"), "If x<y, use eWidget > 0. Also eWidget.\n").unwrap();
+    let (code, out) = terms(&dir, &["suggest", "a.md"]);
+    assert_eq!((code, out.as_str()), (0, "eWidget\t2\t1\ta.md:1:13\n"));
+    std::fs::write(
+        dir.join("b.md"),
+        "A <span title=\"eWidget\">x</span> and <span title=\"eWidget\">y</span>.\n",
+    )
+    .unwrap();
+    let (code, out) = terms(&dir, &["suggest", "b.md"]);
+    assert_eq!((code, out.as_str()), (0, ""));
     std::fs::remove_dir_all(&dir).unwrap();
 }
