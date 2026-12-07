@@ -414,6 +414,10 @@ fn an_external_authorityless_url_path_setting_shows_no_query() -> TestResult {
         assert!(!out.contains("PRIVATE"), "{out}");
         assert!(!out.contains("subject"), "{out}");
     }
+    assert!(
+        text.contains("terms.files = [\"<external>/mailto:reader@example.test\"]"),
+        "{text}"
+    );
     let doc: Value = serde_json::from_str(&json_out)?;
     assert_eq!(
         setting(&doc, "terms.files")?["value"],
