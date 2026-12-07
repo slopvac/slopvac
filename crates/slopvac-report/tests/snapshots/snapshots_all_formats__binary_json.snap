@@ -58,20 +58,20 @@ expression: "binary_rendered(Format::Json)"
         "findings": 1,
         "errors": 0,
         "warnings": 1,
-        "per_100_words": 0.135
+        "per_100_words": 0.101
       },
       "weak": {
-        "findings": 1,
+        "findings": 4,
         "errors": 0,
-        "warnings": 0,
-        "per_100_words": 0.135
+        "warnings": 2,
+        "per_100_words": 0.403
       }
     },
     "prose": {
       "findings": 2,
       "errors": 1,
       "warnings": 1,
-      "per_100_words": 0.27
+      "per_100_words": 0.202
     }
   },
   "documents": [
@@ -599,10 +599,10 @@ expression: "binary_rendered(Format::Json)"
           "per_100_words": 0.0
         },
         "weak": {
-          "findings": 0,
+          "findings": 3,
           "errors": 0,
-          "warnings": 0,
-          "per_100_words": 0.0
+          "warnings": 2,
+          "per_100_words": 1.2
         }
       },
       "prose": {

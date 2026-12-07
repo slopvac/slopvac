@@ -54,6 +54,32 @@ fn tally(findings: &[Value]) -> std::collections::BTreeMap<String, [u64; 3]> {
     counts
 }
 
+/// The summary of the `findings` of one `signal` over `words`, as the scorer writes it.
+/// `signal` is `None` for the prose axis, the findings that carry no AI signal.
+fn axis_summary(findings: &[Value], words: u64, signal: Option<&str>) -> Value {
+    let selected: Vec<&Value> = findings
+        .iter()
+        .filter(|f| f["ai_signal"].as_str().unwrap() == signal.unwrap_or("none"))
+        .collect();
+    let count = |n: usize| u64::try_from(n).unwrap();
+    let severity = |name: &str| count(selected.iter().filter(|f| f["severity"] == name).count());
+    json!({
+        "findings": selected.len(),
+        "errors": severity("error"),
+        "warnings": severity("warning"),
+        "per_100_words": density(count(selected.len()), words),
+    })
+}
+
+/// Set the strong, weak and prose rollups of `target` from `findings` over `words`.
+fn rollup_axes(target: &mut Value, findings: &[Value], words: u64) {
+    target["ai_register"] = json!({
+        "strong": axis_summary(findings, words, Some("strong")),
+        "weak": axis_summary(findings, words, Some("weak")),
+    });
+    target["prose"] = axis_summary(findings, words, None);
+}
+
 /// Set `doc["categories"]` from the findings of `doc`.
 fn categorize(doc: &mut Value) {
     let words = doc["words"].as_u64().unwrap();
@@ -75,6 +101,8 @@ fn categorize(doc: &mut Value) {
         })
         .collect();
     doc["categories"] = json!(categories);
+    let findings = doc["findings"].as_array().unwrap().clone();
+    rollup_axes(doc, &findings, words);
 }
 
 /// Set the run summary's categories to the rollup of the findings of `report["documents"]`.
@@ -134,6 +162,13 @@ fn recount(report: &mut Value) {
     summary["suggestions"] = json!(suggestions);
     summary["per_100_words"] = json!((per_100 * 1000.0).round() / 1000.0);
     rollup_categories(report);
+    let findings: Vec<Value> = report["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|d| d["findings"].as_array().unwrap().iter().cloned())
+        .collect();
+    rollup_axes(&mut report["summary"], &findings, words);
 }
 
 /// The multi-document conformance report with the binary-host document after its plain
