@@ -107,13 +107,13 @@ These codes list rule ids in `data.rules`, an array of strings in sorted order:
 | Key | Meaning |
 | --- | --- |
 | `data.document` | The path of the document that holds the skipped content, as shown in the report. |
-| `data.kind` | What was skipped: the format of the diagram, such as `mermaid`, `plantuml`, `excalidraw`, `drawio`, `drawio-svg` or `drawio-png`. |
+| `data.kind` | What was skipped. For skipped diagram content, the format of the diagram, such as `mermaid`, `plantuml`, `excalidraw`, `drawio`, `drawio-svg` or `drawio-png`. For content that a binary extractor skipped inside a container, the name of the container member, such as `word/embeddings/oleObject1.bin`. |
 
 `diagram-unchecked` has these keys:
 
 | Key | Meaning |
 | --- | --- |
-| `data.kind` | The format of the diagram, with the same values as `extract-unsupported`. |
+| `data.kind` | The format of the diagram, with the diagram formats that `extract-unsupported` lists, and never a part name. |
 | `data.line` | The one-based line of the opening fence. Absent for a diagram file. |
 
 `review-model-same` and `review-model-reported-mismatch` locate a model. A notice carries no `path` and no document text. The keys of each code:

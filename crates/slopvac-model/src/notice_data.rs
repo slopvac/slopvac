@@ -94,7 +94,8 @@ pub struct RulesNoticeData {
 pub struct UnsupportedNoticeData {
     /// Path of the document that holds the unsupported content.
     pub document: String,
-    /// Name of the unsupported format or diagram type.
+    /// What was skipped: the diagram format, or, for content that a binary extractor skipped
+    /// inside a container, the name of the container member, such as `word/embeddings/oleObject1.bin`.
     pub kind: String,
 }
 
@@ -102,7 +103,7 @@ pub struct UnsupportedNoticeData {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[non_exhaustive]
 pub struct DiagramUncheckedNoticeData {
-    /// The diagram's format, with the same values as `extract-unsupported`'s `kind`.
+    /// The diagram's format, as one of the diagram formats that `extract-unsupported`'s `kind` lists.
     pub kind: String,
     /// One-based line of the opening fence. Absent for a diagram file.
     #[serde(

@@ -223,7 +223,7 @@
       "description": "The diagram that no diagram rule read.",
       "properties": {
         "kind": {
-          "description": "The diagram's format, with the same values as `extract-unsupported`'s `kind`.",
+          "description": "The diagram's format, as one of the diagram formats that `extract-unsupported`'s `kind` lists.",
           "type": "string"
         },
         "line": {
@@ -1524,7 +1524,7 @@
           "type": "string"
         },
         "kind": {
-          "description": "Name of the unsupported format or diagram type.",
+          "description": "What was skipped: the diagram format, or, for content that a binary extractor skipped inside a container, the name of the container member, such as `word/embeddings/oleObject1.bin`.",
           "type": "string"
         }
       },
