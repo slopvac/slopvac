@@ -939,10 +939,7 @@ impl Engine {
                 let origin = segment
                     .origin(range)
                     .ok_or_else(|| EngineError::Internal(EnginePhrase::BinaryRange.text()))?;
-                let finding = finding
-                    .with_extent(extent)
-                    .with_origin(Some(origin))
-                    .map_err(|e| EngineError::Internal(e.to_string()))?;
+                let finding = finding.with_extent(extent).with_origin(Some(origin))?;
                 findings.push((ordinal, finding));
             }
         }

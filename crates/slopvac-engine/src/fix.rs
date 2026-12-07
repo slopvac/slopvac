@@ -213,10 +213,6 @@ pub fn fix_document(
     };
     for (at, finding) in doc.findings.iter().enumerate() {
         let Some(fix) = &finding.fix() else { continue };
-        if finding.origin().is_some() {
-            skipped.push((at, skip(finding, SkipReason::BinaryHost)));
-            continue;
-        }
         if refuse {
             skipped.push((at, skip(finding, SkipReason::Protected)));
             continue;
