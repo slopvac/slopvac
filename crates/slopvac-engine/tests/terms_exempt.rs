@@ -238,7 +238,6 @@ fn a_term_in_a_later_block_of_a_document_exempts_its_span() {
 /// `es` is a plural only after s, x, z, ch or sh, so `Synergies` is no occurrence of a term
 /// declared `Synergi`, and its jargon finding stays.
 #[test]
-#[ignore = "needs #1073"]
 fn an_invalid_plural_does_not_exempt_its_span() {
     let doc = lint(
         &engine(&["Synergi"]),
