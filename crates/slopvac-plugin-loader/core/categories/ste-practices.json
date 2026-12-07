@@ -2,7 +2,7 @@
   "schema_version": 3,
   "id": "ste-practices",
   "title": "STE Writing Practices",
-  "description": "Covers rewriting when substitution fails, correct word sense, phrasal verbs, consistency, and the eight general recommendations.",
+  "description": "Covers rewriting when substitution fails, correct word sense, phrasal verbs, and the eight general recommendations.",
   "weight": 0.8,
   "max_per_100_words": {
     "strict": 1.0,
