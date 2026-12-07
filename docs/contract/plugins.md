@@ -105,7 +105,7 @@ Casing has three modes:
 
 The two flags cannot combine.
 
-A term occurrence also exempts its span from the lexical rules. A lint run drops a finding of such a rule when the match lies wholly inside an occurrence of a term or variant within one block. The occurrence is a spelling that the casing check accepts, plus any plural or possessive ending. A finding that only partly overlaps an occurrence still fires.
+A term occurrence also exempts its span from the lexical rules. A lint run drops a finding of such a rule when the match lies wholly inside an occurrence of a term or variant within one block. The occurrence is a spelling that the casing check accepts, plus any plural ending such as `s`; a possessive ending such as `'s` stays outside it. A finding that only partly overlaps an occurrence still fires.
 
 - Exempt: pattern, token, substitution and capitalization rules, the spelling rule included. A capitalization finding covers its whole unit, so a term exempts it only when that unit lies inside one occurrence, such as a heading that is only the term.
 - Not exempt: `terms.casing`, the vocabulary blocklist rules, and sentence- and block-level rules such as sentence length and readability.

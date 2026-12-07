@@ -171,7 +171,7 @@ impl TermSet {
     /// the casing check does not flag it, and [`exempts_spans`] holds both for that text and
     /// for the declared spelling it matches. So an `ignore_case` term declared `seamless` does
     /// not exempt `Seamless`, and one declared `Seamless` does not exempt `seamless`. A range
-    /// takes in a plural or possessive ending.
+    /// takes in a plural ending such as `s`; a possessive ending such as `'s` stays outside it.
     ///
     /// The matching is the one of [`TermSet::check_casing`], except that every position is
     /// tried and every spelling that matches there, longest first, until one exempts. So an
@@ -194,7 +194,7 @@ impl TermSet {
                         .chain(&term.variants)
                         .any(|s| s.eq_ignore_ascii_case(found) && exempts_spans(s));
                     (accepted(term, found) && declared && exempts_spans(found))
-                        .then(|| i..text.len() - strip_suffix_forms(&text[end..]).len())
+                        .then(|| i..plural_end(text, end))
                 })
             })
             .collect()
@@ -222,7 +222,10 @@ impl TermSet {
                 && right_ok(text, end)
                 && token_ok(text, at, end)
             {
-                pair = [slot.loose, slot.exact.get(&text.as_bytes()[at..end]).copied()];
+                pair = [
+                    slot.loose,
+                    slot.exact.get(&text.as_bytes()[at..end]).copied(),
+                ];
                 pair.sort_by_key(|c| c.map_or(usize::MAX, |c| c.order));
             }
             pair.into_iter().flatten().map(move |c| (end, c.term))
@@ -294,6 +297,13 @@ fn right_ok(text: &str, at: usize) -> bool {
         Some('.') => !chars.next().is_some_and(is_word),
         _ => true,
     }
+}
+
+/// Where an occurrence that ends at `end` in `text` ends with its plural ending, if any. A
+/// possessive ending stays outside: of `'s` nothing is taken in, and of `s'` only the `s`.
+fn plural_end(text: &str, end: usize) -> usize {
+    let ending = &text[end..text.len() - strip_suffix_forms(&text[end..]).len()];
+    end + ending.find(['\'', '\u{2019}']).unwrap_or(ending.len())
 }
 
 /// Skip a plural or possessive ending, ignoring ASCII case, so it does not

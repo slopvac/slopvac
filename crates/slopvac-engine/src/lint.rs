@@ -796,8 +796,8 @@ impl Engine {
             binary: crate::binary::Extractors::builtin(),
         };
         engine.resolve();
-        // The built-in terms also exempt their spans, so they load whether or not a casing
-        // rule runs. They never raise a refusal notice.
+        // The built-in terms also exempt their spans, so they load even when no casing rule
+        // runs. They never raise a refusal notice.
         engine.terms = TermSet::builtin();
         engine.add_signal_checker();
         engine.plan_vocabulary(&Blocklist::default());

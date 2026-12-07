@@ -301,7 +301,10 @@ fn a_term_that_spans_a_sentence_split_exempts_its_span() {
     let text = "Yahoo! Finance published the figures.\n";
     let bare = lint(&scoped_engine("Finance", "sentence", &[]), text);
     assert!(has(&bare, "probe", "Finance"), "{:?}", hits(&bare));
-    let doc = lint(&scoped_engine("Finance", "sentence", &["Yahoo! Finance"]), text);
+    let doc = lint(
+        &scoped_engine("Finance", "sentence", &["Yahoo! Finance"]),
+        text,
+    );
     assert!(!has(&doc, "probe", "Finance"), "{:?}", hits(&doc));
 }
 
@@ -325,11 +328,7 @@ fn an_ineligible_longer_match_does_not_hide_an_exempt_shorter_one() {
 /// terms are set, and they never raise a notice.
 #[test]
 fn built_in_terms_exempt_without_the_casing_rule() {
-    let engine = common::engine(&[common::tokens(
-        "probe",
-        "Python",
-        &serde_json::json!({}),
-    )]);
+    let engine = common::engine(&[common::tokens("probe", "Python", &serde_json::json!({}))]);
     let doc = lint(&engine, "Scripts run on Python today.\n");
     assert!(!has(&doc, "probe", "Python"), "{:?}", hits(&doc));
     assert_eq!(engine.term_notices(), Vec::new());
@@ -355,7 +354,11 @@ fn the_term_lookup_grows_with_the_matches_not_their_square() {
 #[test]
 fn a_possessive_ending_is_not_exempt() {
     let doc = lint(&engine(&[]), "The service has three API's for billing.\n");
-    assert!(has(&doc, "plural-abbreviation", "API's"), "{:?}", hits(&doc));
+    assert!(
+        has(&doc, "plural-abbreviation", "API's"),
+        "{:?}",
+        hits(&doc)
+    );
 }
 
 /// A plural ending is part of the occurrence, so a match that takes in the plural stays exempt.
@@ -367,18 +370,33 @@ fn a_plural_ending_is_exempt() {
         &serde_json::json!({}),
     );
     let text = "The team booked two Deep-Dives this week.\n";
-    assert!(has(&lint(&common::engine(std::slice::from_ref(&rule)), text), "plural", "Deep-Dives"));
+    assert!(has(
+        &lint(&common::engine(std::slice::from_ref(&rule)), text),
+        "plural",
+        "Deep-Dives"
+    ));
     let engine = common::engine(&[rule]).with_term_entries(vec![term("Deep-Dive")]);
     let doc = lint(&engine, text);
     assert!(!has(&doc, "plural", "Deep-Dives"), "{:?}", hits(&doc));
 }
 
-/// A possessive ending stays outside the occurrence, but a match on the term's own words
-/// before it is still inside.
+/// A possessive ending stays outside the occurrence: a match that takes it in still fires,
+/// while a match on the term's own words before it is still inside.
 #[test]
-fn a_term_before_a_possessive_ending_exempts_its_words() {
+fn a_term_before_a_possessive_ending_exempts_only_its_words() {
+    let pattern = |id: &str, pattern: &str| {
+        let matcher = serde_json::json!({"kind": "pattern", "pattern": pattern});
+        common::rule(id, &matcher, &serde_json::json!({}))
+    };
+    let rules = [
+        pattern("possessive", "\\bHPE Synergy's"),
+        pattern("name", "\\bHPE Synergy\\b"),
+    ];
     let text = "The HPE Synergy's fans are loud.\n";
-    assert!(has(&lint(&engine(&[]), text), JARGON, "Synergy"));
-    let doc = lint(&engine(&["HPE Synergy"]), text);
-    assert!(!has(&doc, JARGON, "Synergy"), "{:?}", hits(&doc));
+    let bare = lint(&common::engine(&rules), text);
+    assert!(has(&bare, "name", "HPE Synergy"), "{:?}", hits(&bare));
+    let engine = common::engine(&rules).with_term_entries(vec![term("HPE Synergy")]);
+    let doc = lint(&engine, text);
+    assert!(has(&doc, "possessive", "HPE Synergy's"), "{:?}", hits(&doc));
+    assert!(!has(&doc, "name", "HPE Synergy"), "{:?}", hits(&doc));
 }
