@@ -2322,112 +2322,51 @@ mod tests {
         *BASE + Duration::from_secs(secs)
     }
 
-    /// What a cancel found: the write ended (`written`) and the reply in (`replied`).
-    fn seen(written: bool, replied: bool) -> Seen {
-        Seen { written, replied }
+    fn done(secs: u64) -> WriteState {
+        WriteState::Done(at(secs))
     }
 
-    /// The decision table of [`decide`], with the deadline at `at(60)`, the reply recorded at
-    /// `reply`, the write and the cancel as given, and the caller deciding at `now`. The
-    /// events are given, so no clock and no thread decides the case.
+    use Verdict::{Cancel, Deadline, Discarded, Late, Stands};
+    use WriteState::{Pending, Untracked};
+
+    const MISSED: Verdict = Verdict::Unwritten(Unwritten::Missed);
+
+    /// The decision table of [`decide`], with the deadline at `at(60)`: the reply recorded at
+    /// `reply`, the write, a cancel that found the write ended and the reply in (`cancel`),
+    /// and the caller deciding at `now`. The events are given, so no clock and no thread
+    /// decides the case.
     #[rstest::rstest]
-    #[case::row1_a_late_reply_is_a_timeout_beside_a_cancel(
+    #[case::row1_late_beside_a_cancel(Some(70), done(5), Some((true, false)), 80, Some(Late(None)))]
+    #[case::row1_late_with_the_write_blocked(
         Some(70),
-        WriteState::Done(at(5)),
-        Some(seen(true, false)),
-        80,
-        Some(Verdict::Late(None))
-    )]
-    #[case::row1_a_late_reply_with_the_write_blocked_misses_the_write(
-        Some(70),
-        WriteState::Pending,
+        Pending,
         None,
         80,
-        Some(Verdict::Late(Some(Unwritten::Missed)))
+        Some(Late(Some(Unwritten::Missed)))
     )]
-    #[case::row2_a_cancel_before_the_write_ended_kills_after_an_early_reply(
-        Some(10),
-        WriteState::Done(at(20)),
-        Some(seen(false, true)),
-        30,
-        Some(Verdict::Unwritten(Unwritten::Missed))
-    )]
-    #[case::row2_a_cancel_before_the_write_ended_kills_at_a_deadline_wake(
-        None,
-        WriteState::Done(at(20)),
-        Some(seen(false, false)),
-        80,
-        Some(Verdict::Unwritten(Unwritten::Missed))
-    )]
-    #[case::row3_a_reply_after_the_cancel_is_discarded(
-        Some(30),
-        WriteState::Done(at(5)),
-        Some(seen(true, false)),
-        40,
-        Some(Verdict::Discarded)
-    )]
-    #[case::row3_a_reply_after_the_cancel_is_discarded_without_a_write_wait(
-        Some(30),
-        WriteState::Untracked,
-        Some(seen(true, false)),
-        40,
-        Some(Verdict::Discarded)
-    )]
-    #[case::row4_a_reply_and_write_before_the_cancel_stand(
-        Some(10),
-        WriteState::Done(at(20)),
-        Some(seen(true, true)),
-        30,
-        Some(Verdict::Stands)
-    )]
-    #[case::row4_a_reply_in_time_stands_when_the_caller_wakes_late(
-        Some(10),
-        WriteState::Untracked,
-        None,
-        80,
-        Some(Verdict::Stands)
-    )]
-    #[case::row5_a_cancel_after_the_write_with_no_reply_gets_the_grace(
-        None,
-        WriteState::Done(at(5)),
-        Some(seen(true, false)),
-        30,
-        Some(Verdict::Cancel)
-    )]
-    #[case::row6_the_deadline_with_no_reply_ends_the_wait(
-        None,
-        WriteState::Done(at(5)),
-        None,
-        80,
-        Some(Verdict::Deadline)
-    )]
-    #[case::row6_a_write_unfinished_at_the_deadline_is_missed(
-        Some(10),
-        WriteState::Pending,
-        None,
-        80,
-        Some(Verdict::Unwritten(Unwritten::Missed))
-    )]
-    #[case::a_write_after_the_deadline_is_missed(
-        Some(10),
-        WriteState::Done(at(70)),
-        None,
-        80,
-        Some(Verdict::Unwritten(Unwritten::Missed))
-    )]
-    #[case::a_failed_write_fails_the_call(
+    #[case::row2_cancel_before_the_write_after_a_reply(Some(10), done(20), Some((false, true)), 30, Some(MISSED))]
+    #[case::row2_cancel_before_the_write_at_the_deadline(None, done(20), Some((false, false)), 80, Some(MISSED))]
+    #[case::row3_reply_after_the_cancel(Some(30), done(5), Some((true, false)), 40, Some(Discarded))]
+    #[case::row3_reply_after_the_cancel_no_write_wait(Some(30), Untracked, Some((true, false)), 40, Some(Discarded))]
+    #[case::row4_reply_and_write_before_the_cancel(Some(10), done(20), Some((true, true)), 30, Some(Stands))]
+    #[case::row4_reply_in_time_caller_wakes_late(Some(10), Untracked, None, 80, Some(Stands))]
+    #[case::row5_cancel_after_the_write_no_reply(None, done(5), Some((true, false)), 30, Some(Cancel))]
+    #[case::row6_deadline_without_a_reply(None, done(5), None, 80, Some(Deadline))]
+    #[case::row6_write_unfinished_at_the_deadline(Some(10), Pending, None, 80, Some(MISSED))]
+    #[case::write_after_the_deadline(Some(10), done(70), None, 80, Some(MISSED))]
+    #[case::failed_write(
         Some(10),
         WriteState::Failed,
         None,
         30,
         Some(Verdict::Unwritten(Unwritten::Failed))
     )]
-    #[case::a_reply_in_time_waits_for_its_write(Some(10), WriteState::Pending, None, 30, None)]
-    #[case::nothing_before_the_deadline_waits(None, WriteState::Done(at(5)), None, 30, None)]
+    #[case::reply_in_time_waits_for_its_write(Some(10), Pending, None, 30, None)]
+    #[case::nothing_before_the_deadline(None, done(5), None, 30, None)]
     fn the_recorded_events_decide_the_call(
         #[case] reply: Option<u64>,
         #[case] write: WriteState,
-        #[case] cancel: Option<Seen>,
+        #[case] cancel: Option<(bool, bool)>,
         #[case] now: u64,
         #[case] want: Option<Verdict>,
     ) {
@@ -2435,7 +2374,7 @@ mod tests {
             reply: reply.map(|secs| (at(secs), Ok(json!("answer")))),
             replied: reply.is_some(),
             write,
-            cancel,
+            cancel: cancel.map(|(written, replied)| Seen { written, replied }),
         };
         assert_eq!(decide(&events, at(60), at(now)), want, "{events:?}");
     }
@@ -2450,7 +2389,11 @@ mod tests {
         call.wrote(true);
         assert!(!call.deliver(Ok(json!(2))), "a second reply is dropped");
         let events = lock(&call.events);
-        assert_eq!(events.cancel, Some(seen(false, true)));
+        let seen = Seen {
+            written: false,
+            replied: true,
+        };
+        assert_eq!(events.cancel, Some(seen));
         assert!(matches!(events.write, WriteState::Done(_)), "{events:?}");
     }
 

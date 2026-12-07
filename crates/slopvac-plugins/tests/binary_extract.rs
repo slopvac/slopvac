@@ -551,121 +551,6 @@ fn a_cancel_while_the_write_is_blocked_kills_the_plugin_without_cancel_grace() {
     );
 }
 
-/// [`a_cancel_while_the_write_is_blocked_kills_the_plugin_without_cancel_grace`] after an early
-/// answer: the plugin answers from the head of the request and stops reading, and the caller
-/// has taken the answer as in time (its seam, by the request's id) and waits for the write.
-/// The request stays registered until that wait ends, so `cancel_pending` still reaches it:
-/// the write is still blocked, so the host kills the plugin at once, with no cancel grace, and
-/// the reservation comes back with the call. The hook timer and the cancel grace are far
-/// longer than the wait for the call, and the test keeps the plugin handle, so only the
-/// host's kill can end the child.
-#[test]
-fn a_cancel_after_an_early_answer_while_the_write_is_blocked_kills_the_plugin_at_once() {
-    let budget = Arc::new(InFlightBudget::new(16 << 20));
-    let hooks = vec![binary_hook(HOOK, &["docx"])];
-    let script = json!({"early_reply": {"outcome": "empty"}});
-    let o = overrides(&hooks, 4 << 20, &script);
-    let (in_time_tx, in_time_rx) = mpsc::channel();
-    let config = HostConfig {
-        binary_budget: Arc::clone(&budget),
-        in_time_hook: Some(ReadHook::new(move |id| {
-            let _ = in_time_tx.send(id);
-        })),
-        timeouts: Timeouts {
-            hook: LONG,
-            cancel_grace: LONG,
-            ..tight().timeouts
-        },
-        ..tight()
-    };
-    let decl = declaration(hooks, &[]);
-    let run = Arc::new(start_with("binary-early-cancel", "ok", decl, &o, &config));
-    let (tx, rx) = mpsc::channel();
-    let caller = Arc::clone(&run);
-    thread::spawn(move || {
-        // Far more than a pipe holds, so the write cannot finish while the plugin does not read.
-        let reply = extract(&caller, &vec![7_u8; 2 << 20]);
-        let _ = tx.send((reply, budget.held(), caller.plugin.failure()));
-    });
-    let classified = in_time_rx
-        .recv_timeout(NO_HANG)
-        .expect("the caller took the early answer as in time");
-    let file = fs::read_to_string(&run.pidfile).unwrap();
-    let [pid, id] = file.lines().collect::<Vec<_>>().try_into().unwrap();
-    let (pid, id): (i32, u64) = (pid.parse().unwrap(), id.parse().unwrap());
-    assert_eq!(classified, id, "the binary request's own");
-    run.plugin.cancel_pending();
-    let (reply, held, failure) = rx
-        .recv_timeout(NO_HANG)
-        .expect("the cancel ends the call at once, not at the hook deadline");
-    assert!(
-        matches!(&reply, Err(PluginError::Timeout { what, .. }) if what == WRITE_BLOCKED),
-        "{reply:?}"
-    );
-    assert_eq!(held, 0, "the reservation came back with the call");
-    assert_eq!(
-        failure.map(|e| e.slopvac_code()),
-        Some("plugin-timeout"),
-        "the connection is torn down"
-    );
-    // The test still holds the plugin, so the drop guard has not run: the host's kill did this.
-    assert!(wait_gone(&[pid]), "the cancel killed the plugin");
-    drop(run);
-}
-
-/// The cancel grace for a binary request whose write the host finished in time: the plugin
-/// read the whole request and answers only its `$/cancelRequest`. The reservation goes back
-/// once the writer has stamped the write, so the test waits for that before it cancels. The
-/// host then sends the cancel and takes the plugin's answer within the grace: the call ends as
-/// cancelled and the plugin keeps running. The hook timer and the grace are far longer than the
-/// wait for the call, so only the answer to the cancel can end it.
-#[test]
-fn a_cancel_after_the_write_finished_in_time_waits_out_the_cancel_grace_for_an_answer() {
-    let budget = Arc::new(InFlightBudget::new(16 << 20));
-    let hooks = vec![binary_hook(HOOK, &["docx"])];
-    let o = overrides(&hooks, 1 << 20, &json!({"await_cancel": true}));
-    let config = HostConfig {
-        binary_budget: Arc::clone(&budget),
-        timeouts: Timeouts {
-            hook: LONG,
-            cancel_grace: LONG,
-            ..tight().timeouts
-        },
-        ..tight()
-    };
-    let decl = declaration(hooks, &[]);
-    let run = Arc::new(start_with(
-        "binary-cancel-grace",
-        "cancel-ok",
-        decl,
-        &o,
-        &config,
-    ));
-    let (tx, rx) = mpsc::channel();
-    let caller = Arc::clone(&run);
-    let held_by = Arc::clone(&budget);
-    thread::spawn(move || {
-        let reply = extract(&caller, b"PK");
-        let _ = tx.send((reply, held_by.held()));
-    });
-    wait_received(&run.pidfile, "binary-extractor/extract");
-    wait_written(&budget);
-    run.plugin.cancel_pending();
-    let (reply, held) = rx
-        .recv_timeout(NO_HANG)
-        .expect("the answer to the cancel ends the call");
-    assert!(matches!(&reply, Err(PluginError::Cancelled)), "{reply:?}");
-    assert_eq!(held, 0, "the reservation came back with the call");
-    assert_eq!(run.plugin.failure(), None, "the plugin keeps running");
-    let [request] = run.requests().try_into().unwrap();
-    let cancels: Vec<Value> = received(&run.pidfile)
-        .into_iter()
-        .filter(|m| m["method"] == "$/cancelRequest")
-        .collect();
-    assert_eq!(cancels.len(), 1, "{cancels:?}");
-    assert_eq!(cancels[0]["params"]["id"], request["id"]);
-}
-
 /// Wait until the writer has stamped a binary request's write. The call still holds its
 /// receipt, so a reservation of zero means the writer finished the frame and gave it back.
 fn wait_written(budget: &InFlightBudget) {
@@ -676,13 +561,21 @@ fn wait_written(budget: &InFlightBudget) {
     }
 }
 
-/// Let a plugin scripted with x-binary `resume` read the rest of its request.
+/// Let a plugin scripted with x-binary `resume` go on: read the rest of its request, or answer.
 fn resume(pid: i32) {
     let sent = Command::new("kill")
         .args(["-USR1", &pid.to_string()])
         .status()
         .unwrap();
     assert!(sent.success(), "SIGUSR1 reached the plugin");
+}
+
+/// The plugin's own pid, which the fixture writes at startup.
+fn plugin_pid(pidfile: &Path) -> i32 {
+    let mut file = pidfile.as_os_str().to_owned();
+    file.push(".plugin");
+    let [pid] = pids_n(Path::new(&file), 1).try_into().unwrap();
+    pid
 }
 
 /// A seam that holds the thread that reaches it first once armed. The seam passes the request
@@ -694,26 +587,26 @@ struct Hold {
 }
 
 impl Hold {
-    fn new(armed: bool) -> (ReadHook, Self) {
-        let (gate, hold) = Self::gate(armed);
+    fn new() -> (ReadHook, Self) {
+        let (gate, hold) = Self::gate();
         (ReadHook::new(gate), hold)
     }
 
     /// [`Hold::new`] for a seam that passes no id: the hold reports 0.
-    fn drain(armed: bool) -> (DrainHook, Self) {
-        let (gate, hold) = Self::gate(armed);
+    fn drain() -> (DrainHook, Self) {
+        let (gate, hold) = Self::gate();
         (DrainHook::new(move || gate(0)), hold)
     }
 
-    fn gate(armed: bool) -> (impl Fn(u64) + Send + Sync + 'static, Self) {
-        let armed = Arc::new(AtomicBool::new(armed));
-        let (held_tx, held) = crossbeam_channel::unbounded();
-        let (release, release_rx) = crossbeam_channel::bounded::<()>(1);
+    fn gate() -> (impl Fn(u64) + Send + Sync + 'static, Self) {
+        let armed = Arc::new(AtomicBool::new(false));
+        let (tell, held) = crossbeam_channel::unbounded();
+        let (release, go) = crossbeam_channel::bounded::<()>(1);
         let flag = Arc::clone(&armed);
         let gate = move |id| {
             if flag.swap(false, Ordering::SeqCst) {
-                let _ = held_tx.send(id);
-                let _ = release_rx.recv();
+                let _ = tell.send(id);
+                let _ = go.recv();
             }
         };
         (
@@ -741,309 +634,291 @@ impl Hold {
     }
 }
 
-/// Section 6.2: an answer after the hook deadline is a timeout, even when a cancel is queued
-/// beside it. The write of a small request finishes in time, and the plugin answers only after
-/// the hook timer. The caller's wait seam holds it until the writer has stamped the write, the
-/// late answer is queued (the reply seam, by id) and `cancel_pending` has reached the request,
-/// which stays registered for its write wait. The caller then finds the answer, the cancel and
-/// the deadline ready at once. Whichever it takes, the answer's stamp decides: the call ends as
-/// a timeout for the passed deadline, not as cancelled, and the plugin keeps running.
-#[test]
-fn a_late_answer_queued_beside_a_cancel_ends_the_call_as_a_timeout() {
-    let budget = Arc::new(InFlightBudget::new(16 << 20));
-    let hooks = vec![binary_hook(HOOK, &["docx"])];
+/// How a cancel race ends.
+#[derive(Debug, Clone, Copy)]
+enum End {
+    /// A write timeout: the host killed the plugin at once, with no cancel grace.
+    Killed,
+    /// A timeout for the passed deadline; the plugin keeps running.
+    Late,
+    /// Cancelled without a `$/cancelRequest`; the plugin keeps running.
+    Discarded,
+    /// Cancelled by the plugin's answer to the one `$/cancelRequest`; it keeps running.
+    Graced,
+    /// The plugin's answer stands; it keeps running.
+    Answered,
+}
+
+/// A binary call on its own thread for the cancel races, with the seams that order its events:
+/// the caller before it waits (`wait`) and once it took an answer as in time (`in_time`),
+/// `cancel_pending` before it reaches the request (`cancel`), and each reply the reader
+/// recorded (`replied`). The cancel grace is far longer than [`NO_HANG`], so a call that ends
+/// in time did not wait it out, and the test keeps the plugin handle, so only the host's kill
+/// ends the child.
+struct Race {
+    run: Arc<Run>,
+    budget: Arc<InFlightBudget>,
+    pid: i32,
+    wait: Hold,
+    in_time: Hold,
+    cancel: Hold,
+    replied: crossbeam_channel::Receiver<u64>,
+    ended: mpsc::Receiver<(Result<Reply, PluginError>, u64)>,
+}
+
+/// More than a pipe holds: the write cannot finish while the plugin does not read.
+const LARGE: usize = 2 << 20;
+
+impl Race {
+    /// Start a plugin in `mode` with x-binary `script` and the hook timer `hook`, and wait for
+    /// the initialize reply, so a seam armed after this sees only the binary request.
+    fn start(name: &str, mode: &str, script: &Value, hook: Duration) -> Self {
+        let budget = Arc::new(InFlightBudget::new(16 << 20));
+        let hooks = vec![binary_hook(HOOK, &["docx"])];
+        let o = overrides(&hooks, 4 << 20, script);
+        let (replied_tx, replied) = crossbeam_channel::unbounded();
+        let ((wait_hook, wait), (in_time_hook, in_time)) = (Hold::new(), Hold::new());
+        let (cancel_hook, cancel) = Hold::drain();
+        let config = HostConfig {
+            binary_budget: Arc::clone(&budget),
+            reply_hook: Some(ReadHook::new(move |id| {
+                let _ = replied_tx.send(id);
+            })),
+            wait_hook: Some(wait_hook),
+            in_time_hook: Some(in_time_hook),
+            cancel_hook: Some(cancel_hook),
+            timeouts: Timeouts {
+                hook,
+                cancel_grace: LONG,
+                ..tight().timeouts
+            },
+            ..tight()
+        };
+        let decl = declaration(hooks, &[]);
+        let run = Arc::new(start_with(name, mode, decl, &o, &config));
+        let pid = plugin_pid(&run.pidfile);
+        let race = Self {
+            run,
+            budget,
+            pid,
+            wait,
+            in_time,
+            cancel,
+            replied,
+            ended: mpsc::channel().1,
+        };
+        race.reply();
+        race
+    }
+
+    /// Extract a file of `bytes` on a new thread.
+    fn call(mut self, bytes: usize) -> Self {
+        let (tx, rx) = mpsc::channel();
+        let caller = Arc::clone(&self.run);
+        let held_by = Arc::clone(&self.budget);
+        thread::spawn(move || {
+            let reply = extract(&caller, &vec![7_u8; bytes]);
+            let _ = tx.send((reply, held_by.held()));
+        });
+        self.ended = rx;
+        self
+    }
+
+    /// The id of the next reply the reader recorded.
+    fn reply(&self) -> u64 {
+        self.replied
+            .recv_timeout(NO_HANG)
+            .expect("the reader recorded a reply")
+    }
+
+    /// The id the early-answering plugin read, once it has stopped reading.
+    fn parked_id(&self) -> u64 {
+        wait_for_file(&self.run.pidfile);
+        let file = fs::read_to_string(&self.run.pidfile).unwrap();
+        file.lines().nth(1).unwrap().parse().unwrap()
+    }
+
+    /// The call ends as `end`, its reservation is back, and the plugin lives or is killed.
+    fn ends(self, end: End) {
+        let (reply, held) = self.ended.recv_timeout(NO_HANG).expect("the call ends");
+        let what =
+            |want: &str| matches!(&reply, Err(PluginError::Timeout { what, .. }) if what == want);
+        let shape = match end {
+            End::Killed => what(WRITE_BLOCKED),
+            End::Late => what("`binary-extractor/extract` passed its deadline"),
+            End::Discarded | End::Graced => matches!(&reply, Err(PluginError::Cancelled)),
+            End::Answered => reply.is_ok(),
+        };
+        assert!(shape, "{end:?}: {reply:?}");
+        assert_eq!(held, 0, "the reservation came back with the call");
+        let cancels = received(&self.run.pidfile)
+            .into_iter()
+            .filter(|m| m["method"] == "$/cancelRequest")
+            .count();
+        let failure = self.run.plugin.failure().map(|e| e.slopvac_code());
+        if let End::Killed = end {
+            assert_eq!(
+                failure,
+                Some("plugin-timeout"),
+                "the connection is torn down"
+            );
+            assert!(wait_gone(&[self.pid]), "the host killed the plugin");
+        } else {
+            assert_eq!(failure, None, "the plugin keeps running");
+        }
+        let graced = usize::from(matches!(end, End::Graced));
+        assert_eq!(
+            cancels, graced,
+            "the `$/cancelRequest` frames the plugin read"
+        );
+    }
+}
+
+/// Row 1: the small write finished, the plugin answered after the hook timer, and the cancel
+/// came last, all while the caller was held before its wait.
+fn late_answer_then_cancel() -> (Race, End) {
     let hook = tight().timeouts.hook;
-    // The plugin reads the request after the host has set the deadline, so this is late.
     let script = json!({"answer_after": hook.as_secs_f64()});
-    let o = overrides(&hooks, 1 << 20, &script);
-    let (replied_tx, replied_rx) = crossbeam_channel::unbounded();
-    let (wait_hook, seam) = Hold::new(false);
-    let config = HostConfig {
-        binary_budget: Arc::clone(&budget),
-        reply_hook: Some(ReadHook::new(move |id| {
-            let _ = replied_tx.send(id);
-        })),
-        wait_hook: Some(wait_hook),
-        timeouts: Timeouts {
-            cancel_grace: LONG,
-            ..tight().timeouts
-        },
-        ..tight()
-    };
-    let decl = declaration(hooks, &[]);
-    let run = Arc::new(start_with("binary-late-cancel", "ok", decl, &o, &config));
-    replied_rx
-        .recv_timeout(NO_HANG)
-        .expect("the initialize reply reached the seam");
-    seam.arm();
-    let (tx, rx) = mpsc::channel();
-    let caller = Arc::clone(&run);
-    let held_by = Arc::clone(&budget);
-    thread::spawn(move || {
-        let reply = extract(&caller, b"PK");
-        let _ = tx.send((reply, held_by.held(), caller.plugin.failure()));
-    });
-    let id = seam.reached();
-    wait_written(&budget);
-    let answered = replied_rx
-        .recv_timeout(NO_HANG)
-        .expect("the late answer is queued");
-    assert_eq!(answered, id, "the binary request's own");
-    run.plugin.cancel_pending();
-    seam.release();
-    let (reply, held, failure) = rx.recv_timeout(NO_HANG).expect("the call ends, not hangs");
-    let passed = "`binary-extractor/extract` passed its deadline";
-    assert!(
-        matches!(&reply, Err(PluginError::Timeout { what, .. }) if what == passed),
-        "{reply:?}"
-    );
-    assert_eq!(held, 0, "the reservation came back with the call");
-    assert_eq!(failure, None, "a late answer leaves the plugin running");
+    let race = Race::start("race-late", "ok", &script, hook);
+    race.wait.arm();
+    let race = race.call(2);
+    let id = race.wait.reached();
+    wait_written(&race.budget);
+    assert_eq!(race.reply(), id, "the late answer is recorded");
+    race.run.plugin.cancel_pending();
+    race.wait.release();
+    (race, End::Late)
 }
 
-/// [`a_cancel_after_an_early_answer_while_the_write_is_blocked_kills_the_plugin_at_once`] when
-/// the write finishes before the caller looks. The caller's in-time seam holds it after it
-/// took the early answer. `cancel_pending` runs while the write is still blocked. The plugin
-/// then reads the rest of the request (SIGUSR1), and the writer stamps the write. The caller
-/// then finds the write's stamp and the cancel ready at once. The cancel came first, so the
-/// write was unfinished at the cancel: the host kills the plugin with no cancel grace, and the
-/// call ends as a write timeout. The hook timer and the grace are far longer than the wait.
-#[test]
-fn a_cancel_before_the_write_ends_fails_an_early_answer_when_the_write_ends_first() {
-    let budget = Arc::new(InFlightBudget::new(16 << 20));
-    let hooks = vec![binary_hook(HOOK, &["docx"])];
-    let script = json!({"early_reply": {"outcome": "empty"}, "resume": true});
-    let o = overrides(&hooks, 4 << 20, &script);
-    let (in_time_hook, seam) = Hold::new(true);
-    let config = HostConfig {
-        binary_budget: Arc::clone(&budget),
-        in_time_hook: Some(in_time_hook),
-        timeouts: Timeouts {
-            hook: LONG,
-            cancel_grace: LONG,
-            ..tight().timeouts
-        },
-        ..tight()
-    };
-    let decl = declaration(hooks, &[]);
-    let run = Arc::new(start_with("binary-early-resume", "ok", decl, &o, &config));
-    let (tx, rx) = mpsc::channel();
-    let caller = Arc::clone(&run);
-    let held_by = Arc::clone(&budget);
-    thread::spawn(move || {
-        let reply = extract(&caller, &vec![7_u8; 2 << 20]);
-        let _ = tx.send((reply, held_by.held(), caller.plugin.failure()));
-    });
-    let classified = seam.reached();
-    let file = fs::read_to_string(&run.pidfile).unwrap();
-    let [pid, id] = file.lines().collect::<Vec<_>>().try_into().unwrap();
-    let (pid, id): (i32, u64) = (pid.parse().unwrap(), id.parse().unwrap());
-    assert_eq!(classified, id, "the binary request's own");
-    run.plugin.cancel_pending();
-    resume(pid);
-    wait_written(&budget);
-    seam.release();
-    let (reply, held, failure) = rx
-        .recv_timeout(NO_HANG)
-        .expect("the cancel ends the call at once, not at the hook deadline");
-    assert!(
-        matches!(&reply, Err(PluginError::Timeout { what, .. }) if what == WRITE_BLOCKED),
-        "{reply:?}"
-    );
-    assert_eq!(held, 0, "the reservation came back with the call");
+/// Row 2: an early answer in time, then the cancel while the caller waits for the blocked
+/// write.
+fn cancel_in_the_write_wait() -> (Race, End) {
+    let script = json!({"early_reply": {"outcome": "empty"}});
+    let race = Race::start("race-write-wait", "ok", &script, LONG);
+    race.in_time.arm();
+    let race = race.call(LARGE);
     assert_eq!(
-        failure.map(|e| e.slopvac_code()),
-        Some("plugin-timeout"),
-        "the connection is torn down"
+        race.in_time.reached(),
+        race.parked_id(),
+        "the binary request's own"
     );
-    // The test still holds the plugin, so the drop guard has not run: the host's kill did this.
-    assert!(wait_gone(&[pid]), "the cancel killed the plugin");
-    drop(run);
+    race.in_time.release();
+    race.run.plugin.cancel_pending();
+    (race, End::Killed)
 }
 
-/// [`a_cancel_while_the_write_is_blocked_kills_the_plugin_without_cancel_grace`] when the write
-/// finishes before the caller looks. The caller's wait seam holds it before it waits for the
-/// reply. `cancel_pending` runs while the write is still blocked. The plugin then reads the
-/// rest of the request (SIGUSR1), and the writer stamps the write. The caller then finds the
-/// cancel and the write's stamp at once. The cancel came first, so the host kills the plugin
-/// with no cancel grace, and the call ends as a write timeout. The hook timer and the grace are
-/// far longer than the wait, so a host that waits out the grace fails the wait.
-#[test]
-fn a_cancel_before_the_write_ends_kills_the_plugin_when_the_write_ends_first() {
-    let budget = Arc::new(InFlightBudget::new(16 << 20));
-    let hooks = vec![binary_hook(HOOK, &["docx"])];
-    let o = overrides(&hooks, 4 << 20, &json!({"stall": true, "resume": true}));
-    let (parked_tx, parked_rx) = mpsc::channel();
-    let (wait_hook, seam) = Hold::new(false);
-    let config = HostConfig {
-        binary_budget: Arc::clone(&budget),
-        stderr_read_hook: Some(ReadHook::new(move |_| {
-            let _ = parked_tx.send(());
-        })),
-        wait_hook: Some(wait_hook),
-        timeouts: Timeouts {
-            hook: LONG,
-            cancel_grace: LONG,
-            ..tight().timeouts
-        },
-        ..tight()
-    };
-    let decl = declaration(hooks, &[]);
-    let run = Arc::new(start_with("binary-stall-resume", "ok", decl, &o, &config));
-    seam.arm();
-    let (tx, rx) = mpsc::channel();
-    let caller = Arc::clone(&run);
-    let held_by = Arc::clone(&budget);
-    thread::spawn(move || {
-        let reply = extract(&caller, &vec![7_u8; 2 << 20]);
-        let _ = tx.send((reply, held_by.held(), caller.plugin.failure()));
-    });
-    let waiting = seam.reached();
-    parked_rx
-        .recv_timeout(NO_HANG)
-        .expect("the plugin read the head and stopped reading");
-    let file = fs::read_to_string(&run.pidfile).unwrap();
-    let [pid, id] = file.lines().collect::<Vec<_>>().try_into().unwrap();
-    let (pid, id): (i32, u64) = (pid.parse().unwrap(), id.parse().unwrap());
-    assert_eq!(waiting, id, "the binary request's own");
-    run.plugin.cancel_pending();
-    resume(pid);
-    wait_written(&budget);
-    seam.release();
-    let (reply, held, failure) = rx
-        .recv_timeout(NO_HANG)
-        .expect("the cancel ends the call at once, not after the cancel grace");
-    assert!(
-        matches!(&reply, Err(PluginError::Timeout { what, .. }) if what == WRITE_BLOCKED),
-        "{reply:?}"
-    );
-    assert_eq!(held, 0, "the reservation came back with the call");
-    assert_eq!(
-        failure.map(|e| e.slopvac_code()),
-        Some("plugin-timeout"),
-        "the connection is torn down"
-    );
-    assert!(wait_gone(&[pid]), "the cancel killed the plugin");
-    drop(run);
-}
-
-/// The plugin's own pid, which the fixture writes at startup.
-fn plugin_pid(pidfile: &Path) -> i32 {
-    let mut file = pidfile.as_os_str().to_owned();
-    file.push(".plugin");
-    let [pid] = pids_n(Path::new(&file), 1).try_into().unwrap();
-    pid
-}
-
-/// Section 6.2 when the cancel comes first: the write of a small request finished,
-/// `cancel_pending` reached the request, and only then did the plugin answer, in time. The
-/// caller's wait seam holds it until the writer has finished, the cancel is recorded, and the
-/// plugin, released by SIGUSR1, has answered (the reply seam, by id). The host discards the
-/// answer: the call ends as cancelled at once and the plugin keeps running. The plugin has
-/// answered, so the host waits for no second answer; the hook timer and the grace are far
-/// longer than the wait for the call.
-#[test]
-fn an_answer_after_the_cancel_is_discarded_without_waiting_out_the_grace() {
-    let budget = Arc::new(InFlightBudget::new(16 << 20));
-    let hooks = vec![binary_hook(HOOK, &["docx"])];
-    let o = overrides(&hooks, 1 << 20, &json!({"resume": true}));
-    let (replied_tx, replied_rx) = crossbeam_channel::unbounded();
-    let (wait_hook, seam) = Hold::new(false);
-    let config = HostConfig {
-        binary_budget: Arc::clone(&budget),
-        reply_hook: Some(ReadHook::new(move |id| {
-            let _ = replied_tx.send(id);
-        })),
-        wait_hook: Some(wait_hook),
-        timeouts: Timeouts {
-            hook: LONG,
-            cancel_grace: LONG,
-            ..tight().timeouts
-        },
-        ..tight()
-    };
-    let decl = declaration(hooks, &[]);
-    let run = Arc::new(start_with("binary-cancel-answer", "ok", decl, &o, &config));
-    replied_rx
-        .recv_timeout(NO_HANG)
-        .expect("the initialize reply reached the seam");
-    seam.arm();
-    let (tx, rx) = mpsc::channel();
-    let caller = Arc::clone(&run);
-    let held_by = Arc::clone(&budget);
-    thread::spawn(move || {
-        let reply = extract(&caller, b"PK");
-        let _ = tx.send((reply, held_by.held(), caller.plugin.failure()));
-    });
-    let id = seam.reached();
-    wait_written(&budget);
-    run.plugin.cancel_pending();
-    resume(plugin_pid(&run.pidfile));
-    let answered = replied_rx
-        .recv_timeout(NO_HANG)
-        .expect("the answer after the cancel is queued");
-    assert_eq!(answered, id, "the binary request's own");
-    seam.release();
-    let (reply, held, failure) = rx
-        .recv_timeout(NO_HANG)
-        .expect("the call ends at once, not after the cancel grace");
-    assert!(matches!(&reply, Err(PluginError::Cancelled)), "{reply:?}");
-    assert_eq!(held, 0, "the reservation came back with the call");
-    assert_eq!(failure, None, "the plugin keeps running");
-}
-
-/// The answer stands when it and the write both came before the cancel reached the request,
-/// however the cancel was timed before that. The plugin answers early, in time, while the write
-/// blocks, and the caller's in-time seam holds the caller. `cancel_pending` starts, and its
-/// own seam holds it before it reaches the request. The plugin then reads the rest of the
-/// request (SIGUSR1) and the writer finishes the write. Only then does the cancel reach the
-/// request, and the caller resumes after it. The extraction succeeds and the plugin keeps
-/// running. The hook timer and the grace are far longer than the wait for the call.
-#[test]
-fn a_cancel_that_reaches_the_call_after_its_answer_and_write_leaves_the_answer_standing() {
-    let budget = Arc::new(InFlightBudget::new(16 << 20));
-    let hooks = vec![binary_hook(HOOK, &["docx"])];
+/// Row 2: an early answer in time, the cancel while the write blocks, then the write ends,
+/// all before the caller looks again.
+fn cancel_then_write_after_an_early_answer() -> (Race, End) {
     let script = json!({"early_reply": {"outcome": "empty"}, "resume": true});
-    let o = overrides(&hooks, 4 << 20, &script);
-    let (in_time_hook, caller_seam) = Hold::new(true);
-    let (cancel_hook, cancel_seam) = Hold::drain(true);
-    let config = HostConfig {
-        binary_budget: Arc::clone(&budget),
-        in_time_hook: Some(in_time_hook),
-        cancel_hook: Some(cancel_hook),
-        timeouts: Timeouts {
-            hook: LONG,
-            cancel_grace: LONG,
-            ..tight().timeouts
-        },
-        ..tight()
-    };
-    let decl = declaration(hooks, &[]);
-    let run = Arc::new(start_with("binary-cancel-after", "ok", decl, &o, &config));
-    let (tx, rx) = mpsc::channel();
-    let caller = Arc::clone(&run);
-    let held_by = Arc::clone(&budget);
-    thread::spawn(move || {
-        let reply = extract(&caller, &vec![7_u8; 2 << 20]);
-        let _ = tx.send((reply, held_by.held(), caller.plugin.failure()));
-    });
-    let classified = caller_seam.reached();
-    let file = fs::read_to_string(&run.pidfile).unwrap();
-    let [pid, id] = file.lines().collect::<Vec<_>>().try_into().unwrap();
-    let (pid, id): (i32, u64) = (pid.parse().unwrap(), id.parse().unwrap());
-    assert_eq!(classified, id, "the binary request's own");
-    let canceller = Arc::clone(&run);
+    let race = Race::start("race-early-resume", "ok", &script, LONG);
+    race.in_time.arm();
+    let race = race.call(LARGE);
+    assert_eq!(
+        race.in_time.reached(),
+        race.parked_id(),
+        "the binary request's own"
+    );
+    race.run.plugin.cancel_pending();
+    resume(race.pid);
+    wait_written(&race.budget);
+    race.in_time.release();
+    (race, End::Killed)
+}
+
+/// Row 2 with no answer: the cancel while the write blocks, then the write ends, all while the
+/// caller was held before its wait.
+fn cancel_then_write_without_an_answer() -> (Race, End) {
+    let script = json!({"stall": true, "resume": true});
+    let race = Race::start("race-stall-resume", "ok", &script, LONG);
+    race.wait.arm();
+    let race = race.call(LARGE);
+    assert_eq!(
+        race.wait.reached(),
+        race.parked_id(),
+        "the binary request's own"
+    );
+    race.run.plugin.cancel_pending();
+    resume(race.pid);
+    wait_written(&race.budget);
+    race.wait.release();
+    (race, End::Killed)
+}
+
+/// Row 3: the small write finished, the cancel came, and only then did the plugin answer, in
+/// time, all while the caller was held before its wait.
+fn answer_after_the_cancel() -> (Race, End) {
+    let race = Race::start("race-answer-after", "ok", &json!({"resume": true}), LONG);
+    race.wait.arm();
+    let race = race.call(2);
+    let id = race.wait.reached();
+    wait_written(&race.budget);
+    race.run.plugin.cancel_pending();
+    resume(race.pid);
+    assert_eq!(race.reply(), id, "the answer after the cancel is recorded");
+    race.wait.release();
+    (race, End::Discarded)
+}
+
+/// Row 4: an early answer in time; the cancel starts while the write blocks but is held before
+/// it reaches the request; the write ends; then the cancel reaches it and the caller looks.
+fn cancel_held_past_the_answer_and_the_write() -> (Race, End) {
+    let script = json!({"early_reply": {"outcome": "empty"}, "resume": true});
+    let race = Race::start("race-cancel-held", "ok", &script, LONG);
+    race.in_time.arm();
+    race.cancel.arm();
+    let race = race.call(LARGE);
+    assert_eq!(
+        race.in_time.reached(),
+        race.parked_id(),
+        "the binary request's own"
+    );
+    let canceller = Arc::clone(&race.run);
     let cancel = thread::spawn(move || canceller.plugin.cancel_pending());
-    cancel_seam.reached();
-    resume(pid);
-    wait_written(&budget);
-    cancel_seam.release();
+    race.cancel.reached();
+    resume(race.pid);
+    wait_written(&race.budget);
+    race.cancel.release();
     cancel.join().unwrap();
-    caller_seam.release();
-    let (reply, held, failure) = rx.recv_timeout(NO_HANG).expect("the call ends, not hangs");
-    assert!(reply.is_ok(), "{reply:?}");
-    assert_eq!(held, 0, "the reservation came back with the call");
-    assert_eq!(failure, None, "the plugin keeps running");
+    race.in_time.release();
+    (race, End::Answered)
+}
+
+/// Row 5: the small write finished and the plugin answers only its `$/cancelRequest`.
+fn cancel_after_the_write() -> (Race, End) {
+    let race = Race::start(
+        "race-grace",
+        "cancel-ok",
+        &json!({"await_cancel": true}),
+        LONG,
+    );
+    let race = race.call(2);
+    wait_received(&race.run.pidfile, "binary-extractor/extract");
+    wait_written(&race.budget);
+    race.run.plugin.cancel_pending();
+    (race, End::Graced)
+}
+
+/// The decision table of a binary call with `cancel_pending` (plugin-protocol.md sections 6.2
+/// and 6.3), one race per row that a cancel changes. Each race uses the seams to record the
+/// call's events in a set order before the caller decides, so the order, not a clock or a
+/// thread's timing, picks the end. The hook timer is far longer than [`NO_HANG`] except in
+/// row 1, whose answer comes after it.
+#[rstest]
+#[case::row1_a_late_answer_beside_a_cancel_is_a_timeout(late_answer_then_cancel)]
+#[case::row2_a_cancel_in_the_write_wait_kills_at_once(cancel_in_the_write_wait)]
+#[case::row2_a_cancel_before_the_write_ends_fails_an_early_answer(
+    cancel_then_write_after_an_early_answer
+)]
+#[case::row2_a_cancel_before_the_write_ends_kills_without_an_answer(
+    cancel_then_write_without_an_answer
+)]
+#[case::row3_an_answer_after_the_cancel_is_discarded(answer_after_the_cancel)]
+#[case::row4_an_answer_and_write_before_the_cancel_stand(cancel_held_past_the_answer_and_the_write)]
+#[case::row5_a_cancel_after_the_write_gets_the_cancel_grace(cancel_after_the_write)]
+fn a_cancel_race_ends_by_the_order_the_call_recorded(#[case] race: fn() -> (Race, End)) {
+    let (race, end) = race();
+    race.ends(end);
 }
 
 /// A plugin that closes its standard input and keeps its standard output open fails the
