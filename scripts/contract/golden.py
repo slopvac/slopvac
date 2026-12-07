@@ -548,15 +548,27 @@ def load_deltas() -> list[dict]:
 
 
 DEFAULT_DELTA_MODES = ["policy"]
-DELTA_KINDS = {"added", "removed", "changed", "document"}
-# Keys that name a finding, which a ``document`` delta must not carry.
-FINDING_SELECTORS = ("rule_id", "line", "column", "finding", "set", "clear")
+# The top-level keys each delta kind takes, besides the ones every kind takes.
+COMMON_DELTA_KEYS = ("input", "profile", "kind", "reason", "approved_by", "modes")
+COMMON_DELTA_KEYS += ("document", "run")
+DELTA_KEYS = {
+    "removed": ("rule_id", "line", "column"),
+    "changed": ("rule_id", "line", "column", "set", "clear"),
+    "added": ("finding", "clear"),
+    "document": ("exit_code",),
+}
+# The range keys mark an unverifiable 2.x range when null, so no delta clears them.
+RANGE_KEYS = ("span", "end_line", "end_column")
 
 
 def check_delta(delta: dict, input_ids: set[str]) -> None:
     """Refuse a delta whose shape or target this harness cannot apply as written."""
-    if delta.get("kind") not in DELTA_KINDS:
-        raise ValueError(f"delta has unknown kind {delta.get('kind')!r}: {delta}")
+    kind = delta.get("kind")
+    if kind not in DELTA_KEYS:
+        raise ValueError(f"delta has unknown kind {kind!r}: {delta}")
+    for key in delta:
+        if key not in COMMON_DELTA_KEYS + DELTA_KEYS[kind]:
+            raise ValueError(f"a {kind} delta does not take key `{key}`: {delta}")
     if delta.get("input") not in input_ids:
         raise ValueError(f"delta names unknown input {delta.get('input')!r}: {delta}")
     if delta.get("profile") not in PROFILES:
@@ -566,10 +578,13 @@ def check_delta(delta: dict, input_ids: set[str]) -> None:
     clear = delta.get("clear", [])
     if not isinstance(clear, list) or not all(isinstance(k, str) for k in clear):
         raise ValueError(f"delta key `clear` is not a list of strings: {delta}")
-    if delta["kind"] == "document":
-        for key in FINDING_SELECTORS:
-            if key in delta:
-                raise ValueError(f"document delta has finding key `{key}`: {delta}")
+    for key in RANGE_KEYS:
+        if key in clear:
+            raise ValueError(f"delta must not clear the range key `{key}`: {delta}")
+    if kind == "changed" and not (delta.get("set") or clear):
+        raise ValueError(f"a changed delta needs a nonempty `set` or `clear`: {delta}")
+    if "findings" in delta.get("document", {}):
+        raise ValueError(f"delta key `document` must not hold `findings`: {delta}")
 
 
 def deltas_for(mode: str, flavor: str) -> list[dict]:

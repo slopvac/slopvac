@@ -905,10 +905,10 @@ def test_added_delta_clears_the_keys_it_lists():
         _base(),
         "normal",
         "x",
-        [_delta(kind="added", finding=finding, clear=["replacement", "span"])],
+        [_delta(kind="added", finding=finding, clear=["replacement"])],
     )
     added = next(f for f in out["document"]["findings"] if f["rule_id"] == "core:a.d")
-    assert added == {**finding, "replacement": None, "span": None}
+    assert added == {**finding, "replacement": None}
 
 
 @pytest.mark.parametrize(

@@ -477,17 +477,40 @@ fn classes_of(diff: &serde_json::Map<String, Value>) -> Vec<&'static str> {
 /// The golden modes a delta can list (`tests/golden/v3/README.md`).
 const MODES: [&str; 3] = ["parity", "preserve", "policy"];
 
-/// The delta kinds, and the keys that name a finding, which a `document` delta must not carry.
-const DELTA_KINDS: [&str; 4] = ["added", "removed", "changed", "document"];
-const FINDING_SELECTORS: [&str; 6] = ["rule_id", "line", "column", "finding", "set", "clear"];
+/// The top-level keys every delta kind takes, and the ones each kind adds, as in
+/// `scripts/contract/golden.py`.
+const COMMON_DELTA_KEYS: [&str; 8] = [
+    "input",
+    "profile",
+    "kind",
+    "reason",
+    "approved_by",
+    "modes",
+    "document",
+    "run",
+];
+const DELTA_KEYS: [(&str, &[&str]); 4] = [
+    ("removed", &["rule_id", "line", "column"]),
+    ("changed", &["rule_id", "line", "column", "set", "clear"]),
+    ("added", &["finding", "clear"]),
+    ("document", &["exit_code"]),
+];
+/// The range keys mark an unverifiable 2.x range when null, so no delta clears them.
+const RANGE_KEYS: [&str; 3] = ["span", "end_line", "end_column"];
 
 /// Refuse a delta whose shape or target this harness cannot apply as written, as
 /// `check_delta` in `scripts/contract/golden.py` does.
 fn check_delta(d: &toml::Table, input_ids: &[String]) -> Result<(), String> {
     let text = |k: &str| d.get(k).and_then(toml::Value::as_str).unwrap_or_default();
     let kind = text("kind");
-    if !DELTA_KINDS.contains(&kind) {
+    let Some((_, own)) = DELTA_KEYS.iter().find(|(k, _)| *k == kind) else {
         return Err(format!("delta has unknown kind `{kind}`: {d}"));
+    };
+    if let Some(key) = d
+        .keys()
+        .find(|k| !COMMON_DELTA_KEYS.contains(&k.as_str()) && !own.contains(&k.as_str()))
+    {
+        return Err(format!("a {kind} delta does not take key `{key}`: {d}"));
     }
     if !input_ids.iter().any(|i| i == text("input")) {
         return Err(format!(
@@ -501,18 +524,36 @@ fn check_delta(d: &toml::Table, input_ids: &[String]) -> Result<(), String> {
             text("profile")
         ));
     }
-    if let Some(clear) = d.get("clear") {
-        let strings = clear
+    let empty = Vec::new();
+    let clear = match d.get("clear") {
+        None => &empty,
+        Some(v) => v
             .as_array()
-            .is_some_and(|keys| keys.iter().all(toml::Value::is_str));
-        if !strings {
-            return Err(format!("delta key `clear` is not a list of strings: {d}"));
-        }
-    }
-    if kind == "document"
-        && let Some(key) = FINDING_SELECTORS.iter().find(|k| d.contains_key(**k))
+            .filter(|keys| keys.iter().all(toml::Value::is_str))
+            .ok_or_else(|| format!("delta key `clear` is not a list of strings: {d}"))?,
+    };
+    if let Some(key) = RANGE_KEYS
+        .iter()
+        .find(|k| clear.iter().any(|c| c.as_str() == Some(**k)))
     {
-        return Err(format!("document delta has finding key `{key}`: {d}"));
+        return Err(format!("delta must not clear the range key `{key}`: {d}"));
+    }
+    let set = d
+        .get("set")
+        .and_then(toml::Value::as_table)
+        .is_some_and(|t| !t.is_empty());
+    if kind == "changed" && !set && clear.is_empty() {
+        return Err(format!(
+            "a changed delta needs a nonempty `set` or `clear`: {d}"
+        ));
+    }
+    if d.get("document")
+        .and_then(toml::Value::as_table)
+        .is_some_and(|t| t.contains_key("findings"))
+    {
+        return Err(format!(
+            "delta key `document` must not hold `findings`: {d}"
+        ));
     }
     Ok(())
 }
@@ -1403,6 +1444,7 @@ fn added_with_clear(clear: &str) -> (Value, Value, Vec<toml::Table>) {
         "ai_signal": finding["ai_signal"],
         "end_line": 999,
         "end_column": 1,
+        "span": {"start": 0, "end": 1},
     }))
     .unwrap();
     let source = format!(
@@ -1411,7 +1453,7 @@ fn added_with_clear(clear: &str) -> (Value, Value, Vec<toml::Table>) {
     let mut got = document.clone();
     finding["end_line"] = json!(999);
     finding["end_column"] = json!(1);
-    finding["span"] = Value::Null;
+    finding["span"] = json!({"start": 0, "end": 1});
     finding["replacement"] = Value::Null;
     got["findings"].as_array_mut().unwrap().push(finding);
     (document, got, deltas_for(&source, "parity").unwrap())
@@ -1419,7 +1461,7 @@ fn added_with_clear(clear: &str) -> (Value, Value, Vec<toml::Table>) {
 
 #[test]
 fn an_added_delta_clears_the_keys_it_lists() {
-    let (_, got, deltas) = added_with_clear("[\"span\", \"replacement\"]");
+    let (_, got, deltas) = added_with_clear("[\"replacement\"]");
     let diff = compare_run("normal", "issue-254", &deltas, got);
     assert!(diff.is_empty(), "{diff:?}");
 }
