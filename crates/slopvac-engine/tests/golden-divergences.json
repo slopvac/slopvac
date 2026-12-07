@@ -1,20 +1,11 @@
 {
   "reasons": {
-    "corpus-product.kubernetes-website.content-en-docs-concepts-services-networking-ser.bbb967": "Diagnosed (slopvac-8l4.6.8): the golden runs this metric in the 2.x native engine, which maps the unit start of a sentence that spans lines in a block with inline code or template markup to a later line (`Block.position`); Rust reports the line where the sentence starts. The lead ruled to leave the 2.x mapping as it is. Diagnosed (slopvac-8l4.6.8), cross-line residue: the rule runs in Vale for the golden, and a match that spans a line break is folded into one text with no end position, or dropped, where Rust reports the exact source range. Matched text: 2.x masks code spans and folds line breaks in the text it reports, so the golden text differs from the source text Rust reports for the same finding; both are recorded.",
-    "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186": "Diagnosed (slopvac-8l4.3.41): 2.x reads the heading attribute `{#id}` as heading text, so it adds a word and gets hyphen findings, and Rust treats it as heading syntax, where the title-case rule then sees the heading words. Diagnosed (slopvac-8l4.3.41): Rust counts different paragraphs, words than 2.x; markup by design (departure from 2.x), because three headings carry a `{#id}` attribute, which 2.x counts as one extra word each (+3 words), and the image-only paragraph is a paragraph to 2.x but has no text for Rust (+1 paragraph); Rust reads the attributes as heading syntax. The scores, tallies, density, category scores and gate follow from the findings and counts above; they are recorded as Rust reports them.",
-    "corpus-reference.kubernetes-website.content-en-docs-reference-setup-tools-kubeadm-ku.0cbbcf": "Diagnosed (slopvac-8l4.3.41): 2.x reads the heading attribute `{#id}` as heading text, so it adds a word and gets hyphen findings, and Rust treats it as heading syntax, where the title-case rule then sees the heading words. Diagnosed (slopvac-8l4.3.41): Rust counts different words than 2.x; markup by design (departure from 2.x), because five headings carry a `{#id}` attribute, which 2.x counts as one extra word each (+5 words); Rust reads the attribute as heading syntax. The scores, tallies, density, category scores and gate follow from the findings and counts above; they are recorded as Rust reports them.",
+    "corpus-product.kubernetes-website.content-en-docs-concepts-services-networking-ser.bbb967": "Diagnosed (slopvac-8l4.6.8): the golden runs this metric in the 2.x native engine, which maps the unit start of a sentence that spans lines in a block with inline code or template markup to a later line (`Block.position`); Rust reports the line where the sentence starts. The lead ruled to leave the 2.x mapping as it is. Diagnosed (slopvac-8l4.6.8), cross-line residue: the rule runs in Vale for the golden, and a match that spans a line break is folded into one text with no end position, or dropped, where Rust reports the exact source range. Matched text: 2.x folds line breaks in the text it reports, so the golden text differs from the source text Rust reports for the same finding; both are recorded.",
     "corpus-tutorials.rust-lang-rust-by-example.src-error-md.bfa0b4": "Diagnosed (slopvac-8l4.6.8), cross-line residue: the rule runs in Vale for the golden, and a match that spans a line break is folded into one text with no end position, or dropped, where Rust reports the exact source range. Diagnosed (slopvac-8l4.6.8): the golden runs this metric in the 2.x native engine, which maps the unit start of a sentence that spans lines in a block with inline code or template markup to a later line (`Block.position`); Rust reports the line where the sentence starts. The lead ruled to leave the 2.x mapping as it is. The scores, tallies, density, category scores and gate follow from the findings and counts above; they are recorded as Rust reports them.",
-    "format-html": "Departure from 2.x by maintainer ruling (slopvac-8l4.3.84): in rc.1 a finding in a standalone HTML file carries no fix, so `--fix` leaves the file unchanged. 2.x gave `circle back` and `comprehensive` a replacement and rewrote the file with no HTML protection. Only the replacement differs: the rule ids, spans, messages, levels, counts, scores and gate match 2.x in every profile. The difference goes away when slopvac-8l4.3.92 brings safe HTML fixes.",
-    "format-javascript-comments": "Every finding matches except in strict, where 2.x matched `unclear-demonstrative-this` on the text `.` + newline + `This can` across the two lines of one comment, and the engine reports `. This can` at the same column: the extractor joins the lines of a comment with a synthetic space (docs/contract/positions.md), so the matched text has a space where 2.x kept the line break. The gate reasons differ in the same way for all profiles: `comment-rules-not-run` is `info` and the run is complete, where 2.x reported the skipped rules as an incomplete check (slopvac-8l4.3.67 adds the warning for a rule the user enabled by name).",
-    "format-mdx": "Diagnosed (slopvac-8l4.3.41): Rust counts different paragraphs, sentences, words than 2.x; markup by design (departure from 2.x), because the sample starts with the line `import { Callout } from \"../components\"`. 2.x reads it as a paragraph with one sentence and 4 words; Rust reads it as MDX ESM, not prose (+1 paragraph, +1 sentence, +4 words in 2.x).",
-    "format-python-comments": "The module docstring is a string, so it is not read and the findings on its first and third lines are missing from every profile (8 in relaxed, 11 in strict and normal). The paragraph, sentence and word counts, the errors and the score follow from that. Python docstrings belong to slopvac-8l4.3.65. The three comments inside `load` match with the same spans. The `comment-rules-not-run` notice is `info` and the run is complete, where 2.x reported the rules it skipped as an incomplete check (slopvac-8l4.3.67 adds the warning for a rule the user enabled by name).",
-    "format-rst": "Diagnosed (slopvac-8l4.3.41): Rust counts different paragraphs, sentences, words than 2.x; markup by design (departure from 2.x), because 2.x parses the RST as Markdown, so the directive line `.. note::` is a paragraph with one sentence and one word, and the literal-block marker `::` is a paragraph without words; Rust reads both as RST markup (+2 paragraphs, +1 sentence, +1 word in 2.x).",
-    "issue-254": "Matched text: 2.x masks code spans and folds line breaks in the text it reports (`****` for an inline code span, `is bound` for `is` and `bound` on two lines), so the golden text differs from the source text Rust reports for the same finding; both are recorded.",
-    "issue-256": "Diagnosed (slopvac-8l4.3.41): Rust counts different paragraphs, sentences, words than 2.x; markup by design (departure from 2.x), because the sample has an admonition opener `:::info[Changed in v2.0]` and a closing `:::`. 2.x counts the opener as a paragraph, a sentence and 4 words and the closer as a paragraph; Rust reads both lines as admonition markup (+2 paragraphs, +1 sentence, +4 words in 2.x).",
     "rule-examples-ai-tells-structure": "Diagnosed (slopvac-8l4.6.8), cross-line residue: the rule runs in Vale for the golden, and a match that spans a line break is folded into one text with no end position, or dropped, where Rust reports the exact source range.",
     "rule-examples-prose-inflation": "Diagnosed (slopvac-f2y), Vale-only behaviour; golden re-record tracked in slopvac-8l4.6.8: findings differ in presence for ste-words.noun-used-as-verb because 2.x runs the rule in Vale, and Vale's `substitution` wraps each swap key in `\\b...\\b`, so the key `architected` matches `Architected` inside `Well-Architected` (line 11, column 14; a warning in normal, an error in strict). The 2.x native engine and Rust bound every key with `(?<![\\w-])...(?![\\w-])`, so neither matches inside a hyphenated name and both report nothing there; the 2.x native engine and Rust agree on every finding. The prose-inflation substitution is not involved. Decision: Rust keeps the hyphen edge, because `Well-Architected` is a product name, not a verb. The relaxed run is unaffected because the rule is advisory there. The scores, tallies, density, category scores and gate follow from the missing finding; they are recorded as Rust reports them.",
-    "stacklok-after": "Diagnosed (slopvac-8l4.6.8), cross-line residue: the rule runs in Vale for the golden, and a match that spans a line break is folded into one text with no end position, or dropped, where Rust reports the exact source range. Diagnosed (slopvac-8l4.6.8): the golden runs this metric in the 2.x native engine, which maps the unit start of a sentence that spans lines in a block with inline code or template markup to a later line (`Block.position`); Rust reports the line where the sentence starts. The lead ruled to leave the 2.x mapping as it is. Diagnosed (slopvac-8l4.3.41): Rust counts different paragraphs, sentences, words than 2.x; markup by design (departure from 2.x), because the page has an admonition opener `:::info[Changed in v0.0.50]` and a closing `:::`. 2.x counts the opener as a paragraph, a sentence and 4 words and the closer as a paragraph; Rust reads both lines as admonition markup (+2 paragraphs, +1 sentence, +4 words in 2.x). The scores, tallies, density, category scores and gate follow from the findings and counts above; they are recorded as Rust reports them. Matched text: 2.x masks code spans and folds line breaks in the text it reports, so the golden text differs from the source text Rust reports for the same finding; both are recorded.",
-    "stacklok-before": "Diagnosed (slopvac-8l4.6.8), cross-line residue: the rule runs in Vale for the golden, and a match that spans a line break is folded into one text with no end position, or dropped, where Rust reports the exact source range. Diagnosed (slopvac-8l4.6.8): the golden runs this metric in the 2.x native engine, which maps the unit start of a sentence that spans lines in a block with inline code or template markup to a later line (`Block.position`); Rust reports the line where the sentence starts. The lead ruled to leave the 2.x mapping as it is. The scores, tallies, density, category scores and gate follow from the findings and counts above; they are recorded as Rust reports them. Matched text: 2.x masks code spans and folds line breaks in the text it reports, so the golden text differs from the source text Rust reports for the same finding; both are recorded."
+    "stacklok-after": "Diagnosed (slopvac-8l4.6.8), cross-line residue: the rule runs in Vale for the golden, and a match that spans a line break is folded into one text with no end position, or dropped, where Rust reports the exact source range. Diagnosed (slopvac-8l4.6.8): the golden runs this metric in the 2.x native engine, which maps the unit start of a sentence that spans lines in a block with inline code or template markup to a later line (`Block.position`); Rust reports the line where the sentence starts. The lead ruled to leave the 2.x mapping as it is. The scores, tallies, density, category scores and gate follow from the findings and counts above; they are recorded as Rust reports them. Matched text: 2.x folds line breaks in the text it reports, so the golden text differs from the source text Rust reports for the same finding; both are recorded. The admonition counts and the code-span masking are reviewed deltas in tests/golden/v3/policy/deltas.toml (slopvac-x458).",
+    "stacklok-before": "Diagnosed (slopvac-8l4.6.8), cross-line residue: the rule runs in Vale for the golden, and a match that spans a line break is folded into one text with no end position, or dropped, where Rust reports the exact source range. Diagnosed (slopvac-8l4.6.8): the golden runs this metric in the 2.x native engine, which maps the unit start of a sentence that spans lines in a block with inline code or template markup to a later line (`Block.position`); Rust reports the line where the sentence starts. The lead ruled to leave the 2.x mapping as it is. The scores, tallies, density, category scores and gate follow from the findings and counts above; they are recorded as Rust reports them. Matched text: 2.x folds line breaks in the text it reports, so the golden text differs from the source text Rust reports for the same finding; both are recorded. The code-span masking is a reviewed delta in tests/golden/v3/policy/deltas.toml (slopvac-x458)."
   },
   "runs": {
     "normal/corpus-product.kubernetes-website.content-en-docs-concepts-services-networking-ser.bbb967": {
@@ -69,332 +60,6 @@
           "line": 63,
           "matched_text": "are\nconsidered",
           "rule_id": "core:ste-verbs.passive-voice",
-          "severity": "suggestion"
-        }
-      ]
-    },
-    "normal/corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186": {
-      "document": {
-        "ai_register": {
-          "strong": {
-            "errors": 1,
-            "findings": 1,
-            "per_100_words": 0.256,
-            "warnings": 0
-          },
-          "weak": {
-            "errors": 0,
-            "findings": 3,
-            "per_100_words": 0.769,
-            "warnings": 0
-          }
-        },
-        "categories": {
-          "ai-tells-formatting": {
-            "budget": 1.0,
-            "category": "ai-tells-formatting",
-            "errors": 0,
-            "findings": 3,
-            "gating_per_100_words": -0.0,
-            "over_budget": false,
-            "per_100_words": 0.769,
-            "score": 98.1,
-            "suggestions": 3,
-            "warnings": 0
-          },
-          "ai-tells-structure": {
-            "budget": 0.6,
-            "category": "ai-tells-structure",
-            "errors": 1,
-            "findings": 1,
-            "gating_per_100_words": 0.256,
-            "over_budget": false,
-            "per_100_words": 0.256,
-            "score": 87.2,
-            "suggestions": 0,
-            "warnings": 0
-          },
-          "prose-craft": {
-            "budget": 1.5,
-            "category": "prose-craft",
-            "errors": 0,
-            "findings": 17,
-            "gating_per_100_words": 0.385,
-            "over_budget": false,
-            "per_100_words": 4.359,
-            "score": 83.3,
-            "suggestions": 14,
-            "warnings": 3
-          },
-          "prose-discipline": {
-            "budget": 0.8,
-            "category": "prose-discipline",
-            "errors": 1,
-            "findings": 1,
-            "gating_per_100_words": 0.256,
-            "over_budget": false,
-            "per_100_words": 0.256,
-            "score": 90.4,
-            "suggestions": 0,
-            "warnings": 0
-          },
-          "prose-inflation": {
-            "budget": 0.6,
-            "category": "prose-inflation",
-            "errors": 0,
-            "findings": 1,
-            "gating_per_100_words": -0.0,
-            "over_budget": false,
-            "per_100_words": 0.256,
-            "score": 99.4,
-            "suggestions": 1,
-            "warnings": 0
-          },
-          "ste-descriptive": {
-            "budget": 1.0,
-            "category": "ste-descriptive",
-            "errors": 0,
-            "findings": 3,
-            "gating_per_100_words": 0.385,
-            "over_budget": false,
-            "per_100_words": 0.769,
-            "score": 88.5,
-            "suggestions": 0,
-            "warnings": 3
-          },
-          "ste-nouns": {
-            "budget": 1.0,
-            "category": "ste-nouns",
-            "errors": 0,
-            "findings": 1,
-            "gating_per_100_words": -0.0,
-            "over_budget": false,
-            "per_100_words": 0.256,
-            "score": 99.4,
-            "suggestions": 1,
-            "warnings": 0
-          },
-          "ste-procedural": {
-            "budget": 1.0,
-            "category": "ste-procedural",
-            "errors": 0,
-            "findings": 1,
-            "gating_per_100_words": 0.128,
-            "over_budget": false,
-            "per_100_words": 0.256,
-            "score": 96.2,
-            "suggestions": 0,
-            "warnings": 1
-          },
-          "ste-punctuation": {
-            "budget": 1.5,
-            "category": "ste-punctuation",
-            "errors": 0,
-            "findings": 0,
-            "gating_per_100_words": -0.0,
-            "over_budget": false,
-            "per_100_words": 0.0,
-            "score": 100.0,
-            "suggestions": 0,
-            "warnings": 0
-          },
-          "ste-verbs": {
-            "budget": 1.0,
-            "category": "ste-verbs",
-            "errors": 0,
-            "findings": 3,
-            "gating_per_100_words": -0.0,
-            "over_budget": false,
-            "per_100_words": 0.769,
-            "score": 98.1,
-            "suggestions": 3,
-            "warnings": 0
-          },
-          "ste-words": {
-            "budget": 1.5,
-            "category": "ste-words",
-            "errors": 0,
-            "findings": 1,
-            "gating_per_100_words": -0.0,
-            "over_budget": false,
-            "per_100_words": 0.256,
-            "score": 99.4,
-            "suggestions": 1,
-            "warnings": 0
-          }
-        },
-        "paragraphs": 20,
-        "per_100_words": 8.205,
-        "prose": {
-          "errors": 1,
-          "findings": 28,
-          "per_100_words": 7.179,
-          "warnings": 7
-        },
-        "score": 71.2,
-        "total_findings": 32,
-        "warnings": 7,
-        "words": 390
-      },
-      "extra": [
-        {
-          "ai_signal": "weak",
-          "category": "ai-tells-formatting",
-          "column": 4,
-          "end_column": 37,
-          "end_line": 25,
-          "line": 25,
-          "matched_text": "Rendering an Element into the DOM",
-          "message": "title-case heading: Rendering an Element into the DOM -- use sentence case unless house style says otherwise",
-          "replacement": null,
-          "rule_id": "core:ai-tells-formatting.title-case-heading",
-          "severity": "suggestion",
-          "span": {
-            "end": 850,
-            "start": 817
-          }
-        },
-        {
-          "ai_signal": "weak",
-          "category": "ai-tells-formatting",
-          "column": 4,
-          "end_column": 33,
-          "end_line": 45,
-          "line": 45,
-          "matched_text": "Updating the Rendered Element",
-          "message": "title-case heading: Updating the Rendered Element -- use sentence case unless house style says otherwise",
-          "replacement": null,
-          "rule_id": "core:ai-tells-formatting.title-case-heading",
-          "severity": "suggestion",
-          "span": {
-            "end": 1628,
-            "start": 1599
-          }
-        },
-        {
-          "ai_signal": "weak",
-          "category": "ai-tells-formatting",
-          "column": 4,
-          "end_column": 39,
-          "end_line": 65,
-          "line": 65,
-          "matched_text": "React Only Updates What's Necessary",
-          "message": "title-case heading: React Only Updates What's Necessary -- use sentence case unless house style says otherwise",
-          "replacement": null,
-          "rule_id": "core:ai-tells-formatting.title-case-heading",
-          "severity": "suggestion",
-          "span": {
-            "end": 2698,
-            "start": 2663
-          }
-        }
-      ],
-      "missing": [
-        {
-          "category": "prose-craft",
-          "column": 48,
-          "line": 65,
-          "matched_text": "only-updates",
-          "rule_id": "core:prose-craft.hyphens",
-          "severity": "warning"
-        },
-        {
-          "category": "ste-punctuation",
-          "column": 36,
-          "line": 45,
-          "matched_text": "updating-the-rendered-element",
-          "rule_id": "core:ste-punctuation.hyphen-group-too-long",
-          "severity": "suggestion"
-        },
-        {
-          "category": "ste-punctuation",
-          "column": 40,
-          "line": 25,
-          "matched_text": "rendering-an-element-into-the-dom",
-          "rule_id": "core:ste-punctuation.hyphen-group-too-long",
-          "severity": "suggestion"
-        },
-        {
-          "category": "ste-punctuation",
-          "column": 42,
-          "line": 65,
-          "matched_text": "react-only-updates-whats-necessary",
-          "rule_id": "core:ste-punctuation.hyphen-group-too-long",
-          "severity": "suggestion"
-        }
-      ]
-    },
-    "normal/corpus-reference.kubernetes-website.content-en-docs-reference-setup-tools-kubeadm-ku.0cbbcf": {
-      "document": {
-        "categories": {
-          "ste-descriptive": {
-            "budget": 1.0,
-            "category": "ste-descriptive",
-            "errors": 0,
-            "findings": 2,
-            "gating_per_100_words": 0.4,
-            "over_budget": false,
-            "per_100_words": 0.8,
-            "score": 88.0,
-            "suggestions": 0,
-            "warnings": 2
-          },
-          "ste-punctuation": {
-            "budget": 1.5,
-            "category": "ste-punctuation",
-            "errors": 0,
-            "findings": 0,
-            "gating_per_100_words": -0.0,
-            "over_budget": false,
-            "per_100_words": 0.0,
-            "score": 100.0,
-            "suggestions": 0,
-            "warnings": 0
-          }
-        },
-        "per_100_words": 0.8,
-        "prose": {
-          "errors": 0,
-          "findings": 2,
-          "per_100_words": 0.8,
-          "warnings": 2
-        },
-        "score": 96.0,
-        "suggestions": 0,
-        "total_findings": 2,
-        "words": 250
-      },
-      "missing": [
-        {
-          "category": "ste-punctuation",
-          "column": 35,
-          "line": 20,
-          "matched_text": "cmd-join-phase-preflight",
-          "rule_id": "core:ste-punctuation.hyphen-group-too-long",
-          "severity": "suggestion"
-        },
-        {
-          "category": "ste-punctuation",
-          "column": 39,
-          "line": 41,
-          "matched_text": "cmd-join-phase-kubelet-start",
-          "rule_id": "core:ste-punctuation.hyphen-group-too-long",
-          "severity": "suggestion"
-        },
-        {
-          "category": "ste-punctuation",
-          "column": 44,
-          "line": 49,
-          "matched_text": "cmd-join-phase-control-plane-join",
-          "rule_id": "core:ste-punctuation.hyphen-group-too-long",
-          "severity": "suggestion"
-        },
-        {
-          "category": "ste-punctuation",
-          "column": 47,
-          "line": 28,
-          "matched_text": "cmd-join-phase-control-plane-prepare",
-          "rule_id": "core:ste-punctuation.hyphen-group-too-long",
           "severity": "suggestion"
         }
       ]
@@ -472,116 +137,6 @@
           "severity": "warning"
         }
       ]
-    },
-    "normal/format-html": {
-      "changed": [
-        {
-          "category": "prose-discipline",
-          "column": 44,
-          "line": 6,
-          "matched_text": "circle back",
-          "rule_id": "core:prose-discipline.phrasal-verb",
-          "rust": {
-            "replacement": null
-          },
-          "severity": "error"
-        },
-        {
-          "category": "ste-practices",
-          "column": 14,
-          "line": 6,
-          "matched_text": "comprehensive",
-          "rule_id": "core:ste-practices.false-friend-term",
-          "rust": {
-            "replacement": null
-          },
-          "severity": "suggestion"
-        }
-      ]
-    },
-    "normal/format-javascript-comments": {
-      "document": {
-        "gate": {
-          "passed": false,
-          "reasons": [
-            "8 error(s), limit 0",
-            "score 0.0, minimum 70.0"
-          ]
-        },
-        "paragraphs": 4,
-        "sentences": 5
-      },
-      "exit": 1,
-      "unchecked": [
-        "comment-rules-not-run"
-      ]
-    },
-    "normal/format-mdx": {
-      "document": {
-        "paragraphs": 4,
-        "sentences": 7,
-        "words": 41
-      }
-    },
-    "normal/format-python-comments": {
-      "document": {
-        "gate": {
-          "passed": false,
-          "reasons": [
-            "10 error(s), limit 0",
-            "score 0.0, minimum 70.0"
-          ]
-        },
-        "paragraphs": 5,
-        "sentences": 5,
-        "words": 33
-      },
-      "exit": 1,
-      "unchecked": [
-        "comment-rules-not-run"
-      ]
-    },
-    "normal/format-rst": {
-      "document": {
-        "paragraphs": 4,
-        "sentences": 7,
-        "words": 41
-      }
-    },
-    "normal/issue-254": {
-      "extra": [
-        {
-          "ai_signal": "none",
-          "category": "ste-procedural",
-          "column": 1,
-          "end_column": null,
-          "end_line": null,
-          "line": 13,
-          "matched_text": "Choose `auto` when you want the checker to block findings.",
-          "message": "The condition follows the command (\"Choose `auto` when you want the checker to block findings.\"). Put the condition first.",
-          "replacement": null,
-          "rule_id": "core:ste-procedural.condition-after-command",
-          "severity": "suggestion",
-          "span": null
-        }
-      ],
-      "missing": [
-        {
-          "category": "ste-procedural",
-          "column": 1,
-          "line": 13,
-          "matched_text": "Choose **** when you want the checker to block findings.",
-          "rule_id": "core:ste-procedural.condition-after-command",
-          "severity": "suggestion"
-        }
-      ]
-    },
-    "normal/issue-256": {
-      "document": {
-        "paragraphs": 2,
-        "sentences": 4,
-        "words": 33
-      }
     },
     "normal/rule-examples-ai-tells-structure": {
       "extra": [
@@ -714,7 +269,6 @@
             "warnings": 17
           }
         },
-        "paragraphs": 83,
         "per_100_words": 2.134,
         "prose": {
           "errors": 0,
@@ -723,11 +277,9 @@
           "warnings": 28
         },
         "score": 92.4,
-        "sentences": 341,
         "suggestions": 43,
         "total_findings": 75,
-        "warnings": 32,
-        "words": 3514
+        "warnings": 32
       },
       "extra": [
         {
@@ -1511,20 +1063,6 @@
         {
           "ai_signal": "none",
           "category": "ste-procedural",
-          "column": 1,
-          "end_column": null,
-          "end_line": null,
-          "line": 42,
-          "matched_text": "Pass `--permission-mode` when you start `mecated`, `mecatui`, `mecak8s`, or\n`mecatequi`.",
-          "message": "The condition follows the command (\"Pass `--permission-mode` when you start `mecated`, `mecatui`, `mecak8s`, or\n`mecatequi`.\"). Put the condition first.",
-          "replacement": null,
-          "rule_id": "core:ste-procedural.condition-after-command",
-          "severity": "suggestion",
-          "span": null
-        },
-        {
-          "ai_signal": "none",
-          "category": "ste-procedural",
           "column": 69,
           "end_column": 18,
           "end_line": 38,
@@ -1538,20 +1076,6 @@
             "end": 1615,
             "start": 1507
           }
-        },
-        {
-          "ai_signal": "none",
-          "category": "ste-procedural",
-          "column": 71,
-          "end_column": null,
-          "end_line": null,
-          "line": 212,
-          "matched_text": "Choose\n`auto` when you want the checker to block findings.",
-          "message": "The condition follows the command (\"Choose\n`auto` when you want the checker to block findings.\"). Put the condition first.",
-          "replacement": null,
-          "rule_id": "core:ste-procedural.condition-after-command",
-          "severity": "suggestion",
-          "span": null
         },
         {
           "ai_signal": "none",
@@ -1835,25 +1359,9 @@
         },
         {
           "category": "ste-procedural",
-          "column": 1,
-          "line": 42,
-          "matched_text": "Pass ***************** when you start *******, *******, *******, or *********.",
-          "rule_id": "core:ste-procedural.condition-after-command",
-          "severity": "suggestion"
-        },
-        {
-          "category": "ste-procedural",
           "column": 69,
           "line": 36,
           "matched_text": "For headless\nservers and one-shot jobs, configure the permissions required by the workload\nbefore it starts.",
-          "rule_id": "core:ste-procedural.condition-after-command",
-          "severity": "suggestion"
-        },
-        {
-          "category": "ste-procedural",
-          "column": 71,
-          "line": 212,
-          "matched_text": "Choose **** when you want the checker to block findings.",
           "rule_id": "core:ste-procedural.condition-after-command",
           "severity": "suggestion"
         },
@@ -1931,129 +1439,6 @@
         }
       ]
     },
-    "relaxed/corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186": {
-      "document": {
-        "ai_register": {
-          "strong": {
-            "errors": 0,
-            "findings": 1,
-            "per_100_words": 0.256,
-            "warnings": 0
-          },
-          "weak": {
-            "errors": 0,
-            "findings": 0,
-            "per_100_words": 0.0,
-            "warnings": 0
-          }
-        },
-        "categories": {
-          "ai-tells-structure": {
-            "budget": 1.5,
-            "category": "ai-tells-structure",
-            "errors": 0,
-            "findings": 1,
-            "gating_per_100_words": -0.0,
-            "over_budget": false,
-            "per_100_words": 0.256,
-            "score": 99.4,
-            "suggestions": 1,
-            "warnings": 0
-          },
-          "prose-discipline": {
-            "budget": 2.0,
-            "category": "prose-discipline",
-            "errors": 0,
-            "findings": 1,
-            "gating_per_100_words": -0.0,
-            "over_budget": false,
-            "per_100_words": 0.256,
-            "score": 99.4,
-            "suggestions": 1,
-            "warnings": 0
-          }
-        },
-        "paragraphs": 20,
-        "per_100_words": 0.513,
-        "prose": {
-          "errors": 0,
-          "findings": 1,
-          "per_100_words": 0.256,
-          "warnings": 0
-        },
-        "words": 390
-      }
-    },
-    "relaxed/corpus-reference.kubernetes-website.content-en-docs-reference-setup-tools-kubeadm-ku.0cbbcf": {
-      "document": {
-        "words": 250
-      }
-    },
-    "relaxed/format-html": {
-      "changed": [
-        {
-          "category": "prose-discipline",
-          "column": 44,
-          "line": 6,
-          "matched_text": "circle back",
-          "rule_id": "core:prose-discipline.phrasal-verb",
-          "rust": {
-            "replacement": null
-          },
-          "severity": "suggestion"
-        }
-      ]
-    },
-    "relaxed/format-javascript-comments": {
-      "document": {
-        "gate": {
-          "passed": true,
-          "reasons": []
-        },
-        "paragraphs": 4,
-        "sentences": 5
-      },
-      "exit": 0,
-      "unchecked": [
-        "comment-rules-not-run"
-      ]
-    },
-    "relaxed/format-mdx": {
-      "document": {
-        "paragraphs": 4,
-        "sentences": 7,
-        "words": 41
-      }
-    },
-    "relaxed/format-python-comments": {
-      "document": {
-        "gate": {
-          "passed": true,
-          "reasons": []
-        },
-        "paragraphs": 5,
-        "sentences": 5,
-        "words": 33
-      },
-      "exit": 0,
-      "unchecked": [
-        "comment-rules-not-run"
-      ]
-    },
-    "relaxed/format-rst": {
-      "document": {
-        "paragraphs": 4,
-        "sentences": 7,
-        "words": 41
-      }
-    },
-    "relaxed/issue-256": {
-      "document": {
-        "paragraphs": 2,
-        "sentences": 4,
-        "words": 33
-      }
-    },
     "relaxed/rule-examples-ai-tells-structure": {
       "extra": [
         {
@@ -2101,16 +1486,13 @@
             "warnings": 0
           }
         },
-        "paragraphs": 83,
         "per_100_words": 0.655,
         "prose": {
           "errors": 0,
           "findings": 19,
           "per_100_words": 0.541,
           "warnings": 0
-        },
-        "sentences": 341,
-        "words": 3514
+        }
       },
       "extra": [
         {
@@ -2629,352 +2011,6 @@
         }
       ]
     },
-    "strict/corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186": {
-      "document": {
-        "ai_register": {
-          "strong": {
-            "errors": 1,
-            "findings": 1,
-            "per_100_words": 0.256,
-            "warnings": 0
-          },
-          "weak": {
-            "errors": 0,
-            "findings": 3,
-            "per_100_words": 0.769,
-            "warnings": 0
-          }
-        },
-        "categories": {
-          "ai-tells-formatting": {
-            "budget": 0.5,
-            "category": "ai-tells-formatting",
-            "errors": 0,
-            "findings": 3,
-            "gating_per_100_words": -0.0,
-            "over_budget": false,
-            "per_100_words": 0.769,
-            "score": 98.1,
-            "suggestions": 3,
-            "warnings": 0
-          },
-          "ai-tells-structure": {
-            "budget": 0.3,
-            "category": "ai-tells-structure",
-            "errors": 1,
-            "findings": 1,
-            "gating_per_100_words": 0.256,
-            "over_budget": false,
-            "per_100_words": 0.256,
-            "score": 74.4,
-            "suggestions": 0,
-            "warnings": 0
-          },
-          "prose-craft": {
-            "budget": 0.8,
-            "category": "prose-craft",
-            "errors": 0,
-            "findings": 17,
-            "gating_per_100_words": 2.179,
-            "over_budget": true,
-            "per_100_words": 4.359,
-            "score": 29.8,
-            "suggestions": 0,
-            "warnings": 17
-          },
-          "prose-discipline": {
-            "budget": 0.4,
-            "category": "prose-discipline",
-            "errors": 1,
-            "findings": 1,
-            "gating_per_100_words": 0.256,
-            "over_budget": false,
-            "per_100_words": 0.256,
-            "score": 80.8,
-            "suggestions": 0,
-            "warnings": 0
-          },
-          "prose-inflation": {
-            "budget": 0.3,
-            "category": "prose-inflation",
-            "errors": 1,
-            "findings": 1,
-            "gating_per_100_words": 0.256,
-            "over_budget": false,
-            "per_100_words": 0.256,
-            "score": 74.4,
-            "suggestions": 0,
-            "warnings": 0
-          },
-          "ste-descriptive": {
-            "budget": 0.4,
-            "category": "ste-descriptive",
-            "errors": 3,
-            "findings": 3,
-            "gating_per_100_words": 0.769,
-            "over_budget": true,
-            "per_100_words": 0.769,
-            "score": 48.5,
-            "suggestions": 0,
-            "warnings": 0
-          },
-          "ste-nouns": {
-            "budget": 0.3,
-            "category": "ste-nouns",
-            "errors": 1,
-            "findings": 1,
-            "gating_per_100_words": 0.256,
-            "over_budget": false,
-            "per_100_words": 0.256,
-            "score": 74.4,
-            "suggestions": 0,
-            "warnings": 0
-          },
-          "ste-procedural": {
-            "budget": 0.4,
-            "category": "ste-procedural",
-            "errors": 1,
-            "findings": 1,
-            "gating_per_100_words": 0.256,
-            "over_budget": false,
-            "per_100_words": 0.256,
-            "score": 80.8,
-            "suggestions": 0,
-            "warnings": 0
-          },
-          "ste-punctuation": {
-            "budget": 0.5,
-            "category": "ste-punctuation",
-            "errors": 0,
-            "findings": 0,
-            "gating_per_100_words": -0.0,
-            "over_budget": false,
-            "per_100_words": 0.0,
-            "score": 100.0,
-            "suggestions": 0,
-            "warnings": 0
-          },
-          "ste-verbs": {
-            "budget": 0.4,
-            "category": "ste-verbs",
-            "errors": 3,
-            "findings": 3,
-            "gating_per_100_words": 0.769,
-            "over_budget": true,
-            "per_100_words": 0.769,
-            "score": 48.5,
-            "suggestions": 0,
-            "warnings": 0
-          },
-          "ste-words": {
-            "budget": 0.5,
-            "category": "ste-words",
-            "errors": 1,
-            "findings": 1,
-            "gating_per_100_words": 0.256,
-            "over_budget": false,
-            "per_100_words": 0.256,
-            "score": 84.6,
-            "suggestions": 0,
-            "warnings": 0
-          }
-        },
-        "gate": {
-          "passed": false,
-          "reasons": [
-            "12 error(s), limit 0",
-            "5.26 severity-weighted findings per 100 words, budget 1.5",
-            "score 9.6, minimum 85.0",
-            "prose-craft at 2.18 severity-weighted findings per 100 words, budget 0.8",
-            "ste-descriptive at 0.77 severity-weighted findings per 100 words, budget 0.4",
-            "ste-verbs at 0.77 severity-weighted findings per 100 words, budget 0.4"
-          ]
-        },
-        "paragraphs": 20,
-        "per_100_words": 8.205,
-        "prose": {
-          "errors": 11,
-          "findings": 28,
-          "per_100_words": 7.179,
-          "warnings": 17
-        },
-        "score": 9.6,
-        "suggestions": 3,
-        "total_findings": 32,
-        "warnings": 17,
-        "words": 390
-      },
-      "extra": [
-        {
-          "ai_signal": "weak",
-          "category": "ai-tells-formatting",
-          "column": 4,
-          "end_column": 37,
-          "end_line": 25,
-          "line": 25,
-          "matched_text": "Rendering an Element into the DOM",
-          "message": "title-case heading: Rendering an Element into the DOM -- use sentence case unless house style says otherwise",
-          "replacement": null,
-          "rule_id": "core:ai-tells-formatting.title-case-heading",
-          "severity": "suggestion",
-          "span": {
-            "end": 850,
-            "start": 817
-          }
-        },
-        {
-          "ai_signal": "weak",
-          "category": "ai-tells-formatting",
-          "column": 4,
-          "end_column": 33,
-          "end_line": 45,
-          "line": 45,
-          "matched_text": "Updating the Rendered Element",
-          "message": "title-case heading: Updating the Rendered Element -- use sentence case unless house style says otherwise",
-          "replacement": null,
-          "rule_id": "core:ai-tells-formatting.title-case-heading",
-          "severity": "suggestion",
-          "span": {
-            "end": 1628,
-            "start": 1599
-          }
-        },
-        {
-          "ai_signal": "weak",
-          "category": "ai-tells-formatting",
-          "column": 4,
-          "end_column": 39,
-          "end_line": 65,
-          "line": 65,
-          "matched_text": "React Only Updates What's Necessary",
-          "message": "title-case heading: React Only Updates What's Necessary -- use sentence case unless house style says otherwise",
-          "replacement": null,
-          "rule_id": "core:ai-tells-formatting.title-case-heading",
-          "severity": "suggestion",
-          "span": {
-            "end": 2698,
-            "start": 2663
-          }
-        }
-      ],
-      "missing": [
-        {
-          "category": "prose-craft",
-          "column": 48,
-          "line": 65,
-          "matched_text": "only-updates",
-          "rule_id": "core:prose-craft.hyphens",
-          "severity": "warning"
-        },
-        {
-          "category": "ste-punctuation",
-          "column": 36,
-          "line": 45,
-          "matched_text": "updating-the-rendered-element",
-          "rule_id": "core:ste-punctuation.hyphen-group-too-long",
-          "severity": "warning"
-        },
-        {
-          "category": "ste-punctuation",
-          "column": 40,
-          "line": 25,
-          "matched_text": "rendering-an-element-into-the-dom",
-          "rule_id": "core:ste-punctuation.hyphen-group-too-long",
-          "severity": "warning"
-        },
-        {
-          "category": "ste-punctuation",
-          "column": 42,
-          "line": 65,
-          "matched_text": "react-only-updates-whats-necessary",
-          "rule_id": "core:ste-punctuation.hyphen-group-too-long",
-          "severity": "warning"
-        }
-      ]
-    },
-    "strict/corpus-reference.kubernetes-website.content-en-docs-reference-setup-tools-kubeadm-ku.0cbbcf": {
-      "document": {
-        "categories": {
-          "ste-descriptive": {
-            "budget": 0.4,
-            "category": "ste-descriptive",
-            "errors": 2,
-            "findings": 2,
-            "gating_per_100_words": 0.8,
-            "over_budget": true,
-            "per_100_words": 0.8,
-            "score": 46.7,
-            "suggestions": 0,
-            "warnings": 0
-          },
-          "ste-punctuation": {
-            "budget": 0.5,
-            "category": "ste-punctuation",
-            "errors": 0,
-            "findings": 0,
-            "gating_per_100_words": -0.0,
-            "over_budget": false,
-            "per_100_words": 0.0,
-            "score": 100.0,
-            "suggestions": 0,
-            "warnings": 0
-          }
-        },
-        "gate": {
-          "passed": false,
-          "reasons": [
-            "2 error(s), limit 0",
-            "score 84.0, minimum 85.0",
-            "ste-descriptive at 0.80 severity-weighted findings per 100 words, budget 0.4"
-          ]
-        },
-        "per_100_words": 0.8,
-        "prose": {
-          "errors": 2,
-          "findings": 2,
-          "per_100_words": 0.8,
-          "warnings": 0
-        },
-        "score": 84.0,
-        "total_findings": 2,
-        "warnings": 0,
-        "words": 250
-      },
-      "missing": [
-        {
-          "category": "ste-punctuation",
-          "column": 35,
-          "line": 20,
-          "matched_text": "cmd-join-phase-preflight",
-          "rule_id": "core:ste-punctuation.hyphen-group-too-long",
-          "severity": "warning"
-        },
-        {
-          "category": "ste-punctuation",
-          "column": 39,
-          "line": 41,
-          "matched_text": "cmd-join-phase-kubelet-start",
-          "rule_id": "core:ste-punctuation.hyphen-group-too-long",
-          "severity": "warning"
-        },
-        {
-          "category": "ste-punctuation",
-          "column": 44,
-          "line": 49,
-          "matched_text": "cmd-join-phase-control-plane-join",
-          "rule_id": "core:ste-punctuation.hyphen-group-too-long",
-          "severity": "warning"
-        },
-        {
-          "category": "ste-punctuation",
-          "column": 47,
-          "line": 28,
-          "matched_text": "cmd-join-phase-control-plane-prepare",
-          "rule_id": "core:ste-punctuation.hyphen-group-too-long",
-          "severity": "warning"
-        }
-      ]
-    },
     "strict/corpus-tutorials.rust-lang-rust-by-example.src-error-md.bfa0b4": {
       "document": {
         "categories": {
@@ -3058,142 +2094,6 @@
           "severity": "error"
         }
       ]
-    },
-    "strict/format-html": {
-      "changed": [
-        {
-          "category": "prose-discipline",
-          "column": 44,
-          "line": 6,
-          "matched_text": "circle back",
-          "rule_id": "core:prose-discipline.phrasal-verb",
-          "rust": {
-            "replacement": null
-          },
-          "severity": "error"
-        },
-        {
-          "category": "ste-practices",
-          "column": 14,
-          "line": 6,
-          "matched_text": "comprehensive",
-          "rule_id": "core:ste-practices.false-friend-term",
-          "rust": {
-            "replacement": null
-          },
-          "severity": "warning"
-        }
-      ]
-    },
-    "strict/format-javascript-comments": {
-      "document": {
-        "gate": {
-          "passed": false,
-          "reasons": [
-            "8 error(s), limit 0",
-            "score 0.0, minimum 85.0"
-          ]
-        },
-        "paragraphs": 4,
-        "sentences": 5
-      },
-      "exit": 1,
-      "extra": [
-        {
-          "ai_signal": "none",
-          "category": "ste-practices",
-          "column": 34,
-          "end_column": null,
-          "end_line": null,
-          "line": 1,
-          "matched_text": ". This can",
-          "message": "Bare demonstrative \". This can\". Name the thing it refers to.",
-          "replacement": null,
-          "rule_id": "core:ste-practices.unclear-demonstrative-this",
-          "severity": "suggestion",
-          "span": null
-        }
-      ],
-      "missing": [
-        {
-          "category": "ste-practices",
-          "column": 34,
-          "line": 1,
-          "matched_text": ".\nThis can",
-          "rule_id": "core:ste-practices.unclear-demonstrative-this",
-          "severity": "suggestion"
-        }
-      ],
-      "unchecked": [
-        "comment-rules-not-run"
-      ]
-    },
-    "strict/format-mdx": {
-      "document": {
-        "paragraphs": 4,
-        "sentences": 7,
-        "words": 41
-      }
-    },
-    "strict/format-python-comments": {
-      "document": {
-        "gate": {
-          "passed": false,
-          "reasons": [
-            "10 error(s), limit 0",
-            "score 0.0, minimum 85.0"
-          ]
-        },
-        "paragraphs": 5,
-        "sentences": 5,
-        "words": 33
-      },
-      "exit": 1,
-      "unchecked": [
-        "comment-rules-not-run"
-      ]
-    },
-    "strict/format-rst": {
-      "document": {
-        "paragraphs": 4,
-        "sentences": 7,
-        "words": 41
-      }
-    },
-    "strict/issue-254": {
-      "extra": [
-        {
-          "ai_signal": "none",
-          "category": "ste-procedural",
-          "column": 1,
-          "end_column": null,
-          "end_line": null,
-          "line": 13,
-          "matched_text": "Choose `auto` when you want the checker to block findings.",
-          "message": "The condition follows the command (\"Choose `auto` when you want the checker to block findings.\"). Put the condition first.",
-          "replacement": null,
-          "rule_id": "core:ste-procedural.condition-after-command",
-          "severity": "suggestion",
-          "span": null
-        }
-      ],
-      "missing": [
-        {
-          "category": "ste-procedural",
-          "column": 1,
-          "line": 13,
-          "matched_text": "Choose **** when you want the checker to block findings.",
-          "rule_id": "core:ste-procedural.condition-after-command",
-          "severity": "suggestion"
-        }
-      ]
-    },
-    "strict/issue-256": {
-      "document": {
-        "paragraphs": 2,
-        "sentences": 4,
-        "words": 33
-      }
     },
     "strict/rule-examples-ai-tells-structure": {
       "extra": [
@@ -3350,7 +2250,6 @@
             "score 67.0, minimum 85.0"
           ]
         },
-        "paragraphs": 83,
         "per_100_words": 2.134,
         "prose": {
           "errors": 44,
@@ -3359,10 +2258,8 @@
           "warnings": 27
         },
         "score": 67.0,
-        "sentences": 341,
         "total_findings": 75,
-        "warnings": 31,
-        "words": 3514
+        "warnings": 31
       },
       "extra": [
         {
@@ -4155,20 +3052,6 @@
         {
           "ai_signal": "none",
           "category": "ste-procedural",
-          "column": 1,
-          "end_column": null,
-          "end_line": null,
-          "line": 42,
-          "matched_text": "Pass `--permission-mode` when you start `mecated`, `mecatui`, `mecak8s`, or\n`mecatequi`.",
-          "message": "The condition follows the command (\"Pass `--permission-mode` when you start `mecated`, `mecatui`, `mecak8s`, or\n`mecatequi`.\"). Put the condition first.",
-          "replacement": null,
-          "rule_id": "core:ste-procedural.condition-after-command",
-          "severity": "suggestion",
-          "span": null
-        },
-        {
-          "ai_signal": "none",
-          "category": "ste-procedural",
           "column": 69,
           "end_column": 18,
           "end_line": 38,
@@ -4182,20 +3065,6 @@
             "end": 1615,
             "start": 1507
           }
-        },
-        {
-          "ai_signal": "none",
-          "category": "ste-procedural",
-          "column": 71,
-          "end_column": null,
-          "end_line": null,
-          "line": 212,
-          "matched_text": "Choose\n`auto` when you want the checker to block findings.",
-          "message": "The condition follows the command (\"Choose\n`auto` when you want the checker to block findings.\"). Put the condition first.",
-          "replacement": null,
-          "rule_id": "core:ste-procedural.condition-after-command",
-          "severity": "suggestion",
-          "span": null
         },
         {
           "ai_signal": "none",
@@ -4479,25 +3348,9 @@
         },
         {
           "category": "ste-procedural",
-          "column": 1,
-          "line": 42,
-          "matched_text": "Pass ***************** when you start *******, *******, *******, or *********.",
-          "rule_id": "core:ste-procedural.condition-after-command",
-          "severity": "suggestion"
-        },
-        {
-          "category": "ste-procedural",
           "column": 69,
           "line": 36,
           "matched_text": "For headless\nservers and one-shot jobs, configure the permissions required by the workload\nbefore it starts.",
-          "rule_id": "core:ste-procedural.condition-after-command",
-          "severity": "suggestion"
-        },
-        {
-          "category": "ste-procedural",
-          "column": 71,
-          "line": 212,
-          "matched_text": "Choose **** when you want the checker to block findings.",
           "rule_id": "core:ste-procedural.condition-after-command",
           "severity": "suggestion"
         },

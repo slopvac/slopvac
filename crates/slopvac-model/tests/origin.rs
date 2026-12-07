@@ -7,12 +7,12 @@
 
 mod common;
 
-use common::{corpus, load};
+use common::{corpus, load, published_lint_report};
 use rstest::rstest;
 use serde_json::{Value, json};
 use slopvac_model::{
-    Edit, Finding, FindingError, Fix, Origin, OriginLabel, OriginLocator, SegmentId, SegmentRange,
-    Span,
+    Edit, Finding, FindingError, Fix, Origin, OriginKind, OriginLabel, OriginLocator, Report,
+    SegmentId, SegmentRange, Span,
 };
 
 fn origin_json() -> Value {
@@ -38,6 +38,75 @@ fn origin_round_trips_exactly() {
     assert_eq!(origin.segment().as_str(), "s0004");
     assert_eq!((origin.range().start(), origin.range().end()), (6, 11));
     assert_eq!(serde_json::to_value(&origin).unwrap(), value);
+}
+
+#[rstest]
+#[case::resource("resource", OriginKind::Resource)]
+#[case::element("element", OriginKind::Element)]
+fn origin_with_a_kind_round_trips_exactly(#[case] wire: &str, #[case] kind: OriginKind) {
+    let mut value = origin_json();
+    value["kind"] = json!(wire);
+    let origin: Origin = serde_json::from_value(value.clone()).unwrap();
+    assert_eq!(origin.kind(), Some(kind));
+    assert_eq!(serde_json::to_value(&origin).unwrap(), value);
+}
+
+fn built_origin() -> Origin {
+    Origin::new(
+        OriginLocator::new("w:p[1]").unwrap(),
+        OriginLabel::new("w:p[1]").unwrap(),
+        SegmentId::new("s1").unwrap(),
+        SegmentRange::new(0, 4).unwrap(),
+    )
+}
+
+#[test]
+fn an_origin_without_a_kind_writes_no_kind_key() {
+    let value = serde_json::to_value(built_origin()).unwrap();
+    assert_eq!(value.get("kind"), None, "{value}");
+}
+
+#[test]
+fn an_origin_built_with_a_kind_writes_it() {
+    let origin = built_origin().with_kind(OriginKind::Element);
+    assert_eq!(serde_json::to_value(origin).unwrap()["kind"], "element");
+}
+
+#[rstest]
+#[case::unknown_value(json!("attribute"))]
+#[case::upper_case(json!("Element"))]
+#[case::null(json!(null))]
+#[case::not_a_string(json!(1))]
+fn an_origin_kind_outside_the_closed_set_is_refused(#[case] kind: Value) {
+    let mut value = origin_json();
+    value["kind"] = kind;
+    assert!(serde_json::from_value::<Origin>(value).is_err());
+}
+
+/// The report reader and the published schema judge an origin kind the same way.
+#[rstest]
+#[case::resource(json!("resource"), true)]
+#[case::element(json!("element"), true)]
+#[case::unknown_value(json!("attribute"), false)]
+#[case::null(json!(null), false)]
+#[case::number(json!(1), false)]
+#[case::tagged_object(json!({"element": null}), false)]
+fn an_origin_kind_is_accepted_or_refused_alike_by_the_reader_and_the_schema(
+    #[case] kind: Value,
+    #[case] accepted: bool,
+) {
+    let mut report = load(&corpus().join("lint-report/valid/finding-origin.json"));
+    report["documents"][0]["findings"][1]["origin"]["kind"] = kind;
+    assert_eq!(
+        serde_json::from_value::<Report>(report.clone()).is_ok(),
+        accepted,
+        "reader"
+    );
+    assert_eq!(
+        published_lint_report().is_valid(&report),
+        accepted,
+        "schema"
+    );
 }
 
 #[test]

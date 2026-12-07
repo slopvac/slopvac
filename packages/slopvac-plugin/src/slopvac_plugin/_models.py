@@ -16,7 +16,10 @@ from pydantic import (
     StrictStr,
     confloat,
     conint,
+    SerializerFunctionWrapHandler,
     constr,
+    field_validator,
+    model_serializer,
 )
 
 
@@ -89,6 +92,11 @@ class BinaryFormat(Enum):
     drawio_png = 'drawio-png'
     excalidraw_png = 'excalidraw-png'
     plantuml_png = 'plantuml-png'
+
+
+class Kind(Enum):
+    resource = 'resource'
+    element = 'element'
 
 
 class ContextTag(RootModel[str]):
@@ -485,6 +493,7 @@ class BinarySegment(BaseModel):
         regex_engine="python-re",
     )
     context: ContextTag
+    kind: Kind | None = None
     locator: constr(
         pattern=r'^[^\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]{1,1024}(?![\s\S])',
         strict=True,
@@ -496,6 +505,20 @@ class BinarySegment(BaseModel):
     role: constr(pattern=r'^[a-z][a-z0-9-]*(?![\s\S])', max_length=64, strict=True)
     span: BinarySpan
     text: constr(min_length=1, strict=True)
+
+    @field_validator('kind', mode='before')
+    @classmethod
+    def refuse_null(cls, value: Any) -> Any:
+        if value is None:
+            raise ValueError('kind may be omitted but not null')
+        return value
+
+    @model_serializer(mode='wrap')
+    def omit_unset(self, handler: SerializerFunctionWrapHandler):
+        data = handler(self)
+        if self.kind is None:
+            data.pop('kind', None)
+        return data
 
 
 class Edit(BaseModel):

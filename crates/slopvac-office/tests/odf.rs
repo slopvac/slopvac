@@ -84,7 +84,6 @@ const MASTER: &str = concat!(
     "</style:master-page>",
 );
 
-// STUB(slopvac-8l4.20.office-document-extractors.implement.2): engine registration lands with slopvac-8l4.20.2; this test asserts extraction only
 #[rstest]
 #[case::heading_and_body(
     r#"<text:h text:outline-level="1">A title.</text:h><text:p>Body text.</text:p>"#,
@@ -671,13 +670,25 @@ fn a_span_covers_the_paragraph_text_in_a_stored_part() {
 }
 
 #[test]
-fn a_document_type_declaration_is_refused() {
+fn an_internal_subset_is_refused() {
+    let odt = Odf::text("").content(&format!(
+        r#"<!DOCTYPE office:document-content [<!ENTITY a "x">]><office:document-content{}><office:body><office:text>{}</office:text></office:body></office:document-content>"#,
+        odf::NS,
+        p("&a;")
+    ));
+    assert_eq!(failed(BinaryFormat::Odt, &odt.build()), Failure::Malformed);
+}
+
+/// A DOCTYPE without an internal subset is skipped and its part is read.
+#[test]
+fn a_doctype_without_an_internal_subset_is_skipped() {
     let odt = Odf::text("").content(&format!(
         "<!DOCTYPE office:document-content><office:document-content{}><office:body><office:text>{}</office:text></office:body></office:document-content>",
         odf::NS,
         p("Text.")
     ));
-    assert_eq!(failed(BinaryFormat::Odt, &odt.build()), Failure::Malformed);
+    let extraction = read(BinaryFormat::Odt, &odt.build());
+    assert_eq!(texts(&extraction), [("Text.", "body")]);
 }
 
 #[rstest]

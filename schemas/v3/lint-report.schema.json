@@ -1120,6 +1120,25 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "term-exemption-refused"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/TermsNoticeData"
+              }
+            }
+          }
         }
       ],
       "description": "A stable, machine-readable fact with a human message. Consumers branch on `code`, never on `message`.",
@@ -1167,6 +1186,13 @@
         "^x-": true
       },
       "properties": {
+        "kind": {
+          "description": "What the locator of an origin names: resource for a container part, element for an XML element. The set is closed. SARIF writes it as logicalLocations[].kind, and resource for an origin without one (positions.md, Binary hosts).",
+          "enum": [
+            "resource",
+            "element"
+          ]
+        },
         "label": {
           "description": "Display name of the segment.",
           "maxLength": 256,
@@ -1541,6 +1567,22 @@
       "required": [
         "start",
         "end"
+      ],
+      "type": "object"
+    },
+    "TermsNoticeData": {
+      "description": "The declared terms a notice is about.",
+      "properties": {
+        "terms": {
+          "description": "The spellings the notice names, each once, trimmed and sorted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "terms"
       ],
       "type": "object"
     },

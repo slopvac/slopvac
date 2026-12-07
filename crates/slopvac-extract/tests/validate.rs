@@ -13,7 +13,7 @@ use slopvac_extract::{
     InvalidReason, Outcome, ReadOutcome, Reply, Segment, Unsupported, Validated, ValidationError,
     validate,
 };
-use slopvac_model::SegmentRange;
+use slopvac_model::{OriginKind, SegmentRange};
 
 const FILE: u64 = 100;
 
@@ -145,6 +145,9 @@ fn a_locator_repeated_in_one_part_after_a_different_part_reports_the_pair() {
     Segment::new("a", "x", ByteSpan::new(0, 1), "t", "prose", "list item"),
     FieldFault::Role
 )]
+#[case::kind_unknown(seg("a", "x").with_kind("attribute"), FieldFault::Kind)]
+#[case::kind_upper_case(seg("a", "x").with_kind("Element"), FieldFault::Kind)]
+#[case::kind_empty(seg("a", "x").with_kind(""), FieldFault::Kind)]
 fn a_segment_field_that_breaks_its_rule_is_invalid(
     #[case] segment: Segment,
     #[case] expected: FieldFault,
@@ -559,6 +562,26 @@ fn an_origin_carries_the_segment_identity() {
     assert_eq!(origin.locator().as_str(), "Sheet1!B4");
     assert_eq!(origin.label().as_str(), "Sheet1!B4");
     assert_eq!(origin.segment().as_str(), "s1");
+}
+
+#[rstest]
+#[case::element(Some("element"), Some(OriginKind::Element))]
+#[case::resource(Some("resource"), Some(OriginKind::Resource))]
+#[case::absent(None, None)]
+fn an_origin_carries_the_segment_kind(
+    #[case] sent: Option<&str>,
+    #[case] expected: Option<OriginKind>,
+) {
+    let segment = seg("a", "x");
+    let segment = match sent {
+        Some(kind) => segment.with_kind(kind),
+        None => segment,
+    };
+    let validated = run(extracted(vec![segment])).expect("valid");
+    let origin = validated.segments()[0]
+        .origin(SegmentRange::new(0, 4).expect("ordered"))
+        .expect("inside the text");
+    assert_eq!(origin.kind(), expected);
 }
 
 #[rstest]

@@ -121,6 +121,10 @@ pub(crate) enum ExtractPhrase {
     #[code("extract-fault-role-length")]
     #[text("the role is longer than 64 characters")]
     RoleLength,
+    /// A kind outside the closed set.
+    #[code("extract-fault-kind")]
+    #[text("the kind is not resource or element")]
+    Kind,
     /// An empty media type.
     #[code("extract-fault-media-type-empty")]
     #[text("the media type is empty")]

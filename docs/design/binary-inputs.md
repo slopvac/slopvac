@@ -11,7 +11,7 @@ Supported formats:
 | Family | Variants | Text that is linted |
 |---|---|---|
 | OOXML Word | `.docx`, `.docm`, `.dotx` | Body, comments, footnotes, endnotes, headers and footers, text boxes |
-| OOXML PowerPoint | `.pptx`, `.pptm` | Slides, speaker notes, comments |
+| OOXML PowerPoint | `.pptx`, `.pptm` | Slides, speaker notes, comments, and the non-placeholder shapes of masters and layouts |
 | OOXML Excel | `.xlsx`, `.xlsm` | Text cells, comments, headers and footers, data validation prompts and errors, drawing shapes and text boxes, chart and axis titles, with each chart part reported as unsupported (see "xlsx and ods") |
 | OpenDocument | `.odt`, `.odp`, `.ods` and their templates | Body, lists, tables, text boxes, annotations, footnotes and endnotes, and the master-page headers and footers of `.odt`. Slides, speaker notes and slide header and footer text of `.odp`. For `.ods`, see "xlsx and ods" |
 | PNG with a diagram source | `.drawio.png`, `.excalidraw.png`, and PNG files named by an explicit include | draw.io, Excalidraw and PlantUML sources |
@@ -193,7 +193,7 @@ First-party extractors enforce these limits. A breach makes the run incomplete a
   - no nested archives;
   - only known text parts and relationships are read;
   - entries with `..`, absolute paths, duplicate names or encryption are rejected.
-- XML: DTD disabled everywhere, about 1M nodes, depth 256, and caps on attributes per element and namespaces, all checked before the DOM is built.
+- XML: a reader skips one DOCTYPE when it is well-formed, has no internal subset, and comes after any XML declaration and before the root element. It refuses every other DOCTYPE and never fetches an external DTD. A part has at most about 1M nodes and depth 256, with caps on attributes per element and namespaces. The reader checks them all before it builds the DOM.
 - PNG: signature and CRC checked, at most 10,000 chunks, at most 16 MiB per text chunk, at most 32 MiB inflated in total, and chunks after `IEND` ignored.
 - Extracted text: at most 32 MiB. Plugin requests and replies must fit the negotiated `maxMessageBytes`.
 
@@ -205,7 +205,7 @@ First-party timeouts are cooperative. An extractor checks its deadline between p
 
 The Office reader is in place:
 
-- It builds its own bounded tree from a streaming XML tokenizer and refuses DTDs.
+- It builds its own bounded tree from a streaming XML tokenizer. It skips one well-formed DOCTYPE in the prolog that has no internal subset, and it refuses every other DOCTYPE.
 - It inflates entries itself under the caps.
 - It uses the ZIP library only for metadata and header-consistency checks, after its own preflight.
 
@@ -229,7 +229,7 @@ Each row needs a proving fixture. The threat model owner adds them to `docs/cont
 | Decompression bombs and ratio abuse | The ZIP and PNG limits above |
 | Parser memory blow-up through attributes, namespaces or depth | Bound them before building the DOM |
 | Aggregate and semantic expansion through shared-string references, segment counts or finding counts | Budget the counts before allocation |
-| DTD and entity expansion | `allow_dtd = false` everywhere, including `drawio.rs` |
+| DTD and entity expansion | Skip one well-formed prolog DOCTYPE without an internal subset. Refuse others, also in `drawio.rs`. Never fetch an external DTD |
 | A malformed payload hidden as a clean empty result | The five-outcome validator. Malformed exits 2 |
 
 ## Approved tradeoffs

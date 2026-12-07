@@ -477,6 +477,116 @@ fn classes_of(diff: &serde_json::Map<String, Value>) -> Vec<&'static str> {
 /// The golden modes a delta can list (`tests/golden/v3/README.md`).
 const MODES: [&str; 3] = ["parity", "preserve", "policy"];
 
+/// The top-level keys every delta kind takes, and the ones each kind adds, as in
+/// `scripts/contract/golden.py`.
+const COMMON_DELTA_KEYS: [&str; 8] = [
+    "input",
+    "profile",
+    "kind",
+    "reason",
+    "approved_by",
+    "modes",
+    "document",
+    "run",
+];
+const DELTA_KEYS: [(&str, &[&str]); 4] = [
+    ("removed", &["rule_id", "line", "column"]),
+    ("changed", &["rule_id", "line", "column", "set", "clear"]),
+    ("added", &["finding", "clear"]),
+    ("document", &["exit_code"]),
+];
+/// The range keys mark an unverifiable 2.x range when null, so no delta clears them.
+const RANGE_KEYS: [&str; 3] = ["span", "end_line", "end_column"];
+
+/// Refuse a delta whose shape or target this harness cannot apply as written, as
+/// `check_delta` in `scripts/contract/golden.py` does.
+fn check_delta(d: &toml::Table, input_ids: &[String]) -> Result<(), String> {
+    let text = |k: &str| d.get(k).and_then(toml::Value::as_str).unwrap_or_default();
+    let kind = text("kind");
+    let Some((_, own)) = DELTA_KEYS.iter().find(|(k, _)| *k == kind) else {
+        return Err(format!("delta has unknown kind `{kind}`: {d}"));
+    };
+    if let Some(key) = d
+        .keys()
+        .find(|k| !COMMON_DELTA_KEYS.contains(&k.as_str()) && !own.contains(&k.as_str()))
+    {
+        return Err(format!("a {kind} delta does not take key `{key}`: {d}"));
+    }
+    if !input_ids.iter().any(|i| i == text("input")) {
+        return Err(format!(
+            "delta names unknown input `{}`: {d}",
+            text("input")
+        ));
+    }
+    if !PROFILES.contains(&text("profile")) {
+        return Err(format!(
+            "delta names unknown profile `{}`: {d}",
+            text("profile")
+        ));
+    }
+    let empty = Vec::new();
+    let clear = match d.get("clear") {
+        None => &empty,
+        Some(v) => v
+            .as_array()
+            .filter(|keys| keys.iter().all(toml::Value::is_str))
+            .ok_or_else(|| format!("delta key `clear` is not a list of strings: {d}"))?,
+    };
+    if let Some(key) = RANGE_KEYS
+        .iter()
+        .find(|k| clear.iter().any(|c| c.as_str() == Some(**k)))
+    {
+        return Err(format!("delta must not clear the range key `{key}`: {d}"));
+    }
+    let set = d
+        .get("set")
+        .and_then(toml::Value::as_table)
+        .is_some_and(|t| !t.is_empty());
+    if kind == "changed" && !set && clear.is_empty() {
+        return Err(format!(
+            "a changed delta needs a nonempty `set` or `clear`: {d}"
+        ));
+    }
+    if d.get("document")
+        .and_then(toml::Value::as_table)
+        .is_some_and(|t| t.contains_key("findings"))
+    {
+        return Err(format!(
+            "delta key `document` must not hold `findings`: {d}"
+        ));
+    }
+    // The payload tables may set only the facts the comparison reads.
+    let known = |key: &str, k: &str| {
+        if key == "document" {
+            DOCUMENT.iter().any(|(n, _)| *n == k) || ["categories", "unchecked"].contains(&k)
+        } else {
+            FINDING_KEYS.contains(&k)
+        }
+    };
+    for key in ["set", "finding", "document"] {
+        let Some(value) = d.get(key) else { continue };
+        let table = value
+            .as_table()
+            .ok_or_else(|| format!("delta key `{key}` is not a table: {d}"))?;
+        if let Some(unknown) = table.keys().find(|k| !known(key, k)) {
+            return Err(format!(
+                "delta key `{key}` has unknown key `{unknown}`: {d}"
+            ));
+        }
+    }
+    let set = d.get("set").and_then(toml::Value::as_table);
+    if let Some(both) = clear
+        .iter()
+        .filter_map(toml::Value::as_str)
+        .find(|k| set.is_some_and(|t| t.contains_key(*k)))
+    {
+        return Err(format!(
+            "delta lists `{both}` both as a value and in `clear`: {d}"
+        ));
+    }
+    Ok(())
+}
+
 /// The deltas of `source` that apply in `mode`. A delta without `modes` applies to
 /// `policy`. Every entry is validated first, so a misspelled mode is an error even when
 /// no listed mode would select the entry.
@@ -489,7 +599,9 @@ fn deltas_for(source: &str, mode: &str) -> Result<Vec<toml::Table>, String> {
         .flatten()
         .map(|d| d.as_table().unwrap().clone())
         .collect();
+    let input_ids: Vec<String> = inputs().into_iter().map(|e| e.id).collect();
     for d in &all {
+        check_delta(d, &input_ids)?;
         let Some(list) = d.get("modes") else { continue };
         for m in list.as_array().ok_or("`modes` is not a list")? {
             let m = m.as_str().ok_or("a mode is not a string")?;
@@ -512,8 +624,11 @@ fn deltas_for(source: &str, mode: &str) -> Result<Vec<toml::Table>, String> {
 }
 
 /// The expectation of the engine run: the parity golden with the reviewed deltas that list
-/// `parity` applied, as `scripts/contract/golden.py` does for a 3.0 candidate.
+/// `parity` applied, as `scripts/contract/golden.py` does for a 3.0 candidate. A `document`
+/// delta names no finding: it moves only the `document` facts, and its optional `exit_code`
+/// replaces the expected exit status.
 fn apply_deltas(want: &mut Value, deltas: &[toml::Table], profile: &str, input: &str) {
+    let mut exit_code = None;
     for d in deltas {
         if d["input"].as_str() != Some(input) || d["profile"].as_str() != Some(profile) {
             continue;
@@ -521,8 +636,14 @@ fn apply_deltas(want: &mut Value, deltas: &[toml::Table], profile: &str, input: 
         let delta = serde_json::to_value(d).unwrap();
         let doc = &mut want["document"];
         let findings = doc["findings"].as_array_mut().unwrap();
-        if delta["kind"] == "added" {
-            findings.push(delta["finding"].clone());
+        if delta["kind"] == "document" {
+            if let Some(code) = delta.get("exit_code") {
+                exit_code = Some(code.clone());
+            }
+        } else if delta["kind"] == "added" {
+            let mut finding = json!({});
+            apply_change(&mut finding, &delta["finding"], &delta);
+            findings.push(finding);
         } else {
             let hit: Vec<usize> = findings
                 .iter()
@@ -538,9 +659,7 @@ fn apply_deltas(want: &mut Value, deltas: &[toml::Table], profile: &str, input: 
             if delta["kind"] == "removed" {
                 findings.remove(hit[0]);
             } else {
-                for (k, v) in delta["set"].as_object().unwrap() {
-                    findings[hit[0]][k] = v.clone();
-                }
+                apply_change(&mut findings[hit[0]], &delta["set"], &delta);
             }
         }
         for (k, v) in delta
@@ -549,9 +668,83 @@ fn apply_deltas(want: &mut Value, deltas: &[toml::Table], profile: &str, input: 
             .into_iter()
             .flatten()
         {
-            doc[k] = v.clone();
+            if k == "categories" && v.is_object() {
+                merge_categories(&mut doc[k], v);
+            } else {
+                doc[k] = v.clone();
+            }
         }
-        want["exit_code"] = json!(exit_of(&want["document"]));
+        want["exit_code"] = exit_code
+            .clone()
+            .unwrap_or_else(|| json!(exit_of(&want["document"])));
+    }
+}
+
+/// Merge a `categories` table keyed by category name into the recorded entries: each entry
+/// takes the keys its table sets and keeps the rest (a null `budget` among them). An unknown
+/// name or key panics. A `categories` list replaces the recorded one instead.
+fn merge_categories(recorded: &mut Value, table: &Value) {
+    for (name, patch) in table.as_object().unwrap() {
+        let entry = recorded
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|c| c["category"] == name.as_str())
+            .unwrap_or_else(|| panic!("delta names unknown category `{name}`"));
+        for (k, v) in patch.as_object().unwrap() {
+            assert!(
+                entry.get(k).is_some(),
+                "delta sets unknown key `{k}` of `{name}`"
+            );
+            entry[k] = v.clone();
+        }
+    }
+}
+
+/// The keys of a finding in the golden projection (`_finding_3` in `golden.py`).
+const FINDING_KEYS: [&str; 12] = [
+    "rule_id",
+    "category",
+    "severity",
+    "line",
+    "column",
+    "end_line",
+    "end_column",
+    "span",
+    "matched_text",
+    "message",
+    "ai_signal",
+    "replacement",
+];
+
+/// Merge `values` (the `set` of a `changed` delta, the `finding` of an `added` one) into a
+/// finding, then set each key of the delta's `clear` to null. TOML has no null, so `clear`
+/// lists the keys to null. A key in both, or one outside the projection, panics.
+fn apply_change(finding: &mut Value, values: &Value, delta: &Value) {
+    let empty = serde_json::Map::new();
+    let patch = values.as_object().unwrap_or(&empty);
+    let clear: Vec<&str> = delta
+        .get("clear")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|k| k.as_str().unwrap())
+        .collect();
+    for k in &clear {
+        assert!(
+            !patch.contains_key(*k),
+            "delta lists `{k}` both as a value and in `clear`: {delta}"
+        );
+        assert!(
+            FINDING_KEYS.contains(k),
+            "delta clears unknown finding key `{k}`: {delta}"
+        );
+    }
+    for (k, v) in patch {
+        finding[k] = v.clone();
+    }
+    for k in clear {
+        finding[k] = Value::Null;
     }
 }
 
@@ -1070,12 +1263,18 @@ fn a_sentence_with_inline_code_and_a_parenthesis_matches_whole() {
 
 const SAMPLE: &str = r#"
 [[delta]]
-input = "a"
+input = "issue-252"
+profile = "normal"
+kind = "document"
 [[delta]]
-input = "b"
+input = "issue-253"
+profile = "normal"
+kind = "document"
 modes = ["parity", "policy"]
 [[delta]]
-input = "c"
+input = "issue-254"
+profile = "normal"
+kind = "document"
 modes = ["parity", "preserve", "policy"]
 "#;
 
@@ -1089,20 +1288,23 @@ fn sample_inputs(mode: &str) -> Vec<String> {
 
 #[test]
 fn a_delta_without_modes_applies_to_policy_only() {
-    assert_eq!(sample_inputs("preserve"), ["c"]);
-    assert!(sample_inputs("policy").contains(&"a".to_owned()));
-    assert!(!sample_inputs("parity").contains(&"a".to_owned()));
+    assert_eq!(sample_inputs("preserve"), ["issue-254"]);
+    assert!(sample_inputs("policy").contains(&"issue-252".to_owned()));
+    assert!(!sample_inputs("parity").contains(&"issue-252".to_owned()));
 }
 
 #[test]
 fn a_delta_applies_to_the_modes_it_lists() {
-    assert_eq!(sample_inputs("parity"), ["b", "c"]);
-    assert_eq!(sample_inputs("policy"), ["a", "b", "c"]);
+    assert_eq!(sample_inputs("parity"), ["issue-253", "issue-254"]);
+    assert_eq!(
+        sample_inputs("policy"),
+        ["issue-252", "issue-253", "issue-254"]
+    );
 }
 
 #[test]
 fn a_delta_that_lists_only_a_misspelled_mode_is_an_error() {
-    let source = "[[delta]]\ninput = \"a\"\nmodes = [\"not-a-mode\"]\n";
+    let source = "[[delta]]\ninput = \"issue-254\"\nprofile = \"normal\"\nkind = \"document\"\nmodes = [\"not-a-mode\"]\n";
     for mode in MODES {
         assert_eq!(
             deltas_for(source, mode).unwrap_err(),
@@ -1192,4 +1394,263 @@ fn a_changed_delta_makes_the_comparison_expect_the_new_value() {
     assert_eq!(changed.len(), 1);
     assert_eq!(identity(&changed[0]), identity(&document["findings"][0]));
     assert_eq!(diff.len(), 1, "{diff:?}");
+}
+
+/// A `document` delta for `issue-254` at `normal` that names no finding.
+fn document_delta(extra: &str) -> Vec<toml::Table> {
+    let source = format!(
+        "[[delta]]\ninput = \"issue-254\"\nprofile = \"normal\"\nkind = \"document\"\nmodes = [\"parity\"]\ndocument = {{ words = 1 }}\n{extra}"
+    );
+    deltas_for(&source, "parity").unwrap()
+}
+
+#[test]
+fn a_document_delta_moves_document_facts_without_naming_a_finding() {
+    let (_, document) = base_pair();
+    let mut got = document.clone();
+    got["words"] = json!(1);
+    assert!(compare_run("normal", "issue-254", &document_delta(""), got).is_empty());
+    // The golden count no longer matches: only the document fact differs.
+    let diff = compare_run("normal", "issue-254", &document_delta(""), document);
+    assert_eq!(diff["document"], json!({"words": document_words()}));
+    assert_eq!(diff.len(), 1, "{diff:?}");
+}
+
+#[test]
+fn a_document_delta_sets_the_expected_exit_status() {
+    let (want, document) = base_pair();
+    let mut got = document;
+    got["words"] = json!(1);
+    let deltas = document_delta("exit_code = 2\n");
+    let diff = compare_run("normal", "issue-254", &deltas, got);
+    assert_eq!(diff["exit"], want["exit_code"]);
+    assert_eq!(diff.len(), 1, "{diff:?}");
+}
+
+fn document_words() -> Value {
+    base_pair().1["words"].clone()
+}
+
+#[test]
+fn a_changed_delta_clears_the_keys_it_lists() {
+    let (_, document, deltas) = delta_fixture("changed", "clear = [\"replacement\"]\n");
+    let mut got = document;
+    got["findings"][0]["replacement"] = Value::Null;
+    assert!(compare_run("normal", "issue-254", &deltas, got).is_empty());
+}
+
+#[test]
+#[should_panic(expected = "both as a value and in `clear`")]
+fn a_changed_delta_refuses_a_key_it_both_sets_and_clears() {
+    let (_, document, deltas) = delta_fixture(
+        "changed",
+        "set = { message = \"x\" }\nclear = [\"message\"]\n",
+    );
+    compare_run("normal", "issue-254", &deltas, document);
+}
+
+#[test]
+#[should_panic(expected = "unknown finding key")]
+fn a_changed_delta_refuses_to_clear_an_unknown_key() {
+    let (_, document, deltas) = delta_fixture("changed", "clear = [\"no_such_key\"]\n");
+    compare_run("normal", "issue-254", &deltas, document);
+}
+
+/// An `added` delta for `issue-254` at `normal`: the golden's first finding, moved to a new
+/// line, with `clear` listing keys the TOML table cannot hold as null.
+fn added_with_clear(clear: &str) -> (Value, Value, Vec<toml::Table>) {
+    let (_, document) = base_pair();
+    let mut finding = document["findings"][0].clone();
+    finding["line"] = json!(999);
+    let table: toml::Table = serde_json::from_value(json!({
+        "rule_id": finding["rule_id"],
+        "category": finding["category"],
+        "severity": finding["severity"],
+        "line": 999,
+        "column": finding["column"],
+        "matched_text": finding["matched_text"],
+        "message": finding["message"],
+        "ai_signal": finding["ai_signal"],
+        "end_line": 999,
+        "end_column": 1,
+        "span": {"start": 0, "end": 1},
+    }))
+    .unwrap();
+    let source = format!(
+        "[[delta]]\ninput = \"issue-254\"\nprofile = \"normal\"\nkind = \"added\"\nmodes = [\"parity\"]\nclear = {clear}\n[delta.finding]\n{table}"
+    );
+    let mut got = document.clone();
+    finding["end_line"] = json!(999);
+    finding["end_column"] = json!(1);
+    finding["span"] = json!({"start": 0, "end": 1});
+    finding["replacement"] = Value::Null;
+    got["findings"].as_array_mut().unwrap().push(finding);
+    (document, got, deltas_for(&source, "parity").unwrap())
+}
+
+#[test]
+fn an_added_delta_clears_the_keys_it_lists() {
+    let (_, got, deltas) = added_with_clear("[\"replacement\"]");
+    let diff = compare_run("normal", "issue-254", &deltas, got);
+    assert!(diff.is_empty(), "{diff:?}");
+}
+
+#[test]
+#[should_panic(expected = "both as a value and in `clear`")]
+fn an_added_delta_refuses_a_key_it_both_holds_and_clears() {
+    let (document, _, deltas) = added_with_clear("[\"message\"]");
+    compare_run("normal", "issue-254", &deltas, document);
+}
+
+#[test]
+#[should_panic(expected = "unknown finding key")]
+fn an_added_delta_refuses_to_clear_an_unknown_key() {
+    let (document, _, deltas) = added_with_clear("[\"no_such_key\"]");
+    compare_run("normal", "issue-254", &deltas, document);
+}
+
+/// A `document` delta for `issue-254` at `normal` whose `categories` is a table keyed by
+/// category name.
+fn categories_delta(table: &str) -> Vec<toml::Table> {
+    let source = format!(
+        "[[delta]]\ninput = \"issue-254\"\nprofile = \"normal\"\nkind = \"document\"\nmodes = [\"parity\"]\n[delta.document.categories]\n{table}\n"
+    );
+    deltas_for(&source, "parity").unwrap()
+}
+
+#[test]
+fn a_keyed_categories_table_merges_into_the_recorded_entry() {
+    let (_, document) = base_pair();
+    let name = document["categories"][0]["category"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut got = document.clone();
+    got["categories"][0]["findings"] = json!(99);
+    let deltas = categories_delta(&format!("\"{name}\" = {{ findings = 99 }}"));
+    let diff = compare_run("normal", "issue-254", &deltas, got);
+    assert!(diff.is_empty(), "{diff:?}");
+}
+
+#[test]
+#[should_panic(expected = "unknown category")]
+fn a_keyed_categories_table_refuses_an_unknown_category() {
+    let (_, document) = base_pair();
+    compare_run(
+        "normal",
+        "issue-254",
+        &categories_delta("zzz = { findings = 1 }"),
+        document,
+    );
+}
+
+#[test]
+#[should_panic(expected = "unknown key")]
+fn a_keyed_categories_table_refuses_an_unknown_key() {
+    let (_, document) = base_pair();
+    let name = document["categories"][0]["category"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    compare_run(
+        "normal",
+        "issue-254",
+        &categories_delta(&format!("\"{name}\" = {{ nope = 1 }}")),
+        document,
+    );
+}
+
+/// Every entry is checked before the mode filter, so a parity-only delta is refused in a
+/// policy run too. The refusal names the key and the delta.
+#[rstest]
+#[case::clear_is_a_table(
+    "kind = \"changed\"\nrule_id = \"a\"\nline = 1\ncolumn = 1\nclear = { replacement = true }",
+    "clear"
+)]
+#[case::clear_holds_a_number(
+    "kind = \"changed\"\nrule_id = \"a\"\nline = 1\ncolumn = 1\nclear = [\"replacement\", 1]",
+    "clear"
+)]
+#[case::document_with_rule_id("kind = \"document\"\nrule_id = \"a\"", "rule_id")]
+#[case::document_with_line("kind = \"document\"\nline = 3", "line")]
+#[case::document_with_column("kind = \"document\"\ncolumn = 1", "column")]
+#[case::document_with_finding("kind = \"document\"\nfinding = {}", "finding")]
+#[case::document_with_set("kind = \"document\"\nset = {}", "set")]
+#[case::document_with_clear("kind = \"document\"\nclear = []", "clear")]
+#[case::unknown_kind("kind = \"moved\"", "moved")]
+#[case::misspelled_clear(
+    "kind = \"changed\"\nrule_id = \"a\"\nline = 1\ncolumn = 1\ncleer = [\"replacement\"]",
+    "cleer"
+)]
+#[case::changed_without_a_change(
+    "kind = \"changed\"\nrule_id = \"a\"\nline = 1\ncolumn = 1",
+    "set"
+)]
+#[case::changed_with_empty_lists(
+    "kind = \"changed\"\nrule_id = \"a\"\nline = 1\ncolumn = 1\nset = {}\nclear = []",
+    "set"
+)]
+#[case::unknown_key(
+    "kind = \"removed\"\nrule_id = \"a\"\nline = 1\ncolumn = 1\nreasn = \"typo\"",
+    "reasn"
+)]
+#[case::document_findings("kind = \"document\"\ndocument = { findings = [] }", "findings")]
+#[case::clear_span(
+    "kind = \"changed\"\nrule_id = \"a\"\nline = 1\ncolumn = 1\nclear = [\"span\"]",
+    "span"
+)]
+#[case::clear_end_line(
+    "kind = \"changed\"\nrule_id = \"a\"\nline = 1\ncolumn = 1\nclear = [\"end_line\"]",
+    "end_line"
+)]
+#[case::clear_end_column(
+    "kind = \"added\"\nfinding = {}\nclear = [\"end_column\"]",
+    "end_column"
+)]
+#[case::set_is_a_list(
+    "kind = \"changed\"\nrule_id = \"a\"\nline = 1\ncolumn = 1\nset = [\"replacement\"]",
+    "set"
+)]
+#[case::finding_is_a_list("kind = \"added\"\nfinding = []", "finding")]
+#[case::document_is_a_list("kind = \"document\"\ndocument = []", "document")]
+#[case::set_and_clear_overlap(
+    "kind = \"changed\"\nrule_id = \"a\"\nline = 1\ncolumn = 1\nset = { message = \"x\" }\nclear = [\"message\"]",
+    "message"
+)]
+#[case::set_typo(
+    "kind = \"changed\"\nrule_id = \"a\"\nline = 1\ncolumn = 1\nset = { note_text = \"x\" }",
+    "note_text"
+)]
+#[case::finding_typo("kind = \"added\"\nfinding = { rule = \"a\" }", "rule")]
+#[case::document_typo(
+    "kind = \"document\"\ndocument = { category_scores = [] }",
+    "category_scores"
+)]
+fn deltas_for_refuses_a_malformed_delta(
+    #[case] body: &str,
+    #[case] key: &str,
+    #[values("parity", "policy")] mode: &str,
+) {
+    let source = format!(
+        "[[delta]]\ninput = \"issue-254\"\nprofile = \"normal\"\nmodes = [\"parity\"]\n{body}\n"
+    );
+    let refusal = deltas_for(&source, mode).unwrap_err();
+    assert!(refusal.contains(key), "{refusal}");
+    assert!(refusal.contains("issue-254"), "{refusal}");
+}
+
+#[rstest]
+#[case::document_input(
+    "input = \"issue-25x\"\nprofile = \"normal\"\nkind = \"document\"",
+    "issue-25x"
+)]
+#[case::finding_input(
+    "input = \"issue-25x\"\nprofile = \"normal\"\nkind = \"removed\"\nrule_id = \"a\"\nline = 1\ncolumn = 1",
+    "issue-25x"
+)]
+#[case::profile("input = \"issue-254\"\nprofile = \"lax\"\nkind = \"document\"", "lax")]
+fn deltas_for_refuses_an_unknown_target(#[case] body: &str, #[case] name: &str) {
+    let source = format!("[[delta]]\nmodes = [\"parity\"]\n{body}\n");
+    let refusal = deltas_for(&source, "parity").unwrap_err();
+    assert!(refusal.contains(name), "{refusal}");
 }

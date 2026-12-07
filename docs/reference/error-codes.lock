@@ -742,6 +742,7 @@ explain-config-option-unsupported error
 extract-budget notice
 extract-budget-exceeded text
 extract-fault-context text
+extract-fault-kind text
 extract-fault-locator-character text
 extract-fault-locator-empty text
 extract-fault-media-type-empty text
@@ -2382,6 +2383,7 @@ sync-failed error
 sync-fetch error
 sync-unsigned error
 tagger-pattern-too-long error
+term-exemption-refused notice
 terms-about text
 terms-accept-help text
 terms-accept-unknown text

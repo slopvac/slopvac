@@ -8,9 +8,10 @@
 //! segments make one [`slopvac_model::Document`] for the container. Each finding carries the
 //! `origin` of its segment and no fix.
 //!
-//! An extractor implements [`BinaryExtractor`]. The engine ships one for the PNG formats
-//! whose decoder `slopvac-diagrams` has, and [`Engine::with_binary_extractors`] registers
-//! the others.
+//! An extractor implements [`BinaryExtractor`]. The engine ships two: one for the PNG
+//! formats whose decoder `slopvac-diagrams` has, and one for every OOXML and `OpenDocument`
+//! format that `slopvac-office` reads. [`Engine::with_binary_extractors`] registers others
+//! for the remaining formats.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -128,7 +129,7 @@ impl Extractors {
     /// The extractors the engine ships.
     pub(crate) fn builtin() -> Self {
         Self {
-            list: vec![Arc::new(DiagramPng)],
+            list: vec![Arc::new(DiagramPng), Arc::new(Office)],
         }
     }
 
@@ -329,6 +330,21 @@ fn label_segment(bytes: &[u8], keyword: &str, fragment: &Fragment) -> Option<Seg
         slopvac_diagrams::CONTEXT,
         LABEL_ROLE,
     ))
+}
+
+/// The built-in extractor for the OOXML and `OpenDocument` formats that `slopvac-office`
+/// reads. A first-party extractor runs in the host through this adapter (plugin-protocol.md
+/// section 5.5), so it keeps the default [`Extractor::BuiltIn`] source.
+struct Office;
+
+impl BinaryExtractor for Office {
+    fn formats(&self) -> &[BinaryFormat] {
+        slopvac_office::FORMATS
+    }
+
+    fn extract(&self, format: BinaryFormat, bytes: &[u8]) -> Reply {
+        slopvac_office::extract(format, bytes)
+    }
 }
 
 /// The most characters in a locator (plugin-protocol.md section 5.5.5).
@@ -688,7 +704,9 @@ fn detection_text(text: &str) -> &str {
 impl Engine {
     /// Add binary extractors, one per format. The host resolves a format that several
     /// hooks claim before it builds the engine (plugin-protocol.md section 5.5.1), so no
-    /// extractor wins a format by order.
+    /// extractor wins a format by order. The built-in extractors read the PNG diagram
+    /// formats and every OOXML and `OpenDocument` format of [`slopvac_office::FORMATS`], so
+    /// an extractor for one of them needs [`Engine::with_resolved_binary_extractor`].
     ///
     /// # Errors
     /// [`EngineError::Internal`] when two extractors, the built-in ones included, read the
@@ -1015,7 +1033,10 @@ pub use work::{binary_notice_comparisons, binary_offset_steps};
 
 #[cfg(test)]
 mod tests {
+    use slopvac_model::{GenreRef, GenreResult, GenreSource};
+
     use super::*;
+    use crate::settings::Settings;
 
     /// A notice that differs from the others by its path.
     fn note(i: usize) -> Notice {
@@ -1133,6 +1154,60 @@ mod tests {
             "{tries} tries for {} names",
             names.len()
         );
+    }
+
+    /// An extractor that reads docx and answers nothing.
+    struct DocxStub;
+
+    impl BinaryExtractor for DocxStub {
+        fn formats(&self) -> &[BinaryFormat] {
+            &[BinaryFormat::Docx]
+        }
+
+        fn extract(&self, _format: BinaryFormat, _bytes: &[u8]) -> Reply {
+            Reply::Read(Extraction::new(ReadOutcome::Empty, Vec::new(), Vec::new()))
+        }
+    }
+
+    #[test]
+    fn a_second_extractor_for_one_format_is_refused_after_the_first_registers() {
+        let mut extractors = Extractors { list: Vec::new() };
+        extractors.add(Arc::new(DocxStub)).unwrap();
+        assert!(extractors.find(BinaryFormat::Docx).is_some());
+        let err = extractors.add(Arc::new(DocxStub)).unwrap_err();
+        assert!(matches!(err, EngineError::Internal(_)), "{err:?}");
+        assert_eq!(extractors.list.len(), 1);
+    }
+
+    #[test]
+    fn the_builtin_extractors_read_every_binary_format() {
+        let extractors = Extractors::builtin();
+        for &format in BinaryFormat::ALL {
+            assert!(extractors.find(format).is_some(), "{}", format.as_str());
+        }
+    }
+
+    #[test]
+    fn a_format_no_extractor_reads_is_unsupported_with_its_id() {
+        let settings = Settings::new(
+            NonEmptyString::new("normal").unwrap(),
+            GenreResult {
+                id: GenreRef::new("reference").unwrap(),
+                source: GenreSource::Default,
+                reasons: Vec::new(),
+            },
+        );
+        let mut engine = Engine::new(Vec::new(), settings).unwrap();
+        engine.binary = Extractors { list: Vec::new() };
+        let input = BinaryInput::new("guide.docx", b"").with_format(BinaryFormat::Docx);
+        let err = engine.lint_binary(&input).unwrap_err();
+        assert_eq!(
+            err,
+            EngineError::Unsupported {
+                format: Some("docx")
+            }
+        );
+        assert!(err.to_string().contains("docx"));
     }
 
     proptest::proptest! {

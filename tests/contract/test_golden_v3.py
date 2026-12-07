@@ -221,35 +221,108 @@ def test_record_refuses_a_checkout_that_does_not_match_the_pin(monkeypatch, caps
     assert "does not match pin.toml" in capsys.readouterr().err
 
 
-def test_record_refuses_an_installed_reference_built_from_other_source(
-    monkeypatch, capsys, tmp_path
+def _stale_tree(root):
+    """A slopvac package other than the checkout, with the modules the launcher loads."""
+    stale = root / "slopvac"
+    stale.mkdir(parents=True)
+    for name in ("__init__.py", "cli.py", "pipeline.py"):
+        (stale / name).write_text("# an older build\n")
+    return stale
+
+
+def _marker_command(tmp_path):
+    marker = tmp_path / "ran"
+    script = tmp_path / "reference"
+    script.write_text(f"#!/bin/sh\ntouch {shlex.quote(str(marker))}\n")
+    script.chmod(0o755)
+    return str(script), marker
+
+
+def test_the_launcher_reports_the_slopvac_source_it_imports():
+    argv = [*shlex.split(golden.REFERENCE_COMMAND), "--print-slopvac-source"]
+    proc = golden.subprocess.run(argv, capture_output=True, text=True, check=True)
+    assert Path(proc.stdout.strip()) == golden.REFERENCE_SRC
+
+
+def test_the_default_reference_from_the_checkout_passes():
+    assert golden.installed_reference_problems(golden.REFERENCE_COMMAND) == []
+
+
+@pytest.mark.parametrize("safe_path", [None, "1"], ids=["plain", "safe-path"])
+def test_record_refuses_a_stale_slopvac_first_on_pythonpath(
+    monkeypatch, capsys, tmp_path, safe_path
 ):
-    stale = tmp_path / "slopvac"
-    stale.mkdir()
-    (stale / "__init__.py").write_text("# an older build\n")
-
-    class Spec:
-        origin = str(stale / "__init__.py")
-
-    import importlib.util
-
+    stale = _stale_tree(tmp_path)
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    if safe_path:
+        monkeypatch.setenv("PYTHONSAFEPATH", safe_path)
     monkeypatch.setattr(golden, "verify_pin", list)
-    monkeypatch.setattr(importlib.util, "find_spec", lambda name: Spec())
     ran = []
     monkeypatch.setattr(golden, "run_binary", lambda *a, **k: ran.append(a))
-    assert golden.main(["record", "--reference", REFERENCE]) == 2
+    assert golden.main(["record"]) == 2
     assert ran == []
-    assert "installed source" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "installed source" in err
+    assert str(stale) in err
 
 
-def test_an_installed_reference_from_the_checkout_passes(monkeypatch):
-    class Spec:
-        origin = str(golden.REFERENCE_SRC / "__init__.py")
+def test_a_slopvac_next_to_the_launcher_is_the_one_checked(monkeypatch, tmp_path):
+    launcher = tmp_path / "launch" / "golden_reference.py"
+    stale = _stale_tree(launcher.parent)
+    launcher.write_text(golden.REFERENCE_LAUNCHER.read_text("utf-8"))
+    command = shlex.join([sys.executable, str(launcher)])
+    problems = golden.installed_reference_problems(command)
+    assert len(problems) == 1
+    assert str(stale) in problems[0]
 
-    import importlib.util
 
-    monkeypatch.setattr(importlib.util, "find_spec", lambda name: Spec())
-    assert golden.installed_reference_problems() == []
+@pytest.mark.parametrize("default", [False, True], ids=["other", "bad-pin-default"])
+def test_a_rejected_reference_starts_no_process(monkeypatch, tmp_path, default):
+    command, marker = _marker_command(tmp_path)
+    monkeypatch.setattr(golden, "run_binary", lambda *a, **k: ({}, {}))
+    if default:
+        monkeypatch.setattr(golden, "REFERENCE_COMMAND", command)
+        monkeypatch.setattr(golden, "verify_pin", lambda: ["vale: pinned 'x'"])
+        assert golden.main(["record"]) == 2
+    else:
+        monkeypatch.setattr(golden, "verify_pin", list)
+        assert golden.main(["record", "--reference", command]) == 2
+    assert not marker.exists()
+
+
+def test_a_reference_program_that_cannot_be_found_fails_closed(tmp_path):
+    problems = golden.installed_reference_problems(str(tmp_path / "no-such-slopvac"))
+    assert len(problems) == 1
+    assert "cannot report" in problems[0]
+
+
+@pytest.mark.parametrize(
+    "body", ["exit 3\n", "exit 0\n"], ids=["non-zero-exit", "empty-output"]
+)
+def test_a_reference_that_reports_no_source_fails_closed(tmp_path, body):
+    script = tmp_path / "reference"
+    script.write_text(f"#!/bin/sh\n{body}")
+    script.chmod(0o755)
+    problems = golden.installed_reference_problems(str(script))
+    assert len(problems) == 1
+    assert "cannot report" in problems[0]
+    assert str(script) in problems[0]
+
+
+def test_a_probe_that_times_out_fails_closed(monkeypatch):
+    timeouts = []
+
+    def stall(argv, **kwargs):
+        timeouts.append(kwargs.get("timeout"))
+        raise golden.subprocess.TimeoutExpired(argv, kwargs.get("timeout"))
+
+    monkeypatch.setattr(golden.subprocess, "run", stall)
+    problems = golden.installed_reference_problems(golden.REFERENCE_COMMAND)
+    assert len(timeouts) == 1
+    assert isinstance(timeouts[0], (int, float)) and 0 < timeouts[0] < float("inf")
+    assert len(problems) == 1
+    assert "timed out" in problems[0]
+    assert str(golden.REFERENCE_LAUNCHER) in problems[0]
 
 
 # --- how a binary is run ---------------------------------------------------
@@ -337,7 +410,7 @@ def test_the_python_reference_matches_its_golden(mode):
 
 def test_record_runs_the_golden_reference_by_default(monkeypatch, tmp_path):
     monkeypatch.setattr(golden, "verify_pin", list)
-    monkeypatch.setattr(golden, "installed_reference_problems", list)
+    monkeypatch.setattr(golden, "installed_reference_problems", lambda command: [])
     monkeypatch.setattr(golden, "golden_path", lambda p, i: tmp_path / p / f"{i}.json")
     monkeypatch.setattr(golden, "runs_path", lambda p: tmp_path / f"{p}.json")
     ran = []
@@ -355,7 +428,7 @@ def test_record_refuses_a_reference_other_than_the_golden_reference(
     monkeypatch, capsys
 ):
     monkeypatch.setattr(golden, "verify_pin", list)
-    monkeypatch.setattr(golden, "installed_reference_problems", list)
+    monkeypatch.setattr(golden, "installed_reference_problems", lambda command: [])
     ran = []
     monkeypatch.setattr(golden, "run_binary", lambda *a, **k: ran.append(a))
     assert golden.main(["record", "--reference", "slopvac"]) == 2
@@ -878,6 +951,48 @@ def test_changed_delta_patches_the_finding_and_the_document():
     assert out["document"]["score"] == 95.0
 
 
+def test_changed_delta_clears_the_keys_it_lists():
+    base = _base()
+    base["document"]["findings"][0]["replacement"] = "begin"
+    out = golden.apply_deltas(
+        base, "normal", "x", [_delta(kind="changed", clear=["replacement"])]
+    )
+    assert out["document"]["findings"][0]["replacement"] is None
+
+
+@pytest.mark.parametrize(
+    ("extra", "error"),
+    [
+        ({"set": {"severity": "error"}, "clear": ["severity"]}, "both"),
+        ({"clear": ["no_such_key"]}, "unknown"),
+    ],
+)
+def test_changed_delta_refuses_a_bad_clear(extra, error):
+    with pytest.raises(ValueError, match=error):
+        golden.apply_deltas(_base(), "normal", "x", [_delta(kind="changed", **extra)])
+
+
+def test_added_delta_clears_the_keys_it_lists():
+    finding = _finding("core:a.d", 7, 1)
+    out = golden.apply_deltas(
+        _base(),
+        "normal",
+        "x",
+        [_delta(kind="added", finding=finding, clear=["replacement"])],
+    )
+    added = next(f for f in out["document"]["findings"] if f["rule_id"] == "core:a.d")
+    assert added == {**finding, "replacement": None}
+
+
+@pytest.mark.parametrize(
+    ("clear", "error"), [(["severity"], "both"), (["no_such_key"], "unknown")]
+)
+def test_added_delta_refuses_a_bad_clear(clear, error):
+    delta = _delta(kind="added", finding=_finding("core:a.d", 7, 1), clear=clear)
+    with pytest.raises(ValueError, match=error):
+        golden.apply_deltas(_base(), "normal", "x", [delta])
+
+
 def test_delta_for_another_input_is_ignored():
     base = _base()
     assert golden.apply_deltas(base, "normal", "y", [_delta()]) == base
@@ -941,8 +1056,130 @@ def test_a_run_delta_patches_the_run_summary_and_exit_status():
     }
 
 
+def _document_delta(**kw):
+    return {"input": "x", "profile": "normal", "kind": "document", **kw}
+
+
+def test_a_document_delta_moves_document_values_and_names_no_finding():
+    base = _base()
+    out = golden.apply_deltas(
+        base, "normal", "x", [_document_delta(document={"score": 80.0})]
+    )
+    assert out["document"]["score"] == 80.0
+    assert _rules(out) == _rules(base)
+
+
+def test_a_document_delta_sets_the_expected_exit_status():
+    # A recorded 2.x note makes the document exit 2; the delta records the 3.x exit.
+    base = _base()
+    base["document"]["unchecked"] = ["comment rules did not run"]
+    assert golden.apply_deltas(base, "normal", "x", [])["exit_code"] == 2
+    out = golden.apply_deltas(
+        base,
+        "normal",
+        "x",
+        [_document_delta(document={"unchecked": ["notice"]}, exit_code=0)],
+    )
+    assert (out["document"]["unchecked"], out["exit_code"]) == (["notice"], 0)
+
+
+def test_a_document_delta_for_another_input_is_ignored():
+    base = _base()
+    delta = _document_delta(input="y", document={"score": 1.0}, exit_code=2)
+    assert golden.apply_deltas(base, "normal", "x", [delta]) == base
+
+
+def _categories():
+    return [
+        {"category": "a", "findings": 1, "budget": None, "score": 90.0},
+        {"category": "b", "findings": 0, "budget": None, "score": 100.0},
+    ]
+
+
+def test_a_keyed_categories_table_merges_into_the_recorded_entries():
+    base = _base()
+    base["document"]["categories"] = _categories()
+    patch = {"categories": {"a": {"findings": 2, "score": 80.0}}}
+    out = golden.apply_deltas(base, "normal", "x", [_document_delta(document=patch)])
+    want = _categories()
+    want[0].update(findings=2, score=80.0)
+    assert out["document"]["categories"] == want
+
+
+def test_a_run_delta_merges_a_keyed_categories_table():
+    base = {"prose:mdx": {"exit_code": 0, "summary": {"categories": _categories()}}}
+    run = {"group": "prose:mdx", "summary": {"categories": {"b": {"findings": 3}}}}
+    out = golden.apply_run_deltas(base, "normal", [{"profile": "normal", "run": run}])
+    assert [c["findings"] for c in out["prose:mdx"]["summary"]["categories"]] == [1, 3]
+
+
+@pytest.mark.parametrize(
+    ("patch", "error"),
+    [
+        ({"zzz": {"findings": 1}}, "unknown category"),
+        ({"a": {"nope": 1}}, "unknown key"),
+    ],
+)
+def test_a_keyed_categories_table_refuses_unknown_names(patch, error):
+    base = _base()
+    base["document"]["categories"] = _categories()
+    delta = _document_delta(document={"categories": patch})
+    with pytest.raises(ValueError, match=error):
+        golden.apply_deltas(base, "normal", "x", [delta])
+
+
 def _mode_deltas(monkeypatch, *deltas):
     monkeypatch.setattr(golden, "load_deltas", lambda: list(deltas))
+
+
+def _known(**kw):
+    """A delta for a real golden input, which ``deltas_for`` validates."""
+    return _delta(**{"input": "issue-254", **kw})
+
+
+@pytest.mark.parametrize(
+    ("delta", "key"),
+    [
+        (_known(kind="changed", clear={"replacement": True}), "clear"),
+        (_known(kind="changed", clear=["replacement", 1]), "clear"),
+        (_known(kind="document"), "rule_id"),
+        (_document_delta(input="issue-254", line=3), "line"),
+        (_document_delta(input="issue-254", column=1), "column"),
+        (_document_delta(input="issue-254", finding={}), "finding"),
+        (_document_delta(input="issue-254", set={}), "set"),
+        (_document_delta(input="issue-254", clear=[]), "clear"),
+        (_document_delta(input="issue-25x"), "issue-25x"),
+        (_known(input="issue-25x"), "issue-25x"),
+        (_known(profile="lax"), "lax"),
+        (_known(kind="moved"), "moved"),
+        (_known(kind="changed", cleer=["replacement"]), "cleer"),
+        (_known(kind="changed"), "set"),
+        (_known(kind="changed", set={}, clear=[]), "set"),
+        (_known(reasn="typo"), "reasn"),
+        (_document_delta(input="issue-254", document={"findings": []}), "findings"),
+        (_known(kind="changed", clear=["span"]), "span"),
+        (_known(kind="changed", clear=["end_line"]), "end_line"),
+        (_known(kind="added", finding={}, clear=["end_column"]), "end_column"),
+        (_known(kind="changed", set=["replacement"]), "set"),
+        (_known(kind="added", finding=[]), "finding"),
+        (_document_delta(input="issue-254", document=[]), "document"),
+        (_known(kind="changed", set={"message": "x"}, clear=["message"]), "message"),
+        (_known(kind="changed", set={"note_text": "x"}), "note_text"),
+        (_known(kind="added", finding={"rule": "a"}), "rule"),
+        (
+            _document_delta(input="issue-254", document={"category_scores": []}),
+            "category_scores",
+        ),
+    ],
+)
+@pytest.mark.parametrize("mode", ["parity", "policy"])
+def test_deltas_for_refuses_a_malformed_delta(monkeypatch, delta, key, mode):
+    # Every entry is checked before the mode filter, so a parity-only delta is
+    # refused in a policy run too. The refusal names the key and the delta.
+    _mode_deltas(monkeypatch, {**delta, "modes": ["parity"]})
+    with pytest.raises(ValueError, match=key) as refusal:
+        golden.deltas_for(mode, "3x")
+    assert "issue-25" in str(refusal.value)
 
 
 @pytest.mark.parametrize(
@@ -950,7 +1187,7 @@ def _mode_deltas(monkeypatch, *deltas):
     [("parity", False), ("preserve", False), ("policy", True)],
 )
 def test_a_delta_without_modes_applies_to_policy_only(monkeypatch, mode, applies):
-    _mode_deltas(monkeypatch, _delta())
+    _mode_deltas(monkeypatch, _known())
     assert bool(golden.deltas_for(mode, "3x")) is applies
 
 
@@ -959,13 +1196,13 @@ def test_a_delta_without_modes_applies_to_policy_only(monkeypatch, mode, applies
     [("parity", True), ("preserve", False), ("policy", True)],
 )
 def test_a_delta_applies_to_the_modes_it_lists(monkeypatch, mode, applies):
-    _mode_deltas(monkeypatch, _delta(modes=["parity", "policy"]))
+    _mode_deltas(monkeypatch, _known(modes=["parity", "policy"]))
     assert bool(golden.deltas_for(mode, "3x")) is applies
 
 
 @pytest.mark.parametrize("mode", ["parity", "preserve", "policy"])
 def test_the_2x_reference_never_gets_a_delta(monkeypatch, mode):
-    _mode_deltas(monkeypatch, _delta(modes=["parity", "preserve", "policy"]))
+    _mode_deltas(monkeypatch, _known(modes=["parity", "preserve", "policy"]))
     assert golden.deltas_for(mode, "2x") == []
 
 
