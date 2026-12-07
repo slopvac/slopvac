@@ -298,6 +298,22 @@ fn a_legacy_style_keeps_the_2x_level_against_a_genre_rule(
     Ok(())
 }
 
+/// A front matter category that no plugin defines stops the comparison as it stops a lint.
+#[test]
+fn an_unknown_front_matter_category_stops_the_comparison_as_it_stops_a_lint()
+-> Result<(), Box<dyn Error>> {
+    let dir = project(
+        "schema_version = 3\n\n[frontmatter]\nallow = [\"categories\"]\n",
+        &format!(
+            "---\nslopvac:\n  v: 3\n  categories:\n    no-such-category:\n      severity: error\n---\n{HYPHEN}"
+        ),
+    )?;
+    let result = sides(dir.path(), false, HYPHENS);
+    let text = result.err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(text.contains("config-unknown-category"), "{text}");
+    Ok(())
+}
+
 /// A directive that `slopvac lint` reports as an error is an error of the comparison too: the
 /// document was not checked as written. `network.offline` is no setting, so the directive is a
 /// `config-unknown-key` at its key, which starts at column 15 of line 1.

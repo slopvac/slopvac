@@ -574,9 +574,17 @@ impl Linter for EngineLinter {
             };
             // The same document inputs as the lint of the file takes, and the same errors in
             // them: a block that a lint run refuses makes the explanation incomplete.
-            let blocks = read_block(item);
+            let mut blocks = read_block(item);
             for e in block_errors(&item.shown, &item.text, &blocks) {
                 run.incomplete.push(CliError::new(e.code, e.escaped));
+            }
+            // A front matter block that names a category or rule that lint refuses is refused
+            // here too, and contributes nothing; the input keeps its record. The unknown-rule
+            // notices have no place in the explanation.
+            if let Err(err) = lint_settings::validate_front_matter(&blocks, &catalog, &request.root)
+            {
+                run.incomplete.push(err);
+                blocks.front_matter = slopvac_config::frontmatter::Read::default();
             }
             let layers = DocumentLayers::from_blocks(&blocks)
                 .with_detected_genre(reads.detected[index].clone());
@@ -1442,7 +1450,13 @@ fn preparse(request: &LintRequest, items: &[Item], rules: &Catalog) -> Reads {
             .collect();
         let declared: Vec<Option<String>> = indexes
             .iter()
-            .map(|&i| declared_genre(&read_block(&items[i])))
+            .map(|&i| {
+                let blocks = read_block(&items[i]);
+                // A block that the run refuses declares no genre.
+                lint_settings::validate_front_matter(&blocks, rules, &request.root)
+                    .ok()
+                    .and_then(|_| declared_genre(&blocks))
+            })
             .collect();
         let inputs: Vec<Input<'_>> = indexes
             .iter()
@@ -1476,6 +1490,15 @@ fn group_by_settings(
             None => (&none, PathBuf::from(&item.shown)),
         };
         let blocks = read_block(item);
+        match lint_settings::validate_front_matter(&blocks, rules, &request.root) {
+            Ok(notices) => run.notices.extend(notices),
+            Err(err) => {
+                // The other block errors are still reported, as the genre refusal does.
+                run.front_matter_errors(item, &blocks);
+                run.refuse(&item.shown, err);
+                continue;
+            }
+        }
         let layers =
             DocumentLayers::from_blocks(&blocks).with_detected_genre(reads.detected[index].clone());
         let resolved = lint_settings::resolve(config, &rel, &layers, rules.presets());
