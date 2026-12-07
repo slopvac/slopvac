@@ -711,18 +711,11 @@ fn redact_text(text: &str) -> String {
 fn redact_value(value: &mut serde_json::Value, path: Option<(&ConfigSource, &LoadedConfig)>) {
     match value {
         serde_json::Value::String(text) => {
-            // The loader opens the original text, so a path resolves before any sanitizing and
-            // only its display form is sanitized. A value with `://` is a URL: it is sanitized
-            // first, and the path form shows what is left.
+            // The loader opens the original text, so identity comes from it alone: a value
+            // that is an external path shows as one, whatever its text looks like.
             let Some((source, config)) = path else {
                 *text = redact_text(text);
                 return;
-            };
-            let is_url = text.contains("://");
-            let given = if is_url {
-                redact_text(text)
-            } else {
-                text.clone()
             };
             let base = source.file.as_deref().map_or_else(
                 || config.root.clone(),
@@ -734,10 +727,16 @@ fn redact_value(value: &mut serde_json::Value, path: Option<(&ConfigSource, &Loa
                         .map_or_else(|| config.root.clone(), Path::to_path_buf)
                 },
             );
-            let shown = redact::shown_path(&base.join(given), &config.root);
-            // The display form of an ordinary path is final: its resolved name is a file name,
-            // never a URL, so it is not scanned for one.
-            *text = shown;
+            let shown = redact::shown_path(&base.join(&*text), &config.root);
+            // Whether the operand holds a URL comes from the operand, never from where it
+            // resolves. Only the display of a path inside the root can carry its text, so
+            // that display is rebuilt from the redacted operand.
+            let holds_url = redact::leading_scheme_len(text).is_some() || text.contains("://");
+            *text = if holds_url && !shown.starts_with("<external>/") {
+                redact::shown_path(&base.join(redact_text(text)), &config.root)
+            } else {
+                shown
+            };
         }
         serde_json::Value::Array(items) => items.iter_mut().for_each(|v| redact_value(v, path)),
         serde_json::Value::Object(map) => map.values_mut().for_each(|v| redact_value(v, path)),

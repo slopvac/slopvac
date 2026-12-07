@@ -151,39 +151,37 @@ pub fn leading_scheme_len(text: &str) -> Option<usize> {
 ///   Text that still does not parse prints as its scheme, with `//` when the text has an
 ///   authority.
 ///
-/// Without an authority (`mailto:`), only the fragment and the query go.
+/// Without an authority (`mailto:`), the value is cut at its first `?` or `#` before parsing, and
+/// the text before it stays as it is.
 #[must_use]
 pub fn redact_url_value(text: &str) -> String {
     let Some(colon) = leading_scheme_len(text) else {
         return text.to_owned();
     };
     let (scheme, rest) = text.split_at(colon + 1);
-    let has_authority = rest.starts_with("//");
-    let closed = || {
-        if has_authority {
-            format!("{scheme}//")
-        } else {
-            scheme.to_owned()
-        }
-    };
+    // Without an authority there is no user-info: the value is cut at its first `?` or `#`
+    // before any parsing, so a malformed escape in the query cannot discard the safe prefix.
+    if !rest.starts_with("//") {
+        let boundary = text.find(['?', '#']).unwrap_or(text.len());
+        return text[..boundary].to_owned();
+    }
+    let closed = || format!("{scheme}//");
     let first_word = text.split(char::is_whitespace).next().unwrap_or(text);
     let (uri, tail) = match Uri::parse(text) {
         Ok(uri) => (uri, ""),
         // Whitespace outside a query or fragment is part of the path, and stays.
         Err(_) => match Uri::parse(first_word) {
-            // The query or fragment starts at the first `?` or `#`, whatever the parser says.
-            // The text before it is safe without an authority; with one, the user-info may sit
-            // in it, so the rule fails closed there.
-            Ok(uri) if !has_authority || !text.contains(['?', '#']) => {
-                let boundary = text.find(['?', '#']).unwrap_or(text.len());
-                (uri, text[..boundary].get(first_word.len()..).unwrap_or(""))
+            // With an authority the user-info may sit before a `?` or `#`, so a text that holds
+            // one fails closed.
+            Ok(uri) if !text.contains(['?', '#']) => {
+                (uri, text.get(first_word.len()..).unwrap_or(""))
             }
             Ok(uri) => (uri, ""),
             Err(_) => return closed(),
         },
     };
     let Some(authority) = uri.authority() else {
-        return format!("{scheme}{}{tail}", uri.path());
+        return closed();
     };
     // The authority ends at a `?` or `#` when the path is empty, and an `@` after it before the
     // next `/` may belong to the user-info.
