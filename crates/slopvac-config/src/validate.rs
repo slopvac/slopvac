@@ -245,7 +245,7 @@ fn check_document(file: &Path, cwd: &Path, config: Option<&LoadedConfig>, report
             unreadable_with(report, &shown, Code::DocumentTooLarge, &message);
             return;
         }
-        Err(ReadFailure::Io(e)) => {
+        Err(ReadFailure::Io(e) | ReadFailure::Missing(e)) => {
             let message = ConfigMessage::Io {
                 path: shown.clone(),
                 reason: crate::error::reason(&e).to_owned(),

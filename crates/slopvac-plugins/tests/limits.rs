@@ -47,7 +47,7 @@ fn beside(pidfile: &std::path::Path, suffix: &str) -> std::path::PathBuf {
 }
 
 /// Start `mode` with a pid file in a new scratch directory.
-fn start_logged(name: &str, mode: &str, c: &HostConfig) -> (std::path::PathBuf, Plugin) {
+fn start_logged(name: &str, mode: &str, c: &HostConfig) -> (ScratchDir, Plugin) {
     let dir = scratch(name);
     let p = Plugin::start(
         &spec_with(mode, &json!({}), Some(&dir.join("pids")), decl()),
@@ -81,7 +81,6 @@ fn a_write_past_the_file_size_limit_ends_the_plugin_with_a_diagnostic() {
     )
     .unwrap();
     let err = failure_within(&p, NO_HANG).expect("the write was not stopped");
-    std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(err.slopvac_code(), "plugin-exited", "{err}");
     assert!(
         err.to_string()
@@ -112,7 +111,6 @@ fn a_launcher_ended_by_sigterm_after_a_detached_descendant_leaves_the_teardown_i
     let err = failure_within(&p, NO_HANG).expect("the launcher's death was not noticed");
     let left = p.teardown();
     end(&daemon);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(err.slopvac_code(), "plugin-exited", "{err}");
     assert!(left.incomplete, "{left:?}");
 }
@@ -132,7 +130,6 @@ fn descendants_of_a_plugin_that_exits_on_its_own_die_and_its_status_is_kept() {
     if !gone {
         guard.end();
     }
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "descendants {pids:?} survived");
     assert!(left.is_complete(), "{left:?}");
     assert!(err.to_string().contains("exit status: 3"), "{err}");
@@ -150,7 +147,6 @@ fn a_launcher_cleanup_that_runs_out_of_time_leaves_the_teardown_incomplete() {
     let _ = failure_within(&p, NO_HANG).expect("the exit was not noticed");
     let left = p.teardown();
     end(&pids);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(left.incomplete, "{left:?}");
 }
 
@@ -176,7 +172,6 @@ fn tm5_an_allocation_loop_ends_at_the_wall_clock_cap_with_a_diagnostic() {
     let (dir, p) = start_logged("tm5-alloc", "alloc", &c);
     let err = failure_within(&p, NO_HANG).expect("the allocation loop was not ended");
     let looped = beside(&dir.join("pids"), ".loop").exists();
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(looped, "the cap fired before the loop started");
     assert_eq!(err.slopvac_code(), "plugin-timeout", "{err}");
     assert!(err.to_string().contains("wall-clock cap"), "{err}");
@@ -227,7 +222,6 @@ fn tm5_a_fork_loop_ends_at_the_wall_clock_cap_and_every_fork_dies() {
         left = members(group);
     }
     let ended = marker.end_all(Duration::from_secs(10));
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(looped, "the cap fired before the loop started");
     assert_eq!(err.slopvac_code(), "plugin-timeout", "{err}");
     assert!(err.to_string().contains("wall-clock cap"), "{err}");
@@ -283,7 +277,6 @@ fn a_manifest_loader_hook_runs_in_the_plugin_under_its_limits_and_never_in_the_l
     let tagged = p.tag("main", &docs(1));
     drop(p);
     let lines = std::fs::read_to_string(&log).unwrap_or_default();
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(tagged.is_ok(), "{tagged:?}");
     let loaded: Vec<&str> = lines.lines().collect();
     // (open-file limit, process name) for each process the hook ran in.
@@ -427,7 +420,6 @@ fn each_stderr_line_is_logged_at_debug_level_sanitized_and_cut_at_4_kib() {
         }
         drop(p);
     });
-    std::fs::remove_dir_all(&dir).unwrap();
     let lines = stderr_lines(&events);
     assert_eq!(
         lines,

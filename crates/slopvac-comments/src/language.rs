@@ -347,6 +347,9 @@ pub(crate) struct Syntax {
     pub(crate) raw_strings: bool,
     /// Elixir sigils, such as `~S|...|` and `~r/.../`, are strings.
     pub(crate) sigils: bool,
+    /// A backtick string is a template literal: `${ ... }` holds code, which can hold
+    /// comments, strings and further templates.
+    pub(crate) templates: bool,
     /// A `'` right after a name, a number or a closing bracket is an operator, not the
     /// start of a char literal (Julia's adjoint, `x'`).
     pub(crate) adjoint: bool,
@@ -417,6 +420,7 @@ const fn syntax(
         long_strings: false,
         raw_strings: false,
         sigils: false,
+        templates: false,
         adjoint: false,
         docstrings: Docstrings::None,
         backslash_char: false,
@@ -460,6 +464,7 @@ const SCALA: Syntax = Syntax {
 };
 const JAVASCRIPT: Syntax = Syntax {
     shebang: SHEBANG,
+    templates: true,
     ..c_like(&[star(false)], &[BT, DQ, SQ])
 };
 const DART: Syntax = Syntax {

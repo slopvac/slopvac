@@ -1578,9 +1578,11 @@ fn a_fifo_extends_target_is_refused_at_the_entry() {
     );
     let err = common::within_timeout(&fifo, move || load(&p, &NoPresets).unwrap_err());
     let r = rejected(err);
-    assert_eq!(r.diagnostics[0].code, Code::ExtendsMissing);
+    assert_eq!(r.diagnostics[0].code, Code::Io);
     assert!(
-        r.diagnostics[0].message.contains("not a regular file"),
+        r.diagnostics[0]
+            .message
+            .ends_with(": the file cannot be read"),
         "{}",
         r.diagnostics[0].message
     );
@@ -1742,4 +1744,55 @@ fn a_refused_extended_file_is_the_source_file_and_a_dependency() {
     let err = load(&project, &NoPresets).unwrap_err();
     assert_eq!(err.source_file(), Some(base.as_path()));
     assert_eq!(err.dependencies(), [project, base]);
+}
+
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::directory("dir.toml")]
+#[case::not_utf8("bin.toml")]
+fn an_unreadable_extends_target_is_config_io_without_os_text(#[case] target: &str) {
+    let fx = Fixture::new();
+    fs::create_dir(fx.root().join("dir.toml")).unwrap();
+    fs::write(fx.root().join("bin.toml"), [0xff, 0xfe, 0x00]).unwrap();
+    fx.write(
+        "slopvac.toml",
+        &format!("schema_version = 3\nextends = [{target:?}]\n"),
+    );
+    let err = load(&fx.root().join("slopvac.toml"), &NoPresets).unwrap_err();
+    let diagnostic = &rejected(err).diagnostics[0];
+    assert_eq!(diagnostic.code, Code::Io, "{target}");
+    assert!(
+        diagnostic
+            .message
+            .starts_with(&format!("cannot read {target}: ")),
+        "{}",
+        diagnostic.message
+    );
+    assert!(
+        !diagnostic.message.contains("os error"),
+        "{}",
+        diagnostic.message
+    );
+    assert_eq!(diagnostic.path, ["extends"]);
+}
+
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::missing("gone.toml")]
+#[case::file_ancestor("base/child.toml")]
+fn an_absent_extends_target_is_extends_missing_without_os_text(#[case] target: &str) {
+    let fx = Fixture::new();
+    fs::write(fx.root().join("base"), "x").unwrap();
+    fx.write(
+        "slopvac.toml",
+        &format!("schema_version = 3\nextends = [{target:?}]\n"),
+    );
+    let err = load(&fx.root().join("slopvac.toml"), &NoPresets).unwrap_err();
+    let diagnostic = &rejected(err).diagnostics[0];
+    assert_eq!(diagnostic.code, Code::ExtendsMissing, "{target}");
+    assert!(
+        !diagnostic.message.contains("os error"),
+        "{}",
+        diagnostic.message
+    );
 }

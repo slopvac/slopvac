@@ -179,7 +179,7 @@ impl ConfigError {
                 cap,
                 file: Some(path.to_path_buf()),
             },
-            ReadFailure::Io(source) => ConfigError::Io {
+            ReadFailure::Io(source) | ReadFailure::Missing(source) => ConfigError::Io {
                 path: label.to_owned(),
                 source,
                 file: Some(path.to_path_buf()),

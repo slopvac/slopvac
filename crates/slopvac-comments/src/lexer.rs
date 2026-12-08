@@ -32,6 +32,9 @@ pub(crate) struct Scan {
     pub(crate) steps: usize,
 }
 
+/// An open `${`: the template's quote and start, and the count of open `{` inside it.
+type Interpolation = (Quote, usize, usize);
+
 enum State {
     Code,
     Block {
@@ -61,6 +64,10 @@ pub(crate) struct OverBudget {
 
 /// Scan `source` for comments. The scan stops with [`OverBudget`] as soon as it has taken
 /// more than `max_steps` steps, so a small budget bounds both time and the comment list.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one state machine whose arms share the cursor, the comment list and the step count"
+)]
 pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Scan, OverBudget> {
     let bytes = source.as_bytes();
     let bom = if source.starts_with('\u{feff}') { 3 } else { 0 };
@@ -68,6 +75,7 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
     let mut strings = Vec::new();
     let collect = syntax.docstrings != Docstrings::None;
     let mut state = State::Code;
+    let mut templates: Vec<Interpolation> = Vec::new();
     let mut at = 0;
     let mut steps = 0;
     while at < bytes.len() {
@@ -80,8 +88,14 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
             State::Code => {
                 let place = (at, bom, at_line_start);
                 let strings = collect.then_some(&mut strings);
-                let (next, state) = code(source, syntax, place, &mut comments, strings)
-                    .unwrap_or((at + 1, State::Code));
+                let (next, state) = code_step(
+                    source,
+                    syntax,
+                    place,
+                    &mut comments,
+                    strings,
+                    &mut templates,
+                );
                 at = next;
                 state
             }
@@ -134,6 +148,13 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
                     }
                 }
             }
+            State::Quote { quote, start }
+                if syntax.templates && quote.delim == "`" && bytes[at..].starts_with(b"${") =>
+            {
+                templates.push((quote, start, 0));
+                at += 2;
+                State::Code
+            }
             State::Quote { quote, start } => in_quote(
                 bytes,
                 &mut at,
@@ -159,6 +180,99 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
         strings,
         steps,
     })
+}
+
+/// One step in code: a brace or a regex literal in a template interpolation, else whatever
+/// [`code`] finds, else the next byte.
+fn code_step(
+    source: &str,
+    syntax: &Syntax,
+    place: (usize, usize, bool),
+    comments: &mut Vec<Range<usize>>,
+    strings: Option<&mut Vec<Range<usize>>>,
+    templates: &mut Vec<Interpolation>,
+) -> (usize, State) {
+    let at = place.0;
+    let byte = source.as_bytes()[at];
+    if !templates.is_empty() && matches!(byte, b'{' | b'}') {
+        return (at + 1, interpolation_brace(templates, byte == b'{'));
+    }
+    if !templates.is_empty()
+        && let Some(end) = regex_end(source.as_bytes(), at)
+    {
+        return (end, State::Code);
+    }
+    code(source, syntax, place, comments, strings).unwrap_or((at + 1, State::Code))
+}
+
+/// The end of a regex literal that opens at `at`, such as `/[{]/`, so its braces and quotes
+/// stay out of the interpolation. A `/` opens one only where [`opens_regex`] says an operand
+/// starts. A literal ends at its first `/` outside a character class, or before the line end
+/// when it never closes, as a quote does, so each byte is read once. Top-level code keeps
+/// reading `/` as code.
+fn regex_end(bytes: &[u8], at: usize) -> Option<usize> {
+    if bytes[at] != b'/'
+        || matches!(bytes.get(at + 1), Some(b'/' | b'*'))
+        || !opens_regex(bytes, at)
+    {
+        return None;
+    }
+    let mut class = false;
+    let mut i = at + 1;
+    while let Some(&byte) = bytes.get(i) {
+        match byte {
+            b'\\' => i += 1,
+            b'[' => class = true,
+            b']' => class = false,
+            b'/' if !class => return Some(i + 1),
+            b'\n' | b'\r' => return Some(i),
+            _ => {}
+        }
+        i += 1;
+    }
+    Some(bytes.len())
+}
+
+/// Whether a `/` at `at` starts an operand, so it opens a regex rather than dividing. The
+/// token before it decides, as in JavaScript: an operator or an opening bracket comes before
+/// an operand, and a name, a number, a string, `)`, `]`, `}` or a postfix `++`/`--` ends one.
+/// A run of `+` or `-` reads as pairs first, so it ends in an operator only when its length is
+/// odd: `a+++/x/` is `a++ + /x/`. Keywords such as `return` read as names. The scan back stops
+/// at the first byte that is neither white space nor the sign, so it never reaches the `/`
+/// before, and each byte is read back at most once.
+fn opens_regex(bytes: &[u8], at: usize) -> bool {
+    let Some(last) = bytes[..at].iter().rposition(|b| !b.is_ascii_whitespace()) else {
+        return true;
+    };
+    match bytes[last] {
+        sign @ (b'+' | b'-') => {
+            let run = bytes[..=last]
+                .iter()
+                .rev()
+                .take_while(|&&b| b == sign)
+                .count();
+            run % 2 == 1
+        }
+        byte => b"{([,;:=!&|?*%<>~^".contains(&byte),
+    }
+}
+
+/// A `{` or `}` in the code of the innermost `${ ... }`. A `}` that matches no `{` ends the
+/// interpolation and returns to the template string.
+fn interpolation_brace(templates: &mut Vec<Interpolation>, open: bool) -> State {
+    let Some((quote, start, depth)) = templates.last_mut() else {
+        return State::Code;
+    };
+    if open {
+        *depth += 1;
+    } else if *depth > 0 {
+        *depth -= 1;
+    } else {
+        let (quote, start) = (*quote, *start);
+        templates.pop();
+        return State::Quote { quote, start };
+    }
+    State::Code
 }
 
 /// One step inside a string that opened at `start`. Returns the state after it and moves
