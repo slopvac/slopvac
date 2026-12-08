@@ -693,20 +693,21 @@ pub(crate) struct Linted<'a> {
 fn withhold_fixes(kind: Kind, findings: &mut [Finding]) -> usize {
     for finding in findings.iter_mut() {
         if finding
-            .fix
-            .as_ref()
+            .fix()
             .is_some_and(|fix| !crate::fix::writes_safe_text(fix))
         {
-            finding.fix = None;
+            finding.clear_fix();
         }
     }
     if kind != Kind::Html {
         return 0;
     }
-    findings
-        .iter_mut()
-        .filter_map(|finding| finding.fix.take())
-        .count()
+    let mut withheld = 0;
+    for finding in findings.iter_mut().filter(|f| f.fix().is_some()) {
+        finding.clear_fix();
+        withheld += 1;
+    }
+    withheld
 }
 
 /// A notice for a typed code. The code comes from `data`, which only a constructor of one
@@ -1328,7 +1329,9 @@ impl Engine {
                 limit: tagging::lookup_budget(input.source.len()),
             });
         }
-        findings.sort_by(|a, b| (a.start, a.rule_id.as_str()).cmp(&(b.start, b.rule_id.as_str())));
+        findings.sort_by(|a, b| {
+            (a.start(), a.rule_id().as_str()).cmp(&(b.start(), b.rule_id().as_str()))
+        });
         self.apply_genre(&genre, &mut findings);
         let withheld_fixes = withhold_fixes(input.kind, &mut findings);
         // Notices about rules that cannot run come first, then the ones the parse raised.
@@ -1440,15 +1443,15 @@ impl Engine {
             std::collections::BTreeMap::new()
         };
         findings.retain_mut(|f| {
-            let loaded = self.loaded(f.rule_id.as_str());
+            let loaded = self.loaded(f.rule_id().as_str());
             if loaded
                 .and_then(|l| l.rule().applies_to.as_ref()?.genres.as_ref())
                 .is_some_and(|g| !lists_genre(g, &genre.id))
             {
                 return false;
             }
-            let category = category_of(&f.rule_id);
-            let explicit = self.settings.rule_levels.contains_key(&f.rule_id)
+            let category = category_of(f.rule_id());
+            let explicit = self.settings.rule_levels.contains_key(f.rule_id())
                 || self
                     .settings
                     .categories
@@ -1459,12 +1462,12 @@ impl Engine {
             }
             // The profile shifts a genre level as it shifts the shipped one.
             match levels
-                .get(&f.rule_id)
+                .get(f.rule_id())
                 .map(|l| l.shifted(self.settings.severity_shift))
             {
                 Some(Level::Off) => false,
                 Some(Level::On(severity)) => {
-                    f.severity = severity;
+                    f.set_severity(severity);
                     true
                 }
                 None => true,

@@ -13,7 +13,7 @@ pub(crate) fn render(report: &Report) -> String {
     let mut out = String::new();
     for doc in &report.documents {
         for f in &doc.findings {
-            let level = match f.severity {
+            let level = match f.severity() {
                 Severity::Error => "error",
                 Severity::Warning => "warning",
                 Severity::Suggestion => "notice",
@@ -21,17 +21,17 @@ pub(crate) fn render(report: &Report) -> String {
             // A binary host: a file-level anchor at line 1 of the container, and the text
             // form ends the message, as in rdjsonl (positions.md, Binary hosts).
             let (position, message) = match text_form(doc.path.as_str(), f) {
-                Some(form) => ("line=1".to_owned(), with_form(f.message.as_str(), &form)),
+                Some(form) => ("line=1".to_owned(), with_form(f.message().as_str(), &form)),
                 None => (
-                    format!("line={},col={}", f.start.line(), f.start.column()),
-                    f.message.as_str().to_owned(),
+                    format!("line={},col={}", f.start().line(), f.start().column()),
+                    f.message().as_str().to_owned(),
                 ),
             };
             let _ = writeln!(
                 out,
                 "::{level} file={},{position},title={}::{}",
                 workflow_property(doc.path.as_str()),
-                workflow_property(f.rule_id.as_str()),
+                workflow_property(f.rule_id().as_str()),
                 workflow_data(&message)
             );
         }

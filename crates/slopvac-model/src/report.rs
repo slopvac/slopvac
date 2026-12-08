@@ -398,39 +398,67 @@ pub enum FindingError {
 #[schemars(with = "FindingWire")]
 pub struct Finding {
     /// Qualified rule id.
-    pub rule_id: RuleId,
+    rule_id: RuleId,
     /// Owning plugin.
-    pub pack: PackId,
+    pack: PackId,
     /// Category: its bare id for the `core` plugin, `<plugin>:<category>` for another plugin.
-    pub category: CategoryName,
+    category: CategoryName,
     /// Severity.
-    pub severity: Severity,
+    severity: Severity,
     /// Message.
-    pub message: NonEmptyString,
+    message: NonEmptyString,
     /// Display position of the start.
-    pub start: LineCol,
+    start: LineCol,
     /// Byte range and end position; absent for whole-document findings.
-    pub extent: Option<Extent>,
+    extent: Option<Extent>,
     /// Text contexts the match sits in.
-    pub contexts: Contexts,
+    contexts: Contexts,
     /// AI signal.
-    pub ai_signal: AiSignal,
+    ai_signal: AiSignal,
     /// Matched source text.
-    pub matched_text: String,
+    matched_text: String,
     /// Suggested fix.
-    pub fix: Option<Fix>,
+    fix: Option<Fix>,
     /// Rule provenance.
-    pub provenance: Option<RuleProvenance>,
+    provenance: Option<RuleProvenance>,
     /// Segment of a container document that holds the match, if any.
-    pub origin: Option<Origin>,
+    origin: Option<Origin>,
 }
 
 // Build a finding with `Finding::new` and the `with_*` methods, and read it through the
-// accessors. The fields stay public until every caller has moved to them.
+// accessors. The fields are private, so a finding with both an `origin` and a `fix` cannot be
+// built: `new` sets neither, `with_fix` and `with_origin` reject the pair, and the wire decode
+// checks it before it builds.
 impl Finding {
     /// Build a finding from the fields every finding has. It starts with no extent (a
     /// whole-document finding), no contexts, empty matched text, and no fix, provenance or
     /// origin; the `with_*` methods add them.
+    ///
+    /// The fields are private: build a finding with [`Finding::new`] and the `with_*` methods, so a
+    /// struct literal does not compile outside this crate.
+    ///
+    /// ```compile_fail,E0451
+    /// use slopvac_model::{
+    ///     AiSignal, CategoryName, Contexts, Finding, LineCol, NonEmptyString, PackId, RuleId,
+    ///     Severity,
+    /// };
+    ///
+    /// let finding = Finding {
+    ///     rule_id: RuleId::new("core:cat.rule").unwrap(),
+    ///     pack: PackId::new("core").unwrap(),
+    ///     category: CategoryName::new("cat").unwrap(),
+    ///     severity: Severity::Warning,
+    ///     message: NonEmptyString::new("m").unwrap(),
+    ///     start: LineCol::new(1, 1).unwrap(),
+    ///     extent: None,
+    ///     contexts: Contexts::default(),
+    ///     ai_signal: AiSignal::None,
+    ///     matched_text: String::new(),
+    ///     fix: None,
+    ///     provenance: None,
+    ///     origin: None,
+    /// };
+    /// ```
     #[must_use]
     pub fn new(
         rule_id: RuleId,
@@ -506,6 +534,16 @@ impl Finding {
         self.origin = origin;
         self.validate()?;
         Ok(self)
+    }
+
+    /// Drop the suggested fix. A finding without a fix meets every rule, so this cannot fail.
+    pub fn clear_fix(&mut self) {
+        self.fix = None;
+    }
+
+    /// Change the severity, as a genre or profile level does after the rule ran.
+    pub fn set_severity(&mut self, severity: Severity) {
+        self.severity = severity;
     }
 
     /// Qualified rule id.
@@ -586,9 +624,9 @@ impl Finding {
         self.origin.as_ref()
     }
 
-    /// Check the rules that the public fields cannot hold: a finding with an `origin`
-    /// carries no `fix`. Serialization runs the same check.
-    pub fn validate(&self) -> Result<(), FindingError> {
+    /// A finding with an `origin` carries no `fix`; `with_fix` and `with_origin` run it after
+    /// each change.
+    fn validate(&self) -> Result<(), FindingError> {
         check_origin_fix(self.origin.as_ref(), self.fix.as_ref())
     }
 }
@@ -604,7 +642,6 @@ fn check_origin_fix(origin: Option<&Origin>, fix: Option<&Fix>) -> Result<(), Fi
 
 impl Serialize for Finding {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.validate().map_err(serde::ser::Error::custom)?;
         FindingWire::from(self.clone()).serialize(serializer)
     }
 }

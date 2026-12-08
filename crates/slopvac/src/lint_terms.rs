@@ -441,8 +441,8 @@ mod tests {
         let matched: Vec<&str> = doc
             .findings
             .iter()
-            .filter(|f| f.rule_id.as_str() == "core:terms.casing")
-            .map(|f| f.matched_text.as_str())
+            .filter(|f| f.rule_id().as_str() == "core:terms.casing")
+            .map(slopvac_model::Finding::matched_text)
             .collect();
         assert_eq!(matched, ["zorblax"]);
     }

@@ -106,9 +106,9 @@ fn document(out: &mut String, doc: &Document) {
     }
     let _ = writeln!(out, "{}", Label::MarkdownTableHeader.as_static());
     for f in &doc.findings {
-        let severity = severity_word(f.severity).to_owned();
-        let rule = cell(f.rule_id.as_str());
-        let message = cell(f.message.as_str());
+        let severity = severity_word(f.severity()).to_owned();
+        let rule = cell(f.rule_id().as_str());
+        let message = cell(f.message().as_str());
         // A binary host names its place by the text form (positions.md, Binary hosts).
         let row = match text_form(doc.path.as_str(), f) {
             Some(form) => Line::MarkdownBinaryRow {
@@ -118,8 +118,8 @@ fn document(out: &mut String, doc: &Document) {
                 message,
             },
             None => Line::MarkdownRow {
-                line: f.start.line(),
-                column: f.start.column(),
+                line: f.start().line(),
+                column: f.start().column(),
                 severity,
                 rule,
                 message,

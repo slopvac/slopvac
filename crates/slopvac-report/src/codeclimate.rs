@@ -79,25 +79,25 @@ pub(crate) fn render(report: &Report, sources: &dyn Sources) -> Result<String, R
     for document in &report.documents {
         let doc = DocIndex::new(document, sources, "codeclimate");
         for f in &document.findings {
-            let severity = match f.severity {
+            let severity = match f.severity() {
                 Severity::Error => Level::Major,
                 Severity::Warning => Level::Minor,
                 Severity::Suggestion => Level::Info,
             };
             let path = document.path.as_str();
             let (lines, description, fingerprint) =
-                if let (Some(origin), Some(form)) = (&f.origin, text_form(path, f)) {
+                if let (Some(origin), Some(form)) = (&f.origin(), text_form(path, f)) {
                     // A binary host: a file-level anchor on line 1 of the container, the text
                     // form after the message, and a fingerprint over the segment-local match
                     // (lint-report.md, Fingerprints).
                     let range = origin.range();
-                    let matched = normalized(&f.matched_text);
+                    let matched = normalized(f.matched_text());
                     (
                         Lines { begin: 1, end: 1 },
-                        single_line(&with_form(&single_line(f.message.as_str()), &form)),
+                        single_line(&with_form(&single_line(f.message().as_str()), &form)),
                         fingerprint(&[
                             path,
-                            f.rule_id.as_str(),
+                            f.rule_id().as_str(),
                             origin.locator().as_str(),
                             &range.start().to_string(),
                             &range.end().to_string(),
@@ -106,7 +106,7 @@ pub(crate) fn render(report: &Report, sources: &dyn Sources) -> Result<String, R
                     )
                 } else {
                     let at = doc.locate(f, ColumnUnit::CodePoint)?;
-                    let lines_end = match f.extent.map(|e| e.span) {
+                    let lines_end = match f.extent().map(|e| e.span) {
                         Some(span) if !span.is_empty() => doc.last_included(span)?.line,
                         _ => at.start.line,
                     };
@@ -116,13 +116,13 @@ pub(crate) fn render(report: &Report, sources: &dyn Sources) -> Result<String, R
                             begin: at.start.line,
                             end: lines_end,
                         },
-                        single_line(f.message.as_str()),
-                        fingerprint(&[path, f.rule_id.as_str(), &key, f.message.as_str()]),
+                        single_line(f.message().as_str()),
+                        fingerprint(&[path, f.rule_id().as_str(), &key, f.message().as_str()]),
                     )
                 };
             issues.push(Issue {
                 categories: ["Style"],
-                check_name: f.rule_id.as_str(),
+                check_name: f.rule_id().as_str(),
                 description,
                 fingerprint,
                 location: Location { lines, path },

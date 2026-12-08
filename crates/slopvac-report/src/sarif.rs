@@ -261,7 +261,7 @@ fn fix<'a>(
     path: &str,
     finding: &'a Finding,
 ) -> Result<Option<Fix<'a>>, RenderError> {
-    let Some(fix) = &finding.fix else {
+    let Some(fix) = &finding.fix() else {
         return Ok(None);
     };
     let mut replacements = Vec::new();
@@ -283,7 +283,7 @@ fn fix<'a>(
             replacements,
         }],
         description: Text {
-            text: finding.message.as_str(),
+            text: finding.message().as_str(),
         },
     }))
 }
@@ -298,10 +298,10 @@ fn result<'a>(
 ) -> Result<SarifResult<'a>, RenderError> {
     let artifact = ArtifactLocation { uri: uri(path) };
     Ok(
-        if let (Some(origin), Some(form)) = (&f.origin, text_form(path, f)) {
+        if let (Some(origin), Some(form)) = (&f.origin(), text_form(path, f)) {
             SarifResult {
                 fixes: None,
-                level: level(f.severity),
+                level: level(f.severity()),
                 locations: [ResultLocation {
                     logical_locations: Some([LogicalLocation {
                         fully_qualified_name: origin.locator().as_str(),
@@ -315,22 +315,22 @@ fn result<'a>(
                     properties: Some(LocationProperties {
                         local: Local {
                             base: 1,
-                            end: f.extent.map(|e| LineCol {
+                            end: f.extent().map(|e| LineCol {
                                 column: e.end.column(),
                                 line: e.end.line(),
                             }),
                             start: LineCol {
-                                column: f.start.column(),
-                                line: f.start.line(),
+                                column: f.start().column(),
+                                line: f.start().line(),
                             },
                             unit: "code-point",
                         },
                     }),
                 }],
                 message: Message {
-                    text: with_form(f.message.as_str(), &form).into(),
+                    text: with_form(f.message().as_str(), &form).into(),
                 },
-                rule_id: f.rule_id.as_str(),
+                rule_id: f.rule_id().as_str(),
                 rule_index: index,
             }
         } else {
@@ -339,7 +339,7 @@ fn result<'a>(
             let fixes = fix(doc, path, f)?.map(|fix| [fix]);
             SarifResult {
                 fixes,
-                level: level(f.severity),
+                level: level(f.severity()),
                 locations: [ResultLocation {
                     logical_locations: None,
                     physical_location: PhysicalLocation {
@@ -349,9 +349,9 @@ fn result<'a>(
                     properties: None,
                 }],
                 message: Message {
-                    text: f.message.as_str().into(),
+                    text: f.message().as_str().into(),
                 },
-                rule_id: f.rule_id.as_str(),
+                rule_id: f.rule_id().as_str(),
                 rule_index: index,
             }
         },
@@ -370,16 +370,16 @@ pub(crate) fn render(
         let doc = DocIndex::new(document, sources, "sarif");
         for f in &document.findings {
             let next = rules.len();
-            let index = *rule_index.entry(f.rule_id.as_str()).or_insert_with(|| {
+            let index = *rule_index.entry(f.rule_id().as_str()).or_insert_with(|| {
                 rules.push(Rule {
-                    help_uri: options.rule_page(&f.rule_id, f.category.as_str()),
-                    id: f.rule_id.as_str(),
+                    help_uri: options.rule_page(f.rule_id(), f.category().as_str()),
+                    id: f.rule_id().as_str(),
                     properties: RuleProperties {
-                        category: f.category.as_str(),
-                        plugin: f.pack.as_str(),
+                        category: f.category().as_str(),
+                        plugin: f.pack().as_str(),
                     },
                     short_description: Text {
-                        text: f.message.as_str(),
+                        text: f.message().as_str(),
                     },
                 });
                 next

@@ -17,12 +17,12 @@ pub(crate) fn render(report: &Report) -> String {
         // ast-grep-ignore: user-text-literal
         let _ = writeln!(out, "  <file name=\"{}\">", xml(doc.path.as_str()));
         for f in &doc.findings {
-            let severity = match f.severity {
+            let severity = match f.severity() {
                 Severity::Error => "error",
                 Severity::Warning => "warning",
                 Severity::Suggestion => "info",
             };
-            let rule = xml(f.rule_id.as_str());
+            let rule = xml(f.rule_id().as_str());
             match text_form(doc.path.as_str(), f) {
                 // A binary host: a file-level anchor at line 1 with no column, and the text
                 // form ends the message (positions.md, Binary hosts).
@@ -32,7 +32,7 @@ pub(crate) fn render(report: &Report) -> String {
                         &mut out,
                         format_args!(
                             "    <error line=\"1\" severity=\"{severity}\" message=\"{}\" source=\"{rule}\"/>\n",
-                            xml(&with_form(f.message.as_str(), &form)),
+                            xml(&with_form(f.message().as_str(), &form)),
                         ),
                     );
                 }
@@ -41,9 +41,9 @@ pub(crate) fn render(report: &Report) -> String {
                     let _ = writeln!(
                         out,
                         "    <error line=\"{}\" column=\"{}\" severity=\"{severity}\" message=\"{}\" source=\"{rule}\"/>",
-                        f.start.line(),
-                        f.start.column(),
-                        xml(f.message.as_str()),
+                        f.start().line(),
+                        f.start().column(),
+                        xml(f.message().as_str()),
                     );
                 }
             }

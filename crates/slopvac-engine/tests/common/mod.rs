@@ -84,7 +84,13 @@ pub fn engine(rules: &[Value]) -> Engine {
 pub fn places(doc: &Document) -> Vec<(String, usize, usize)> {
     doc.findings
         .iter()
-        .map(|f| (f.rule_id.to_string(), f.start.line(), f.start.column()))
+        .map(|f| {
+            (
+                f.rule_id().to_string(),
+                f.start().line(),
+                f.start().column(),
+            )
+        })
         .collect()
 }
 
@@ -92,8 +98,8 @@ pub fn places(doc: &Document) -> Vec<(String, usize, usize)> {
 pub fn matched(doc: &Document) -> Vec<&str> {
     doc.findings
         .iter()
-        .filter(|f| !f.rule_id.as_str().contains("meta."))
-        .map(|f| f.matched_text.as_str())
+        .filter(|f| !f.rule_id().as_str().contains("meta."))
+        .map(slopvac_model::Finding::matched_text)
         .collect()
 }
 

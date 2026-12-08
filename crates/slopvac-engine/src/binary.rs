@@ -964,29 +964,29 @@ impl Engine {
             notices.extend(linted.notices);
             for mut finding in document.findings {
                 // A binary host takes no fix, and a finding with an origin carries none.
-                finding.fix = None;
+                finding.clear_fix();
                 // The match range moves to the origin, and `span` becomes the segment's
                 // physical span in the container. Line and column stay in the segment text
                 // (lint-report.md, Positions of a finding with an origin).
-                let (start, end) = if let Some(extent) = finding.extent.as_mut() {
+                let mut extent = finding.extent();
+                let (start, end) = if let Some(extent) = extent.as_mut() {
                     let local = std::mem::replace(&mut extent.span, physical);
                     (local.start(), local.end())
                 } else {
-                    let at = line_offset(&linted.lines, finding.start.line());
+                    let at = line_offset(&linted.lines, finding.start().line());
                     (at, at)
                 };
                 let range = SegmentRange::new(start, end)
                     .map_err(|e| EngineError::Internal(e.to_string()))?;
-                finding.origin = Some(
-                    segment
-                        .origin(range)
-                        .ok_or_else(|| EngineError::Internal(EnginePhrase::BinaryRange.text()))?,
-                );
+                let origin = segment
+                    .origin(range)
+                    .ok_or_else(|| EngineError::Internal(EnginePhrase::BinaryRange.text()))?;
+                let finding = finding.with_extent(extent).with_origin(Some(origin))?;
                 findings.push((ordinal, finding));
             }
         }
         findings.sort_by(|(a, fa), (b, fb)| {
-            (a, fa.start, fa.rule_id.as_str()).cmp(&(b, fb.start, fb.rule_id.as_str()))
+            (a, fa.start(), fa.rule_id().as_str()).cmp(&(b, fb.start(), fb.rule_id().as_str()))
         });
         let contexts_seen = Contexts::new(
             seen.iter()

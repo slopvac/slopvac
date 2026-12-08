@@ -270,10 +270,10 @@ impl Seen {
 fn findings_of(engine: &Engine, rule: &RuleId, text: &str) -> Result<Seen, EngineError> {
     let doc = engine.lint(&Input::markdown("case.md", text))?;
     let mut seen = Seen::default();
-    for f in doc.findings.iter().filter(|f| &f.rule_id == rule) {
+    for f in doc.findings.iter().filter(|f| f.rule_id() == rule) {
         seen.count += 1;
-        seen.texts.push(f.matched_text.clone());
-        seen.texts.push(f.message.as_str().to_owned());
+        seen.texts.push(f.matched_text().to_owned());
+        seen.texts.push(f.message().as_str().to_owned());
     }
     Ok(seen)
 }
@@ -535,7 +535,7 @@ pub fn coverage(engine: &Engine, corpus: &[Input<'_>]) -> Result<Coverage, Engin
         .collect();
     for doc in engine.lint_all(corpus) {
         for f in doc?.findings {
-            if let Some(n) = findings.get_mut(&f.rule_id) {
+            if let Some(n) = findings.get_mut(f.rule_id()) {
                 *n += 1;
             }
         }

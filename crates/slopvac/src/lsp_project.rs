@@ -881,7 +881,7 @@ mod tests {
         linted
             .findings
             .iter()
-            .any(|f| f.rule_id.to_string() == LEXICON)
+            .any(|f| f.rule_id().to_string() == LEXICON)
     }
 
     /// A buffer chooses the same genre whatever its kind: the probe engine reads a
@@ -979,7 +979,7 @@ mod tests {
         let rules: Vec<String> = linted
             .findings
             .iter()
-            .map(|f| f.rule_id.to_string())
+            .map(|f| f.rule_id().to_string())
             .collect();
         assert!(
             rules
@@ -999,7 +999,7 @@ mod tests {
         let rules: Vec<String> = linted
             .findings
             .iter()
-            .map(|f| f.rule_id.to_string())
+            .map(|f| f.rule_id().to_string())
             .collect();
         assert!(
             !rules

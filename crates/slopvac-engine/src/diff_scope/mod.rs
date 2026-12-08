@@ -359,12 +359,12 @@ fn locate(path: &Path) -> PathBuf {
 /// The first and last line of a finding's span, or `None` for a finding with no source
 /// range (a metric finding) or no matched text.
 fn span_lines(finding: &Finding) -> Option<(u32, u32)> {
-    let extent = finding.extent.as_ref()?;
-    if finding.matched_text.is_empty() {
+    let extent = finding.extent()?;
+    if finding.matched_text().is_empty() {
         return None;
     }
     let line = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
-    Some((line(finding.start.line()), line(extent.end.line())))
+    Some((line(finding.start().line()), line(extent.end.line())))
 }
 
 /// Whether any line of the finding's full span touches a changed range.
@@ -381,7 +381,7 @@ pub fn finding_in_scope(finding: &Finding, ranges: &[RangeInclusive<u32>]) -> bo
 /// fix, and every line of its span is changed.
 #[must_use]
 pub fn finding_fixable(finding: &Finding, ranges: &[RangeInclusive<u32>]) -> bool {
-    if finding.fix.is_none() || !finding_in_scope(finding, ranges) {
+    if finding.fix().is_none() || !finding_in_scope(finding, ranges) {
         return false;
     }
     span_lines(finding).is_some_and(|(first, last)| {

@@ -46,6 +46,15 @@ fn report_for(span: Option<(u64, u64)>, coords: [u64; 4], message: &str) -> Repo
     serde_json::from_value(base).unwrap()
 }
 
+/// Give the report's one finding the fix that `fix` decodes to.
+fn set_fix(report: &mut Report, fix: Value) {
+    let finding = &mut report.documents[0].findings[0];
+    *finding = finding
+        .clone()
+        .with_fix(Some(serde_json::from_value(fix).unwrap()))
+        .unwrap();
+}
+
 fn out(format: Format, report: &Report, text: &str) -> String {
     let sources: HashMap<String, String> = HashMap::from([("t.txt".into(), text.into())]);
     render(format, report, &sources).unwrap()
@@ -218,10 +227,9 @@ fn github_annotations_escape_newlines() {
 #[test]
 fn sarif_carries_fix_regions_in_utf16() {
     let mut report = report_for(Some((1, 5)), [1, 2, 1, 3], "msg");
-    let finding = &mut report.documents[0].findings[0];
-    finding.fix = Some(
-        serde_json::from_value(json!({"edits": [{"span": {"start": 1, "end": 5}, "text": "X"}]}))
-            .unwrap(),
+    set_fix(
+        &mut report,
+        json!({"edits": [{"span": {"start": 1, "end": 5}, "text": "X"}]}),
     );
     let sarif: Value = serde_json::from_str(&out(Format::Sarif, &report, "a\u{1F600}b\n")).unwrap();
     let rep = &sarif["runs"][0]["results"][0]["fixes"][0]["artifactChanges"][0]["replacements"][0];
@@ -235,9 +243,9 @@ fn sarif_carries_fix_regions_in_utf16() {
 #[test]
 fn rdjsonl_suggestions_use_byte_columns() {
     let mut report = report_for(Some((1, 5)), [1, 2, 1, 3], "msg");
-    report.documents[0].findings[0].fix = Some(
-        serde_json::from_value(json!({"edits": [{"span": {"start": 1, "end": 5}, "text": "X"}]}))
-            .unwrap(),
+    set_fix(
+        &mut report,
+        json!({"edits": [{"span": {"start": 1, "end": 5}, "text": "X"}]}),
     );
     let rd: Value =
         serde_json::from_str(first_line(&out(Format::Rdjsonl, &report, "a\u{1F600}b\n"))).unwrap();
@@ -351,11 +359,9 @@ fn sarif_output_validates_against_the_official_schema() {
         ];
         let span = (num(&case["span"]["start"]), num(&case["span"]["end"]));
         let mut report = report_for(Some(span), coords, "msg");
-        report.documents[0].findings[0].fix = Some(
-            serde_json::from_value(
-                json!({"edits": [{"span": {"start": span.0, "end": span.1}, "text": "X"}]}),
-            )
-            .unwrap(),
+        set_fix(
+            &mut report,
+            json!({"edits": [{"span": {"start": span.0, "end": span.1}, "text": "X"}]}),
         );
         let sarif: Value = serde_json::from_str(&out(Format::Sarif, &report, text)).unwrap();
         let errors: Vec<String> = validator

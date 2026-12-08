@@ -52,12 +52,12 @@ fn a_skipped_heading_level_is_reported_on_the_heading_line() {
     );
     assert_eq!(doc.findings.len(), 1);
     let f = &doc.findings[0];
-    assert_eq!(f.rule_id.as_str(), "core:cat.heading-hierarchy");
-    assert_eq!((f.start.line(), f.start.column()), (5, 1));
-    assert_eq!(f.matched_text, "#### Four");
+    assert_eq!(f.rule_id().as_str(), "core:cat.heading-hierarchy");
+    assert_eq!((f.start().line(), f.start().column()), (5, 1));
+    assert_eq!(f.matched_text(), "#### Four");
     // {match} is empty and the whitespace around it folds.
-    assert_eq!(f.message.as_str(), "heading hierarchy: -- fix the level");
-    let extent = f.extent.as_ref().unwrap();
+    assert_eq!(f.message().as_str(), "heading hierarchy: -- fix the level");
+    let extent = f.extent().unwrap();
     assert_eq!((extent.span.start(), extent.span.end()), (19, 28));
     assert_eq!((extent.end.line(), extent.end.column()), (5, 10));
     assert!(doc.unchecked.is_empty(), "{:?}", doc.unchecked);
@@ -130,7 +130,7 @@ fn mdx_and_crlf_files_are_read_the_same_way() {
         places(&doc),
         [("core:cat.heading-hierarchy".to_owned(), 5, 1)]
     );
-    assert_eq!(doc.findings[0].matched_text, "### Three");
+    assert_eq!(doc.findings[0].matched_text(), "### Three");
 }
 
 #[test]
@@ -268,7 +268,7 @@ fn a_lone_cr_heading_finding_covers_the_heading_text_only() {
         &engine(&[hierarchy(&json!({}))]),
         "# One\rBody.\r#### Four\rMore.\r",
     );
-    assert_eq!(doc.findings[0].matched_text, "#### Four");
+    assert_eq!(doc.findings[0].matched_text(), "#### Four");
 }
 
 #[test]
@@ -432,7 +432,7 @@ fn a_rule_limited_to_a_text_type_reports_only_headings_of_that_type() {
         );
         doc.findings
             .iter()
-            .map(|f| f.matched_text.clone())
+            .map(|f| f.matched_text().to_owned())
             .collect::<Vec<_>>()
     };
     assert_eq!(only("procedural"), ["### Open the file"]);
@@ -450,7 +450,7 @@ fn a_raw_rule_limited_to_a_text_type_reports_no_heading() {
         lint(&e, text)
             .findings
             .iter()
-            .map(|f| f.matched_text.clone())
+            .map(|f| f.matched_text().to_owned())
             .collect::<Vec<_>>()
     };
     assert_eq!(found("procedural"), Vec::<String>::new());

@@ -17,14 +17,14 @@ use common::{category, engine, rule, ruleset, settings, tokens};
 use rstest::rstest;
 use serde_json::json;
 use slopvac_engine::{
-    BinaryExtractor, BinaryInput, Engine, EngineError, Input, SkipReason,
-    binary_notice_comparisons, binary_offset_steps, fix_document,
+    BinaryExtractor, BinaryInput, Engine, EngineError, Input, binary_notice_comparisons,
+    binary_offset_steps,
 };
 use slopvac_extract::{
     BinaryFormat, BudgetName, ByteSpan, Extraction, Failure, ReadOutcome, Reply, Segment,
     Unsupported,
 };
-use slopvac_model::{Document, Edit, Fix, Notice, NoticeLevel, Span};
+use slopvac_model::{Document, Edit, FindingError, Fix, Notice, NoticeLevel, Span};
 use zip::CompressionMethod;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
@@ -103,10 +103,7 @@ fn origins(doc: &Document) -> Vec<(String, usize, usize)> {
     doc.findings
         .iter()
         .map(|f| {
-            let o = f
-                .origin
-                .as_ref()
-                .expect("a binary-host finding has an origin");
+            let o = f.origin().expect("a binary-host finding has an origin");
             (
                 o.segment().as_str().to_owned(),
                 o.range().start(),
@@ -162,17 +159,19 @@ fn each_finding_carries_the_origin_of_its_segment_in_local_coordinates() {
         origins(&doc),
         [("s1".to_owned(), 3, 11), ("s2".to_owned(), 5, 13)]
     );
-    let second = doc.findings[1].origin.as_ref().unwrap();
+    let second = doc.findings[1].origin().unwrap();
     assert_eq!(second.locator().as_str(), "p%252");
     assert_eq!(second.label().as_str(), "p%2");
     // Line and column are local to the segment too.
     assert_eq!(
-        (doc.findings[1].start.line(), doc.findings[1].start.column()),
+        (
+            doc.findings[1].start().line(),
+            doc.findings[1].start().column()
+        ),
         (1, 6)
     );
     for f in &doc.findings {
-        assert!(f.fix.is_none(), "a binary-host finding takes no fix");
-        f.validate().unwrap();
+        assert!(f.fix().is_none(), "a binary-host finding takes no fix");
     }
 }
 
@@ -183,8 +182,8 @@ fn the_same_text_in_two_segments_gives_the_same_local_span_and_distinct_origins(
         segment("p[2]", "We leverage."),
     ]));
     let [a, b] = [&doc.findings[0], &doc.findings[1]];
-    assert_eq!(a.extent, b.extent);
-    let (oa, ob) = (a.origin.as_ref().unwrap(), b.origin.as_ref().unwrap());
+    assert_eq!(a.extent(), b.extent());
+    let (oa, ob) = (a.origin().unwrap(), b.origin().unwrap());
     assert_eq!(oa.range(), ob.range());
     assert_ne!(oa.segment(), ob.segment());
     assert_ne!(oa.locator(), ob.locator());
@@ -194,7 +193,7 @@ fn the_same_text_in_two_segments_gives_the_same_local_span_and_distinct_origins(
 fn a_label_over_256_code_points_is_cut_and_a_line_separator_is_a_space() {
     let long = format!("a\u{2028}{}", "b".repeat(300));
     let (doc, _) = lint_docx(extracted(vec![segment(&long, "We leverage.")]));
-    let origin = doc.findings[0].origin.as_ref().unwrap();
+    let origin = doc.findings[0].origin().unwrap();
     let want: String = format!("a {}", "b".repeat(254));
     assert_eq!(origin.label().as_str(), want);
     assert_eq!(origin.label().as_str().chars().count(), 256);
@@ -233,11 +232,11 @@ fn a_one_segment_container_matches_the_text_path_for_the_same_text() {
             .iter()
             .map(|f| {
                 (
-                    f.rule_id.clone(),
-                    f.severity,
-                    f.message.clone(),
-                    f.start,
-                    f.extent.map(|e| e.end),
+                    f.rule_id().clone(),
+                    f.severity(),
+                    f.message().clone(),
+                    f.start(),
+                    f.extent().map(|e| e.end),
                 )
             })
             .collect::<Vec<_>>()
@@ -247,10 +246,10 @@ fn a_one_segment_container_matches_the_text_path_for_the_same_text() {
     // The match range of the text path is the segment-local range of the origin, and the
     // span of a binary finding is the segment's physical span in the container.
     for (b, p) in binary.findings.iter().zip(&plain.findings) {
-        let range = b.origin.as_ref().unwrap().range();
-        let local = p.extent.unwrap().span;
+        let range = b.origin().unwrap().range();
+        let local = p.extent().unwrap().span;
         assert_eq!((range.start(), range.end()), (local.start(), local.end()));
-        assert_eq!(b.extent.unwrap().span, Span::new(0, 10).unwrap());
+        assert_eq!(b.extent().unwrap().span, Span::new(0, 10).unwrap());
     }
     assert_eq!(binary.words, plain.words);
     assert_eq!(binary.score, plain.score);
@@ -360,10 +359,10 @@ fn a_finding_span_is_the_segment_span_in_the_container_and_its_range_is_local() 
     )]));
     assert_eq!(origins(&doc), [("s1".to_owned(), 3, 11)]);
     let f = &doc.findings[0];
-    let extent = f.extent.expect("a token finding has a range");
+    let extent = f.extent().expect("a token finding has a range");
     assert_eq!(extent.span, Span::new(2, 9).unwrap());
     // Line and column still count in the segment text.
-    assert_eq!((f.start.line(), f.start.column()), (1, 4));
+    assert_eq!((f.start().line(), f.start().column()), (1, 4));
     assert_eq!((extent.end.line(), extent.end.column()), (1, 12));
 }
 
@@ -395,7 +394,7 @@ fn line_findings_in_a_many_line_segment_find_their_line_starts_in_linear_work() 
         .map(|i| ("s1".to_owned(), i * line.len(), i * line.len()))
         .collect();
     assert_eq!(origins(&doc), want);
-    assert!(doc.findings.iter().all(|f| f.extent.is_none()));
+    assert!(doc.findings.iter().all(|f| f.extent().is_none()));
     assert!(
         steps <= 2 * LINES,
         "{steps} steps for {LINES} line findings"
@@ -491,10 +490,7 @@ fn locators(doc: &Document) -> Vec<String> {
     doc.findings
         .iter()
         .map(|f| {
-            let o = f
-                .origin
-                .as_ref()
-                .expect("a binary-host finding has an origin");
+            let o = f.origin().expect("a binary-host finding has an origin");
             o.locator().as_str().to_owned()
         })
         .collect()
@@ -589,8 +585,8 @@ fn an_unregistered_segment_context_is_a_tag_that_adds_to_the_genre_tags() {
     let by_rule = |id: &str| -> Vec<String> {
         doc.findings
             .iter()
-            .filter(|f| f.rule_id.as_str().ends_with(id))
-            .map(|f| f.origin.as_ref().unwrap().locator().as_str().to_owned())
+            .filter(|f| f.rule_id().as_str().ends_with(id))
+            .map(|f| f.origin().unwrap().locator().as_str().to_owned())
             .collect()
     };
     assert_eq!(by_rule(".on"), ["p[1]"]);
@@ -716,7 +712,7 @@ fn a_host_resolved_extractor_replaces_the_builtin_for_its_format() {
         .unwrap();
     assert_eq!(doc.unchecked.len(), 0, "{:?}", doc.unchecked);
     assert_eq!(doc.findings.len(), 1);
-    let origin = doc.findings[0].origin.as_ref().unwrap();
+    let origin = doc.findings[0].origin().unwrap();
     assert_eq!(origin.locator().as_str(), "replacement/label");
 }
 
@@ -749,8 +745,7 @@ fn a_resolved_extractor_does_not_take_over_its_other_formats() {
             .unwrap();
         assert_eq!(doc.findings.len(), 1);
         doc.findings[0]
-            .origin
-            .as_ref()
+            .origin()
             .unwrap()
             .locator()
             .as_str()
@@ -781,8 +776,7 @@ fn a_resolution_leaves_the_other_formats_of_the_old_reader() {
         let (doc, _) = engine.lint_binary(&BinaryInput::new(path, bytes)).unwrap();
         assert_eq!(doc.findings.len(), 1, "{path}");
         doc.findings[0]
-            .origin
-            .as_ref()
+            .origin()
             .unwrap()
             .locator()
             .as_str()
@@ -971,9 +965,9 @@ fn a_drawio_png_lints_each_label_with_its_origin() {
             .unwrap();
         assert_eq!(doc.unchecked.len(), 0, "{path}: {:?}", doc.unchecked);
         assert_eq!(origins(&doc), [("s3".to_owned(), 0, 5)], "{path}");
-        let origin = doc.findings[0].origin.as_ref().unwrap();
+        let origin = doc.findings[0].origin().unwrap();
         assert_eq!(origin.locator().as_str(), "drawio/Page-1/edge[4]");
-        assert_eq!(doc.findings[0].matched_text, "hello");
+        assert_eq!(doc.findings[0].matched_text(), "hello");
         assert_eq!(doc.words, 4, "Alice, Bob & Co, hello");
     }
 }
@@ -1004,7 +998,7 @@ fn a_drawio_png_finding_matches_the_text_path_for_its_label() {
     let key = |d: &Document| {
         d.findings
             .iter()
-            .map(|f| (f.rule_id.clone(), f.severity, f.message.clone()))
+            .map(|f| (f.rule_id().clone(), f.severity(), f.message().clone()))
             .collect::<Vec<_>>()
     };
     assert_eq!(key(&binary), key(&plain));
@@ -1023,7 +1017,7 @@ fn labelled(doc: &Document) -> Vec<(String, String, usize, usize)> {
     doc.findings
         .iter()
         .map(|f| {
-            let o = f.origin.as_ref().expect("a diagram finding has an origin");
+            let o = f.origin().expect("a diagram finding has an origin");
             (
                 o.label().as_str().to_owned(),
                 o.segment().as_str().to_owned(),
@@ -1068,7 +1062,7 @@ fn an_excalidraw_png_lints_its_text_element_with_its_origin() {
         .unwrap();
     assert_eq!(doc.unchecked.len(), 0, "{:?}", doc.unchecked);
     assert_eq!(doc.findings.len(), 1);
-    let origin = doc.findings[0].origin.as_ref().unwrap();
+    let origin = doc.findings[0].origin().unwrap();
     assert_eq!(
         origin.label().as_str(),
         "excalidraw/text[cNkxk0RfgJPpJRdvC2LDL]"
@@ -1122,7 +1116,7 @@ fn a_plantuml_png_lints_its_message_and_note_whatever_its_chunk_type(#[case] byt
     let matched: Vec<_> = doc
         .findings
         .iter()
-        .map(|f| f.matched_text.as_str())
+        .map(slopvac_model::Finding::matched_text)
         .collect();
     assert_eq!(matched, ["Hello there", "A note"]);
     assert_eq!(doc.words, 4, "Hello there, A note");
@@ -1209,7 +1203,7 @@ fn a_repeated_logical_name_lints_each_label_with_an_occurrence_suffix(
     let doc = lint_dull(path, &png_with_text(keyword, twice));
     assert_eq!(doc.unchecked.len(), 0, "{:?}", doc.unchecked);
     assert_eq!(locators(&doc), want);
-    assert!(doc.findings.iter().all(|f| f.matched_text == "leverage"));
+    assert!(doc.findings.iter().all(|f| f.matched_text() == "leverage"));
 
     // The first label keeps its locator with or without a repeat after it.
     let control = lint_dull(path, &png_with_text(keyword, once));
@@ -1246,28 +1240,17 @@ fn an_id_that_spells_a_suffix_takes_or_leaves_the_next_free_ordinal(
 // --- Fix ---
 
 #[test]
-fn fix_refuses_a_finding_of_a_binary_host() {
-    let (mut doc, _) = lint_docx(extracted(vec![segment("p[1]", "We leverage.")]));
-    let finding = &mut doc.findings[0];
-    finding.fix = Some(
-        Fix::new(vec![Edit {
-            span: Span::new(3, 11).unwrap(),
-            text: "use".to_owned(),
-        }])
-        .unwrap(),
-    );
-    let engine = engine(&[dull()]);
-    let report = fix_document(
-        &engine,
-        &Input::markdown("a.md", "We leverage."),
-        &doc,
-        None,
-    )
+fn a_fix_cannot_be_put_on_a_finding_of_a_binary_host() {
+    let (doc, _) = lint_docx(extracted(vec![segment("p[1]", "We leverage.")]));
+    let fix = Fix::new(vec![Edit {
+        span: Span::new(3, 11).unwrap(),
+        text: "use".to_owned(),
+    }])
     .unwrap();
-    assert_eq!(report.applied, 0);
-    assert_eq!(report.skipped.len(), 1);
-    assert_eq!(report.skipped[0].reason, SkipReason::BinaryHost);
-    assert_eq!(report.text, "We leverage.");
+    assert_eq!(
+        doc.findings[0].clone().with_fix(Some(fix)),
+        Err(FindingError::OriginWithFix)
+    );
 }
 
 // --- The built-in Office adapter, on real packages ---
@@ -1448,10 +1431,10 @@ fn the_builtin_office_extractor_lints_a_real_package_with_its_origin(
     assert_eq!(doc.unchecked.len(), 0, "{path}: {:?}", doc.unchecked);
     assert_eq!(doc.findings.len(), 1, "{path}");
     let finding = &doc.findings[0];
-    let origin = finding.origin.as_ref().expect("an origin");
+    let origin = finding.origin().expect("an origin");
     assert_eq!(origin.locator().as_str(), locator, "{path}");
     assert_eq!(origin.segment().as_str(), "s1", "{path}");
     assert_eq!((origin.range().start(), origin.range().end()), (3, 11));
-    assert_eq!(finding.matched_text, "leverage");
-    assert!(finding.fix.is_none(), "{path}");
+    assert_eq!(finding.matched_text(), "leverage");
+    assert!(finding.fix().is_none(), "{path}");
 }

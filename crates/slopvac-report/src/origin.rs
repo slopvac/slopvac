@@ -25,13 +25,13 @@ fn encode(text: &str) -> String {
 /// The text form `path!locator:line:col` of `finding` in the document at `path`, or `None`
 /// when the finding has no origin.
 pub(crate) fn text_form(path: &str, finding: &Finding) -> Option<String> {
-    let origin = finding.origin.as_ref()?;
+    let origin = finding.origin()?;
     Some(
         Line::BinaryLocation {
             path: encode(path),
             locator: encode(origin.locator().as_str()),
-            line: finding.start.line(),
-            column: finding.start.column(),
+            line: finding.start().line(),
+            column: finding.start().column(),
         }
         .to_string(),
     )

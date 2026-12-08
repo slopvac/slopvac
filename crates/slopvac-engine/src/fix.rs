@@ -189,7 +189,7 @@ pub fn fix_document(
         comment_destinations(&text.parsed)
     } else if input.kind != Kind::Rst {
         protected_spans(input)?
-    } else if doc.findings.iter().any(|f| f.fix.is_some()) {
+    } else if doc.findings.iter().any(|f| f.fix().is_some()) {
         let parsed = engine.rst_adapter().parse(input.source)?;
         tables = parsed
             .document
@@ -207,16 +207,12 @@ pub fn fix_document(
     let mut accepted: Vec<Taken<'_>> = Vec::new();
     let mut skipped: Vec<(usize, Skipped)> = Vec::new();
     let skip = |finding: &Finding, reason| Skipped {
-        rule_id: finding.rule_id.clone(),
-        start: finding.start,
+        rule_id: finding.rule_id().clone(),
+        start: finding.start(),
         reason,
     };
     for (at, finding) in doc.findings.iter().enumerate() {
-        let Some(fix) = &finding.fix else { continue };
-        if finding.origin.is_some() {
-            skipped.push((at, skip(finding, SkipReason::BinaryHost)));
-            continue;
-        }
+        let Some(fix) = &finding.fix() else { continue };
         if refuse {
             skipped.push((at, skip(finding, SkipReason::Protected)));
             continue;
@@ -405,8 +401,8 @@ fn refusal(
         return Some(SkipReason::Stale);
     }
     if let [edit] = fix
-        && finding.extent.map(|e| e.span) == Some(edit.span)
-        && source[edit.span.start()..edit.span.end()] != finding.matched_text
+        && finding.extent().map(|e| e.span) == Some(edit.span)
+        && source[edit.span.start()..edit.span.end()] != *finding.matched_text()
     {
         return Some(SkipReason::Stale);
     }

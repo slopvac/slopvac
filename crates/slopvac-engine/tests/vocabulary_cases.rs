@@ -32,23 +32,23 @@ fn sweep(text: &str) -> Vec<Row> {
     let mut rows: Vec<Row> = doc
         .findings
         .iter()
-        .filter(|f| f.rule_id.as_str() == OWNER)
+        .filter(|f| f.rule_id().as_str() == OWNER)
         .map(|f| {
             // A match that spans lines ends at the end of its first line.
-            let end = f.extent.map_or(f.start, |e| e.end);
-            let end_column = if end.line() == f.start.line() {
+            let end = f.extent().map_or(f.start(), |e| e.end);
+            let end_column = if end.line() == f.start().line() {
                 end.column()
             } else {
                 text.lines()
-                    .nth(f.start.line() - 1)
+                    .nth(f.start().line() - 1)
                     .map_or(0, |l| l.chars().count())
                     + 1
             };
             (
-                f.start.line(),
-                f.start.column(),
+                f.start().line(),
+                f.start().column(),
                 end_column,
-                f.matched_text.clone(),
+                f.matched_text().to_owned(),
             )
         })
         .collect();

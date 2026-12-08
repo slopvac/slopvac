@@ -27,7 +27,7 @@ fn at(line: usize, column: usize) -> (String, usize, usize) {
 fn spans(doc: &Document) -> Vec<(usize, usize)> {
     doc.findings
         .iter()
-        .filter_map(|f| f.extent.as_ref())
+        .filter_map(slopvac_model::Finding::extent)
         .map(|e| (e.span.start(), e.span.end()))
         .collect()
 }
@@ -304,14 +304,14 @@ proptest! {
         let doc = lint(&html);
         prop_assert!(!doc.findings.is_empty(), "{html:?}");
         for f in &doc.findings {
-            let extent = f.extent.as_ref().expect("a token finding has a range");
+            let extent = f.extent().expect("a token finding has a range");
             let (start, end) = (extent.span.start(), extent.span.end());
             prop_assert!(start <= end && end <= html.len(), "{html:?}: {start}..{end}");
             prop_assert!(
                 html.is_char_boundary(start) && html.is_char_boundary(end),
                 "{html:?}: {start}..{end}"
             );
-            prop_assert_eq!(visible(&html[start..end]), f.matched_text.clone(), "{:?}", html);
+            prop_assert_eq!(visible(&html[start..end]), f.matched_text().to_owned(), "{:?}", html);
         }
     }
 }

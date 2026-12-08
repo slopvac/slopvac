@@ -70,7 +70,7 @@ fn weight_of(severity: Severity) -> f64 {
 }
 
 fn count(findings: &[&Finding], severity: Severity) -> usize {
-    findings.iter().filter(|f| f.severity == severity).count()
+    findings.iter().filter(|f| f.severity() == severity).count()
 }
 
 /// Round to `places` decimals the way Python's `round` does: to the nearest decimal, ties
@@ -129,8 +129,8 @@ fn score_from_counts(weighted: f64) -> f64 {
 fn gating_weight(findings: &[&Finding]) -> f64 {
     findings
         .iter()
-        .filter(|f| f.severity != Severity::Suggestion)
-        .map(|f| weight_of(f.severity))
+        .filter(|f| f.severity() != Severity::Suggestion)
+        .map(|f| weight_of(f.severity()))
         .sum()
 }
 
@@ -262,7 +262,7 @@ fn failure_reasons(
     if let Some(limit) = thresholds.max_unicode_dashes {
         let dashes = findings
             .iter()
-            .filter(|f| f.rule_id.local() == UNICODE_DASH_RULE)
+            .filter(|f| f.rule_id().local() == UNICODE_DASH_RULE)
             .count();
         if dashes > limit {
             reasons.push(crate::messages::EngineText::GateDashes { dashes, limit }.to_string());
@@ -317,7 +317,10 @@ fn py_float(value: f64) -> String {
 }
 
 fn ai_summary(findings: &[Finding], words: usize, signal: AiSignal) -> AiRegisterSummary {
-    let selected: Vec<&Finding> = findings.iter().filter(|f| f.ai_signal == signal).collect();
+    let selected: Vec<&Finding> = findings
+        .iter()
+        .filter(|f| f.ai_signal() == signal)
+        .collect();
     let value = if measurable(words) {
         per_100(selected.len(), words)
     } else {
@@ -347,7 +350,7 @@ pub fn score_document(
         categories.keys().map(|k| (k, Vec::new())).collect();
     for finding in findings {
         by_category
-            .entry(&finding.category)
+            .entry(finding.category())
             .or_default()
             .push(finding);
     }
@@ -372,7 +375,7 @@ pub fn score_document(
     } else {
         findings
             .iter()
-            .filter(|f| active.contains(&&f.category))
+            .filter(|f| active.contains(&f.category()))
             .collect()
     };
     let overall = weighted_category_score(&entries).min(whole_document_score(

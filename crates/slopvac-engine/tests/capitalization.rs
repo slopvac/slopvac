@@ -43,7 +43,7 @@ fn flagged(engine: &Engine, source: &str) -> Vec<String> {
         .unwrap()
         .findings
         .into_iter()
-        .map(|f| f.matched_text)
+        .map(|f| f.matched_text().to_owned())
         .collect()
 }
 
@@ -116,12 +116,12 @@ fn a_finding_reports_the_heading_text_and_its_position() {
         .unwrap();
     assert_eq!(places(&doc), [("core:cat.title-case".to_owned(), 3, 4)]);
     let f = &doc.findings[0];
-    assert_eq!(f.rule_id, id("core:cat.title-case"));
+    assert_eq!(*f.rule_id(), id("core:cat.title-case"));
     assert_eq!(
-        f.message.as_str(),
+        f.message().as_str(),
         "title-case heading: Configure The Server"
     );
-    let span = f.extent.unwrap().span;
+    let span = f.extent().unwrap().span;
     assert_eq!((span.start(), span.end()), (11, 31));
 }
 
@@ -217,7 +217,7 @@ fn capitalization_matches_the_2x_regex_on_generated_headings() {
     let source = cases.iter().map(|(t, _)| *t).collect::<Vec<_>>().join("\n") + "\n";
     let doc = e.lint(&Input::markdown("a.md", &source)).unwrap();
     let got: std::collections::BTreeSet<usize> =
-        doc.findings.iter().map(|f| f.start.line() - 1).collect();
+        doc.findings.iter().map(|f| f.start().line() - 1).collect();
     let wrong: Vec<String> = cases
         .iter()
         .enumerate()
@@ -268,7 +268,7 @@ fn escaped_backticks_in_a_markdown_heading_are_literal_text() {
     let got: Vec<(usize, &str)> = doc
         .findings
         .iter()
-        .map(|f| (f.start.line(), f.matched_text.as_str()))
+        .map(|f| (f.start().line(), f.matched_text()))
         .collect();
     assert_eq!(got, [(1, "`Alpha Beta` Gamma"), (3, "`Alpha` Beta Gamma")]);
 }

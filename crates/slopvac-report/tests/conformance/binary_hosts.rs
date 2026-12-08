@@ -465,7 +465,7 @@ fn the_category_rollups_count_the_findings() {
     let count = |findings: &[slopvac_model::Finding]| {
         let mut m = std::collections::BTreeMap::new();
         for f in findings {
-            *m.entry(f.category.to_string()).or_insert(0_usize) += 1;
+            *m.entry(f.category().to_string()).or_insert(0_usize) += 1;
         }
         m
     };

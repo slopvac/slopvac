@@ -663,9 +663,9 @@ fn retain_in_scope_drops_findings_outside_the_ranges() {
 
     retain_in_scope(&mut findings, &[2..=2]);
 
-    let lines: Vec<usize> = findings.iter().map(|f| f.start.line()).collect();
+    let lines: Vec<usize> = findings.iter().map(|f| f.start().line()).collect();
     assert_eq!(lines, vec![2]);
-    assert!(findings[0].extent.is_some());
+    assert!(findings[0].extent().is_some());
 }
 
 #[test]
@@ -781,7 +781,7 @@ fn a_lone_cr_shifts_source_lines_but_not_git_lines() {
     assert_eq!(ranges, vec![4..=4]);
     let mut findings = vec![finding(3, 3, "bad", false), finding(4, 4, "bad", false)];
     retain_in_scope(&mut findings, &ranges);
-    let lines: Vec<usize> = findings.iter().map(|f| f.start.line()).collect();
+    let lines: Vec<usize> = findings.iter().map(|f| f.start().line()).collect();
     assert_eq!(lines, vec![4]);
 }
 

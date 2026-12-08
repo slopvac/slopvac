@@ -143,7 +143,7 @@ fn every_context_fixture_case_holds() {
             let count = doc
                 .findings
                 .iter()
-                .filter(|f| f.rule_id.as_str() == fixture.rule)
+                .filter(|f| f.rule_id().as_str() == fixture.rule)
                 .count();
             if (count > 0) != case.fires {
                 failures.push(format!(

@@ -2141,7 +2141,7 @@ mod catalogue_tests {
                 let hits = d
                     .findings
                     .iter()
-                    .filter(|f| f.rule_id.as_str() == "core:terms.casing")
+                    .filter(|f| f.rule_id().as_str() == "core:terms.casing")
                     .count();
                 (d.path.as_str().to_owned(), hits)
             })

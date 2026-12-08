@@ -1017,13 +1017,13 @@ fn findings_point_at_their_matched_text() {
         let doc = engine.lint(&Input::markdown(&entry.id, &text)).unwrap();
         for f in &doc.findings {
             // A metric finding has a line and no range.
-            let Some(extent) = f.extent else { continue };
+            let Some(extent) = f.extent() else { continue };
             let source = &text[extent.span.start()..extent.span.end()];
             // Projected text differs from the source for entities, markup and soft wraps.
-            if !f.matched_text.contains(['\n', '\0', '&', '*', '[', '`'])
+            if !f.matched_text().contains(['\n', '\0', '&', '*', '[', '`'])
                 && !source.contains(['\n', '&', '*', '[', '`'])
             {
-                assert_eq!(source, f.matched_text, "{} {}", entry.id, f.rule_id);
+                assert_eq!(source, f.matched_text(), "{} {}", entry.id, f.rule_id());
                 checked += 1;
             }
         }
@@ -1250,8 +1250,8 @@ fn a_sentence_with_inline_code_and_a_parenthesis_matches_whole() {
     let hits: Vec<&str> = doc
         .findings
         .iter()
-        .filter(|f| f.rule_id.as_str() == "core:ste-procedural.condition-after-command")
-        .map(|f| f.matched_text.as_str())
+        .filter(|f| f.rule_id().as_str() == "core:ste-procedural.condition-after-command")
+        .map(slopvac_model::Finding::matched_text)
         .collect();
     assert_eq!(
         hits,

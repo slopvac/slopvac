@@ -41,7 +41,7 @@ fn a_rule_level_overrides_the_shipped_severity() {
     s.rule_levels
         .insert(id("core:cat.dull"), Level::On(Severity::Error));
     let doc = lint(&with(s, &[leverage()]), "Use leverage.\n");
-    assert_eq!(doc.findings[0].severity, Severity::Error);
+    assert_eq!(doc.findings[0].severity(), Severity::Error);
     assert_eq!(doc.errors, 1);
 }
 
@@ -70,7 +70,7 @@ fn a_category_level_applies_to_its_rules_and_a_rule_level_beats_it() {
     let got: Vec<_> = doc
         .findings
         .iter()
-        .map(|f| (f.rule_id.local().to_owned(), f.severity))
+        .map(|f| (f.rule_id().local().to_owned(), f.severity()))
         .collect();
     assert_eq!(
         got,
