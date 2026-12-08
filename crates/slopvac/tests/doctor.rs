@@ -459,6 +459,33 @@ fn an_extended_file_that_cannot_be_read_gets_the_status_and_ends_the_list(
 }
 
 #[rstest::rstest]
+#[case::missing("gone/child.toml", "missing", "file not found")]
+#[case::file_ancestor("base/child.toml", "missing", "file not found")]
+#[case::directory("dir.toml", "unreadable", "cannot read the file")]
+fn an_extends_target_is_classified_from_the_diagnostic_code(
+    #[case] target: &str,
+    #[case] status: &str,
+    #[case] error: &str,
+) {
+    let w = World::new();
+    w.write(
+        "slopvac.toml",
+        &format!("schema_version = 3\nextends = [{target:?}]\n"),
+    );
+    fs::write(w.project().join("base"), "x").unwrap();
+    fs::create_dir(w.project().join("dir.toml")).unwrap();
+    let (code, doc) = w.json(&[], |_| {});
+    assert_eq!(code, 2);
+    assert_eq!(
+        doc["config"],
+        json!({"ok": false, "sources": [
+            source("project", "slopvac.toml", "ok", None),
+            source("extends", target, status, Some(error)),
+        ]})
+    );
+}
+
+#[rstest::rstest]
 #[case::not_toml("schema_version = 3\n{{{\n", "invalid", "not valid TOML (line 2)")]
 #[case::legacy(
     "[vale]\nbinary = \"vale\"\n",

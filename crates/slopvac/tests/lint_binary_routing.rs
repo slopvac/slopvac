@@ -218,6 +218,7 @@ fn a_named_binary_link_to_a_walked_file_is_read_as_the_link(#[case] targets: &[&
 }
 
 /// A walk passes over a bare `.png` and the formats slopvac does not read, without a notice.
+/// TM-77: a directory run over a tree that holds an EPUB does not select it.
 #[rstest]
 #[case::bare_png("figure.png", drawio_png("We leverage the data."))]
 #[case::epub("book.epub", epub())]
@@ -252,6 +253,7 @@ fn a_binary_document_on_stdin_is_refused_as_not_utf8() {
 
 /// A named file in a format slopvac does not read is a document whose one `unchecked` entry
 /// is `input-unsupported` with the detected format, and the run exits 2.
+/// TM-77: a named EPUB and a named PDF exit 2.
 #[rstest]
 #[case::epub("book.epub", epub(), "epub")]
 #[case::pdf("paper.pdf", b"%PDF-1.7\n".to_vec(), "pdf")]

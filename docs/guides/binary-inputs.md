@@ -53,9 +53,13 @@ Each paragraph with text is one unit of text, and a finding says which unit hold
 
 - Text cells, named by sheet part and cell reference. A cell with a formula is skipped, and so are numbers, booleans, errors and dates.
 - Comments, threaded comments with their replies and legacy notes
+- Data validation prompts and error messages
 - Headers and footers of each sheet
 
-<!-- xlsx charts and drawings: added after the drawings extractor lands -->
+- The text of shapes and text boxes in a sheet's drawing, one segment per paragraph
+- The rich-text title of a chart in that drawing, and the rich-text title of each of its axes. A title that refers to a cell is not read. The rest of a chart, such as data labels and series names, is not read, so the chart part still gets an `extract-unsupported` notice.
+
+A drawing that holds text the reader does not take also gets an `extract-unsupported` notice. That covers alternate text, a tooltip, a shape whose text links to a cell, a chart that sits in another file, and a graphic frame that is not a chart, such as SmartArt.
 
 A hidden sheet is not read, and its part gets an `extract-unsupported` notice. So does a chart sheet, a dialog sheet or a macro sheet.
 

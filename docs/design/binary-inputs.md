@@ -209,12 +209,12 @@ The Office reader is in place:
 - It inflates entries itself under the caps.
 - It uses the ZIP library only for metadata and header-consistency checks, after its own preflight.
 
-The extractors that read text from that tree are not yet written. PNG images use a chunk walker written in the repository. The crate research found:
+The Office extractors read text from that tree. PNG images use a chunk walker written in the repository. The crate research found:
 
 - The writer-centric DOCX crates (`docx-rs`, `docx-rust`, `ooxmlsdk`, `undoc`) give no byte spans and are immature or heavy.
 - `calamine` reads spreadsheets but gives no byte spans.
 
-A new crate, `slopvac-office`, holds the Office and ODF extractors. It needs a `Cargo.lock` entry in `extra-files` in `release-please-config.json`; `just sync-release-please` writes it.
+The `slopvac-office` crate holds the Office and ODF extractors. It needs a `Cargo.lock` entry in `extra-files` in `release-please-config.json`; `just sync-release-please` writes it.
 
 ## Threat rows
 

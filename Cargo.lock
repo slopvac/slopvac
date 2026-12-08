@@ -2695,6 +2695,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "slopvac-comments",
  "slopvac-fs",
  "slopvac-messages",
  "slopvac-model",
@@ -3010,6 +3011,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "slopvac-engine",
  "slopvac-extract",
  "slopvac-fs",
  "slopvac-messages",
@@ -3026,6 +3028,7 @@ dependencies = [
  "unicode-normalization",
  "ureq",
  "winapi-util",
+ "zip",
 ]
 
 [[package]]

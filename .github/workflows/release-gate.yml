@@ -118,6 +118,13 @@ jobs:
       - name: Build the release binary
         run: cargo build --release --locked -p slopvac
 
+      # The golden suite against this binary, as test.yml's `golden` job runs it. The
+      # `golden::` items above check the engine only. docutils is on PATH from above.
+      - name: Golden check (parity)
+        run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode parity
+      - name: Golden check (preserve)
+        run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode preserve
+
       # `uv run` puts the dev environment first on PATH, so the gate's `python3 -m pytest`
       # item finds the dev dependencies. A release call passes its tag; the pull request
       # run has none, so the expansion adds no `--tag` there.

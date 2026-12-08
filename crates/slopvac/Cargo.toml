@@ -91,7 +91,7 @@ slopvac-rules = { workspace = true, features = ["test-support"] }
 snapbox.workspace = true
 tar.workspace = true
 # The binary-routing tests build Office Open XML, OpenDocument and EPUB packages.
-zip.workspace = true
+zip = { workspace = true, features = ["deflate-flate2"] }
 
 [lints]
 workspace = true

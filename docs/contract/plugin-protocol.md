@@ -207,7 +207,7 @@ A name with no suffix in the table is not a binary input, and the text pipeline 
 
 Detection follows these rules:
 
-- Office Open XML: the main content type in `[Content_Types].xml` must be the one for the variant that the name gives, compared ASCII case-insensitively. These are the strings of ECMA-376 Part 1 and, for the macro-enabled variants, of the Office macro-enabled file format (MS-OFFMACRO). Any other main content type is `binary-format-mismatch`. Only a main content type that the host read selects a format. When `[Content_Types].xml` names no main content type, or the host did not read it, the result is `binary-format-mismatch`.
+- Office Open XML: the main content type in `[Content_Types].xml` must be the one for the variant that the name gives, compared ASCII case-insensitively. These are the strings of ECMA-376 Part 1 and, for the macro-enabled variants, of the Office macro-enabled file format (MS-OFFMACRO). Any other main content type is `binary-format-mismatch`. Only a main content type that the host read selects a format. When `[Content_Types].xml` names no main content type, or the host did not read it because an entry is encrypted, the result is `binary-format-mismatch`. When the hardened reader refuses the package (a broken directory, a duplicate or overlapping entry, a local/central mismatch, an unparsable `[Content_Types].xml` or a spent budget) under an Office Open XML or OpenDocument name, the result is `extract-malformed`, or `extract-budget` for a spent limit. Under a PDF, PNG or EPUB name the same package stays `binary-format-mismatch`.
 
   | Id | Main content type |
   |---|---|

@@ -8,6 +8,7 @@
 mod common;
 
 use common::NoPresets;
+use rstest::rstest;
 use serde_json::json;
 use slopvac_config::directives::{find, read};
 use slopvac_config::frontmatter::Policy;
@@ -787,4 +788,219 @@ fn a_key_of_thousands_of_segments_is_refused() {
     let key = vec!["a"; 20_000].join(".");
     let doc = format!("<!-- slopvac: {key}=1 -->\n");
     assert_eq!(refusal(&doc), Some(limit(2_274)));
+}
+
+#[test]
+fn constructs_the_first_scanner_misread_follow_the_shared_extractor() {
+    let cases = [
+        (
+            "js regex literal holding a quote",
+            "const r = /'/;\n// slopvac: locale=en-GB\n",
+            "a.js",
+            1,
+        ),
+        (
+            "js regex literal holding a backtick (shared limitation: it opens a template)",
+            "const r = /`/;\n// slopvac: locale=en-GB\n",
+            "a.ts",
+            0,
+        ),
+        (
+            "python f-string with nested quotes",
+            "s = f\"{d[\"k\"]}\"\n# slopvac: locale=en-GB\n",
+            "a.py",
+            1,
+        ),
+        (
+            "python triple-quoted string",
+            "s = \"\"\"\n# slopvac: locale=fr\n\"\"\"\n",
+            "a.py",
+            0,
+        ),
+        (
+            "shell heredoc (shared limitation: the body reads as code)",
+            "cat <<EOF\n# slopvac: locale=fr\nEOF\n# slopvac: locale=en-GB\n",
+            "a.sh",
+            2,
+        ),
+        (
+            "ruby heredoc (shared limitation)",
+            "x = <<~TXT\n# slopvac: locale=fr\nTXT\n",
+            "a.rb",
+            1,
+        ),
+        (
+            "ruby percent-q string (shared limitation)",
+            "x = %q(\n# slopvac: locale=fr\n)\n",
+            "a.rb",
+            1,
+        ),
+        (
+            "c++ raw string (shared limitation)",
+            "auto s = R\"(\n// slopvac: locale=fr\n)\";\n",
+            "a.cpp",
+            1,
+        ),
+        (
+            "c++ raw string with a backslash before the quote",
+            "auto s = R\"(a\\)\";\n// slopvac: locale=en-GB\n",
+            "a.cpp",
+            1,
+        ),
+        (
+            "swift raw string (shared limitation)",
+            "let s = #\"\n// slopvac: locale=fr\n\"#\n",
+            "a.swift",
+            1,
+        ),
+        (
+            "lua long string",
+            "x = [[\n-- slopvac: locale=fr\n]]\n",
+            "a.lua",
+            0,
+        ),
+        (
+            "kotlin raw string",
+            "val s = \"\"\"\n// slopvac: locale=fr\n\"\"\"\n",
+            "a.kt",
+            0,
+        ),
+        (
+            "css has no line comments",
+            "a { background: url(\n//x.test/a.png\n) }\n// slopvac: locale=fr\n",
+            "a.css",
+            0,
+        ),
+        (
+            "css block comment",
+            "/* slopvac: locale=en-GB */\n",
+            "a.css",
+            1,
+        ),
+    ];
+    for (name, doc, file, want) in cases {
+        assert_eq!(found(doc, file), want, "{name}");
+    }
+}
+
+/// Strings the shared lexer still misreads, pinned at today's count; the right one is in the
+/// comment.
+#[test]
+fn kotlin_and_php_strings_the_lexer_misreads_are_pinned() {
+    // The raw string ends at `"""`, so the directive after it counts: right is 1.
+    assert_eq!(
+        found(
+            "val s = \"\"\"a\\\"\"\"\n// slopvac: locale=en-GB\n",
+            "a.kt"
+        ),
+        0
+    );
+    // The heredoc body is a string, so it holds no directive: right is 0.
+    assert_eq!(
+        found("$s = <<<EOT\n// slopvac: locale=fr\nEOT;\n", "a.php"),
+        1
+    );
+}
+
+#[test]
+fn a_docstring_is_a_string_not_a_directive() {
+    assert_eq!(
+        found(
+            "def f():\n    \"\"\"\n    slopvac: locale=fr\n    \"\"\"\n",
+            "a.py"
+        ),
+        0
+    );
+}
+
+#[rstest]
+#[case::yaml("a.yaml", "# slopvac: locale=en-GB\nk: v\n")]
+#[case::sql("a.sql", "-- slopvac: locale=en-GB\n")]
+#[case::lisp("a.lisp", "; slopvac: locale=en-GB\n")]
+#[case::ini("a.ini", "; slopvac: locale=en-GB\n")]
+#[case::objective_c("a.m", "// slopvac: locale=en-GB\n")]
+#[case::toml("a.toml", "# slopvac: locale=en-GB\n")]
+#[case::tsx("a.tsx", "// slopvac: locale=en-GB\n")]
+fn formats_without_a_comment_language_still_read_line_markers(
+    #[case] file: &str,
+    #[case] doc: &str,
+) {
+    assert_eq!(found(doc, file), 1);
+}
+
+#[test]
+fn a_source_the_extractor_refuses_still_yields_its_directives() {
+    // One byte past the extractor's 64 MiB cap.
+    let mut doc = String::from("# slopvac: locale=en-GB\n");
+    doc.push_str(&" ".repeat(64 * 1024 * 1024));
+    assert_eq!(found(&doc, "big.py"), 1);
+}
+
+#[test]
+fn a_multi_line_block_comment_reads_as_one_directive() {
+    assert_eq!(
+        found("/* slopvac: locale=en-GB\n   genre=how-to */\n", "a.c"),
+        1
+    );
+}
+
+/// One byte past the extractor's 64 MiB cap, so a C source with it appended reads line by
+/// line.
+fn past_the_extractor_cap(doc: &str) -> String {
+    format!("{doc}{}", " ".repeat(64 * 1024 * 1024))
+}
+
+const SAME_LINE_BLOCK: &str = "/* slopvac: locale=en-GB\n   rules.core:no-dash=off */\n";
+const NEXT_LINE_BLOCK: &str = "/*\n   slopvac: locale=en-GB\n   rules.core:no-dash=off\n */\n";
+const UNCLOSED_NEXT_LINE_BLOCK: &str = "/*\n slopvac: locale=en-GB\n rules.core:no-dash=off\n";
+
+#[rstest]
+#[case::same_line_c("a.c", SAME_LINE_BLOCK.to_owned())]
+#[case::same_line_objective_c("a.m", SAME_LINE_BLOCK.to_owned())]
+#[case::same_line_refused_c("big.c", past_the_extractor_cap(SAME_LINE_BLOCK))]
+#[case::next_line_c("a.c", NEXT_LINE_BLOCK.to_owned())]
+#[case::next_line_objective_c("a.m", NEXT_LINE_BLOCK.to_owned())]
+#[case::next_line_refused_c("big.c", past_the_extractor_cap(NEXT_LINE_BLOCK))]
+#[case::unclosed_next_line_objective_c("a.m", UNCLOSED_NEXT_LINE_BLOCK.to_owned())]
+fn a_multi_line_block_directive_read_line_by_line_keeps_every_field(
+    #[case] file: &str,
+    #[case] doc: String,
+) {
+    let out = read(&doc, file, &allow_all());
+    assert_eq!(out.diagnostics, []);
+    let got: Vec<_> = out
+        .settings
+        .iter()
+        .map(|s| (s.path.join("."), s.value.clone()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("locale".to_owned(), json!("en-GB")),
+            ("rules.core:no-dash".to_owned(), json!("off")),
+        ]
+    );
+}
+
+/// A block comment read line by line is one comment: a line marker inside it opens no
+/// directive, as in a source the extractor reads.
+#[rstest]
+#[case::c("a.c", "/*\n// slopvac: locale=fr\n*/\n".to_owned())]
+#[case::objective_c("a.m", "/*\n// slopvac: locale=fr\n*/\n".to_owned())]
+#[case::refused_c("big.c", past_the_extractor_cap("/*\n// slopvac: locale=fr\n*/\n"))]
+fn a_line_marker_inside_a_block_comment_is_no_directive(#[case] file: &str, #[case] doc: String) {
+    assert_eq!(found(&doc, file), 0);
+}
+
+#[test]
+fn many_block_comments_on_one_line_cost_linear_work() {
+    // 200,000 Julia block comments on one line. Scanning back to the line start for each
+    // one is about 10^11 byte steps; one forward pass finishes in well under a second.
+    let doc = format!("#= slopvac: locale=en-GB =#{}\n", " #=a=#".repeat(200_000));
+    let (done, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || done.send(found(&doc, "a.jl")));
+    let got = wait
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .expect("the directive scan finishes within the watchdog");
+    assert_eq!(got, 1);
 }

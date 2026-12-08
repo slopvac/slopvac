@@ -17,6 +17,7 @@ saphyr.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+slopvac-comments.workspace = true
 slopvac-fs.workspace = true
 slopvac-messages.workspace = true
 slopvac-model.workspace = true

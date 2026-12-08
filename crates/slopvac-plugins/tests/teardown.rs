@@ -16,7 +16,7 @@
 
 mod common;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -51,7 +51,7 @@ fi
 
 /// A scratch directory and a config whose table helper runs `script`, with
 /// `deadline` for each teardown's walk.
-fn seam(name: &str, script: &str, deadline: Duration) -> (PathBuf, HostConfig) {
+fn seam(name: &str, script: &str, deadline: Duration) -> (ScratchDir, HostConfig) {
     seam_capped(name, script, deadline, 1024)
 }
 
@@ -61,7 +61,7 @@ fn seam_capped(
     script: &str,
     deadline: Duration,
     max_held: usize,
-) -> (PathBuf, HostConfig) {
+) -> (ScratchDir, HostConfig) {
     let dir = scratch(name);
     let file = dir.join("table.sh");
     std::fs::write(&file, script).unwrap();
@@ -70,7 +70,7 @@ fn seam_capped(
             program: "/bin/sh".into(),
             args: vec![
                 file.into(),
-                dir.clone().into(),
+                dir.to_path_buf().into(),
                 std::process::id().to_string().into(),
             ],
             deadline,
@@ -117,7 +117,6 @@ fn the_group_is_signalled_before_its_exited_leader_is_reaped() {
         std::thread::sleep(Duration::from_millis(10));
     }
     let states = leader_states(&dir);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "processes {pids:?} survived");
     assert!(!states.is_empty(), "teardown never looked for descendants");
     // A reaped leader no longer shows in `ps`: its ids could name another process.
@@ -145,7 +144,6 @@ fn a_slow_table_helper_still_completes_a_deep_chain_outside_the_group() {
     if !gone {
         guard.end();
     }
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "generations {pids:?} survived");
     assert!(out.teardown.is_complete(), "{out:?}");
     assert!(guard.unexplained().is_empty(), "{guard:?}");
@@ -180,7 +178,6 @@ fn waits_for_held_teardown(
     std::fs::write(dir.join("release"), "").unwrap();
     t.join().unwrap();
     let gone = wait_gone(&pids);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(!early, "returned while the teardown was still in flight");
     assert!(gone, "processes {pids:?} survived");
 }
@@ -232,7 +229,6 @@ fn a_hung_table_helper_neither_blocks_the_kill_nor_outlives_it() {
         .status();
     guard.disarm();
     drop(p);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(took < NO_HANG, "the kill waited {took:?} for the helper");
     assert!(group_gone, "the group member {} survived", pids[0]);
     assert!(helper_gone, "the helper {helper} survived its deadline");
@@ -246,7 +242,6 @@ fn a_walk_that_cannot_read_the_process_table_is_reported_incomplete() {
     let (dir, cfg) = seam("failed-walk", "exit 1\n", WALK);
     let p = start_mode("ok", &dir, &cfg);
     let out = p.shutdown();
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(out.left, "{out:?}");
     assert!(out.teardown.incomplete, "{out:?}");
     assert!(!out.clean(), "{out:?}");
@@ -266,7 +261,6 @@ fn repeated_kills_walk_the_process_table_once() {
     // Fails the plugin, kills it again and waits for the reap.
     drop(p);
     let runs = std::fs::read_to_string(dir.join("runs")).unwrap_or_default();
-    std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(runs.lines().count(), 1, "{runs:?}");
 }
 
@@ -290,7 +284,6 @@ echo "$2 $leader $2 T $t"
     let _ = kill_all_live();
     let gone = wait_gone(&leader);
     drop(p);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "the leader {leader:?} survived");
 }
 
@@ -330,7 +323,6 @@ echo "{vid} $leader {vid} S $t"
             .is_some_and(|rest| rest.trim_start().starts_with('S'));
     victim.finish();
     drop(p);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "the leader {leader:?} survived");
     assert!(untouched, "the unrelated process was signalled");
 }
@@ -353,7 +345,6 @@ fn a_launcher_killed_during_the_walk_leaves_the_teardown_incomplete() {
     let left = kill_all_live();
     let ran = dir.join("killed").exists();
     drop(p);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(ran, "the helper never ran");
     assert!(left.incomplete, "{left:?}");
 }
@@ -375,7 +366,6 @@ fn a_walk_that_reaches_its_cap_is_incomplete_and_kills_what_it_holds() {
     let held_gone = wait_gone(&pids[..1]);
     end(&pids[1..]);
     guard.disarm();
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(left.incomplete, "{left:?}");
     assert!(held_gone, "the held descendant {} survived", pids[0]);
 }
@@ -418,7 +408,6 @@ echo "{FAKE} $leader {FAKE} T $t"
     let left = kill_all_live();
     let gone = wait_gone(&leader);
     drop(p);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "the leader {leader:?} survived");
     let calls = seen.lock().unwrap().clone();
     (left, calls)

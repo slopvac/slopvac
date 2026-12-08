@@ -21,6 +21,7 @@
 mod common;
 
 use std::fs;
+use std::io::{Cursor, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,9 +34,10 @@ use base64::engine::general_purpose::STANDARD;
 use common::*;
 use rstest::rstest;
 use serde_json::{Value, json};
+use slopvac_engine::builtin_binary_extractor;
 use slopvac_extract::{
-    BinaryFormat, BudgetName, DeclineReason, Disposition, Extractor, Failure, Outcome, Reply,
-    validate,
+    BinaryFormat, BudgetName, DeclineReason, Disposition, Extractor, Failure, Outcome, ReadOutcome,
+    Reply, validate,
 };
 use slopvac_model::SegmentRange;
 use slopvac_plugins::protocol::{FeatureSet, HookDecl};
@@ -96,6 +98,7 @@ fn overrides(hooks: &[HookDecl], max: u64, script: &Value) -> Value {
 struct Run {
     plugin: Plugin,
     pidfile: PathBuf,
+    _dir: ScratchDir,
 }
 
 impl Run {
@@ -114,7 +117,11 @@ fn start_with(name: &str, mode: &str, decl: PluginDeclaration, o: &Value, cfg: &
     let _ = fs::remove_file(log_path(&pidfile));
     let spec = spec_with(mode, o, Some(&pidfile), decl);
     let plugin = Plugin::start(&spec, cfg, &Allow).expect("plugin starts");
-    Run { plugin, pidfile }
+    Run {
+        plugin,
+        pidfile,
+        _dir: dir,
+    }
 }
 
 /// A plugin that offers [`HOOK`] for docx at the 16 MiB default and answers with `script`.
@@ -138,6 +145,7 @@ fn extracted(locator: &str) -> Value {
     json!({"entry": {"outcome": "extracted", "segments": [segment(locator)]}})
 }
 
+/// TM-66: the full container arrives for a format the hook declared.
 #[test]
 fn a_file_reaches_the_plugin_as_base64_and_its_reply_is_validated() {
     let run = start_scripted("binary-base64", &json!({}));
@@ -211,6 +219,7 @@ fn frame_lengths(pidfile: &Path) -> Vec<usize> {
         .collect()
 }
 
+/// TM-75: a frame that fits is sent, and one byte more is `message-too-large` and unsent.
 #[test]
 fn a_request_that_fills_a_64_kib_frame_is_sent_and_one_byte_more_is_refused_unsent() {
     let hooks = vec![
@@ -245,6 +254,7 @@ fn a_request_that_fills_a_64_kib_frame_is_sent_and_one_byte_more_is_refused_unse
     assert_eq!(run.requests().len(), 1, "a refused request is never sent");
 }
 
+/// TM-79: a reservation that the budget can never hold fails the document unsent.
 #[test]
 fn a_reservation_over_the_in_flight_budget_fails_the_document_unsent() {
     let max: u64 = 32 << 20;
@@ -268,6 +278,34 @@ fn a_reservation_over_the_in_flight_budget_fails_the_document_unsent() {
         limit: 67_108_864,
     };
     assert_eq!(reply, Reply::Failed(budget));
+    assert_eq!(run.requests(), Vec::<Value>::new(), "nothing was sent");
+}
+
+/// TM-75: a request that cannot fit `maxMessageBytes` is refused before any reservation, so
+/// the in-flight budget is never involved: nothing is held, nothing was ever held, and
+/// nothing is sent.
+#[test]
+fn a_frame_that_cannot_fit_never_reaches_the_in_flight_budget() {
+    let budget = Arc::new(InFlightBudget::new(16 << 20));
+    let hooks = vec![binary_hook(HOOK, &["docx"])];
+    let o = overrides(&hooks, FLOOR, &json!({}));
+    let config = HostConfig {
+        binary_budget: Arc::clone(&budget),
+        ..cfg()
+    };
+    let run = start_with(
+        "binary-too-large",
+        "wire",
+        declaration(hooks, &[]),
+        &o,
+        &config,
+    );
+    let reply = run
+        .plugin
+        .binary_extract(HOOK, BinaryFormat::Docx, &vec![7_u8; FULL + 1], None);
+    assert_eq!(code(&reply), "message-too-large");
+    assert_eq!(budget.peak(), 0, "no reservation was made");
+    assert_eq!(budget.held(), 0);
     assert_eq!(run.requests(), Vec::<Value>::new(), "nothing was sent");
 }
 
@@ -295,6 +333,9 @@ fn a_reply_over_the_negotiated_limit_is_a_protocol_violation(
     }
 }
 
+/// TM-74, the plugin half: a plugin that hangs in `binary-extractor/extract` is a
+/// `plugin-timeout` at the hook timeout. The cooperative deadline between parts of the
+/// first-party extractor is not implemented, so C9 stays pending.
 #[test]
 fn a_plugin_that_does_not_answer_in_time_is_a_timeout() {
     let hooks = vec![binary_hook(HOOK, &["docx"])];
@@ -396,7 +437,7 @@ fn a_write_still_blocked_at_the_deadline_kills_the_plugin_without_cancel_grace()
     };
     let run = start_with("binary-stall", "ok", declaration(hooks, &[]), &o, &config);
     let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
+    let caller = thread::spawn(move || {
         // Far more than a pipe holds, so the write cannot finish while the plugin does not read.
         let reply = extract(&run, &vec![7_u8; 2 << 20]);
         let _ = tx.send((reply, budget.held(), run.plugin.failure()));
@@ -404,6 +445,8 @@ fn a_write_still_blocked_at_the_deadline_kills_the_plugin_without_cancel_grace()
     let (reply, held, failure) = rx
         .recv_timeout(NO_HANG)
         .expect("the call ends at the hook deadline, not after the cancel grace");
+    // The thread owns the run and its scratch directory; wait for both to be dropped.
+    caller.join().unwrap();
     assert!(
         matches!(&reply, Err(PluginError::Timeout { what, .. }) if what == WRITE_BLOCKED),
         "{reply:?}"
@@ -731,11 +774,22 @@ impl Race {
             .expect("the reader recorded a reply")
     }
 
-    /// The id the early-answering plugin read, once it has stopped reading.
+    /// The id the plugin read from the request head, once it wrote it. The pidfile exists from
+    /// the start with the pid alone; the plugin rewrites it with the id after it reads the head,
+    /// so the id line, not the file, is the event to wait for.
     fn parked_id(&self) -> u64 {
-        wait_for_file(&self.run.pidfile);
-        let file = fs::read_to_string(&self.run.pidfile).unwrap();
-        file.lines().nth(1).unwrap().parse().unwrap()
+        let end = Instant::now() + NO_HANG;
+        loop {
+            let file = fs::read_to_string(&self.run.pidfile).unwrap_or_default();
+            if let Some(id) = file.lines().nth(1).and_then(|l| l.parse().ok()) {
+                return id;
+            }
+            assert!(
+                Instant::now() < end,
+                "the plugin never wrote the request id"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 
     /// The call ends as `end`, its reservation is back, and the plugin lives or is killed.
@@ -943,13 +997,15 @@ fn a_plugin_that_closes_its_input_is_killed_and_the_call_ends_with_its_exit() {
     let decl = declaration(hooks, &[]);
     let run = start_with("binary-close-stdin", "ok", decl, &o, &config);
     let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
+    let caller = thread::spawn(move || {
         let reply = extract(&run, &vec![7_u8; 2 << 20]);
         let _ = tx.send((reply, budget.held(), run.plugin.failure()));
     });
     let (reply, held, failure) = rx
         .recv_timeout(NO_HANG)
         .expect("the failed write ends the call, not the hook timer");
+    // The thread owns the run and its scratch directory; wait for both to be dropped.
+    caller.join().unwrap();
     assert!(
         matches!(&reply, Err(PluginError::Exited { status, .. }) if status != "status unknown"),
         "the plugin was killed and reaped before the call ended: {reply:?}"
@@ -1162,6 +1218,7 @@ fn the_locator_escape_vectors_replay_through_the_host() {
     }
 }
 
+/// TM-66: a container of a format the hook did not declare is never sent.
 #[test]
 fn a_format_the_hook_does_not_read_is_not_sent() {
     let run = start_scripted("binary-format", &json!({}));
@@ -1273,6 +1330,7 @@ fn the_preflight_counts_the_digits_of_the_id_the_request_is_sent_with() {
 const SHARED_FILE: usize = 30_000;
 const RESERVED: u64 = 110_168;
 
+/// TM-79: a later request waits until the reservation of an earlier one is released.
 #[test]
 fn two_plugins_share_one_in_flight_budget_and_the_later_request_waits() {
     // Room for one reservation, not for two.
@@ -1345,6 +1403,7 @@ fn two_plugins_share_one_in_flight_budget_and_the_later_request_waits() {
 /// [`a_request_behind_a_full_budget_waits_past_its_hook_timer_until_room_comes_back`].
 const SHORT_HOOK: Duration = Duration::from_secs(1);
 
+/// TM-79: a request behind a full budget waits, and its hook timer starts after admission.
 #[test]
 fn a_request_behind_a_full_budget_waits_past_its_hook_timer_until_room_comes_back() {
     // Room for one reservation, not for two (section 5.5.6, step 2: a request waits until its
@@ -1420,4 +1479,286 @@ fn a_request_behind_a_full_budget_waits_past_its_hook_timer_until_room_comes_bac
     assert_eq!(budget.waited(), 1);
     assert_eq!(budget.held(), 0, "both reservations came back");
     assert_eq!(second.requests().len(), 1);
+}
+
+// The first-party extractors through the wire adapter. Each case builds a small real document,
+// runs the built-in extractor on it in this process, sends that native reply over the wire as
+// the scripted plugin's answer, and compares what the host decodes with the native reply.
+
+/// One draw.io PNG, one Excalidraw PNG and one `PlantUML` PNG of the diagrams crate.
+const DRAWIO_PNG: &[u8] =
+    include_bytes!("../../slopvac-diagrams/tests/fixtures/png/synthetic.drawio.png");
+const EXCALIDRAW_PNG: &[u8] =
+    include_bytes!("../../slopvac-diagrams/tests/fixtures/png/excalidraw-smiley_embedded_v2.png");
+const PLANTUML_PNG: &[u8] =
+    include_bytes!("../../slopvac-diagrams/tests/fixtures/png/plantuml-1.2026.10-itxt-hello.png");
+
+const OPC_NS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
+const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const ODF_NS: &str = concat!(
+    r#" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0""#,
+    r#" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0""#,
+    r#" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0""#,
+    r#" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0""#,
+);
+
+/// A ZIP package of stored entries.
+fn package(entries: &[(&str, &str)]) -> Vec<u8> {
+    let mut writer = zip::write::ZipWriter::new(Cursor::new(Vec::new()));
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for (name, data) in entries {
+        writer.start_file(*name, options).unwrap();
+        writer.write_all(data.as_bytes()).unwrap();
+    }
+    writer.finish().unwrap().into_inner()
+}
+
+/// An Office Open XML package whose main part `main` holds `xml`, with the content type of
+/// `format`. A presentation and a workbook also get the one slide or sheet they relate to.
+fn ooxml(format: BinaryFormat, main: &str, xml: &str) -> Vec<u8> {
+    let types = format!(
+        "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Override PartName=\"/{main}\" ContentType=\"{}\"/><Override PartName=\"/ppt/slides/slide1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.slide+xml\"/><Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/></Types>",
+        format.main_content_type().unwrap()
+    );
+    let root = format!(
+        "<Relationships xmlns=\"{OPC_NS}\"><Relationship Id=\"rId1\" Type=\"{REL}/officeDocument\" Target=\"{main}\"/></Relationships>"
+    );
+    let mut entries = vec![
+        ("[Content_Types].xml", types),
+        ("_rels/.rels", root),
+        (main, xml.to_owned()),
+    ];
+    let related = |id: &str, kind: &str, target: &str| {
+        format!(
+            "<Relationships xmlns=\"{OPC_NS}\"><Relationship Id=\"{id}\" Type=\"{REL}/{kind}\" Target=\"{target}\"/></Relationships>"
+        )
+    };
+    match main {
+        "ppt/presentation.xml" => {
+            entries.push((
+                "ppt/_rels/presentation.xml.rels",
+                related("s1", "slide", "slides/slide1.xml"),
+            ));
+            entries.push(("ppt/slides/slide1.xml", SLIDE.to_owned()));
+        }
+        "xl/workbook.xml" => {
+            entries.push((
+                "xl/_rels/workbook.xml.rels",
+                related("s1", "worksheet", "worksheets/sheet1.xml"),
+            ));
+            entries.push(("xl/worksheets/sheet1.xml", SHEET.to_owned()));
+        }
+        _ => {}
+    }
+    let entries: Vec<(&str, &str)> = entries.iter().map(|(n, d)| (*n, d.as_str())).collect();
+    package(&entries)
+}
+
+const SLIDE: &str = r#"<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id="5" name="S"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:p><a:r><a:t>Text.</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#;
+const SHEET: &str = r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Text.</t></is></c></row></sheetData></worksheet>"#;
+
+/// An `OpenDocument` package of `format` with `body` in its `content.xml`.
+fn odf(format: BinaryFormat, kind: &str, body: &str) -> Vec<u8> {
+    let mimetype = format!(
+        "application/vnd.oasis.opendocument.{}",
+        match format {
+            BinaryFormat::Odt => "text",
+            BinaryFormat::Odp => "presentation",
+            _ => "spreadsheet",
+        }
+    );
+    let content = format!(
+        "<office:document-content{ODF_NS} office:version=\"1.3\"><office:body><office:{kind}>{body}</office:{kind}></office:body></office:document-content>"
+    );
+    let manifest = format!(
+        "<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.3\"><manifest:file-entry manifest:full-path=\"/\" manifest:media-type=\"{mimetype}\"/><manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/></manifest:manifest>"
+    );
+    package(&[
+        ("mimetype", &mimetype),
+        ("META-INF/manifest.xml", &manifest),
+        ("content.xml", &content),
+    ])
+}
+
+/// A small real document of `format` that holds the text `Text.`.
+fn document(format: BinaryFormat) -> Vec<u8> {
+    use BinaryFormat::*;
+    let paragraph = "<w:p><w:r><w:t>Text.</w:t></w:r></w:p>";
+    match format {
+        Docx | Docm | Dotx | Dotm => ooxml(
+            format,
+            "word/document.xml",
+            &format!(
+                "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>{paragraph}</w:body></w:document>"
+            ),
+        ),
+        Pptx | Pptm | Ppsx | Ppsm | Potx | Potm => ooxml(
+            format,
+            "ppt/presentation.xml",
+            "<p:presentation xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><p:sldIdLst><p:sldId id=\"256\" r:id=\"s1\"/></p:sldIdLst></p:presentation>",
+        ),
+        Xlsx | Xlsm | Xltx | Xltm => ooxml(
+            format,
+            "xl/workbook.xml",
+            "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets><sheet name=\"Sheet1\" sheetId=\"1\" r:id=\"s1\"/></sheets></workbook>",
+        ),
+        Odt => odf(format, "text", "<text:p>Text.</text:p>"),
+        Odp => odf(
+            format,
+            "presentation",
+            "<draw:page><draw:frame><draw:text-box><text:p>Text.</text:p></draw:text-box></draw:frame></draw:page>",
+        ),
+        Ods => odf(
+            format,
+            "spreadsheet",
+            "<table:table table:name=\"Sheet\"><table:table-row><table:table-cell office:value-type=\"string\"><text:p>Text.</text:p></table:table-cell></table:table-row></table:table>",
+        ),
+        DrawioPng => DRAWIO_PNG.to_vec(),
+        ExcalidrawPng => EXCALIDRAW_PNG.to_vec(),
+        PlantumlPng => PLANTUML_PNG.to_vec(),
+        other => panic!("no first-party extractor reads {other:?}"),
+    }
+}
+
+/// The native reply as the `binary-extractor/extract` result entry of plugin-protocol.md
+/// section 5.5, without its `document` key.
+fn wire_entry(reply: &Reply) -> Value {
+    match reply {
+        Reply::Read(extraction) => {
+            let mut entry = json!({
+                "outcome": extraction.outcome.as_str(),
+                "segments": extraction.segments.iter().map(|s| {
+                    let mut segment = json!({
+                        "part": s.part, "locator": s.locator,
+                        "span": {"start": s.span.start(), "end": s.span.end()},
+                        "text": s.text, "context": s.context, "role": s.role,
+                    });
+                    if let Some(kind) = &s.kind {
+                        segment["kind"] = json!(kind);
+                    }
+                    segment
+                }).collect::<Vec<_>>(),
+            });
+            if !extraction.unsupported.is_empty() {
+                entry["unsupported"] = extraction
+                    .unsupported
+                    .iter()
+                    .map(|u| {
+                        let mut item = json!({"part": u.part});
+                        if let Some(locator) = &u.locator {
+                            item["locator"] = json!(locator);
+                        }
+                        if let Some(media_type) = &u.media_type {
+                            item["media_type"] = json!(media_type);
+                        }
+                        item
+                    })
+                    .collect();
+            }
+            entry
+        }
+        Reply::Failed(failure) => {
+            let mut data = json!({"slopvac_code": failure.code()});
+            match failure {
+                Failure::Declined(reason) => data["reason"] = json!(reason.as_str()),
+                Failure::Budget { budget, limit } => {
+                    data["budget"] = json!(budget.as_str());
+                    data["limit"] = json!(limit);
+                }
+                _ => {}
+            }
+            json!({"error": {"code": failure.rpc_code(), "message": failure.code(), "data": data}})
+        }
+        other => panic!("a reply this test cannot send: {other:?}"),
+    }
+}
+
+/// Run the built-in extractor on `bytes`, send its reply over the wire from the scripted
+/// plugin, and return both replies with the request the plugin received.
+fn through_the_wire(scratch: &str, format: BinaryFormat, bytes: &[u8]) -> (Reply, Reply, Value) {
+    let native = builtin_binary_extractor(format)
+        .expect("a built-in extractor reads the format")
+        .extract(format, bytes);
+    let hooks = vec![binary_hook(HOOK, &[format.as_str()])];
+    let script = json!({"entry": wire_entry(&native)});
+    let o = overrides(&hooks, 1 << 20, &script);
+    let run = start_with(
+        &format!("{scratch}-{}", format.as_str()),
+        "ok",
+        declaration(hooks, &[]),
+        &o,
+        &cfg(),
+    );
+    let decoded = run
+        .plugin
+        .binary_extract(HOOK, format, bytes, Some("docs/a"))
+        .unwrap();
+    let [request] = run.requests().try_into().unwrap();
+    (native, decoded, request)
+}
+
+#[rstest]
+fn a_first_party_reply_survives_the_wire_adapter(
+    #[values(
+        BinaryFormat::Docx,
+        BinaryFormat::Docm,
+        BinaryFormat::Dotx,
+        BinaryFormat::Dotm,
+        BinaryFormat::Pptx,
+        BinaryFormat::Pptm,
+        BinaryFormat::Ppsx,
+        BinaryFormat::Ppsm,
+        BinaryFormat::Potx,
+        BinaryFormat::Potm,
+        BinaryFormat::Xlsx,
+        BinaryFormat::Xlsm,
+        BinaryFormat::Xltx,
+        BinaryFormat::Xltm,
+        BinaryFormat::Odt,
+        BinaryFormat::Odp,
+        BinaryFormat::Ods,
+        BinaryFormat::DrawioPng,
+        BinaryFormat::ExcalidrawPng,
+        BinaryFormat::PlantumlPng
+    )]
+    format: BinaryFormat,
+) {
+    let bytes = document(format);
+    let (native, decoded, request) = through_the_wire("wire-read", format, &bytes);
+    let Reply::Read(extraction) = &native else {
+        panic!("{format:?}: the native extractor read the document: {native:?}");
+    };
+    assert_eq!(extraction.outcome, ReadOutcome::Extracted, "{format:?}");
+    assert!(!extraction.segments.is_empty(), "{format:?}: some prose");
+    assert_eq!(decoded, native, "{format:?}");
+    let document = &request["params"]["documents"][0];
+    assert_eq!(document["format"], format.as_str());
+    assert_eq!(document["bytes"], STANDARD.encode(&bytes));
+    assert_eq!(document["byte_length"], bytes.len());
+    let size = bytes.len() as u64;
+    assert_eq!(
+        validate(size, decoded, Extractor::Plugin).unwrap(),
+        validate(size, native, Extractor::Plugin).unwrap(),
+        "{format:?}"
+    );
+}
+
+#[rstest]
+#[case::office(BinaryFormat::Docx, b"PK\x03\x04 not a package".to_vec())]
+#[case::diagram(BinaryFormat::DrawioPng, b"\x89PNG\r\n\x1a\nnot a chunk".to_vec())]
+fn a_first_party_failure_survives_the_wire_adapter(
+    #[case] format: BinaryFormat,
+    #[case] bytes: Vec<u8>,
+) {
+    let (native, decoded, request) = through_the_wire("wire-fail", format, &bytes);
+    assert!(
+        matches!(native, Reply::Failed(_)),
+        "{format:?}: the native extractor failed the document: {native:?}"
+    );
+    assert_eq!(decoded, native, "{format:?}");
+    assert_eq!(
+        request["params"]["documents"][0]["bytes"],
+        STANDARD.encode(&bytes)
+    );
 }
