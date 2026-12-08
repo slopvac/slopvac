@@ -40,7 +40,7 @@ fn last_listed_style_wins_per_rule() {
     let src = MapSource::new()
         .with("one", BASE)
         .with("two", "schema_version = 3\n[rules]\n\"core:a\" = \"off\"\n");
-    let r = resolve(&names(&["one", "two"]), &src, false).unwrap();
+    let r = resolve(&names(&["one", "two"]), &src).unwrap();
     assert_eq!(get(&r, &["rules", "core:a"]), &json!("off"));
     assert_eq!(get(&r, &["rules", "core:b"]), &json!("error"));
 }
@@ -50,7 +50,7 @@ fn listing_order_decides_the_winner() {
     let src = MapSource::new()
         .with("one", BASE)
         .with("two", "schema_version = 3\n[rules]\n\"core:a\" = \"off\"\n");
-    let r = resolve(&names(&["two", "one"]), &src, false).unwrap();
+    let r = resolve(&names(&["two", "one"]), &src).unwrap();
     assert_eq!(get(&r, &["rules", "core:a"]), &json!("warning"));
 }
 
@@ -60,7 +60,7 @@ fn extends_resolve_before_the_style_that_names_them() {
         "child",
         "schema_version = 3\nextends = [\"parent\"]\n[rules]\n\"core:a\" = \"suggestion\"\n",
     );
-    let r = resolve(&names(&["child"]), &src, false).unwrap();
+    let r = resolve(&names(&["child"]), &src).unwrap();
     assert_eq!(r.order, ["parent", "child"]);
     assert_eq!(get(&r, &["rules", "core:a"]), &json!("suggestion"));
 }
@@ -72,7 +72,7 @@ fn a_shared_parent_applies_once() {
         .with("root", BASE)
         .with("left", &child("root"))
         .with("right", &child("root"));
-    let r = resolve(&names(&["left", "right"]), &src, false).unwrap();
+    let r = resolve(&names(&["left", "right"]), &src).unwrap();
     assert_eq!(r.order, ["root", "left", "right"]);
 }
 
@@ -80,7 +80,7 @@ fn a_shared_parent_applies_once() {
 fn extends_cycle_is_an_error() {
     let ext = |p: &str| format!("schema_version = 3\nextends = [\"{p}\"]\n");
     let src = MapSource::new().with("a", &ext("b")).with("b", &ext("a"));
-    let e = resolve(&names(&["a"]), &src, false).unwrap_err();
+    let e = resolve(&names(&["a"]), &src).unwrap_err();
     assert_eq!(e, StyleError::Cycle(names(&["a", "b", "a"])));
 }
 
@@ -90,7 +90,7 @@ fn category_dials_merge_per_field() {
         "two",
         "schema_version = 3\n[categories.ste-nouns]\nweight = 0.5\n",
     );
-    let r = resolve(&names(&["one", "two"]), &src, false).unwrap();
+    let r = resolve(&names(&["one", "two"]), &src).unwrap();
     // `two` sets only the weight, so severity from `one` survives and the
     // weight is replaced; ste-words is untouched by `two`.
     assert_eq!(
@@ -129,7 +129,7 @@ fn explicit_listing_beats_ancestor_position() {
         "child",
         "schema_version = 3\nextends = [\"parent\"]\n[rules]\n\"core:a\" = \"suggestion\"\n",
     );
-    let r = resolve(&names(&["child", "parent"]), &src, false).unwrap();
+    let r = resolve(&names(&["child", "parent"]), &src).unwrap();
     assert_eq!(r.order, ["child", "parent"]);
     assert_eq!(get(&r, &["rules", "core:a"]), &json!("warning"));
 }
@@ -139,9 +139,9 @@ fn blocklists_replace_rather_than_append() {
     let a = "schema_version = 3\n[terms]\nblocklists = [\"one.toml\", \"two.toml\"]\n";
     let b = "schema_version = 3\n[terms]\nblocklists = [\"three.toml\"]\n";
     let src = MapSource::new().with("a", a).with("b", b);
-    let r = resolve(&names(&["a", "b"]), &src, false).unwrap();
+    let r = resolve(&names(&["a", "b"]), &src).unwrap();
     assert_eq!(get(&r, &["terms", "blocklists"]), &json!(["three.toml"]));
-    let r = resolve(&names(&["b", "a"]), &src, false).unwrap();
+    let r = resolve(&names(&["b", "a"]), &src).unwrap();
     assert_eq!(
         get(&r, &["terms", "blocklists"]),
         &json!(["one.toml", "two.toml"])
@@ -153,14 +153,14 @@ fn list_conflicts_compare_items_not_joined_text() {
     let a = "schema_version = 3\nconflicts = [\"b\"]\n[terms]\nallow = [\"a,b\"]\n";
     let b = "schema_version = 3\n[terms]\nallow = [\"a\", \"b\"]\n";
     let src = MapSource::new().with("a", a).with("b", b);
-    let r = resolve(&names(&["a", "b"]), &src, false).unwrap();
+    let r = resolve(&names(&["a", "b"]), &src).unwrap();
     assert_eq!(r.conflicts[0].keys, ["terms.allow"]);
 }
 
 #[test]
 fn bare_category_level_is_severity() {
     let src = MapSource::new().with("one", BASE);
-    let r = resolve(&names(&["one"]), &src, false).unwrap();
+    let r = resolve(&names(&["one"]), &src).unwrap();
     assert_eq!(
         history(&r, &["categories", "ste-words", "severity"])[0].1,
         json!("error")
@@ -172,7 +172,7 @@ fn history_records_each_style_in_order() {
     let src = MapSource::new()
         .with("one", BASE)
         .with("two", "schema_version = 3\n[rules]\n\"core:a\" = \"off\"\n");
-    let r = resolve(&names(&["one", "two"]), &src, false).unwrap();
+    let r = resolve(&names(&["one", "two"]), &src).unwrap();
     assert_eq!(
         history(&r, &["rules", "core:a"]),
         [
@@ -187,7 +187,7 @@ fn terms_lists_replace() {
     let a = "schema_version = 3\n[terms]\nallow = [\"x\", \"y\"]\n";
     let b = "schema_version = 3\n[terms]\nallow = [\"z\"]\n";
     let src = MapSource::new().with("a", a).with("b", b);
-    let r = resolve(&names(&["a", "b"]), &src, false).unwrap();
+    let r = resolve(&names(&["a", "b"]), &src).unwrap();
     assert_eq!(get(&r, &["terms", "allow"]), &json!(["z"]));
 }
 
@@ -205,7 +205,7 @@ fn conflicting() -> MapSource {
 
 #[test]
 fn declared_conflict_names_the_later_style_as_winner() {
-    let r = resolve(&names(&["ste", "google"]), &conflicting(), false).unwrap();
+    let r = resolve(&names(&["ste", "google"]), &conflicting()).unwrap();
     assert_eq!(r.conflicts.len(), 1);
     let c = &r.conflicts[0];
     assert_eq!((c.loser.as_str(), c.winner.as_str()), ("ste", "google"));
@@ -218,31 +218,40 @@ fn declared_conflict_names_the_later_style_as_winner() {
 
 #[test]
 fn conflict_flips_with_order() {
-    let r = resolve(&names(&["google", "ste"]), &conflicting(), false).unwrap();
+    let r = resolve(&names(&["google", "ste"]), &conflicting()).unwrap();
     assert_eq!(r.conflicts[0].winner, "ste");
 }
 
 #[test]
-fn strict_styles_turns_a_conflict_into_an_error() {
-    let e = resolve(&names(&["ste", "google"]), &conflicting(), true).unwrap_err();
+fn a_conflict_keeps_both_styles_and_is_never_an_error() {
+    let r = resolve(&names(&["ste", "google"]), &conflicting()).unwrap();
+    assert_eq!(r.order, ["ste", "google"]);
+    assert_eq!(r.conflicts.len(), 1);
+    // The later style wins the key both set; the earlier one's other keys stay.
+    assert_eq!(get(&r, &["rules", "core:list"]), "off");
+    assert_eq!(get(&r, &["rules", "core:other"]), "warning");
+}
+
+#[test]
+fn a_conflict_notice_names_both_styles() {
+    let r = resolve(&names(&["ste", "google"]), &conflicting()).unwrap();
+    let notice = r.conflicts[0].notice();
+    assert_eq!(notice.code.as_str(), "style-conflict");
     assert_eq!(
-        e,
-        StyleError::Conflict {
-            loser: "ste".into(),
-            winner: "google".into()
-        }
+        notice.message.as_str(),
+        "style `ste` conflicts with `google`; `google` wins"
     );
 }
 
 #[test]
 fn no_conflict_when_only_one_side_is_active() {
-    let r = resolve(&names(&["ste"]), &conflicting(), true).unwrap();
+    let r = resolve(&names(&["ste"]), &conflicting()).unwrap();
     assert_eq!(r.conflicts.len(), 0);
 }
 
 #[test]
 fn unknown_style_is_not_found() {
-    let e = resolve(&names(&["nope"]), &MapSource::new(), false).unwrap_err();
+    let e = resolve(&names(&["nope"]), &MapSource::new()).unwrap_err();
     assert_eq!(e, StyleError::NotFound("nope".into()));
 }
 
@@ -251,22 +260,20 @@ fn unknown_key_is_an_error_but_x_keys_are_ignored() {
     let src = MapSource::new()
         .with("bad", "schema_version = 3\nfoo = 1\n")
         .with("ok", "schema_version = 3\nx-note = \"hi\"\n");
-    let StyleError::Invalid { problems, .. } = resolve(&names(&["bad"]), &src, false).unwrap_err()
-    else {
+    let StyleError::Invalid { problems, .. } = resolve(&names(&["bad"]), &src).unwrap_err() else {
         panic!("expected an invalid-style error");
     };
     assert_eq!(
         problems,
         [("config-unknown-key".to_owned(), "/foo".to_owned())]
     );
-    assert!(resolve(&names(&["ok"]), &src, false).is_ok());
+    assert!(resolve(&names(&["ok"]), &src).is_ok());
 }
 
 #[test]
 fn wrong_schema_version_is_rejected() {
     let src = MapSource::new().with("old", "schema_version = 2\n");
-    let StyleError::Invalid { problems, .. } = resolve(&names(&["old"]), &src, false).unwrap_err()
-    else {
+    let StyleError::Invalid { problems, .. } = resolve(&names(&["old"]), &src).unwrap_err() else {
         panic!("expected an invalid-style error");
     };
     assert_eq!(
@@ -285,7 +292,7 @@ const FLOORED: &str =
 fn minimum_severity_off_cancels_a_lower_floor() {
     let off = "schema_version = 3\n[categories.c]\nminimum_severity = \"off\"\n";
     let src = MapSource::new().with("floor", FLOORED).with("clear", off);
-    let r = resolve(&names(&["floor", "clear"]), &src, false).unwrap();
+    let r = resolve(&names(&["floor", "clear"]), &src).unwrap();
     assert_eq!(
         get(&r, &["categories", "c", "minimum_severity"]),
         &json!("off")
@@ -297,7 +304,7 @@ fn minimum_severity_off_cancels_a_lower_floor() {
             .collect::<Vec<_>>(),
         [json!("warning"), json!("off")]
     );
-    let r = resolve(&names(&["clear", "floor"]), &src, false).unwrap();
+    let r = resolve(&names(&["clear", "floor"]), &src).unwrap();
     assert_eq!(
         get(&r, &["categories", "c", "minimum_severity"]),
         &json!("warning")
@@ -313,17 +320,17 @@ fn budget_none_clears_the_lower_limit_and_is_not_missing() {
         .with("none", none)
         .with("other", untouched);
     let budget = ["categories", "c", "max_per_100_words"];
-    let r = resolve(&names(&["floor", "none"]), &src, false).unwrap();
+    let r = resolve(&names(&["floor", "none"]), &src).unwrap();
     // A budget of "none" is stored as null: set, and no limit.
     assert_eq!(get(&r, &budget), &Value::Null);
     assert_eq!(r.resolved.budget("c"), None);
     // A layer that does not mention the budget leaves the limit alone.
-    let r = resolve(&names(&["floor", "other"]), &src, false).unwrap();
+    let r = resolve(&names(&["floor", "other"]), &src).unwrap();
     assert_eq!(r.resolved.budget("c"), Some(2.5));
     // A later limit replaces an earlier "none".
-    let r = resolve(&names(&["none", "floor"]), &src, false).unwrap();
+    let r = resolve(&names(&["none", "floor"]), &src).unwrap();
     assert_eq!(r.resolved.budget("c"), Some(2.5));
-    let r = resolve(&names(&["floor", "none"]), &src, false).unwrap();
+    let r = resolve(&names(&["floor", "none"]), &src).unwrap();
     assert_eq!(
         history(&r, &budget)
             .into_iter()
@@ -343,8 +350,7 @@ fn budget_rejects_other_strings_and_negative_numbers() {
     for (line, field) in cases {
         let text = format!("schema_version = 3\n[categories.c]\n{line}\n");
         let src = MapSource::new().with("bad", &text);
-        let Err(StyleError::Invalid { problems, .. }) = resolve(&names(&["bad"]), &src, false)
-        else {
+        let Err(StyleError::Invalid { problems, .. }) = resolve(&names(&["bad"]), &src) else {
             panic!("{line}: expected an invalid-style error");
         };
         assert_eq!(
@@ -382,7 +388,7 @@ fn conflict_keys_compare_numbers_by_value_and_lists_by_item() {
     let a = "schema_version = 3\nconflicts = [\"b\"]\n[categories.c]\nweight = 1\n[rules]\nx = \"off\"\n";
     let b = "schema_version = 3\n[categories.c]\nweight = 1.0\n[rules]\nx = \"error\"\n";
     let src = MapSource::new().with("a", a).with("b", b);
-    let r = resolve(&names(&["a", "b"]), &src, false).unwrap();
+    let r = resolve(&names(&["a", "b"]), &src).unwrap();
     // 1 and 1.0 are the same weight, so only the rule level differs.
     assert_eq!(r.conflicts[0].keys, ["rules.x"]);
 }
@@ -410,7 +416,7 @@ fn an_ambiguous_parent_is_reported_whatever_its_place_among_the_extends(#[case] 
         "child",
         &format!("schema_version = 3\nextends = [\"{extends}\"]\n"),
     ));
-    let err = resolve(&names(&["child"]), &src, false).unwrap_err();
+    let err = resolve(&names(&["child"]), &src).unwrap_err();
     assert!(
         matches!(&err, StyleError::Ambiguous { name, .. } if name == "google"),
         "{err:?}"
@@ -433,7 +439,7 @@ fn an_earlier_hard_error_beats_a_later_ambiguous_parent(#[case] first: &str, #[c
             .with("broken", "this is = = not toml")
             .with("invalid", "schema_version = 3\nno_such_key = 1\n"),
     );
-    let err = resolve(&names(&["child"]), &src, false).unwrap_err();
+    let err = resolve(&names(&["child"]), &src).unwrap_err();
     let got = match err {
         StyleError::Cycle(_) => "Cycle",
         StyleError::Parse { .. } => "Parse",
@@ -476,7 +482,7 @@ fn shared_ancestors_that_fail_are_expanded_once() {
         inner,
         loads: std::cell::Cell::new(0),
     };
-    let err = resolve(&names(&["a0"]), &src, false).unwrap_err();
+    let err = resolve(&names(&["a0"]), &src).unwrap_err();
     assert!(
         matches!(&err, StyleError::NotFound(n) if n == "gone"),
         "{err:?}"
@@ -521,7 +527,7 @@ fn an_earlier_missing_parent_beats_a_later_hard_error(#[case] later: &str) {
             .with("broken", "this is = = not toml")
             .with("invalid", "schema_version = 3\nno_such_key = 1\n"),
     );
-    let err = resolve(&names(&["child"]), &src, false).unwrap_err();
+    let err = resolve(&names(&["child"]), &src).unwrap_err();
     assert!(
         matches!(&err, StyleError::NotFound(n) if n == "missing"),
         "{err:?}"
@@ -539,6 +545,6 @@ fn a_long_missing_name_comes_back_intact_through_shared_failed_ancestors() {
             "c",
             &format!("schema_version = 3\nextends = [\"{long}\"]\n"),
         );
-    let err = resolve(&names(&["top"]), &src, false).unwrap_err();
+    let err = resolve(&names(&["top"]), &src).unwrap_err();
     assert!(matches!(&err, StyleError::NotFound(n) if *n == long));
 }

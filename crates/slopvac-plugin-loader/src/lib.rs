@@ -36,7 +36,7 @@ pub use expand::{
     GLOB_MAX_BYTES, GLOB_MAX_DEPTH, excluded_input,
 };
 pub use messages::{TooLargePart, message_entries};
-pub use pack::{LoadedPack, Packs, PrimeSnippet, stem};
+pub use pack::{LoadedPack, PackStyles, Packs, PrimeSnippet, stem};
 pub use problem::{ArtifactFault, RuleFault, RuleProblem};
 pub use source::{
     DirSource, EmbeddedSource, FileTable, MANIFEST_FILE, MemorySource, PackSource, SourceError,

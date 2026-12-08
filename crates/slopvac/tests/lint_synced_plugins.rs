@@ -3667,3 +3667,25 @@ fn a_plugin_terms_file_over_the_cap_is_refused() {
     assert!(!stderr.contains(&filler[..64]), "{stderr}");
     assert_eq!(casing_fixes(&report), Vec::new(), "{report}");
 }
+
+/// A plugin style that names the active legacy style in `conflicts` gives one `style-conflict`
+/// notice, as two ordinary conflicting styles do.
+#[test]
+fn a_plugin_style_that_conflicts_with_an_active_legacy_style_gives_the_notice() {
+    let sandbox = acme_with(
+        "styles = [\"core:legacy-normal\", \"acme:s\"]",
+        &[(
+            "styles/s.toml",
+            "schema_version = 3\ndescription = \"S.\"\nconflicts = [\"core:legacy-normal\"]\n"
+                .to_owned(),
+        )],
+    );
+    let (_, report, stderr) = sandbox.lint();
+    let found: Vec<_> = report["notices"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|n| n["code"] == "style-conflict")
+        .collect();
+    assert_eq!(found.len(), 1, "{report}\n{stderr}");
+}

@@ -193,6 +193,11 @@ impl RunContext {
         self.presets.as_ref()
     }
 
+    /// The declared conflicts between the active styles of `listed`.
+    pub(crate) fn style_conflicts(&self, listed: &[String]) -> Vec<slopvac_styles::Conflict> {
+        self.presets.style_conflicts(listed)
+    }
+
     /// The genres of the run.
     pub(crate) fn genres(&self) -> &GenreRegistry {
         &self.genres
@@ -437,6 +442,15 @@ impl Catalog {
         match &self.context {
             Some(context) => context.presets(),
             None => crate::lint_settings::presets(),
+        }
+    }
+
+    /// The declared conflicts between the active styles of `listed`, in the run's packs or the
+    /// core pack's when no plugin loaded.
+    pub(crate) fn style_conflicts(&self, listed: &[String]) -> Vec<slopvac_styles::Conflict> {
+        match &self.context {
+            Some(context) => context.style_conflicts(listed),
+            None => crate::lint_settings::core_presets().style_conflicts(listed),
         }
     }
 

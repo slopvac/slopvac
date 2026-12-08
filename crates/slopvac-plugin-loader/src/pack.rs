@@ -1138,7 +1138,7 @@ impl Packs {
     ) -> Result<(), RegistryError> {
         let source = PackStyles(&self.styles);
         let Some(name) = listed.iter().find_map(|one| {
-            match slopvac_styles::resolve(std::slice::from_ref(one), &source, false) {
+            match slopvac_styles::resolve(std::slice::from_ref(one), &source) {
                 Err(StyleError::Ambiguous { name, .. }) => Some(name),
                 _ => None,
             }
@@ -1150,6 +1150,12 @@ impl Packs {
             None => self.styles.resolve(&name),
         }
         .map(|_| ())
+    }
+
+    /// The styles of the loaded packs, as a source for the style resolver.
+    #[must_use]
+    pub const fn style_source(&self) -> PackStyles<'_> {
+        PackStyles(&self.styles)
     }
 
     fn style_presets(&self) -> StylePresets<PackStyles<'_>> {
@@ -1313,9 +1319,19 @@ const STYLE_CODES: &[ConfigCode] = &[
 ];
 
 /// The styles of loaded packs, as a [`StyleSource`].
-struct PackStyles<'a>(&'a Registry<String>);
+pub struct PackStyles<'a>(&'a Registry<String>);
 
 impl StyleSource for PackStyles<'_> {
+    fn canonical(&self, name: &str) -> String {
+        self.0.resolve(name).map_or_else(
+            |_| name.to_owned(),
+            |entry| {
+                let bare = name.rsplit_once(':').map_or(name, |(_, n)| n);
+                format!("{}:{bare}", entry.provenance.pack)
+            },
+        )
+    }
+
     fn load(&self, name: &str) -> Result<Style, StyleError> {
         let entry = self.0.resolve(name).map_err(|e| match e {
             RegistryError::Ambiguous { .. } => StyleError::Ambiguous {

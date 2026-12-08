@@ -26,10 +26,6 @@ fn s(text: &str) -> String {
     StyleError::Cycle(vec![s("a"), s("b"), s("a")]),
     "style extends cycle: a -> b -> a"
 )]
-#[case::conflict(
-    StyleError::Conflict { loser: s("a"), winner: s("b") },
-    "style `a` conflicts with `b`; `b` wins"
-)]
 #[case::too_large(
     StyleError::TooLarge { style: s("calm"), cap: 1_048_576 },
     "[style-too-large] style `calm` is larger than 1048576 bytes"
@@ -55,6 +51,7 @@ fn a_conflict_warning_names_the_winner_and_the_keys(
     let conflict = Conflict {
         loser: s("a"),
         winner: s("b"),
+        ids: (s("a"), s("b")),
         keys,
     };
     assert_eq!(conflict.message(), expected);
