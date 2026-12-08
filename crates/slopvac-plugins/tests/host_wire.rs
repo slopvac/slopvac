@@ -138,7 +138,6 @@ fn session(request: &[u8]) -> Vec<u8> {
 
 /// Start a fake plugin, run `act` on it, shut it down and return every byte the host wrote.
 /// A failure of any step is kept in the outcome, not raised.
-#[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
 fn run_plugin(
     name: &str,
     mode: &str,
@@ -169,7 +168,6 @@ fn run_plugin(
         }
     };
     let raw = fs::read(dir.join("pids.wire")).unwrap_or_default();
-    fs::remove_dir_all(dir).unwrap();
     Run { raw, outcome }
 }
 

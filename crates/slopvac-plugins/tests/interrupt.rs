@@ -43,7 +43,6 @@ fn h18_an_interrupt_kills_every_live_plugin() {
     end(reported);
     guard.disarm();
     let r = p.tag("main", &docs(1));
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "children {killed:?} survived");
     assert!(r.is_err());
 }
@@ -65,6 +64,5 @@ fn h18_an_interrupt_still_reaches_a_child_after_its_parent_exited_first() {
     assert!(wait_gone(&pids[1..]), "parent {} never exited", pids[1]);
     let _ = kill_all_live();
     let gone = wait_gone(&pids);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "processes {pids:?} survived");
 }

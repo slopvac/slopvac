@@ -98,6 +98,7 @@ fn overrides(hooks: &[HookDecl], max: u64, script: &Value) -> Value {
 struct Run {
     plugin: Plugin,
     pidfile: PathBuf,
+    _dir: ScratchDir,
 }
 
 impl Run {
@@ -116,7 +117,11 @@ fn start_with(name: &str, mode: &str, decl: PluginDeclaration, o: &Value, cfg: &
     let _ = fs::remove_file(log_path(&pidfile));
     let spec = spec_with(mode, o, Some(&pidfile), decl);
     let plugin = Plugin::start(&spec, cfg, &Allow).expect("plugin starts");
-    Run { plugin, pidfile }
+    Run {
+        plugin,
+        pidfile,
+        _dir: dir,
+    }
 }
 
 /// A plugin that offers [`HOOK`] for docx at the 16 MiB default and answers with `script`.
@@ -398,7 +403,7 @@ fn a_write_still_blocked_at_the_deadline_kills_the_plugin_without_cancel_grace()
     };
     let run = start_with("binary-stall", "ok", declaration(hooks, &[]), &o, &config);
     let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
+    let caller = thread::spawn(move || {
         // Far more than a pipe holds, so the write cannot finish while the plugin does not read.
         let reply = extract(&run, &vec![7_u8; 2 << 20]);
         let _ = tx.send((reply, budget.held(), run.plugin.failure()));
@@ -406,6 +411,8 @@ fn a_write_still_blocked_at_the_deadline_kills_the_plugin_without_cancel_grace()
     let (reply, held, failure) = rx
         .recv_timeout(NO_HANG)
         .expect("the call ends at the hook deadline, not after the cancel grace");
+    // The thread owns the run and its scratch directory; wait for both to be dropped.
+    caller.join().unwrap();
     assert!(
         matches!(&reply, Err(PluginError::Timeout { what, .. }) if what == WRITE_BLOCKED),
         "{reply:?}"
@@ -945,13 +952,15 @@ fn a_plugin_that_closes_its_input_is_killed_and_the_call_ends_with_its_exit() {
     let decl = declaration(hooks, &[]);
     let run = start_with("binary-close-stdin", "ok", decl, &o, &config);
     let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
+    let caller = thread::spawn(move || {
         let reply = extract(&run, &vec![7_u8; 2 << 20]);
         let _ = tx.send((reply, budget.held(), run.plugin.failure()));
     });
     let (reply, held, failure) = rx
         .recv_timeout(NO_HANG)
         .expect("the failed write ends the call, not the hook timer");
+    // The thread owns the run and its scratch directory; wait for both to be dropped.
+    caller.join().unwrap();
     assert!(
         matches!(&reply, Err(PluginError::Exited { status, .. }) if status != "status unknown"),
         "the plugin was killed and reaped before the call ended: {reply:?}"
