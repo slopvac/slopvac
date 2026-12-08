@@ -1,6 +1,7 @@
 //! The bundled presets load and resolve.
 #![allow(clippy::panic, reason = "test code: a panic is a failed test")]
 
+use rstest::rstest;
 use serde_json::{Value, json};
 use slopvac_styles::{BuiltinSource, Resolution, resolve};
 
@@ -53,12 +54,32 @@ fn google_preset_resolves_every_entry_to_its_documented_level() {
         ("ste-practices.latin-abbreviation", "warning"),
         ("prose-inclusive.exclusive", "warning"),
         ("prose-inclusive.ableist", "warning"),
+        ("ste-practices.phrasal-verb", "off"),
+        ("ste-practices.omitted-conjunction-that", "off"),
+        ("ste-punctuation.colon-terminates-sentence-for-count", "off"),
+        ("ste-verbs.complex-tense", "suggestion"),
     ];
     assert_eq!(count(&r, "rules"), expected.len());
     for (key, level) in expected {
         assert_eq!(rule(&r, key), &json!(level), "{key}");
     }
-    assert_eq!(count(&r, "categories"), 0);
+}
+
+#[rstest]
+#[case::controlled_vocabulary("ste-words")]
+#[case::safety("ste-safety")]
+fn google_preset_turns_off_the_ste_category(#[case] category: &str) {
+    let r = resolve(&["google".to_owned()], &BuiltinSource, true).unwrap();
+    assert_eq!(count(&r, "categories"), 2);
+    assert_eq!(get(&r, &["categories", category]), &json!("off"));
+}
+
+#[rstest]
+#[case::nominalized_action("ste-verbs.nominalized-action")]
+#[case::hyphen_missing("ste-punctuation.hyphen-missing-in-compound-modifier")]
+fn google_preset_leaves_the_rule_to_the_catalog(#[case] key: &str) {
+    let r = resolve(&["google".to_owned()], &BuiltinSource, true).unwrap();
+    assert_eq!(r.resolved.get(&["rules", key]), None, "{key}");
 }
 
 #[test]
