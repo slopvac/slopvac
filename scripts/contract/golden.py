@@ -560,11 +560,50 @@ DELTA_KEYS = {
 }
 # The range keys mark an unverifiable 2.x range when null, so no delta clears them.
 RANGE_KEYS = ("span", "end_line", "end_column")
+# A rule delta names no input: it moves every finding of one rule or rule prefix.
+RULE_DELTA_KEYS = ("profile", "kind", "reason", "approved_by", "modes")
+RULE_DELTA_KEYS += ("rule_id", "rule_prefix", "removed", "set")
+SEVERITIES = ("error", "warning", "suggestion")
+
+
+def check_rule_delta(delta: dict) -> None:
+    """Refuse a rule delta without one profile, one selector and one action."""
+    for key in delta:
+        if key not in RULE_DELTA_KEYS:
+            raise ValueError(f"a rule delta does not take key `{key}`: {delta}")
+    if delta.get("profile") not in PROFILES:
+        raise ValueError(
+            f"delta names unknown profile {delta.get('profile')!r}: {delta}"
+        )
+    if ("rule_id" in delta) == ("rule_prefix" in delta):
+        raise ValueError(
+            f"a rule delta needs exactly one of `rule_id` and `rule_prefix`: {delta}"
+        )
+    if ("removed" in delta) == ("set" in delta):
+        raise ValueError(
+            f"a rule delta needs exactly one of `removed` and `set`: {delta}"
+        )
+    if "removed" in delta and delta["removed"] is not True:
+        raise ValueError(f"a rule delta takes only `removed = true`: {delta}")
+    if "set" in delta and (
+        not isinstance(delta["set"], dict) or set(delta["set"]) != {"severity"}
+    ):
+        raise ValueError(f"a rule delta `set` takes only `severity`: {delta}")
+    if delta.get("set", {}).get("severity", "error") not in SEVERITIES:
+        raise ValueError(f"a rule delta sets an unknown severity: {delta}")
+
+
+def rule_matches(delta: dict, finding: dict) -> bool:
+    if "rule_id" in delta:
+        return finding["rule_id"] == delta["rule_id"]
+    return finding["rule_id"].startswith(delta["rule_prefix"])
 
 
 def check_delta(delta: dict, input_ids: set[str]) -> None:
     """Refuse a delta whose shape or target this harness cannot apply as written."""
     kind = delta.get("kind")
+    if kind == "rule":
+        return check_rule_delta(delta)
     if kind not in DELTA_KEYS:
         raise ValueError(f"delta has unknown kind {kind!r}: {delta}")
     for key in delta:
@@ -696,12 +735,16 @@ def apply_deltas(base: dict, profile: str, input_id: str, deltas: list[dict]) ->
     A ``document`` delta names no finding: it moves only the ``document`` values, and
     its optional ``exit_code`` replaces the exit status. It records a change to the
     counts, the unchecked notes or the exit that no single finding causes.
+
+    A ``rule`` delta names no input. After the other deltas, it removes, or sets the
+    severity of, every finding of its rule (or rule prefix) in its profile. It moves
+    no document value: ``golden.py derive`` writes those as ``document`` deltas.
     """
     result = json.loads(json.dumps(base))
     doc = result["document"]
     exit_code = None
     for d in deltas:
-        if d["input"] != input_id or d["profile"] != profile:
+        if d["kind"] == "rule" or d["input"] != input_id or d["profile"] != profile:
             continue
         findings = doc["findings"]
         if d["kind"] == "document":
@@ -726,6 +769,14 @@ def apply_deltas(base: dict, profile: str, input_id: str, deltas: list[dict]) ->
                 hit[0].update(patched(hit[0], d.get("set", {}), d))
         doc.update(merged(d.get("document", {}), doc))
         findings.sort(key=_sort_key)
+    for d in deltas:
+        if d["kind"] != "rule" or d["profile"] != profile:
+            continue
+        hits = [f for f in doc["findings"] if rule_matches(d, f)]
+        if d.get("removed"):
+            doc["findings"] = [f for f in doc["findings"] if f not in hits]
+        for f in hits:
+            f.update(d.get("set", {}))
     result["exit_code"] = exit_for(doc) if exit_code is None else exit_code
     return result
 
@@ -1188,6 +1239,88 @@ def cmd_check(args: argparse.Namespace) -> int:
     return 1 if failing else 0
 
 
+# --- derived document deltas -----------------------------------------------
+
+DERIVED_MARKER = (
+    "# --- derived by `golden.py derive`: rewritten on each run, review before commit"
+)
+DERIVED_REASON = (
+    "Derived by `golden.py derive` from the candidate: the counts, scores, gates, "
+    "unchecked notes and exit status that the rule and finding deltas above move."
+)
+
+
+def toml_value(value: object) -> str:
+    """``value`` as an inline TOML value; TOML has no null, so None is an error."""
+    if isinstance(value, dict):
+        body = ", ".join(f"{k} = {toml_value(v)}" for k, v in value.items())
+        return f"{{ {body} }}" if body else "{}"
+    if isinstance(value, list):
+        return "[" + ", ".join(toml_value(v) for v in value) + "]"
+    if value is None:
+        raise ValueError("a derived value is null, which TOML cannot hold")
+    return json.dumps(value, ensure_ascii=False)
+
+
+def changed_values(want: dict, got: dict, keys: frozenset = DOCUMENT_KEYS) -> dict:
+    """The values of ``got`` that differ from ``want``, with categories keyed by name."""
+    out = {k: got[k] for k in sorted(keys & set(want)) if want[k] != got[k]}
+    named = {c["category"]: c for c in want.get("categories", [])}
+    if "categories" in out and set(named) == {c["category"] for c in got["categories"]}:
+        out["categories"] = {
+            c["category"]: changed_values(named[c["category"]], c, frozenset(c))
+            for c in got["categories"]
+            if c != named[c["category"]]
+        }
+    return out
+
+
+def derived_deltas(candidate: str) -> list[tuple[str, str, dict]]:
+    """Per document and run group, the policy values the candidate moves."""
+    inputs = load_inputs()
+    out = []
+    for profile in PROFILES:
+        results, runs = run_binary(candidate, "policy", profile, inputs)
+        for entry in inputs:
+            want = expected("policy", profile, entry["id"])
+            got = results[entry["id"]]
+            delta = {"document": changed_values(want["document"], got["document"])}
+            if want["exit_code"] != got["exit_code"]:
+                delta["exit_code"] = got["exit_code"]
+            out.append((entry["id"], profile, delta))
+        first = {}
+        for entry in inputs:
+            first.setdefault(group_key(entry), entry["id"])
+        for key, want in expected_runs("policy", profile).items():
+            run = {"summary": changed_values(want["summary"], runs[key]["summary"])}
+            if want["exit_code"] != runs[key]["exit_code"]:
+                run["exit_code"] = runs[key]["exit_code"]
+            if run["summary"] or "exit_code" in run:
+                out.append((first[key], profile, {"run": {"group": key, **run}}))
+    return out
+
+
+def cmd_derive(args: argparse.Namespace) -> int:
+    """Rewrite the derived document deltas of ``policy`` from the candidate output.
+
+    Everything below ``DERIVED_MARKER`` in deltas.toml is replaced. The rest of the
+    file is the reviewed input, so a rerun after a rule delta changes starts over.
+    """
+    head = DELTAS_TOML.read_text(encoding="utf-8").split(f"\n{DERIVED_MARKER}\n")[0]
+    DELTAS_TOML.write_text(head, encoding="utf-8")
+    lines = [head.rstrip("\n"), "", DERIVED_MARKER]
+    for input_id, profile, delta in derived_deltas(args.candidate):
+        delta = {k: v for k, v in delta.items() if v != {}}
+        if not delta:
+            continue
+        lines += ["", "[[delta]]", f'input = "{input_id}"', f'profile = "{profile}"']
+        lines += ['kind = "document"', f"reason = {toml_value(DERIVED_REASON)}"]
+        lines += ['approved_by = "lead"']
+        lines += [f"{k} = {toml_value(v)}" for k, v in delta.items()]
+    DELTAS_TOML.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return 0
+
+
 def cmd_diff(args: argparse.Namespace) -> int:
     inputs = load_inputs()
     problems = []
@@ -1228,6 +1361,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--mode", choices=MODES, default="parity")
     p.add_argument("--flavor", choices=FLAVORS, default="3x")
     p.set_defaults(func=cmd_check)
+    p = sub.add_parser("derive")
+    p.add_argument("--candidate", required=True)
+    p.set_defaults(func=cmd_derive)
     p = sub.add_parser("diff")
     p.add_argument("--a", required=True)
     p.add_argument("--b", required=True)

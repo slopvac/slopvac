@@ -503,6 +503,9 @@ const RANGE_KEYS: [&str; 3] = ["span", "end_line", "end_column"];
 fn check_delta(d: &toml::Table, input_ids: &[String]) -> Result<(), String> {
     let text = |k: &str| d.get(k).and_then(toml::Value::as_str).unwrap_or_default();
     let kind = text("kind");
+    if kind == "rule" {
+        return check_rule_delta(d);
+    }
     let Some((_, own)) = DELTA_KEYS.iter().find(|(k, _)| *k == kind) else {
         return Err(format!("delta has unknown kind `{kind}`: {d}"));
     };
@@ -587,6 +590,58 @@ fn check_delta(d: &toml::Table, input_ids: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// The keys a rule delta takes: it names no input, and moves every finding of one rule
+/// or rule prefix (`check_rule_delta` in `scripts/contract/golden.py`).
+const RULE_DELTA_KEYS: [&str; 9] = [
+    "profile",
+    "kind",
+    "reason",
+    "approved_by",
+    "modes",
+    "rule_id",
+    "rule_prefix",
+    "removed",
+    "set",
+];
+
+/// Refuse a rule delta without one profile, one selector and one action.
+fn check_rule_delta(d: &toml::Table) -> Result<(), String> {
+    if let Some(key) = d.keys().find(|k| !RULE_DELTA_KEYS.contains(&k.as_str())) {
+        return Err(format!("a rule delta does not take key `{key}`: {d}"));
+    }
+    let profile = d.get("profile").and_then(toml::Value::as_str);
+    if !profile.is_some_and(|p| PROFILES.contains(&p)) {
+        return Err(format!("delta names unknown profile `{profile:?}`: {d}"));
+    }
+    if d.contains_key("rule_id") == d.contains_key("rule_prefix") {
+        return Err(format!(
+            "a rule delta needs exactly one of `rule_id` and `rule_prefix`: {d}"
+        ));
+    }
+    if d.contains_key("removed") == d.contains_key("set") {
+        return Err(format!(
+            "a rule delta needs exactly one of `removed` and `set`: {d}"
+        ));
+    }
+    if d.get("removed").is_some_and(|v| v.as_bool() != Some(true)) {
+        return Err(format!("a rule delta takes only `removed = true`: {d}"));
+    }
+    if let Some(set) = d.get("set") {
+        let severity = set
+            .as_table()
+            .filter(|t| t.len() == 1)
+            .and_then(|t| t.get("severity"))
+            .ok_or_else(|| format!("a rule delta `set` takes only `severity`: {d}"))?;
+        if !severity
+            .as_str()
+            .is_some_and(|s| ["error", "warning", "suggestion"].contains(&s))
+        {
+            return Err(format!("a rule delta sets an unknown severity: {d}"));
+        }
+    }
+    Ok(())
+}
+
 /// The deltas of `source` that apply in `mode`. A delta without `modes` applies to
 /// `policy`. Every entry is validated first, so a misspelled mode is an error even when
 /// no listed mode would select the entry.
@@ -630,7 +685,9 @@ fn deltas_for(source: &str, mode: &str) -> Result<Vec<toml::Table>, String> {
 fn apply_deltas(want: &mut Value, deltas: &[toml::Table], profile: &str, input: &str) {
     let mut exit_code = None;
     for d in deltas {
-        if d["input"].as_str() != Some(input) || d["profile"].as_str() != Some(profile) {
+        if d.get("input").and_then(toml::Value::as_str) != Some(input)
+            || d["profile"].as_str() != Some(profile)
+        {
             continue;
         }
         let delta = serde_json::to_value(d).unwrap();
@@ -677,6 +734,29 @@ fn apply_deltas(want: &mut Value, deltas: &[toml::Table], profile: &str, input: 
         want["exit_code"] = exit_code
             .clone()
             .unwrap_or_else(|| json!(exit_of(&want["document"])));
+    }
+    // A rule delta applies after the others, to every finding of its rule or prefix.
+    for d in deltas {
+        if d["kind"].as_str() != Some("rule") || d["profile"].as_str() != Some(profile) {
+            continue;
+        }
+        let hit = |f: &Value| {
+            let id = f["rule_id"].as_str().unwrap_or_default();
+            match (d.get("rule_id"), d.get("rule_prefix")) {
+                (Some(r), _) => r.as_str() == Some(id),
+                (_, Some(p)) => id.starts_with(p.as_str().unwrap_or_default()),
+                _ => false,
+            }
+        };
+        let findings = want["document"]["findings"].as_array_mut().unwrap();
+        if d.contains_key("removed") {
+            findings.retain(|f| !hit(f));
+        }
+        if let Some(severity) = d.get("set").and_then(|s| s.get("severity")) {
+            for f in findings.iter_mut().filter(|f| hit(f)) {
+                f["severity"] = json!(severity.as_str());
+            }
+        }
     }
 }
 
