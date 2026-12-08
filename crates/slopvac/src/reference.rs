@@ -451,6 +451,16 @@ fn kind_blurb(kind: MatchKind) -> &'static str {
 
 /// The sections of `part`. A rule of a category in `off` ships off.
 fn part_body(part: &Part<'_>, off: &BTreeSet<CategoryName>) -> Vec<String> {
+    // The core config layer turns some rules off, such as the STE categories. A category entry
+    // never sets a judgement rule's level (docs/contract/profiles.md).
+    let core = slopvac_config::Resolved::from_layers([slopvac_config::core_defaults()]);
+    let core_off = |rule: &LoadedRule| {
+        let id = rule.id().as_str();
+        let category = (rule.kind() != MatchKind::Judgement)
+            .then(|| id.rsplit_once('.').map_or(id, |(c, _)| c));
+        core.level(id, category)
+            .is_some_and(|l| l.level == slopvac_config::ConfigLevel::Off)
+    };
     let mut lines = vec![disable_directive().to_owned(), String::new()];
     for (id, category, rules) in part {
         lines.extend([
@@ -465,7 +475,8 @@ fn part_body(part: &Part<'_>, off: &BTreeSet<CategoryName>) -> Vec<String> {
         }
         lines.extend([meta, String::new()]);
         for rule in rules {
-            let ships_off = off.contains(&CategoryName::of(&rule.id().pack_id(), rule.category()));
+            let ships_off = off.contains(&CategoryName::of(&rule.id().pack_id(), rule.category()))
+                || core_off(rule);
             lines.extend(rule_section(rule, ships_off));
         }
     }

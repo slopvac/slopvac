@@ -40,10 +40,15 @@ fn empty_project() -> std::io::Result<tempfile::TempDir> {
     tempfile::tempdir_in(support::neutral_dir())
 }
 
-/// A project directory holding `a.md` with `text`.
+/// Turns on the STE rule that substitutes "use" for "leverage". STE ships off.
+const CONFIG: &str =
+    "schema_version = 3\n\n[rules]\n\"ste-words.approved-word-substitution\" = \"warning\"\n";
+
+/// A project directory holding `a.md` with `text`, and [`CONFIG`] as its `slopvac.toml`.
 fn project(text: &str) -> std::io::Result<tempfile::TempDir> {
     let dir = empty_project()?;
     fs::write(dir.path().join("a.md"), text)?;
+    fs::write(dir.path().join("slopvac.toml"), CONFIG)?;
     Ok(dir)
 }
 
@@ -544,7 +549,11 @@ mod compat {
                 .stdout(predicate::str::contains("approved-word-substitution").not())
                 .stdout(predicate::str::contains("slop-lexicon").not());
             assert_eq!(fs::read_to_string(dir.path().join("a.md"))?, FIXED);
-            assert_eq!(entries(dir.path())?, ["a.md"], "no temporary file is left");
+            assert_eq!(
+                entries(dir.path())?,
+                ["a.md", "slopvac.toml"],
+                "no temporary file is left"
+            );
             Ok(())
         }
 

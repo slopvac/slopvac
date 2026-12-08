@@ -23,8 +23,9 @@ const CLEAN: &str = "// Parse the input.\nfn main() {}\n";
 /// The default rules that read no comment, sorted: the rules of
 /// kind metric, structure and vocabulary in `crates/slopvac-plugin-loader/core/categories`
 /// and no capitalization rule that checks the sentence style, and the vocabulary rule
-/// `core:terms.casing` of the terms rule set (`slopvac-engine/src/terms.rs`).
-const NOT_RUN_BY_DEFAULT: [&str; 19] = [
+/// `core:terms.casing` of the terms rule set (`slopvac-engine/src/terms.rs`). The STE rules
+/// ship off, so none of them is listed.
+const NOT_RUN_BY_DEFAULT: [&str; 9] = [
     "core:ai-tells-content-shape.adjective-per-noun-spray",
     "core:ai-tells-formatting.bold-spray",
     "core:ai-tells-formatting.em-dash-density",
@@ -33,16 +34,6 @@ const NOT_RUN_BY_DEFAULT: [&str; 19] = [
     "core:prose-craft.sentence-length",
     "core:prose-discipline.run-on",
     "core:prose-format.prose-block",
-    "core:ste-descriptive.paragraph-too-many-sentences",
-    "core:ste-descriptive.sentence-too-long-descriptive",
-    "core:ste-nouns.multiword-noun-too-long",
-    "core:ste-procedural.sentence-too-long-procedural",
-    "core:ste-punctuation.colon-terminates-sentence-for-count",
-    "core:ste-sentences.complex-text-not-in-vertical-list",
-    "core:ste-verbs.verb-form-not-listed",
-    "core:ste-words.verb-or-adjective-form-not-permitted",
-    "core:ste-words.word-outside-controlled-vocabulary",
-    "core:ste-words.word-used-in-wrong-part-of-speech",
     "core:terms.casing",
 ];
 

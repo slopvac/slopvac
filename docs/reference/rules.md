@@ -1576,7 +1576,7 @@ Weight **1.0**. Recommended for `consumer`, `reference`, `internal`, `change-com
 Keep a paragraph to six sentences
 
 - **Kind.** metric (a counted measurement against a threshold)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** paragraph
 - **Applies to.** descriptive text
 - **Fix.** Split the paragraph into two.
@@ -1589,7 +1589,7 @@ Keep a paragraph to six sentences
 Keep an explanatory sentence to twenty-five words
 
 - **Kind.** metric (a counted measurement against a threshold)
-- **Ships as.** error
+- **Ships as.** off (error when enabled)
 - **Scope.** sentence
 - **Applies to.** descriptive text
 - **Fix.** Split the sentence at a clause boundary.
@@ -1608,7 +1608,7 @@ Weight **1.0**. Recommended for `consumer`, `reference`, `internal`, `change-com
 Keep a noun stack to three words
 
 - **Kind.** metric (a counted measurement against a threshold)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** sentence
 - **Fix.** Break the stack with a preposition, or define a short form.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`, `api-name`, `registered-domain-term`. Any other reason is reported, not honoured.
@@ -1626,7 +1626,7 @@ Weight **0.8**. Recommended for `consumer`, `reference`, `internal`, `change-com
 Avoid a false friend
 
 - **Kind.** substitution (a from/to map; the message names the replacement)
-- **Ships as.** suggestion
+- **Ships as.** off (suggestion when enabled)
 - **Scope.** prose
 - **Fix.** Replace the word with the one that matches your intended sense.
 - **Suppressible with.** `quotation`, `code-span`, `api-name`, `identifier-fidelity`. Any other reason is reported, not honoured.
@@ -1638,7 +1638,7 @@ Avoid a false friend
 Use inclusive language
 
 - **Kind.** substitution (a from/to map; the message names the replacement)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** prose
 - **Fix.** Replace the term with the inclusive alternative, unless it is an identifier.
 - **Suppressible with.** `quotation`, `code-span`, `api-name`, `identifier-fidelity`. Any other reason is reported, not honoured.
@@ -1650,7 +1650,7 @@ Use inclusive language
 Do not use a Latin abbreviation
 
 - **Kind.** substitution (a from/to map; the message names the replacement)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** prose
 - **Fix.** Replace the abbreviation with the English words, or delete the trailing list.
 - **Suppressible with.** `quotation`, `code-span`, `api-name`, `citation`. Any other reason is reported, not honoured.
@@ -1662,7 +1662,7 @@ Do not use a Latin abbreviation
 Keep the conjunction
 
 - **Kind.** pattern (a regular expression)
-- **Ships as.** suggestion
+- **Ships as.** off (suggestion when enabled)
 - **Scope.** prose
 - **Fix.** Insert "that" after the reporting verb.
 - **Suppressible with.** `quotation`, `code-span`, `api-name`. Any other reason is reported, not honoured.
@@ -1674,7 +1674,7 @@ Keep the conjunction
 Do not use a phrasal verb
 
 - **Kind.** substitution (a from/to map; the message names the replacement)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** prose
 - **Fix.** Replace the phrasal verb with the single verb.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`, `api-name`. Any other reason is reported, not honoured.
@@ -1686,7 +1686,7 @@ Do not use a phrasal verb
 Use the possessive only when it is clear
 
 - **Kind.** pattern (a regular expression)
-- **Ships as.** suggestion
+- **Ships as.** off (suggestion when enabled)
 - **Scope.** prose
 - **Fix.** Rewrite with "of the", or split the sentence.
 - **Suppressible with.** `quotation`, `code-span`, `api-name`, `identifier-fidelity`. Any other reason is reported, not honoured.
@@ -1698,7 +1698,7 @@ Use the possessive only when it is clear
 Give the referent for a bare demonstrative
 
 - **Kind.** pattern (a regular expression)
-- **Ships as.** suggestion
+- **Ships as.** off (suggestion when enabled)
 - **Scope.** sentence
 - **Fix.** Replace the demonstrative with the noun phrase it refers to.
 - **Suppressible with.** `quotation`, `code-span`. Any other reason is reported, not honoured.
@@ -1710,7 +1710,7 @@ Give the referent for a bare demonstrative
 Replace an unclear pronoun with the noun
 
 - **Kind.** pattern (a regular expression)
-- **Ships as.** suggestion
+- **Ships as.** off (suggestion when enabled)
 - **Scope.** sentence
 - **Fix.** Replace the pronoun with the noun it refers to.
 - **Suppressible with.** `quotation`, `code-span`. Any other reason is reported, not honoured.
@@ -1728,7 +1728,7 @@ Weight **1.2**. Recommended for `reference`.
 Put the condition before the command
 
 - **Kind.** pattern (a regular expression)
-- **Ships as.** suggestion
+- **Ships as.** off (suggestion when enabled)
 - **Scope.** body-sentence
 - **Contexts.** skip `change-note`
 - **Fix.** Move the condition clause to the front and follow it with a comma.
@@ -1741,7 +1741,7 @@ Put the condition before the command
 Write instructions in the imperative
 
 - **Kind.** pattern (a regular expression)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** sentence
 - **Fix.** Rewrite the step as a direct command to the reader.
 - **Suppressible with.** `quotation`, `code-span`, `note-block`. Any other reason is reported, not honoured.
@@ -1753,7 +1753,7 @@ Write instructions in the imperative
 Write one instruction per sentence
 
 - **Kind.** pattern (a regular expression)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** sentence
 - **Applies to.** procedural text
 - **Fix.** Split the step so each sentence gives one instruction.
@@ -1766,7 +1766,7 @@ Write one instruction per sentence
 Keep notes free of instructions
 
 - **Kind.** pattern (a regular expression)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** paragraph
 - **Applies to.** descriptive text
 - **Fix.** Move the instruction into a numbered step and leave only information in the note.
@@ -1779,7 +1779,7 @@ Keep notes free of instructions
 Keep an instruction to twenty words
 
 - **Kind.** metric (a counted measurement against a threshold)
-- **Ships as.** error
+- **Ships as.** off (error when enabled)
 - **Scope.** sentence
 - **Applies to.** procedural text
 - **Fix.** Split the instruction into separate numbered steps.
@@ -1798,7 +1798,7 @@ Weight **1.0**. Recommended for `consumer`, `reference`, `internal`, `change-com
 Count a list lead-in as its own sentence
 
 - **Kind.** metric (a counted measurement against a threshold)
-- **Ships as.** error
+- **Ships as.** off (error when enabled)
 - **Scope.** sentence
 - **Fix.** Shorten the lead-in, or move detail into the list items.
 - **Suppressible with.** `quotation`, `code-span`. Any other reason is reported, not honoured.
@@ -1810,7 +1810,7 @@ Count a list lead-in as its own sentence
 Do not hyphenate more than three words
 
 - **Kind.** pattern (a regular expression)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** prose
 - **Fix.** Break the group with a preposition, or register it as a domain term.
 - **Suppressible with.** `code-span`, `identifier-fidelity`, `quotation`, `api-name`, `registered-domain-term`. Any other reason is reported, not honoured.
@@ -1822,7 +1822,7 @@ Do not hyphenate more than three words
 Hyphenate a compound modifier before a noun
 
 - **Kind.** pattern (a regular expression)
-- **Ships as.** suggestion
+- **Ships as.** off (suggestion when enabled)
 - **Scope.** prose
 - **Fix.** Join the two modifier words with a hyphen.
 - **Suppressible with.** `code-span`, `identifier-fidelity`, `quotation`, `api-name`. Any other reason is reported, not honoured.
@@ -1834,7 +1834,7 @@ Hyphenate a compound modifier before a noun
 Do not use a semicolon
 
 - **Kind.** pattern (a regular expression)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** prose
 - **Fix.** Replace the semicolon with a period and capitalize the next word.
 - **Suppressible with.** `code-span`, `quotation`, `identifier-fidelity`, `table-cell`. Any other reason is reported, not honoured.
@@ -1852,7 +1852,7 @@ Weight **1.5**. Recommended for `consumer`, `reference`, `internal`, `change-com
 Start a safety block with the command or the condition
 
 - **Kind.** pattern (a regular expression)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** paragraph
 - **Applies to.** safety text
 - **Fix.** Move the command or the condition to the first sentence of the block.
@@ -1871,7 +1871,7 @@ Weight **1.0**. Recommended for `consumer`, `reference`, `internal`, `change-com
 Use a vertical list for complex content
 
 - **Kind.** metric (a counted measurement against a threshold)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** sentence
 - **Fix.** Convert the coordinated series into a vertical list.
 - **Suppressible with.** `quotation`, `code-span`. Any other reason is reported, not honoured.
@@ -1883,7 +1883,7 @@ Use a vertical list for complex content
 Use an article or a demonstrative before a noun
 
 - **Kind.** pattern (a regular expression)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** sentence
 - **Fix.** Add "the", "a", "an", "this", or "these" before the noun.
 - **Suppressible with.** `quotation`, `code-span`, `api-name`, `identifier-fidelity`, `heading`, `general-statement`. Any other reason is reported, not honoured.
@@ -1895,7 +1895,7 @@ Use an article or a demonstrative before a noun
 Do not omit the subject after If, When, or Once
 
 - **Kind.** pattern (a regular expression)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** sentence
 - **Fix.** Restore the omitted subject.
 - **Suppressible with.** `quotation`, `code-span`. Any other reason is reported, not honoured.
@@ -1913,7 +1913,7 @@ Weight **1.0**. Recommended for `consumer`, `reference`, `internal`, `change-com
 Do not stack auxiliaries
 
 - **Kind.** pattern (a regular expression)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** sentence
 - **Fix.** Rewrite as an imperative, or name the actor and use the active voice.
 - **Suppressible with.** `quotation`, `code-span`. Any other reason is reported, not honoured.
@@ -1925,7 +1925,7 @@ Do not stack auxiliaries
 Use simple tenses only
 
 - **Kind.** pattern (a regular expression)
-- **Ships as.** error
+- **Ships as.** off (error when enabled)
 - **Scope.** sentence
 - **Fix.** Rewrite in the simple present, simple past, or simple future tense.
 - **Suppressible with.** `quotation`, `code-span`, `changelog-entry`, `status-report`. Any other reason is reported, not honoured.
@@ -1937,7 +1937,7 @@ Use simple tenses only
 State an action with a verb
 
 - **Kind.** pattern (a regular expression)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** sentence
 - **Fix.** Replace the light verb and its noun with the single verb that names the action.
 - **Suppressible with.** `quotation`, `code-span`, `api-name`. Any other reason is reported, not honoured.
@@ -1949,7 +1949,7 @@ State an action with a verb
 Use the active voice
 
 - **Kind.** pattern (a regular expression)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** sentence
 - **Fix.** Name the actor as the subject, or rewrite as an imperative.
 - **Suppressible with.** `quotation`, `code-span`, `unknown-agent`. Any other reason is reported, not honoured.
@@ -1961,7 +1961,7 @@ Use the active voice
 Use only listed verb forms
 
 - **Kind.** vocabulary (a lookup in the project blocklist, keyed by part of speech)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** prose
 - **Fix.** Use a listed form of the verb.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`. Any other reason is reported, not honoured.
@@ -1979,7 +1979,7 @@ Weight **1.0**. Recommended for `consumer`, `reference`, `internal`, `change-com
 Use the controlled replacement word
 
 - **Kind.** substitution (a from/to map; the message names the replacement)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** prose
 - **Fix.** Replace the flagged word with the listed replacement.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`, `api-name`. Any other reason is reported, not honoured.
@@ -1991,7 +1991,7 @@ Use the controlled replacement word
 Do not use a domain noun as a verb
 
 - **Kind.** substitution (a from/to map; the message names the replacement)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** sentence
 - **Fix.** Rewrite with a verb, and keep the noun as a noun.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`, `api-name`. Any other reason is reported, not honoured.
@@ -2003,7 +2003,7 @@ Do not use a domain noun as a verb
 Use one obligation word
 
 - **Kind.** substitution (a from/to map; the message names the replacement)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** prose
 - **Fix.** Replace with "must" where the requirement is real. Where it is genuinely optional, say so plainly ("optional", "you can") rather than hedging the obligation word. In a document using RFC 2119 keywords, write them in capitals.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`, `normative-keyword`. Any other reason is reported, not honoured.
@@ -2015,7 +2015,7 @@ Use one obligation word
 Do not use slang or jargon as a domain term
 
 - **Kind.** tokens (literal phrases, matched on word boundaries)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** prose
 - **Fix.** Replace the slang term with a plain description of the behaviour.
 - **Suppressible with.** `quotation`, `code-span`. Any other reason is reported, not honoured.
@@ -2039,7 +2039,7 @@ Use en-US spelling
 Use only permitted word forms
 
 - **Kind.** vocabulary (a lookup in the project blocklist, keyed by part of speech)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** prose
 - **Fix.** Use a listed form of the word, or rewrite the sentence.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`. Any other reason is reported, not honoured.
@@ -2051,7 +2051,7 @@ Use only permitted word forms
 Do not use a domain verb as a noun
 
 - **Kind.** pattern (a regular expression)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** sentence
 - **Fix.** Replace the verb-as-noun with the noun form, or rewrite with the verb.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`, `api-name`. Any other reason is reported, not honoured.
@@ -2063,7 +2063,7 @@ Do not use a domain verb as a noun
 Do not use a word this project refuses
 
 - **Kind.** vocabulary (a lookup in the project blocklist, keyed by part of speech)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** prose
 - **Fix.** Use the replacement the blocklist names, or rewrite the sentence.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`, `registered-domain-term`. Any other reason is reported, not honoured.
@@ -2075,7 +2075,7 @@ Do not use a word this project refuses
 Use the word only in its permitted part of speech
 
 - **Kind.** vocabulary (a lookup in the project blocklist, keyed by part of speech)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** prose
 - **Fix.** Rewrite so the word carries its permitted part of speech, or choose a different word.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`, `api-name`. Any other reason is reported, not honoured.

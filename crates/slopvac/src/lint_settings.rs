@@ -1639,7 +1639,8 @@ pub(crate) mod tests {
         explain(&resolved, rules)
             .into_iter()
             .map(|e| e.path)
-            .filter(|p| p.starts_with("categories"))
+            // The core layer sets every STE category off; those entries are not under test.
+            .filter(|p| p.starts_with("categories") && !p.starts_with("categories.ste-"))
             .collect()
     }
 
@@ -1994,7 +1995,11 @@ pub(crate) mod tests {
             presets(),
         );
         let s = build(&rules, &resolved, Vec::new(), &Overrides::default()).unwrap();
-        assert_eq!(level(&s, "core:ste-practices.latin-abbreviation"), None);
+        // `off` is the core layer's STE default, not the ambiguous `error` entry.
+        assert_eq!(
+            level(&s, "core:ste-practices.latin-abbreviation"),
+            Some(Level::Off)
+        );
         assert_eq!(level(&s, "alpha:ste-practices.latin-abbreviation"), None);
     }
 

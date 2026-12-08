@@ -14,7 +14,7 @@ Lowest priority first. A higher layer wins.
 
 | # | Layer | `ConfigSource.layer` | Holds |
 |---|---|---|---|
-| 1 | Core defaults | `core` | Rule definitions, built-in profiles, default `exclude` |
+| 1 | Core defaults | `core` | Rule definitions, built-in profiles, default `exclude`, the STE categories set to `off` and the spelling rule set to `warning` |
 | 2 | Styles | `style` | The `styles` list, in order. The last listed wins. |
 | 3 | Genre chain | `genre` | The settings of the document's genre and the genres it extends |
 | 4 | `extends` | `extends` | Extended configs, in list order. A later entry wins. |
@@ -247,7 +247,7 @@ Rule and category names change with the plugin model. `migrate` maps a 2.x name 
 | `thresholds.max_unicode_dashes` | preserve | same key | Copies it. |
 | `locale.default` | migrate | `locale` | Moves the value up one level. |
 | `locale.allow` | migrate | `terms.allow` | Moves the list. The words still skip the spelling check. |
-| `vocabulary.path` | migrate | `terms.blocklists = [<path>]` | Keeps the path and rewrites each 2.x blocklist: it adds `schema_version = 3` and normalises `pos` values that 3.0 does not accept to their long form. The entries keep `word`, `pos` and `reason`. It rewrites TOML blocklists inside the project only. For any other blocklist it names what to change by hand. |
+| `vocabulary.path` | migrate | `terms.blocklists = [<path>]` | Keeps the path and rewrites each 2.x blocklist: it adds `schema_version = 3` and normalises `pos` values that 3.0 does not accept to their long form. The entries keep `word`, `pos` and `reason`. It rewrites TOML blocklists inside the project only. For any other blocklist it names what to change by hand. Only the four STE vocabulary rules read a blocklist, and they ship off, so the same scope also gets a `rules` entry at `warning` for each one that its `rules` or `categories` do not already name. `--preserve-behavior` sets them through the vocabulary companion style instead. |
 | `vale.enabled = false` | remove, lossless | none | Deletes the table and lists the deletion in the summary. Vale is gone in 3.0 (architecture record 0001, decision 2). |
 | `vale.enabled = true` | remove | none | Fails with `config-legacy-dropped`. |
 | `vale.binary` | remove | none | Fails, unless `vale.enabled = false` is set in the same table. |

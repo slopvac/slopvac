@@ -222,7 +222,7 @@ fn check_blocklist_layout(
 }
 
 /// The rules the vocabulary companion style sets once a word blocklist is configured.
-const VOCABULARY_RULES: [&str; 4] = [
+pub(crate) const VOCABULARY_RULES: [&str; 4] = [
     "ste-verbs.verb-form-not-listed",
     "ste-words.verb-or-adjective-form-not-permitted",
     "ste-words.word-outside-controlled-vocabulary",

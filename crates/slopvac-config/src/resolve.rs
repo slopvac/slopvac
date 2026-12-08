@@ -19,10 +19,31 @@ use crate::schema::{
 };
 use crate::source::{Setting, display_path, layer_name};
 
+/// The core STE categories. They are off unless a layer turns them on, such as the `ste`
+/// style: STE stays out of the default behavior. The spelling rule lives in `ste-words` but
+/// is no STE rule, so it stays on at its shipped level.
+const STE_CATEGORIES: [&str; 9] = [
+    "core:ste-descriptive",
+    "core:ste-nouns",
+    "core:ste-practices",
+    "core:ste-procedural",
+    "core:ste-punctuation",
+    "core:ste-safety",
+    "core:ste-sentences",
+    "core:ste-verbs",
+    "core:ste-words",
+];
+
 /// Built-in defaults: the lowest layer.
 #[must_use]
 pub fn core_defaults() -> Vec<Setting> {
     let core = |path: &[&str], value: Json| Setting::bare(ConfigLayer::Core, path, value);
+    let ste_off = STE_CATEGORIES.iter().map(|c| {
+        core(
+            &["categories", c, "severity"],
+            Json::String("off".to_owned()),
+        )
+    });
     vec![
         core(&["mode"], json!(DEFAULT_MODE)),
         core(
@@ -51,6 +72,13 @@ pub fn core_defaults() -> Vec<Setting> {
         core(&["network", "offline"], json!(DEFAULT_OFFLINE)),
         core(&["network", "update_check"], json!(DEFAULT_UPDATE_CHECK)),
     ]
+    .into_iter()
+    .chain(ste_off)
+    .chain([core(
+        &["rules", "core:ste-words.spelling"],
+        Json::String("warning".to_owned()),
+    )])
+    .collect()
 }
 
 /// Settings that come from outside the config files, for one document.
