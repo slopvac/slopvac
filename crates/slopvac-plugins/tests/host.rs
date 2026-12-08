@@ -1428,7 +1428,7 @@ fn h1_a_frame_sent_with_the_initialize_reply_meets_the_negotiated_limit() {
 }
 
 /// Start the fixture offering every hook kind, logging what it receives.
-fn typed(name: &str) -> (Plugin, PathBuf, ScratchDir) {
+fn typed(name: &str) -> (ScratchDir, Plugin, PathBuf) {
     let dir = scratch(name);
     let pidfile = dir.join("pids");
     let p = Plugin::start(
@@ -1437,7 +1437,7 @@ fn typed(name: &str) -> (Plugin, PathBuf, ScratchDir) {
         &Allow,
     )
     .unwrap();
-    (p, pidfile, dir)
+    (dir, p, pidfile)
 }
 
 /// The params of the one request with `method` the fixture received.
@@ -1461,7 +1461,7 @@ fn finding(start: u64, end: u64) -> Finding {
 
 #[test]
 fn extract_returns_the_segments_of_each_document() {
-    let (p, pidfile, _dir) = typed("extract");
+    let (_dir, p, pidfile) = typed("extract");
     let out = p.extract("main", &docs(1)).unwrap();
     let sent = sent_params(&pidfile, "extractor/extract");
     let want = Segment {
@@ -1478,7 +1478,7 @@ fn extract_returns_the_segments_of_each_document() {
 
 #[test]
 fn score_returns_a_score_per_document_and_none_where_the_scorer_skips() {
-    let (p, pidfile, _dir) = typed("score");
+    let (_dir, p, pidfile) = typed("score");
     let mut d = docs(2);
     d[0].text = "abcdef".into();
     let input = vec![
@@ -1508,7 +1508,7 @@ fn score_returns_a_score_per_document_and_none_where_the_scorer_skips() {
 
 #[test]
 fn render_returns_the_reporter_output() {
-    let (p, pidfile, _dir) = typed("render");
+    let (_dir, p, pidfile) = typed("render");
     let report = json!({"schema_version": 3});
     let options = json!({"width": 80});
     let out = p.render("main", &report, &options).unwrap();
@@ -1528,7 +1528,7 @@ fn render_returns_the_reporter_output() {
 
 #[test]
 fn complete_returns_an_answer_or_an_error_per_item() {
-    let (p, pidfile, _dir) = typed("complete");
+    let (_dir, p, pidfile) = typed("complete");
     let items = [
         CompleteItem {
             id: "i1".into(),
@@ -1568,7 +1568,7 @@ fn complete_returns_an_answer_or_an_error_per_item() {
 
 #[test]
 fn recipe_returns_the_planned_files() {
-    let (p, pidfile, _dir) = typed("recipe");
+    let (_dir, p, pidfile) = typed("recipe");
     let out = p
         .recipe("main", "claude", &json!({"marker": "hi"}))
         .unwrap();
@@ -1884,4 +1884,17 @@ fn an_end_before_the_shutdown_request_registers_is_reported_as_an_exit() {
         Some("plugin-exited"),
         "{down:?}"
     );
+}
+
+/// `common::scratch` removes its directory when the guard drops.
+#[test]
+fn the_scratch_directory_is_removed_on_drop() {
+    let dir = scratch("drop-removes");
+    let root = dir.to_path_buf();
+    std::fs::write(root.join("f"), b"x").unwrap();
+    assert!(root.is_dir());
+
+    drop(dir);
+
+    assert!(!root.exists(), "{} was left behind", root.display());
 }

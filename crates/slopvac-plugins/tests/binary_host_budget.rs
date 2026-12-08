@@ -34,7 +34,7 @@ const HOOK: &str = "office123";
 const FILE: usize = 30_000;
 const RESERVED: u64 = 110_168;
 
-fn start(name: &str, cfg: &HostConfig) -> (Plugin, ScratchDir) {
+fn start(name: &str, cfg: &HostConfig) -> (ScratchDir, Plugin) {
     let hook = HookDecl {
         formats: vec!["docx".to_owned()],
         ..HookDecl::new("binary-extractor", HOOK)
@@ -53,7 +53,7 @@ fn start(name: &str, cfg: &HostConfig) -> (Plugin, ScratchDir) {
     let pidfile = dir.join("pid");
     let spec = spec_with("ok", &o, Some(&pidfile), decl);
     let plugin = Plugin::start(&spec, cfg, &Allow).expect("plugin starts");
-    (plugin, dir)
+    (dir, plugin)
 }
 
 #[test]
@@ -79,8 +79,8 @@ fn plugins_from_independently_defaulted_configs_share_the_host_budget() {
         binary_reserved_hook: Some(pause(&both)),
         ..cfg()
     };
-    let (a, _dir_a) = start("binary-host-budget-a", &a_cfg);
-    let (b, _dir_b) = start("binary-host-budget-b", &b_cfg);
+    let (_dir_a, a) = start("binary-host-budget-a", &a_cfg);
+    let (_dir_b, b) = start("binary-host-budget-b", &b_cfg);
     let file = vec![7_u8; FILE];
 
     let (ra, rb, held) = thread::scope(|s| {
