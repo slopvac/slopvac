@@ -1726,6 +1726,37 @@ fn a_keyed_categories_table_refuses_an_unknown_key() {
     );
 }
 
+#[test]
+fn a_keyed_categories_table_clears_a_budget() {
+    let (want, document) = base_pair();
+    let name = want["document"]["categories"][1]["category"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(want["document"]["categories"][1]["budget"].is_number());
+    let mut got = document.clone();
+    got["categories"][1]["budget"] = Value::Null;
+    let deltas = categories_delta(&format!("\"{name}\" = {{ clear = [\"budget\"] }}"));
+    let diff = compare_run("normal", "issue-254", &deltas, got);
+    assert!(diff.is_empty(), "{diff:?}");
+}
+
+#[test]
+#[should_panic(expected = "clears only")]
+fn a_keyed_categories_table_clears_only_a_budget() {
+    let (_, document) = base_pair();
+    let name = document["categories"][0]["category"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    compare_run(
+        "normal",
+        "issue-254",
+        &categories_delta(&format!("\"{name}\" = {{ clear = [\"score\"] }}")),
+        document,
+    );
+}
+
 /// Every entry is checked before the mode filter, so a parity-only delta is refused in a
 /// policy run too. The refusal names the key and the delta.
 #[rstest]

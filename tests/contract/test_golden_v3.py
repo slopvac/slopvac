@@ -1113,11 +1113,33 @@ def test_a_run_delta_merges_a_keyed_categories_table():
     assert [c["findings"] for c in out["prose:mdx"]["summary"]["categories"]] == [1, 3]
 
 
+def test_a_keyed_categories_table_clears_a_budget():
+    base = _base()
+    base["document"]["categories"] = _categories()
+    base["document"]["categories"][0]["budget"] = 1.5
+    patch = {"categories": {"a": {"score": 80.0, "clear": ["budget"]}}}
+    out = golden.apply_deltas(base, "normal", "x", [_document_delta(document=patch)])
+    want = _categories()
+    want[0].update(score=80.0)
+    assert out["document"]["categories"] == want
+
+
+def test_a_run_delta_clears_a_category_budget():
+    categories = _categories()
+    categories[1]["budget"] = 0.4
+    base = {"prose:mdx": {"exit_code": 0, "summary": {"categories": categories}}}
+    run = {"group": "prose:mdx", "summary": {"categories": {"b": {"clear": ["budget"]}}}}
+    out = golden.apply_run_deltas(base, "normal", [{"profile": "normal", "run": run}])
+    assert out["prose:mdx"]["summary"]["categories"][1]["budget"] is None
+
+
 @pytest.mark.parametrize(
     ("patch", "error"),
     [
         ({"zzz": {"findings": 1}}, "unknown category"),
         ({"a": {"nope": 1}}, "unknown key"),
+        ({"a": {"clear": ["score"]}}, "clears only"),
+        ({"a": {"clear": "budget"}}, "clears only"),
     ],
 )
 def test_a_keyed_categories_table_refuses_unknown_names(patch, error):
