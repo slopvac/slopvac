@@ -182,7 +182,7 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
     })
 }
 
-/// One step in code: a brace that belongs to a template interpolation, else whatever
+/// One step in code: a brace or a regex literal in a template interpolation, else whatever
 /// [`code`] finds, else the next byte.
 fn code_step(
     source: &str,
@@ -197,7 +197,41 @@ fn code_step(
     if !templates.is_empty() && matches!(byte, b'{' | b'}') {
         return (at + 1, interpolation_brace(templates, byte == b'{'));
     }
+    if !templates.is_empty()
+        && let Some(end) = regex_end(source.as_bytes(), at)
+    {
+        return (end, State::Code);
+    }
     code(source, syntax, place, comments, strings).unwrap_or((at + 1, State::Code))
+}
+
+/// The end of a regex literal that opens at `at`, such as `/[{]/`, so its braces and quotes
+/// stay out of the interpolation. A `/` opens one only where an operand starts: after an
+/// operator, an opening bracket, a comma or a semicolon. A literal ends at its first `/` outside
+/// a character class, or before the line end when it never closes, as a quote does, so each
+/// byte is read once. Top-level code keeps reading `/` as code.
+fn regex_end(bytes: &[u8], at: usize) -> Option<usize> {
+    if bytes[at] != b'/' || matches!(bytes.get(at + 1), Some(b'/' | b'*')) {
+        return None;
+    }
+    let before = bytes[..at].iter().rev().find(|b| !b.is_ascii_whitespace());
+    if !before.is_some_and(|b| b"{([,;:=!&|?+-*%<>~^".contains(b)) {
+        return None;
+    }
+    let mut class = false;
+    let mut i = at + 1;
+    while let Some(&byte) = bytes.get(i) {
+        match byte {
+            b'\\' => i += 1,
+            b'[' => class = true,
+            b']' => class = false,
+            b'/' if !class => return Some(i + 1),
+            b'\n' | b'\r' => return Some(i),
+            _ => {}
+        }
+        i += 1;
+    }
+    Some(bytes.len())
 }
 
 /// A `{` or `}` in the code of the innermost `${ ... }`. A `}` that matches no `{` ends the

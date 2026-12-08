@@ -61,6 +61,20 @@ fn braces_and_nested_templates_in_an_interpolation_balance() {
 }
 
 #[test]
+fn a_regex_in_an_interpolation_moves_no_brace_or_quote() {
+    let got = texts(
+        Language::JavaScript,
+        "const a = `${ s.replace(/[{]/g, '') } // text`; // yes\n",
+    );
+    assert_eq!(got, vec![line("yes")]);
+    let got = texts(
+        Language::TypeScript,
+        "const a = `${ s.split(/[`\"]/).length / 2 } // text`; // yes\n",
+    );
+    assert_eq!(got, vec![line("yes")]);
+}
+
+#[test]
 fn an_escaped_dollar_brace_stays_text() {
     let got = texts(Language::JavaScript, "const a = `\\${ // text`; // yes\n");
     assert_eq!(got, vec![line("yes")]);
