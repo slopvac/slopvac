@@ -71,7 +71,10 @@ fn google_preset_resolves_every_entry_to_its_documented_level() {
 fn google_preset_turns_off_the_ste_category(#[case] category: &str) {
     let r = resolve(&["google".to_owned()], &BuiltinSource, true).unwrap();
     assert_eq!(count(&r, "categories"), 2);
-    assert_eq!(get(&r, &["categories", category]), &json!("off"));
+    assert_eq!(
+        get(&r, &["categories", category, "severity"]),
+        &json!("off")
+    );
 }
 
 #[rstest]
