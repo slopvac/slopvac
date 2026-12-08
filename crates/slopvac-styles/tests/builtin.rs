@@ -45,24 +45,31 @@ fn ste_preset_keeps_rules_that_two_x_ships_off_or_advisory() {
 }
 
 #[test]
-fn google_preset_resolves_every_entry_to_its_documented_level() {
+fn google_preset_sets_exactly_ten_rules() {
     let r = resolve(&["google".to_owned()], &BuiltinSource, true).unwrap();
-    let expected = [
-        ("ai-tells-formatting.title-case-heading", "warning"),
-        ("ste-punctuation.semicolon-used", "off"),
-        ("ste-sentences.complex-text-not-in-vertical-list", "off"),
-        ("ste-practices.latin-abbreviation", "warning"),
-        ("prose-inclusive.exclusive", "warning"),
-        ("prose-inclusive.ableist", "warning"),
-        ("ste-practices.phrasal-verb", "off"),
-        ("ste-practices.omitted-conjunction-that", "off"),
-        ("ste-punctuation.colon-terminates-sentence-for-count", "off"),
-        ("ste-verbs.complex-tense", "suggestion"),
-    ];
-    assert_eq!(count(&r, "rules"), expected.len());
-    for (key, level) in expected {
-        assert_eq!(rule(&r, key), &json!(level), "{key}");
-    }
+    assert_eq!(count(&r, "rules"), 10);
+}
+
+#[rstest]
+#[case::title_case_heading("ai-tells-formatting.title-case-heading", "warning")]
+#[case::semicolon_used("ste-punctuation.semicolon-used", "off")]
+#[case::vertical_list("ste-sentences.complex-text-not-in-vertical-list", "off")]
+#[case::latin_abbreviation("ste-practices.latin-abbreviation", "warning")]
+#[case::inclusive_exclusive("prose-inclusive.exclusive", "warning")]
+#[case::inclusive_ableist("prose-inclusive.ableist", "warning")]
+#[case::phrasal_verb("ste-practices.phrasal-verb", "off")]
+#[case::omitted_that("ste-practices.omitted-conjunction-that", "off")]
+#[case::colon_count("ste-punctuation.colon-terminates-sentence-for-count", "off")]
+#[case::complex_tense("ste-verbs.complex-tense", "suggestion")]
+fn google_preset_sets_the_rule_to_its_documented_level(#[case] key: &str, #[case] level: &str) {
+    let r = resolve(&["google".to_owned()], &BuiltinSource, true).unwrap();
+    assert_eq!(rule(&r, key), &json!(level), "{key}");
+}
+
+#[test]
+fn google_preset_sets_exactly_two_categories() {
+    let r = resolve(&["google".to_owned()], &BuiltinSource, true).unwrap();
+    assert_eq!(count(&r, "categories"), 2);
 }
 
 #[rstest]
@@ -70,7 +77,6 @@ fn google_preset_resolves_every_entry_to_its_documented_level() {
 #[case::safety("ste-safety")]
 fn google_preset_turns_off_the_ste_category(#[case] category: &str) {
     let r = resolve(&["google".to_owned()], &BuiltinSource, true).unwrap();
-    assert_eq!(count(&r, "categories"), 2);
     assert_eq!(
         get(&r, &["categories", category, "severity"]),
         &json!("off")
