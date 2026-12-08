@@ -882,6 +882,25 @@ fn constructs_the_first_scanner_misread_follow_the_shared_extractor() {
     }
 }
 
+/// Strings the shared lexer still misreads, pinned at today's count; the right one is in the
+/// comment.
+#[test]
+fn kotlin_and_php_strings_the_lexer_misreads_are_pinned() {
+    // The raw string ends at `"""`, so the directive after it counts: right is 1.
+    assert_eq!(
+        found(
+            "val s = \"\"\"a\\\"\"\"\n// slopvac: locale=en-GB\n",
+            "a.kt"
+        ),
+        0
+    );
+    // The heredoc body is a string, so it holds no directive: right is 0.
+    assert_eq!(
+        found("$s = <<<EOT\n// slopvac: locale=fr\nEOT;\n", "a.php"),
+        1
+    );
+}
+
 #[test]
 fn a_docstring_is_a_string_not_a_directive() {
     assert_eq!(
@@ -923,4 +942,41 @@ fn a_multi_line_block_comment_reads_as_one_directive() {
         found("/* slopvac: locale=en-GB\n   genre=how-to */\n", "a.c"),
         1
     );
+}
+
+#[test]
+fn a_multi_line_block_directive_read_line_by_line_keeps_every_field() {
+    let doc = "/* slopvac: locale=en-GB\n   rules.core:no-dash=off */\n";
+    // One byte past the extractor's 64 MiB cap, so the C source reads line by line.
+    let refused = format!("{doc}{}", " ".repeat(64 * 1024 * 1024));
+    for (file, doc) in [("a.c", doc), ("a.m", doc), ("big.c", refused.as_str())] {
+        let out = read(doc, file, &allow_all());
+        assert_eq!(out.diagnostics, [], "{file}");
+        let got: Vec<_> = out
+            .settings
+            .iter()
+            .map(|s| (s.path.join("."), s.value.clone()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("locale".to_owned(), json!("en-GB")),
+                ("rules.core:no-dash".to_owned(), json!("off")),
+            ],
+            "{file}"
+        );
+    }
+}
+
+#[test]
+fn many_block_comments_on_one_line_cost_linear_work() {
+    // 200,000 Julia block comments on one line. Scanning back to the line start for each
+    // one is about 10^11 byte steps; one forward pass finishes in well under a second.
+    let doc = format!("#= slopvac: locale=en-GB =#{}\n", " #=a=#".repeat(200_000));
+    let (done, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || done.send(found(&doc, "a.jl")));
+    let got = wait
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .expect("the directive scan finishes within the watchdog");
+    assert_eq!(got, 1);
 }

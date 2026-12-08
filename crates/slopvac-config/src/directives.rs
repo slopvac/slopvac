@@ -42,6 +42,9 @@ enum Style {
     Code(Language),
     /// Text with no known comment syntax: a marker at the start of a line counts.
     Plain,
+    /// Source code read line by line, because the extractor lacks its language or refused
+    /// it: a marker at the start of a line counts, and a `/*` directive runs to its `*/`.
+    CodeLines,
     Html,
     Rst,
 }
@@ -56,6 +59,8 @@ fn style_of(file: &str) -> Style {
     match extension.as_deref() {
         Some("md" | "markdown" | "mdx" | "html" | "htm") => Style::Html,
         Some("rst") => Style::Rst,
+        // Objective-C: C comments, but no `Language`.
+        Some("m") => Style::CodeLines,
         Some(other) => {
             language_of_extension(other).map_or(Style::Plain, |l| Style::Code(l.refine(name)))
         }
@@ -178,24 +183,40 @@ fn locate(doc: &str, file: &str, budget: &mut Budget) -> Result<Vec<Range<usize>
         // is lost that the old scanner found.
         return match slopvac_comments::extract(language, doc) {
             Ok(fragments) => locate_in_code(doc, &fragments, budget),
-            Err(_) => locate_lines(doc, Style::Plain, budget),
+            Err(_) => locate_lines(doc, Style::CodeLines, budget),
         };
     }
     locate_lines(doc, style, budget)
 }
 
-/// Directives in `doc` found line by line, skipping code blocks and literal blocks.
+/// Directives in `doc` found line by line, skipping code blocks and literal blocks. In
+/// [`Style::CodeLines`] a `/*` directive takes every line up to its `*/`, or the rest of the
+/// source when it never closes, and those lines yield no other directive.
 fn locate_lines(doc: &str, style: Style, budget: &mut Budget) -> Result<Vec<Range<usize>>, Over> {
     let mut literal = Literals::new(style);
     let mut out = Vec::new();
     let mut offset = 0;
+    let mut block_end = 0;
     for line in doc.split_inclusive('\n') {
-        let in_literal = literal.step(line);
-        if !in_literal && let Some(payload) = payload_of(line, style) {
-            budget.charge(1)?;
-            out.push(offset + payload.start..offset + payload.end);
-        }
+        let at = offset;
         offset += line.len();
+        let in_literal = literal.step(line);
+        if at < block_end || in_literal {
+            continue;
+        }
+        let Some(payload) = payload_of(line, style) else {
+            continue;
+        };
+        budget.charge(1)?;
+        let mut payload = at + payload.start..at + payload.end;
+        if style == Style::CodeLines && line.trim_start().starts_with("/*") {
+            let close = doc[payload.start..]
+                .find("*/")
+                .map_or(doc.len(), |p| payload.start + p);
+            block_end = (close + 2).min(doc.len());
+            payload.end = payload.start + doc[payload.start..close].trim_end().len();
+        }
+        out.push(payload);
     }
     Ok(out)
 }
@@ -220,10 +241,7 @@ fn locate_in_code(
         if marker.is_ascii_alphanumeric() || matches!(marker, b'"' | b'\'' | b'~') {
             continue;
         }
-        let own_line = doc[..comment.start()]
-            .rsplit(['\n', '\r'])
-            .next()
-            .is_some_and(|before| before.trim().is_empty());
+        let own_line = starts_its_line(doc, comment.start());
         let block = fragment.kind() == CommentKind::Block
             || (fragment.kind() == CommentKind::Doc && doc[comment.start()..].starts_with("/*"));
         if block {
@@ -265,6 +283,17 @@ fn locate_in_code(
         }
     }
     Ok(out)
+}
+
+/// Whether only white space stands between the start of its line and `at`. The scan back
+/// stops at the first other character, so every comment of a long line costs only the white
+/// space before it.
+fn starts_its_line(doc: &str, at: usize) -> bool {
+    doc[..at]
+        .chars()
+        .rev()
+        .find(|c| !c.is_whitespace() || matches!(c, '\n' | '\r'))
+        .is_none_or(|c| matches!(c, '\n' | '\r'))
 }
 
 /// Push the payload of `doc[text]` when the comment text opens with `slopvac:`.
@@ -321,7 +350,7 @@ impl Literals {
         match self.style {
             Style::Html => self.step_markup(line),
             Style::Rst => self.step_rst(line),
-            Style::Code(_) | Style::Plain => false,
+            Style::Code(_) | Style::Plain | Style::CodeLines => false,
         }
     }
 
@@ -407,7 +436,9 @@ fn payload_of(line: &str, style: Style) -> Option<Range<usize>> {
     let (opens, closes): (&[&str], &[&str]) = match style {
         Style::Html => (&["<!--"], &["-->"]),
         Style::Rst => (&[".."], &[]),
-        Style::Plain | Style::Code(_) => (&["//", "#", "--", ";", "/*"], &["*/"]),
+        Style::Plain | Style::CodeLines | Style::Code(_) => {
+            (&["//", "#", "--", ";", "/*"], &["*/"])
+        }
     };
     let open = opens.iter().find(|p| body.starts_with(**p))?;
     let after_open = lead + open.len();
