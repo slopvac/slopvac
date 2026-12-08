@@ -8,6 +8,7 @@
 mod common;
 
 use common::NoPresets;
+use rstest::rstest;
 use serde_json::json;
 use slopvac_config::directives::{find, read};
 use slopvac_config::frontmatter::Policy;
@@ -912,20 +913,19 @@ fn a_docstring_is_a_string_not_a_directive() {
     );
 }
 
-#[test]
-fn formats_without_a_comment_language_still_read_line_markers() {
-    let cases = [
-        ("a.yaml", "# slopvac: locale=en-GB\nk: v\n"),
-        ("a.sql", "-- slopvac: locale=en-GB\n"),
-        ("a.lisp", "; slopvac: locale=en-GB\n"),
-        ("a.ini", "; slopvac: locale=en-GB\n"),
-        ("a.m", "// slopvac: locale=en-GB\n"),
-        ("a.toml", "# slopvac: locale=en-GB\n"),
-        ("a.tsx", "// slopvac: locale=en-GB\n"),
-    ];
-    for (file, doc) in cases {
-        assert_eq!(found(doc, file), 1, "{file}");
-    }
+#[rstest]
+#[case::yaml("a.yaml", "# slopvac: locale=en-GB\nk: v\n")]
+#[case::sql("a.sql", "-- slopvac: locale=en-GB\n")]
+#[case::lisp("a.lisp", "; slopvac: locale=en-GB\n")]
+#[case::ini("a.ini", "; slopvac: locale=en-GB\n")]
+#[case::objective_c("a.m", "// slopvac: locale=en-GB\n")]
+#[case::toml("a.toml", "# slopvac: locale=en-GB\n")]
+#[case::tsx("a.tsx", "// slopvac: locale=en-GB\n")]
+fn formats_without_a_comment_language_still_read_line_markers(
+    #[case] file: &str,
+    #[case] doc: &str,
+) {
+    assert_eq!(found(doc, file), 1);
 }
 
 #[test]
@@ -944,28 +944,52 @@ fn a_multi_line_block_comment_reads_as_one_directive() {
     );
 }
 
-#[test]
-fn a_multi_line_block_directive_read_line_by_line_keeps_every_field() {
-    let doc = "/* slopvac: locale=en-GB\n   rules.core:no-dash=off */\n";
-    // One byte past the extractor's 64 MiB cap, so the C source reads line by line.
-    let refused = format!("{doc}{}", " ".repeat(64 * 1024 * 1024));
-    for (file, doc) in [("a.c", doc), ("a.m", doc), ("big.c", refused.as_str())] {
-        let out = read(doc, file, &allow_all());
-        assert_eq!(out.diagnostics, [], "{file}");
-        let got: Vec<_> = out
-            .settings
-            .iter()
-            .map(|s| (s.path.join("."), s.value.clone()))
-            .collect();
-        assert_eq!(
-            got,
-            [
-                ("locale".to_owned(), json!("en-GB")),
-                ("rules.core:no-dash".to_owned(), json!("off")),
-            ],
-            "{file}"
-        );
-    }
+/// One byte past the extractor's 64 MiB cap, so a C source with it appended reads line by
+/// line.
+fn past_the_extractor_cap(doc: &str) -> String {
+    format!("{doc}{}", " ".repeat(64 * 1024 * 1024))
+}
+
+const SAME_LINE_BLOCK: &str = "/* slopvac: locale=en-GB\n   rules.core:no-dash=off */\n";
+const NEXT_LINE_BLOCK: &str = "/*\n   slopvac: locale=en-GB\n   rules.core:no-dash=off\n */\n";
+const UNCLOSED_NEXT_LINE_BLOCK: &str = "/*\n slopvac: locale=en-GB\n rules.core:no-dash=off\n";
+
+#[rstest]
+#[case::same_line_c("a.c", SAME_LINE_BLOCK.to_owned())]
+#[case::same_line_objective_c("a.m", SAME_LINE_BLOCK.to_owned())]
+#[case::same_line_refused_c("big.c", past_the_extractor_cap(SAME_LINE_BLOCK))]
+#[case::next_line_c("a.c", NEXT_LINE_BLOCK.to_owned())]
+#[case::next_line_objective_c("a.m", NEXT_LINE_BLOCK.to_owned())]
+#[case::next_line_refused_c("big.c", past_the_extractor_cap(NEXT_LINE_BLOCK))]
+#[case::unclosed_next_line_objective_c("a.m", UNCLOSED_NEXT_LINE_BLOCK.to_owned())]
+fn a_multi_line_block_directive_read_line_by_line_keeps_every_field(
+    #[case] file: &str,
+    #[case] doc: String,
+) {
+    let out = read(&doc, file, &allow_all());
+    assert_eq!(out.diagnostics, []);
+    let got: Vec<_> = out
+        .settings
+        .iter()
+        .map(|s| (s.path.join("."), s.value.clone()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("locale".to_owned(), json!("en-GB")),
+            ("rules.core:no-dash".to_owned(), json!("off")),
+        ]
+    );
+}
+
+/// A block comment read line by line is one comment: a line marker inside it opens no
+/// directive, as in a source the extractor reads.
+#[rstest]
+#[case::c("a.c", "/*\n// slopvac: locale=fr\n*/\n".to_owned())]
+#[case::objective_c("a.m", "/*\n// slopvac: locale=fr\n*/\n".to_owned())]
+#[case::refused_c("big.c", past_the_extractor_cap("/*\n// slopvac: locale=fr\n*/\n"))]
+fn a_line_marker_inside_a_block_comment_is_no_directive(#[case] file: &str, #[case] doc: String) {
+    assert_eq!(found(&doc, file), 0);
 }
 
 #[test]

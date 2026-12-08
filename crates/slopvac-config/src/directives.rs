@@ -190,8 +190,9 @@ fn locate(doc: &str, file: &str, budget: &mut Budget) -> Result<Vec<Range<usize>
 }
 
 /// Directives in `doc` found line by line, skipping code blocks and literal blocks. In
-/// [`Style::CodeLines`] a `/*` directive takes every line up to its `*/`, or the rest of the
-/// source when it never closes, and those lines yield no other directive.
+/// [`Style::CodeLines`] a line that opens with `/*` takes every line up to its `*/`, or the
+/// rest of the source when it never closes, as one comment: its whole body is the candidate,
+/// so `slopvac:` may start on a later line, and those lines yield no other directive.
 fn locate_lines(doc: &str, style: Style, budget: &mut Budget) -> Result<Vec<Range<usize>>, Over> {
     let mut literal = Literals::new(style);
     let mut out = Vec::new();
@@ -204,19 +205,19 @@ fn locate_lines(doc: &str, style: Style, budget: &mut Budget) -> Result<Vec<Rang
         if at < block_end || in_literal {
             continue;
         }
+        let lead = line.len() - line.trim_start().len();
+        if style == Style::CodeLines && line[lead..].starts_with("/*") {
+            let body = at + lead + 2;
+            let close = doc[body..].find("*/").map_or(doc.len(), |p| body + p);
+            block_end = (close + 2).min(doc.len());
+            charge_directive(doc, body..close, budget, &mut out)?;
+            continue;
+        }
         let Some(payload) = payload_of(line, style) else {
             continue;
         };
         budget.charge(1)?;
-        let mut payload = at + payload.start..at + payload.end;
-        if style == Style::CodeLines && line.trim_start().starts_with("/*") {
-            let close = doc[payload.start..]
-                .find("*/")
-                .map_or(doc.len(), |p| payload.start + p);
-            block_end = (close + 2).min(doc.len());
-            payload.end = payload.start + doc[payload.start..close].trim_end().len();
-        }
-        out.push(payload);
+        out.push(at + payload.start..at + payload.end);
     }
     Ok(out)
 }
