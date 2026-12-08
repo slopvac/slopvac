@@ -56,7 +56,7 @@ Each paragraph with text is one unit of text, and a finding says which unit hold
 - Headers and footers of each sheet
 
 - The text of shapes and text boxes in a sheet's drawing, one segment per paragraph
-- The title of a chart in that drawing, and the title of each of its axes. The rest of a chart, such as data labels and series names, is not read, so the chart part still gets an `extract-unsupported` notice.
+- The rich-text title of a chart in that drawing, and the rich-text title of each of its axes. A title that refers to a cell is not read. The rest of a chart, such as data labels and series names, is not read, so the chart part still gets an `extract-unsupported` notice.
 
 A drawing that holds text the reader does not take also gets an `extract-unsupported` notice. That covers alternate text, a tooltip, a shape whose text links to a cell, a chart that sits in another file, and a graphic frame that is not a chart, such as SmartArt.
 

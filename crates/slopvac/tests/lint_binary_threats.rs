@@ -406,7 +406,8 @@ fn an_external_entity_in_a_drawio_png_is_refused_unread() {
 #[rstest]
 #[case::bad_crc("extract-malformed", {
     let mut png = png_with(&mxfile("We leverage the data."));
-    let at = png.len() - 12 - 12 - 6 - 4 - 1;
+    // The last byte of the `tEXt` checksum: the XML stays valid, so only the CRC check fails.
+    let at = png.len() - 12 - 12 - 6 - 1;
     png[at] ^= 0xFF;
     png
 })]
@@ -567,6 +568,14 @@ fn a_hostile_sheet_name_leaves_no_raw_control_character() {
     let run = run_in(dir.path(), "json", &["book.xlsx"]);
     let (origins, _) = origins(&run.document("book.xlsx"));
     assert_eq!(origins.len(), 3, "{origins:?}");
+    // Each locator parses as a part path and an element path, with no sheet name in it.
+    for origin in &origins {
+        let locator: String = serde_json::from_str(origin).expect("a JSON string");
+        assert!(
+            locator.starts_with("xl/worksheets/sheet") && locator.contains('#'),
+            "{locator}"
+        );
+    }
 }
 
 /// TM-69: a draw.io page name with a control character or a bidi override is a locator the

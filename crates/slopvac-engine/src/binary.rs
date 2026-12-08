@@ -20,8 +20,8 @@ use std::sync::Arc;
 use slopvac_diagrams::{ExtractionStatus, Format as DiagramFormat, Fragment};
 use slopvac_extract::{
     BinaryFormat, BudgetName, ByteSpan, DeclineReason, Detection, Evidence, Extraction, Extractor,
-    Failure, MAX_LOCATOR_CHARS, MainContentType, NameClass, Outcome, ReadOutcome, Reply, Segment,
-    Signature, ValidSegment, ValidationError, ZipProbe, classify_name, resolve, validate,
+    Failure, Family, MAX_LOCATOR_CHARS, MainContentType, NameClass, Outcome, ReadOutcome, Reply,
+    Segment, Signature, ValidSegment, ValidationError, ZipProbe, classify_name, resolve, validate,
 };
 use slopvac_model::{
     BomMode, ContextTag, Contexts, Finding, KebabName, NonEmptyString, Notice, NoticeData,
@@ -462,7 +462,16 @@ fn detect(path: &str, bytes: &[u8]) -> Detected {
         Signature::Png => Evidence::Png(slopvac_extract::PngProbe::default()),
         Signature::Zip => match zip_probe(bytes) {
             Ok(probe) => Evidence::Zip(probe),
-            Err(failure) => return Detected::ZipFailed(failure),
+            // Only a name that says ZIP can call a refused package broken. Under any other
+            // name the bytes and the name still disagree across families.
+            Err(failure) => {
+                return match class {
+                    NameClass::Format(format) if format.family() != Family::Png => {
+                        Detected::ZipFailed(failure)
+                    }
+                    _ => Detected::Resolved(Detection::Mismatch),
+                };
+            }
         },
         Signature::CompoundFile => Evidence::CompoundFile,
         Signature::Pdf => Evidence::Pdf,

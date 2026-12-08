@@ -314,6 +314,28 @@ fn a_declaration_diff_names_each_format_a_hook_gains_or_loses() {
     assert_eq!(new.diff(&new), Vec::<String>::new());
 }
 
+/// TM-66: a `binary-extractor` hook, and each format it reads, is part of the trust hash, so
+/// adding the capability or widening its formats needs a new trust decision.
+#[test]
+fn a_binary_extractor_hook_and_its_formats_change_the_trust_hash() {
+    let s = Scratch::new("tm66-hash");
+    let vp = install(&s, "1.0.0", "");
+    let g = gate(&s, &vp);
+    let hash_with = |hooks: Vec<HookDecl>| {
+        let declaration = PluginDeclaration {
+            network: false,
+            hooks,
+            features: FeatureSet::default(),
+        };
+        hash_of(&g, &vp, &spec_for(&vp, declaration))
+    };
+    let none = hash_with(vec![]);
+    let docx = hash_with(vec![reading("binary-extractor", "a", &["docx"])]);
+    let xlsx = hash_with(vec![reading("binary-extractor", "a", &["docx", "xlsx"])]);
+    assert_ne!(none, docx);
+    assert_ne!(docx, xlsx);
+}
+
 /// The host accepts a hook offered within any entry of the same `kind/id`, so a summary keeps
 /// one hook whose formats are the sorted union of all its entries.
 #[test]
