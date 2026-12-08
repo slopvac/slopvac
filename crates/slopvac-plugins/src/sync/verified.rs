@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest as _, Sha256};
 
-use super::cache::Store;
+use super::cache::{Store, StoreLock};
 use super::error::{CacheCause, SyncError};
 use super::{Syncer, confined_path, payload_layer};
 use crate::extract::{Limits, Scanned, TreeHash, scan_targz};
@@ -174,7 +174,7 @@ impl Store {
     fn cached_layer(&self, pack: &LockedPack, limits: Limits) -> Result<Option<Digest>, SyncError> {
         let locked = Syncer::locked_digest(pack)?;
         let bytes = match self
-            .read_cached(&locked, MAX_MANIFEST_BYTES as u64)
+            .read_cached(None, &locked, MAX_MANIFEST_BYTES as u64)
             .map_err(|cause| self.unreadable(&pack.id, &locked, cause))?
         {
             Cached::Bytes(bytes) => bytes,
@@ -202,8 +202,14 @@ impl Store {
     ///
     /// # Errors
     /// The cause when the file exists and cannot be read, is not a regular file or is over `max`.
-    pub(super) fn read_cached(&self, digest: &Digest, max: u64) -> Result<Cached, CacheCause> {
-        let file = match self.open_blob(digest) {
+    /// Under `lock` it reads from the locked root.
+    pub(super) fn read_cached(
+        &self,
+        lock: Option<&StoreLock>,
+        digest: &Digest,
+        max: u64,
+    ) -> Result<Cached, CacheCause> {
+        let file = match self.open_blob(lock, digest) {
             Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Cached::Absent),
             Err(e) => return Err(cause_of(&e)),
@@ -235,7 +241,7 @@ impl Store {
         limits: Limits,
     ) -> Result<Option<TreeHash>, SyncError> {
         let unreadable = |cause| self.unreadable(&pack.id, digest, cause);
-        let file = match self.open_blob(digest) {
+        let file = match self.open_blob(None, digest) {
             Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(unreadable(cause_of(&e))),

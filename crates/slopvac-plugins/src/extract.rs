@@ -1527,6 +1527,19 @@ pub(crate) fn open_regular(path: &Path) -> io::Result<File> {
 /// handle is not a regular file, and the open's own error otherwise.
 #[cfg(unix)]
 pub(crate) fn open_regular_under(root: &Path, path: &Path) -> io::Result<File> {
+    open_regular_in(
+        &cap_std::fs::Dir::open_ambient_dir(root, cap_std::ambient_authority())?,
+        path,
+    )
+}
+
+/// [`open_regular_under`] from the open directory `root` instead of a path, so a root that is
+/// renamed or replaced after it was opened is not followed.
+///
+/// # Errors
+/// As [`open_regular_under`].
+#[cfg(unix)]
+pub(crate) fn open_regular_in(root: &cap_std::fs::Dir, path: &Path) -> io::Result<File> {
     use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _};
     use cap_std::fs::OpenOptionsExt as _;
     use std::path::Component;
@@ -1547,7 +1560,7 @@ pub(crate) fn open_regular_under(root: &Path, path: &Path) -> io::Result<File> {
     let Some((file_name, parents)) = names.split_last() else {
         return Err(not_regular());
     };
-    let mut dir = cap_std::fs::Dir::open_ambient_dir(root, cap_std::ambient_authority())?;
+    let mut dir = root.try_clone()?;
     for name in parents {
         dir = dir.open_dir_nofollow(name).map_err(refused)?;
     }

@@ -1993,6 +1993,7 @@ plugins-sync-signed-not-before text
 plugins-sync-source text
 plugins-sync-store-lock-open text
 plugins-sync-store-lock-take text
+plugins-sync-store-moved text
 plugins-sync-unsigned text
 plugins-sync-what-archive text
 plugins-sync-what-git-tree text

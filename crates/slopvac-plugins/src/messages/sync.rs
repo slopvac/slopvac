@@ -303,6 +303,13 @@ pub(crate) enum SyncText {
     #[code("plugins-sync-store-lock-take")]
     #[text("taking the store lock: {reason}")]
     StoreLockTake { reason: String },
+    /// The store root was replaced after its lock was taken.
+    #[code("plugins-sync-store-moved")]
+    #[text("the store {path} was replaced while sync held its lock")]
+    StoreMoved {
+        #[display_path]
+        path: String,
+    },
     /// The download file could not be created.
     #[code("plugins-sync-download-file")]
     #[text("creating a download file: {reason}")]
@@ -1235,6 +1242,14 @@ pub(crate) fn store_lock_take(reason: &impl Display) -> String {
     SyncText::StoreLockTake { reason: s(reason) }.to_string()
 }
 
+/// The store root was replaced after its lock was taken.
+pub(crate) fn store_moved(path: &Path) -> String {
+    SyncText::StoreMoved {
+        path: path.display().to_string(),
+    }
+    .to_string()
+}
+
 /// The download file could not be created.
 pub(crate) fn download_file(reason: &impl Display) -> String {
     SyncText::DownloadFile { reason: s(reason) }.to_string()
@@ -1984,6 +1999,10 @@ mod tests {
             (
                 SyncText::StoreLockTake { reason: s("r") },
                 "taking the store lock: r",
+            ),
+            (
+                SyncText::StoreMoved { path: s("/d") },
+                "the store /d was replaced while sync held its lock",
             ),
             (
                 SyncText::DownloadFile { reason: s("r") },
