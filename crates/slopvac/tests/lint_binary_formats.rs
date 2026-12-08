@@ -560,6 +560,7 @@ fn a_named_png_without_a_source_is_an_info_notice_and_exit_0() {
 
 /// A password-encrypted docx (made with `msoffcrypto-tool -e`, password `test`) is an OLE
 /// compound file under an Office name: `binary-encrypted`, exit 2.
+/// TM-77: a named encrypted docx is `binary-encrypted` and exits 2.
 #[test]
 fn an_encrypted_docx_is_unchecked_and_exits_2() {
     let bytes = include_bytes!("fixtures/binary/encrypted.docx");

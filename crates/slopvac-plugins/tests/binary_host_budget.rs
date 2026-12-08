@@ -56,6 +56,7 @@ fn start(name: &str, cfg: &HostConfig) -> (ScratchDir, Plugin) {
     (dir, plugin)
 }
 
+/// TM-79: plugins started from separate configs draw on one host budget.
 #[test]
 fn plugins_from_independently_defaulted_configs_share_the_host_budget() {
     let host = InFlightBudget::host();

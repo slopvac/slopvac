@@ -20,8 +20,8 @@ use std::sync::Arc;
 use slopvac_diagrams::{ExtractionStatus, Format as DiagramFormat, Fragment};
 use slopvac_extract::{
     BinaryFormat, BudgetName, ByteSpan, DeclineReason, Detection, Evidence, Extraction, Extractor,
-    Failure, MAX_LOCATOR_CHARS, MainContentType, NameClass, Outcome, ReadOutcome, Reply, Segment,
-    Signature, ValidSegment, ValidationError, ZipProbe, classify_name, resolve, validate,
+    Failure, Family, MAX_LOCATOR_CHARS, MainContentType, NameClass, Outcome, ReadOutcome, Reply,
+    Segment, Signature, ValidSegment, ValidationError, ZipProbe, classify_name, resolve, validate,
 };
 use slopvac_model::{
     BomMode, ContextTag, Contexts, Finding, KebabName, NonEmptyString, Notice, NoticeData,
@@ -448,6 +448,9 @@ enum Detected {
     Resolved(Detection),
     /// A plain `.png` whose chunk stream failed the check.
     PngFailed(ExtractionStatus),
+    /// A ZIP package that the hardened reader refused: a broken directory, a duplicate or
+    /// overlapping entry, or a spent budget.
+    ZipFailed(Failure),
 }
 
 /// Detect the format of `bytes` named `path` (plugin-protocol.md section 5.5.1). It reads
@@ -473,7 +476,19 @@ fn detect(path: &str, bytes: &[u8]) -> Detected {
             };
         }
         Signature::Png => Evidence::Png(slopvac_extract::PngProbe::default()),
-        Signature::Zip => Evidence::Zip(zip_probe(bytes)),
+        Signature::Zip => match zip_probe(bytes) {
+            Ok(probe) => Evidence::Zip(probe),
+            // Only a name that says ZIP can call a refused package broken. Under any other
+            // name the bytes and the name still disagree across families.
+            Err(failure) => {
+                return match class {
+                    NameClass::Format(format) if format.family() != Family::Png => {
+                        Detected::ZipFailed(failure)
+                    }
+                    _ => Detected::Resolved(Detection::Mismatch),
+                };
+            }
+        },
         Signature::CompoundFile => Evidence::CompoundFile,
         Signature::Pdf => Evidence::Pdf,
         _ => Evidence::Other,
@@ -489,12 +504,20 @@ const PNG_FORMAT_OF: &[(DiagramFormat, BinaryFormat)] = &[
 ];
 
 /// The markers of a ZIP package, read through the hardened reader of `slopvac-office`
-/// under its contract limits. A package that the reader refuses gives an unfinished probe:
-/// the host did not read `[Content_Types].xml`, which never selects a format.
-fn zip_probe(bytes: &[u8]) -> ZipProbe {
-    let Ok(markers) = slopvac_office::probe_markers(bytes, &slopvac_office::Limits::default())
-    else {
-        return ZipProbe::new().with_content_types(MainContentType::Unread);
+/// under its contract limits.
+///
+/// # Errors
+/// The failure the reader's refusal maps to: `extract-malformed` for a package that fails a
+/// structural check, `extract-budget` for a spent limit. An encrypted entry gives an
+/// unfinished probe instead: the host did not read `[Content_Types].xml`, which never
+/// selects a format.
+fn zip_probe(bytes: &[u8]) -> Result<ZipProbe, Failure> {
+    let markers = match slopvac_office::probe_markers(bytes, &slopvac_office::Limits::default()) {
+        Ok(markers) => markers,
+        Err(slopvac_office::ReadError::Encrypted) => {
+            return Ok(ZipProbe::new().with_content_types(MainContentType::Unread));
+        }
+        Err(error) => return Err(Failure::from(error)),
     };
     let mut probe = ZipProbe::new();
     if let Some(mimetype) = markers.mimetype() {
@@ -509,7 +532,7 @@ fn zip_probe(bytes: &[u8]) -> ZipProbe {
                 }),
         );
     }
-    probe
+    Ok(probe)
 }
 
 /// What a binary file adds to the report besides its findings.
@@ -804,6 +827,9 @@ impl Engine {
                 }
                 Detected::PngFailed(status) => {
                     return self.without_segments(input, png_effects(status)?);
+                }
+                Detected::ZipFailed(failure) => {
+                    return self.without_segments(input, failure_effects(&failure)?);
                 }
             },
         };
