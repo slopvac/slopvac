@@ -395,13 +395,26 @@ fn migrate_scope(t: &mut dyn TableLike, path: &str, scope: Scope, cx: &mut Cx<'_
 
 /// Turn on the rules that read a word blocklist, at their catalogue level `warning`. They are
 /// STE rules, which ship off, so without them a moved blocklist would check nothing. A rule
-/// that the scope's `rules` names, or whose category its `categories` names, keeps that entry.
+/// that the scope's `rules` names, or whose category its `categories` names, keeps that entry
+/// when the entry sets a level.
 /// `--preserve-behavior` sets them through the vocabulary companion style instead.
 fn turn_on_vocabulary_rules(t: &mut dyn TableLike) {
+    // A key counts only when its value sets a level: a bare level, or a table with `severity`
+    // or `level`. A category that sets only `weight` or `minimum_severity` leaves the rule's
+    // level to the entry added here.
     let keys_at = |t: &dyn TableLike, key: &str| -> Vec<String> {
         t.get(key)
             .and_then(Item::as_table_like)
-            .map(keys_of)
+            .map(|table| {
+                table
+                    .iter()
+                    .filter(|(_, v)| {
+                        v.as_table_like()
+                            .is_none_or(|e| e.contains_key("severity") || e.contains_key("level"))
+                    })
+                    .map(|(k, _)| k.to_owned())
+                    .collect()
+            })
             .unwrap_or_default()
     };
     let named = |keys: &[String], id: &str| {

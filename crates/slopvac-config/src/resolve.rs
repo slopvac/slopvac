@@ -38,9 +38,12 @@ const STE_CATEGORIES: [&str; 9] = [
 #[must_use]
 pub fn core_defaults() -> Vec<Setting> {
     let core = |path: &[&str], value: Json| Setting::bare(ConfigLayer::Core, path, value);
-    let ste_off = STE_CATEGORIES
-        .iter()
-        .map(|c| core(&["categories", c, "severity"], json!("off")));
+    let ste_off = STE_CATEGORIES.iter().map(|c| {
+        core(
+            &["categories", c, "severity"],
+            Json::String("off".to_owned()),
+        )
+    });
     vec![
         core(&["mode"], json!(DEFAULT_MODE)),
         core(
@@ -73,7 +76,7 @@ pub fn core_defaults() -> Vec<Setting> {
     .chain(ste_off)
     .chain([core(
         &["rules", "core:ste-words.spelling"],
-        json!("warning"),
+        Json::String("warning".to_owned()),
     )])
     .collect()
 }

@@ -59,7 +59,7 @@ It copies each replaced file to a new backup directory, `.slopvac/migrate-backup
 
 - Moves `.slopvac.toml` and `[tool.slopvac]` into `slopvac.toml` and adds `schema_version = 3`.
 - Renames categories and rules to 3.0 names. A rule with only a `severity` becomes a bare level.
-- Moves `locale.default` to `locale`, `locale.allow` to `terms.allow`, and `vocabulary.path` to `terms.blocklists`.
+- Moves `locale.default` to `locale`, `locale.allow` to `terms.allow`, and `vocabulary.path` to `terms.blocklists`. The STE vocabulary rules that read a blocklist ship off, so it also turns them on with `rules` entries at `warning`.
 - Rewrites each TOML blocklist it names: adds `schema_version = 3` and long-form `pos` values (`Noun` to `noun`).
 - Deletes a `[vale]` table that has `enabled = false`.
 - Qualifies the rule id in each `slopvac-allow` comment, except in code fences and code spans. A comment that ends on a later line stays as written, whatever id it names. A comment for a removed rule on its own line becomes `<!-- -->`, so the paragraphs around it stay apart.
