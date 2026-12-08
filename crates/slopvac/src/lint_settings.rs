@@ -309,19 +309,22 @@ pub fn validate_located(
         }
     }
     check_plugin_layers(config, rules, &mut unknown)?;
+    let conflicts = rules.style_conflicts(&listed_styles(config));
     // A config that `extends` reaches twice, by a repeated entry or a diamond, is applied
     // twice. Its keys are the same keys, so each id at each source location reports once.
     let unknown = without_repeats(unknown);
-    unknown
+    let mut notices = unknown
         .iter()
         .map(unknown_rule_notice)
-        .collect::<Result<_, _>>()
+        .collect::<Result<Vec<_>, _>>()
         .map_err(|error| {
             Box::new(Located {
                 error,
                 source: None,
             })
-        })
+        })?;
+    notices.extend(conflicts.iter().map(slopvac_styles::Conflict::notice));
+    Ok(notices)
 }
 
 /// Drop the repeats of a rule id at one source: the same layer, file, line and column. The
@@ -474,6 +477,17 @@ impl ShippedPresets {
         Self { packs }
     }
 
+    /// The declared conflicts between the ordinary styles that `listed` activates. A legacy
+    /// style declares none.
+    pub(crate) fn style_conflicts(&self, listed: &[String]) -> Vec<slopvac_styles::Conflict> {
+        let ordinary: Vec<String> = listed
+            .iter()
+            .filter(|n| legacy_name(n).is_none())
+            .cloned()
+            .collect();
+        self.packs.style_conflicts(&ordinary)
+    }
+
     /// Refuse a bare name that two packs define among the styles that the `styles` list
     /// `listed` reaches, its parents included, as [`Packs::check_style_names`] does. A legacy
     /// style is no style of a pack.
@@ -559,6 +573,10 @@ impl Presets for ShippedPresets {
 /// The presets of a run without synced plugins: the core pack's.
 #[must_use]
 pub fn presets() -> &'static (dyn Presets + Send + Sync) {
+    core_presets()
+}
+
+pub(crate) fn core_presets() -> &'static ShippedPresets {
     static PRESETS: OnceLock<ShippedPresets> = OnceLock::new();
     PRESETS.get_or_init(|| {
         ShippedPresets::new(Arc::new(

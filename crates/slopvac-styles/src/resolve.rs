@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value as Json;
 use slopvac_config::Resolved;
+use slopvac_model::{Notice, NoticeLevel, NoticeMessage};
 
 use crate::{Style, StyleError, StyleSource, messages};
 
@@ -22,6 +23,24 @@ impl Conflict {
     pub fn message(&self) -> String {
         messages::conflict_warning(&self.loser, &self.winner, &self.keys).to_string()
     }
+
+    /// The `style-conflict` warning notice. It names both styles in its text and carries
+    /// `loser`, `winner` and `keys` in its data.
+    #[must_use]
+    pub fn notice(&self) -> Notice {
+        #[expect(
+            clippy::expect_used,
+            reason = "the code is a registered kebab-case literal and a rendered template is never empty"
+        )]
+        let message =
+            NoticeMessage::try_from_catalog(&messages::conflict(&self.loser, &self.winner))
+                .expect("the registered notice is a valid notice message");
+        let mut data = serde_json::Map::new();
+        data.insert("loser".into(), self.loser.clone().into());
+        data.insert("winner".into(), self.winner.clone().into());
+        data.insert("keys".into(), self.keys.clone().into());
+        Notice::from_catalog(NoticeLevel::Warning, message).with_data(data)
+    }
 }
 
 /// The outcome of resolving a `styles` list.
@@ -36,16 +55,13 @@ pub struct Resolution {
     pub conflicts: Vec<Conflict>,
 }
 
-/// Resolve `names` against `source`. With `strict`, a declared conflict is an
-/// error instead of a warning.
+/// Resolve `names` against `source`. A declared conflict is never an error: both styles stay
+/// active, the later one wins on differing keys, and the conflict is in
+/// [`Resolution::conflicts`] for the caller to report.
 ///
 /// # Errors
-/// Missing or malformed styles, `extends` cycles, and in strict mode conflicts.
-pub fn resolve(
-    names: &[String],
-    source: &dyn StyleSource,
-    strict: bool,
-) -> Result<Resolution, StyleError> {
+/// Missing or malformed styles and `extends` cycles.
+pub fn resolve(names: &[String], source: &dyn StyleSource) -> Result<Resolution, StyleError> {
     let loaded = apply_order(names, source)?;
 
     let mut res = Resolution {
@@ -63,12 +79,6 @@ pub fn resolve(
                 });
             }
         }
-    }
-    if strict && let Some(c) = res.conflicts.first() {
-        return Err(StyleError::Conflict {
-            loser: c.loser.clone(),
-            winner: c.winner.clone(),
-        });
     }
     Ok(res)
 }

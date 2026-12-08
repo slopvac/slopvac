@@ -1138,7 +1138,7 @@ impl Packs {
     ) -> Result<(), RegistryError> {
         let source = PackStyles(&self.styles);
         let Some(name) = listed.iter().find_map(|one| {
-            match slopvac_styles::resolve(std::slice::from_ref(one), &source, false) {
+            match slopvac_styles::resolve(std::slice::from_ref(one), &source) {
                 Err(StyleError::Ambiguous { name, .. }) => Some(name),
                 _ => None,
             }
@@ -1150,6 +1150,15 @@ impl Packs {
             None => self.styles.resolve(&name),
         }
         .map(|_| ())
+    }
+
+    /// The declared conflicts between the active styles of the `styles` list `listed`. A list
+    /// that does not resolve has none; the run reports that failure elsewhere.
+    #[must_use]
+    pub fn style_conflicts(&self, listed: &[String]) -> Vec<slopvac_styles::Conflict> {
+        slopvac_styles::resolve(listed, &PackStyles(&self.styles))
+            .map(|resolution| resolution.conflicts)
+            .unwrap_or_default()
     }
 
     fn style_presets(&self) -> StylePresets<PackStyles<'_>> {
