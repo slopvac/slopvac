@@ -1410,6 +1410,8 @@ def write_atomically(path: Path, text: str) -> None:
     """Replace ``path`` with ``text`` through a temporary file in the same directory."""
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     try:
+        if path.exists():
+            os.chmod(tmp, path.stat().st_mode & 0o7777)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
         os.replace(tmp, path)

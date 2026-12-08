@@ -1685,3 +1685,12 @@ def test_the_2x_reference_gets_no_residue(monkeypatch):
 @pytest.mark.parametrize("mode", golden.MODES)
 def test_the_recorded_residue_list_is_well_formed(mode):
     golden.residue_for(mode, "3x")
+
+
+def test_write_atomically_keeps_the_existing_file_mode(tmp_path):
+    target = tmp_path / "deltas.toml"
+    target.write_text("old\n", encoding="utf-8")
+    target.chmod(0o644)
+    golden.write_atomically(target, "new\n")
+    assert target.read_text(encoding="utf-8") == "new\n"
+    assert target.stat().st_mode & 0o777 == 0o644
