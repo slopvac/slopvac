@@ -206,16 +206,15 @@ fn code_step(
 }
 
 /// The end of a regex literal that opens at `at`, such as `/[{]/`, so its braces and quotes
-/// stay out of the interpolation. A `/` opens one only where an operand starts: after an
-/// operator, an opening bracket, a comma or a semicolon. A literal ends at its first `/` outside
-/// a character class, or before the line end when it never closes, as a quote does, so each
-/// byte is read once. Top-level code keeps reading `/` as code.
+/// stay out of the interpolation. A `/` opens one only where [`opens_regex`] says an operand
+/// starts. A literal ends at its first `/` outside a character class, or before the line end
+/// when it never closes, as a quote does, so each byte is read once. Top-level code keeps
+/// reading `/` as code.
 fn regex_end(bytes: &[u8], at: usize) -> Option<usize> {
-    if bytes[at] != b'/' || matches!(bytes.get(at + 1), Some(b'/' | b'*')) {
-        return None;
-    }
-    let before = bytes[..at].iter().rev().find(|b| !b.is_ascii_whitespace());
-    if !before.is_some_and(|b| b"{([,;:=!&|?+-*%<>~^".contains(b)) {
+    if bytes[at] != b'/'
+        || matches!(bytes.get(at + 1), Some(b'/' | b'*'))
+        || !opens_regex(bytes, at)
+    {
         return None;
     }
     let mut class = false;
@@ -232,6 +231,30 @@ fn regex_end(bytes: &[u8], at: usize) -> Option<usize> {
         i += 1;
     }
     Some(bytes.len())
+}
+
+/// Whether a `/` at `at` starts an operand, so it opens a regex rather than dividing. The
+/// token before it decides, as in JavaScript: an operator or an opening bracket comes before
+/// an operand, and a name, a number, a string, `)`, `]`, `}` or a postfix `++`/`--` ends one.
+/// A run of `+` or `-` reads as pairs first, so it ends in an operator only when its length is
+/// odd: `a+++/x/` is `a++ + /x/`. Keywords such as `return` read as names. The scan back stops
+/// at the first byte that is neither white space nor the sign, so it never reaches the `/`
+/// before, and each byte is read back at most once.
+fn opens_regex(bytes: &[u8], at: usize) -> bool {
+    let Some(last) = bytes[..at].iter().rposition(|b| !b.is_ascii_whitespace()) else {
+        return true;
+    };
+    match bytes[last] {
+        sign @ (b'+' | b'-') => {
+            let run = bytes[..=last]
+                .iter()
+                .rev()
+                .take_while(|&&b| b == sign)
+                .count();
+            run % 2 == 1
+        }
+        byte => b"{([,;:=!&|?*%<>~^".contains(&byte),
+    }
 }
 
 /// A `{` or `}` in the code of the innermost `${ ... }`. A `}` that matches no `{` ends the

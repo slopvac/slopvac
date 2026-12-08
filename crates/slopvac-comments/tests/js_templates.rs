@@ -4,6 +4,7 @@
 mod common;
 
 use common::pairs_lexical;
+use rstest::rstest;
 use slopvac_comments::CommentKind::{Block, Line};
 use slopvac_comments::{CommentKind, Language};
 
@@ -70,6 +71,28 @@ fn a_regex_in_an_interpolation_moves_no_brace_or_quote() {
     let got = texts(
         Language::TypeScript,
         "const a = `${ s.split(/[`\"]/).length / 2 } // text`; // yes\n",
+    );
+    assert_eq!(got, vec![line("yes")]);
+}
+
+/// A `/` in an interpolation is division after an operand (a name, a number, a string, `)`,
+/// `]`, `}` or a postfix `++`/`--`) and a regex after an operator, so the `}` after a
+/// division still closes the interpolation and the `//` after it stays template text.
+#[rstest]
+#[case::after_postfix_increment("`${n++ / 2} // text`")]
+#[case::after_postfix_decrement_without_spaces("`${x--/2} // text`")]
+#[case::after_a_name("`${a / b} // text`")]
+#[case::after_a_number("`${1 / 2} // text`")]
+#[case::after_a_string("`${'a' / 2} // text`")]
+#[case::after_a_close_paren("`${(a) / b} // text`")]
+#[case::after_a_close_bracket("`${a[0] / b} // text`")]
+#[case::regex_class_after_the_open_brace("`${ /[{]/ } // text`")]
+#[case::regex_after_a_unary_minus("`${ -/[}]/.source.length } // text`")]
+#[case::regex_after_a_postfix_increment_and_a_plus("`${ n+++/[}]/.source.length } // text`")]
+fn a_slash_in_an_interpolation_is_division_after_an_operand(#[case] template: &str) {
+    let got = texts(
+        Language::JavaScript,
+        &format!("const a = {template}; // yes\n"),
     );
     assert_eq!(got, vec![line("yes")]);
 }
