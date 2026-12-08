@@ -331,3 +331,53 @@ fn a_legacy_config_that_is_not_valid_toml_reports_config_parse() {
     assert!(matches!(err, Error::Parse { .. }), "{err:?}");
     assert_eq!(err.code(), "config-parse");
 }
+
+/// The four STE vocabulary rules, the only rules that read a word blocklist. STE ships off.
+const VOCABULARY_ON: &str = "\n[rules]\n\"core:ste-verbs.verb-form-not-listed\" = \"warning\"\n\
+\"core:ste-words.verb-or-adjective-form-not-permitted\" = \"warning\"\n\
+\"core:ste-words.word-outside-controlled-vocabulary\" = \"warning\"\n\
+\"core:ste-words.word-used-in-wrong-part-of-speech\" = \"warning\"\n";
+
+/// A plain migration of `vocabulary.path` turns on the rules that read the blocklist, at their
+/// catalogue levels, so the migrated config still checks it.
+#[test]
+fn a_moved_blocklist_turns_the_vocabulary_rules_on() {
+    let out = migrate("[vocabulary]\npath = \"words.toml\"\n").unwrap();
+    assert_eq!(
+        out,
+        format!("schema_version = 3\n\n[terms]\nblocklists = [\"words.toml\"]\n{VOCABULARY_ON}")
+    );
+}
+
+/// A vocabulary rule or category that the 2.x config already sets keeps its own level.
+#[test]
+fn a_moved_blocklist_keeps_the_vocabulary_levels_the_config_sets() {
+    let out = migrate(
+        "[vocabulary]\npath = \"words.toml\"\n[rules]\n\"ste-verbs.verb-form-not-listed\" = \"off\"\n[categories]\nste-words = \"error\"\n",
+    )
+    .unwrap();
+    assert!(
+        out.contains("\"core:ste-verbs.verb-form-not-listed\" = \"off\""),
+        "{out}"
+    );
+    assert!(!out.contains("= \"warning\""), "{out}");
+}
+
+/// `--preserve-behavior` keeps the 2.x levels through the vocabulary companion style, so it
+/// adds no `[rules]` entry.
+#[test]
+fn a_preserved_blocklist_adds_no_vocabulary_rule_entry() {
+    let out = migrate_config(
+        "[vocabulary]\npath = \"words.toml\"\n",
+        "slopvac.toml",
+        &RenameTable::bundled(),
+        Options {
+            preserve_behavior: true,
+            ..Options::default()
+        },
+    )
+    .unwrap()
+    .text;
+    assert!(out.contains("core:legacy-normal-vocabulary"), "{out}");
+    assert!(!out.contains("[rules]"), "{out}");
+}
