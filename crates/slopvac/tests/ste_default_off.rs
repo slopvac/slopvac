@@ -1,7 +1,8 @@
 //! STE stays out of the default behavior (docs/design/slopvac-3.md). A config that names only
 //! a profile reports no `core:ste-*` finding. The `core:ste` style turns the STE categories on
 //! at its own levels, and the `core:legacy-<profile>` styles that `migrate --preserve-behavior`
-//! writes still turn them on at the 2.x levels.
+//! writes still turn them on at the 2.x levels. The spelling rule sits in `ste-words` but is
+//! no STE rule, so it stays on.
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -25,10 +26,15 @@ const TOO_LONG: &str = "core:ste-descriptive.sentence-too-long-descriptive";
 
 /// A project with `slopvac.toml` set to `config` and `a.md` set to [`DOC`].
 fn project(config: &str) -> (tempfile::TempDir, PathBuf) {
+    project_with(config, DOC)
+}
+
+/// A project with `slopvac.toml` set to `config` and `a.md` set to `doc`.
+fn project_with(config: &str, doc: &str) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().expect("temp dir");
     let root = dir.path().canonicalize().expect("canonical temp dir");
     std::fs::write(root.join("slopvac.toml"), config).expect("config");
-    std::fs::write(root.join("a.md"), DOC).expect("doc");
+    std::fs::write(root.join("a.md"), doc).expect("doc");
     (dir, root)
 }
 
@@ -128,4 +134,19 @@ fn a_preserved_2x_config_keeps_the_ste_rules() {
     );
     let found = ste_findings(&root);
     assert_eq!(level_of(&found, PASSIVE), Some("suggestion"), "{found:?}");
+}
+
+/// The spelling rule is in `ste-words`, and it still reports by default.
+#[test]
+fn the_spelling_rule_still_reports_by_default() {
+    let (_dir, root) = project_with(
+        "schema_version = 3\n",
+        "# Logo\n\nThe colour of the logo is blue.\n",
+    );
+    let found = ste_findings(&root);
+    assert_eq!(
+        level_of(&found, "core:ste-words.spelling"),
+        Some("warning"),
+        "{found:?}"
+    );
 }

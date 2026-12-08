@@ -136,7 +136,9 @@ fn a_lowercase_single_word_term_is_reported_once_and_the_run_exits_0() {
 #[test]
 fn a_blocklist_entry_is_flagged_and_without_one_the_run_says_so() {
     let doc = "# Title\n\nManagers synergize the teams on Friday.\n";
-    let config = "schema_version = 3\n\n[terms]\nblocklists = [\"words.toml\"]\n";
+    // Only the STE vocabulary rules read a blocklist, and STE ships off, so one is turned on.
+    let config = "schema_version = 3\n\n[terms]\nblocklists = [\"words.toml\"]\n\n[rules]\n\
+                  \"ste-words.word-outside-controlled-vocabulary\" = \"warning\"\n";
     let (_dir, path) = project(config, &[("words.toml", BLOCKLIST)], doc);
     let ids = rule_ids(&path);
     assert!(ids.iter().any(|id| id.contains("vocabulary")), "{ids:?}");

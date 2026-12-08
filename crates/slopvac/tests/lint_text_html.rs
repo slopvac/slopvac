@@ -150,6 +150,17 @@ fn explain_config_reads_no_front_matter_block_in_an_html_file(
     Ok(())
 }
 
+/// A temporary project whose config turns on the STE rule that gives "leverage" its fix. STE
+/// ships off.
+fn fix_project() -> std::io::Result<tempfile::TempDir> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 3\n\n[rules]\n\"ste-words.approved-word-substitution\" = \"warning\"\n",
+    )?;
+    Ok(dir)
+}
+
 /// A page whose `leverage` gets a fix in Markdown: `use`, from the core word list. `<p>We `
 /// is 6 bytes, so the word starts at column 7 of line 2.
 const FIXABLE: &str = "<html><body>\n<p>We leverage the data.</p>\n</body></html>\n";
@@ -179,7 +190,7 @@ fn fix_notices(json: &str) -> Result<Vec<(String, String)>, Box<dyn std::error::
 
 #[test]
 fn a_fix_run_leaves_an_html_file_unchanged_and_still_reports_its_findings() {
-    let dir = tempfile::tempdir().expect("temp dir");
+    let dir = fix_project().expect("temp dir");
     let page = dir.path().join("page.html");
     std::fs::write(&page, FIXABLE).expect("write");
     // The slop error stays, so the gate fails.
@@ -198,7 +209,7 @@ fn a_fix_run_reports_one_notice_only_when_a_fix_was_dropped(
     #[case] html: &str,
     #[case] notices: usize,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let dir = tempfile::tempdir()?;
+    let dir = fix_project()?;
     let page = dir.path().join("page.html");
     std::fs::write(&page, html)?;
     let cmd = slopvac(dir.path())
@@ -217,7 +228,7 @@ fn a_fix_run_reports_one_notice_only_when_a_fix_was_dropped(
 #[test]
 fn a_fix_run_reports_a_hard_linked_html_file_and_leaves_it_unchanged()
 -> Result<(), Box<dyn std::error::Error>> {
-    let dir = tempfile::tempdir()?;
+    let dir = fix_project()?;
     let page = dir.path().join("page.html");
     std::fs::write(&page, FIXABLE)?;
     std::fs::hard_link(&page, dir.path().join("alias.html"))?;
@@ -246,7 +257,7 @@ const MESSAGE: &str = "page.html: fixes are not applied in HTML files";
 
 /// The report of a fix run of [`FIXABLE`] in `format`.
 fn fix_report(format: &str) -> std::io::Result<String> {
-    let dir = tempfile::tempdir()?;
+    let dir = fix_project()?;
     std::fs::write(dir.path().join("page.html"), FIXABLE)?;
     let cmd = slopvac(dir.path()).args(["lint", "--fix", "--format", format, "page.html"]);
     Ok(run(cmd, 1).0)

@@ -158,7 +158,7 @@ fn sarif_results_carry_the_rule_id_and_a_location() {
         .clone();
     let log: Value = serde_json::from_slice(&out).expect("sarif json");
     let results = log["runs"][0]["results"].as_array().expect("results");
-    assert_eq!(results.len(), 10);
+    assert_eq!(results.len(), 9);
     let first_error = results
         .iter()
         .find(|r| r["ruleId"] == "core:prose-inflation.slop-lexicon")
@@ -186,7 +186,7 @@ fn the_out_file_holds_the_real_report() {
         .code(1);
     let written: Value =
         serde_json::from_str(&fs::read_to_string(&target).expect("report")).unwrap();
-    assert_eq!(written["summary"]["findings"], 10);
+    assert_eq!(written["summary"]["findings"], 9);
 }
 
 #[test]
@@ -659,7 +659,10 @@ fn bare_rule_keys_and_qualified_category_keys_in_config_apply() {
         !ids.iter().any(|id| id.starts_with("core:orwell.")),
         "{ids:?}"
     );
-    assert!(ids.iter().any(|id| id.contains("ste-words")), "{ids:?}");
+    assert!(
+        ids.iter().any(|id| id.starts_with("core:prose-craft.")),
+        "{ids:?}"
+    );
 }
 
 #[test]
@@ -707,18 +710,24 @@ fn notice_levels(report: &Value) -> Vec<String> {
         .collect()
 }
 
+/// A vocabulary rule that is on with no word blocklist adds the info notice
+/// `vocabulary-no-blocklist`. The STE vocabulary rules ship off, so the config turns one on.
+const VOCABULARY_ON: &str =
+    "schema_version = 3\n\n[rules]\n\"ste-verbs.verb-form-not-listed\" = \"suggestion\"\n";
+
 #[rstest::rstest]
-#[case::info_notice_keeps_the_run_complete(CLEAN.as_bytes(), "info", 0)]
-#[case::unreadable_input_is_incomplete(&[0xff, 0xfe], "warning", 2)]
+#[case::info_notice_keeps_the_run_complete(CLEAN.as_bytes(), VOCABULARY_ON, "info", 0)]
+#[case::unreadable_input_is_incomplete(&[0xff, 0xfe], "schema_version = 3\n", "warning", 2)]
 fn the_exit_code_follows_the_level_of_the_unchecked_notices(
     #[case] contents: &[u8],
+    #[case] config: &str,
     #[case] level: &str,
     #[case] code: i32,
 ) {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("doc.md");
     fs::write(&path, contents).expect("write document");
-    fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").expect("write config");
+    fs::write(dir.path().join("slopvac.toml"), config).expect("write config");
     let report = json_report(&path, &[]);
     assert!(
         notice_levels(&report).iter().any(|l| l == level),
@@ -1743,14 +1752,15 @@ fn a_budget_tripped_outside_the_project_shows_no_path_of_the_outside_directory()
     );
 }
 
-/// `condition-after-command` is advisory: the default styles report it as a suggestion in
-/// every profile, so an error-count or warning gate never fails on it.
+/// `condition-after-command` is advisory: the `ste` style reports it as a suggestion in every
+/// profile, so an error-count or warning gate never fails on it. STE ships off, so the config
+/// lists the style.
 #[rstest]
 #[case::normal("normal")]
 #[case::relaxed("relaxed")]
 #[case::strict("strict")]
-fn condition_after_command_is_a_suggestion_in_every_default_profile(#[case] profile: &str) {
-    let config = format!("schema_version = 3\nprofile = \"{profile}\"\n");
+fn condition_after_command_is_a_suggestion_in_every_profile(#[case] profile: &str) {
+    let config = format!("schema_version = 3\nprofile = \"{profile}\"\nstyles = [\"core:ste\"]\n");
     let doc = "# Title\n\nRestart the worker if the queue depth is above one thousand.\n";
     let (_dir, path) = project("steps.md", doc, Some(&config));
     let report = json_report(&path, &[]);

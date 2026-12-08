@@ -234,7 +234,9 @@ fn vocabulary_comments_follow_the_path_to_blocklists() {
             .unwrap();
     assert_eq!(
         out,
-        "schema_version = 3\n\n[terms]\n# Our word list\n# the file\nblocklists = [\"words.toml\"] # relative\n"
+        format!(
+            "schema_version = 3\n\n[terms]\n# Our word list\n# the file\nblocklists = [\"words.toml\"] # relative\n{VOCABULARY_ON}"
+        )
     );
 }
 

@@ -34,6 +34,12 @@ fn lint(format: &str) -> String {
     let dir = tempfile::tempdir().expect("temp dir");
     let page = dir.path().join(PATH);
     fs::write(&page, PAGE).expect("write");
+    // STE ships off: turn on the rule that gives "leverage" its fix.
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 3\n\n[rules]\n\"ste-words.approved-word-substitution\" = \"warning\"\n",
+    )
+    .expect("write config");
     let mut cmd = Command::new(cargo_bin!("slopvac"));
     for var in [
         "SLOPVAC_OFFLINE",

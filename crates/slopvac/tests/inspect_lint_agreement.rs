@@ -408,7 +408,6 @@ fn subject(source: Source, level: &str) -> (Option<&'static str>, &'static str) 
             (Some("legacy-normal"), "core:prose-craft.acronym-periods")
         }
         (Source::StyleCategory, "error") => (Some("legacy-normal"), "core:orwell.not-un"),
-        (Source::Definition, "suggestion") => (None, "core:ste-practices.omitted-conjunction-that"),
         (Source::Definition, "warning") => (None, "core:prose-craft.acronym-periods"),
         (Source::Definition, "error") => (None, "core:prose-craft.conflict-markers"),
         other => panic!("no subject for {other:?}"),
@@ -1148,91 +1147,8 @@ fn level_and_source(dir: &Path, cmd: &str, rule: &str) -> (String, Option<String
     "error",
     Credit::Inherited
 )]
-#[case::definition_suggestion_down_floor_none(Source::Definition, "suggestion", -1, None, "suggestion", Credit::Nothing)]
-#[case::definition_suggestion_down_floor_off(Source::Definition, "suggestion", -1, Some("off"), "suggestion", Credit::Nothing)]
-#[case::definition_suggestion_down_floor_suggestion(Source::Definition, "suggestion", -1, Some("suggestion"), "suggestion", Credit::Nothing)]
-#[case::definition_suggestion_down_floor_warning(Source::Definition, "suggestion", -1, Some("warning"), "suggestion", Credit::Nothing)]
-#[case::definition_suggestion_down_floor_error(Source::Definition, "suggestion", -1, Some("error"), "suggestion", Credit::Nothing)]
-#[case::definition_suggestion_level_floor_none(
-    Source::Definition,
-    "suggestion",
-    0,
-    None,
-    "suggestion",
-    Credit::Nothing
-)]
-#[case::definition_suggestion_level_floor_off(
-    Source::Definition,
-    "suggestion",
-    0,
-    Some("off"),
-    "suggestion",
-    Credit::Nothing
-)]
-#[case::definition_suggestion_level_floor_suggestion(
-    Source::Definition,
-    "suggestion",
-    0,
-    Some("suggestion"),
-    "suggestion",
-    Credit::Nothing
-)]
-#[case::definition_suggestion_level_floor_warning(
-    Source::Definition,
-    "suggestion",
-    0,
-    Some("warning"),
-    "suggestion",
-    Credit::Nothing
-)]
-#[case::definition_suggestion_level_floor_error(
-    Source::Definition,
-    "suggestion",
-    0,
-    Some("error"),
-    "suggestion",
-    Credit::Nothing
-)]
-#[case::definition_suggestion_up_floor_none(
-    Source::Definition,
-    "suggestion",
-    1,
-    None,
-    "warning",
-    Credit::Shift
-)]
-#[case::definition_suggestion_up_floor_off(
-    Source::Definition,
-    "suggestion",
-    1,
-    Some("off"),
-    "warning",
-    Credit::Shift
-)]
-#[case::definition_suggestion_up_floor_suggestion(
-    Source::Definition,
-    "suggestion",
-    1,
-    Some("suggestion"),
-    "warning",
-    Credit::Shift
-)]
-#[case::definition_suggestion_up_floor_warning(
-    Source::Definition,
-    "suggestion",
-    1,
-    Some("warning"),
-    "warning",
-    Credit::Shift
-)]
-#[case::definition_suggestion_up_floor_error(
-    Source::Definition,
-    "suggestion",
-    1,
-    Some("error"),
-    "warning",
-    Credit::Shift
-)]
+// No core rule outside the STE categories, which ship off, has a `suggestion` definition, so
+// the definition rows start at `warning`.
 #[case::definition_warning_down_floor_none(Source::Definition, "warning", -1, None, "suggestion", Credit::Shift)]
 #[case::definition_warning_down_floor_off(Source::Definition, "warning", -1, Some("off"), "suggestion", Credit::Shift)]
 #[case::definition_warning_down_floor_suggestion(Source::Definition, "warning", -1, Some("suggestion"), "suggestion", Credit::Shift)]
