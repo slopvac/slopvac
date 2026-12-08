@@ -1,11 +1,14 @@
-//! The limits policy: a limit hit is a typed error, the JIT retries on the interpreter,
-//! and neither depends on wall-clock time. Each test asserts the error, not how long it
-//! took to arrive.
+//! The limits policy: a limit hit is a typed error and the JIT retries on the interpreter.
+//! Each test asserts the error. Only the test of overlapping class repeats also bounds how
+//! long the error takes, since a limit that fires only after quadratic work would still
+//! give the right error.
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 #![allow(
     clippy::print_stderr,
     reason = "test code: it prints diagnostics to the test log"
 )]
+
+use std::time::{Duration, Instant};
 
 use rstest::rstest;
 use slopvac_pcre2::{Limits, MatchError, Options, Regex};
@@ -353,5 +356,37 @@ fn a_no_jit_pattern_under_the_jit_option_runs_under_the_interpreter_limits() {
     assert_eq!(
         re.is_match(&format!("{}!", "ab".repeat(100_000))),
         Err(MatchError::HeapLimit { kib: 1 })
+    );
+}
+
+/// Two overlapping class repeats before a class they never match. PCRE2 makes the second
+/// repeat possessive by itself (auto-possessification) unless told not to, and a possessive
+/// repeat scans its run of characters inside one counted step. The match limit then counts
+/// about one step per character while the scans cost about n²/2 characters: 25.7 s on
+/// 256 KB with the limit never reached.
+const OVERLAPPING_CLASS_REPEATS: &str = r"^[a-z]*[a-z]*[!?]";
+
+/// The time the limit error may take. With every repeat counted, the policy limit of 10^7
+/// steps stops the call after about 0.15 s in the unoptimised test build on arm64 macOS. The
+/// bound leaves a margin of about 60 times for a slower or loaded CI runner. Without the fix
+/// the call returns no match after 109 s in that build, and after 25.7 s in a release build.
+const OVERLAPPING_CLASS_REPEATS_BOUND: Duration = Duration::from_secs(10);
+
+#[rstest]
+#[case::interpreter(false)]
+#[case::jit(true)]
+fn overlapping_class_repeats_on_256_kb_end_at_the_match_limit(#[case] jit_on: bool) {
+    let re = Regex::new(OVERLAPPING_CLASS_REPEATS, Options::new().jit(jit_on)).unwrap();
+    if JIT_EXPECTED {
+        assert_eq!(re.is_jit(), jit_on);
+    }
+    let subject = "a".repeat(256 * 1024);
+    let started = Instant::now();
+    let found = re.find_all(&subject);
+    let elapsed = started.elapsed();
+    assert_eq!(found, Err(MatchError::MatchLimit { limit: 10_000_000 }));
+    assert!(
+        elapsed < OVERLAPPING_CLASS_REPEATS_BOUND,
+        "the limit error took {elapsed:?}"
     );
 }

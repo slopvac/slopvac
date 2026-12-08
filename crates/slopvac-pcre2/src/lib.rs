@@ -17,9 +17,13 @@
 //!   [`MAX_VAR_LOOKBEHIND`]. PCRE2's compiler memory is bounded by those caps; there is no
 //!   custom allocator.
 //! * **Every match runs on the interpreter** under [`Limits::MATCH`], [`Limits::DEPTH`] and
-//!   [`Limits::HEAP_KIB`]. The match limit counts each backtracking step, so the work of one
-//!   call is bounded. Hitting a limit is a [`MatchError`], never a panic and never "no
-//!   match".
+//!   [`Limits::HEAP_KIB`]. The match limit counts each backtracking step, and every pattern
+//!   compiles with `PCRE2_NO_AUTO_POSSESS` so that PCRE2 does not make a repeat possessive
+//!   on its own. Hitting a limit is a [`MatchError`], never a panic and never "no match".
+//! * The limits do not bound the CPU time of every call. A possessive repeat, an atomic
+//!   group or a lookaround that holds a repeat of one character or class scans its run
+//!   inside one counted step, and PCRE2 resets the count at each start offset. Such a
+//!   pattern can still cost time quadratic in the subject length within the limits.
 //! * The JIT is opt-in ([`Options::jit`]) and for trusted patterns only. Its match limit
 //!   does not count every step of every loop (overlapping greedy repetitions can backtrack
 //!   quadratically without touching it), so it does not bound CPU time. When on, a JIT
@@ -44,7 +48,8 @@ use pcre2_sys::{
     PCRE2_CASELESS, PCRE2_ERROR_BACKSLASH_C_CALLER_DISABLED, PCRE2_ERROR_DEPTHLIMIT,
     PCRE2_ERROR_HEAP_FAILED, PCRE2_ERROR_HEAPLIMIT, PCRE2_ERROR_JIT_STACKLIMIT,
     PCRE2_ERROR_MATCHLIMIT, PCRE2_ERROR_NOMATCH, PCRE2_ERROR_NOMEMORY,
-    PCRE2_ERROR_PARENTHESES_NEST_TOO_DEEP, PCRE2_NEVER_BACKSLASH_C, PCRE2_UCP, PCRE2_UTF,
+    PCRE2_ERROR_PARENTHESES_NEST_TOO_DEEP, PCRE2_NEVER_BACKSLASH_C, PCRE2_NO_AUTO_POSSESS,
+    PCRE2_UCP, PCRE2_UTF,
 };
 
 use ffi::{Code, Contexts, Engine, ExecError, MatchData};
@@ -155,7 +160,15 @@ impl Options {
     fn bits(self) -> u32 {
         // `\C` matches one byte, so in UTF mode a match could start or end inside a
         // character and break every caller that slices a `&str`. Never allow it.
-        let mut bits = PCRE2_UTF | PCRE2_NEVER_BACKSLASH_C;
+        //
+        // The match limit counts backtracking steps (pcre2api, "The match limit"), and a
+        // possessive repeat of one character or class scans its whole run inside one step.
+        // Auto-possessification (pcre2api, `PCRE2_NO_AUTO_POSSESS`) turns a repeat such as
+        // the second `[a-z]*` of `^[a-z]*[a-z]*[!?]` possessive by itself. That pattern then
+        // costs about n steps but n²/2 characters, and on 256 KB it ran 25.7 s without
+        // reaching the limit. With the option off, every character that repeat gives back
+        // is a counted step, on the interpreter and in the JIT code alike.
+        let mut bits = PCRE2_UTF | PCRE2_NEVER_BACKSLASH_C | PCRE2_NO_AUTO_POSSESS;
         if self.caseless {
             bits |= PCRE2_CASELESS;
         }
