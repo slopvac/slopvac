@@ -1154,6 +1154,9 @@ jobs:
       - name: Golden check (preserve)
         run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode preserve
 
+      - name: Golden check (policy)
+        run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode policy
+
   # Keep the established required-check name, but make it the single source of
   # truth for the whole CI graph. It enforces exact skip semantics: a suite must
   # succeed when its path class matched and must be skipped when it did not.
