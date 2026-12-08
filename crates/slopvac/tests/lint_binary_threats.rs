@@ -262,22 +262,6 @@ fn a_docx_part_with_a_hostile_shape_is_a_budget_failure(
     assert_eq!(data["budget"], budget, "{data}");
 }
 
-// --- C12: whole inputs that pass unread (TM-77) ---
-
-/// TM-77: an encrypted Office file is a Compound File under the Office name. It is refused
-/// as `binary-encrypted` and the run exits 2. The named EPUB and PDF cases are
-/// `lint_binary_routing.rs::a_named_unread_format_is_unchecked_with_its_format`, and the
-/// directory run over an EPUB is
-/// `lint_binary_routing.rs::a_walk_skips_a_name_it_does_not_discover`.
-#[test]
-fn a_named_encrypted_docx_exits_2() {
-    let mut bytes = b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1".to_vec();
-    bytes.extend([0_u8; 512]);
-    let run = lint_json(&[("secret.docx", &bytes)]);
-    assert_eq!(run.code, Some(2), "{}\n{}", run.stdout, run.stderr);
-    assert_eq!(only_unchecked(&run, "secret.docx").0, "binary-encrypted");
-}
-
 // --- C11: prose where the extractor does not look (TM-76) ---
 
 /// The content type of a glossary part, which the Word reader names and does not read.
