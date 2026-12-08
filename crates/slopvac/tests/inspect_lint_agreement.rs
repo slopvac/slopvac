@@ -33,6 +33,12 @@ fn slopvac(dir: &Path) -> Command {
         cmd.env_remove(var);
     }
     cmd.env("NO_COLOR", "1");
+    let home = dir.join(".home");
+    cmd.env("HOME", &home)
+        .env("XDG_CACHE_HOME", home.join("cache"))
+        .env("XDG_CONFIG_HOME", home.join("config"))
+        .env("XDG_DATA_HOME", home.join("data"))
+        .env("XDG_STATE_HOME", home.join("state"));
     cmd.current_dir(dir);
     cmd
 }
@@ -65,6 +71,48 @@ fn lint_levels(dir: &Path, rule: &str) -> Vec<String> {
         .filter(|f| f["rule_id"] == rule)
         .map(|f| f["severity"].as_str().expect("severity").to_owned())
         .collect()
+}
+
+/// The fixture rule of the `Definition` rows at `suggestion`: a rule of plugin `acme`, defined
+/// at `suggestion`, that no layer names.
+const SUGGESTION_RULE: &str = "acme:c.hit";
+
+/// Install data plugin `acme`, whose category `c` defines [`SUGGESTION_RULE`] at `suggestion`,
+/// in the project `dir`: list it in the config, lock it by its tree hash and sync it into the
+/// project's own data directory.
+fn install_suggestion_plugin(dir: &Path) {
+    let plugin = dir.join("plugins/acme");
+    fs::create_dir_all(plugin.join("categories")).expect("plugin dir");
+    fs::write(
+        plugin.join("slopvac-plugin.toml"),
+        "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"data\"\n\n\
+         [provides]\ncategories = [\"categories/c.json\"]\n",
+    )
+    .expect("manifest");
+    fs::write(
+        plugin.join("categories/c.json"),
+        r#"{"schema_version":3,"id":"c","title":"T","description":"D","rules":[{"id":"hit","name":"N","message":"Found {match}.","severity":"suggestion","match":{"kind":"tokens","tokens":["Merge"]},"citation":{"source":"s"}}]}"#,
+    )
+    .expect("category");
+    let digest = slopvac_plugins::extract::tree_hash(&plugin).expect("tree hash");
+    let config = dir.join("slopvac.toml");
+    let mut text = fs::read_to_string(&config).expect("config");
+    text.push_str("\n[[plugins]]\nid = \"acme\"\nsource = \"plugins/acme\"\n");
+    fs::write(&config, text).expect("config");
+    fs::create_dir_all(dir.join(".slopvac")).expect("lock dir");
+    fs::write(
+        dir.join(".slopvac/plugins.lock"),
+        format!(
+            "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"data\"\n\
+             version = \"1.0.0\"\nslopvac_api = 1\nsource = \"plugins/acme\"\n\
+             digest = \"{digest}\"\n"
+        ),
+    )
+    .expect("lock");
+    slopvac(dir)
+        .args(["--offline", "plugins", "sync"])
+        .assert()
+        .success();
 }
 
 /// The category of a qualified rule id: `core:<category>.<rule>`.
@@ -408,6 +456,9 @@ fn subject(source: Source, level: &str) -> (Option<&'static str>, &'static str) 
             (Some("legacy-normal"), "core:prose-craft.acronym-periods")
         }
         (Source::StyleCategory, "error") => (Some("legacy-normal"), "core:orwell.not-un"),
+        // No core rule outside the STE categories, which ship off, is defined at `suggestion`,
+        // so the row uses a fixture plugin rule ([`install_suggestion_plugin`]).
+        (Source::Definition, "suggestion") => (None, SUGGESTION_RULE),
         (Source::Definition, "warning") => (None, "core:prose-craft.acronym-periods"),
         (Source::Definition, "error") => (None, "core:prose-craft.conflict-markers"),
         other => panic!("no subject for {other:?}"),
@@ -1147,8 +1198,91 @@ fn level_and_source(dir: &Path, cmd: &str, rule: &str) -> (String, Option<String
     "error",
     Credit::Inherited
 )]
-// No core rule outside the STE categories, which ship off, has a `suggestion` definition, so
-// the definition rows start at `warning`.
+#[case::definition_suggestion_down_floor_none(Source::Definition, "suggestion", -1, None, "suggestion", Credit::Nothing)]
+#[case::definition_suggestion_down_floor_off(Source::Definition, "suggestion", -1, Some("off"), "suggestion", Credit::Nothing)]
+#[case::definition_suggestion_down_floor_suggestion(Source::Definition, "suggestion", -1, Some("suggestion"), "suggestion", Credit::Nothing)]
+#[case::definition_suggestion_down_floor_warning(Source::Definition, "suggestion", -1, Some("warning"), "suggestion", Credit::Nothing)]
+#[case::definition_suggestion_down_floor_error(Source::Definition, "suggestion", -1, Some("error"), "suggestion", Credit::Nothing)]
+#[case::definition_suggestion_level_floor_none(
+    Source::Definition,
+    "suggestion",
+    0,
+    None,
+    "suggestion",
+    Credit::Nothing
+)]
+#[case::definition_suggestion_level_floor_off(
+    Source::Definition,
+    "suggestion",
+    0,
+    Some("off"),
+    "suggestion",
+    Credit::Nothing
+)]
+#[case::definition_suggestion_level_floor_suggestion(
+    Source::Definition,
+    "suggestion",
+    0,
+    Some("suggestion"),
+    "suggestion",
+    Credit::Nothing
+)]
+#[case::definition_suggestion_level_floor_warning(
+    Source::Definition,
+    "suggestion",
+    0,
+    Some("warning"),
+    "suggestion",
+    Credit::Nothing
+)]
+#[case::definition_suggestion_level_floor_error(
+    Source::Definition,
+    "suggestion",
+    0,
+    Some("error"),
+    "suggestion",
+    Credit::Nothing
+)]
+#[case::definition_suggestion_up_floor_none(
+    Source::Definition,
+    "suggestion",
+    1,
+    None,
+    "warning",
+    Credit::Shift
+)]
+#[case::definition_suggestion_up_floor_off(
+    Source::Definition,
+    "suggestion",
+    1,
+    Some("off"),
+    "warning",
+    Credit::Shift
+)]
+#[case::definition_suggestion_up_floor_suggestion(
+    Source::Definition,
+    "suggestion",
+    1,
+    Some("suggestion"),
+    "warning",
+    Credit::Shift
+)]
+#[case::definition_suggestion_up_floor_warning(
+    Source::Definition,
+    "suggestion",
+    1,
+    Some("warning"),
+    "warning",
+    Credit::Shift
+)]
+#[case::definition_suggestion_up_floor_error(
+    Source::Definition,
+    "suggestion",
+    1,
+    Some("error"),
+    "warning",
+    Credit::Shift
+)]
 #[case::definition_warning_down_floor_none(Source::Definition, "warning", -1, None, "suggestion", Credit::Shift)]
 #[case::definition_warning_down_floor_off(Source::Definition, "warning", -1, Some("off"), "suggestion", Credit::Shift)]
 #[case::definition_warning_down_floor_suggestion(Source::Definition, "warning", -1, Some("suggestion"), "suggestion", Credit::Shift)]
@@ -1363,6 +1497,9 @@ fn every_level_and_its_source_follow_the_shift_the_floor_and_the_entry(
 ) {
     let (config, rule, entry, at_floor) = row_config(source, level, shift, floor);
     let dir = project(&config);
+    if rule == SUGGESTION_RULE {
+        install_suggestion_plugin(dir.path());
+    }
     let (shown, from) = level_and_source(dir.path(), cmd, rule);
     assert_eq!(shown, expected, "{cmd} level of {rule} under:\n{config}");
     let at = |line: Option<usize>| format!(":{}:1", line.expect("the row has that line"));
