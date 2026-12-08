@@ -2,7 +2,6 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -877,7 +876,7 @@ impl Loader<'_> {
                 .to_string(),
                 Some(ConfigPhrase::HelpSplitFile.text()),
             ),
-            ReadFailure::Io(e) if e.kind() == io::ErrorKind::NotFound => Refusal::new(
+            ReadFailure::Missing(e) => Refusal::new(
                 Code::ExtendsMissing,
                 ConfigText::ExtendedUnreadable {
                     path: safe_display(p, self.root),

@@ -216,8 +216,7 @@ fn refused(rejected: &Rejected, layer: &dyn Fn(usize) -> &'static str) -> Vec<Ra
             .collect();
         let (status, error) = if first.code == Code::TooLarge {
             (SourceStatus::Unreadable, too_large())
-        } else if std::fs::metadata(target).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
-        {
+        } else if first.code == Code::ExtendsMissing {
             (SourceStatus::Missing, SourceError::NotFound)
         } else {
             (SourceStatus::Unreadable, SourceError::Unreadable)

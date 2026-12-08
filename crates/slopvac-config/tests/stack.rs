@@ -1747,46 +1747,49 @@ fn a_refused_extended_file_is_the_source_file_and_a_dependency() {
 }
 
 #[cfg(unix)]
-#[test]
-fn an_unreadable_extends_target_is_config_io_without_os_text() {
+#[rstest::rstest]
+#[case::directory("dir.toml")]
+#[case::not_utf8("bin.toml")]
+fn an_unreadable_extends_target_is_config_io_without_os_text(#[case] target: &str) {
     let fx = Fixture::new();
     fs::create_dir(fx.root().join("dir.toml")).unwrap();
     fs::write(fx.root().join("bin.toml"), [0xff, 0xfe, 0x00]).unwrap();
-    for target in ["dir.toml", "bin.toml"] {
-        fx.write(
-            "slopvac.toml",
-            &format!("schema_version = 3\nextends = [{target:?}]\n"),
-        );
-        let err = load(&fx.root().join("slopvac.toml"), &NoPresets).unwrap_err();
-        let diagnostic = &rejected(err).diagnostics[0];
-        assert_eq!(diagnostic.code, Code::Io, "{target}");
-        assert!(
-            diagnostic
-                .message
-                .starts_with(&format!("cannot read {target}: ")),
-            "{}",
-            diagnostic.message
-        );
-        assert!(
-            !diagnostic.message.contains("os error"),
-            "{}",
-            diagnostic.message
-        );
-        assert_eq!(diagnostic.path, ["extends"]);
-    }
-}
-
-#[cfg(unix)]
-#[test]
-fn a_missing_extends_target_stays_extends_missing() {
-    let fx = Fixture::new();
     fx.write(
         "slopvac.toml",
-        "schema_version = 3\nextends = [\"gone.toml\"]\n",
+        &format!("schema_version = 3\nextends = [{target:?}]\n"),
     );
     let err = load(&fx.root().join("slopvac.toml"), &NoPresets).unwrap_err();
     let diagnostic = &rejected(err).diagnostics[0];
-    assert_eq!(diagnostic.code, Code::ExtendsMissing);
+    assert_eq!(diagnostic.code, Code::Io, "{target}");
+    assert!(
+        diagnostic
+            .message
+            .starts_with(&format!("cannot read {target}: ")),
+        "{}",
+        diagnostic.message
+    );
+    assert!(
+        !diagnostic.message.contains("os error"),
+        "{}",
+        diagnostic.message
+    );
+    assert_eq!(diagnostic.path, ["extends"]);
+}
+
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::missing("gone.toml")]
+#[case::file_ancestor("base/child.toml")]
+fn an_absent_extends_target_is_extends_missing_without_os_text(#[case] target: &str) {
+    let fx = Fixture::new();
+    fs::write(fx.root().join("base"), "x").unwrap();
+    fx.write(
+        "slopvac.toml",
+        &format!("schema_version = 3\nextends = [{target:?}]\n"),
+    );
+    let err = load(&fx.root().join("slopvac.toml"), &NoPresets).unwrap_err();
+    let diagnostic = &rejected(err).diagnostics[0];
+    assert_eq!(diagnostic.code, Code::ExtendsMissing, "{target}");
     assert!(
         !diagnostic.message.contains("os error"),
         "{}",

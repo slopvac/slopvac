@@ -272,7 +272,7 @@ Every read in the table below reports a refusal as one of the kinds listed. Each
 | Style file | `style-too-large` | No dedicated code yet. |
 | Terms file | `terms-file-too-large` | `terms-io` |
 
-An `extends` entry whose target does not exist, or that names a plugin that lacks a config file, reports `config-extends-missing`; any other refusal of an extends file reports `config-io`.
+An `extends` entry whose target does not exist, or that names a plugin that lacks a config file, reports `config-extends-missing`; any other read refusal of an extends file that is not a size-cap refusal reports `config-io`.
 
 The refusal kinds are `unsafe-path`, `not-found`, `symlink`, `not-regular`, `multiply-linked`, `io`, `not-utf8` and `too-large`. The list can grow in a later 3.x release.
 
