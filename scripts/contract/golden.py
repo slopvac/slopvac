@@ -781,23 +781,36 @@ def apply_deltas(base: dict, profile: str, input_id: str, deltas: list[dict]) ->
     return result
 
 
+# The category keys a keyed patch may set to null with ``clear``: TOML has no null.
+CLEARABLE_CATEGORY_KEYS = ("budget",)
+
+
 def merged(values: dict, recorded: dict) -> dict:
     """``values`` with a keyed ``categories`` table merged into the recorded entries.
 
     A ``categories`` list replaces the recorded one. A table keyed by category name
     merges each entry into the recorded entry of that name, so the keys it leaves out
-    (a null ``budget`` among them) stay as recorded. An unknown name or key is an error.
+    (a null ``budget`` among them) stay as recorded, and the keys its ``clear`` list
+    names become null. An unknown name or key is an error.
     """
     table = values.get("categories")
     if not isinstance(table, dict):
         return values
     entries = {c["category"]: c for c in recorded["categories"]}
+    patches = {}
     for name, patch in table.items():
         if name not in entries:
             raise ValueError(f"delta names unknown category {name!r}")
+        patch = dict(patch)
+        clear = patch.pop("clear", [])
+        if not isinstance(clear, list) or set(clear) - set(CLEARABLE_CATEGORY_KEYS):
+            raise ValueError(f"a category patch clears only {CLEARABLE_CATEGORY_KEYS}")
         if unknown := set(patch) - set(entries[name]):
             raise ValueError(f"delta sets unknown key {sorted(unknown)} of {name!r}")
-    categories = [{**c, **table.get(c["category"], {})} for c in recorded["categories"]]
+        patches[name] = {**patch, **dict.fromkeys(clear)}
+    categories = [
+        {**c, **patches.get(c["category"], {})} for c in recorded["categories"]
+    ]
     return {**values, "categories": categories}
 
 
@@ -1268,11 +1281,19 @@ def changed_values(want: dict, got: dict, keys: frozenset = DOCUMENT_KEYS) -> di
     named = {c["category"]: c for c in want.get("categories", [])}
     if "categories" in out and set(named) == {c["category"] for c in got["categories"]}:
         out["categories"] = {
-            c["category"]: changed_values(named[c["category"]], c, frozenset(c))
+            c["category"]: category_patch(named[c["category"]], c)
             for c in got["categories"]
             if c != named[c["category"]]
         }
     return out
+
+
+def category_patch(want: dict, got: dict) -> dict:
+    """The keyed patch that moves category ``want`` to ``got``; a null goes in ``clear``."""
+    patch = changed_values(want, got, frozenset(got))
+    if cleared := sorted(k for k, v in patch.items() if v is None):
+        patch = {k: v for k, v in patch.items() if v is not None} | {"clear": cleared}
+    return patch
 
 
 def derived_deltas(candidate: str) -> list[tuple[str, str, dict]]:
@@ -1292,7 +1313,9 @@ def derived_deltas(candidate: str) -> list[tuple[str, str, dict]]:
         for entry in inputs:
             first.setdefault(group_key(entry), entry["id"])
         for key, want in expected_runs("policy", profile).items():
-            run = {"summary": changed_values(want["summary"], runs[key]["summary"])}
+            summary = want["summary"]
+            got = runs[key]["summary"]
+            run = {"summary": changed_values(summary, got, frozenset(summary))}
             if want["exit_code"] != runs[key]["exit_code"]:
                 run["exit_code"] = runs[key]["exit_code"]
             if run["summary"] or "exit_code" in run:

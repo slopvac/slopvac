@@ -1128,7 +1128,10 @@ def test_a_run_delta_clears_a_category_budget():
     categories = _categories()
     categories[1]["budget"] = 0.4
     base = {"prose:mdx": {"exit_code": 0, "summary": {"categories": categories}}}
-    run = {"group": "prose:mdx", "summary": {"categories": {"b": {"clear": ["budget"]}}}}
+    run = {
+        "group": "prose:mdx",
+        "summary": {"categories": {"b": {"clear": ["budget"]}}},
+    }
     out = golden.apply_run_deltas(base, "normal", [{"profile": "normal", "run": run}])
     assert out["prose:mdx"]["summary"]["categories"][1]["budget"] is None
 

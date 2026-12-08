@@ -760,9 +760,13 @@ fn apply_deltas(want: &mut Value, deltas: &[toml::Table], profile: &str, input: 
     }
 }
 
+/// The category keys a keyed patch may set to null with `clear`: TOML has no null.
+const CLEARABLE_CATEGORY_KEYS: [&str; 1] = ["budget"];
+
 /// Merge a `categories` table keyed by category name into the recorded entries: each entry
-/// takes the keys its table sets and keeps the rest (a null `budget` among them). An unknown
-/// name or key panics. A `categories` list replaces the recorded one instead.
+/// takes the keys its table sets and keeps the rest (a null `budget` among them), and the
+/// keys its `clear` list names become null. An unknown name or key panics. A `categories`
+/// list replaces the recorded one instead.
 fn merge_categories(recorded: &mut Value, table: &Value) {
     for (name, patch) in table.as_object().unwrap() {
         let entry = recorded
@@ -772,6 +776,16 @@ fn merge_categories(recorded: &mut Value, table: &Value) {
             .find(|c| c["category"] == name.as_str())
             .unwrap_or_else(|| panic!("delta names unknown category `{name}`"));
         for (k, v) in patch.as_object().unwrap() {
+            if k == "clear" {
+                for key in v.as_array().into_iter().flatten() {
+                    let key = key.as_str().filter(|k| CLEARABLE_CATEGORY_KEYS.contains(k));
+                    let key = key.unwrap_or_else(|| {
+                        panic!("a category patch clears only {CLEARABLE_CATEGORY_KEYS:?}")
+                    });
+                    entry[key] = Value::Null;
+                }
+                continue;
+            }
             assert!(
                 entry.get(k).is_some(),
                 "delta sets unknown key `{k}` of `{name}`"
