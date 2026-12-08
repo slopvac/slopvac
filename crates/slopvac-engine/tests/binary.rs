@@ -902,14 +902,15 @@ fn bytes_that_disagree_with_the_name_are_a_format_mismatch() {
     }
 }
 
+/// A `[Content_Types].xml` that does not parse is a package the reader refuses, so the
+/// document is `extract-malformed` (plugin-protocol.md section 5.5.4), not a format mismatch.
 #[test]
-fn a_content_types_part_that_was_not_read_is_no_match() {
-    // `[Content_Types].xml` that does not parse: the main type is unread, not absent.
+fn a_content_types_part_that_does_not_parse_is_malformed() {
     let broken = zip(&[("[Content_Types].xml", b"<Types")]);
     let (doc, _) = detect("a.docx", &broken).unwrap();
     assert_eq!(
         codes(&doc.unchecked),
-        [("binary-format-mismatch", NoticeLevel::Warning)]
+        [("extract-malformed", NoticeLevel::Warning)]
     );
 }
 
