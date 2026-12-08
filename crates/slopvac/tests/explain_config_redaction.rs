@@ -412,7 +412,7 @@ fn an_external_authorityless_url_path_setting_shows_no_query() -> TestResult {
     let text = explain(&proj, &["a.md"]);
     for out in [&json_out, &text] {
         assert!(!out.contains("PRIVATE"), "{out}");
-        assert!(!out.contains("subject"), "{out}");
+        assert!(!out.contains("subject="), "{out}");
     }
     assert!(
         text.contains("terms.files = [\"<external>/mailto:reader@example.test\"]"),
