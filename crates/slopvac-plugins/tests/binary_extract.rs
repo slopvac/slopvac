@@ -138,6 +138,7 @@ fn extracted(locator: &str) -> Value {
     json!({"entry": {"outcome": "extracted", "segments": [segment(locator)]}})
 }
 
+/// TM-66: the full container arrives for a format the hook declared.
 #[test]
 fn a_file_reaches_the_plugin_as_base64_and_its_reply_is_validated() {
     let run = start_scripted("binary-base64", &json!({}));
@@ -211,6 +212,7 @@ fn frame_lengths(pidfile: &Path) -> Vec<usize> {
         .collect()
 }
 
+/// TM-75: a frame that fits is sent, and one byte more is `message-too-large` and unsent.
 #[test]
 fn a_request_that_fills_a_64_kib_frame_is_sent_and_one_byte_more_is_refused_unsent() {
     let hooks = vec![
@@ -245,6 +247,7 @@ fn a_request_that_fills_a_64_kib_frame_is_sent_and_one_byte_more_is_refused_unse
     assert_eq!(run.requests().len(), 1, "a refused request is never sent");
 }
 
+/// TM-79: a reservation that the budget can never hold fails the document unsent.
 #[test]
 fn a_reservation_over_the_in_flight_budget_fails_the_document_unsent() {
     let max: u64 = 32 << 20;
@@ -268,6 +271,34 @@ fn a_reservation_over_the_in_flight_budget_fails_the_document_unsent() {
         limit: 67_108_864,
     };
     assert_eq!(reply, Reply::Failed(budget));
+    assert_eq!(run.requests(), Vec::<Value>::new(), "nothing was sent");
+}
+
+/// TM-75: a request that cannot fit `maxMessageBytes` is refused before any reservation, so
+/// the in-flight budget is never involved: nothing is held, nothing was ever held, and
+/// nothing is sent.
+#[test]
+fn a_frame_that_cannot_fit_never_reaches_the_in_flight_budget() {
+    let budget = Arc::new(InFlightBudget::new(16 << 20));
+    let hooks = vec![binary_hook(HOOK, &["docx"])];
+    let o = overrides(&hooks, FLOOR, &json!({}));
+    let config = HostConfig {
+        binary_budget: Arc::clone(&budget),
+        ..cfg()
+    };
+    let run = start_with(
+        "binary-too-large",
+        "wire",
+        declaration(hooks, &[]),
+        &o,
+        &config,
+    );
+    let reply = run
+        .plugin
+        .binary_extract(HOOK, BinaryFormat::Docx, &vec![7_u8; FULL + 1], None);
+    assert_eq!(code(&reply), "message-too-large");
+    assert_eq!(budget.peak(), 0, "no reservation was made");
+    assert_eq!(budget.held(), 0);
     assert_eq!(run.requests(), Vec::<Value>::new(), "nothing was sent");
 }
 
@@ -295,6 +326,9 @@ fn a_reply_over_the_negotiated_limit_is_a_protocol_violation(
     }
 }
 
+/// TM-74, the plugin half: a plugin that hangs in `binary-extractor/extract` is a
+/// `plugin-timeout` at the hook timeout. The cooperative deadline between parts of the
+/// first-party extractor is not implemented, so C9 stays pending.
 #[test]
 fn a_plugin_that_does_not_answer_in_time_is_a_timeout() {
     let hooks = vec![binary_hook(HOOK, &["docx"])];
@@ -1162,6 +1196,7 @@ fn the_locator_escape_vectors_replay_through_the_host() {
     }
 }
 
+/// TM-66: a container of a format the hook did not declare is never sent.
 #[test]
 fn a_format_the_hook_does_not_read_is_not_sent() {
     let run = start_scripted("binary-format", &json!({}));
@@ -1273,6 +1308,7 @@ fn the_preflight_counts_the_digits_of_the_id_the_request_is_sent_with() {
 const SHARED_FILE: usize = 30_000;
 const RESERVED: u64 = 110_168;
 
+/// TM-79: a later request waits until the reservation of an earlier one is released.
 #[test]
 fn two_plugins_share_one_in_flight_budget_and_the_later_request_waits() {
     // Room for one reservation, not for two.
@@ -1345,6 +1381,7 @@ fn two_plugins_share_one_in_flight_budget_and_the_later_request_waits() {
 /// [`a_request_behind_a_full_budget_waits_past_its_hook_timer_until_room_comes_back`].
 const SHORT_HOOK: Duration = Duration::from_secs(1);
 
+/// TM-79: a request behind a full budget waits, and its hook timer starts after admission.
 #[test]
 fn a_request_behind_a_full_budget_waits_past_its_hook_timer_until_room_comes_back() {
     // Room for one reservation, not for two (section 5.5.6, step 2: a request waits until its

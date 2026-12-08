@@ -288,6 +288,8 @@ fn with_hooks(hooks: Vec<HookDecl>) -> DeclSummary {
     })
 }
 
+/// TM-66: the declaration diff names a `binary-extractor` hook and each format it gains or
+/// loses, so a reviewer sees which containers the plugin will receive.
 #[test]
 fn a_declaration_diff_names_each_format_a_hook_gains_or_loses() {
     let old = with_hooks(vec![
