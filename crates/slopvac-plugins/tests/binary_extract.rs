@@ -733,11 +733,22 @@ impl Race {
             .expect("the reader recorded a reply")
     }
 
-    /// The id the early-answering plugin read, once it has stopped reading.
+    /// The id the plugin read from the request head, once it wrote it. The pidfile exists from
+    /// the start with the pid alone; the plugin rewrites it with the id after it reads the head,
+    /// so the id line, not the file, is the event to wait for.
     fn parked_id(&self) -> u64 {
-        wait_for_file(&self.run.pidfile);
-        let file = fs::read_to_string(&self.run.pidfile).unwrap();
-        file.lines().nth(1).unwrap().parse().unwrap()
+        let end = Instant::now() + NO_HANG;
+        loop {
+            let file = fs::read_to_string(&self.run.pidfile).unwrap_or_default();
+            if let Some(id) = file.lines().nth(1).and_then(|l| l.parse().ok()) {
+                return id;
+            }
+            assert!(
+                Instant::now() < end,
+                "the plugin never wrote the request id"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 
     /// The call ends as `end`, its reservation is back, and the plugin lives or is killed.
