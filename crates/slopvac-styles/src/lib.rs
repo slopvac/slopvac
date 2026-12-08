@@ -25,7 +25,7 @@ pub use detect::{Detection, Evidence, SkippedFile, Suggestion, detect_house_styl
 pub use error::StyleError;
 pub use messages::message_entries;
 pub use reference::reference_pages;
-pub use resolve::{Conflict, Resolution, resolve};
+pub use resolve::{Conflict, Resolution, apply_order, conflicts, resolve};
 pub use shape::{Style, StyleFile};
 pub use source::{BuiltinSource, DirSource, MAX_STYLE_BYTES, MapSource, StyleSource};
 pub use stack::StylePresets;

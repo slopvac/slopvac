@@ -14,6 +14,12 @@ pub trait StyleSource {
     /// # Errors
     /// [`StyleError::NotFound`] when absent, parse errors when malformed.
     fn load(&self, name: &str) -> Result<Style, StyleError>;
+
+    /// The identity of the style that `name` names, so two spellings of one style compare
+    /// equal. A name that no style answers to stands for itself.
+    fn canonical(&self, name: &str) -> String {
+        name.to_owned()
+    }
 }
 
 fn valid_name(name: &str) -> bool {

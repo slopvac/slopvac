@@ -926,7 +926,12 @@ fn validate_configs(
         if let Some(config) = found
             && seen.insert(config.root.clone())
         {
-            notices.extend(lint_settings::validate(&config, rules)?);
+            for notice in lint_settings::validate(&config, rules)? {
+                // Configs that list one conflicting pair in one order report it once.
+                if notice.code.as_str() != "style-conflict" || !notices.contains(&notice) {
+                    notices.push(notice);
+                }
+            }
         }
     }
     Ok(notices)

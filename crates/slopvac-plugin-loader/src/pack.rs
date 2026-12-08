@@ -1152,13 +1152,10 @@ impl Packs {
         .map(|_| ())
     }
 
-    /// The declared conflicts between the active styles of the `styles` list `listed`. A list
-    /// that does not resolve has none; the run reports that failure elsewhere.
+    /// The styles of the loaded packs, as a source for the style resolver.
     #[must_use]
-    pub fn style_conflicts(&self, listed: &[String]) -> Vec<slopvac_styles::Conflict> {
-        slopvac_styles::resolve(listed, &PackStyles(&self.styles))
-            .map(|resolution| resolution.conflicts)
-            .unwrap_or_default()
+    pub const fn style_source(&self) -> PackStyles<'_> {
+        PackStyles(&self.styles)
     }
 
     fn style_presets(&self) -> StylePresets<PackStyles<'_>> {
@@ -1322,9 +1319,19 @@ const STYLE_CODES: &[ConfigCode] = &[
 ];
 
 /// The styles of loaded packs, as a [`StyleSource`].
-struct PackStyles<'a>(&'a Registry<String>);
+pub struct PackStyles<'a>(&'a Registry<String>);
 
 impl StyleSource for PackStyles<'_> {
+    fn canonical(&self, name: &str) -> String {
+        self.0.resolve(name).map_or_else(
+            |_| name.to_owned(),
+            |entry| {
+                let bare = name.rsplit_once(':').map_or(name, |(_, n)| n);
+                format!("{}:{bare}", entry.provenance.pack)
+            },
+        )
+    }
+
     fn load(&self, name: &str) -> Result<Style, StyleError> {
         let entry = self.0.resolve(name).map_err(|e| match e {
             RegistryError::Ambiguous { .. } => StyleError::Ambiguous {

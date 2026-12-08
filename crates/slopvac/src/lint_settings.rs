@@ -477,15 +477,30 @@ impl ShippedPresets {
         Self { packs }
     }
 
-    /// The declared conflicts between the ordinary styles that `listed` activates. A legacy
-    /// style declares none.
+    /// The declared conflicts among the styles that `listed` activates, in the sequence that
+    /// [`Presets::style_layers`] applies: runs of ordinary styles with their parents, and each
+    /// legacy style at its place. A list that does not resolve has none; the run reports that
+    /// failure elsewhere.
     pub(crate) fn style_conflicts(&self, listed: &[String]) -> Vec<slopvac_styles::Conflict> {
-        let ordinary: Vec<String> = listed
-            .iter()
-            .filter(|n| legacy_name(n).is_none())
-            .cloned()
-            .collect();
-        self.packs.style_conflicts(&ordinary)
+        let source = ShippedStyles(self.packs.style_source());
+        let mut applied = Vec::new();
+        let mut run: Vec<String> = Vec::new();
+        let flush = |run: &mut Vec<String>, applied: &mut Vec<(String, Style)>| {
+            if let Ok(styles) = slopvac_styles::apply_order(run, &source) {
+                applied.extend(styles);
+            }
+            run.clear();
+        };
+        for name in listed {
+            if let Some(style) = legacy_name(name) {
+                flush(&mut run, &mut applied);
+                applied.push((name.clone(), style.clone()));
+            } else {
+                run.push(name.clone());
+            }
+        }
+        flush(&mut run, &mut applied);
+        slopvac_styles::conflicts(&applied, &source)
     }
 
     /// Refuse a bare name that two packs define among the styles that the `styles` list
@@ -502,6 +517,19 @@ impl ShippedPresets {
             .cloned()
             .collect();
         self.packs.check_style_names(&ordinary, at)
+    }
+}
+
+/// The styles of the packs plus the `core:legacy-*` styles, for conflict detection.
+struct ShippedStyles<'a>(slopvac_plugin_loader::PackStyles<'a>);
+
+impl slopvac_styles::StyleSource for ShippedStyles<'_> {
+    fn load(&self, name: &str) -> Result<Style, slopvac_styles::StyleError> {
+        legacy_name(name).map_or_else(|| self.0.load(name), |style| Ok(style.clone()))
+    }
+
+    fn canonical(&self, name: &str) -> String {
+        self.0.canonical(name)
     }
 }
 

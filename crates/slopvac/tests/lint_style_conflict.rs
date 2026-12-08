@@ -5,6 +5,7 @@
 use std::fs;
 
 use assert_cmd::Command;
+use rstest::rstest;
 use serde_json::Value;
 
 mod support;
@@ -13,30 +14,41 @@ mod support;
 const RULE: &str = "ste-practices.latin-abbreviation";
 const BODY: &str = "# Title\n\nUse a tool, e.g. a hammer.\n";
 
-/// Lint `BODY` in a project that lists `styles`, as JSON: the exit code and the report.
-fn lint(styles: &[&str]) -> (Option<i32>, Value) {
-    let dir = tempfile::tempdir().expect("tempdir");
+/// Write `slopvac.toml` listing `styles` and a `doc.md` in `dir`; the path of the document.
+fn project(dir: &std::path::Path, styles: &[&str]) -> std::path::PathBuf {
+    fs::create_dir_all(dir).expect("dir");
     let list = styles
         .iter()
         .map(|s| format!("{s:?}"))
         .collect::<Vec<_>>()
         .join(", ");
     fs::write(
-        dir.path().join("slopvac.toml"),
+        dir.join("slopvac.toml"),
         format!("schema_version = 3\nstyles = [{list}]\n"),
     )
     .expect("config");
-    let doc = dir.path().join("doc.md");
+    let doc = dir.join("doc.md");
     fs::write(&doc, BODY).expect("doc");
+    doc
+}
+
+/// Lint `docs` as JSON: the exit code and the report.
+fn run(docs: &[std::path::PathBuf]) -> (Option<i32>, Value) {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
     cmd.env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .env("NO_COLOR", "1")
         .current_dir(support::neutral_dir())
         .args(["lint", "--format", "json"])
-        .arg(&doc);
+        .args(docs);
     let out = cmd.output().expect("run");
     let report = serde_json::from_slice(&out.stdout).expect("json report");
     (out.status.code(), report)
+}
+
+/// Lint `BODY` in a project that lists `styles`, as JSON: the exit code and the report.
+fn lint(styles: &[&str]) -> (Option<i32>, Value) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    run(&[project(dir.path(), styles)])
 }
 
 fn conflicts(report: &Value) -> Vec<&Value> {
@@ -84,4 +96,31 @@ fn both_styles_stay_active_and_the_later_one_wins() {
 #[test]
 fn one_style_alone_gives_no_notice() {
     assert_eq!(conflicts(&lint(&["google"]).1).len(), 0);
+}
+
+#[rstest]
+#[case::both_qualified(&["core:ste", "core:google"])]
+#[case::bare_then_qualified(&["ste", "core:google"])]
+#[case::qualified_then_bare(&["core:ste", "google"])]
+fn a_qualified_name_conflicts_like_the_bare_one(#[case] styles: &[&str]) {
+    let (_, report) = lint(styles);
+    assert_eq!(conflicts(&report).len(), 1, "{report:#}");
+}
+
+/// Two configs that both list the pair give the run one notice; reversed, the winners differ.
+#[rstest]
+#[case::same_order(&["ste", "google"], &["ste", "google"], 1)]
+#[case::reversed(&["ste", "google"], &["google", "ste"], 2)]
+fn the_same_conflict_under_two_configs_is_reported_once(
+    #[case] first: &[&str],
+    #[case] second: &[&str],
+    #[case] expected: usize,
+) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let docs = [
+        project(&dir.path().join("a"), first),
+        project(&dir.path().join("b"), second),
+    ];
+    let (_, report) = run(&docs);
+    assert_eq!(conflicts(&report).len(), expected, "{report:#}");
 }
