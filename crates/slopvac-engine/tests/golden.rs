@@ -1320,6 +1320,92 @@ fn every_recorded_delta_names_known_modes() {
     }
 }
 
+const RULE: &str = "[[delta]]\nkind = \"rule\"\nreason = \"r\"\napproved_by = \"a\"\n";
+
+/// The `issue-254` golden at `normal` with the rule deltas of `source` applied.
+fn with_rule_deltas(source: &str) -> Vec<(String, String)> {
+    let (mut want, _) = base_pair();
+    apply_deltas(
+        &mut want,
+        &deltas_for(source, "policy").unwrap(),
+        "normal",
+        "issue-254",
+    );
+    want["document"]["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            (
+                f["rule_id"].as_str().unwrap().to_owned(),
+                f["severity"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_rule_delta_removes_every_finding_of_its_rule_id_in_its_profile_only() {
+    let got = with_rule_deltas(&format!(
+        "{RULE}profile = \"normal\"\nrule_id = \"core:ste-punctuation.semicolon-used\"\nremoved = true\n\
+         {RULE}profile = \"strict\"\nrule_id = \"core:ai-tells-formatting.bold-spray\"\nremoved = true\n"
+    ));
+    let ids: Vec<&str> = got.iter().map(|(r, _)| r.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "core:ai-tells-formatting.bold-spray",
+            "core:ste-procedural.condition-after-command"
+        ]
+    );
+}
+
+#[test]
+fn a_rule_delta_sets_the_severity_of_every_finding_of_its_prefix_only() {
+    let got = with_rule_deltas(&format!(
+        "{RULE}profile = \"normal\"\nrule_prefix = \"core:ste-\"\nset = {{ severity = \"error\" }}\n\
+         {RULE}profile = \"strict\"\nrule_prefix = \"core:ai-\"\nset = {{ severity = \"error\" }}\n"
+    ));
+    let severities: Vec<&str> = got.iter().map(|(_, s)| s.as_str()).collect();
+    assert_eq!(severities, ["suggestion", "error", "error"]);
+}
+
+#[test]
+fn a_malformed_rule_delta_is_an_error() {
+    for (body, key) in [
+        (
+            "profile = \"normal\"\nrule_id = \"a\"\nremoved = true\nline = 3\n",
+            "line",
+        ),
+        (
+            "profile = \"normal\"\nrule_id = \"a\"\nrule_prefix = \"a\"\nremoved = true\n",
+            "rule_prefix",
+        ),
+        ("profile = \"normal\"\nremoved = true\n", "rule_prefix"),
+        (
+            "profile = \"normal\"\nrule_id = \"a\"\nremoved = true\nset = { severity = \"error\" }\n",
+            "set",
+        ),
+        ("profile = \"normal\"\nrule_id = \"a\"\n", "set"),
+        (
+            "profile = \"normal\"\nrule_id = \"a\"\nremoved = false\n",
+            "removed",
+        ),
+        (
+            "profile = \"normal\"\nrule_id = \"a\"\nset = { message = \"x\" }\n",
+            "set",
+        ),
+        (
+            "profile = \"normal\"\nrule_id = \"a\"\nset = { severity = \"fatal\" }\n",
+            "fatal",
+        ),
+        ("rule_id = \"a\"\nremoved = true\n", "profile"),
+    ] {
+        let err = deltas_for(&format!("{RULE}{body}"), "policy").unwrap_err();
+        assert!(err.contains(key), "{key}: {err}");
+    }
+}
+
 /// A delta fixture for `issue-254` at `normal`, built from the golden itself: the golden
 /// document, the first finding, and a parity delta of `kind` for it.
 fn delta_fixture(kind: &str, extra: &str) -> (Value, Value, Vec<toml::Table>) {

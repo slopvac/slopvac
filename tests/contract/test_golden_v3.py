@@ -1206,6 +1206,69 @@ def test_the_2x_reference_never_gets_a_delta(monkeypatch, mode):
     assert golden.deltas_for(mode, "2x") == []
 
 
+def _rule_delta(**kw):
+    return {
+        "profile": "normal",
+        "kind": "rule",
+        "reason": "r",
+        "approved_by": "a",
+        **kw,
+    }
+
+
+def test_a_rule_delta_removes_every_finding_of_its_rule_id_in_its_profile_only():
+    deltas = [
+        _rule_delta(rule_id="core:a.b", removed=True),
+        _rule_delta(profile="strict", rule_id="core:a.c", removed=True),
+    ]
+    out = golden.apply_deltas(_base(), "normal", "any-input", deltas)
+    assert _rules(out) == _rules(_base())[1:]
+
+
+def test_a_rule_delta_sets_the_severity_of_every_finding_of_its_prefix_only():
+    deltas = [
+        _rule_delta(rule_prefix="core:ste-", set={"severity": "suggestion"}),
+        _rule_delta(profile="strict", rule_prefix="core:a.", set={"severity": "error"}),
+    ]
+    out = golden.apply_deltas(_base(), "normal", "any-input", deltas)
+    severities = [f["severity"] for f in out["document"]["findings"]]
+    assert severities == ["warning", "error", "suggestion", "suggestion"]
+
+
+@pytest.mark.parametrize(
+    ("delta", "key"),
+    [
+        (_rule_delta(rule_id="core:a.b", removed=True, line=3), "line"),
+        (_rule_delta(rule_id="core:a.b", removed=True, input="issue-254"), "input"),
+        (_rule_delta(rule_id="a", rule_prefix="a", removed=True), "rule_prefix"),
+        (_rule_delta(removed=True), "rule_prefix"),
+        (_rule_delta(rule_id="a", removed=True, set={"severity": "error"}), "set"),
+        (_rule_delta(rule_id="a"), "set"),
+        (_rule_delta(rule_id="a", removed=False), "removed"),
+        (_rule_delta(rule_id="a", set={"message": "x"}), "set"),
+        (_rule_delta(rule_id="a", set={"severity": "fatal"}), "fatal"),
+        (_rule_delta(profile="lax", rule_id="a", removed=True), "lax"),
+        (
+            {
+                k: v
+                for k, v in _rule_delta(rule_id="a", removed=True).items()
+                if k != "profile"
+            },
+            "profile",
+        ),
+    ],
+)
+def test_deltas_for_refuses_a_malformed_rule_delta(monkeypatch, delta, key):
+    _mode_deltas(monkeypatch, {**delta, "modes": ["parity"]})
+    with pytest.raises(ValueError, match=key):
+        golden.deltas_for("policy", "3x")
+
+
+def test_a_well_formed_rule_delta_is_accepted(monkeypatch):
+    _mode_deltas(monkeypatch, _rule_delta(rule_prefix="core:ste-", removed=True))
+    assert len(golden.deltas_for("policy", "3x")) == 1
+
+
 # --- flavor isolation through compare ---------------------------------------
 
 
