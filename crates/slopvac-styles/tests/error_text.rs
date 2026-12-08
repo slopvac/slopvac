@@ -51,6 +51,7 @@ fn a_conflict_warning_names_the_winner_and_the_keys(
     let conflict = Conflict {
         loser: s("a"),
         winner: s("b"),
+        ids: (s("a"), s("b")),
         keys,
     };
     assert_eq!(conflict.message(), expected);

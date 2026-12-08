@@ -309,7 +309,7 @@ pub fn validate_located(
         }
     }
     check_plugin_layers(config, rules, &mut unknown)?;
-    let conflicts = rules.style_conflicts(&listed_styles(config));
+    let conflicts = style_conflicts(config, rules);
     // A config that `extends` reaches twice, by a repeated entry or a diamond, is applied
     // twice. Its keys are the same keys, so each id at each source location reports once.
     let unknown = without_repeats(unknown);
@@ -325,6 +325,12 @@ pub fn validate_located(
         })?;
     notices.extend(conflicts.iter().map(slopvac_styles::Conflict::notice));
     Ok(notices)
+}
+
+/// The declared conflicts among the styles that `config` lists.
+#[must_use]
+pub fn style_conflicts(config: &LoadedConfig, rules: &Catalog) -> Vec<slopvac_styles::Conflict> {
+    rules.style_conflicts(&listed_styles(config))
 }
 
 /// Drop the repeats of a rule id at one source: the same layer, file, line and column. The

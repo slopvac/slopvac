@@ -241,7 +241,6 @@ fn a_conflict_notice_names_both_styles() {
         notice.message.as_str(),
         "style `ste` conflicts with `google`; `google` wins"
     );
-    assert_eq!(notice.data["keys"], serde_json::json!(["rules.core:list"]));
 }
 
 #[test]

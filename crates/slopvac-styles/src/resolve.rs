@@ -13,6 +13,9 @@ pub struct Conflict {
     pub loser: String,
     /// The later style, which wins.
     pub winner: String,
+    /// The canonical identities of the loser and the winner, so one pair under different
+    /// spellings compares equal.
+    pub ids: (String, String),
     /// Keys where both set different values, as dotted paths such as `rules.core:list`.
     pub keys: Vec<String>,
 }
@@ -68,7 +71,7 @@ pub fn resolve(names: &[String], source: &dyn StyleSource) -> Result<Resolution,
 
 /// The declared conflicts among `applied`, styles in application order. A name in `conflicts`
 /// and a listed name match when [`StyleSource::canonical`] gives them one identity, so `ste`
-/// and `core:ste` are one style.
+/// and `core:ste` are one style. A style listed twice takes precedence from its last listing.
 #[must_use]
 pub fn conflicts(applied: &[(String, Style)], source: &dyn StyleSource) -> Vec<Conflict> {
     let canon: Vec<String> = applied.iter().map(|(n, _)| source.canonical(n)).collect();
@@ -79,13 +82,15 @@ pub fn conflicts(applied: &[(String, Style)], source: &dyn StyleSource) -> Vec<C
             .map(|n| source.canonical(n))
             .collect()
     };
+    let last = |i: usize| !canon[i + 1..].contains(&canon[i]);
     let mut found = Vec::new();
-    for (i, (later, style)) in applied.iter().enumerate() {
-        for (j, (earlier, other)) in applied[..i].iter().enumerate() {
+    for (i, (later, style)) in applied.iter().enumerate().filter(|&(i, _)| last(i)) {
+        for (j, (earlier, other)) in applied[..i].iter().enumerate().filter(|&(j, _)| last(j)) {
             if names(style).contains(&canon[j]) || names(other).contains(&canon[i]) {
                 found.push(Conflict {
                     loser: earlier.clone(),
                     winner: later.clone(),
+                    ids: (canon[j].clone(), canon[i].clone()),
                     keys: differing_keys(other, style),
                 });
             }

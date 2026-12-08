@@ -110,6 +110,7 @@ fn a_qualified_name_conflicts_like_the_bare_one(#[case] styles: &[&str]) {
 /// Two configs that both list the pair give the run one notice; reversed, the winners differ.
 #[rstest]
 #[case::same_order(&["ste", "google"], &["ste", "google"], 1)]
+#[case::mixed_spelling(&["ste", "google"], &["core:ste", "core:google"], 1)]
 #[case::reversed(&["ste", "google"], &["google", "ste"], 2)]
 fn the_same_conflict_under_two_configs_is_reported_once(
     #[case] first: &[&str],
@@ -123,4 +124,15 @@ fn the_same_conflict_under_two_configs_is_reported_once(
     ];
     let (_, report) = run(&docs);
     assert_eq!(conflicts(&report).len(), expected, "{report:#}");
+}
+
+/// One config that lists a style twice judges precedence by the last listing: `ste` wins, so
+/// the run reports the one pair, not `google wins` as well.
+#[test]
+fn a_repeated_style_in_one_config_reports_the_last_listing_once() {
+    let (_, report) = lint(&["ste", "core:legacy-normal", "google", "ste"]);
+    let found = conflicts(&report);
+    assert_eq!(found.len(), 1, "{report:#}");
+    let text = found[0]["message"].as_str().expect("message");
+    assert!(text.contains("`ste` wins"), "{text}");
 }

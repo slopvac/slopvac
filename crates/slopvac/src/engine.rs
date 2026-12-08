@@ -918,6 +918,7 @@ fn validate_configs(
         dirs.push(request.root.clone());
     }
     let mut seen = HashSet::new();
+    let mut pairs = HashSet::new();
     let mut notices = Vec::new();
     for dir in dirs {
         let found = configs
@@ -926,10 +927,16 @@ fn validate_configs(
         if let Some(config) = found
             && seen.insert(config.root.clone())
         {
-            for notice in lint_settings::validate(&config, rules)? {
-                // Configs that list one conflicting pair in one order report it once.
-                if notice.code.as_str() != "style-conflict" || !notices.contains(&notice) {
-                    notices.push(notice);
+            notices.extend(
+                lint_settings::validate(&config, rules)?
+                    .into_iter()
+                    .filter(|notice| notice.code.as_str() != "style-conflict"),
+            );
+            // Configs that list one ordered pair of styles report it once, whatever the
+            // spelling of the names.
+            for conflict in lint_settings::style_conflicts(&config, rules) {
+                if pairs.insert(conflict.ids.clone()) {
+                    notices.push(conflict.notice());
                 }
             }
         }
