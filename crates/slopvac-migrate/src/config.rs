@@ -398,18 +398,18 @@ fn migrate_scope(t: &mut dyn TableLike, path: &str, scope: Scope, cx: &mut Cx<'_
 /// that the scope's `rules` names, or whose category its `categories` names, keeps that entry.
 /// `--preserve-behavior` sets them through the vocabulary companion style instead.
 fn turn_on_vocabulary_rules(t: &mut dyn TableLike) {
-    let names = |t: &dyn TableLike, key: &str| -> Vec<String> {
+    let keys_at = |t: &dyn TableLike, key: &str| -> Vec<String> {
         t.get(key)
             .and_then(Item::as_table_like)
-            .map(|sub| keys_of(sub))
+            .map(keys_of)
             .unwrap_or_default()
     };
     let named = |keys: &[String], id: &str| {
         keys.iter()
             .any(|k| k == id || k.strip_prefix("core:") == Some(id))
     };
-    let rules = names(t, "rules");
-    let categories = names(t, "categories");
+    let rules = keys_at(t, "rules");
+    let categories = keys_at(t, "categories");
     let missing: Vec<&str> = crate::preserve_doc::VOCABULARY_RULES
         .into_iter()
         .filter(|id| {

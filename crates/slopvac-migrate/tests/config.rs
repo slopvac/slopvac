@@ -375,7 +375,6 @@ fn a_preserved_blocklist_adds_no_vocabulary_rule_entry() {
         &RenameTable::bundled(),
         Options {
             preserve_behavior: true,
-            ..Options::default()
         },
     )
     .unwrap()
