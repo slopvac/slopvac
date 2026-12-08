@@ -53,6 +53,7 @@ Each paragraph with text is one unit of text, and a finding says which unit hold
 
 - Text cells, named by sheet part and cell reference. A cell with a formula is skipped, and so are numbers, booleans, errors and dates.
 - Comments, threaded comments with their replies and legacy notes
+- Data validation prompts and error messages
 - Headers and footers of each sheet
 
 <!-- xlsx charts and drawings: added after the drawings extractor lands -->
