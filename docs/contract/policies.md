@@ -272,6 +272,8 @@ Every read in the table below reports a refusal as one of the kinds listed. Each
 | Style file | `style-too-large` | No dedicated code yet. |
 | Terms file | `terms-file-too-large` | `terms-io` |
 
+An `extends` entry whose target does not exist, or that names a plugin that lacks a config file, reports `config-extends-missing`; any other refusal of an extends file reports `config-io`.
+
 The refusal kinds are `unsafe-path`, `not-found`, `symlink`, `not-regular`, `multiply-linked`, `io`, `not-utf8` and `too-large`. The list can grow in a later 3.x release.
 
 Reserved for a later 3.x release, and not emitted yet: the codes `rules-file-unreadable` and `style-unreadable` for the cells above with no dedicated code, `terms-file-unreadable` as a possible later name for `terms-io`, and a `data.reason` key on every refusal that carries the kind as one of the strings above. Until they are emitted, consumers branch on the codes in the table.

@@ -243,7 +243,9 @@ fn refused(rejected: &Rejected, layer: &dyn Fn(usize) -> &'static str) -> Vec<Ra
 /// The extended file whose read failed, when that is the refusal: the last file the load
 /// reached, named by a path entry and not by a plugin config.
 fn unread_target<'a>(rejected: &'a Rejected, first: &Diagnostic) -> Option<&'a PathBuf> {
-    if first.path != ["extends"] || !matches!(first.code, Code::TooLarge | Code::ExtendsMissing) {
+    if first.path != ["extends"]
+        || !matches!(first.code, Code::TooLarge | Code::ExtendsMissing | Code::Io)
+    {
         return None;
     }
     let entry = rejected.text.get(first.span.clone())?;
