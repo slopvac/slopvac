@@ -3,12 +3,6 @@
 //! at its own levels, and the `core:legacy-<profile>` styles that `migrate --preserve-behavior`
 //! writes still turn them on at the 2.x levels. The spelling rule sits in `ste-words` but is
 //! no STE rule, so it stays on.
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    reason = "test code: a panic is a failed test"
-)]
-
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -30,6 +24,10 @@ fn project(config: &str) -> (tempfile::TempDir, PathBuf) {
 }
 
 /// A project with `slopvac.toml` set to `config` and `a.md` set to `doc`.
+#[expect(
+    clippy::expect_used,
+    reason = "test helper: a failed setup fails the test"
+)]
 fn project_with(config: &str, doc: &str) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().expect("temp dir");
     let root = dir.path().canonicalize().expect("canonical temp dir");
@@ -39,6 +37,10 @@ fn project_with(config: &str, doc: &str) -> (tempfile::TempDir, PathBuf) {
 }
 
 /// Run `slopvac` in `dir` and return its output.
+#[expect(
+    clippy::expect_used,
+    reason = "test helper: a failed run fails the test"
+)]
 fn slopvac(dir: &Path, args: &[&str]) -> std::process::Output {
     Command::new(cargo_bin!("slopvac"))
         .env_clear()
@@ -54,6 +56,11 @@ fn slopvac(dir: &Path, args: &[&str]) -> std::process::Output {
 }
 
 /// The `(rule_id, severity)` of every STE finding that `lint --format json a.md` reports.
+#[expect(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test helper: a malformed report fails the test"
+)]
 fn ste_findings(dir: &Path) -> Vec<(String, String)> {
     let out = slopvac(dir, &["lint", "--format", "json", "a.md"]);
     let stdout = String::from_utf8(out.stdout).expect("utf8 stdout");
