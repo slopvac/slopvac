@@ -42,14 +42,6 @@ pub enum StyleError {
     /// `extends` forms a cycle.
     #[error("{}", messages::cycle(.0))]
     Cycle(Vec<String>),
-    /// Two active styles declare a conflict and strict mode is on.
-    #[error("{}", messages::conflict(loser, winner))]
-    Conflict {
-        /// Earlier style.
-        loser: String,
-        /// Later style.
-        winner: String,
-    },
     /// The file is larger than [`MAX_STYLE_BYTES`](crate::MAX_STYLE_BYTES).
     #[error("{}", messages::too_large(style, *cap))]
     TooLarge {

@@ -1,18 +1,14 @@
 //! The redactions `slopvac lint --explain-config` applies to values, in both forms, and the
 //! redaction of the notice of a refused `lint --format json` run (`docs/contract/config.md`
 //! section 1.4.1).
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    reason = "test code: a panic is a failed test"
-)]
-
 use std::fs;
 use std::path::Path;
 
 use rstest::rstest;
 use serde_json::{Value, json};
 use snapbox::cmd::{Command, cargo_bin};
+
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 fn slopvac(dir: &Path) -> Command {
     let mut cmd = Command::new(cargo_bin!("slopvac"));
@@ -30,11 +26,11 @@ fn slopvac(dir: &Path) -> Command {
 }
 
 /// A temp project with `slopvac.toml` set to `config` and an `a.md`.
-fn project_with(config: &str) -> tempfile::TempDir {
-    let dir = tempfile::tempdir().expect("tempdir");
-    fs::write(dir.path().join("slopvac.toml"), config).expect("write config");
-    fs::write(dir.path().join("a.md"), "# Title\n\nText.\n").expect("write document");
-    dir
+fn project_with(config: &str) -> TestResult<tempfile::TempDir> {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("slopvac.toml"), config)?;
+    fs::write(dir.path().join("a.md"), "# Title\n\nText.\n")?;
+    Ok(dir)
 }
 
 /// The stdout of `lint --explain-config` with `args`, after an exit 0.
@@ -48,44 +44,42 @@ fn explain(dir: &Path, args: &[&str]) -> String {
 }
 
 /// The entry for `key` among the settings of the one input of `doc`.
-fn setting<'a>(doc: &'a Value, key: &str) -> &'a Value {
+fn setting<'a>(doc: &'a Value, key: &str) -> TestResult<&'a Value> {
     doc["inputs"][0]["settings"]
         .as_array()
-        .expect("a `settings` list")
+        .ok_or("a `settings` list")?
         .iter()
         .find(|s| s["key"] == json!(key))
-        .unwrap_or_else(|| panic!("no `{key}` setting in {doc}"))
+        .ok_or_else(|| format!("no `{key}` setting in {doc}").into())
 }
 
 /// A project whose path-valued settings name files under the config root, outside it with an
 /// absolute path, and outside it with `..`. An extended config in `base/` names a file
 /// relative to itself, and the project value replaces it.
-fn path_project() -> (tempfile::TempDir, String) {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let root = dir.path().canonicalize().expect("canonical root");
+fn path_project() -> TestResult<(tempfile::TempDir, String)> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().canonicalize()?;
     let inside = root.join("lists/in.toml");
     let config = format!(
         "schema_version = 3\nextends = [\"base/base.toml\"]\n[terms]\nfiles = [\"/etc/OUTSIDE-DIR/abs.toml\", \"../CLIMB-DIR/up.toml\", \"sub/t.toml\", \"{}\"]\nblocklists = [\"/etc/OUTSIDE-DIR/block.toml\"]\n",
         inside.display(),
     );
-    fs::write(root.join("slopvac.toml"), config).expect("write config");
-    fs::create_dir(root.join("base")).expect("base dir");
+    fs::write(root.join("slopvac.toml"), config)?;
+    fs::create_dir(root.join("base"))?;
     fs::write(
         root.join("base/base.toml"),
         "schema_version = 3\n[terms]\nfiles = [\"t.toml\"]\n",
-    )
-    .expect("write base");
-    fs::write(root.join("a.md"), "# Title\n\nText.\n").expect("write document");
+    )?;
+    fs::write(root.join("a.md"), "# Title\n\nText.\n")?;
     let shown_root = root.display().to_string();
-    (dir, shown_root)
+    Ok((dir, shown_root))
 }
 
 #[test]
-fn a_path_setting_shows_relative_to_the_config_root_or_as_external_with_json() {
-    let (dir, root) = path_project();
-    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))
-        .expect("stdout is one JSON document");
-    let files = setting(&doc, "terms.files");
+fn a_path_setting_shows_relative_to_the_config_root_or_as_external_with_json() -> TestResult {
+    let (dir, root) = path_project()?;
+    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))?;
+    let files = setting(&doc, "terms.files")?;
     assert_eq!(
         files["value"],
         json!([
@@ -102,7 +96,7 @@ fn a_path_setting_shows_relative_to_the_config_root_or_as_external_with_json() {
         "{doc}"
     );
     assert_eq!(
-        setting(&doc, "terms.blocklists")["value"],
+        setting(&doc, "terms.blocklists")?["value"],
         json!(["<external>/block.toml"]),
         "{doc}"
     );
@@ -110,11 +104,12 @@ fn a_path_setting_shows_relative_to_the_config_root_or_as_external_with_json() {
     for leak in ["OUTSIDE-DIR", "CLIMB-DIR", root.as_str()] {
         assert!(!text.contains(leak), "{leak} in {doc}");
     }
+    Ok(())
 }
 
 #[test]
-fn a_path_setting_shows_relative_to_the_config_root_or_as_external_as_text() {
-    let (dir, root) = path_project();
+fn a_path_setting_shows_relative_to_the_config_root_or_as_external_as_text() -> TestResult {
+    let (dir, root) = path_project()?;
     let text = explain(dir.path(), &["a.md"]);
     assert!(
         text.contains(
@@ -130,19 +125,19 @@ fn a_path_setting_shows_relative_to_the_config_root_or_as_external_as_text() {
     for leak in ["OUTSIDE-DIR", "CLIMB-DIR", root.as_str()] {
         assert!(!text.contains(leak), "{leak} in {text}");
     }
+    Ok(())
 }
 
 /// A value that holds URLs among other words, and one that is a URL in full.
 const URL_CONFIG: &str = "schema_version = 3\n[terms]\nallow = [\"see https://user:SECRET@host.example:8443/SECRET?SECRET#SECRET now\", \"ftp://host.example/SECRET x\", \"https://user:SECRET@host/x?SECRET#SECRET\"]\n";
 
 #[test]
-fn a_url_inside_a_value_keeps_only_its_scheme_host_and_port_with_json() {
-    let dir = project_with(URL_CONFIG);
-    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))
-        .expect("stdout is one JSON document");
+fn a_url_inside_a_value_keeps_only_its_scheme_host_and_port_with_json() -> TestResult {
+    let dir = project_with(URL_CONFIG)?;
+    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))?;
     assert!(!doc.to_string().contains("SECRET"), "{doc}");
     assert_eq!(
-        setting(&doc, "terms.allow")["value"],
+        setting(&doc, "terms.allow")?["value"],
         json!([
             "see https://host.example:8443/... now",
             "ftp://host.example/... x",
@@ -150,11 +145,12 @@ fn a_url_inside_a_value_keeps_only_its_scheme_host_and_port_with_json() {
         ]),
         "{doc}"
     );
+    Ok(())
 }
 
 #[test]
-fn a_url_inside_a_value_keeps_only_its_scheme_host_and_port_as_text() {
-    let dir = project_with(URL_CONFIG);
+fn a_url_inside_a_value_keeps_only_its_scheme_host_and_port_as_text() -> TestResult {
+    let dir = project_with(URL_CONFIG)?;
     let text = explain(dir.path(), &["a.md"]);
     assert!(!text.contains("SECRET"), "{text}");
     assert!(
@@ -163,6 +159,7 @@ fn a_url_inside_a_value_keeps_only_its_scheme_host_and_port_as_text() {
         ),
         "{text}"
     );
+    Ok(())
 }
 
 /// A refused lint run, and the same refusal of `--explain-config --format json`, carry an
@@ -181,29 +178,27 @@ fn the_notice_of_a_refused_run_quotes_no_absolute_path_and_no_url_path(
     #[case] expected: &str,
     #[values(&["lint", "a.md"], &["lint", "--format", "json", "a.md"], &["lint", "--explain-config", "--format", "json", "a.md"])]
     args: &[&str],
-) {
-    let dir = project_with(&format!("schema_version = 3\nlocale = {value:?}\n"));
-    let out = slopvac(dir.path())
-        .args(args)
-        .output()
-        .expect("the binary runs");
+) -> TestResult {
+    let dir = project_with(&format!("schema_version = 3\nlocale = {value:?}\n"))?;
+    let out = slopvac(dir.path()).args(args).output()?;
     assert_eq!(out.status.code(), Some(2));
     let message = if args.contains(&"json") {
-        let doc: Value = serde_json::from_slice(&out.stdout).expect("stdout is the lint report");
+        let doc: Value = serde_json::from_slice(&out.stdout)?;
         doc["notices"][0]["message"]
             .as_str()
-            .expect("a notice message")
+            .ok_or("a notice message")?
             .to_owned()
     } else {
         let stdout = String::from_utf8_lossy(&out.stdout);
         stdout
             .lines()
             .find_map(|line| line.strip_prefix("notice[config-invalid-value]: "))
-            .unwrap_or_else(|| panic!("no notice line in {stdout}"))
+            .ok_or_else(|| format!("no notice line in {stdout}"))?
             .to_owned()
     };
     assert!(!message.contains("SECRET"), "{message}");
     assert!(message.starts_with(expected), "{message}");
+    Ok(())
 }
 
 /// A URL named as a terms file or blocklist fails to load. The refusal notice keeps only the
@@ -211,24 +206,24 @@ fn the_notice_of_a_refused_run_quotes_no_absolute_path_and_no_url_path(
 #[rstest]
 fn the_notice_of_a_terms_file_url_that_fails_to_load_quotes_no_credential(
     #[values("files", "blocklists")] key: &str,
-) {
+) -> TestResult {
     let dir = project_with(&format!(
         "schema_version = 3\n[terms]\n{key} = [\"https://user:SECRET@host.example/list.toml?SECRET#SECRET\"]\n"
-    ));
+    ))?;
     let out = slopvac(dir.path())
         .args(["lint", "--format", "json", "a.md"])
-        .output()
-        .expect("the binary runs");
+        .output()?;
     assert_eq!(out.status.code(), Some(2));
-    let doc: Value = serde_json::from_slice(&out.stdout).expect("stdout is the lint report");
+    let doc: Value = serde_json::from_slice(&out.stdout)?;
     let notice = &doc["notices"][0];
     assert_eq!(notice["code"], json!("terms-invalid"), "{doc}");
-    let message = notice["message"].as_str().expect("a notice message");
+    let message = notice["message"].as_str().ok_or("a notice message")?;
     assert!(!message.contains("SECRET"), "{message}");
     assert!(
         message.starts_with("https://host.example/...: "),
         "{message}"
     );
+    Ok(())
 }
 
 /// A missing terms file or blocklist reached through a link under the config root to a
@@ -237,39 +232,62 @@ fn the_notice_of_a_terms_file_url_that_fails_to_load_quotes_no_credential(
 #[rstest]
 fn the_notice_of_a_missing_file_through_a_link_to_an_outside_directory_shows_it_as_external(
     #[values("files", "blocklists")] key: &str,
-) {
-    let outside = tempfile::tempdir().expect("tempdir");
-    fs::create_dir(outside.path().join("private-dir")).expect("outside dir");
+) -> TestResult {
+    let outside = tempfile::tempdir()?;
+    fs::create_dir(outside.path().join("private-dir"))?;
     let dir = project_with(&format!(
         "schema_version = 3\n[terms]\n{key} = [\"link/private-dir/list.toml\"]\n"
-    ));
-    std::os::unix::fs::symlink(outside.path(), dir.path().join("link")).expect("symlink");
+    ))?;
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("link"))?;
     let out = slopvac(dir.path())
         .args(["lint", "--format", "json", "a.md"])
-        .output()
-        .expect("the binary runs");
+        .output()?;
     assert_eq!(out.status.code(), Some(2));
-    let doc: Value = serde_json::from_slice(&out.stdout).expect("stdout is the lint report");
+    let doc: Value = serde_json::from_slice(&out.stdout)?;
     let notice = &doc["notices"][0];
     assert_eq!(notice["code"], json!("terms-invalid"), "{doc}");
-    let message = notice["message"].as_str().expect("a notice message");
+    let message = notice["message"].as_str().ok_or("a notice message")?;
     assert!(!message.contains("private-dir"), "{message}");
     assert!(message.starts_with("<external>/list.toml: "), "{message}");
+    Ok(())
+}
+
+/// An ordinary path setting that resolves to an in-root file named like a URL shows its full
+/// resolved path: the target name is never scanned as a URL.
+#[cfg(unix)]
+#[test]
+fn a_path_setting_resolving_to_an_in_root_file_named_like_a_url_shows_its_full_path() -> TestResult
+{
+    let dir = project_with("schema_version = 3\n[terms]\nfiles = [\"alias\"]\n")?;
+    fs::create_dir(dir.path().join("lists:archive?old"))?;
+    fs::write(dir.path().join("lists:archive?old/list.toml"), "")?;
+    std::os::unix::fs::symlink("lists:archive?old/list.toml", dir.path().join("alias"))?;
+    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))?;
+    assert_eq!(
+        setting(&doc, "terms.files")?["value"],
+        json!(["lists:archive?old/list.toml"]),
+        "{doc}"
+    );
+    let text = explain(dir.path(), &["a.md"]);
+    assert!(
+        text.contains("terms.files = [\"lists:archive?old/list.toml\"]"),
+        "{text}"
+    );
+    Ok(())
 }
 
 /// A link under the config root to a directory outside it shows as external in both forms.
 #[cfg(unix)]
 #[test]
-fn a_path_setting_through_a_link_to_an_outside_directory_shows_as_external() {
-    let outside = tempfile::tempdir().expect("tempdir");
-    fs::create_dir(outside.path().join("private-dir")).expect("outside dir");
+fn a_path_setting_through_a_link_to_an_outside_directory_shows_as_external() -> TestResult {
+    let outside = tempfile::tempdir()?;
+    fs::create_dir(outside.path().join("private-dir"))?;
     let dir =
-        project_with("schema_version = 3\n[terms]\nfiles = [\"link/private-dir/list.toml\"]\n");
-    std::os::unix::fs::symlink(outside.path(), dir.path().join("link")).expect("symlink");
-    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))
-        .expect("stdout is one JSON document");
+        project_with("schema_version = 3\n[terms]\nfiles = [\"link/private-dir/list.toml\"]\n")?;
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("link"))?;
+    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))?;
     assert_eq!(
-        setting(&doc, "terms.files")["value"],
+        setting(&doc, "terms.files")?["value"],
         json!(["<external>/list.toml"]),
         "{doc}"
     );
@@ -278,22 +296,23 @@ fn a_path_setting_through_a_link_to_an_outside_directory_shows_as_external() {
         text.contains("terms.files = [\"<external>/list.toml\"]"),
         "{text}"
     );
+    Ok(())
 }
 
 /// A whole-value URL whose query or path holds another URL keeps its own path, and the inner
 /// URL loses its user-info.
 #[test]
-fn a_whole_value_url_that_holds_another_url_keeps_its_path() {
+fn a_whole_value_url_that_holds_another_url_keeps_its_path() -> TestResult {
     let dir = project_with(
         "schema_version = 3\n[terms]\nallow = [\"https://host/redirect?next=https://other/SECRET\", \"https://host/web/https://u:SECRET@other/x\"]\n",
-    );
-    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))
-        .expect("stdout is one JSON document");
+    )?;
+    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))?;
     assert_eq!(
-        setting(&doc, "terms.allow")["value"],
+        setting(&doc, "terms.allow")?["value"],
         json!(["https://host/redirect", "https://host/web/https://other/x"]),
         "{doc}"
     );
+    Ok(())
 }
 
 /// A whole value is classified by its leading scheme, also one without an authority such as
@@ -302,15 +321,14 @@ fn a_whole_value_url_that_holds_another_url_keeps_its_path() {
 #[rstest]
 #[case::nested_url("mailto:user@example.test?subject=SECRET&body=https://example.test/path")]
 #[case::multi_word_subject("mailto:user@example.test?subject=two words SECRET")]
-fn a_whole_value_url_loses_the_whole_query(#[case] value: &str) {
+fn a_whole_value_url_loses_the_whole_query(#[case] value: &str) -> TestResult {
     let dir = project_with(&format!(
         "schema_version = 3\n[terms]\nallow = [{value:?}]\n"
-    ));
-    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))
-        .expect("stdout is one JSON document");
+    ))?;
+    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))?;
     assert!(!doc.to_string().contains("SECRET"), "{doc}");
     assert_eq!(
-        setting(&doc, "terms.allow")["value"],
+        setting(&doc, "terms.allow")?["value"],
         json!(["mailto:user@example.test"]),
         "{doc}"
     );
@@ -320,4 +338,123 @@ fn a_whole_value_url_loses_the_whole_query(#[case] value: &str) {
         text.contains("terms.allow = [\"mailto:user@example.test\"]"),
         "{text}"
     );
+    Ok(())
+}
+
+/// An authorityless URL in a path setting loses its query in both forms, also with a malformed
+/// escape in the query.
+#[rstest]
+#[case::subject("mailto:reader@example.test?subject=REDACT_ME")]
+#[case::fragment("mailto:reader@example.test#REDACT_ME")]
+#[case::bad_escape("mailto:reader@example.test?subject=50% REDACT_ME")]
+fn an_authorityless_url_in_a_path_setting_loses_its_query(#[case] value: &str) -> TestResult {
+    let dir = project_with(&format!(
+        "schema_version = 3\n[terms]\nfiles = [{value:?}]\n"
+    ))?;
+    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))?;
+    assert!(!doc.to_string().contains("REDACT_ME"), "{doc}");
+    assert_eq!(
+        setting(&doc, "terms.files")?["value"],
+        json!(["mailto:reader@example.test"]),
+        "{doc}"
+    );
+    let text = explain(dir.path(), &["a.md"]);
+    assert!(!text.contains("REDACT_ME"), "{text}");
+    assert!(
+        text.contains("terms.files = [\"mailto:reader@example.test\"]"),
+        "{text}"
+    );
+    Ok(())
+}
+
+/// `lists://archive%/list.toml` is a legal Unix path the loader follows: a link `archive%` out
+/// of the root shows as external in both forms, though the text is not a valid URL.
+#[cfg(unix)]
+#[test]
+fn a_path_setting_through_a_link_with_a_bare_percent_shows_as_external() -> TestResult {
+    let outside = tempfile::tempdir()?;
+    let dir =
+        project_with("schema_version = 3\n[terms]\nfiles = [\"lists://archive%/list.toml\"]\n")?;
+    fs::create_dir(dir.path().join("lists:"))?;
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("lists:/archive%"))?;
+    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))?;
+    assert_eq!(
+        setting(&doc, "terms.files")?["value"],
+        json!(["<external>/list.toml"]),
+        "{doc}"
+    );
+    let text = explain(dir.path(), &["a.md"]);
+    assert!(
+        text.contains("terms.files = [\"<external>/list.toml\"]"),
+        "{text}"
+    );
+    Ok(())
+}
+
+/// An external config's `mailto:` path setting shows as external with no query, in both forms.
+#[test]
+fn an_external_authorityless_url_path_setting_shows_no_query() -> TestResult {
+    let outer = tempfile::tempdir()?;
+    let proj = outer.path().join("proj");
+    let shared = outer.path().join("shared");
+    fs::create_dir(&proj)?;
+    fs::create_dir(&shared)?;
+    fs::write(
+        proj.join("slopvac.toml"),
+        "schema_version = 3\nextends = [\"../shared/base.toml\"]\n",
+    )?;
+    fs::write(proj.join("a.md"), "# Title\n\nText.\n")?;
+    fs::write(
+        shared.join("base.toml"),
+        "schema_version = 3\n[terms]\nfiles = [\"mailto:reader@example.test?subject=PRIVATE\"]\n",
+    )?;
+    let json_out = explain(&proj, &["--format", "json", "a.md"]);
+    let text = explain(&proj, &["a.md"]);
+    for out in [&json_out, &text] {
+        assert!(!out.contains("PRIVATE"), "{out}");
+        assert!(!out.contains("subject="), "{out}");
+    }
+    assert!(
+        text.contains("terms.files = [\"<external>/mailto:reader@example.test\"]"),
+        "{text}"
+    );
+    let doc: Value = serde_json::from_str(&json_out)?;
+    assert_eq!(
+        setting(&doc, "terms.files")?["value"],
+        json!(["<external>/mailto:reader@example.test"]),
+        "{doc}"
+    );
+    Ok(())
+}
+
+/// A real in-root path `lists://archive%/list.toml` shows as that path, not as `lists:`.
+#[cfg(unix)]
+#[test]
+fn an_in_root_path_with_a_bare_percent_shows_in_full() -> TestResult {
+    let dir =
+        project_with("schema_version = 3\n[terms]\nfiles = [\"lists://archive%/list.toml\"]\n")?;
+    fs::create_dir_all(dir.path().join("lists:/archive%"))?;
+    fs::write(dir.path().join("lists:/archive%/list.toml"), "")?;
+    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))?;
+    assert_eq!(
+        setting(&doc, "terms.files")?["value"],
+        json!(["lists:/archive%/list.toml"]),
+        "{doc}"
+    );
+    Ok(())
+}
+
+/// A URL value with a bare percent in its query keeps its scheme, host and path.
+#[test]
+fn a_url_with_a_bare_percent_in_its_query_keeps_its_path() -> TestResult {
+    let dir = project_with(
+        "schema_version = 3\n[terms]\nallow = [\"https://example.test/list?discount=50%\"]\n",
+    )?;
+    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))?;
+    assert_eq!(
+        setting(&doc, "terms.allow")?["value"],
+        json!(["https://example.test/list"]),
+        "{doc}"
+    );
+    Ok(())
 }

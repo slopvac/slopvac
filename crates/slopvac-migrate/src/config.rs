@@ -125,6 +125,8 @@ pub(crate) fn migrate_config_in(
         notes: Vec::new(),
         removed_categories: Vec::new(),
         removed_rules: Vec::new(),
+        preserve: options.preserve_behavior,
+        project_levels: Vec::new(),
     };
     migrate_scope(doc.as_table_mut(), "", Scope::Project, &mut cx);
     if cx.dropped.is_empty() && options.preserve_behavior {
@@ -311,6 +313,11 @@ struct Cx<'a> {
     notes: Vec<String>,
     removed_categories: Vec<Dropped>,
     removed_rules: Vec<Dropped>,
+    /// Whether the run keeps the 2.x levels (`--preserve-behavior`).
+    preserve: bool,
+    /// Rule and category keys the project layer gives a level, which beat a rule entry that an
+    /// override synthesizes.
+    project_levels: Vec<String>,
 }
 
 impl Cx<'_> {
@@ -354,6 +361,11 @@ fn migrate_scope(t: &mut dyn TableLike, path: &str, scope: Scope, cx: &mut Cx<'_
     } else {
         OVERRIDE_KEYS
     };
+    let mut moved_blocklist = false;
+    if scope == Scope::Project {
+        cx.project_levels = level_keys(t, "rules");
+        cx.project_levels.extend(level_keys(t, "categories"));
+    }
     for key in keys_of(t) {
         let kp = join(path, &key);
         if scope == Scope::Project && key == "schema_version" {
@@ -371,7 +383,7 @@ fn migrate_scope(t: &mut dyn TableLike, path: &str, scope: Scope, cx: &mut Cx<'_
             "rules" => migrate_rules(t, &key, &kp, cx),
             "thresholds" => check_keys(t, &key, &kp, THRESHOLD_KEYS, cx),
             "locale" => migrate_locale(t, &kp, cx),
-            "vocabulary" => migrate_vocabulary(t, &kp, cx),
+            "vocabulary" => moved_blocklist = migrate_vocabulary(t, &kp, cx),
             "vale" => migrate_vale(t, &kp, cx),
             "guidance" => {
                 if scope == Scope::Override {
@@ -384,6 +396,64 @@ fn migrate_scope(t: &mut dyn TableLike, path: &str, scope: Scope, cx: &mut Cx<'_
             _ => {}
         }
     }
+    if moved_blocklist && !cx.preserve {
+        turn_on_vocabulary_rules(t, &cx.project_levels);
+    }
+}
+
+/// Turn on the rules that read a word blocklist, at their catalogue level `warning`. They are
+/// STE rules, which ship off, so without them a moved blocklist would check nothing. A rule
+/// that the scope's `rules` names, or whose category its `categories` names, keeps that entry
+/// when the entry sets a level.
+/// `--preserve-behavior` sets them through the vocabulary companion style instead.
+fn turn_on_vocabulary_rules(t: &mut dyn TableLike, project_levels: &[String]) {
+    let named = |keys: &[String], id: &str| {
+        keys.iter()
+            .any(|k| k == id || k.strip_prefix("core:") == Some(id))
+    };
+    let rules = level_keys(t, "rules");
+    let categories = level_keys(t, "categories");
+    let missing: Vec<&str> = crate::preserve_doc::VOCABULARY_RULES
+        .into_iter()
+        .filter(|id| {
+            let category = id.split_once('.').map_or(*id, |(c, _)| c);
+            !named(&rules, id)
+                && !named(&categories, category)
+                && !named(project_levels, id)
+                && !named(project_levels, category)
+        })
+        .collect();
+    if missing.is_empty() {
+        return;
+    }
+    if !t.contains_key("rules") {
+        t.insert("rules", Item::Table(Table::new()));
+    }
+    let Some(table) = t.get_mut("rules").and_then(Item::as_table_like_mut) else {
+        return;
+    };
+    for id in missing {
+        table.insert(&format!("core:{id}"), value("warning"));
+    }
+}
+
+/// The keys of the table at `key` that set a level: a bare level, or a table with `severity`
+/// or `level`. A category that sets only `weight` or `minimum_severity` leaves the rule's
+/// level to the entry the migration adds.
+fn level_keys(t: &dyn TableLike, key: &str) -> Vec<String> {
+    t.get(key)
+        .and_then(Item::as_table_like)
+        .map(|table| {
+            table
+                .iter()
+                .filter(|(_, v)| {
+                    v.as_table_like()
+                        .is_none_or(|e| e.contains_key("severity") || e.contains_key("level"))
+                })
+                .map(|(k, _)| k.to_owned())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Flag keys of a sub-table that 3.0 does not know. Known keys copy as they are.
@@ -679,12 +749,13 @@ fn migrate_locale(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) {
     }
 }
 
-fn migrate_vocabulary(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) {
+/// Move `vocabulary.path` to `terms.blocklists`. Returns whether it moved a blocklist.
+fn migrate_vocabulary(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) -> bool {
     let Some(item) = t.get("vocabulary") else {
-        return;
+        return false;
     };
     let Some(tl) = item.as_table_like() else {
-        return;
+        return false;
     };
     let mut ok = true;
     for (k, _) in tl.iter() {
@@ -700,35 +771,37 @@ fn migrate_vocabulary(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) {
         }
     }
     if !ok {
-        return;
+        return false;
     }
     let lead = format!("{}{}", leading(t, "vocabulary"), leading(tl, "path"));
     let file = tl.get("path").and_then(Item::as_value).cloned();
     t.remove("vocabulary");
-    if let Some(mut file) = file {
-        let suffix = file
-            .decor()
-            .suffix()
-            .and_then(RawString::as_str)
-            .unwrap_or("")
-            .to_owned();
-        file.decor_mut().clear();
-        let mut arr = Array::new();
-        arr.push(file);
-        let mut v = Value::from(arr);
-        v.decor_mut().set_prefix(" ");
-        v.decor_mut().set_suffix(suffix);
-        if let Some(terms) = terms_table(t) {
-            terms.insert("blocklists", Item::Value(v));
-            set_leading(terms, "blocklists", &lead);
-        }
-        cx.notes.push(
-            MigrateText::NoteMovedBlocklistPath {
-                path: path.to_owned(),
-            }
-            .to_string(),
-        );
+    let Some(mut file) = file else {
+        return false;
+    };
+    let suffix = file
+        .decor()
+        .suffix()
+        .and_then(RawString::as_str)
+        .unwrap_or("")
+        .to_owned();
+    file.decor_mut().clear();
+    let mut arr = Array::new();
+    arr.push(file);
+    let mut v = Value::from(arr);
+    v.decor_mut().set_prefix(" ");
+    v.decor_mut().set_suffix(suffix);
+    if let Some(terms) = terms_table(t) {
+        terms.insert("blocklists", Item::Value(v));
+        set_leading(terms, "blocklists", &lead);
     }
+    cx.notes.push(
+        MigrateText::NoteMovedBlocklistPath {
+            path: path.to_owned(),
+        }
+        .to_string(),
+    );
+    true
 }
 
 fn migrate_vale(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) {

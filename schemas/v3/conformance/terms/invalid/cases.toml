@@ -6,3 +6,4 @@
 "no-version.toml" = ""
 "both-casing-modes.toml" = "/terms/0"
 "case-sensitive-not-bool.toml" = "/terms/0/case_sensitive"
+"blank-term.toml" = "/terms/0/term"

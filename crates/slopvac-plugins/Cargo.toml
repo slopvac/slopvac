@@ -79,10 +79,14 @@ minisign.workspace = true
 pulldown-cmark.workspace = true
 rstest.workspace = true
 rustls.workspace = true
+# The built-in extractors that the wire conformance test runs through the plugin host.
+slopvac-engine.workspace = true
 # Enables `test-support` for this package's own test and doc builds.
 slopvac-plugins = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 toml.workspace = true
+# The conformance test builds Office Open XML and OpenDocument packages.
+zip.workspace = true
 
 # This test binary calls `launch::intercept` itself and runs the launcher
 # through `Launcher::CurrentExe`, so it brings its own `main`.

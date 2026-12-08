@@ -100,7 +100,11 @@ reason = \"Jargon.\"
     );
     assert_eq!(
         read(dir.path(), "slopvac.toml"),
-        "schema_version = 3\n\n[terms]\nblocklists = [\"words.toml\"]\n"
+        "schema_version = 3\n\n[terms]\nblocklists = [\"words.toml\"]\n\n[rules]\n\
+         \"core:ste-verbs.verb-form-not-listed\" = \"warning\"\n\
+         \"core:ste-words.verb-or-adjective-form-not-permitted\" = \"warning\"\n\
+         \"core:ste-words.word-outside-controlled-vocabulary\" = \"warning\"\n\
+         \"core:ste-words.word-used-in-wrong-part-of-speech\" = \"warning\"\n"
     );
     let loaded = Blocklist::load(&dir.path().join("words.toml")).unwrap();
     assert_eq!(loaded.len(), 2);

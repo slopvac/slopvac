@@ -51,6 +51,8 @@ pub use slopvac_fs::MAX_DOCUMENT_BYTES;
 pub(crate) enum ReadFailure {
     /// The file is larger than the cap, in bytes.
     TooLarge(u64),
+    /// The file, or a directory on its path, does not exist or is not a directory.
+    Missing(io::Error),
     /// The file could not be opened, read or decoded.
     Io(io::Error),
 }
@@ -62,13 +64,24 @@ pub(crate) enum ReadFailure {
 /// symlink, and a symlinked config is supported, so the path is resolved first. A missing file
 /// or a dangling link is a not-found error, as it was before.
 pub(crate) fn read_text(path: &Path, cap: u64) -> Result<String, ReadFailure> {
-    let resolved = std::fs::canonicalize(path).map_err(ReadFailure::Io)?;
+    let resolved = std::fs::canonicalize(path).map_err(|e| {
+        // A regular file in the path (`base/child.toml` where `base` is a file) leaves the
+        // target just as absent as a missing directory does.
+        if matches!(
+            e.kind(),
+            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+        ) {
+            ReadFailure::Missing(e)
+        } else {
+            ReadFailure::Io(e)
+        }
+    })?;
     slopvac_fs::read_capped_regular_to_string(&resolved, cap, slopvac_fs::ReadOptions::new())
         .map_err(|e| match e {
             slopvac_fs::Error::Input { kind, source, .. } => match kind {
                 slopvac_fs::InputKind::TooLarge => ReadFailure::TooLarge(cap),
                 slopvac_fs::InputKind::NotFound => {
-                    ReadFailure::Io(io::Error::from(io::ErrorKind::NotFound))
+                    ReadFailure::Missing(io::Error::from(io::ErrorKind::NotFound))
                 }
                 slopvac_fs::InputKind::NotUtf8 => {
                     ReadFailure::Io(io::Error::from(io::ErrorKind::InvalidData))

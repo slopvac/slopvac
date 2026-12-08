@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value as Json;
 use slopvac_config::Resolved;
+use slopvac_model::{Notice, NoticeLevel, NoticeMessage};
 
 use crate::{Style, StyleError, StyleSource, messages};
 
@@ -12,6 +13,9 @@ pub struct Conflict {
     pub loser: String,
     /// The later style, which wins.
     pub winner: String,
+    /// The canonical identities of the loser and the winner, so one pair under different
+    /// spellings compares equal.
+    pub ids: (String, String),
     /// Keys where both set different values, as dotted paths such as `rules.core:list`.
     pub keys: Vec<String>,
 }
@@ -21,6 +25,20 @@ impl Conflict {
     #[must_use]
     pub fn message(&self) -> String {
         messages::conflict_warning(&self.loser, &self.winner, &self.keys).to_string()
+    }
+
+    /// The `style-conflict` warning notice. It names both styles in its text; the plugin
+    /// contract asks for the names only.
+    #[must_use]
+    pub fn notice(&self) -> Notice {
+        #[expect(
+            clippy::expect_used,
+            reason = "the code is a registered kebab-case literal and a rendered template is never empty"
+        )]
+        let message =
+            NoticeMessage::try_from_catalog(&messages::conflict(&self.loser, &self.winner))
+                .expect("the registered notice is a valid notice message");
+        Notice::from_catalog(NoticeLevel::Warning, message)
     }
 }
 
@@ -36,46 +54,57 @@ pub struct Resolution {
     pub conflicts: Vec<Conflict>,
 }
 
-/// Resolve `names` against `source`. With `strict`, a declared conflict is an
-/// error instead of a warning.
+/// Resolve `names` against `source`. A declared conflict is never an error: both styles stay
+/// active, the later one wins on differing keys, and the conflict is in
+/// [`Resolution::conflicts`] for the caller to report.
 ///
 /// # Errors
-/// Missing or malformed styles, `extends` cycles, and in strict mode conflicts.
-pub fn resolve(
-    names: &[String],
-    source: &dyn StyleSource,
-    strict: bool,
-) -> Result<Resolution, StyleError> {
+/// Missing or malformed styles and `extends` cycles.
+pub fn resolve(names: &[String], source: &dyn StyleSource) -> Result<Resolution, StyleError> {
     let loaded = apply_order(names, source)?;
-
-    let mut res = Resolution {
+    Ok(Resolution {
         order: loaded.iter().map(|(n, _)| n.clone()).collect(),
         resolved: Resolved::from_layers(loaded.iter().map(|(_, s)| s.layer().to_vec())),
-        conflicts: Vec::new(),
+        conflicts: conflicts(&loaded, source),
+    })
+}
+
+/// The declared conflicts among `applied`, styles in application order. A name in `conflicts`
+/// and a listed name match when [`StyleSource::canonical`] gives them one identity, so `ste`
+/// and `core:ste` are one style. A style listed twice takes precedence from its last listing.
+#[must_use]
+pub fn conflicts(applied: &[(String, Style)], source: &dyn StyleSource) -> Vec<Conflict> {
+    let canon: Vec<String> = applied.iter().map(|(n, _)| source.canonical(n)).collect();
+    let names = |style: &Style| -> Vec<String> {
+        style
+            .conflicts
+            .iter()
+            .map(|n| source.canonical(n))
+            .collect()
     };
-    for (i, (later, style)) in loaded.iter().enumerate() {
-        for (earlier, other) in &loaded[..i] {
-            if style.conflicts.contains(earlier) || other.conflicts.contains(later) {
-                res.conflicts.push(Conflict {
+    let last = |i: usize| !canon[i + 1..].contains(&canon[i]);
+    let mut found = Vec::new();
+    for (i, (later, style)) in applied.iter().enumerate().filter(|&(i, _)| last(i)) {
+        for (j, (earlier, other)) in applied[..i].iter().enumerate().filter(|&(j, _)| last(j)) {
+            if names(style).contains(&canon[j]) || names(other).contains(&canon[i]) {
+                found.push(Conflict {
                     loser: earlier.clone(),
                     winner: later.clone(),
+                    ids: (canon[j].clone(), canon[i].clone()),
                     keys: differing_keys(other, style),
                 });
             }
         }
     }
-    if strict && let Some(c) = res.conflicts.first() {
-        return Err(StyleError::Conflict {
-            loser: c.loser.clone(),
-            winner: c.winner.clone(),
-        });
-    }
-    Ok(res)
+    found
 }
 
 /// The styles that `names` activate, in application order: each style after its `extends`,
 /// each once.
-pub(crate) fn apply_order(
+///
+/// # Errors
+/// Missing or malformed styles and `extends` cycles.
+pub fn apply_order(
     names: &[String],
     source: &dyn StyleSource,
 ) -> Result<Vec<(String, Style)>, StyleError> {

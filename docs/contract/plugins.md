@@ -95,7 +95,7 @@ The run exits 2 with `plugin-tagger-collision`, and nothing from the plugin load
 
 ## 6. Terms and blocklists
 
-A terms entry needs `term`. `variants` lists spellings that checks may accept or flag and correct to `term`. `kind` is an optional kebab-case label.
+A terms entry needs `term`. The `term` must hold at least one character that is not white space. This rule does not apply to `variants`. `variants` lists spellings that checks may accept or flag and correct to `term`. `kind` is an optional kebab-case label.
 
 Casing has three modes:
 
@@ -114,7 +114,7 @@ A spelling exempts only when, with leading and trailing white space trimmed, it 
 
 The project file `.slopvac/terms.toml` and the terms files from plugins and styles merge. A term from the project file wins over a plugin term with the same text, and a plugin term wins over a built-in term with the same text.
 
-A blocklist file holds an `entries` list (`[[entries]]` in TOML) with `word`, `pos`, `reason` and an optional `replacement`. The loader trims `word` and folds it to lowercase. It rejects a repeated word and part-of-speech pair. An entry with no reason is invalid. A style or config names blocklists under `terms.blocklists`.
+A blocklist file holds an `entries` list (`[[entries]]` in TOML) with `word`, `pos`, `reason` and an optional `replacement`. The loader trims `word` and folds it to lowercase. It rejects a repeated word and part-of-speech pair. An entry with no reason is invalid. A style or config names blocklists under `terms.blocklists`. Only the four STE vocabulary rules read a blocklist, and the STE categories ship off, so a blocklist checks nothing until the `ste` style or a `rules` entry turns those rules on.
 
 The `pos` value is case-sensitive and matches exactly, with no trimming. It loads as its long form. These values are valid:
 

@@ -103,7 +103,8 @@ fn semicolon_levels(config: &str, block: &str) -> Vec<String> {
 #[test]
 fn front_matter_category_and_rule_levels_reach_lint() {
     let plain = semicolon_levels(LEVELS_CONFIG, "");
-    assert_eq!(plain, ["warning"], "the level without a block");
+    // STE ships off, so without a block the rule does not report.
+    assert_eq!(plain, Vec::<String>::new(), "the level without a block");
     let by_category =
         "---\nslopvac:\n  v: 3\n  categories:\n    ste-punctuation:\n      severity: error\n---\n";
     assert_eq!(semicolon_levels(LEVELS_CONFIG, by_category), ["error"]);

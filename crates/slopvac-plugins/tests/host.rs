@@ -211,7 +211,6 @@ fn h14_a_host_cancel_discards_the_cancelled_answer_without_a_diagnostic() {
         p.cancel_pending();
         h.join().unwrap()
     });
-    std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(code(&r), "request-cancelled");
     assert!(
         p.failure().is_none(),
@@ -278,13 +277,12 @@ fn h17_a_plugin_that_ignores_shutdown_is_killed_with_its_children() {
     let gone = wait_gone(killed);
     end(reported);
     guard.disarm();
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(!out.left, "the plugin did not leave on its own");
     assert!(gone, "children {killed:?} survived");
 }
 
 /// Start the `children` fixture: pids[0] stays in the group, pids[1] left it.
-fn children(name: &str) -> (PathBuf, Plugin, Vec<i32>) {
+fn children(name: &str) -> (ScratchDir, Plugin, Vec<i32>) {
     let dir = scratch(name);
     let pidfile = dir.join("pids");
     let p = Plugin::start(
@@ -300,10 +298,9 @@ fn children(name: &str) -> (PathBuf, Plugin, Vec<i32>) {
 #[cfg(target_os = "linux")]
 #[test]
 fn tm4_children_in_and_out_of_the_process_group_die_with_the_plugin() {
-    let (dir, p, pids) = children("tm4");
+    let (_dir, p, pids) = children("tm4");
     let out = p.shutdown();
     let gone = wait_gone(&pids);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(out.clean(), "{out:?}");
     assert!(gone, "children {pids:?} survived");
 }
@@ -313,7 +310,7 @@ fn tm4_children_in_and_out_of_the_process_group_die_with_the_plugin() {
 #[cfg(not(target_os = "linux"))]
 #[test]
 fn tm4_a_child_outside_the_group_is_reported_and_never_signalled() {
-    let (dir, p, pids) = children("tm4-report");
+    let (_dir, p, pids) = children("tm4-report");
     let guard = EndOnPanic(pids[1..].to_vec());
     let out = p.shutdown();
     let in_group_gone = wait_gone(&pids[..1]);
@@ -324,7 +321,6 @@ fn tm4_a_child_outside_the_group_is_reported_and_never_signalled() {
     let state = String::from_utf8_lossy(&state.stdout).trim().to_owned();
     end(&pids[1..]);
     guard.disarm();
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(in_group_gone, "the group member {} survived", pids[0]);
     assert_eq!(out.teardown.escaped, [pids[1].unsigned_abs()], "{out:?}");
     assert!(!out.clean(), "{out:?}");
@@ -353,7 +349,6 @@ fn tm4_children_in_the_group_after_setsid_and_by_double_fork_die_with_a_hung_plu
     if !gone {
         guard.end();
     }
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "children {pids:?} survived");
     assert!(guard.unexplained().is_empty(), "{guard:?}");
 }
@@ -544,7 +539,6 @@ fn tm4_a_child_outside_the_group_with_a_name_that_is_not_utf8_dies_with_the_plug
     if !gone {
         guard.end();
     }
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "the child {pids:?} survived");
     assert!(out.teardown.is_complete(), "{out:?}");
     assert!(guard.unexplained().is_empty(), "{guard:?}");
@@ -574,7 +568,6 @@ fn a_child_with_a_name_that_is_not_utf8_left_by_an_exiting_plugin_dies() {
     if !gone {
         guard.end();
     }
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "the child {pids:?} survived");
     assert!(left.is_complete(), "{left:?}");
 }
@@ -594,7 +587,6 @@ fn tm4_a_child_of_a_child_that_left_the_group_dies_with_the_plugin() {
     let pids = pids_from(&pidfile);
     drop(p);
     let gone = wait_gone(&pids);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "descendants {pids:?} survived");
 }
 
@@ -616,7 +608,6 @@ fn tm4_a_hung_leader_that_moved_to_another_process_group_is_killed() {
     let gone = wait_gone(killed);
     end(reported);
     guard.disarm();
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "processes {killed:?} survived");
 }
 
@@ -641,7 +632,6 @@ fn tm4_a_chain_of_twelve_generations_outside_the_group_dies_with_the_plugin() {
     if !gone {
         guard.end();
     }
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "generations {pids:?} survived");
     assert!(out.teardown.is_complete(), "{out:?}");
     assert!(guard.unexplained().is_empty(), "{guard:?}");
@@ -649,14 +639,13 @@ fn tm4_a_chain_of_twelve_generations_outside_the_group_dies_with_the_plugin() {
 
 #[test]
 fn dropping_a_plugin_kills_its_process_group() {
-    let (dir, p, pids) = children("drop");
+    let (_dir, p, pids) = children("drop");
     let guard = EndOnPanic(reach(&pids).1.to_vec());
     drop(p);
     let (killed, reported) = reach(&pids);
     let gone = wait_gone(killed);
     end(reported);
     guard.disarm();
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "children {killed:?} survived");
 }
 
@@ -1049,7 +1038,6 @@ fn h15_an_exit_is_reported_at_once_when_a_child_keeps_standard_output_open() {
     let err = p.tag("main", &docs(1)).unwrap_err();
     let pids = pids_from(&pidfile);
     let gone = wait_gone(&pids);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(err.slopvac_code(), "plugin-exited", "{err}");
     // The hook timer is 30 s: `plugin-exited` came from the exit, not the timer.
     assert!(err.to_string().contains('3'), "{err}");
@@ -1076,7 +1064,6 @@ fn tm5_the_lifetime_cap_kills_an_idle_plugin_and_its_children() {
     end(reported);
     guard.disarm();
     let code = p.failure().map(|e| e.slopvac_code().to_owned());
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "children {killed:?} survived the cap");
     assert_eq!(code.as_deref(), Some("plugin-timeout"));
     assert!(p.tag("main", &docs(1)).is_err());
@@ -1097,7 +1084,6 @@ fn tm5_the_lifetime_cap_fails_a_request_that_is_waiting() {
     .unwrap();
     let err = p.tag("main", &docs(1)).unwrap_err();
     let got = received(&pidfile);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(
         got.iter().any(|m| m["method"] == "tagger/tag"),
         "the request was in flight"
@@ -1120,7 +1106,6 @@ fn h13_the_hung_process_is_dead_after_the_kill() {
     assert!(alive(pids[0]));
     assert_eq!(code(&p.tag("main", &docs(1))), "plugin-timeout");
     let gone = wait_gone(&pids);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "hung plugin {pids:?} survived");
 }
 
@@ -1319,7 +1304,6 @@ fn h34_a_cancelled_request_id_is_not_reused() {
     assert_eq!(code(&first), "request-cancelled");
     // `initialize` was 1 and the cancelled request 2.
     let next = p.tag("main", &docs(1));
-    std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(next.unwrap()[0].outcome.as_ref().unwrap()[0].evidence, "3");
 }
 
@@ -1444,7 +1428,7 @@ fn h1_a_frame_sent_with_the_initialize_reply_meets_the_negotiated_limit() {
 }
 
 /// Start the fixture offering every hook kind, logging what it receives.
-fn typed(name: &str) -> (Plugin, PathBuf) {
+fn typed(name: &str) -> (ScratchDir, Plugin, PathBuf) {
     let dir = scratch(name);
     let pidfile = dir.join("pids");
     let p = Plugin::start(
@@ -1453,7 +1437,7 @@ fn typed(name: &str) -> (Plugin, PathBuf) {
         &Allow,
     )
     .unwrap();
-    (p, pidfile)
+    (dir, p, pidfile)
 }
 
 /// The params of the one request with `method` the fixture received.
@@ -1477,10 +1461,9 @@ fn finding(start: u64, end: u64) -> Finding {
 
 #[test]
 fn extract_returns_the_segments_of_each_document() {
-    let (p, pidfile) = typed("extract");
+    let (_dir, p, pidfile) = typed("extract");
     let out = p.extract("main", &docs(1)).unwrap();
     let sent = sent_params(&pidfile, "extractor/extract");
-    std::fs::remove_dir_all(pidfile.parent().unwrap()).unwrap();
     let want = Segment {
         span: Span { start: 0, end: 4 },
         context: "prose".into(),
@@ -1495,7 +1478,7 @@ fn extract_returns_the_segments_of_each_document() {
 
 #[test]
 fn score_returns_a_score_per_document_and_none_where_the_scorer_skips() {
-    let (p, pidfile) = typed("score");
+    let (_dir, p, pidfile) = typed("score");
     let mut d = docs(2);
     d[0].text = "abcdef".into();
     let input = vec![
@@ -1510,7 +1493,6 @@ fn score_returns_a_score_per_document_and_none_where_the_scorer_skips() {
     ];
     let out = p.score("main", &input).unwrap();
     let sent = sent_params(&pidfile, "scorer/score");
-    std::fs::remove_dir_all(pidfile.parent().unwrap()).unwrap();
     // 1.5 per finding.
     assert_eq!(out[0].outcome, Ok(Some(3.0)));
     assert_eq!(out[1].outcome, Ok(None));
@@ -1526,12 +1508,11 @@ fn score_returns_a_score_per_document_and_none_where_the_scorer_skips() {
 
 #[test]
 fn render_returns_the_reporter_output() {
-    let (p, pidfile) = typed("render");
+    let (_dir, p, pidfile) = typed("render");
     let report = json!({"schema_version": 3});
     let options = json!({"width": 80});
     let out = p.render("main", &report, &options).unwrap();
     let sent = sent_params(&pidfile, "reporter/render");
-    std::fs::remove_dir_all(pidfile.parent().unwrap()).unwrap();
     assert_eq!(
         out,
         Rendered {
@@ -1547,7 +1528,7 @@ fn render_returns_the_reporter_output() {
 
 #[test]
 fn complete_returns_an_answer_or_an_error_per_item() {
-    let (p, pidfile) = typed("complete");
+    let (_dir, p, pidfile) = typed("complete");
     let items = [
         CompleteItem {
             id: "i1".into(),
@@ -1567,7 +1548,6 @@ fn complete_returns_an_answer_or_an_error_per_item() {
         )
         .unwrap();
     let sent = sent_params(&pidfile, "provider/complete");
-    std::fs::remove_dir_all(pidfile.parent().unwrap()).unwrap();
     assert_eq!(
         out[0],
         Ok(Completion {
@@ -1588,12 +1568,11 @@ fn complete_returns_an_answer_or_an_error_per_item() {
 
 #[test]
 fn recipe_returns_the_planned_files() {
-    let (p, pidfile) = typed("recipe");
+    let (_dir, p, pidfile) = typed("recipe");
     let out = p
         .recipe("main", "claude", &json!({"marker": "hi"}))
         .unwrap();
     let sent = sent_params(&pidfile, "recipe/plan");
-    std::fs::remove_dir_all(pidfile.parent().unwrap()).unwrap();
     assert_eq!(
         out,
         vec![
@@ -1905,4 +1884,17 @@ fn an_end_before_the_shutdown_request_registers_is_reported_as_an_exit() {
         Some("plugin-exited"),
         "{down:?}"
     );
+}
+
+/// `common::scratch` removes its directory when the guard drops.
+#[test]
+fn the_scratch_directory_is_removed_on_drop() {
+    let dir = scratch("drop-removes");
+    let root = dir.to_path_buf();
+    std::fs::write(root.join("f"), b"x").unwrap();
+    assert!(root.is_dir());
+
+    drop(dir);
+
+    assert!(!root.exists(), "{} was left behind", root.display());
 }

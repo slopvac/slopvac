@@ -502,10 +502,24 @@ pub fn wait_received(pidfile: &Path, method: &str) {
     }
 }
 
-pub fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("slopvac-plugins-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+/// A scratch directory that is removed when the guard drops. It derefs to its path.
+pub struct ScratchDir(tempfile::TempDir);
+
+impl std::ops::Deref for ScratchDir {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        self.0.path()
+    }
+}
+
+/// A fresh directory under the temp directory, removed when the guard drops.
+pub fn scratch(name: &str) -> ScratchDir {
+    ScratchDir(
+        tempfile::Builder::new()
+            .prefix(&format!("slopvac-plugins-{name}-"))
+            .tempdir()
+            .unwrap(),
+    )
 }
 
 #[cfg(unix)]

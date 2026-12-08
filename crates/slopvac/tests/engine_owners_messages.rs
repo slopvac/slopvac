@@ -75,7 +75,7 @@ fn run_with(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> (i32, String, St
 
 const SUMMARY: &str =
     "0 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0: FAIL\n";
-const BODY_PASS: &str = "a.md: UNCHECKED [vocabulary-no-blocklist] 4 active vocabulary rule(s) did not run: no word blocklist is set\na.md: PASS score 100.0\n";
+const BODY_PASS: &str = "a.md: PASS score 100.0\n";
 const SUMMARY_ONE: &str =
     "1 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0: FAIL\n";
 
@@ -209,7 +209,7 @@ fn an_incomplete_check_names_the_document_and_the_notice_code_before_the_notice_
     assert_eq!(
         stdout,
         format!(
-            "a.rst: UNCHECKED [rst-converter-missing] {RST_MISSING}\na.rst: UNCHECKED [vocabulary-no-blocklist] 4 active vocabulary rule(s) did not run: no word blocklist is set\na.rst: FAIL score 100.0\na.rst: incomplete check: {RST_MISSING}\n{SUMMARY_ONE_FAIL}"
+            "a.rst: UNCHECKED [rst-converter-missing] {RST_MISSING}\na.rst: FAIL score 100.0\na.rst: incomplete check: {RST_MISSING}\n{SUMMARY_ONE_FAIL}"
         )
     );
 }

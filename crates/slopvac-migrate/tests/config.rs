@@ -234,7 +234,9 @@ fn vocabulary_comments_follow_the_path_to_blocklists() {
             .unwrap();
     assert_eq!(
         out,
-        "schema_version = 3\n\n[terms]\n# Our word list\n# the file\nblocklists = [\"words.toml\"] # relative\n"
+        format!(
+            "schema_version = 3\n\n[terms]\n# Our word list\n# the file\nblocklists = [\"words.toml\"] # relative\n{VOCABULARY_ON}"
+        )
     );
 }
 
@@ -330,4 +332,104 @@ fn a_legacy_config_that_is_not_valid_toml_reports_config_parse() {
     let err = migrate("profile = \n").unwrap_err();
     assert!(matches!(err, Error::Parse { .. }), "{err:?}");
     assert_eq!(err.code(), "config-parse");
+}
+
+/// The four STE vocabulary rules, the only rules that read a word blocklist. STE ships off.
+const VOCABULARY_ON: &str = "\n[rules]\n\"core:ste-verbs.verb-form-not-listed\" = \"warning\"\n\
+\"core:ste-words.verb-or-adjective-form-not-permitted\" = \"warning\"\n\
+\"core:ste-words.word-outside-controlled-vocabulary\" = \"warning\"\n\
+\"core:ste-words.word-used-in-wrong-part-of-speech\" = \"warning\"\n";
+
+/// A plain migration of `vocabulary.path` turns on the rules that read the blocklist, at their
+/// catalogue levels, so the migrated config still checks it.
+#[test]
+fn a_moved_blocklist_turns_the_vocabulary_rules_on() {
+    let out = migrate("[vocabulary]\npath = \"words.toml\"\n").unwrap();
+    assert_eq!(
+        out,
+        format!("schema_version = 3\n\n[terms]\nblocklists = [\"words.toml\"]\n{VOCABULARY_ON}")
+    );
+}
+
+/// A vocabulary rule or category that the 2.x config already sets keeps its own level.
+#[test]
+fn a_moved_blocklist_keeps_the_vocabulary_levels_the_config_sets() {
+    let out = migrate(
+        "[vocabulary]\npath = \"words.toml\"\n[rules]\n\"ste-verbs.verb-form-not-listed\" = \"off\"\n[categories]\nste-words = \"error\"\n",
+    )
+    .unwrap();
+    assert!(
+        out.contains("\"core:ste-verbs.verb-form-not-listed\" = \"off\""),
+        "{out}"
+    );
+    assert!(!out.contains("= \"warning\""), "{out}");
+}
+
+/// A category that sets no severity (only a weight or a minimum) leaves the rules' levels
+/// unset, so the migration still turns the vocabulary rules on. A category or rule that sets a
+/// level keeps it.
+#[rstest::rstest]
+#[case::category_weight_only("[categories.ste-words]\nweight = 2.0\n", false)]
+#[case::category_minimum_severity_only(
+    "[categories.ste-words]\nminimum_severity = \"warning\"\n",
+    false
+)]
+#[case::category_severity_table("[categories.ste-words]\nseverity = \"error\"\n", true)]
+#[case::category_level_string("[categories]\nste-words = \"error\"\n", true)]
+fn a_category_without_a_severity_still_gets_the_vocabulary_rules(
+    #[case] categories: &str,
+    #[case] suppressed: bool,
+) {
+    let out = migrate(&format!(
+        "[vocabulary]\npath = \"words.toml\"\n{categories}"
+    ))
+    .unwrap();
+    assert_eq!(
+        out.contains("\"core:ste-words.word-outside-controlled-vocabulary\" = \"warning\""),
+        !suppressed,
+        "{out}"
+    );
+}
+
+/// A level the project authors beats the entry an override with its own blocklist would get.
+#[rstest::rstest]
+#[case::project_rule_off_matching_override_with_vocabulary_path_and_weight_only_category(
+    "[rules]\n\"ste-verbs.verb-form-not-listed\" = \"off\"\n",
+    "[overrides.categories.ste-verbs]\nweight = 2.0\n"
+)]
+#[case::project_category_off_matching_override_with_vocabulary_path(
+    "[categories]\nste-verbs = \"off\"\n",
+    "[overrides.categories.ste-verbs]\nweight = 2.0\n"
+)]
+fn a_project_level_beats_the_override_vocabulary_rules(
+    #[case] project: &str,
+    #[case] categories: &str,
+) {
+    let out = migrate(&format!(
+        "{project}[[overrides]]\nfiles = [\"docs/**\"]\n[overrides.vocabulary]\npath = \"words.toml\"\n{categories}"
+    ))
+    .unwrap();
+    let (_, tail) = out.split_once("[[overrides]]").unwrap();
+    assert!(
+        !tail.contains("core:ste-verbs.verb-form-not-listed\" = \"warning\""),
+        "{out}"
+    );
+}
+
+/// `--preserve-behavior` keeps the 2.x levels through the vocabulary companion style, so it
+/// adds no `[rules]` entry.
+#[test]
+fn a_preserved_blocklist_adds_no_vocabulary_rule_entry() {
+    let out = migrate_config(
+        "[vocabulary]\npath = \"words.toml\"\n",
+        "slopvac.toml",
+        &RenameTable::bundled(),
+        Options {
+            preserve_behavior: true,
+        },
+    )
+    .unwrap()
+    .text;
+    assert!(out.contains("core:legacy-normal-vocabulary"), "{out}");
+    assert!(!out.contains("[rules]"), "{out}");
 }

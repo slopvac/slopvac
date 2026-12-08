@@ -100,6 +100,9 @@ covers [linting and fixes](packages/slopvac-lint/README.md#lint-documents),
 [profiles](packages/slopvac-lint/README.md#profiles), and
 [scoring](packages/slopvac-lint/README.md#scoring).
 
+For Word, PowerPoint, Excel and OpenDocument files and for PNG diagrams with an
+embedded source, read [Linting binary files](docs/guides/binary-inputs.md).
+
 ## What it checks
 
 The linter ships 169 checked rules across 26 categories. The catalog also

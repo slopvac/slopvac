@@ -15,8 +15,8 @@ use std::collections::HashSet;
 use fixture::odf::{self, MANIFEST, ODP, ODS, ODT, OTP, OTS, OTT, Odf, cell, p, row, sheet};
 use rstest::rstest;
 use slopvac_extract::{
-    BinaryFormat, BudgetName, Extraction, Extractor, Failure, MAX_TEXT_BYTES, Outcome, ReadOutcome,
-    Reply, validate,
+    BinaryFormat, BudgetName, Extraction, Extractor, Failure, MAX_TEXT_BYTES, OriginKind, Outcome,
+    ReadOutcome, Reply, validate,
 };
 use slopvac_office::extract;
 
@@ -436,6 +436,25 @@ fn a_repeated_text_cell_gives_one_segment_per_occurrence() {
     );
     let spans: HashSet<_> = extraction.segments[..2].iter().map(|s| s.span).collect();
     assert_eq!(spans.len(), 1, "occurrences of one cell share its span");
+    // Only the first occurrence sits where the element is; the copies name grid places.
+    let kinds: Vec<_> = extraction
+        .segments
+        .iter()
+        .map(|s| (s.locator.as_str(), s.kind.as_deref()))
+        .collect();
+    let element = Some(OriginKind::Element.as_str());
+    assert_eq!(
+        kinds,
+        [
+            ("content.xml#table[1]/C1", element),
+            ("content.xml#table[1]/D1", None),
+            ("content.xml#table[1]/H1", element),
+            ("content.xml#table[1]/C2", None),
+            ("content.xml#table[1]/D2", None),
+            ("content.xml#table[1]/H2", None),
+            ("content.xml#table[1]/A3", element),
+        ]
+    );
 }
 
 #[test]

@@ -213,20 +213,69 @@ fn a_part_of_speech_outside_the_list_is_refused_by_both(#[case] form: &str) {
     assert!(!schema_accepts(&POS, form));
 }
 
-#[test]
-fn a_one_character_term_loads_and_passes_the_schema() {
-    let text = "schema_version = 3\n[[terms]]\nterm = \"x\"\nvariants = [\"yy\"]\n";
-    assert!(TermsFile::parse("t.toml", text).is_ok());
-    let schema = member("terms.schema.json", "/$defs/Term");
-    let instance = json!({"term": "x", "variants": ["yy"]});
-    assert!(schema.is_valid(&instance));
+/// One term entry as a terms file and as a schema instance, with `term` and one variant.
+fn term_loads(term: &str, variant: &str) -> bool {
+    let text = format!(
+        "schema_version = 3\n[[terms]]\nterm = {}\nvariants = [{}]\n",
+        json!(term),
+        json!(variant)
+    );
+    TermsFile::parse("t.toml", &text).is_ok()
 }
 
+fn term_passes_schema(term: &str, variant: &str) -> bool {
+    member("terms.schema.json", "/$defs/Term")
+        .is_valid(&json!({"term": term, "variants": [variant]}))
+}
+
+/// The floor of a term and of a variant is one character. Each case keeps the other member at two
+/// characters, so the case tests only its own floor.
+#[rstest]
+#[case::term("x", "yy")]
+#[case::variant("xx", "y")]
+fn a_one_character_text_loads_and_passes_the_schema(#[case] term: &str, #[case] variant: &str) {
+    assert!(term_loads(term, variant));
+    assert!(term_passes_schema(term, variant));
+}
+
+/// A term of only white space is refused by the reader and by the schema, at each white space
+/// code point of `char::is_whitespace`, including the two where `\s` and `\S` disagree with it.
+#[rstest]
+#[case::space(" ")]
+#[case::tab("\t")]
+#[case::line_feed("\n")]
+#[case::vertical_tab("\u{b}")]
+#[case::next_line("\u{85}")]
+#[case::no_break_space("\u{a0}")]
+#[case::ogham_space("\u{1680}")]
+#[case::en_quad("\u{2000}")]
+#[case::hair_space("\u{200a}")]
+#[case::line_separator("\u{2028}")]
+#[case::paragraph_separator("\u{2029}")]
+#[case::narrow_no_break_space("\u{202f}")]
+#[case::medium_mathematical_space("\u{205f}")]
+#[case::ideographic_space("\u{3000}")]
+#[case::several("  \t\u{3000}")]
+fn a_term_of_only_white_space_is_refused_by_both(#[case] term: &str) {
+    assert!(!term_loads(term, "yy"));
+    assert!(!term_passes_schema(term, "yy"));
+}
+
+/// Neighbours of the white space set are text: U+FEFF and U+200B are not white space to
+/// `char::is_whitespace`, and a term with one visible character is kept.
+#[rstest]
+#[case::byte_order_mark("\u{feff}")]
+#[case::zero_width_space("\u{200b}")]
+#[case::padded(" x ")]
+fn a_term_with_a_character_that_is_not_white_space_is_kept_by_both(#[case] term: &str) {
+    assert!(term_loads(term, "yy"));
+    assert!(term_passes_schema(term, "yy"));
+}
+
+/// The reader does not trim a variant, so a variant of only white space loads, and the schema
+/// accepts it too: the non-blank rule is the term's alone.
 #[test]
-fn a_one_character_variant_loads_and_passes_the_schema() {
-    let text = "schema_version = 3\n[[terms]]\nterm = \"xx\"\nvariants = [\"y\"]\n";
-    assert!(TermsFile::parse("t.toml", text).is_ok());
-    let schema = member("terms.schema.json", "/$defs/Term");
-    let instance = json!({"term": "xx", "variants": ["y"]});
-    assert!(schema.is_valid(&instance));
+fn a_variant_of_only_white_space_is_kept_by_both() {
+    assert!(term_loads("xx", " "));
+    assert!(term_passes_schema("xx", " "));
 }

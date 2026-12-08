@@ -678,6 +678,8 @@ fn an_extractor_for_a_format_the_builtin_reads_is_refused() {
     assert!(builtin.is_err(), "the built-in extractor reads drawio-png");
 }
 
+/// TM-66: a built-in format never goes to a plugin unless the host resolved the hook, so a
+/// first-party read sends nothing out of process.
 #[test]
 fn an_unresolved_extractor_for_an_office_format_is_refused() {
     // The H43 shape: a hook claims docx, which the built-in extractor reads, and the host
@@ -896,14 +898,30 @@ fn bytes_that_disagree_with_the_name_are_a_format_mismatch() {
     }
 }
 
+/// A package that the reader refuses under a name outside the OOXML and ODF families is
+/// still a format mismatch (plugin-protocol.md section 5.5.1), not a broken package.
 #[test]
-fn a_content_types_part_that_was_not_read_is_no_match() {
-    // `[Content_Types].xml` that does not parse: the main type is unread, not absent.
+fn a_refused_zip_under_a_name_outside_the_zip_families_is_a_format_mismatch() {
+    let broken = zip(&[("[Content_Types].xml", b"<Types")]);
+    for path in ["a.pdf", "a.png", "a.drawio.png", "a.epub"] {
+        let (doc, _) = detect(path, &broken).unwrap();
+        assert_eq!(
+            codes(&doc.unchecked),
+            [("binary-format-mismatch", NoticeLevel::Warning)],
+            "{path}"
+        );
+    }
+}
+
+/// A `[Content_Types].xml` that does not parse is a package the reader refuses, so the
+/// document is `extract-malformed` (plugin-protocol.md section 5.5.4), not a format mismatch.
+#[test]
+fn a_content_types_part_that_does_not_parse_is_malformed() {
     let broken = zip(&[("[Content_Types].xml", b"<Types")]);
     let (doc, _) = detect("a.docx", &broken).unwrap();
     assert_eq!(
         codes(&doc.unchecked),
-        [("binary-format-mismatch", NoticeLevel::Warning)]
+        [("extract-malformed", NoticeLevel::Warning)]
     );
 }
 

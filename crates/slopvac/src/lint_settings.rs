@@ -309,19 +309,28 @@ pub fn validate_located(
         }
     }
     check_plugin_layers(config, rules, &mut unknown)?;
+    let conflicts = style_conflicts(config, rules);
     // A config that `extends` reaches twice, by a repeated entry or a diamond, is applied
     // twice. Its keys are the same keys, so each id at each source location reports once.
     let unknown = without_repeats(unknown);
-    unknown
+    let mut notices = unknown
         .iter()
         .map(unknown_rule_notice)
-        .collect::<Result<_, _>>()
+        .collect::<Result<Vec<_>, _>>()
         .map_err(|error| {
             Box::new(Located {
                 error,
                 source: None,
             })
-        })
+        })?;
+    notices.extend(conflicts.iter().map(slopvac_styles::Conflict::notice));
+    Ok(notices)
+}
+
+/// The declared conflicts among the styles that `config` lists.
+#[must_use]
+pub fn style_conflicts(config: &LoadedConfig, rules: &Catalog) -> Vec<slopvac_styles::Conflict> {
+    rules.style_conflicts(&listed_styles(config))
 }
 
 /// Drop the repeats of a rule id at one source: the same layer, file, line and column. The
@@ -474,6 +483,32 @@ impl ShippedPresets {
         Self { packs }
     }
 
+    /// The declared conflicts among the styles that `listed` activates, in the sequence that
+    /// [`Presets::style_layers`] applies: runs of ordinary styles with their parents, and each
+    /// legacy style at its place. A list that does not resolve has none; the run reports that
+    /// failure elsewhere.
+    pub(crate) fn style_conflicts(&self, listed: &[String]) -> Vec<slopvac_styles::Conflict> {
+        let source = ShippedStyles(self.packs.style_source());
+        let mut applied = Vec::new();
+        let mut run: Vec<String> = Vec::new();
+        let flush = |run: &mut Vec<String>, applied: &mut Vec<(String, Style)>| {
+            if let Ok(styles) = slopvac_styles::apply_order(run, &source) {
+                applied.extend(styles);
+            }
+            run.clear();
+        };
+        for name in listed {
+            if let Some(style) = legacy_name(name) {
+                flush(&mut run, &mut applied);
+                applied.push((name.clone(), style.clone()));
+            } else {
+                run.push(name.clone());
+            }
+        }
+        flush(&mut run, &mut applied);
+        slopvac_styles::conflicts(&applied, &source)
+    }
+
     /// Refuse a bare name that two packs define among the styles that the `styles` list
     /// `listed` reaches, its parents included, as [`Packs::check_style_names`] does. A legacy
     /// style is no style of a pack.
@@ -488,6 +523,19 @@ impl ShippedPresets {
             .cloned()
             .collect();
         self.packs.check_style_names(&ordinary, at)
+    }
+}
+
+/// The styles of the packs plus the `core:legacy-*` styles, for conflict detection.
+struct ShippedStyles<'a>(slopvac_plugin_loader::PackStyles<'a>);
+
+impl slopvac_styles::StyleSource for ShippedStyles<'_> {
+    fn load(&self, name: &str) -> Result<Style, slopvac_styles::StyleError> {
+        legacy_name(name).map_or_else(|| self.0.load(name), |style| Ok(style.clone()))
+    }
+
+    fn canonical(&self, name: &str) -> String {
+        self.0.canonical(name)
     }
 }
 
@@ -559,6 +607,10 @@ impl Presets for ShippedPresets {
 /// The presets of a run without synced plugins: the core pack's.
 #[must_use]
 pub fn presets() -> &'static (dyn Presets + Send + Sync) {
+    core_presets()
+}
+
+pub(crate) fn core_presets() -> &'static ShippedPresets {
     static PRESETS: OnceLock<ShippedPresets> = OnceLock::new();
     PRESETS.get_or_init(|| {
         ShippedPresets::new(Arc::new(
@@ -1587,7 +1639,8 @@ pub(crate) mod tests {
         explain(&resolved, rules)
             .into_iter()
             .map(|e| e.path)
-            .filter(|p| p.starts_with("categories"))
+            // The core layer sets every STE category off; those entries are not under test.
+            .filter(|p| p.starts_with("categories") && !p.starts_with("categories.ste-"))
             .collect()
     }
 
@@ -1942,7 +1995,11 @@ pub(crate) mod tests {
             presets(),
         );
         let s = build(&rules, &resolved, Vec::new(), &Overrides::default()).unwrap();
-        assert_eq!(level(&s, "core:ste-practices.latin-abbreviation"), None);
+        // `off` is the core layer's STE default, not the ambiguous `error` entry.
+        assert_eq!(
+            level(&s, "core:ste-practices.latin-abbreviation"),
+            Some(Level::Off)
+        );
         assert_eq!(level(&s, "alpha:ste-practices.latin-abbreviation"), None);
     }
 

@@ -21,7 +21,9 @@ const WEIGHTED: &str = "schema_version = 3\n\n[thresholds]\nmax_total_per_100_wo
 const DOC: &str = "# Retries\n\nThe client utilizes exponential backoff prior to the third retry.\n\nThe client sends one request to the server. The server reads the request and returns a result. The client then sends the next request. When a request fails, the client waits for ten seconds and sends it again. After three failures, the client writes the error to the log and stops. This keeps the load on the server low.\n";
 
 /// A gate that fails on one warning.
-const ZERO_WARNINGS: &str = "schema_version = 3\n\n[thresholds]\nmax_warnings = 0\n";
+/// No warning passes the gate. `ste-words` ships off, so the config turns it on.
+const ZERO_WARNINGS: &str = "schema_version = 3\n\n[thresholds]\nmax_warnings = 0\n\n\
+[categories.ste-words]\nseverity = \"warning\"\n";
 
 /// One `ste-words.approved-word-substitution` warning ("Ensure") and no other finding of the
 /// categories that the gate test selects.

@@ -172,6 +172,5 @@ fn a_malformed_launcher_invocation_runs_nothing_and_exits_127() {
             failures.push(format!("{args:?}: {out:?}"));
         }
     }
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(failures.is_empty(), "{failures:#?}");
 }

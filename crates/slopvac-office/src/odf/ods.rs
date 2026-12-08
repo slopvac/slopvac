@@ -364,18 +364,20 @@ impl Sheet<'_, '_, '_> {
         };
         out.reserve(len)?;
         let suffix = format!("#table[{}]/{}{tail}", self.table, reference(column, row)?);
-        let text = match source {
+        let part = &self.walk.part.name;
+        match source {
             Source::Built(text) => {
                 let text = std::mem::take(text);
                 *source = Source::Given(out.given());
-                text
+                // The first occurrence sits at the element's own position.
+                out.push(part, &suffix, span, text, role)
             }
             Source::Given(index) => {
                 copied(len);
-                out.text_at(*index).to_owned()
+                let text = out.text_at(*index).to_owned();
+                out.push_expanded(part, &suffix, span, text, role)
             }
-        };
-        out.push(&self.walk.part.name, &suffix, span, text, role)
+        }
     }
 }
 
