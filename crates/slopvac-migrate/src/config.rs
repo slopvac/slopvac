@@ -126,6 +126,7 @@ pub(crate) fn migrate_config_in(
         removed_categories: Vec::new(),
         removed_rules: Vec::new(),
         preserve: options.preserve_behavior,
+        project_levels: Vec::new(),
     };
     migrate_scope(doc.as_table_mut(), "", Scope::Project, &mut cx);
     if cx.dropped.is_empty() && options.preserve_behavior {
@@ -314,6 +315,9 @@ struct Cx<'a> {
     removed_rules: Vec<Dropped>,
     /// Whether the run keeps the 2.x levels (`--preserve-behavior`).
     preserve: bool,
+    /// Rule and category keys the project layer gives a level, which beat a rule entry that an
+    /// override synthesizes.
+    project_levels: Vec<String>,
 }
 
 impl Cx<'_> {
@@ -358,6 +362,10 @@ fn migrate_scope(t: &mut dyn TableLike, path: &str, scope: Scope, cx: &mut Cx<'_
         OVERRIDE_KEYS
     };
     let mut moved_blocklist = false;
+    if scope == Scope::Project {
+        cx.project_levels = level_keys(t, "rules");
+        cx.project_levels.extend(level_keys(t, "categories"));
+    }
     for key in keys_of(t) {
         let kp = join(path, &key);
         if scope == Scope::Project && key == "schema_version" {
@@ -389,7 +397,7 @@ fn migrate_scope(t: &mut dyn TableLike, path: &str, scope: Scope, cx: &mut Cx<'_
         }
     }
     if moved_blocklist && !cx.preserve {
-        turn_on_vocabulary_rules(t);
+        turn_on_vocabulary_rules(t, &cx.project_levels);
     }
 }
 
@@ -398,36 +406,21 @@ fn migrate_scope(t: &mut dyn TableLike, path: &str, scope: Scope, cx: &mut Cx<'_
 /// that the scope's `rules` names, or whose category its `categories` names, keeps that entry
 /// when the entry sets a level.
 /// `--preserve-behavior` sets them through the vocabulary companion style instead.
-fn turn_on_vocabulary_rules(t: &mut dyn TableLike) {
-    // A key counts only when its value sets a level: a bare level, or a table with `severity`
-    // or `level`. A category that sets only `weight` or `minimum_severity` leaves the rule's
-    // level to the entry added here.
-    let keys_at = |t: &dyn TableLike, key: &str| -> Vec<String> {
-        t.get(key)
-            .and_then(Item::as_table_like)
-            .map(|table| {
-                table
-                    .iter()
-                    .filter(|(_, v)| {
-                        v.as_table_like()
-                            .is_none_or(|e| e.contains_key("severity") || e.contains_key("level"))
-                    })
-                    .map(|(k, _)| k.to_owned())
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
+fn turn_on_vocabulary_rules(t: &mut dyn TableLike, project_levels: &[String]) {
     let named = |keys: &[String], id: &str| {
         keys.iter()
             .any(|k| k == id || k.strip_prefix("core:") == Some(id))
     };
-    let rules = keys_at(t, "rules");
-    let categories = keys_at(t, "categories");
+    let rules = level_keys(t, "rules");
+    let categories = level_keys(t, "categories");
     let missing: Vec<&str> = crate::preserve_doc::VOCABULARY_RULES
         .into_iter()
         .filter(|id| {
             let category = id.split_once('.').map_or(*id, |(c, _)| c);
-            !named(&rules, id) && !named(&categories, category)
+            !named(&rules, id)
+                && !named(&categories, category)
+                && !named(project_levels, id)
+                && !named(project_levels, category)
         })
         .collect();
     if missing.is_empty() {
@@ -442,6 +435,25 @@ fn turn_on_vocabulary_rules(t: &mut dyn TableLike) {
     for id in missing {
         table.insert(&format!("core:{id}"), value("warning"));
     }
+}
+
+/// The keys of the table at `key` that set a level: a bare level, or a table with `severity`
+/// or `level`. A category that sets only `weight` or `minimum_severity` leaves the rule's
+/// level to the entry the migration adds.
+fn level_keys(t: &dyn TableLike, key: &str) -> Vec<String> {
+    t.get(key)
+        .and_then(Item::as_table_like)
+        .map(|table| {
+            table
+                .iter()
+                .filter(|(_, v)| {
+                    v.as_table_like()
+                        .is_none_or(|e| e.contains_key("severity") || e.contains_key("level"))
+                })
+                .map(|(k, _)| k.to_owned())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Flag keys of a sub-table that 3.0 does not know. Known keys copy as they are.

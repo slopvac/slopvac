@@ -391,6 +391,31 @@ fn a_category_without_a_severity_still_gets_the_vocabulary_rules(
     );
 }
 
+/// A level the project authors beats the entry an override with its own blocklist would get.
+#[rstest::rstest]
+#[case::project_rule_off_matching_override_with_vocabulary_path_and_weight_only_category(
+    "[rules]\n\"ste-verbs.verb-form-not-listed\" = \"off\"\n",
+    "[overrides.categories.ste-verbs]\nweight = 2.0\n"
+)]
+#[case::project_category_off_matching_override_with_vocabulary_path(
+    "[categories]\nste-verbs = \"off\"\n",
+    "[overrides.categories.ste-verbs]\nweight = 2.0\n"
+)]
+fn a_project_level_beats_the_override_vocabulary_rules(
+    #[case] project: &str,
+    #[case] categories: &str,
+) {
+    let out = migrate(&format!(
+        "{project}[[overrides]]\nfiles = [\"docs/**\"]\n[overrides.vocabulary]\npath = \"words.toml\"\n{categories}"
+    ))
+    .unwrap();
+    let (_, tail) = out.split_once("[[overrides]]").unwrap();
+    assert!(
+        !tail.contains("core:ste-verbs.verb-form-not-listed\" = \"warning\""),
+        "{out}"
+    );
+}
+
 /// `--preserve-behavior` keeps the 2.x levels through the vocabulary companion style, so it
 /// adds no `[rules]` entry.
 #[test]
