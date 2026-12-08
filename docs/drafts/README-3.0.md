@@ -92,7 +92,7 @@ page and no link. The [documentation site](docs/site.md) lists the page layout.
 | AI writing patterns | Repeated structures, inflated register, formatting tells, and generated residue |
 | General prose | Agency, word choice, scope, consistency, and promotional language |
 | Documentation discipline | Internal references, status language, and project history in user documentation |
-| Simplified Technical English | Sentence length, noun groups, procedural writing, and safety text |
+| Simplified Technical English, off unless `styles` lists `core:ste` | Sentence length, noun groups, procedural writing, and safety text |
 | Orwell-derived checks | Stale figures of speech, excess words, and unclear agency |
 
 Some rules are judgment rules. They run in review, not in lint. The writing guidance and the semantic
