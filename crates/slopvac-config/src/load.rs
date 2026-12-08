@@ -10,10 +10,10 @@ use serde_json::Value as Json;
 use slopvac_model::ConfigLayer;
 
 use crate::diag::{BudgetData, Code, ConfigBudget, Diagnostic};
-use crate::error::{ConfigError, Rejected};
+use crate::error::{ConfigError, Rejected, reason as io_reason};
 use crate::files::{FilesError, FilesMatcher, is_under_root};
 use crate::flatten::{Origin, flatten};
-use crate::messages::{ConfigPhrase, ConfigText};
+use crate::messages::{ConfigMessage, ConfigPhrase, ConfigText};
 use crate::presets::Presets;
 use crate::read::{
     MAX_CONFIG_BYTES, MAX_EXTENDS_APPLIED_BYTES, MAX_EXTENDS_BYTES, MAX_EXTENDS_DEPTH,
@@ -876,11 +876,20 @@ impl Loader<'_> {
                 .to_string(),
                 Some(ConfigPhrase::HelpSplitFile.text()),
             ),
-            ReadFailure::Io(e) => Refusal::new(
+            ReadFailure::Missing(e) => Refusal::new(
                 Code::ExtendsMissing,
                 ConfigText::ExtendedUnreadable {
                     path: safe_display(p, self.root),
-                    detail: e.to_string(),
+                    detail: io_reason(&e).to_owned(),
+                }
+                .to_string(),
+                Some(ConfigPhrase::HelpRelativeToEntry.text()),
+            ),
+            ReadFailure::Io(e) => Refusal::new(
+                Code::Io,
+                ConfigMessage::Io {
+                    path: safe_display(p, self.root),
+                    reason: io_reason(&e).to_owned(),
                 }
                 .to_string(),
                 Some(ConfigPhrase::HelpRelativeToEntry.text()),
