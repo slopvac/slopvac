@@ -17,6 +17,7 @@ from pydantic import (
     confloat,
     conint,
     SerializerFunctionWrapHandler,
+    ValidationInfo,
     constr,
     field_validator,
     model_serializer,
@@ -256,6 +257,42 @@ class BinaryUnsupported(BaseModel):
         strict=True,
     )
 
+    @field_validator('locator', 'media_type', mode='before')
+    @classmethod
+    def refuse_null(cls, value: Any, info: ValidationInfo) -> Any:
+        if value is None:
+            raise ValueError(f'{info.field_name} may be omitted but not null')
+        return value
+
+    @model_serializer(mode='wrap')
+    def omit_unset(self, handler: SerializerFunctionWrapHandler):
+        data = handler(self)
+        for name in ('locator', 'media_type',):
+            if getattr(self, name) is None:
+                data.pop(name, None)
+        return data
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
+        json_schema = handler(core_schema)
+        properties = handler.resolve_ref_schema(json_schema).get('properties', {})
+        for name in ('locator', 'media_type',):
+            member = properties.get(name)
+            if member is None:
+                continue
+            if 'default' in member and member['default'] is None:
+                del member['default']
+            types = member.get('type')
+            if isinstance(types, list):
+                types = [t for t in types if t != 'null']
+                member['type'] = types[0] if len(types) == 1 else types
+            kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
+            if len(kept) == 1:
+                member.update(kept[0])
+            elif kept:
+                member['anyOf'] = kept
+        return json_schema
+
 
 class Call(BaseModel):
     method: constr(min_length=1, strict=True)
@@ -365,6 +402,42 @@ class PluginDocument(BaseModel):
     ) = None
     text: StrictStr
 
+    @field_validator('media_type', 'path', mode='before')
+    @classmethod
+    def refuse_null(cls, value: Any, info: ValidationInfo) -> Any:
+        if value is None:
+            raise ValueError(f'{info.field_name} may be omitted but not null')
+        return value
+
+    @model_serializer(mode='wrap')
+    def omit_unset(self, handler: SerializerFunctionWrapHandler):
+        data = handler(self)
+        for name in ('media_type', 'path',):
+            if getattr(self, name) is None:
+                data.pop(name, None)
+        return data
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
+        json_schema = handler(core_schema)
+        properties = handler.resolve_ref_schema(json_schema).get('properties', {})
+        for name in ('media_type', 'path',):
+            member = properties.get(name)
+            if member is None:
+                continue
+            if 'default' in member and member['default'] is None:
+                del member['default']
+            types = member.get('type')
+            if isinstance(types, list):
+                types = [t for t in types if t != 'null']
+                member['type'] = types[0] if len(types) == 1 else types
+            kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
+            if len(kept) == 1:
+                member.update(kept[0])
+            elif kept:
+                member['anyOf'] = kept
+        return json_schema
+
 
 class PluginFinding(BaseModel):
     message: StrictStr
@@ -397,11 +470,83 @@ class RecipeFile(BaseModel):
         strict=True,
     )
 
+    @field_validator('content', mode='before')
+    @classmethod
+    def refuse_null(cls, value: Any, info: ValidationInfo) -> Any:
+        if value is None:
+            raise ValueError(f'{info.field_name} may be omitted but not null')
+        return value
+
+    @model_serializer(mode='wrap')
+    def omit_unset(self, handler: SerializerFunctionWrapHandler):
+        data = handler(self)
+        for name in ('content',):
+            if getattr(self, name) is None:
+                data.pop(name, None)
+        return data
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
+        json_schema = handler(core_schema)
+        properties = handler.resolve_ref_schema(json_schema).get('properties', {})
+        for name in ('content',):
+            member = properties.get(name)
+            if member is None:
+                continue
+            if 'default' in member and member['default'] is None:
+                del member['default']
+            types = member.get('type')
+            if isinstance(types, list):
+                types = [t for t in types if t != 'null']
+                member['type'] = types[0] if len(types) == 1 else types
+            kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
+            if len(kept) == 1:
+                member.update(kept[0])
+            elif kept:
+                member['anyOf'] = kept
+        return json_schema
+
 
 class RecipeParams(BaseModel):
     harness: constr(min_length=1, strict=True)
     options: dict[str, Any] | None = None
     recipe: HookId
+
+    @field_validator('options', mode='before')
+    @classmethod
+    def refuse_null(cls, value: Any, info: ValidationInfo) -> Any:
+        if value is None:
+            raise ValueError(f'{info.field_name} may be omitted but not null')
+        return value
+
+    @model_serializer(mode='wrap')
+    def omit_unset(self, handler: SerializerFunctionWrapHandler):
+        data = handler(self)
+        for name in ('options',):
+            if getattr(self, name) is None:
+                data.pop(name, None)
+        return data
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
+        json_schema = handler(core_schema)
+        properties = handler.resolve_ref_schema(json_schema).get('properties', {})
+        for name in ('options',):
+            member = properties.get(name)
+            if member is None:
+                continue
+            if 'default' in member and member['default'] is None:
+                del member['default']
+            types = member.get('type')
+            if isinstance(types, list):
+                types = [t for t in types if t != 'null']
+                member['type'] = types[0] if len(types) == 1 else types
+            kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
+            if len(kept) == 1:
+                member.update(kept[0])
+            elif kept:
+                member['anyOf'] = kept
+        return json_schema
 
 
 class RecipeResult(BaseModel):
@@ -416,6 +561,42 @@ class RenderParams(BaseModel):
     options: dict[str, Any] | None = None
     report: Report
     reporter: HookId
+
+    @field_validator('options', mode='before')
+    @classmethod
+    def refuse_null(cls, value: Any, info: ValidationInfo) -> Any:
+        if value is None:
+            raise ValueError(f'{info.field_name} may be omitted but not null')
+        return value
+
+    @model_serializer(mode='wrap')
+    def omit_unset(self, handler: SerializerFunctionWrapHandler):
+        data = handler(self)
+        for name in ('options',):
+            if getattr(self, name) is None:
+                data.pop(name, None)
+        return data
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
+        json_schema = handler(core_schema)
+        properties = handler.resolve_ref_schema(json_schema).get('properties', {})
+        for name in ('options',):
+            member = properties.get(name)
+            if member is None:
+                continue
+            if 'default' in member and member['default'] is None:
+                del member['default']
+            types = member.get('type')
+            if isinstance(types, list):
+                types = [t for t in types if t != 'null']
+                member['type'] = types[0] if len(types) == 1 else types
+            kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
+            if len(kept) == 1:
+                member.update(kept[0])
+            elif kept:
+                member['anyOf'] = kept
+        return json_schema
 
 
 class RenderResult(BaseModel):
@@ -447,6 +628,42 @@ class Segment(BaseModel):
     context: ContextTag
     span: Span
     text: StrictStr | None = None
+
+    @field_validator('text', mode='before')
+    @classmethod
+    def refuse_null(cls, value: Any, info: ValidationInfo) -> Any:
+        if value is None:
+            raise ValueError(f'{info.field_name} may be omitted but not null')
+        return value
+
+    @model_serializer(mode='wrap')
+    def omit_unset(self, handler: SerializerFunctionWrapHandler):
+        data = handler(self)
+        for name in ('text',):
+            if getattr(self, name) is None:
+                data.pop(name, None)
+        return data
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
+        json_schema = handler(core_schema)
+        properties = handler.resolve_ref_schema(json_schema).get('properties', {})
+        for name in ('text',):
+            member = properties.get(name)
+            if member is None:
+                continue
+            if 'default' in member and member['default'] is None:
+                del member['default']
+            types = member.get('type')
+            if isinstance(types, list):
+                types = [t for t in types if t != 'null']
+                member['type'] = types[0] if len(types) == 1 else types
+            kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
+            if len(kept) == 1:
+                member.update(kept[0])
+            elif kept:
+                member['anyOf'] = kept
+        return json_schema
 
 
 class SuccessResponse(BaseModel):
@@ -482,6 +699,42 @@ class BinaryDocument(BaseModel):
         | None
     ) = None
 
+    @field_validator('media_type', 'path', mode='before')
+    @classmethod
+    def refuse_null(cls, value: Any, info: ValidationInfo) -> Any:
+        if value is None:
+            raise ValueError(f'{info.field_name} may be omitted but not null')
+        return value
+
+    @model_serializer(mode='wrap')
+    def omit_unset(self, handler: SerializerFunctionWrapHandler):
+        data = handler(self)
+        for name in ('media_type', 'path',):
+            if getattr(self, name) is None:
+                data.pop(name, None)
+        return data
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
+        json_schema = handler(core_schema)
+        properties = handler.resolve_ref_schema(json_schema).get('properties', {})
+        for name in ('media_type', 'path',):
+            member = properties.get(name)
+            if member is None:
+                continue
+            if 'default' in member and member['default'] is None:
+                del member['default']
+            types = member.get('type')
+            if isinstance(types, list):
+                types = [t for t in types if t != 'null']
+                member['type'] = types[0] if len(types) == 1 else types
+            kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
+            if len(kept) == 1:
+                member.update(kept[0])
+            elif kept:
+                member['anyOf'] = kept
+        return json_schema
+
 
 class BinaryExtractParams(BaseModel):
     documents: list[BinaryDocument] = Field(..., min_length=1)
@@ -508,17 +761,39 @@ class BinarySegment(BaseModel):
 
     @field_validator('kind', mode='before')
     @classmethod
-    def refuse_null(cls, value: Any) -> Any:
+    def refuse_null(cls, value: Any, info: ValidationInfo) -> Any:
         if value is None:
-            raise ValueError('kind may be omitted but not null')
+            raise ValueError(f'{info.field_name} may be omitted but not null')
         return value
 
     @model_serializer(mode='wrap')
     def omit_unset(self, handler: SerializerFunctionWrapHandler):
         data = handler(self)
-        if self.kind is None:
-            data.pop('kind', None)
+        for name in ('kind',):
+            if getattr(self, name) is None:
+                data.pop(name, None)
         return data
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
+        json_schema = handler(core_schema)
+        properties = handler.resolve_ref_schema(json_schema).get('properties', {})
+        for name in ('kind',):
+            member = properties.get(name)
+            if member is None:
+                continue
+            if 'default' in member and member['default'] is None:
+                del member['default']
+            types = member.get('type')
+            if isinstance(types, list):
+                types = [t for t in types if t != 'null']
+                member['type'] = types[0] if len(types) == 1 else types
+            kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
+            if len(kept) == 1:
+                member.update(kept[0])
+            elif kept:
+                member['anyOf'] = kept
+        return json_schema
 
 
 class Edit(BaseModel):
@@ -557,6 +832,42 @@ class CompleteResult(BaseModel):
 class DocumentResult(BaseModel):
     document: constr(min_length=1, strict=True)
     error: ErrorObject | None = None
+
+    @field_validator('error', mode='before')
+    @classmethod
+    def refuse_null(cls, value: Any, info: ValidationInfo) -> Any:
+        if value is None:
+            raise ValueError(f'{info.field_name} may be omitted but not null')
+        return value
+
+    @model_serializer(mode='wrap')
+    def omit_unset(self, handler: SerializerFunctionWrapHandler):
+        data = handler(self)
+        for name in ('error',):
+            if getattr(self, name) is None:
+                data.pop(name, None)
+        return data
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
+        json_schema = handler(core_schema)
+        properties = handler.resolve_ref_schema(json_schema).get('properties', {})
+        for name in ('error',):
+            member = properties.get(name)
+            if member is None:
+                continue
+            if 'default' in member and member['default'] is None:
+                del member['default']
+            types = member.get('type')
+            if isinstance(types, list):
+                types = [t for t in types if t != 'null']
+                member['type'] = types[0] if len(types) == 1 else types
+            kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
+            if len(kept) == 1:
+                member.update(kept[0])
+            elif kept:
+                member['anyOf'] = kept
+        return json_schema
 
 
 class Documents(RootModel[list[PluginDocument]]):
@@ -611,6 +922,42 @@ class InitializeParams(BaseModel):
     minProtocolVersion: ProtocolVersion | None = None
     offline: StrictBool
     protocolVersion: ProtocolVersion
+
+    @field_validator('minProtocolVersion', mode='before')
+    @classmethod
+    def refuse_null(cls, value: Any, info: ValidationInfo) -> Any:
+        if value is None:
+            raise ValueError(f'{info.field_name} may be omitted but not null')
+        return value
+
+    @model_serializer(mode='wrap')
+    def omit_unset(self, handler: SerializerFunctionWrapHandler):
+        data = handler(self)
+        for name in ('minProtocolVersion',):
+            if getattr(self, name) is None:
+                data.pop(name, None)
+        return data
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
+        json_schema = handler(core_schema)
+        properties = handler.resolve_ref_schema(json_schema).get('properties', {})
+        for name in ('minProtocolVersion',):
+            member = properties.get(name)
+            if member is None:
+                continue
+            if 'default' in member and member['default'] is None:
+                del member['default']
+            types = member.get('type')
+            if isinstance(types, list):
+                types = [t for t in types if t != 'null']
+                member['type'] = types[0] if len(types) == 1 else types
+            kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
+            if len(kept) == 1:
+                member.update(kept[0])
+            elif kept:
+                member['anyOf'] = kept
+        return json_schema
 
 
 class Capabilities1(BaseModel):
