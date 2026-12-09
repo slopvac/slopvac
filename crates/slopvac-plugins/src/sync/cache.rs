@@ -1101,6 +1101,25 @@ mod tests {
     }
 
     #[test]
+    fn a_blob_written_under_the_lock_goes_to_the_locked_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, root, old) = swapped_store(dir.path());
+        let digest = Digest::of(b"x");
+
+        let lock = store.lock().unwrap();
+        store.put_blob(&lock, &digest, b"x").unwrap();
+
+        assert!(
+            old.join("blobs").join(digest.hex()).is_file(),
+            "no blob in the locked root"
+        );
+        assert!(
+            !root.join("blobs").join(digest.hex()).exists(),
+            "a blob went to the new root"
+        );
+    }
+
+    #[test]
     fn a_ref_written_under_the_lock_goes_to_the_locked_root() {
         let dir = tempfile::tempdir().unwrap();
         let (store, root, old) = swapped_store(dir.path());
