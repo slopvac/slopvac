@@ -1007,6 +1007,98 @@ fn an_untrusted_provider_only_code_plugin_leaves_the_lint_result_unchanged() {
     );
 }
 
+/// A Word document whose one paragraph reads `text`: the content types, the package
+/// relationship and the main part.
+fn docx(text: &str) -> Vec<u8> {
+    let main = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
+    let rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument";
+    let entries = [
+        (
+            "[Content_Types].xml",
+            format!(
+                "<?xml version=\"1.0\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Override PartName=\"/word/document.xml\" ContentType=\"{main}\"/></Types>"
+            ),
+        ),
+        (
+            "_rels/.rels",
+            format!(
+                "<?xml version=\"1.0\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"{rel}\" Target=\"word/document.xml\"/></Relationships>"
+            ),
+        ),
+        (
+            "word/document.xml",
+            format!(
+                "<?xml version=\"1.0\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>"
+            ),
+        ),
+    ];
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, data) in entries {
+        writer
+            .start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(data.as_bytes()).unwrap();
+    }
+    writer.finish().unwrap().into_inner()
+}
+
+/// TM-66 and C1: a lint of a docx does not start a trusted code plugin whose
+/// `binary-extractor` hook declares docx. The built-in extractor reads it in-process, so its findings
+/// carry the built-in locator and the run exits 1, while the plugin's command, which records
+/// each start in a file, leaves no record: no `binary-extractor/extract` request, and no
+/// byte of the container, reaches the plugin.
+#[cfg(unix)]
+#[test]
+fn a_built_in_docx_extraction_starts_no_binary_extractor_plugin() {
+    let sandbox = Sandbox::new();
+    let record = sandbox.dir.path().join("plugin-started");
+    sandbox.install_with(
+        "code",
+        "1.0.0",
+        "",
+        "[{ kind = \"binary-extractor\", id = \"office\", formats = [\"docx\"] }]",
+        &[(
+            "bin/acme",
+            format!(
+                "#!/bin/sh\necho \"$@\" >> '{}'\ncat >> '{}'\n",
+                record.display(),
+                record.display()
+            ),
+        )],
+    );
+    sandbox
+        .slopvac()
+        .args(["--offline", "plugins", "trust", "acme"])
+        .assert()
+        .success();
+    fs::write(
+        sandbox.project().join("report.docx"),
+        docx("We leverage the data."),
+    )
+    .unwrap();
+
+    let out = sandbox
+        .slopvac()
+        .args(["lint", "--format", "json", "report.docx"])
+        .output()
+        .expect("run");
+
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{report}\n{stderr}");
+    let mut locators: Vec<&str> = report["documents"][0]["findings"]
+        .as_array()
+        .map(|f| {
+            f.iter()
+                .filter_map(|f| f["origin"]["locator"].as_str())
+                .collect()
+        })
+        .unwrap_or_default();
+    locators.dedup();
+    assert_eq!(locators, ["word/document.xml#w:p[1]"], "{report}");
+    assert!(!record.exists(), "the plugin was started");
+}
+
 /// A plugin rule whose local id is a core rule's, here the term-casing rule `terms.casing`, is
 /// refused: the run exits 2 with `plugin-rule-id-collision`, and nothing from the plugin loads.
 #[test]
