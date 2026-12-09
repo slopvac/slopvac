@@ -1142,13 +1142,13 @@ impl Call {
         }
     }
 
-    /// Wait up to `grace` for the reply and take it.
-    fn reply_within(&self, grace: Duration) -> Option<Reply> {
+    /// Wait up to `grace` for the reply and take it, with the moment the reader recorded it.
+    fn reply_within(&self, grace: Duration) -> Option<(Instant, Reply)> {
         let (mut ev, _) = self
             .changed
             .wait_timeout_while(lock(&self.events), grace, |ev| ev.reply.is_none())
             .unwrap_or_else(PoisonError::into_inner);
-        ev.reply.take().map(|(_, r)| r)
+        ev.reply.take()
     }
 }
 
@@ -1301,8 +1301,10 @@ impl Conn {
             // frame would only queue behind it, and the cancel grace would keep the connection
             // and the reservation past the hook timer.
             Verdict::Unwritten(how) => Err(self.write_failure(how)),
-            Verdict::Cancel => self.cancel_and_wait(id, &call, false, method),
-            Verdict::Deadline if escalate => self.cancel_and_wait(id, &call, true, method),
+            Verdict::Cancel => self.cancel_and_wait(id, &call, deadline, false, method),
+            Verdict::Deadline if escalate => {
+                self.cancel_and_wait(id, &call, deadline, true, method)
+            }
             Verdict::Deadline => Err(self.timeout(
                 &HostText::MethodNoReply {
                     method: method.to_owned(),
@@ -1328,11 +1330,13 @@ impl Conn {
         }
     }
 
-    /// Send `$/cancelRequest`, then give the plugin the grace period to answer.
+    /// Send `$/cancelRequest`, then give the plugin the grace period to answer. An answer
+    /// recorded after `deadline` is a timeout, however the wait began (section 6.2).
     fn cancel_and_wait(
         &self,
         id: RequestId,
         call: &Call,
+        deadline: Instant,
         deadline_passed: bool,
         method: &str,
     ) -> Reply {
@@ -1341,7 +1345,7 @@ impl Conn {
             Some(&CancelParams { id }),
             self.cancel_grace,
         );
-        let Some(answer) = call.reply_within(self.cancel_grace) else {
+        let Some((at, answer)) = call.reply_within(self.cancel_grace) else {
             let err = self.timeout(
                 &HostText::MethodIgnoredCancel {
                     method: method.to_owned(),
@@ -1350,7 +1354,7 @@ impl Conn {
             );
             return Err(self.shared.fail(err));
         };
-        Err(self.settle(answer, deadline_passed, method))
+        Err(self.settle(answer, deadline_passed || at > deadline, method))
     }
 
     /// The error for an answer the host discards (plugin-protocol.md section 6.2).
