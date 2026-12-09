@@ -1,5 +1,78 @@
 # Changelog
 
+## [3.0.0-rc.5](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.4...rc/v3.0.0-rc.5) (2026-12-09)
+
+
+### Features
+
+* **cli:** route binary containers through the engine ([#1071](https://github.com/slopvac/slopvac/issues/1071)) ([2cc9e18](https://github.com/slopvac/slopvac/commit/2cc9e183720def5d5d9db56518832fa97b136350))
+* **engine:** declared terms exempt their spans from lexical rules ([#1076](https://github.com/slopvac/slopvac/issues/1076)) ([5bd06df](https://github.com/slopvac/slopvac/commit/5bd06dfbe08323d6bf387ce8e3afac7015d8abbe))
+* **engine:** register slopvac-office as the built-in Office and ODF extractor ([#1086](https://github.com/slopvac/slopvac/issues/1086)) ([9235947](https://github.com/slopvac/slopvac/commit/9235947badaaa7f21238a2f4ae60debf962eb1c2))
+* **model:** carry an optional origin kind into SARIF ([#1084](https://github.com/slopvac/slopvac/issues/1084)) ([2e1ffa0](https://github.com/slopvac/slopvac/commit/2e1ffa048040dc7a0e36566e4b5a690f32b9e22f))
+* **office:** extract odt, odp and ods text ([#1062](https://github.com/slopvac/slopvac/issues/1062)) ([cc8a52c](https://github.com/slopvac/slopvac/commit/cc8a52cec4a2e902703bfb79a8db16799a84b244))
+* **office:** mark office segments as XML elements ([#1101](https://github.com/slopvac/slopvac/issues/1101)) ([83a5f1d](https://github.com/slopvac/slopvac/commit/83a5f1deeec9cb20d23f713ac872060a42f20bd6))
+* **office:** read pptx master and layout shapes ([#1092](https://github.com/slopvac/slopvac/issues/1092)) ([57c8f21](https://github.com/slopvac/slopvac/commit/57c8f21851c7fe653a20e5bcfb8f7d1d3dcb3f9e))
+* **office:** read xlsx drawing and chart text ([#1093](https://github.com/slopvac/slopvac/issues/1093)) ([319944b](https://github.com/slopvac/slopvac/commit/319944b1b53ea060622b6cb6e0d6fc3cbf7a3b95))
+* **plugins:** add --json output to outdated, search and publish ([#1049](https://github.com/slopvac/slopvac/issues/1049)) ([a4ff9f9](https://github.com/slopvac/slopvac/commit/a4ff9f96b1f00367e941c1d644d9efb40f0c10d7))
+* **plugins:** lock path, https and git sources in plugins add ([#1053](https://github.com/slopvac/slopvac/issues/1053)) ([aab287b](https://github.com/slopvac/slopvac/commit/aab287ba3256171508f608cd14b49fc1be0cb4f5))
+* **terms:** suggest proper nouns through rule-propernoun ([#1063](https://github.com/slopvac/slopvac/issues/1063)) ([8700f3d](https://github.com/slopvac/slopvac/commit/8700f3d627da7b59127806097d09992e1515d72b))
+
+
+### Bug Fixes
+
+* **cli:** rules, explain and front matter refuse the names lint refuses ([#1057](https://github.com/slopvac/slopvac/issues/1057)) ([4062ac1](https://github.com/slopvac/slopvac/commit/4062ac1d3e1325a2b93ad9558f2b5c1493878525))
+* **config:** report an unreadable extends file as config-io ([#1108](https://github.com/slopvac/slopvac/issues/1108)) ([124d54e](https://github.com/slopvac/slopvac/commit/124d54e23063d4d0e6ac959e7b72e6db24c4d0a7))
+* **deps:** bump serde to 1.0.230 after 1.0.229 was yanked ([#1116](https://github.com/slopvac/slopvac/issues/1116)) ([e00edea](https://github.com/slopvac/slopvac/commit/e00edeafba98e83e28c229d62d63c98baee0c70c))
+* **deps:** bump serde_json to 1.0.157 for RUSTSEC-2026-0649/0650 ([#1087](https://github.com/slopvac/slopvac/issues/1087)) ([8e1afc9](https://github.com/slopvac/slopvac/commit/8e1afc97bd6dd0b1e7cad48acfe80354fef69cde))
+* **diagrams:** bound XML attributes per element before the draw.io parse ([#1058](https://github.com/slopvac/slopvac/issues/1058)) ([4c1645b](https://github.com/slopvac/slopvac/commit/4c1645bdb879380d8a5e252a2134a26905388a45))
+* **explain-config:** redact path settings and embedded URLs, scrub the refusal notice ([#1046](https://github.com/slopvac/slopvac/issues/1046)) ([0bbad4a](https://github.com/slopvac/slopvac/commit/0bbad4aca8c3d3d50bbcc0017dab6981042a25c5))
+* **golden:** check the slopvac source of the interpreter the reference runs ([#1090](https://github.com/slopvac/slopvac/issues/1090)) ([2b67ed4](https://github.com/slopvac/slopvac/commit/2b67ed4504ab4abc9353c6c70a9c839706ca2531))
+* **golden:** harness follow-ups from the [#992](https://github.com/slopvac/slopvac/issues/992) review ([#1078](https://github.com/slopvac/slopvac/issues/1078)) ([843c607](https://github.com/slopvac/slopvac/commit/843c60723b362c651f6871f229db84b8742457a1))
+* **golden:** record the reviewed 3.x departures as deltas ([#1088](https://github.com/slopvac/slopvac/issues/1088)) ([704f793](https://github.com/slopvac/slopvac/commit/704f7935159df3829be23a9f1405854665a21839))
+* **golden:** refuse vocabulary writes from an incomplete Vale run ([#1079](https://github.com/slopvac/slopvac/issues/1079)) ([c41ba74](https://github.com/slopvac/slopvac/commit/c41ba740b63e4884618588011c5b5bf882c0b015))
+* **lint:** refuse an --out path that names a lint input ([#1047](https://github.com/slopvac/slopvac/issues/1047)) ([0bd2f92](https://github.com/slopvac/slopvac/commit/0bd2f92a6e82f0fe1467507812ae86874e8a82d3))
+* **lint:** refuse when an --out identity probe fails with an I/O error ([#1097](https://github.com/slopvac/slopvac/issues/1097)) ([9e1b85a](https://github.com/slopvac/slopvac/commit/9e1b85a91af33b2ef84952fbab5ab1593b61c3b1))
+* **office:** skip a DOCTYPE without an internal subset ([#1089](https://github.com/slopvac/slopvac/issues/1089)) ([abde55d](https://github.com/slopvac/slopvac/commit/abde55d30efd859c0346c3c0f6d0573a6cf70baf))
+* **pcre2:** count possessive-by-default repeats against the match limit ([#1114](https://github.com/slopvac/slopvac/issues/1114)) ([615498f](https://github.com/slopvac/slopvac/commit/615498f71a952915a20ab511f1b17d75b5e8df79))
+* **plugins:** keep a binary call cancellable until its write wait ends ([#1075](https://github.com/slopvac/slopvac/issues/1075)) ([8cb53d7](https://github.com/slopvac/slopvac/commit/8cb53d77edcd43881b7389501aa1ff66f114050c))
+* **plugins:** open store blobs and refs from the locked root handle ([#1115](https://github.com/slopvac/slopvac/issues/1115)) ([237ec08](https://github.com/slopvac/slopvac/commit/237ec0816eb501cae0646f90250d4898d1b67137))
+* **plugins:** treat an over-budget cached tree as tampered ([#1052](https://github.com/slopvac/slopvac/issues/1052)) ([7aafd9c](https://github.com/slopvac/slopvac/commit/7aafd9ccf760d3d24abbda9cd45a866ef194ee67))
+* **rules:** drop removed-check guidance from the complex-text citation note ([#1072](https://github.com/slopvac/slopvac/issues/1072)) ([7cb1225](https://github.com/slopvac/slopvac/commit/7cb1225762a273c7b7f399a38126080d375315db))
+* **rules:** name the misspelled key when it leaves a required field missing ([#1077](https://github.com/slopvac/slopvac/issues/1077)) ([3ba6079](https://github.com/slopvac/slopvac/commit/3ba607940c510686d1d86e6a7849f3de215ec40a))
+* **rules:** ship the core STE categories off ([#1112](https://github.com/slopvac/slopvac/issues/1112)) ([09a0833](https://github.com/slopvac/slopvac/commit/09a08339a731fcf650b3c7d0963fa719da55e887))
+* **schemas:** the terms schema refuses a whitespace-only term ([#1102](https://github.com/slopvac/slopvac/issues/1102)) ([2731e25](https://github.com/slopvac/slopvac/commit/2731e255d4b66182fbafe591bbed20f001efa4d6))
+* **styles:** google preset turns off unsupported STE rules ([#1106](https://github.com/slopvac/slopvac/issues/1106)) ([ed23410](https://github.com/slopvac/slopvac/commit/ed2341038ddacd2c3a96fe75dd73dc0f5abad0a7))
+* **styles:** report a style conflict as a notice and keep both styles ([#1110](https://github.com/slopvac/slopvac/issues/1110)) ([11e0d9d](https://github.com/slopvac/slopvac/commit/11e0d9d1c277ed5460bc1aa28b6a981027bf0b1b))
+* **styles:** report an ambiguous extends parent after a missing one ([#1066](https://github.com/slopvac/slopvac/issues/1066)) ([56bfc3b](https://github.com/slopvac/slopvac/commit/56bfc3bdd9e9c9f8678541501786e4e2e22d453f))
+* **terms:** match casing terms on whole words only ([#1073](https://github.com/slopvac/slopvac/issues/1073)) ([0e1a17b](https://github.com/slopvac/slopvac/commit/0e1a17bad45ce2d25a0202c7b7014e73f5563fd9))
+
+
+### Performance
+
+* re-derive the installed-binary budgets after the 3.0 perf work ([#1065](https://github.com/slopvac/slopvac/issues/1065)) ([04c3157](https://github.com/slopvac/slopvac/commit/04c3157c20c5e04472f6606e7a0dbfc33bbda14e))
+* **text:** compile the Python word class once per pattern ([#1050](https://github.com/slopvac/slopvac/issues/1050)) ([7bc3405](https://github.com/slopvac/slopvac/commit/7bc34057a5b25e0869d22dd6c2eb4f92df01a58d))
+
+
+### Refactors
+
+* **config:** read directives through the shared comment extractor ([#1105](https://github.com/slopvac/slopvac/issues/1105)) ([c6e6089](https://github.com/slopvac/slopvac/commit/c6e608912b5358e019f0f48f06e002ee1afbe0cd))
+* **engine:** one documented fix entry point with a non-exhaustive FileContext ([#1069](https://github.com/slopvac/slopvac/issues/1069)) ([252526d](https://github.com/slopvac/slopvac/commit/252526d688438160a0389cfd1def266fc55237c4))
+* **model:** build findings through a validating constructor ([#1085](https://github.com/slopvac/slopvac/issues/1085)) ([67f8c98](https://github.com/slopvac/slopvac/commit/67f8c98e5ce84c6d1e27a4049e59b4595e7a73a9))
+* **model:** make finding fields private ([#1099](https://github.com/slopvac/slopvac/issues/1099)) ([85cc44a](https://github.com/slopvac/slopvac/commit/85cc44a2378c6a04dad38cdeff6c395c64ea401c))
+* **schemas:** define CategoryId in common.schema.json ([#1061](https://github.com/slopvac/slopvac/issues/1061)) ([ecb16b6](https://github.com/slopvac/slopvac/commit/ecb16b6b05c7c1ad3990670344b52e9cbf9081e3))
+
+
+### Documentation
+
+* **contract:** describe binary routing and the office DOCTYPE rule as on main ([#1098](https://github.com/slopvac/slopvac/issues/1098)) ([f9f0b06](https://github.com/slopvac/slopvac/commit/f9f0b069ead38f200cb070fa563727d4ed37ca04))
+* **contract:** document the part-name kind of extract-unsupported ([#1064](https://github.com/slopvac/slopvac/issues/1064)) ([03c6556](https://github.com/slopvac/slopvac/commit/03c655687b1fe6c129a5c20fa03dd2cda6c15459))
+* **contract:** drop internal IDs from the contract docs ([#1070](https://github.com/slopvac/slopvac/issues/1070)) ([b32a92c](https://github.com/slopvac/slopvac/commit/b32a92c80c8b5b21bcd678cadd25ebeea7943de1))
+* **contract:** drop internal IDs from the threat model ([#1068](https://github.com/slopvac/slopvac/issues/1068)) ([68e063c](https://github.com/slopvac/slopvac/commit/68e063c267988f6a46c756ed8a3b7b4064df1ee8))
+* **contract:** whole-number rounding and bare genre matching ([#1074](https://github.com/slopvac/slopvac/issues/1074)) ([f2f4d1e](https://github.com/slopvac/slopvac/commit/f2f4d1e9736efad7986a6d521745c39085649d9c))
+* describe built-in Office extractors accurately ([#1109](https://github.com/slopvac/slopvac/issues/1109)) ([9ef14a0](https://github.com/slopvac/slopvac/commit/9ef14a0a3162e80054634feb0b165928c24e2fe8))
+* **engineering:** list slopvac-extract and its dependency direction ([#1083](https://github.com/slopvac/slopvac/issues/1083)) ([2000d68](https://github.com/slopvac/slopvac/commit/2000d68cc60f71febaf7e35b13e3c6b5fa9020fe))
+* **engineering:** record slopvac-office and its parsers ([#1091](https://github.com/slopvac/slopvac/issues/1091)) ([2c43bcf](https://github.com/slopvac/slopvac/commit/2c43bcf8319761d52e2d38072669782aba6ef604))
+
 ## [3.0.0-rc.4](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.3...rc/v3.0.0-rc.4) (2026-12-06)
 
 
