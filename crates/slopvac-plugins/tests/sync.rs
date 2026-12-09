@@ -3732,7 +3732,8 @@ mod cache_reads {
     }
 
     /// The store root is replaced by a copy of itself while the sync waits for the store lock.
-    /// The sync stages through the root it locked, never through the new one (#924 review).
+    /// The sync stages and reads blobs through the root it locked, never through the new one
+    /// (#924 review), and refuses to write a tree into the new root.
     #[test]
     fn a_store_root_replaced_while_waiting_for_the_lock_takes_no_copy_into_the_new_root() {
         use std::sync::{Arc, Mutex};
@@ -3773,7 +3774,12 @@ mod cache_reads {
         let result =
             Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs).sync(&lock);
 
-        assert!(result.is_ok(), "{result:?}");
+        let err = result.unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("was replaced while sync held its lock"),
+            "{err}"
+        );
         assert_eq!(
             *seen.lock().unwrap(),
             vec![(0, 1), (0, 2), (0, 3)],

@@ -66,7 +66,7 @@ use std::time::Duration;
 use semver::{Version, VersionReq};
 
 pub(crate) use cache::StagedArchive;
-use cache::{Accepted, Lookup};
+use cache::{Accepted, Download, Lookup};
 pub use cache::{Store, StoreLock, TreeState};
 pub use error::{CacheCause, FieldFault, NoKind, SyncError};
 use verified::Cached;
@@ -400,8 +400,8 @@ pub(crate) fn cached_layer<'c>(
     if let Some(staged) = store.blob(lock, id, &layer.digest, layer.size)? {
         return Ok(staged);
     }
-    let tmp = pull_layer(store, id, reference, layer, client()?)?;
-    store.commit_blob(tmp, &layer.digest)?;
+    let tmp = pull_layer(lock, id, reference, layer, client()?)?;
+    store.commit_blob(lock, tmp, &layer.digest)?;
     store.stage_written(lock, id, &layer.digest, layer.size)
 }
 
@@ -421,12 +421,12 @@ pub(crate) fn update_layer(
     match store.lookup_blob(lock, id, &layer.digest, layer.size)? {
         Lookup::Intact(staged) => Ok(staged),
         Lookup::Absent => {
-            let tmp = pull_layer(store, id, reference, layer, client)?;
-            store.commit_blob(tmp, &layer.digest)?;
+            let tmp = pull_layer(lock, id, reference, layer, client)?;
+            store.commit_blob(lock, tmp, &layer.digest)?;
             store.stage_written(lock, id, &layer.digest, layer.size)
         }
         Lookup::Damaged => {
-            let tmp = pull_layer(store, id, reference, layer, client)?;
+            let tmp = pull_layer(lock, id, reference, layer, client)?;
             store.stage_download(lock, id, tmp, &layer.digest, layer.size)
         }
     }
@@ -434,13 +434,13 @@ pub(crate) fn update_layer(
 
 /// Fetch `layer` into a new private download file in the store's staging area.
 fn pull_layer(
-    store: &Store,
+    lock: &StoreLock,
     id: &PackId,
     reference: &Reference,
     layer: &Descriptor,
     client: &Client,
-) -> Result<tempfile::NamedTempFile, SyncError> {
-    let mut tmp = store.blob_tempfile()?;
+) -> Result<Download, SyncError> {
+    let mut tmp = Store::blob_tempfile(lock)?;
     client
         .pull_blob(reference, layer, tmp.as_file_mut())
         .map_err(|source| SyncError::Fetch {
@@ -477,7 +477,7 @@ impl<'a> Gate<'a> {
         &self,
         pack: &LockedPack,
         text: &str,
-        may_fetch: bool,
+        lock: Option<&StoreLock>,
     ) -> Result<(Reference, Manifest, String), SyncError> {
         let id = &pack.id;
         let layout = |why: &str| SyncError::Layout {
@@ -512,7 +512,7 @@ impl<'a> Gate<'a> {
             .unwrap_or_default()
             .to_owned();
 
-        let body = self.manifest_bytes(pack, &reference, &locked, may_fetch)?;
+        let body = self.manifest_bytes(pack, &reference, &locked, lock)?;
         let manifest: Manifest =
             serde_json::from_slice(&body).map_err(|e| layout(&messages::manifest_parse(&e)))?;
         image_manifest(&manifest).map_err(layout)?;
@@ -525,8 +525,8 @@ impl<'a> Gate<'a> {
         let SourceKind::Oci(text) = pack.source.kind() else {
             return Ok(None);
         };
-        let (reference, manifest, namespace) = self.oci_manifest(pack, text, false)?;
-        self.verify_signature(pack, &reference, &manifest, &namespace, false)
+        let (reference, manifest, namespace) = self.oci_manifest(pack, text, None)?;
+        self.verify_signature(pack, &reference, &manifest, &namespace, None)
             .map(Some)
     }
 
@@ -538,7 +538,7 @@ impl<'a> Gate<'a> {
         reference: &Reference,
         manifest: &Manifest,
         namespace: &str,
-        fetch: bool,
+        lock: Option<&StoreLock>,
     ) -> Result<String, SyncError> {
         let id = &pack.id;
         let layout = |why: &str| SyncError::Layout {
@@ -560,7 +560,7 @@ impl<'a> Gate<'a> {
             statement,
             MAX_STATEMENT_BYTES as u64,
             SyncPhrase::WhatStatement.as_static(),
-            fetch,
+            lock,
         )?;
         let minisig_bytes = self.small_blob(
             pack,
@@ -568,7 +568,7 @@ impl<'a> Gate<'a> {
             minisig,
             MAX_MINISIG_BYTES as u64,
             SyncPhrase::WhatSignature.as_static(),
-            fetch,
+            lock,
         )?;
         let minisig_text = String::from_utf8(minisig_bytes)
             .map_err(|_| layout(SyncPhrase::SignatureNotText.as_static()))?;
@@ -615,35 +615,32 @@ impl<'a> Gate<'a> {
         Ok(verified.key().key_id())
     }
 
-    /// The cached bytes of a small blob, or `None` when it is absent or, under `repair`, was
-    /// removed because it was wrong. Only sync repairs (`repair`): a blob that is over `max` or
-    /// not what its name says is removed, so the caller fetches it again, and the repair is
-    /// recorded. Inspection (`repair` false) deletes nothing: a wrong digest is
+    /// The cached bytes of a small blob, or `None` when it is absent or, under the store `lock`,
+    /// was removed because it was wrong. Only sync, which holds the lock, repairs: a blob that is
+    /// over `max` or not what its name says is removed, so the caller fetches it again, and the
+    /// repair is recorded. Inspection (no lock) deletes nothing: a wrong digest is
     /// [`SyncError::DigestMismatch`], and any other failure is [`SyncError::CacheUnreadable`].
     fn cached_small(
         &self,
         pack: &LockedPack,
         digest: &Digest,
         max: u64,
-        repair: bool,
+        lock: Option<&StoreLock>,
     ) -> Result<Option<Vec<u8>>, SyncError> {
-        match self.store.read_cached(digest, max) {
-            Ok(Cached::Bytes(bytes)) => Ok(Some(bytes)),
-            Ok(Cached::Absent) => Ok(None),
-            Ok(Cached::Mismatch(_)) if repair => {
-                self.store.evict_blob(&pack.id, digest).map(|()| None)
+        match (self.store.read_cached(lock, digest, max), lock) {
+            (Ok(Cached::Bytes(bytes)), _) => Ok(Some(bytes)),
+            (Ok(Cached::Absent), _) => Ok(None),
+            // Slopvac never writes a cached file over its cap, so an oversize file is as wrong
+            // as one with the wrong digest.
+            (Ok(Cached::Mismatch(_)) | Err(CacheCause::TooLarge { .. }), Some(lock)) => {
+                self.store.evict_blob(lock, &pack.id, digest).map(|()| None)
             }
-            Ok(Cached::Mismatch(actual)) => Err(SyncError::DigestMismatch {
+            (Ok(Cached::Mismatch(actual)), None) => Err(SyncError::DigestMismatch {
                 id: pack.id.clone(),
                 expected: digest.to_string(),
                 actual: actual.to_string(),
             }),
-            // Slopvac never writes a cached file over its cap, so an oversize file is as wrong
-            // as one with the wrong digest.
-            Err(CacheCause::TooLarge { .. }) if repair => {
-                self.store.evict_blob(&pack.id, digest).map(|()| None)
-            }
-            Err(cause) => Err(self.store.unreadable(&pack.id, digest, cause)),
+            (Err(cause), _) => Err(self.store.unreadable(&pack.id, digest, cause)),
         }
     }
 
@@ -652,14 +649,14 @@ impl<'a> Gate<'a> {
         pack: &LockedPack,
         reference: &Reference,
         locked: &Digest,
-        fetch: bool,
+        lock: Option<&StoreLock>,
     ) -> Result<Vec<u8>, SyncError> {
-        if let Some(bytes) = self.cached_small(pack, locked, MAX_MANIFEST_BYTES as u64, fetch)? {
+        if let Some(bytes) = self.cached_small(pack, locked, MAX_MANIFEST_BYTES as u64, lock)? {
             return Ok(bytes);
         }
-        if !fetch {
+        let Some(lock) = lock else {
             return Err(Syncer::missing(pack, SyncPhrase::WhatManifest.as_static()));
-        }
+        };
         let client = self.client(pack, SyncPhrase::WhatManifest.as_static())?;
         let fetched = client
             .fetch_manifest(reference)
@@ -667,7 +664,7 @@ impl<'a> Gate<'a> {
                 id: pack.id.clone(),
                 source,
             })?;
-        self.store.put_blob(locked, &fetched.body)?;
+        self.store.put_blob(lock, locked, &fetched.body)?;
         Ok(fetched.body)
     }
 
@@ -678,14 +675,14 @@ impl<'a> Gate<'a> {
         desc: &Descriptor,
         max: u64,
         what: &str,
-        fetch: bool,
+        lock: Option<&StoreLock>,
     ) -> Result<Vec<u8>, SyncError> {
-        if let Some(bytes) = self.cached_small(pack, &desc.digest, max, fetch)? {
+        if let Some(bytes) = self.cached_small(pack, &desc.digest, max, lock)? {
             return Ok(bytes);
         }
-        if !fetch {
+        let Some(lock) = lock else {
             return Err(Syncer::missing(pack, what));
-        }
+        };
         let client = self.client(pack, what)?;
         let bytes = client
             .fetch_blob_bytes(reference, desc, max)
@@ -693,7 +690,7 @@ impl<'a> Gate<'a> {
                 id: pack.id.clone(),
                 source,
             })?;
-        self.store.put_blob(&desc.digest, &bytes)?;
+        self.store.put_blob(lock, &desc.digest, &bytes)?;
         Ok(bytes)
     }
 }
@@ -934,6 +931,7 @@ impl<'a> Syncer<'a> {
                 let state = self.store.inspect(&pack.digest)?;
                 let mut set_aside = None;
                 if let TreeState::Tampered(dir) = &state {
+                    self.store.locked_trees(&store_lock)?;
                     let aside = cache::evict_tree(dir)?;
                     set_aside.clone_from(&aside);
                     if matches!(self.network, Network::Offline) {
@@ -954,7 +952,7 @@ impl<'a> Syncer<'a> {
             ..SyncReport::default()
         };
         for ((pack, how), (before, aside)) in acquired.into_iter().zip(states) {
-            let (mut outcome, accepted) = self.install(pack, how, &before)?;
+            let (mut outcome, accepted) = self.install(&store_lock, pack, how, &before)?;
             outcome.python_env = self.python_env(pack, &outcome.tree, &accepted)?;
             outcome.repaired = self.store.take_repaired(&pack.id);
             // A modified tree too large to delete was moved aside; keep reporting it.
@@ -1030,6 +1028,7 @@ impl<'a> Syncer<'a> {
 
     fn install(
         &self,
+        lock: &StoreLock,
         pack: &LockedPack,
         how: Acquired,
         before: &TreeState,
@@ -1061,7 +1060,7 @@ impl<'a> Syncer<'a> {
                 // The tree hash is the digest: link the digest to it again in case
                 // the record was lost.
                 let hash = Self::locked_tree_hash(pack)?;
-                self.store.record(&pack.digest, &hash)?;
+                Store::record(lock, &pack.digest, &hash)?;
                 return Ok((
                     outcome(Change::Unchanged, dir, None),
                     Accepted { hash, manifest },
@@ -1072,9 +1071,9 @@ impl<'a> Syncer<'a> {
                 // The tree is hashed again to seal it. That hash must be the accepted one, and
                 // the manifest is the one the accepting pass read.
                 let done = staged
-                    .install(&self.store.trees(), &accepted.hash)
+                    .install(&self.store.locked_trees(lock)?, &accepted.hash)
                     .map_err(extract)?;
-                self.store.record(&pack.digest, &done.hash)?;
+                Store::record(lock, &pack.digest, &done.hash)?;
                 let change = match before {
                     TreeState::Tampered(_) => Change::Reinstalled,
                     _ => Change::Installed,
@@ -1087,7 +1086,8 @@ impl<'a> Syncer<'a> {
         // again through the staging handle, extracted from that handle, and dropped (removed)
         // when this function returns.
         let file = archive.open()?;
-        let done = extract_targz_accepting(&file, &self.store.trees(), self.limits, |manifest| {
+        let trees = self.store.locked_trees(lock)?;
+        let done = extract_targz_accepting(&file, &trees, self.limits, |manifest| {
             Self::check_manifest(pack, manifest)
         })
         .map_err(extract)??;
@@ -1095,7 +1095,7 @@ impl<'a> Syncer<'a> {
         drop(archive);
         #[cfg(feature = "test-support")]
         self.store.observe(&done.root);
-        self.store.record(&pack.digest, &done.hash)?;
+        Store::record(lock, &pack.digest, &done.hash)?;
         let change = match before {
             TreeState::Intact(dir) if *dir == done.root => Change::Unchanged,
             TreeState::Tampered(_) => Change::Reinstalled,
@@ -1121,7 +1121,7 @@ impl<'a> Syncer<'a> {
             SourceKind::Oci(text) => self.acquire_oci(lock, pack, text, revoked),
             SourceKind::Archive(url) => self.acquire_archive(lock, pack, url),
             SourceKind::Path(rel) => self.acquire_path(lock, pack, rel),
-            SourceKind::Git { url, commit } => self.acquire_git(pack, url, commit, fetched),
+            SourceKind::Git { url, commit } => self.acquire_git(lock, pack, url, commit, fetched),
         }
     }
 
@@ -1185,11 +1185,11 @@ impl<'a> Syncer<'a> {
             id: id.clone(),
             why: why.to_owned(),
         };
-        let (reference, manifest, namespace) = self.gate().oci_manifest(pack, text, true)?;
+        let (reference, manifest, namespace) = self.gate().oci_manifest(pack, text, Some(lock))?;
 
-        let key_id = self
-            .gate()
-            .verify_signature(pack, &reference, &manifest, &namespace, true)?;
+        let key_id =
+            self.gate()
+                .verify_signature(pack, &reference, &manifest, &namespace, Some(lock))?;
         if revoked.revokes_key(&key_id) {
             return Err(SyncError::Revoked {
                 id: id.clone(),
@@ -1246,6 +1246,7 @@ impl<'a> Syncer<'a> {
     /// every pack verified.
     fn acquire_git(
         &self,
+        lock: &StoreLock,
         pack: &LockedPack,
         url: &str,
         commit: &str,
@@ -1267,6 +1268,7 @@ impl<'a> Syncer<'a> {
                 // A stored tree the walk refuses is repaired like one that changed.
                 Err(ExtractError::Tampered { .. } | ExtractError::Refused(_)) => {
                     if matches!(self.network, Network::Offline) {
+                        self.store.locked_trees(lock)?;
                         let aside = cache::evict_tree(&dir)?;
                         return Err(SyncError::CacheTampered {
                             id: id.clone(),
@@ -1282,7 +1284,7 @@ impl<'a> Syncer<'a> {
                 (*tree.staged, tree.accepted)
             } else {
                 self.client(pack, SyncPhrase::WhatGitTree.as_static())?;
-                self.fetch_git(id, url, commit)?
+                self.fetch_git(lock, id, url, commit)?
             };
         if accepted.hash != expected {
             return Err(SyncError::DigestMismatch {
@@ -1300,6 +1302,7 @@ impl<'a> Syncer<'a> {
     /// into a staged tree and hash it, capturing its manifest. The caller holds the store lock.
     fn fetch_git(
         &self,
+        lock: &StoreLock,
         id: &PackId,
         url: &str,
         commit: &str,
@@ -1322,7 +1325,8 @@ impl<'a> Syncer<'a> {
         let program = git::find_git(self.project_root)
             .ok_or_else(|| git_failed(SyncPhrase::GitNotFound.as_static().into()))?;
         let scratch = self.store.scratch_dir()?;
-        let mut staged = StagedTree::new(&self.store.trees(), self.limits).map_err(extract)?;
+        let mut staged =
+            StagedTree::new(&self.store.locked_trees(lock)?, self.limits).map_err(extract)?;
         let request = git::Request {
             git: &program,
             url: &url,
@@ -1361,8 +1365,10 @@ impl<'a> Syncer<'a> {
             return Ok(Acquired::Archive(staged));
         }
         let client = self.client(pack, SyncPhrase::WhatRelease.as_static())?;
-        let tmp = self.download(client, &pack.id, url)?;
-        let actual = cache_hash(tmp.path()).map_err(|e| SyncError::Store(messages::hashing(&e)))?;
+        let mut tmp = self.download(lock, client, &pack.id, url)?;
+        let actual = tmp
+            .digest()
+            .map_err(|e| SyncError::Store(messages::hashing(&e)))?;
         if actual != locked {
             return Err(SyncError::DigestMismatch {
                 id: pack.id.clone(),
@@ -1370,7 +1376,7 @@ impl<'a> Syncer<'a> {
                 actual: actual.to_string(),
             });
         }
-        self.store.commit_blob(tmp, &locked)?;
+        self.store.commit_blob(lock, tmp, &locked)?;
         Ok(Acquired::Archive(self.store.stage_written(
             lock,
             &pack.id,
@@ -1421,12 +1427,14 @@ impl<'a> Syncer<'a> {
             }
             return Ok(Acquired::Archive(staged));
         }
-        let tmp = self.copy_path(id, rel, &path)?;
-        let actual = cache_hash(tmp.path()).map_err(|e| SyncError::Store(messages::hashing(&e)))?;
+        let mut tmp = self.copy_path(lock, id, rel, &path)?;
+        let actual = tmp
+            .digest()
+            .map_err(|e| SyncError::Store(messages::hashing(&e)))?;
         if actual != locked {
             return Err(mismatch(actual.as_str()));
         }
-        self.store.commit_blob(tmp, &locked)?;
+        self.store.commit_blob(lock, tmp, &locked)?;
         Ok(Acquired::Archive(self.store.stage_written(
             lock,
             &pack.id,
@@ -1439,11 +1447,12 @@ impl<'a> Syncer<'a> {
     /// download limit.
     fn download(
         &self,
+        lock: &StoreLock,
         client: &Client,
         id: &PackId,
         url: &str,
-    ) -> Result<tempfile::NamedTempFile, SyncError> {
-        let mut tmp = self.store.blob_tempfile()?;
+    ) -> Result<Download, SyncError> {
+        let mut tmp = Store::blob_tempfile(lock)?;
         client
             .download(url, self.limits.compressed_bytes, tmp.as_file_mut())
             .map_err(|source| SyncError::Fetch {
@@ -1457,15 +1466,16 @@ impl<'a> Syncer<'a> {
     /// file of the store, up to the download limit.
     fn copy_path(
         &self,
+        lock: &StoreLock,
         id: &PackId,
         rel: &str,
         path: &Path,
-    ) -> Result<tempfile::NamedTempFile, SyncError> {
+    ) -> Result<Download, SyncError> {
         let source = |why: String| SyncError::Source {
             id: id.clone(),
             why,
         };
-        let mut tmp = self.store.blob_tempfile()?;
+        let mut tmp = Store::blob_tempfile(lock)?;
         let mut file = File::open(path).map_err(|e| source(messages::path_reading(rel, &e)))?;
         let mut limited = (&mut file).take(self.limits.compressed_bytes + 1);
         let copied = io::copy(&mut limited, tmp.as_file_mut())
@@ -1490,9 +1500,9 @@ impl<'a> Syncer<'a> {
                 })?;
             return Content::new(id, hash.as_str(), manifest, Held::Nothing);
         }
-        let _lock = self.store.lock()?;
-        let tmp = self.copy_path(id, rel, &path)?;
-        self.archive_content(id, tmp)
+        let lock = self.store.lock()?;
+        let tmp = self.copy_path(&lock, id, rel, &path)?;
+        self.archive_content(&lock, id, tmp)
     }
 
     /// The content of the `https://` archive `url` of plugin `id`, which no lock entry pins yet:
@@ -1504,9 +1514,9 @@ impl<'a> Syncer<'a> {
         id: &PackId,
         url: &str,
     ) -> Result<Content, SyncError> {
-        let _lock = self.store.lock()?;
-        let tmp = self.download(client, id, url)?;
-        self.archive_content(id, tmp)
+        let lock = self.store.lock()?;
+        let tmp = self.download(&lock, client, id, url)?;
+        self.archive_content(&lock, id, tmp)
     }
 
     /// The content of `commit` of the git repository `url` of plugin `id`, which no lock entry
@@ -1518,8 +1528,8 @@ impl<'a> Syncer<'a> {
         url: &str,
         commit: &str,
     ) -> Result<Content, SyncError> {
-        let _lock = self.store.lock()?;
-        let (staged, accepted) = self.fetch_git(id, url, commit)?;
+        let lock = self.store.lock()?;
+        let (staged, accepted) = self.fetch_git(&lock, id, url, commit)?;
         let manifest = accepted.manifest.clone();
         let hash = accepted.hash.to_string();
         let tree = FetchedTree {
@@ -1536,16 +1546,20 @@ impl<'a> Syncer<'a> {
     /// here, before add writes anything.
     fn archive_content(
         &self,
+        lock: &StoreLock,
         id: &PackId,
-        tmp: tempfile::NamedTempFile,
+        mut tmp: Download,
     ) -> Result<Content, SyncError> {
-        let digest = cache_hash(tmp.path()).map_err(|e| SyncError::Store(messages::hashing(&e)))?;
+        let digest = tmp
+            .digest()
+            .map_err(|e| SyncError::Store(messages::hashing(&e)))?;
         let file = tmp
             .reopen()
             .map_err(|e| SyncError::Store(messages::hashing(&e)))?;
         let mut manifest = None;
         // The pass refuses its own tree once it has the manifest, so nothing is published.
-        let staged = extract_targz_accepting(file, &self.store.trees(), self.limits, |read| {
+        let trees = self.store.locked_trees(lock)?;
+        let staged = extract_targz_accepting(file, &trees, self.limits, |read| {
             manifest = read.map(<[u8]>::to_vec);
             Err(())
         })
@@ -1568,8 +1582,8 @@ impl<'a> Syncer<'a> {
         match content.held {
             Held::Nothing => Ok(None),
             Held::Blob(tmp, digest) => {
-                let _lock = self.store.lock()?;
-                self.store.commit_blob(tmp, &digest)?;
+                let lock = self.store.lock()?;
+                self.store.commit_blob(&lock, tmp, &digest)?;
                 Ok(None)
             }
             Held::Tree(tree) => Ok(Some(tree)),
@@ -1592,7 +1606,7 @@ enum Held {
     /// Nothing: a directory in the project is used in place.
     Nothing,
     /// An archive, still a private file of the store, and its digest.
-    Blob(tempfile::NamedTempFile, Digest),
+    Blob(Download, Digest),
     /// A git tree, staged and hashed.
     Tree(FetchedTree),
 }

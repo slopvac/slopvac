@@ -283,6 +283,17 @@ pub enum SyncError {
     /// The data directory could not be prepared or written.
     #[error("{}", messages::data_dir(.0))]
     Store(String),
+    /// The store root was replaced after sync took its lock. The path is redacted when the
+    /// error is made, so no text of the error holds an absolute path.
+    #[error("{}", messages::store_moved(path))]
+    StoreMoved {
+        /// The store root, as shown to the user.
+        path: PathBuf,
+    },
+    /// The staging name of a verified download names another file when the download is
+    /// committed, so the file it names is not the one that was hashed.
+    #[error("{}", messages::download_replaced())]
+    DownloadReplaced,
     /// The revocation list names the pack's artifact or its signing key
     /// (threat model K5).
     #[error("{}", messages::revoked(id, what))]

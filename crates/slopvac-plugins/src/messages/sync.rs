@@ -303,6 +303,13 @@ pub(crate) enum SyncText {
     #[code("plugins-sync-store-lock-take")]
     #[text("taking the store lock: {reason}")]
     StoreLockTake { reason: String },
+    /// The store root was replaced after its lock was taken.
+    #[code("plugins-sync-store-moved")]
+    #[text("the store {path} was replaced while sync held its lock")]
+    StoreMoved {
+        #[display_path]
+        path: String,
+    },
     /// The download file could not be created.
     #[code("plugins-sync-download-file")]
     #[text("creating a download file: {reason}")]
@@ -319,6 +326,10 @@ pub(crate) enum SyncText {
     #[code("plugins-sync-download-store")]
     #[text("storing a download: {reason}")]
     DownloadStore { reason: String },
+    /// The staging name of a verified download names another file at commit.
+    #[code("plugins-sync-download-replaced")]
+    #[text("a download was replaced before it was stored; run sync again")]
+    DownloadReplaced,
     /// A download could not be written.
     #[code("plugins-sync-download-write")]
     #[text("writing a download: {reason}")]
@@ -1235,6 +1246,14 @@ pub(crate) fn store_lock_take(reason: &impl Display) -> String {
     SyncText::StoreLockTake { reason: s(reason) }.to_string()
 }
 
+/// The store root was replaced after its lock was taken.
+pub(crate) fn store_moved(path: &Path) -> String {
+    SyncText::StoreMoved {
+        path: path.display().to_string(),
+    }
+    .to_string()
+}
+
 /// The download file could not be created.
 pub(crate) fn download_file(reason: &impl Display) -> String {
     SyncText::DownloadFile { reason: s(reason) }.to_string()
@@ -1257,6 +1276,11 @@ pub(crate) fn download_hash(actual: &impl Display, digest: &impl Display) -> Str
 /// A download could not be moved into place.
 pub(crate) fn download_store(reason: &impl Display) -> String {
     SyncText::DownloadStore { reason: s(reason) }.to_string()
+}
+
+/// The staging name of a verified download names another file at commit.
+pub(crate) fn download_replaced() -> String {
+    SyncText::DownloadReplaced.to_string()
 }
 
 /// A download could not be written.
@@ -1986,6 +2010,10 @@ mod tests {
                 "taking the store lock: r",
             ),
             (
+                SyncText::StoreMoved { path: s("/d") },
+                "the store /d was replaced while sync held its lock",
+            ),
+            (
                 SyncText::DownloadFile { reason: s("r") },
                 "creating a download file: r",
             ),
@@ -2003,6 +2031,10 @@ mod tests {
             (
                 SyncText::DownloadStore { reason: s("r") },
                 "storing a download: r",
+            ),
+            (
+                SyncText::DownloadReplaced,
+                "a download was replaced before it was stored; run sync again",
             ),
             (
                 SyncText::DownloadWrite { reason: s("r") },

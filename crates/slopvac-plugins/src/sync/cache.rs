@@ -7,7 +7,6 @@ use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _};
 use cap_std::ambient_authority;
 use cap_std::fs::{Dir, MetadataExt as _, OpenOptions as DirOptions, OpenOptionsExt as _};
 use sha2::{Digest as _, Sha256};
-use tempfile::NamedTempFile;
 
 use super::error::{CacheCause, SyncError};
 use super::verified::cause_of;
@@ -160,13 +159,86 @@ enum Verdict {
 
 /// The exclusive store lock. Dropping it releases the lock.
 ///
-/// It also holds the handle on the staging area `blobs/.tmp` that this lock holder opened after
-/// it took the lock. Every staged copy of the holder is made through that handle, so a second
-/// caller that prepares the store cannot redirect them.
+/// It also holds the handles on `blobs`, `refs` and the staging area `blobs/.tmp` that this lock
+/// holder opened from the root it locked, after it took the lock, and the identity of `trees`
+/// there. Blob reads and writes, ref writes and staged copies of the holder go through those
+/// handles, so a root renamed or replaced while the holder waited, or a second caller that
+/// prepares the store, cannot redirect them. Tree writes check `trees` against that identity.
 #[derive(Debug)]
 pub struct StoreLock {
     _file: File,
     staging: Arc<Dir>,
+    blobs: Dir,
+    refs: Dir,
+    /// The device and inode of `trees` in the locked root.
+    trees: (u64, u64),
+}
+
+/// A download file in the staging area of the store, created through the staging handle of a
+/// store lock under a random name. Dropping it removes the file unless it was committed.
+#[derive(Debug)]
+pub(crate) struct Download {
+    staging: Arc<Dir>,
+    name: String,
+    file: File,
+}
+
+impl Download {
+    /// The file, to write the download through.
+    pub(crate) fn as_file_mut(&mut self) -> &mut File {
+        &mut self.file
+    }
+
+    /// The `sha256` of the whole file, read through its own handle.
+    pub(crate) fn digest(&mut self) -> io::Result<Digest> {
+        self.file.rewind()?;
+        hash_reader(&mut self.file)
+    }
+
+    /// The file again, open for reading at its first byte.
+    pub(crate) fn reopen(&self) -> io::Result<File> {
+        let mut file = self.file.try_clone()?;
+        file.rewind()?;
+        Ok(file)
+    }
+
+    /// Whether the staging name, read without following a link, still names the file of this
+    /// download. A name that is gone or names another file is `false`.
+    fn is_staged(&self) -> io::Result<bool> {
+        use std::os::unix::fs::MetadataExt as _;
+        let own = self.file.metadata()?;
+        match self.staging.symlink_metadata(&self.name) {
+            Ok(entry) => {
+                Ok(entry.is_file() && (entry.dev(), entry.ino()) == (own.dev(), own.ino()))
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+impl Drop for Download {
+    fn drop(&mut self) {
+        let _ = self.staging.remove_file(&self.name);
+    }
+}
+
+/// A new name in a store directory that no file has: `prefix` and 32 random hex digits.
+fn random_name(prefix: &str) -> io::Result<String> {
+    let mut random = [0u8; 16];
+    getrandom::fill(&mut random).map_err(io::Error::other)?;
+    Ok(format!("{prefix}{}", crate::extract::hex(&random)))
+}
+
+/// Options that create a new private file and refuse a link or an existing name.
+fn create_new_options() -> DirOptions {
+    let mut opts = DirOptions::new();
+    opts.read(true)
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .follow(FollowSymlinks::No);
+    opts
 }
 
 /// The per-user data directory of packs: extracted trees, the downloaded
@@ -355,14 +427,21 @@ impl Store {
         self.blobs().join(digest.hex())
     }
 
-    /// Open the cached blob `digest` for reading through handles from the store root, without
-    /// following a link at `blobs` or at the blob (slopvac-8l4.9.111). A link put in place of
-    /// the `blobs` directory is refused, not followed to a directory that holds another blob.
+    /// Open the cached blob `digest` for reading without following a link at `blobs` or at the
+    /// blob (slopvac-8l4.9.111). A link put in place of the `blobs` directory is refused, not
+    /// followed to a directory that holds another blob. Under `lock` it opens from the `blobs`
+    /// handle of the locked root; without one it walks handles from the root path.
     ///
     /// # Errors
     /// As [`crate::extract::open_regular_under`].
-    pub(super) fn open_blob(&self, digest: &Digest) -> io::Result<File> {
-        crate::extract::open_regular_under(&self.root, &Path::new("blobs").join(digest.hex()))
+    pub(super) fn open_blob(&self, lock: Option<&StoreLock>, digest: &Digest) -> io::Result<File> {
+        match lock {
+            Some(lock) => crate::extract::open_regular_in(&lock.blobs, Path::new(digest.hex())),
+            None => crate::extract::open_regular_under(
+                &self.root,
+                &Path::new("blobs").join(digest.hex()),
+            ),
+        }
     }
 
     fn refs(&self) -> PathBuf {
@@ -380,17 +459,35 @@ impl Store {
         ensure_private_child(&self.blobs().join(STAGING)).map_err(store)
     }
 
-    /// Open `blobs/.tmp` from the store root handle `root` without following a link at `blobs` or
-    /// `.tmp`, and check that the directory it opened is private to the user.
-    fn open_staging(root: &Dir) -> io::Result<Dir> {
-        let staging = root
-            .open_dir_nofollow("blobs")?
-            .open_dir_nofollow(STAGING)?;
-        let meta = staging.dir_metadata()?;
+    /// Open the directory `name` under `parent` without following a link, and check that it is
+    /// private to the user.
+    fn open_private(parent: &Dir, name: &str) -> io::Result<Dir> {
+        let dir = parent.open_dir_nofollow(name)?;
+        let meta = dir.dir_metadata()?;
         if meta.uid() != rustix::process::getuid().as_raw() || meta.mode() & 0o077 != 0 {
             return Err(io::Error::from(io::ErrorKind::PermissionDenied));
         }
-        Ok(staging)
+        Ok(dir)
+    }
+
+    /// The path of `trees`, once it is checked to be the `trees` directory of the root that
+    /// `lock` locked. Extraction writes trees by path, so a root replaced after the lock was
+    /// taken is refused here instead of written to.
+    ///
+    /// # Errors
+    /// [`SyncError::StoreMoved`] when `trees` is not that directory.
+    pub(super) fn locked_trees(&self, lock: &StoreLock) -> Result<PathBuf, SyncError> {
+        use std::os::unix::fs::MetadataExt as _;
+        let trees = self.trees();
+        if fs::symlink_metadata(&trees)
+            .is_ok_and(|m| m.is_dir() && (m.dev(), m.ino()) == lock.trees)
+        {
+            Ok(trees)
+        } else {
+            Err(SyncError::StoreMoved {
+                path: PathBuf::from(slopvac_fs::display_under_root(&self.root, Path::new("."))),
+            })
+        }
     }
 
     /// A new empty copy for the archive `digest` of `id`, made through the staging handle of
@@ -403,21 +500,9 @@ impl Store {
     ) -> Result<(StagedArchive, File), SyncError> {
         let failed = |e: &io::Error| SyncError::Store(messages::download_file(e));
         let staging = Arc::clone(&lock.staging);
-        let mut random = [0u8; 16];
-        getrandom::fill(&mut random).map_err(|e| failed(&io::Error::other(e)))?;
-        let name = random.iter().fold(String::from(".copy-"), |mut name, b| {
-            use std::fmt::Write as _;
-            let _ = write!(name, "{b:02x}");
-            name
-        });
-        let mut opts = DirOptions::new();
-        opts.read(true)
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .follow(FollowSymlinks::No);
+        let name = random_name(".copy-").map_err(|e| failed(&e))?;
         let file = staging
-            .open_with(&name, &opts)
+            .open_with(&name, &create_new_options())
             .map_err(|e| failed(&e))?
             .into_std();
         let staged = StagedArchive {
@@ -501,12 +586,21 @@ impl Store {
         }
         file.lock()
             .map_err(|e| SyncError::Store(messages::store_lock_take(&e)))?;
-        // Opened only once the lock is held, and kept with it.
-        let staging =
-            Self::open_staging(&root).map_err(|e| SyncError::Store(messages::download_file(&e)))?;
+        // Opened only once the lock is held, from the locked root, and kept with it.
+        let opened = |e: io::Error| SyncError::Store(messages::store_lock_open(&e));
+        let blobs = Self::open_private(&root, "blobs").map_err(opened)?;
+        let refs = Self::open_private(&root, "refs").map_err(opened)?;
+        let trees = Self::open_private(&root, "trees")
+            .and_then(|trees| trees.dir_metadata())
+            .map_err(opened)?;
+        let staging = Self::open_private(&blobs, STAGING)
+            .map_err(|e| SyncError::Store(messages::download_file(&e)))?;
         Ok(StoreLock {
             _file: file,
             staging: Arc::new(staging),
+            blobs,
+            refs,
+            trees: (trees.dev(), trees.ino()),
         })
     }
 
@@ -538,7 +632,7 @@ impl Store {
             Lookup::Intact(staged) => Ok(Some(staged)),
             Lookup::Absent => Ok(None),
             Lookup::Damaged => {
-                self.evict_blob(id, digest)?;
+                self.evict_blob(lock, id, digest)?;
                 Ok(None)
             }
         }
@@ -576,10 +670,11 @@ impl Store {
         &self,
         lock: &StoreLock,
         id: &PackId,
-        mut tmp: NamedTempFile,
+        tmp: Download,
         digest: &Digest,
         max: u64,
     ) -> Result<StagedArchive, SyncError> {
+        let mut tmp = tmp;
         tmp.as_file_mut()
             .rewind()
             .map_err(|e| SyncError::Store(e.to_string()))?;
@@ -637,7 +732,7 @@ impl Store {
     ) -> Result<Copied, SyncError> {
         #[cfg(feature = "test-support")]
         let path = self.blob_path(digest);
-        let mut file = match self.open_blob(digest) {
+        let mut file = match self.open_blob(Some(lock), digest) {
             Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Copied::Absent),
             Err(e) => return Err(self.unreadable(id, digest, cause_of(&e))),
@@ -701,8 +796,13 @@ impl Store {
     ///
     /// # Errors
     /// [`SyncError::CacheUnreadable`] when the file cannot be removed.
-    pub(super) fn evict_blob(&self, id: &PackId, digest: &Digest) -> Result<(), SyncError> {
-        match fs::remove_file(self.blob_path(digest)) {
+    pub(super) fn evict_blob(
+        &self,
+        lock: &StoreLock,
+        id: &PackId,
+        digest: &Digest,
+    ) -> Result<(), SyncError> {
+        match lock.blobs.remove_file(digest.hex()) {
             Ok(()) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(self.unreadable(id, digest, CacheCause::io(&e))),
@@ -742,9 +842,20 @@ impl Store {
         }
     }
 
-    pub(super) fn blob_tempfile(&self) -> Result<NamedTempFile, SyncError> {
-        NamedTempFile::new_in(self.blobs().join(STAGING))
-            .map_err(|e| SyncError::Store(messages::download_file(&e)))
+    /// A new download file in the staging area of `lock`.
+    pub(super) fn blob_tempfile(lock: &StoreLock) -> Result<Download, SyncError> {
+        let failed = |e: io::Error| SyncError::Store(messages::download_file(&e));
+        let name = random_name(".download-").map_err(failed)?;
+        let file = lock
+            .staging
+            .open_with(&name, &create_new_options())
+            .map_err(failed)?
+            .into_std();
+        Ok(Download {
+            staging: Arc::clone(&lock.staging),
+            name,
+            file,
+        })
     }
 
     /// A private scratch directory for work that must not outlive the sync
@@ -756,40 +867,69 @@ impl Store {
             .map_err(|e| SyncError::Store(messages::scratch_dir(&e)))
     }
 
-    /// Move a finished download into place, after hashing it once more.
+    /// Move a finished download into the `blobs` directory of `lock`, after hashing it once more
+    /// through its own handle and checking that its staging name still names that file.
     ///
     /// # Errors
+    /// [`SyncError::DownloadReplaced`] when the staging name names another file, and
     /// [`SyncError::Store`] when the content is not `digest` or the move fails.
     pub(super) fn commit_blob(
         &self,
-        tmp: NamedTempFile,
+        lock: &StoreLock,
+        tmp: Download,
         digest: &Digest,
     ) -> Result<PathBuf, SyncError> {
-        let actual = hash_file(tmp.path()).map_err(|e| SyncError::Store(e.to_string()))?;
+        let mut tmp = tmp;
+        let actual = tmp.digest().map_err(|e| SyncError::Store(e.to_string()))?;
         if actual != *digest {
             return Err(SyncError::Store(messages::download_hash(&actual, digest)));
         }
-        let path = self.blobs().join(digest.hex());
-        tmp.persist(&path)
-            .map_err(|e| SyncError::Store(messages::download_store(&e.error)))?;
-        Ok(path)
+        // The rename moves the name, not the handle, so the name must still be the hashed file.
+        if !tmp
+            .is_staged()
+            .map_err(|e| SyncError::Store(messages::download_store(&e)))?
+        {
+            return Err(SyncError::DownloadReplaced);
+        }
+        tmp.staging
+            .rename(&tmp.name, &lock.blobs, digest.hex())
+            .map_err(|e| SyncError::Store(messages::download_store(&e)))?;
+        Ok(self.blob_path(digest))
     }
 
-    pub(super) fn put_blob(&self, digest: &Digest, bytes: &[u8]) -> Result<PathBuf, SyncError> {
-        let mut tmp = self.blob_tempfile()?;
-        tmp.write_all(bytes)
+    pub(super) fn put_blob(
+        &self,
+        lock: &StoreLock,
+        digest: &Digest,
+        bytes: &[u8],
+    ) -> Result<PathBuf, SyncError> {
+        let mut tmp = Self::blob_tempfile(lock)?;
+        tmp.as_file_mut()
+            .write_all(bytes)
             .map_err(|e| SyncError::Store(messages::download_write(&e)))?;
-        self.commit_blob(tmp, digest)
+        self.commit_blob(lock, tmp, digest)
     }
 
-    pub(super) fn record(&self, locked: &LockDigest, tree: &TreeHash) -> Result<(), SyncError> {
-        let path = self.refs().join(&locked.as_str()[7..]);
-        let mut tmp = NamedTempFile::new_in(self.refs())
-            .map_err(|e| SyncError::Store(messages::record_install(&e)))?;
-        tmp.write_all(tree.hex().as_bytes())
-            .map_err(|e| SyncError::Store(messages::record_install(&e)))?;
-        tmp.persist(path)
-            .map_err(|e| SyncError::Store(messages::record_install(&e.error)))?;
+    /// Record that `locked` names `tree`, in the `refs` directory of `lock`: a new file under a
+    /// random name, renamed over the record.
+    pub(super) fn record(
+        lock: &StoreLock,
+        locked: &LockDigest,
+        tree: &TreeHash,
+    ) -> Result<(), SyncError> {
+        let failed = |e: &io::Error| SyncError::Store(messages::record_install(e));
+        let name = random_name(".tmp-ref-").map_err(|e| failed(&e))?;
+        let mut file = lock
+            .refs
+            .open_with(&name, &create_new_options())
+            .map_err(|e| failed(&e))?;
+        let written = file
+            .write_all(tree.hex().as_bytes())
+            .and_then(|()| lock.refs.rename(&name, &lock.refs, &locked.as_str()[7..]));
+        if let Err(e) = written {
+            let _ = lock.refs.remove_file(&name);
+            return Err(failed(&e));
+        }
         Ok(())
     }
 
@@ -885,7 +1025,11 @@ pub(super) fn evict_tree(dir: &Path) -> Result<Option<PathBuf>, SyncError> {
 
 /// `sha256` of a file, streamed.
 pub(super) fn hash_file(path: &Path) -> io::Result<Digest> {
-    let mut f = File::open(path)?;
+    hash_reader(&mut File::open(path)?)
+}
+
+/// `sha256` of everything `f` yields, streamed.
+fn hash_reader(f: &mut impl Read) -> io::Result<Digest> {
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 64 * 1024];
     loop {
@@ -914,7 +1058,8 @@ mod tests {
         fs::create_dir_all(&path).unwrap();
         fs::write(path.join("inner"), b"y").unwrap();
 
-        let err = store.evict_blob(&id, &digest).unwrap_err();
+        let lock = store.lock().unwrap();
+        let err = store.evict_blob(&lock, &id, &digest).unwrap_err();
 
         assert!(
             matches!(
@@ -936,8 +1081,129 @@ mod tests {
         let digest = Digest::of(b"x");
         let id: PackId = "demo".parse().unwrap();
 
-        store.evict_blob(&id, &digest).unwrap();
+        let lock = store.lock().unwrap();
+        store.evict_blob(&lock, &id, &digest).unwrap();
 
         assert!(store.take_repaired(&id));
+    }
+
+    /// A store at `<tmp>/s` whose root is moved to `<tmp>/old` and replaced by a new prepared
+    /// root while the lock is asked for, after the root handle is opened.
+    fn swapped_store(dir: &Path) -> (Store, PathBuf, PathBuf) {
+        let (root, old) = (dir.join("s"), dir.join("old"));
+        let hook = {
+            let (root, old) = (root.clone(), old.clone());
+            Arc::new(move || {
+                fs::rename(&root, &old).unwrap();
+                Store::new(&root).prepare().unwrap();
+            })
+        };
+        let store = Store::new(&root).with_lock_hook(hook);
+        store.prepare().unwrap();
+        (store, root, old)
+    }
+
+    #[test]
+    fn a_blob_read_under_the_lock_reads_the_locked_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _root, _old) = swapped_store(dir.path());
+        let digest = Digest::of(b"x");
+        fs::write(store.blob_path(&digest), b"x").unwrap();
+        let id: PackId = "demo".parse().unwrap();
+
+        let lock = store.lock().unwrap();
+        let found = store.lookup_blob(&lock, &id, &digest, 16).unwrap();
+
+        assert!(
+            matches!(found, Lookup::Intact(_)),
+            "the locked root holds the blob"
+        );
+    }
+
+    #[test]
+    fn a_blob_written_under_the_lock_goes_to_the_locked_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, root, old) = swapped_store(dir.path());
+        let digest = Digest::of(b"x");
+
+        let lock = store.lock().unwrap();
+        store.put_blob(&lock, &digest, b"x").unwrap();
+
+        assert!(
+            old.join("blobs").join(digest.hex()).is_file(),
+            "no blob in the locked root"
+        );
+        assert!(
+            !root.join("blobs").join(digest.hex()).exists(),
+            "a blob went to the new root"
+        );
+    }
+
+    #[test]
+    fn a_ref_written_under_the_lock_goes_to_the_locked_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, root, old) = swapped_store(dir.path());
+        let hex = "ab".repeat(32);
+        let locked: LockDigest = format!("sha256:{hex}").parse().unwrap();
+        let tree = TreeHash::from_hex(&"cd".repeat(32)).unwrap();
+
+        let lock = store.lock().unwrap();
+        Store::record(&lock, &locked, &tree).unwrap();
+
+        assert!(
+            old.join("refs").join(&hex).is_file(),
+            "no ref in the locked root"
+        );
+        assert!(
+            !root.join("refs").join(&hex).exists(),
+            "a ref went to the new root"
+        );
+        drop(lock);
+    }
+
+    #[test]
+    fn a_tree_write_under_the_lock_refuses_a_replaced_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _root, _old) = swapped_store(dir.path());
+
+        let lock = store.lock().unwrap();
+        let err = store.locked_trees(&lock).unwrap_err();
+
+        assert!(
+            err.to_string()
+                .contains("was replaced while sync held its lock"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn a_download_replaced_before_its_commit_is_refused_and_not_published() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().join("s"));
+        let digest = Digest::of(b"x");
+        let lock = store.lock().unwrap();
+        let mut tmp = Store::blob_tempfile(&lock).unwrap();
+        tmp.as_file_mut().write_all(b"x").unwrap();
+        // Another file takes the staging name; the download's own handle still reads `x`.
+        tmp.staging.remove_file(&tmp.name).unwrap();
+        tmp.staging.write(&tmp.name, b"unverified").unwrap();
+
+        let err = store.commit_blob(&lock, tmp, &digest).unwrap_err();
+
+        assert!(matches!(err, SyncError::DownloadReplaced), "{err:?}");
+        assert!(
+            !store.blob_path(&digest).exists(),
+            "a replaced download was published under the verified digest"
+        );
+    }
+
+    #[test]
+    fn a_tree_write_under_the_lock_uses_the_trees_of_an_unchanged_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().join("s"));
+
+        let lock = store.lock().unwrap();
+
+        assert_eq!(store.locked_trees(&lock).unwrap(), store.trees());
     }
 }
