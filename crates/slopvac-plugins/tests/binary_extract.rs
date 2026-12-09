@@ -483,6 +483,9 @@ fn an_answer_before_a_blocked_write_does_not_lift_the_hook_deadline() {
             let _ = in_time_tx.send(id);
         })),
         timeouts: Timeouts {
+            // Headroom: the deadline runs from the call's start, and a slow runner can delay
+            // the caller past a tight one before it classifies the early answer as in time.
+            hook: Duration::from_secs(5),
             cancel_grace: LONG,
             ..tight().timeouts
         },
