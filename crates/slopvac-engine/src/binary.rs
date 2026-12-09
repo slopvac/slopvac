@@ -21,11 +21,12 @@ use slopvac_diagrams::{ExtractionStatus, Format as DiagramFormat, Fragment};
 use slopvac_extract::{
     BinaryFormat, BudgetName, ByteSpan, DeclineReason, Detection, Evidence, Extraction, Extractor,
     Failure, Family, MAX_LOCATOR_CHARS, MainContentType, NameClass, Outcome, ReadOutcome, Reply,
-    Segment, Signature, ValidSegment, ValidationError, ZipProbe, classify_name, resolve, validate,
+    Segment, Signature, ValidSegment, Validated, ValidationError, ZipProbe, classify_name, resolve,
+    validate,
 };
 use slopvac_model::{
-    BomMode, ContextTag, Contexts, Finding, KebabName, NonEmptyString, Notice, NoticeData,
-    NoticeLevel, NoticeMessage, SegmentRange, Span,
+    BomMode, ContextTag, Contexts, Finding, GenreResult, KebabName, NonEmptyString, Notice,
+    NoticeData, NoticeLevel, NoticeMessage, SegmentRange, Span,
 };
 
 use crate::directives::Lines;
@@ -100,6 +101,59 @@ impl<'a> BinaryInput<'a> {
         self.declared_genre = Some(genre);
         self
     }
+}
+
+/// A binary file read once: its detected format and the segments its extractor returned,
+/// checked by the shared validator. Build one with [`Engine::read_binary`], choose the
+/// container's genre from it with [`Engine::detect_binary_genre`], and lint it with
+/// [`Engine::lint_binary_read`], so the extractor reads the file once. It is valid only for
+/// the bytes it was read from: the engine refuses it for any other input.
+#[derive(Debug)]
+pub struct BinaryRead {
+    /// What the read was made from, so it can be refused for other bytes.
+    len: usize,
+    digest: u64,
+    read: Read,
+}
+
+/// What reading a binary file gave.
+#[derive(Debug)]
+enum Read {
+    /// Detection or extraction ended the document without segments.
+    Ended(Effects),
+    /// The extractor's reply, checked by the shared validator.
+    Validated(Validated),
+}
+
+impl BinaryRead {
+    /// Refuse the read for an input of other bytes.
+    fn check(&self, input: &BinaryInput<'_>) -> Result<(), EngineError> {
+        if self.len == input.bytes.len() && self.digest == bytes_digest(input.bytes) {
+            Ok(())
+        } else {
+            Err(EngineError::Internal(
+                EnginePhrase::BinaryReadMismatch.text(),
+            ))
+        }
+    }
+}
+
+/// A digest of `bytes`, to tell that a read belongs to the bytes it is used with. It is not a
+/// security boundary.
+fn bytes_digest(bytes: &[u8]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// The texts of `segments` joined in reading order, which the container's genre is detected
+/// over.
+fn joined(segments: &[ValidSegment]) -> String {
+    segments
+        .iter()
+        .map(ValidSegment::text)
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 /// An extractor that reads binary files of some formats and returns their prose as
@@ -536,7 +590,7 @@ fn zip_probe(bytes: &[u8]) -> Result<ZipProbe, Failure> {
 }
 
 /// What a binary file adds to the report besides its findings.
-#[derive(Default)]
+#[derive(Debug, Clone, Default)]
 struct Effects {
     /// Entries of the document's `unchecked`.
     unchecked: Vec<Notice>,
@@ -805,11 +859,67 @@ impl Engine {
     /// no words and no findings, with its entry in [`slopvac_model::Document::unchecked`] or its `info`
     /// notice among the returned notices (plugin-protocol.md section 5.5.4).
     ///
+    /// It is [`Engine::read_binary`] followed by [`Engine::lint_binary_read`].
+    ///
     /// # Errors
     /// [`EngineError::Unsupported`] for a format that no extractor of this engine reads, a
     /// format slopvac does not read, or a name that gives no binary format, and the errors of
     /// [`Engine::lint`] for a segment.
     pub fn lint_binary(&self, input: &BinaryInput<'_>) -> LintOutcome {
+        let read = self.read(input)?;
+        self.lint_read(input, &read)
+    }
+
+    /// Detect the format of one binary file and extract its segments once, so a host can
+    /// choose the container's genre with [`Engine::detect_binary_genre`] before it resolves
+    /// the settings of that genre, then lint the same read with [`Engine::lint_binary_read`].
+    /// A read holds what the extractors of this engine gave, so an engine with the same
+    /// extractors lints it as this one would.
+    ///
+    /// # Errors
+    /// The [`EngineError::Unsupported`] refusals of [`Engine::lint_binary`].
+    pub fn read_binary(&self, input: &BinaryInput<'_>) -> Result<BinaryRead, EngineError> {
+        Ok(BinaryRead {
+            len: input.bytes.len(),
+            digest: bytes_digest(input.bytes),
+            read: self.read(input)?,
+        })
+    }
+
+    /// The genre of the container that `read` was read from, as [`Engine::lint_binary`]
+    /// chooses it: what it declares, then a `[[genres]]` block, then detection over the
+    /// segment texts joined in reading order.
+    ///
+    /// # Errors
+    /// [`EngineError`] when `read` was read from other bytes or the choice fails.
+    pub fn detect_binary_genre(
+        &self,
+        input: &BinaryInput<'_>,
+        read: &BinaryRead,
+    ) -> Result<GenreResult, EngineError> {
+        read.check(input)?;
+        let joined = match &read.read {
+            Read::Validated(validated) if validated.outcome() == ReadOutcome::Extracted => {
+                joined(validated.segments())
+            }
+            _ => String::new(),
+        };
+        self.container_genre(input, &joined).map(|(genre, _)| genre)
+    }
+
+    /// Lint a binary file from its read, as [`Engine::lint_binary`] lints it, without
+    /// extracting it again.
+    ///
+    /// # Errors
+    /// [`EngineError`] when `read` was read from other bytes, and the errors of
+    /// [`Engine::lint`] for a segment.
+    pub fn lint_binary_read(&self, input: &BinaryInput<'_>, read: &BinaryRead) -> LintOutcome {
+        read.check(input)?;
+        self.lint_read(input, &read.read)
+    }
+
+    /// Detect the format of `input`, then extract and validate its segments.
+    fn read(&self, input: &BinaryInput<'_>) -> Result<Read, EngineError> {
         let format = match input.format {
             Some(format) => format,
             None => match detect(input.name.unwrap_or(input.path), input.bytes) {
@@ -823,13 +933,11 @@ impl Engine {
                     });
                 }
                 Detected::Resolved(detection) => {
-                    return self.without_segments(input, detection_effects(detection));
+                    return Ok(Read::Ended(detection_effects(detection)));
                 }
-                Detected::PngFailed(status) => {
-                    return self.without_segments(input, png_effects(status)?);
-                }
+                Detected::PngFailed(status) => return Ok(Read::Ended(png_effects(status)?)),
                 Detected::ZipFailed(failure) => {
-                    return self.without_segments(input, failure_effects(&failure)?);
+                    return Ok(Read::Ended(failure_effects(&failure)?));
                 }
             },
         };
@@ -838,21 +946,25 @@ impl Engine {
                 format: Some(format.as_str()),
             });
         };
+        work::extracted();
         let reply = extractor.extract(format, input.bytes);
         let byte_length = u64::try_from(input.bytes.len()).unwrap_or(u64::MAX);
-        let validated = match validate(byte_length, reply, extractor.source()) {
-            Ok(Outcome::Read(validated)) => validated,
-            Ok(Outcome::Failed(failure)) => {
-                return self.without_segments(input, failure_effects(&failure)?);
-            }
+        Ok(match validate(byte_length, reply, extractor.source()) {
+            Ok(Outcome::Read(validated)) => Read::Validated(validated),
+            Ok(Outcome::Failed(failure)) => Read::Ended(failure_effects(&failure)?),
             // An outcome added later is not read until this match learns it.
-            Ok(_) => {
-                return self.without_segments(
-                    input,
-                    Effects::unchecked(malformed_entry(EnginePhrase::BinaryNotRead.text())?),
-                );
-            }
-            Err(error) => return self.without_segments(input, invalid_effects(&error)?),
+            Ok(_) => Read::Ended(Effects::unchecked(malformed_entry(
+                EnginePhrase::BinaryNotRead.text(),
+            )?)),
+            Err(error) => Read::Ended(invalid_effects(&error)?),
+        })
+    }
+
+    /// Lint `input` from what [`Engine::read`] gave for it.
+    fn lint_read(&self, input: &BinaryInput<'_>, read: &Read) -> LintOutcome {
+        let validated = match read {
+            Read::Ended(effects) => return self.without_segments(input, effects.clone()),
+            Read::Validated(validated) => validated,
         };
         let mut skipped = Vec::new();
         for part in validated.unsupported() {
@@ -928,12 +1040,7 @@ impl Engine {
 
     /// Lint each segment as its own text run and merge the results into one document.
     fn lint_segments(&self, input: &BinaryInput<'_>, segments: &[ValidSegment]) -> LintOutcome {
-        let joined = segments
-            .iter()
-            .map(ValidSegment::text)
-            .collect::<Vec<_>>()
-            .join("\n\n");
-        let chosen = self.container_genre(input, &joined)?;
+        let chosen = self.container_genre(input, &joined(segments))?;
         let mut findings: Vec<(usize, Finding)> = Vec::new();
         let mut counts = Counts::default();
         let mut seen: BTreeSet<String> = BTreeSet::new();
@@ -1015,6 +1122,25 @@ mod work {
         static NOTICE_COMPARISONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
         static OFFSET_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
         static LOCATOR_TRIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        static EXTRACTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    /// Record one call of a binary extractor.
+    #[cfg(any(test, feature = "test-counters"))]
+    pub(super) fn extracted() {
+        EXTRACTIONS.set(EXTRACTIONS.get() + 1);
+    }
+
+    /// Record one call of a binary extractor.
+    #[cfg(not(any(test, feature = "test-counters")))]
+    pub(super) const fn extracted() {}
+
+    /// The calls of a binary extractor made so far on this thread. A test lints one
+    /// container and reads the difference.
+    #[cfg(any(test, feature = "test-counters"))]
+    #[must_use]
+    pub fn binary_extractions() -> usize {
+        EXTRACTIONS.get()
     }
 
     /// Record one try at a locator for a repeated diagram label name.
@@ -1071,7 +1197,7 @@ mod work {
 }
 
 #[cfg(feature = "test-counters")]
-pub use work::{binary_notice_comparisons, binary_offset_steps};
+pub use work::{binary_extractions, binary_notice_comparisons, binary_offset_steps};
 
 #[cfg(test)]
 mod tests {
@@ -1250,6 +1376,46 @@ mod tests {
             }
         );
         assert!(err.to_string().contains("docx"));
+    }
+
+    /// An engine whose only extractor is [`DocxStub`].
+    fn docx_stub_engine() -> Engine {
+        let settings = Settings::new(
+            NonEmptyString::new("normal").unwrap(),
+            GenreResult {
+                id: GenreRef::new("reference").unwrap(),
+                source: GenreSource::Default,
+                reasons: Vec::new(),
+            },
+        );
+        let mut engine = Engine::new(Vec::new(), settings).unwrap();
+        engine.binary = Extractors {
+            list: vec![Arc::new(DocxStub)],
+        };
+        engine
+    }
+
+    #[test]
+    fn a_read_detects_the_genre_and_lints_with_one_extraction() {
+        let engine = docx_stub_engine();
+        let input = BinaryInput::new("guide.docx", b"PK").with_format(BinaryFormat::Docx);
+        let before = work::binary_extractions();
+        let read = engine.read_binary(&input).unwrap();
+        let genre = engine.detect_binary_genre(&input, &read).unwrap();
+        let (document, _) = engine.lint_binary_read(&input, &read).unwrap();
+        assert_eq!(work::binary_extractions() - before, 1);
+        assert_eq!(document.genre, genre);
+    }
+
+    #[test]
+    fn a_read_is_refused_for_other_bytes() {
+        let engine = docx_stub_engine();
+        let read_from = BinaryInput::new("guide.docx", b"PK").with_format(BinaryFormat::Docx);
+        let other = BinaryInput::new("guide.docx", b"PQ").with_format(BinaryFormat::Docx);
+        let read = engine.read_binary(&read_from).unwrap();
+        let want = EngineError::Internal(EnginePhrase::BinaryReadMismatch.text());
+        assert_eq!(engine.detect_binary_genre(&other, &read).unwrap_err(), want);
+        assert_eq!(engine.lint_binary_read(&other, &read).unwrap_err(), want);
     }
 
     proptest::proptest! {
