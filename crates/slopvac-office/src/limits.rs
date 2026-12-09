@@ -78,7 +78,7 @@ pub struct Limits {
     /// The most XML nodes in all parts of one container together (`xml-nodes`).
     pub xml_nodes: u32,
     /// The deadline checked before each entry is read (`deadline`), or none.
-    /// [`crate::extract`] starts one of 30 s; [`Limits::default`] has none.
+    /// [`crate::extract()`] starts one of 30 s; [`Limits::default`] has none.
     pub deadline: Option<Deadline>,
 }
 
