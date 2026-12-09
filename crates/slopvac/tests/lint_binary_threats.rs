@@ -228,18 +228,30 @@ impl Canary {
 #[cfg(unix)]
 #[rstest]
 #[case::nothing_reads(None, false)]
-#[case::one_byte(Some("1"), true)]
-#[case::the_whole_marker(Some("13"), true)]
-fn the_canary_sees_a_read_from_another_process(#[case] bytes: Option<&str>, #[case] read: bool) {
+#[case::one_byte(Some(1), true)]
+#[case::the_whole_marker(Some(MARK.len()), true)]
+fn the_canary_sees_a_read_from_another_process(#[case] bytes: Option<usize>, #[case] read: bool) {
     let dir = tempfile::tempdir().expect("temp dir");
     let canary = Canary::new(&dir.path().join("canary"));
     if let Some(bytes) = bytes {
-        let head = std::process::Command::new("head")
-            .args(["-c", bytes])
+        let mut head = std::process::Command::new("head")
+            .args(["-c", &bytes.to_string()])
             .arg(&canary.path)
-            .output()
+            .stdout(std::process::Stdio::null())
+            .spawn()
             .expect("head runs");
-        assert!(head.status.success(), "{head:?}");
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let status = loop {
+            if let Some(status) = head.try_wait().expect("wait for head") {
+                break status;
+            }
+            if std::time::Instant::now() >= end {
+                head.kill().expect("stop head");
+                panic!("head read past the marker and blocked");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        assert!(status.success(), "{status:?}");
     }
     assert_eq!(canary.was_read(), read);
 }
@@ -914,8 +926,8 @@ fn many_small_labels_stop_at_the_fragment_cap() {
 
 /// TM-70: two sheets that each refer 20 times to one shared string of 1 MiB each extract
 /// 20 MiB, under the text cap of 32 MiB, and together extract 40 MiB. The text cap counts
-/// across the sheets of one workbook, so the extraction stops with `extract-budget` and the
-/// run exits 2.
+/// across the sheets of one workbook, so the CLI rejects the workbook with `extract-budget`
+/// and the run exits 2. The test shows the outcome, not where the extraction stops.
 #[test]
 fn the_text_cap_counts_across_the_sheets_of_one_workbook() {
     use fixture::xlsx::{Xlsx, row, shared, sheet_xml};
