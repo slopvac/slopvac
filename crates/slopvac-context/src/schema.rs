@@ -2,6 +2,7 @@
 //! `tagger.schema.json`): the `x-` extension rule and the bounds. The name checks are
 //! `slopvac_model::is_slug` and `slopvac_config::{is_ref, is_rule_key}`.
 
+use std::cell::Cell;
 use std::fmt;
 
 use serde::Deserialize;
@@ -10,6 +11,7 @@ use serde::de::{self, IgnoredAny, MapAccess, Visitor};
 use slopvac_model::SchemaVersion;
 
 use crate::Error;
+use crate::messages::ContextMessage;
 
 /// The only `schema_version` of a genre file this crate reads: the one `slopvac-model` holds
 /// in `SchemaVersion::VALUE`, which the schema states too.
@@ -84,36 +86,57 @@ pub(crate) const MIN_SIGNALS: usize = 1;
 #[cfg(test)]
 mod patterns;
 
-/// Read the name of a unit variant the way a derived enum does: a plain string, or a map with
-/// one entry whose key is the name and whose value is null. `find` maps a name to its variant, so
-/// the spellings stay with the type that owns them.
+/// Read the name of a unit variant as a plain string, the only form that `config.toml`,
+/// `genre.schema.json` and the config `Level` take. The one-entry map `{<name>: null}` of a
+/// derived enum, and any other value that is no string, is refused with a message that names
+/// the plain form. `find` maps a name to its variant, so the spellings stay with the type that
+/// owns them.
 pub(crate) fn unit_variant<'de, D, T>(
     d: D,
-    what: &'static str,
     names: &'static [&'static str],
     find: fn(&str) -> Option<T>,
 ) -> Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
-    struct V<T> {
+    struct V<'a, T> {
         names: &'static [&'static str],
         find: fn(&str) -> Option<T>,
+        saw_string: &'a Cell<bool>,
     }
 
-    impl<'de, T> Visitor<'de> for V<T> {
+    impl<T> Visitor<'_> for V<'_, T> {
         type Value = T;
 
         fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             write!(f, "one of {:?}", self.names)
         }
 
-        fn visit_enum<A: de::EnumAccess<'de>>(self, data: A) -> Result<T, A::Error> {
-            let (name, variant) = data.variant::<String>()?;
-            de::VariantAccess::unit_variant(variant)?;
-            (self.find)(&name).ok_or_else(|| de::Error::unknown_variant(&name, self.names))
+        fn visit_str<E: de::Error>(self, name: &str) -> Result<T, E> {
+            self.saw_string.set(true);
+            (self.find)(name).ok_or_else(|| E::unknown_variant(name, self.names))
         }
     }
 
-    d.deserialize_enum(what, names, V { names, find })
+    let saw_string = Cell::new(false);
+    d.deserialize_str(V {
+        names,
+        find,
+        saw_string: &saw_string,
+    })
+    .map_err(|error| {
+        // A failure before the visitor ran means the value is no plain string, for example the
+        // one-entry map `{<name>: null}`. The message echoes no file text.
+        if saw_string.get() {
+            error
+        } else {
+            let example = names.first().copied().unwrap_or_default();
+            de::Error::custom(
+                ContextMessage::UnitMapForm {
+                    name: example.to_owned(),
+                }
+                .to_string(),
+            )
+        }
+    })
 }

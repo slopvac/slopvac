@@ -25,6 +25,10 @@ use crate::{BlockKind, DocumentView, Error, Pattern, PatternBudget, normalize_pa
 /// The level a rule or category reports at (`RuleLevel` in `config.schema.json`). It is the
 /// level that `slopvac-config` declares, so the genre reader and the config and style readers
 /// share one list of names.
+///
+/// It deserializes from the plain name only: `severity: error`. The one-entry map form
+/// `{"error": null}` (YAML `{error: ~}`) is refused by the genre reader, the config reader and
+/// both schemas.
 pub use slopvac_config::Level as RuleLevel;
 
 /// Strictness profile that the genre selects when no other layer sets one.
@@ -71,17 +75,15 @@ pub enum NoBudget {
 
 impl<'de> Deserialize<'de> for NoBudget {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        unit_variant(d, "NoBudget", &[BUDGET_NONE], |name| {
+        unit_variant(d, &[BUDGET_NONE], |name| {
             (name == BUDGET_NONE).then_some(NoBudget::None)
         })
     }
 }
 
-/// Read a level. `Level` takes the plain name only, because `ConfigLevel::from_value` relies on
-/// that. A genre file has always taken the one-entry map form too, so this reads the name through
-/// `unit_variant` and `Level`'s own spellings.
+/// Read a level as a plain name, through `unit_variant` and `Level`'s own spellings.
 fn level<'de, D: serde::Deserializer<'de>>(d: D) -> Result<RuleLevel, D::Error> {
-    unit_variant(d, "RuleLevel", RULE_LEVELS, |name| {
+    unit_variant(d, RULE_LEVELS, |name| {
         RuleLevel::ALL.into_iter().find(|l| l.as_str() == name)
     })
 }
@@ -212,7 +214,7 @@ impl SignalKind {
 
 impl<'de> Deserialize<'de> for SignalKind {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        unit_variant(d, "SignalKind", &SIGNAL_KIND_NAMES, |name| {
+        unit_variant(d, &SIGNAL_KIND_NAMES, |name| {
             Self::ALL.into_iter().find(|kind| kind.as_str() == name)
         })
     }

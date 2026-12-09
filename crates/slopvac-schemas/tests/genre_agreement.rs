@@ -203,3 +203,40 @@ fn the_schema_gives_the_readers_verdict_on_a_document(#[case] extra: Value, #[ca
         );
     }
 }
+
+/// The one-entry map form of a unit enum, `{<name>: ~}`, as YAML text and as the JSON that a
+/// schema sees. The reader reads the text through `from_yaml`, the way a genre file is read,
+/// and must refuse it with its code and the position of the map, as both schemas do.
+#[rstest]
+#[case::rule_level("rules:\n  r: {error: ~}\n", json!({"rules": {"r": {"error": null}}}), (4, 6))]
+#[case::category_level(
+    "categories:\n  c:\n    severity: {warning: ~}\n",
+    json!({"categories": {"c": {"severity": {"warning": null}}}}),
+    (5, 15)
+)]
+#[case::budget_sentinel(
+    "categories:\n  c:\n    max_per_100_words: {none: ~}\n",
+    json!({"categories": {"c": {"max_per_100_words": {"none": null}}}}),
+    (5, 24)
+)]
+#[case::signal_kind(
+    "detect:\n  signals:\n    - kind: {text: ~}\n      pattern: x\n",
+    json!({"detect": {"signals": [{"kind": {"text": null}, "pattern": "x"}]}}),
+    (5, 13)
+)]
+fn the_map_form_is_refused_by_the_reader_and_both_schemas(
+    #[case] yaml: &str,
+    #[case] json: Value,
+    #[case] at: (u64, u64),
+) {
+    let error = GenreSpec::from_yaml(&format!("schema_version: 3\nid: demo\n{yaml}")).unwrap_err();
+    assert_eq!(error.code(), "context-yaml-invalid", "{error}");
+    assert_eq!(error.yaml_position(), Some(at), "{error}");
+    let document = genre(&json);
+    for (label, files) in [("generated", generated()), ("committed", committed())] {
+        assert!(
+            !validator(&files).is_valid(&document),
+            "the {label} schema takes {document}"
+        );
+    }
+}

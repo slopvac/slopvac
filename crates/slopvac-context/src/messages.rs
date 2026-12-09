@@ -54,6 +54,10 @@ pub(crate) enum ContextMessage {
     #[code("context-yaml-invalid")]
     #[text("{reason}")]
     YamlInvalid { reason: String },
+    /// A name of a unit variant was written as a one-entry map, or as another non-string value.
+    #[code("context-unit-map-form")]
+    #[text("write a plain name such as `{name}`, not a map")]
+    UnitMapForm { name: String },
     /// A `files` pattern is not a valid gitignore-style glob.
     #[code("context-glob-invalid")]
     #[text("glob `{glob}`: {reason}")]
@@ -180,6 +184,10 @@ mod tests {
         "unknown genre `memo`"
     )]
     #[case::yaml_invalid(ContextMessage::YamlInvalid { reason: "bad key".to_owned() }, "bad key")]
+    #[case::unit_map_form(
+        ContextMessage::UnitMapForm { name: "error".to_owned() },
+        "write a plain name such as `error`, not a map"
+    )]
     #[case::glob_invalid(
         ContextMessage::GlobInvalid { glob: "[".to_owned(), reason: "unclosed".to_owned() },
         "glob `[`: unclosed"
@@ -234,6 +242,7 @@ mod tests {
                 ("context-sentence-limit", Kind::Text),
                 ("context-genre-unknown", Kind::Text),
                 ("context-yaml-invalid", Kind::Text),
+                ("context-unit-map-form", Kind::Text),
                 ("context-glob-invalid", Kind::Text),
                 ("context-glob-set-invalid", Kind::Text),
                 ("context-signal-glob-invalid", Kind::Text),
