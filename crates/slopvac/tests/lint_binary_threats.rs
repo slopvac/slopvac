@@ -172,7 +172,89 @@ fn word(rest: Vec<Item>) -> Vec<u8> {
     build(&items)
 }
 
-// --- C3 and C6: the package under an Office name (TM-68, TM-71) ---
+/// A named pipe that records whether anything read from it. The test holds the pipe open for
+/// reading and writing and fills it with [`MARK`] before the run, so a reader in the run
+/// never blocks in its open, and its first read takes marker bytes. The bytes stay in the
+/// pipe until a read takes them, so the check after the run cannot race with a reader. A
+/// reader that reads past the marker blocks until the lint timeout of [`command`] ends the
+/// run. An open with no read is not seen.
+#[cfg(unix)]
+struct Canary {
+    path: PathBuf,
+    pipe: fs::File,
+}
+
+/// The bytes that a [`Canary`] holds until something reads them.
+#[cfg(unix)]
+const MARK: &[u8] = b"canary-marker";
+
+#[cfg(unix)]
+impl Canary {
+    fn new(path: &Path) -> Self {
+        use std::io::Write as _;
+        let made = std::process::Command::new("mkfifo")
+            .arg(path)
+            .status()
+            .expect("mkfifo runs");
+        assert!(made.success(), "mkfifo {}", path.display());
+        let mut pipe = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path)
+            .expect("open the canary");
+        pipe.write_all(MARK).expect("fill the canary");
+        Self {
+            path: path.to_owned(),
+            pipe,
+        }
+    }
+
+    /// Whether anything read from the pipe since [`Canary::new`]. The byte `#` written
+    /// first is always there to read, so no read here blocks.
+    fn was_read(mut self) -> bool {
+        use std::io::{Read as _, Write as _};
+        self.pipe.write_all(b"#").expect("write the end byte");
+        let mut left = Vec::new();
+        let mut buf = [0_u8; 64];
+        while left.last() != Some(&b'#') {
+            let n = self.pipe.read(&mut buf).expect("read the canary");
+            left.extend_from_slice(&buf[..n]);
+        }
+        left != [MARK, b"#"].concat()
+    }
+}
+
+/// The canary sees a read from another process, and no read when nothing reads.
+#[cfg(unix)]
+#[rstest]
+#[case::nothing_reads(None, false)]
+#[case::one_byte(Some(1), true)]
+#[case::the_whole_marker(Some(MARK.len()), true)]
+fn the_canary_sees_a_read_from_another_process(#[case] bytes: Option<usize>, #[case] read: bool) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let canary = Canary::new(&dir.path().join("canary"));
+    if let Some(bytes) = bytes {
+        let mut head = std::process::Command::new("head")
+            .args(["-c", &bytes.to_string()])
+            .arg(&canary.path)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("head runs");
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let status = loop {
+            if let Some(status) = head.try_wait().expect("wait for head") {
+                break status;
+            }
+            if std::time::Instant::now() >= end {
+                head.kill().expect("stop head");
+                panic!("head read past the marker and blocked");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        assert!(status.success(), "{status:?}");
+    }
+    assert_eq!(canary.was_read(), read);
+}
 
 /// The `unchecked` code, and its `data` object, of the only entry of `run` for `name`.
 fn only_unchecked(run: &Run, name: &str) -> (String, Value) {
@@ -214,19 +296,26 @@ fn overlapping() -> Vec<u8> {
     build(&items)
 }
 
-/// TM-71: a forged end record that claims a central directory over the entry cap is refused
-/// from the claim alone, as `extract-budget` with the budget and its limit, and the run
-/// exits 2.
-#[test]
-fn a_docx_with_a_huge_central_directory_is_a_budget_failure() {
+/// TM-71: the reader refuses a forged end record that claims a central directory over the
+/// entry cap or the directory byte cap from the claim alone, as `extract-budget` with the
+/// budget and its limit, and the run exits 2. The claimed directory lies outside the file,
+/// so the reader refuses before it reads any central header.
+#[rstest]
+#[case::entries(fixture::eocd(u16::MAX - 1, 0, 0), "zip-entries", 10_000)]
+#[case::directory_bytes(fixture::eocd(1, 0xFFFF_FF00, 0), "zip-directory", 16_777_216)]
+fn a_docx_with_a_huge_central_directory_is_a_budget_failure(
+    #[case] end_record: Vec<u8>,
+    #[case] budget: &str,
+    #[case] limit: u64,
+) {
     let mut bytes = local_record(&types());
-    bytes.extend(fixture::eocd(u16::MAX - 1, 0, 0));
+    bytes.extend(end_record);
     let run = lint_json(&[("report.docx", &bytes)]);
     assert_eq!(run.code, Some(2), "{}\n{}", run.stdout, run.stderr);
     let (code, data) = only_unchecked(&run, "report.docx");
     assert_eq!(code, "extract-budget");
-    assert_eq!(data["budget"], "zip-entries", "{data}");
-    assert_eq!(data["limit"], 10_000, "{data}");
+    assert_eq!(data["budget"], budget, "{data}");
+    assert_eq!(data["limit"], limit, "{data}");
 }
 
 /// TM-71: an element with 1,000,000 attributes and one nested 10,000 levels deep, each in
@@ -387,19 +476,124 @@ fn an_entity_bomb_in_a_docx_part_is_refused() {
     assert!(!run.stdout.contains("aaaaaaaaaa"), "{}", run.stdout);
 }
 
-/// TM-72: a draw.io PNG whose source declares an external entity is refused, the file the
-/// entity names is not read, and the run exits 2.
-#[test]
-fn an_external_entity_in_a_drawio_png_is_refused_unread() {
+/// A container for the XML reader `reader` whose one part holds `doctype` before its root and
+/// `after` behind it, with `text` as its one paragraph or label. `canary` replaces each
+/// `{canary}` in them.
+fn with_doctype(reader: &str, doctype: &str, text: &str, after: &str, canary: &Path) -> Vec<u8> {
+    let fill = |s: &str| s.replace("{canary}", &canary.display().to_string());
+    let (doctype, text, after) = (fill(doctype), fill(text), fill(after));
+    if reader == "docx" {
+        let part = format!(
+            "<?xml version=\"1.0\"?>{doctype}<w:document{NS}><w:body>{}</w:body></w:document>{after}",
+            p(&text)
+        );
+        Docx::new(&p("Plain words.")).document(&part).build()
+    } else {
+        png_with(&format!("{doctype}{}{after}", mxfile(&text)))
+    }
+}
+
+/// TM-72 in both XML readers: each reader skips a DOCTYPE with no internal subset and does
+/// not fetch its DTD, so the part lints (exit 1). Each refuses an internal subset that
+/// declares an external entity, a second DOCTYPE and one behind the root, with exit 2. The
+/// DOCTYPE and the entity name a canary pipe, which nothing opens.
+#[cfg(unix)]
+#[rstest]
+#[case::docx_skipped(
+    "report.docx",
+    "<!DOCTYPE w:document SYSTEM \"{canary}\">",
+    "We leverage the data.",
+    "",
+    Some(1),
+    None
+)]
+#[case::docx_external_entity(
+    "report.docx",
+    "<!DOCTYPE w:document [<!ENTITY x SYSTEM \"file://{canary}\">]>",
+    "We leverage &x;",
+    "",
+    Some(2),
+    Some("extract-malformed")
+)]
+#[case::docx_second_doctype(
+    "report.docx",
+    "<!DOCTYPE w:document><!DOCTYPE w:document SYSTEM \"{canary}\">",
+    "We leverage the data.",
+    "",
+    Some(2),
+    Some("extract-malformed")
+)]
+#[case::docx_behind_the_root(
+    "report.docx",
+    "",
+    "We leverage the data.",
+    "<!DOCTYPE w:document SYSTEM \"{canary}\">",
+    Some(2),
+    Some("extract-malformed")
+)]
+#[case::drawio_skipped(
+    "flow.drawio.png",
+    "<!DOCTYPE mxfile SYSTEM \"{canary}\">",
+    "We leverage the data.",
+    "",
+    Some(1),
+    None
+)]
+#[case::drawio_external_entity(
+    "flow.drawio.png",
+    "<!DOCTYPE mxfile [<!ENTITY x SYSTEM \"file://{canary}\">]>",
+    "We leverage &x;",
+    "",
+    Some(2),
+    Some("extract-malformed")
+)]
+#[case::drawio_second_doctype(
+    "flow.drawio.png",
+    "<!DOCTYPE mxfile><!DOCTYPE mxfile SYSTEM \"{canary}\">",
+    "We leverage the data.",
+    "",
+    Some(2),
+    Some("extract-malformed")
+)]
+#[case::drawio_behind_the_root(
+    "flow.drawio.png",
+    "",
+    "We leverage the data.",
+    "<!DOCTYPE mxfile SYSTEM \"{canary}\">",
+    Some(2),
+    Some("extract-malformed")
+)]
+fn a_doctype_is_skipped_or_refused_and_never_fetched(
+    #[case] name: &str,
+    #[case] doctype: &str,
+    #[case] text: &str,
+    #[case] after: &str,
+    #[case] exit: Option<i32>,
+    #[case] refusal: Option<&str>,
+) {
     let dir = tempfile::tempdir().expect("temp dir");
-    fs::write(dir.path().join("canary.txt"), "CANARY-TEXT").expect("write canary");
-    let source = "<!DOCTYPE mxfile [<!ENTITY x SYSTEM \"canary.txt\">]><mxfile><diagram name=\"P\"><mxGraphModel><root><mxCell id=\"c1\" value=\"&x;\" vertex=\"1\"/></root></mxGraphModel></diagram></mxfile>";
-    fs::write(dir.path().join("flow.drawio.png"), png_with(source)).expect("write");
-    let run = run_in(dir.path(), "json", &["flow.drawio.png"]);
-    assert_eq!(run.code, Some(2), "{}\n{}", run.stdout, run.stderr);
-    assert!(!run.stdout.contains("CANARY-TEXT"), "{}", run.stdout);
-    let (code, _) = only_unchecked(&run, "flow.drawio.png");
-    assert!(code.starts_with("extract-"), "{code}");
+    let canary = Canary::new(&dir.path().join("canary.dtd"));
+    let reader = if Path::new(name).extension().is_some_and(|e| e == "docx") {
+        "docx"
+    } else {
+        "drawio"
+    };
+    let bytes = with_doctype(reader, doctype, text, after, &canary.path);
+    fs::write(dir.path().join(name), bytes).expect("write");
+    let run = run_in(dir.path(), "json", &[name]);
+    assert!(!canary.was_read(), "the reader read the canary");
+    assert_eq!(run.code, exit, "{}\n{}", run.stdout, run.stderr);
+    let codes: Vec<String> = run
+        .unchecked(name)
+        .iter()
+        .map(|u| u["code"].as_str().expect("code").to_owned())
+        .collect();
+    assert_eq!(
+        codes,
+        Vec::from_iter(refusal.map(str::to_owned)),
+        "{}",
+        run.stdout
+    );
 }
 
 /// TM-73: a damaged PNG is incomplete, and the run exits 2.
@@ -493,6 +687,37 @@ fn chunks_after_iend_are_ignored() {
     );
 }
 
+/// TM-73: the walker refuses a raw text chunk one past the per-chunk cap before any
+/// inflation or parse, as `extract-budget` with the budget and its limit, and the run exits 2.
+#[test]
+fn a_raw_text_chunk_over_the_chunk_cap_exits_2() {
+    let mut png = png_head();
+    png.extend(text_chunk("mxfile", &vec![b'a'; 16 << 20]));
+    png.extend(chunk(*b"IDAT", b"pixels"));
+    png.extend(chunk(*b"IEND", &[]));
+    let run = lint_json(&[("flow.drawio.png", &png)]);
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    let (code, data) = only_unchecked(&run, "flow.drawio.png");
+    assert_eq!(code, "extract-budget");
+    assert_eq!(data["budget"], "png-chunk", "{data}");
+    assert_eq!(data["limit"], 16_777_216, "{data}");
+}
+
+/// TM-73: a valid PNG whose source holds no label is valid-empty, not no-source: no notice,
+/// no finding, nothing unchecked, and exit 0.
+#[test]
+fn a_png_with_source_and_no_labels_is_valid_empty() {
+    let source = "<mxfile><diagram name=\"Page-1\"><mxGraphModel><root><mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/></root></mxGraphModel></diagram></mxfile>";
+    let run = lint_json(&[("flow.drawio.png", &png_with(source))]);
+    assert_eq!(run.code, Some(0), "{}\n{}", run.stdout, run.stderr);
+    assert_eq!(run.notices(), Vec::<Value>::new(), "{}", run.stdout);
+    assert_eq!(run.unchecked("flow.drawio.png"), Vec::<Value>::new());
+    assert_eq!(
+        run.document("flow.drawio.png")["findings"],
+        Value::Array(Vec::new())
+    );
+}
+
 // --- C4: hostile locators (TM-69) ---
 
 /// Whether `text` holds a control character other than a line feed, or a bidi override.
@@ -531,7 +756,7 @@ fn origins(document: &Value) -> (Vec<String>, usize) {
     let findings = document["findings"].as_array().expect("findings");
     let mut origins: Vec<String> = findings
         .iter()
-        .map(|f| f["origin"]["locator"].to_string())
+        .map(|f| f["origin"]["locator"].as_str().expect("locator").to_owned())
         .collect();
     origins.sort();
     origins.dedup();
@@ -567,15 +792,14 @@ fn a_hostile_sheet_name_leaves_no_raw_control_character() {
     );
     let run = run_in(dir.path(), "json", &["book.xlsx"]);
     let (origins, _) = origins(&run.document("book.xlsx"));
-    assert_eq!(origins.len(), 3, "{origins:?}");
-    // Each locator parses as a part path and an element path, with no sheet name in it.
-    for origin in &origins {
-        let locator: String = serde_json::from_str(origin).expect("a JSON string");
-        assert!(
-            locator.starts_with("xl/worksheets/sheet") && locator.contains('#'),
-            "{locator}"
-        );
-    }
+    assert_eq!(
+        origins,
+        [
+            "xl/worksheets/sheet1.xml#A1",
+            "xl/worksheets/sheet2.xml#A1",
+            "xl/worksheets/sheet3.xml#A1"
+        ]
+    );
 }
 
 /// TM-69: a draw.io page name with a control character or a bidi override is a locator the
@@ -601,13 +825,15 @@ fn a_draw_io_page_name_with_a_control_character_refuses_the_document() {
 }
 
 /// TM-69: page names that hold a percent sign, which the contract escapes instead of
-/// refusing, keep one locator for each name, even when one name looks like the escaped form
-/// of the other.
+/// refusing, keep one locator for each name, even when one name is the escaped form of the
+/// other. The reader percent-decodes the `mxfile` chunk before the parse, so the fixture
+/// encodes each `%` as `%25` for the reader to see the names as written.
 #[test]
 fn escaped_draw_io_page_names_stay_distinct() {
     let names = ["a%41".to_owned(), "a%2541".to_owned()];
     let dir = tempfile::tempdir().expect("temp dir");
-    fs::write(dir.path().join("flow.drawio.png"), png_with(&pages(&names))).expect("write");
+    let source = pages(&names).replace('%', "%25");
+    fs::write(dir.path().join("flow.drawio.png"), png_with(&source)).expect("write");
     assert_eq!(
         assert_clean_in_each_format(dir.path(), "flow.drawio.png"),
         Some(1)
@@ -618,7 +844,10 @@ fn escaped_draw_io_page_names_stay_distinct() {
         findings > 0 && findings % names.len() == 0,
         "{findings} findings over {origins:?}"
     );
-    assert_eq!(origins.len(), names.len(), "{origins:?}");
+    assert_eq!(
+        origins,
+        ["drawio/a%252541/node[c1]", "drawio/a%2541/node[c1]"]
+    );
 }
 
 /// TM-69: a part name with an escape sequence, an OSC 8 hyperlink and a bidi override, as an
@@ -675,20 +904,65 @@ fn shared_string_references_stop_at_the_text_cap() {
     assert_eq!(data["limit"], 33_554_432, "{data}");
 }
 
+/// TM-70, the segment cap: a draw.io page of 100,001 cells with a label each, a few MiB of source,
+/// stops at the fragment cap of 100,000 with `extract-budget`, and the run exits 2. An
+/// Office container cannot reach its segment cap of 1,000,000 here, because every segment
+/// costs at least one XML node and the node cap of one container is also 1,000,000.
+#[test]
+fn many_small_labels_stop_at_the_fragment_cap() {
+    let mut source = String::from("<mxfile><diagram name=\"P\"><mxGraphModel><root>");
+    for i in 0..=100_000 {
+        write!(source, "<mxCell id=\"c{i}\" value=\"w\" vertex=\"1\"/>")
+            .expect("write to a String");
+    }
+    source.push_str("</root></mxGraphModel></diagram></mxfile>");
+    let run = lint_json(&[("flow.drawio.png", &png_with(&source))]);
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    let (code, data) = only_unchecked(&run, "flow.drawio.png");
+    assert_eq!(code, "extract-budget");
+    assert_eq!(data["budget"], "fragments", "{data}");
+    assert_eq!(data["limit"], 100_000, "{data}");
+}
+
+/// TM-70: two sheets that each refer 20 times to one shared string of 1 MiB each extract
+/// 20 MiB, under the text cap of 32 MiB, and together extract 40 MiB. The text cap counts
+/// across the sheets of one workbook, so the CLI rejects the workbook with `extract-budget`
+/// and the run exits 2. The test shows the outcome, not where the extraction stops.
+#[test]
+fn the_text_cap_counts_across_the_sheets_of_one_workbook() {
+    use fixture::xlsx::{Xlsx, row, shared, sheet_xml};
+    let big = "a".repeat(1 << 20);
+    let cells: String = (1..=20)
+        .map(|n| row(n, &shared(&format!("A{n}"), 0)))
+        .collect();
+    let sheet = sheet_xml(&cells, "");
+    let bytes = Xlsx::new()
+        .sheet(1, "One", &sheet)
+        .sheet(2, "Two", &sheet)
+        .strings(&[&big])
+        .stored()
+        .build();
+    let run = lint_json(&[("book.xlsx", &bytes)]);
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    let (code, data) = only_unchecked(&run, "book.xlsx");
+    assert_eq!(code, "extract-budget");
+    assert_eq!(data["budget"], "text", "{data}");
+    assert_eq!(data["limit"], 33_554_432, "{data}");
+}
+
 // --- C2: external relationships and embedded objects (TM-67) ---
 
-/// TM-67: external relationships to a loopback listener and a canary file, an `oleObject`
-/// and an embedded package do not open anything. The listener sees no connection, the
-/// canary text appears nowhere in the output, the embedded parts are named as unread, and
-/// the body still lints.
+/// TM-67: external relationships to a loopback listener and a canary pipe, an `oleObject`
+/// and an embedded package do not open anything. The listener sees no connection, nothing
+/// opens the canary, the notices name the embedded parts as unread, and the body still lints.
+#[cfg(unix)]
 #[test]
 fn external_relationships_and_embedded_objects_are_inert() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback");
     listener.set_nonblocking(true).expect("non-blocking");
     let port = listener.local_addr().expect("address").port();
     let dir = tempfile::tempdir().expect("temp dir");
-    let canary = dir.path().join("canary.txt");
-    fs::write(&canary, "CANARY-TEXT We leverage the canary.").expect("write canary");
+    let canary = Canary::new(&dir.path().join("canary.txt"));
     let ole = "application/vnd.openxmlformats-officedocument.oleObject";
     let package = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
     let inner = Docx::new(&p("Hidden inside.")).build();
@@ -700,12 +974,12 @@ fn external_relationships_and_embedded_objects_are_inert() {
         )
         .rel(
             &format!("{REL}attachedTemplate"),
-            &format!("file://{}", canary.display()),
+            &format!("file://{}", canary.path.display()),
             true,
         )
         .rel(
             &format!("{REL}image"),
-            &format!("file://{}", canary.display()),
+            &format!("file://{}", canary.path.display()),
             true,
         )
         .related(
@@ -722,7 +996,7 @@ fn external_relationships_and_embedded_objects_are_inert() {
         matches!(listener.accept(), Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock),
         "the extractor connected to the listener"
     );
-    assert!(!run.stdout.contains("CANARY-TEXT"), "{}", run.stdout);
+    assert!(!canary.was_read(), "the extractor read the canary");
     assert!(!run.stdout.contains("Hidden inside"), "{}", run.stdout);
     assert!(
         run.document("report.docx")["findings"]
@@ -739,6 +1013,97 @@ fn external_relationships_and_embedded_objects_are_inert() {
             "word/embeddings/oleObject1.bin",
             "word/embeddings/Doc1.docx"
         ]
+    );
+}
+
+/// The macro part content type of the three macro-enabled OOXML families.
+const VBA_TYPE: &str = "application/vnd.ms-office.vbaProject";
+
+/// The relationship type that links the macro part from the main part.
+const VBA_REL: &str = "http://schemas.microsoft.com/office/2006/relationships/vbaProject";
+
+/// A macro-enabled container of the family of `name`, with one paragraph or cell that the
+/// slop lexicon flags and external links to `link` and to the file `canary`. The main part
+/// links its `vbaProject.bin` macro part through a `vbaProject` relationship, and that
+/// part holds a text part of the family with flagged prose, so a reader that parsed it as
+/// text would give a finding located in it.
+fn macro_container(name: &str, link: &str, canary: &Path) -> Vec<u8> {
+    let file = format!("file://{}", canary.display());
+    let vba_rel =
+        |target: &str| format!(r#"<Relationship Id="vba1" Type="{VBA_REL}" Target="{target}"/>"#);
+    match name.rsplit('.').next() {
+        Some("docm") => {
+            let vba = format!(
+                "<w:document{NS}><w:body>{}</w:body></w:document>",
+                p("We leverage the macro.")
+            );
+            Docx::new(&p("We leverage the data."))
+                .main_type("application/vnd.ms-word.document.macroEnabled.main+xml")
+                .rel(&format!("{REL}hyperlink"), link, true)
+                .rel(&format!("{REL}attachedTemplate"), &file, true)
+                .raw_rel(&vba_rel("vbaProject.bin"))
+                .entry("word/vbaProject.bin", Some(VBA_TYPE), vba.as_bytes())
+                .build()
+        }
+        Some("xlsm") => {
+            use fixture::xlsx::{Xlsx, inline, row, sheet_xml};
+            let vba = sheet_xml(&row(1, &inline("A1", "We leverage the macro.")), "");
+            Xlsx::with_rows(&row(1, &inline("A1", "We leverage the data.")))
+                .main_type("application/vnd.ms-excel.sheet.macroEnabled.main+xml")
+                .sheet_rel(1, &format!("{REL}hyperlink"), link, true)
+                .sheet_rel(1, &format!("{REL}image"), &file, true)
+                .raw_rel(&vba_rel("vbaProject.bin"))
+                .entry("xl/vbaProject.bin", Some(VBA_TYPE), vba.as_bytes())
+                .build()
+        }
+        Some("pptm") => {
+            use fixture::pptx::{Pptx, slide_xml, sp};
+            let vba = slide_xml("sld", &sp("2", "", &["We leverage the macro."]));
+            Pptx::with_slide(&sp("2", "", &["We leverage the data."]))
+                .main_type("application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml")
+                .slide_rel(1, &format!("{REL}hyperlink"), link, true)
+                .slide_rel(1, &format!("{REL}image"), &file, true)
+                .raw_rel(&vba_rel("vbaProject.bin"))
+                .entry("ppt/vbaProject.bin", Some(VBA_TYPE), vba.as_bytes())
+                .build()
+        }
+        other => panic!("no macro family for {other:?}"),
+    }
+}
+
+/// TM-67 over the macro variants: the reader reads a docm, an xlsm and a pptm as plain
+/// parts. Their external links read nothing, and the prose still lints. The reader neither
+/// parses nor names the macro part that the main part links: its content type is one the
+/// reader knows holds no prose, so the flagged prose in it gives no finding and no notice.
+#[cfg(unix)]
+#[rstest]
+#[case::docm("report.docm", "word/vbaProject.bin")]
+#[case::xlsm("book.xlsm", "xl/vbaProject.bin")]
+#[case::pptm("deck.pptm", "ppt/vbaProject.bin")]
+fn a_macro_variant_is_read_as_plain_parts(#[case] name: &str, #[case] macro_part: &str) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+    listener.set_nonblocking(true).expect("non-blocking");
+    let link = format!("http://{}/x", listener.local_addr().expect("address"));
+    let dir = tempfile::tempdir().expect("temp dir");
+    let canary = Canary::new(&dir.path().join("canary.txt"));
+    fs::write(
+        dir.path().join(name),
+        macro_container(name, &link, &canary.path),
+    )
+    .expect("write");
+    let run = run_in(dir.path(), "json", &[name]);
+    assert_eq!(run.code, Some(1), "{}\n{}", run.stdout, run.stderr);
+    assert!(
+        matches!(listener.accept(), Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock),
+        "the extractor connected to the listener"
+    );
+    assert!(!canary.was_read(), "the extractor read the canary");
+    assert_eq!(skipped_parts(&run), Vec::<String>::new());
+    let (origins, _) = origins(&run.document(name));
+    assert!(!origins.is_empty(), "the prose still lints: {}", run.stdout);
+    assert!(
+        origins.iter().all(|o| !o.starts_with(macro_part)),
+        "{origins:?}"
     );
 }
 
