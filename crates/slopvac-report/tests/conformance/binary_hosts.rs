@@ -514,6 +514,16 @@ fn the_axis_rollups_count_the_findings_of_their_signal(
     );
 }
 
+/// The binary document's own density is its findings over its words: three findings in 250
+/// words read 1.2, not the 0.0 of the plain document that the fixture copies.
+#[test]
+fn the_binary_document_density_is_its_findings_over_its_words() {
+    let r = binary_host_report();
+    let d = &r.documents[3];
+    assert_eq!((d.total_findings, d.words), (3, 250));
+    assert!((d.per_100_words.get() - 1.2).abs() < f64::EPSILON);
+}
+
 /// A binary-host finding with no source range, such as a metric over a segment, has a local
 /// start and no local end, and needs no source text in any format.
 #[test]
