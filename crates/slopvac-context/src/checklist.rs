@@ -31,14 +31,13 @@ impl ChecklistRule {
             .contexts
             .as_ref()
             .map_or_else(ContextGate::default, |g| {
-                let names = |tags: &Option<slopvac_rules::UniqueVec<slopvac_model::ContextTag>>| {
-                    tags.as_ref().map_or_else(Vec::new, |t| {
+                let names =
+                    |t: &slopvac_rules::UniqueVec<slopvac_model::ContextTag>| -> Vec<String> {
                         t.as_slice().iter().map(|k| k.as_str().to_owned()).collect()
-                    })
-                };
+                    };
                 ContextGate {
-                    only: names(&g.only),
-                    skip: names(&g.skip),
+                    only: g.only.as_ref().map(names),
+                    skip: g.skip.as_ref().map_or_else(Vec::new, names),
                 }
             });
         Self {
@@ -100,9 +99,11 @@ pub fn checklist(rules: &[ChecklistRule], seen: &[&str], covering: &[&str]) -> V
     let mut out = Vec::new();
     for rule in rules {
         let gates = effective_gates(rule, rules);
-        let needs_missing = gates
-            .iter()
-            .any(|g| !g.only.is_empty() && !g.only.iter().any(|o| seen.contains(&o.as_str())));
+        let needs_missing = gates.iter().any(|g| {
+            g.only
+                .as_ref()
+                .is_some_and(|only| !only.iter().any(|o| seen.contains(&o.as_str())))
+        });
         let skipped_everywhere = gates
             .iter()
             .any(|g| g.skip.iter().any(|s| covering.contains(&s.as_str())));

@@ -40,7 +40,7 @@ fn entry(path: &str, src: &str) -> Option<ChecklistEntry> {
 fn loader_supplies_the_rule_with_no_gate() {
     let rules = checklist_rules(&core());
     let rule = rules.iter().find(|r| r.id == RULE_ID).unwrap();
-    assert!(rule.gate.only.is_empty() && rule.gate.skip.is_empty());
+    assert!(rule.gate.only.is_none() && rule.gate.skip.is_empty());
     assert!(rule.core.is_none());
 }
 
