@@ -50,3 +50,44 @@ fn file_over_the_cap_is_refused() {
         .stderr(predicate::str::contains("document-too-large"))
         .stderr(predicate::str::contains("big.md"));
 }
+
+/// An oversized binary container is refused where discovery finds it, as a text file is:
+/// its skip keeps its place among the other skips, and `--explain-config` refuses it too.
+#[rstest::rstest]
+#[case::container_before_missing(
+    &["lint", "big.excalidraw.png", "missing.md"],
+    &[
+        "error[document-too-large]: big.excalidraw.png: larger than the 64 MiB document limit",
+        "error[input-unreadable]: missing.md: not found",
+    ],
+)]
+#[case::missing_before_container(
+    &["lint", "missing.md", "big.excalidraw.png"],
+    &[
+        "error[input-unreadable]: missing.md: not found",
+        "error[document-too-large]: big.excalidraw.png: larger than the 64 MiB document limit",
+    ],
+)]
+#[case::explain_config(
+    &["lint", "--explain-config", "big.excalidraw.png"],
+    &["error[document-too-large]: big.excalidraw.png: larger than the 64 MiB document limit"],
+)]
+fn container_over_the_cap_is_refused_in_discovery_order(
+    #[case] args: &[&str],
+    #[case] errors: &[&str],
+) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    std::fs::File::create(dir.path().join("big.excalidraw.png"))
+        .and_then(|f| f.set_len(CAP as u64 + 1))
+        .expect("sparse file");
+    let output = slopvac()
+        .current_dir(dir.path())
+        .args(args)
+        .assert()
+        .code(2)
+        .get_output()
+        .clone();
+    let stderr = String::from_utf8(output.stderr).expect("utf-8 stderr");
+    let shown: Vec<&str> = stderr.lines().filter(|l| l.starts_with("error[")).collect();
+    assert_eq!(shown, errors);
+}

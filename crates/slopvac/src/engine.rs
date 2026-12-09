@@ -1099,31 +1099,54 @@ fn collect_stdin(
 /// target. The read refuses a FIFO or device there instead of blocking on it. On a failure the
 /// run records a skip and the result is `None`.
 fn read_document(path: &Path, shown: &str, run: &mut Run) -> Option<Vec<u8>> {
-    match read_regular(path) {
-        Ok(bytes) => Some(bytes),
-        Err(e) if e.input_kind() == Some(slopvac_fs::InputKind::TooLarge) => {
-            // The sentence is the one of standard input, which has the same wording.
-            run.skip(
-                slopvac_config::Code::DocumentTooLarge.as_str(),
-                shown,
-                IoMessage::StdinDocumentTooLarge {
-                    shown: shown.to_owned(),
-                }
-                .text(),
-            );
-            None
-        }
-        Err(_) => {
-            run.skip_unreadable(
-                shown,
-                IoMessage::StdinNotReadable {
-                    shown: shown.to_owned(),
-                }
-                .text(),
-            );
-            None
-        }
+    read_regular(path)
+        .map_err(|e| skip_read_failure(&e, shown, run))
+        .ok()
+}
+
+/// Check that a binary document found on disk passes the checks of [`read_document`], without
+/// holding its bytes, so that a failure records its skip in discovery order. Returns whether
+/// the document passed.
+fn check_document(path: &Path, shown: &str, run: &mut Run) -> bool {
+    // A read of no bytes opens the file and checks it as a full read does, except for size.
+    if let Err(e) = slopvac_fs::read_regular_prefix(path, 0, slopvac_fs::ReadOptions::new()) {
+        skip_read_failure(&e, shown, run);
+        return false;
     }
+    let too_large = path
+        .metadata()
+        .is_ok_and(|meta| meta.len() > slopvac_fs::MAX_DOCUMENT_BYTES);
+    if too_large {
+        skip_too_large(shown, run);
+    }
+    !too_large
+}
+
+/// Record in `run` the skip of the document `shown` that the read refused with `e`.
+fn skip_read_failure(e: &slopvac_fs::Error, shown: &str, run: &mut Run) {
+    if e.input_kind() == Some(slopvac_fs::InputKind::TooLarge) {
+        skip_too_large(shown, run);
+    } else {
+        run.skip_unreadable(
+            shown,
+            IoMessage::StdinNotReadable {
+                shown: shown.to_owned(),
+            }
+            .text(),
+        );
+    }
+}
+
+fn skip_too_large(shown: &str, run: &mut Run) {
+    // The sentence is the one of standard input, which has the same wording.
+    run.skip(
+        slopvac_config::Code::DocumentTooLarge.as_str(),
+        shown,
+        IoMessage::StdinDocumentTooLarge {
+            shown: shown.to_owned(),
+        }
+        .text(),
+    );
 }
 
 fn read_regular(path: &Path) -> slopvac_fs::Result<Vec<u8>> {
@@ -1134,48 +1157,59 @@ fn read_regular(path: &Path) -> slopvac_fs::Result<Vec<u8>> {
     )
 }
 
-/// The bytes of a binary container while one step uses them. Dropping it frees the file, so
-/// the run holds a few documents at a time, not every input.
-struct Held(Vec<u8>);
+/// A binary container's bytes or extraction while one step uses it. The step drops it when
+/// it is done, which frees that container's memory before the next container's step begins.
+struct Held<T: 'static>(T);
 
-impl Held {
-    fn new(bytes: Vec<u8>) -> Self {
+impl<T: 'static> Held<T> {
+    fn new(value: T) -> Self {
         #[cfg(test)]
-        live_buffers::acquire();
-        Self(bytes)
+        live_held::acquire::<T>();
+        Self(value)
     }
 }
 
 #[cfg(test)]
-impl Drop for Held {
+impl<T: 'static> Drop for Held<T> {
     fn drop(&mut self) {
-        live_buffers::release();
+        live_held::release::<T>();
     }
 }
 
-/// A test counter of the container buffers alive at once on this thread.
+/// A test counter, per held type, of the values alive at once on this thread.
 #[cfg(test)]
-mod live_buffers {
-    use std::cell::Cell;
+mod live_held {
+    use std::any::TypeId;
+    use std::cell::RefCell;
+    use std::collections::HashMap;
 
     thread_local! {
-        static LIVE: Cell<usize> = const { Cell::new(0) };
-        static PEAK: Cell<usize> = const { Cell::new(0) };
+        /// The live and the peak count of each type.
+        static COUNTS: RefCell<HashMap<TypeId, (usize, usize)>> = RefCell::new(HashMap::new());
     }
 
-    pub(super) fn acquire() {
-        let live = LIVE.get() + 1;
-        LIVE.set(live);
-        PEAK.set(PEAK.get().max(live));
+    pub(super) fn acquire<T: 'static>() {
+        COUNTS.with_borrow_mut(|counts| {
+            let (live, peak) = counts.entry(TypeId::of::<T>()).or_default();
+            *live += 1;
+            *peak = (*peak).max(*live);
+        });
     }
 
-    pub(super) fn release() {
-        LIVE.set(LIVE.get() - 1);
+    pub(super) fn release<T: 'static>() {
+        COUNTS.with_borrow_mut(|counts| {
+            if let Some((live, _)) = counts.get_mut(&TypeId::of::<T>()) {
+                *live -= 1;
+            }
+        });
     }
 
-    /// The most buffers alive at once since the last call.
-    pub(super) fn take_peak() -> usize {
-        PEAK.replace(LIVE.get())
+    /// The most values of `T` alive at once since the last call.
+    pub(super) fn take_peak<T: 'static>() -> usize {
+        COUNTS.with_borrow_mut(|counts| {
+            let (live, peak) = counts.entry(TypeId::of::<T>()).or_default();
+            std::mem::replace(peak, *live)
+        })
     }
 }
 
@@ -1229,7 +1263,11 @@ fn collect_targets(
                 continue;
             }
             if file.kind == FileKind::Binary {
-                // The file is read when the probe and the lint need it, one at a time.
+                // The probe and the lint each read the file again when they need it. This
+                // check records a read failure here, in discovery order.
+                if !check_document(&canonical, &shown, run) {
+                    continue;
+                }
                 items.push(Item {
                     shown,
                     text: String::new(),
@@ -1559,13 +1597,28 @@ fn input_of<'a>(item: &'a Item, rel: Option<&'a str>, declared: Option<&'a str>)
     input
 }
 
+/// What a probe extracts from a binary container, or the error of that probe.
+type Extraction = Result<BinaryRead, EngineError>;
+
+/// What the probe of a binary container's config gave for it.
+enum Probed {
+    /// The probe at this index of [`Reads::probes`] read the container and chose its genre.
+    /// The lint asks that probe to read the container again.
+    Read(usize),
+    /// The probe failed with this error. The lint reports it without extracting again.
+    Failed(EngineError),
+}
+
 /// What reading the items once gives, for each item: its read, and the genre the engine
 /// chooses for it. Both are `None` for a document that cannot be read. A binary container
-/// has a binary read instead of a text read, or the error of the probe that read it.
+/// has what its probe gave instead of a text read. The probe keeps no extraction: each one
+/// would hold up to the extractor's output cap until the lint of its group.
 struct Reads {
     preparsed: Vec<Option<Preparsed>>,
-    binary: Vec<Option<Result<BinaryRead, EngineError>>>,
+    binary: Vec<Option<Probed>>,
     detected: Vec<Option<slopvac_model::GenreResult>>,
+    /// The probe engine of each config that has a binary container.
+    probes: Vec<Engine>,
 }
 
 /// Read each item once, and ask the engine of its config for the genre of each.
@@ -1581,6 +1634,7 @@ fn preparse(request: &LintRequest, items: &[Item], rules: &Catalog) -> Reads {
         preparsed: items.iter().map(|_| None).collect(),
         binary: items.iter().map(|_| None).collect(),
         detected: vec![None; items.len()],
+        probes: Vec::new(),
     };
     let mut by_config: BTreeMap<Option<usize>, Vec<usize>> = BTreeMap::new();
     for (index, item) in items.iter().enumerate() {
@@ -1604,8 +1658,8 @@ fn preparse(request: &LintRequest, items: &[Item], rules: &Catalog) -> Reads {
         let Some(probe) = probe else {
             continue;
         };
-        // A binary container has no text to read: the probe extracts its segments once and
-        // chooses its genre from them, and the engine of its group lints that read.
+        // A binary container has no text to read: the probe extracts its segments and
+        // chooses its genre from them, and the lint of its group asks the probe again.
         let (containers, indexes): (Vec<usize>, Vec<usize>) = indexes
             .into_iter()
             .partition(|&i| items[i].container.is_some());
@@ -1635,21 +1689,28 @@ fn preparse(request: &LintRequest, items: &[Item], rules: &Catalog) -> Reads {
                 reads.preparsed[i] = Some(pre);
             }
         }
+        if !containers.is_empty() {
+            reads.probes.push(probe);
+        }
     }
     reads
 }
 
-/// Extract the segments of each binary container of `containers` once with `probe`, and ask
-/// it for the genre of the container. A format no extractor reads keeps its read too, with the
-/// genre of a container without segments. When the probe fails to choose a genre, the
-/// container keeps that error, and its lint reports it without reading the container again.
+/// Extract the segments of each binary container of `containers` with `probe`, and ask it for
+/// the genre of the container. A format no extractor reads gets a genre too, that of a
+/// container without segments. When the probe fails to choose a genre, the container keeps
+/// that error, and its lint reports it without reading the container again. The loop drops
+/// each extraction and file before it reads the next container.
 fn read_containers(probe: &Engine, items: &[Item], containers: &[usize], reads: &mut Reads) {
+    let index = reads.probes.len();
     for &i in containers {
         let item = &items[i];
         let Some(container) = &item.container else {
             continue;
         };
-        // A file that cannot be read gets no read here: its lint reads it again and skips it.
+        reads.binary[i] = Some(Probed::Read(index));
+        // When the probe cannot read a file, it chooses no genre. The lint reads the file
+        // again and skips it.
         let Some(held) = item
             .path
             .as_deref()
@@ -1660,11 +1721,11 @@ fn read_containers(probe: &Engine, items: &[Item], containers: &[usize], reads: 
         };
         let rel = item.config.as_ref().map(|(_, rel)| rel_text(rel));
         let input = binary_input(item, container, &held.0, rel.as_deref());
-        let read = probe.read_binary(&input);
-        if let Ok(read) = &read {
-            reads.detected[i] = probe.detect_binary_genre(&input, read).ok();
+        let extraction = Held::new(probe.read_binary(&input));
+        match &extraction.0 {
+            Ok(read) => reads.detected[i] = probe.detect_binary_genre(&input, read).ok(),
+            Err(err) => reads.binary[i] = Some(Probed::Failed(err.clone())),
         }
-        reads.binary[i] = Some(read);
     }
 }
 
@@ -1936,7 +1997,7 @@ fn lint_items(
     };
 
     // A fix changes the text, so what was read of it no longer holds. A fix leaves a binary
-    // container as it is, so its read still holds.
+    // container as it is, so what its probe chose still holds.
     if root.is_some() {
         parsed.preparsed.fill_with(|| None);
     }
@@ -1983,23 +2044,9 @@ fn lint_items(
         let mut inputs: Vec<Input<'_>> = Vec::with_capacity(indexes.len());
         for (&i, (rel, genre)) in indexes.iter().zip(relatives.iter().zip(&declared)) {
             let item = &items[i];
-            if let Some(container) = &item.container {
-                let read = parsed.binary[i].as_ref();
-                let held = item
-                    .path
-                    .as_deref()
-                    .and_then(|path| read_document(path, &item.shown, &mut run))
-                    .map(Held::new);
-                if let Some(held) = held {
-                    documents[i] = lint_binary_item(
-                        &engine,
-                        item,
-                        (container, &held.0),
-                        rel.as_deref(),
-                        read,
-                        &mut run,
-                    );
-                }
+            if item.container.is_some() {
+                documents[i] =
+                    lint_container(&engine, (&items, i), &parsed, rel.as_deref(), &mut run);
                 continue;
             }
             let input = input_of(item, rel.as_deref(), genre.as_deref());
@@ -2082,6 +2129,31 @@ fn push_incomplete(documents: &[Document], request: &LintRequest, run: &mut Run)
             }
         }
     }
+}
+
+/// Read the binary container `items[i]` again and lint it with `engine`, and return its
+/// document. Its probe extracts it again when the probe read it before, and the lint drops
+/// the bytes and the extraction before it returns.
+fn lint_container(
+    engine: &Engine,
+    (items, i): (&[Item], usize),
+    parsed: &Reads,
+    rel: Option<&str>,
+    run: &mut Run,
+) -> Option<Document> {
+    let item = &items[i];
+    let container = item.container.as_ref()?;
+    let held = Held::new(read_document(item.path.as_deref()?, &item.shown, run)?);
+    let extraction: Option<Held<Extraction>> = match &parsed.binary[i] {
+        Some(Probed::Read(probe)) => {
+            let input = binary_input(item, container, &held.0, rel);
+            Some(Held::new(parsed.probes[*probe].read_binary(&input)))
+        }
+        Some(Probed::Failed(err)) => Some(Held::new(Err(err.clone()))),
+        None => None,
+    };
+    let read = extraction.as_ref().map(|held| &held.0);
+    lint_binary_item(engine, item, (container, &held.0), rel, read, run)
 }
 
 /// Lint the binary container `item`, whose file is `container`, and return its document.
@@ -2288,10 +2360,11 @@ mod binary_read_tests {
         "../../slopvac-diagrams/tests/fixtures/png/excalidraw-smiley_embedded_v2.png"
     );
 
-    /// A container under `reference/` gets the `strict` profile of that genre, and the run
-    /// extracts its segments once: the probe's read serves the lint of its group.
+    /// A container under `reference/` gets the `strict` profile of that genre. The run
+    /// extracts its segments twice: once for its probe to choose the genre, and once for its
+    /// lint, so that no extraction waits in memory for the lint of its group.
     #[test]
-    fn a_container_is_extracted_once_and_gets_its_genre_settings() {
+    fn a_container_is_extracted_to_probe_and_to_lint_and_gets_its_genre_settings() {
         let dir = tempfile::tempdir().expect("tempdir");
         let root = dir.path().canonicalize().expect("canonical root");
         std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("config");
@@ -2307,7 +2380,7 @@ mod binary_read_tests {
 
         let outcome = EngineLinter.lint(&request);
 
-        assert_eq!(slopvac_engine::binary_extractions() - before, 1);
+        assert_eq!(slopvac_engine::binary_extractions() - before, 2);
         let [document] = outcome.report.documents.as_slice() else {
             panic!("one document: {:?}", outcome.incomplete);
         };
@@ -2315,32 +2388,42 @@ mod binary_read_tests {
         assert_eq!(document.profile.as_str(), "strict");
     }
 
-    /// Linting many containers holds one file's bytes at a time: each is read when the probe
-    /// or the lint needs it and dropped after, so memory does not grow with the input count.
-    #[test]
-    fn containers_are_read_one_at_a_time() {
+    /// Linting many containers holds one file's bytes and one extraction at a time, whether
+    /// the targets name each file or the directory that holds them: the probe and the lint
+    /// each read and extract a container when they need it and drop it after.
+    #[rstest::rstest]
+    #[case::named_files(false, 1, 1)]
+    #[case::directory(true, 1, 1)]
+    fn containers_are_held_one_at_a_time(
+        #[case] directory: bool,
+        #[case] peak_bytes: usize,
+        #[case] peak_extractions: usize,
+    ) {
         const INPUTS: usize = 6;
         let dir = tempfile::tempdir().expect("tempdir");
         let root = dir.path().canonicalize().expect("canonical root");
         std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("config");
-        let targets: Vec<PathBuf> = (0..INPUTS)
+        let files: Vec<PathBuf> = (0..INPUTS)
             .map(|n| {
                 let file = root.join(format!("smiley-{n}.excalidraw.png"));
                 std::fs::write(&file, EXCALIDRAW).expect("fixture");
                 file
             })
             .collect();
+        let targets = if directory { vec![root.clone()] } else { files };
         let request = LintRequest {
             root,
             targets,
             ..LintRequest::default()
         };
-        live_buffers::take_peak();
+        live_held::take_peak::<Vec<u8>>();
+        live_held::take_peak::<Extraction>();
 
         let outcome = EngineLinter.lint(&request);
 
         assert_eq!(outcome.report.documents.len(), INPUTS);
-        assert_eq!(live_buffers::take_peak(), 1);
+        assert_eq!(live_held::take_peak::<Vec<u8>>(), peak_bytes);
+        assert_eq!(live_held::take_peak::<Extraction>(), peak_extractions);
     }
 
     /// A named file slopvac does not read, under `reference/`, still gets that genre's
