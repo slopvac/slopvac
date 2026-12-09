@@ -164,6 +164,30 @@ struct Container {
     name: String,
     /// Whether the user named the file, rather than a directory walk finding it.
     named: bool,
+    /// Where in the run a skip of the file goes, so that a read failure that the probe finds
+    /// keeps its place in discovery order.
+    slot: Slot,
+}
+
+/// The counts of a run's notices and errors when discovery reached an input.
+#[derive(Clone, Copy)]
+struct Slot {
+    notices: usize,
+    incomplete: usize,
+}
+
+/// The length and a hash of a file's bytes, to tell that two reads of the file saw the same
+/// bytes. It is not a security boundary.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Fingerprint(usize, u64);
+
+impl Fingerprint {
+    fn of(bytes: &[u8]) -> Self {
+        use std::hash::{Hash as _, Hasher as _};
+        let mut hasher = std::hash::DefaultHasher::new();
+        bytes.hash(&mut hasher);
+        Self(bytes.len(), hasher.finish())
+    }
 }
 
 /// The run so far.
@@ -581,9 +605,13 @@ impl Linter for EngineLinter {
         };
         let none = LoadedConfig::without_files(request.root.clone());
         let reads = preparse(request, &items, &catalog);
+        reads.skip_unreadable(&items, &mut run);
         let mut text = String::new();
         let mut inputs = Vec::new();
         for (index, item) in items.iter().enumerate() {
+            if reads.unreadable(index) {
+                continue;
+            }
             let (config, rel) = match &item.config {
                 Some((config, rel)) => (config.as_ref(), rel.clone()),
                 None => (&none, PathBuf::from(&item.shown)),
@@ -1124,7 +1152,17 @@ fn check_document(path: &Path, shown: &str, run: &mut Run) -> bool {
 
 /// Record in `run` the skip of the document `shown` that the read refused with `e`.
 fn skip_read_failure(e: &slopvac_fs::Error, shown: &str, run: &mut Run) {
-    if e.input_kind() == Some(slopvac_fs::InputKind::TooLarge) {
+    skip_unread(is_too_large(e), shown, run);
+}
+
+fn is_too_large(e: &slopvac_fs::Error) -> bool {
+    e.input_kind() == Some(slopvac_fs::InputKind::TooLarge)
+}
+
+/// Record in `run` the skip of the document `shown` that a read refused, because the document
+/// is over the size cap or for another reason.
+fn skip_unread(too_large: bool, shown: &str, run: &mut Run) {
+    if too_large {
         skip_too_large(shown, run);
     } else {
         run.skip_unreadable(
@@ -1279,6 +1317,10 @@ fn collect_targets(
                     container: Some(Container {
                         name: file_name(&file.path),
                         named: file.named,
+                        slot: Slot {
+                            notices: run.notices.len(),
+                            incomplete: run.incomplete.len(),
+                        },
                     }),
                 });
                 continue;
@@ -1604,9 +1646,12 @@ type Extraction = Result<BinaryRead, EngineError>;
 enum Probed {
     /// The probe at this index of [`Reads::probes`] read the container and chose its genre.
     /// The lint asks that probe to read the container again.
-    Read(usize),
+    Read(usize, Fingerprint),
     /// The probe failed with this error. The lint reports it without extracting again.
-    Failed(EngineError),
+    Failed(EngineError, Fingerprint),
+    /// The probe could not read the file, which the run skips without linting it. The flag
+    /// says whether the file is over the size cap.
+    Unreadable { too_large: bool },
 }
 
 /// What reading the items once gives, for each item: its read, and the genre the engine
@@ -1621,13 +1666,45 @@ struct Reads {
     probes: Vec<Engine>,
 }
 
-/// Read each item once, and ask the engine of its config for the genre of each.
+impl Reads {
+    /// Whether the probe could not read item `i`.
+    fn unreadable(&self, i: usize) -> bool {
+        matches!(self.binary[i], Some(Probed::Unreadable { .. }))
+    }
+
+    /// Record the skip of each container that the probe could not read, at the place where
+    /// discovery reached it, so that the notices keep discovery order.
+    fn skip_unreadable(&self, items: &[Item], run: &mut Run) {
+        // From the last item back, so that each insertion leaves the earlier places valid.
+        for (item, probed) in items.iter().zip(&self.binary).rev() {
+            let (Some(Probed::Unreadable { too_large }), Some(container)) =
+                (probed, &item.container)
+            else {
+                continue;
+            };
+            let mut skipped = Run::default();
+            skip_unread(*too_large, &item.shown, &mut skipped);
+            let Slot {
+                notices,
+                incomplete,
+            } = container.slot;
+            run.notices.splice(notices..notices, skipped.notices);
+            run.incomplete
+                .splice(incomplete..incomplete, skipped.incomplete);
+        }
+    }
+}
+
+/// Read each item, and ask the engine of its config for the genre of each.
 ///
 /// The settings of an item follow its genre, and the engine needs the settings, so a probe
 /// engine per config reads and detects first. It is built from the settings of the config
-/// before any genre layer, which decide neither the genres nor the parse, and it is the only
-/// thing in the run that reads these documents: the engines of the groups take the reads.
+/// before any genre layer, which decide neither the genres nor the parse. The run parses each
+/// text document once, here, and the engines of the groups take these reads. The lint reads
+/// each binary container from disk again and asks its probe to extract it again.
 fn preparse(request: &LintRequest, items: &[Item], rules: &Catalog) -> Reads {
+    #[cfg(test)]
+    around_probe::run(around_probe::Point::Before);
     let none = LoadedConfig::without_files(request.root.clone());
     let roots = project_roots(request, items);
     let mut reads = Reads {
@@ -1693,6 +1770,8 @@ fn preparse(request: &LintRequest, items: &[Item], rules: &Catalog) -> Reads {
             reads.probes.push(probe);
         }
     }
+    #[cfg(test)]
+    around_probe::run(around_probe::Point::After);
     reads
 }
 
@@ -1708,23 +1787,26 @@ fn read_containers(probe: &Engine, items: &[Item], containers: &[usize], reads: 
         let Some(container) = &item.container else {
             continue;
         };
-        reads.binary[i] = Some(Probed::Read(index));
-        // When the probe cannot read a file, it chooses no genre. The lint reads the file
-        // again and skips it.
-        let Some(held) = item
-            .path
-            .as_deref()
-            .and_then(|path| read_regular(path).ok())
-            .map(Held::new)
-        else {
+        let Some(path) = item.path.as_deref() else {
             continue;
         };
+        let held = match read_regular(path) {
+            Ok(bytes) => Held::new(bytes),
+            Err(e) => {
+                reads.binary[i] = Some(Probed::Unreadable {
+                    too_large: is_too_large(&e),
+                });
+                continue;
+            }
+        };
+        let fingerprint = Fingerprint::of(&held.0);
+        reads.binary[i] = Some(Probed::Read(index, fingerprint));
         let rel = item.config.as_ref().map(|(_, rel)| rel_text(rel));
         let input = binary_input(item, container, &held.0, rel.as_deref());
         let extraction = Held::new(probe.read_binary(&input));
         match &extraction.0 {
             Ok(read) => reads.detected[i] = probe.detect_binary_genre(&input, read).ok(),
-            Err(err) => reads.binary[i] = Some(Probed::Failed(err.clone())),
+            Err(err) => reads.binary[i] = Some(Probed::Failed(err.clone(), fingerprint)),
         }
     }
 }
@@ -1743,8 +1825,8 @@ fn binary_input<'a>(
     }
 }
 
-/// Group the items by their settings: one engine per distinct settings. Each item is read
-/// once, to choose the genre its settings follow, and the reads come back for the engines.
+/// Group the items by their settings: one engine per distinct settings. The probe reads each
+/// item to choose the genre its settings follow, and the reads come back for the engines.
 fn group_by_settings(
     request: &LintRequest,
     items: &[Item],
@@ -1754,7 +1836,11 @@ fn group_by_settings(
     let mut groups = Groups::new();
     let none = LoadedConfig::without_files(request.root.clone());
     let reads = preparse(request, items, rules);
+    reads.skip_unreadable(items, run);
     for (index, item) in items.iter().enumerate() {
+        if reads.unreadable(index) {
+            continue;
+        }
         let (config, rel) = match &item.config {
             Some((config, rel)) => (config.as_ref(), rel.clone()),
             None => (&none, PathBuf::from(&item.shown)),
@@ -2144,13 +2230,23 @@ fn lint_container(
     let item = &items[i];
     let container = item.container.as_ref()?;
     let held = Held::new(read_document(item.path.as_deref()?, &item.shown, run)?);
+    // The settings follow what the probe read, so a file that changed since then is skipped.
+    if let Some(Probed::Read(_, probed) | Probed::Failed(_, probed)) = &parsed.binary[i]
+        && *probed != Fingerprint::of(&held.0)
+    {
+        let changed = IoMessage::InputChanged {
+            shown: item.shown.clone(),
+        };
+        run.skip_unreadable(&item.shown, changed.text());
+        return None;
+    }
     let extraction: Option<Held<Extraction>> = match &parsed.binary[i] {
-        Some(Probed::Read(probe)) => {
+        Some(Probed::Read(probe, _)) => {
             let input = binary_input(item, container, &held.0, rel);
             Some(Held::new(parsed.probes[*probe].read_binary(&input)))
         }
-        Some(Probed::Failed(err)) => Some(Held::new(Err(err.clone()))),
-        None => None,
+        Some(Probed::Failed(err, _)) => Some(Held::new(Err(err.clone()))),
+        Some(Probed::Unreadable { .. }) | None => None,
     };
     let read = extraction.as_ref().map(|held| &held.0);
     lint_binary_item(engine, item, (container, &held.0), rel, read, run)
@@ -2258,6 +2354,42 @@ mod after_discovery {
 
     pub(super) fn run() {
         if let Some(hook) = HOOK.with(|h| h.borrow_mut().take()) {
+            hook();
+        }
+    }
+}
+
+/// A test hook that runs on this thread before or after the probe reads the items.
+#[cfg(test)]
+mod around_probe {
+    use std::cell::RefCell;
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub(super) enum Point {
+        Before,
+        After,
+    }
+
+    type Hook = Box<dyn FnOnce()>;
+
+    thread_local! {
+        static HOOK: RefCell<Option<(Point, Hook)>> = const { RefCell::new(None) };
+    }
+
+    pub(super) fn set(point: Point, hook: Hook) {
+        HOOK.with(|h| *h.borrow_mut() = Some((point, hook)));
+    }
+
+    pub(super) fn run(point: Point) {
+        let hook = HOOK.with(|h| {
+            let mut h = h.borrow_mut();
+            if h.as_ref().is_some_and(|(at, _)| *at == point) {
+                h.take()
+            } else {
+                None
+            }
+        });
+        if let Some((_, hook)) = hook {
             hook();
         }
     }
@@ -2450,6 +2582,113 @@ mod binary_read_tests {
         assert_eq!(document.unchecked.len(), 1, "{:?}", document.unchecked);
         assert_eq!(document.genre.id.as_str(), "reference");
         assert_eq!(document.profile.as_str(), "strict");
+    }
+
+    /// A container that changes after the probe chose its settings is skipped, so the lint
+    /// never applies one read's settings to another read's text.
+    #[test]
+    fn a_container_that_changes_after_its_probe_is_skipped() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("config");
+        let file = root.join("a.docx");
+        std::fs::write(&file, docx("Hello there.")).expect("fixture");
+        let edit = file.clone();
+        around_probe::set(
+            around_probe::Point::After,
+            Box::new(move || std::fs::write(&edit, docx("Hello where.")).expect("edit")),
+        );
+        let request = LintRequest {
+            root,
+            targets: vec![file],
+            ..LintRequest::default()
+        };
+
+        let outcome = EngineLinter.lint(&request);
+
+        let errors: Vec<(&str, &str)> = outcome
+            .incomplete
+            .iter()
+            .map(|e| (e.code, e.message.as_str()))
+            .collect();
+        assert_eq!(
+            errors,
+            [(
+                "input-unreadable",
+                "a.docx: the file changed during the run"
+            )]
+        );
+        assert_eq!(outcome.documents, 0);
+    }
+
+    /// Make `file` grow past the document cap when the probe is about to read it, after
+    /// discovery opened it and checked its size.
+    fn grow_before_probe(file: &Path) {
+        let file = file.to_path_buf();
+        around_probe::set(
+            around_probe::Point::Before,
+            Box::new(move || {
+                std::fs::File::options()
+                    .write(true)
+                    .open(&file)
+                    .and_then(|f| f.set_len(slopvac_fs::MAX_DOCUMENT_BYTES + 1))
+                    .expect("grow");
+            }),
+        );
+    }
+
+    /// A container that discovery checked but the probe cannot read leaves the explanation
+    /// out and the run incomplete.
+    #[test]
+    fn explain_reports_a_container_the_probe_cannot_read() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("config");
+        let file = root.join("a.docx");
+        std::fs::write(&file, docx("Hello there.")).expect("fixture");
+        grow_before_probe(&file);
+        let request = LintRequest {
+            root,
+            targets: vec![file],
+            ..LintRequest::default()
+        };
+
+        let outcome = EngineLinter.explain_config(&request);
+
+        let codes: Vec<&str> = outcome.incomplete.iter().map(|e| e.code).collect();
+        assert_eq!(codes, ["document-too-large"]);
+        assert!(outcome.inputs.is_empty(), "explained an unread input");
+    }
+
+    /// The skip of a container that the probe cannot read keeps its place in discovery
+    /// order, ahead of the skip of a later target, and the run still lints the good file.
+    #[test]
+    fn a_container_the_probe_cannot_read_is_reported_in_discovery_order() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("config");
+        let file = root.join("a.docx");
+        std::fs::write(&file, docx("Hello there.")).expect("fixture");
+        std::fs::write(root.join("good.md"), "Hello there.\n").expect("good");
+        grow_before_probe(&file);
+        let request = LintRequest {
+            root: root.clone(),
+            targets: vec![file, root.join("missing.md"), root.join("good.md")],
+            ..LintRequest::default()
+        };
+
+        let outcome = EngineLinter.lint(&request);
+
+        let codes: Vec<&str> = outcome.incomplete.iter().map(|e| e.code).collect();
+        assert_eq!(codes, ["document-too-large", "input-unreadable"]);
+        let paths: Vec<Option<&str>> = outcome
+            .report
+            .notices
+            .iter()
+            .map(|n| n.path.as_deref())
+            .collect();
+        assert_eq!(paths, [Some("a.docx"), Some("missing.md")]);
+        assert_eq!(outcome.documents, 1);
     }
 
     /// A Word document whose one paragraph says `text`.

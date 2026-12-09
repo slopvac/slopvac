@@ -131,6 +131,13 @@ pub(crate) enum IoMessage {
         /// The name of the input.
         shown: String,
     },
+    /// A file changed between the read that chose its settings and the read that linted it.
+    #[code("cli-input-changed")]
+    #[text("{shown}: the file changed during the run")]
+    InputChanged {
+        /// The name of the input.
+        shown: String,
+    },
     /// Reading standard input failed.
     #[code("cli-stdin-not-readable")]
     #[text("{shown}: cannot read")]
