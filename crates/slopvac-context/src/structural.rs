@@ -21,7 +21,10 @@ use crate::{
 
 /// How far a matching condition spreads its tag: `sentence` tags each matching sentence,
 /// `paragraph` the matching block, `section` the enclosing heading section (up to the next
-/// heading of the same or a shallower level) and `document` the whole document.
+/// heading of the same or a shallower level) and `document` the whole document. Allowed only
+/// with `when`.
+// The generated schema takes this doc for `scope`, because schemars gives an inlined enum's doc
+// priority over the field's, so the restriction is stated here.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 #[schemars(inline)]
@@ -62,7 +65,8 @@ pub struct When {
     #[serde(default, deserialize_with = "present")]
     #[schemars(with = "Option<Pcre2Pattern>")]
     pub admonition_title: Option<String>,
-    /// Front matter key and a pattern for its value.
+    /// A front matter key, and optionally a pattern for its value. The pattern is optional: a
+    /// key alone is valid and matches when the key exists.
     #[serde(default, deserialize_with = "present")]
     pub front_matter: Option<FrontMatterCondition>,
     /// Matches the file path, with forward slashes.
