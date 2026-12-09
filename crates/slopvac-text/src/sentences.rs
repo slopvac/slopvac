@@ -10,7 +10,7 @@ use crate::lexicon::INITIALISM_SENTENCE_OPENERS;
 use crate::pattern::{TextError, find_all, matches_start, re};
 use crate::pyrules::{is_digit, is_upper, py_isspace, py_lstrip, py_strip, regex_space};
 use crate::tokens::{
-    CODE_SPAN, IDENTIFIER, PAREN_SPAN, QUOTED_SPAN, URL_OR_PATH, WORDLIKE, count_words,
+    CODE_SPAN, IDENTIFIER, PAREN_SPAN, QUOTED_SPAN, SENTINEL, URL_OR_PATH, WORDLIKE, count_words,
 };
 
 /// One sentence of a block of text.
@@ -182,9 +182,10 @@ fn terminal_cut(
     if text[end..].chars().next().is_some_and(|c| !py_isspace(c)) {
         return Ok(None);
     }
+    // A masked code span opens a sentence too, a deliberate departure from the reference.
     Ok(match py_lstrip(&text[end..]).chars().next() {
         None => Some(end),
-        Some(c) if is_upper(c) || is_digit(c) => Some(end),
+        Some(c) if is_upper(c) || is_digit(c) || c == SENTINEL => Some(end),
         Some(_) => None,
     })
 }
@@ -616,6 +617,36 @@ mod tests {
         let text: Vec<&str> = got.iter().map(|s| s.text.as_str()).collect();
         assert_eq!(text, ["Four d.", "Five e."]);
         assert_eq!(take_peak_sentences_held(), 2);
+    }
+
+    fn texts(text: &str) -> Vec<String> {
+        split_sentences_within(text, 8)
+            .unwrap()
+            .unwrap()
+            .into_iter()
+            .map(|s| s.text)
+            .collect()
+    }
+
+    #[test]
+    fn a_sentence_starts_at_a_leading_code_span() {
+        let text = "Every other row takes only the Rust tag. \0 lists the pending rows, \
+                    and \0 keeps it equal to the matrix.";
+        assert_eq!(
+            texts(text),
+            [
+                "Every other row takes only the Rust tag.",
+                "\0 lists the pending rows, and \0 keeps it equal to the matrix.",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_dotted_initialism_before_a_code_span_keeps_its_sentence() {
+        assert_eq!(
+            texts("Set a flag, e.g. \0 for the run."),
+            ["Set a flag, e.g. \0 for the run."]
+        );
     }
 
     #[test]
