@@ -924,6 +924,10 @@ pub(crate) enum EnginePhrase {
     #[code("engine-binary-extractor-twice")]
     #[text("two binary extractors read the same format")]
     BinaryExtractorTwice,
+    /// A binary read was handed to the engine with another input.
+    #[code("engine-binary-read-mismatch")]
+    #[text("a binary read was made from another input")]
+    BinaryReadMismatch,
     /// A finding of a binary segment has a range outside the segment text.
     #[code("engine-binary-range")]
     #[text("a finding's range is not inside the text of its segment")]

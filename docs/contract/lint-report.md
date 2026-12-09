@@ -165,9 +165,24 @@ An `items` entry has the `role` of the payload item (`changed`, `added`, `droppe
 | `in-flight` | Bytes. |
 | `fragments` | Count of extracted fragments. |
 | `retained-bytes` | Bytes of fragment locations and converted text. |
-| `inflated-bytes` | Bytes of a decompressed draw.io page. |
+| `inflated-bytes` | Bytes inflated from the compressed draw.io pages of one file. A page over the limit reports this name, also when the draw.io file is embedded in a PNG. |
 | `xml-nodes` | Count of XML nodes in one draw.io file, or in all XML parts inspected during extraction of one OOXML or ODF container. |
+| `xml-attributes` | Count of attributes on one XML element, in a draw.io file or in one OOXML or ODF part. |
+| `xml-namespaces` | Count of namespace declarations in one OOXML or ODF part. |
+| `xml-depth` | Levels of element nesting in one OOXML or ODF part. |
+| `xml-bytes` | Bytes of one OOXML or ODF XML part. |
+| `input` | Bytes of the OOXML or ODF input file. |
+| `zip-entries` | Count of ZIP entries in the central directory. |
+| `zip-directory` | Bytes of the ZIP central directory. |
+| `entry` | Bytes read from one ZIP entry. |
+| `container` | Bytes read from all entries of one OOXML or ODF package. |
+| `zip-ratio` | The largest ratio of inflated to compressed bytes of one ZIP entry, as n for n to 1. |
+| `png-chunks` | Count of chunks in one PNG. |
+| `png-chunk` | Data bytes of one PNG text chunk. |
+| `png-inflated` | Bytes inflated from the compressed PNG text chunks of one file, including an Excalidraw scene compressed inside a chunk. |
 | `deadline` | A cooperative budget, in milliseconds, for one document of a first-party extractor. The extractor checks it before each part of an OOXML or ODF container that detection or extraction reads, and stops at the first check after it passes. One part can run past it, so it is not a wall-clock cap. |
+
+The names from `fragments` to `deadline` come from the native extractors, and [threat-model.md, section 5.6](threat-model.md#56-limits-for-binary-containers) lists the limits.
 
 The plugin wire budgets of binary extraction are `segments`, `part`, `locator`, `text` and `in-flight`; the [`BinaryBudget`](../../schemas/v3/plugin-protocol.schema.json#/$defs/BinaryBudget) enum in the plugin protocol schema lists them. A frame overflow is not a budget breach: it is the protocol error `message-too-large`.
 

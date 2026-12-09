@@ -703,10 +703,23 @@ impl Shared {
             }
             Some(false) => {
                 // The id only: a reply's payload can carry document text.
-                tracing::debug!(plugin = %self.name, id, "dropped a second reply to a request");
+                tracing::debug!(
+                    plugin = %self.name,
+                    id,
+                    "{}",
+                    HostPhrase::ReplyDuplicate.as_static()
+                );
                 unmatched(unsolicited)
             }
-            None => unmatched(unsolicited),
+            None => {
+                tracing::debug!(
+                    plugin = %self.name,
+                    id,
+                    "{}",
+                    HostPhrase::ReplyUnmatched.as_static()
+                );
+                unmatched(unsolicited)
+            }
         }
     }
 }
@@ -1133,6 +1146,8 @@ impl Call {
                 ev = lock(&self.events);
                 continue;
             }
+            // std has no absolute-deadline Condvar wait, so a thread preempted between this
+            // computation and the park can wake up to one scheduling quantum late.
             let wait = deadline.saturating_duration_since(now);
             ev = self
                 .changed
@@ -2290,9 +2305,13 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
     }
     {
         let shared = Arc::clone(&shared);
+        // The reader logs dropped replies to the caller's subscriber too.
+        let log = tracing::dispatcher::get_default(Clone::clone);
         thread::spawn(move || {
             let _done = reader_done_tx;
-            reader_loop(&shared, stdout, &limits_rx);
+            tracing::dispatcher::with_default(&log, || {
+                reader_loop(&shared, stdout, &limits_rx);
+            });
         });
     }
     Ok(Conn {

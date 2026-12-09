@@ -593,6 +593,7 @@ engine-binary-not-read text
 engine-binary-output-invalid text
 engine-binary-part-skipped text
 engine-binary-range text
+engine-binary-read-mismatch text
 engine-binary-resolved-not-read text
 engine-binary-unsupported text
 engine-case-absent text
@@ -1426,6 +1427,8 @@ plugins-host-network-differs text
 plugins-host-no-method-or-id text
 plugins-host-no-slot text
 plugins-host-not-object text
+plugins-host-reply-duplicate text
+plugins-host-reply-unmatched text
 plugins-host-result-or-error text
 plugins-host-rpc-error text
 plugins-host-shut-down text
