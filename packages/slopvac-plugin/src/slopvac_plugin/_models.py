@@ -280,7 +280,12 @@ class BinaryUnsupported(BaseModel):
             member = properties.get(name)
             if member is None:
                 continue
-            member.pop('default', None)
+            if 'default' in member and member['default'] is None:
+                del member['default']
+            types = member.get('type')
+            if isinstance(types, list):
+                types = [t for t in types if t != 'null']
+                member['type'] = types[0] if len(types) == 1 else types
             kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
             if len(kept) == 1:
                 member.update(kept[0])
@@ -420,7 +425,12 @@ class PluginDocument(BaseModel):
             member = properties.get(name)
             if member is None:
                 continue
-            member.pop('default', None)
+            if 'default' in member and member['default'] is None:
+                del member['default']
+            types = member.get('type')
+            if isinstance(types, list):
+                types = [t for t in types if t != 'null']
+                member['type'] = types[0] if len(types) == 1 else types
             kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
             if len(kept) == 1:
                 member.update(kept[0])
@@ -483,7 +493,12 @@ class RecipeFile(BaseModel):
             member = properties.get(name)
             if member is None:
                 continue
-            member.pop('default', None)
+            if 'default' in member and member['default'] is None:
+                del member['default']
+            types = member.get('type')
+            if isinstance(types, list):
+                types = [t for t in types if t != 'null']
+                member['type'] = types[0] if len(types) == 1 else types
             kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
             if len(kept) == 1:
                 member.update(kept[0])
@@ -520,7 +535,12 @@ class RecipeParams(BaseModel):
             member = properties.get(name)
             if member is None:
                 continue
-            member.pop('default', None)
+            if 'default' in member and member['default'] is None:
+                del member['default']
+            types = member.get('type')
+            if isinstance(types, list):
+                types = [t for t in types if t != 'null']
+                member['type'] = types[0] if len(types) == 1 else types
             kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
             if len(kept) == 1:
                 member.update(kept[0])
@@ -565,7 +585,12 @@ class RenderParams(BaseModel):
             member = properties.get(name)
             if member is None:
                 continue
-            member.pop('default', None)
+            if 'default' in member and member['default'] is None:
+                del member['default']
+            types = member.get('type')
+            if isinstance(types, list):
+                types = [t for t in types if t != 'null']
+                member['type'] = types[0] if len(types) == 1 else types
             kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
             if len(kept) == 1:
                 member.update(kept[0])
@@ -627,7 +652,12 @@ class Segment(BaseModel):
             member = properties.get(name)
             if member is None:
                 continue
-            member.pop('default', None)
+            if 'default' in member and member['default'] is None:
+                del member['default']
+            types = member.get('type')
+            if isinstance(types, list):
+                types = [t for t in types if t != 'null']
+                member['type'] = types[0] if len(types) == 1 else types
             kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
             if len(kept) == 1:
                 member.update(kept[0])
@@ -692,7 +722,12 @@ class BinaryDocument(BaseModel):
             member = properties.get(name)
             if member is None:
                 continue
-            member.pop('default', None)
+            if 'default' in member and member['default'] is None:
+                del member['default']
+            types = member.get('type')
+            if isinstance(types, list):
+                types = [t for t in types if t != 'null']
+                member['type'] = types[0] if len(types) == 1 else types
             kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
             if len(kept) == 1:
                 member.update(kept[0])
@@ -747,7 +782,12 @@ class BinarySegment(BaseModel):
             member = properties.get(name)
             if member is None:
                 continue
-            member.pop('default', None)
+            if 'default' in member and member['default'] is None:
+                del member['default']
+            types = member.get('type')
+            if isinstance(types, list):
+                types = [t for t in types if t != 'null']
+                member['type'] = types[0] if len(types) == 1 else types
             kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
             if len(kept) == 1:
                 member.update(kept[0])
@@ -816,7 +856,12 @@ class DocumentResult(BaseModel):
             member = properties.get(name)
             if member is None:
                 continue
-            member.pop('default', None)
+            if 'default' in member and member['default'] is None:
+                del member['default']
+            types = member.get('type')
+            if isinstance(types, list):
+                types = [t for t in types if t != 'null']
+                member['type'] = types[0] if len(types) == 1 else types
             kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
             if len(kept) == 1:
                 member.update(kept[0])
@@ -901,7 +946,12 @@ class InitializeParams(BaseModel):
             member = properties.get(name)
             if member is None:
                 continue
-            member.pop('default', None)
+            if 'default' in member and member['default'] is None:
+                del member['default']
+            types = member.get('type')
+            if isinstance(types, list):
+                types = [t for t in types if t != 'null']
+                member['type'] = types[0] if len(types) == 1 else types
             kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
             if len(kept) == 1:
                 member.update(kept[0])

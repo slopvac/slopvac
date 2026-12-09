@@ -6,6 +6,7 @@ CI installs the generator, so there the drift check fails instead of skipping wh
 
 from __future__ import annotations
 
+import inspect
 import json
 import os
 import subprocess
@@ -342,7 +343,9 @@ def test_an_optional_non_null_member_refuses_null_and_dumps_without_it(
 def has_null(node: object) -> bool:
     """Whether a schema fragment names the null type."""
     if isinstance(node, dict):
-        return node.get("type") == "null" or any(has_null(v) for v in node.values())
+        kind = node.get("type")
+        named = kind == "null" or (isinstance(kind, list) and "null" in kind)
+        return named or any(has_null(v) for v in node.values())
     if isinstance(node, list):
         return any(has_null(v) for v in node)
     return False
@@ -350,10 +353,14 @@ def has_null(node: object) -> bool:
 
 @pytest.mark.parametrize(("definition", "prop", "payload"), NOT_NULL_CASES)
 @pytest.mark.parametrize("mode", ["validation", "serialization"])
+@pytest.mark.parametrize("union_format", ["any_of", "primitive_type_array"])
 def test_the_published_schema_of_an_optional_non_null_member_has_no_null(
-    definition: str, prop: str, payload: dict, mode: str
+    definition: str, prop: str, payload: dict, mode: str, union_format: str
 ) -> None:
-    node = getattr(models(), definition).model_json_schema(mode=mode)
+    model = getattr(models(), definition)
+    if "union_format" not in inspect.signature(model.model_json_schema).parameters:
+        pytest.skip("this Pydantic has no union_format")
+    node = model.model_json_schema(mode=mode, union_format=union_format)
     member = node["properties"][prop]
     assert not has_null(member)
     assert "default" not in member
@@ -414,3 +421,11 @@ def test_the_core_sdk_imports_without_pydantic(tmp_path: Path) -> None:
         check=False,
     )
     assert done.returncode == 0, done.stderr
+
+
+def test_a_subclass_keeps_its_own_non_null_default_in_the_schema() -> None:
+    class Placeholder(models().Segment):
+        text: str | None = "placeholder"
+
+    member = Placeholder.model_json_schema()["properties"]["text"]
+    assert member.get("default") == "placeholder"
