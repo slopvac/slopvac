@@ -503,6 +503,9 @@ const RANGE_KEYS: [&str; 3] = ["span", "end_line", "end_column"];
 fn check_delta(d: &toml::Table, input_ids: &[String]) -> Result<(), String> {
     let text = |k: &str| d.get(k).and_then(toml::Value::as_str).unwrap_or_default();
     let kind = text("kind");
+    if kind == "rule" {
+        return check_rule_delta(d);
+    }
     let Some((_, own)) = DELTA_KEYS.iter().find(|(k, _)| *k == kind) else {
         return Err(format!("delta has unknown kind `{kind}`: {d}"));
     };
@@ -584,6 +587,142 @@ fn check_delta(d: &toml::Table, input_ids: &[String]) -> Result<(), String> {
             "delta lists `{both}` both as a value and in `clear`: {d}"
         ));
     }
+    check_category_patches(categories_of(d.get("document")))?;
+    let summary = d
+        .get("run")
+        .and_then(toml::Value::as_table)
+        .and_then(|r| r.get("summary"));
+    check_category_patches(categories_of(summary))
+}
+
+/// The `categories` of a `document` or run `summary` table, if it has one.
+fn categories_of(table: Option<&toml::Value>) -> Option<&toml::Value> {
+    table
+        .and_then(toml::Value::as_table)
+        .and_then(|t| t.get("categories"))
+}
+
+/// The keys a keyed category patch may set, besides `clear`: every key of a recorded
+/// category entry but its name (`CATEGORY_KEYS` in `scripts/contract/golden.py`).
+const CATEGORY_KEYS: [&str; 9] = [
+    "budget",
+    "errors",
+    "findings",
+    "gating_per_100_words",
+    "over_budget",
+    "per_100_words",
+    "score",
+    "suggestions",
+    "warnings",
+];
+
+/// Refuse a keyed `categories` table that `merge_categories` cannot apply as written, as
+/// `check_category_patches` in `scripts/contract/golden.py` does. A list replaces the
+/// recorded entries and is not checked here. Each patch sets only `CATEGORY_KEYS`, and its
+/// `clear` is a list of `CLEARABLE_CATEGORY_KEYS` that the patch does not also set.
+fn check_category_patches(table: Option<&toml::Value>) -> Result<(), String> {
+    let Some(table) = table.and_then(toml::Value::as_table) else {
+        return Ok(());
+    };
+    for (name, patch) in table {
+        let patch = patch
+            .as_table()
+            .ok_or_else(|| format!("category patch of `{name}` is not a table: {patch}"))?;
+        let empty = Vec::new();
+        let clear = match patch.get("clear") {
+            None => &empty,
+            Some(v) => v
+                .as_array()
+                .filter(|keys| keys.iter().all(toml::Value::is_str))
+                .ok_or_else(|| format!("category patch of `{name}`: `clear` clears only a list"))?,
+        };
+        if let Some(bad) = clear
+            .iter()
+            .filter_map(toml::Value::as_str)
+            .find(|k| !CLEARABLE_CATEGORY_KEYS.contains(k))
+        {
+            return Err(format!(
+                "a category patch clears only {CLEARABLE_CATEGORY_KEYS:?}, not `{bad}` of `{name}`"
+            ));
+        }
+        if let Some(unknown) = patch
+            .keys()
+            .find(|k| *k != "clear" && !CATEGORY_KEYS.contains(&k.as_str()))
+        {
+            return Err(format!("delta sets unknown key `{unknown}` of `{name}`"));
+        }
+        if let Some(both) = clear
+            .iter()
+            .filter_map(toml::Value::as_str)
+            .find(|k| patch.contains_key(*k))
+        {
+            return Err(format!(
+                "category patch of `{name}` lists `{both}` both as a value and in clear"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The keys a rule delta takes: it names no input, and moves every finding of one rule
+/// or rule prefix (`check_rule_delta` in `scripts/contract/golden.py`).
+const RULE_DELTA_KEYS: [&str; 9] = [
+    "profile",
+    "kind",
+    "reason",
+    "approved_by",
+    "modes",
+    "rule_id",
+    "rule_prefix",
+    "removed",
+    "set",
+];
+
+/// Refuse a rule delta without one profile, one selector and one action.
+fn check_rule_delta(d: &toml::Table) -> Result<(), String> {
+    if let Some(key) = d.keys().find(|k| !RULE_DELTA_KEYS.contains(&k.as_str())) {
+        return Err(format!("a rule delta does not take key `{key}`: {d}"));
+    }
+    let profile = d.get("profile").and_then(toml::Value::as_str);
+    if !profile.is_some_and(|p| PROFILES.contains(&p)) {
+        return Err(format!("delta names unknown profile `{profile:?}`: {d}"));
+    }
+    if d.contains_key("rule_id") == d.contains_key("rule_prefix") {
+        return Err(format!(
+            "a rule delta needs exactly one of `rule_id` and `rule_prefix`: {d}"
+        ));
+    }
+    let selector = if d.contains_key("rule_id") {
+        "rule_id"
+    } else {
+        "rule_prefix"
+    };
+    if d[selector].as_str().is_none_or(str::is_empty) {
+        return Err(format!(
+            "a rule delta `{selector}` is not a nonempty string: {d}"
+        ));
+    }
+    if d.contains_key("removed") == d.contains_key("set") {
+        return Err(format!(
+            "a rule delta needs exactly one of `removed` and `set`: {d}"
+        ));
+    }
+    if d.get("removed").is_some_and(|v| v.as_bool() != Some(true)) {
+        return Err(format!("a rule delta takes only `removed = true`: {d}"));
+    }
+    if let Some(set) = d.get("set") {
+        let severity = set
+            .as_table()
+            .filter(|t| t.len() == 1)
+            .and_then(|t| t.get("severity"))
+            .ok_or_else(|| format!("a rule delta `set` takes only `severity`: {d}"))?;
+        if !severity
+            .as_str()
+            .is_some_and(|s| ["error", "warning", "suggestion"].contains(&s))
+        {
+            return Err(format!("a rule delta sets an unknown severity: {d}"));
+        }
+    }
     Ok(())
 }
 
@@ -630,7 +769,9 @@ fn deltas_for(source: &str, mode: &str) -> Result<Vec<toml::Table>, String> {
 fn apply_deltas(want: &mut Value, deltas: &[toml::Table], profile: &str, input: &str) {
     let mut exit_code = None;
     for d in deltas {
-        if d["input"].as_str() != Some(input) || d["profile"].as_str() != Some(profile) {
+        if d.get("input").and_then(toml::Value::as_str) != Some(input)
+            || d["profile"].as_str() != Some(profile)
+        {
             continue;
         }
         let delta = serde_json::to_value(d).unwrap();
@@ -678,11 +819,39 @@ fn apply_deltas(want: &mut Value, deltas: &[toml::Table], profile: &str, input: 
             .clone()
             .unwrap_or_else(|| json!(exit_of(&want["document"])));
     }
+    // A rule delta applies after the others, to every finding of its rule or prefix.
+    for d in deltas {
+        if d["kind"].as_str() != Some("rule") || d["profile"].as_str() != Some(profile) {
+            continue;
+        }
+        let hit = |f: &Value| {
+            let id = f["rule_id"].as_str().unwrap_or_default();
+            match (d.get("rule_id"), d.get("rule_prefix")) {
+                (Some(r), _) => r.as_str() == Some(id),
+                (_, Some(p)) => id.starts_with(p.as_str().unwrap_or_default()),
+                _ => false,
+            }
+        };
+        let findings = want["document"]["findings"].as_array_mut().unwrap();
+        if d.contains_key("removed") {
+            findings.retain(|f| !hit(f));
+        }
+        if let Some(severity) = d.get("set").and_then(|s| s.get("severity")) {
+            for f in findings.iter_mut().filter(|f| hit(f)) {
+                f["severity"] = json!(severity.as_str());
+            }
+        }
+    }
 }
 
+/// The category keys a keyed patch may set to null with `clear`: TOML has no null.
+const CLEARABLE_CATEGORY_KEYS: [&str; 1] = ["budget"];
+
 /// Merge a `categories` table keyed by category name into the recorded entries: each entry
-/// takes the keys its table sets and keeps the rest (a null `budget` among them). An unknown
-/// name or key panics. A `categories` list replaces the recorded one instead.
+/// takes the keys its table sets and keeps the rest (a null `budget` among them), and the
+/// keys its `clear` list names become null. `deltas_for` checked each patch first
+/// (`check_category_patches`); a name or key the recorded entries lack panics. A
+/// `categories` list replaces the recorded one instead.
 fn merge_categories(recorded: &mut Value, table: &Value) {
     for (name, patch) in table.as_object().unwrap() {
         let entry = recorded
@@ -692,6 +861,12 @@ fn merge_categories(recorded: &mut Value, table: &Value) {
             .find(|c| c["category"] == name.as_str())
             .unwrap_or_else(|| panic!("delta names unknown category `{name}`"));
         for (k, v) in patch.as_object().unwrap() {
+            if k == "clear" {
+                for key in v.as_array().into_iter().flatten().filter_map(Value::as_str) {
+                    entry[key] = Value::Null;
+                }
+                continue;
+            }
             assert!(
                 entry.get(k).is_some(),
                 "delta sets unknown key `{k}` of `{name}`"
@@ -1320,6 +1495,87 @@ fn every_recorded_delta_names_known_modes() {
     }
 }
 
+const RULE: &str = "[[delta]]\nkind = \"rule\"\nreason = \"r\"\napproved_by = \"a\"\n";
+
+/// The `issue-254` golden at `normal` with the rule deltas of `source` applied.
+fn with_rule_deltas(source: &str) -> Vec<(String, String)> {
+    let (mut want, _) = base_pair();
+    apply_deltas(
+        &mut want,
+        &deltas_for(source, "policy").unwrap(),
+        "normal",
+        "issue-254",
+    );
+    want["document"]["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            (
+                f["rule_id"].as_str().unwrap().to_owned(),
+                f["severity"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_rule_delta_removes_every_finding_of_its_rule_id_in_its_profile_only() {
+    let got = with_rule_deltas(&format!(
+        "{RULE}profile = \"normal\"\nrule_id = \"core:ste-punctuation.semicolon-used\"\nremoved = true\n\
+         {RULE}profile = \"strict\"\nrule_id = \"core:ai-tells-formatting.bold-spray\"\nremoved = true\n"
+    ));
+    let ids: Vec<&str> = got.iter().map(|(r, _)| r.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "core:ai-tells-formatting.bold-spray",
+            "core:ste-procedural.condition-after-command"
+        ]
+    );
+}
+
+#[test]
+fn a_rule_delta_sets_the_severity_of_every_finding_of_its_prefix_only() {
+    let got = with_rule_deltas(&format!(
+        "{RULE}profile = \"normal\"\nrule_prefix = \"core:ste-\"\nset = {{ severity = \"error\" }}\n\
+         {RULE}profile = \"strict\"\nrule_prefix = \"core:ai-\"\nset = {{ severity = \"error\" }}\n"
+    ));
+    let severities: Vec<&str> = got.iter().map(|(_, s)| s.as_str()).collect();
+    assert_eq!(severities, ["suggestion", "error", "error"]);
+}
+
+#[rstest]
+#[case::takes_no_line("rule_id = \"a\"\nremoved = true\nline = 3", "line")]
+#[case::id_and_prefix("rule_id = \"a\"\nrule_prefix = \"a\"\nremoved = true", "rule_prefix")]
+#[case::no_selector("removed = true", "rule_prefix")]
+#[case::removed_and_set(
+    "rule_id = \"a\"\nremoved = true\nset = { severity = \"error\" }",
+    "set"
+)]
+#[case::no_action("rule_id = \"a\"", "set")]
+#[case::removed_false("rule_id = \"a\"\nremoved = false", "removed")]
+#[case::set_message("rule_id = \"a\"\nset = { message = \"x\" }", "set")]
+#[case::unknown_severity("rule_id = \"a\"\nset = { severity = \"fatal\" }", "fatal")]
+#[case::empty_rule_id("rule_id = \"\"\nremoved = true", "nonempty string")]
+#[case::empty_rule_prefix("rule_prefix = \"\"\nremoved = true", "nonempty string")]
+#[case::numeric_rule_id("rule_id = 1\nremoved = true", "nonempty string")]
+#[case::list_rule_prefix("rule_prefix = [\"core:\"]\nremoved = true", "nonempty string")]
+fn a_malformed_rule_delta_is_an_error(#[case] body: &str, #[case] key: &str) {
+    let err = deltas_for(&format!("{RULE}profile = \"normal\"\n{body}\n"), "policy").unwrap_err();
+    assert!(err.contains(key), "{key}: {err}");
+}
+
+#[test]
+fn a_rule_delta_without_a_profile_is_an_error() {
+    let err = deltas_for(
+        &format!("{RULE}rule_id = \"a\"\nremoved = true\n"),
+        "policy",
+    )
+    .unwrap_err();
+    assert!(err.contains("profile"), "{err}");
+}
+
 /// A delta fixture for `issue-254` at `normal`, built from the golden itself: the golden
 /// document, the first finding, and a parity delta of `kind` for it.
 fn delta_fixture(kind: &str, extra: &str) -> (Value, Value, Vec<toml::Table>) {
@@ -1545,19 +1801,44 @@ fn a_keyed_categories_table_refuses_an_unknown_category() {
 }
 
 #[test]
-#[should_panic(expected = "unknown key")]
-fn a_keyed_categories_table_refuses_an_unknown_key() {
-    let (_, document) = base_pair();
-    let name = document["categories"][0]["category"]
+fn a_keyed_categories_table_clears_a_budget() {
+    let (want, document) = base_pair();
+    let name = want["document"]["categories"][1]["category"]
         .as_str()
         .unwrap()
         .to_owned();
-    compare_run(
-        "normal",
-        "issue-254",
-        &categories_delta(&format!("\"{name}\" = {{ nope = 1 }}")),
-        document,
+    assert!(want["document"]["categories"][1]["budget"].is_number());
+    let mut got = document.clone();
+    got["categories"][1]["budget"] = Value::Null;
+    let deltas = categories_delta(&format!("\"{name}\" = {{ clear = [\"budget\"] }}"));
+    let diff = compare_run("normal", "issue-254", &deltas, got);
+    assert!(diff.is_empty(), "{diff:?}");
+}
+
+/// A malformed keyed category patch is refused before any patch applies, in a document
+/// delta and in a run delta alike. The refusal names the problem.
+#[rstest]
+#[case::clear_is_a_string("{ clear = \"budget\" }", "clear")]
+#[case::clear_holds_a_number("{ clear = [1] }", "clear")]
+#[case::clear_score("{ clear = [\"score\"] }", "clears only")]
+#[case::unknown_key("{ nope = 1 }", "unknown key")]
+#[case::set_and_clear("{ budget = 1.0, clear = [\"budget\"] }", "both")]
+#[case::patch_is_a_number("1", "not a table")]
+fn a_malformed_category_patch_is_an_error(
+    #[case] patch: &str,
+    #[case] error: &str,
+    #[values("document", "run")] place: &str,
+) {
+    let table = if place == "document" {
+        "[delta.document.categories]"
+    } else {
+        "[delta.run]\ngroup = \"g\"\n[delta.run.summary.categories]"
+    };
+    let source = format!(
+        "[[delta]]\ninput = \"issue-254\"\nprofile = \"normal\"\nkind = \"document\"\nmodes = [\"parity\"]\n{table}\na = {patch}\n"
     );
+    let err = deltas_for(&source, "policy").unwrap_err();
+    assert!(err.contains(error), "{error}: {err}");
 }
 
 /// Every entry is checked before the mode filter, so a parity-only delta is refused in a

@@ -560,11 +560,53 @@ DELTA_KEYS = {
 }
 # The range keys mark an unverifiable 2.x range when null, so no delta clears them.
 RANGE_KEYS = ("span", "end_line", "end_column")
+# A rule delta names no input: it moves every finding of one rule or rule prefix.
+RULE_DELTA_KEYS = ("profile", "kind", "reason", "approved_by", "modes")
+RULE_DELTA_KEYS += ("rule_id", "rule_prefix", "removed", "set")
+SEVERITIES = ("error", "warning", "suggestion")
+
+
+def check_rule_delta(delta: dict) -> None:
+    """Refuse a rule delta without one profile, one selector and one action."""
+    for key in delta:
+        if key not in RULE_DELTA_KEYS:
+            raise ValueError(f"a rule delta does not take key `{key}`: {delta}")
+    if delta.get("profile") not in PROFILES:
+        raise ValueError(
+            f"delta names unknown profile {delta.get('profile')!r}: {delta}"
+        )
+    if ("rule_id" in delta) == ("rule_prefix" in delta):
+        raise ValueError(
+            f"a rule delta needs exactly one of `rule_id` and `rule_prefix`: {delta}"
+        )
+    selector = "rule_id" if "rule_id" in delta else "rule_prefix"
+    if not isinstance(delta[selector], str) or not delta[selector]:
+        raise ValueError(f"a rule delta `{selector}` is not a nonempty string: {delta}")
+    if ("removed" in delta) == ("set" in delta):
+        raise ValueError(
+            f"a rule delta needs exactly one of `removed` and `set`: {delta}"
+        )
+    if "removed" in delta and delta["removed"] is not True:
+        raise ValueError(f"a rule delta takes only `removed = true`: {delta}")
+    if "set" in delta and (
+        not isinstance(delta["set"], dict) or set(delta["set"]) != {"severity"}
+    ):
+        raise ValueError(f"a rule delta `set` takes only `severity`: {delta}")
+    if delta.get("set", {}).get("severity", "error") not in SEVERITIES:
+        raise ValueError(f"a rule delta sets an unknown severity: {delta}")
+
+
+def rule_matches(delta: dict, finding: dict) -> bool:
+    if "rule_id" in delta:
+        return finding["rule_id"] == delta["rule_id"]
+    return finding["rule_id"].startswith(delta["rule_prefix"])
 
 
 def check_delta(delta: dict, input_ids: set[str]) -> None:
     """Refuse a delta whose shape or target this harness cannot apply as written."""
     kind = delta.get("kind")
+    if kind == "rule":
+        return check_rule_delta(delta)
     if kind not in DELTA_KEYS:
         raise ValueError(f"delta has unknown kind {kind!r}: {delta}")
     for key in delta:
@@ -600,6 +642,52 @@ def check_delta(delta: dict, input_ids: set[str]) -> None:
         raise ValueError(
             f"delta lists {sorted(both)} both as a value and in clear: {delta}"
         )
+    check_category_patches(delta.get("document", {}).get("categories"))
+    run = delta.get("run", {})
+    summary = run.get("summary", {}) if isinstance(run, dict) else {}
+    if isinstance(summary, dict):
+        check_category_patches(summary.get("categories"))
+
+
+# The keys a keyed category patch may set, besides ``clear``: every key of a
+# recorded category entry but its name.
+CATEGORY_KEYS = frozenset(
+    {"budget", "errors", "findings", "gating_per_100_words", "over_budget"}
+    | {"per_100_words", "score", "suggestions", "warnings"}
+)
+# The category keys a keyed patch may set to null with ``clear``: TOML has no null.
+CLEARABLE_CATEGORY_KEYS = ("budget",)
+
+
+def check_category_patches(table: object) -> None:
+    """Refuse a keyed ``categories`` table that ``merged`` cannot apply as written.
+
+    A list replaces the recorded entries and is not checked here. Each patch of a
+    table sets only ``CATEGORY_KEYS``, and its ``clear`` is a list of
+    ``CLEARABLE_CATEGORY_KEYS`` that the patch does not also set.
+    """
+    if not isinstance(table, dict):
+        return
+    for name, patch in table.items():
+        if not isinstance(patch, dict):
+            # A ValueError, like every other malformed delta, so callers catch one type.
+            msg = f"category patch of {name!r} is not a table: {patch!r}"
+            raise ValueError(msg)  # noqa: TRY004
+        clear = patch.get("clear", [])
+        if not isinstance(clear, list) or not all(isinstance(k, str) for k in clear):
+            raise ValueError(f"category patch of {name!r}: `clear` clears only a list")
+        if bad := set(clear) - set(CLEARABLE_CATEGORY_KEYS):
+            raise ValueError(
+                f"a category patch clears only {CLEARABLE_CATEGORY_KEYS}, "
+                f"not {sorted(bad)} of {name!r}"
+            )
+        if unknown := set(patch) - CATEGORY_KEYS - {"clear"}:
+            raise ValueError(f"delta sets unknown key {sorted(unknown)} of {name!r}")
+        if both := set(patch) & set(clear):
+            raise ValueError(
+                f"category patch of {name!r} lists {sorted(both)} both as a value "
+                "and in clear"
+            )
 
 
 # The document facts the comparison reads, which a ``document`` table may set.
@@ -610,26 +698,36 @@ DOCUMENT_KEYS = frozenset(
 )
 
 
-def deltas_for(mode: str, flavor: str) -> list[dict]:
+def deltas_for(
+    mode: str, flavor: str, reviewed: list[dict] | None = None
+) -> list[dict]:
     """The reviewed deltas that move the expectation for ``mode``.
 
     A delta lists the modes it applies to in ``modes`` (default ``["policy"]``).
     The 2.x reference never gets a delta: it produces the parity output by
     definition, and a delta describes how a 3.0 binary differs from it. Every
-    delta is checked first, whatever its modes (``check_delta``).
+    delta is checked first, whatever its modes (``check_delta``). ``reviewed``
+    replaces the deltas of deltas.toml, as ``derive`` passes them.
     """
     if flavor == "2x":
         return []
-    deltas = load_deltas()
+    deltas = load_deltas() if reviewed is None else reviewed
     input_ids = {e["id"] for e in load_inputs()}
     for d in deltas:
         check_delta(d, input_ids)
     return [d for d in deltas if mode in d.get("modes", DEFAULT_DELTA_MODES)]
 
 
-def expected(mode: str, profile: str, input_id: str, flavor: str = "3x") -> dict:
+def expected(
+    mode: str,
+    profile: str,
+    input_id: str,
+    flavor: str = "3x",
+    reviewed: list[dict] | None = None,
+) -> dict:
     base = json.loads(golden_path(profile, input_id).read_text(encoding="utf-8"))
-    result = apply_deltas(base, profile, input_id, deltas_for(mode, flavor))
+    deltas = deltas_for(mode, flavor, reviewed)
+    result = apply_deltas(base, profile, input_id, deltas)
     if flavor == "3x":
         recase_replacements(result)
     return result
@@ -679,9 +777,11 @@ def recase_replacements(result: dict) -> None:
             f["replacement"] = recased(f["matched_text"], f["replacement"])
 
 
-def expected_runs(mode: str, profile: str, flavor: str = "3x") -> dict:
+def expected_runs(
+    mode: str, profile: str, flavor: str = "3x", reviewed: list[dict] | None = None
+) -> dict:
     base = json.loads(runs_path(profile).read_text(encoding="utf-8"))
-    return apply_run_deltas(base, profile, deltas_for(mode, flavor))
+    return apply_run_deltas(base, profile, deltas_for(mode, flavor, reviewed))
 
 
 def apply_deltas(base: dict, profile: str, input_id: str, deltas: list[dict]) -> dict:
@@ -696,12 +796,16 @@ def apply_deltas(base: dict, profile: str, input_id: str, deltas: list[dict]) ->
     A ``document`` delta names no finding: it moves only the ``document`` values, and
     its optional ``exit_code`` replaces the exit status. It records a change to the
     counts, the unchecked notes or the exit that no single finding causes.
+
+    A ``rule`` delta names no input. After the other deltas, it removes, or sets the
+    severity of, every finding of its rule (or rule prefix) in its profile. It moves
+    no document value: ``golden.py derive`` writes those as ``document`` deltas.
     """
     result = json.loads(json.dumps(base))
     doc = result["document"]
     exit_code = None
     for d in deltas:
-        if d["input"] != input_id or d["profile"] != profile:
+        if d["kind"] == "rule" or d["input"] != input_id or d["profile"] != profile:
             continue
         findings = doc["findings"]
         if d["kind"] == "document":
@@ -726,6 +830,14 @@ def apply_deltas(base: dict, profile: str, input_id: str, deltas: list[dict]) ->
                 hit[0].update(patched(hit[0], d.get("set", {}), d))
         doc.update(merged(d.get("document", {}), doc))
         findings.sort(key=_sort_key)
+    for d in deltas:
+        if d["kind"] != "rule" or d["profile"] != profile:
+            continue
+        hits = [f for f in doc["findings"] if rule_matches(d, f)]
+        if d.get("removed"):
+            doc["findings"] = [f for f in doc["findings"] if f not in hits]
+        for f in hits:
+            f.update(d.get("set", {}))
     result["exit_code"] = exit_for(doc) if exit_code is None else exit_code
     return result
 
@@ -735,18 +847,27 @@ def merged(values: dict, recorded: dict) -> dict:
 
     A ``categories`` list replaces the recorded one. A table keyed by category name
     merges each entry into the recorded entry of that name, so the keys it leaves out
-    (a null ``budget`` among them) stay as recorded. An unknown name or key is an error.
+    (a null ``budget`` among them) stay as recorded, and the keys its ``clear`` list
+    names become null. Every patch is checked before any applies
+    (``check_category_patches``); an unknown name or key is an error.
     """
     table = values.get("categories")
     if not isinstance(table, dict):
         return values
+    check_category_patches(table)
     entries = {c["category"]: c for c in recorded["categories"]}
+    patches = {}
     for name, patch in table.items():
         if name not in entries:
             raise ValueError(f"delta names unknown category {name!r}")
+        patch = dict(patch)
+        clear = patch.pop("clear", [])
         if unknown := set(patch) - set(entries[name]):
             raise ValueError(f"delta sets unknown key {sorted(unknown)} of {name!r}")
-    categories = [{**c, **table.get(c["category"], {})} for c in recorded["categories"]]
+        patches[name] = {**patch, **dict.fromkeys(clear)}
+    categories = [
+        {**c, **patches.get(c["category"], {})} for c in recorded["categories"]
+    ]
     return {**values, "categories": categories}
 
 
@@ -1188,6 +1309,117 @@ def cmd_check(args: argparse.Namespace) -> int:
     return 1 if failing else 0
 
 
+# --- derived document deltas -----------------------------------------------
+
+DERIVED_MARKER = (
+    "# --- derived by `golden.py derive`: rewritten on each run, review before commit"
+)
+DERIVED_REASON = (
+    "Derived by `golden.py derive` from the candidate: the counts, scores, gates, "
+    "unchecked notes and exit status that the rule and finding deltas above move."
+)
+
+
+def toml_value(value: object) -> str:
+    """``value`` as an inline TOML value; TOML has no null, so None is an error."""
+    if isinstance(value, dict):
+        body = ", ".join(f"{k} = {toml_value(v)}" for k, v in value.items())
+        return f"{{ {body} }}" if body else "{}"
+    if isinstance(value, list):
+        return "[" + ", ".join(toml_value(v) for v in value) + "]"
+    if value is None:
+        raise ValueError("a derived value is null, which TOML cannot hold")
+    return json.dumps(value, ensure_ascii=False)
+
+
+def changed_values(want: dict, got: dict, keys: frozenset = DOCUMENT_KEYS) -> dict:
+    """The values of ``got`` that differ from ``want``, with categories keyed by name."""
+    out = {k: got[k] for k in sorted(keys & set(want)) if want[k] != got[k]}
+    named = {c["category"]: c for c in want.get("categories", [])}
+    if "categories" in out and set(named) == {c["category"] for c in got["categories"]}:
+        out["categories"] = {
+            c["category"]: category_patch(named[c["category"]], c)
+            for c in got["categories"]
+            if c != named[c["category"]]
+        }
+    return out
+
+
+def category_patch(want: dict, got: dict) -> dict:
+    """The keyed patch that moves category ``want`` to ``got``; a null goes in ``clear``."""
+    patch = changed_values(want, got, frozenset(got))
+    if cleared := sorted(k for k, v in patch.items() if v is None):
+        patch = {k: v for k, v in patch.items() if v is not None} | {"clear": cleared}
+    return patch
+
+
+def derived_deltas(candidate: str, reviewed: list[dict]) -> list[tuple[str, str, dict]]:
+    """Per document and run group, the policy values the candidate moves.
+
+    The expectation applies only the ``reviewed`` deltas, never the derived ones.
+    """
+    inputs = load_inputs()
+    out = []
+    for profile in PROFILES:
+        results, runs = run_binary(candidate, "policy", profile, inputs)
+        for entry in inputs:
+            want = expected("policy", profile, entry["id"], reviewed=reviewed)
+            got = results[entry["id"]]
+            delta = {"document": changed_values(want["document"], got["document"])}
+            if want["exit_code"] != got["exit_code"]:
+                delta["exit_code"] = got["exit_code"]
+            out.append((entry["id"], profile, delta))
+        first = {}
+        for entry in inputs:
+            first.setdefault(group_key(entry), entry["id"])
+        for key, want in expected_runs("policy", profile, reviewed=reviewed).items():
+            summary = want["summary"]
+            got = runs[key]["summary"]
+            run = {"summary": changed_values(summary, got, frozenset(summary))}
+            if want["exit_code"] != runs[key]["exit_code"]:
+                run["exit_code"] = runs[key]["exit_code"]
+            if run["summary"] or "exit_code" in run:
+                out.append((first[key], profile, {"run": {"group": key, **run}}))
+    return out
+
+
+def cmd_derive(args: argparse.Namespace) -> int:
+    """Rewrite the derived document deltas of ``policy`` from the candidate output.
+
+    Everything below ``DERIVED_MARKER`` in deltas.toml is replaced. The rest of the
+    file is the reviewed input, so a rerun after a rule delta changes starts over.
+    The replacement is rendered in memory and swapped in atomically, so a failed
+    candidate run leaves the file as it was.
+    """
+    head = DELTAS_TOML.read_text(encoding="utf-8").split(f"\n{DERIVED_MARKER}\n")[0]
+    reviewed = tomllib.loads(head).get("delta", [])
+    lines = [head.rstrip("\n"), "", DERIVED_MARKER]
+    for input_id, profile, delta in derived_deltas(args.candidate, reviewed):
+        delta = {k: v for k, v in delta.items() if v != {}}
+        if not delta:
+            continue
+        lines += ["", "[[delta]]", f'input = "{input_id}"', f'profile = "{profile}"']
+        lines += ['kind = "document"', f"reason = {toml_value(DERIVED_REASON)}"]
+        lines += ['approved_by = "lead"']
+        lines += [f"{k} = {toml_value(v)}" for k, v in delta.items()]
+    write_atomically(DELTAS_TOML, "\n".join(lines) + "\n")
+    return 0
+
+
+def write_atomically(path: Path, text: str) -> None:
+    """Replace ``path`` with ``text`` through a temporary file in the same directory."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        if path.exists():
+            os.chmod(tmp, path.stat().st_mode & 0o7777)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
 def cmd_diff(args: argparse.Namespace) -> int:
     inputs = load_inputs()
     problems = []
@@ -1228,6 +1460,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--mode", choices=MODES, default="parity")
     p.add_argument("--flavor", choices=FLAVORS, default="3x")
     p.set_defaults(func=cmd_check)
+    p = sub.add_parser("derive")
+    p.add_argument("--candidate", required=True)
+    p.set_defaults(func=cmd_derive)
     p = sub.add_parser("diff")
     p.add_argument("--a", required=True)
     p.add_argument("--b", required=True)

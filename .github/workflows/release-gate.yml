@@ -124,6 +124,8 @@ jobs:
         run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode parity
       - name: Golden check (preserve)
         run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode preserve
+      - name: Golden check (policy)
+        run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode policy
 
       # `uv run` puts the dev environment first on PATH, so the gate's `python3 -m pytest`
       # item finds the dev dependencies. A release call passes its tag; the pull request

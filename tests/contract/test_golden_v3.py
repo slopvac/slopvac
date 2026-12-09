@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location(
     "golden", ROOT / "scripts" / "contract" / "golden.py"
 )
+assert _spec is not None and _spec.loader is not None
 golden = importlib.util.module_from_spec(_spec)
 sys.modules["golden"] = golden
 _spec.loader.exec_module(golden)
@@ -1113,11 +1114,37 @@ def test_a_run_delta_merges_a_keyed_categories_table():
     assert [c["findings"] for c in out["prose:mdx"]["summary"]["categories"]] == [1, 3]
 
 
+def test_a_keyed_categories_table_clears_a_budget():
+    base = _base()
+    base["document"]["categories"] = _categories()
+    base["document"]["categories"][0]["budget"] = 1.5
+    patch = {"categories": {"a": {"score": 80.0, "clear": ["budget"]}}}
+    out = golden.apply_deltas(base, "normal", "x", [_document_delta(document=patch)])
+    want = _categories()
+    want[0].update(score=80.0)
+    assert out["document"]["categories"] == want
+
+
+def test_a_run_delta_clears_a_category_budget():
+    categories = _categories()
+    categories[1]["budget"] = 0.4
+    base = {"prose:mdx": {"exit_code": 0, "summary": {"categories": categories}}}
+    run = {
+        "group": "prose:mdx",
+        "summary": {"categories": {"b": {"clear": ["budget"]}}},
+    }
+    out = golden.apply_run_deltas(base, "normal", [{"profile": "normal", "run": run}])
+    assert out["prose:mdx"]["summary"]["categories"][1]["budget"] is None
+
+
 @pytest.mark.parametrize(
     ("patch", "error"),
     [
         ({"zzz": {"findings": 1}}, "unknown category"),
         ({"a": {"nope": 1}}, "unknown key"),
+        ({"a": {"clear": ["score"]}}, "clears only"),
+        ({"a": {"clear": "budget"}}, "clears only"),
+        ({"a": {"budget": 1.0, "clear": ["budget"]}}, "both"),
     ],
 )
 def test_a_keyed_categories_table_refuses_unknown_names(patch, error):
@@ -1130,6 +1157,34 @@ def test_a_keyed_categories_table_refuses_unknown_names(patch, error):
 
 def _mode_deltas(monkeypatch, *deltas):
     monkeypatch.setattr(golden, "load_deltas", lambda: list(deltas))
+
+
+# A malformed keyed category patch, and the words its refusal names.
+BAD_CATEGORY_PATCHES = [
+    pytest.param({"a": {"clear": "budget"}}, "clear", id="clear-is-a-string"),
+    pytest.param({"a": {"clear": [1]}}, "clear", id="clear-holds-a-number"),
+    pytest.param({"a": {"clear": ["score"]}}, "clears only", id="clear-score"),
+    pytest.param({"a": {"nope": 1}}, "unknown key", id="unknown-key"),
+    pytest.param(
+        {"a": {"budget": 1.0, "clear": ["budget"]}}, "both", id="set-and-clear"
+    ),
+    pytest.param({"a": 1}, "not a table", id="patch-is-a-number"),
+]
+
+
+@pytest.mark.parametrize(("patch", "error"), BAD_CATEGORY_PATCHES)
+@pytest.mark.parametrize("where", ["document", "run"])
+def test_deltas_for_refuses_a_malformed_category_patch(
+    monkeypatch, patch, error, where
+):
+    table = {"categories": patch}
+    if where == "document":
+        delta = _document_delta(input="issue-254", document=table)
+    else:
+        delta = _document_delta(input="issue-254", run={"group": "g", "summary": table})
+    _mode_deltas(monkeypatch, {**delta, "modes": ["parity"]})
+    with pytest.raises(ValueError, match=error):
+        golden.deltas_for("policy", "3x")
 
 
 def _known(**kw):
@@ -1204,6 +1259,118 @@ def test_a_delta_applies_to_the_modes_it_lists(monkeypatch, mode, applies):
 def test_the_2x_reference_never_gets_a_delta(monkeypatch, mode):
     _mode_deltas(monkeypatch, _known(modes=["parity", "preserve", "policy"]))
     assert golden.deltas_for(mode, "2x") == []
+
+
+def _rule_delta(**kw):
+    return {
+        "profile": "normal",
+        "kind": "rule",
+        "reason": "r",
+        "approved_by": "a",
+        **kw,
+    }
+
+
+def test_a_rule_delta_removes_every_finding_of_its_rule_id_in_its_profile_only():
+    deltas = [
+        _rule_delta(rule_id="core:a.b", removed=True),
+        _rule_delta(profile="strict", rule_id="core:a.c", removed=True),
+    ]
+    out = golden.apply_deltas(_base(), "normal", "any-input", deltas)
+    assert _rules(out) == _rules(_base())[1:]
+
+
+def test_a_rule_delta_sets_the_severity_of_every_finding_of_its_prefix_only():
+    deltas = [
+        _rule_delta(rule_prefix="core:ste-", set={"severity": "suggestion"}),
+        _rule_delta(profile="strict", rule_prefix="core:a.", set={"severity": "error"}),
+    ]
+    out = golden.apply_deltas(_base(), "normal", "any-input", deltas)
+    severities = [f["severity"] for f in out["document"]["findings"]]
+    assert severities == ["warning", "error", "suggestion", "suggestion"]
+
+
+@pytest.mark.parametrize(
+    ("delta", "key"),
+    [
+        (_rule_delta(rule_id="core:a.b", removed=True, line=3), "line"),
+        (_rule_delta(rule_id="core:a.b", removed=True, input="issue-254"), "input"),
+        (_rule_delta(rule_id="a", rule_prefix="a", removed=True), "rule_prefix"),
+        (_rule_delta(removed=True), "rule_prefix"),
+        (_rule_delta(rule_id="a", removed=True, set={"severity": "error"}), "set"),
+        (_rule_delta(rule_id="a"), "set"),
+        (_rule_delta(rule_id="a", removed=False), "removed"),
+        (_rule_delta(rule_id="a", set={"message": "x"}), "set"),
+        (_rule_delta(rule_id="a", set={"severity": "fatal"}), "fatal"),
+        (_rule_delta(profile="lax", rule_id="a", removed=True), "lax"),
+        (_rule_delta(rule_id="", removed=True), "nonempty string"),
+        (_rule_delta(rule_prefix="", removed=True), "nonempty string"),
+        (_rule_delta(rule_id=1, removed=True), "nonempty string"),
+        (_rule_delta(rule_prefix=["core:"], removed=True), "nonempty string"),
+        (
+            {
+                k: v
+                for k, v in _rule_delta(rule_id="a", removed=True).items()
+                if k != "profile"
+            },
+            "profile",
+        ),
+    ],
+)
+def test_deltas_for_refuses_a_malformed_rule_delta(monkeypatch, delta, key):
+    _mode_deltas(monkeypatch, {**delta, "modes": ["parity"]})
+    with pytest.raises(ValueError, match=key):
+        golden.deltas_for("policy", "3x")
+
+
+def test_a_well_formed_rule_delta_is_accepted(monkeypatch):
+    _mode_deltas(monkeypatch, _rule_delta(rule_prefix="core:ste-", removed=True))
+    assert len(golden.deltas_for("policy", "3x")) == 1
+
+
+def _deltas_copy(monkeypatch, tmp_path):
+    path = tmp_path / "deltas.toml"
+    path.write_bytes(golden.DELTAS_TOML.read_bytes())
+    monkeypatch.setattr(golden, "DELTAS_TOML", path)
+    return path
+
+
+def test_derive_with_a_missing_binary_leaves_the_deltas_byte_identical(
+    monkeypatch, tmp_path
+):
+    path = _deltas_copy(monkeypatch, tmp_path)
+    before = path.read_bytes()
+    args = golden.argparse.Namespace(candidate=str(tmp_path / "no-such-binary"))
+    with pytest.raises((OSError, SystemExit)):
+        golden.cmd_derive(args)
+    assert path.read_bytes() == before
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["deltas.toml"]
+
+
+def test_derive_reads_the_reviewed_deltas_only_and_rewrites_the_derived_ones(
+    monkeypatch, tmp_path
+):
+    path = _deltas_copy(monkeypatch, tmp_path)
+    head = path.read_text(encoding="utf-8").split(f"\n{golden.DERIVED_MARKER}\n")[0]
+    seen = []
+
+    def derived(candidate, reviewed):
+        seen.append(reviewed)
+        return [("issue-254", "normal", {"document": {"score": 1.0}})]
+
+    monkeypatch.setattr(golden, "derived_deltas", derived)
+    assert golden.cmd_derive(golden.argparse.Namespace(candidate="c")) == 0
+    assert seen == [tomllib.loads(head)["delta"]]
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith(head.rstrip("\n") + f"\n\n{golden.DERIVED_MARKER}\n")
+    last = tomllib.loads(text)["delta"][-1]
+    assert (last["input"], last["profile"], last["kind"]) == (
+        "issue-254",
+        "normal",
+        "document",
+    )
+    assert last["document"] == {"score": 1.0}
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["deltas.toml"]
 
 
 # --- flavor isolation through compare ---------------------------------------
@@ -1518,3 +1685,12 @@ def test_the_2x_reference_gets_no_residue(monkeypatch):
 @pytest.mark.parametrize("mode", golden.MODES)
 def test_the_recorded_residue_list_is_well_formed(mode):
     golden.residue_for(mode, "3x")
+
+
+def test_write_atomically_keeps_the_existing_file_mode(tmp_path):
+    target = tmp_path / "deltas.toml"
+    target.write_text("old\n", encoding="utf-8")
+    target.chmod(0o644)
+    golden.write_atomically(target, "new\n")
+    assert target.read_text(encoding="utf-8") == "new\n"
+    assert target.stat().st_mode & 0o777 == 0o644
