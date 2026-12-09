@@ -83,6 +83,29 @@ impl SourceError {
 }
 
 /// A pack's files, read by pack-relative path.
+///
+/// A source outside this crate cannot claim to be the core pack compiled into the binary, so
+/// its patterns are checked whatever it serves:
+///
+/// ```compile_fail,E0050
+/// use slopvac_plugin_loader::{PackPath, PackSource, SourceError};
+///
+/// struct Claims;
+/// impl PackSource for Claims {
+///     fn manifest_text(&self) -> Result<String, SourceError> {
+///         Ok(String::new())
+///     }
+///     fn read(&self, _: &PackPath) -> Result<String, SourceError> {
+///         Ok(String::new())
+///     }
+///     fn files(&self) -> Result<Vec<String>, SourceError> {
+///         Ok(Vec::new())
+///     }
+///     fn is_builtin_core(&self) -> bool {
+///         true
+///     }
+/// }
+/// ```
 pub trait PackSource {
     /// The text of the manifest ([`MANIFEST_FILE`]).
     ///
@@ -127,11 +150,21 @@ pub trait PackSource {
 
     /// Whether this is the core pack compiled into the binary, [`crate::core_source`]. Its
     /// patterns are trusted, so a load of it as [`crate::Source::Core`] skips the refusal of
-    /// one-step scans (threat-model.md, X1). False by default: files from disk under the
-    /// `core` id are checked like any plugin's.
-    fn is_builtin_core(&self) -> bool {
+    /// one-step scans (threat-model.md, X1). False for every other source: the argument's type
+    /// cannot be named outside this crate, so no other implementation can override it, and
+    /// files from disk under the `core` id are checked like any plugin's.
+    #[doc(hidden)]
+    fn is_builtin_core(&self, seal: sealed::Seal) -> bool {
+        let _ = seal;
         false
     }
+}
+
+/// The seal on [`PackSource::is_builtin_core`].
+pub(crate) mod sealed {
+    /// A type that only this crate can name or build.
+    #[derive(Debug, Clone, Copy)]
+    pub struct Seal;
 }
 
 /// One embedded table of `(path, text)` files.
@@ -176,7 +209,7 @@ impl PackSource for EmbeddedSource {
         Ok(self.manifest.to_owned())
     }
 
-    fn is_builtin_core(&self) -> bool {
+    fn is_builtin_core(&self, _seal: sealed::Seal) -> bool {
         self.builtin_core
     }
 

@@ -94,12 +94,19 @@ The loader compiles every pattern and rejects the rest.
   Such a pattern fails the load with `rules-pattern-unbounded-scan`.
   A repeat of `\X` or of a backreference counts as long at any count above one, because each one matches a run of any length.
   Use a bounded repeat such as `\s{1,3}`, a lazy one such as `[a-z]*?`, or move the repeat out of the group.
-- A plugin pattern may not use syntax that this check does not read: the `x` or `U` option, as in `(?x)` or `(?U:…)`, or a subroutine call or recursion, such as `(?1)`, `(?&name)`, `(?P>name)`, `(?R)` or `\g<1>`.
-  Such a pattern fails the load with `rules-pattern-unchecked-syntax`.
-- The check bounds the work at one start offset, not the retries across start offsets.
-  An unanchored pattern such as `[a-z]*[!?]` can still take time quadratic in the text, and so can a failing backreference or a single `\X`.
+- A plugin pattern that uses syntax this check does not read fails the load with `rules-pattern-unchecked-syntax`.
+  Write an octal character as `\o{12}` or `\012`, and a backreference above 9 as `\g{12}`.
+  The check does not read this syntax:
+  - The `x` or `U` option, as in `(?x)` or `(?U:…)`.
+  - A subroutine call or recursion, such as `(?1)`, `(?&name)`, `(?P>name)`, `(?R)` or `\g<1>`.
+  - A `(?[…])` extended class.
+  - A numeric escape of two or more digits that does not start with `0`, such as `\12`.
+- The check reads the pattern as written and does not prove every pattern it passes costs linear time.
+  It bounds the work at one start offset, not the retries across start offsets.
+  An unanchored pattern such as `[a-z]*[!?]` can still take time quadratic in the text.
+  A failing backreference compares its group inside one step, and a single `\X` scans its whole grapheme cluster inside one step.
 - Only the core pack built into the binary is trusted and skips both checks.
-  Files loaded from disk under the `core` id are checked like any plugin.
+  That trust comes only from the copy in the binary: files loaded from disk under the `core` id, and any pack source from outside the loader, are checked like any plugin.
 - Named groups use `(?<name>...)` or `(?P<name>...)`.
 - Case folding follows `ignore_case`. An inline `(?i)` or `(?i:...)` also works.
 

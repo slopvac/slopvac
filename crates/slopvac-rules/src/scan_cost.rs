@@ -8,8 +8,8 @@
 //! 27 to 28 s on 256 KiB of letters without reaching the limit (threat-model.md, X1).
 //!
 //! [`scan_refusal`] finds such a repeat in a pattern as written. It reads the PCRE2 syntax
-//! that decides what a quantifier applies to: escapes, `\Q…\E`, classes and `(?[…])`
-//! classes, groups and their kinds, and `(*…)` verbs. Like PCRE2, it skips `(?#…)`
+//! that decides what a quantifier applies to: escapes, `\Q…\E`, classes, groups and their
+//! kinds, `(*…)` verbs and callouts. Like PCRE2, it skips `(?#…)`
 //! comments, an empty `\Q\E`, a lone `\E` and option settings such as `(?i)` between an item
 //! and its quantifier, and between a quantifier and its `+` or `?`. `\X` and a
 //! backreference match a run of any length, so a repeat of one counts as long at any count.
@@ -17,8 +17,10 @@
 //! It refuses the syntax it does not model instead of guessing at it
 //! ([`UncheckedSyntax`]): the `x` option, whose white space and `#` comments can hide a
 //! quantifier or a parenthesis, the `U` option, which swaps greedy and lazy repeats, and a
-//! subroutine call or recursion, which runs a group's repeats where the call stands. A call
-//! is refused anywhere, not only inside a lookaround, so the check needs no group table.
+//! subroutine call or recursion, which runs a group's repeats where the call stands, a
+//! `(?[…])` extended class, and a numeric escape such as `\12`, which PCRE2 reads as a
+//! backreference or an octal character by how many groups the whole pattern has. Each is
+//! refused anywhere, not only inside a lookaround, so the check needs no group table.
 //!
 //! Residual: this bounds the scans inside one start offset, not the retries across them.
 //! PCRE2 resets the match-limit count at each start offset, so an unanchored pattern whose
@@ -68,6 +70,13 @@ pub enum UncheckedSyntax {
     /// A subroutine call or recursion, such as `(?1)`, `(?-1)`, `(?&name)`, `(?P>name)`,
     /// `(?R)` or `\g<1>`. It runs a group's repeats where the call stands.
     Call,
+    /// A `(?[…])` extended class, whose operands and escapes follow rules the check does not
+    /// read.
+    ExtendedClass,
+    /// A numeric escape of two or more digits that does not start with `0`, such as `\12`.
+    /// PCRE2 reads it as a backreference or as an octal character by the groups in the whole
+    /// pattern.
+    NumericEscape,
 }
 
 impl UncheckedSyntax {
@@ -78,6 +87,8 @@ impl UncheckedSyntax {
             Self::Extended => "the x option",
             Self::Ungreedy => "the U option",
             Self::Call => "a subroutine call or recursion",
+            Self::ExtendedClass => "an extended class",
+            Self::NumericEscape => "a numeric escape of more than one digit",
         }
     }
 }
@@ -113,7 +124,7 @@ enum Atom {
 enum Paren {
     /// A group of this kind.
     Group(Group),
-    /// One item: a `(?[…])` class or a `(?P=name)` backreference.
+    /// One item: a `(?P=name)` backreference.
     Item { wide: bool },
     /// A verb or callout, which a quantifier cannot follow.
     Verb,
@@ -127,8 +138,9 @@ enum Paren {
 enum Escape {
     /// One item, wide when it matches a run of any length.
     Item { wide: bool },
-    /// A subroutine call, `\g<…>` or `\g'…'`.
-    Call,
+    /// Syntax the check refuses: a subroutine call, `\g<…>` or `\g'…'`, or a numeric
+    /// escape that may be octal.
+    Unchecked(UncheckedSyntax),
 }
 
 /// The refusal of `pattern`, if any: the first construct that scans a long run inside one
@@ -162,7 +174,7 @@ pub(crate) fn scan_refusal(pattern: &str) -> Option<LoadErrorKind> {
                 i = end;
                 match escape {
                     Escape::Item { wide } => atom = Atom::Item { wide },
-                    Escape::Call => return Some(unchecked(UncheckedSyntax::Call, at)),
+                    Escape::Unchecked(syntax) => return Some(unchecked(syntax, at)),
                 }
             }
             b'[' => {
@@ -343,17 +355,23 @@ fn digits_end(bytes: &[u8], mut j: usize) -> usize {
 }
 
 /// Read the escape at `i`: what it is and the offset after it. `\X`, `\1` to `\9`, `\g1`,
-/// `\g{…}` and `\k…` match a run of any length; `\g<…>` and `\g'…'` call a group.
+/// `\g{…}` and `\k…` match a run of any length; `\g<…>` and `\g'…'` call a group. `\12`,
+/// or any other escape of two or more digits that does not start with `0`, is a backreference
+/// or an octal character by how many groups the whole pattern has, so it is refused.
 fn read_escape(bytes: &[u8], i: usize) -> (Escape, usize) {
     let end = skip_escape(bytes, i);
     match bytes.get(i + 1) {
         Some(b'g') => match bytes.get(i + 2) {
-            Some(b'<' | b'\'') => (Escape::Call, end),
+            Some(b'<' | b'\'') => (Escape::Unchecked(UncheckedSyntax::Call), end),
             Some(b'{') => (Escape::Item { wide: true }, end),
             Some(b'+' | b'-') => (Escape::Item { wide: true }, digits_end(bytes, i + 3)),
             _ => (Escape::Item { wide: true }, digits_end(bytes, i + 2)),
         },
-        Some(b'1'..=b'9') => (Escape::Item { wide: true }, digits_end(bytes, i + 2)),
+        Some(b'1'..=b'9') if bytes.get(i + 2).is_some_and(u8::is_ascii_digit) => (
+            Escape::Unchecked(UncheckedSyntax::NumericEscape),
+            digits_end(bytes, i + 2),
+        ),
+        Some(b'1'..=b'9') => (Escape::Item { wide: true }, i + 2),
         Some(b'k' | b'X') => (Escape::Item { wide: true }, end),
         _ => (Escape::Item { wide: false }, end),
     }
@@ -381,6 +399,22 @@ fn skip_escape(bytes: &[u8], i: usize) -> usize {
     end
 }
 
+/// The offset after the escape at `i` inside a class. Only `\x`, `\o`, `\p`, `\P` and `\N`
+/// take a braced argument there; `\k` and `\g` are one character, and `\c` takes the next.
+fn skip_class_escape(bytes: &[u8], i: usize) -> usize {
+    let Some(&letter) = bytes.get(i + 1) else {
+        return bytes.len();
+    };
+    let end = i + 1 + utf8_len(letter);
+    match bytes.get(end) {
+        Some(b'{') if b"xopPN".contains(&letter) => {
+            find(bytes, end + 1, b"}").map_or(bytes.len(), |p| p + 1)
+        }
+        _ if letter == b'c' => (end + 1).min(bytes.len()),
+        _ => end,
+    }
+}
+
 /// The offset after the class that opens at `i`. A `]` first in the class, after an optional
 /// `^`, is a member; `[:alpha:]` and escapes are read whole.
 fn skip_class(bytes: &[u8], i: usize) -> usize {
@@ -398,26 +432,12 @@ fn skip_class(bytes: &[u8], i: usize) -> usize {
                 if bytes.get(j + 1) == Some(&b'Q') {
                     j = find(bytes, j + 2, b"\\E").map_or(bytes.len(), |p| p + 2);
                 } else {
-                    j = skip_escape(bytes, j);
+                    j = skip_class_escape(bytes, j);
                 }
             }
             b'[' if bytes.get(j + 1) == Some(&b':') => {
                 j = find(bytes, j + 2, b":]").map_or(j + 1, |p| p + 2);
             }
-            _ => j += 1,
-        }
-    }
-    bytes.len()
-}
-
-/// The offset after the `(?[…])` class whose body starts at `j`. Its nested classes and
-/// escapes are read whole, and it ends at the `]` that a `)` follows.
-fn skip_extended_class(bytes: &[u8], mut j: usize) -> usize {
-    while j < bytes.len() {
-        match bytes[j] {
-            b'[' => j = skip_class(bytes, j),
-            b'\\' => j = skip_escape(bytes, j),
-            b']' if bytes.get(j + 1) == Some(&b')') => return j + 2,
             _ => j += 1,
         }
     }
@@ -499,8 +519,8 @@ fn read_paren(bytes: &[u8], i: usize) -> (Paren, usize) {
         // `(?(` opens a conditional; its condition is the next `(`, read as its own group.
         Some(b'(') => (Paren::Group(Group::Plain), i + 2),
         Some(b'[') => (
-            Paren::Item { wide: false },
-            skip_extended_class(bytes, i + 3),
+            Paren::Unchecked(UncheckedSyntax::ExtendedClass),
+            bytes.len(),
         ),
         Some(b'R' | b'&' | b'0'..=b'9') => call,
         Some(b'+' | b'-') if rest.get(2).is_some_and(u8::is_ascii_digit) => call,
@@ -514,7 +534,7 @@ fn read_paren(bytes: &[u8], i: usize) -> (Paren, usize) {
         Some(b'\'') => (Paren::Group(Group::Plain), close_name(bytes, i + 3, b'\'')),
         Some(b'|') => (Paren::Group(Group::Plain), i + 3),
         // A callout; no callout function is set, so it matches nothing.
-        Some(b'C') => (Paren::Verb, after_close(bytes, i)),
+        Some(b'C') => (Paren::Verb, callout_end(bytes, i + 3)),
         _ => {
             // `(?i)` sets options and `(?i:` and `(?:` open a group.
             let letters = rest[1..]
@@ -531,6 +551,26 @@ fn read_paren(bytes: &[u8], i: usize) -> (Paren, usize) {
             }
         }
     }
+}
+
+/// The offset after the callout whose argument starts at `j`, after `(?C`. A string argument
+/// opens with one of `` ` ' " ^ % # $ { `` and closes with the same character, or `}` for `{`;
+/// a doubled closing character is part of the string, and the string may hold a `)`.
+fn callout_end(bytes: &[u8], j: usize) -> usize {
+    let closing = match bytes.get(j) {
+        Some(b'{') => b'}',
+        Some(&open) if b"`'\"^%#$".contains(&open) => open,
+        _ => return after_close(bytes, j),
+    };
+    let mut k = j + 1;
+    while let Some(p) = find(bytes, k, &[closing]) {
+        if bytes.get(p + 1) == Some(&closing) {
+            k = p + 2;
+        } else {
+            return after_close(bytes, p + 1);
+        }
+    }
+    bytes.len()
 }
 
 /// The offset after the `closing` that ends a group name starting at `from`.
@@ -598,13 +638,16 @@ mod tests {
     #[case::quoted_item(r"(?=\Qab\E*)", ScanConstruct::Lookaround, 0)]
     #[case::conditional_assertion(r"(?(?=a*)b|c)", ScanConstruct::Lookaround, 2)]
     #[case::possessive_braces(r"x{3,}+", ScanConstruct::Possessive, 1)]
-    #[case::extended_class(r"(?=(?[ [a-z] - [aeiou] ])*)", ScanConstruct::Lookaround, 0)]
     #[case::grapheme(r"(?=\X{2})", ScanConstruct::Lookaround, 0)]
     #[case::backreference(r"(a)(?>\1{2,9})", ScanConstruct::Atomic, 3)]
     #[case::named_backreference(r"(?<n>a)(?=(?P=n)*)", ScanConstruct::Lookaround, 7)]
     #[case::comment_before_possessive(r"a*(?#c)+", ScanConstruct::Possessive, 1)]
     #[case::option_before_quantifier(r"(?=a(?i)*)", ScanConstruct::Lookaround, 0)]
     #[case::empty_quote_before_possessive(r"a*\Q\E+", ScanConstruct::Possessive, 1)]
+    #[case::class_k_angle(r"(?=[\k<][a-z]*)>", ScanConstruct::Lookaround, 0)]
+    #[case::class_k_quote(r"(?=[\k'][a-z]*)'", ScanConstruct::Lookaround, 0)]
+    #[case::class_g_brace(r"(?=[\g{][a-z]*)}", ScanConstruct::Lookaround, 0)]
+    #[case::after_string_callout(r#"(?C"x")(?=a*)"#, ScanConstruct::Lookaround, 7)]
     fn a_long_repeat_that_is_never_given_back_is_found(
         #[case] pattern: &str,
         #[case] construct: ScanConstruct,
@@ -638,7 +681,13 @@ mod tests {
     #[case::escaped_paren(r"\((?=x)\w*")]
     #[case::grapheme_once(r"(?=\X?)")]
     #[case::option_unset(r"(?-xU)a*")]
-    #[case::extended_class_alone(r"(?[\p{L}])")]
+    #[case::callout_double_quote(r#"(?C")(?x)")a*"#)]
+    #[case::callout_brace(r"(?C{)(?x)})a*")]
+    #[case::callout_doubled_delimiter(r"(?C'it'')(?x)')a*")]
+    #[case::callout_backtick(r"(?C`)(?U)`)a*")]
+    #[case::callout_number(r"(?C1)a*")]
+    #[case::octal_leading_zero(r"(?=\012{2})")]
+    #[case::octal_in_class(r"(?=[\123]{2})")]
     #[case::conditional_reference(r"(a)?(?(1)b|c)")]
     fn a_repeat_given_back_step_by_step_is_allowed(#[case] pattern: &str) {
         assert_eq!(scan_refusal(pattern), None, "{pattern:?}");
@@ -657,6 +706,13 @@ mod tests {
     #[case::python_call(r"(?P<n>a)(?P>n)", UncheckedSyntax::Call, 8)]
     #[case::oniguruma_call(r"(a)\g<1>", UncheckedSyntax::Call, 3)]
     #[case::oniguruma_quote_call(r"(a)\g'-1'", UncheckedSyntax::Call, 3)]
+    #[case::extended_class(r"(?=(?[ [a-z] - [aeiou] ])*)", UncheckedSyntax::ExtendedClass, 3)]
+    #[case::extended_class_alone(r"(?[\p{L}])", UncheckedSyntax::ExtendedClass, 0)]
+    #[case::extended_class_k(r"(?[[\k]])+", UncheckedSyntax::ExtendedClass, 0)]
+    #[case::extended_class_k_angle(r"(?=(?[[\k<]])[a-z]*)>", UncheckedSyntax::ExtendedClass, 3)]
+    #[case::two_digit_escape(r"(?=\12{2})", UncheckedSyntax::NumericEscape, 3)]
+    #[case::three_digit_escape(r"(?=\123{2})", UncheckedSyntax::NumericEscape, 3)]
+    #[case::eight_led_escape(r"\81", UncheckedSyntax::NumericEscape, 0)]
     fn syntax_the_check_does_not_model_is_refused(
         #[case] pattern: &str,
         #[case] syntax: UncheckedSyntax,

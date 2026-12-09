@@ -199,6 +199,43 @@ fn an_unknown_genre_has_no_chain() {
 }
 
 #[test]
+fn an_outside_source_that_serves_the_core_files_is_checked_for_unbounded_scans() {
+    /// A source outside this crate that serves the embedded core's files. It cannot
+    /// override `is_builtin_core`, so its load takes no trust from the files it serves.
+    struct Outside(EmbeddedSource);
+    impl PackSource for Outside {
+        fn manifest_text(&self) -> Result<String, slopvac_plugin_loader::SourceError> {
+            self.0.manifest_text()
+        }
+        fn read(
+            &self,
+            path: &slopvac_plugin_loader::PackPath,
+        ) -> Result<String, slopvac_plugin_loader::SourceError> {
+            self.0.read(path)
+        }
+        fn files(&self) -> Result<Vec<String>, slopvac_plugin_loader::SourceError> {
+            PackSource::files(&self.0)
+        }
+    }
+
+    let Err(PackError::Rules { problems }) =
+        LoadedPack::load(&Outside(core_source()), Source::Core)
+    else {
+        panic!("the outside source is checked");
+    };
+    assert_ne!(problems.len(), 0);
+    for problem in &problems {
+        let RuleFault::Core { detail } = &problem.fault else {
+            panic!("a core fault: {problem:?}");
+        };
+        assert!(
+            detail.contains("[rules-pattern-unbounded-scan]"),
+            "{detail}"
+        );
+    }
+}
+
+#[test]
 fn core_styles_resolve_by_bare_and_qualified_name() {
     let packs = Packs::core().unwrap();
     assert!(packs.style("ste").is_some());

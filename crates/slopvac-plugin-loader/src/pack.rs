@@ -448,9 +448,11 @@ impl LoadedPack {
         let id = manifest.id.clone();
         // Only the core pack compiled into the binary is trusted, so only its load skips the
         // refusal of one-step scans (`CompileOptions::trusted_patterns`, threat-model.md X1).
-        // Files from disk loaded as `Source::Core` are checked like any plugin's.
+        // Files from disk loaded as `Source::Core` are checked like any plugin's, and no
+        // source outside this crate can claim to be the embedded core.
         let options = CompileOptions {
-            trusted_patterns: origin == Source::Core && source.is_builtin_core(),
+            trusted_patterns: origin == Source::Core
+                && source.is_builtin_core(crate::source::sealed::Seal),
             ..options.clone()
         };
         Self::load_files(source, origin, budget, manifest, bytes, load_for, &options)

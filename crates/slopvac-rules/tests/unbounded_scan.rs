@@ -160,14 +160,17 @@ fn an_ordinary_plugin_corpus_still_loads() {
 }
 
 /// Each way round the check that a review found, in PCRE2 syntax the check misread before. Each
-/// loaded before the fix (red first), and each is refused now.
+/// loaded, or was refused as another construct, before its fix (red first), and each is refused
+/// now as the case names.
 #[rstest]
 #[case::comment_before_possessive(r"[a-z]*(?#c)+!", LoadErrorKind::UnboundedScan { construct: ScanConstruct::Possessive, offset: 5 })]
 #[case::comment_before_quantifier(r"(?=[a-z](?#c)*!)", LoadErrorKind::UnboundedScan { construct: ScanConstruct::Lookaround, offset: 0 })]
 #[case::empty_quote_before_possessive(r"[a-z]*\Q\E+!", LoadErrorKind::UnboundedScan { construct: ScanConstruct::Possessive, offset: 5 })]
 #[case::lone_end_quote_before_possessive(r"[a-z]*\E+!", LoadErrorKind::UnboundedScan { construct: ScanConstruct::Possessive, offset: 5 })]
-#[case::extended_class(r"(?=(?[\p{L}])*!)", LoadErrorKind::UnboundedScan { construct: ScanConstruct::Lookaround, offset: 0 })]
-#[case::extended_class_ops(r"(?=(?[ \p{L} & \p{Lu} ])*!)", LoadErrorKind::UnboundedScan { construct: ScanConstruct::Lookaround, offset: 0 })]
+#[case::extended_class(r"(?=(?[\p{L}])*!)", LoadErrorKind::UncheckedSyntax { syntax: UncheckedSyntax::ExtendedClass, offset: 3 })]
+#[case::extended_class_ops(r"(?=(?[ \p{L} & \p{Lu} ])*!)", LoadErrorKind::UncheckedSyntax { syntax: UncheckedSyntax::ExtendedClass, offset: 3 })]
+#[case::class_k_angle(r"(?=[\k<][a-z]*!)>", LoadErrorKind::UnboundedScan { construct: ScanConstruct::Lookaround, offset: 0 })]
+#[case::class_g_brace(r"(?=[\g{][a-z]*!)}", LoadErrorKind::UnboundedScan { construct: ScanConstruct::Lookaround, offset: 0 })]
 #[case::grapheme_counted(r"(?=\X{0,255}!)", LoadErrorKind::UnboundedScan { construct: ScanConstruct::Lookaround, offset: 0 })]
 #[case::backreference_counted(r"(a+)(?=\1{0,255}!)", LoadErrorKind::UnboundedScan { construct: ScanConstruct::Lookaround, offset: 4 })]
 #[case::extended_comment_paren("(?x)(?= # )\n [a-z]*)", LoadErrorKind::UncheckedSyntax { syntax: UncheckedSyntax::Extended, offset: 0 })]
@@ -180,6 +183,8 @@ fn an_ordinary_plugin_corpus_still_loads() {
 #[case::oniguruma_call(r"([a-z]*)(?=\g<1>!)", LoadErrorKind::UncheckedSyntax { syntax: UncheckedSyntax::Call, offset: 11 })]
 #[case::oniguruma_quote_call(r"([a-z]*)(?=\g'1'!)", LoadErrorKind::UncheckedSyntax { syntax: UncheckedSyntax::Call, offset: 11 })]
 #[case::recursion(r"(?=[a-z](?R)?)", LoadErrorKind::UncheckedSyntax { syntax: UncheckedSyntax::Call, offset: 8 })]
+#[case::two_digit_octal(r"(?=\12{2}!)", LoadErrorKind::UncheckedSyntax { syntax: UncheckedSyntax::NumericEscape, offset: 3 })]
+#[case::three_digit_octal(r"(?=\123{2}!)", LoadErrorKind::UncheckedSyntax { syntax: UncheckedSyntax::NumericEscape, offset: 3 })]
 fn an_evasion_of_the_check_is_refused(#[case] source: &str, #[case] kind: LoadErrorKind) {
     let errors =
         load(&[pattern(source)], &CompileOptions::default()).expect_err("the pattern is refused");
@@ -195,7 +200,11 @@ fn an_evasion_of_the_check_is_refused(#[case] source: &str, #[case] kind: LoadEr
 #[case::comment_after_lazy(r"(?=[a-z]*(?#c)?!)")]
 #[case::options_turned_off(r"(?-xU)(?=[a-z]*?!)")]
 #[case::grapheme_once(r"(?=\X?!)")]
-#[case::extended_class_outside(r"(?[\p{L}])+!")]
+#[case::callout_double_quote(r#"(?C")(?x)")[a-z]*!"#)]
+#[case::callout_brace(r"(?C{)(?U)})[a-z]*!")]
+#[case::callout_doubled_delimiter(r"(?C'a'')(?x)')[a-z]*!")]
+#[case::octal_leading_zero(r"(?=\012{2}!)")]
+#[case::octal_in_class(r"(?=[\123]{2}!)")]
 #[case::backreference_outside(r"(a+)\1*!")]
 fn a_pattern_that_gives_back_its_repeats_loads(#[case] source: &str) {
     load(&[pattern(source)], &CompileOptions::default())
