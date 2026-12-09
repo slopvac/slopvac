@@ -856,6 +856,14 @@ pub(crate) enum HostPhrase {
     #[code("plugins-host-stderr-line-withheld")]
     #[text("a standard error line, withheld because it can quote the document")]
     StderrLineWithheld,
+    /// The debug log line for a second reply to a request, which the host drops.
+    #[code("plugins-host-reply-duplicate")]
+    #[text("dropped a second reply to a request")]
+    ReplyDuplicate,
+    /// The debug log line for a reply whose id no waiting request has, which the host drops.
+    #[code("plugins-host-reply-unmatched")]
+    #[text("dropped a reply to no waiting request")]
+    ReplyUnmatched,
     /// A write to the plugin blocked.
     #[code("plugins-host-write-blocked")]
     #[text("the write to the plugin blocked")]
@@ -1827,6 +1835,14 @@ mod tests {
             (
                 HostPhrase::StderrLineWithheld,
                 "a standard error line, withheld because it can quote the document",
+            ),
+            (
+                HostPhrase::ReplyDuplicate,
+                "dropped a second reply to a request",
+            ),
+            (
+                HostPhrase::ReplyUnmatched,
+                "dropped a reply to no waiting request",
             ),
             (HostPhrase::WriteBlocked, "the write to the plugin blocked"),
             (
