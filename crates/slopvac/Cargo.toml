@@ -85,12 +85,12 @@ roxmltree.workspace = true
 rstest.workspace = true
 # The TM-19 test compares the JSON text of each request value as written.
 serde_json = { workspace = true, features = ["raw_value"] }
+# The binary-read test in engine.rs counts the extractor calls of a run.
+slopvac-engine = { workspace = true, features = ["test-counters"] }
 slopvac-pcre2.workspace = true
 # The JIT-scope test in rule_catalog.rs reads `LexicalMatcher::jit_skipped_for_lookbehind`.
 slopvac-rules = { workspace = true, features = ["test-support"] }
 snapbox.workspace = true
-# The binary-read test in engine.rs counts the extractor calls of a run.
-slopvac-engine = { workspace = true, features = ["test-counters"] }
 tar.workspace = true
 # The binary-routing tests build Office Open XML, OpenDocument and EPUB packages.
 zip = { workspace = true, features = ["deflate-flate2"] }

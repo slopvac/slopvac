@@ -1596,8 +1596,9 @@ fn preparse(request: &LintRequest, items: &[Item], rules: &Catalog) -> Reads {
 }
 
 /// Extract the segments of each binary container of `containers` once with `probe`, and ask
-/// it for the genre of the container. A container that `probe` cannot read keeps no read:
-/// its lint reports why.
+/// it for the genre of the container. A format no extractor reads keeps its read too, with the
+/// genre of a container without segments. A container whose genre cannot be chosen keeps no
+/// read: its lint reports why.
 fn read_containers(probe: &Engine, items: &[Item], containers: &[usize], reads: &mut Reads) {
     for &i in containers {
         let item = &items[i];
@@ -2042,7 +2043,7 @@ fn lint_binary_item(
         Err(err @ EngineError::Unsupported { format: Some(id) }) => {
             match InputFormat::from_id(id) {
                 Some(format) => match unsupported_entry(item, &err, format) {
-                    Some(entry) => engine.binary_unchecked(&input, entry),
+                    Some(entry) => engine.binary_unchecked(&input, read, entry),
                     None => Err(err),
                 },
                 None => Err(err),
@@ -2238,6 +2239,32 @@ mod binary_read_tests {
         let [document] = outcome.report.documents.as_slice() else {
             panic!("one document: {:?}", outcome.incomplete);
         };
+        assert_eq!(document.genre.id.as_str(), "reference");
+        assert_eq!(document.profile.as_str(), "strict");
+    }
+
+    /// A named file slopvac does not read, under `reference/`, still gets that genre's
+    /// `strict` profile with its `input-unsupported` entry.
+    #[test]
+    fn an_unsupported_container_gets_its_genre_settings() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("config");
+        std::fs::create_dir(root.join("reference")).expect("reference");
+        let file = root.join("reference/report.pdf");
+        std::fs::write(&file, b"%PDF-1.7\n").expect("fixture");
+        let request = LintRequest {
+            root: root.clone(),
+            targets: vec![file],
+            ..LintRequest::default()
+        };
+
+        let outcome = EngineLinter.lint(&request);
+
+        let [document] = outcome.report.documents.as_slice() else {
+            panic!("one document: {:?}", outcome.incomplete);
+        };
+        assert_eq!(document.unchecked.len(), 1, "{:?}", document.unchecked);
         assert_eq!(document.genre.id.as_str(), "reference");
         assert_eq!(document.profile.as_str(), "strict");
     }
