@@ -907,7 +907,11 @@ impl Engine {
     /// no words and no findings, with its entry in [`slopvac_model::Document::unchecked`] or its `info`
     /// notice among the returned notices (plugin-protocol.md section 5.5.4).
     ///
-    /// It is [`Engine::read_binary`] followed by [`Engine::lint_binary_read`].
+    /// It extracts and chooses the genre as [`Engine::read_binary`] followed by
+    /// [`Engine::lint_binary_read`] does, with one difference: for a format that no extractor
+    /// of this engine reads, it returns [`EngineError::Unsupported`] before it chooses a genre,
+    /// so an unknown declared genre gives no genre error here, while [`Engine::read_binary`]
+    /// returns that genre error.
     ///
     /// # Errors
     /// [`EngineError::Unsupported`] for a format that no extractor of this engine reads, a
@@ -923,10 +927,11 @@ impl Engine {
     /// container's genre from them, so a host can read that genre with
     /// [`Engine::detect_binary_genre`] before it resolves the settings of that genre, then
     /// lint the same read with [`Engine::lint_binary_read`]. A read holds what the extractors
-    /// of this engine gave and the genre this engine chose, so an engine with the same
-    /// extractors lints it as this one would. A format that no extractor of this engine
-    /// reads still gives a read: its genre is chosen as for a container without segments,
-    /// and [`Engine::lint_binary_read`] refuses it as [`Engine::lint_binary`] does.
+    /// of this engine gave and the genre this engine chose. Another engine with the same
+    /// extractors lints it with that genre, not one it would choose itself. A format that
+    /// no extractor of this engine reads still gives a read: the engine chooses its genre as
+    /// for a container without segments, and [`Engine::lint_binary_read`] refuses it as
+    /// [`Engine::lint_binary`] does.
     ///
     /// # Errors
     /// The errors of genre selection, as for [`Engine::lint`].
