@@ -45,7 +45,7 @@ use super::opc::{Opc, REL, Relationships, broken, named};
 use crate::extract::Output;
 use crate::limits::Limits;
 use crate::part::Part;
-use crate::xml::{Document, Element, Node, elements, parse_xml};
+use crate::xml::{Document, Element, Node, elements};
 
 /// The `PresentationML` namespace.
 const P: &str = "http://schemas.openxmlformats.org/presentationml/2006/main";
@@ -183,7 +183,7 @@ impl Masters {
     /// Follow the relationships of every master found to the masters they relate, then
     /// read each one in part-name order. A master that relates no kind of master, a notes
     /// or handout master, has its relationships left unread.
-    fn read(mut self, opc: &mut Opc<'_>, limits: &Limits, out: &mut Output) -> Result<(), Failure> {
+    fn read(mut self, opc: &mut Opc<'_>, out: &mut Output) -> Result<(), Failure> {
         while let Some((name, master)) = self.pending.pop() {
             if master.relates().is_empty() {
                 continue;
@@ -195,7 +195,7 @@ impl Masters {
         }
         for (name, master) in self.found {
             let part = opc.part(&name, &part_type(master.kind()))?;
-            let doc = parse_xml(&part.bytes, limits)?;
+            let doc = opc.parse(&part.bytes)?;
             walk_tree(&part, &doc, master.root(), Tree::Master, out)?;
         }
         Ok(())
@@ -225,7 +225,7 @@ pub(crate) fn read(
     main_kinds.push(slide_kind.clone());
     let main_kinds: Vec<&str> = main_kinds.iter().map(String::as_str).collect();
     let rels = opc.relationships(&main, &main_kinds)?;
-    let doc = parse_xml(&part.bytes, limits)?;
+    let doc = opc.parse(&part.bytes)?;
     if !doc.root().has_name(Some(P), "presentation") {
         return Err(broken().into());
     }
@@ -272,7 +272,7 @@ pub(crate) fn read(
             continue;
         }
         let slide = opc.part(&name, &slide_type)?;
-        let slide_doc = parse_xml(&slide.bytes, limits)?;
+        let slide_doc = opc.parse(&slide.bytes)?;
         walk_tree(&slide, &slide_doc, "sld", Tree::Slide, out)?;
         let slide_rels = opc.relationships(&name, &kinds)?;
         masters.add(&opc, &slide_rels, &[Master::Layout])?;
@@ -285,7 +285,7 @@ pub(crate) fn read(
                     continue;
                 }
                 let part = opc.part(&target, content_type)?;
-                let doc = parse_xml(&part.bytes, limits)?;
+                let doc = opc.parse(&part.bytes)?;
                 match what {
                     Related::Notes => walk_tree(&part, &doc, "notes", Tree::Notes, out)?,
                     Related::Legacy => walk_comments(&part, &doc, out, false)?,
@@ -294,7 +294,7 @@ pub(crate) fn read(
             }
         }
     }
-    masters.read(&mut opc, limits, out)?;
+    masters.read(&mut opc, out)?;
     opc.unread(QUIET, out)
 }
 

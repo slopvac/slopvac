@@ -10,6 +10,7 @@ use crate::eocd;
 use crate::error::{Budget, Check, ReadError, Result};
 use crate::limits::Limits;
 use crate::view::View;
+use crate::xml::{Document, parse_xml_charged};
 
 /// The size of the buffer that one read step fills.
 const CHUNK: usize = 8 * 1024;
@@ -26,6 +27,9 @@ pub struct Package<'a> {
     entries: Vec<Entry>,
     limits: Limits,
     read: u64,
+    /// The XML nodes stored by every part parsed so far, which [`Limits::xml_nodes`]
+    /// bounds.
+    nodes: u32,
 }
 
 impl std::fmt::Debug for Package<'_> {
@@ -33,6 +37,7 @@ impl std::fmt::Debug for Package<'_> {
         f.debug_struct("Package")
             .field("entries", &self.entries.len())
             .field("read", &self.read)
+            .field("nodes", &self.nodes)
             .finish_non_exhaustive()
     }
 }
@@ -102,6 +107,7 @@ impl<'a> Package<'a> {
             entries,
             limits: *limits,
             read: 0,
+            nodes: 0,
         })
     }
 
@@ -129,6 +135,12 @@ impl<'a> Package<'a> {
     #[must_use]
     pub const fn bytes_read(&self) -> u64 {
         self.read
+    }
+
+    /// Parse `bytes`, an XML part of this container, under its limits. The nodes of all
+    /// parts parsed through one package count against one [`Limits::xml_nodes`] budget.
+    pub(crate) fn parse<'b>(&mut self, bytes: &'b [u8]) -> Result<Document<'b>> {
+        parse_xml_charged(bytes, &self.limits, &mut self.nodes)
     }
 
     /// The index, in central directory order, of the entry whose raw name is `name`. Each

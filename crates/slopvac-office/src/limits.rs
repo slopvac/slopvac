@@ -41,7 +41,8 @@ pub const XML_ATTRIBUTES: u32 = 1024;
 /// The most namespace declarations in one XML part (`xml-namespaces`): 1,024.
 pub const XML_NAMESPACES: u32 = 1024;
 
-/// The most nodes in one XML part (`xml-nodes`): 1,000,000.
+/// The most XML nodes in all parts of one container together (`xml-nodes`): 1,000,000.
+/// [`crate::parse_xml`] applies it to the one part it parses.
 pub const XML_NODES: u32 = 1_000_000;
 
 /// The limits one read runs under.
@@ -72,7 +73,7 @@ pub struct Limits {
     pub xml_attributes: u32,
     /// The most namespace declarations in one XML part (`xml-namespaces`).
     pub xml_namespaces: u32,
-    /// The most nodes in one XML part (`xml-nodes`).
+    /// The most XML nodes in all parts of one container together (`xml-nodes`).
     pub xml_nodes: u32,
 }
 

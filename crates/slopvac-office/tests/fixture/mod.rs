@@ -10,6 +10,7 @@ use std::io::{Cursor, Write};
 
 use flate2::Compression;
 use flate2::write::DeflateEncoder;
+use slopvac_office::{Limits, Package, parse_xml};
 use zip::CompressionMethod;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
@@ -17,6 +18,32 @@ pub mod docx;
 pub mod odf;
 pub mod pptx;
 pub mod xlsx;
+
+/// The XML nodes of the largest XML part of the container in `bytes`, and of all its XML
+/// parts together: for each part, the lowest [`Limits::xml_nodes`] that parses it.
+pub fn xml_nodes(bytes: &[u8]) -> (u32, u32) {
+    let mut package = Package::open(bytes, &Limits::default()).expect("open container");
+    let names: Vec<Vec<u8>> = package.names().map(<[u8]>::to_vec).collect();
+    let (mut largest, mut total) = (0, 0);
+    for name in names {
+        let part = package.read(&name).expect("read entry").expect("entry");
+        if parse_xml(&part, &Limits::default()).is_err() {
+            continue;
+        }
+        let nodes = (1..=Limits::default().xml_nodes)
+            .find(|&xml_nodes| {
+                let limits = Limits {
+                    xml_nodes,
+                    ..Limits::default()
+                };
+                parse_xml(&part, &limits).is_ok()
+            })
+            .expect("a node limit that parses the part");
+        largest = largest.max(nodes);
+        total += nodes;
+    }
+    (largest, total)
+}
 
 /// A container that the `zip` writer builds, one `(name, data, method)` per entry.
 pub fn written(entries: &[(&str, &[u8], CompressionMethod)]) -> Vec<u8> {

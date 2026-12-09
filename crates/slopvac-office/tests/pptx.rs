@@ -744,8 +744,10 @@ fn default_type(kind: &str) -> String {
     .slide_rel(1, &format!("{REL}slideLayout"), "/ppt/slideLayouts/none.lay", false))]
 fn a_missing_master_fails_before_a_later_part_is_read(#[case] pptx: Pptx) {
     let bytes = pptx.build();
+    // The parts of a container share the node budget: 100 nodes admit every part before
+    // the missing master, and the second slide alone takes more than 400.
     let limits = Limits {
-        xml_nodes: 60,
+        xml_nodes: 100,
         ..Limits::default()
     };
     let complete = Pptx::with_slide(&sp("5", "", &["S."])).build();
