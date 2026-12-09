@@ -15,7 +15,9 @@ use std::path::PathBuf;
 use rstest::rstest;
 use serde_json::{Value, json};
 use slopvac_model::PackId;
-use slopvac_rules::{CompileOptions, LoadErrorKind, LoadErrors, RuleSet, ScanConstruct};
+use slopvac_rules::{
+    CompileOptions, LoadErrorKind, LoadErrors, RuleSet, ScanConstruct, UncheckedSyntax,
+};
 
 fn category(matches: &[Value]) -> (PathBuf, String) {
     let rules: Vec<Value> = matches
@@ -155,4 +157,47 @@ fn an_ordinary_plugin_corpus_still_loads() {
         let set = load(&matches, &options).unwrap_or_else(|e| panic!("the corpus loads: {e}"));
         assert_eq!(set.rules().count(), ORDINARY.len());
     }
+}
+
+/// Each way round the check that a review found, in PCRE2 syntax the check misread before. Each
+/// loaded before the fix (red first), and each is refused now.
+#[rstest]
+#[case::comment_before_possessive(r"[a-z]*(?#c)+!", LoadErrorKind::UnboundedScan { construct: ScanConstruct::Possessive, offset: 5 })]
+#[case::comment_before_quantifier(r"(?=[a-z](?#c)*!)", LoadErrorKind::UnboundedScan { construct: ScanConstruct::Lookaround, offset: 0 })]
+#[case::empty_quote_before_possessive(r"[a-z]*\Q\E+!", LoadErrorKind::UnboundedScan { construct: ScanConstruct::Possessive, offset: 5 })]
+#[case::lone_end_quote_before_possessive(r"[a-z]*\E+!", LoadErrorKind::UnboundedScan { construct: ScanConstruct::Possessive, offset: 5 })]
+#[case::extended_class(r"(?=(?[\p{L}])*!)", LoadErrorKind::UnboundedScan { construct: ScanConstruct::Lookaround, offset: 0 })]
+#[case::extended_class_ops(r"(?=(?[ \p{L} & \p{Lu} ])*!)", LoadErrorKind::UnboundedScan { construct: ScanConstruct::Lookaround, offset: 0 })]
+#[case::grapheme_counted(r"(?=\X{0,255}!)", LoadErrorKind::UnboundedScan { construct: ScanConstruct::Lookaround, offset: 0 })]
+#[case::backreference_counted(r"(a+)(?=\1{0,255}!)", LoadErrorKind::UnboundedScan { construct: ScanConstruct::Lookaround, offset: 4 })]
+#[case::extended_comment_paren("(?x)(?= # )\n [a-z]*)", LoadErrorKind::UncheckedSyntax { syntax: UncheckedSyntax::Extended, offset: 0 })]
+#[case::extended_trivia_possessive(r"(?x)[a-z]* +", LoadErrorKind::UncheckedSyntax { syntax: UncheckedSyntax::Extended, offset: 0 })]
+#[case::scoped_ungreedy(r"(?U:(?=[a-z]*?!))", LoadErrorKind::UncheckedSyntax { syntax: UncheckedSyntax::Ungreedy, offset: 0 })]
+#[case::numbered_call(r"([a-z]*)(?=(?1)!)", LoadErrorKind::UncheckedSyntax { syntax: UncheckedSyntax::Call, offset: 11 })]
+#[case::relative_call(r"([a-z]*)(?=(?-1)!)", LoadErrorKind::UncheckedSyntax { syntax: UncheckedSyntax::Call, offset: 11 })]
+#[case::named_call(r"(?<w>[a-z]*)(?=(?&w)!)", LoadErrorKind::UncheckedSyntax { syntax: UncheckedSyntax::Call, offset: 15 })]
+#[case::python_call(r"(?P<w>[a-z]*)(?=(?P>w)!)", LoadErrorKind::UncheckedSyntax { syntax: UncheckedSyntax::Call, offset: 16 })]
+#[case::oniguruma_call(r"([a-z]*)(?=\g<1>!)", LoadErrorKind::UncheckedSyntax { syntax: UncheckedSyntax::Call, offset: 11 })]
+#[case::oniguruma_quote_call(r"([a-z]*)(?=\g'1'!)", LoadErrorKind::UncheckedSyntax { syntax: UncheckedSyntax::Call, offset: 11 })]
+#[case::recursion(r"(?=[a-z](?R)?)", LoadErrorKind::UncheckedSyntax { syntax: UncheckedSyntax::Call, offset: 8 })]
+fn an_evasion_of_the_check_is_refused(#[case] source: &str, #[case] kind: LoadErrorKind) {
+    let errors =
+        load(&[pattern(source)], &CompileOptions::default()).expect_err("the pattern is refused");
+    let [error] = errors.errors() else {
+        panic!("one error: {errors:?}");
+    };
+    assert_eq!(error.kind, kind, "{source:?}");
+}
+
+/// Patterns that use the syntax the check reads, with every repeat given back step by step.
+#[rstest]
+#[case::comment(r"(?#(?=a*)b")]
+#[case::comment_after_lazy(r"(?=[a-z]*(?#c)?!)")]
+#[case::options_turned_off(r"(?-xU)(?=[a-z]*?!)")]
+#[case::grapheme_once(r"(?=\X?!)")]
+#[case::extended_class_outside(r"(?[\p{L}])+!")]
+#[case::backreference_outside(r"(a+)\1*!")]
+fn a_pattern_that_gives_back_its_repeats_loads(#[case] source: &str) {
+    load(&[pattern(source)], &CompileOptions::default())
+        .unwrap_or_else(|e| panic!("{source:?} loads: {e}"));
 }

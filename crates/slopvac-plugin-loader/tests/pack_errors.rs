@@ -172,10 +172,11 @@ fn an_artifact_syntax_error_names_the_file_and_line() {
 }
 
 /// A plugin pattern that scans a long run inside one counted step is refused with a fault that
-/// names the construct and its offset, never the pattern (threat-model.md, X1). The same file
-/// as the core pack loads, because core patterns are trusted.
+/// names the construct and its offset, never the pattern (threat-model.md, X1). Only the core
+/// pack built into the binary is trusted: the same file on disk loaded as `Source::Core` is
+/// refused too.
 #[test]
-fn only_a_plugin_pattern_is_refused_for_an_unbounded_scan() {
+fn a_pattern_from_disk_is_refused_for_an_unbounded_scan_even_as_core() {
     let pattern = format!("{SENTINEL}[a-z]*(?=[a-z]*)[!?]");
     let rule = format!(
         r#"{{"id": "scan", "name": "n", "message": "m", "match": {{"kind": "pattern", "pattern": "{pattern}"}}, "citation": {{"source": "s"}}}}"#
@@ -203,6 +204,13 @@ fn only_a_plugin_pattern_is_refused_for_an_unbounded_scan() {
         assert!(!text.contains(SENTINEL), "{text}");
     }
     let core = plugin_dir("core", "categories = [\"c.json\"]", &[("c.json", file)]);
-    LoadedPack::load(&DirSource::new(core.path()), Source::Core)
-        .unwrap_or_else(|e| panic!("the core pack's patterns are trusted: {e}"));
+    let Err(core_error) = LoadedPack::load(&DirSource::new(core.path()), Source::Core) else {
+        panic!("a core pack from disk is not trusted");
+    };
+    assert!(
+        core_error
+            .to_string()
+            .contains("[rules-pattern-unbounded-scan]"),
+        "{core_error}"
+    );
 }

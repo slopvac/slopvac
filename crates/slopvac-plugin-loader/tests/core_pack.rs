@@ -1,5 +1,9 @@
 //! The core pack loads from the copy in the binary and from a copy on disk.
-#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "test code: a panic is a failed test"
+)]
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -8,8 +12,8 @@ use rstest::rstest;
 use slopvac_config::Presets;
 use slopvac_model::PackId;
 use slopvac_plugin_loader::{
-    DirSource, EmbeddedSource, LoadedPack, MANIFEST_FILE, PackError, PackSource, Packs, Source,
-    core_source,
+    DirSource, EmbeddedSource, LoadedPack, MANIFEST_FILE, PackError, PackSource, Packs, RuleFault,
+    Source, core_source,
 };
 use slopvac_rules::CompileOptions;
 
@@ -89,14 +93,21 @@ fn write_copy(source: &EmbeddedSource, dir: &std::path::Path) {
     }
 }
 
+/// Only the copy compiled into the binary is trusted. The same files on disk, loaded as
+/// `Source::Core`, are checked like a plugin's, and the only rules they lose are the ones whose
+/// patterns scan a long run inside one counted step (threat-model.md, X1).
 #[test]
-fn embedded_and_on_disk_copies_load_the_same_rule_ids() {
+fn an_on_disk_copy_of_the_core_is_checked_for_unbounded_scans() {
     let embedded = core_source();
     let dir = tempfile::tempdir().unwrap();
     write_copy(&embedded, dir.path());
 
     let from_binary = LoadedPack::load(&embedded, Source::Core).unwrap();
-    let from_disk = LoadedPack::load(&DirSource::new(dir.path()), Source::Core).unwrap();
+    let Err(PackError::Rules { problems }) =
+        LoadedPack::load(&DirSource::new(dir.path()), Source::Core)
+    else {
+        panic!("the on-disk copy is checked");
+    };
 
     let ids = rule_ids(&from_binary);
     assert!(
@@ -104,7 +115,16 @@ fn embedded_and_on_disk_copies_load_the_same_rule_ids() {
         "the core pack carries the converted 2.x rules"
     );
     assert!(ids.iter().all(|id| id.starts_with("core:")));
-    assert_eq!(ids, rule_ids(&from_disk));
+    assert_ne!(problems.len(), 0);
+    for problem in &problems {
+        let RuleFault::Core { detail } = &problem.fault else {
+            panic!("a core fault: {problem:?}");
+        };
+        assert!(
+            detail.contains("[rules-pattern-unbounded-scan]"),
+            "{detail}"
+        );
+    }
 }
 
 #[test]

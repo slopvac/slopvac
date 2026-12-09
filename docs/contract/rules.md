@@ -92,8 +92,14 @@ The loader compiles every pattern and rejects the rest.
   A long repeat is greedy or possessive, with no upper bound or one above 255.
   The match limit counts such a scan as one step, so one match could take time quadratic in the text.
   Such a pattern fails the load with `rules-pattern-unbounded-scan`.
+  A repeat of `\X` or of a backreference counts as long at any count above one, because each one matches a run of any length.
   Use a bounded repeat such as `\s{1,3}`, a lazy one such as `[a-z]*?`, or move the repeat out of the group.
-  Core patterns are trusted and skip this check.
+- A plugin pattern may not use syntax that this check does not read: the `x` or `U` option, as in `(?x)` or `(?U:…)`, or a subroutine call or recursion, such as `(?1)`, `(?&name)`, `(?P>name)`, `(?R)` or `\g<1>`.
+  Such a pattern fails the load with `rules-pattern-unchecked-syntax`.
+- The check bounds the work at one start offset, not the retries across start offsets.
+  An unanchored pattern such as `[a-z]*[!?]` can still take time quadratic in the text, and so can a failing backreference or a single `\X`.
+- Only the core pack built into the binary is trusted and skips both checks.
+  Files loaded from disk under the `core` id are checked like any plugin.
 - Named groups use `(?<name>...)` or `(?P<name>...)`.
 - Case folding follows `ignore_case`. An inline `(?i)` or `(?i:...)` also works.
 

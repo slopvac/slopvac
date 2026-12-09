@@ -48,6 +48,16 @@ pub enum RuleFault {
         /// Byte offset of the construct in the authored pattern.
         offset: usize,
     },
+    /// A pattern uses syntax that the check for unbounded scans does not model: the `x` or `U`
+    /// option, or a subroutine call or recursion. The syntax and the byte offset are not file
+    /// text.
+    #[error("{}", slopvac_rules::LoadErrorKind::UncheckedSyntax { syntax: *.syntax, offset: *.offset })]
+    UncheckedSyntax {
+        /// The syntax the check does not model.
+        syntax: slopvac_rules::UncheckedSyntax,
+        /// Byte offset of the syntax in the authored pattern.
+        offset: usize,
+    },
     /// A problem in the embedded core pack, in the rules loader's own words: the rule id and
     /// the cause, such as the compiler's message and its remedy for an old linked PCRE2. The
     /// core is the binary's own data, so its text may be shown; a plugin's never is.
@@ -86,6 +96,10 @@ impl From<&slopvac_rules::LoadErrorKind> for RuleFault {
             K::Compile(_) => Self::Compile,
             K::UnboundedScan { construct, offset } => Self::UnboundedScan {
                 construct: *construct,
+                offset: *offset,
+            },
+            K::UncheckedSyntax { syntax, offset } => Self::UncheckedSyntax {
+                syntax: *syntax,
                 offset: *offset,
             },
             K::BadExampleDoesNotMatch { index, .. } => Self::BadExample { index: *index },

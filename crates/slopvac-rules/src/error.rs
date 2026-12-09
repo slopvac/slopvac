@@ -116,6 +116,18 @@ pub enum LoadErrorKind {
         /// Byte offset of the construct in the authored pattern.
         offset: usize,
     },
+    /// An authored plugin pattern uses syntax that the check for
+    /// [`LoadErrorKind::UnboundedScan`] does not model: the `x` or `U` option, or a
+    /// subroutine call or recursion. The check refuses it instead of guessing what it scans
+    /// (threat-model.md, X1). Its stable code is `rules-pattern-unchecked-syntax`. Its line
+    /// is the line where the rule starts.
+    #[error("{}", messages::unchecked_syntax(*.syntax, *.offset))]
+    UncheckedSyntax {
+        /// The syntax the check does not model.
+        syntax: crate::UncheckedSyntax,
+        /// Byte offset of the syntax in the authored pattern.
+        offset: usize,
+    },
     /// The file does not parse as a rule or category file.
     #[error("{}", messages::parse_failed(.0))]
     Parse(String),

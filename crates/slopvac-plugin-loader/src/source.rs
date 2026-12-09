@@ -124,6 +124,14 @@ pub trait PackSource {
         let _ = path;
         None
     }
+
+    /// Whether this is the core pack compiled into the binary, [`crate::core_source`]. Its
+    /// patterns are trusted, so a load of it as [`crate::Source::Core`] skips the refusal of
+    /// one-step scans (threat-model.md, X1). False by default: files from disk under the
+    /// `core` id are checked like any plugin's.
+    fn is_builtin_core(&self) -> bool {
+        false
+    }
 }
 
 /// One embedded table of `(path, text)` files.
@@ -134,13 +142,27 @@ pub type FileTable = &'static [(&'static str, &'static str)];
 pub struct EmbeddedSource {
     manifest: &'static str,
     tables: &'static [FileTable],
+    builtin_core: bool,
 }
 
 impl EmbeddedSource {
     /// A source over `manifest` and the files in `tables`.
     #[must_use]
     pub const fn new(manifest: &'static str, tables: &'static [FileTable]) -> Self {
-        Self { manifest, tables }
+        Self {
+            manifest,
+            tables,
+            builtin_core: false,
+        }
+    }
+
+    /// The core pack compiled into the binary; only [`crate::core_source`] builds it.
+    pub(crate) const fn builtin_core(manifest: &'static str, tables: &'static [FileTable]) -> Self {
+        Self {
+            manifest,
+            tables,
+            builtin_core: true,
+        }
     }
 
     /// Every embedded file as `(path, text)`, manifest excluded.
@@ -152,6 +174,10 @@ impl EmbeddedSource {
 impl PackSource for EmbeddedSource {
     fn manifest_text(&self) -> Result<String, SourceError> {
         Ok(self.manifest.to_owned())
+    }
+
+    fn is_builtin_core(&self) -> bool {
+        self.builtin_core
     }
 
     fn files(&self) -> Result<Vec<String>, SourceError> {

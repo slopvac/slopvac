@@ -7,16 +7,27 @@
 //! `^[a-z]*(?=[a-z]*)[!?]`, `^[a-z]*[a-z]*+[!?]` and `^[a-z]*(?>[a-z]*)[!?]` each ran for
 //! 27 to 28 s on 256 KiB of letters without reaching the limit (threat-model.md, X1).
 //!
-//! [`one_step_scan`] finds such a repeat in a pattern as written. It reads the PCRE2 syntax
-//! that decides what a quantifier applies to: escapes, `\Q…\E`, classes, groups and their
-//! kinds, `(?#…)` comments and `(*…)` verbs. It does not follow `(?x)` comments, so a
-//! construct named in such a comment is refused too.
+//! [`scan_refusal`] finds such a repeat in a pattern as written. It reads the PCRE2 syntax
+//! that decides what a quantifier applies to: escapes, `\Q…\E`, classes and `(?[…])`
+//! classes, groups and their kinds, and `(*…)` verbs. Like PCRE2, it skips `(?#…)`
+//! comments, an empty `\Q\E`, a lone `\E` and option settings such as `(?i)` between an item
+//! and its quantifier, and between a quantifier and its `+` or `?`. `\X` and a
+//! backreference match a run of any length, so a repeat of one counts as long at any count.
+//!
+//! It refuses the syntax it does not model instead of guessing at it
+//! ([`UncheckedSyntax`]): the `x` option, whose white space and `#` comments can hide a
+//! quantifier or a parenthesis, the `U` option, which swaps greedy and lazy repeats, and a
+//! subroutine call or recursion, which runs a group's repeats where the call stands. A call
+//! is refused anywhere, not only inside a lookaround, so the check needs no group table.
 //!
 //! Residual: this bounds the scans inside one start offset, not the retries across them.
 //! PCRE2 resets the match-limit count at each start offset, so an unanchored pattern whose
 //! work at each offset stays under the limit still costs time quadratic in the subject:
 //! `[a-z]*[!?]` took 17 s on 64 KiB of letters on the interpreter in a release build. A
-//! failing backreference also compares its group inside one step.
+//! failing backreference also compares its group inside one step, and a single `\X` scans
+//! its whole grapheme cluster inside one step.
+
+use crate::LoadErrorKind;
 
 /// A repeat is long when it has no upper bound or one above this. A lookbehind is capped at
 /// the same length (`slopvac_pcre2::MAX_VAR_LOOKBEHIND`), so a shorter repeat costs at most
@@ -46,12 +57,29 @@ impl ScanConstruct {
     }
 }
 
-/// Where a pattern holds a long greedy or possessive repeat of one item that it never gives
-/// back step by step: the construct and its byte offset in the pattern.
+/// PCRE2 syntax that the check does not model, so a plugin pattern may not use it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct OneStepScan {
-    pub(crate) construct: ScanConstruct,
-    pub(crate) offset: usize,
+pub enum UncheckedSyntax {
+    /// The `x` or `xx` option, as in `(?x)` or `(?x:…)`. Its white space and `#` comments
+    /// can hide a quantifier or a parenthesis.
+    Extended,
+    /// The `U` option, as in `(?U)` or `(?U:…)`. It swaps greedy and lazy repeats.
+    Ungreedy,
+    /// A subroutine call or recursion, such as `(?1)`, `(?-1)`, `(?&name)`, `(?P>name)`,
+    /// `(?R)` or `\g<1>`. It runs a group's repeats where the call stands.
+    Call,
+}
+
+impl UncheckedSyntax {
+    /// The syntax as the refusal names it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Extended => "the x option",
+            Self::Ungreedy => "the U option",
+            Self::Call => "a subroutine call or recursion",
+        }
+    }
 }
 
 /// The kind of an open group.
@@ -72,16 +100,41 @@ struct Open {
 /// What the next quantifier applies to.
 #[derive(Clone, Copy)]
 enum Atom {
-    /// Nothing: the start, an alternation, an anchor, an option setting or a verb.
+    /// Nothing: the start, an alternation, an anchor or a verb.
     None,
-    /// One character, class or escape.
-    Item,
+    /// One character, class or escape. A wide one, `\X` or a backreference, matches a run of
+    /// any length.
+    Item { wide: bool },
     /// A group that just closed, and whether it holds a long repeat of one item.
     Group { holds: bool },
 }
 
-/// The first construct of `pattern` that scans a long run inside one counted step, if any.
-pub(crate) fn one_step_scan(pattern: &str) -> Option<OneStepScan> {
+/// What a `(` starts.
+enum Paren {
+    /// A group of this kind.
+    Group(Group),
+    /// One item: a `(?[…])` class or a `(?P=name)` backreference.
+    Item { wide: bool },
+    /// A verb or callout, which a quantifier cannot follow.
+    Verb,
+    /// A comment or an option setting, which PCRE2 skips.
+    Trivia,
+    /// Syntax the check refuses.
+    Unchecked(UncheckedSyntax),
+}
+
+/// What an escape is.
+enum Escape {
+    /// One item, wide when it matches a run of any length.
+    Item { wide: bool },
+    /// A subroutine call, `\g<…>` or `\g'…'`.
+    Call,
+}
+
+/// The refusal of `pattern`, if any: the first construct that scans a long run inside one
+/// counted step ([`LoadErrorKind::UnboundedScan`]), or the first syntax the check does not
+/// model ([`LoadErrorKind::UncheckedSyntax`]).
+pub(crate) fn scan_refusal(pattern: &str) -> Option<LoadErrorKind> {
     let bytes = pattern.as_bytes();
     let mut stack = vec![Open {
         kind: Group::Plain,
@@ -92,60 +145,53 @@ pub(crate) fn one_step_scan(pattern: &str) -> Option<OneStepScan> {
     let mut i = 0;
     while i < bytes.len() {
         let at = i;
+        if let Some(end) = trivia_end(bytes, i) {
+            i = end;
+            continue;
+        }
         match bytes[i] {
             b'\\' => {
                 if bytes.get(i + 1) == Some(&b'Q') {
+                    // An empty `\Q\E` is trivia, so this quote holds an item.
                     let end = find(bytes, i + 2, b"\\E").unwrap_or(bytes.len());
-                    atom = if end > i + 2 { Atom::Item } else { atom };
+                    atom = Atom::Item { wide: false };
                     i = (end + 2).min(bytes.len());
                     continue;
                 }
-                i = skip_escape(bytes, i);
-                atom = Atom::Item;
+                let (escape, end) = read_escape(bytes, i);
+                i = end;
+                match escape {
+                    Escape::Item { wide } => atom = Atom::Item { wide },
+                    Escape::Call => return Some(unchecked(UncheckedSyntax::Call, at)),
+                }
             }
             b'[' => {
                 i = skip_class(bytes, i);
-                atom = Atom::Item;
+                atom = Atom::Item { wide: false };
             }
             b'(' => {
-                let (kind, after) = group_open(bytes, i);
-                match kind {
-                    Some(kind) => stack.push(Open {
-                        kind,
-                        offset: at,
-                        holds: false,
-                    }),
-                    None => atom = Atom::None,
-                }
+                let (paren, after) = read_paren(bytes, i);
                 i = after;
-                if kind.is_some() {
-                    atom = Atom::None;
+                match paren {
+                    Paren::Group(kind) => {
+                        stack.push(Open {
+                            kind,
+                            offset: at,
+                            holds: false,
+                        });
+                        atom = Atom::None;
+                    }
+                    Paren::Item { wide } => atom = Atom::Item { wide },
+                    Paren::Verb => atom = Atom::None,
+                    Paren::Trivia => {}
+                    Paren::Unchecked(syntax) => return Some(unchecked(syntax, at)),
                 }
             }
             b')' => {
                 i += 1;
-                if stack.len() > 1 {
-                    let open = stack.pop()?;
-                    if open.holds {
-                        match open.kind {
-                            Group::Atomic => {
-                                return Some(found(ScanConstruct::Atomic, open.offset));
-                            }
-                            Group::Lookaround => {
-                                return Some(found(ScanConstruct::Lookaround, open.offset));
-                            }
-                            Group::Plain => {}
-                        }
-                    }
-                    // A group hands what it holds to the group around it.
-                    if open.holds
-                        && let Some(top) = stack.last_mut()
-                    {
-                        top.holds = true;
-                    }
-                    atom = Atom::Group { holds: open.holds };
-                } else {
-                    atom = Atom::None;
+                match close_group(&mut stack) {
+                    Ok(closed) => atom = closed,
+                    Err(refusal) => return Some(refusal),
                 }
             }
             b'|' | b'^' | b'$' => {
@@ -154,30 +200,65 @@ pub(crate) fn one_step_scan(pattern: &str) -> Option<OneStepScan> {
             }
             b'*' | b'+' | b'?' | b'{' => {
                 if let Some((max, after)) = quantifier(bytes, i) {
-                    let possessive = bytes.get(after) == Some(&b'+');
-                    let lazy = bytes.get(after) == Some(&b'?');
-                    i = after + usize::from(possessive || lazy);
-                    let long = max.is_none_or(|m| m > MAX_SHORT_REPEAT);
-                    if let Some(scan) = repeat(&mut stack, atom, at, long, possessive, lazy) {
-                        return Some(scan);
+                    // PCRE2 skips trivia between a quantifier and its `+` or `?`.
+                    let suffix = skip_trivia(bytes, after);
+                    let possessive = bytes.get(suffix) == Some(&b'+');
+                    let lazy = bytes.get(suffix) == Some(&b'?');
+                    i = if possessive || lazy {
+                        suffix + 1
+                    } else {
+                        after
+                    };
+                    let wide = matches!(atom, Atom::Item { wide: true });
+                    let long = max.is_none_or(|m| m > MAX_SHORT_REPEAT || (wide && m > 1));
+                    if let Some(refusal) = repeat(&mut stack, atom, at, long, possessive, lazy) {
+                        return Some(refusal);
                     }
                     atom = Atom::None;
                 } else {
                     i += 1;
-                    atom = Atom::Item;
+                    atom = Atom::Item { wide: false };
                 }
             }
             _ => {
                 i += utf8_len(bytes[i]);
-                atom = Atom::Item;
+                atom = Atom::Item { wide: false };
             }
         }
     }
     None
 }
 
-const fn found(construct: ScanConstruct, offset: usize) -> OneStepScan {
-    OneStepScan { construct, offset }
+/// Close the innermost open group: a refusal when it is an atomic group or a lookaround that
+/// holds a long repeat of one item, and otherwise the atom it leaves for a quantifier. A `)`
+/// with no open group leaves nothing.
+fn close_group(stack: &mut Vec<Open>) -> Result<Atom, LoadErrorKind> {
+    if stack.len() < 2 {
+        return Ok(Atom::None);
+    }
+    let Some(open) = stack.pop() else {
+        return Ok(Atom::None);
+    };
+    if open.holds {
+        match open.kind {
+            Group::Atomic => return Err(scan(ScanConstruct::Atomic, open.offset)),
+            Group::Lookaround => return Err(scan(ScanConstruct::Lookaround, open.offset)),
+            Group::Plain => {}
+        }
+        // A group hands what it holds to the group around it.
+        if let Some(top) = stack.last_mut() {
+            top.holds = true;
+        }
+    }
+    Ok(Atom::Group { holds: open.holds })
+}
+
+const fn scan(construct: ScanConstruct, offset: usize) -> LoadErrorKind {
+    LoadErrorKind::UnboundedScan { construct, offset }
+}
+
+const fn unchecked(syntax: UncheckedSyntax, offset: usize) -> LoadErrorKind {
+    LoadErrorKind::UncheckedSyntax { syntax, offset }
 }
 
 /// Apply a quantifier at `at` to `atom`: a refusal for a long possessive repeat, and otherwise
@@ -189,18 +270,44 @@ fn repeat(
     long: bool,
     possessive: bool,
     lazy: bool,
-) -> Option<OneStepScan> {
+) -> Option<LoadErrorKind> {
     match atom {
-        Atom::Item if long && possessive => Some(found(ScanConstruct::Possessive, at)),
-        Atom::Item if long && !lazy => {
+        Atom::Item { .. } if long && possessive => Some(scan(ScanConstruct::Possessive, at)),
+        Atom::Item { .. } if long && !lazy => {
             if let Some(top) = stack.last_mut() {
                 top.holds = true;
             }
             None
         }
-        Atom::Group { holds: true } if possessive => Some(found(ScanConstruct::Possessive, at)),
+        Atom::Group { holds: true } if possessive => Some(scan(ScanConstruct::Possessive, at)),
         _ => None,
     }
+}
+
+/// The offset after the token at `i` when PCRE2 skips it: a `(?#…)` comment, an option
+/// setting such as `(?i)`, an empty `\Q\E` or a lone `\E`.
+fn trivia_end(bytes: &[u8], i: usize) -> Option<usize> {
+    let rest = &bytes[i..];
+    if rest.starts_with(b"\\Q\\E") {
+        return Some(i + 4);
+    }
+    if rest.starts_with(b"\\E") {
+        return Some(i + 2);
+    }
+    if rest.first() == Some(&b'(')
+        && let (Paren::Trivia, end) = read_paren(bytes, i)
+    {
+        return Some(end);
+    }
+    None
+}
+
+/// The offset after the trivia, if any, that starts at `i`.
+fn skip_trivia(bytes: &[u8], mut i: usize) -> usize {
+    while let Some(end) = trivia_end(bytes, i) {
+        i = end;
+    }
+    i
 }
 
 /// Bytes in the UTF-8 sequence that starts with `lead`.
@@ -220,6 +327,36 @@ fn find(bytes: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
         .windows(needle.len())
         .position(|w| w == needle)
         .map(|p| p + from)
+}
+
+/// The offset after the first `)` at or after `from`.
+fn after_close(bytes: &[u8], from: usize) -> usize {
+    find(bytes, from, b")").map_or(bytes.len(), |p| p + 1)
+}
+
+/// The offset after the digits, if any, that start at `j`.
+fn digits_end(bytes: &[u8], mut j: usize) -> usize {
+    while bytes.get(j).is_some_and(u8::is_ascii_digit) {
+        j += 1;
+    }
+    j
+}
+
+/// Read the escape at `i`: what it is and the offset after it. `\X`, `\1` to `\9`, `\g1`,
+/// `\g{…}` and `\k…` match a run of any length; `\g<…>` and `\g'…'` call a group.
+fn read_escape(bytes: &[u8], i: usize) -> (Escape, usize) {
+    let end = skip_escape(bytes, i);
+    match bytes.get(i + 1) {
+        Some(b'g') => match bytes.get(i + 2) {
+            Some(b'<' | b'\'') => (Escape::Call, end),
+            Some(b'{') => (Escape::Item { wide: true }, end),
+            Some(b'+' | b'-') => (Escape::Item { wide: true }, digits_end(bytes, i + 3)),
+            _ => (Escape::Item { wide: true }, digits_end(bytes, i + 2)),
+        },
+        Some(b'1'..=b'9') => (Escape::Item { wide: true }, digits_end(bytes, i + 2)),
+        Some(b'k' | b'X') => (Escape::Item { wide: true }, end),
+        _ => (Escape::Item { wide: false }, end),
+    }
 }
 
 /// The offset after the escape at `i`, with a braced or bracketed argument such as `\x{41}`,
@@ -273,6 +410,20 @@ fn skip_class(bytes: &[u8], i: usize) -> usize {
     bytes.len()
 }
 
+/// The offset after the `(?[…])` class whose body starts at `j`. Its nested classes and
+/// escapes are read whole, and it ends at the `]` that a `)` follows.
+fn skip_extended_class(bytes: &[u8], mut j: usize) -> usize {
+    while j < bytes.len() {
+        match bytes[j] {
+            b'[' => j = skip_class(bytes, j),
+            b'\\' => j = skip_escape(bytes, j),
+            b']' if bytes.get(j + 1) == Some(&b')') => return j + 2,
+            _ => j += 1,
+        }
+    }
+    bytes.len()
+}
+
 /// Verb names that open a group of a given kind, as in `(*pla:…)`.
 const ATOMIC_VERBS: &[&str] = &["atomic", "asr", "atomic_script_run"];
 const LOOKAROUND_VERBS: &[&str] = &[
@@ -291,9 +442,24 @@ const LOOKAROUND_VERBS: &[&str] = &[
 ];
 const GROUP_VERBS: &[&str] = &["sr", "script_run"];
 
-/// Read the `(` at `i`: the kind of group it opens, or `None` for a comment, an option
-/// setting or a verb, and the offset after what it read.
-fn group_open(bytes: &[u8], i: usize) -> (Option<Group>, usize) {
+/// The letters of an option setting such as `(?i)`, `(?^s)` or `(?-m:…)`.
+const OPTION_LETTERS: &[u8] = b"aiJmnrsUxDPSTW^-";
+
+/// The refusal for option letters that turn on `x` or `U`, which the check does not model.
+/// Turning them off after a `-` is the default and changes nothing.
+fn option_refusal(letters: &[u8]) -> Option<UncheckedSyntax> {
+    let set = letters.split(|b| *b == b'-').next().unwrap_or_default();
+    if set.contains(&b'x') {
+        Some(UncheckedSyntax::Extended)
+    } else if set.contains(&b'U') {
+        Some(UncheckedSyntax::Ungreedy)
+    } else {
+        None
+    }
+}
+
+/// Read the `(` at `i`: what it starts and the offset after what it read.
+fn read_paren(bytes: &[u8], i: usize) -> (Paren, usize) {
     let rest = &bytes[i + 1..];
     if rest.first() == Some(&b'*') {
         let name_end = rest
@@ -304,63 +470,72 @@ fn group_open(bytes: &[u8], i: usize) -> (Option<Group>, usize) {
         let after = i + 1 + name_end + 1;
         if rest.get(name_end) == Some(&b':') {
             if ATOMIC_VERBS.contains(&name) {
-                return (Some(Group::Atomic), after);
+                return (Paren::Group(Group::Atomic), after);
             }
             if LOOKAROUND_VERBS.contains(&name) {
-                return (Some(Group::Lookaround), after);
+                return (Paren::Group(Group::Lookaround), after);
             }
             if GROUP_VERBS.contains(&name) {
-                return (Some(Group::Plain), after);
+                return (Paren::Group(Group::Plain), after);
             }
         }
         // Any other verb, such as `(*SKIP)` or `(*MARK:name)`, ends at its `)`.
-        let end = find(bytes, i, b")").map_or(bytes.len(), |p| p + 1);
-        return (None, end);
+        return (Paren::Verb, after_close(bytes, i));
     }
     if rest.first() != Some(&b'?') {
-        return (Some(Group::Plain), i + 1);
+        return (Paren::Group(Group::Plain), i + 1);
     }
+    let call = (
+        Paren::Unchecked(UncheckedSyntax::Call),
+        after_close(bytes, i),
+    );
     match rest.get(1) {
-        Some(b'#') => {
-            let end = find(bytes, i, b")").map_or(bytes.len(), |p| p + 1);
-            (None, end)
-        }
-        Some(b'=' | b'!' | b'*') => (Some(Group::Lookaround), i + 3),
-        Some(b'>') => (Some(Group::Atomic), i + 3),
+        Some(b'#') => (Paren::Trivia, after_close(bytes, i)),
+        Some(b'=' | b'!' | b'*') => (Paren::Group(Group::Lookaround), i + 3),
+        Some(b'>') => (Paren::Group(Group::Atomic), i + 3),
         Some(b'<') if matches!(rest.get(2), Some(b'=' | b'!' | b'*')) => {
-            (Some(Group::Lookaround), i + 4)
+            (Paren::Group(Group::Lookaround), i + 4)
         }
         // `(?(` opens a conditional; its condition is the next `(`, read as its own group.
-        Some(b'(') => (Some(Group::Plain), i + 2),
+        Some(b'(') => (Paren::Group(Group::Plain), i + 2),
+        Some(b'[') => (
+            Paren::Item { wide: false },
+            skip_extended_class(bytes, i + 3),
+        ),
+        Some(b'R' | b'&' | b'0'..=b'9') => call,
+        Some(b'+' | b'-') if rest.get(2).is_some_and(u8::is_ascii_digit) => call,
+        Some(b'P') => match rest.get(2) {
+            Some(b'>') => call,
+            Some(b'=') => (Paren::Item { wide: true }, after_close(bytes, i)),
+            // `(?P<name>`.
+            _ => (Paren::Group(Group::Plain), close_name(bytes, i + 3, b'>')),
+        },
+        Some(b'<') => (Paren::Group(Group::Plain), close_name(bytes, i + 3, b'>')),
+        Some(b'\'') => (Paren::Group(Group::Plain), close_name(bytes, i + 3, b'\'')),
+        Some(b'|') => (Paren::Group(Group::Plain), i + 3),
+        // A callout; no callout function is set, so it matches nothing.
+        Some(b'C') => (Paren::Verb, after_close(bytes, i)),
         _ => {
-            // `(?i)` sets options and opens nothing; `(?i:`, `(?:`, `(?|`, `(?<name>`,
-            // `(?P<name>` and `(?'name'` open a group, as do `(?R)`, `(?1)` and `(?&name)`,
-            // which call one and end at their `)`: those read as an item.
-            let end = rest
+            // `(?i)` sets options and `(?i:` and `(?:` open a group.
+            let letters = rest[1..]
                 .iter()
-                .position(|&b| b == b')' || b == b':' || b == b'>' || b == b'\'' || b == b'|')
-                .map_or(bytes.len(), |p| i + 1 + p);
-            match bytes.get(end) {
-                Some(b')') => {
-                    let options = rest[1..end - i - 1]
-                        .iter()
-                        .all(|b| b.is_ascii_alphabetic() || *b == b'-' || *b == b'^');
-                    if options {
-                        (None, end + 1)
-                    } else {
-                        // A recursion or subroutine call: an item, as for a closed group.
-                        (Some(Group::Plain), i + 2)
-                    }
-                }
-                Some(b'\'') if rest.get(1) == Some(&b'\'') => {
-                    let close = find(bytes, end + 1, b"'").map_or(bytes.len(), |p| p + 1);
-                    (Some(Group::Plain), close)
-                }
-                Some(_) => (Some(Group::Plain), end + 1),
-                None => (Some(Group::Plain), bytes.len()),
+                .take_while(|b| OPTION_LETTERS.contains(b))
+                .count();
+            let end = i + 2 + letters;
+            let refusal = option_refusal(&bytes[i + 2..end]);
+            match (bytes.get(end), refusal) {
+                (Some(b')' | b':'), Some(syntax)) => (Paren::Unchecked(syntax), end + 1),
+                (Some(b')'), None) => (Paren::Trivia, end + 1),
+                (Some(b':'), None) => (Paren::Group(Group::Plain), end + 1),
+                _ => (Paren::Group(Group::Plain), i + 2),
             }
         }
     }
+}
+
+/// The offset after the `closing` that ends a group name starting at `from`.
+fn close_name(bytes: &[u8], from: usize, closing: u8) -> usize {
+    find(bytes, from, &[closing]).map_or(bytes.len(), |p| p + 1)
 }
 
 /// Read a quantifier at `i`: its upper bound (`None` for no bound) and the offset after it.
@@ -400,10 +575,6 @@ mod tests {
 
     use super::*;
 
-    fn construct(pattern: &str) -> Option<ScanConstruct> {
-        one_step_scan(pattern).map(|s| s.construct)
-    }
-
     #[rstest]
     #[case::bead_lookahead(
         r"(*NO_AUTO_POSSESS)^[a-z]*(?=[a-z]*)[!?]",
@@ -427,14 +598,21 @@ mod tests {
     #[case::quoted_item(r"(?=\Qab\E*)", ScanConstruct::Lookaround, 0)]
     #[case::conditional_assertion(r"(?(?=a*)b|c)", ScanConstruct::Lookaround, 2)]
     #[case::possessive_braces(r"x{3,}+", ScanConstruct::Possessive, 1)]
+    #[case::extended_class(r"(?=(?[ [a-z] - [aeiou] ])*)", ScanConstruct::Lookaround, 0)]
+    #[case::grapheme(r"(?=\X{2})", ScanConstruct::Lookaround, 0)]
+    #[case::backreference(r"(a)(?>\1{2,9})", ScanConstruct::Atomic, 3)]
+    #[case::named_backreference(r"(?<n>a)(?=(?P=n)*)", ScanConstruct::Lookaround, 7)]
+    #[case::comment_before_possessive(r"a*(?#c)+", ScanConstruct::Possessive, 1)]
+    #[case::option_before_quantifier(r"(?=a(?i)*)", ScanConstruct::Lookaround, 0)]
+    #[case::empty_quote_before_possessive(r"a*\Q\E+", ScanConstruct::Possessive, 1)]
     fn a_long_repeat_that_is_never_given_back_is_found(
         #[case] pattern: &str,
         #[case] construct: ScanConstruct,
         #[case] offset: usize,
     ) {
         assert_eq!(
-            one_step_scan(pattern),
-            Some(OneStepScan { construct, offset })
+            scan_refusal(pattern),
+            Some(LoadErrorKind::UnboundedScan { construct, offset })
         );
     }
 
@@ -451,14 +629,42 @@ mod tests {
     #[case::bracket_first_in_class(r"(?=[]*]x)")]
     #[case::posix_class(r"(?=[[:alpha:]*]x)")]
     #[case::literal_brace(r"(?=a{x})")]
-    #[case::comment(r"(?#(?=a*))b")]
+    #[case::comment(r"(?#(?=a*)b")]
     #[case::option_setting(r"(?i)a*")]
     #[case::verb(r"(*NO_AUTO_POSSESS)(*MARK:a*)b+")]
     #[case::quoted_repeat_after_lookahead(r"(?=\Qa*\E)b")]
     #[case::named_group(r"(?<word>\w+)(?P<n>\d+)")]
     #[case::repeat_after_lookahead(r"(?=a)\w+")]
     #[case::escaped_paren(r"\((?=x)\w*")]
+    #[case::grapheme_once(r"(?=\X?)")]
+    #[case::option_unset(r"(?-xU)a*")]
+    #[case::extended_class_alone(r"(?[\p{L}])")]
+    #[case::conditional_reference(r"(a)?(?(1)b|c)")]
     fn a_repeat_given_back_step_by_step_is_allowed(#[case] pattern: &str) {
-        assert_eq!(construct(pattern), None, "{pattern:?}");
+        assert_eq!(scan_refusal(pattern), None, "{pattern:?}");
+    }
+
+    #[rstest]
+    #[case::extended(r"a(?x)b", UncheckedSyntax::Extended, 1)]
+    #[case::extended_more(r"(?^xx:a)", UncheckedSyntax::Extended, 0)]
+    #[case::ungreedy_scoped(r"(?i)(?sU:a*?)", UncheckedSyntax::Ungreedy, 4)]
+    #[case::numbered_call(r"(a)(?1)", UncheckedSyntax::Call, 3)]
+    #[case::relative_call(r"(a)(?-1)", UncheckedSyntax::Call, 3)]
+    #[case::forward_call(r"(?+1)(a)", UncheckedSyntax::Call, 0)]
+    #[case::recursion(r"a(?R)?", UncheckedSyntax::Call, 1)]
+    #[case::whole_pattern_call(r"a(?0)?", UncheckedSyntax::Call, 1)]
+    #[case::named_call(r"(?<n>a)(?&n)", UncheckedSyntax::Call, 7)]
+    #[case::python_call(r"(?P<n>a)(?P>n)", UncheckedSyntax::Call, 8)]
+    #[case::oniguruma_call(r"(a)\g<1>", UncheckedSyntax::Call, 3)]
+    #[case::oniguruma_quote_call(r"(a)\g'-1'", UncheckedSyntax::Call, 3)]
+    fn syntax_the_check_does_not_model_is_refused(
+        #[case] pattern: &str,
+        #[case] syntax: UncheckedSyntax,
+        #[case] offset: usize,
+    ) {
+        assert_eq!(
+            scan_refusal(pattern),
+            Some(LoadErrorKind::UncheckedSyntax { syntax, offset })
+        );
     }
 }
