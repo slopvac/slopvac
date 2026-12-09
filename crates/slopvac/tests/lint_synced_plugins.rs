@@ -3776,21 +3776,36 @@ fn document_at<'a>(report: &'a Value, path: &str) -> &'a Value {
 /// The run reads the claim from the manifest alone (plugin-protocol.md section 5.5.1, host
 /// row H43).
 #[rstest]
-#[case::a_word_document("guide.docx", docx("We leverage synergy."), "docx", "built-in:office")]
+#[case::a_word_document(
+    "acme",
+    "guide.docx",
+    docx("We leverage synergy."),
+    "docx",
+    "`built-in:office`"
+)]
+#[case::a_plugin_named_built_in(
+    "built-in",
+    "guide.docx",
+    docx("We leverage synergy."),
+    "docx",
+    "`built-in:office`"
+)]
 #[case::a_drawio_png(
+    "acme",
     "chart.drawio.png",
     drawio_png("We leverage synergy."),
     "drawio-png",
-    "built-in:diagrams"
+    "`built-in:diagrams`"
 )]
 fn a_format_a_plugin_and_a_built_in_claim_is_unchecked_as_binary_format_ambiguous(
+    #[case] plugin: &str,
     #[case] name: &str,
     #[case] bytes: Vec<u8>,
     #[case] format: &str,
     #[case] built_in: &str,
 ) {
     let sandbox = Sandbox::new();
-    sandbox.install_extractor("acme", "office", &[format]);
+    sandbox.install_extractor(plugin, "office", &[format]);
 
     let (code, report, stderr) = sandbox.lint_binary(name, &bytes);
 
@@ -3801,7 +3816,11 @@ fn a_format_a_plugin_and_a_built_in_claim_is_unchecked_as_binary_format_ambiguou
     assert_eq!(unchecked.len(), 1, "{report}");
     assert_eq!(unchecked[0]["code"], "binary-format-ambiguous", "{report}");
     let message = unchecked[0]["message"].as_str().expect("message");
-    for named in ["acme:office", built_in, &format!("formats.{format}")] {
+    for named in [
+        &format!("`plugin {plugin}:office`"),
+        built_in,
+        &format!("formats.{format}"),
+    ] {
         assert!(message.contains(named), "{named} not in {message}");
     }
     assert!(!stderr.contains("plugin-"), "{stderr}");

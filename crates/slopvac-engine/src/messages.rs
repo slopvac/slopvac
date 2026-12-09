@@ -1067,7 +1067,7 @@ pub(crate) enum EngineNotice {
     /// Two or more enabled hooks claim the format of a binary file, and the config maps it to
     /// none of them.
     #[code("binary-format-ambiguous")]
-    #[notice("the hooks {hooks} all read this format, so the file was not checked; the config key `{key}` picks one")]
+    #[notice("the hooks {hooks} all read this format, so the file was not checked. The config key `{key}` is not supported yet, so nothing can pick one hook")]
     BinaryFormatAmbiguous { hooks: String, key: String },
     /// A binary container is encrypted or protected by a password.
     #[code("binary-encrypted")]

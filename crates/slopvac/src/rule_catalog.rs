@@ -169,7 +169,7 @@ pub(crate) struct RunContext {
     presets: Arc<ShippedPresets>,
     /// Each binary format that a plugin hook and a built-in extractor both claim, with the
     /// label of every hook that claims it.
-    binary_claims: Arc<[(BinaryFormat, Vec<String>)]>,
+    binary_claims: Arc<[(BinaryFormat, Vec<Claimant>)]>,
 }
 
 impl std::fmt::Debug for RunContext {
@@ -233,25 +233,48 @@ impl RunContext {
     }
 }
 
+/// Who claims a binary format. The two kinds stay distinct until [`Claimant::label`], so a
+/// plugin named `built-in` never merges with the built-in extractor.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Claimant {
+    /// The built-in extractor, by its hook id.
+    BuiltIn(&'static str),
+    /// A `binary-extractor` hook of a plugin.
+    Plugin { name: String, hook: String },
+}
+
+impl Claimant {
+    /// The text that names this claimant in the notice: `plugin <name>:<hook>` or
+    /// `built-in:<hook>`.
+    fn label(&self) -> String {
+        match self {
+            Self::BuiltIn(hook) => format!("built-in:{hook}"),
+            Self::Plugin { name, hook } => format!("plugin {name}:{hook}"),
+        }
+    }
+}
+
 /// Each binary format that a `binary-extractor` hook of `packs` claims and a built-in
-/// extractor reads too, with the label of every hook that claims it, sorted:
-/// `<plugin>:<hook>` for a plugin hook and `built-in:<hook>` for the built-in extractor. No
+/// extractor reads too, with every claimant, sorted. No
 /// hook wins by order, and the config has no mapping that picks one yet, so each such format
 /// is ambiguous (plugin-protocol.md section 5.5.1). The claims come from the manifests the
 /// load read, so no plugin starts.
-fn binary_claims(packs: &Packs) -> Vec<(BinaryFormat, Vec<String>)> {
-    let mut claims: BTreeMap<&'static str, (BinaryFormat, BTreeSet<String>)> = BTreeMap::new();
+fn binary_claims(packs: &Packs) -> Vec<(BinaryFormat, Vec<Claimant>)> {
+    let mut claims: BTreeMap<&'static str, (BinaryFormat, BTreeSet<Claimant>)> = BTreeMap::new();
     for pack in packs.packs() {
         let manifest = pack.manifest();
         let hooks = manifest.plugin.iter().flat_map(|p| &p.hooks);
         for hook in hooks.filter(|h| h.kind == BINARY_EXTRACTOR_KIND) {
-            let label = slopvac_sanitize::line(&format!("{}:{}", manifest.id, hook.id));
+            let claimant = Claimant::Plugin {
+                name: slopvac_sanitize::line(&manifest.id.to_string()),
+                hook: slopvac_sanitize::line(&hook.id),
+            };
             for format in hook.formats.iter().filter_map(|f| BinaryFormat::from_id(f)) {
                 claims
                     .entry(format.as_str())
                     .or_insert_with(|| (format, BTreeSet::new()))
                     .1
-                    .insert(label.clone());
+                    .insert(claimant.clone());
             }
         }
     }
@@ -259,7 +282,7 @@ fn binary_claims(packs: &Packs) -> Vec<(BinaryFormat, Vec<String>)> {
         .into_values()
         .filter_map(|(format, mut hooks)| {
             slopvac_engine::builtin_binary_extractor(format)?;
-            hooks.insert(format!("built-in:{}", built_in_hook(format)));
+            hooks.insert(Claimant::BuiltIn(built_in_hook(format)));
             Some((format, hooks.into_iter().collect()))
         })
         .collect()
@@ -292,7 +315,8 @@ pub(crate) fn engine(
             Ok(c.binary_claims
                 .iter()
                 .fold(engine, |engine, (format, hooks)| {
-                    engine.with_ambiguous_binary_format(*format, hooks.clone())
+                    let labels = hooks.iter().map(Claimant::label).collect();
+                    engine.with_ambiguous_binary_format(*format, labels)
                 }))
         }
         None => Engine::new_shared(sets, settings),
