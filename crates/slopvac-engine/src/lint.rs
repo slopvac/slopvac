@@ -1168,6 +1168,48 @@ impl Engine {
             .collect()
     }
 
+    /// The genre that [`Engine::detect_genre`] chooses for `input`, as the genre registry
+    /// reports it: with the score of every genre, for `slopvac genre`. `None` when the engine
+    /// chooses no genre per document (the input carries its genre, the settings carry no
+    /// assignments, or the document is a diagram).
+    ///
+    /// # Errors
+    /// As [`Engine::detect_genre`].
+    pub fn explain_genre(
+        &self,
+        input: &Input<'_>,
+        pre: &Preparsed,
+    ) -> Result<Option<slopvac_context::GenreResult>, EngineError> {
+        pre.check(input)?;
+        let (None, Some(registry), Some(assignments), false) = (
+            input.genre,
+            &self.genres,
+            &self.settings.genre_assignments,
+            matches!(input.kind, Kind::Diagram(_)),
+        ) else {
+            return Ok(None);
+        };
+        let front_matter = pre
+            .front
+            .clone()
+            .and_then(|b| FrontMatter::parse_block(input.source, b).ok());
+        // The same text that `detect_genre` reads.
+        let text = pre
+            .masked
+            .as_ref()
+            .map_or(input.source, |(_, lexical)| lexical.as_str());
+        let prepared = Prepared::new(text, &pre.parsed)?;
+        resolve_genre(
+            registry,
+            assignments,
+            input,
+            &pre.parsed,
+            &prepared,
+            front_matter.as_ref(),
+        )
+        .map(Some)
+    }
+
     /// The genre of `input` as this engine chooses it for the document: what the document
     /// declares, then a `[[genres]]` block, then detection, over this engine's own genres. An
     /// engine whose settings carry no per-document assignments uses the genre of its settings.
@@ -2932,21 +2974,7 @@ fn choose_genre(
     prepared: &Prepared<'_>,
     front_matter: Option<&FrontMatter<'_>>,
 ) -> Result<(GenreResult, Option<String>), EngineError> {
-    let opts = ResolveOptions {
-        assignments,
-        relative_path: input.relative_path,
-        declared: DeclaredGenre::Given(input.declared_genre),
-    };
-    let found = tagging::genre(
-        registry,
-        &opts,
-        input.path,
-        input.source,
-        parsed,
-        prepared,
-        front_matter,
-    )
-    .map_err(|e| EngineError::from_context(&e))?;
+    let found = resolve_genre(registry, assignments, input, parsed, prepared, front_matter)?;
     let assigned = found.assigned.clone();
     let result = GenreResult {
         id: GenreRef::new(found.id).map_err(|e| EngineError::Internal(e.to_string()))?,
@@ -2968,6 +2996,33 @@ fn choose_genre(
             .collect::<Result<_, EngineError>>()?,
     };
     Ok((result, assigned))
+}
+
+/// The genre registry's choice for a document under `assignments`, with its scores: what
+/// [`choose_genre`] and [`Engine::explain_genre`] both read.
+fn resolve_genre(
+    registry: &GenreRegistry,
+    assignments: &[GenreAssignment],
+    input: &Input<'_>,
+    parsed: &Parsed,
+    prepared: &Prepared<'_>,
+    front_matter: Option<&FrontMatter<'_>>,
+) -> Result<slopvac_context::GenreResult, EngineError> {
+    let opts = ResolveOptions {
+        assignments,
+        relative_path: input.relative_path,
+        declared: DeclaredGenre::Given(input.declared_genre),
+    };
+    tagging::genre(
+        registry,
+        &opts,
+        input.path,
+        input.source,
+        parsed,
+        prepared,
+        front_matter,
+    )
+    .map_err(|e| EngineError::from_context(&e))
 }
 
 /// A digest of `text`, to tell that a read belongs to the text it is used with. It is not a

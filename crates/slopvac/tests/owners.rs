@@ -178,7 +178,10 @@ const SETEXT_HOW_TO: &str = "---\ntitle: Notes\n---\n\nHow to deploy\n==========
 fn genre_and_lint_choose_the_same_genre() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("a.md"), SETEXT_HOW_TO).unwrap();
-    let genre = slopvac(dir.path()).args(["genre", "a.md"]).output().unwrap();
+    let genre = slopvac(dir.path())
+        .args(["genre", "a.md"])
+        .output()
+        .unwrap();
     assert_eq!(genre.status.code(), Some(0), "{genre:?}");
     let stdout = String::from_utf8(genre.stdout).unwrap();
     let first = stdout.lines().next().unwrap_or_default().to_owned();
@@ -206,7 +209,10 @@ fn genre_refuses_an_unknown_front_matter_genre_without_its_value() {
         "---\nslopvac:\n  v: 3\n  genre: zz-secret-value\n---\n# Title\n",
     )
     .unwrap();
-    let out = slopvac(dir.path()).args(["genre", "a.md"]).output().unwrap();
+    let out = slopvac(dir.path())
+        .args(["genre", "a.md"])
+        .output()
+        .unwrap();
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(2), "{stdout}{stderr}");

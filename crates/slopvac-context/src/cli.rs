@@ -1,6 +1,7 @@
 //! `slopvac genre <file>...`: print the genre of each file with scores and reasons.
 //!
-//! The CLI epic wires [`command`] and [`run`] into the clap tree.
+//! The binary resolves each genre through the engine, as `slopvac lint` does, and wires
+//! [`command`], [`assignments`], [`read_document`] and [`render`] into the clap tree.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -8,10 +9,7 @@ use std::path::PathBuf;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use slopvac_sanitize::line;
 
-use crate::{
-    DeclaredGenre, DocumentView, Error, GenreAssignment, GenreRegistry, GenreResult, GenreSource,
-    PlainDocument, ResolveOptions, builtin_genres,
-};
+use crate::{Error, GenreAssignment, GenreResult, GenreSource};
 
 /// The `genre` subcommand.
 #[must_use]
@@ -55,24 +53,11 @@ pub fn render(path: &str, r: &GenreResult) -> String {
     out
 }
 
-/// The genre a document declares for itself, as the host checked it against the project's
-/// front matter policy: called with the path as typed and the document text.
-pub type DeclaredGenres<'a> = dyn FnMut(&str, &str) -> Option<String> + 'a;
-
-/// Resolve the genre of each file against the built-in genres and print the results.
-/// `declared` supplies the genre that a document's front matter sets, after the host has
-/// applied the project's policy; the document's own front matter is not consulted.
-pub fn run(matches: &ArgMatches, declared: &mut DeclaredGenres<'_>) -> Result<String, Error> {
-    let registry = builtin_genres()?;
-    let assignments = parse_assignments(matches)?;
-    let mut out = String::new();
-    for path in matches.get_many::<String>("files").into_iter().flatten() {
-        out.push_str(&explain(&registry, path, &assignments, declared)?);
-    }
-    Ok(out)
-}
-
-fn parse_assignments(matches: &ArgMatches) -> Result<Vec<GenreAssignment>, Error> {
+/// The `--assign GLOB=GENRE` options, as `[[genres]]` blocks in the order given.
+///
+/// # Errors
+/// [`Error::Parse`] for an option without `=`.
+pub fn assignments(matches: &ArgMatches) -> Result<Vec<GenreAssignment>, Error> {
     matches
         .get_many::<String>("assign")
         .into_iter()
@@ -89,48 +74,14 @@ fn parse_assignments(matches: &ArgMatches) -> Result<Vec<GenreAssignment>, Error
         .collect()
 }
 
-/// The path relative to the working directory, else the file name. Assignments match
-/// relative paths, and a path outside the working directory has no relative form.
-fn relative_to_cwd(path: &str) -> String {
-    let path = std::path::Path::new(path);
-    let relative = std::env::current_dir()
-        .ok()
-        .and_then(|cwd| {
-            path.strip_prefix(cwd)
-                .ok()
-                .map(std::path::Path::to_path_buf)
-        })
-        .or_else(|| path.is_relative().then(|| path.to_path_buf()))
-        .or_else(|| path.file_name().map(std::path::PathBuf::from))
-        .unwrap_or_default();
-    relative.to_string_lossy().into_owned()
-}
-
-fn explain(
-    registry: &GenreRegistry,
-    path: &str,
-    assignments: &[GenreAssignment],
-    declared: &mut DeclaredGenres<'_>,
-) -> Result<String, Error> {
-    // STUB(slopvac-4kq): PlainDocument stands in for the real Markdown parser.
-    let src = read_document(path)?;
-    let doc = PlainDocument::from_markdown(path, &src);
-    let declared = declared(path, &src);
-    let result = registry.resolve(
-        &doc as &dyn DocumentView,
-        &ResolveOptions {
-            assignments,
-            relative_path: Some(&relative_to_cwd(path)),
-            declared: DeclaredGenre::Given(declared.as_deref()),
-        },
-    )?;
-    Ok(render(path, &result))
-}
-
 /// Read `path` as UTF-8 under the document cap. The read refuses a FIFO, a device or another
 /// file that is not regular without blocking on it. A symlink is resolved first, as the lint
 /// path does.
-fn read_document(path: &str) -> Result<String, Error> {
+///
+/// # Errors
+/// [`Error::TooLarge`] over the cap, [`Error::Read`] for a missing or non-UTF-8 file or an OS
+/// failure, and [`Error::Unreadable`] for a file refused without a read.
+pub fn read_document(path: &str) -> Result<String, Error> {
     let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path));
     let read_failed = |source: std::io::Error| Error::Read {
         path: path.to_string(),

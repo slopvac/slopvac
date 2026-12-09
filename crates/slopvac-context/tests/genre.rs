@@ -554,10 +554,7 @@ fn render_escapes_control_and_bidi_characters() {
 
 #[test]
 fn a_read_error_escapes_the_path() {
-    let m = slopvac_context::command()
-        .try_get_matches_from(["genre", "no\u{1b}]8;;\u{202e}/such.md"])
-        .unwrap();
-    let msg = slopvac_context::run(&m, &mut |_, _| None)
+    let msg = slopvac_context::read_document("no\u{1b}]8;;\u{202e}/such.md")
         .unwrap_err()
         .to_string();
     assert!(msg.starts_with("no\\u{1b}]8;;\\u{202e}/such.md: "), "{msg}");
@@ -569,9 +566,7 @@ fn an_assign_error_escapes_the_argument() {
     let m = slopvac_context::command()
         .try_get_matches_from(["genre", "a.md", "--assign", "x\u{1b}\u{202e}"])
         .unwrap();
-    let msg = slopvac_context::run(&m, &mut |_, _| None)
-        .unwrap_err()
-        .to_string();
+    let msg = slopvac_context::assignments(&m).unwrap_err().to_string();
     assert!(!msg.contains(['\u{1b}', '\u{202e}']), "{msg:?}");
 }
 
@@ -654,10 +649,7 @@ mod error_sources {
 
     #[test]
     fn a_read_error_keeps_the_io_source() {
-        let m = slopvac_context::command()
-            .try_get_matches_from(["genre", "no-such-file.md"])
-            .unwrap();
-        let err = slopvac_context::run(&m, &mut |_, _| None).unwrap_err();
+        let err = slopvac_context::read_document("no-such-file.md").unwrap_err();
         assert!(has_source(&err), "{err:?}");
         assert!(err.to_string().starts_with("no-such-file.md: "), "{err}");
     }

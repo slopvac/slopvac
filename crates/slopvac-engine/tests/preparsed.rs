@@ -68,6 +68,35 @@ fn a_plugin_genre_wins_detection_and_the_lint_reports_the_same_genre() {
     assert_eq!(linted.genre, detected);
 }
 
+/// `explain_genre` reports the choice of `detect_genre`, with the score of each genre.
+#[test]
+fn explain_genre_reports_the_detected_genre_with_its_scores() {
+    let engine = engine()
+        .with_genres(plugin_registry())
+        .expect("assignments are set");
+    let input = Input::new("plugin/a.md", BODY);
+    let pre = engine.preparse(&input).expect("the document reads");
+    let detected = engine.detect_genre(&input, &pre).unwrap().unwrap();
+    let explained = engine
+        .explain_genre(&input, &pre)
+        .expect("the choice works")
+        .expect("a Markdown file has a genre");
+    assert_eq!(explained.id, detected.id.as_str());
+    assert_eq!(explained.source, slopvac_context::GenreSource::Detected);
+    assert_eq!(explained.scores, [("plugin-notes".to_owned(), 5.0)]);
+}
+
+/// An engine that chooses no genre per document explains none.
+#[test]
+fn explain_genre_is_none_without_per_document_genres() {
+    let mut settings = per_document();
+    settings.genre_assignments = None;
+    let engine = Engine::new(Vec::new(), settings).expect("the engine builds");
+    let input = Input::new("a.md", BODY);
+    let pre = engine.preparse(&input).expect("the document reads");
+    assert!(engine.explain_genre(&input, &pre).unwrap().is_none());
+}
+
 #[test]
 fn without_per_document_genres_the_engine_refuses_a_genre_registry() {
     let mut settings = per_document();

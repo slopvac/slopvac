@@ -10,14 +10,16 @@ use clap::ArgMatches;
 use slopvac_agents::claims;
 use slopvac_agents::review::{self, ReviewEnv};
 use slopvac_agents::{AgentsError, prime, setup};
-use slopvac_config::Discovery;
+use slopvac_config::{Discovery, LoadedConfig};
+use slopvac_engine::Input;
 use slopvac_messages::Catalog as _;
 use slopvac_terms::TermsError;
 
 use crate::cli_messages::IoMessage;
 use crate::errors::CliError;
+use crate::lint_settings::{DocumentLayers, Overrides};
 use crate::report::unattended::Channel;
-use crate::rule_catalog::RunPlugins;
+use crate::rule_catalog::{Catalog, Purpose, RunPlugins};
 use crate::severity::messages::SeverityMessage;
 use crate::{cli, engine, exit, redact};
 
@@ -167,70 +169,32 @@ pub fn terms(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
         .map_err(|e| terms_error(&e))
 }
 
-/// `slopvac genre`.
+/// `slopvac genre`: each file's genre as `slopvac lint` chooses it, through the same probe
+/// engine, with the scores of every genre.
 pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Result<u8, CliError> {
     let root = cwd();
-    let presets = crate::lint_settings::presets();
-    let discovery = Discovery::new(presets);
-    // The front matter policy is the project's: the nearest config of the directory of the
-    // resolved file, as `lint` finds it. A config that cannot be read stops the command.
-    let config_failure = std::cell::RefCell::new(None);
-    let block_failures = std::cell::RefCell::new(Vec::new());
-    let mut declared = |path: &str, text: &str| {
-        if config_failure.borrow().is_some() {
-            return None;
-        }
-        let absolute = root.join(path);
-        let resolved = std::fs::canonicalize(&absolute).unwrap_or(absolute);
-        let dir = resolved.parent().unwrap_or(&root);
-        match discovery.nearest(dir) {
-            Ok(config) => {
-                let shown = shown(path);
-                let kind = slopvac_lsp::buffer_kind(&shown);
-                let read = engine::read_block_under(text, &shown, kind, config.as_deref());
-                block_failures
-                    .borrow_mut()
-                    .extend(engine::block_errors(&shown, text, &read));
-                engine::declared_genre(&read)
-            }
-            Err(err) => {
-                *config_failure.borrow_mut() = Some(engine::config_error(&err, &root));
-                None
-            }
-        }
-    };
-    let result = slopvac_context::run(m, &mut declared);
-    if let Some(failure) = config_failure.into_inner() {
-        return Err(failure);
+    let discovery = Discovery::new(crate::lint_settings::presets());
+    let extra = slopvac_context::assignments(m).map_err(|e| genre_error(m, e))?;
+    // One plugin set for the run, from the nearest config of the working directory, as `lint`
+    // takes it.
+    let root_config = discovery
+        .nearest(&root)
+        .map_err(|err| engine::config_error(&err, &root))?;
+    let plugins = RunPlugins::of(root_config.as_deref())?;
+    let rules = Catalog::load_with(
+        &plugins,
+        &crate::lint_settings::declared_contexts(),
+        Purpose::Match,
+    )?;
+    let mut text = String::new();
+    let mut failures = Vec::new();
+    for path in m.get_many::<String>("files").into_iter().flatten() {
+        let src = slopvac_context::read_document(path).map_err(|e| genre_error(m, e))?;
+        let result = genre_of(&rules, &discovery, &root, path, &src, &extra, &mut failures)?;
+        text.push_str(&slopvac_context::render(path, &result));
     }
-    let text = result.map_err(|e| {
-        // The owner words a read failure as `<path as typed>: <reason>`. Replace each file
-        // argument, exactly as typed, with its shown form.
-        let mut message = e.to_string();
-        for file in m.get_many::<String>("files").into_iter().flatten() {
-            message = message.replace(file.as_str(), &shown(file));
-        }
-        match e {
-            // The same code and wording as the lint path's refusal of an oversized document.
-            slopvac_context::Error::TooLarge { path, .. } => {
-                IoMessage::stdin_too_large(&slopvac_sanitize::line(&shown(&path)))
-            }
-            // The lint path's code and wording for a file it refuses to read.
-            slopvac_context::Error::Unreadable { path } => {
-                let refusal = IoMessage::InputUnreadable {
-                    detail: IoMessage::StdinNotReadable {
-                        shown: slopvac_sanitize::line(&shown(&path)),
-                    }
-                    .text(),
-                };
-                CliError::new(refusal.code(), refusal.text())
-            }
-            _ => owned(&OwnersMessage::GenreFailed { detail: message }),
-        }
-    })?;
     write(out, &text)?;
     // A block that fails validation is an error every time, as in `lint`.
-    let failures = block_failures.into_inner();
     for failure in &failures {
         let _ = writeln!(err_out, "{}", CliError::new(failure.code, &failure.escaped));
     }
@@ -239,6 +203,128 @@ pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Re
     } else {
         exit::INCOMPLETE
     })
+}
+
+/// The genre of the document `src` at `path`, from the probe engine of its config, as `lint`
+/// chooses it. The front matter is read under the project's policy: the nearest config of the
+/// directory of the resolved file. Its block errors are added to `failures`.
+fn genre_of(
+    rules: &Catalog,
+    discovery: &Discovery<'_>,
+    root: &Path,
+    path: &str,
+    src: &str,
+    extra: &[slopvac_context::GenreAssignment],
+    failures: &mut Vec<engine::BlockError>,
+) -> Result<slopvac_context::GenreResult, CliError> {
+    let absolute = root.join(path);
+    let resolved = std::fs::canonicalize(&absolute).unwrap_or(absolute);
+    let dir = resolved.parent().unwrap_or(root);
+    let config = discovery
+        .nearest(dir)
+        .map_err(|err| engine::config_error(&err, root))?;
+    let shown = shown(path);
+    let kind = slopvac_lsp::buffer_kind(&shown);
+    let blocks = engine::read_block_under(src, &shown, kind, config.as_deref());
+    failures.extend(engine::block_errors(&shown, src, &blocks));
+    let none = LoadedConfig::without_files(root.to_path_buf());
+    let (loaded, rel) = match &config {
+        Some(config) => (
+            config.as_ref(),
+            resolved
+                .strip_prefix(&config.root)
+                .map_or_else(|_| resolved.clone(), Path::to_path_buf),
+        ),
+        None => (&none, PathBuf::from(&shown)),
+    };
+    // A genre that no registry holds is refused at its key, with lint's code and wording.
+    let layers = DocumentLayers::from_blocks(&blocks);
+    crate::lint_settings::check_genre(
+        &crate::lint_settings::resolve(loaded, &rel, &layers, rules.presets()),
+        rules,
+    )?;
+    let declared = crate::lint_settings::validate_front_matter(&blocks, rules, root)
+        .ok()
+        .and_then(|_| engine::declared_genre(&blocks));
+    let mut settings = engine::probe_settings(rules, loaded, &rel, &Overrides::default())?;
+    settings
+        .genre_assignments
+        .get_or_insert_default()
+        .extend_from_slice(extra);
+    let fixed = settings.genre.clone();
+    let probe = crate::rule_catalog::engine(rules.context(), rules.shared_sets(), settings)
+        .map_err(|e| genre_failed(&e))?
+        .with_project_roots(engine::rst_roots(root, [dir.to_path_buf()]));
+    let relative = config.as_ref().map(|_| engine::rel_text(&rel));
+    let mut input = Input::new(&shown, src).with_kind(kind);
+    if let Some(relative) = &relative {
+        input = input.with_relative_path(relative);
+    }
+    if let Some(genre) = &declared {
+        input = input.with_declared_genre(genre);
+    }
+    let pre = probe.preparse(&input).map_err(|e| genre_failed(&e))?;
+    // An engine that chooses no genre per document lints it with the genre of its settings.
+    Ok(probe
+        .explain_genre(&input, &pre)
+        .map_err(|e| genre_failed(&e))?
+        .unwrap_or_else(|| unscored(&fixed)))
+}
+
+/// `genre` as the genre registry reports a choice, without scores.
+fn unscored(genre: &slopvac_model::GenreResult) -> slopvac_context::GenreResult {
+    slopvac_context::GenreResult {
+        id: genre.id.as_str().to_owned(),
+        source: match genre.source {
+            slopvac_model::GenreSource::Explicit => slopvac_context::GenreSource::Explicit,
+            slopvac_model::GenreSource::Detected => slopvac_context::GenreSource::Detected,
+            slopvac_model::GenreSource::Default => slopvac_context::GenreSource::Default,
+        },
+        reasons: genre
+            .reasons
+            .iter()
+            .map(|r| slopvac_context::Reason {
+                signal: r.signal.as_str().to_owned(),
+                detail: r.detail.clone(),
+            })
+            .collect(),
+        scores: Vec::new(),
+        assigned: None,
+    }
+}
+
+/// The `genre-failed` error of an engine failure.
+fn genre_failed(detail: &dyn std::fmt::Display) -> CliError {
+    owned(&OwnersMessage::GenreFailed {
+        detail: detail.to_string(),
+    })
+}
+
+/// The error of a context failure, with each file argument as `lint` shows it.
+fn genre_error(m: &ArgMatches, e: slopvac_context::Error) -> CliError {
+    // The owner words a read failure as `<path as typed>: <reason>`. Replace each file
+    // argument, exactly as typed, with its shown form.
+    let mut message = e.to_string();
+    for file in m.get_many::<String>("files").into_iter().flatten() {
+        message = message.replace(file.as_str(), &shown(file));
+    }
+    match e {
+        // The same code and wording as the lint path's refusal of an oversized document.
+        slopvac_context::Error::TooLarge { path, .. } => {
+            IoMessage::stdin_too_large(&slopvac_sanitize::line(&shown(&path)))
+        }
+        // The lint path's code and wording for a file it refuses to read.
+        slopvac_context::Error::Unreadable { path } => {
+            let refusal = IoMessage::InputUnreadable {
+                detail: IoMessage::StdinNotReadable {
+                    shown: slopvac_sanitize::line(&shown(&path)),
+                }
+                .text(),
+            };
+            CliError::new(refusal.code(), refusal.text())
+        }
+        _ => owned(&OwnersMessage::GenreFailed { detail: message }),
+    }
 }
 
 /// `slopvac validate`.
