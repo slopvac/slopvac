@@ -688,6 +688,9 @@ enum End {
     Discarded,
     /// Cancelled by the plugin's answer to the one `$/cancelRequest`; it keeps running.
     Graced,
+    /// The one `$/cancelRequest` went out before the deadline and the plugin answered it
+    /// after the deadline: a timeout for the passed deadline; the plugin keeps running.
+    GracedLate,
     /// The plugin's answer stands; it keeps running.
     Answered,
 }
@@ -799,7 +802,7 @@ impl Race {
             |want: &str| matches!(&reply, Err(PluginError::Timeout { what, .. }) if what == want);
         let shape = match end {
             End::Killed => what(WRITE_BLOCKED),
-            End::Late => what("`binary-extractor/extract` passed its deadline"),
+            End::Late | End::GracedLate => what("`binary-extractor/extract` passed its deadline"),
             End::Discarded | End::Graced => matches!(&reply, Err(PluginError::Cancelled)),
             End::Answered => reply.is_ok(),
         };
@@ -820,7 +823,7 @@ impl Race {
         } else {
             assert_eq!(failure, None, "the plugin keeps running");
         }
-        let graced = usize::from(matches!(end, End::Graced));
+        let graced = usize::from(matches!(end, End::Graced | End::GracedLate));
         assert_eq!(
             cancels, graced,
             "the `$/cancelRequest` frames the plugin read"
@@ -953,6 +956,32 @@ fn cancel_after_the_write() -> (Race, End) {
     (race, End::Graced)
 }
 
+/// Row 5, with the answer to the `$/cancelRequest` after the hook deadline: the cancel came
+/// before the deadline, the caller was held past it before it decided, so it sends the cancel
+/// then, and the plugin answers within the grace but after the deadline. The only clock is the
+/// wait for the deadline to pass.
+fn cancel_before_the_deadline_answered_after_it() -> (Race, End) {
+    let hook = Duration::from_millis(300);
+    let race = Race::start(
+        "race-grace-late",
+        "cancel-ok",
+        &json!({"await_cancel": true}),
+        hook,
+    );
+    race.wait.arm();
+    let started = Instant::now();
+    let race = race.call(2);
+    race.wait.reached();
+    wait_written(&race.budget);
+    race.run.plugin.cancel_pending();
+    // The deadline was set after `started`; the margin covers that gap.
+    thread::sleep(
+        (started + hook + Duration::from_millis(100)).saturating_duration_since(Instant::now()),
+    );
+    race.wait.release();
+    (race, End::GracedLate)
+}
+
 /// The decision table of a binary call with `cancel_pending` (plugin-protocol.md sections 6.2
 /// and 6.3), one race per row that a cancel changes. Each race uses the seams to record the
 /// call's events in a set order before the caller decides, so the order, not a clock or a
@@ -970,6 +999,9 @@ fn cancel_after_the_write() -> (Race, End) {
 #[case::row3_an_answer_after_the_cancel_is_discarded(answer_after_the_cancel)]
 #[case::row4_an_answer_and_write_before_the_cancel_stand(cancel_held_past_the_answer_and_the_write)]
 #[case::row5_a_cancel_after_the_write_gets_the_cancel_grace(cancel_after_the_write)]
+#[case::row5_an_answer_to_the_cancel_after_the_deadline_is_a_timeout(
+    cancel_before_the_deadline_answered_after_it
+)]
 fn a_cancel_race_ends_by_the_order_the_call_recorded(#[case] race: fn() -> (Race, End)) {
     let (race, end) = race();
     race.ends(end);
