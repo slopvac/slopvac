@@ -15,6 +15,7 @@ use crate::matcher::{
 };
 use crate::model::{Category, LocalRuleId, Match, MatchKind, ProfileName, Rule, Scope, Weight};
 use crate::parse_error;
+use crate::scan_cost::one_step_scan;
 
 /// The most bytes of one rule or category file. The largest shipped file is about 130 KiB, so
 /// 2 MiB leaves more than a tenfold margin for a pack.
@@ -666,6 +667,19 @@ fn load_rules(
                 continue;
             }
         };
+        // A pattern that compiles but scans a long run inside one counted step is refused, so a
+        // syntax error still reports as one.
+        if !options.trusted_patterns
+            && let Some(scan) = authored_patterns(&rule.match_)
+                .into_iter()
+                .find_map(one_step_scan)
+        {
+            errors.push(error(LoadErrorKind::UnboundedScan {
+                construct: scan.construct,
+                offset: scan.offset,
+            }));
+            continue;
+        }
         if let (Some(m), Some(b)) = (&matcher, budget.as_deref_mut())
             && let Err(hit) = b.settle(source_len, m.compiled_size())
         {

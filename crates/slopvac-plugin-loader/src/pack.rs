@@ -446,7 +446,14 @@ impl LoadedPack {
         options: &CompileOptions,
     ) -> Result<Self, PackError> {
         let id = manifest.id.clone();
-        Self::load_files(source, origin, budget, manifest, bytes, load_for, options)
+        // Only the built-in core pack loads as `Source::Core` (`parse_manifest` refuses the `core`
+        // id to a data pack or plugin). Its patterns are trusted, so the refusal of one-step scans
+        // skips them (`CompileOptions::trusted_patterns`, threat-model.md X1).
+        let trusted = CompileOptions {
+            trusted_patterns: origin == Source::Core,
+            ..options.clone()
+        };
+        Self::load_files(source, origin, budget, manifest, bytes, load_for, &trusted)
             .map_err(|e| e.in_plugin(&id))
     }
 

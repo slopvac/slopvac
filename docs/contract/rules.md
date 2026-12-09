@@ -88,6 +88,12 @@ The loader compiles every pattern and rejects the rest.
 - A lookbehind needs a finite maximum length of at most 255 characters.
   Use `{n,m}` instead of `+`, `*` or `{n,}` inside a lookbehind.
   Top-level alternatives may differ in length.
+- A plugin pattern may not hold a long repeat of one item inside a possessive quantifier, an atomic group or a lookaround, such as `(?=[a-z]*)`, `[a-z]*+` or `(?>[a-z]*)`.
+  A long repeat is greedy or possessive, with no upper bound or one above 255.
+  The match limit counts such a scan as one step, so one match could take time quadratic in the text.
+  Such a pattern fails the load with `rules-pattern-unbounded-scan`.
+  Use a bounded repeat such as `\s{1,3}`, a lazy one such as `[a-z]*?`, or move the repeat out of the group.
+  Core patterns are trusted and skip this check.
 - Named groups use `(?<name>...)` or `(?P<name>...)`.
 - Case folding follows `ignore_case`. An inline `(?i)` or `(?i:...)` also works.
 

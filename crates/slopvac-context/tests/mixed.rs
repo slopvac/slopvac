@@ -18,7 +18,11 @@ fn core() -> RuleSet {
     RuleSet::load_dir(
         &PackId::new("core").unwrap(),
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../slopvac-plugin-loader/core/categories"),
-        &CompileOptions::default(),
+        // The core patterns are trusted, as in the embedded core load.
+        &CompileOptions {
+            trusted_patterns: true,
+            ..CompileOptions::default()
+        },
     )
     .unwrap_or_else(|e| panic!("core rules must load:\n{e}"))
 }

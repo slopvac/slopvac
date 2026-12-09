@@ -32,6 +32,11 @@ pub struct CompileOptions {
     /// whose pattern takes values from these options (an `allowed-words` placeholder) is still
     /// checked, because the caller's words can change what it matches.
     pub skip_example_check: bool,
+    /// Skip the refusal of patterns that scan a long run inside one counted step
+    /// ([`crate::LoadErrorKind::UnboundedScan`]). Only the load of the core pack built into the
+    /// binary sets it: its patterns are trusted. Every other load, including a caller's files
+    /// under the `core` id, leaves it off (threat-model.md, X1).
+    pub trusted_patterns: bool,
 }
 
 /// A lexical rule's pattern did not compile.

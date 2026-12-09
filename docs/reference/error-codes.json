@@ -2082,6 +2082,14 @@
       "summary": "An authored pattern is longer than the pattern cap."
     },
     {
+      "catalog": "slopvac-rules",
+      "code": "rules-pattern-unbounded-scan",
+      "kind": "error",
+      "retired": false,
+      "source": "RulesMessage",
+      "summary": "An authored plugin pattern scans a long run inside one counted step."
+    },
+    {
       "catalog": "rule catalog",
       "code": "rules-unavailable",
       "kind": "error",

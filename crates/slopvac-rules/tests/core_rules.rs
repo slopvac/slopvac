@@ -29,13 +29,18 @@ fn core_dir() -> PathBuf {
     manifest().join("../slopvac-plugin-loader/core/categories")
 }
 
+/// The options of the embedded core load that matter here: its patterns are trusted, so the
+/// refusal of one-step scans skips them, as it skips every load of `Source::Core`.
+fn trusted() -> CompileOptions {
+    CompileOptions {
+        trusted_patterns: true,
+        ..CompileOptions::default()
+    }
+}
+
 fn core() -> RuleSet {
-    RuleSet::load_dir(
-        &PackId::new("core").unwrap(),
-        &core_dir(),
-        &CompileOptions::default(),
-    )
-    .unwrap_or_else(|e| panic!("core rules must load:\n{e}"))
+    RuleSet::load_dir(&PackId::new("core").unwrap(), &core_dir(), &trusted())
+        .unwrap_or_else(|e| panic!("core rules must load:\n{e}"))
 }
 
 /// The embedded core load skips the example check (`CompileOptions::skip_example_check`),
@@ -43,12 +48,8 @@ fn core() -> RuleSet {
 /// is the one that keeps every core `bad` example matching and every `good` one clean.
 #[test]
 fn every_core_example_agrees_with_its_pattern() {
-    let checked = RuleSet::load_dir(
-        &PackId::new("core").unwrap(),
-        &core_dir(),
-        &CompileOptions::default(),
-    )
-    .unwrap_or_else(|e| panic!("a core example disagrees with its pattern:\n{e}"));
+    let checked = RuleSet::load_dir(&PackId::new("core").unwrap(), &core_dir(), &trusted())
+        .unwrap_or_else(|e| panic!("a core example disagrees with its pattern:\n{e}"));
     // Counted from the JSON, not through the loader, so a rule the loader drops shows here.
     let in_files: usize = std::fs::read_dir(core_dir())
         .unwrap()
