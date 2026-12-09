@@ -165,7 +165,7 @@ An `items` entry has the `role` of the payload item (`changed`, `added`, `droppe
 | `in-flight` | Bytes. |
 | `fragments` | Count of extracted fragments. |
 | `retained-bytes` | Bytes of fragment locations and converted text. |
-| `inflated-bytes` | Bytes of a decompressed draw.io page. |
+| `inflated-bytes` | Bytes inflated from the compressed draw.io pages of one file. A page over the limit reports this name, also when the draw.io file is embedded in a PNG. |
 | `xml-nodes` | Count of XML nodes in one draw.io file, or in all XML parts inspected during extraction of one OOXML or ODF container. |
 | `xml-attributes` | Count of attributes on one XML element, in a draw.io file or in one OOXML or ODF part. |
 | `xml-namespaces` | Count of namespace declarations in one OOXML or ODF part. |
@@ -179,7 +179,7 @@ An `items` entry has the `role` of the payload item (`changed`, `added`, `droppe
 | `zip-ratio` | The largest ratio of inflated to compressed bytes of one ZIP entry, as n for n to 1. |
 | `png-chunks` | Count of chunks in one PNG. |
 | `png-chunk` | Data bytes of one PNG text chunk. |
-| `png-inflated` | Bytes inflated from the PNG text chunks and compressed draw.io pages of one file. |
+| `png-inflated` | Bytes inflated from the compressed PNG text chunks of one file, including an Excalidraw scene compressed inside a chunk. |
 
 The names from `fragments` to `png-inflated` come from the native extractors, and [threat-model.md, section 5.6](threat-model.md#56-limits-for-binary-containers) lists the limits.
 
