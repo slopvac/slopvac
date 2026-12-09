@@ -432,7 +432,7 @@ impl RuleSet {
     /// code of a run stays within the run's own budget (slopvac-8l4.14.95). Each rebuilt matcher
     /// runs the rule's examples again under the load's skip policy, because the engines count
     /// match work differently: a rule whose examples fail on it refuses the set, as a load under
-    /// the tighter budget would.
+    /// the tighter budget would, and keeps its old matcher.
     ///
     /// # Errors
     /// [`LoadErrors`] with a [`LoadErrorKind::Compile`] for each pattern that does not compile
@@ -457,10 +457,14 @@ impl RuleSet {
             };
             match matcher.without_jit() {
                 Ok(rebuilt) => {
+                    let before = errors.len();
                     if !skip_example_check || depends_on_options(&rule.rule.match_) {
                         check_examples(&rule.rule, &rebuilt, |kind| errors.push(error(kind)));
                     }
-                    *matcher = rebuilt;
+                    // A matcher whose examples fail stays as it was, so a retry fails the same way.
+                    if errors.len() == before {
+                        *matcher = rebuilt;
+                    }
                 }
                 Err(e) => errors.push(error(LoadErrorKind::Compile(e.to_string()))),
             }

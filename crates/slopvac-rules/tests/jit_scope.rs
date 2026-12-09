@@ -301,6 +301,12 @@ fn fit_jit_checks_the_examples_of_each_pattern_it_moves_to_the_interpreter() {
         matches!(fitted.errors(), [e] if matches!(e.kind, LoadErrorKind::Match(_))),
         "{fitted:?}"
     );
+    // The failed rebuild is not installed, so a retry under the same budget fails again.
+    assert!(set.rules().next().unwrap().matcher().unwrap().is_jit());
+    let retried = set
+        .fit_jit(&mut cap(0))
+        .expect_err("a retry fails the same way");
+    assert_eq!(retried, direct);
 }
 
 /// A pattern whose JIT code does not fit the budget compiles for the interpreter, and the load
