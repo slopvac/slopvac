@@ -101,6 +101,7 @@ fn categorize(doc: &mut Value) {
         })
         .collect();
     doc["categories"] = json!(categories);
+    doc["per_100_words"] = json!(density(doc["total_findings"].as_u64().unwrap(), words));
     let findings = doc["findings"].as_array().unwrap().clone();
     rollup_axes(doc, &findings, words);
 }
@@ -151,8 +152,6 @@ fn recount(report: &mut Value) {
     let words = sum("words");
     let findings = sum("total_findings");
     let (errors, warnings, suggestions) = (sum("errors"), sum("warnings"), sum("suggestions"));
-    let ratio = |n: u64| f64::from(u32::try_from(n).unwrap());
-    let per_100 = ratio(findings) * 100.0 / ratio(words);
     let summary = &mut report["summary"];
     summary["documents"] = json!(documents);
     summary["words"] = json!(words);
@@ -160,7 +159,7 @@ fn recount(report: &mut Value) {
     summary["errors"] = json!(errors);
     summary["warnings"] = json!(warnings);
     summary["suggestions"] = json!(suggestions);
-    summary["per_100_words"] = json!((per_100 * 1000.0).round() / 1000.0);
+    summary["per_100_words"] = json!(density(findings, words));
     rollup_categories(report);
     let findings: Vec<Value> = report["documents"]
         .as_array()
