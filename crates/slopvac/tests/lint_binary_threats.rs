@@ -172,54 +172,76 @@ fn word(rest: Vec<Item>) -> Vec<u8> {
     build(&items)
 }
 
-/// A named pipe that records whether anything opened it for reading. Opening a pipe to
-/// write blocks until a reader opens it, so a thread that opens the write end learns of the
-/// first read. The watch ends at [`Canary::was_opened`].
+/// A named pipe that records whether anything read from it. The test holds the pipe open for
+/// reading and writing and fills it with [`MARK`] before the run, so a reader in the run
+/// never blocks in its open, and its first read takes marker bytes. The bytes stay in the
+/// pipe until a read takes them, so the check after the run cannot race with a reader. A
+/// reader that reads past the marker blocks until the lint timeout of [`command`] ends the
+/// run. An open with no read is not seen.
 #[cfg(unix)]
 struct Canary {
     path: PathBuf,
-    released: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    opened: std::sync::mpsc::Receiver<bool>,
+    pipe: fs::File,
 }
+
+/// The bytes that a [`Canary`] holds until something reads them.
+#[cfg(unix)]
+const MARK: &[u8] = b"canary-marker";
 
 #[cfg(unix)]
 impl Canary {
     fn new(path: &Path) -> Self {
-        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::io::Write as _;
         let made = std::process::Command::new("mkfifo")
             .arg(path)
             .status()
             .expect("mkfifo runs");
         assert!(made.success(), "mkfifo {}", path.display());
-        let released = std::sync::Arc::new(AtomicBool::new(false));
-        let (send, opened) = std::sync::mpsc::channel();
-        let (writer_path, writer_released) = (path.to_owned(), std::sync::Arc::clone(&released));
-        std::thread::spawn(move || {
-            let end = fs::OpenOptions::new().write(true).open(&writer_path);
-            let _ = send.send(!writer_released.load(Ordering::SeqCst));
-            drop(end);
-        });
+        let mut pipe = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path)
+            .expect("open the canary");
+        pipe.write_all(MARK).expect("fill the canary");
         Self {
             path: path.to_owned(),
-            released,
-            opened,
+            pipe,
         }
     }
 
-    /// Whether anything opened the pipe before this call. An open in the run wakes the
-    /// writer long before the run exits. A writer that sends nothing within a second still
-    /// waits in its open, and opening the read end then ends the watch without blocking.
-    fn was_opened(self) -> bool {
-        self.released
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        if let Ok(early) = self.opened.recv_timeout(Duration::from_secs(1)) {
-            return early;
+    /// Whether anything read from the pipe since [`Canary::new`]. The byte `#` written
+    /// first is always there to read, so no read here blocks.
+    fn was_read(mut self) -> bool {
+        use std::io::{Read as _, Write as _};
+        self.pipe.write_all(b"#").expect("write the end byte");
+        let mut left = Vec::new();
+        let mut buf = [0_u8; 64];
+        while left.last() != Some(&b'#') {
+            let n = self.pipe.read(&mut buf).expect("read the canary");
+            left.extend_from_slice(&buf[..n]);
         }
-        let reader = fs::File::open(&self.path).expect("open the canary");
-        let early = self.opened.recv().expect("the canary writer");
-        drop(reader);
-        early
+        left != [MARK, b"#"].concat()
     }
+}
+
+/// The canary sees a read from another process, and no read when nothing reads.
+#[cfg(unix)]
+#[rstest]
+#[case::nothing_reads(None, false)]
+#[case::one_byte(Some("1"), true)]
+#[case::the_whole_marker(Some("13"), true)]
+fn the_canary_sees_a_read_from_another_process(#[case] bytes: Option<&str>, #[case] read: bool) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let canary = Canary::new(&dir.path().join("canary"));
+    if let Some(bytes) = bytes {
+        let head = std::process::Command::new("head")
+            .args(["-c", bytes])
+            .arg(&canary.path)
+            .output()
+            .expect("head runs");
+        assert!(head.status.success(), "{head:?}");
+    }
+    assert_eq!(canary.was_read(), read);
 }
 
 /// The `unchecked` code, and its `data` object, of the only entry of `run` for `name`.
@@ -547,7 +569,7 @@ fn a_doctype_is_skipped_or_refused_and_never_fetched(
     let bytes = with_doctype(reader, doctype, text, after, &canary.path);
     fs::write(dir.path().join(name), bytes).expect("write");
     let run = run_in(dir.path(), "json", &[name]);
-    assert!(!canary.was_opened(), "the reader opened the canary");
+    assert!(!canary.was_read(), "the reader read the canary");
     assert_eq!(run.code, exit, "{}\n{}", run.stdout, run.stderr);
     let codes: Vec<String> = run
         .unchecked(name)
@@ -890,6 +912,32 @@ fn many_small_labels_stop_at_the_fragment_cap() {
     assert_eq!(data["limit"], 100_000, "{data}");
 }
 
+/// TM-70: two sheets that each refer 20 times to one shared string of 1 MiB each extract
+/// 20 MiB, under the text cap of 32 MiB, and together extract 40 MiB. The text cap counts
+/// across the sheets of one workbook, so the extraction stops with `extract-budget` and the
+/// run exits 2.
+#[test]
+fn the_text_cap_counts_across_the_sheets_of_one_workbook() {
+    use fixture::xlsx::{Xlsx, row, shared, sheet_xml};
+    let big = "a".repeat(1 << 20);
+    let cells: String = (1..=20)
+        .map(|n| row(n, &shared(&format!("A{n}"), 0)))
+        .collect();
+    let sheet = sheet_xml(&cells, "");
+    let bytes = Xlsx::new()
+        .sheet(1, "One", &sheet)
+        .sheet(2, "Two", &sheet)
+        .strings(&[&big])
+        .stored()
+        .build();
+    let run = lint_json(&[("book.xlsx", &bytes)]);
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    let (code, data) = only_unchecked(&run, "book.xlsx");
+    assert_eq!(code, "extract-budget");
+    assert_eq!(data["budget"], "text", "{data}");
+    assert_eq!(data["limit"], 33_554_432, "{data}");
+}
+
 // --- C2: external relationships and embedded objects (TM-67) ---
 
 /// TM-67: external relationships to a loopback listener and a canary pipe, an `oleObject`
@@ -936,7 +984,7 @@ fn external_relationships_and_embedded_objects_are_inert() {
         matches!(listener.accept(), Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock),
         "the extractor connected to the listener"
     );
-    assert!(!canary.was_opened(), "the extractor opened the canary");
+    assert!(!canary.was_read(), "the extractor read the canary");
     assert!(!run.stdout.contains("Hidden inside"), "{}", run.stdout);
     assert!(
         run.document("report.docx")["findings"]
@@ -959,35 +1007,52 @@ fn external_relationships_and_embedded_objects_are_inert() {
 /// The macro part content type of the three macro-enabled OOXML families.
 const VBA_TYPE: &str = "application/vnd.ms-office.vbaProject";
 
+/// The relationship type that links the macro part from the main part.
+const VBA_REL: &str = "http://schemas.microsoft.com/office/2006/relationships/vbaProject";
+
 /// A macro-enabled container of the family of `name`, with one paragraph or cell that the
-/// slop lexicon flags, a `vbaProject.bin` macro part, and external links to `link` and to
-/// the file `canary`.
+/// slop lexicon flags and external links to `link` and to the file `canary`. The main part
+/// links its `vbaProject.bin` macro part through a `vbaProject` relationship, and that
+/// part holds a text part of the family with flagged prose, so a reader that parsed it as
+/// text would give a finding located in it.
 fn macro_container(name: &str, link: &str, canary: &Path) -> Vec<u8> {
     let file = format!("file://{}", canary.display());
-    let vba = b"\xD0\xCF\x11\xE0 We leverage the macro.";
+    let vba_rel =
+        |target: &str| format!(r#"<Relationship Id="vba1" Type="{VBA_REL}" Target="{target}"/>"#);
     match name.rsplit('.').next() {
-        Some("docm") => Docx::new(&p("We leverage the data."))
-            .main_type("application/vnd.ms-word.document.macroEnabled.main+xml")
-            .rel(&format!("{REL}hyperlink"), link, true)
-            .rel(&format!("{REL}attachedTemplate"), &file, true)
-            .entry("word/vbaProject.bin", Some(VBA_TYPE), vba)
-            .build(),
+        Some("docm") => {
+            let vba = format!(
+                "<w:document{NS}><w:body>{}</w:body></w:document>",
+                p("We leverage the macro.")
+            );
+            Docx::new(&p("We leverage the data."))
+                .main_type("application/vnd.ms-word.document.macroEnabled.main+xml")
+                .rel(&format!("{REL}hyperlink"), link, true)
+                .rel(&format!("{REL}attachedTemplate"), &file, true)
+                .raw_rel(&vba_rel("vbaProject.bin"))
+                .entry("word/vbaProject.bin", Some(VBA_TYPE), vba.as_bytes())
+                .build()
+        }
         Some("xlsm") => {
-            use fixture::xlsx::{Xlsx, inline, row};
+            use fixture::xlsx::{Xlsx, inline, row, sheet_xml};
+            let vba = sheet_xml(&row(1, &inline("A1", "We leverage the macro.")), "");
             Xlsx::with_rows(&row(1, &inline("A1", "We leverage the data.")))
                 .main_type("application/vnd.ms-excel.sheet.macroEnabled.main+xml")
                 .sheet_rel(1, &format!("{REL}hyperlink"), link, true)
                 .sheet_rel(1, &format!("{REL}image"), &file, true)
-                .entry("xl/vbaProject.bin", Some(VBA_TYPE), vba)
+                .raw_rel(&vba_rel("vbaProject.bin"))
+                .entry("xl/vbaProject.bin", Some(VBA_TYPE), vba.as_bytes())
                 .build()
         }
         Some("pptm") => {
-            use fixture::pptx::{Pptx, sp};
+            use fixture::pptx::{Pptx, slide_xml, sp};
+            let vba = slide_xml("sld", &sp("2", "", &["We leverage the macro."]));
             Pptx::with_slide(&sp("2", "", &["We leverage the data."]))
                 .main_type("application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml")
                 .slide_rel(1, &format!("{REL}hyperlink"), link, true)
                 .slide_rel(1, &format!("{REL}image"), &file, true)
-                .entry("ppt/vbaProject.bin", Some(VBA_TYPE), vba)
+                .raw_rel(&vba_rel("vbaProject.bin"))
+                .entry("ppt/vbaProject.bin", Some(VBA_TYPE), vba.as_bytes())
                 .build()
         }
         other => panic!("no macro family for {other:?}"),
@@ -995,9 +1060,9 @@ fn macro_container(name: &str, link: &str, canary: &Path) -> Vec<u8> {
 }
 
 /// TM-67 over the macro variants: the reader reads a docm, an xlsm and a pptm as plain
-/// parts. Their external links open nothing, and the prose still lints. The reader neither
-/// reads nor names the macro part: its content type is one the reader knows holds no prose,
-/// so it gives no finding and no notice.
+/// parts. Their external links read nothing, and the prose still lints. The reader neither
+/// parses nor names the macro part that the main part links: its content type is one the
+/// reader knows holds no prose, so the flagged prose in it gives no finding and no notice.
 #[cfg(unix)]
 #[rstest]
 #[case::docm("report.docm", "word/vbaProject.bin")]
@@ -1020,7 +1085,7 @@ fn a_macro_variant_is_read_as_plain_parts(#[case] name: &str, #[case] macro_part
         matches!(listener.accept(), Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock),
         "the extractor connected to the listener"
     );
-    assert!(!canary.was_opened(), "the extractor opened the canary");
+    assert!(!canary.was_read(), "the extractor read the canary");
     assert_eq!(skipped_parts(&run), Vec::<String>::new());
     let (origins, _) = origins(&run.document(name));
     assert!(!origins.is_empty(), "the prose still lints: {}", run.stdout);
