@@ -969,14 +969,16 @@ fn cancel_before_the_deadline_answered_after_it() -> (Race, End) {
         hook,
     );
     race.wait.arm();
-    let started = Instant::now();
     let race = race.call(2);
     race.wait.reached();
+    // The plugin has the request, which the host sends after it sets the deadline, so the
+    // deadline is at most `hook` after now.
+    wait_received(&race.run.pidfile, "binary-extractor/extract");
+    let received = Instant::now();
     wait_written(&race.budget);
     race.run.plugin.cancel_pending();
-    // The deadline was set after `started`; the margin covers that gap.
     thread::sleep(
-        (started + hook + Duration::from_millis(100)).saturating_duration_since(Instant::now()),
+        (received + hook + Duration::from_millis(100)).saturating_duration_since(Instant::now()),
     );
     race.wait.release();
     (race, End::GracedLate)
