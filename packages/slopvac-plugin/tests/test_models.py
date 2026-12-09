@@ -358,9 +358,12 @@ def test_the_published_schema_of_an_optional_non_null_member_has_no_null(
     definition: str, prop: str, payload: dict, mode: str, union_format: str
 ) -> None:
     model = getattr(models(), definition)
-    if "union_format" not in inspect.signature(model.model_json_schema).parameters:
+    if "union_format" in inspect.signature(model.model_json_schema).parameters:
+        node = model.model_json_schema(mode=mode, union_format=union_format)
+    elif union_format == "any_of":
+        node = model.model_json_schema(mode=mode)
+    else:
         pytest.skip("this Pydantic has no union_format")
-    node = model.model_json_schema(mode=mode, union_format=union_format)
     member = node["properties"][prop]
     assert not has_null(member)
     assert "default" not in member
