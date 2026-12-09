@@ -910,8 +910,8 @@ impl Engine {
     /// It extracts and chooses the genre as [`Engine::read_binary`] followed by
     /// [`Engine::lint_binary_read`] does, with one difference: for a format that no extractor
     /// of this engine reads, it returns [`EngineError::Unsupported`] before it chooses a genre,
-    /// so an unknown declared genre gives no genre error here, while [`Engine::read_binary`]
-    /// returns that genre error.
+    /// so an unknown declared genre gives no genre error here. [`Engine::read_binary`] chooses
+    /// the genre first and returns the same refusal when that choice fails.
     ///
     /// # Errors
     /// [`EngineError::Unsupported`] for a format that no extractor of this engine reads, a
@@ -934,11 +934,19 @@ impl Engine {
     /// [`Engine::lint_binary`] does.
     ///
     /// # Errors
-    /// The errors of genre selection, as for [`Engine::lint`].
+    /// The errors of genre selection, as for [`Engine::lint`], except that for a format no
+    /// extractor of this engine reads, a failed genre selection gives the
+    /// [`EngineError::Unsupported`] refusal instead.
     pub fn read_binary(&self, input: &BinaryInput<'_>) -> Result<BinaryRead, EngineError> {
         let read = self.read(input);
         let text = read.as_ref().map(Read::genre_text).unwrap_or_default();
-        let genre = self.container_genre(input, &text)?;
+        let (genre, read) = match (self.container_genre(input, &text), read) {
+            (Ok(genre), read) => (genre, read),
+            (Err(_), Err(unsupported @ EngineError::Unsupported { .. })) => {
+                return Err(unsupported);
+            }
+            (Err(err), _) => return Err(err),
+        };
         Ok(BinaryRead {
             origin: Origin::of(input),
             read,
