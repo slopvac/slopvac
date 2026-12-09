@@ -1427,6 +1427,8 @@ plugins-host-network-differs text
 plugins-host-no-method-or-id text
 plugins-host-no-slot text
 plugins-host-not-object text
+plugins-host-reply-duplicate text
+plugins-host-reply-unmatched text
 plugins-host-result-or-error text
 plugins-host-rpc-error text
 plugins-host-shut-down text
