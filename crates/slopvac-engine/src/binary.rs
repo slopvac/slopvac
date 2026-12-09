@@ -19,9 +19,10 @@ use std::sync::Arc;
 
 use slopvac_diagrams::{ExtractionStatus, Format as DiagramFormat, Fragment};
 use slopvac_extract::{
-    BinaryFormat, BudgetName, ByteSpan, DeclineReason, Detection, Evidence, Extraction, Extractor,
-    Failure, Family, MAX_LOCATOR_CHARS, MainContentType, NameClass, Outcome, ReadOutcome, Reply,
-    Segment, Signature, ValidSegment, ValidationError, ZipProbe, classify_name, resolve, validate,
+    BinaryFormat, BudgetName, ByteSpan, Clock, Deadline, DeclineReason, Detection,
+    EXTRACT_DEADLINE, Evidence, Extraction, Extractor, Failure, Family, MAX_LOCATOR_CHARS,
+    MainContentType, NameClass, Outcome, ReadOutcome, Reply, Segment, Signature, SystemClock,
+    ValidSegment, ValidationError, ZipProbe, classify_name, resolve, validate,
 };
 use slopvac_model::{
     BomMode, ContextTag, Contexts, Finding, KebabName, NonEmptyString, Notice, NoticeData,
@@ -55,6 +56,8 @@ pub struct BinaryInput<'a> {
     pub relative_path: Option<&'a str>,
     /// The genre the document declares, as for [`Input::declared_genre`].
     pub declared_genre: Option<&'a str>,
+    /// The clock the extraction deadline reads: the system clock unless a test sets one.
+    pub clock: &'static dyn Clock,
 }
 
 impl<'a> BinaryInput<'a> {
@@ -68,6 +71,7 @@ impl<'a> BinaryInput<'a> {
             name: None,
             relative_path: None,
             declared_genre: None,
+            clock: &SystemClock,
         }
     }
 
@@ -100,6 +104,14 @@ impl<'a> BinaryInput<'a> {
         self.declared_genre = Some(genre);
         self
     }
+
+    /// The same input with the clock that its extraction deadline reads, so a test can pass
+    /// the deadline without waiting.
+    #[must_use]
+    pub const fn with_clock(mut self, clock: &'static dyn Clock) -> Self {
+        self.clock = clock;
+        self
+    }
 }
 
 /// An extractor that reads binary files of some formats and returns their prose as
@@ -111,6 +123,15 @@ pub trait BinaryExtractor: Send + Sync {
 
     /// Read one file of `format`. A failure returns no segments.
     fn extract(&self, format: BinaryFormat, bytes: &[u8]) -> Reply;
+
+    /// Read one file of `format` like [`BinaryExtractor::extract`], stopping when `deadline`
+    /// passes. A first-party extractor runs in the host and cannot be killed, so it checks
+    /// the deadline between the parts it reads (plugin-protocol.md section 5.5.5). The
+    /// default ignores the deadline.
+    fn extract_until(&self, format: BinaryFormat, bytes: &[u8], deadline: Deadline) -> Reply {
+        let _ = deadline;
+        self.extract(format, bytes)
+    }
 
     /// Who produced the output, which decides the code of a validation failure. A
     /// first-party extractor keeps the default.
@@ -223,6 +244,10 @@ impl BinaryExtractor for OnlyFormat {
 
     fn extract(&self, format: BinaryFormat, bytes: &[u8]) -> Reply {
         self.inner.extract(format, bytes)
+    }
+
+    fn extract_until(&self, format: BinaryFormat, bytes: &[u8], deadline: Deadline) -> Reply {
+        self.inner.extract_until(format, bytes, deadline)
     }
 
     fn source(&self) -> Extractor {
@@ -360,6 +385,10 @@ impl BinaryExtractor for Office {
 
     fn extract(&self, format: BinaryFormat, bytes: &[u8]) -> Reply {
         slopvac_office::extract(format, bytes)
+    }
+
+    fn extract_until(&self, format: BinaryFormat, bytes: &[u8], deadline: Deadline) -> Reply {
+        slopvac_office::extract_until(format, bytes, deadline)
     }
 }
 
@@ -838,7 +867,8 @@ impl Engine {
                 format: Some(format.as_str()),
             });
         };
-        let reply = extractor.extract(format, input.bytes);
+        let deadline = Deadline::start(input.clock, EXTRACT_DEADLINE);
+        let reply = extractor.extract_until(format, input.bytes, deadline);
         let byte_length = u64::try_from(input.bytes.len()).unwrap_or(u64::MAX);
         let validated = match validate(byte_length, reply, extractor.source()) {
             Ok(Outcome::Read(validated)) => validated,

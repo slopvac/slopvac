@@ -63,6 +63,9 @@ pub struct LintRequest {
     pub fix: bool,
     /// `--out`: the file the report goes to. It must not be an input.
     pub out: Option<PathBuf>,
+    /// The clock that the extraction deadline of each binary container reads, from
+    /// [`crate::Env::clock`]. `None` is the system clock.
+    pub binary_clock: Option<&'static dyn slopvac_extract::Clock>,
 }
 
 /// The result of one run.
@@ -1893,7 +1896,12 @@ fn lint_items(
         for (&i, (rel, genre)) in indexes.iter().zip(relatives.iter().zip(&declared)) {
             let item = &items[i];
             if let Some(container) = &item.container {
-                documents[i] = lint_binary_item(&engine, item, container, rel.as_deref(), &mut run);
+                let binary = Binary {
+                    container,
+                    rel: rel.as_deref(),
+                    clock: request.binary_clock,
+                };
+                documents[i] = lint_binary_item(&engine, item, &binary, &mut run);
                 continue;
             }
             let input = input_of(item, rel.as_deref(), genre.as_deref());
@@ -1968,7 +1976,17 @@ fn push_incomplete(documents: &[Document], request: &LintRequest, run: &mut Run)
     }
 }
 
-/// Lint the binary container `item`, whose file is `container`, and return its document.
+/// The binary file of an item, with what its lint needs besides the engine.
+struct Binary<'a> {
+    /// The file.
+    container: &'a Container,
+    /// Its path relative to the config root, when it has one.
+    rel: Option<&'a str>,
+    /// The clock of its extraction deadline, when it is not the system clock.
+    clock: Option<&'static dyn slopvac_extract::Clock>,
+}
+
+/// Lint the binary container `item`, whose file is `binary`, and return its document.
 ///
 /// A named file in a format that no extractor of `engine` reads, or that slopvac does not
 /// read, such as EPUB or PDF, is a document whose one `unchecked` entry is
@@ -1979,13 +1997,16 @@ fn push_incomplete(documents: &[Document], request: &LintRequest, run: &mut Run)
 fn lint_binary_item(
     engine: &Engine,
     item: &Item,
-    container: &Container,
-    rel: Option<&str>,
+    binary: &Binary<'_>,
     run: &mut Run,
 ) -> Option<Document> {
+    let container = binary.container;
     let mut input = BinaryInput::new(&item.shown, &container.bytes).with_name(&container.name);
-    if let Some(rel) = rel {
+    if let Some(rel) = binary.rel {
         input = input.with_relative_path(rel);
+    }
+    if let Some(clock) = binary.clock {
+        input = input.with_clock(clock);
     }
     let outcome = match engine.lint_binary(&input) {
         Err(EngineError::Unsupported { format: Some(_) }) if !container.named => return None,
@@ -2227,6 +2248,7 @@ mod read_tests {
             overrides: Overrides::default(),
             fix: false,
             out: None,
+            binary_clock: None,
         }
     }
 
@@ -2648,6 +2670,7 @@ mod fix_tests {
             overrides: crate::lint_settings::Overrides::default(),
             fix: true,
             out: None,
+            binary_clock: None,
         };
         let engine = Engine::new(
             Vec::new(),

@@ -167,6 +167,7 @@ An `items` entry has the `role` of the payload item (`changed`, `added`, `droppe
 | `retained-bytes` | Bytes of fragment locations and converted text. |
 | `inflated-bytes` | Bytes of a decompressed draw.io page. |
 | `xml-nodes` | Count of XML nodes in one draw.io file, or in all XML parts inspected during extraction of one OOXML or ODF container. |
+| `deadline` | Milliseconds a first-party extractor may spend on one document. It checks the time before each part of an OOXML or ODF container and stops at the first part after the deadline. |
 
 The binary extraction budgets are `segments`, `part`, `locator`, `text` and `in-flight`; the [`BinaryBudget`](../../schemas/v3/plugin-protocol.schema.json#/$defs/BinaryBudget) enum in the plugin protocol schema lists them. A frame overflow is not a budget breach: it is the protocol error `message-too-large`.
 
