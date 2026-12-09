@@ -56,7 +56,8 @@ FLAGS = [
 # Optional members, as (definition, property), that the schema lets a message omit but not set
 # to null. The generator types each one `X | None = None`, which also takes an explicit null.
 # `refuse_null` adds a validator that refuses it, and a serializer that leaves the member out of
-# every dump while it is None, so a default dump never writes the null. Every other
+# every dump while it is None, so a default dump never writes the null. A schema hook drops the
+# null branch and the null default from each member's published JSON schema. Every other
 # optional non-null member still takes a null, because this set names only the members listed.
 NOT_NULL = {
     ("BinaryDocument", "media_type"),
@@ -123,6 +124,21 @@ def refuse_null(text: str, schema: dict) -> str:
             "\n            if getattr(self, name) is None:"
             "\n                data.pop(name, None)"
             "\n        return data"
+            "\n\n    @classmethod"
+            "\n    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:"
+            "\n        json_schema = handler(core_schema)"
+            "\n        properties = handler.resolve_ref_schema(json_schema).get('properties', {})"
+            f"\n        for name in ({names},):"
+            "\n            member = properties.get(name)"
+            "\n            if member is None:"
+            "\n                continue"
+            "\n            member.pop('default', None)"
+            "\n            kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']"
+            "\n            if len(kept) == 1:"
+            "\n                member.update(kept[0])"
+            "\n            elif kept:"
+            "\n                member['anyOf'] = kept"
+            "\n        return json_schema"
         )
         text = text[:end] + validator + text[end:]
     imports = "    constr,\n)\n"

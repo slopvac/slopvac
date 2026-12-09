@@ -272,6 +272,22 @@ class BinaryUnsupported(BaseModel):
                 data.pop(name, None)
         return data
 
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
+        json_schema = handler(core_schema)
+        properties = handler.resolve_ref_schema(json_schema).get('properties', {})
+        for name in ('locator', 'media_type',):
+            member = properties.get(name)
+            if member is None:
+                continue
+            member.pop('default', None)
+            kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
+            if len(kept) == 1:
+                member.update(kept[0])
+            elif kept:
+                member['anyOf'] = kept
+        return json_schema
+
 
 class Call(BaseModel):
     method: constr(min_length=1, strict=True)
@@ -396,6 +412,22 @@ class PluginDocument(BaseModel):
                 data.pop(name, None)
         return data
 
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
+        json_schema = handler(core_schema)
+        properties = handler.resolve_ref_schema(json_schema).get('properties', {})
+        for name in ('media_type', 'path',):
+            member = properties.get(name)
+            if member is None:
+                continue
+            member.pop('default', None)
+            kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
+            if len(kept) == 1:
+                member.update(kept[0])
+            elif kept:
+                member['anyOf'] = kept
+        return json_schema
+
 
 class PluginFinding(BaseModel):
     message: StrictStr
@@ -443,6 +475,22 @@ class RecipeFile(BaseModel):
                 data.pop(name, None)
         return data
 
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
+        json_schema = handler(core_schema)
+        properties = handler.resolve_ref_schema(json_schema).get('properties', {})
+        for name in ('content',):
+            member = properties.get(name)
+            if member is None:
+                continue
+            member.pop('default', None)
+            kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
+            if len(kept) == 1:
+                member.update(kept[0])
+            elif kept:
+                member['anyOf'] = kept
+        return json_schema
+
 
 class RecipeParams(BaseModel):
     harness: constr(min_length=1, strict=True)
@@ -463,6 +511,22 @@ class RecipeParams(BaseModel):
             if getattr(self, name) is None:
                 data.pop(name, None)
         return data
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
+        json_schema = handler(core_schema)
+        properties = handler.resolve_ref_schema(json_schema).get('properties', {})
+        for name in ('options',):
+            member = properties.get(name)
+            if member is None:
+                continue
+            member.pop('default', None)
+            kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
+            if len(kept) == 1:
+                member.update(kept[0])
+            elif kept:
+                member['anyOf'] = kept
+        return json_schema
 
 
 class RecipeResult(BaseModel):
@@ -492,6 +556,22 @@ class RenderParams(BaseModel):
             if getattr(self, name) is None:
                 data.pop(name, None)
         return data
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
+        json_schema = handler(core_schema)
+        properties = handler.resolve_ref_schema(json_schema).get('properties', {})
+        for name in ('options',):
+            member = properties.get(name)
+            if member is None:
+                continue
+            member.pop('default', None)
+            kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
+            if len(kept) == 1:
+                member.update(kept[0])
+            elif kept:
+                member['anyOf'] = kept
+        return json_schema
 
 
 class RenderResult(BaseModel):
@@ -538,6 +618,22 @@ class Segment(BaseModel):
             if getattr(self, name) is None:
                 data.pop(name, None)
         return data
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
+        json_schema = handler(core_schema)
+        properties = handler.resolve_ref_schema(json_schema).get('properties', {})
+        for name in ('text',):
+            member = properties.get(name)
+            if member is None:
+                continue
+            member.pop('default', None)
+            kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
+            if len(kept) == 1:
+                member.update(kept[0])
+            elif kept:
+                member['anyOf'] = kept
+        return json_schema
 
 
 class SuccessResponse(BaseModel):
@@ -588,6 +684,22 @@ class BinaryDocument(BaseModel):
                 data.pop(name, None)
         return data
 
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
+        json_schema = handler(core_schema)
+        properties = handler.resolve_ref_schema(json_schema).get('properties', {})
+        for name in ('media_type', 'path',):
+            member = properties.get(name)
+            if member is None:
+                continue
+            member.pop('default', None)
+            kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
+            if len(kept) == 1:
+                member.update(kept[0])
+            elif kept:
+                member['anyOf'] = kept
+        return json_schema
+
 
 class BinaryExtractParams(BaseModel):
     documents: list[BinaryDocument] = Field(..., min_length=1)
@@ -626,6 +738,22 @@ class BinarySegment(BaseModel):
             if getattr(self, name) is None:
                 data.pop(name, None)
         return data
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
+        json_schema = handler(core_schema)
+        properties = handler.resolve_ref_schema(json_schema).get('properties', {})
+        for name in ('kind',):
+            member = properties.get(name)
+            if member is None:
+                continue
+            member.pop('default', None)
+            kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
+            if len(kept) == 1:
+                member.update(kept[0])
+            elif kept:
+                member['anyOf'] = kept
+        return json_schema
 
 
 class Edit(BaseModel):
@@ -679,6 +807,22 @@ class DocumentResult(BaseModel):
             if getattr(self, name) is None:
                 data.pop(name, None)
         return data
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
+        json_schema = handler(core_schema)
+        properties = handler.resolve_ref_schema(json_schema).get('properties', {})
+        for name in ('error',):
+            member = properties.get(name)
+            if member is None:
+                continue
+            member.pop('default', None)
+            kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
+            if len(kept) == 1:
+                member.update(kept[0])
+            elif kept:
+                member['anyOf'] = kept
+        return json_schema
 
 
 class Documents(RootModel[list[PluginDocument]]):
@@ -748,6 +892,22 @@ class InitializeParams(BaseModel):
             if getattr(self, name) is None:
                 data.pop(name, None)
         return data
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
+        json_schema = handler(core_schema)
+        properties = handler.resolve_ref_schema(json_schema).get('properties', {})
+        for name in ('minProtocolVersion',):
+            member = properties.get(name)
+            if member is None:
+                continue
+            member.pop('default', None)
+            kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
+            if len(kept) == 1:
+                member.update(kept[0])
+            elif kept:
+                member['anyOf'] = kept
+        return json_schema
 
 
 class Capabilities1(BaseModel):

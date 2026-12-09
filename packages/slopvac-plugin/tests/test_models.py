@@ -257,38 +257,107 @@ def test_a_segment_kind_of_null_is_refused() -> None:
     assert all(e["type"] == "value_error" for e in at_kind)
 
 
-NOT_NULL_MEMBERS = sorted(gen_sdk_models.NOT_NULL)
+SPAN = {"start": 0, "end": 1}
+PATH = "a/b.txt"
+
+# (model, optional non-null member, a valid payload that omits it). Hard-coded on purpose: the
+# list is not read from the generator, so a member dropped there loses its case here.
+NOT_NULL_CASES = [
+    (
+        "BinaryDocument",
+        "media_type",
+        {"id": "d", "format": "docx", "byte_length": 0, "bytes": ""},
+    ),
+    (
+        "BinaryDocument",
+        "path",
+        {"id": "d", "format": "docx", "byte_length": 0, "bytes": ""},
+    ),
+    (
+        "BinarySegment",
+        "kind",
+        {
+            "context": "prose",
+            "locator": "l",
+            "part": "p",
+            "role": "body",
+            "span": SPAN,
+            "text": "t",
+        },
+    ),
+    ("BinaryUnsupported", "locator", {"part": "p"}),
+    ("BinaryUnsupported", "media_type", {"part": "p"}),
+    ("DocumentResult", "error", {"document": "d"}),
+    (
+        "InitializeParams",
+        "minProtocolVersion",
+        {
+            "protocolVersion": 1,
+            "hostInfo": {"name": "slopvac", "version": "3.0.0"},
+            "capabilities": {"hooks": ["tagger"], "features": []},
+            "offline": False,
+            "limits": {"maxMessageBytes": 16777216, "maxBatchDocuments": 64},
+        },
+    ),
+    ("PluginDocument", "media_type", {"id": "d", "text": "t"}),
+    ("PluginDocument", "path", {"id": "d", "text": "t"}),
+    ("RecipeFile", "content", {"path": PATH, "action": "remove"}),
+    ("RecipeParams", "options", {"harness": "h", "recipe": "r"}),
+    (
+        "RenderParams",
+        "options",
+        {"reporter": "markdown", "report": {"schema_version": 3, "documents": []}},
+    ),
+    ("Segment", "text", {"span": SPAN, "context": "prose"}),
+]
 
 
-def test_the_not_null_set_lists_the_thirteen_members() -> None:
-    assert len(NOT_NULL_MEMBERS) == 13
+def test_the_not_null_cases_cover_the_generator_set() -> None:
+    assert {(m, p) for m, p, _ in NOT_NULL_CASES} == gen_sdk_models.NOT_NULL
+    assert len(NOT_NULL_CASES) == 13
 
 
-@pytest.mark.parametrize(("definition", "prop"), NOT_NULL_MEMBERS)
+@pytest.mark.parametrize(("definition", "prop", "payload"), NOT_NULL_CASES)
 def test_an_optional_non_null_member_refuses_null_and_dumps_without_it(
-    definition: str, prop: str
+    definition: str, prop: str, payload: dict
 ) -> None:
-    import warnings
-
     from pydantic import ValidationError
 
-    model = schema()["$defs"][definition]
-    assert prop not in model.get("required", [])
-    assert not gen_sdk_models.admits_null(model["properties"][prop])
-
     cls = getattr(models(), definition)
+    assert prop not in payload
+
+    # The payload is valid, and omitting the member neither fails nor writes it back.
+    built = cls.model_validate(payload)
+    assert prop not in built.model_dump()
+    assert prop not in built.model_dump(mode="json")
+    assert prop not in json.loads(built.model_dump_json())
+
     with pytest.raises(ValidationError) as caught:
-        cls.model_validate({prop: None})
+        cls.model_validate({**payload, prop: None})
     at_member = [e for e in caught.value.errors() if e["loc"] == (prop,)]
     assert at_member
     assert all(e["type"] == "value_error" for e in at_member)
 
-    # Required members stay unset here: only the unset optional one is under test.
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        built = cls.model_construct()
-        assert prop not in built.model_dump(mode="json")
-        assert prop not in json.loads(built.model_dump_json())
+
+def has_null(node: object) -> bool:
+    """Whether a schema fragment names the null type."""
+    if isinstance(node, dict):
+        return node.get("type") == "null" or any(has_null(v) for v in node.values())
+    if isinstance(node, list):
+        return any(has_null(v) for v in node)
+    return False
+
+
+@pytest.mark.parametrize(("definition", "prop", "payload"), NOT_NULL_CASES)
+@pytest.mark.parametrize("mode", ["validation", "serialization"])
+def test_the_published_schema_of_an_optional_non_null_member_has_no_null(
+    definition: str, prop: str, payload: dict, mode: str
+) -> None:
+    node = getattr(models(), definition).model_json_schema(mode=mode)
+    member = node["properties"][prop]
+    assert not has_null(member)
+    assert "default" not in member
+    assert prop not in node.get("required", [])
 
 
 def test_without_pydantic_the_import_names_the_extra(tmp_path: Path) -> None:
