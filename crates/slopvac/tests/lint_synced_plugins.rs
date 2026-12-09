@@ -1045,10 +1045,10 @@ fn docx(text: &str) -> Vec<u8> {
 }
 
 /// TM-66 and C1: a lint of a docx does not start a trusted code plugin whose
-/// `binary-extractor` hook declares docx. The built-in extractor reads it in-process, so its findings
-/// carry the built-in locator and the run exits 1, while the plugin's command, which records
-/// each start in a file, leaves no record: no `binary-extractor/extract` request, and no
-/// byte of the container, reaches the plugin.
+/// `binary-extractor` hook declares docx. The plugin and the built-in both claim docx and no
+/// `[formats]` mapping picks one, so the file stays unchecked with `binary-format-ambiguous` and
+/// the run exits 2, while the plugin's command, which records each start in a file, leaves no
+/// record: no `binary-extractor/extract` request, and no byte of the container, reaches the plugin.
 #[cfg(unix)]
 #[test]
 fn a_built_in_docx_extraction_starts_no_binary_extractor_plugin() {
@@ -1087,17 +1087,13 @@ fn a_built_in_docx_extraction_starts_no_binary_extractor_plugin() {
 
     let report: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(1), "{report}\n{stderr}");
-    let mut locators: Vec<&str> = report["documents"][0]["findings"]
-        .as_array()
-        .map(|f| {
-            f.iter()
-                .filter_map(|f| f["origin"]["locator"].as_str())
-                .collect()
-        })
-        .unwrap_or_default();
-    locators.dedup();
-    assert_eq!(locators, ["word/document.xml#w:p[1]"], "{report}");
+    assert_eq!(out.status.code(), Some(2), "{report}\n{stderr}");
+    let document = &report["documents"][0];
+    assert_eq!(document["findings"], serde_json::json!([]), "{report}");
+    assert_eq!(
+        document["unchecked"][0]["code"], "binary-format-ambiguous",
+        "{report}"
+    );
     assert!(!record.exists(), "the plugin was started");
 }
 
@@ -3782,26 +3778,6 @@ fn a_plugin_style_that_conflicts_with_an_active_legacy_style_gives_the_notice() 
         .filter(|n| n["code"] == "style-conflict")
         .collect();
     assert_eq!(found.len(), 1, "{report}\n{stderr}");
-}
-
-/// The Word document main part content type.
-const DOCX_MAIN: &str =
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
-
-/// A Word document whose one paragraph says `text`.
-fn docx(text: &str) -> Vec<u8> {
-    let types = format!(
-        "<?xml version=\"1.0\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Override PartName=\"/word/document.xml\" ContentType=\"{DOCX_MAIN}\"/></Types>"
-    );
-    let document = format!(
-        "<?xml version=\"1.0\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>"
-    );
-    let rels = "<?xml version=\"1.0\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>";
-    binary_run::zip(&[
-        ("[Content_Types].xml", types.as_bytes()),
-        ("_rels/.rels", rels.as_bytes()),
-        ("word/document.xml", document.as_bytes()),
-    ])
 }
 
 /// A PNG whose `mxfile` text chunk holds a draw.io page with one cell whose value is `label`.
