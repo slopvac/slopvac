@@ -1316,6 +1316,13 @@ mod tests {
         text.to_owned()
     }
 
+    #[rstest::rstest]
+    #[case::duplicate_reply(HostPhrase::ReplyDuplicate, "dropped a second reply to a request")]
+    #[case::unmatched_reply(HostPhrase::ReplyUnmatched, "dropped a reply to no waiting request")]
+    fn reply_log_phrases_keep_their_text(#[case] phrase: HostPhrase, #[case] text: &str) {
+        assert_eq!(phrase.as_static(), text);
+    }
+
     /// Every published code, rendered with sample parameters, beside the text the host printed
     /// before the registry existed.
     #[test]
@@ -1836,14 +1843,6 @@ mod tests {
                 HostPhrase::StderrLineWithheld,
                 "a standard error line, withheld because it can quote the document",
             ),
-            (
-                HostPhrase::ReplyDuplicate,
-                "dropped a second reply to a request",
-            ),
-            (
-                HostPhrase::ReplyUnmatched,
-                "dropped a reply to no waiting request",
-            ),
             (HostPhrase::WriteBlocked, "the write to the plugin blocked"),
             (
                 HostPhrase::BinaryEntryMixed,
@@ -1965,7 +1964,9 @@ mod tests {
             (HostPhrase::LimitMemory, "memory"),
         ];
         let registered = HostPhrase::entries();
-        assert_eq!(registered.len(), table.len());
+        // `reply_log_phrases_keep_their_text` holds the two reply log phrases as named cases.
+        let named_elsewhere = 2;
+        assert_eq!(registered.len(), table.len() + named_elsewhere);
         for (value, text) in table {
             assert_eq!(value.as_static(), text);
             assert_eq!(value.to_string(), text);

@@ -24,7 +24,7 @@ use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -953,14 +953,11 @@ struct Conn {
 /// One request's ordering point (plugin-protocol.md sections 6.2 and 6.3). The reader records
 /// the reply, the writer the end of a binary frame's write, and `cancel_pending` the cancel,
 /// each under the one lock in `events`, so the order in which they took that lock is the order
-/// in which they happened. The wake channel only wakes the caller, which then decides from
-/// the recorded events ([`decide`]), never from which event woke it. The caller waits on it until
-/// an absolute deadline, so a preempted caller cannot wait past that deadline.
+/// in which they happened. The condition variable only wakes the caller, which then decides
+/// from what is recorded ([`decide`]), never from which event woke it.
 struct Call {
     events: Mutex<Events>,
-    /// Holds at most one wake: a wake already waiting covers every later event.
-    wake_tx: Sender<()>,
-    wake: Receiver<()>,
+    changed: Condvar,
 }
 
 /// What has happened to a request so far.
@@ -1077,7 +1074,6 @@ fn decide(ev: &Events, deadline: Instant, now: Instant) -> Option<Verdict> {
 
 impl Call {
     fn new(write: WriteState) -> Arc<Self> {
-        let (wake_tx, wake) = bounded(1);
         Arc::new(Self {
             events: Mutex::new(Events {
                 reply: None,
@@ -1085,16 +1081,14 @@ impl Call {
                 write,
                 cancel: None,
             }),
-            wake_tx,
-            wake,
+            changed: Condvar::new(),
         })
     }
 
-    /// Record an event under the lock, then wake the caller. A full channel already holds a
-    /// wake that the caller takes after this event.
+    /// Record an event under the lock, then wake the caller.
     fn record<T>(&self, event: impl FnOnce(&mut Events) -> T) -> T {
         let got = event(&mut lock(&self.events));
-        let _ = self.wake_tx.try_send(());
+        self.changed.notify_all();
         got
     }
 
@@ -1139,32 +1133,37 @@ impl Call {
     /// `in_time` runs once, outside the lock, when a reply in time waits for its write.
     fn decided(&self, deadline: Instant, in_time: impl Fn()) -> (Verdict, Option<Reply>) {
         let mut told = false;
+        let mut ev = lock(&self.events);
         loop {
-            let mut ev = lock(&self.events);
-            if let Some(verdict) = decide(&ev, deadline, Instant::now()) {
+            let now = Instant::now();
+            if let Some(verdict) = decide(&ev, deadline, now) {
                 return (verdict, ev.reply.take().map(|(_, r)| r));
             }
-            let replied = ev.reply.is_some();
-            drop(ev);
-            if replied && !told {
+            if ev.reply.is_some() && !told {
                 told = true;
+                drop(ev);
                 in_time();
+                ev = lock(&self.events);
                 continue;
             }
-            // At the deadline the next pass decides: `decide` ends every wait by then.
-            let _ = self.wake.recv_deadline(deadline);
+            // std has no absolute-deadline Condvar wait, so a thread preempted between this
+            // computation and the park can wake up to one scheduling quantum late.
+            let wait = deadline.saturating_duration_since(now);
+            ev = self
+                .changed
+                .wait_timeout(ev, wait)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
         }
     }
 
     /// Wait up to `grace` for the reply and take it, with the moment the reader recorded it.
     fn reply_within(&self, grace: Duration) -> Option<(Instant, Reply)> {
-        let until = Instant::now() + grace;
-        loop {
-            let reply = lock(&self.events).reply.take();
-            if reply.is_some() || self.wake.recv_deadline(until).is_err() {
-                return reply.or_else(|| lock(&self.events).reply.take());
-            }
-        }
+        let (mut ev, _) = self
+            .changed
+            .wait_timeout_while(lock(&self.events), grace, |ev| ev.reply.is_none())
+            .unwrap_or_else(PoisonError::into_inner);
+        ev.reply.take()
     }
 }
 
@@ -2510,17 +2509,13 @@ mod tests {
         let written = frame.written.unwrap();
         let busy = budget.hold_lock();
         let writer = std::thread::spawn(move || written.finish());
-        let until = Instant::now() + Duration::from_secs(20);
-        let events = loop {
-            let events = lock(&receipt.call.events);
-            if events.write != WriteState::Pending {
-                break events;
-            }
-            drop(events);
-            if receipt.call.wake.recv_deadline(until).is_err() {
-                break lock(&receipt.call.events);
-            }
-        };
+        let (events, _) = receipt
+            .call
+            .changed
+            .wait_timeout_while(lock(&receipt.call.events), Duration::from_secs(20), |ev| {
+                ev.write == WriteState::Pending
+            })
+            .unwrap();
         let stamped = matches!(events.write, WriteState::Done(_));
         drop(events);
         drop(busy);
