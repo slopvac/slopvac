@@ -257,6 +257,40 @@ def test_a_segment_kind_of_null_is_refused() -> None:
     assert all(e["type"] == "value_error" for e in at_kind)
 
 
+NOT_NULL_MEMBERS = sorted(gen_sdk_models.NOT_NULL)
+
+
+def test_the_not_null_set_lists_the_thirteen_members() -> None:
+    assert len(NOT_NULL_MEMBERS) == 13
+
+
+@pytest.mark.parametrize(("definition", "prop"), NOT_NULL_MEMBERS)
+def test_an_optional_non_null_member_refuses_null_and_dumps_without_it(
+    definition: str, prop: str
+) -> None:
+    import warnings
+
+    from pydantic import ValidationError
+
+    model = schema()["$defs"][definition]
+    assert prop not in model.get("required", [])
+    assert not gen_sdk_models.admits_null(model["properties"][prop])
+
+    cls = getattr(models(), definition)
+    with pytest.raises(ValidationError) as caught:
+        cls.model_validate({prop: None})
+    at_member = [e for e in caught.value.errors() if e["loc"] == (prop,)]
+    assert at_member
+    assert all(e["type"] == "value_error" for e in at_member)
+
+    # Required members stay unset here: only the unset optional one is under test.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        built = cls.model_construct()
+        assert prop not in built.model_dump(mode="json")
+        assert prop not in json.loads(built.model_dump_json())
+
+
 def test_without_pydantic_the_import_names_the_extra(tmp_path: Path) -> None:
     # A `pydantic` package that fails to import stands in for one that is not installed.
     last = import_models_with(tmp_path, "raise ImportError('no pydantic')\n")
