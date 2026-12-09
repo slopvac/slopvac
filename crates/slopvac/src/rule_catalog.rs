@@ -24,7 +24,7 @@ mod not_applied;
 mod synced;
 
 use messages::RuleCatalogError;
-pub use messages::{message_entries, notice_entries};
+pub use messages::{claimant_entries, message_entries, notice_entries};
 pub(crate) use not_applied::{
     MAKES_RUN_INCOMPLETE, error as content_error, message as content_message,
     notice as content_notice,
@@ -248,8 +248,15 @@ impl Claimant {
     /// `built-in:<hook>`.
     fn label(&self) -> String {
         match self {
-            Self::BuiltIn(hook) => format!("built-in:{hook}"),
-            Self::Plugin { name, hook } => format!("plugin {name}:{hook}"),
+            Self::BuiltIn(hook) => slopvac_messages::render(&messages::ClaimantLabel::BuiltIn {
+                hook: (*hook).to_owned(),
+            }),
+            Self::Plugin { name, hook } => {
+                slopvac_messages::render(&messages::ClaimantLabel::Plugin {
+                    name: name.clone(),
+                    hook: hook.clone(),
+                })
+            }
         }
     }
 }

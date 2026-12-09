@@ -33,6 +33,8 @@ agents-help-setup-root text
 agents-notice-invalid error
 ambiguous-category error
 ambiguous-rule error
+binary-claimant-built-in text
+binary-claimant-plugin text
 binary-encrypted notice
 binary-format-ambiguous notice
 binary-format-mismatch notice
