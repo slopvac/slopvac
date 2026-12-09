@@ -7,10 +7,12 @@
     reason = "test code: a panic is a failed test"
 )]
 
+mod budget;
 mod fixture;
 
+use budget::assert_tight_node_budget;
 use fixture::pptx::{COMMENTS_TYPE, NS, PPTX_MAIN, Pptx, REL, part_type, slide_xml, sp};
-use fixture::{Item, assert_tight_node_budget, build};
+use fixture::{Item, build};
 use rstest::rstest;
 use slopvac_extract::{
     BinaryFormat, DeclineReason, Extraction, Extractor, Failure, Outcome, ReadOutcome, Reply,

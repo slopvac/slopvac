@@ -8,11 +8,12 @@
     reason = "test code: a panic is a failed test"
 )]
 
+mod budget;
 mod fixture;
 
 use std::collections::HashSet;
 
-use fixture::assert_tight_node_budget;
+use budget::assert_tight_node_budget;
 use fixture::odf::{self, MANIFEST, ODP, ODS, ODT, OTP, OTS, OTT, Odf, cell, p, row, sheet};
 use rstest::rstest;
 use slopvac_extract::{

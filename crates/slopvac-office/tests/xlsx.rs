@@ -7,14 +7,16 @@
     reason = "test code: a panic is a failed test"
 )]
 
+mod budget;
 mod fixture;
 
+use budget::assert_tight_node_budget;
 use fixture::xlsx::{
     CHART_TYPE, NS, REL, THREADED_TYPE, VML_TYPE, Xlsx, anchor, chart_frame, chart_xml,
     drawing_xml, inline, note, note_by, part_type, plot_area, ref_title, rels_xml, rich_title, row,
     shared, sheet_xml, text_shape, threaded, vml, vml_note_text, vml_shape,
 };
-use fixture::{Item, assert_tight_node_budget, build};
+use fixture::{Item, build};
 use rstest::rstest;
 use slopvac_extract::{
     BinaryFormat, BudgetName, DeclineReason, Extraction, Extractor, Failure, Outcome, ReadOutcome,

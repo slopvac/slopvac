@@ -7,12 +7,14 @@
     reason = "test code: a panic is a failed test"
 )]
 
+mod budget;
 mod fixture;
 
 use std::fmt::Write as _;
 
+use budget::assert_tight_node_budget;
 use fixture::docx::{DOCX_MAIN, Docx, NS, REL, p, part_type};
-use fixture::{Item, assert_tight_node_budget, build};
+use fixture::{Item, build};
 use rstest::rstest;
 use slopvac_extract::{
     BinaryFormat, BudgetName, DeclineReason, Extraction, Extractor, Failure, MAX_LOCATOR_CHARS,
