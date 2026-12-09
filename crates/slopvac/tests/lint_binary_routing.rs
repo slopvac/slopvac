@@ -177,6 +177,46 @@ fn a_named_symlink_is_detected_by_its_link_name() {
     assert_rule_with_origin(run.document(paths[0]));
 }
 
+// --- Settings by genre ---
+
+/// A binary container gets the settings of the genre the engine picks for it, as a text file
+/// at the same place does: `reference` sets the `strict` profile, and the default genre
+/// `consumer` sets `normal`.
+#[rstest]
+#[case::drawio_under_reference(
+    "reference/flow.drawio.png",
+    drawio_png("We leverage the data."),
+    "reference",
+    "strict"
+)]
+#[case::docx_under_reference(
+    "reference/report.docx",
+    docx("We leverage the data."),
+    "reference",
+    "strict"
+)]
+#[case::drawio_at_the_root(
+    "flow.drawio.png",
+    drawio_png("We leverage the data."),
+    "consumer",
+    "normal"
+)]
+fn a_binary_gets_the_profile_of_its_genre(
+    #[case] name: &str,
+    #[case] bytes: Vec<u8>,
+    #[case] genre: &str,
+    #[case] profile: &str,
+) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").expect("write config");
+    fs::create_dir(dir.path().join("reference")).expect("reference dir");
+    fs::write(dir.path().join(name), bytes).expect("write fixture");
+    let run = lint_in(dir.path(), &[name]);
+    let document = run.document(name);
+    assert_eq!(document["genre"]["id"], genre, "{}", run.report);
+    assert_eq!(document["profile"], profile, "{}", run.report);
+}
+
 /// A named `flow.drawio.png` link to an extensionless file of PNG bytes without draw.io
 /// source is a diagram without its source: the link name decides the `unchecked` warning
 /// `binary-no-source` and the run exits 2, not an info notice and exit 0.

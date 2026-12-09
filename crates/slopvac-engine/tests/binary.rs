@@ -851,6 +851,51 @@ fn a_stored_epub_mimetype_wins_over_content_types_and_the_name() {
     );
 }
 
+/// A genre whose one text signal backtracks past the match limit even on empty text. Each
+/// of the 64 groups matches the empty string by either branch, and `\\b` never matches.
+const EXHAUSTING_GENRE: &str = "- schema_version: 3
+  id: exhausting
+  detect:
+    min_score: 1
+    signals:
+      - { kind: text, pattern: '(?:|){64}\\b', weight: 5 }
+";
+
+/// When genre selection fails for a file in a format that no extractor reads, the read
+/// reports the format as unsupported, so a walk can still pass the file over.
+#[test]
+fn a_failed_genre_does_not_hide_an_unsupported_format() {
+    let mut per_document = settings();
+    per_document.genre_assignments = Some(Vec::new());
+    let registry = slopvac_context::GenreRegistry::new(
+        slopvac_context::parse_genres(EXHAUSTING_GENRE).unwrap(),
+        "exhausting",
+    )
+    .unwrap();
+    let engine = Engine::new(Vec::new(), per_document)
+        .unwrap()
+        .with_genres(registry)
+        .unwrap();
+    let empty = Input::new("empty.md", "");
+    let pre = engine.preparse(&empty).unwrap();
+    assert!(
+        engine.detect_genre(&empty, &pre).is_err(),
+        "genre selection fails on empty text"
+    );
+    let epub = zip(&[("mimetype", b"application/epub+zip")]);
+
+    let err = engine
+        .read_binary(&BinaryInput::new("book.docx", &epub))
+        .unwrap_err();
+
+    assert_eq!(
+        err,
+        EngineError::Unsupported {
+            format: Some("epub")
+        }
+    );
+}
+
 #[test]
 fn a_stored_epub_mimetype_wins_when_content_types_do_not_parse() {
     let broken = zip(&[

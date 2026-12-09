@@ -80,10 +80,10 @@ mod structure;
 mod tagging;
 mod terms;
 
-pub use binary::{BinaryExtractor, BinaryInput, builtin_binary_extractor};
+pub use binary::{BinaryExtractor, BinaryInput, BinaryRead, builtin_binary_extractor};
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
-pub use binary::{binary_notice_comparisons, binary_offset_steps};
+pub use binary::{binary_extractions, binary_notice_comparisons, binary_offset_steps};
 pub use commit::{AclCheckFailed, MAX_FILE_BYTES, Refusal, Root, RootChanged, Step};
 pub use diagrams::{
     DiagramChecker, DiagramHit, DiagramInput, DiagramRule, SignalChecker, diagram_rule_set,
