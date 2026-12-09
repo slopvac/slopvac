@@ -17,6 +17,8 @@ use std::time::{Duration, Instant};
 
 use fixture::docx::{Docx, p};
 use fixture::odf::{self, Odf};
+use fixture::pptx::{Pptx, sp};
+use fixture::xlsx::{Xlsx, inline, row};
 use rstest::rstest;
 use slopvac_extract::{
     BinaryFormat, BudgetName, Clock, Deadline, EXTRACT_DEADLINE, Extractor, Failure, Outcome,
@@ -78,6 +80,30 @@ fn odt() -> Vec<u8> {
     Odf::text(&odf::p("Body.")).build()
 }
 
+/// A pptx with one slide.
+fn pptx() -> Vec<u8> {
+    Pptx::with_slide(&sp("5", "", &["Slide."])).build()
+}
+
+/// An xlsx with one inline-string cell.
+fn xlsx() -> Vec<u8> {
+    Xlsx::with_rows(&row(1, &inline("A1", "Cell."))).build()
+}
+
+/// An odp with one page.
+fn odp() -> Vec<u8> {
+    Odf::presentation(&format!(
+        "<draw:page><draw:frame><draw:text-box>{}</draw:text-box></draw:frame></draw:page>",
+        odf::p("Slide.")
+    ))
+    .build()
+}
+
+/// An ods with one cell.
+fn ods() -> Vec<u8> {
+    Odf::spreadsheet(&odf::sheet(&odf::row(&odf::cell("Cell.")))).build()
+}
+
 /// Extract `bytes` as `format` under a deadline on `clock`, and pass the reply through the
 /// validator as the engine does.
 fn run(format: BinaryFormat, bytes: &[u8], clock: &'static Jumping) -> Outcome {
@@ -101,6 +127,10 @@ fn passed() -> Failure {
 #[case::docx_before_the_first_part(BinaryFormat::Docx, many_part_docx(), 1)]
 #[case::docx_between_parts(BinaryFormat::Docx, many_part_docx(), 6)]
 #[case::odt_between_parts(BinaryFormat::Odt, odt(), 3)]
+#[case::pptx_after_the_first_part(BinaryFormat::Pptx, pptx(), 2)]
+#[case::xlsx_after_the_first_part(BinaryFormat::Xlsx, xlsx(), 2)]
+#[case::odp_after_the_first_part(BinaryFormat::Odp, odp(), 2)]
+#[case::ods_after_the_first_part(BinaryFormat::Ods, ods(), 2)]
 fn a_passed_deadline_stops_the_read_between_parts(
     #[case] format: BinaryFormat,
     #[case] bytes: Vec<u8>,
@@ -116,6 +146,10 @@ fn a_passed_deadline_stops_the_read_between_parts(
 #[rstest]
 #[case::docx(BinaryFormat::Docx, many_part_docx(), 9)]
 #[case::odt(BinaryFormat::Odt, odt(), 1)]
+#[case::pptx(BinaryFormat::Pptx, pptx(), 1)]
+#[case::xlsx(BinaryFormat::Xlsx, xlsx(), 1)]
+#[case::odp(BinaryFormat::Odp, odp(), 1)]
+#[case::ods(BinaryFormat::Ods, ods(), 1)]
 fn a_deadline_that_does_not_pass_leaves_the_read_whole(
     #[case] format: BinaryFormat,
     #[case] bytes: Vec<u8>,

@@ -167,9 +167,9 @@ An `items` entry has the `role` of the payload item (`changed`, `added`, `droppe
 | `retained-bytes` | Bytes of fragment locations and converted text. |
 | `inflated-bytes` | Bytes of a decompressed draw.io page. |
 | `xml-nodes` | Count of XML nodes in one draw.io file, or in all XML parts inspected during extraction of one OOXML or ODF container. |
-| `deadline` | Milliseconds a first-party extractor may spend on one document. It checks the time before each part of an OOXML or ODF container and stops at the first part after the deadline. |
+| `deadline` | A cooperative budget, in milliseconds, for one document of a first-party extractor. The extractor checks it before each part of an OOXML or ODF container that detection or extraction reads, and stops at the first check after it passes. One part can run past it, so it is not a wall-clock cap. |
 
-The binary extraction budgets are `segments`, `part`, `locator`, `text` and `in-flight`; the [`BinaryBudget`](../../schemas/v3/plugin-protocol.schema.json#/$defs/BinaryBudget) enum in the plugin protocol schema lists them. A frame overflow is not a budget breach: it is the protocol error `message-too-large`.
+The plugin wire budgets of binary extraction are `segments`, `part`, `locator`, `text` and `in-flight`; the [`BinaryBudget`](../../schemas/v3/plugin-protocol.schema.json#/$defs/BinaryBudget) enum in the plugin protocol schema lists them. A frame overflow is not a budget breach: it is the protocol error `message-too-large`.
 
 The list of budget names can grow in a later 3.x release, so a consumer must handle a
 name it does not know. The plugin protocol's error `data` for the same code uses the

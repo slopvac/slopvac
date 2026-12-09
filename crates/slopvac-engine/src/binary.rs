@@ -484,8 +484,9 @@ enum Detected {
 
 /// Detect the format of `bytes` named `path` (plugin-protocol.md section 5.5.1). It reads
 /// only the signature, the two markers of a ZIP package and the text-chunk keywords of a
-/// plain `.png`.
-fn detect(path: &str, bytes: &[u8]) -> Detected {
+/// plain `.png`. The ZIP markers are read under `deadline`, the one deadline of the whole
+/// document, so detection and extraction share its time.
+fn detect(path: &str, bytes: &[u8], deadline: Deadline) -> Detected {
     let class = classify_name(path);
     if class == NameClass::Other {
         return Detected::Resolved(Detection::NotBinary);
@@ -505,7 +506,7 @@ fn detect(path: &str, bytes: &[u8]) -> Detected {
             };
         }
         Signature::Png => Evidence::Png(slopvac_extract::PngProbe::default()),
-        Signature::Zip => match zip_probe(bytes) {
+        Signature::Zip => match zip_probe(bytes, deadline) {
             Ok(probe) => Evidence::Zip(probe),
             // Only a name that says ZIP can call a refused package broken. Under any other
             // name the bytes and the name still disagree across families.
@@ -533,15 +534,19 @@ const PNG_FORMAT_OF: &[(DiagramFormat, BinaryFormat)] = &[
 ];
 
 /// The markers of a ZIP package, read through the hardened reader of `slopvac-office`
-/// under its contract limits.
+/// under its contract limits and `deadline`.
 ///
 /// # Errors
 /// The failure the reader's refusal maps to: `extract-malformed` for a package that fails a
-/// structural check, `extract-budget` for a spent limit. An encrypted entry gives an
-/// unfinished probe instead: the host did not read `[Content_Types].xml`, which never
-/// selects a format.
-fn zip_probe(bytes: &[u8]) -> Result<ZipProbe, Failure> {
-    let markers = match slopvac_office::probe_markers(bytes, &slopvac_office::Limits::default()) {
+/// structural check, `extract-budget` for a spent limit, the passed `deadline` included. An
+/// encrypted entry gives an unfinished probe instead: the host did not read
+/// `[Content_Types].xml`, which never selects a format.
+fn zip_probe(bytes: &[u8], deadline: Deadline) -> Result<ZipProbe, Failure> {
+    let limits = slopvac_office::Limits {
+        deadline: Some(deadline),
+        ..slopvac_office::Limits::default()
+    };
+    let markers = match slopvac_office::probe_markers(bytes, &limits) {
         Ok(markers) => markers,
         Err(slopvac_office::ReadError::Encrypted) => {
             return Ok(ZipProbe::new().with_content_types(MainContentType::Unread));
@@ -839,9 +844,12 @@ impl Engine {
     /// format slopvac does not read, or a name that gives no binary format, and the errors of
     /// [`Engine::lint`] for a segment.
     pub fn lint_binary(&self, input: &BinaryInput<'_>) -> LintOutcome {
+        // One deadline for the document: it starts before detection reads the ZIP markers,
+        // and extraction gets what remains of it.
+        let deadline = Deadline::start(input.clock, EXTRACT_DEADLINE);
         let format = match input.format {
             Some(format) => format,
-            None => match detect(input.name.unwrap_or(input.path), input.bytes) {
+            None => match detect(input.name.unwrap_or(input.path), input.bytes, deadline) {
                 Detected::Resolved(Detection::Format(format)) => format,
                 Detected::Resolved(Detection::NotBinary) => {
                     return Err(EngineError::Unsupported { format: None });
@@ -867,7 +875,6 @@ impl Engine {
                 format: Some(format.as_str()),
             });
         };
-        let deadline = Deadline::start(input.clock, EXTRACT_DEADLINE);
         let reply = extractor.extract_until(format, input.bytes, deadline);
         let byte_length = u64::try_from(input.bytes.len()).unwrap_or(u64::MAX);
         let validated = match validate(byte_length, reply, extractor.source()) {

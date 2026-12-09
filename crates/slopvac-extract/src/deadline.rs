@@ -38,8 +38,9 @@ impl Clock for SystemClock {
 pub struct Deadline {
     clock: &'static dyn Clock,
     limit: Duration,
-    /// `None` when the end does not fit an [`Instant`], so the deadline never passes.
-    at: Option<Instant>,
+    /// The time the deadline started. The deadline compares the time elapsed since then with
+    /// `limit`, so no end instant has to fit an [`Instant`].
+    started: Instant,
 }
 
 impl Deadline {
@@ -49,14 +50,14 @@ impl Deadline {
         Self {
             clock,
             limit,
-            at: clock.now().checked_add(limit),
+            started: clock.now(),
         }
     }
 
-    /// Whether the current time of the clock has reached the deadline.
+    /// Whether the time elapsed on the clock since the start has reached the limit.
     #[must_use]
     pub fn passed(&self) -> bool {
-        self.at.is_some_and(|at| self.clock.now() >= at)
+        self.clock.now().saturating_duration_since(self.started) >= self.limit
     }
 
     /// The time the deadline allows, in whole milliseconds: the `data.limit` of
@@ -71,16 +72,16 @@ impl fmt::Debug for Deadline {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Deadline")
             .field("limit", &self.limit)
-            .field("at", &self.at)
+            .field("started", &self.started)
             .finish_non_exhaustive()
     }
 }
 
-/// Two deadlines are equal when they end at the same time with the same limit, whatever
+/// Two deadlines are equal when they start at the same time with the same limit, whatever
 /// clock each reads.
 impl PartialEq for Deadline {
     fn eq(&self, other: &Self) -> bool {
-        self.limit == other.limit && self.at == other.at
+        self.limit == other.limit && self.started == other.started
     }
 }
 
@@ -130,6 +131,20 @@ mod tests {
     fn a_deadline_passes_once_the_clock_reaches_it(#[case] still: u32, #[case] passed: bool) {
         let deadline = Deadline::start(leak(still), EXTRACT_DEADLINE);
         assert_eq!(deadline.passed(), passed);
+    }
+
+    /// The clock jumps one hour after the start. A limit of exactly one hour has passed, and
+    /// the largest limit, whose end no [`Instant`] can hold, compares by elapsed time and has
+    /// not passed.
+    #[rstest]
+    #[case::at_the_limit(Duration::from_secs(3600), true)]
+    #[case::just_past_the_jump(Duration::from_secs(3600) + Duration::from_nanos(1), false)]
+    #[case::the_largest_limit(Duration::MAX, false)]
+    fn a_deadline_compares_the_elapsed_time_with_its_limit(
+        #[case] limit: Duration,
+        #[case] passed: bool,
+    ) {
+        assert_eq!(Deadline::start(leak(1), limit).passed(), passed);
     }
 
     #[rstest]

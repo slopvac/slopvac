@@ -23,6 +23,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use fixture::docx::{DOCX_MAIN, Docx, NS, REL, p};
+use fixture::odf::{self, Odf};
 use fixture::{Item, build, local_record};
 use rstest::rstest;
 use serde_json::Value;
@@ -825,14 +826,15 @@ impl Clock for Jumping {
     }
 }
 
-/// Run `slopvac lint --format json` on `docx` in process, with `clock` as the clock of the
-/// extraction deadline, and return the exit code, the report and stderr.
-fn lint_in_process(docx: &[u8], clock: &'static Jumping) -> (ExitCode, Value, String) {
+/// Run `slopvac lint --format json` in process on `bytes` written to a file named `name`,
+/// with `clock` as the clock of the extraction deadline, and return the exit code, the
+/// report and stderr.
+fn lint_in_process(name: &str, bytes: &[u8], clock: &'static Jumping) -> (ExitCode, Value, String) {
     let dir = tempfile::tempdir().expect("temp dir");
     let config = dir.path().join("slopvac.toml");
     fs::write(&config, "schema_version = 3\n").expect("write config");
-    let target = dir.path().join("report.docx");
-    fs::write(&target, docx).expect("write fixture");
+    let target = dir.path().join(name);
+    fs::write(&target, bytes).expect("write fixture");
     let home = dir.path().to_str().expect("UTF-8 temp dir");
     let env = MapEnv::new(
         &[
@@ -859,18 +861,9 @@ fn lint_in_process(docx: &[u8], clock: &'static Jumping) -> (ExitCode, Value, St
     (code, report, String::from_utf8(err).expect("UTF-8 stderr"))
 }
 
-/// TM-74, the first-party half: an Office file with many parts and a test clock that passes
-/// the deadline stops before the first part or between two parts, with `extract-budget` for
-/// the `deadline` budget of 30 s and exit 2. The clock is read once to start
-/// the deadline and once before each part, and not again after the check that failed. The
-/// plugin half, a hanging `binary-extractor/extract` killed at the hook timeout, is
-/// `a_plugin_that_does_not_answer_in_time_is_a_timeout` in
-/// `crates/slopvac-plugins/tests/binary_extract.rs`.
-#[rstest]
-#[case::before_the_first_part(1)]
-#[case::between_parts(6)]
-fn a_docx_past_its_deadline_stops_between_parts_and_exits_2(#[case] still: u32) {
-    let docx = (1..=8)
+/// A docx with eight header parts besides its body.
+fn many_part_docx() -> Vec<u8> {
+    (1..=8)
         .fold(Docx::new(&p("Body.")), |docx, n| {
             docx.part(
                 "header",
@@ -879,9 +872,34 @@ fn a_docx_past_its_deadline_stops_between_parts_and_exits_2(#[case] still: u32) 
                 &p(&format!("Header {n}.")),
             )
         })
-        .build();
+        .build()
+}
+
+/// An odt with a body and a styles part.
+fn odt() -> Vec<u8> {
+    Odf::text(&odf::p("Body.")).build()
+}
+
+/// TM-74, the first-party half: an Office file and a test clock that passes the deadline
+/// stops while detection reads its markers or between two parts, with `extract-budget` for
+/// the `deadline` budget of 30 s and exit 2. The clock is read once to start the deadline,
+/// once before each part that detection or extraction reads, and not again after the check
+/// that failed. The
+/// plugin half, a hanging `binary-extractor/extract` killed at the hook timeout, is
+/// `a_plugin_that_does_not_answer_in_time_is_a_timeout` in
+/// `crates/slopvac-plugins/tests/binary_extract.rs`.
+#[rstest]
+#[case::docx_during_detection("report.docx", many_part_docx(), 1)]
+#[case::docx_between_parts("report.docx", many_part_docx(), 6)]
+#[case::odt_during_detection("report.odt", odt(), 1)]
+#[case::odt_between_parts("report.odt", odt(), 3)]
+fn an_office_file_past_its_deadline_stops_between_parts_and_exits_2(
+    #[case] name: &str,
+    #[case] bytes: Vec<u8>,
+    #[case] still: u32,
+) {
     let clock = Jumping::leak(still);
-    let (code, report, stderr) = lint_in_process(&docx, clock);
+    let (code, report, stderr) = lint_in_process(name, &bytes, clock);
     assert_eq!(code, ExitCode::from(2), "{report}\n{stderr}");
     let [document] = report["documents"]
         .as_array()
