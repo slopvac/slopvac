@@ -1028,7 +1028,9 @@ fn comments(
         let Some(name) = named(opc, rels, rel, VML_TYPE)? else {
             continue;
         };
-        if done.contains(&name.to_ascii_lowercase()) {
+        // Recorded before the parse, so a drawing that two relationships target is charged
+        // to the node budget once, whether or not it is only notes.
+        if !done.insert(name.to_ascii_lowercase()) {
             continue;
         }
         let part = opc.peek(&name, VML_TYPE)?;
@@ -1044,7 +1046,6 @@ fn comments(
         };
         if notes_only(&doc) {
             opc.mark(&name);
-            done.insert(name.to_ascii_lowercase());
         }
     }
     Ok(())

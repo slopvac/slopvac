@@ -10,7 +10,7 @@
 mod fixture;
 
 use fixture::pptx::{COMMENTS_TYPE, NS, PPTX_MAIN, Pptx, REL, part_type, slide_xml, sp};
-use fixture::{Item, build};
+use fixture::{Item, assert_tight_node_budget, build};
 use rstest::rstest;
 use slopvac_extract::{
     BinaryFormat, DeclineReason, Extraction, Extractor, Failure, Outcome, ReadOutcome, Reply,
@@ -906,4 +906,14 @@ fn a_format_this_crate_does_not_read_yet_is_declined(#[case] format: BinaryForma
         failed_as(format, &bytes),
         Failure::Declined(DeclineReason::UnknownFormat)
     );
+}
+
+/// C5: the parts of one container share one `xml-nodes` budget, and a part that the read
+/// does not charge would let the total pass one node short.
+#[test]
+fn the_parts_of_a_container_share_one_node_budget() {
+    let bytes = Pptx::with_slide(&sp("5", "", &["S."]))
+        .notes(1, &sp("3", "", &["N."]))
+        .build();
+    assert_tight_node_budget(BinaryFormat::Pptx, &bytes);
 }

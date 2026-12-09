@@ -12,7 +12,7 @@ mod fixture;
 use std::fmt::Write as _;
 
 use fixture::docx::{DOCX_MAIN, Docx, NS, REL, p, part_type};
-use fixture::{Item, build, xml_nodes};
+use fixture::{Item, assert_tight_node_budget, build};
 use rstest::rstest;
 use slopvac_extract::{
     BinaryFormat, BudgetName, DeclineReason, Extraction, Extractor, Failure, MAX_LOCATOR_CHARS,
@@ -672,19 +672,5 @@ fn the_parts_of_a_container_share_one_node_budget() {
     let bytes = Docx::new(&body)
         .part("header", "header1.xml", "hdr", &body)
         .build();
-    let (largest, total) = xml_nodes(&bytes);
-    let at = |xml_nodes| {
-        let limits = Limits {
-            xml_nodes,
-            ..Limits::default()
-        };
-        extract_with(BinaryFormat::Docx, &bytes, &limits)
-    };
-    assert!(matches!(at(total), Reply::Read(_)), "{:?}", at(total));
-    let reply = at(largest);
-    let Reply::Failed(Failure::Budget { budget, limit }) = reply.clone() else {
-        panic!("expected a budget failure, got {reply:?}");
-    };
-    assert_eq!((budget.as_str(), limit), ("xml-nodes", u64::from(largest)));
-    validate(bytes.len() as u64, reply, Extractor::BuiltIn).expect("valid output");
+    assert_tight_node_budget(BinaryFormat::Docx, &bytes);
 }

@@ -10,7 +10,8 @@ use std::io::{Cursor, Write};
 
 use flate2::Compression;
 use flate2::write::DeflateEncoder;
-use slopvac_office::{Limits, Package, parse_xml};
+use slopvac_extract::{BinaryFormat, BudgetName, Failure, Reply};
+use slopvac_office::{Limits, Package, extract_with, parse_xml};
 use zip::CompressionMethod;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
@@ -43,6 +44,28 @@ pub fn xml_nodes(bytes: &[u8]) -> (u32, u32) {
         total += nodes;
     }
     (largest, total)
+}
+
+/// C5: the XML parts of the container `bytes` share one `xml-nodes` budget that its total
+/// node count meets exactly: the read succeeds at the total and fails one node below it,
+/// so a part that goes uncharged is caught. A part charged twice fails the first check.
+pub fn assert_tight_node_budget(format: BinaryFormat, bytes: &[u8]) {
+    let (_, total) = xml_nodes(bytes);
+    let at = |xml_nodes| {
+        let limits = Limits {
+            xml_nodes,
+            ..Limits::default()
+        };
+        extract_with(format, bytes, &limits)
+    };
+    assert!(matches!(at(total), Reply::Read(_)), "{:?}", at(total));
+    assert_eq!(
+        at(total - 1),
+        Reply::Failed(Failure::Budget {
+            budget: BudgetName::parse("xml-nodes"),
+            limit: u64::from(total - 1),
+        })
+    );
 }
 
 /// A container that the `zip` writer builds, one `(name, data, method)` per entry.

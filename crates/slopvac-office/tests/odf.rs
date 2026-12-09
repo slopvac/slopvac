@@ -12,14 +12,14 @@ mod fixture;
 
 use std::collections::HashSet;
 
+use fixture::assert_tight_node_budget;
 use fixture::odf::{self, MANIFEST, ODP, ODS, ODT, OTP, OTS, OTT, Odf, cell, p, row, sheet};
-use fixture::xml_nodes;
 use rstest::rstest;
 use slopvac_extract::{
     BinaryFormat, BudgetName, Extraction, Extractor, Failure, MAX_TEXT_BYTES, OriginKind, Outcome,
     ReadOutcome, Reply, validate,
 };
-use slopvac_office::{Limits, extract, extract_with};
+use slopvac_office::extract;
 
 /// Extract `bytes` as `format` and require the validator to accept a read result.
 fn read(format: BinaryFormat, bytes: &[u8]) -> Extraction {
@@ -934,19 +934,5 @@ fn the_parts_of_a_container_share_one_node_budget() {
     let bytes = Odf::text(&p("Body.").repeat(50))
         .master_styles(MASTER)
         .build();
-    let (largest, total) = xml_nodes(&bytes);
-    let at = |xml_nodes| {
-        let limits = Limits {
-            xml_nodes,
-            ..Limits::default()
-        };
-        extract_with(BinaryFormat::Odt, &bytes, &limits)
-    };
-    assert!(matches!(at(total), Reply::Read(_)), "{:?}", at(total));
-    let reply = at(largest);
-    let Reply::Failed(Failure::Budget { budget, limit }) = reply.clone() else {
-        panic!("expected a budget failure, got {reply:?}");
-    };
-    assert_eq!((budget.as_str(), limit), ("xml-nodes", u64::from(largest)));
-    validate(bytes.len() as u64, reply, Extractor::BuiltIn).expect("valid output");
+    assert_tight_node_budget(BinaryFormat::Odt, &bytes);
 }
