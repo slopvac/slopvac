@@ -100,7 +100,7 @@ The loader compiles every pattern and rejects the rest.
   - The `x` or `U` option, as in `(?x)` or `(?U:…)`.
   - A subroutine call or recursion, such as `(?1)`, `(?&name)`, `(?P>name)`, `(?R)` or `\g<1>`.
   - A `(?[…])` extended class.
-  - A numeric escape of two or more digits that does not start with `0`, such as `\12`.
+  - Outside a character class, a numeric escape of two or more digits that does not start with `0`, such as `\12`.
 - The check reads the pattern as written and does not prove every pattern it passes costs linear time.
   It bounds the work at one start offset, not the retries across start offsets.
   An unanchored pattern such as `[a-z]*[!?]` can still take time quadratic in the text.
