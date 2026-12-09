@@ -162,12 +162,17 @@ pub enum ArtifactFault {
         /// One-based column.
         column: usize,
     },
-    /// The YAML does not fit the schema. The reader's own reason is dropped, because it can
-    /// quote file text.
-    #[error("the file does not match its schema{}", at_position(*.at))]
-    Schema {
-        /// The one-based line and column that the reader points at, when it has them.
-        at: Option<(u64, u64)>,
+    /// The YAML does not fit the schema, and the reader gave no position.
+    #[error("the file does not match its schema")]
+    Schema,
+    /// The YAML does not fit the schema, at a position. The reader's own reason is dropped,
+    /// because it can quote file text.
+    #[error("the file does not match its schema at line {line}, column {column}")]
+    SchemaAt {
+        /// One-based line.
+        line: u64,
+        /// One-based column.
+        column: u64,
     },
     /// A pattern does not compile or is over the size limit.
     #[error("a pattern is not valid")]
@@ -178,11 +183,4 @@ pub enum ArtifactFault {
     /// The file breaks a rule that the schema states beyond field types.
     #[error("the file breaks a schema rule")]
     Invalid,
-}
-
-/// The position of a schema refusal, as the end of its message.
-fn at_position(at: Option<(u64, u64)>) -> String {
-    at.map_or_else(String::new, |(line, column)| {
-        format!(" at line {line}, column {column}")
-    })
 }
