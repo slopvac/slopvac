@@ -407,7 +407,7 @@ fn skip_class_escape(bytes: &[u8], i: usize) -> usize {
     };
     let end = i + 1 + utf8_len(letter);
     match bytes.get(end) {
-        Some(b'{') if [b'x', b'o', b'p', b'P', b'N'].contains(&letter) => {
+        Some(b'{') if matches!(letter, b'x' | b'o' | b'p' | b'P' | b'N') => {
             find(bytes, end + 1, b"}").map_or(bytes.len(), |p| p + 1)
         }
         _ if letter == b'c' => (end + 1).min(bytes.len()),
