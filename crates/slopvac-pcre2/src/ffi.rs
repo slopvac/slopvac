@@ -140,7 +140,7 @@ impl Code {
     }
 
     /// Size in bytes of the JIT code, or zero if there is none.
-    fn jit_size(&self) -> usize {
+    pub(crate) fn jit_size(&self) -> usize {
         let mut size = 0_usize;
         // SAFETY: `self.ptr` is a live compiled pattern; `PCRE2_INFO_JITSIZE` writes one
         // `usize` to `where`, which is valid for it.

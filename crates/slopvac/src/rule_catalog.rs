@@ -11,7 +11,7 @@ use slopvac_engine::{Engine, EngineError, Settings, diagram_rule_set};
 use slopvac_model::PluginContentNotAppliedNoticeData;
 use slopvac_model::RuleId;
 use slopvac_model::{CategoryName, PackId};
-use slopvac_plugin_loader::{Packs, Registry};
+use slopvac_plugin_loader::{Limits, Packs, Registry};
 use slopvac_rules::{CompileOptions, LoadedCategory, LoadedRule, RuleSet};
 
 use crate::errors::CliError;
@@ -49,6 +49,16 @@ impl Purpose {
             jit: self == Self::Match,
             ..CompileOptions::default()
         }
+    }
+
+    /// The plugin load limits of this purpose. Only [`Purpose::Match`] gives plugin patterns a
+    /// JIT budget; a JIT budget of zero compiles them for the interpreter.
+    fn limits(self) -> Limits {
+        let mut limits = Limits::default();
+        if self == Self::Describe {
+            limits.run_jit_bytes = 0;
+        }
+        limits
     }
 }
 
@@ -305,7 +315,7 @@ impl Catalog {
         purpose: Purpose,
     ) -> Result<Self, CliError> {
         let mut catalog = Self::load_for(purpose)?;
-        let synced = plugins.load(reserved, &catalog.built_in())?;
+        let synced = plugins.load(reserved, &catalog.built_in(), purpose)?;
         catalog.sets.extend(synced.sets);
         catalog.content_not_applied = synced.not_applied;
         catalog.plugin_terms = synced.terms;
@@ -331,7 +341,9 @@ impl Catalog {
         plugins: &RunPlugins,
         reserved: &[String],
     ) -> Result<(), Refused> {
-        plugins.load_typed(reserved, &self.built_in()).map(drop)
+        plugins
+            .load_typed(reserved, &self.built_in(), Purpose::Describe)
+            .map(drop)
     }
 
     /// A catalogue over `sets`, the first being the core rules. It holds no spelling rule,

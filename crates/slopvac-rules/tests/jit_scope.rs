@@ -1,6 +1,7 @@
-//! Which rule patterns run on the PCRE2 JIT (docs/contract/rules.md, "PCRE2 patterns"). The
-//! patterns of the built-in core pack do, where the target has a JIT. Plugin patterns are
-//! untrusted (threat-model.md, X1), so they run on the interpreter under its match limit.
+//! Which rule patterns run on the PCRE2 JIT (docs/contract/rules.md, "PCRE2 patterns"). With
+//! the JIT asked for, the patterns of every pack do, where the target has a JIT: a JIT that gives
+//! up is redone on the interpreter under its match limit (threat-model.md, X1), and a
+//! [`CompileBudget`] can keep a pattern on the interpreter to bound JIT code (X3).
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -10,7 +11,7 @@
 use std::path::PathBuf;
 
 use slopvac_model::PackId;
-use slopvac_rules::{CompileOptions, RuleSet};
+use slopvac_rules::{BudgetHit, CompileBudget, CompileOptions, RuleSet};
 use slopvac_text::Pattern;
 
 fn core_sources() -> Vec<(PathBuf, String)> {
@@ -113,7 +114,7 @@ fn every_core_pattern_runs_on_the_jit_where_the_target_has_one() {
 /// Without a JIT request nothing is skipped, so a skip is only ever a refused JIT.
 #[test]
 fn no_pattern_is_skipped_when_no_jit_was_asked_for() {
-    for (pack, jit) in [("core", false), ("acme", true), ("acme", false)] {
+    for (pack, jit) in [("core", false), ("acme", false)] {
         let skipped: Vec<String> = matchers(pack, jit)
             .into_iter()
             .filter(|m| m.skipped)
@@ -126,14 +127,127 @@ fn no_pattern_is_skipped_when_no_jit_was_asked_for() {
     }
 }
 
+/// A plugin pack's patterns take the JIT like the core's, with the same skips.
 #[test]
-fn the_same_patterns_in_a_plugin_pack_run_on_the_interpreter() {
-    let jitted: Vec<String> = jit_flags("acme", true)
+fn the_same_patterns_in_a_plugin_pack_run_on_the_jit_where_the_target_has_one() {
+    let has_jit = target_has_jit();
+    let wrong: Vec<String> = matchers("acme", true)
         .into_iter()
-        .filter(|(_, jit)| *jit)
-        .map(|(id, _)| id)
+        .filter(|m| m.jit != (has_jit && !m.skipped))
+        .map(|m| m.id)
         .collect();
-    assert!(jitted.is_empty(), "plugin rules on the JIT: {jitted:?}");
+    assert!(
+        wrong.is_empty(),
+        "plugin rules with the wrong JIT flag (target JIT: {has_jit}): {wrong:?}"
+    );
+}
+
+/// A plugin category with one pattern rule that backtracks catastrophically on 64 `a`s and a
+/// `b`, and no examples to check at load.
+fn catastrophic_category() -> (PathBuf, String) {
+    let rule = serde_json::json!({
+        "id": "nested",
+        "name": "N",
+        "message": "m",
+        "match": {"kind": "pattern", "pattern": "(a+)+$"},
+        "citation": {"source": "s"},
+    });
+    let category = serde_json::json!({
+        "schema_version": 3,
+        "id": "c",
+        "title": "T",
+        "description": "D",
+        "rules": [rule],
+    });
+    (PathBuf::from("c.json"), category.to_string())
+}
+
+/// A plugin pattern that makes the JIT give up is redone on the interpreter, so the caller gets
+/// the interpreter's typed limit error and not a JIT outcome.
+#[test]
+fn a_plugin_pattern_that_the_jit_gives_up_on_reports_the_interpreter_match_limit() {
+    let set = RuleSet::from_sources(
+        &PackId::new("acme").expect("pack id"),
+        [catastrophic_category()],
+        &CompileOptions {
+            jit: true,
+            ..CompileOptions::default()
+        },
+    )
+    .unwrap_or_else(|e| panic!("the category loads: {e}"));
+    let rule = set.categories()[0].rules()[0]
+        .matcher()
+        .expect("a pattern rule");
+    assert_eq!(rule.is_jit(), target_has_jit());
+
+    let err = rule
+        .is_match(&format!("{}b", "a".repeat(64)))
+        .expect_err("a limit error");
+
+    assert!(err.to_string().contains("match limit"), "{err}");
+}
+
+/// Admits JIT code up to `room` bytes and counts what it admitted.
+struct JitCap {
+    room: usize,
+    admitted: usize,
+}
+
+impl CompileBudget for JitCap {
+    fn reserve(&mut self, _: usize) -> Result<(), BudgetHit> {
+        Ok(())
+    }
+
+    fn settle(&mut self, _: usize, _: usize) -> Result<(), BudgetHit> {
+        Ok(())
+    }
+
+    fn admit_jit(&mut self, jit_bytes: usize) -> bool {
+        if jit_bytes > self.room - self.admitted {
+            return false;
+        }
+        self.admitted += jit_bytes;
+        true
+    }
+}
+
+/// A pattern whose JIT code does not fit the budget compiles for the interpreter, and the load
+/// goes on: the JIT budget keeps a pattern off the JIT and never refuses a pack.
+#[rstest::rstest]
+#[case::no_room(0)]
+#[case::room_for_some(64 * 1024)]
+fn patterns_past_the_jit_budget_compile_for_the_interpreter(#[case] room: usize) {
+    let mut cap = JitCap { room, admitted: 0 };
+    let set = RuleSet::from_sources_budgeted(
+        &PackId::new("acme").expect("pack id"),
+        core_sources(),
+        &CompileOptions {
+            jit: true,
+            ..CompileOptions::default()
+        },
+        &mut cap,
+    )
+    .unwrap_or_else(|e| panic!("the pack loads under any JIT budget: {e}"));
+    let matchers: Vec<_> = set
+        .categories()
+        .iter()
+        .flat_map(slopvac_rules::LoadedCategory::rules)
+        .filter_map(|r| r.matcher())
+        .collect();
+    let jit_bytes: usize = matchers.iter().map(|m| m.jit_size()).sum();
+    let on_jit = matchers.iter().filter(|m| m.is_jit()).count();
+
+    assert_eq!(jit_bytes, cap.admitted);
+    assert!(
+        jit_bytes <= room,
+        "{jit_bytes} bytes of JIT code over {room}"
+    );
+    assert!(on_jit < matchers.len(), "every pattern took the JIT");
+    if room == 0 {
+        assert_eq!(on_jit, 0);
+    } else if target_has_jit() {
+        assert!(on_jit > 0, "no pattern took the JIT");
+    }
 }
 
 /// A command that lists or describes rules (`rules`, `explain`, `inspect`) builds them with the

@@ -27,6 +27,11 @@ pub const MAX_RUN_RULES: usize = 20_000;
 /// uses a small part of the budget (the `the_core_pack_stays_far_below_the_pattern_budget`
 /// test holds it under a tenth).
 pub const MAX_RUN_PATTERN_BYTES: u64 = 64 * 1024 * 1024;
+/// Most bytes of JIT code that the rule patterns of one load may hold together: 128 MiB
+/// (`PCRE2_INFO_JITSIZE`, threat-model.md X3). A pattern whose JIT code would cross it compiles
+/// again for the interpreter, so this budget never refuses a pack. Zero compiles every plugin
+/// pattern for the interpreter.
+pub const MAX_RUN_JIT_BYTES: u64 = 128 * 1024 * 1024;
 
 /// The limits of a run. [`Limits::default`] holds the values above; a test passes smaller ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +47,8 @@ pub struct Limits {
     pub run_rules: usize,
     /// Compiled pattern bytes for the whole run.
     pub run_pattern_bytes: u64,
+    /// JIT code bytes for the whole run. Zero keeps plugin patterns off the JIT.
+    pub run_jit_bytes: u64,
 }
 
 impl Default for Limits {
@@ -52,6 +59,7 @@ impl Default for Limits {
             run_bytes: MAX_RUN_BYTES,
             run_rules: MAX_RUN_RULES,
             run_pattern_bytes: MAX_RUN_PATTERN_BYTES,
+            run_jit_bytes: MAX_RUN_JIT_BYTES,
         }
     }
 }
@@ -63,6 +71,7 @@ pub struct Budget {
     bytes: u64,
     rules: usize,
     pattern_bytes: u64,
+    jit_bytes: u64,
 }
 
 impl Default for Budget {
@@ -80,6 +89,7 @@ impl Budget {
             bytes: 0,
             rules: 0,
             pattern_bytes: 0,
+            jit_bytes: 0,
         }
     }
 
@@ -150,6 +160,17 @@ impl CompileBudget for Budget {
             .saturating_sub(source_bytes as u64)
             .saturating_add(compiled_bytes as u64);
         self.check_patterns()
+    }
+
+    /// JIT code is counted apart from the compiled size, so a pack that fits the compiled
+    /// budget still loads when its JIT code does not fit: the pattern runs on the interpreter.
+    fn admit_jit(&mut self, jit_bytes: usize) -> bool {
+        let total = self.jit_bytes.saturating_add(jit_bytes as u64);
+        if total > self.limits.run_jit_bytes {
+            return false;
+        }
+        self.jit_bytes = total;
+        true
     }
 }
 

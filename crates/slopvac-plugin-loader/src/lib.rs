@@ -23,8 +23,8 @@ mod source_cause;
 mod synced;
 
 pub use budget::{
-    Budget, Limits, MAX_PACK_BYTES, MAX_PACK_FILES, MAX_RUN_BYTES, MAX_RUN_PATTERN_BYTES,
-    MAX_RUN_RULES,
+    Budget, Limits, MAX_PACK_BYTES, MAX_PACK_FILES, MAX_RUN_BYTES, MAX_RUN_JIT_BYTES,
+    MAX_RUN_PATTERN_BYTES, MAX_RUN_RULES,
 };
 pub use code_plugin::{
     CodePluginContext, CodePluginError, ManifestRuntimes, load_code_plugin, python_runtime,

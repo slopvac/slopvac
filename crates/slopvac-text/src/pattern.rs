@@ -81,8 +81,8 @@ impl Pattern {
         Self::with_jit(source, caseless, false)
     }
 
-    /// Like [`Pattern::new`], with the PCRE2 JIT switched on or off. The JIT is faster but
-    /// does not bound CPU time on hostile input, so use it only for patterns you trust.
+    /// Like [`Pattern::new`], with the PCRE2 JIT switched on or off. The JIT is faster, and a
+    /// call it gives up on runs again on the interpreter under its limits.
     pub fn with_jit(source: &str, caseless: bool, jit: bool) -> Result<Self, PatternError> {
         try_build(source, caseless, jit)
             .map(Self)
@@ -100,6 +100,12 @@ impl Pattern {
     #[must_use]
     pub fn is_jit(&self) -> bool {
         self.0.is_jit()
+    }
+
+    /// Size in bytes of the JIT code (`PCRE2_INFO_JITSIZE`), or zero without JIT code.
+    #[must_use]
+    pub fn jit_size(&self) -> usize {
+        self.0.jit_size()
     }
 
     /// Whether [`Pattern::with_jit`] requested the JIT but the pattern runs on the interpreter

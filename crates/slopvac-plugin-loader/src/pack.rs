@@ -341,8 +341,7 @@ impl LoadedPack {
         Self::load_compiled(source, origin, budget, &CompileOptions::default())
     }
 
-    /// Like [`LoadedPack::load_within`], with the rules compiled under `options`. Only the core
-    /// pack's patterns take the JIT that `options` may ask for; a plugin pattern never does.
+    /// Like [`LoadedPack::load_within`], with the rules compiled under `options`.
     fn load_compiled(
         source: &dyn PackSource,
         origin: Source,
@@ -398,16 +397,14 @@ impl LoadedPack {
         let manifest = Self::parse_manifest(&text, origin)?;
         check(&manifest)?;
         budget.charge_bytes(bytes)?;
-        Self::load_rest(
-            source,
-            origin,
-            budget,
-            manifest,
-            bytes,
-            load_for,
-            &CompileOptions::default(),
-        )
-        .map_err(E::from)
+        // A plugin's patterns take the JIT while the run's JIT budget has room
+        // (`Limits::run_jit_bytes`); a budget of zero keeps them on the interpreter.
+        let options = CompileOptions {
+            jit: budget.limits().run_jit_bytes > 0,
+            ..CompileOptions::default()
+        };
+        Self::load_rest(source, origin, budget, manifest, bytes, load_for, &options)
+            .map_err(E::from)
     }
 
     /// The manifest text and its length, refused over the per-plugin byte cap.
@@ -959,8 +956,8 @@ impl Packs {
     /// The core pack from the copy inside the binary, its patterns compiled under `options`.
     /// A caller that matches documents asks for the JIT (`CompileOptions::jit`), which runs the
     /// core patterns several times faster. A caller that only lists or describes rules keeps
-    /// the default, because JIT code adds to peak memory. Every plugin load compiles for the
-    /// interpreter, whatever this takes.
+    /// the default, because JIT code adds to peak memory. A plugin load takes the JIT from its
+    /// [`crate::Limits::run_jit_bytes`] instead.
     ///
     /// # Errors
     /// [`PackError`] when the embedded pack does not load.

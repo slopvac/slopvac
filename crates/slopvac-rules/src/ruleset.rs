@@ -6,11 +6,13 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use serde::de::DeserializeOwned;
-use slopvac_model::{CategoryId, Density, GenreId, NonEmptyString, PackId, RESERVED_ID, RuleId};
+use slopvac_model::{CategoryId, Density, GenreId, NonEmptyString, PackId, RuleId};
 use slopvac_text::TextError;
 
 use crate::error::{LoadError, LoadErrorKind, LoadErrors, PackBudget};
-use crate::matcher::{CompileOptions, LexicalMatcher, Planned, depends_on_options, plan};
+use crate::matcher::{
+    CompileError, CompileOptions, LexicalMatcher, Planned, depends_on_options, plan,
+};
 use crate::model::{Category, LocalRuleId, Match, MatchKind, ProfileName, Rule, Scope, Weight};
 use crate::parse_error;
 
@@ -192,6 +194,14 @@ pub trait CompileBudget {
     /// # Errors
     /// The budget that the compiled size crossed.
     fn settle(&mut self, source_bytes: usize, compiled_bytes: usize) -> Result<(), BudgetHit>;
+
+    /// Called after a pattern compiled with `jit_bytes` of JIT code, before
+    /// [`CompileBudget::settle`]. `false` keeps the pattern off the JIT: the loader compiles it
+    /// again for the interpreter and the load goes on. The default admits all JIT code.
+    fn admit_jit(&mut self, jit_bytes: usize) -> bool {
+        let _ = jit_bytes;
+        true
+    }
 }
 
 /// The budget a [`CompileBudget`] refused, with its limit in the unit of the budget.
@@ -537,11 +547,11 @@ fn load_rules(
 ) -> (Vec<LoadedRule>, Option<BudgetHit>) {
     let mut seen: HashSet<LocalRuleId> = HashSet::new();
     let mut loaded = Vec::new();
-    // Only the built-in core pack runs on the JIT, and only for a command that matches text
-    // (`CompileOptions::jit`): the binary compiles the pack in, and no plugin may take its
-    // reserved id. A plugin pattern is untrusted (threat-model.md, X1), so it runs on the
-    // interpreter, whose match limit bounds the work of every call.
-    let jit = options.jit && pack.as_str() == RESERVED_ID;
+    // Every pack's patterns run on the JIT for a command that matches text
+    // (`CompileOptions::jit`). A JIT that gives up is redone on the interpreter under its match
+    // limit (threat-model.md, X1), and the budget keeps JIT code bounded (X3): a pattern whose
+    // JIT code it does not admit compiles again for the interpreter (slopvac-8l4.14.89).
+    let jit = options.jit;
     // Every load runs each rule's examples against its pattern, so a set that disagrees with
     // itself never loads. Only the load of the core pack built into the binary opts out
     // (`CompileOptions::skip_example_check`): a load cannot change that pack, and
@@ -591,7 +601,11 @@ fn load_rules(
             return (loaded, Some(hit));
         }
         let source_len = planned.as_ref().map_or(0, Planned::source_len);
-        let matcher = match planned.map(|p| p.compile(jit)).transpose() {
+        let compiled = match &planned {
+            Some(p) => compile_within(p, jit, budget.as_deref_mut()).map(Some),
+            None => Ok(None),
+        };
+        let matcher = match compiled {
             Ok(m) => m,
             Err(e) => {
                 errors.push(error(LoadErrorKind::Compile(e.to_string())));
@@ -625,6 +639,23 @@ fn load_rules(
         });
     }
     (loaded, None)
+}
+
+/// Compile `planned`, for the JIT when `jit` is set, and ask `budget` to admit its JIT code.
+/// A pattern whose JIT code it refuses compiles again for the interpreter.
+fn compile_within(
+    planned: &Planned,
+    jit: bool,
+    budget: Option<&mut (dyn CompileBudget + '_)>,
+) -> Result<LexicalMatcher, CompileError> {
+    let matcher = planned.compile(jit)?;
+    if let Some(b) = budget
+        && matcher.is_jit()
+        && !b.admit_jit(matcher.jit_size())
+    {
+        return planned.compile(false);
+    }
+    Ok(matcher)
 }
 
 /// The authored patterns of a match: the `pattern` of a pattern match and the keys of a

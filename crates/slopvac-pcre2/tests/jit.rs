@@ -247,3 +247,15 @@ fn the_jit_compile_keeps_the_option_bits(
         assert!(!jit.is_jit(), "{pattern:?} must run on the interpreter");
     }
 }
+
+/// `Regex::jit_size` reports the JIT code that a host counts against a JIT budget, and zero
+/// for a pattern compiled for the interpreter.
+#[test]
+fn the_jit_size_counts_the_jit_code_and_is_zero_on_the_interpreter() {
+    let interpreter = Regex::new(SPLITS, Options::new()).unwrap();
+    assert_eq!(interpreter.jit_size(), 0);
+    let Some(re) = jit_regex(SPLITS, Limits::POLICY) else {
+        return;
+    };
+    assert!(re.jit_size() > 0);
+}

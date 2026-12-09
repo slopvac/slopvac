@@ -8,13 +8,13 @@ use std::sync::Arc;
 use slopvac_agents::prime::PluginNote;
 use slopvac_config::LoadedConfig;
 use slopvac_model::{PackId, PluginContentNotAppliedNoticeData};
-use slopvac_plugin_loader::{Limits, Packs, SyncedError, TrustQueryError};
+use slopvac_plugin_loader::{Packs, SyncedError, TrustQueryError};
 use slopvac_plugins::lock::read_project_lock;
 use slopvac_plugins::sync::Store;
 use slopvac_plugins::trust::TrustEnv;
 use slopvac_rules::RuleSet;
 
-use super::RunContext;
+use super::{Purpose, RunContext};
 use crate::errors::CliError;
 use crate::plugin_loader::{LoadRefusal, RecordedTrust};
 
@@ -91,12 +91,17 @@ impl RunPlugins {
     ///
     /// With the rule sets comes each listed plugin that provides files the run does not apply,
     /// and the genres and taggers of the run: the core's, then the plugins'.
+    ///
+    /// The plugin patterns compile for the JIT for [`Purpose::Match`], within the run's JIT
+    /// budget, and for the interpreter otherwise.
     pub(crate) fn load(
         &self,
         reserved: &[String],
         built_in: &[&RuleSet],
+        purpose: Purpose,
     ) -> Result<Synced, CliError> {
-        self.load_typed(reserved, built_in).map_err(|r| r.error)
+        self.load_typed(reserved, built_in, purpose)
+            .map_err(|r| r.error)
     }
 
     /// As [`RunPlugins::load`], and a refusal keeps its typed cause next to the error a run
@@ -109,11 +114,12 @@ impl RunPlugins {
         &self,
         reserved: &[String],
         built_in: &[&RuleSet],
+        purpose: Purpose,
     ) -> Result<Synced, Refused> {
         if self.ids.is_empty() {
             return Ok(Synced::default());
         }
-        let packs = self.checked(reserved, LoadFor::Run(built_in))?;
+        let packs = self.checked(reserved, LoadFor::Run(built_in, purpose))?;
         let not_applied = super::not_applied::of(&self.ids, packs.packs());
         let terms = crate::lint_terms::plugin_terms(&self.ids, packs.packs())?;
         let ignored = packs.ignored_settings();
@@ -166,7 +172,7 @@ impl RunPlugins {
         // keys it on the same project root as the `plugins` commands.
         let floors = slopvac_plugins::provenance::ProvenanceStore::open(&dirs.state_dir);
         let loaded = match load_for {
-            LoadFor::Run(built_in) => Packs::with_synced_within(
+            LoadFor::Run(built_in, purpose) => Packs::with_synced_within(
                 &self.ids,
                 &lock,
                 &self.root,
@@ -175,7 +181,7 @@ impl RunPlugins {
                 &policy,
                 &revocations,
                 &floors,
-                Limits::default(),
+                purpose.limits(),
                 reserved,
                 built_in,
             ),
@@ -209,8 +215,9 @@ impl RunPlugins {
 /// What a checked load reads the plugins for.
 #[derive(Debug, Clone, Copy)]
 enum LoadFor<'a> {
-    /// A run, whose plugin rules may not take the local id of a rule in the built-in sets.
-    Run(&'a [&'a RuleSet]),
+    /// A run for a purpose, whose plugin rules may not take the local id of a rule in the
+    /// built-in sets.
+    Run(&'a [&'a RuleSet], Purpose),
     /// The prime command, which also reads each plugin's `prime` snippets.
     Prime,
 }

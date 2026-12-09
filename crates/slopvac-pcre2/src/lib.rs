@@ -24,12 +24,14 @@
 //!   group or a lookaround that holds a repeat of one character or class scans its run
 //!   inside one counted step, and PCRE2 resets the count at each start offset. Such a
 //!   pattern can still cost time quadratic in the subject length within the limits.
-//! * The JIT is opt-in ([`Options::jit`]) and for trusted patterns only. Its match limit
-//!   does not count every step of every loop (overlapping greedy repetitions can backtrack
-//!   quadratically without touching it), so it does not bound CPU time. When on, a JIT
-//!   attempt runs under [`Limits::JIT_MATCH`] and a [`Limits::JIT_STACK`] byte stack, uses
-//!   the JIT only if PCRE2 really produced JIT code (`PCRE2_INFO_JITSIZE > 0`), and redoes
-//!   the call on the interpreter when the JIT gives up. A pattern with a variable-length
+//! * The JIT is opt-in ([`Options::jit`]). Its match limit does not count every step of
+//!   every loop (overlapping greedy repetitions can backtrack quadratically without touching
+//!   it), so it does not bound CPU time on its own. When on, a JIT attempt runs under
+//!   [`Limits::JIT_MATCH`] and a [`Limits::JIT_STACK`] byte stack, uses the JIT only if
+//!   PCRE2 really produced JIT code (`PCRE2_INFO_JITSIZE > 0`), and redoes the call on the
+//!   interpreter when the JIT gives up, so a give-up ends in the interpreter's result or
+//!   limit error. JIT code is not part of [`Regex::compiled_size`];
+//!   a host that bounds it adds up [`Regex::jit_size`]. A pattern with a variable-length
 //!   lookbehind runs on the interpreter even with the JIT on: PCRE2's JIT cuts the subject
 //!   short at the assertion point there and disagrees with the interpreter
 //!   (slopvac-8l4.3.99).
@@ -134,9 +136,9 @@ impl Options {
         }
     }
 
-    /// Try to JIT-compile the pattern (off by default). The JIT is faster but does not
-    /// bound CPU time (see the crate docs), so enable it only for patterns you wrote.
-    /// Patterns with a variable-length lookbehind stay on the interpreter.
+    /// Try to JIT-compile the pattern (off by default). The JIT is faster, and a call it gives
+    /// up on runs again on the interpreter under its limits (see the crate docs). Patterns
+    /// with a variable-length lookbehind stay on the interpreter.
     #[must_use]
     pub const fn jit(mut self, on: bool) -> Self {
         self.jit = on;
@@ -357,6 +359,17 @@ impl Regex {
     #[must_use]
     pub fn is_jit(&self) -> bool {
         self.code.is_jit()
+    }
+
+    /// Size in bytes of the JIT code, as `PCRE2_INFO_JITSIZE` reports it, or zero for a
+    /// pattern that runs on the interpreter. A host that bounds JIT memory adds this up.
+    #[must_use]
+    pub fn jit_size(&self) -> usize {
+        if self.code.is_jit() {
+            self.code.jit_size()
+        } else {
+            0
+        }
     }
 
     /// Whether [`Options::jit`] requested the JIT and the pattern runs on the interpreter

@@ -20,10 +20,10 @@ use crate::model::{
 pub struct CompileOptions {
     /// The locale allow list behind the `allowed-words` placeholder source.
     pub allowed_words: Vec<String>,
-    /// Compile the patterns of the built-in core pack for the PCRE2 JIT, where the target has
-    /// one. A command that matches text sets it; a command that only lists or describes rules
-    /// leaves it off, because JIT code raises peak memory. Plugin patterns run on the
-    /// interpreter either way.
+    /// Compile the patterns for the PCRE2 JIT, where the target has one and the load's
+    /// [`crate::CompileBudget::admit_jit`] takes the JIT code. A command that matches text sets
+    /// it; a command that only lists or describes rules leaves it off, because JIT code raises
+    /// peak memory.
     pub jit: bool,
     /// Skip the load-time check that each rule's `bad` examples match and its `good` ones do
     /// not. Only the load of the core pack built into the binary sets it: a load cannot change
@@ -71,11 +71,18 @@ impl LexicalMatcher {
         self.pattern.compiled_size()
     }
 
-    /// Whether the pattern runs on the PCRE2 JIT. Only patterns of the built-in core pack
-    /// do, on a target that has a JIT; plugin patterns run on the interpreter.
+    /// Whether the pattern runs on the PCRE2 JIT: it was compiled with
+    /// [`CompileOptions::jit`], the target has a JIT, and the load's
+    /// [`crate::CompileBudget::admit_jit`] took its JIT code.
     #[must_use]
     pub fn is_jit(&self) -> bool {
         self.pattern.is_jit()
+    }
+
+    /// Size in bytes of the JIT code, or zero for a pattern that runs on the interpreter.
+    #[must_use]
+    pub fn jit_size(&self) -> usize {
+        self.pattern.jit_size()
     }
 
     /// Whether this is a core pattern that runs on the interpreter despite a JIT request,
@@ -131,23 +138,18 @@ impl Planned {
     }
 
     /// Compile the pattern, for the PCRE2 JIT when `jit` is set and the target has one.
-    pub(crate) fn compile(self, jit: bool) -> Result<LexicalMatcher, CompileError> {
-        let Self {
-            kind,
-            source,
-            ignore_case,
-            match_all_caps,
-        } = self;
-        let pattern = Pattern::with_jit(&source, ignore_case, jit).map_err(|e| CompileError {
-            message: e.to_string(),
-            source_text: source.clone(),
-        })?;
+    pub(crate) fn compile(&self, jit: bool) -> Result<LexicalMatcher, CompileError> {
+        let pattern =
+            Pattern::with_jit(&self.source, self.ignore_case, jit).map_err(|e| CompileError {
+                message: e.to_string(),
+                source_text: self.source.clone(),
+            })?;
         Ok(LexicalMatcher {
-            kind,
-            source,
+            kind: self.kind,
+            source: self.source.clone(),
             pattern,
-            ignore_case,
-            match_all_caps,
+            ignore_case: self.ignore_case,
+            match_all_caps: self.match_all_caps,
         })
     }
 }
