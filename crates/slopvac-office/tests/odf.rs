@@ -8,10 +8,12 @@
     reason = "test code: a panic is a failed test"
 )]
 
+mod budget;
 mod fixture;
 
 use std::collections::HashSet;
 
+use budget::assert_tight_node_budget;
 use fixture::odf::{self, MANIFEST, ODP, ODS, ODT, OTP, OTS, OTT, Odf, cell, p, row, sheet};
 use rstest::rstest;
 use slopvac_extract::{
@@ -924,4 +926,14 @@ fn a_frame_in_a_notes_heading_keeps_the_notes_role() {
             ("In the heading.", "notes")
         ]
     );
+}
+
+/// C5: the parts of one container share one `xml-nodes` budget. Each part fits the
+/// budget alone; the content and the styles together do not.
+#[test]
+fn the_parts_of_a_container_share_one_node_budget() {
+    let bytes = Odf::text(&p("Body.").repeat(50))
+        .master_styles(MASTER)
+        .build();
+    assert_tight_node_budget(BinaryFormat::Odt, &bytes);
 }

@@ -25,7 +25,7 @@ use crate::extract::Output;
 use crate::limits::Limits;
 use crate::package::Package;
 use crate::part::Part;
-use crate::xml::{elements, parse_xml};
+use crate::xml::{Document, elements};
 
 /// The namespace of `[Content_Types].xml`.
 const TYPES_NS: &str = "http://schemas.openxmlformats.org/package/2006/content-types";
@@ -138,7 +138,6 @@ fn resolved() {
 /// An open Office Open XML package.
 pub(crate) struct Opc<'a> {
     package: Package<'a>,
-    limits: Limits,
     defaults: HashMap<String, String>,
     overrides: HashMap<String, String>,
     /// The index of each entry by its raw name, ASCII lower-cased: one copy of each name,
@@ -162,14 +161,13 @@ impl<'a> Opc<'a> {
         }
         let mut opc = Self {
             package,
-            limits: *limits,
             defaults: HashMap::new(),
             overrides: HashMap::new(),
             index,
             read: HashSet::new(),
         };
         let types = opc.raw("[Content_Types].xml")?.ok_or_else(broken)?;
-        let doc = parse_xml(&types, limits)?;
+        let doc = opc.package.parse(&types)?;
         let root = doc.root();
         if !root.has_name(Some(TYPES_NS), "Types") {
             return Err(broken());
@@ -195,6 +193,12 @@ impl<'a> Opc<'a> {
             }
         }
         Ok(opc)
+    }
+
+    /// Parse `bytes`, an XML part of this package. The parts of one package share one
+    /// [`Limits::xml_nodes`] budget.
+    pub(crate) fn parse<'b>(&mut self, bytes: &'b [u8]) -> Result<Document<'b>> {
+        self.package.parse(bytes)
     }
 
     /// The content type of the part `name`: its override, else the default for its
@@ -232,7 +236,7 @@ impl<'a> Opc<'a> {
         let Some(bytes) = self.raw(&rels)? else {
             return Ok(out);
         };
-        let doc = parse_xml(&bytes, &self.limits)?;
+        let doc = self.package.parse(&bytes)?;
         let root = doc.root();
         if !root.has_name(Some(RELS_NS), "Relationships") {
             return Err(broken());

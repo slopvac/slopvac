@@ -7,10 +7,12 @@
     reason = "test code: a panic is a failed test"
 )]
 
+mod budget;
 mod fixture;
 
 use std::fmt::Write as _;
 
+use budget::assert_tight_node_budget;
 use fixture::docx::{DOCX_MAIN, Docx, NS, REL, p, part_type};
 use fixture::{Item, build};
 use rstest::rstest;
@@ -662,4 +664,15 @@ fn a_format_this_crate_does_not_read_yet_is_declined(#[case] format: BinaryForma
         failed(format, &bytes),
         Failure::Declined(DeclineReason::UnknownFormat)
     );
+}
+
+/// C5: the parts of one container share one `xml-nodes` budget. Each part fits the
+/// budget alone; the parts together do not.
+#[test]
+fn the_parts_of_a_container_share_one_node_budget() {
+    let body = p("Body.").repeat(50);
+    let bytes = Docx::new(&body)
+        .part("header", "header1.xml", "hdr", &body)
+        .build();
+    assert_tight_node_budget(BinaryFormat::Docx, &bytes);
 }

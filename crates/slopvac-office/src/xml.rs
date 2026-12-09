@@ -411,6 +411,17 @@ impl<'d> Attribute<'d> {
 /// declaration is skipped and its external DTD is never read. Every other document type
 /// declaration is refused.
 pub fn parse_xml<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Document<'a>> {
+    parse_xml_charged(bytes, limits, &mut 0)
+}
+
+/// Parse one XML part as [`parse_xml`] does, charging its nodes to `used`: the nodes
+/// earlier parts of the same container stored. [`Limits::xml_nodes`] bounds `used`, so
+/// the parts of one container share one node budget (threat model C5).
+pub(crate) fn parse_xml_charged<'a>(
+    bytes: &'a [u8],
+    limits: &Limits,
+    used: &mut u32,
+) -> Result<Document<'a>> {
     let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
     if len > limits.xml_bytes {
         return Err(ReadError::budget(Budget::XmlBytes, limits.xml_bytes));
@@ -420,7 +431,7 @@ pub fn parse_xml<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Document<'a>> {
         Some(rest) => (BOM.len(), rest),
         None => (0, text),
     };
-    Builder::new(text, base, limits).run()
+    Builder::new(text, base, limits, used).run()
 }
 
 /// The previous binding of a prefix, restored when the element that declared it closes.
@@ -449,8 +460,9 @@ struct Builder<'a, 'l> {
     undo: Vec<Undo<'a>>,
     /// The namespace declarations seen so far.
     declared: u32,
-    /// The elements, text runs and attributes stored so far.
-    used: u32,
+    /// The elements, text runs and attributes stored so far, in this part and in the
+    /// earlier parts of its container.
+    used: &'l mut u32,
     /// Whether the root element has been seen.
     rooted: bool,
     /// Whether a document type declaration has been seen.
@@ -466,7 +478,7 @@ struct Builder<'a, 'l> {
 }
 
 impl<'a, 'l> Builder<'a, 'l> {
-    fn new(text: &'a str, base: usize, limits: &'l Limits) -> Self {
+    fn new(text: &'a str, base: usize, limits: &'l Limits, used: &'l mut u32) -> Self {
         Self {
             text,
             base,
@@ -480,7 +492,7 @@ impl<'a, 'l> Builder<'a, 'l> {
             scope: HashMap::new(),
             undo: Vec::new(),
             declared: 0,
-            used: 0,
+            used,
             rooted: false,
             doctype: false,
             interned: HashMap::from([(Cow::Borrowed(XML_NAMESPACE), XML_INDEX)]),
@@ -564,13 +576,13 @@ impl<'a, 'l> Builder<'a, 'l> {
 
     /// Charge one element, text run or attribute against the node limit.
     fn charge(&mut self) -> Result<()> {
-        if self.used >= self.limits.xml_nodes {
+        if *self.used >= self.limits.xml_nodes {
             return Err(ReadError::budget(
                 Budget::XmlNodes,
                 u64::from(self.limits.xml_nodes),
             ));
         }
-        self.used += 1;
+        *self.used += 1;
         Ok(())
     }
 
@@ -595,7 +607,7 @@ impl<'a, 'l> Builder<'a, 'l> {
             return Ok(());
         }
         self.check_depth()?;
-        if self.used >= self.limits.xml_nodes {
+        if *self.used >= self.limits.xml_nodes {
             return Err(ReadError::budget(
                 Budget::XmlNodes,
                 u64::from(self.limits.xml_nodes),

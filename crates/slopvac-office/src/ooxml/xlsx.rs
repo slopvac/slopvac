@@ -109,7 +109,7 @@ use crate::error::{Check, ReadError};
 use crate::extract::Output;
 use crate::limits::Limits;
 use crate::part::Part;
-use crate::xml::{Document, Element, Node, elements, parse_xml};
+use crate::xml::{Document, Element, Node, elements};
 
 /// The `SpreadsheetML` namespace.
 const S: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -261,7 +261,7 @@ pub(crate) fn read(
     let mut kinds = vec![worksheet.as_str(), strings_kind.as_str()];
     kinds.extend(unread.iter().map(String::as_str));
     let rels = opc.relationships(&main, &kinds)?;
-    let doc = parse_xml(&part.bytes, limits)?;
+    let doc = opc.parse(&part.bytes)?;
     if !doc.root().has_name(Some(S), "workbook") {
         return Err(broken().into());
     }
@@ -270,7 +270,7 @@ pub(crate) fn read(
     check_sheets(&opc, &rels, &worksheet, &sheet_type)?;
     let strings_part = shared_strings(&mut opc, &rels, &strings_kind)?;
     let strings_doc = match &strings_part {
-        Some(part) => Some(parse_xml(&part.bytes, limits)?),
+        Some(part) => Some(opc.parse(&part.bytes)?),
         None => None,
     };
     let strings = Strings::of(strings_part.as_ref(), strings_doc.as_ref())?;
@@ -309,19 +309,12 @@ pub(crate) fn read(
         }
         let part = opc.part(&name, &sheet_type)?;
         Output::check_part(&part.name)?;
-        let sheet_doc = parse_xml(&part.bytes, limits)?;
+        let sheet_doc = opc.parse(&part.bytes)?;
         read_sheet(&part, &sheet_doc, &strings, out)?;
         let sheet_rels = opc.relationships(&name, &sheet_kinds)?;
-        comments(&mut opc, &sheet_rels, limits, &mut done, out)?;
+        comments(&mut opc, &sheet_rels, &mut done, out)?;
         validations(&part, sheet_doc.root(), out)?;
-        drawing(
-            &mut opc,
-            &sheet_rels,
-            sheet_doc.root(),
-            limits,
-            &mut done,
-            out,
-        )?;
+        drawing(&mut opc, &sheet_rels, sheet_doc.root(), &mut done, out)?;
     }
     opc.unread(QUIET, out)
 }
@@ -1005,7 +998,6 @@ fn targets(
 fn comments(
     opc: &mut Opc<'_>,
     rels: &Relationships,
-    limits: &Limits,
     done: &mut HashSet<String>,
     out: &mut Output,
 ) -> Result<(), Failure> {
@@ -1018,14 +1010,14 @@ fn comments(
     for name in &threaded {
         if done.insert(name.to_ascii_lowercase()) {
             let part = opc.part(name, THREADED_TYPE)?;
-            let doc = parse_xml(&part.bytes, limits)?;
+            let doc = opc.parse(&part.bytes)?;
             Notes::new(&part, out)?.threaded(&doc, &mut threads)?;
         }
     }
     for name in &legacy {
         if done.insert(name.to_ascii_lowercase()) {
             let part = opc.part(name, &legacy_type)?;
-            let doc = parse_xml(&part.bytes, limits)?;
+            let doc = opc.parse(&part.bytes)?;
             Notes::new(&part, out)?.legacy(&doc, &threads)?;
         }
     }
@@ -1036,11 +1028,13 @@ fn comments(
         let Some(name) = named(opc, rels, rel, VML_TYPE)? else {
             continue;
         };
-        if done.contains(&name.to_ascii_lowercase()) {
+        // Recorded before the parse, so a drawing that two relationships target is charged
+        // to the node budget once, whether or not it is only notes.
+        if !done.insert(name.to_ascii_lowercase()) {
             continue;
         }
         let part = opc.peek(&name, VML_TYPE)?;
-        let doc = match parse_xml(&part.bytes, limits) {
+        let doc = match opc.parse(&part.bytes) {
             Ok(doc) => doc,
             // VML that is not well-formed XML stays unread, so it is reported. Every DOCTYPE
             // refusal (`XmlDtd`) and a broken XML limit fail the read as in every other part
@@ -1052,7 +1046,6 @@ fn comments(
         };
         if notes_only(&doc) {
             opc.mark(&name);
-            done.insert(name.to_ascii_lowercase());
         }
     }
     Ok(())
@@ -1517,7 +1510,6 @@ fn drawing(
     opc: &mut Opc<'_>,
     rels: &Relationships,
     root: Element<'_>,
-    limits: &Limits,
     done: &mut HashSet<String>,
     out: &mut Output,
 ) -> Result<(), Failure> {
@@ -1538,7 +1530,7 @@ fn drawing(
     }
     let part = opc.peek(&name, DRAWING_TYPE)?;
     Output::check_part(&part.name)?;
-    let doc = parse_xml(&part.bytes, limits)?;
+    let doc = opc.parse(&part.bytes)?;
     if !doc.root().has_name(Some(XDR), "wsDr") {
         return Err(broken().into());
     }
@@ -1577,7 +1569,7 @@ fn drawing(
             if let Some(chart) = &chart
                 && done.insert(chart.to_ascii_lowercase())
             {
-                read_chart(opc, chart, limits, out)?;
+                read_chart(opc, chart, out)?;
             }
             #[cfg(test)]
             CACHED.with(|c| c.set(c.get().saturating_add(1)));
@@ -1704,15 +1696,10 @@ const AXES: &[&str] = &["catAx", "valAx", "dateAx", "serAx"];
 /// (`c:tx/c:strRef`) is formula-backed and not read, as a formula cell is not. The rest of
 /// the chart, such as its data labels and series names, is not read, so the chart part
 /// always stays reported as unsupported.
-fn read_chart(
-    opc: &mut Opc<'_>,
-    name: &str,
-    limits: &Limits,
-    out: &mut Output,
-) -> Result<(), Failure> {
+fn read_chart(opc: &mut Opc<'_>, name: &str, out: &mut Output) -> Result<(), Failure> {
     let part = opc.peek(name, CHART_TYPE)?;
     Output::check_part(&part.name)?;
-    let doc = parse_xml(&part.bytes, limits)?;
+    let doc = opc.parse(&part.bytes)?;
     let root = doc.root();
     if !root.has_name(Some(C), "chartSpace") {
         return Err(broken().into());

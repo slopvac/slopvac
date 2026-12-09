@@ -7,8 +7,10 @@
     reason = "test code: a panic is a failed test"
 )]
 
+mod budget;
 mod fixture;
 
+use budget::assert_tight_node_budget;
 use fixture::xlsx::{
     CHART_TYPE, NS, REL, THREADED_TYPE, VML_TYPE, Xlsx, anchor, chart_frame, chart_xml,
     drawing_xml, inline, note, note_by, part_type, plot_area, ref_title, rels_xml, rich_title, row,
@@ -1507,4 +1509,31 @@ fn a_shape_linked_to_a_cell_leaves_the_drawing_reported() {
     let extraction = read(&drawn(DRAWING, &anchor(&linked), &[], None).build());
     assert_eq!(texts(&extraction), [("Cell.", "cell")]);
     assert_eq!(skipped(&extraction), ["xl/drawings/drawing1.xml"]);
+}
+
+/// C5: the parts of one container share one `xml-nodes` budget, and a part that the read
+/// does not charge would let the total pass one node short.
+#[test]
+fn the_parts_of_a_container_share_one_node_budget() {
+    let bytes = Xlsx::with_rows(&row(1, &inline("A1", "Cell.")))
+        .comments(1, &note("A1", "A note."))
+        .strings(&["Text."])
+        .build();
+    assert_tight_node_budget(BinaryFormat::Xlsx, &bytes);
+}
+
+/// A mixed-shape VML drawing that two relationships target is inspected, and its nodes
+/// charged, once.
+#[test]
+fn a_vml_drawing_that_two_relationships_target_is_charged_once() {
+    let vml = vml(&format!("{}{}", vml_shape("Note"), vml_shape("Button")));
+    let bytes = commented_with_vml(&vml)
+        .sheet_rel(
+            1,
+            &format!("{REL}vmlDrawing"),
+            "/xl/drawings/vmlDrawing1.vml",
+            false,
+        )
+        .build();
+    assert_tight_node_budget(BinaryFormat::Xlsx, &bytes);
 }

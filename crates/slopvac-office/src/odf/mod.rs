@@ -29,7 +29,7 @@ use crate::extract::Output;
 use crate::limits::Limits;
 use crate::package::Package;
 use crate::part::Part;
-use crate::xml::{Document, Element, Node, elements, parse_xml};
+use crate::xml::{Document, Element, Node, elements};
 use text::Walk;
 
 /// The office namespace.
@@ -72,7 +72,7 @@ pub(crate) fn read(
     let mimetype_at = check_mimetype(&mut package, format)?;
     let manifest_at = find(&package, MANIFEST_PART).ok_or_else(broken)?;
     let manifest_bytes = package.read_at(manifest_at)?;
-    let manifest = parse_xml(&manifest_bytes, limits)?;
+    let manifest = package.parse(&manifest_bytes)?;
     let media_types = media_types(&manifest)?;
     let mut read = vec![false; package.len()];
     for at in [mimetype_at, manifest_at] {
@@ -82,7 +82,7 @@ pub(crate) fn read(
     let content_at = find(&package, CONTENT).ok_or_else(broken)?;
     let content = Part::read(&mut package, content_at)?;
     mark(&mut read, content_at);
-    let doc = parse_xml(&content.bytes, limits)?;
+    let doc = package.parse(&content.bytes)?;
     let body = body(&doc, format)?;
     let mut walk = Walk::new(&content, &doc, out)?;
     match format {
@@ -98,7 +98,7 @@ pub(crate) fn read(
     {
         let styles = Part::read(&mut package, styles_at)?;
         mark(&mut read, styles_at);
-        let doc = parse_xml(&styles.bytes, limits)?;
+        let doc = package.parse(&styles.bytes)?;
         let root = doc.root();
         if !root.has_name(Some(OFFICE), "document-styles") {
             return Err(broken());

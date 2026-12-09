@@ -26,7 +26,7 @@ use super::opc::{Opc, REL, Relationships, Target, broken};
 use crate::extract::Output;
 use crate::limits::Limits;
 use crate::part::Part;
-use crate::xml::{Document, Element, Node, elements, parse_xml};
+use crate::xml::{Document, Element, Node, elements};
 
 /// The `WordprocessingML` namespace.
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -85,7 +85,7 @@ pub(crate) fn read(
         .collect();
     let kinds: Vec<&str> = kinds.iter().map(String::as_str).collect();
     let rels = opc.relationships(&main, &kinds)?;
-    let doc = parse_part(&part, "document", limits)?;
+    let doc = parse_part(&mut opc, &part, "document")?;
     check_references(&doc, &rels)?;
     walk(&part, &doc, body(&doc)?, "body", out)?;
     let mut done = HashSet::from([main.to_ascii_lowercase()]);
@@ -112,7 +112,7 @@ pub(crate) fn read(
                 continue;
             }
             let part = opc.part(&name, &expected)?;
-            let doc = parse_part(&part, root, limits)?;
+            let doc = parse_part(&mut opc, &part, root)?;
             walk(&part, &doc, doc.root(), role, out)?;
         }
     }
@@ -120,8 +120,8 @@ pub(crate) fn read(
 }
 
 /// Parse `part` and check that its root is `w:<root>`.
-fn parse_part<'p>(part: &'p Part, root: &str, limits: &Limits) -> Result<Document<'p>, Failure> {
-    let doc = parse_xml(&part.bytes, limits)?;
+fn parse_part<'p>(opc: &mut Opc<'_>, part: &'p Part, root: &str) -> Result<Document<'p>, Failure> {
+    let doc = opc.parse(&part.bytes)?;
     if !doc.root().has_name(Some(W), root) {
         return Err(broken().into());
     }
