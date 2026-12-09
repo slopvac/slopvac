@@ -1922,6 +1922,7 @@ plugins-sync-config-drift text
 plugins-sync-data-dir text
 plugins-sync-download-file text
 plugins-sync-download-hash text
+plugins-sync-download-replaced text
 plugins-sync-download-store text
 plugins-sync-download-write text
 plugins-sync-git-cat-file-header text

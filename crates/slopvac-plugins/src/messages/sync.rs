@@ -326,6 +326,10 @@ pub(crate) enum SyncText {
     #[code("plugins-sync-download-store")]
     #[text("storing a download: {reason}")]
     DownloadStore { reason: String },
+    /// The staging name of a verified download names another file at commit.
+    #[code("plugins-sync-download-replaced")]
+    #[text("a download was replaced before it was stored; run sync again")]
+    DownloadReplaced,
     /// A download could not be written.
     #[code("plugins-sync-download-write")]
     #[text("writing a download: {reason}")]
@@ -1274,6 +1278,11 @@ pub(crate) fn download_store(reason: &impl Display) -> String {
     SyncText::DownloadStore { reason: s(reason) }.to_string()
 }
 
+/// The staging name of a verified download names another file at commit.
+pub(crate) fn download_replaced() -> String {
+    SyncText::DownloadReplaced.to_string()
+}
+
 /// A download could not be written.
 pub(crate) fn download_write(reason: &impl Display) -> String {
     SyncText::DownloadWrite { reason: s(reason) }.to_string()
@@ -2022,6 +2031,10 @@ mod tests {
             (
                 SyncText::DownloadStore { reason: s("r") },
                 "storing a download: r",
+            ),
+            (
+                SyncText::DownloadReplaced,
+                "a download was replaced before it was stored; run sync again",
             ),
             (
                 SyncText::DownloadWrite { reason: s("r") },

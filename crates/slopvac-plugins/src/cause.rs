@@ -13,7 +13,9 @@ use slopvac_messages::{Catalog, Entry, render};
 use crate::lock::LockDiff;
 use crate::messages::cli::{Reported, RunError};
 use crate::messages::host::HostMessage;
-use crate::messages::sync::{cache_tampered, cache_unreadable, config_drift, update_busy};
+use crate::messages::sync::{
+    cache_tampered, cache_unreadable, config_drift, store_moved, update_busy,
+};
 use crate::messages::trust::{store_damaged, trust_env_invalid};
 use crate::revoke::RevocationError;
 use crate::sign::{SignError, is_key_id};
@@ -145,7 +147,9 @@ pub(crate) fn sync(root: &Path, e: &SyncError) -> Reported {
         SyncError::CacheUnreadable { id, path, cause } => {
             cache_unreadable(id, Path::new(&under(path, root)), cause)
         }
-        SyncError::OfflinePackMissing { .. }
+        SyncError::StoreMoved { path } => store_moved(Path::new(&under(path, root))),
+        SyncError::DownloadReplaced
+        | SyncError::OfflinePackMissing { .. }
         | SyncError::ManifestMismatch { .. }
         | SyncError::ManifestNoKind { .. }
         | SyncError::ManifestNotUtf8 { .. }
@@ -269,6 +273,32 @@ mod tests {
         assert_eq!(
             reported.to_string(),
             "plugin `demo`: cannot read the cached file <external>/ab12: permission denied"
+        );
+    }
+
+    #[test]
+    fn a_replaced_store_shows_its_diagnostic_with_the_path_as_external() {
+        let e = SyncError::StoreMoved {
+            path: std::path::PathBuf::from("/home/someone/.local/share/slopvac"),
+        };
+
+        let reported = sync(Path::new("/project"), &e);
+
+        assert_eq!(slopvac_messages::Catalog::code(&reported), "sync-failed");
+        assert_eq!(
+            reported.to_string(),
+            "the store <external>/slopvac was replaced while sync held its lock"
+        );
+    }
+
+    #[test]
+    fn a_download_replaced_before_its_commit_shows_its_diagnostic() {
+        let reported = sync(Path::new("/project"), &SyncError::DownloadReplaced);
+
+        assert_eq!(slopvac_messages::Catalog::code(&reported), "sync-failed");
+        assert_eq!(
+            reported.to_string(),
+            "a download was replaced before it was stored; run sync again"
         );
     }
 

@@ -201,6 +201,20 @@ impl Download {
         file.rewind()?;
         Ok(file)
     }
+
+    /// Whether the staging name, read without following a link, still names the file of this
+    /// download. A name that is gone or names another file is `false`.
+    fn is_staged(&self) -> io::Result<bool> {
+        use std::os::unix::fs::MetadataExt as _;
+        let own = self.file.metadata()?;
+        match self.staging.symlink_metadata(&self.name) {
+            Ok(entry) => {
+                Ok(entry.is_file() && (entry.dev(), entry.ino()) == (own.dev(), own.ino()))
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
 }
 
 impl Drop for Download {
@@ -213,11 +227,7 @@ impl Drop for Download {
 fn random_name(prefix: &str) -> io::Result<String> {
     let mut random = [0u8; 16];
     getrandom::fill(&mut random).map_err(io::Error::other)?;
-    Ok(random.iter().fold(prefix.to_owned(), |mut name, b| {
-        use std::fmt::Write as _;
-        let _ = write!(name, "{b:02x}");
-        name
-    }))
+    Ok(format!("{prefix}{}", crate::extract::hex(&random)))
 }
 
 /// Options that create a new private file and refuse a link or an existing name.
@@ -465,7 +475,7 @@ impl Store {
     /// taken is refused here instead of written to.
     ///
     /// # Errors
-    /// [`SyncError::Store`] when `trees` is not that directory.
+    /// [`SyncError::StoreMoved`] when `trees` is not that directory.
     pub(super) fn locked_trees(&self, lock: &StoreLock) -> Result<PathBuf, SyncError> {
         use std::os::unix::fs::MetadataExt as _;
         let trees = self.trees();
@@ -474,7 +484,9 @@ impl Store {
         {
             Ok(trees)
         } else {
-            Err(SyncError::Store(messages::store_moved(&self.root)))
+            Err(SyncError::StoreMoved {
+                path: PathBuf::from(slopvac_fs::display_under_root(&self.root, Path::new("."))),
+            })
         }
     }
 
@@ -856,9 +868,10 @@ impl Store {
     }
 
     /// Move a finished download into the `blobs` directory of `lock`, after hashing it once more
-    /// through its own handle.
+    /// through its own handle and checking that its staging name still names that file.
     ///
     /// # Errors
+    /// [`SyncError::DownloadReplaced`] when the staging name names another file, and
     /// [`SyncError::Store`] when the content is not `digest` or the move fails.
     pub(super) fn commit_blob(
         &self,
@@ -870,6 +883,13 @@ impl Store {
         let actual = tmp.digest().map_err(|e| SyncError::Store(e.to_string()))?;
         if actual != *digest {
             return Err(SyncError::Store(messages::download_hash(&actual, digest)));
+        }
+        // The rename moves the name, not the handle, so the name must still be the hashed file.
+        if !tmp
+            .is_staged()
+            .map_err(|e| SyncError::Store(messages::download_store(&e)))?
+        {
+            return Err(SyncError::DownloadReplaced);
         }
         tmp.staging
             .rename(&tmp.name, &lock.blobs, digest.hex())
@@ -1153,6 +1173,27 @@ mod tests {
             err.to_string()
                 .contains("was replaced while sync held its lock"),
             "{err}"
+        );
+    }
+
+    #[test]
+    fn a_download_replaced_before_its_commit_is_refused_and_not_published() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().join("s"));
+        let digest = Digest::of(b"x");
+        let lock = store.lock().unwrap();
+        let mut tmp = Store::blob_tempfile(&lock).unwrap();
+        tmp.as_file_mut().write_all(b"x").unwrap();
+        // Another file takes the staging name; the download's own handle still reads `x`.
+        tmp.staging.remove_file(&tmp.name).unwrap();
+        tmp.staging.write(&tmp.name, b"unverified").unwrap();
+
+        let err = store.commit_blob(&lock, tmp, &digest).unwrap_err();
+
+        assert!(matches!(err, SyncError::DownloadReplaced), "{err:?}");
+        assert!(
+            !store.blob_path(&digest).exists(),
+            "a replaced download was published under the verified digest"
         );
     }
 
