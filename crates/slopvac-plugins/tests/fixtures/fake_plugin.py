@@ -378,6 +378,10 @@ if mode == "stray-stdout":
 
 shut = False
 pending_tag = None
+pending_params = None
+# Mode "answer-after-drop": the tag request the plugin answered only with a cancel error.
+dropped_tag = None
+dropped_params = None
 tag_requests = 0
 current_id = None
 sized = int(mode.split(":")[1]) if mode.startswith("body:") else None
@@ -551,13 +555,24 @@ while True:
         if mode in ("cancel-ok", "ids-cancel") and pending_tag is not None:
             error(pending_tag, -32005, "request-cancelled")
             pending_tag = None
+        elif mode == "answer-after-drop" and pending_tag is not None:
+            error(pending_tag, -32005, "request-cancelled")
+            dropped_tag, dropped_params = pending_tag, pending_params
+            pending_tag = None
         elif mode == "cancel-late-answer" and pending_tag is not None:
             result(pending_tag, tags_for(pending_params))
             pending_tag = None
     elif method == "tagger/tag":
-        if mode in ("hang", "cancel-ok", "cancel-late-answer"):
+        if mode in ("hang", "cancel-ok", "cancel-late-answer") or (
+            mode == "answer-after-drop" and dropped_tag is None
+        ):
             pending_tag = id_
             pending_params = msg["params"]
+        elif mode == "answer-after-drop":
+            # The host sends this request only after the dropped call returned, so the
+            # late answer reaches a host that no longer waits for it.
+            result(dropped_tag, tags_for(dropped_params))
+            result(id_, tags_for(msg["params"]))
         elif mode == "slow-frame":
             # Half a frame, a pause longer than the stall limit, then the rest.
             body = json.dumps(
