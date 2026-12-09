@@ -1,5 +1,9 @@
 //! The core pack loads from the copy in the binary and from a copy on disk.
-#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "test code: a panic is a failed test"
+)]
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -8,8 +12,8 @@ use rstest::rstest;
 use slopvac_config::Presets;
 use slopvac_model::PackId;
 use slopvac_plugin_loader::{
-    DirSource, EmbeddedSource, LoadedPack, MANIFEST_FILE, PackError, PackSource, Packs, Source,
-    core_source,
+    DirSource, EmbeddedSource, LoadedPack, MANIFEST_FILE, PackError, PackSource, Packs, RuleFault,
+    Source, core_source,
 };
 use slopvac_rules::CompileOptions;
 
@@ -89,14 +93,21 @@ fn write_copy(source: &EmbeddedSource, dir: &std::path::Path) {
     }
 }
 
+/// Only the copy compiled into the binary is trusted. The same files on disk, loaded as
+/// `Source::Core`, are checked like a plugin's, and the only rules they lose are the ones whose
+/// patterns scan a long run inside one counted step (threat-model.md, X1).
 #[test]
-fn embedded_and_on_disk_copies_load_the_same_rule_ids() {
+fn an_on_disk_copy_of_the_core_is_checked_for_unbounded_scans() {
     let embedded = core_source();
     let dir = tempfile::tempdir().unwrap();
     write_copy(&embedded, dir.path());
 
     let from_binary = LoadedPack::load(&embedded, Source::Core).unwrap();
-    let from_disk = LoadedPack::load(&DirSource::new(dir.path()), Source::Core).unwrap();
+    let Err(PackError::Rules { problems }) =
+        LoadedPack::load(&DirSource::new(dir.path()), Source::Core)
+    else {
+        panic!("the on-disk copy is checked");
+    };
 
     let ids = rule_ids(&from_binary);
     assert!(
@@ -104,7 +115,16 @@ fn embedded_and_on_disk_copies_load_the_same_rule_ids() {
         "the core pack carries the converted 2.x rules"
     );
     assert!(ids.iter().all(|id| id.starts_with("core:")));
-    assert_eq!(ids, rule_ids(&from_disk));
+    assert_ne!(problems.len(), 0);
+    for problem in &problems {
+        let RuleFault::Core { detail } = &problem.fault else {
+            panic!("a core fault: {problem:?}");
+        };
+        assert!(
+            detail.contains("[rules-pattern-unbounded-scan]"),
+            "{detail}"
+        );
+    }
 }
 
 #[test]
@@ -176,6 +196,43 @@ fn a_genre_chain_lists_the_parent_before_the_genre() {
 fn an_unknown_genre_has_no_chain() {
     let chain = Packs::core().unwrap().genre_chain("core:nope");
     assert_eq!(chain, Vec::<Vec<slopvac_config::Setting>>::new());
+}
+
+#[test]
+fn an_outside_source_that_serves_the_core_files_is_checked_for_unbounded_scans() {
+    /// A source outside this crate that serves the embedded core's files. It cannot
+    /// override `is_builtin_core`, so its load takes no trust from the files it serves.
+    struct Outside(EmbeddedSource);
+    impl PackSource for Outside {
+        fn manifest_text(&self) -> Result<String, slopvac_plugin_loader::SourceError> {
+            self.0.manifest_text()
+        }
+        fn read(
+            &self,
+            path: &slopvac_plugin_loader::PackPath,
+        ) -> Result<String, slopvac_plugin_loader::SourceError> {
+            self.0.read(path)
+        }
+        fn files(&self) -> Result<Vec<String>, slopvac_plugin_loader::SourceError> {
+            PackSource::files(&self.0)
+        }
+    }
+
+    let Err(PackError::Rules { problems }) =
+        LoadedPack::load(&Outside(core_source()), Source::Core)
+    else {
+        panic!("the outside source is checked");
+    };
+    assert_ne!(problems.len(), 0);
+    for problem in &problems {
+        let RuleFault::Core { detail } = &problem.fault else {
+            panic!("a core fault: {problem:?}");
+        };
+        assert!(
+            detail.contains("[rules-pattern-unbounded-scan]"),
+            "{detail}"
+        );
+    }
 }
 
 #[test]

@@ -104,6 +104,30 @@ pub enum LoadErrorKind {
         /// The limit in bytes, `data.limit`.
         limit: usize,
     },
+    /// An authored plugin pattern holds a long greedy or possessive repeat of one item in a
+    /// possessive quantifier, an atomic group or a lookaround. The match limit counts such a
+    /// scan as one step, so one call could cost time quadratic in the text (threat-model.md,
+    /// X1). Its stable code is `rules-pattern-unbounded-scan`. Its line is the line where the
+    /// rule starts.
+    #[error("{}", messages::unbounded_scan(*.construct, *.offset))]
+    UnboundedScan {
+        /// The construct that holds the repeat.
+        construct: crate::ScanConstruct,
+        /// Byte offset of the construct in the authored pattern.
+        offset: usize,
+    },
+    /// An authored plugin pattern uses syntax that the check for
+    /// [`LoadErrorKind::UnboundedScan`] does not model: the `x` or `U` option, or a
+    /// subroutine call or recursion. The check refuses it instead of guessing what it scans
+    /// (threat-model.md, X1). Its stable code is `rules-pattern-unchecked-syntax`. Its line
+    /// is the line where the rule starts.
+    #[error("{}", messages::unchecked_syntax(*.syntax, *.offset))]
+    UncheckedSyntax {
+        /// The syntax the check does not model.
+        syntax: crate::UncheckedSyntax,
+        /// Byte offset of the syntax in the authored pattern.
+        offset: usize,
+    },
     /// The file does not parse as a rule or category file.
     #[error("{}", messages::parse_failed(.0))]
     Parse(String),

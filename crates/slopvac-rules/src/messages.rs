@@ -41,6 +41,28 @@ pub(crate) enum RulesMessage {
         #[count]
         limit: usize,
     },
+    /// An authored plugin pattern scans a long run inside one counted step.
+    #[code("rules-pattern-unbounded-scan")]
+    #[message(
+        "[rules-pattern-unbounded-scan] a pattern repeats one item without a bound of {limit} inside {construct} at byte {offset}, so one match could take time quadratic in the text; bound the repeat or move it out"
+    )]
+    UnboundedScan {
+        construct: String,
+        #[count]
+        offset: usize,
+        #[count]
+        limit: u32,
+    },
+    /// An authored plugin pattern uses syntax that the scan check does not model.
+    #[code("rules-pattern-unchecked-syntax")]
+    #[message(
+        "[rules-pattern-unchecked-syntax] a pattern uses {syntax} at byte {offset}, which the check for repeats that could take time quadratic in the text does not read; rewrite the pattern without it"
+    )]
+    UncheckedSyntax {
+        syntax: String,
+        #[count]
+        offset: usize,
+    },
     /// A rule or category file does not parse. The reason is the parser's own message.
     #[code("rules-parse-failed")]
     #[text("{reason}")]
@@ -114,6 +136,21 @@ pub(crate) fn budget_exceeded(budget: PackBudget, limit: u64) -> RulesMessage {
 
 pub(crate) fn pattern_too_long(len: usize, limit: usize) -> RulesMessage {
     RulesMessage::PatternTooLong { len, limit }
+}
+
+pub(crate) fn unbounded_scan(construct: crate::ScanConstruct, offset: usize) -> RulesMessage {
+    RulesMessage::UnboundedScan {
+        construct: construct.as_str().to_owned(),
+        offset,
+        limit: crate::scan_cost::MAX_SHORT_REPEAT,
+    }
+}
+
+pub(crate) fn unchecked_syntax(syntax: crate::UncheckedSyntax, offset: usize) -> RulesMessage {
+    RulesMessage::UncheckedSyntax {
+        syntax: syntax.as_str().to_owned(),
+        offset,
+    }
 }
 
 pub(crate) fn parse_failed(reason: &str) -> RulesMessage {
@@ -204,6 +241,14 @@ mod tests {
         RulesMessage::PatternTooLong { len: 9000, limit: 8192 },
         "[rules-pattern-too-long] a pattern is 9000 bytes, over the 8192-byte limit"
     )]
+    #[case::unbounded_scan(
+        unbounded_scan(crate::ScanConstruct::Lookaround, 7),
+        "[rules-pattern-unbounded-scan] a pattern repeats one item without a bound of 255 inside a lookaround at byte 7, so one match could take time quadratic in the text; bound the repeat or move it out"
+    )]
+    #[case::unchecked_syntax(
+        unchecked_syntax(crate::UncheckedSyntax::Call, 3),
+        "[rules-pattern-unchecked-syntax] a pattern uses a subroutine call or recursion at byte 3, which the check for repeats that could take time quadratic in the text does not read; rewrite the pattern without it"
+    )]
     #[case::parse_failed(
         RulesMessage::ParseFailed { reason: "line 3: bad key".to_owned() },
         "line 3: bad key"
@@ -264,6 +309,8 @@ mod tests {
                 ("rules-file-too-large", Kind::Error),
                 ("rules-budget-exceeded", Kind::Error),
                 ("rules-pattern-too-long", Kind::Error),
+                ("rules-pattern-unbounded-scan", Kind::Error),
+                ("rules-pattern-unchecked-syntax", Kind::Error),
                 ("rules-parse-failed", Kind::Text),
                 ("rules-unknown-key", Kind::Text),
                 ("rules-unknown-key-nearest", Kind::Text),

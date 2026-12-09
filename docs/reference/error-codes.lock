@@ -2309,6 +2309,8 @@ rules-match-failed text
 rules-parse-failed text
 rules-pattern-invalid text
 rules-pattern-too-long error
+rules-pattern-unbounded-scan error
+rules-pattern-unchecked-syntax error
 rules-read-failed text
 rules-unavailable error
 rules-unknown-key text

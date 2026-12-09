@@ -402,7 +402,11 @@ fn fallback_owners_report_a_blocklist_message_without_open_placeholders() {
         let set = slopvac_rules::RuleSet::load_dir(
             &slopvac_model::PackId::new("core").unwrap(),
             &core,
-            &slopvac_rules::CompileOptions::default(),
+            // The core patterns are trusted, as in the embedded core load.
+            &slopvac_rules::CompileOptions {
+                trusted_patterns: true,
+                ..slopvac_rules::CompileOptions::default()
+            },
         )
         .unwrap();
         let mut s = settings();

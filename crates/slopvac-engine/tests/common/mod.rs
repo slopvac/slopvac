@@ -201,7 +201,11 @@ pub fn core_set() -> RuleSet {
     RuleSet::from_sources(
         &PackId::new("core").unwrap(),
         core_sources(),
-        &CompileOptions::default(),
+        // The core patterns are trusted, as in the embedded core load (`CompileOptions`).
+        &CompileOptions {
+            trusted_patterns: true,
+            ..CompileOptions::default()
+        },
     )
     .unwrap_or_else(|e| panic!("{e}"))
 }
