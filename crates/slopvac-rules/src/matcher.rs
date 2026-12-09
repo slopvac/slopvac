@@ -85,6 +85,17 @@ impl LexicalMatcher {
         self.pattern.jit_size()
     }
 
+    /// The same matcher compiled again for the interpreter, with no JIT code.
+    pub(crate) fn without_jit(&self) -> Result<Self, CompileError> {
+        Planned {
+            kind: self.kind,
+            source: self.source.clone(),
+            ignore_case: self.ignore_case,
+            match_all_caps: self.match_all_caps,
+        }
+        .compile(false)
+    }
+
     /// Whether this is a core pattern that runs on the interpreter despite a JIT request,
     /// because it has a variable-length lookbehind (see `slopvac_pcre2::Options::jit`). A test
     /// seam: it exists only with the `test-support` feature.

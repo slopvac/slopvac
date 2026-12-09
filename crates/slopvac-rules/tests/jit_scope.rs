@@ -187,6 +187,38 @@ fn a_plugin_pattern_that_the_jit_gives_up_on_reports_the_interpreter_match_limit
     assert!(err.to_string().contains("match limit"), "{err}");
 }
 
+/// A plugin category with one pattern rule that sets its own depth limit, and no examples.
+fn depth_limited_category() -> (PathBuf, String) {
+    let (path, text) = catastrophic_category();
+    let text = text.replace("(a+)+$", "(*LIMIT_DEPTH=10)(a|b)*c");
+    (path, text)
+}
+
+/// A plugin pattern that declares a depth limit stays on the interpreter with the JIT on, so it
+/// reports that limit as an incomplete scan. PCRE2's JIT ignores the limit and would match.
+#[test]
+fn a_plugin_pattern_with_a_declared_depth_limit_runs_on_the_interpreter() {
+    let set = RuleSet::from_sources(
+        &PackId::new("acme").expect("pack id"),
+        [depth_limited_category()],
+        &CompileOptions {
+            jit: true,
+            ..CompileOptions::default()
+        },
+    )
+    .unwrap_or_else(|e| panic!("the category loads: {e}"));
+    let rule = set.categories()[0].rules()[0]
+        .matcher()
+        .expect("a pattern rule");
+    assert!(!rule.is_jit());
+
+    let err = rule
+        .is_match(&format!("{}c", "ab".repeat(5_000)))
+        .expect_err("a limit error");
+
+    assert!(err.to_string().contains("depth limit"), "{err}");
+}
+
 /// Admits JIT code up to `room` bytes and counts what it admitted.
 struct JitCap {
     room: usize,

@@ -422,6 +422,42 @@ impl RuleSet {
         &self.pack
     }
 
+    /// Count each pattern's JIT code against `budget` again, in load order, and compile again
+    /// for the interpreter each pattern whose JIT code [`CompileBudget::admit_jit`] does not
+    /// admit. A host that registers sets compiled under another budget calls this, so the JIT
+    /// code of a run stays within the run's own budget (slopvac-8l4.14.95).
+    ///
+    /// # Errors
+    /// [`LoadErrors`] with a [`LoadErrorKind::Compile`] for each pattern that does not compile
+    /// again, which only an allocation failure causes. Such a rule keeps its JIT matcher, so a
+    /// host refuses the set.
+    pub fn fit_jit(&mut self, budget: &mut dyn CompileBudget) -> Result<(), LoadErrors> {
+        let mut errors = Vec::new();
+        for rule in self.categories.iter_mut().flat_map(|c| c.rules.iter_mut()) {
+            let Some(matcher) = rule.matcher.as_mut() else {
+                continue;
+            };
+            if !matcher.is_jit() || budget.admit_jit(matcher.jit_size()) {
+                continue;
+            }
+            match matcher.without_jit() {
+                Ok(rebuilt) => *matcher = rebuilt,
+                Err(e) => errors.push(LoadError {
+                    file: rule.file.clone(),
+                    line: rule.line,
+                    column: None,
+                    rule: Some(rule.id.local().to_owned()),
+                    kind: LoadErrorKind::Compile(e.to_string()),
+                }),
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(LoadErrors(errors))
+        }
+    }
+
     /// The categories, in file-name order.
     #[must_use]
     pub fn categories(&self) -> &[LoadedCategory] {

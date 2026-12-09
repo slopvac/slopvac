@@ -77,8 +77,9 @@ In 3.0 the rule names it in `check`.
 
 Patterns use PCRE2 10.43 or later.
 For a command that matches text, rule patterns run on the PCRE2 JIT where the platform has it, under the JIT match limit.
-When the JIT reaches that limit, the call runs again on the interpreter.
+When the JIT reaches that limit or its stack cap, or the thread cannot build a JIT stack, the call runs again on the interpreter.
 A plugin pattern whose JIT code would pass the run's JIT code budget runs on the interpreter, under its match limit.
+A pattern that sets `(*LIMIT_DEPTH=…)` or `(*LIMIT_HEAP=…)` in its leading option verbs also runs on the interpreter, because the JIT ignores both limits.
 The schema ([`Pcre2Pattern`](../../schemas/v3/rule.schema.json#/$defs/Pcre2Pattern)) enforces what a schema can.
 The loader compiles every pattern and rejects the rest.
 

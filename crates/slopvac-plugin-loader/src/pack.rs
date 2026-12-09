@@ -570,6 +570,23 @@ impl LoadedPack {
         })
     }
 
+    /// Count the JIT code of the pack's patterns against `budget`, and compile each pattern it
+    /// does not admit again for the interpreter. The packs may come from a load under another
+    /// budget ([`crate::load_synced_within`]), so registration counts their JIT code again
+    /// under the run's own limits (slopvac-8l4.14.95).
+    fn fit_jit(&mut self, budget: &mut Budget) -> Result<(), PackError> {
+        let Some(rules) = Arc::get_mut(&mut self.rules) else {
+            // A pack's rules are shared only once its run has registered it, so this does not
+            // happen; a shared set would keep JIT code that this budget did not count.
+            return Err(PackError::Rules {
+                problems: Vec::new(),
+            });
+        };
+        rules
+            .fit_jit(budget)
+            .map_err(|errors| rule_problems(&errors, self.origin))
+    }
+
     /// The number of rules the pack supplies.
     pub(crate) fn rule_count(&self) -> usize {
         self.rules
@@ -856,10 +873,13 @@ impl Packs {
         reserved: &[String],
         built_in: &[&RuleSet],
     ) -> Result<Self, PackError> {
+        let mut packs = packs;
         let mut budget = Budget::new(limits);
-        for pack in &packs {
+        for pack in &mut packs {
             budget
                 .charge_pack(pack)
+                .map_err(|e| e.in_plugin(&pack.manifest.id))?;
+            pack.fit_jit(&mut budget)
                 .map_err(|e| e.in_plugin(&pack.manifest.id))?;
         }
         check_taggers(&packs, reserved)?;

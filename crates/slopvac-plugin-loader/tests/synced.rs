@@ -3867,3 +3867,49 @@ fn patterns_past_the_jit_budget_compile_for_the_interpreter(
     );
     assert!(flags.iter().take(on_jit).all(|(jit, _)| *jit), "{flags:?}");
 }
+
+/// Registration counts JIT code again under its own limits: packs that `load_synced_within`
+/// compiled for the JIT under a roomy budget lose their JIT code when `Packs::new_within`
+/// registers them under a zero JIT budget (slopvac-8l4.14.95).
+#[test]
+fn registration_under_a_zero_jit_budget_compiles_loaded_plugin_patterns_for_the_interpreter() {
+    let mut w = World::new();
+    w.install(&Spec::new("acme").rules(&["abc", "abd", "abe"]));
+    let packs = load_synced_within(
+        &ids(&["acme"]),
+        &w.lock(),
+        w.tmp.path(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &no_list(),
+        &no_floors(),
+        &mut Budget::new(Limits::default()),
+    )
+    .unwrap();
+    let jit_flags = |rules: &slopvac_rules::RuleSet| -> Vec<bool> {
+        rules
+            .categories()
+            .iter()
+            .flat_map(slopvac_rules::LoadedCategory::rules)
+            .filter_map(|r| r.matcher())
+            .map(slopvac_rules::LexicalMatcher::is_jit)
+            .collect()
+    };
+    // A target without a JIT has no JIT code to drop.
+    if !jit_flags(packs[0].rules()).iter().all(|jit| *jit) {
+        return;
+    }
+
+    let registered = Packs::new_within(packs, small(|l| l.run_jit_bytes = 0), &[]).unwrap();
+
+    let flags: Vec<bool> = registered.rule_sets().flat_map(jit_flags).collect();
+    assert_eq!(flags, [false, false, false]);
+    let set = registered.rule_sets().next().unwrap();
+    let matcher = set.rules().next().unwrap().matcher().unwrap();
+    assert_eq!(matcher.jit_size(), 0);
+    assert_eq!(
+        matcher.is_match("xabcx").map_err(|e| e.to_string()),
+        Ok(true)
+    );
+}

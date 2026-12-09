@@ -29,8 +29,10 @@
 //!   it), so it does not bound CPU time on its own. When on, a JIT attempt runs under
 //!   [`Limits::JIT_MATCH`] and a [`Limits::JIT_STACK`] byte stack, uses the JIT only if
 //!   PCRE2 really produced JIT code (`PCRE2_INFO_JITSIZE > 0`), and redoes the call on the
-//!   interpreter when the JIT gives up, so a give-up ends in the interpreter's result or
-//!   limit error. JIT code is not part of [`Regex::compiled_size`];
+//!   interpreter when the JIT gives up or this thread's JIT stack cannot be built, so a
+//!   give-up ends in the interpreter's result or limit error. A pattern that sets
+//!   `(*LIMIT_DEPTH=…)` or `(*LIMIT_HEAP=…)` in its leading verbs gets no JIT code: the JIT
+//!   ignores both limits. JIT code is not part of [`Regex::compiled_size`];
 //!   a host that bounds it adds up [`Regex::jit_size`]. A pattern with a variable-length
 //!   lookbehind runs on the interpreter even with the JIT on: PCRE2's JIT cuts the subject
 //!   short at the assertion point there and disagrees with the interpreter
@@ -138,7 +140,8 @@ impl Options {
 
     /// Try to JIT-compile the pattern (off by default). The JIT is faster, and a call it gives
     /// up on runs again on the interpreter under its limits (see the crate docs). Patterns
-    /// with a variable-length lookbehind stay on the interpreter.
+    /// with a variable-length lookbehind, or that set a depth or heap limit in their leading
+    /// verbs, stay on the interpreter.
     #[must_use]
     pub const fn jit(mut self, on: bool) -> Self {
         self.jit = on;
@@ -463,19 +466,29 @@ impl Regex {
                 contexts,
                 engine,
             )
-            .map_err(|e| match e {
+        };
+        let interpreter = |data: &mut MatchData| {
+            call(data, Engine::Interpreter).map_err(|e| match e {
                 ExecError::BadOffset => MatchError::InvalidOffsets,
-                ExecError::OutOfMemory => MatchError::OutOfMemory,
+                // Only a JIT call builds JIT parts.
+                ExecError::JitUnavailable => MatchError::OutOfMemory,
             })
         };
-        let mut rc = call(data, engine)?;
-        if engine == Engine::Jit
-            && (rc == PCRE2_ERROR_JIT_STACKLIMIT || rc == PCRE2_ERROR_MATCHLIMIT)
-        {
+        let rc = match call(data, engine) {
             // The JIT budget or stack ran out. Redo the call on the interpreter, which
             // has its own CPU, depth and heap bounds; only those can fail from here on.
-            rc = call(data, Engine::Interpreter)?;
-        }
+            Ok(rc)
+                if engine == Engine::Jit
+                    && (rc == PCRE2_ERROR_JIT_STACKLIMIT || rc == PCRE2_ERROR_MATCHLIMIT) =>
+            {
+                interpreter(data)?
+            }
+            Ok(rc) => rc,
+            // This thread has no JIT stack or context (an allocation failed): the
+            // interpreter's context is already built, so the call runs there.
+            Err(ExecError::JitUnavailable) => interpreter(data)?,
+            Err(ExecError::BadOffset) => return Err(MatchError::InvalidOffsets),
+        };
         self.classify(rc)
     }
 
