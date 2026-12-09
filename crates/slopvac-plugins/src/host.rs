@@ -2524,4 +2524,51 @@ mod tests {
         drop(receipt);
         assert_eq!(budget.held(), 0, "the reservation came back");
     }
+
+    /// Wakes the caller of `call` with no event recorded, as a spurious wake would, until
+    /// the returned flag is set.
+    fn keep_waking(call: &Arc<Call>) -> (Arc<AtomicBool>, std::thread::JoinHandle<()>) {
+        let stop = Arc::new(AtomicBool::new(false));
+        let (call, flag) = (Arc::clone(call), Arc::clone(&stop));
+        let waker = std::thread::spawn(move || {
+            while !flag.load(Ordering::SeqCst) {
+                call.record(|_| ());
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+        (stop, waker)
+    }
+
+    /// A wake before the deadline with nothing recorded does not end the wait: the caller
+    /// re-checks the absolute deadline after every wake, so the verdict comes at the deadline
+    /// and not before it.
+    #[test]
+    fn a_wake_before_the_deadline_does_not_end_the_wait() {
+        let call = Call::new(WriteState::Untracked);
+        let (stop, waker) = keep_waking(&call);
+        let deadline = Instant::now() + Duration::from_millis(300);
+        let (verdict, reply) = call.decided(deadline, || {});
+        let ended = Instant::now();
+        stop.store(true, Ordering::SeqCst);
+        waker.join().unwrap();
+        assert_eq!(verdict, Deadline);
+        assert!(reply.is_none());
+        assert!(ended >= deadline, "ended {:?} early", deadline - ended);
+    }
+
+    /// The cancel grace holds through wakes with no reply: the wait ends at the grace and
+    /// not at the first wake.
+    #[test]
+    fn a_wake_inside_the_cancel_grace_does_not_end_it() {
+        let call = Call::new(WriteState::Untracked);
+        let (stop, waker) = keep_waking(&call);
+        let grace = Duration::from_millis(300);
+        let started = Instant::now();
+        let got = call.reply_within(grace);
+        let waited = started.elapsed();
+        stop.store(true, Ordering::SeqCst);
+        waker.join().unwrap();
+        assert!(got.is_none());
+        assert!(waited >= grace, "waited {waited:?} of {grace:?}");
+    }
 }
