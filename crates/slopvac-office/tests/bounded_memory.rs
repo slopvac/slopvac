@@ -344,3 +344,40 @@ fn relationships_the_reader_ignores_are_not_resolved() {
         bytes.len()
     );
 }
+
+/// C5 and TM-70: two cells that refer to one shared string of 20 MiB would extract 40 MiB,
+/// over the text cap of 32 MiB. Before it builds the second copy, the reader compares its
+/// length with the room left under the cap, so the refused read allocates at most 4 MiB more
+/// than the accepted read of one such cell: far less than the 20 MiB of the refused copy.
+#[test]
+fn a_shared_string_expansion_is_refused_before_its_copy_is_allocated() {
+    use fixture::xlsx::{Xlsx, row, shared};
+    use slopvac_extract::{BinaryFormat, BudgetName, Failure, Reply};
+    let _serial = serial();
+    let big = "a".repeat(20 << 20);
+    let book = |cells: u32| {
+        let rows: String = (1..=cells)
+            .map(|n| row(n, &shared(&format!("A{n}"), 0)))
+            .collect();
+        Xlsx::with_rows(&rows).strings(&[&big]).stored().build()
+    };
+    let (one, two) = (book(1), book(2));
+    let (fits, reply) = allocated_by(|| slopvac_office::extract(BinaryFormat::Xlsx, &one));
+    assert!(matches!(reply, Reply::Read(_)), "{reply:?}");
+    drop(reply);
+    let (refused, reply) = allocated_by(|| slopvac_office::extract(BinaryFormat::Xlsx, &two));
+    assert!(
+        matches!(
+            reply,
+            Reply::Failed(Failure::Budget {
+                budget: BudgetName::Text,
+                limit: 33_554_432
+            })
+        ),
+        "{reply:?}"
+    );
+    assert!(
+        refused < fits + (4 << 20),
+        "the refused read allocated {refused} bytes, the accepted one {fits}"
+    );
+}

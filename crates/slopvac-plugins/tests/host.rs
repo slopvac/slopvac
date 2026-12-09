@@ -702,6 +702,23 @@ fn h24_a_response_with_an_unknown_id_is_ignored() {
     assert!(p.tag("main", &docs(1)).is_ok());
 }
 
+/// The host logs the dropped reply with the plugin and the id, as it logs a second reply.
+#[test]
+fn h24_a_response_with_an_unknown_id_is_logged() {
+    let capture = log_capture::Capture::default();
+    tracing::subscriber::with_default(capture.clone(), || {
+        let p = start("unknown-id");
+        assert!(p.tag("main", &docs(1)).is_ok());
+    });
+    let events = capture.events();
+    let logged = events.iter().any(|(level, fields)| {
+        *level == tracing::Level::DEBUG
+            && fields.iter().any(|(k, _)| k == "plugin")
+            && fields.contains(&("id".to_owned(), "9999".to_owned()))
+    });
+    assert!(logged, "{events:?}");
+}
+
 #[test]
 fn h26_a_reply_wider_than_the_manifest_is_a_declaration_mismatch() {
     let cases = [

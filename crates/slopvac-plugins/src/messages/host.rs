@@ -856,6 +856,14 @@ pub(crate) enum HostPhrase {
     #[code("plugins-host-stderr-line-withheld")]
     #[text("a standard error line, withheld because it can quote the document")]
     StderrLineWithheld,
+    /// The debug log line for a second reply to a request, which the host drops.
+    #[code("plugins-host-reply-duplicate")]
+    #[text("dropped a second reply to a request")]
+    ReplyDuplicate,
+    /// The debug log line for a reply whose id no waiting request has, which the host drops.
+    #[code("plugins-host-reply-unmatched")]
+    #[text("dropped a reply to no waiting request")]
+    ReplyUnmatched,
     /// A write to the plugin blocked.
     #[code("plugins-host-write-blocked")]
     #[text("the write to the plugin blocked")]
@@ -1306,6 +1314,13 @@ mod tests {
 
     fn s(text: &str) -> String {
         text.to_owned()
+    }
+
+    #[rstest::rstest]
+    #[case::duplicate_reply(HostPhrase::ReplyDuplicate, "dropped a second reply to a request")]
+    #[case::unmatched_reply(HostPhrase::ReplyUnmatched, "dropped a reply to no waiting request")]
+    fn reply_log_phrases_keep_their_text(#[case] phrase: HostPhrase, #[case] text: &str) {
+        assert_eq!(phrase.as_static(), text);
     }
 
     /// Every published code, rendered with sample parameters, beside the text the host printed
@@ -1949,7 +1964,9 @@ mod tests {
             (HostPhrase::LimitMemory, "memory"),
         ];
         let registered = HostPhrase::entries();
-        assert_eq!(registered.len(), table.len());
+        // `reply_log_phrases_keep_their_text` holds the two reply log phrases as named cases.
+        let named_elsewhere = 2;
+        assert_eq!(registered.len(), table.len() + named_elsewhere);
         for (value, text) in table {
             assert_eq!(value.as_static(), text);
             assert_eq!(value.to_string(), text);
