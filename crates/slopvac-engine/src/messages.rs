@@ -1064,6 +1064,11 @@ pub(crate) enum EngineNotice {
     #[code("binary-format-mismatch")]
     #[notice("the bytes of the file do not match the format its name gives, so it was not checked")]
     BinaryFormatMismatch,
+    /// Two or more enabled hooks claim the format of a binary file, and the config maps it to
+    /// none of them.
+    #[code("binary-format-ambiguous")]
+    #[notice("the hooks {hooks} all read this format, so the file was not checked; the config key `{key}` picks one")]
+    BinaryFormatAmbiguous { hooks: String, key: String },
     /// A binary container is encrypted or protected by a password.
     #[code("binary-encrypted")]
     #[notice("the file is encrypted or protected by a password, so it was not checked")]

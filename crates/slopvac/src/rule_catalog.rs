@@ -1,17 +1,18 @@
 //! The rule catalogue: the core rules from the plugin loader, with the term-casing, diagram,
 //! spelling and synced-plugin rules that a run adds beside them.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use slopvac_config::Presets;
 use slopvac_context::{GenreRegistry, TagRegistry};
 use slopvac_engine::locale::spelling_rules;
 use slopvac_engine::{Engine, EngineError, Settings, diagram_rule_set};
+use slopvac_extract::{BinaryFormat, Family};
 use slopvac_model::PluginContentNotAppliedNoticeData;
 use slopvac_model::RuleId;
 use slopvac_model::{CategoryName, PackId};
-use slopvac_plugin_loader::{Limits, Packs, Registry};
+use slopvac_plugin_loader::{BINARY_EXTRACTOR_KIND, Limits, Packs, Registry};
 use slopvac_rules::{CompileOptions, LoadedCategory, LoadedRule, RuleSet};
 
 use crate::errors::CliError;
@@ -166,6 +167,9 @@ pub(crate) struct RunContext {
     names: Arc<Registry<()>>,
     /// The styles, genre chains and configs of the run's packs, the core's included.
     presets: Arc<ShippedPresets>,
+    /// Each binary format that a plugin hook and a built-in extractor both claim, with the
+    /// label of every hook that claims it.
+    binary_claims: Arc<[(BinaryFormat, Vec<String>)]>,
 }
 
 impl std::fmt::Debug for RunContext {
@@ -194,6 +198,7 @@ impl RunContext {
             genres: Arc::new(packs.genre_registry(listed).map_err(unavailable)?),
             tagger: Arc::new(packs.tag_registry().map_err(unavailable)?),
             names: Arc::new(packs.genre_names()),
+            binary_claims: binary_claims(&packs).into(),
             presets: Arc::new(ShippedPresets::new(packs)),
         })
     }
@@ -228,8 +233,50 @@ impl RunContext {
     }
 }
 
+/// Each binary format that a `binary-extractor` hook of `packs` claims and a built-in
+/// extractor reads too, with the label of every hook that claims it, sorted:
+/// `<plugin>:<hook>` for a plugin hook and `built-in:<hook>` for the built-in extractor. No
+/// hook wins by order, and the config has no mapping that picks one yet, so each such format
+/// is ambiguous (plugin-protocol.md section 5.5.1). The claims come from the manifests the
+/// load read, so no plugin starts.
+fn binary_claims(packs: &Packs) -> Vec<(BinaryFormat, Vec<String>)> {
+    let mut claims: BTreeMap<&'static str, (BinaryFormat, BTreeSet<String>)> = BTreeMap::new();
+    for pack in packs.packs() {
+        let manifest = pack.manifest();
+        let hooks = manifest.plugin.iter().flat_map(|p| &p.hooks);
+        for hook in hooks.filter(|h| h.kind == BINARY_EXTRACTOR_KIND) {
+            let label = slopvac_sanitize::line(&format!("{}:{}", manifest.id, hook.id));
+            for format in hook.formats.iter().filter_map(|f| BinaryFormat::from_id(f)) {
+                claims
+                    .entry(format.as_str())
+                    .or_insert_with(|| (format, BTreeSet::new()))
+                    .1
+                    .insert(label.clone());
+            }
+        }
+    }
+    claims
+        .into_values()
+        .filter_map(|(format, mut hooks)| {
+            slopvac_engine::builtin_binary_extractor(format)?;
+            hooks.insert(format!("built-in:{}", built_in_hook(format)));
+            Some((format, hooks.into_iter().collect()))
+        })
+        .collect()
+}
+
+/// The hook id of the built-in extractor for `format`: `diagrams` for the PNG formats and
+/// `office` for the Office Open XML and `OpenDocument` ones.
+fn built_in_hook(format: BinaryFormat) -> &'static str {
+    match format.family() {
+        Family::Png => "diagrams",
+        _ => "office",
+    }
+}
+
 /// An engine over `sets` and `settings` with the genres and taggers of `context`, or with the
-/// engine's built-in ones when no plugin loaded.
+/// engine's built-in ones when no plugin loaded. A binary format that a plugin and a built-in
+/// extractor both claim goes to no extractor.
 ///
 /// # Errors
 /// As [`Engine::new_shared`] and [`Engine::with_context`].
@@ -240,7 +287,13 @@ pub(crate) fn engine(
 ) -> Result<Engine, EngineError> {
     match context {
         Some(c) => {
-            Engine::with_context(sets, settings, Arc::clone(&c.genres), Arc::clone(&c.tagger))
+            let engine =
+                Engine::with_context(sets, settings, Arc::clone(&c.genres), Arc::clone(&c.tagger))?;
+            Ok(c.binary_claims
+                .iter()
+                .fold(engine, |engine, (format, hooks)| {
+                    engine.with_ambiguous_binary_format(*format, hooks.clone())
+                }))
         }
         None => Engine::new_shared(sets, settings),
     }

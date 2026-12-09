@@ -34,6 +34,7 @@ agents-notice-invalid error
 ambiguous-category error
 ambiguous-rule error
 binary-encrypted notice
+binary-format-ambiguous notice
 binary-format-mismatch notice
 binary-input-declined notice
 binary-no-source notice
