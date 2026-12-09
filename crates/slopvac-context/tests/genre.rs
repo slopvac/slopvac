@@ -7,8 +7,8 @@
 #![allow(clippy::assert_is_empty)]
 
 use slopvac_context::{
-    Budget, DeclaredGenre, Error, GenreAssignment, GenreRegistry, GenreSource, NoBudget,
-    PlainDocument, Profile, ResolveOptions, RuleLevel, builtin_genres, parse_genres,
+    Budget, DeclaredGenre, GenreAssignment, GenreRegistry, GenreSource, NoBudget, PlainDocument,
+    Profile, ResolveOptions, RuleLevel, builtin_genres, parse_genres,
 };
 
 fn resolve(path: &str, src: &str) -> slopvac_context::GenreResult {
