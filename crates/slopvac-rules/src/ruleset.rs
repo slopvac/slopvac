@@ -175,6 +175,9 @@ pub struct RuleSet {
     pack: PackId,
     categories: Vec<LoadedCategory>,
     index: HashMap<RuleId, (usize, usize)>,
+    /// Whether the load skipped the example check (`CompileOptions::skip_example_check`), so
+    /// [`RuleSet::fit_jit`] applies the same policy to a matcher it compiles again.
+    skip_example_check: bool,
 }
 
 /// A budget over the work of compiling patterns, which a host passes to
@@ -413,6 +416,7 @@ impl RuleSet {
             pack: pack.clone(),
             categories,
             index,
+            skip_example_check: options.skip_example_check,
         })
     }
 
@@ -425,14 +429,18 @@ impl RuleSet {
     /// Count each pattern's JIT code against `budget` again, in load order, and compile again
     /// for the interpreter each pattern whose JIT code [`CompileBudget::admit_jit`] does not
     /// admit. A host that registers sets compiled under another budget calls this, so the JIT
-    /// code of a run stays within the run's own budget (slopvac-8l4.14.95).
+    /// code of a run stays within the run's own budget (slopvac-8l4.14.95). Each rebuilt matcher
+    /// runs the rule's examples again under the load's skip policy, because the engines count
+    /// match work differently: a rule whose examples fail on it refuses the set, as a load under
+    /// the tighter budget would.
     ///
     /// # Errors
     /// [`LoadErrors`] with a [`LoadErrorKind::Compile`] for each pattern that does not compile
-    /// again, which only an allocation failure causes. Such a rule keeps its JIT matcher, so a
-    /// host refuses the set.
+    /// again, which only an allocation failure causes, and the example errors of each rule whose
+    /// examples fail on its rebuilt matcher. A host refuses the set.
     pub fn fit_jit(&mut self, budget: &mut dyn CompileBudget) -> Result<(), LoadErrors> {
         let mut errors = Vec::new();
+        let skip_example_check = self.skip_example_check;
         for rule in self.categories.iter_mut().flat_map(|c| c.rules.iter_mut()) {
             let Some(matcher) = rule.matcher.as_mut() else {
                 continue;
@@ -440,15 +448,21 @@ impl RuleSet {
             if !matcher.is_jit() || budget.admit_jit(matcher.jit_size()) {
                 continue;
             }
+            let error = |kind| LoadError {
+                file: rule.file.clone(),
+                line: rule.line,
+                column: None,
+                rule: Some(rule.id.local().to_owned()),
+                kind,
+            };
             match matcher.without_jit() {
-                Ok(rebuilt) => *matcher = rebuilt,
-                Err(e) => errors.push(LoadError {
-                    file: rule.file.clone(),
-                    line: rule.line,
-                    column: None,
-                    rule: Some(rule.id.local().to_owned()),
-                    kind: LoadErrorKind::Compile(e.to_string()),
-                }),
+                Ok(rebuilt) => {
+                    if !skip_example_check || depends_on_options(&rule.rule.match_) {
+                        check_examples(&rule.rule, &rebuilt, |kind| errors.push(error(kind)));
+                    }
+                    *matcher = rebuilt;
+                }
+                Err(e) => errors.push(error(LoadErrorKind::Compile(e.to_string()))),
             }
         }
         if errors.is_empty() {

@@ -3803,10 +3803,10 @@ fn a_project_root_that_does_not_resolve_refuses_the_load_when_the_record_holds_a
 }
 
 /// The JIT flag and JIT code size of each rule of the plugin `acme`, which installs the
-/// patterns `abc`, `abd` and `abe`, loaded under `limits`.
+/// patterns `abc`, `abx` and `aby`, loaded under `limits`.
 fn acme_jit(limits: Limits) -> Vec<(bool, usize)> {
     let mut w = World::new();
-    w.install(&Spec::new("acme").rules(&["abc", "abd", "abe"]));
+    w.install(&Spec::new("acme").rules(&["abc", "abx", "aby"]));
     let packs = load_synced_within(
         &ids(&["acme"]),
         &w.lock(),
@@ -3874,7 +3874,7 @@ fn patterns_past_the_jit_budget_compile_for_the_interpreter(
 #[test]
 fn registration_under_a_zero_jit_budget_compiles_loaded_plugin_patterns_for_the_interpreter() {
     let mut w = World::new();
-    w.install(&Spec::new("acme").rules(&["abc", "abd", "abe"]));
+    w.install(&Spec::new("acme").rules(&["abc", "abx", "aby"]));
     let packs = load_synced_within(
         &ids(&["acme"]),
         &w.lock(),

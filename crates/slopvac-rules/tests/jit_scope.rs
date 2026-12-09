@@ -11,7 +11,7 @@
 use std::path::PathBuf;
 
 use slopvac_model::PackId;
-use slopvac_rules::{BudgetHit, CompileBudget, CompileOptions, RuleSet};
+use slopvac_rules::{BudgetHit, CompileBudget, CompileOptions, LoadErrorKind, RuleSet};
 use slopvac_text::Pattern;
 
 fn core_sources() -> Vec<(PathBuf, String)> {
@@ -241,6 +241,66 @@ impl CompileBudget for JitCap {
         self.admitted += jit_bytes;
         true
     }
+}
+
+/// A plugin category with one pattern rule under a declared match limit of 50 and one `bad`
+/// example. The JIT matches the example within the limit; the interpreter counts more match
+/// work and stops at it.
+fn match_limited_category() -> (PathBuf, String) {
+    let rule = serde_json::json!({
+        "id": "nested",
+        "name": "N",
+        "message": "m",
+        "match": {"kind": "pattern", "pattern": "(*LIMIT_MATCH=50)(a|aa)+b"},
+        "citation": {"source": "s"},
+        "examples": [{"bad": format!("{}b", "a".repeat(30))}],
+    });
+    let category = serde_json::json!({
+        "schema_version": 3,
+        "id": "c",
+        "title": "T",
+        "description": "D",
+        "rules": [rule],
+    });
+    (PathBuf::from("c.json"), category.to_string())
+}
+
+/// `RuleSet::fit_jit` checks the examples again on each matcher it compiles again for the
+/// interpreter. A rule whose example fails there refuses the set with the errors that a load
+/// under the tighter budget reports (slopvac-8l4.14.95).
+#[test]
+fn fit_jit_checks_the_examples_of_each_pattern_it_moves_to_the_interpreter() {
+    // Without a JIT the example runs on the interpreter at load, so no JIT load passes it.
+    if !target_has_jit() {
+        return;
+    }
+    let pack = PackId::new("acme").expect("pack id");
+    let options = CompileOptions {
+        jit: true,
+        ..CompileOptions::default()
+    };
+    let cap = |room| JitCap { room, admitted: 0 };
+    let mut set = RuleSet::from_sources_budgeted(
+        &pack,
+        [match_limited_category()],
+        &options,
+        &mut cap(usize::MAX),
+    )
+    .unwrap_or_else(|e| panic!("the example passes on the JIT: {e}"));
+    assert!(set.rules().next().unwrap().matcher().unwrap().is_jit());
+    let direct =
+        RuleSet::from_sources_budgeted(&pack, [match_limited_category()], &options, &mut cap(0))
+            .expect_err("the example fails on the interpreter");
+
+    let fitted = set
+        .fit_jit(&mut cap(0))
+        .expect_err("the example fails on the rebuilt matcher");
+
+    assert_eq!(fitted, direct);
+    assert!(
+        matches!(fitted.errors(), [e] if matches!(e.kind, LoadErrorKind::Match(_))),
+        "{fitted:?}"
+    );
 }
 
 /// A pattern whose JIT code does not fit the budget compiles for the interpreter, and the load

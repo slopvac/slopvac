@@ -298,24 +298,30 @@ fn a_declared_depth_or_heap_limit_keeps_the_pattern_on_the_interpreter() {
 }
 
 /// With the JIT on, a pattern that declares a depth or heap limit reports the same limit error
-/// as without it, where the JIT would have run past the limit and matched.
-#[test]
-fn a_declared_depth_or_heap_limit_gives_the_interpreter_result_with_the_jit_on() {
+/// as without it, where the JIT would have run past the limit and matched. PCRE2 reports which
+/// limit stopped the match, and the error carries the limit of the regex's own policy.
+#[rstest::rstest]
+#[case::depth(r"(*LIMIT_DEPTH=10)(a|b)*c", DEPTH_HIT)]
+#[case::recursion(r"(*LIMIT_RECURSION=10)(a|b)*c", DEPTH_HIT)]
+#[case::heap(r"(*LIMIT_HEAP=1)(a|b)*c", HEAP_HIT)]
+#[case::depth_after_verbs(r"(*UTF)(*LIMIT_MATCH=100000)(*LIMIT_DEPTH=10)(a|b)*c", DEPTH_HIT)]
+#[case::heap_between_verbs(r"(*CRLF)(*LIMIT_HEAP=1)(*NOTEMPTY)(a|b)*c", HEAP_HIT)]
+fn a_declared_depth_or_heap_limit_gives_the_interpreter_result_with_the_jit_on(
+    #[case] pattern: &str,
+    #[case] expected: MatchError,
+    #[values(false, true)] jit: bool,
+) {
     let subject = format!("{}c", "ab".repeat(5_000));
-    for pattern in DECLARED_LIMITS {
-        let interpreter = Regex::new(pattern, Options::new()).unwrap();
-        let jit = Regex::new(pattern, Options::new().jit(true)).unwrap();
-        let expected = interpreter.find(&subject);
-        assert!(
-            matches!(
-                expected,
-                Err(MatchError::DepthLimit { .. } | MatchError::HeapLimit { .. })
-            ),
-            "{pattern:?} must hit its declared limit on the interpreter, got {expected:?}"
-        );
-        assert_eq!(jit.find(&subject), expected, "{pattern:?}");
-    }
+    let re = Regex::new(pattern, Options::new().jit(jit)).unwrap();
+    assert_eq!(re.find(&subject), Err(expected), "{pattern:?}, jit {jit}");
 }
+
+const DEPTH_HIT: MatchError = MatchError::DepthLimit {
+    limit: Limits::DEPTH,
+};
+const HEAP_HIT: MatchError = MatchError::HeapLimit {
+    kib: Limits::HEAP_KIB,
+};
 
 /// When this thread's JIT stack or context cannot be built, a JIT pattern runs on the
 /// interpreter instead of failing. A zero-byte JIT stack makes `pcre2_jit_stack_create`
