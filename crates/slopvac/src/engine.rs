@@ -17,8 +17,8 @@ use slopvac_engine::discover::{
     DiscoverError, DiscoveredFile, FileKind, Options, Selection, Skipped, discover, resolve_target,
 };
 use slopvac_engine::{
-    AclCheckFailed, BinaryInput, Engine, EngineError, FileContext, FileFix, FixError, Input, Kind,
-    Preparsed, Root, RootChanged, fix_file_in,
+    AclCheckFailed, BinaryInput, BinaryRead, Engine, EngineError, FileContext, FileFix, FixError,
+    Input, Kind, Preparsed, Root, RootChanged, fix_file_in,
 };
 use slopvac_messages::Catalog as _;
 use slopvac_model::{
@@ -1516,9 +1516,11 @@ fn input_of<'a>(item: &'a Item, rel: Option<&'a str>, declared: Option<&'a str>)
 }
 
 /// What reading the items once gives, for each item: its read, and the genre the engine
-/// chooses for it. Both are `None` for a document that cannot be read.
+/// chooses for it. Both are `None` for a document that cannot be read. A binary container
+/// has a binary read instead of a text read, or the error of the probe that read it.
 struct Reads {
     preparsed: Vec<Option<Preparsed>>,
+    binary: Vec<Option<Result<BinaryRead, EngineError>>>,
     detected: Vec<Option<slopvac_model::GenreResult>>,
 }
 
@@ -1533,16 +1535,11 @@ fn preparse(request: &LintRequest, items: &[Item], rules: &Catalog) -> Reads {
     let roots = project_roots(request, items);
     let mut reads = Reads {
         preparsed: items.iter().map(|_| None).collect(),
+        binary: items.iter().map(|_| None).collect(),
         detected: vec![None; items.len()],
     };
     let mut by_config: BTreeMap<Option<usize>, Vec<usize>> = BTreeMap::new();
-    // A binary container has no text to read: the engine chooses its genre from the
-    // segments its extractor returns.
-    for (index, item) in items
-        .iter()
-        .enumerate()
-        .filter(|(_, i)| i.container.is_none())
-    {
+    for (index, item) in items.iter().enumerate() {
         let key = item.config.as_ref().map(|(c, _)| Arc::as_ptr(c) as usize);
         by_config.entry(key).or_default().push(index);
     }
@@ -1563,6 +1560,12 @@ fn preparse(request: &LintRequest, items: &[Item], rules: &Catalog) -> Reads {
         let Some(probe) = probe else {
             continue;
         };
+        // A binary container has no text to read: the probe extracts its segments once and
+        // chooses its genre from them, and the engine of its group lints that read.
+        let (containers, indexes): (Vec<usize>, Vec<usize>) = indexes
+            .into_iter()
+            .partition(|&i| items[i].container.is_some());
+        read_containers(&probe, items, &containers, &mut reads);
         let relatives: Vec<Option<String>> = indexes
             .iter()
             .map(|&i| items[i].config.as_ref().map(|(_, rel)| rel_text(rel)))
@@ -1592,14 +1595,47 @@ fn preparse(request: &LintRequest, items: &[Item], rules: &Catalog) -> Reads {
     reads
 }
 
+/// Extract the segments of each binary container of `containers` once with `probe`, and ask
+/// it for the genre of the container. A format no extractor reads keeps its read too, with the
+/// genre of a container without segments. When the probe fails to choose a genre, the
+/// container keeps that error, and its lint reports it without reading the container again.
+fn read_containers(probe: &Engine, items: &[Item], containers: &[usize], reads: &mut Reads) {
+    for &i in containers {
+        let item = &items[i];
+        let Some(container) = &item.container else {
+            continue;
+        };
+        let rel = item.config.as_ref().map(|(_, rel)| rel_text(rel));
+        let input = binary_input(item, container, rel.as_deref());
+        let read = probe.read_binary(&input);
+        if let Ok(read) = &read {
+            reads.detected[i] = probe.detect_binary_genre(&input, read).ok();
+        }
+        reads.binary[i] = Some(read);
+    }
+}
+
+/// The engine input of the binary container `item`, whose file is `container`.
+fn binary_input<'a>(
+    item: &'a Item,
+    container: &'a Container,
+    rel: Option<&'a str>,
+) -> BinaryInput<'a> {
+    let input = BinaryInput::new(&item.shown, &container.bytes).with_name(&container.name);
+    match rel {
+        Some(rel) => input.with_relative_path(rel),
+        None => input,
+    }
+}
+
 /// Group the items by their settings: one engine per distinct settings. Each item is read
-/// once, to choose the genre its settings follow, and the read comes back for the engine.
+/// once, to choose the genre its settings follow, and the reads come back for the engines.
 fn group_by_settings(
     request: &LintRequest,
     items: &[Item],
     rules: &Catalog,
     run: &mut Run,
-) -> Result<(Groups, Vec<Option<Preparsed>>), CliError> {
+) -> Result<(Groups, Reads), CliError> {
     let mut groups = Groups::new();
     let none = LoadedConfig::without_files(request.root.clone());
     let reads = preparse(request, items, rules);
@@ -1636,7 +1672,7 @@ fn group_by_settings(
             .3
             .push(index);
     }
-    Ok((groups, reads.preparsed))
+    Ok((groups, reads))
 }
 
 /// The engine settings, term inputs and spelling choice for the file at `rel` under `config`,
@@ -1840,14 +1876,15 @@ fn lint_items(
     rules: &Catalog,
     mut run: Run,
 ) -> RunOutcome {
-    let (groups, mut preparsed) = match group_by_settings(request, &items, rules, &mut run) {
+    let (groups, mut parsed) = match group_by_settings(request, &items, rules, &mut run) {
         Ok(found) => found,
         Err(err) => return failed(request, run, &err),
     };
 
-    // A fix changes the text, so what was read of it no longer holds.
+    // A fix changes the text, so what was read of it no longer holds. A fix leaves a binary
+    // container as it is, so its read still holds.
     if root.is_some() {
-        preparsed.fill_with(|| None);
+        parsed.preparsed.fill_with(|| None);
     }
     let mut documents: Vec<Option<Document>> = vec![None; items.len()];
     // The term spellings that exempt nothing, joined over the groups for one run notice.
@@ -1893,11 +1930,13 @@ fn lint_items(
         for (&i, (rel, genre)) in indexes.iter().zip(relatives.iter().zip(&declared)) {
             let item = &items[i];
             if let Some(container) = &item.container {
-                documents[i] = lint_binary_item(&engine, item, container, rel.as_deref(), &mut run);
+                let read = parsed.binary[i].as_ref();
+                documents[i] =
+                    lint_binary_item(&engine, item, container, rel.as_deref(), read, &mut run);
                 continue;
             }
             let input = input_of(item, rel.as_deref(), genre.as_deref());
-            inputs.push(match &preparsed[i] {
+            inputs.push(match &parsed.preparsed[i] {
                 Some(pre) => input.with_preparsed(pre),
                 None => input,
             });
@@ -1921,6 +1960,16 @@ fn lint_items(
             &refused_terms,
         ));
 
+    outcome_of(documents, items, request, run)
+}
+
+/// The outcome of a run that linted `items` into `documents`, one slot per item.
+fn outcome_of(
+    documents: Vec<Option<Document>>,
+    items: Vec<Item>,
+    request: &LintRequest,
+    mut run: Run,
+) -> RunOutcome {
     let documents: Vec<Document> = documents.into_iter().flatten().collect();
     push_incomplete(&documents, request, &mut run);
     // A binary container has no text for the column-aware formats: its findings carry the
@@ -1969,6 +2018,9 @@ fn push_incomplete(documents: &[Document], request: &LintRequest, run: &mut Run)
 }
 
 /// Lint the binary container `item`, whose file is `container`, and return its document.
+/// `read` is what the probe of its config extracted from it, which the lint reuses, or the
+/// error of that probe, which the lint reports. The lint reads the container itself only when
+/// no probe tried.
 ///
 /// A named file in a format that no extractor of `engine` reads, or that slopvac does not
 /// read, such as EPUB or PDF, is a document whose one `unchecked` entry is
@@ -1981,18 +2033,22 @@ fn lint_binary_item(
     item: &Item,
     container: &Container,
     rel: Option<&str>,
+    read: Option<&Result<BinaryRead, EngineError>>,
     run: &mut Run,
 ) -> Option<Document> {
-    let mut input = BinaryInput::new(&item.shown, &container.bytes).with_name(&container.name);
-    if let Some(rel) = rel {
-        input = input.with_relative_path(rel);
-    }
-    let outcome = match engine.lint_binary(&input) {
+    let input = binary_input(item, container, rel);
+    let linted = match read {
+        Some(Ok(read)) => engine.lint_binary_read(&input, read),
+        Some(Err(err)) => Err(err.clone()),
+        None => engine.lint_binary(&input),
+    };
+    let read = read.and_then(|read| read.as_ref().ok());
+    let outcome = match linted {
         Err(EngineError::Unsupported { format: Some(_) }) if !container.named => return None,
         Err(err @ EngineError::Unsupported { format: Some(id) }) => {
             match InputFormat::from_id(id) {
                 Some(format) => match unsupported_entry(item, &err, format) {
-                    Some(entry) => engine.binary_unchecked(&input, entry),
+                    Some(entry) => engine.binary_unchecked(&input, read, entry),
                     None => Err(err),
                 },
                 None => Err(err),
@@ -2153,6 +2209,156 @@ mod catalogue_tests {
             "each group applies its own config: {:?}",
             outcome.incomplete
         );
+    }
+}
+
+#[cfg(test)]
+mod binary_read_tests {
+    use super::*;
+
+    /// An Excalidraw PNG with one embedded text element.
+    const EXCALIDRAW: &[u8] = include_bytes!(
+        "../../slopvac-diagrams/tests/fixtures/png/excalidraw-smiley_embedded_v2.png"
+    );
+
+    /// A container under `reference/` gets the `strict` profile of that genre, and the run
+    /// extracts its segments once: the probe's read serves the lint of its group.
+    #[test]
+    fn a_container_is_extracted_once_and_gets_its_genre_settings() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("config");
+        std::fs::create_dir(root.join("reference")).expect("reference");
+        let file = root.join("reference/smiley.excalidraw.png");
+        std::fs::write(&file, EXCALIDRAW).expect("fixture");
+        let request = LintRequest {
+            root: root.clone(),
+            targets: vec![file],
+            ..LintRequest::default()
+        };
+        let before = slopvac_engine::binary_extractions();
+
+        let outcome = EngineLinter.lint(&request);
+
+        assert_eq!(slopvac_engine::binary_extractions() - before, 1);
+        let [document] = outcome.report.documents.as_slice() else {
+            panic!("one document: {:?}", outcome.incomplete);
+        };
+        assert_eq!(document.genre.id.as_str(), "reference");
+        assert_eq!(document.profile.as_str(), "strict");
+    }
+
+    /// A named file slopvac does not read, under `reference/`, still gets that genre's
+    /// `strict` profile with its `input-unsupported` entry.
+    #[test]
+    fn an_unsupported_container_gets_its_genre_settings() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("config");
+        std::fs::create_dir(root.join("reference")).expect("reference");
+        let file = root.join("reference/report.pdf");
+        std::fs::write(&file, b"%PDF-1.7\n").expect("fixture");
+        let request = LintRequest {
+            root: root.clone(),
+            targets: vec![file],
+            ..LintRequest::default()
+        };
+
+        let outcome = EngineLinter.lint(&request);
+
+        let [document] = outcome.report.documents.as_slice() else {
+            panic!("one document: {:?}", outcome.incomplete);
+        };
+        assert_eq!(document.unchecked.len(), 1, "{:?}", document.unchecked);
+        assert_eq!(document.genre.id.as_str(), "reference");
+        assert_eq!(document.profile.as_str(), "strict");
+    }
+
+    /// A Word document whose one paragraph says `text`.
+    fn docx(text: &str) -> Vec<u8> {
+        use std::io::Write as _;
+        let types = "<?xml version=\"1.0\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>";
+        let rels = "<?xml version=\"1.0\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>";
+        let document = format!(
+            "<?xml version=\"1.0\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>"
+        );
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, body) in [
+            ("[Content_Types].xml", types.as_bytes()),
+            ("_rels/.rels", rels.as_bytes()),
+            ("word/document.xml", document.as_bytes()),
+        ] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default())
+                .expect("zip entry");
+            zip.write_all(body).expect("zip write");
+        }
+        zip.finish().expect("zip").into_inner()
+    }
+
+    /// Put data plugin `acme` in `root`, locked by its tree hash and listed in the config.
+    /// Its one genre has a text signal that backtracks past the PCRE2 match limit on a run of
+    /// `a`s followed by another character.
+    fn install_backtracking_genre(root: &Path) {
+        let dir = root.join("plugins/acme");
+        std::fs::create_dir_all(dir.join("genres")).expect("plugin dir");
+        std::fs::write(
+            dir.join("slopvac-plugin.toml"),
+            "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             kind = \"data\"\n\n[provides]\ngenres = [\"genres/g.yaml\"]\n",
+        )
+        .expect("manifest");
+        std::fs::write(
+            dir.join("genres/g.yaml"),
+            "schema_version: 3\nid: slow\ndetect:\n  min_score: 1\n  signals:\n    - {kind: text, pattern: '^(a|aa)+$', weight: 5}\n",
+        )
+        .expect("genre");
+        let digest = slopvac_plugins::extract::tree_hash(&dir).expect("digest");
+        std::fs::write(
+            root.join("slopvac.toml"),
+            "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"plugins/acme\"\n",
+        )
+        .expect("config");
+        std::fs::create_dir_all(root.join(".slopvac")).expect("state dir");
+        std::fs::write(
+            root.join(".slopvac/plugins.lock"),
+            format!(
+                "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"data\"\n\
+                 version = \"1.0.0\"\nslopvac_api = 1\nsource = \"plugins/acme\"\n\
+                 digest = \"{digest}\"\n"
+            ),
+        )
+        .expect("lock");
+    }
+
+    /// When genre detection fails after extraction, the run reports the probe's error once
+    /// and does not extract the container again to retry.
+    #[test]
+    fn a_failed_genre_is_reported_without_a_second_extraction() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        install_backtracking_genre(&root);
+        let file = root.join("notes.docx");
+        std::fs::write(&file, docx(&format!("{}b", "a".repeat(64)))).expect("fixture");
+        let request = LintRequest {
+            root: root.clone(),
+            targets: vec![file],
+            ..LintRequest::default()
+        };
+        let before = slopvac_engine::binary_extractions();
+
+        let outcome = EngineLinter.lint(&request);
+
+        assert_eq!(slopvac_engine::binary_extractions() - before, 1);
+        assert!(outcome.report.documents.is_empty(), "{:?}", outcome.report);
+        let limit = format!("match limit of {} exceeded", slopvac_pcre2::Limits::MATCH);
+        let failed: Vec<String> = outcome
+            .incomplete
+            .iter()
+            .map(ToString::to_string)
+            .filter(|e| e.contains("notes.docx"))
+            .collect();
+        assert_eq!(failed.len(), 1, "{:?}", outcome.incomplete);
+        assert!(failed[0].contains(&limit), "{failed:?}");
     }
 }
 

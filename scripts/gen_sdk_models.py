@@ -56,9 +56,24 @@ FLAGS = [
 # Optional members, as (definition, property), that the schema lets a message omit but not set
 # to null. The generator types each one `X | None = None`, which also takes an explicit null.
 # `refuse_null` adds a validator that refuses it, and a serializer that leaves the member out of
-# every dump while it is None, so a default dump never writes the null. Every other
+# every dump while it is None, so a default dump never writes the null. A schema hook drops the
+# null branch and the null default from each member's published JSON schema. Every other
 # optional non-null member still takes a null, because this set names only the members listed.
-NOT_NULL = {("BinarySegment", "kind")}
+NOT_NULL = {
+    ("BinaryDocument", "media_type"),
+    ("BinaryDocument", "path"),
+    ("BinarySegment", "kind"),
+    ("BinaryUnsupported", "locator"),
+    ("BinaryUnsupported", "media_type"),
+    ("DocumentResult", "error"),
+    ("InitializeParams", "minProtocolVersion"),
+    ("PluginDocument", "media_type"),
+    ("PluginDocument", "path"),
+    ("RecipeFile", "content"),
+    ("RecipeParams", "options"),
+    ("RenderParams", "options"),
+    ("Segment", "text"),
+}
 
 
 def admits_null(member: dict) -> bool:
@@ -77,30 +92,58 @@ def admits_null(member: dict) -> bool:
 
 def refuse_null(text: str, schema: dict) -> str:
     """The models with a validator that refuses an explicit null for each `NOT_NULL` member."""
+    by_definition: dict[str, list[str]] = {}
     for definition, prop in sorted(NOT_NULL):
+        by_definition.setdefault(definition, []).append(prop)
+    for definition, props in by_definition.items():
         model = schema["$defs"][definition]
-        if prop in model.get("required", []) or admits_null(model["properties"][prop]):
-            raise RuntimeError(
-                f"{definition}.{prop} is not an optional non-null member"
-            )
         start = text.index(f"\nclass {definition}(BaseModel):\n")
         end = text.find("\n\n\n", start)
         block = text[start:end]
-        if f"\n    {prop}: " not in block:
-            raise RuntimeError(f"the model {definition} has no field {prop}")
+        for prop in props:
+            if prop in model.get("required", []) or admits_null(
+                model["properties"][prop]
+            ):
+                raise RuntimeError(
+                    f"{definition}.{prop} is not an optional non-null member"
+                )
+            if f"\n    {prop}: " not in block:
+                raise RuntimeError(f"the model {definition} has no field {prop}")
+        names = ", ".join(f"'{prop}'" for prop in props)
         validator = (
-            f"\n\n    @field_validator('{prop}', mode='before')"
+            f"\n\n    @field_validator({names}, mode='before')"
             "\n    @classmethod"
-            "\n    def refuse_null(cls, value: Any) -> Any:"
+            "\n    def refuse_null(cls, value: Any, info: ValidationInfo) -> Any:"
             "\n        if value is None:"
-            f"\n            raise ValueError('{prop} may be omitted but not null')"
+            "\n            raise ValueError(f'{info.field_name} may be omitted but not null')"
             "\n        return value"
             "\n\n    @model_serializer(mode='wrap')"
             "\n    def omit_unset(self, handler: SerializerFunctionWrapHandler):"
             "\n        data = handler(self)"
-            f"\n        if self.{prop} is None:"
-            f"\n            data.pop('{prop}', None)"
+            f"\n        for name in ({names},):"
+            "\n            if getattr(self, name) is None:"
+            "\n                data.pop(name, None)"
             "\n        return data"
+            "\n\n    @classmethod"
+            "\n    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:"
+            "\n        json_schema = handler(core_schema)"
+            "\n        properties = handler.resolve_ref_schema(json_schema).get('properties', {})"
+            f"\n        for name in ({names},):"
+            "\n            member = properties.get(name)"
+            "\n            if member is None:"
+            "\n                continue"
+            "\n            if 'default' in member and member['default'] is None:"
+            "\n                del member['default']"
+            "\n            types = member.get('type')"
+            "\n            if isinstance(types, list):"
+            "\n                types = [t for t in types if t != 'null']"
+            "\n                member['type'] = types[0] if len(types) == 1 else types"
+            "\n            kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']"
+            "\n            if len(kept) == 1:"
+            "\n                member.update(kept[0])"
+            "\n            elif kept:"
+            "\n                member['anyOf'] = kept"
+            "\n        return json_schema"
         )
         text = text[:end] + validator + text[end:]
     imports = "    constr,\n)\n"
@@ -108,7 +151,7 @@ def refuse_null(text: str, schema: dict) -> str:
         raise RuntimeError("the pydantic import block has changed shape")
     return text.replace(
         imports,
-        "    SerializerFunctionWrapHandler,\n    constr,\n    field_validator,\n"
+        "    SerializerFunctionWrapHandler,\n    ValidationInfo,\n    constr,\n    field_validator,\n"
         "    model_serializer,\n)\n",
         1,
     )
