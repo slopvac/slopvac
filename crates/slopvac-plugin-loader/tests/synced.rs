@@ -3801,3 +3801,115 @@ fn a_project_root_that_does_not_resolve_refuses_the_load_when_the_record_holds_a
 
     assert_eq!(err.code(), Some("plugins-store-failed"), "{err:?}");
 }
+
+/// The JIT flag and JIT code size of each rule of the plugin `acme`, which installs the
+/// patterns `abc`, `abx` and `aby`, loaded under `limits`.
+fn acme_jit(limits: Limits) -> Vec<(bool, usize)> {
+    let mut w = World::new();
+    w.install(&Spec::new("acme").rules(&["abc", "abx", "aby"]));
+    let packs = load_synced_within(
+        &ids(&["acme"]),
+        &w.lock(),
+        w.tmp.path(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &no_list(),
+        &no_floors(),
+        &mut Budget::new(limits),
+    )
+    .unwrap();
+    packs[0]
+        .rules()
+        .categories()
+        .iter()
+        .flat_map(slopvac_rules::LoadedCategory::rules)
+        .filter_map(|r| r.matcher())
+        .map(|m| (m.is_jit(), m.jit_size()))
+        .collect()
+}
+
+/// Under the default limits a run compiles plugin patterns for the JIT, where the target has
+/// one: a JIT that gives up is redone on the interpreter (threat-model.md, X1).
+#[test]
+fn a_run_compiles_plugin_patterns_for_the_jit_where_the_target_has_one() {
+    let flags = acme_jit(Limits::default());
+
+    assert_eq!(flags.len(), 3);
+    let on_jit = flags.iter().filter(|(jit, _)| *jit).count();
+    assert!(on_jit == 0 || on_jit == 3, "{flags:?}");
+    assert!(flags.iter().all(|(jit, size)| *jit == (*size > 0)));
+}
+
+/// The JIT budget counts the JIT code of each pattern. A pattern whose JIT code would cross it
+/// compiles for the interpreter, and the pack still loads. A budget of zero asks for no JIT.
+#[rstest]
+#[case::none(|_| 0, 0)]
+#[case::one_pattern(|one| one, 1)]
+#[case::two_patterns(|one| 2 * one, 2)]
+fn patterns_past_the_jit_budget_compile_for_the_interpreter(
+    #[case] budget: fn(u64) -> u64,
+    #[case] on_jit: usize,
+) {
+    let one = acme_jit(Limits::default())[0].1 as u64;
+    // A target without a JIT has no JIT code to count.
+    if one == 0 {
+        return;
+    }
+
+    let flags = acme_jit(small(|l| l.run_jit_bytes = budget(one)));
+
+    assert_eq!(flags.len(), 3, "the JIT budget refuses no pattern");
+    assert_eq!(
+        flags.iter().filter(|(jit, _)| *jit).count(),
+        on_jit,
+        "{flags:?}"
+    );
+    assert!(flags.iter().take(on_jit).all(|(jit, _)| *jit), "{flags:?}");
+}
+
+/// Registration counts JIT code again under its own limits: packs that `load_synced_within`
+/// compiled for the JIT under a roomy budget lose their JIT code when `Packs::new_within`
+/// registers them under a zero JIT budget (slopvac-8l4.14.95).
+#[test]
+fn registration_under_a_zero_jit_budget_compiles_loaded_plugin_patterns_for_the_interpreter() {
+    let mut w = World::new();
+    w.install(&Spec::new("acme").rules(&["abc", "abx", "aby"]));
+    let packs = load_synced_within(
+        &ids(&["acme"]),
+        &w.lock(),
+        w.tmp.path(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &no_list(),
+        &no_floors(),
+        &mut Budget::new(Limits::default()),
+    )
+    .unwrap();
+    let jit_flags = |rules: &slopvac_rules::RuleSet| -> Vec<bool> {
+        rules
+            .categories()
+            .iter()
+            .flat_map(slopvac_rules::LoadedCategory::rules)
+            .filter_map(|r| r.matcher())
+            .map(slopvac_rules::LexicalMatcher::is_jit)
+            .collect()
+    };
+    // A target without a JIT has no JIT code to drop.
+    if !jit_flags(packs[0].rules()).iter().all(|jit| *jit) {
+        return;
+    }
+
+    let registered = Packs::new_within(packs, small(|l| l.run_jit_bytes = 0), &[]).unwrap();
+
+    let flags: Vec<bool> = registered.rule_sets().flat_map(jit_flags).collect();
+    assert_eq!(flags, [false, false, false]);
+    let set = registered.rule_sets().next().unwrap();
+    let matcher = set.rules().next().unwrap().matcher().unwrap();
+    assert_eq!(matcher.jit_size(), 0);
+    assert_eq!(
+        matcher.is_match("xabcx").map_err(|e| e.to_string()),
+        Ok(true)
+    );
+}

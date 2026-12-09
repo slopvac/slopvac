@@ -341,8 +341,7 @@ impl LoadedPack {
         Self::load_compiled(source, origin, budget, &CompileOptions::default())
     }
 
-    /// Like [`LoadedPack::load_within`], with the rules compiled under `options`. Only the core
-    /// pack's patterns take the JIT that `options` may ask for; a plugin pattern never does.
+    /// Like [`LoadedPack::load_within`], with the rules compiled under `options`.
     fn load_compiled(
         source: &dyn PackSource,
         origin: Source,
@@ -398,16 +397,14 @@ impl LoadedPack {
         let manifest = Self::parse_manifest(&text, origin)?;
         check(&manifest)?;
         budget.charge_bytes(bytes)?;
-        Self::load_rest(
-            source,
-            origin,
-            budget,
-            manifest,
-            bytes,
-            load_for,
-            &CompileOptions::default(),
-        )
-        .map_err(E::from)
+        // A plugin's patterns take the JIT while the run's JIT budget has room
+        // (`Limits::run_jit_bytes`); a budget of zero keeps them on the interpreter.
+        let options = CompileOptions {
+            jit: budget.limits().run_jit_bytes > 0,
+            ..CompileOptions::default()
+        };
+        Self::load_rest(source, origin, budget, manifest, bytes, load_for, &options)
+            .map_err(E::from)
     }
 
     /// The manifest text and its length, refused over the per-plugin byte cap.
@@ -571,6 +568,23 @@ impl LoadedPack {
             bytes,
             pattern_bytes,
         })
+    }
+
+    /// Count the JIT code of the pack's patterns against `budget`, and compile each pattern it
+    /// does not admit again for the interpreter. The packs may come from a load under another
+    /// budget ([`crate::load_synced_within`]), so registration counts their JIT code again
+    /// under the run's own limits (slopvac-8l4.14.95).
+    fn fit_jit(&mut self, budget: &mut Budget) -> Result<(), PackError> {
+        let Some(rules) = Arc::get_mut(&mut self.rules) else {
+            // A pack's rules are shared only once its run has registered it, so this does not
+            // happen; a shared set would keep JIT code that this budget did not count.
+            return Err(PackError::Rules {
+                problems: Vec::new(),
+            });
+        };
+        rules
+            .fit_jit(budget)
+            .map_err(|errors| rule_problems(&errors, self.origin))
     }
 
     /// The number of rules the pack supplies.
@@ -859,10 +873,13 @@ impl Packs {
         reserved: &[String],
         built_in: &[&RuleSet],
     ) -> Result<Self, PackError> {
+        let mut packs = packs;
         let mut budget = Budget::new(limits);
-        for pack in &packs {
+        for pack in &mut packs {
             budget
                 .charge_pack(pack)
+                .map_err(|e| e.in_plugin(&pack.manifest.id))?;
+            pack.fit_jit(&mut budget)
                 .map_err(|e| e.in_plugin(&pack.manifest.id))?;
         }
         check_taggers(&packs, reserved)?;
@@ -959,8 +976,8 @@ impl Packs {
     /// The core pack from the copy inside the binary, its patterns compiled under `options`.
     /// A caller that matches documents asks for the JIT (`CompileOptions::jit`), which runs the
     /// core patterns several times faster. A caller that only lists or describes rules keeps
-    /// the default, because JIT code adds to peak memory. Every plugin load compiles for the
-    /// interpreter, whatever this takes.
+    /// the default, because JIT code adds to peak memory. A plugin load takes the JIT from its
+    /// [`crate::Limits::run_jit_bytes`] instead.
     ///
     /// # Errors
     /// [`PackError`] when the embedded pack does not load.

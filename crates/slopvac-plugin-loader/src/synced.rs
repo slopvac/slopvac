@@ -979,7 +979,11 @@ impl Packs {
             policy,
             revocations,
             floors,
-            Limits::default(),
+            // The prime command matches no text, so its patterns need no JIT code.
+            Limits {
+                run_jit_bytes: 0,
+                ..Limits::default()
+            },
             reserved,
             &[],
             LoadFor::Prime,

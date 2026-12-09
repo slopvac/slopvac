@@ -247,3 +247,108 @@ fn the_jit_compile_keeps_the_option_bits(
         assert!(!jit.is_jit(), "{pattern:?} must run on the interpreter");
     }
 }
+
+/// `Regex::jit_size` reports the JIT code that a host counts against a JIT budget, and zero
+/// for a pattern compiled for the interpreter.
+#[test]
+fn the_jit_size_counts_the_jit_code_and_is_zero_on_the_interpreter() {
+    let interpreter = Regex::new(SPLITS, Options::new()).unwrap();
+    assert_eq!(interpreter.jit_size(), 0);
+    let Some(re) = jit_regex(SPLITS, Limits::POLICY) else {
+        return;
+    };
+    assert!(re.jit_size() > 0);
+}
+
+/// Patterns that set a depth or heap limit in their leading option verbs. PCRE2 10.46's JIT
+/// ignores `(*LIMIT_DEPTH=…)`, its synonym `(*LIMIT_RECURSION=…)` and `(*LIMIT_HEAP=…)`, so
+/// these run on the interpreter even with the JIT on (slopvac-8l4.14.95). The verbs may follow
+/// other leading verbs in any order.
+const DECLARED_LIMITS: [&str; 5] = [
+    r"(*LIMIT_DEPTH=10)(a|b)*c",
+    r"(*LIMIT_RECURSION=10)(a|b)*c",
+    r"(*LIMIT_HEAP=1)(a|b)*c",
+    r"(*UTF)(*LIMIT_MATCH=100000)(*LIMIT_DEPTH=10)(a|b)*c",
+    r"(*CRLF)(*LIMIT_HEAP=1)(*NOTEMPTY)(a|b)*c",
+];
+
+/// Patterns that hold the verb text but declare no depth or heap limit: a match limit, an
+/// escaped parenthesis, a verb text inside a class or a quoted run after the start. PCRE2 reads only leading
+/// verbs, so these keep the JIT.
+const NO_DECLARED_LIMIT: [&str; 4] = [
+    r"(*LIMIT_MATCH=100000)(a|b)*c",
+    r"\(*LIMIT_DEPTH=10\)(a|b)*c",
+    r"[(*LIMIT_HEAP=1)](a|b)*c",
+    r"x|\Q(*LIMIT_DEPTH=10)\E(a|b)*c",
+];
+
+#[test]
+fn a_declared_depth_or_heap_limit_keeps_the_pattern_on_the_interpreter() {
+    for pattern in DECLARED_LIMITS {
+        let re = Regex::new(pattern, Options::new().jit(true)).unwrap();
+        assert!(!re.is_jit(), "{pattern:?} must run on the interpreter");
+        assert_eq!(re.jit_size(), 0, "{pattern:?}");
+    }
+    for pattern in NO_DECLARED_LIMIT {
+        let re = Regex::new(pattern, Options::new().jit(true)).unwrap();
+        if !has_jit_code(&re, pattern) {
+            return;
+        }
+    }
+}
+
+/// With the JIT on, a pattern that declares a depth or heap limit reports the same limit error
+/// as without it, where the JIT would have run past the limit and matched. PCRE2 reports which
+/// limit stopped the match, and the error carries the limit of the regex's own policy.
+#[rstest::rstest]
+#[case::depth(r"(*LIMIT_DEPTH=10)(a|b)*c", DEPTH_HIT)]
+#[case::recursion(r"(*LIMIT_RECURSION=10)(a|b)*c", DEPTH_HIT)]
+#[case::heap(r"(*LIMIT_HEAP=1)(a|b)*c", HEAP_HIT)]
+#[case::depth_after_verbs(r"(*UTF)(*LIMIT_MATCH=100000)(*LIMIT_DEPTH=10)(a|b)*c", DEPTH_HIT)]
+#[case::heap_between_verbs(r"(*CRLF)(*LIMIT_HEAP=1)(*NOTEMPTY)(a|b)*c", HEAP_HIT)]
+fn a_declared_depth_or_heap_limit_gives_the_interpreter_result_with_the_jit_on(
+    #[case] pattern: &str,
+    #[case] expected: MatchError,
+    #[values(false, true)] jit: bool,
+) {
+    let subject = format!("{}c", "ab".repeat(5_000));
+    let re = Regex::new(pattern, Options::new().jit(jit)).unwrap();
+    assert_eq!(re.find(&subject), Err(expected), "{pattern:?}, jit {jit}");
+}
+
+const DEPTH_HIT: MatchError = MatchError::DepthLimit {
+    limit: Limits::DEPTH,
+};
+const HEAP_HIT: MatchError = MatchError::HeapLimit {
+    kib: Limits::HEAP_KIB,
+};
+
+/// When this thread's JIT stack or context cannot be built, a JIT pattern runs on the
+/// interpreter instead of failing. A zero-byte JIT stack makes `pcre2_jit_stack_create`
+/// return null, the same path as an allocation failure.
+#[test]
+fn a_jit_stack_that_cannot_be_built_runs_the_call_on_the_interpreter() {
+    if jit_regex(SPLITS, Limits::POLICY).is_none() {
+        return;
+    }
+    let unbuildable = Limits {
+        jit_stack_bytes: 0,
+        ..Limits::POLICY
+    };
+    let re = Regex::with_limits(SPLITS, Options::new().jit(true), unbuildable).unwrap();
+    assert!(re.is_jit());
+    let subject = splits_subject();
+    assert_eq!(re.is_match(&subject), Ok(false));
+    assert_eq!(re.find("aaa"), Ok(Some(0..3)));
+
+    let tight = Limits {
+        match_limit: 1,
+        ..unbuildable
+    };
+    let re = Regex::with_limits(SPLITS, Options::new().jit(true), tight).unwrap();
+    assert_eq!(
+        re.is_match(&subject),
+        Err(MatchError::MatchLimit { limit: 1 }),
+        "the interpreter ran under its own limits"
+    );
+}
