@@ -65,7 +65,7 @@ rules:
       strict: enforced
       normal: advisory
       relaxed: excluded
-    pattern: '(?:^|[.!?][ \t]+)\K(?:the|a|an|this|that|these|those|our|your|my|his|her|its|their)\s+[\w-]+(?:\s+[\w-]+){0,3}\s+(?:is|are|was|were|does|do|did|has|have|had|can|cannot|will|would|should|must|[a-z][\w-]*(?:s|ed))\b(?:\s+[\w-]+){0,6}\s*[,;]\s+(?![^.!?\n]{0,60}(?:\b(?:need|needs|require|requires|required|must|should)\b|[`\x00]))(?:(?:it|this|that|they|these|those)\s+(?:is|are|was|were|does|do|did|has|have|had|can|cannot|will|would|should|must)\s+not|not)\s+[^.!?\n]{1,50}'
+    pattern: '(?:^|(?<=[.!?][ \t]{1,200}))(?:the|a|an|this|that|these|those|our|your|my|his|her|its|their)\s+[\w-]+(?:\s+[\w-]+){0,3}\s+(?:is|are|was|were|does|do|did|has|have|had|can|cannot|will|would|should|must|[a-z][\w-]*(?:s|ed))\b(?:\s+[\w-]+){0,6}\s*[,;]\s+(?![^.!?\n]{0,60}(?:\b(?:need|needs|require|requires|required|must|should)\b|[`\x00]))(?:(?:it|this|that|they|these|those)\s+(?:is|are|was|were|does|do|did|has|have|had|can|cannot|will|would|should|must)\s+not|not)\s+[^.!?\n]{1,50}'
     ignore_case: true
     fix: Delete the negated half unless it records a limit the reader needs.
     examples:
@@ -79,7 +79,7 @@ rules:
         good: The control acknowledges the run.
       - bad: The tool loads files.         The parser reads JSON; it does not read YAML.
         good: The tool loads files.         The parser reads JSON.
-      - bad: The checker reads tokens; it does not read files.
+      - bad: The checker reads tokens; it does not write logs.
         good: The parser checks inputs; it does not need the network.
       - bad: The writer emits JSON; it does not emit YAML.
         good: The writer emits JSON; it must not emit YAML.
@@ -97,10 +97,11 @@ rules:
         tags, and a negation whose term one of the two sentences before already
         names (negated-antecedent). The pattern also skips a negated clause with a
         requirement word (need, needs, require, requires, required, must, should) or
-        inline code in its first 60 characters. The requirement words stay in the
+        inline code that starts within the first 60 characters of the negated clause. The requirement words stay in the
         pattern because the requirement tagger does not tag need, needs or should,
         and because 2.x applies no context skips, so the pattern keeps both engines
-        alike. The detectors do not cover inline code either: the
+        alike. A bounded lookbehind starts the match at the subject, because Vale accepts
+        `\K` but never fires it. The detectors do not cover inline code either: the
         projection masks inline code, so the requirement tagger cannot see a
         backticked literal in Markdown, and code-span holds only when the whole
         match is inside the code span. On the committed eval corpus (351,455 human
