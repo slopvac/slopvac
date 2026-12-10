@@ -61,7 +61,8 @@ fn lone_cr_as_lf(source: &str) -> Cow<'_, str> {
 ///
 /// `body` is the range from [`DiagramBlock`]. It starts after the container prefix of its
 /// first line, but later lines still carry theirs (`> ` of a block quote, the indent of a
-/// list item). The prefix is stripped from each line before extraction, so a label that
+/// list item). The prefix is stripped from each line before extraction, whether the line
+/// before it ends in LF, CRLF or a lone CR, so a label that
 /// leads a line is not hidden behind a quote marker. Spans map back through the stripped
 /// bytes. A fragment that runs over a stripped prefix has no byte-for-byte replacement, so
 /// it carries its converted text and is not fixable.
@@ -80,8 +81,13 @@ pub fn extract_fenced(format: Format, source: &str, body: Range<usize>) -> Extra
     // (offset in `stripped`, offset in `source`) for the start of each kept line piece.
     let mut pieces: Vec<(usize, usize)> = Vec::new();
     let mut line_start = 0;
-    for (i, line) in text.split_inclusive('\n').enumerate() {
-        let skip = if i == 0 { 0 } else { strip.len_in(line) };
+    let mut lines = crate::line_iter(text);
+    let mut first = true;
+    while let Some(l) = lines.next() {
+        // The line with its terminator, whether LF, CRLF or a lone CR.
+        let line = &text[l.start..lines.next_start()];
+        let skip = if first { 0 } else { strip.len_in(line) };
+        first = false;
         pieces.push((stripped.len(), body.start + line_start + skip));
         stripped.push_str(&line[skip..]);
         line_start += line.len();
@@ -319,5 +325,38 @@ mod tests {
         // line 5 at byte 46. Its prefix is 4 bytes and `participant A as ` is 17, so
         // "Alice" is 67..72.
         assert_eq!(labels(md), [("Alice", 67..72)]);
+    }
+
+    // A body line after the first keeps its container prefix whatever ends the line before it,
+    // so the prefix is stripped after LF, CRLF and a lone CR alike, and the label maps back to
+    // its bytes in the source.
+    #[rstest::rstest]
+    #[case::quote_lf("> ", "\n")]
+    #[case::quote_crlf("> ", "\r\n")]
+    #[case::quote_lone_cr("> ", "\r")]
+    #[case::list_lf("  ", "\n")]
+    #[case::list_crlf("  ", "\r\n")]
+    #[case::list_lone_cr("  ", "\r")]
+    fn a_container_prefix_is_stripped_after_every_line_ending(
+        #[case] prefix: &str,
+        #[case] eol: &str,
+    ) {
+        let head = if prefix.starts_with('>') {
+            String::new()
+        } else {
+            format!("- item{eol}{eol}")
+        };
+        let fence: String = [
+            "```mermaid",
+            "sequenceDiagram",
+            "participant A as Alice",
+            "```",
+        ]
+        .iter()
+        .map(|line| format!("{prefix}{line}{eol}"))
+        .collect();
+        let md = head + &fence;
+        let at = md.find("Alice").unwrap();
+        assert_eq!(labels(&md), [("Alice", at..at + "Alice".len())]);
     }
 }
