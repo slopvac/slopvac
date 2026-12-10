@@ -126,8 +126,35 @@ const fn next(kind: Option<MatchKind>) -> Option<MatchKind> {
     }
 }
 
+/// The position of `kind` in enum order. No wildcard arm, so a new kind does not compile
+/// until it has an ordinal.
+const fn ordinal(kind: MatchKind) -> usize {
+    match kind {
+        MatchKind::Tokens => 0,
+        MatchKind::Pattern => 1,
+        MatchKind::Substitution => 2,
+        MatchKind::Metric => 3,
+        MatchKind::Structure => 4,
+        MatchKind::Capitalization => 5,
+        MatchKind::Vocabulary => 6,
+        MatchKind::Judgement => 7,
+    }
+}
+
+/// How many kinds there are: one past the last ordinal.
+const KIND_COUNT: usize = ordinal(MatchKind::Judgement) + 1;
+
+/// The walk is bounded, so a cycle in `next` ends the walk and fails the coverage test
+/// instead of hanging.
 fn all_kinds() -> impl Iterator<Item = MatchKind> {
-    std::iter::successors(next(None), |k| next(Some(*k)))
+    std::iter::successors(next(None), |k| next(Some(*k))).take(KIND_COUNT + 1)
+}
+
+#[test]
+fn the_chain_reaches_every_kind_exactly_once() {
+    let mut ordinals: Vec<usize> = all_kinds().map(ordinal).collect();
+    ordinals.sort_unstable();
+    assert_eq!(ordinals, (0..KIND_COUNT).collect::<Vec<_>>());
 }
 
 fn per_document() -> Settings {

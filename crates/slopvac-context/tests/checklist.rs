@@ -11,7 +11,7 @@ use slopvac_context::{
 
 fn gate(only: &[&str], skip: &[&str]) -> ContextGate {
     ContextGate {
-        only: only.iter().map(|s| (*s).into()).collect(),
+        only: (!only.is_empty()).then(|| only.iter().map(|s| (*s).into()).collect()),
         skip: skip.iter().map(|s| (*s).into()).collect(),
     }
 }
