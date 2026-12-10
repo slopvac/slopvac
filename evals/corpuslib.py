@@ -62,6 +62,7 @@ ORIGINS = (
 PERMISSIVE = frozenset(
     {
         "MIT",
+        "MIT-0",
         "Apache-2.0",
         "BSD-2-Clause",
         "BSD-3-Clause",
@@ -84,11 +85,31 @@ SHARE_ALIKE = frozenset({"CC-BY-SA-4.0"})
 SHARE_ALIKE_GENRES = frozenset({"vendor-docs"})
 
 
+def licence_terms(licence: str) -> list[str]:
+    """The licences of an SPDX `A AND B` expression, or the one licence.
+
+    Vendor documentation puts the prose under one licence and its code samples
+    under another, so a document carries both. Only `AND` joins terms here;
+    an `OR` choice stays a single entry of PERMISSIVE, as before.
+    """
+    return licence.split(" AND ")
+
+
 def may_commit(licence: str | None, genre: str | None) -> bool:
-    """Whether a document under `licence` in `genre` may live under corpus/."""
-    return licence in PERMISSIVE or (
-        licence in SHARE_ALIKE and genre in SHARE_ALIKE_GENRES
+    """Whether a document under `licence` in `genre` may live under corpus/.
+
+    Every term of an `AND` expression must be committable on its own.
+    """
+    if not licence:
+        return False
+    return all(
+        term in PERMISSIVE or (term in SHARE_ALIKE and genre in SHARE_ALIKE_GENRES)
+        for term in licence_terms(licence)
     )
+
+
+def is_share_alike(licence: str | None) -> bool:
+    return bool(licence) and any(t in SHARE_ALIKE for t in licence_terms(licence))
 
 
 SOURCE_TYPES = (
@@ -298,6 +319,13 @@ def _validate_doc(
             errors.append(
                 f"{ident}: licence {doc.get('license')!r} may not be committed"
             )
+        elif (
+            is_share_alike(doc.get("license"))
+            and isinstance(path, str)
+            and not path.startswith(f"corpus/{genre}/")
+        ):
+            # NOTICE scopes the ShareAlike term to that directory.
+            errors.append(f"{ident}: share-alike text must live under corpus/{genre}/")
         if origin not in ("human", "stated-llm"):
             errors.append(f"{ident}: only upstream documents are committed")
         if isinstance(doc.get("bytes"), int) and doc["bytes"] > MAX_COMMITTED_BYTES:

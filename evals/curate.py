@@ -180,6 +180,10 @@ Curated = list[tuple[dict[str, Any], str]]
 def curate_files(spec: dict[str, Any], repos: dict[str, Any]) -> Curated:
     repo = spec["repo"]
     info = pin_repo(repo, repos)
+    if "copyright" in spec:
+        # The licence file holds no usable line, or names the prose licence's
+        # holder but not the one the code licence names; NOTICE prints this.
+        info["copyright"] = spec["copyright"]
     tree = api(f"repos/{repo}/git/trees/{info['commit']}", recursive=1)["tree"]
     suffixes = tuple(spec.get("suffix", [".md"]))
     must = re.compile(spec["must"]) if "must" in spec else None
@@ -510,13 +514,10 @@ HANDLERS = {
 }
 
 
-def replace_all(
+def fresh_manifest(
     final: Curated, repos: dict[str, Any], kept: list[dict[str, Any]]
 ) -> dict[str, Any]:
-    """Start a fresh manifest from a full run and clear the committed tree."""
-    # Rewrite the committed tree wholesale so dropped documents leave no files.
-    for stale in CORPUS.rglob("*.corpus"):
-        stale.unlink()
+    """The manifest of a full run: the curated documents plus the derived ones kept."""
     return {
         "schema": lib.SCHEMA_VERSION,
         "human_cutoff": lib.HUMAN_CUTOFF,
@@ -524,6 +525,12 @@ def replace_all(
         "repos": dict(sorted(repos.items())),
         "documents": [d for d, _ in final] + kept,
     }
+
+
+def clear_committed() -> None:
+    """Remove every committed copy, so documents a full run drops leave no files."""
+    for stale in CORPUS.rglob("*.corpus"):
+        stale.unlink()
 
 
 def merge_only(
@@ -537,19 +544,24 @@ def merge_only(
     longer produce stays; a full run drops it.
     """
     fresh = {doc["id"]: doc for doc, _ in final}
-    for doc in old["documents"]:
-        if (
-            doc["id"] in fresh
-            and doc.get("committed")
-            and not fresh[doc["id"]]["committed"]
-        ):
-            lib.committed_file(doc).unlink(missing_ok=True)
     manifest = dict(old)
     manifest["repos"] = dict(sorted({**old.get("repos", {}), **repos}.items()))
     manifest["documents"] = [
         d for d in old["documents"] if d["id"] not in fresh
     ] + list(fresh.values())
     return manifest
+
+
+def uncommitted_by(old: dict[str, Any], final: Curated) -> list[dict[str, Any]]:
+    """Old committed records that the run now keeps in the cache only."""
+    fresh = {doc["id"]: doc for doc, _ in final}
+    return [
+        doc
+        for doc in old["documents"]
+        if doc["id"] in fresh
+        and doc.get("committed")
+        and not fresh[doc["id"]]["committed"]
+    ]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -563,6 +575,11 @@ def main(argv: list[str] | None = None) -> int:
         print("curation needs GITHUB_TOKEN or an authenticated gh CLI", file=sys.stderr)
         return 2
 
+    if args.only and not lib.MANIFEST_PATH.exists():
+        # A merge needs the manifest it merges into; without one the result would
+        # hold only the selected sources and none of the manifest header.
+        print("--only merges into manifest.json, which does not exist", file=sys.stderr)
+        return 2
     spec = tomllib.loads(SOURCES.read_text())
     old = lib.load_manifest() if lib.MANIFEST_PATH.exists() else {"documents": []}
     kept = [d for d in old["documents"] if d["origin"] in DERIVED_ORIGINS]
@@ -590,16 +607,25 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         return 0
 
-    manifest = (
-        merge_only(old, final, repos) if args.only else replace_all(final, repos, kept)
-    )
-    for doc, text in final:
-        write_committed(doc, text)
-    lib.dump_manifest(manifest)
+    if args.only:
+        manifest = merge_only(old, final, repos)
+    else:
+        manifest = fresh_manifest(final, repos, kept)
+    # Validate before anything is written, so a bad run leaves the tree as it was.
     errors = lib.validate_manifest(manifest)
     for error in errors[:20]:
         print(error, file=sys.stderr)
-    return 1 if errors else 0
+    if errors:
+        return 1
+    if args.only:
+        for doc in uncommitted_by(old, final):
+            lib.committed_file(doc).unlink(missing_ok=True)
+    else:
+        clear_committed()
+    for doc, text in final:
+        write_committed(doc, text)
+    lib.dump_manifest(manifest)
+    return 0
 
 
 if __name__ == "__main__":

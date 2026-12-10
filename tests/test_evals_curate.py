@@ -290,3 +290,39 @@ def test_contains_keeps_only_files_whose_text_matches(monkeypatch):
     got = curate.curate_files({**SPEC_FILES, "contains": r"Value-Added"}, {})
     assert [doc["source"]["path"] for doc, _ in got] == ["docs/b.md"]
     assert len(curate.curate_files(SPEC_FILES, {})) == 2
+
+
+def test_a_source_copyright_replaces_the_line_from_the_licence_file(monkeypatch):
+    files_fixture(monkeypatch, {PIN: "Apache-2.0"})
+    repos: dict = {}
+    curate.curate_files(
+        {**SPEC_FILES, "copyright": "Copyright (c) Example Inc."}, repos
+    )
+    assert repos[REPO]["copyright"] == "Copyright (c) Example Inc."
+
+
+def test_only_refuses_without_a_manifest_and_writes_nothing(monkeypatch, tmp_path):
+    files_fixture(monkeypatch, {PIN: "Apache-2.0"})
+    monkeypatch.setattr(lib, "MANIFEST_PATH", tmp_path / "manifest.json")
+    monkeypatch.setattr(curate, "CORPUS", tmp_path / "corpus")
+    monkeypatch.setattr(lib, "github_token", lambda **k: "t")
+    assert curate.main(["--only", "x"]) == 2
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_an_invalid_manifest_is_not_written(monkeypatch, tmp_path):
+    # Real validation: a document with no SPDX licence fails, so nothing is written.
+    fake = files_fixture(monkeypatch, {PIN: "Apache-2.0"})
+    sources = tmp_path / "sources.toml"
+    sources.write_text(
+        '[[source]]\nname = "s"\nrepo = "o/r"\ngenre = "poetry"\n'
+        'format = "markdown"\nmin_bytes = 1\n'
+    )
+    monkeypatch.setattr(curate, "SOURCES", sources)
+    monkeypatch.setattr(curate, "CORPUS", tmp_path / "corpus")
+    monkeypatch.setattr(lib, "EVALS_DIR", tmp_path)
+    monkeypatch.setattr(lib, "MANIFEST_PATH", tmp_path / "manifest.json")
+    monkeypatch.setattr(lib, "github_token", lambda **k: "t")
+    assert fake.tree
+    assert curate.main([]) == 1
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["sources.toml"]
