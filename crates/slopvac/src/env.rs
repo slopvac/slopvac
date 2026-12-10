@@ -30,6 +30,11 @@ pub trait Env {
     fn home_dir(&self) -> Option<std::path::PathBuf> {
         std::env::home_dir()
     }
+    /// The monotonic clock that the extraction deadline of a binary container reads: the
+    /// system clock, unless a test supplies one.
+    fn clock(&self) -> &'static dyn slopvac_extract::Clock {
+        &slopvac_extract::SystemClock
+    }
 }
 
 /// The real process environment.
@@ -93,6 +98,8 @@ pub struct MapEnv {
     pub vars: HashMap<String, String>,
     /// What `stdout_is_terminal` reports.
     pub terminal: bool,
+    /// What `clock` returns; `None` is the system clock.
+    pub clock: Option<&'static dyn slopvac_extract::Clock>,
 }
 
 impl MapEnv {
@@ -105,7 +112,15 @@ impl MapEnv {
                 .map(|(k, v)| ((*k).into(), (*v).into()))
                 .collect(),
             terminal,
+            clock: None,
         }
+    }
+
+    /// The same environment with `clock` as its clock.
+    #[must_use]
+    pub fn with_clock(mut self, clock: &'static dyn slopvac_extract::Clock) -> Self {
+        self.clock = Some(clock);
+        self
     }
 }
 
@@ -121,6 +136,10 @@ impl Env for MapEnv {
     /// A fixed environment knows no account, so only its own `HOME` names a home directory.
     fn home_dir(&self) -> Option<std::path::PathBuf> {
         None
+    }
+
+    fn clock(&self) -> &'static dyn slopvac_extract::Clock {
+        self.clock.unwrap_or(&slopvac_extract::SystemClock)
     }
 }
 

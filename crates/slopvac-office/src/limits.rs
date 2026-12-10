@@ -5,6 +5,8 @@
 //!
 //! [`Budget`]: crate::Budget
 
+use slopvac_extract::Deadline;
+
 /// 1 MiB, the unit of the byte limits below.
 const MIB: u64 = 1024 * 1024;
 
@@ -47,8 +49,8 @@ pub const XML_NODES: u32 = 1_000_000;
 
 /// The limits one read runs under.
 ///
-/// [`Limits::default`] gives the contract values, the constants of this module. A caller
-/// may lower a limit, for example a test that keeps its fixtures small.
+/// [`Limits::default`] gives the contract values, the constants of this module, and no
+/// deadline. A caller may lower a limit, for example a test that keeps its fixtures small.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     /// The largest input file, in bytes (`input`).
@@ -75,6 +77,9 @@ pub struct Limits {
     pub xml_namespaces: u32,
     /// The most XML nodes in all parts of one container together (`xml-nodes`).
     pub xml_nodes: u32,
+    /// The deadline checked before each entry is read (`deadline`), or none.
+    /// [`crate::extract()`] starts one of 30 s; [`Limits::default`] has none.
+    pub deadline: Option<Deadline>,
 }
 
 impl Default for Limits {
@@ -92,6 +97,7 @@ impl Default for Limits {
             xml_attributes: XML_ATTRIBUTES,
             xml_namespaces: XML_NAMESPACES,
             xml_nodes: XML_NODES,
+            deadline: None,
         }
     }
 }

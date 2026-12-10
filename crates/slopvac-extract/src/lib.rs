@@ -32,6 +32,7 @@
 
 mod budget;
 mod codes;
+mod deadline;
 mod detect;
 mod format;
 mod locator;
@@ -45,6 +46,7 @@ pub use budget::{
     MAX_LOCATOR_CHARS, MAX_MEDIA_TYPE_CHARS, MAX_PART_CHARS, MAX_ROLE_CHARS, MAX_SEGMENTS,
     MAX_TEXT_BYTES, OtherBudget,
 };
+pub use deadline::{Clock, DEADLINE_BUDGET, Deadline, EXTRACT_DEADLINE, SystemClock};
 pub use detect::{
     Detection, Evidence, MainContentType, NameClass, PngProbe, Signature, ZipProbe, classify_name,
     is_binary_name, name_promises_source, resolve,

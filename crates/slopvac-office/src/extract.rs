@@ -6,9 +6,9 @@
 //! budget failure, never a cut result.
 
 use slopvac_extract::{
-    BinaryFormat, BudgetName, ByteSpan, DeclineReason, Extraction, Failure,
-    MAX_ESCAPED_LOCATOR_CHARS, MAX_LOCATOR_CHARS, MAX_PART_CHARS, MAX_SEGMENTS, MAX_TEXT_BYTES,
-    OriginKind, ReadOutcome, Reply, Segment, Unsupported, escaped_len,
+    BinaryFormat, BudgetName, ByteSpan, Deadline, DeclineReason, EXTRACT_DEADLINE, Extraction,
+    Failure, MAX_ESCAPED_LOCATOR_CHARS, MAX_LOCATOR_CHARS, MAX_PART_CHARS, MAX_SEGMENTS,
+    MAX_TEXT_BYTES, OriginKind, ReadOutcome, Reply, Segment, SystemClock, Unsupported, escaped_len,
 };
 
 use crate::error::ReadError;
@@ -69,9 +69,26 @@ pub const FORMATS: &[BinaryFormat] = &[
 /// xlsm, xltx and xltm, and the `OpenDocument` formats odt, odp and ods, each with its
 /// template form. [`FORMATS`] lists them. It declines every other format with
 /// `unknown-format`.
+///
+/// The read runs under a deadline of [`EXTRACT_DEADLINE`] on the system clock, checked
+/// before each entry; a passed deadline fails the document with the `deadline` budget.
 #[must_use]
 pub fn extract(format: BinaryFormat, bytes: &[u8]) -> Reply {
-    extract_with(format, bytes, &Limits::default())
+    extract_until(
+        format,
+        bytes,
+        Deadline::start(&SystemClock, EXTRACT_DEADLINE),
+    )
+}
+
+/// Extract like [`extract`], under `deadline` instead of one started on the system clock.
+#[must_use]
+pub fn extract_until(format: BinaryFormat, bytes: &[u8], deadline: Deadline) -> Reply {
+    let limits = Limits {
+        deadline: Some(deadline),
+        ..Limits::default()
+    };
+    extract_with(format, bytes, &limits)
 }
 
 /// Extract the prose of a container of `format` under the reader `limits`. The output

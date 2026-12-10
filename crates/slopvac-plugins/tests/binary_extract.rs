@@ -334,8 +334,8 @@ fn a_reply_over_the_negotiated_limit_is_a_protocol_violation(
 }
 
 /// TM-74, the plugin half: a plugin that hangs in `binary-extractor/extract` is a
-/// `plugin-timeout` at the hook timeout. The cooperative deadline between parts of the
-/// first-party extractor is not implemented, so C9 stays pending.
+/// `plugin-timeout` at the hook timeout. The first-party half, the cooperative deadline
+/// between parts, is tested in `crates/slopvac/tests/lint_binary_threats.rs`.
 #[test]
 fn a_plugin_that_does_not_answer_in_time_is_a_timeout() {
     let hooks = vec![binary_hook(HOOK, &["docx"])];

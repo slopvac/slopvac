@@ -63,6 +63,9 @@ pub struct LintRequest {
     pub fix: bool,
     /// `--out`: the file the report goes to. It must not be an input.
     pub out: Option<PathBuf>,
+    /// The clock that the extraction deadline of each binary container reads, from
+    /// [`crate::Env::clock`]. `None` is the system clock.
+    pub binary_clock: Option<&'static dyn slopvac_extract::Clock>,
 }
 
 /// The result of one run.
@@ -1740,7 +1743,7 @@ fn preparse(request: &LintRequest, items: &[Item], rules: &Catalog) -> Reads {
         let (containers, indexes): (Vec<usize>, Vec<usize>) = indexes
             .into_iter()
             .partition(|&i| items[i].container.is_some());
-        read_containers(&probe, items, &containers, &mut reads);
+        read_containers(&probe, items, &containers, request.binary_clock, &mut reads);
         let relatives: Vec<Option<String>> = indexes
             .iter()
             .map(|&i| items[i].config.as_ref().map(|(_, rel)| rel_text(rel)))
@@ -1779,8 +1782,15 @@ fn preparse(request: &LintRequest, items: &[Item], rules: &Catalog) -> Reads {
 /// the genre of the container. A format no extractor reads gets a genre too, that of a
 /// container without segments. When the probe fails to choose a genre, the container keeps
 /// that error, and its lint reports it without reading the container again. The loop drops
-/// each extraction and file before it reads the next container.
-fn read_containers(probe: &Engine, items: &[Item], containers: &[usize], reads: &mut Reads) {
+/// each extraction and file before it reads the next container. `clock`, when given, replaces
+/// the system clock of each extraction deadline.
+fn read_containers(
+    probe: &Engine,
+    items: &[Item],
+    containers: &[usize],
+    clock: Option<&'static dyn slopvac_extract::Clock>,
+    reads: &mut Reads,
+) {
     let index = reads.probes.len();
     for &i in containers {
         let item = &items[i];
@@ -1802,7 +1812,7 @@ fn read_containers(probe: &Engine, items: &[Item], containers: &[usize], reads: 
         let fingerprint = Fingerprint::of(&held.0);
         reads.binary[i] = Some(Probed::Read(index, fingerprint));
         let rel = item.config.as_ref().map(|(_, rel)| rel_text(rel));
-        let input = binary_input(item, container, &held.0, rel.as_deref());
+        let input = binary_input(item, container, &held.0, rel.as_deref(), clock);
         let extraction = Held::new(probe.read_binary(&input));
         match &extraction.0 {
             Ok(read) => reads.detected[i] = probe.detect_binary_genre(&input, read).ok(),
@@ -1811,18 +1821,23 @@ fn read_containers(probe: &Engine, items: &[Item], containers: &[usize], reads: 
     }
 }
 
-/// The engine input of the binary container `item`, whose file is `container`.
+/// The engine input of the binary container `item`, whose file is `container`. `clock`,
+/// when given, replaces the system clock of its extraction deadline.
 fn binary_input<'a>(
     item: &'a Item,
     container: &'a Container,
     bytes: &'a [u8],
     rel: Option<&'a str>,
+    clock: Option<&'static dyn slopvac_extract::Clock>,
 ) -> BinaryInput<'a> {
-    let input = BinaryInput::new(&item.shown, bytes).with_name(&container.name);
-    match rel {
-        Some(rel) => input.with_relative_path(rel),
-        None => input,
+    let mut input = BinaryInput::new(&item.shown, bytes).with_name(&container.name);
+    if let Some(rel) = rel {
+        input = input.with_relative_path(rel);
     }
+    if let Some(clock) = clock {
+        input = input.with_clock(clock);
+    }
+    input
 }
 
 /// Group the items by their settings: one engine per distinct settings. The probe reads each
@@ -2131,8 +2146,15 @@ fn lint_items(
         for (&i, (rel, genre)) in indexes.iter().zip(relatives.iter().zip(&declared)) {
             let item = &items[i];
             if item.container.is_some() {
-                documents[i] =
-                    lint_container(&engine, (&items, i), &parsed, rel.as_deref(), &mut run);
+                let clock = request.binary_clock;
+                documents[i] = lint_container(
+                    &engine,
+                    (&items, i),
+                    &parsed,
+                    rel.as_deref(),
+                    clock,
+                    &mut run,
+                );
                 continue;
             }
             let input = input_of(item, rel.as_deref(), genre.as_deref());
@@ -2225,6 +2247,7 @@ fn lint_container(
     (items, i): (&[Item], usize),
     parsed: &Reads,
     rel: Option<&str>,
+    clock: Option<&'static dyn slopvac_extract::Clock>,
     run: &mut Run,
 ) -> Option<Document> {
     let item = &items[i];
@@ -2242,14 +2265,14 @@ fn lint_container(
     }
     let extraction: Option<Held<Extraction>> = match &parsed.binary[i] {
         Some(Probed::Read(probe, _)) => {
-            let input = binary_input(item, container, &held.0, rel);
+            let input = binary_input(item, container, &held.0, rel, clock);
             Some(Held::new(parsed.probes[*probe].read_binary(&input)))
         }
         Some(Probed::Failed(err, _)) => Some(Held::new(Err(err.clone()))),
         Some(Probed::Unreadable { .. }) | None => None,
     };
     let read = extraction.as_ref().map(|held| &held.0);
-    lint_binary_item(engine, item, (container, &held.0), rel, read, run)
+    lint_binary_item(engine, item, (container, &held.0), rel, read, clock, run)
 }
 
 /// Lint the binary container `item`, whose file is `container`, and return its document.
@@ -2269,9 +2292,10 @@ fn lint_binary_item(
     (container, bytes): (&Container, &[u8]),
     rel: Option<&str>,
     read: Option<&Result<BinaryRead, EngineError>>,
+    clock: Option<&'static dyn slopvac_extract::Clock>,
     run: &mut Run,
 ) -> Option<Document> {
-    let input = binary_input(item, container, bytes, rel);
+    let input = binary_input(item, container, bytes, rel, clock);
     let linted = match read {
         Some(Ok(read)) => engine.lint_binary_read(&input, read),
         Some(Err(err)) => Err(err.clone()),
@@ -2850,6 +2874,7 @@ mod read_tests {
             overrides: Overrides::default(),
             fix: false,
             out: None,
+            binary_clock: None,
         }
     }
 
@@ -3271,6 +3296,7 @@ mod fix_tests {
             overrides: crate::lint_settings::Overrides::default(),
             fix: true,
             out: None,
+            binary_clock: None,
         };
         let engine = Engine::new(
             Vec::new(),
