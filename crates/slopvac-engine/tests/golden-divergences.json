@@ -219,7 +219,33 @@
     },
     "normal/stacklok-after": {
       "document": {
+        "ai_register": {
+          "strong": {
+            "errors": 0,
+            "findings": 0,
+            "per_100_words": 0.0,
+            "warnings": 0
+          },
+          "weak": {
+            "errors": 0,
+            "findings": 3,
+            "per_100_words": 0.085,
+            "warnings": 3
+          }
+        },
         "categories": {
+          "ai-tells-structure": {
+            "budget": 0.6,
+            "category": "ai-tells-structure",
+            "errors": 0,
+            "findings": 3,
+            "gating_per_100_words": 0.043,
+            "over_budget": false,
+            "per_100_words": 0.085,
+            "score": 97.9,
+            "suggestions": 0,
+            "warnings": 3
+          },
           "docs-discipline": {
             "budget": 0.5,
             "category": "docs-discipline",
@@ -269,15 +295,17 @@
             "warnings": 17
           }
         },
-        "per_100_words": 2.049,
+        "per_100_words": 2.02,
         "prose": {
           "errors": 0,
           "findings": 68,
           "per_100_words": 1.935,
           "warnings": 25
         },
+        "score": 93.0,
         "suggestions": 43,
-        "warnings": 29
+        "total_findings": 71,
+        "warnings": 28
       },
       "extra": [
         {
@@ -554,6 +582,14 @@
         {
           "category": "ai-tells-structure",
           "column": 1,
+          "line": 335,
+          "matched_text": "An allow-always decision never overrides",
+          "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+          "severity": "warning"
+        },
+        {
+          "category": "ai-tells-structure",
+          "column": 1,
           "line": 347,
           "matched_text": "Agreement later in the chat never starts",
           "rule_id": "core:ai-tells-structure.negative-guarantee-core",
@@ -659,7 +695,33 @@
     },
     "normal/stacklok-before": {
       "document": {
+        "ai_register": {
+          "strong": {
+            "errors": 0,
+            "findings": 2,
+            "per_100_words": 0.055,
+            "warnings": 0
+          },
+          "weak": {
+            "errors": 0,
+            "findings": 4,
+            "per_100_words": 0.11,
+            "warnings": 4
+          }
+        },
         "categories": {
+          "ai-tells-structure": {
+            "budget": 0.6,
+            "category": "ai-tells-structure",
+            "errors": 0,
+            "findings": 6,
+            "gating_per_100_words": 0.055,
+            "over_budget": false,
+            "per_100_words": 0.166,
+            "score": 97.1,
+            "suggestions": 2,
+            "warnings": 4
+          },
           "docs-discipline": {
             "budget": 0.5,
             "category": "docs-discipline",
@@ -697,17 +759,17 @@
             "warnings": 1
           }
         },
-        "per_100_words": 3.563,
+        "per_100_words": 3.507,
         "prose": {
           "errors": 0,
           "findings": 121,
           "per_100_words": 3.342,
           "warnings": 44
         },
-        "score": 87.6,
+        "score": 87.9,
         "suggestions": 79,
-        "total_findings": 129,
-        "warnings": 50
+        "total_findings": 127,
+        "warnings": 48
       },
       "extra": [
         {
@@ -725,23 +787,6 @@
           "span": {
             "end": 16756,
             "start": 16726
-          }
-        },
-        {
-          "ai_signal": "weak",
-          "category": "ai-tells-structure",
-          "column": 73,
-          "end_column": 29,
-          "end_line": 452,
-          "line": 451,
-          "matched_text": "A permission mode never grants",
-          "message": "negative guarantee: A permission mode never grants -- state what the component does, or name the hook, test, gate, or permission that stops it",
-          "replacement": null,
-          "rule_id": "core:ai-tells-structure.negative-guarantee-core",
-          "severity": "warning",
-          "span": {
-            "end": 21832,
-            "start": 21802
           }
         },
         {
@@ -1154,6 +1199,14 @@
         {
           "category": "ai-tells-structure",
           "column": 1,
+          "line": 320,
+          "matched_text": "An allow-always decision never overrides",
+          "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+          "severity": "warning"
+        },
+        {
+          "category": "ai-tells-structure",
+          "column": 1,
           "line": 333,
           "matched_text": "Later chat assent never starts",
           "rule_id": "core:ai-tells-structure.negative-guarantee-core",
@@ -1370,7 +1423,33 @@
     },
     "relaxed/stacklok-after": {
       "document": {
+        "ai_register": {
+          "strong": {
+            "errors": 0,
+            "findings": 0,
+            "per_100_words": 0.0,
+            "warnings": 0
+          },
+          "weak": {
+            "errors": 0,
+            "findings": 3,
+            "per_100_words": 0.085,
+            "warnings": 0
+          }
+        },
         "categories": {
+          "ai-tells-structure": {
+            "budget": 1.5,
+            "category": "ai-tells-structure",
+            "errors": 0,
+            "findings": 3,
+            "gating_per_100_words": -0.0,
+            "over_budget": false,
+            "per_100_words": 0.085,
+            "score": 99.8,
+            "suggestions": 3,
+            "warnings": 0
+          },
           "ste-sentences": {
             "budget": 2.5,
             "category": "ste-sentences",
@@ -1384,13 +1463,15 @@
             "warnings": 0
           }
         },
-        "per_100_words": 0.655,
+        "per_100_words": 0.626,
         "prose": {
           "errors": 0,
           "findings": 19,
           "per_100_words": 0.541,
           "warnings": 0
-        }
+        },
+        "suggestions": 22,
+        "total_findings": 22
       },
       "extra": [
         {
@@ -1568,6 +1649,14 @@
         {
           "category": "ai-tells-structure",
           "column": 1,
+          "line": 335,
+          "matched_text": "An allow-always decision never overrides",
+          "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+          "severity": "suggestion"
+        },
+        {
+          "category": "ai-tells-structure",
+          "column": 1,
           "line": 347,
           "matched_text": "Agreement later in the chat never starts",
           "rule_id": "core:ai-tells-structure.negative-guarantee-core",
@@ -1648,6 +1737,40 @@
       ]
     },
     "relaxed/stacklok-before": {
+      "document": {
+        "ai_register": {
+          "strong": {
+            "errors": 0,
+            "findings": 0,
+            "per_100_words": 0.0,
+            "warnings": 0
+          },
+          "weak": {
+            "errors": 0,
+            "findings": 4,
+            "per_100_words": 0.11,
+            "warnings": 0
+          }
+        },
+        "categories": {
+          "ai-tells-structure": {
+            "budget": 1.5,
+            "category": "ai-tells-structure",
+            "errors": 0,
+            "findings": 4,
+            "gating_per_100_words": -0.0,
+            "over_budget": false,
+            "per_100_words": 0.11,
+            "score": 99.7,
+            "suggestions": 4,
+            "warnings": 0
+          }
+        },
+        "per_100_words": 0.525,
+        "score": 98.7,
+        "suggestions": 19,
+        "total_findings": 19
+      },
       "extra": [
         {
           "ai_signal": "weak",
@@ -1664,23 +1787,6 @@
           "span": {
             "end": 16756,
             "start": 16726
-          }
-        },
-        {
-          "ai_signal": "weak",
-          "category": "ai-tells-structure",
-          "column": 73,
-          "end_column": 29,
-          "end_line": 452,
-          "line": 451,
-          "matched_text": "A permission mode never grants",
-          "message": "negative guarantee: A permission mode never grants -- state what the component does, or name the hook, test, gate, or permission that stops it",
-          "replacement": null,
-          "rule_id": "core:ai-tells-structure.negative-guarantee-core",
-          "severity": "suggestion",
-          "span": {
-            "end": 21832,
-            "start": 21802
           }
         },
         {
@@ -1787,6 +1893,14 @@
         }
       ],
       "missing": [
+        {
+          "category": "ai-tells-structure",
+          "column": 1,
+          "line": 320,
+          "matched_text": "An allow-always decision never overrides",
+          "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+          "severity": "suggestion"
+        },
         {
           "category": "ai-tells-structure",
           "column": 1,
@@ -2077,7 +2191,33 @@
     },
     "strict/stacklok-after": {
       "document": {
+        "ai_register": {
+          "strong": {
+            "errors": 0,
+            "findings": 0,
+            "per_100_words": 0.0,
+            "warnings": 0
+          },
+          "weak": {
+            "errors": 0,
+            "findings": 3,
+            "per_100_words": 0.085,
+            "warnings": 3
+          }
+        },
         "categories": {
+          "ai-tells-structure": {
+            "budget": 0.3,
+            "category": "ai-tells-structure",
+            "errors": 0,
+            "findings": 3,
+            "gating_per_100_words": 0.043,
+            "over_budget": false,
+            "per_100_words": 0.085,
+            "score": 95.7,
+            "suggestions": 0,
+            "warnings": 3
+          },
           "docs-discipline": {
             "budget": 0.2,
             "category": "docs-discipline",
@@ -2144,19 +2284,20 @@
           "passed": false,
           "reasons": [
             "41 error(s), limit 0",
-            "1.61 severity-weighted findings per 100 words, budget 1.5",
-            "score 68.3, minimum 85.0"
+            "1.59 severity-weighted findings per 100 words, budget 1.5",
+            "score 68.5, minimum 85.0"
           ]
         },
-        "per_100_words": 2.049,
+        "per_100_words": 2.02,
         "prose": {
           "errors": 41,
           "findings": 68,
           "per_100_words": 1.935,
           "warnings": 27
         },
-        "score": 68.3,
-        "warnings": 31
+        "score": 68.5,
+        "total_findings": 71,
+        "warnings": 30
       },
       "extra": [
         {
@@ -2433,6 +2574,14 @@
         {
           "category": "ai-tells-structure",
           "column": 1,
+          "line": 335,
+          "matched_text": "An allow-always decision never overrides",
+          "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+          "severity": "warning"
+        },
+        {
+          "category": "ai-tells-structure",
+          "column": 1,
           "line": 347,
           "matched_text": "Agreement later in the chat never starts",
           "rule_id": "core:ai-tells-structure.negative-guarantee-core",
@@ -2538,7 +2687,33 @@
     },
     "strict/stacklok-before": {
       "document": {
+        "ai_register": {
+          "strong": {
+            "errors": 2,
+            "findings": 2,
+            "per_100_words": 0.055,
+            "warnings": 0
+          },
+          "weak": {
+            "errors": 0,
+            "findings": 4,
+            "per_100_words": 0.11,
+            "warnings": 4
+          }
+        },
         "categories": {
+          "ai-tells-structure": {
+            "budget": 0.3,
+            "category": "ai-tells-structure",
+            "errors": 2,
+            "findings": 6,
+            "gating_per_100_words": 0.11,
+            "over_budget": false,
+            "per_100_words": 0.166,
+            "score": 89.0,
+            "suggestions": 0,
+            "warnings": 4
+          },
           "docs-discipline": {
             "budget": 0.2,
             "category": "docs-discipline",
@@ -2581,19 +2756,21 @@
           "passed": false,
           "reasons": [
             "74 error(s), limit 0",
-            "2.76 severity-weighted findings per 100 words, budget 1.5",
-            "score 50.2, minimum 85.0",
+            "2.73 severity-weighted findings per 100 words, budget 1.5",
+            "score 50.6, minimum 85.0",
             "ste-verbs at 0.69 severity-weighted findings per 100 words, budget 0.4"
           ]
         },
-        "per_100_words": 3.563,
+        "per_100_words": 3.507,
         "prose": {
           "errors": 72,
           "findings": 121,
           "per_100_words": 3.342,
           "warnings": 46
         },
-        "total_findings": 129
+        "score": 50.6,
+        "total_findings": 127,
+        "warnings": 50
       },
       "extra": [
         {
@@ -2611,23 +2788,6 @@
           "span": {
             "end": 16756,
             "start": 16726
-          }
-        },
-        {
-          "ai_signal": "weak",
-          "category": "ai-tells-structure",
-          "column": 73,
-          "end_column": 29,
-          "end_line": 452,
-          "line": 451,
-          "matched_text": "A permission mode never grants",
-          "message": "negative guarantee: A permission mode never grants -- state what the component does, or name the hook, test, gate, or permission that stops it",
-          "replacement": null,
-          "rule_id": "core:ai-tells-structure.negative-guarantee-core",
-          "severity": "warning",
-          "span": {
-            "end": 21832,
-            "start": 21802
           }
         },
         {
@@ -3037,6 +3197,14 @@
         }
       ],
       "missing": [
+        {
+          "category": "ai-tells-structure",
+          "column": 1,
+          "line": 320,
+          "matched_text": "An allow-always decision never overrides",
+          "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+          "severity": "warning"
+        },
         {
           "category": "ai-tells-structure",
           "column": 1,
