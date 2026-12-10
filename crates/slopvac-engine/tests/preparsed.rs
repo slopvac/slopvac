@@ -146,3 +146,32 @@ fn a_read_of_the_same_input_is_accepted() {
     assert_eq!(with.findings, without.findings);
     assert_eq!(with.genre, without.genre);
 }
+
+/// Genre selection reads blocks, headings, the path and the front matter, never a sentence,
+/// so neither `detect_genre` nor `explain_genre` splits one: a split costs time in proportion
+/// to the text, up to minutes for a document at the size cap in a debug build.
+#[test]
+fn choosing_a_genre_splits_no_sentence() {
+    let engine = engine()
+        .with_genres(plugin_registry())
+        .expect("assignments are set");
+    let body = "# Notes\n\nOne. Two. Three.\n\n| a | b |\n|---|---|\n| c | d |\n".repeat(50);
+    let input = Input::new("plugin/a.md", &body);
+    let pre = engine.preparse(&input).expect("the document reads");
+    let _ = slopvac_text::take_sentences_built();
+    let _ = slopvac_text::take_cuts_found();
+    let _ = slopvac_text::take_cell_records_built();
+
+    engine.detect_genre(&input, &pre).expect("detection works");
+    engine.explain_genre(&input, &pre).expect("detection works");
+
+    assert_eq!(
+        (
+            slopvac_text::take_sentences_built(),
+            slopvac_text::take_cuts_found(),
+            slopvac_text::take_cell_records_built(),
+        ),
+        (0, 0, 0),
+        "sentences built, boundaries found and cell records built"
+    );
+}
