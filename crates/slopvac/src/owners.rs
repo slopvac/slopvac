@@ -186,11 +186,24 @@ pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Re
         &crate::lint_settings::declared_contexts(),
         Purpose::Match,
     )?;
+    let files: Vec<String> = m
+        .get_many::<String>("files")
+        .into_iter()
+        .flatten()
+        .cloned()
+        .collect();
+    let run = GenreRun {
+        rules: &rules,
+        discovery: &discovery,
+        root: &root,
+        extra: &extra,
+        roots: genre_roots(&root, &files),
+    };
     let mut text = String::new();
     let mut failures = Vec::new();
-    for path in m.get_many::<String>("files").into_iter().flatten() {
+    for path in &files {
         let src = slopvac_context::read_document(path).map_err(|e| genre_error(m, e))?;
-        let result = genre_of(&rules, &discovery, &root, path, &src, &extra, &mut failures)?;
+        let result = genre_of(&run, path, &src, &mut failures)?;
         text.push_str(&slopvac_context::render(path, &result));
     }
     write(out, &text)?;
@@ -205,18 +218,61 @@ pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Re
     })
 }
 
+/// What every file of one `slopvac genre` run shares.
+struct GenreRun<'a> {
+    rules: &'a Catalog,
+    discovery: &'a Discovery<'a>,
+    /// The working directory.
+    root: &'a Path,
+    /// The `--assign` blocks, after the config's `[[genres]]` blocks.
+    extra: &'a [slopvac_context::GenreAssignment],
+    /// The directories no RST interpreter is taken from, for every input of the run.
+    roots: Vec<PathBuf>,
+}
+
+/// The directories an RST interpreter is never taken from in a run over `files`, computed
+/// before any file is read, as `lint` computes them: `root`, the directory of each resolved
+/// file, and the repository root above each.
+fn genre_roots(root: &Path, files: &[String]) -> Vec<PathBuf> {
+    let starts = files.iter().filter_map(|path| {
+        std::fs::canonicalize(root.join(path))
+            .ok()
+            .and_then(|resolved| resolved.parent().map(Path::to_path_buf))
+    });
+    engine::rst_roots(root, starts)
+}
+
+/// The path that `--assign` patterns match when no config holds the file: relative to the
+/// working directory, else the path as typed when it is relative, else the file name.
+fn assign_path(path: &str, root: &Path) -> String {
+    let path = Path::new(path);
+    let relative = path
+        .strip_prefix(root)
+        .ok()
+        .map(Path::to_path_buf)
+        .or_else(|| path.is_relative().then(|| path.to_path_buf()))
+        .or_else(|| path.file_name().map(PathBuf::from))
+        .unwrap_or_default();
+    engine::rel_text(&relative)
+}
+
 /// The genre of the document `src` at `path`, from the probe engine of its config, as `lint`
 /// chooses it. The front matter is read under the project's policy: the nearest config of the
 /// directory of the resolved file. Its block errors are added to `failures`.
 fn genre_of(
-    rules: &Catalog,
-    discovery: &Discovery<'_>,
-    root: &Path,
+    run: &GenreRun<'_>,
     path: &str,
     src: &str,
-    extra: &[slopvac_context::GenreAssignment],
     failures: &mut Vec<engine::BlockError>,
 ) -> Result<slopvac_context::GenreResult, CliError> {
+    let GenreRun {
+        rules,
+        discovery,
+        root,
+        extra,
+        roots,
+    } = run;
+    let (rules, root) = (*rules, *root);
     let absolute = root.join(path);
     let resolved = std::fs::canonicalize(&absolute).unwrap_or(absolute);
     let dir = resolved.parent().unwrap_or(root);
@@ -237,15 +293,15 @@ fn genre_of(
         ),
         None => (&none, PathBuf::from(&shown)),
     };
-    // A genre that no registry holds is refused at its key, with lint's code and wording.
+    // A block that lint refuses is refused first, then a genre that no registry holds, at
+    // its key, with lint's codes and wording and in its order.
+    crate::lint_settings::validate_front_matter(&blocks, rules, root)?;
     let layers = DocumentLayers::from_blocks(&blocks);
     crate::lint_settings::check_genre(
         &crate::lint_settings::resolve(loaded, &rel, &layers, rules.presets()),
         rules,
     )?;
-    let declared = crate::lint_settings::validate_front_matter(&blocks, rules, root)
-        .ok()
-        .and_then(|_| engine::declared_genre(&blocks));
+    let declared = engine::declared_genre(&blocks);
     let mut settings = engine::probe_settings(rules, loaded, &rel, &Overrides::default())?;
     settings
         .genre_assignments
@@ -254,12 +310,16 @@ fn genre_of(
     let fixed = settings.genre.clone();
     let probe = crate::rule_catalog::engine(rules.context(), rules.shared_sets(), settings)
         .map_err(|e| genre_failed(&e))?
-        .with_project_roots(engine::rst_roots(root, [dir.to_path_buf()]));
-    let relative = config.as_ref().map(|_| engine::rel_text(&rel));
-    let mut input = Input::new(&shown, src).with_kind(kind);
-    if let Some(relative) = &relative {
-        input = input.with_relative_path(relative);
-    }
+        .with_project_roots(roots.clone());
+    // The config's blocks match the config-relative path. Without a config only `--assign`
+    // blocks apply, and they match the path as `assign_path` gives it, never the shown path.
+    let relative = match &config {
+        Some(_) => engine::rel_text(&rel),
+        None => assign_path(path, root),
+    };
+    let mut input = Input::new(&shown, src)
+        .with_kind(kind)
+        .with_relative_path(&relative);
     if let Some(genre) = &declared {
         input = input.with_declared_genre(genre);
     }
@@ -472,6 +532,29 @@ pub fn claims(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
 mod tests {
     use super::*;
     use rstest::rstest;
+
+    /// Every probe of a run excludes the directory of every input, as `lint` does, not only
+    /// the directory of the file it reads.
+    #[test]
+    fn the_rst_roots_of_a_run_cover_every_input() {
+        let one = tempfile::tempdir().unwrap();
+        let two = tempfile::tempdir().unwrap();
+        let a = one.path().join("a.rst");
+        let b = two.path().join("b.rst");
+        std::fs::write(&a, "T\n").unwrap();
+        std::fs::write(&b, "T\n").unwrap();
+        let cwd = std::env::temp_dir();
+        let files = [
+            a.to_string_lossy().into_owned(),
+            b.to_string_lossy().into_owned(),
+        ];
+        let roots = genre_roots(&cwd, &files);
+        for dir in [one.path(), two.path()] {
+            let dir = std::fs::canonicalize(dir).unwrap();
+            assert!(roots.contains(&dir), "{dir:?} not in {roots:?}");
+        }
+        assert!(roots.contains(&cwd), "{roots:?}");
+    }
 
     /// A writer that refuses every write.
     struct Refusing;

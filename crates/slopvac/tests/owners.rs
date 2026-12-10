@@ -278,6 +278,48 @@ fn genre_assign_makes_the_choice_explicit() {
         .stdout(predicate::str::starts_with("a.md: tutorial (explicit)\n"));
 }
 
+/// A front matter block that `lint` refuses is refused by `genre` with the same code, before
+/// any genre is chosen.
+#[test]
+fn genre_refuses_a_block_that_lint_refuses() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 3\n\n[frontmatter]\nallow = [\"genre\", \"categories\"]\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("a.md"),
+        "---\nslopvac:\n  v: 3\n  genre: tutorial\n  categories:\n    nope-cat: \"off\"\n---\n# Title\n",
+    )
+    .unwrap();
+    slopvac(dir.path())
+        .args(["genre", "a.md"])
+        .assert()
+        .code(2)
+        .stdout("")
+        .stderr(predicate::str::starts_with(
+            "error[config-unknown-category]: front-matter a.md:6:5: ",
+        ));
+}
+
+/// Without a config, `--assign` matches an absolute file outside the working directory by its
+/// file name, so a root-anchored pattern still matches it.
+#[test]
+fn genre_assign_matches_an_external_file_by_its_name() {
+    let work = tempfile::tempdir().unwrap();
+    let outside = external();
+    let file = outside.path().join("abs.md");
+    fs::write(&file, "# Title\n").unwrap();
+    slopvac(work.path())
+        .arg("genre")
+        .arg(&file)
+        .args(["--assign", "/abs.md=informal"])
+        .assert()
+        .code(0)
+        .stdout(predicate::str::contains("abs.md: informal (explicit)\n"));
+}
+
 #[test]
 fn validate_passes_a_good_config_and_names_the_count() {
     let dir = tempfile::tempdir().unwrap();
