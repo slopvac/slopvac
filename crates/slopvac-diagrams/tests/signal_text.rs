@@ -130,3 +130,46 @@ fn a_code_line_in_a_multi_line_label_exempts_only_itself(
 fn a_multi_line_note_of_code_lines_is_exempt(#[case] format: Format, #[case] source: &str) {
     assert_eq!(signals(format, source), Vec::<Signal>::new());
 }
+
+fn messages(format: Format, source: &str) -> Vec<(Signal, String)> {
+    let found = extract(format, source, 0);
+    check_labels(source, &found.fragments, format)
+        .into_iter()
+        .map(|hit| (hit.signal, hit.message))
+        .collect()
+}
+
+// A `<br/>` tag split over two lines of an action is one break, as it is on one line, so `br`
+// is not a word. The six-word action stays under the run-on limit and the seven-word one
+// counts seven, whatever the line ending.
+#[rstest::rstest]
+fn a_break_tag_split_over_two_lines_counts_as_one_break(
+    #[values("\n", "\r\n", "\r")] end: &str,
+    #[values("all", "all the")] middle: &str,
+) {
+    let split = [
+        "@startuml",
+        "start",
+        ":Send the request<br",
+        &format!("/>to {middle} nodes;"),
+        "stop",
+        "@enduml",
+        "",
+    ]
+    .join(end);
+    let one_line = [
+        "@startuml",
+        "start",
+        &format!(":Send the request<br/>to {middle} nodes;"),
+        "stop",
+        "@enduml",
+        "",
+    ]
+    .join(end);
+    let expected = messages(Format::PlantUml, &one_line);
+    assert_eq!(messages(Format::PlantUml, &split), expected);
+    let run_on = expected
+        .iter()
+        .any(|(signal, _)| *signal == Signal::LabelRunOn);
+    assert_eq!(run_on, middle == "all the", "{expected:?}");
+}

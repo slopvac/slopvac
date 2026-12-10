@@ -155,24 +155,38 @@ fn find_break(label: &str, literal_n: bool) -> Option<(usize, usize)> {
         .find_map(|(at, _)| break_len(&label[at..], literal_n).map(|len| (at, len)))
 }
 
-/// Split a label into words. Line breaks separate words, and tokens without a letter or digit are dropped.
-fn words(label: &str, literal_n: bool) -> Vec<&str> {
+/// The text between line breaks in `label`, each with its byte offset.
+fn segments(label: &str, literal_n: bool) -> Vec<(usize, &str)> {
     let mut out = Vec::new();
-    let mut rest = label;
+    let mut at = 0;
     loop {
-        let (line, next) = match find_break(rest, literal_n) {
-            Some((at, len)) => (&rest[..at], Some(&rest[at + len..])),
-            None => (rest, None),
-        };
-        out.extend(
-            line.split(|c: char| c.is_whitespace() || c == '<' || c == '>')
-                .filter(|w| w.chars().any(char::is_alphanumeric)),
-        );
-        match next {
-            Some(n) => rest = n,
-            None => return out,
+        let rest = &label[at..];
+        match find_break(rest, literal_n) {
+            Some((b, len)) => {
+                out.push((at, &rest[..b]));
+                at += b + len;
+            }
+            None => {
+                out.push((at, rest));
+                return out;
+            }
         }
     }
+}
+
+/// The words of one segment. Tokens without a letter or digit are dropped.
+fn segment_words(segment: &str) -> impl Iterator<Item = &str> {
+    segment
+        .split(|c: char| c.is_whitespace() || c == '<' || c == '>')
+        .filter(|w| w.chars().any(char::is_alphanumeric))
+}
+
+/// Split a label into words. Line breaks separate words, and tokens without a letter or digit are dropped.
+fn words(label: &str, literal_n: bool) -> Vec<&str> {
+    segments(label, literal_n)
+        .into_iter()
+        .flat_map(|(_, segment)| segment_words(segment))
+        .collect()
 }
 
 fn word_count(label: &str, literal_n: bool) -> usize {
@@ -195,9 +209,22 @@ fn is_code_token(word: &str) -> bool {
 }
 
 /// The words of `label` on physical lines without a code token, and whether any line had one.
+///
+/// Breaks and tags are recognised first, so a `<br/>` tag split over two lines is one break.
+/// Each segment between breaks then belongs to the physical line its first byte is on.
 fn prose_words(label: &str, literal_n: bool) -> (usize, bool) {
-    label.split('\n').fold((0, false), |(count, code), line| {
-        let list = words(line, literal_n);
+    let mut lines: Vec<(usize, Vec<&str>)> = Vec::new();
+    let (mut line, mut seen) = (0, 0);
+    for (at, segment) in segments(label, literal_n) {
+        line += label[seen..at].matches('\n').count();
+        seen = at;
+        let list = segment_words(segment);
+        match lines.last_mut() {
+            Some((last, words)) if *last == line => words.extend(list),
+            _ => lines.push((line, list.collect())),
+        }
+    }
+    lines.iter().fold((0, false), |(count, code), (_, list)| {
         if list.iter().any(|w| is_code_token(w)) {
             (count, true)
         } else {
