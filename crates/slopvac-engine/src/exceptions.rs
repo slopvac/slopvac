@@ -253,7 +253,7 @@ impl Detector for NegatedAntecedent {
     }
 }
 
-/// Lower-case words that a Title Case label keeps in lower case. Lowercase.
+/// Lower-case words that a Title Case label keeps in lower case.
 const MINOR_WORDS: &[&str] = &[
     "a", "an", "and", "as", "at", "but", "by", "for", "from", "in", "into", "nor", "of", "on",
     "or", "per", "the", "to", "up", "via", "vs", "with",
