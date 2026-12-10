@@ -39,3 +39,28 @@ fn prose_that_points_at_the_diagram_is_told_to_say_what_the_system_does() {
         "This sentence points at the diagram. Say what the system does and let the diagram show the shape."
     );
 }
+
+fn signals(format: Format, source: &str) -> Vec<Signal> {
+    let found = extract(format, source, 0);
+    check_labels(source, &found.fragments, format)
+        .into_iter()
+        .map(|hit| hit.signal)
+        .collect()
+}
+
+// Each line holds three words, under the six-word limit, and the note holds six.
+#[rstest::rstest]
+#[case::plantuml(
+    Format::PlantUml,
+    "@startuml\nparticipant A\nnote over A\n  keys rotate every\n  night at midnight\nend note\n@enduml\n"
+)]
+#[case::mermaid_state(
+    Format::Mermaid,
+    "stateDiagram-v2\n  [*] --> Wait\n  note left of Wait\n    keys rotate every\n    night at midnight\n  end note\n"
+)]
+fn a_long_note_written_over_several_lines_is_reported(
+    #[case] format: Format,
+    #[case] source: &str,
+) {
+    assert_eq!(signals(format, source), [Signal::NoteLong]);
+}

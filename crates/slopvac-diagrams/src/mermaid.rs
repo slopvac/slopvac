@@ -1,13 +1,14 @@
 //! Mermaid extraction, line by line per diagram type.
 //!
 //! Supported: flowchart/graph, sequence, class, state and ER diagrams. Other types
-//! are unsupported. Known limits: a label that spans lines is not seen, and a
+//! are unsupported. A state note or an `accDescr { … }` block over several lines is one
+//! label. Known limits: any other label that spans lines is not seen, and a
 //! node that has no shape renders its id, which is not extracted.
 
 use std::collections::HashMap;
 
 use crate::messages::DiagramPhrase;
-use crate::sink::{Sink, clip};
+use crate::sink::{Gather, Sink, clip};
 use crate::{Extraction, ExtractionStatus, Fragment, Role, line_iter, line_iter_from};
 
 struct Emitter {
@@ -17,9 +18,37 @@ struct Emitter {
     work: usize,
     /// Statement lines dispatched by the outer loop, counted apart from label searches.
     statements: usize,
+    /// The lines of the open multi-line block.
+    gather: Gather,
 }
 
 impl Emitter {
+    /// Add the trimmed, unquoted text of `s[a..b]` to the open block. `off` is the offset of
+    /// `s` in the host file.
+    fn gather(&mut self, off: usize, s: &str, a: usize, b: usize) {
+        let (a, b) = unwrap_label(s, a, b);
+        if a < b {
+            self.gather.add(off + a..off + b, &s[a..b]);
+        }
+    }
+
+    /// Close the open block: emit what it gathered as one fragment.
+    fn end_block(&mut self, role: Role, id: &str) {
+        let Some(gathered) = self.gather.take() else {
+            return;
+        };
+        if self.out.is_full() {
+            return;
+        }
+        let (span, text) = gathered.direct();
+        self.out.push(Fragment {
+            span,
+            text,
+            role,
+            logical: format!("mermaid.{}/{}[{}]", self.diagram, role.as_str(), clip(id)),
+        });
+    }
+
     /// Emit the trimmed, unquoted text of `s[a..b]`. `off` is the offset of `s` in the host file.
     fn push(&mut self, off: usize, s: &str, a: usize, b: usize, role: Role, id: &str) {
         self.emit(off, s, a, b, role, id, false);
@@ -146,6 +175,7 @@ fn extract_counted(src: &str, base: usize) -> (Extraction, Work) {
         out: Sink::default(),
         work: 0,
         statements: 0,
+        gather: Gather::default(),
     };
     let front_lines =
         front.map(|r| line_iter_from(src, r.start).take_while(move |l| l.start < r.end));
@@ -180,6 +210,13 @@ fn extract_counted(src: &str, base: usize) -> (Extraction, Work) {
         em.statements += 1;
         let lead = l.text.len() - l.text.trim_start().len();
         statement(&mut em, &mut state, base + l.start + lead, l.text.trim());
+    }
+    // A block left open at the end of the source still reports what it gathered.
+    if state.acc_block {
+        em.end_block(Role::Title, "accDescr");
+    }
+    if state.note_block {
+        em.end_block(Role::Note, "note");
     }
     let (fragments, hit) = em.out.finish();
     (
@@ -224,8 +261,9 @@ fn accessibility(em: &mut Emitter, st: &mut State, off: usize, t: &str) -> bool 
     if st.acc_block {
         if t.starts_with('}') {
             st.acc_block = false;
+            em.end_block(Role::Title, "accDescr");
         } else {
-            em.push(off, t, 0, t.len(), Role::Title, "accDescr");
+            em.gather(off, t, 0, t.len());
         }
         return true;
     }
@@ -622,8 +660,9 @@ fn state_diagram(em: &mut Emitter, st: &mut State, off: usize, t: &str) {
     if st.note_block {
         if t.starts_with("end note") {
             st.note_block = false;
+            em.end_block(Role::Note, "note");
         } else {
-            em.push(off, t, 0, t.len(), Role::Note, "note");
+            em.gather(off, t, 0, t.len());
         }
         return;
     }
@@ -973,5 +1012,39 @@ mod tests {
         assert_eq!(spans, [one..one + 3, two..two + 3]);
         let seq = labels("sequenceDiagram; A->>B: hi\n");
         assert_eq!(seq, [(Role::Message, "hi".to_string())]);
+    }
+
+    // A note or description over several lines is one fragment from the first kept byte to
+    // the last. The indent and terminators between its lines are not label text, so it carries
+    // its trimmed lines joined by newlines. An unterminated block keeps what it gathered.
+    #[rstest::rstest]
+    #[case::state_note(
+        "stateDiagram-v2\n  [*] --> Wait\n  note left of Wait\n    keys rotate\r\n    every night\n  end note\n",
+        "mermaid.state/note[note]"
+    )]
+    #[case::unterminated_note(
+        "stateDiagram-v2\n  note left of Wait\n    keys rotate\n\n    every night\n",
+        "mermaid.state/note[note]"
+    )]
+    #[case::acc_descr(
+        "flowchart LR\n  accDescr {\n    keys rotate\r    every night\n  }\n",
+        "mermaid.flowchart/title[accDescr]"
+    )]
+    fn a_block_over_several_lines_is_one_fragment(#[case] src: &str, #[case] logical: &str) {
+        let start = src.find("keys").unwrap();
+        let end = src.find("night").unwrap() + "night".len();
+        let got: Vec<_> = run(Format::Mermaid, src, 10)
+            .fragments
+            .into_iter()
+            .map(|f| (f.span, f.text, f.logical))
+            .collect();
+        assert_eq!(
+            got,
+            [(
+                start + 10..end + 10,
+                Some("keys rotate\nevery night".to_owned()),
+                logical.to_owned()
+            )]
+        );
     }
 }

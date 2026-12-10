@@ -103,3 +103,66 @@ impl Sink {
         (self.fragments, self.hit)
     }
 }
+
+/// The lines of one multi-line block (a note, a legend, an action), gathered into one label.
+///
+/// The label runs from the first kept byte of the first line to the last kept byte of the
+/// last line. Between its lines lie indents and terminators that are not label text, so a
+/// label of more than one line carries its lines joined by newlines as converted text.
+#[derive(Default)]
+pub(crate) struct Gather {
+    span: Option<Range<usize>>,
+    text: String,
+    lines: usize,
+}
+
+impl Gather {
+    /// Add one line: its kept text and where that text sits.
+    ///
+    /// The joined text stops growing once it passes [`MAX_RETAINED_BYTES`], since no sink
+    /// can keep it then. Its span still grows, so the fragment is pushed and the sink records
+    /// the cap it hits.
+    pub(crate) fn add(&mut self, span: Range<usize>, line: &str) {
+        if self.text.len() <= MAX_RETAINED_BYTES {
+            if self.lines > 0 {
+                self.text.push('\n');
+            }
+            self.text.push_str(line);
+        }
+        self.lines += 1;
+        self.span = Some(match self.span.take() {
+            Some(open) => open.start..span.end,
+            None => span,
+        });
+    }
+
+    /// The gathered label, if any line was added. Empty the gather for the next block.
+    pub(crate) fn take(&mut self) -> Option<Gathered> {
+        let span = self.span.take()?;
+        Some(Gathered {
+            span,
+            text: std::mem::take(&mut self.text),
+            several: std::mem::replace(&mut self.lines, 0) > 1,
+        })
+    }
+}
+
+/// One gathered block label.
+pub(crate) struct Gathered {
+    /// From the first kept byte of the first line to the last kept byte of the last line.
+    pub(crate) span: Range<usize>,
+    /// The kept text of each line, joined by newlines.
+    pub(crate) text: String,
+    /// Whether the label spans more than one line, so `span` holds bytes that are not label
+    /// text.
+    pub(crate) several: bool,
+}
+
+impl Gathered {
+    /// The span and converted text of a label whose span addresses the source directly: the
+    /// joined text only when the span holds more than one line.
+    pub(crate) fn direct(self) -> (Range<usize>, Option<String>) {
+        let text = self.several.then_some(self.text);
+        (self.span, text)
+    }
+}

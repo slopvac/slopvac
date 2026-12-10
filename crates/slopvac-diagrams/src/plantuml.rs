@@ -20,7 +20,7 @@ use std::ops::Range;
 
 use crate::messages::DiagramPhrase;
 use crate::png;
-use crate::sink::{MAX_INFLATED, Origin, Sink, clip};
+use crate::sink::{Gather, MAX_INFLATED, Origin, Sink, clip};
 use crate::{Extraction, ExtractionStatus, Format, Fragment, Role, line_iter, line_iter_from};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -57,6 +57,19 @@ enum Block {
     Action,
 }
 
+impl Block {
+    /// The role and logical name of a block whose lines form one label.
+    fn label(&self) -> Option<(Role, &'static str)> {
+        match self {
+            Block::Note => Some((Role::Note, "note")),
+            Block::Legend => Some((Role::Text, "legend")),
+            Block::Title | Block::Header | Block::Footer => Some((Role::Title, "title")),
+            Block::Action => Some((Role::Node, "action")),
+            Block::None | Block::Comment | Block::Members(_) => None,
+        }
+    }
+}
+
 struct Out {
     kind: Kind,
     frags: Sink,
@@ -64,6 +77,21 @@ struct Out {
     origin: Origin,
     /// Work done, summed over the diagram: one per line read plus the bytes each label scan examines.
     work: usize,
+    /// The lines of the open multi-line block.
+    gather: Gather,
+}
+
+/// The trimmed, unquoted part of `s[range.0..range.1]`, or `None` when nothing is left.
+fn kept(s: &str, range: (usize, usize)) -> Option<(usize, usize)> {
+    let t = &s[range.0..range.1];
+    let lead = t.len() - t.trim_start().len();
+    let mut a = range.0 + lead;
+    let mut b = a + t.trim().len();
+    if b - a >= 2 && s[a..b].starts_with('"') && s[a..b].ends_with('"') {
+        a += 1;
+        b -= 1;
+    }
+    (a < b).then_some((a, b))
 }
 
 impl Out {
@@ -71,21 +99,17 @@ impl Out {
         if self.frags.is_full() {
             return;
         }
-        let t = &s[range.0..range.1];
-        let lead = t.len() - t.trim_start().len();
-        let mut a = range.0 + lead;
-        let mut b = a + t.trim().len();
-        if b - a >= 2 && s[a..b].starts_with('"') && s[a..b].ends_with('"') {
-            a += 1;
-            b -= 1;
-        }
-        if a >= b {
+        let Some((a, b)) = kept(s, range) else {
             return;
-        }
+        };
         let (span, text) = match &self.origin {
             Origin::Direct(_) => (off + a..off + b, None),
             Origin::Whole(whole) => (whole.clone(), Some(s[a..b].to_owned())),
         };
+        self.emit(span, text, role, id);
+    }
+
+    fn emit(&mut self, span: Range<usize>, text: Option<String>, role: Role, id: &str) {
         self.frags.push(Fragment {
             span,
             text,
@@ -97,6 +121,30 @@ impl Out {
                 clip(id)
             ),
         });
+    }
+
+    /// Add the kept part of `s[range.0..range.1]` to the open block. `off` is where `s` starts.
+    fn gather(&mut self, off: usize, s: &str, range: (usize, usize)) {
+        if let Some((a, b)) = kept(s, range) {
+            self.gather.add(off + a..off + b, &s[a..b]);
+        }
+    }
+
+    /// Close the open block: emit what it gathered as one fragment.
+    fn end_block(&mut self, block: &mut Block) {
+        let label = block.label();
+        *block = Block::None;
+        let (Some((role, id)), Some(gathered)) = (label, self.gather.take()) else {
+            return;
+        };
+        if self.frags.is_full() {
+            return;
+        }
+        let (span, text) = match &self.origin {
+            Origin::Direct(_) => gathered.direct(),
+            Origin::Whole(whole) => (whole.clone(), Some(gathered.text)),
+        };
+        self.emit(span, text, role, id);
     }
 }
 
@@ -547,6 +595,7 @@ fn extract_counted(src: &str, origin: &Origin) -> (Extraction, usize) {
         frags: Sink::default(),
         origin: origin.clone(),
         work: 0,
+        gather: Gather::default(),
     };
     let mut first = None;
     for body in &blocks.bodies {
@@ -563,6 +612,8 @@ fn extract_counted(src: &str, origin: &Origin) -> (Extraction, usize) {
             }
             line(&mut out, &mut block, at, t);
         }
+        // A block left open at the end of the body still reports what it gathered.
+        out.end_block(&mut block);
     }
     let work = out.work;
     let (fragments, hit) = out.frags.finish();
@@ -599,23 +650,23 @@ fn in_block(out: &mut Out, block: &mut Block, at: usize, t: &str) -> bool {
         }
         Block::Note => {
             if lower_eq(t, "end note", "endnote") {
-                *block = Block::None;
+                out.end_block(block);
             } else {
-                out.push(at, t, (0, t.len()), Role::Note, "note");
+                out.gather(at, t, (0, t.len()));
             }
         }
         Block::Legend => {
             if lower_eq(t, "end legend", "endlegend") {
-                *block = Block::None;
+                out.end_block(block);
             } else {
-                out.push(at, t, (0, t.len()), Role::Text, "legend");
+                out.gather(at, t, (0, t.len()));
             }
         }
         Block::Title | Block::Header | Block::Footer => {
             if t.to_ascii_lowercase().starts_with("end") {
-                *block = Block::None;
+                out.end_block(block);
             } else {
-                out.push(at, t, (0, t.len()), Role::Title, "title");
+                out.gather(at, t, (0, t.len()));
             }
         }
         Block::Members(name) => {
@@ -628,9 +679,9 @@ fn in_block(out: &mut Out, block: &mut Block, at: usize, t: &str) -> bool {
         }
         Block::Action => {
             let end = t.find(';');
-            out.push(at, t, (0, end.unwrap_or(t.len())), Role::Node, "action");
+            out.gather(at, t, (0, end.unwrap_or(t.len())));
             if end.is_some() {
-                *block = Block::None;
+                out.end_block(block);
             }
         }
         Block::None => return false,
@@ -656,9 +707,10 @@ fn line(out: &mut Out, block: &mut Block, at: usize, t: &str) {
         return;
     }
     if t.starts_with(':') && out.kind == Kind::Activity {
-        let end = t.find(';');
-        out.push(at, t, (1, end.unwrap_or(t.len())), Role::Node, "action");
-        if end.is_none() {
+        if let Some(end) = t.find(';') {
+            out.push(at, t, (1, end), Role::Node, "action")
+        } else {
+            out.gather(at, t, (1, t.len()));
             *block = Block::Action;
         }
         return;
@@ -858,7 +910,13 @@ mod tests {
         extract(Format::PlantUml, src, 0)
             .fragments
             .iter()
-            .map(|f| (f.role, src[f.span.clone()].to_string()))
+            .map(|f| {
+                let text = f.text.clone();
+                (
+                    f.role,
+                    text.unwrap_or_else(|| src[f.span.clone()].to_string()),
+                )
+            })
             .collect()
     }
 
@@ -888,8 +946,7 @@ mod tests {
         assert_eq!(
             labels(src),
             [
-                r(Role::Note, "first"),
-                r(Role::Note, "second"),
+                r(Role::Note, "first\nsecond"),
                 r(Role::Text, "Blue means new"),
                 r(Role::Title, "Big title"),
             ]
@@ -932,8 +989,7 @@ mod tests {
                 r(Role::Node, "Read the input"),
                 r(Role::Node, "valid?"),
                 r(Role::Edge, "yes"),
-                r(Role::Node, "Process"),
-                r(Role::Node, "and store"),
+                r(Role::Node, "Process\nand store"),
                 r(Role::Edge, "no"),
                 r(Role::Node, "Reject"),
                 r(Role::Group, "Back end"),
@@ -976,6 +1032,91 @@ mod tests {
         let src = "A -> B : hi\n";
         let ex = extract(Format::PlantUml, src, 50);
         assert_eq!(ex.fragments[0].span, 50 + 9..50 + 11);
+    }
+
+    /// The span, converted text and logical name of each fragment of `src` read at `origin`.
+    fn blocks_of(
+        src: &str,
+        origin: &Origin,
+    ) -> Vec<(std::ops::Range<usize>, Option<String>, String)> {
+        extract_counted(src, origin)
+            .0
+            .fragments
+            .into_iter()
+            .map(|f| (f.span, f.text, f.logical))
+            .collect()
+    }
+
+    /// The range of `part` in `src`, which holds it once.
+    fn at(src: &str, part: &str) -> std::ops::Range<usize> {
+        let start = src.find(part).expect("the test source holds the part");
+        start..start + part.len()
+    }
+
+    // A block over several lines is one fragment from the first kept byte to the last. The
+    // indent and terminators between its lines are not label text, so it carries its trimmed
+    // lines joined by newlines. A block of one line keeps its exact span and no text.
+    #[rstest]
+    #[case::note(
+        "@startuml\nparticipant A\nnote over A\n  keys rotate\n  every night\nend note\n@enduml\n",
+        "plantuml.sequence/note[note]"
+    )]
+    #[case::legend(
+        "@startuml\nA -> B\nlegend\n  keys rotate\n  every night\nendlegend\n@enduml\n",
+        "plantuml.sequence/text[legend]"
+    )]
+    #[case::title(
+        "@startuml\nA -> B\ntitle\n  keys rotate\n  every night\nend title\n@enduml\n",
+        "plantuml.sequence/title[title]"
+    )]
+    #[case::footer(
+        "@startuml\nA -> B\nfooter\n  keys rotate\n  every night\nend footer\n@enduml\n",
+        "plantuml.sequence/title[title]"
+    )]
+    #[case::action(
+        "@startuml\nstart\n:keys rotate\n  every night;\nstop\n@enduml\n",
+        "plantuml.activity/node[action]"
+    )]
+    #[case::unterminated_note(
+        "@startuml\nparticipant A\nnote over A\n  keys rotate\n\n  every night\n@enduml\n",
+        "plantuml.sequence/note[note]"
+    )]
+    fn a_block_over_several_lines_is_one_fragment(#[case] src: &str, #[case] logical: &str) {
+        let span = at(src, "keys").start..at(src, "night").end;
+        assert_eq!(
+            blocks_of(src, &Origin::Direct(0)),
+            [(
+                span,
+                Some("keys rotate\nevery night".to_owned()),
+                logical.to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_block_of_one_line_keeps_its_exact_span() {
+        let src = "@startuml\nparticipant A\nnote over A\n  keys rotate\nend note\n@enduml\n";
+        assert_eq!(
+            blocks_of(src, &Origin::Direct(0)),
+            [(
+                at(src, "keys rotate"),
+                None,
+                "plantuml.sequence/note[note]".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_decoded_block_reports_the_whole_source_span() {
+        let src = "@startuml\nparticipant A\nnote over A\n  keys rotate\n  every night\nend note\n@enduml\n";
+        assert_eq!(
+            blocks_of(src, &Origin::Whole(7..90)),
+            [(
+                7..90,
+                Some("keys rotate\nevery night".to_owned()),
+                "plantuml.sequence/note[note]".to_owned()
+            )]
+        );
     }
 }
 
