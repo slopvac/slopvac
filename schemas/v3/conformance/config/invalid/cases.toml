@@ -48,3 +48,6 @@
 "index-in-override.toml" = "/overrides/0"
 "index-unknown-key.toml" = "/index"
 "index-extra-17.toml" = "/index/extra"
+"formats-unknown-id.toml" = "/formats"
+"formats-hook-unqualified.toml" = "/formats/docx"
+"formats-in-override.toml" = "/overrides/0"

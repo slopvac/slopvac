@@ -116,6 +116,7 @@ const PROJECT_WIDE: &[&str] = &[
     "review",
     "plugins",
     "index",
+    "formats",
     "styles",
     "extends",
     "frontmatter",
@@ -169,6 +170,16 @@ pub(crate) fn is_ref(s: &str) -> bool {
         None => is_slug(s),
     }
 }
+
+/// A hook of a `[formats]` mapping: `<plugin>:<hook>`, both slugs. `core:<hook>` names a
+/// built-in extractor, because `core` is the id of the built-in plugin.
+pub(crate) fn is_hook_ref(s: &str) -> bool {
+    s.split_once(':')
+        .is_some_and(|(plugin, hook)| is_slug(plugin) && is_slug(hook))
+}
+
+/// The JSON Schema pattern that [`is_hook_ref`] implements.
+pub(crate) const HOOK_REF_PATTERN: &str = r"^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*(?![\s\S])";
 
 pub(crate) fn is_rule_key(s: &str) -> bool {
     let name = match s.split_once(':') {
@@ -286,6 +297,23 @@ fn index() -> Shape {
                 },
             ),
         ],
+        &[],
+    )
+}
+
+/// The `[formats]` table: one optional key per binary format id, each naming the hook that
+/// reads the format (plugin-protocol.md section 5.5.1). An id outside the list is an unknown
+/// key.
+fn formats() -> Shape {
+    let hook = || Shape::Pattern {
+        name: ConfigPhrase::NounHookRef.as_static(),
+        check: is_hook_ref,
+    };
+    table(
+        slopvac_extract::BinaryFormat::ALL
+            .iter()
+            .map(|format| (format.as_str(), hook()))
+            .collect(),
         &[],
     )
 }
@@ -516,6 +544,7 @@ pub fn config_shape() -> Shape {
                 },
             ),
             ("index", index()),
+            ("formats", formats()),
             (
                 "genres",
                 list(scoped(

@@ -52,7 +52,7 @@ Scopes that apply to one file combine in file order, not by specificity. A glob 
 
 ### 1.3 Project-wide tables
 
-`guidance`, `network`, `review`, `plugins`, `index`, `styles`, `extends`, `frontmatter`, `mode` and `exclude` apply to the whole run or to file selection. They are not part of the `Settings` patch. An `[[overrides]]` or `[[genres]]` block that names one is an error, and so is a front matter field of that name. 2.x already rejected `guidance` in an override (`Override._reject_guidance`). 3.0 extends the rule to the other tables.
+`guidance`, `network`, `review`, `plugins`, `index`, `formats`, `styles`, `extends`, `frontmatter`, `mode` and `exclude` apply to the whole run or to file selection. They are not part of the `Settings` patch. An `[[overrides]]` or `[[genres]]` block that names one is an error, and so is a front matter field of that name. 2.x already rejected `guidance` in an override (`Override._reject_guidance`). 3.0 extends the rule to the other tables.
 
 #### 1.3.1 Plugins
 
@@ -81,6 +81,16 @@ Scopes that apply to one file combine in file order, not by specificity. A glob 
 - `source` is an `oci://` reference or an `https://` URL, at most 2048 characters. It carries no user-info. `http://`, `git+https://` and a path are invalid.
 - Naming an index grants it no trust (plugin-index.md, section 10).
 - A refused `source` is reported with its field, such as `index.extra[0].source`, and the reason: unsupported scheme, user-info, no host, whitespace or too long. The message never repeats the value, because a source can carry a credential (policies.md, section 1.7). Rendered output masks the value of every `index.extra[*].source` in the quoted config line, whichever diagnostic quotes it, keeping the quotes, line and column.
+
+#### 1.3.3 Binary formats
+
+`[formats]` picks the hook that reads a binary format when two or more enabled hooks claim it (plugin-protocol.md, section 5.5.1). It is project-scoped, like `[index]`.
+
+- Each key is a format id of plugin-protocol.md section 5.5.1, such as `docx` or `drawio-png`. Any other key is refused with `config-unknown-key`.
+- Each value names one hook as `<plugin>:<hook>`. `core:<hook>` names a built-in extractor, because `core` is the id of the built-in plugin: `core:office` reads the Office Open XML and OpenDocument formats, and `core:diagrams` reads the PNG diagram formats. A value of another form is refused with `config-invalid-value`.
+- After the plugins load, the run checks each value. A value that names no `binary-extractor` hook of a listed plugin, or a hook that does not list the format, stops the run with `config-format-unclaimed` and exit 2. The message names the key and every hook that claims the format.
+- A mapped format goes only to the mapped hook, and the run reports no `binary-format-ambiguous` for it. A format without a key keeps the rule of section 5.5.1.
+- A mapped code plugin still needs `slopvac plugins trust`. The run starts it only when it lints a file of a mapped format.
 
 ### 1.4 Provenance
 

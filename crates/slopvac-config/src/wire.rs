@@ -24,9 +24,9 @@ use crate::schema::{
     DEFAULT_GUIDANCE_LEVEL, DEFAULT_GUIDANCE_REPORT, DEFAULT_GUIDANCE_REVIEW,
     DEFAULT_GUIDANCE_WRITE, DEFAULT_INDEX_DEFAULT, DEFAULT_LOCALE, DEFAULT_MODE, DEFAULT_OFFLINE,
     DEFAULT_UPDATE_CHECK, GUIDANCE_DEPTHS, GUIDANCE_LEVELS, GUIDANCE_REPORT, GUIDANCE_REVIEW,
-    GUIDANCE_WRITE, INDEX_SOURCE_MAX, INDEX_SOURCE_PATTERN, LEVELS, LOCALES, MIN_FILES, MIN_STRING,
-    MINIMUM, MODES, PROFILES, REF_PATTERN, RULE_KEY_PATTERN, SCORE_MAX, SETTINGS_KEYS, SHIFT_MAX,
-    SHIFT_MIN, index_name_pattern,
+    GUIDANCE_WRITE, HOOK_REF_PATTERN, INDEX_SOURCE_MAX, INDEX_SOURCE_PATTERN, LEVELS, LOCALES,
+    MIN_FILES, MIN_STRING, MINIMUM, MODES, PROFILES, REF_PATTERN, RULE_KEY_PATTERN, SCORE_MAX,
+    SETTINGS_KEYS, SHIFT_MAX, SHIFT_MIN, index_name_pattern,
 };
 
 /// The generator for the config schemas: the shared v3 settings, for what a reader accepts.
@@ -372,6 +372,47 @@ pub(crate) struct IndexConfig {
     extra: Option<Vec<IndexExtra>>,
 }
 
+/// The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>` for a built-in
+/// extractor. The run checks that the hook exists and lists the format.
+#[derive(JsonSchema)]
+#[schemars(with = "String", extend("pattern" = HOOK_REF_PATTERN))]
+pub(crate) struct HookRef;
+
+/// Which hook reads each binary format that two or more enabled hooks claim. Project-scoped.
+/// A key is a format id of plugin-protocol.md section 5.5.1; `tests/formats_table.rs` holds
+/// the keys equal to that list. Semantics: docs/contract/config.md, section 1.3.3.
+#[derive(JsonSchema)]
+#[schemars(transform = x_extensions)]
+#[expect(
+    dead_code,
+    reason = "schema only: the derive reads the fields and no code reads a value"
+)]
+pub(crate) struct Formats {
+    docx: Option<HookRef>,
+    docm: Option<HookRef>,
+    dotx: Option<HookRef>,
+    dotm: Option<HookRef>,
+    pptx: Option<HookRef>,
+    pptm: Option<HookRef>,
+    ppsx: Option<HookRef>,
+    ppsm: Option<HookRef>,
+    potx: Option<HookRef>,
+    potm: Option<HookRef>,
+    xlsx: Option<HookRef>,
+    xlsm: Option<HookRef>,
+    xltx: Option<HookRef>,
+    xltm: Option<HookRef>,
+    odt: Option<HookRef>,
+    odp: Option<HookRef>,
+    ods: Option<HookRef>,
+    #[schemars(rename = "drawio-png")]
+    drawio_png: Option<HookRef>,
+    #[schemars(rename = "excalidraw-png")]
+    excalidraw_png: Option<HookRef>,
+    #[schemars(rename = "plantuml-png")]
+    plantuml_png: Option<HookRef>,
+}
+
 /// A glob-scoped patch. Every matching block applies in file order and the last writer of a
 /// field wins.
 #[derive(JsonSchema)]
@@ -529,6 +570,7 @@ pub(crate) struct ConfigDocument {
     /// `slopvac plugins trust`; one that is not trusted never starts.
     plugins: Option<Vec<PluginSource>>,
     index: Option<IndexConfig>,
+    formats: Option<Formats>,
     genres: Option<Vec<GenreBlock>>,
     frontmatter: Option<FrontmatterPolicy>,
     guidance: Option<Guidance>,

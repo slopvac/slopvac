@@ -441,6 +441,7 @@ config-missing-key error
 config-no-schema-version text
 config-not-found error
 config-noun-any-plugin-id text
+config-noun-hook-ref text
 config-noun-index-name text
 config-noun-pack-id text
 config-noun-plugin-id text

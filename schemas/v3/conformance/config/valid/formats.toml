@@ -1,0 +1,6 @@
+schema_version = 3
+
+[formats]
+docx = "core:office"
+pptx = "acme:slides"
+drawio-png = "acme:diagrams"
