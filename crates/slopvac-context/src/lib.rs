@@ -106,15 +106,6 @@ pub enum Error {
     UnknownGenre(String),
     /// A YAML data file did not parse.
     Yaml(serde_saphyr::Error),
-    /// A name of a unit enum was written as a one-entry map, not as a plain string.
-    UnitMap {
-        /// The key of the map, which is the name to write.
-        name: String,
-        /// One-based line of the map.
-        line: u64,
-        /// One-based column of the map.
-        column: u64,
-    },
     /// A `files` pattern is not a valid gitignore-style glob.
     Glob {
         /// The pattern as written.
@@ -169,7 +160,6 @@ impl Error {
     pub fn yaml_position(&self) -> Option<(u64, u64)> {
         match self {
             Self::Yaml(source) => source.location().map(|at| (at.line(), at.column())),
-            Self::UnitMap { line, column, .. } => Some((*line, *column)),
             _ => None,
         }
     }
@@ -220,7 +210,6 @@ impl Error {
             Self::TagLimit { limit } => ContextMessage::TagLimit { limit: *limit },
             Self::SentenceLimit { limit } => ContextMessage::SentenceLimit { limit: *limit },
             Self::UnknownGenre(id) => ContextMessage::GenreUnknown { id: escape(id) },
-            Self::UnitMap { name, .. } => ContextMessage::UnitMapForm { name: escape(name) },
             Self::Yaml(source) => ContextMessage::YamlInvalid {
                 reason: escape(&source.to_string()),
             },
@@ -278,7 +267,6 @@ impl std::error::Error for Error {
             | Self::UnknownGenre(_)
             | Self::TooLarge { .. }
             | Self::Unreadable { .. }
-            | Self::UnitMap { .. }
             | Self::Parse(_) => None,
         }
     }
