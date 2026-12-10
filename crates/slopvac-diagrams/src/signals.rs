@@ -148,23 +148,35 @@ fn break_len(s: &str, literal_n: bool) -> Option<usize> {
     br_tag_len(s)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times [`find_break`] ran on this thread, so a test can bound the work.
+    static BREAK_SEARCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The first line break in `label` as `(start, length)`.
 fn find_break(label: &str, literal_n: bool) -> Option<(usize, usize)> {
+    #[cfg(test)]
+    BREAK_SEARCHES.with(|n| n.set(n.get() + 1));
     label
         .char_indices()
         .find_map(|(at, _)| break_len(&label[at..], literal_n).map(|len| (at, len)))
 }
 
-/// The text between line breaks in `label`, each with its byte offset.
-fn segments(label: &str, literal_n: bool) -> Vec<(usize, &str)> {
-    let mut out = Vec::new();
-    let mut at = 0;
-    while let Some((b, len)) = find_break(&label[at..], literal_n) {
-        out.push((at, &label[at..at + b]));
-        at += b + len;
-    }
-    out.push((at, &label[at..]));
-    out
+/// The text between line breaks in `label`, each with its byte offset. Each break is found as
+/// the segments are read, so no entry is stored per break.
+fn segments(label: &str, literal_n: bool) -> impl Iterator<Item = (usize, &str)> {
+    let mut next = Some(0);
+    std::iter::from_fn(move || {
+        let at = next?;
+        let rest = &label[at..];
+        let Some((b, len)) = find_break(rest, literal_n) else {
+            next = None;
+            return Some((at, rest));
+        };
+        next = Some(at + b + len);
+        Some((at, &rest[..b]))
+    })
 }
 
 /// The words of one segment. Tokens without a letter or digit are dropped.
@@ -177,7 +189,6 @@ fn segment_words(segment: &str) -> impl Iterator<Item = &str> {
 /// Split a label into words. Line breaks separate words, and tokens without a letter or digit are dropped.
 fn words(label: &str, literal_n: bool) -> Vec<&str> {
     segments(label, literal_n)
-        .into_iter()
         .flat_map(|(_, segment)| segment_words(segment))
         .collect()
 }
@@ -206,24 +217,31 @@ fn is_code_token(word: &str) -> bool {
 /// Breaks and tags are recognised first, so a `<br/>` tag split over two lines is one break.
 /// Each segment between breaks then belongs to the physical line its first byte is on.
 fn prose_words(label: &str, literal_n: bool) -> (usize, bool) {
-    let mut lines: Vec<(usize, Vec<&str>)> = Vec::new();
-    let (mut number, mut seen) = (0, 0);
-    for (at, segment) in segments(label, literal_n) {
-        number += label[seen..at].matches('\n').count();
-        seen = at;
-        let list = segment_words(segment);
-        match lines.last_mut() {
-            Some((previous, found)) if *previous == number => found.extend(list),
-            _ => lines.push((number, list.collect())),
-        }
-    }
-    lines.iter().fold((0, false), |(count, code), (_, list)| {
-        if list.iter().any(|w| is_code_token(w)) {
+    // A physical line's words count unless the line holds a code token.
+    let close = |(count, code): (usize, bool), words: usize, has_code: bool| {
+        if has_code {
             (count, true)
         } else {
-            (count + list.len(), code)
+            (count + words, code)
         }
-    })
+    };
+    let mut total = (0, false);
+    // The open physical line: its number, its word count and whether it holds a code token.
+    let (mut line, mut words, mut has_code) = (0, 0, false);
+    let mut seen = 0;
+    for (at, segment) in segments(label, literal_n) {
+        let number = line + label[seen..at].matches('\n').count();
+        seen = at;
+        if number != line {
+            total = close(total, words, has_code);
+            (line, words, has_code) = (number, 0, false);
+        }
+        for word in segment_words(segment) {
+            words += 1;
+            has_code |= is_code_token(word);
+        }
+    }
+    close(total, words, has_code)
 }
 
 /// The counted words of `label` and whether it holds a code token.
@@ -583,6 +601,17 @@ mod tests {
 
     fn rules(source: &str, parts: &[(Role, &str)]) -> Vec<Signal> {
         rules_in(Format::Mermaid, source, parts)
+    }
+
+    // The segments of a label are found as they are read, so a label of many breaks and no
+    // words stores no entry per break: reading the first segment searches for one break.
+    #[test]
+    fn segments_search_for_a_break_only_when_read() {
+        let label = "<br>".repeat(100_000);
+        BREAK_SEARCHES.with(|n| n.set(0));
+        let first = segments(&label, true).next();
+        assert_eq!(first, Some((0, "")));
+        assert_eq!(BREAK_SEARCHES.with(std::cell::Cell::get), 1);
     }
 
     #[test]
