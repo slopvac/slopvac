@@ -166,7 +166,8 @@ fn terminal_cut(
         let gap_len = rest.find(|c| !regex_space(c)).unwrap_or(rest.len());
         let (gap, remainder) = rest.split_at(gap_len);
         // A code span after a dotted initialism never opens a sentence, at any gap width.
-        if remainder.starts_with(SENTINEL) {
+        // The opener below skips `str.isspace` white space, so this check skips the same.
+        if py_lstrip(rest).starts_with(SENTINEL) {
             return Ok(None);
         }
         if !remainder.is_empty()
@@ -186,12 +187,24 @@ fn terminal_cut(
     if text[end..].chars().next().is_some_and(|c| !py_isspace(c)) {
         return Ok(None);
     }
-    // A masked code span opens a sentence too, a deliberate departure from the reference.
-    Ok(match py_lstrip(&text[end..]).chars().next() {
+    // A masked code span opens a sentence too, a deliberate departure from the reference,
+    // but only when word-like text follows it before the next terminal mark, so the cut
+    // never leaves a piece without words that the split would drop.
+    let next = py_lstrip(&text[end..]);
+    Ok(match next.chars().next() {
         None => Some(end),
-        Some(c) if is_upper(c) || is_digit(c) || c == SENTINEL => Some(end),
+        Some(c) if is_upper(c) || is_digit(c) => Some(end),
+        Some(SENTINEL) if words_before_terminal(next, work)? => Some(end),
         Some(_) => None,
     })
+}
+
+/// Whether `text` holds word-like text before its first `.`, `!` or `?`. The scan stops at
+/// that mark, so each mark is read by at most one scan.
+fn words_before_terminal(text: &str, work: &mut Work) -> Result<bool, TextError> {
+    let stop = text.find(['.', '!', '?']).unwrap_or(text.len());
+    work.tick(stop);
+    Ok(WORDLIKE.is_match(&text[..stop])?)
 }
 
 /// Python's `str.splitlines(keepends=True)` line breaks.
@@ -662,6 +675,35 @@ mod tests {
     }
 
     #[test]
+    fn a_dotted_initialism_before_a_unit_separator_and_a_code_span_keeps_its_sentence() {
+        // U+001F is not regex white space, so the reference gap stops before it.
+        assert_eq!(
+            texts("Set a flag, e.g.  \u{1f}\0 for the run."),
+            ["Set a flag, e.g.  \u{1f}\0 for the run."]
+        );
+    }
+
+    #[test]
+    fn a_code_span_opens_a_sentence_only_when_words_follow_it() {
+        let cases: [(&str, &[&str]); 8] = [
+            ("Run this command. \0", &["Run this command. \0"]),
+            ("Run it. \0 \0.", &["Run it. \0 \0."]),
+            ("Run it. \0. Then stop.", &["Run it. \0.", "Then stop."]),
+            ("Run it. \0 runs.", &["Run it.", "\0 runs."]),
+            ("Run it.) \0 runs.", &["Run it.)", "\0 runs."]),
+            ("Run it.\" \0", &["Run it.\" \0"]),
+            (
+                "Café ouvert. \0 é ouvert.",
+                &["Café ouvert.", "\0 é ouvert."],
+            ),
+            ("Café ouvert. \0 — .", &["Café ouvert. \0 — ."]),
+        ];
+        for (text, want) in cases {
+            assert_eq!(texts(text), want, "{text:?}");
+        }
+    }
+
+    #[test]
     fn a_cell_without_words_is_no_sentence() {
         assert_eq!(cell_sentence("  ---  ").unwrap(), None);
     }
@@ -680,6 +722,8 @@ mod tests {
             ("em space", "A.\u{2003}".repeat(n)),
             ("nbsp", "a.\u{a0}".repeat(n)),
             ("1. ", "1. ".repeat(n)),
+            ("a. \0 ", "a. \0 ".repeat(n)),
+            ("\0. ", "\0. ".repeat(n)),
         ]
     }
 

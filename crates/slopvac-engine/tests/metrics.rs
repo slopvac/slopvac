@@ -490,3 +490,18 @@ fn a_sentence_that_opens_with_a_code_span_is_not_merged_into_the_one_before() {
         .collect();
     assert_eq!(long, Vec::<String>::new());
 }
+
+#[test]
+fn a_code_span_after_a_sentence_end_keeps_its_word_in_the_document_count() {
+    let engine = slopvac_engine::Engine::new(vec![common::core_set()], common::settings()).unwrap();
+    for (text, words, sentences) in [
+        ("Run this command. `slopvac`\n", 4, 1),
+        ("Run this command. `slopvac` `lint`\n", 5, 1),
+        ("Run this command. `slopvac` lints it.\n", 6, 2),
+    ] {
+        let doc = engine
+            .lint(&slopvac_engine::Input::markdown("a.md", text))
+            .unwrap();
+        assert_eq!((doc.words, doc.sentences), (words, sentences), "{text:?}");
+    }
+}
