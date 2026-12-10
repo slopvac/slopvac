@@ -235,9 +235,13 @@ fn extract_counted(src: &str, base: usize) -> (Extraction, Work) {
     )
 }
 
-/// Dispatch one trimmed statement line to its diagram type.
+/// Dispatch one trimmed statement line to its diagram type. An open state note takes every
+/// line until `end note`, so a note line that starts like `accDescr {` stays note text.
 fn statement<'a>(em: &mut Emitter<'a>, state: &mut State, off: usize, t: &'a str) {
-    if t.is_empty() || t.starts_with("%%") || accessibility(em, state, off, t) {
+    if t.is_empty()
+        || t.starts_with("%%")
+        || (!state.note_block && accessibility(em, state, off, t))
+    {
         return;
     }
     match em.diagram {
@@ -1047,6 +1051,28 @@ mod tests {
                 start + 10..end + 10,
                 Some("keys rotate\nevery night".to_owned()),
                 logical.to_owned()
+            )]
+        );
+    }
+
+    // A note line that starts like an accessibility block stays note text: the note is one
+    // fragment and no description opens inside it.
+    #[test]
+    fn an_acc_descr_opener_inside_a_state_note_stays_note_text() {
+        let src = "stateDiagram-v2\n  note left of Wait\n    keys rotate\n    accDescr {\n    every night\n  end note\n";
+        let start = src.find("keys").unwrap();
+        let end = src.find("night").unwrap() + "night".len();
+        let got: Vec<_> = run(Format::Mermaid, src, 0)
+            .fragments
+            .into_iter()
+            .map(|f| (f.span, f.text, f.role))
+            .collect();
+        assert_eq!(
+            got,
+            [(
+                start..end,
+                Some("keys rotate\naccDescr {\nevery night".to_owned()),
+                Role::Note
             )]
         );
     }

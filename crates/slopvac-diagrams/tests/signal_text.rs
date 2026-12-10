@@ -58,6 +58,11 @@ fn signals(format: Format, source: &str) -> Vec<Signal> {
     Format::Mermaid,
     "stateDiagram-v2\n  [*] --> Wait\n  note left of Wait\n    keys rotate every\n    night at midnight\n  end note\n"
 )]
+// A note line that reads like an accessibility opener is note text, not a new block.
+#[case::mermaid_state_acc_opener_line(
+    Format::Mermaid,
+    "stateDiagram-v2\n  [*] --> Wait\n  note left of Wait\n    keys rotate every\n    accDescr {\n    night at midnight\n  end note\n"
+)]
 fn a_long_note_written_over_several_lines_is_reported(
     #[case] format: Format,
     #[case] source: &str,
