@@ -34,6 +34,14 @@
     },
     {
       "catalog": "slopvac-engine-notices",
+      "code": "binary-format-ambiguous",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "Two or more enabled hooks claim the format of a binary file, and the config maps it to none of them."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
       "code": "binary-format-mismatch",
       "kind": "notice",
       "retired": false,
@@ -2080,6 +2088,22 @@
       "retired": false,
       "source": "RulesMessage",
       "summary": "An authored pattern is longer than the pattern cap."
+    },
+    {
+      "catalog": "slopvac-rules",
+      "code": "rules-pattern-unbounded-scan",
+      "kind": "error",
+      "retired": false,
+      "source": "RulesMessage",
+      "summary": "An authored plugin pattern scans a long run inside one counted step."
+    },
+    {
+      "catalog": "slopvac-rules",
+      "code": "rules-pattern-unchecked-syntax",
+      "kind": "error",
+      "retired": false,
+      "source": "RulesMessage",
+      "summary": "An authored plugin pattern uses syntax that the scan check does not model."
     },
     {
       "catalog": "rule catalog",

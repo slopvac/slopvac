@@ -53,8 +53,11 @@ fn matchers(pack: &str, jit: bool) -> Vec<Flags> {
     let set = RuleSet::from_sources(
         &PackId::new(pack).expect("pack id"),
         core_sources(),
+        // The core files are trusted under any pack id here: this test is about the JIT, and
+        // `unbounded_scan.rs` covers the refusal a plugin pack gets.
         &CompileOptions {
             jit,
+            trusted_patterns: true,
             ..CompileOptions::default()
         },
     )
@@ -321,6 +324,7 @@ fn patterns_past_the_jit_budget_compile_for_the_interpreter(#[case] room: usize)
         core_sources(),
         &CompileOptions {
             jit: true,
+            trusted_patterns: true,
             ..CompileOptions::default()
         },
         &mut cap,

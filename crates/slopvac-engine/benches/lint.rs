@@ -77,8 +77,12 @@ fn core_sources() -> Vec<(PathBuf, String)> {
 /// `core`) at the `normal` profile and the default `reference` genre.
 fn core_engine(sources: Vec<(PathBuf, String)>) -> Engine {
     let pack = PackId::new(CORE_PACK).expect("core is a valid pack id");
-    let rules =
-        RuleSet::from_sources(&pack, sources, &CompileOptions::default()).expect("compile core");
+    // The core patterns are trusted, as in the embedded core load.
+    let options = CompileOptions {
+        trusted_patterns: true,
+        ..CompileOptions::default()
+    };
+    let rules = RuleSet::from_sources(&pack, sources, &options).expect("compile core");
     let settings = Settings::new(
         NonEmptyString::new("normal").expect("non-empty"),
         GenreResult {

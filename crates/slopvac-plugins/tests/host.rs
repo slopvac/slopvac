@@ -719,6 +719,56 @@ fn h24_a_response_with_an_unknown_id_is_logged() {
     assert!(logged, "{events:?}");
 }
 
+/// A late answer reaches the host after its call returned and its registration dropped, by a
+/// cancel or by the deadline. The host logs it as a reply to no waiting request, with the
+/// dropped call's id, and the plugin lives on.
+#[rstest]
+#[case::after_a_cancel(false, "request-cancelled")]
+#[case::after_the_deadline(true, "plugin-timeout")]
+fn h24_an_answer_after_its_call_was_dropped_is_logged(
+    #[case] by_deadline: bool,
+    #[case] want: &str,
+) {
+    let dir = scratch("h24-dropped");
+    let pidfile = dir.join("pids");
+    let mut c = if by_deadline { tight() } else { cfg() };
+    c.timeouts.cancel_grace = cfg().timeouts.cancel_grace;
+    let capture = log_capture::Capture::default();
+    tracing::subscriber::with_default(capture.clone(), || {
+        let p = Plugin::start(
+            &spec_with("answer-after-drop", &json!({}), Some(&pidfile), decl()),
+            &c,
+            &Allow,
+        )
+        .unwrap();
+        let first = std::thread::scope(|s| {
+            let h = s.spawn(|| p.tag("main", &docs(1)));
+            if !by_deadline {
+                wait_received(&pidfile, "tagger/tag");
+                p.cancel_pending();
+            }
+            h.join().unwrap()
+        });
+        assert_eq!(code(&first), want);
+        assert!(p.tag("main", &docs(1)).is_ok(), "the plugin lives on");
+    });
+    let dropped = received(&pidfile)
+        .into_iter()
+        .find(|m| m["method"] == "tagger/tag")
+        .expect("the first tag request")["id"]
+        .to_string();
+    let events = capture.events();
+    let logged = events.iter().any(|(level, fields)| {
+        *level == tracing::Level::DEBUG
+            && fields.contains(&("id".to_owned(), dropped.clone()))
+            && fields.contains(&(
+                "message".to_owned(),
+                "dropped a reply to no waiting request".to_owned(),
+            ))
+    });
+    assert!(logged, "id {dropped}: {events:?}");
+}
+
 #[test]
 fn h26_a_reply_wider_than_the_manifest_is_a_declaration_mismatch() {
     let cases = [

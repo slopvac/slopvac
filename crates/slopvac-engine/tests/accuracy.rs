@@ -80,7 +80,11 @@ mod accuracy {
         let set = RuleSet::from_sources(
             &PackId::new("core").unwrap(),
             sources,
-            &CompileOptions::default(),
+            // The core patterns are trusted, as in the embedded core load.
+            &CompileOptions {
+                trusted_patterns: true,
+                ..CompileOptions::default()
+            },
         )
         .unwrap_or_else(|e| panic!("core rules must load:\n{e}"));
         Engine::new(vec![set], settings()).unwrap()

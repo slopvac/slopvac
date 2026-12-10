@@ -1160,7 +1160,8 @@ fn an_unread_part_is_named_in_each_machine_format(#[case] format: &str) {
 
 // --- C9: the cooperative deadline of a first-party extractor (TM-74) ---
 
-/// A clock that stands still for its first `still` readings, then jumps one hour ahead.
+/// A clock that stands still for its first `still` readings, then jumps one hour ahead on
+/// each reading after them.
 #[derive(Debug)]
 struct Jumping {
     still: u32,
@@ -1183,11 +1184,15 @@ impl Jumping {
 impl Clock for Jumping {
     fn now(&self) -> Instant {
         let base = *self.base.get_or_init(Instant::now);
-        if self.reads.fetch_add(1, Ordering::Relaxed) < self.still {
-            base
+        let read = self.reads.fetch_add(1, Ordering::Relaxed);
+        // Each read past `still` jumps one more hour, so a deadline that starts after the
+        // jump passes too.
+        let hours = if read < self.still {
+            0
         } else {
-            base + Duration::from_secs(3600)
-        }
+            read - self.still + 1
+        };
+        base + Duration::from_secs(3600) * hours
     }
 }
 
@@ -1247,9 +1252,9 @@ fn odt() -> Vec<u8> {
 
 /// TM-74, the first-party half: an Office file and a test clock that passes the deadline
 /// stops while detection reads its markers or between two parts, with `extract-budget` for
-/// the `deadline` budget of 30 s and exit 2. The clock is read once to start the deadline,
-/// once before each part that detection or extraction reads, and not again after the check
-/// that failed. The
+/// the `deadline` budget of 30 s and exit 2. The probe read reads the clock once to start
+/// its deadline and once before each part that detection or extraction reads, and not again
+/// after the check that failed; the lint read starts a deadline of its own. The
 /// plugin half, a hanging `binary-extractor/extract` killed at the hook timeout, is
 /// `a_plugin_that_does_not_answer_in_time_is_a_timeout` in
 /// `crates/slopvac-plugins/tests/binary_extract.rs`.
@@ -1284,5 +1289,7 @@ fn an_office_file_past_its_deadline_stops_between_parts_and_exits_2(
         serde_json::json!({"budget": "deadline", "limit": 30_000})
     );
     assert!(stderr.contains("deadline"), "{stderr}");
-    assert_eq!(clock.reads.load(Ordering::Relaxed), still + 1);
+    // The probe read and the lint read each start their own deadline: the probe reads the
+    // clock `still + 1` times, and the lint read twice, to start and at its first check.
+    assert_eq!(clock.reads.load(Ordering::Relaxed), still + 3);
 }

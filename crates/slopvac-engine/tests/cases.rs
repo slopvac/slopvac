@@ -467,7 +467,11 @@ fn core_engine() -> Engine {
     let set = RuleSet::load_dir(
         &PackId::new("core").unwrap(),
         &dir,
-        &CompileOptions::default(),
+        // The core patterns are trusted, as in the embedded core load (`CompileOptions`).
+        &CompileOptions {
+            trusted_patterns: true,
+            ..CompileOptions::default()
+        },
     )
     .unwrap_or_else(|e| panic!("core rules must load:\n{e}"));
     Engine::new(vec![set], settings()).unwrap()

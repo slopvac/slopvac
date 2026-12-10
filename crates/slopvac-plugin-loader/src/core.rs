@@ -30,7 +30,7 @@ const STYLES: FileTable = embed!(
 /// `slopvac-context`, which registers the same files for its own built-ins.
 #[must_use]
 pub fn core_source() -> EmbeddedSource {
-    EmbeddedSource::new(
+    EmbeddedSource::builtin_core(
         include_str!("../core/slopvac-plugin.toml"),
         &[
             CATEGORIES,

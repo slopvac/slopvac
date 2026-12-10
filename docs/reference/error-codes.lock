@@ -33,7 +33,10 @@ agents-help-setup-root text
 agents-notice-invalid error
 ambiguous-category error
 ambiguous-rule error
+binary-claimant-built-in text
+binary-claimant-plugin text
 binary-encrypted notice
+binary-format-ambiguous notice
 binary-format-mismatch notice
 binary-input-declined notice
 binary-no-source notice
@@ -157,6 +160,7 @@ cli-init-output-failed text
 cli-init-skip-agents-conflict text
 cli-init-write-failed text
 cli-init-wrote text
+cli-input-changed text
 cli-input-no-parser text
 cli-input-not-utf8 text
 cli-inspect-explain-configured text
@@ -2308,6 +2312,8 @@ rules-match-failed text
 rules-parse-failed text
 rules-pattern-invalid text
 rules-pattern-too-long error
+rules-pattern-unbounded-scan error
+rules-pattern-unchecked-syntax error
 rules-read-failed text
 rules-unavailable error
 rules-unknown-key text
