@@ -269,17 +269,15 @@
             "warnings": 17
           }
         },
-        "per_100_words": 2.134,
+        "per_100_words": 2.049,
         "prose": {
           "errors": 0,
-          "findings": 71,
-          "per_100_words": 2.02,
-          "warnings": 28
+          "findings": 68,
+          "per_100_words": 1.935,
+          "warnings": 25
         },
-        "score": 92.4,
         "suggestions": 43,
-        "total_findings": 75,
-        "warnings": 32
+        "warnings": 29
       },
       "extra": [
         {
@@ -365,23 +363,6 @@
           "span": {
             "end": 15626,
             "start": 15616
-          }
-        },
-        {
-          "ai_signal": "none",
-          "category": "ste-descriptive",
-          "column": 1,
-          "end_column": 1,
-          "end_line": 288,
-          "line": 288,
-          "matched_text": "",
-          "message": "This sentence has 32 words. Use twenty-five or fewer.",
-          "replacement": null,
-          "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
-          "severity": "warning",
-          "span": {
-            "end": 13849,
-            "start": 13849
           }
         },
         {
@@ -587,14 +568,6 @@
           "severity": "warning"
         },
         {
-          "category": "ste-descriptive",
-          "column": 1,
-          "line": 291,
-          "matched_text": "",
-          "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
-          "severity": "warning"
-        },
-        {
           "category": "ste-nouns",
           "column": 1,
           "line": 474,
@@ -703,13 +676,13 @@
             "budget": 1.5,
             "category": "prose-craft",
             "errors": 0,
-            "findings": 10,
-            "gating_per_100_words": 0.097,
+            "findings": 8,
+            "gating_per_100_words": 0.069,
             "over_budget": false,
-            "per_100_words": 0.276,
-            "score": 97.9,
+            "per_100_words": 0.221,
+            "score": 98.4,
             "suggestions": 3,
-            "warnings": 7
+            "warnings": 5
           },
           "ste-procedural": {
             "budget": 1.0,
@@ -724,17 +697,17 @@
             "warnings": 1
           }
         },
-        "per_100_words": 3.701,
+        "per_100_words": 3.563,
         "prose": {
           "errors": 0,
-          "findings": 126,
-          "per_100_words": 3.48,
-          "warnings": 49
+          "findings": 121,
+          "per_100_words": 3.342,
+          "warnings": 44
         },
-        "score": 87.0,
+        "score": 87.6,
         "suggestions": 79,
-        "total_findings": 134,
-        "warnings": 55
+        "total_findings": 129,
+        "warnings": 50
       },
       "extra": [
         {
@@ -820,23 +793,6 @@
           "span": {
             "end": 6368,
             "start": 6368
-          }
-        },
-        {
-          "ai_signal": "none",
-          "category": "prose-craft",
-          "column": 1,
-          "end_column": 1,
-          "end_line": 85,
-          "line": 85,
-          "matched_text": "",
-          "message": "sentence of 35 words > 34 -- split it, or convert the enumeration to a list",
-          "replacement": null,
-          "rule_id": "core:prose-craft.sentence-length",
-          "severity": "warning",
-          "span": {
-            "end": 3645,
-            "start": 3645
           }
         },
         {
@@ -946,23 +902,6 @@
           "category": "ste-descriptive",
           "column": 1,
           "end_column": 1,
-          "end_line": 231,
-          "line": 231,
-          "matched_text": "",
-          "message": "This sentence has 33 words. Use twenty-five or fewer.",
-          "replacement": null,
-          "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
-          "severity": "warning",
-          "span": {
-            "end": 11188,
-            "start": 11188
-          }
-        },
-        {
-          "ai_signal": "none",
-          "category": "ste-descriptive",
-          "column": 1,
-          "end_column": 1,
           "end_line": 265,
           "line": 265,
           "matched_text": "",
@@ -990,23 +929,6 @@
           "span": {
             "end": 15068,
             "start": 15068
-          }
-        },
-        {
-          "ai_signal": "none",
-          "category": "ste-descriptive",
-          "column": 1,
-          "end_column": 1,
-          "end_line": 85,
-          "line": 85,
-          "matched_text": "",
-          "message": "This sentence has 35 words. Use twenty-five or fewer.",
-          "replacement": null,
-          "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
-          "severity": "warning",
-          "span": {
-            "end": 3645,
-            "start": 3645
           }
         },
         {
@@ -1262,14 +1184,6 @@
           "severity": "warning"
         },
         {
-          "category": "prose-craft",
-          "column": 1,
-          "line": 89,
-          "matched_text": "",
-          "rule_id": "core:prose-craft.sentence-length",
-          "severity": "warning"
-        },
-        {
           "category": "ste-descriptive",
           "column": 1,
           "line": 142,
@@ -1304,14 +1218,6 @@
         {
           "category": "ste-descriptive",
           "column": 1,
-          "line": 234,
-          "matched_text": "",
-          "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
-          "severity": "warning"
-        },
-        {
-          "category": "ste-descriptive",
-          "column": 1,
           "line": 269,
           "matched_text": "",
           "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
@@ -1321,14 +1227,6 @@
           "category": "ste-descriptive",
           "column": 1,
           "line": 298,
-          "matched_text": "",
-          "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
-          "severity": "warning"
-        },
-        {
-          "category": "ste-descriptive",
-          "column": 1,
-          "line": 89,
           "matched_text": "",
           "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
           "severity": "warning"
@@ -2241,24 +2139,23 @@
             "warnings": 0
           }
         },
-        "errors": 44,
+        "errors": 41,
         "gate": {
           "passed": false,
           "reasons": [
-            "44 error(s), limit 0",
-            "1.69 severity-weighted findings per 100 words, budget 1.5",
-            "score 67.0, minimum 85.0"
+            "41 error(s), limit 0",
+            "1.61 severity-weighted findings per 100 words, budget 1.5",
+            "score 68.3, minimum 85.0"
           ]
         },
-        "per_100_words": 2.134,
+        "per_100_words": 2.049,
         "prose": {
-          "errors": 44,
-          "findings": 71,
-          "per_100_words": 2.02,
+          "errors": 41,
+          "findings": 68,
+          "per_100_words": 1.935,
           "warnings": 27
         },
-        "score": 67.0,
-        "total_findings": 75,
+        "score": 68.3,
         "warnings": 31
       },
       "extra": [
@@ -2345,23 +2242,6 @@
           "span": {
             "end": 15626,
             "start": 15616
-          }
-        },
-        {
-          "ai_signal": "none",
-          "category": "ste-descriptive",
-          "column": 1,
-          "end_column": 1,
-          "end_line": 288,
-          "line": 288,
-          "matched_text": "",
-          "message": "This sentence has 32 words. Use twenty-five or fewer.",
-          "replacement": null,
-          "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
-          "severity": "error",
-          "span": {
-            "end": 13849,
-            "start": 13849
           }
         },
         {
@@ -2567,14 +2447,6 @@
           "severity": "warning"
         },
         {
-          "category": "ste-descriptive",
-          "column": 1,
-          "line": 291,
-          "matched_text": "",
-          "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
-          "severity": "error"
-        },
-        {
           "category": "ste-nouns",
           "column": 1,
           "line": 474,
@@ -2683,13 +2555,13 @@
             "budget": 0.8,
             "category": "prose-craft",
             "errors": 0,
-            "findings": 10,
-            "gating_per_100_words": 0.138,
+            "findings": 8,
+            "gating_per_100_words": 0.11,
             "over_budget": false,
-            "per_100_words": 0.276,
-            "score": 94.8,
+            "per_100_words": 0.221,
+            "score": 95.9,
             "suggestions": 0,
-            "warnings": 10
+            "warnings": 8
           },
           "ste-procedural": {
             "budget": 0.4,
@@ -2704,26 +2576,24 @@
             "warnings": 0
           }
         },
-        "errors": 77,
+        "errors": 74,
         "gate": {
           "passed": false,
           "reasons": [
-            "77 error(s), limit 0",
-            "2.87 severity-weighted findings per 100 words, budget 1.5",
-            "score 48.4, minimum 85.0",
-            "ste-descriptive at 0.47 severity-weighted findings per 100 words, budget 0.4",
+            "74 error(s), limit 0",
+            "2.76 severity-weighted findings per 100 words, budget 1.5",
+            "score 50.2, minimum 85.0",
             "ste-verbs at 0.69 severity-weighted findings per 100 words, budget 0.4"
           ]
         },
-        "per_100_words": 3.701,
+        "per_100_words": 3.563,
         "prose": {
-          "errors": 75,
-          "findings": 126,
-          "per_100_words": 3.48,
-          "warnings": 48
+          "errors": 72,
+          "findings": 121,
+          "per_100_words": 3.342,
+          "warnings": 46
         },
-        "total_findings": 134,
-        "warnings": 54
+        "total_findings": 129
       },
       "extra": [
         {
@@ -2809,23 +2679,6 @@
           "span": {
             "end": 6368,
             "start": 6368
-          }
-        },
-        {
-          "ai_signal": "none",
-          "category": "prose-craft",
-          "column": 1,
-          "end_column": 1,
-          "end_line": 85,
-          "line": 85,
-          "matched_text": "",
-          "message": "sentence of 35 words > 34 -- split it, or convert the enumeration to a list",
-          "replacement": null,
-          "rule_id": "core:prose-craft.sentence-length",
-          "severity": "warning",
-          "span": {
-            "end": 3645,
-            "start": 3645
           }
         },
         {
@@ -2935,23 +2788,6 @@
           "category": "ste-descriptive",
           "column": 1,
           "end_column": 1,
-          "end_line": 231,
-          "line": 231,
-          "matched_text": "",
-          "message": "This sentence has 33 words. Use twenty-five or fewer.",
-          "replacement": null,
-          "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
-          "severity": "error",
-          "span": {
-            "end": 11188,
-            "start": 11188
-          }
-        },
-        {
-          "ai_signal": "none",
-          "category": "ste-descriptive",
-          "column": 1,
-          "end_column": 1,
           "end_line": 265,
           "line": 265,
           "matched_text": "",
@@ -2979,23 +2815,6 @@
           "span": {
             "end": 15068,
             "start": 15068
-          }
-        },
-        {
-          "ai_signal": "none",
-          "category": "ste-descriptive",
-          "column": 1,
-          "end_column": 1,
-          "end_line": 85,
-          "line": 85,
-          "matched_text": "",
-          "message": "This sentence has 35 words. Use twenty-five or fewer.",
-          "replacement": null,
-          "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
-          "severity": "error",
-          "span": {
-            "end": 3645,
-            "start": 3645
           }
         },
         {
@@ -3251,14 +3070,6 @@
           "severity": "warning"
         },
         {
-          "category": "prose-craft",
-          "column": 1,
-          "line": 89,
-          "matched_text": "",
-          "rule_id": "core:prose-craft.sentence-length",
-          "severity": "warning"
-        },
-        {
           "category": "ste-descriptive",
           "column": 1,
           "line": 142,
@@ -3293,14 +3104,6 @@
         {
           "category": "ste-descriptive",
           "column": 1,
-          "line": 234,
-          "matched_text": "",
-          "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
-          "severity": "error"
-        },
-        {
-          "category": "ste-descriptive",
-          "column": 1,
           "line": 269,
           "matched_text": "",
           "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
@@ -3310,14 +3113,6 @@
           "category": "ste-descriptive",
           "column": 1,
           "line": 298,
-          "matched_text": "",
-          "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
-          "severity": "error"
-        },
-        {
-          "category": "ste-descriptive",
-          "column": 1,
-          "line": 89,
           "matched_text": "",
           "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
           "severity": "error"

@@ -6087,6 +6087,383 @@ reason = "The 3.0 default style enables `terms.casing`; the 2.x relaxed profile 
 approved_by = "lead"
 finding = { rule_id = "core:terms.casing", category = "terms", severity = "warning", line = 43, column = 197, end_line = 43, end_column = 203, span = { start = 2294, end = 2300 }, matched_text = "Github", message = "\"Github\" is not the canonical spelling: write \"GitHub\".", ai_signal = "none", replacement = "GitHub" }
 
+# --- slopvac-8l4.5.61 (lead ruling D1, 2026-12-09)
+# A sentence end followed by a code span starts a new sentence in 3.x; the 2.x
+# splitter joins the two. Each delta moves what that change moves, from the 3.x
+# binary before and after it; where 2.x already differed, the residue stays.
+
+[[delta]]
+input = "stacklok-before"
+profile = "strict"
+kind = "removed"
+rule_id = "core:prose-craft.sentence-length"
+line = 481
+column = 1
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): a sentence end followed by white space and a code span starts a new sentence. The 2.x splitter joins the two sentences, so its sentence counts and sentence-length findings differ."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "stacklok-before"
+profile = "strict"
+kind = "removed"
+rule_id = "core:ste-descriptive.sentence-too-long-descriptive"
+line = 218
+column = 1
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): a sentence end followed by white space and a code span starts a new sentence. The 2.x splitter joins the two sentences, so its sentence counts and sentence-length findings differ."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+
+[[delta]]
+input = "stacklok-before"
+profile = "strict"
+kind = "removed"
+rule_id = "core:ste-descriptive.sentence-too-long-descriptive"
+line = 481
+column = 1
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): a sentence end followed by white space and a code span starts a new sentence. The 2.x splitter joins the two sentences, so its sentence counts and sentence-length findings differ."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+
+[[delta]]
+input = "stacklok-before"
+profile = "strict"
+kind = "added"
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): a sentence end followed by white space and a code span starts a new sentence. The 2.x splitter joins the two sentences, so its sentence counts and sentence-length findings differ."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+finding = { rule_id = "core:ste-descriptive.sentence-too-long-descriptive", category = "ste-descriptive", severity = "error", line = 482, column = 1, end_line = 482, end_column = 1, span = { start = 23165, end = 23165 }, matched_text = "", message = "This sentence has 27 words. Use twenty-five or fewer.", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "stacklok-before"
+profile = "strict"
+kind = "document"
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): a sentence end followed by white space and a code span starts a new sentence. The 2.x splitter joins the two sentences, so its sentence counts and sentence-length findings differ."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+document = { categories = { ste-descriptive = { errors = 14, findings = 14, gating_per_100_words = 0.387, over_budget = false, per_100_words = 0.387, score = 71.0 } }, score = 50.2, sentences = 311 }
+
+[[delta]]
+input = "stacklok-after"
+profile = "strict"
+kind = "removed"
+rule_id = "core:ste-descriptive.sentence-too-long-descriptive"
+line = 355
+column = 1
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): a sentence end followed by white space and a code span starts a new sentence. The 2.x splitter joins the two sentences, so its sentence counts and sentence-length findings differ."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+
+[[delta]]
+input = "stacklok-after"
+profile = "strict"
+kind = "removed"
+rule_id = "core:ste-descriptive.sentence-too-long-descriptive"
+line = 558
+column = 1
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): a sentence end followed by white space and a code span starts a new sentence. The 2.x splitter joins the two sentences, so its sentence counts and sentence-length findings differ."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+
+[[delta]]
+input = "stacklok-after"
+profile = "strict"
+kind = "document"
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): a sentence end followed by white space and a code span starts a new sentence. The 2.x splitter joins the two sentences, so its sentence counts and sentence-length findings differ."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+document = { categories = { ste-descriptive = { errors = 1, findings = 1, gating_per_100_words = 0.028, per_100_words = 0.028, score = 97.9 } }, sentences = 349 }
+
+[[delta]]
+input = "corpus-adrs.alphagov-content-publisher.docs-adr-0008-restricted-deletion-md.fd76e7"
+profile = "strict"
+kind = "removed"
+rule_id = "core:ste-descriptive.sentence-too-long-descriptive"
+line = 33
+column = 1
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): a sentence end followed by white space and a code span starts a new sentence. The 2.x splitter joins the two sentences, so its sentence counts and sentence-length findings differ."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+
+[[delta]]
+input = "corpus-adrs.alphagov-content-publisher.docs-adr-0008-restricted-deletion-md.fd76e7"
+profile = "strict"
+kind = "document"
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): a sentence end followed by white space and a code span starts a new sentence. The 2.x splitter joins the two sentences, so its sentence counts and sentence-length findings differ."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+document = { categories = { ste-descriptive = { errors = 1, findings = 1, gating_per_100_words = 0.352, over_budget = false, per_100_words = 0.352, score = 73.6 } }, errors = 16, gate = { passed = false, reasons = [
+  "16 error(s), limit 0",
+  "8.80 severity-weighted findings per 100 words, budget 1.5",
+  "score 0.0, minimum 85.0",
+  "docs-discipline at 0.70 severity-weighted findings per 100 words, budget 0.2",
+  "prose-craft at 2.99 severity-weighted findings per 100 words, budget 0.8",
+  "ste-nouns at 0.35 severity-weighted findings per 100 words, budget 0.3",
+  "ste-verbs at 1.06 severity-weighted findings per 100 words, budget 0.4",
+  "ste-words at 2.82 severity-weighted findings per 100 words, budget 0.5",
+] }, per_100_words = 12.676, prose = { findings = 35, errors = 16, warnings = 18, per_100_words = 12.324 }, sentences = 25, total_findings = 36 }
+
+[[delta]]
+input = "rule-examples-ai-residue"
+profile = "strict"
+kind = "document"
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): a sentence end followed by white space and a code span starts a new sentence. The 2.x splitter joins the two sentences, so its sentence counts and sentence-length findings differ."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+run = { group = "prose:markdown", summary = { categories = { ste-descriptive = { errors = 38, findings = 38, per_100_words = 0.245, score = 87.3 } } } }
+
+[[delta]]
+input = "stacklok-before"
+profile = "normal"
+kind = "removed"
+rule_id = "core:prose-craft.sentence-length"
+line = 481
+column = 1
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): a sentence end followed by white space and a code span starts a new sentence. The 2.x splitter joins the two sentences, so its sentence counts and sentence-length findings differ."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "stacklok-before"
+profile = "normal"
+kind = "removed"
+rule_id = "core:ste-descriptive.sentence-too-long-descriptive"
+line = 218
+column = 1
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): a sentence end followed by white space and a code span starts a new sentence. The 2.x splitter joins the two sentences, so its sentence counts and sentence-length findings differ."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+
+[[delta]]
+input = "stacklok-before"
+profile = "normal"
+kind = "removed"
+rule_id = "core:ste-descriptive.sentence-too-long-descriptive"
+line = 481
+column = 1
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): a sentence end followed by white space and a code span starts a new sentence. The 2.x splitter joins the two sentences, so its sentence counts and sentence-length findings differ."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+
+[[delta]]
+input = "stacklok-before"
+profile = "normal"
+kind = "added"
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): a sentence end followed by white space and a code span starts a new sentence. The 2.x splitter joins the two sentences, so its sentence counts and sentence-length findings differ."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+finding = { rule_id = "core:ste-descriptive.sentence-too-long-descriptive", category = "ste-descriptive", severity = "warning", line = 482, column = 1, end_line = 482, end_column = 1, span = { start = 23165, end = 23165 }, matched_text = "", message = "This sentence has 27 words. Use twenty-five or fewer.", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "stacklok-before"
+profile = "normal"
+kind = "document"
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): a sentence end followed by white space and a code span starts a new sentence. The 2.x splitter joins the two sentences, so its sentence counts and sentence-length findings differ."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+document = { categories = { ste-descriptive = { findings = 14, gating_per_100_words = 0.193, per_100_words = 0.387, score = 94.2, warnings = 14 } }, sentences = 311 }
+
+[[delta]]
+input = "stacklok-after"
+profile = "normal"
+kind = "removed"
+rule_id = "core:ste-descriptive.sentence-too-long-descriptive"
+line = 355
+column = 1
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): a sentence end followed by white space and a code span starts a new sentence. The 2.x splitter joins the two sentences, so its sentence counts and sentence-length findings differ."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+
+[[delta]]
+input = "stacklok-after"
+profile = "normal"
+kind = "removed"
+rule_id = "core:ste-descriptive.sentence-too-long-descriptive"
+line = 558
+column = 1
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): a sentence end followed by white space and a code span starts a new sentence. The 2.x splitter joins the two sentences, so its sentence counts and sentence-length findings differ."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+
+[[delta]]
+input = "stacklok-after"
+profile = "normal"
+kind = "document"
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): a sentence end followed by white space and a code span starts a new sentence. The 2.x splitter joins the two sentences, so its sentence counts and sentence-length findings differ."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+document = { categories = { ste-descriptive = { findings = 1, gating_per_100_words = 0.014, per_100_words = 0.028, score = 99.6, warnings = 1 } }, sentences = 349 }
+
+[[delta]]
+input = "corpus-adrs.alphagov-content-publisher.docs-adr-0008-restricted-deletion-md.fd76e7"
+profile = "normal"
+kind = "removed"
+rule_id = "core:ste-descriptive.sentence-too-long-descriptive"
+line = 33
+column = 1
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): a sentence end followed by white space and a code span starts a new sentence. The 2.x splitter joins the two sentences, so its sentence counts and sentence-length findings differ."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+
+[[delta]]
+input = "corpus-adrs.alphagov-content-publisher.docs-adr-0008-restricted-deletion-md.fd76e7"
+profile = "normal"
+kind = "document"
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): a sentence end followed by white space and a code span starts a new sentence. The 2.x splitter joins the two sentences, so its sentence counts and sentence-length findings differ."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+document = { categories = { ste-descriptive = { findings = 1, gating_per_100_words = 0.176, per_100_words = 0.352, score = 94.7, warnings = 1 } }, gate = { passed = false, reasons = [
+  "score 69.2, minimum 70.0",
+] }, per_100_words = 12.324, prose = { findings = 34, errors = 0, warnings = 9, per_100_words = 11.972 }, score = 69.2, sentences = 25, total_findings = 35, warnings = 9 }
+
+[[delta]]
+input = "rule-examples-ai-residue"
+profile = "normal"
+kind = "document"
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): a sentence end followed by white space and a code span starts a new sentence. The 2.x splitter joins the two sentences, so its sentence counts and sentence-length findings differ."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+run = { group = "prose:markdown", summary = { categories = { ste-descriptive = { findings = 38, per_100_words = 0.245, score = 97.1, warnings = 38 } } } }
+
+[[delta]]
+input = "stacklok-before"
+profile = "relaxed"
+kind = "document"
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): a sentence end followed by white space and a code span starts a new sentence. The 2.x splitter joins the two sentences, so its sentence counts and sentence-length findings differ."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+document = { sentences = 311 }
+
+[[delta]]
+input = "stacklok-after"
+profile = "relaxed"
+kind = "document"
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): a sentence end followed by white space and a code span starts a new sentence. The 2.x splitter joins the two sentences, so its sentence counts and sentence-length findings differ."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+document = { sentences = 349 }
+
+[[delta]]
+input = "corpus-adrs.alphagov-content-publisher.docs-adr-0008-restricted-deletion-md.fd76e7"
+profile = "relaxed"
+kind = "document"
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): a sentence end followed by white space and a code span starts a new sentence. The 2.x splitter joins the two sentences, so its sentence counts and sentence-length findings differ."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+document = { sentences = 25 }
+
+[[delta]]
+input = "stacklok-before"
+profile = "relaxed"
+kind = "removed"
+rule_id = "core:prose-craft.sentence-length"
+line = 85
+column = 1
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): a sentence end followed by white space and a code span starts a new sentence. The 2.x splitter joins the two sentences, so its sentence counts and sentence-length findings differ."
+approved_by = "lead ruling 2026-12-09"
+modes = ["policy"]
+
+[[delta]]
+input = "stacklok-before"
+profile = "relaxed"
+kind = "removed"
+rule_id = "core:prose-craft.sentence-length"
+line = 481
+column = 1
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): a sentence end followed by white space and a code span starts a new sentence. The 2.x splitter joins the two sentences, so its sentence counts and sentence-length findings differ."
+approved_by = "lead ruling 2026-12-09"
+modes = ["policy"]
+
+[[delta]]
+input = "stacklok-before"
+profile = "strict"
+kind = "removed"
+rule_id = "core:prose-craft.sentence-length"
+line = 89
+column = 1
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): the 2.x finding marks a sentence that 2.x joins across a code span at the start of the next sentence (its Block.position line). 3.x starts a new sentence at the code span, so neither part is over the limit."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "stacklok-before"
+profile = "normal"
+kind = "removed"
+rule_id = "core:prose-craft.sentence-length"
+line = 89
+column = 1
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): the 2.x finding marks a sentence that 2.x joins across a code span at the start of the next sentence (its Block.position line). 3.x starts a new sentence at the code span, so neither part is over the limit."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "stacklok-before"
+profile = "strict"
+kind = "removed"
+rule_id = "core:ste-descriptive.sentence-too-long-descriptive"
+line = 89
+column = 1
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): the 2.x finding marks a sentence that 2.x joins across a code span at the start of the next sentence (its Block.position line). 3.x starts a new sentence at the code span, so neither part is over the limit."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+
+[[delta]]
+input = "stacklok-before"
+profile = "normal"
+kind = "removed"
+rule_id = "core:ste-descriptive.sentence-too-long-descriptive"
+line = 89
+column = 1
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): the 2.x finding marks a sentence that 2.x joins across a code span at the start of the next sentence (its Block.position line). 3.x starts a new sentence at the code span, so neither part is over the limit."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+
+[[delta]]
+input = "stacklok-before"
+profile = "strict"
+kind = "removed"
+rule_id = "core:ste-descriptive.sentence-too-long-descriptive"
+line = 234
+column = 1
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): the 2.x finding marks a sentence that 2.x joins across a code span at the start of the next sentence (its Block.position line). 3.x starts a new sentence at the code span, so neither part is over the limit."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+
+[[delta]]
+input = "stacklok-before"
+profile = "normal"
+kind = "removed"
+rule_id = "core:ste-descriptive.sentence-too-long-descriptive"
+line = 234
+column = 1
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): the 2.x finding marks a sentence that 2.x joins across a code span at the start of the next sentence (its Block.position line). 3.x starts a new sentence at the code span, so neither part is over the limit."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+
+[[delta]]
+input = "stacklok-after"
+profile = "strict"
+kind = "removed"
+rule_id = "core:ste-descriptive.sentence-too-long-descriptive"
+line = 291
+column = 1
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): the 2.x finding marks a sentence that 2.x joins across a code span at the start of the next sentence (its Block.position line). 3.x starts a new sentence at the code span, so neither part is over the limit."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+
+[[delta]]
+input = "stacklok-after"
+profile = "normal"
+kind = "removed"
+rule_id = "core:ste-descriptive.sentence-too-long-descriptive"
+line = 291
+column = 1
+reason = "Departure from 2.x by lead ruling D1 (slopvac-8l4.5.61): the 2.x finding marks a sentence that 2.x joins across a code span at the start of the next sentence (its Block.position line). 3.x starts a new sentence at the code span, so neither part is over the limit."
+approved_by = "lead ruling 2026-12-09"
+modes = ["parity", "preserve"]
+
 # --- derived by `golden.py derive`: rewritten on each run, review before commit
 
 [[delta]]
@@ -7244,7 +7621,7 @@ document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, 
   "budget",
 ] }, prose-agency = { score = 99.7, clear = [
   "budget",
-] }, prose-craft = { findings = 10, gating_per_100_words = 0.138, per_100_words = 0.276, score = 98.6, warnings = 10, clear = [
+] }, prose-craft = { findings = 8, gating_per_100_words = 0.11, per_100_words = 0.221, score = 98.9, warnings = 8, clear = [
   "budget",
 ] }, prose-format = { clear = [
   "budget",
@@ -7258,7 +7635,7 @@ document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, 
   "budget",
 ] }, ste-descriptive = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, over_budget = false, per_100_words = 0.0, score = 100.0 }, ste-nouns = { budget = 0.5, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-practices = { budget = 1.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-procedural = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-punctuation = { budget = 1.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-verbs = { budget = 0.5, errors = 0, findings = 0, gating_per_100_words = -0.0, over_budget = false, per_100_words = 0.0, score = 100.0 }, ste-words = { errors = 0, findings = 3, gating_per_100_words = 0.041, per_100_words = 0.083, score = 97.5, warnings = 3 } }, errors = 3, gate = { passed = false, reasons = [
   "3 error(s), limit 0",
-] }, per_100_words = 0.663, prose = { findings = 16, errors = 3, warnings = 13, per_100_words = 0.442 }, score = 93.4, suggestions = 0, total_findings = 24, warnings = 21 }
+] }, per_100_words = 0.608, prose = { findings = 14, errors = 3, warnings = 11, per_100_words = 0.387 }, score = 93.9, sentences = 311, suggestions = 0, total_findings = 22, warnings = 19 }
 
 [[delta]]
 input = "stacklok-after"
@@ -7300,7 +7677,7 @@ document = { categories = { ai-residue = { clear = [
   "budget",
 ] }, ste-descriptive = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-nouns = { budget = 0.5, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-practices = { budget = 1.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-procedural = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-punctuation = { budget = 1.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-verbs = { budget = 0.5, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-words = { errors = 0, findings = 1, gating_per_100_words = 0.014, per_100_words = 0.028, score = 99.1, warnings = 1 } }, errors = 3, gate = { passed = false, reasons = [
   "3 error(s), limit 0",
-] }, per_100_words = 0.313, prose = { findings = 7, errors = 3, warnings = 4, per_100_words = 0.199 }, score = 96.3, total_findings = 11, warnings = 8 }
+] }, per_100_words = 0.313, prose = { findings = 7, errors = 3, warnings = 4, per_100_words = 0.199 }, score = 96.3, sentences = 349, total_findings = 11, warnings = 8 }
 
 [[delta]]
 input = "issue-252"
@@ -7852,7 +8229,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
   "2 error(s), limit 0",
   "4.05 severity-weighted findings per 100 words, budget 1.5",
   "score 30.3, minimum 85.0",
-] }, per_100_words = 7.746, prose = { findings = 21, errors = 2, warnings = 19, per_100_words = 7.394 }, score = 30.3, suggestions = 0, total_findings = 22, warnings = 20 }
+] }, per_100_words = 7.746, prose = { findings = 21, errors = 2, warnings = 19, per_100_words = 7.394 }, score = 30.3, sentences = 25, suggestions = 0, total_findings = 22, warnings = 20 }
 
 [[delta]]
 input = "corpus-adrs.alphagov-govuk-infrastructure.docs-architecture-decisions-0010-use-dex-idp-for.b1d18e"
@@ -8354,7 +8731,7 @@ profile = "strict"
 kind = "document"
 reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
-run = { group = "prose:markdown", summary = { ai_register = { strong = { findings = 12, errors = 4, warnings = 8, per_100_words = 0.077 }, weak = { findings = 134, errors = 21, warnings = 113, per_100_words = 0.865 } }, categories = { ai-tells-content-shape = { errors = 6, score = 98.7, warnings = 7 }, ai-tells-figurative = { score = 99.3 }, ai-tells-formatting = { score = 97.5, suggestions = 0, warnings = 28 }, ai-tells-register = { errors = 10, score = 98.8, warnings = 4 }, ai-tells-structure = { errors = 9, score = 98.6, suggestions = 0, warnings = 61 }, docs-discipline = { errors = 27, findings = 32, per_100_words = 0.206, score = 97.3, warnings = 5 }, orwell = { errors = 10, score = 97.7, warnings = 6 }, prose-agency = { score = 98.2 }, prose-craft = { errors = 1, findings = 167, per_100_words = 1.077, score = 93.7, suggestions = 0, warnings = 166 }, prose-discipline = { errors = 10, score = 94.2, warnings = 14 }, prose-format = { errors = 5, score = 98.9, warnings = 1 }, prose-inclusive = { findings = 8, per_100_words = 0.052, score = 98.8, warnings = 8 }, prose-inflation = { errors = 30, score = 95.6, warnings = 13 }, prose-promotion = { errors = 6, score = 98.9, warnings = 5 }, prose-scope = { errors = 9, score = 98.2, warnings = 5 }, ste-descriptive = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-nouns = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 }, ste-procedural = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-punctuation = { findings = 0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-safety = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-sentences = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-verbs = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-words = { errors = 0, findings = 14, per_100_words = 0.09, score = 97.0, warnings = 14 } }, errors = 143, findings = 512, per_100_words = 3.303, prose = { findings = 366, errors = 118, warnings = 248, per_100_words = 2.361 }, score = 68.8, suggestions = 0, warnings = 369 } }
+run = { group = "prose:markdown", summary = { ai_register = { strong = { findings = 12, errors = 4, warnings = 8, per_100_words = 0.077 }, weak = { findings = 134, errors = 21, warnings = 113, per_100_words = 0.865 } }, categories = { ai-tells-content-shape = { errors = 6, score = 98.7, warnings = 7 }, ai-tells-figurative = { score = 99.3 }, ai-tells-formatting = { score = 97.5, suggestions = 0, warnings = 28 }, ai-tells-register = { errors = 10, score = 98.8, warnings = 4 }, ai-tells-structure = { errors = 9, score = 98.6, suggestions = 0, warnings = 61 }, docs-discipline = { errors = 27, findings = 32, per_100_words = 0.206, score = 97.3, warnings = 5 }, orwell = { errors = 10, score = 97.7, warnings = 6 }, prose-agency = { score = 98.2 }, prose-craft = { errors = 1, findings = 165, per_100_words = 1.065, score = 93.7, suggestions = 0, warnings = 164 }, prose-discipline = { errors = 10, score = 94.2, warnings = 14 }, prose-format = { errors = 5, score = 98.9, warnings = 1 }, prose-inclusive = { findings = 8, per_100_words = 0.052, score = 98.8, warnings = 8 }, prose-inflation = { errors = 30, score = 95.6, warnings = 13 }, prose-promotion = { errors = 6, score = 98.9, warnings = 5 }, prose-scope = { errors = 9, score = 98.2, warnings = 5 }, ste-descriptive = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-nouns = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 }, ste-procedural = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-punctuation = { findings = 0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-safety = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-sentences = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-verbs = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-words = { errors = 0, findings = 14, per_100_words = 0.09, score = 97.0, warnings = 14 } }, errors = 143, findings = 510, per_100_words = 3.29, prose = { findings = 364, errors = 118, warnings = 246, per_100_words = 2.348 }, score = 69.0, suggestions = 0, warnings = 367 } }
 
 [[delta]]
 input = "format-mdx"
@@ -9517,7 +9894,7 @@ document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, 
   "budget",
 ] }, prose-agency = { errors = 1, gating_per_100_words = 0.028, score = 99.7, warnings = 0, clear = [
   "budget",
-] }, prose-craft = { findings = 10, gating_per_100_words = 0.138, per_100_words = 0.276, score = 98.6, suggestions = 0, warnings = 10, clear = [
+] }, prose-craft = { findings = 8, gating_per_100_words = 0.11, per_100_words = 0.221, score = 98.9, suggestions = 0, warnings = 8, clear = [
   "budget",
 ] }, prose-format = { clear = [
   "budget",
@@ -9531,7 +9908,7 @@ document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, 
   "budget",
 ] }, ste-descriptive = { budget = 1.5, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-nouns = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-practices = { budget = 2.0, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-procedural = { budget = 2.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 }, ste-punctuation = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 2.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-verbs = { budget = 1.5, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-words = { findings = 3, gating_per_100_words = 0.041, per_100_words = 0.083, score = 99.2, suggestions = 0, warnings = 3 } }, errors = 3, gate = { passed = false, reasons = [
   "3 error(s), limit 0",
-] }, per_100_words = 0.663, prose = { findings = 16, errors = 3, warnings = 13, per_100_words = 0.442 }, score = 96.7, suggestions = 0, total_findings = 24, warnings = 21 }
+] }, per_100_words = 0.608, prose = { findings = 14, errors = 3, warnings = 11, per_100_words = 0.387 }, score = 97.0, sentences = 311, suggestions = 0, total_findings = 22, warnings = 19 }
 exit_code = 1
 
 [[delta]]
@@ -9574,7 +9951,7 @@ document = { categories = { ai-residue = { clear = [
   "budget",
 ] }, ste-descriptive = { budget = 1.5, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-nouns = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-practices = { budget = 2.0, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-procedural = { budget = 2.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-punctuation = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 2.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-verbs = { budget = 1.5, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-words = { findings = 1, gating_per_100_words = 0.014, per_100_words = 0.028, score = 99.7, warnings = 1 } }, errors = 3, gate = { passed = false, reasons = [
   "3 error(s), limit 0",
-] }, per_100_words = 0.313, prose = { findings = 7, errors = 3, warnings = 4, per_100_words = 0.199 }, score = 98.2, suggestions = 0, total_findings = 11, warnings = 8 }
+] }, per_100_words = 0.313, prose = { findings = 7, errors = 3, warnings = 4, per_100_words = 0.199 }, score = 98.2, sentences = 349, suggestions = 0, total_findings = 11, warnings = 8 }
 exit_code = 1
 
 [[delta]]
@@ -10122,7 +10499,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
   "2 error(s), limit 0",
   "4.05 severity-weighted findings per 100 words, budget 3.0",
   "score 61.8, minimum 70.0",
-] }, per_100_words = 7.746, prose = { findings = 21, errors = 2, warnings = 19, per_100_words = 7.394 }, score = 61.8, suggestions = 0, total_findings = 22, warnings = 20 }
+] }, per_100_words = 7.746, prose = { findings = 21, errors = 2, warnings = 19, per_100_words = 7.394 }, score = 61.8, sentences = 25, suggestions = 0, total_findings = 22, warnings = 20 }
 
 [[delta]]
 input = "corpus-adrs.alphagov-govuk-infrastructure.docs-architecture-decisions-0010-use-dex-idp-for.b1d18e"
@@ -10607,7 +10984,7 @@ profile = "normal"
 kind = "document"
 reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
-run = { group = "prose:markdown", summary = { ai_register = { strong = { findings = 12, errors = 4, warnings = 8, per_100_words = 0.077 }, weak = { findings = 134, errors = 21, warnings = 113, per_100_words = 0.865 } }, categories = { ai-tells-content-shape = { score = 98.7, suggestions = 0, warnings = 7 }, ai-tells-figurative = { score = 99.3 }, ai-tells-formatting = { score = 97.5, suggestions = 0, warnings = 28 }, ai-tells-register = { errors = 10, score = 98.8, warnings = 4 }, ai-tells-structure = { errors = 9, score = 98.6, suggestions = 0, warnings = 61 }, docs-discipline = { errors = 27, findings = 32, per_100_words = 0.206, score = 97.3, warnings = 5 }, orwell = { errors = 10, score = 97.7, warnings = 6 }, prose-agency = { errors = 17, score = 98.2, warnings = 0 }, prose-craft = { errors = 1, findings = 167, per_100_words = 1.077, score = 93.7, suggestions = 0, warnings = 166 }, prose-discipline = { errors = 10, score = 95.9, warnings = 14 }, prose-format = { errors = 5, score = 98.9, warnings = 1 }, prose-inclusive = { findings = 8, per_100_words = 0.052, score = 98.8, warnings = 8 }, prose-inflation = { score = 95.6, suggestions = 0, warnings = 13 }, prose-promotion = { errors = 6, score = 98.9, warnings = 5 }, prose-scope = { errors = 9, score = 98.2, suggestions = 0, warnings = 5 }, ste-descriptive = { findings = 0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-nouns = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-procedural = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 }, ste-punctuation = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-safety = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-sentences = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 }, ste-verbs = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-words = { findings = 14, per_100_words = 0.09, score = 98.8, suggestions = 0, warnings = 14 } }, errors = 143, findings = 512, per_100_words = 3.303, prose = { findings = 366, errors = 118, warnings = 248, per_100_words = 2.361 }, score = 81.6, suggestions = 0, warnings = 369 } }
+run = { group = "prose:markdown", summary = { ai_register = { strong = { findings = 12, errors = 4, warnings = 8, per_100_words = 0.077 }, weak = { findings = 134, errors = 21, warnings = 113, per_100_words = 0.865 } }, categories = { ai-tells-content-shape = { score = 98.7, suggestions = 0, warnings = 7 }, ai-tells-figurative = { score = 99.3 }, ai-tells-formatting = { score = 97.5, suggestions = 0, warnings = 28 }, ai-tells-register = { errors = 10, score = 98.8, warnings = 4 }, ai-tells-structure = { errors = 9, score = 98.6, suggestions = 0, warnings = 61 }, docs-discipline = { errors = 27, findings = 32, per_100_words = 0.206, score = 97.3, warnings = 5 }, orwell = { errors = 10, score = 97.7, warnings = 6 }, prose-agency = { errors = 17, score = 98.2, warnings = 0 }, prose-craft = { errors = 1, findings = 165, per_100_words = 1.065, score = 93.7, suggestions = 0, warnings = 164 }, prose-discipline = { errors = 10, score = 95.9, warnings = 14 }, prose-format = { errors = 5, score = 98.9, warnings = 1 }, prose-inclusive = { findings = 8, per_100_words = 0.052, score = 98.8, warnings = 8 }, prose-inflation = { score = 95.6, suggestions = 0, warnings = 13 }, prose-promotion = { errors = 6, score = 98.9, warnings = 5 }, prose-scope = { errors = 9, score = 98.2, suggestions = 0, warnings = 5 }, ste-descriptive = { findings = 0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-nouns = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-procedural = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 }, ste-punctuation = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-safety = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-sentences = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 }, ste-verbs = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-words = { findings = 14, per_100_words = 0.09, score = 98.8, suggestions = 0, warnings = 14 } }, errors = 143, findings = 510, per_100_words = 3.29, prose = { findings = 364, errors = 118, warnings = 246, per_100_words = 2.348 }, score = 81.7, suggestions = 0, warnings = 367 } }
 
 [[delta]]
 input = "format-mdx"
@@ -11494,7 +11871,7 @@ document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, 
   "budget",
 ] }, prose-agency = { errors = 1, gating_per_100_words = 0.028, score = 99.7, suggestions = 0, clear = [
   "budget",
-] }, prose-craft = { findings = 10, gating_per_100_words = 0.138, per_100_words = 0.276, score = 98.6, warnings = 10 }, prose-format = { clear = [
+] }, prose-craft = { findings = 8, gating_per_100_words = 0.11, per_100_words = 0.221, score = 98.9, warnings = 8 }, prose-format = { clear = [
   "budget",
 ] }, prose-inclusive = { clear = [
   "budget",
@@ -11506,7 +11883,7 @@ document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, 
   "budget",
 ] }, ste-sentences = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, clear = [
   "budget",
-] }, ste-words = { findings = 3, gating_per_100_words = 0.041, per_100_words = 0.083, score = 99.6, warnings = 3 } }, errors = 3, per_100_words = 0.663, prose = { findings = 16, errors = 3, warnings = 13, per_100_words = 0.442 }, score = 98.8, suggestions = 0, total_findings = 24, warnings = 21 }
+] }, ste-words = { findings = 3, gating_per_100_words = 0.041, per_100_words = 0.083, score = 99.6, warnings = 3 } }, errors = 3, per_100_words = 0.608, prose = { findings = 14, errors = 3, warnings = 11, per_100_words = 0.387 }, score = 98.9, sentences = 311, suggestions = 0, total_findings = 22, warnings = 19 }
 
 [[delta]]
 input = "stacklok-after"
@@ -11538,7 +11915,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
   "budget",
 ] }, ste-sentences = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, clear = [
   "budget",
-] }, ste-words = { findings = 1, gating_per_100_words = 0.014, per_100_words = 0.028, score = 99.9, warnings = 1 } }, errors = 3, per_100_words = 0.313, prose = { findings = 7, errors = 3, warnings = 4, per_100_words = 0.199 }, score = 99.3, suggestions = 0, total_findings = 11, warnings = 8 }
+] }, ste-words = { findings = 1, gating_per_100_words = 0.014, per_100_words = 0.028, score = 99.9, warnings = 1 } }, errors = 3, per_100_words = 0.313, prose = { findings = 7, errors = 3, warnings = 4, per_100_words = 0.199 }, score = 99.3, sentences = 349, suggestions = 0, total_findings = 11, warnings = 8 }
 
 [[delta]]
 input = "issue-252"
@@ -11958,7 +12335,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
   "budget",
 ] }, ste-sentences = { clear = [
   "budget",
-] }, ste-words = { findings = 1, gating_per_100_words = 0.176, per_100_words = 0.352, score = 98.2, warnings = 1 } }, errors = 2, per_100_words = 7.746, prose = { findings = 21, errors = 2, warnings = 19, per_100_words = 7.394 }, score = 84.8, total_findings = 22, warnings = 20 }
+] }, ste-words = { findings = 1, gating_per_100_words = 0.176, per_100_words = 0.352, score = 98.2, warnings = 1 } }, errors = 2, per_100_words = 7.746, prose = { findings = 21, errors = 2, warnings = 19, per_100_words = 7.394 }, score = 84.8, sentences = 25, total_findings = 22, warnings = 20 }
 
 [[delta]]
 input = "corpus-adrs.alphagov-govuk-infrastructure.docs-architecture-decisions-0010-use-dex-idp-for.b1d18e"
@@ -12342,7 +12719,7 @@ profile = "relaxed"
 kind = "document"
 reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
-run = { group = "prose:markdown", summary = { ai_register = { strong = { findings = 12, errors = 4, warnings = 8, per_100_words = 0.077 }, weak = { findings = 134, errors = 21, warnings = 113, per_100_words = 0.865 } }, categories = { ai-tells-agentic = { findings = 3, per_100_words = 0.019, score = 99.4, warnings = 3 }, ai-tells-content-shape = { errors = 6, findings = 13, per_100_words = 0.084, score = 98.7, suggestions = 0, warnings = 7 }, ai-tells-figurative = { findings = 18, per_100_words = 0.116, score = 99.3, warnings = 18 }, ai-tells-formatting = { findings = 28, per_100_words = 0.181, score = 97.5, warnings = 28 }, ai-tells-register = { errors = 10, score = 98.8, suggestions = 0, warnings = 4 }, ai-tells-structure = { errors = 9, findings = 70, per_100_words = 0.452, score = 98.6, suggestions = 0, warnings = 61 }, docs-discipline = { errors = 27, findings = 32, per_100_words = 0.206, score = 97.3, warnings = 5 }, orwell = { errors = 10, findings = 16, per_100_words = 0.103, score = 97.7, suggestions = 0, warnings = 6 }, prose-agency = { errors = 17, score = 98.2, suggestions = 0 }, prose-craft = { errors = 1, findings = 167, per_100_words = 1.077, score = 93.7, warnings = 166 }, prose-discipline = { errors = 10, score = 98.1, suggestions = 0, warnings = 14 }, prose-format = { errors = 5, score = 98.9, suggestions = 0, warnings = 1 }, prose-inclusive = { findings = 8, per_100_words = 0.052, score = 98.8, warnings = 8 }, prose-inflation = { errors = 30, findings = 43, per_100_words = 0.277, score = 95.6, suggestions = 0, warnings = 13 }, prose-promotion = { errors = 6, findings = 11, per_100_words = 0.071, warnings = 5 }, prose-scope = { errors = 9, findings = 14, per_100_words = 0.09, score = 98.2, warnings = 5 }, ste-safety = { findings = 0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-sentences = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-words = { findings = 14, per_100_words = 0.09, score = 99.3, warnings = 14 } }, errors = 143, findings = 512, per_100_words = 3.303, prose = { findings = 366, errors = 118, warnings = 248, per_100_words = 2.361 }, score = 92.3, suggestions = 0, warnings = 369 } }
+run = { group = "prose:markdown", summary = { ai_register = { strong = { findings = 12, errors = 4, warnings = 8, per_100_words = 0.077 }, weak = { findings = 134, errors = 21, warnings = 113, per_100_words = 0.865 } }, categories = { ai-tells-agentic = { findings = 3, per_100_words = 0.019, score = 99.4, warnings = 3 }, ai-tells-content-shape = { errors = 6, findings = 13, per_100_words = 0.084, score = 98.7, suggestions = 0, warnings = 7 }, ai-tells-figurative = { findings = 18, per_100_words = 0.116, score = 99.3, warnings = 18 }, ai-tells-formatting = { findings = 28, per_100_words = 0.181, score = 97.5, warnings = 28 }, ai-tells-register = { errors = 10, score = 98.8, suggestions = 0, warnings = 4 }, ai-tells-structure = { errors = 9, findings = 70, per_100_words = 0.452, score = 98.6, suggestions = 0, warnings = 61 }, docs-discipline = { errors = 27, findings = 32, per_100_words = 0.206, score = 97.3, warnings = 5 }, orwell = { errors = 10, findings = 16, per_100_words = 0.103, score = 97.7, suggestions = 0, warnings = 6 }, prose-agency = { errors = 17, score = 98.2, suggestions = 0 }, prose-craft = { errors = 1, findings = 165, per_100_words = 1.065, score = 93.7, warnings = 164 }, prose-discipline = { errors = 10, score = 98.1, suggestions = 0, warnings = 14 }, prose-format = { errors = 5, score = 98.9, suggestions = 0, warnings = 1 }, prose-inclusive = { findings = 8, per_100_words = 0.052, score = 98.8, warnings = 8 }, prose-inflation = { errors = 30, findings = 43, per_100_words = 0.277, score = 95.6, suggestions = 0, warnings = 13 }, prose-promotion = { errors = 6, findings = 11, per_100_words = 0.071, warnings = 5 }, prose-scope = { errors = 9, findings = 14, per_100_words = 0.09, score = 98.2, warnings = 5 }, ste-safety = { findings = 0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-sentences = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-words = { findings = 14, per_100_words = 0.09, score = 99.3, warnings = 14 } }, errors = 143, findings = 510, per_100_words = 3.29, prose = { findings = 364, errors = 118, warnings = 246, per_100_words = 2.348 }, score = 92.3, suggestions = 0, warnings = 367 } }
 
 [[delta]]
 input = "format-mdx"

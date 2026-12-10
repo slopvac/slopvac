@@ -471,3 +471,38 @@ fn a_huge_threshold_is_shown_whole_with_the_clause_offset() {
         [(1, "Got 2 over 100000000000000000000.".to_owned())]
     );
 }
+
+#[test]
+fn a_sentence_that_opens_with_a_code_span_is_not_merged_into_the_one_before() {
+    let engine = slopvac_engine::Engine::new(vec![common::core_set()], common::settings()).unwrap();
+    let text = "The Action rows, the hook row and behavior:uvx-install take only the pytest tag, \
+                and every other row takes only the Rust tag. `pending.toml` lists the pending \
+                rows with their owner beads, and `tests/contract/test_compat_matrix.py` keeps \
+                it equal to the matrix.\n";
+    let doc = engine
+        .lint(&slopvac_engine::Input::markdown("a.md", text))
+        .unwrap();
+    let long: Vec<String> = doc
+        .findings
+        .iter()
+        .filter(|f| f.rule_id().to_string().ends_with("sentence-length"))
+        .map(|f| f.message().as_str().to_owned())
+        .collect();
+    assert_eq!(long, Vec::<String>::new());
+}
+
+#[test]
+fn a_code_span_after_a_sentence_end_keeps_its_word_in_the_document_count() {
+    let engine = slopvac_engine::Engine::new(vec![common::core_set()], common::settings()).unwrap();
+    for (text, words, sentences) in [
+        ("Run this command. `slopvac`\n", 4, 1),
+        ("Run this command. `slopvac` `lint`\n", 5, 1),
+        ("Run this command. `slopvac` lints it.\n", 6, 2),
+        ("`tool`. `lint` runs.\n", 3, 1),
+    ] {
+        let doc = engine
+            .lint(&slopvac_engine::Input::markdown("a.md", text))
+            .unwrap();
+        assert_eq!((doc.words, doc.sentences), (words, sentences), "{text:?}");
+    }
+}

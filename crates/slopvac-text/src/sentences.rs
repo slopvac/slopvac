@@ -10,7 +10,7 @@ use crate::lexicon::INITIALISM_SENTENCE_OPENERS;
 use crate::pattern::{TextError, find_all, matches_start, re};
 use crate::pyrules::{is_digit, is_upper, py_isspace, py_lstrip, py_strip, regex_space};
 use crate::tokens::{
-    CODE_SPAN, IDENTIFIER, PAREN_SPAN, QUOTED_SPAN, URL_OR_PATH, WORDLIKE, count_words,
+    CODE_SPAN, IDENTIFIER, PAREN_SPAN, QUOTED_SPAN, SENTINEL, URL_OR_PATH, WORDLIKE, count_words,
 };
 
 /// One sentence of a block of text.
@@ -143,12 +143,40 @@ fn is_initialism_opener(text: &str) -> Result<bool, TextError> {
 struct Scan {
     protected: Protected,
     runs: Vec<usize>,
+    /// Whether a masked code span may open a sentence. Only a test turns it off.
+    code_span_opens: bool,
+}
+
+/// Whether the text since the last cut holds word-like text. Each byte is read once between
+/// two cuts, so the check adds no rescan of the prefix.
+struct LeftWords {
+    checked: usize,
+    found: bool,
+}
+
+impl LeftWords {
+    fn reset(&mut self, at: usize) {
+        *self = Self {
+            checked: at,
+            found: false,
+        };
+    }
+
+    fn up_to(&mut self, text: &str, index: usize, work: &mut Work) -> Result<bool, TextError> {
+        if !self.found && self.checked < index {
+            work.tick(index - self.checked);
+            self.found = WORDLIKE.is_match(&text[self.checked..index])?;
+            self.checked = index;
+        }
+        Ok(self.found)
+    }
 }
 
 fn terminal_cut(
     text: &str,
     index: usize,
     scan: &Scan,
+    left: &mut LeftWords,
     work: &mut Work,
 ) -> Result<Option<usize>, TextError> {
     let mut protected_end = None;
@@ -165,6 +193,11 @@ fn terminal_cut(
         let rest = &text[index + 1..];
         let gap_len = rest.find(|c| !regex_space(c)).unwrap_or(rest.len());
         let (gap, remainder) = rest.split_at(gap_len);
+        // A code span after a dotted initialism never opens a sentence, at any gap width.
+        // The opener below skips `str.isspace` white space, so this check skips the same.
+        if py_lstrip(rest).starts_with(SENTINEL) {
+            return Ok(None);
+        }
         if !remainder.is_empty()
             && gap.chars().count() < 2
             && (gap != " " || !is_initialism_opener(remainder)?)
@@ -182,11 +215,31 @@ fn terminal_cut(
     if text[end..].chars().next().is_some_and(|c| !py_isspace(c)) {
         return Ok(None);
     }
-    Ok(match py_lstrip(&text[end..]).chars().next() {
+    // A masked code span opens a sentence too, a deliberate departure from the reference,
+    // but only when word-like text lies on both sides: since the last cut, and after the
+    // span before the next terminal mark. So the cut never leaves a piece without words
+    // that the split would drop.
+    let next = py_lstrip(&text[end..]);
+    Ok(match next.chars().next() {
         None => Some(end),
         Some(c) if is_upper(c) || is_digit(c) => Some(end),
+        Some(SENTINEL)
+            if scan.code_span_opens
+                && left.up_to(text, index, work)?
+                && words_before_terminal(next, work)? =>
+        {
+            Some(end)
+        }
         Some(_) => None,
     })
+}
+
+/// Whether `text` holds word-like text before its first `.`, `!` or `?`. The scan stops at
+/// that mark, so each mark is read by at most one scan.
+fn words_before_terminal(text: &str, work: &mut Work) -> Result<bool, TextError> {
+    let stop = text.find(['.', '!', '?']).unwrap_or(text.len());
+    work.tick(stop);
+    Ok(WORDLIKE.is_match(&text[..stop])?)
 }
 
 /// Python's `str.splitlines(keepends=True)` line breaks.
@@ -480,6 +533,17 @@ fn sentence_in(
 fn each_sentence(
     text: &str,
     work: &mut Work,
+    visit: impl FnMut(Pending<'_>) -> Result<bool, TextError>,
+) -> Result<(), TextError> {
+    each_sentence_with(text, work, true, visit)
+}
+
+/// [`each_sentence`], with the code-span opener on or off. Only the property test turns it
+/// off, to compare the word totals of both splits.
+fn each_sentence_with(
+    text: &str,
+    work: &mut Work,
+    code_span_opens: bool,
     mut visit: impl FnMut(Pending<'_>) -> Result<bool, TextError>,
 ) -> Result<(), TextError> {
     counted::live(0);
@@ -491,6 +555,11 @@ fn each_sentence(
         let scan = Scan {
             protected: Protected::new(protected_ranges(chunk)?),
             runs: dotted_runs(chunk.as_bytes()),
+            code_span_opens,
+        };
+        let mut left = LeftWords {
+            checked: 0,
+            found: false,
         };
         let mut start = 0;
         let mut index = 0;
@@ -500,9 +569,10 @@ fn each_sentence(
                 .next()
                 .expect("index on a char boundary");
             if matches!(c, '.' | '!' | '?')
-                && let Some(end) = terminal_cut(chunk, index, &scan, work)?
+                && let Some(end) = terminal_cut(chunk, index, &scan, &mut left, work)?
             {
                 counted::cut();
+                left.reset(end);
                 if let Some(found) = sentence_in(chunk, chunk_offset, start, end)?
                     && !visit(found)?
                 {
@@ -618,6 +688,169 @@ mod tests {
         assert_eq!(take_peak_sentences_held(), 2);
     }
 
+    fn texts(text: &str) -> Vec<String> {
+        split_sentences_within(text, 8)
+            .unwrap()
+            .unwrap()
+            .into_iter()
+            .map(|s| s.text)
+            .collect()
+    }
+
+    #[test]
+    fn a_sentence_starts_at_a_leading_code_span() {
+        let text = "Every other row takes only the Rust tag. \0 lists the pending rows, \
+                    and \0 keeps it equal to the matrix.";
+        assert_eq!(
+            texts(text),
+            [
+                "Every other row takes only the Rust tag.",
+                "\0 lists the pending rows, and \0 keeps it equal to the matrix.",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_dotted_initialism_before_a_code_span_keeps_its_sentence() {
+        assert_eq!(
+            texts("Set a flag, e.g. \0 for the run."),
+            ["Set a flag, e.g. \0 for the run."]
+        );
+    }
+
+    #[test]
+    fn a_dotted_initialism_two_spaces_before_a_code_span_keeps_its_sentence() {
+        assert_eq!(
+            texts("Set a flag, e.g.  \0 for the run."),
+            ["Set a flag, e.g.  \0 for the run."]
+        );
+    }
+
+    #[test]
+    fn a_dotted_initialism_before_a_unit_separator_and_a_code_span_keeps_its_sentence() {
+        // U+001F is not regex white space, so the reference gap stops before it.
+        assert_eq!(
+            texts("Set a flag, e.g.  \u{1f}\0 for the run."),
+            ["Set a flag, e.g.  \u{1f}\0 for the run."]
+        );
+    }
+
+    #[test]
+    fn a_code_span_opens_a_sentence_only_when_words_follow_it() {
+        let cases: [(&str, &[&str]); 10] = [
+            ("\0. \0 runs.", &["\0. \0 runs."]),
+            ("Run it! \0. \0 runs.", &["Run it! \0.", "\0 runs."]),
+            ("Run this command. \0", &["Run this command. \0"]),
+            ("Run it. \0 \0.", &["Run it. \0 \0."]),
+            ("Run it. \0. Then stop.", &["Run it. \0.", "Then stop."]),
+            ("Run it. \0 runs.", &["Run it.", "\0 runs."]),
+            ("Run it.) \0 runs.", &["Run it.)", "\0 runs."]),
+            ("Run it.\" \0", &["Run it.\" \0"]),
+            (
+                "Café ouvert. \0 é ouvert.",
+                &["Café ouvert.", "\0 é ouvert."],
+            ),
+            ("Café ouvert. \0 — .", &["Café ouvert. \0 — ."]),
+        ];
+        for (text, want) in cases {
+            assert_eq!(texts(text), want, "{text:?}");
+        }
+    }
+
+    /// The document word total of a split, with the code-span opener on or off: the sum of
+    /// the sentence word counts, as the engine reports it.
+    fn words(text: &str, code_span_opens: bool) -> usize {
+        let mut total = 0;
+        each_sentence_with(text, &mut Work::default(), code_span_opens, |found| {
+            total += count_words(found.part)?;
+            Ok(true)
+        })
+        .unwrap();
+        total
+    }
+
+    #[test]
+    fn a_quote_the_word_count_finds_across_a_code_span_cut_counts_one_word_more() {
+        // The count collapses `a1` before quoted spans, so it sees the quote `'a. \0'` that
+        // the splitter, reading the raw text, does not protect. The cut splits that quote.
+        assert_eq!(texts("'a. \0'a1"), ["'a.", "\0'a1"]);
+        assert_eq!(
+            (words("'a. \0'a1", true), words("'a. \0'a1", false)),
+            (3, 2)
+        );
+    }
+
+    #[test]
+    fn a_quote_the_word_count_pairs_differently_across_a_cut_is_a_known_mismatch() {
+        // Opener on, the last two quotes pair (3 words); off, the first two pair (4 words)
+        // (slopvac-8l4.5.62).
+        assert_eq!(
+            (
+                words("'a. \0'a1 a a'", true),
+                words("'a. \0'a1 a a'", false)
+            ),
+            (3, 4)
+        );
+    }
+
+    #[test]
+    fn a_literal_control_character_after_a_cut_is_a_known_word_total_mismatch() {
+        // A literal U+001F between a terminal mark and a span: on, 2 words; off, 3
+        // (slopvac-8l4.5.63). The quote-free pieces leave U+001C to U+001F out for that reason.
+        assert_eq!(
+            (words("a.\u{1f}\0a", true), words("a.\u{1f}\0a", false)),
+            (2, 3)
+        );
+    }
+
+    /// The retained masked spans plus word-like characters over all sentences of a split.
+    fn kept(text: &str, code_span_opens: bool) -> usize {
+        let mut total = 0;
+        each_sentence_with(text, &mut Work::default(), code_span_opens, |found| {
+            for c in found.part.chars() {
+                total +=
+                    usize::from(c == SENTINEL || WORDLIKE.is_match(c.encode_utf8(&mut [0; 4]))?);
+            }
+            Ok(true)
+        })
+        .unwrap();
+        total
+    }
+
+    /// Pieces biased toward what the code-span opener reads, without quote characters or the
+    /// control characters U+001C to U+001F. `. \0` is a piece of its own, so a cut before a
+    /// code span is common.
+    const PIECES: &[&str] = &[
+        "\0", "\0", "\0", "\0", ".", ".", ".", "!", "?", " ", " ", " ", "  ", "\n", "e.g.", ")",
+        "(", "]", "a", "run", "Z", "7", "\u{e9}", ",", "a1", "x/y", "-", ". \0", ". \0",
+    ];
+
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig::with_cases(512))]
+        #[test]
+        fn the_code_span_opener_keeps_the_document_word_total(
+            pieces in proptest::collection::vec(proptest::sample::select(PIECES), 0..12)
+        ) {
+            let text = pieces.concat();
+            proptest::prop_assert_eq!(words(&text, true), words(&text, false), "{:?}", text);
+        }
+
+        /// Quotes can shift which words the count reaches, but never which retained masked
+        /// spans and word-like characters the sentences hold.
+        #[test]
+        fn the_code_span_opener_keeps_every_retained_span_and_word_character(
+            pieces in proptest::collection::vec(
+                proptest::sample::select(
+                    [PIECES, &["'", "\"", "\u{1c}", "\u{1d}", "\u{1e}", "\u{1f}"]].concat()
+                ),
+                0..12,
+            )
+        ) {
+            let text = pieces.concat();
+            proptest::prop_assert_eq!(kept(&text, true), kept(&text, false), "{:?}", text);
+        }
+    }
+
     #[test]
     fn a_cell_without_words_is_no_sentence() {
         assert_eq!(cell_sentence("  ---  ").unwrap(), None);
@@ -637,6 +870,8 @@ mod tests {
             ("em space", "A.\u{2003}".repeat(n)),
             ("nbsp", "a.\u{a0}".repeat(n)),
             ("1. ", "1. ".repeat(n)),
+            ("a. \0 ", "a. \0 ".repeat(n)),
+            ("\0. ", "\0. ".repeat(n)),
         ]
     }
 
