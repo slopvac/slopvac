@@ -245,6 +245,25 @@ def test_rule_conversion_carries_allowlist_comparison_exceptions_and_drops_nulls
     assert convert.convert_rule(source) == want
 
 
+@pytest.mark.parametrize(
+    ("name", "want"),
+    [
+        ("quotation", {"name": "quotation", "detector": "quotation"}),
+        (
+            "negated-antecedent",
+            {"name": "negated-antecedent", "detector": "negated-antecedent"},
+        ),
+        ("requirement", {"name": "requirement"}),
+        ("enforced-invariant", {"name": "enforced-invariant"}),
+        ("code-span", {"name": "code-span"}),
+    ],
+)
+def test_only_quotation_and_negated_antecedent_become_detectors(
+    name: str, want: dict
+) -> None:
+    assert convert._convert_exception(name) == want
+
+
 def test_context_gate_is_carried_into_the_v3_rule_and_validates() -> None:
     rule = convert.convert_rule(
         {

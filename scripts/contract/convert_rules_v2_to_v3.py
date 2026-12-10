@@ -28,9 +28,11 @@ DEFAULT_RULES_DIR = (
 )
 SCHEMA_VERSION = 3
 ALLOWED_WORDS_PLACEHOLDER = "ALLOWED_WORDS"
-# Exceptions the 2.x engine resolves mechanically (engine.py, `"quotation" in
-# rule.exceptions`). Every other exception is an annotation-only reason.
-MECHANICAL_DETECTORS = frozenset({"quotation"})
+# Exceptions that become v3 detectors of the same name. The 2.x engine resolves
+# `quotation` itself (engine.py, `"quotation" in rule.exceptions`); `negated-antecedent`
+# is a 3.x built-in that the 2.x engine does not run. Every other exception is an
+# annotation-only reason.
+MECHANICAL_DETECTORS = frozenset({"quotation", "negated-antecedent"})
 LEXICAL_KINDS = frozenset({"tokens", "pattern", "substitution"})
 CHECK_KINDS = frozenset({"structure", "vocabulary"})
 

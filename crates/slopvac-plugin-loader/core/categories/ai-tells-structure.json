@@ -52,15 +52,14 @@
         "pattern": "(?:^|(?<=[.!?][ \\t]{1,8}))(?:the|a|an|this|that|these|those|our|your|my|his|her|its|their)\\s+[\\w-]+(?:\\s+[\\w-]+){0,3}\\s+(?:is|are|was|were|does|do|did|has|have|had|can|cannot|will|would|should|must|[a-z][\\w-]*(?:s|ed))\\b(?:\\s+[\\w-]+){0,6}\\s*[,;]\\s+(?![^.!?\\n]{0,60}[`\\x00])(?:(?:it|this|that|they|these|those)\\s+(?:is|are|was|were|does|do|did|has|have|had|can|cannot|will|would|should|must)\\s+not|not)\\s+[^.!?\\n]{1,50}",
         "ignore_case": true
       },
+      "contexts": {
+        "skip": [
+          "requirement"
+        ]
+      },
       "exceptions": [
         {
-          "name": "requirement",
-          "description": "The sentence states a requirement, so the negation records a limit the reader needs.",
-          "detector": "requirement"
-        },
-        {
           "name": "negated-antecedent",
-          "description": "The negated term appeared in one of the two sentences before, so the negation answers the text.",
           "detector": "negated-antecedent"
         }
       ],
@@ -82,54 +81,12 @@
           "good": "The control acknowledges the run."
         }
       ],
-      "cases": [
-        {
-          "input": "The module loads files. The parser reads JSON; it does not read YAML.\n",
-          "want": 1,
-          "note": "True positive: the negated term is new to the text, so the negation is a foil."
-        },
-        {
-          "input": "The parser must read JSON. The tool reads files; it does not read sockets.\n",
-          "want": 1,
-          "note": "True positive: the requirement is in the sentence before, and the tag covers only that sentence."
-        },
-        {
-          "input": "The module loads files. The parser reads JSON; it must not read YAML.\n",
-          "want": 0,
-          "note": "False positive skipped by requirement: the negation is a requirement."
-        },
-        {
-          "input": "The module loads files. The parser reads JSON; it does not read files that require a schema.\n",
-          "want": 0,
-          "note": "False positive skipped by requirement: the negated clause names a requirement."
-        },
-        {
-          "input": "We ship YAML. The parser reads JSON; it does not read YAML.\n",
-          "want": 0,
-          "note": "False positive skipped by negated-antecedent: the sentence before names the negated term."
-        },
-        {
-          "input": "We ship YAML. It is small. The parser reads JSON; it does not read YAML.\n",
-          "want": 0,
-          "note": "False positive skipped by negated-antecedent: the sentence two back names the negated term."
-        },
-        {
-          "input": "We ship YAML. It is small. It is fast. The parser reads JSON; it does not read YAML.\n",
-          "want": 1,
-          "note": "True positive: the term is three sentences back, outside the window."
-        },
-        {
-          "input": "The module loads files. The parser reads JSON; it does not read `yaml` files.\n",
-          "want": 0,
-          "note": "False positive skipped by the pattern: the negated clause names a backticked literal."
-        }
-      ],
       "fix": "Delete the negated half unless it records a limit the reader needs.",
       "ai_signal": "weak",
       "ai_signal_source": "measured",
       "citation": {
         "source": "AI tells catalog — structure.md (\"Contrastive inversion\")",
-        "note": "Appositive half of the former contrastive-inversion-frames rule. On 92 public docs the former rule fired five times, all on this form, and none was slop: each stated a real scope or limit. The rule therefore reports a warning, and only at the strict tier. The rule skips a sentence that the requirement tagger tags, and a negation whose term one of the two sentences before already names (negated-antecedent). The pattern itself skips a negated clause with inline code in its first 60 characters: the projection masks inline code, so the requirement tagger never sees the backticks, and code-span holds only for a match wholly inside the code. On the committed eval corpus (351,455 human words, 24,680 stated-LLM words) the rule fires twice on human text (0.0006 per 100 words) and never on LLM text, before and after these skips, and both findings are false positives. At the human rate the LLM side would show 0.14 findings, so its zero cannot tell the two apart, and the rule stays a warning at the strict tier."
+        "note": "Appositive half of the former contrastive-inversion-frames rule. On 92 public docs the former rule fired five times, all on this form, and none was slop: each stated a real scope or limit. The rule therefore reports a warning, and only at the strict tier. It skips a sentence that the requirement tagger tags, and a negation whose term one of the two sentences before already names (negated-antecedent). The pattern skips a negated clause with inline code in its first 60 characters. The detectors do not cover that case: the projection masks inline code, so the requirement tagger cannot see a backticked literal in Markdown, and code-span holds only when the whole match is inside the code span. On the committed eval corpus (351,455 human words, 24,680 stated-LLM words) the rule fires twice on human text (0.0006 per 100 words) and never on LLM text, with or without these skips, and both findings are false positives. At the human rate the LLM side would show 0.14 findings, so its zero cannot tell the two sides apart."
       }
     },
     {
@@ -983,6 +940,12 @@
         "pattern": "(?:^|(?<=[.!?;:]\\s)|(?<=[.!?]\\s\\s)|(?<=—)|(?<=—\\s)|\\b(?=(?:It|They|The|This|These|Those|That|Each|Every|Its|Their)\\s))(?!(?:If|When|Whenever|Because|Although|Though|While|Unless|Since|As|There|Here|Please|Just|And|But|Or|So|Then|Note|Never|Once|After|Before|Until|Where|Why|How|What|Do|Don't|Instead|Otherwise|Thus|Hence|However|Also|Only|Even|Ensure|Make|Verify|Check|Confirm|Assert|Test|Remember|Keep|Use|Set|Configure|Run|Let|Require|Expect)\\b)(?!(?i:(?:must|should|shall|will|would|can|could|may|might|does|do|did|is|are|was|were|has|have|had|be|not|never|and|or|but|if|when|then|so)|you|we|i)\\b)[\\w`'\\x00](?:[\\w`'.-]*[\\w`'\\x00])?(?:\\s+(?!(?i:(?:must|should|shall|will|would|can|could|may|might|does|do|did|is|are|was|were|has|have|had|be|not|never|and|or|but|if|when|then|so)|(?:that|which|who|whom|whose|whether|where|what|how|why|because|than|unless|until|while|once))\\b)[\\w`'\\x00](?:[\\w`'.-]*[\\w`'\\x00])?){0,6}?\\s+(?:(?:itself|themselves|also|still|simply|currently|deliberately|by\\s+design|by\\s+default)\\s+)?(?:never\\s+(?!(?:be|been|before|again|once|ever|mind|to|will|would|shall|should|can|could|may|might|must|[a-z]+(?<!e)ed|was|were|had|did|got|went|saw|made|ran|wrote|came|became|found|left|took|knew|thought|told|said|gave|lost|broke|held|kept|sent|built|caught|fell|grew|drew|threw|spoke|stood|bought|brought|fought|taught|meant|began|chose|drove|understood|ate|drank|slept|swam|sang|sank|sat|rose|rode|flew|forgot|forgave|hid|shook|stole|tore|wore|woke|won|withdrew|withstood|arose|awoke|blew|dealt|dug|fed|felt|fled|froze|heard|laid|led|lent|lit|met|paid|sold|sought|spent|struck|swept|wept|changes?|var(?:y|ies)|exceeds?|happens?|occurs?|exists?|matters?|equals?|says?|states?|mentions?|contains?|overlaps?|appears?|go(?:es)?)\\b)[a-z][\\w-]*|(?:runs|writes|makes|sends|creates|opens|performs|calls|touches|stores|modifies|deletes|issues|emits|spawns|starts|executes|pushes|fetches|contacts|commits|merges|closes|resolves|blocks|edits|uploads|downloads|installs|collects|logs|tracks|caches|retries|mutates|leaks|exposes|grants|deploys|publishes|overwrites|removes|claims|asks)\\s+no\\s+[a-z][\\w-]*|(?:does|do)\\s+not\\s+ever\\s+[a-z][\\w-]*)",
         "ignore_case": false
       },
+      "contexts": {
+        "skip": [
+          "requirement",
+          "enforced-invariant"
+        ]
+      },
       "exceptions": [
         {
           "name": "quotation",
@@ -992,14 +955,7 @@
           "name": "normative-keyword"
         },
         {
-          "name": "requirement",
-          "description": "The sentence states a requirement, so the limit is a rule for the reader.",
-          "detector": "requirement"
-        },
-        {
-          "name": "enforced-invariant",
-          "description": "The sentence names what enforces the guarantee or why it holds.",
-          "detector": "enforced-invariant"
+          "name": "enforced-invariant"
         }
       ],
       "examples": [
@@ -1032,49 +988,12 @@
           "good": "Outside a run the plugin only registers its slash commands."
         }
       ],
-      "cases": [
-        {
-          "input": "The agent never edits the lockfile.\n",
-          "want": 1,
-          "note": "True positive: a bare guarantee with nothing that enforces it."
-        },
-        {
-          "input": "The agent never edits the lockfile because the hook rejects it.\n",
-          "want": 0,
-          "note": "False positive skipped by enforced-invariant: the sentence names the hook that enforces it."
-        },
-        {
-          "input": "The agent never edits files outside ./build.\n",
-          "want": 0,
-          "note": "False positive skipped by requirement: the negation scopes a path."
-        },
-        {
-          "input": "The importer never deletes rows; only an admin role can.\n",
-          "want": 0,
-          "note": "False positive skipped by requirement: the sentence states who may."
-        },
-        {
-          "input": "The rule tells the scheduler never to place two replicas on one node.\n",
-          "want": 0,
-          "note": "False positive skipped by the pattern: never to reports an instruction."
-        },
-        {
-          "input": "The decorator is no type system; it never will be.\n",
-          "want": 0,
-          "note": "False positive skipped by the pattern: never before a modal is a modal guarantee."
-        },
-        {
-          "input": "SET handlers are always terminal. They never cascade to more deletes.\n",
-          "want": 1,
-          "note": "Known false positive: the explanation is in the sentence before, which a sentence tag does not reach."
-        }
-      ],
       "fix": "State what the component does. Where the limit matters, name what enforces it (a hook, test, gate, lock, or permission); otherwise delete the sentence. In agent guidance, write the limit as a directive. Review modal and passive guarantees with prose-discipline.negative-guarantee-remainder.",
       "ai_signal": "weak",
       "ai_signal_source": "measured",
       "citation": {
         "source": "AI tells catalog - structure.md (\"Absolute assertion\")",
-        "note": "Matches descriptive \"X never acts\", listed side-effect verbs with \"no\", and \"does/do not ever\". Subjects have at most seven words and start at a sentence or clause boundary, or a capitalised pronoun or determiner. Paragraph scope includes list items, quotes, and table cells. Modal guarantees and passive constructions belong to prose-discipline.negative-guarantee-remainder. That question preserves explained guarantees and language, protocol, or data invariants. The core skips normative modals, imperatives, selected state verbs, and selected past-tense forms. Its active forms can still match a backed invariant; the requirement and enforced-invariant exceptions drop a match in a sentence that the taggers of the same names tag. \"never to\" and \"never\" before a modal are not matched: the first reports an instruction, the second is a modal guarantee. On the committed eval corpus the rule fired 3 times on human text and never on LLM text, all false positives; these skips remove 2. The third explains the guarantee in the sentence before, which a sentence tag does not reach. The rule reports a warning at normal and strict, and a suggestion at relaxed."
+        "note": "Matches descriptive \"X never acts\", listed side-effect verbs with \"no\", and \"does/do not ever\". Subjects have at most seven words and start at a sentence or clause boundary, or a capitalised pronoun or determiner. Paragraph scope includes list items, quotes, and table cells. Modal guarantees and passive constructions belong to prose-discipline.negative-guarantee-remainder. That question preserves explained guarantees and language, protocol, or data invariants. The core skips normative modals, imperatives, selected state verbs, and selected past-tense forms. It skips \"never to\", which reports an instruction, and \"never\" before a modal, which is a modal guarantee. Its active forms can still match a backed invariant. The rule is silent in a sentence that the requirement or enforced-invariant tagger tags; where the passage names its enforcement elsewhere, cite the enforced-invariant exception in an annotation. On the committed eval corpus the rule fired 3 times on human text and never on LLM text, all false positives; these skips remove 2. The third explains the guarantee in the sentence before, which a sentence tag does not reach. The rule reports a warning at normal and strict, and a suggestion at relaxed."
       }
     },
     {

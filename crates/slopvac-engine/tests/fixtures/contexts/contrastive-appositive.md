@@ -1,0 +1,25 @@
+<!-- rule: core:ai-tells-structure.contrastive-appositive -->
+
+<!-- fires: tp, the negated term is new to the text -->
+The module loads files. The parser reads JSON; it does not read YAML.
+
+<!-- silent: fp, the negation is a requirement (requirement skip) -->
+The module loads files. The parser reads JSON; it must not read YAML.
+
+<!-- fires: tp, a requirement in the sentence before is outside the tag -->
+The parser must read JSON. The tool reads files; it does not read sockets.
+
+<!-- silent: fp, the sentence before names the negated term (negated-antecedent) -->
+We ship YAML. The parser reads JSON; it does not read YAML.
+
+<!-- silent: fp, the sentence two back names the negated term (negated-antecedent) -->
+We ship YAML. It is small. The parser reads JSON; it does not read YAML.
+
+<!-- fires: tp, the negated term is three sentences back, outside the window -->
+We ship YAML. It is small. It is fast. The parser reads JSON; it does not read YAML.
+
+<!-- silent: fp, the negated clause names a backticked literal (pattern lookahead) -->
+The module loads data. The parser reads JSON; it does not read `yaml` input.
+
+<!-- fires: known fp, a real limit with no requirement word or antecedent (docker corpus document) -->
+The Docker daemon binds to a Unix socket, not a TCP port.

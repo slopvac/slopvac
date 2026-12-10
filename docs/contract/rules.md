@@ -178,8 +178,8 @@ A suppression annotation must cite one by name.
 With `detector`, the engine drops the finding when the named detector holds at the match.
 The detector is a built-in or a context tag of the same name (see [Context tags as detectors](#context-tags-as-detectors)).
 Without `detector`, the exception only legitimizes an annotation.
-The 2.x engine resolves one detector itself: `quotation`.
-The converter sets it for that name and leaves every other exception without a detector.
+The converter from 2.x rules sets `detector` for two exception names, `quotation` and `negated-antecedent`, and leaves every other exception without one.
+The 2.x engine resolves `quotation` itself and does not run `negated-antecedent`.
 
 ### Built-in detectors
 
@@ -243,8 +243,8 @@ A match made of more than one source range needs a covering tag for each range.
 The loader does not compare the name with the registered tags.
 A misspelt name therefore loads, never holds, and every finding stays.
 
-The core registers two sentence taggers for this use.
-Each tags a whole sentence outside headings and code blocks, so its exception holds only for a match inside that one sentence.
+The core registers two sentence taggers that a rule can name as a detector or in `contexts`.
+Each tags a whole sentence outside headings and code blocks, so its exception or `skip` holds only for a match inside that one sentence.
 A match that starts in the sentence before, for example at its closing period, is not covered.
 
 - `requirement` tags a sentence that states a requirement. The sentence has one of these:
