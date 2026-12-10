@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use thiserror::Error;
 
+use crate::docstring;
 use crate::language::{Language, Syntax};
 use crate::lexer;
 use crate::span::{Projection, Span, TokenKind};
@@ -11,7 +12,7 @@ use crate::strip::{self, Decorated};
 use crate::{CommentKind, Fragment};
 
 /// Extraction failed before it produced fragments.
-#[derive(Debug, Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ExtractError {
     /// The grammar was built for another tree-sitter ABI than the one linked.
     #[error("the {language} grammar cannot be loaded: {reason}")]
@@ -153,6 +154,11 @@ pub fn extract_lexical(
     let scan =
         lexer::scan(source, syntax, budget).map_err(|_| ExtractError::WalkBudget { budget })?;
     let mut pieces = Vec::new();
+    for range in docstring::find(syntax.docstrings, source, &scan.comments, &scan.strings) {
+        if let Some(decorated) = strip::docstring(source, range.start, range.end) {
+            pieces.push(Piece::new(source, &range, decorated));
+        }
+    }
     for range in scan.comments {
         let range = trimmed(source, range);
         push_comment(source, range, syntax, &mut pieces);

@@ -1,14 +1,21 @@
 //! Read-only view of a parsed document, as the taggers need it.
 //!
-//! STUB(slopvac-8l4.5.11): stands in for the `slopvac-model` document types.
+//! These types are `slopvac-context`'s input contract. `slopvac-engine` implements them over
+//! its prepared blocks and sentences.
 //! Offsets are byte offsets into the original file bytes, as in
 //! `docs/contract/positions.md`.
 
 use std::ops::Range;
 
-/// Block kinds a tagger can see.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+use slopvac_config::frontmatter::{self, Policy, extract, parse_block};
+use slopvac_config::tree::Value;
+
+use crate::Error;
+
+/// The block has this kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
+#[schemars(inline)]
 pub enum BlockKind {
     /// A heading.
     Heading,
@@ -58,19 +65,57 @@ pub trait DocumentView {
     fn title(&self) -> Option<&str>;
     /// Value of a top-level front matter key, as text.
     fn front_matter(&self, key: &str) -> Option<&str>;
+    /// Value of a field in the document's versioned `slopvac:` front matter block
+    /// (`docs/contract/config.md`, section 3), as text. A document with no valid block, and
+    /// a host that does not read one, answer `None`.
+    fn slopvac_block(&self, _key: &str) -> Option<&str> {
+        None
+    }
     /// Length in bytes of the original file, BOM and front matter included.
     fn source_len(&self) -> usize;
     /// Blocks in document order.
     fn blocks(&self) -> Vec<BlockView<'_>>;
     /// Sentences of one block.
-    fn sentences<'a>(&self, block: &BlockView<'a>) -> Vec<SentenceView<'a>> {
-        split_sentences(block)
+    ///
+    /// The default splits the block text and stops at [`sentence_budget`] of the document's
+    /// length, so a document of very short sentences cannot make a tagger build a record for
+    /// each.
+    ///
+    /// # Errors
+    /// Returns [`Error::SentenceLimit`] when the block holds more sentences than that.
+    fn sentences<'a>(&self, block: &BlockView<'a>) -> Result<Vec<SentenceView<'a>>, Error> {
+        let limit = sentence_budget(self.source_len());
+        split_sentences_within(block, limit).ok_or(Error::SentenceLimit { limit })
     }
+}
+
+/// Bytes of a document for each sentence it may hold. Prose holds one every few dozen bytes,
+/// so one for every 8 sits far above what prose needs.
+const BYTES_PER_SENTENCE: usize = 8;
+
+/// Sentences allowed whatever the length of the document.
+const SENTENCE_HEADROOM: usize = 65_536;
+
+/// The sentences a document of `source_len` bytes may hold, and the most a split of its text
+/// may build.
+#[must_use]
+pub fn sentence_budget(source_len: usize) -> usize {
+    (source_len / BYTES_PER_SENTENCE).saturating_add(SENTENCE_HEADROOM)
 }
 
 /// Split a block into sentences at `.`, `!` or `?` followed by whitespace.
 #[must_use]
 pub fn split_sentences<'a>(block: &BlockView<'a>) -> Vec<SentenceView<'a>> {
+    split_sentences_within(block, usize::MAX).unwrap_or_default()
+}
+
+/// Split a block as [`split_sentences`] does, but stop as soon as more than `max` sentences
+/// are found, so the result never holds more than `max`. Returns `None` in that case.
+#[must_use]
+pub fn split_sentences_within<'a>(
+    block: &BlockView<'a>,
+    max: usize,
+) -> Option<Vec<SentenceView<'a>>> {
     let text = block.text;
     let mut out = Vec::new();
     let mut start = 0;
@@ -90,7 +135,7 @@ pub fn split_sentences<'a>(block: &BlockView<'a>) -> Vec<SentenceView<'a>> {
                 && !at_end
                 && bytes[j].is_ascii_digit();
             if (at_end || spaced) && !digit_dot {
-                push(&mut out, block, start, j);
+                push(&mut out, block, start, j, max)?;
                 start = j;
             }
             i = j;
@@ -98,22 +143,35 @@ pub fn split_sentences<'a>(block: &BlockView<'a>) -> Vec<SentenceView<'a>> {
             i += 1;
         }
     }
-    push(&mut out, block, start, text.len());
-    out
+    push(&mut out, block, start, text.len(), max)?;
+    Some(out)
 }
 
-fn push<'a>(out: &mut Vec<SentenceView<'a>>, block: &BlockView<'a>, a: usize, b: usize) {
-    let raw = &block.text[a..b];
+/// Add the sentence in `a..b` of the block, unless it is empty. `None` when `out` already
+/// holds `max` sentences.
+fn push<'a>(
+    out: &mut Vec<SentenceView<'a>>,
+    block: &BlockView<'a>,
+    a: usize,
+    b: usize,
+    max: usize,
+) -> Option<()> {
+    let raw = block.text.get(a..b).unwrap_or_default();
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return;
+        return Some(());
+    }
+    if out.len() >= max {
+        return None;
     }
     let lead = raw.len() - raw.trim_start().len();
     let s = block.span.start + a + lead;
+    crate::work::sentence(1);
     out.push(SentenceView {
         span: s..s + trimmed.len(),
         text: trimmed,
     });
+    Some(())
 }
 
 /// Plain in-memory document for tests and tools.
@@ -125,6 +183,8 @@ pub struct PlainDocument {
     pub title: Option<String>,
     /// Front matter pairs.
     pub front_matter: Vec<(String, String)>,
+    /// String fields of the valid `slopvac:` block.
+    pub block: Vec<(String, String)>,
     /// Length in bytes of the source text.
     pub source_len: usize,
     /// Owned blocks.
@@ -149,6 +209,48 @@ pub struct OwnedBlock {
 }
 
 impl PlainDocument {
+    /// Read the front matter of `src` with the config crate's reader, so every format and
+    /// boundary it supports works here: YAML, TOML and JSON, a byte order mark, CRLF and a
+    /// `...` closer. Fills the top-level scalar fields and the string fields of the
+    /// `slopvac:` block as that reader validates them; a block that fails validation
+    /// contributes nothing. Returns the byte offset where the front matter ends.
+    fn read_front_matter(&mut self, src: &str) -> usize {
+        let Some(block) = extract(src) else {
+            return 0;
+        };
+        if let Ok(root) = parse_block(src, &block)
+            && let Value::Table(entries) = root.value
+        {
+            self.front_matter = entries
+                .into_iter()
+                .filter_map(|e| scalar_text(e.node.value).map(|text| (e.key, text)))
+                .collect();
+        }
+        let read = frontmatter::read(src, &self.path, &Policy::core());
+        self.block = read
+            .settings
+            .into_iter()
+            .filter_map(|s| match (s.path.as_slice(), s.value.as_str()) {
+                ([key], Some(value)) => Some((key.clone(), value.to_owned())),
+                _ => None,
+            })
+            .collect();
+        block.outer.end
+    }
+}
+
+/// A front matter scalar as text. A table, an array and `null` have none.
+fn scalar_text(value: Value) -> Option<String> {
+    match value {
+        Value::Str(s) | Value::Datetime(s) => Some(s),
+        Value::Bool(b) => Some(b.to_string()),
+        Value::Int(i) => Some(i.to_string()),
+        Value::Float(f) => Some(f.to_string()),
+        Value::Null | Value::Array(_) | Value::Table(_) => None,
+    }
+}
+
+impl PlainDocument {
     /// Build a document from Markdown-ish text: ATX headings and blank-line
     /// separated paragraphs, `- ` list items. Enough for tests and `genre`.
     #[must_use]
@@ -162,18 +264,7 @@ impl PlainDocument {
         let mut para: Option<(usize, usize, BlockKind)> = None;
         let mut offset = 0;
         let mut fence = false;
-        let mut front_end = 0;
-        if let Some(rest) = src.strip_prefix("---\n")
-            && let Some(end) = rest.find("\n---")
-        {
-            for line in rest[..end].lines() {
-                if let Some((k, v)) = line.split_once(':') {
-                    doc.front_matter
-                        .push((k.trim().to_string(), v.trim().trim_matches('"').to_string()));
-                }
-            }
-            front_end = 4 + end + 4;
-        }
+        let front_end = doc.read_front_matter(src);
         let flush = |doc: &mut PlainDocument,
                      para: &mut Option<(usize, usize, BlockKind)>,
                      heads: &[(usize, String)]| {
@@ -264,6 +355,12 @@ impl DocumentView for PlainDocument {
     }
     fn front_matter(&self, key: &str) -> Option<&str> {
         self.front_matter
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
+    }
+    fn slopvac_block(&self, key: &str) -> Option<&str> {
+        self.block
             .iter()
             .find(|(k, _)| k == key)
             .map(|(_, v)| v.as_str())

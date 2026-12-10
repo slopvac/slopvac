@@ -13,6 +13,66 @@ mod enabled {
         static TEXT: Cell<usize> = const { Cell::new(0) };
         static HEADING: Cell<usize> = const { Cell::new(0) };
         static ADMONITION: Cell<usize> = const { Cell::new(0) };
+        static LOOKUP: Cell<usize> = const { Cell::new(0) };
+        static BUILD: Cell<usize> = const { Cell::new(0) };
+        static MATERIALISED: Cell<usize> = const { Cell::new(0) };
+        static NEGATION: Cell<usize> = const { Cell::new(0) };
+        static EVIDENCE: Cell<usize> = const { Cell::new(0) };
+        static SENTENCE: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub(crate) fn sentence(n: usize) {
+        SENTENCE.with(|c| c.set(c.get() + n));
+    }
+
+    /// Sentence records the fallback splitter built since the last call.
+    #[must_use]
+    pub fn take_sentences_built() -> usize {
+        SENTENCE.with(|c| c.replace(0))
+    }
+
+    pub(crate) fn evidence(n: usize) {
+        EVIDENCE.with(|c| c.set(c.get() + n));
+    }
+
+    /// Bytes of evidence text that tags pushed through a tag sink held in allocations of
+    /// their own since the last call. Tags that share the evidence of the tag pushed just
+    /// before them add nothing.
+    #[must_use]
+    pub fn take_evidence_bytes() -> usize {
+        EVIDENCE.with(|c| c.replace(0))
+    }
+
+    pub(crate) fn negation(n: usize) {
+        NEGATION.with(|c| c.set(c.get() + n));
+    }
+
+    /// Bytes of text before an enforcement verb examined to decide whether it is negated,
+    /// since the last call.
+    #[must_use]
+    pub fn take_negation_steps() -> usize {
+        NEGATION.with(|c| c.replace(0))
+    }
+
+    pub(crate) fn materialised(n: usize) {
+        MATERIALISED.with(|c| c.set(c.get() + n));
+    }
+
+    /// Tags and pieces of tags built through a tag sink since the last call.
+    #[must_use]
+    pub fn take_materialised_tags() -> usize {
+        MATERIALISED.with(|c| c.replace(0))
+    }
+
+    pub(crate) fn build(n: usize) {
+        BUILD.with(|c| c.set(c.get() + n));
+    }
+
+    /// Tags handed to the index structures since the last call: each structure built counts
+    /// the tags it was built from.
+    #[must_use]
+    pub fn take_build_elements() -> usize {
+        BUILD.with(|c| c.replace(0))
     }
 
     pub(crate) fn section(n: usize) {
@@ -29,6 +89,17 @@ mod enabled {
 
     pub(crate) fn admonition(n: usize) {
         ADMONITION.with(|c| c.set(c.get() + n));
+    }
+
+    pub(crate) fn lookup(n: usize) {
+        LOOKUP.with(|c| c.set(c.get() + n));
+    }
+
+    /// Index steps taken to answer context lookups since the last call: binary-search
+    /// probes and tree nodes visited.
+    #[must_use]
+    pub fn take_lookup_steps() -> usize {
+        LOOKUP.with(|c| c.replace(0))
     }
 
     /// Bytes of admonition title matched against an admonition pattern since the last call.
@@ -57,9 +128,15 @@ mod enabled {
 }
 
 #[cfg(feature = "work-counters")]
-pub(crate) use enabled::{admonition, heading, section, text};
+pub(crate) use enabled::{
+    admonition, build, evidence, heading, lookup, materialised, negation, section, sentence, text,
+};
 #[cfg(feature = "work-counters")]
-pub use enabled::{take_admonition_steps, take_heading_steps, take_section_steps, take_text_steps};
+pub use enabled::{
+    take_admonition_steps, take_build_elements, take_evidence_bytes, take_heading_steps,
+    take_lookup_steps, take_materialised_tags, take_negation_steps, take_section_steps,
+    take_sentences_built, take_text_steps,
+};
 
 #[cfg(not(feature = "work-counters"))]
 #[inline(always)]
@@ -76,3 +153,27 @@ pub(crate) fn heading(_n: usize) {}
 #[cfg(not(feature = "work-counters"))]
 #[inline(always)]
 pub(crate) fn admonition(_n: usize) {}
+
+#[cfg(not(feature = "work-counters"))]
+#[inline(always)]
+pub(crate) fn lookup(_n: usize) {}
+
+#[cfg(not(feature = "work-counters"))]
+#[inline(always)]
+pub(crate) fn build(_n: usize) {}
+
+#[cfg(not(feature = "work-counters"))]
+#[inline(always)]
+pub(crate) fn materialised(_n: usize) {}
+
+#[cfg(not(feature = "work-counters"))]
+#[inline(always)]
+pub(crate) fn negation(_n: usize) {}
+
+#[cfg(not(feature = "work-counters"))]
+#[inline(always)]
+pub(crate) fn evidence(_n: usize) {}
+
+#[cfg(not(feature = "work-counters"))]
+#[inline(always)]
+pub(crate) fn sentence(_n: usize) {}

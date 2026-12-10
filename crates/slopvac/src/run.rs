@@ -5,14 +5,20 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::ArgMatches;
+use slopvac_report::Format;
 
 use crate::cli;
+use crate::cli_messages::IoMessage;
 use crate::color::{self, ColorChoice};
-use crate::engine::{self, EngineLinter, LintRequest, Linter};
+use crate::engine::{
+    EngineLinter, LintRequest, Linter, destination_probe, probe, unreadable_probe,
+};
 use crate::env::Env;
 use crate::errors::CliError;
+use crate::preflight::{self, Preflight};
 use crate::{
-    exit, generate, init, inspect, lint_settings, logging, offline, output, owners, redact, stdin,
+    exit, generate, init, inspect, lint_settings, logging, offline, output, owners, report,
+    report_dispatch, stdin, workflow_stderr,
 };
 
 /// Settings every command shares, resolved once.
@@ -85,7 +91,9 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString>,
 {
-    main_with_io(args, env, out, &mut std::io::stderr().lock())
+    // Not a held lock: a log event from another thread, such as a plugin's standard error
+    // reader, would wait on it until the run ends.
+    main_with_io(args, env, out, &mut std::io::stderr())
 }
 
 /// Like [`main_with`], with both output streams supplied by the caller.
@@ -99,67 +107,96 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString>,
 {
+    // Under GitHub Actions each stderr line is escaped for the job log (TM-13). The escaper
+    // drops at the end of the run and writes a last line that has no newline.
+    if workflow_stderr::enabled(env) {
+        let mut escaped = workflow_stderr::LineEscaper::new(err_out);
+        run_io(args, env, out, &mut escaped)
+    } else {
+        run_io(args, env, out, err_out)
+    }
+}
+
+fn run_io<I, T>(
+    args: I,
+    env: &dyn Env,
+    out: &mut dyn std::io::Write,
+    err_out: &mut dyn std::io::Write,
+) -> ExitCode
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString>,
+{
     let tree = cli::command();
     let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
     let cwd = std::env::current_dir().unwrap_or_default();
-    let policy = match slopvac_update::policy::network_policy(&cwd) {
-        Ok(policy) => policy,
-        // `doctor` exists to report this state, so it runs on the default policy and its own
-        // config scan shows the unreadable file (and exits 2 itself).
-        Err(_) if invokes_doctor(&args, &tree) => slopvac_update::policy::NetworkPolicy::default(),
-        Err(err) => {
-            // policies.md 1.7: a path in an error is relative to the root or `<external>/<name>`.
-            let message = format!(
-                "{}: {}",
-                redact::path_for_log(err.path(), &cwd),
-                err.problem()
-            );
-            let _ = writeln!(err_out, "{}", CliError::new("config-unreadable", message));
-            return exit::code(exit::INCOMPLETE);
-        }
+    // `--version --json` is read before the default `lint` command is inserted. Every other
+    // invocation parses once, before any config is read: a usage error, a help request and
+    // the `--explain-config` refusals must not depend on `slopvac.toml`.
+    let invocation = match version_json_offline_flag(&args) {
+        Some(flag) => Invocation::VersionJson { offline_flag: flag },
+        None => match parse_args(tree, args, env, err_out) {
+            Ok(invocation) => invocation,
+            Err(code) => return exit::code(code),
+        },
     };
-    let config_offline = policy.offline.then_some(true);
-    // `--version --json` is read before the default `lint` command is inserted.
-    if let Some(flag) = version_json_offline_flag(&args) {
-        let rt = update_runtime(
-            env,
-            offline::resolve(flag, env, config_offline),
-            policy.update_check,
-        );
-        return match write_stdout(out, slopvac_update::command::version_json(&rt).as_bytes()) {
-            Ok(code) => exit::code(code),
-            Err(failure) => {
-                let _ = writeln!(err_out, "{failure}");
-                exit::code(exit::INCOMPLETE)
-            }
-        };
+    if let Invocation::Parsed(matches) = &invocation
+        && let Some(err) = explain_config_refusal(matches)
+    {
+        let _ = writeln!(err_out, "{err}");
+        return exit::code(exit::INCOMPLETE);
     }
-    let args = cli::insert_default_command(args, &tree);
-    let early_color = color::resolve(scan_color_flag(&args), env);
-    let tree = tree.color(if early_color {
-        clap::ColorChoice::Always
-    } else {
-        clap::ColorChoice::Never
-    });
-    let matches = match tree.try_get_matches_from(args) {
-        Ok(m) => m,
-        Err(err) if err.use_stderr() => {
-            let styled = err.render();
-            let text = if early_color {
-                styled.ansi().to_string()
-            } else {
-                styled.to_string()
-            };
-            let _ = write!(err_out, "{}", text.replacen("error:", "error[usage]:", 1));
-            return exit::code(exit::INCOMPLETE);
+    // A consent change in CI is refused before any project file is read.
+    if let Invocation::Parsed(matches) = &invocation
+        && let Some(err) = report::consent::ci_refusal(matches, env)
+    {
+        let _ = writeln!(err_out, "{err}");
+        return exit::code(exit::INCOMPLETE);
+    }
+    // One resolution of the configuration for the working directory (config.md, section 2.2).
+    let preflight = Preflight::run(
+        invocation.preflight_mode(),
+        &cwd,
+        invocation.explicit_config(),
+    );
+    let refusal = preflight.refusal(&cwd);
+    // `lint` reports the failure in its own form, so `--format json` still prints the report.
+    if let Some(err) = &refusal
+        && !invocation.is_lint()
+    {
+        // The run stops with exit 2 either way. A stderr that cannot take the line has no
+        // other place to report to, so a failed write changes nothing.
+        let _ = writeln!(err_out, "{err}");
+        // A `plugins` command with `--format json` prints its document of the failure too.
+        if let Invocation::Parsed(matches) = &invocation {
+            plugins_json_refusal(matches, err, out, err_out);
         }
-        Err(err) => {
-            let styled = err.render();
-            let text = if early_color {
-                styled.ansi().to_string()
-            } else {
-                styled.to_string()
+        return exit::code(exit::INCOMPLETE);
+    }
+    let network = preflight.network();
+    let config_offline = network.offline.then_some(true);
+    let matches = match invocation {
+        Invocation::VersionJson { offline_flag } => {
+            let rt = update_runtime(
+                env,
+                offline::resolve(offline_flag, env, config_offline),
+                network.update_check,
+            );
+            return match write_stdout(
+                out,
+                slopvac_update::command::version_json(&rt, &crate::versions::supported())
+                    .as_bytes(),
+            ) {
+                Ok(code) => exit::code(code),
+                Err(failure) => {
+                    let _ = writeln!(err_out, "{failure}");
+                    exit::code(exit::INCOMPLETE)
+                }
             };
+        }
+        Invocation::Parsed(matches) => matches,
+        // Help and version text skip the preflight.
+        Invocation::Display(text) => {
             return match write_stdout(out, text.as_bytes()) {
                 Ok(code) => exit::code(code),
                 Err(failure) => {
@@ -170,14 +207,25 @@ where
         }
     };
     let globals = resolve_globals_with(&matches, env, config_offline);
-    logging::init(env, globals.color);
+    logging::init(env, globals.color, workflow_stderr::enabled(env));
     tracing::debug!(
         offline = globals.offline,
         color = globals.color,
         "resolved globals"
     );
-    match dispatch(&matches, globals, policy.update_check, env, out, err_out) {
-        Ok(code) => exit::code(code),
+    let offline = globals.offline;
+    let context = Context {
+        preflight: &preflight,
+        refusal,
+    };
+    match dispatch(&matches, globals, &context, env, out, err_out) {
+        Ok(code) => {
+            if let Some((command, _)) = matches.subcommand() {
+                let rt = update_runtime(env, offline, network.update_check);
+                crate::update_notice::emit(&rt, command, err_out);
+            }
+            exit::code(code)
+        }
         Err(err) => {
             let _ = writeln!(err_out, "{err}");
             exit::code(exit::INCOMPLETE)
@@ -185,36 +233,166 @@ where
     }
 }
 
-/// Whether these arguments run `slopvac doctor`. A parse failure or help request does not.
-fn invokes_doctor(args: &[OsString], tree: &clap::Command) -> bool {
-    let args = cli::insert_default_command(args.to_vec(), tree);
-    tree.clone()
-        .try_get_matches_from(args)
-        .is_ok_and(|m| m.subcommand_name() == Some("doctor"))
+/// What the arguments ask for, decided before any config is read.
+enum Invocation {
+    /// `--version --json`, which needs the network settings to report the update state.
+    VersionJson { offline_flag: bool },
+    /// Any other invocation, parsed once.
+    Parsed(ArgMatches),
+    /// Help or version text from the parser. It skips the preflight.
+    Display(String),
+}
+
+impl Invocation {
+    /// How the invocation treats the preflight. `--version --json` stops on a config that does
+    /// not resolve, because its update state depends on `update_check`.
+    fn preflight_mode(&self) -> preflight::Mode {
+        match self {
+            Self::VersionJson { .. } => preflight::Mode::Strict,
+            Self::Display(_) => preflight::Mode::Skip,
+            Self::Parsed(m) => preflight::Mode::of(m),
+        }
+    }
+
+    /// The `--config` value of the command.
+    fn explicit_config(&self) -> Option<PathBuf> {
+        match self {
+            Self::Parsed(m) => preflight::explicit(m),
+            Self::VersionJson { .. } | Self::Display(_) => None,
+        }
+    }
+
+    /// Whether this runs `slopvac lint`, given or inserted as the default command.
+    fn is_lint(&self) -> bool {
+        matches!(self, Self::Parsed(m) if m.subcommand_name() == Some("lint"))
+    }
+}
+
+/// What the preflight hands to the command.
+struct Context<'a> {
+    /// The resolution, with its network settings.
+    preflight: &'a Preflight,
+    /// The failure that stops `lint`, which reports it in its own form.
+    refusal: Option<CliError>,
+}
+
+/// Parse the arguments. On a usage error, print it and return the exit code. Help and version
+/// text come back unprinted.
+fn parse_args(
+    tree: clap::Command,
+    args: Vec<OsString>,
+    env: &dyn Env,
+    err_out: &mut dyn std::io::Write,
+) -> Result<Invocation, u8> {
+    let args = cli::insert_default_command(args, &tree);
+    let early_color = color::resolve(scan_color_flag(&args), env);
+    let tree = tree.color(if early_color {
+        clap::ColorChoice::Always
+    } else {
+        clap::ColorChoice::Never
+    });
+    // `report` takes text that may be a pasted secret, and clap echoes the value it rejects.
+    let is_report = args.iter().skip(1).any(|a| a == "report");
+    match tree.try_get_matches_from(args) {
+        Ok(m) => Ok(Invocation::Parsed(m)),
+        Err(err) if err.use_stderr() && is_report => {
+            let sentence = IoMessage::UsageReportInvalid {
+                kind: format!("{:?}", err.kind()),
+            };
+            let _ = writeln!(err_out, "{}", IoMessage::usage(&sentence));
+            Err(exit::INCOMPLETE)
+        }
+        Err(err) if err.use_stderr() => {
+            let styled = err.render();
+            let text = if early_color {
+                styled.ansi().to_string()
+            } else {
+                styled.to_string()
+            };
+            let _ = write!(err_out, "{}", text.replacen("error:", "error[usage]:", 1));
+            Err(exit::INCOMPLETE)
+        }
+        Err(err) => {
+            let styled = err.render();
+            let text = if early_color {
+                styled.ansi().to_string()
+            } else {
+                styled.to_string()
+            };
+            Ok(Invocation::Display(text))
+        }
+    }
 }
 
 fn dispatch(
     matches: &ArgMatches,
     globals: Globals,
-    update_check: Option<bool>,
+    context: &Context<'_>,
     env: &dyn Env,
     out: &mut dyn std::io::Write,
     err_out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
     match matches.subcommand() {
         Some(("self", m)) => {
-            let rt = update_runtime(env, globals.offline, update_check);
+            let rt = update_runtime(
+                env,
+                globals.offline,
+                context.preflight.network().update_check,
+            );
             let text = slopvac_update::command::run(m, &rt)
                 .map_err(|f| CliError::new(f.code, f.message))?;
             write_stdout(out, text.as_bytes())
         }
-        Some(("lint", m)) => lint(m, out, err_out),
+        Some(("lint", m)) => lint(m, context.refusal.as_ref(), env, globals, out, err_out),
         Some(("lsp", m)) => lsp(m).map(|exit| match exit {
             slopvac_lsp::Exit::AfterShutdown => exit::PASS,
             // LSP says `exit` without `shutdown` ends the process with status 1.
             slopvac_lsp::Exit::WithoutShutdown => exit::GATE_FAILED,
         }),
-        Some(("migrate", m)) => migrate(m, out),
+        Some(("migrate", m)) => migrate(m, env, out),
+        Some(("report", m)) => {
+            if let Some(("consent", consent)) = m.subcommand() {
+                let clock = || {
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .ok()
+                        .map(|d| d.as_secs())
+                };
+                report::consent::run(consent, env, &clock, out)
+            } else {
+                let opener = report::github::SystemOpener;
+                let cwd = std::env::current_dir().unwrap_or_default();
+                // `gh` must lie outside the project: the root of the resolved config, or the
+                // working directory when none resolves.
+                let root = if let Some(Ok(Some(config))) = context.preflight.outcome() {
+                    config.root.clone()
+                } else {
+                    cwd.clone()
+                };
+                let gh = report::gh::SystemGh::find(None, &root, report::gh::GH_TIMEOUT);
+                let clock = || {
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .ok()
+                        .map(|d| d.as_secs())
+                };
+                report_dispatch::run(
+                    m,
+                    context.preflight,
+                    env,
+                    report_dispatch::Parts {
+                        offline_flag: globals.offline,
+                        cwd,
+                        opener: &opener,
+                        gh: &gh,
+                        channel: report::unattended::Channel::of(env!("CARGO_PKG_VERSION")),
+                        clock: &clock,
+                    },
+                    out,
+                    err_out,
+                )
+            }
+        }
         Some(("completions", m)) => {
             let shell = *m
                 .get_one::<clap_complete::Shell>("shell")
@@ -224,27 +402,34 @@ fn dispatch(
         Some(("init", m)) => init::run(m, out),
         Some(("rules", m)) => {
             reject_removed(m, &cli::REMOVED_INSPECT_OPTIONS)?;
-            inspect::rules(m, out)
+            inspect::rules(m, out, err_out)
         }
         Some(("explain", m)) => {
             reject_removed(m, &cli::REMOVED_INSPECT_OPTIONS)?;
-            inspect::explain(m, out)
+            inspect::explain(m, out, err_out)
         }
         Some(("terms", m)) => owners::terms(m, out),
-        Some(("genre", m)) => owners::genre(m, out),
+        Some(("genre", m)) => owners::genre(m, out, err_out),
         Some(("validate", m)) => owners::validate(m, out),
         Some(("setup", m)) => owners::setup(m, out),
-        Some(("prime", m)) => owners::prime(m, out),
+        Some(("prime", m)) => {
+            owners::prime(m, strict_config(context.preflight).as_deref(), env, out)
+        }
+        Some(("review", m)) => owners::review(m, globals.offline, env, out, err_out),
+        Some(("claims", m)) => owners::claims(m, out),
         Some(("man", m)) => man(m, out),
-        Some(("doctor", m)) => doctor(matches, m, env, out),
+        Some(("plugins", m)) => plugins(m, globals.offline, context.preflight, env, out, err_out),
+        Some(("doctor", m)) => doctor(matches, m, context.preflight, env, out),
         Some(("cli-reference", _)) => write_stdout(
             out,
             generate::markdown_reference(&cli::command()).as_bytes(),
         ),
-        Some((name, _)) => Err(CliError::new(
-            "command-not-wired",
-            format!("`slopvac {name}` is not available in this build yet."),
-        )),
+        Some(("onboard", _)) => write_stdout(out, crate::onboard::output().as_bytes()),
+        Some(("reference", m)) => {
+            reject_removed(m, &crate::reference::REMOVED_OPTIONS)?;
+            crate::reference::run(m, out, err_out)
+        }
+        Some((name, _)) => Err(not_wired(name)),
         None => {
             let mut cmd = cli::command();
             write_stdout(out, cmd.render_help().to_string().as_bytes())
@@ -252,28 +437,568 @@ fn dispatch(
     }
 }
 
-/// `slopvac doctor`: print the report, and exit 2 when something needs attention.
+/// The refusal of a command that is in the tree but not available yet. The plugins catalog
+/// declares the code and the text once.
+fn not_wired(command: &str) -> CliError {
+    let err = slopvac_plugins::RunError::NotWired {
+        command: command.to_owned(),
+    };
+    CliError::new(err.code(), err.to_string())
+}
+
+/// A failure to set up `slopvac plugins` before any subcommand runs, as the plugins catalog
+/// words it. The detail names a variable or a directory role and never a value.
+fn plugins_setup_failed(detail: &str) -> CliError {
+    let err = slopvac_plugins::RunError::setup_failed(detail);
+    CliError::new(err.code(), err.to_string())
+}
+
+/// The directories of `slopvac plugins`: the plugin store is the per-user data directory and
+/// the trust store sits in the state directory (doctor.md, "Directories").
+pub(crate) fn plugin_dirs(env: &dyn Env, root: PathBuf) -> Result<slopvac_plugins::Dirs, CliError> {
+    let lookup = |name: &str| env.var(name).ok_or(std::env::VarError::NotPresent);
+    let home = || env.home_dir();
+    let store = slopvac_fs::data_dir_with(&lookup, &home)
+        .map_err(|e| plugins_setup_failed(&e.to_string()))?;
+    let state = slopvac_fs::state_dir_with(&lookup, &home)
+        .map_err(|e| plugins_setup_failed(&e.to_string()))?;
+    Ok(slopvac_plugins::Dirs::new(root, store, state))
+}
+
+/// A `[[plugins]]` entry that the config accepts but the plugins group cannot use. The message
+/// is the sentence from the plugins catalog, which names the entry and never a value. The
+/// code is the config's own, `config-invalid-value`, as contract ruled on the pull request.
+pub(crate) fn plugin_config_invalid(message: String) -> CliError {
+    CliError::new(slopvac_config::Code::InvalidValue.as_str(), message)
+}
+
+/// `slopvac plugins`: build the runner from the environment and the resolved project config,
+/// then run the subcommand the library selects. Notices that the run raised go to `err_out`.
+/// `offline` is the resolved offline mode, which the preflight's config is part of.
+fn plugins(
+    m: &ArgMatches,
+    offline: bool,
+    preflight: &Preflight,
+    env: &dyn Env,
+    out: &mut dyn std::io::Write,
+    err_out: &mut dyn std::io::Write,
+) -> Result<u8, CliError> {
+    // Refusals that need no store come first, so a damaged store cannot hide them.
+    if let Err(e) = slopvac_plugins::preflight(m) {
+        return json_failure(m, Err(CliError::new(e.code(), e.to_string())), out);
+    }
+    // Authoring reads a plugin in place and needs no store, config or network.
+    if crate::plugin_author::handles(m) {
+        return crate::plugin_author::run(m, out);
+    }
+    let cwd = match std::env::current_dir() {
+        Ok(cwd) => cwd,
+        Err(e) => return json_failure(m, Err(plugins_setup_failed(&e.kind().to_string())), out),
+    };
+    // Publish reads a plugin in place too, with the trust store. The project config gives it
+    // only the project root, where no credential helper may run from, and offline mode. Both
+    // come from the one read of the strict preflight: a second read could find another config,
+    // or none, and move the root that keeps helpers out.
+    if m.subcommand_name() == Some("publish") {
+        let config = strict_config(preflight);
+        let mut printed = false;
+        let at = crate::plugin_author::Publish {
+            offline,
+            json: json_wanted(m).then_some(&mut printed),
+        };
+        let ran =
+            crate::plugin_author::run_publish(m, at, env, &cwd, config.as_deref(), out, err_out);
+        if printed {
+            return ran;
+        }
+        return json_failure(m, ran, out);
+    }
+    let presets = crate::lint_settings::presets();
+    let config = slopvac_config::Discovery::new(presets)
+        .nearest(&cwd)
+        .map_err(|e| crate::engine::config_error(&e, &cwd));
+    let mut printed = false;
+    let ran = config.and_then(|config| {
+        plugins_in(
+            m,
+            offline,
+            env,
+            &cwd,
+            config.as_deref(),
+            out,
+            err_out,
+            &mut printed,
+        )
+    });
+    if printed {
+        return ran;
+    }
+    json_failure(m, ran, out)
+}
+
+/// Whether the subcommand of `plugins` that `m` selects prints the JSON document (plugins.md,
+/// section 8.1). Only the subcommands of `JSON_COMMANDS` declare `--format`.
+fn json_wanted(m: &ArgMatches) -> bool {
+    m.subcommand().is_some_and(|(name, sub)| {
+        slopvac_plugins::JSON_COMMANDS.contains(&name)
+            && crate::output::format_value(sub) == Some("json")
+    })
+}
+
+/// `ran`, after the document of a `--format json` run that stopped before the library ran the
+/// command, such as on a config that the group cannot use. The library prints the document of
+/// every failure after that point.
+fn json_failure(
+    m: &ArgMatches,
+    ran: Result<u8, CliError>,
+    out: &mut dyn std::io::Write,
+) -> Result<u8, CliError> {
+    let Err(e) = ran else {
+        return ran;
+    };
+    write_json_failure(m, &e, out)?;
+    Err(e)
+}
+
+/// The document of the preflight refusal `err` when `matches` runs a `plugins` command with
+/// `--format json`. The run exits 2 either way, so a document that cannot be written is one more
+/// line on stderr.
+fn plugins_json_refusal(
+    matches: &ArgMatches,
+    err: &CliError,
+    out: &mut dyn std::io::Write,
+    err_out: &mut dyn std::io::Write,
+) {
+    if let Some(("plugins", m)) = matches.subcommand()
+        && let Err(failure) = write_json_failure(m, err, out)
+    {
+        let _ = writeln!(err_out, "{failure}");
+    }
+}
+
+/// The document of `e` for the `plugins` subcommand that `m` selects, when it runs with
+/// `--format json`. The message passes through the redaction of the binary's error line.
+fn write_json_failure(
+    m: &ArgMatches,
+    e: &CliError,
+    out: &mut dyn std::io::Write,
+) -> Result<(), CliError> {
+    if let Some((name, _)) = m.subcommand()
+        && json_wanted(m)
+    {
+        let message = crate::redact::strip_url_userinfo(&e.message);
+        let code = slopvac_model::KebabName::new(e.code)
+            .map_err(|v| CliError::new(e.code, v.to_string()))?;
+        slopvac_plugins::write_failed_json(name, code, message, out)
+            .map_err(|w| CliError::new(w.code(), w.to_string()))?;
+    }
+    Ok(())
+}
+
+/// [`plugins`] once the project config around `cwd` is resolved as `config`. `printed` is set
+/// once the library has run a `--format json` command, which prints its own document.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the plugins entry takes the streams and the resolved context as they come"
+)]
+fn plugins_in(
+    m: &ArgMatches,
+    offline: bool,
+    env: &dyn Env,
+    cwd: &std::path::Path,
+    config: Option<&slopvac_config::LoadedConfig>,
+    out: &mut dyn std::io::Write,
+    err_out: &mut dyn std::io::Write,
+    printed: &mut bool,
+) -> Result<u8, CliError> {
+    if let Some(("search", search)) = m.subcommand() {
+        let streams = if json_wanted(m) {
+            SearchStreams::Json { out, printed }
+        } else {
+            SearchStreams::Text {
+                out,
+                notices: err_out,
+            }
+        };
+        return plugin_search(search, offline, env, cwd, config, streams);
+    }
+    let index_cache = add_index_cache(m, offline, env, config);
+    let json = json_wanted(m);
+    with_plugin_runner(offline, env, cwd, config, |runner, _| {
+        let runner = match index_cache {
+            Some(Ok(cache)) => &runner.clone().with_index_cache(cache),
+            Some(Err(detail)) => &runner.clone().with_index_cache_unavailable(detail),
+            None => runner,
+        };
+        let ran = if json {
+            *printed = true;
+            slopvac_plugins::run_json(m, runner, out, crate::redact::strip_url_userinfo)
+        } else {
+            slopvac_plugins::run_with_notices(m, runner, out, err_out)
+        };
+        ran.map_err(|e| CliError::new(e.code(), e.to_string()))
+    })
+}
+
+/// The index cache of a `plugins` run that reads the indexes: `plugins add` without `--source`,
+/// online. It reads them through the per-user cache, as `plugins search` does, so the rollback
+/// floor and the cache fallback hold across runs. Offline it reads no index, and every other
+/// subcommand reads none, so neither needs a cache directory. When the directory does not
+/// resolve, its error detail goes to the runner: the library reports it only when the add
+/// reads an index, after its local checks and the index selection, and never falls back to a
+/// scratch cache.
+fn add_index_cache(
+    m: &ArgMatches,
+    offline: bool,
+    env: &dyn Env,
+    config: Option<&slopvac_config::LoadedConfig>,
+) -> Option<Result<slopvac_plugins::index::IndexCache, String>> {
+    let Some(("add", add)) = m.subcommand() else {
+        return None;
+    };
+    if add.contains_id("source") || offline::project(offline, env, config) {
+        return None;
+    }
+    Some(index_cache_path(env).map(slopvac_plugins::index::IndexCache::new))
+}
+
+/// The project config of `plugins publish` and `prime`: the one that the preflight loaded.
+/// Both run in the strict mode ([`preflight::Mode::of`]), so the preflight always ran and a
+/// config that did not resolve has already stopped the command.
+fn strict_config(preflight: &Preflight) -> Option<std::sync::Arc<slopvac_config::LoadedConfig>> {
+    match preflight.outcome() {
+        Some(Ok(config)) => config.clone(),
+        _ => None,
+    }
+}
+
+/// The project root of a `slopvac plugins` command run in `cwd`: the root of `config`, the project
+/// config around `cwd`, or `cwd` when there is none.
+pub(crate) fn project_root(
+    cwd: &std::path::Path,
+    config: Option<&slopvac_config::LoadedConfig>,
+) -> std::path::PathBuf {
+    config.map_or_else(|| cwd.to_path_buf(), |c| c.root.clone())
+}
+
+/// Build the plugins runner for the project around `cwd` and hand it to `f`, with the loader
+/// of installed code plugins. `slopvac plugins` and the model provider of `slopvac review`
+/// share it, so both read the same lock, store, trust store, revocations and keys. `config` is
+/// the project config the caller resolved, so one run reads its config files once.
+pub(crate) fn with_plugin_runner<T>(
+    offline: bool,
+    env: &dyn Env,
+    cwd: &std::path::Path,
+    config: Option<&slopvac_config::LoadedConfig>,
+    f: impl FnOnce(
+        &slopvac_plugins::Runner<'_>,
+        &crate::plugin_loader::InstalledPlugins<'_>,
+    ) -> Result<T, CliError>,
+) -> Result<T, CliError> {
+    use slopvac_plugins::{Runner, oci, sync};
+    let root = project_root(cwd, config);
+    let offline = offline::project(offline, env, config);
+    let dirs = plugin_dirs(env, root.clone())?;
+    let dirs_state = dirs.state_dir.clone();
+    let store_dir = dirs.cache_dir.clone();
+    let mut configured = Vec::new();
+    // A path source is relative to the config file that declares the `plugins` list
+    // (config.md, rule 9). Its provenance names that file relative to the project root.
+    let declaring_dir = config
+        .as_ref()
+        .and_then(|c| c.project_setting(&["plugins"]))
+        .and_then(|s| s.source.file.as_deref())
+        .and_then(|file| std::path::Path::new(file).parent())
+        .map_or_else(|| root.clone(), |dir| root.join(dir));
+    if let Some(serde_json::Value::Array(entries)) =
+        config.and_then(|c| c.project_value(&["plugins"]))
+    {
+        for (index, entry) in entries.iter().enumerate() {
+            let Some(id) = entry.get("id").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            // An id that is not a valid plugin id stops the run, and so do an invalid range and
+            // an invalid source: dropping any of them would let the drift check and `outdated`
+            // ignore the entry.
+            let pack = slopvac_plugins::config_id(index + 1, id).map_err(plugin_config_invalid)?;
+            let text = entry.get("source").and_then(|v| v.as_str()).unwrap_or("");
+            let source = slopvac_plugins::config_source(id, text, &root, &declaring_dir)
+                .map_err(plugin_config_invalid)?;
+            let range = match entry.get("version").and_then(|v| v.as_str()) {
+                Some(text) => {
+                    Some(slopvac_plugins::config_range(id, text).map_err(plugin_config_invalid)?)
+                }
+                None => None,
+            };
+            configured.push(slopvac_plugins::lock::ConfiguredPack::new(
+                pack, source, range,
+            ));
+        }
+    }
+    let now = utc_now();
+    let (policy, revocations, trusted_env) = trust_inputs(env, &dirs_state, &root)?;
+    let client = oci::Client::new(&root);
+    let network = if offline {
+        sync::Network::Offline
+    } else {
+        sync::Network::Online(&client)
+    };
+    // CI runs `sync` from the lock only (policies.md, 1.4).
+    let ci = env.var("CI").is_some();
+    let loader = crate::plugin_loader::InstalledPlugins::new(&root, &store_dir, &policy);
+    // Only `plugins search` and `plugins add` without `--source` read the index cache. The
+    // runner resolves no cache directory, so no other command fails on one; `plugins_in` adds
+    // the cache for `add`, and `plugin_search` builds no runner.
+    let runner = Runner::new(dirs, network, &policy, &revocations, now)
+        .with_configured_packs(configured)
+        .with_indexes(index_specs(config))
+        .with_core_version(env!("CARGO_PKG_VERSION"))
+        .with_loader(&loader)
+        .with_trusted_env(trusted_env)
+        .with_locked(ci);
+    let runner = match config.and_then(project_config) {
+        Some(project) => runner.with_project_config(project),
+        None => runner,
+    };
+    f(&runner, &loader)
+}
+
+/// `slopvac plugins search`. It runs no plugin, so it builds no plugin execution policy and
+/// reads no trust store: a compiled plugins key that does not parse, or a revocation source
+/// that cannot be set up, refuses the default index and still shows the extra indexes
+/// (plugin-index.md, section 5.1). The commands that run plugins keep `with_plugin_runner`.
+/// The streams of `streams` take the report and, in text mode, the credential helper notices,
+/// as they do for the other commands. With no index selected it sets up nothing: no results,
+/// no notice, exit 0 (plugin-index.md).
+fn plugin_search(
+    m: &ArgMatches,
+    offline: bool,
+    env: &dyn Env,
+    cwd: &std::path::Path,
+    config: Option<&slopvac_config::LoadedConfig>,
+    streams: SearchStreams<'_>,
+) -> Result<u8, CliError> {
+    use slopvac_plugins::{index, oci, revoke, sync};
+    let specs = index_specs(config);
+    let index = m.get_one::<String>("index").map(String::as_str);
+    let selected = slopvac_plugins::select_indexes(&specs, index)
+        .map_err(|e| CliError::new(e.code(), e.to_string()))?;
+    if selected.is_empty() {
+        return match streams {
+            SearchStreams::Json { out, printed } => {
+                *printed = true;
+                slopvac_plugins::write_empty_search_json(out)
+                    .map_err(|e| CliError::new(e.code(), e.to_string()))
+            }
+            SearchStreams::Text { .. } => Ok(0),
+        };
+    }
+    let root = config.map_or_else(|| cwd.to_path_buf(), |c| c.root.clone());
+    let offline = offline::project(offline, env, config);
+    let dirs = plugin_dirs(env, root.clone())?;
+    let now = utc_now();
+    let revocations = oci::Reference::parse(revoke::DEFAULT_SOURCE)
+        .ok()
+        .and_then(|source| {
+            revoke::Revocations::with_compiled_root(&dirs.state_dir, source, &now).ok()
+        });
+    let client = oci::Client::new(&root);
+    let network = if offline {
+        sync::Network::Offline
+    } else {
+        sync::Network::Online(&client)
+    };
+    let search = slopvac_plugins::IndexSearch::new(
+        network,
+        revocations.as_ref(),
+        index::IndexKey::compiled().ok(),
+        specs,
+        Some(index::IndexCache::new(index_cache_dir(env)?)),
+        now,
+    );
+    match streams {
+        SearchStreams::Json { out, printed } => {
+            *printed = true;
+            slopvac_plugins::search_json(&search, m, out, crate::redact::strip_url_userinfo)
+        }
+        SearchStreams::Text { out, notices } => {
+            slopvac_plugins::search_with_notices(&search, m, out, notices)
+        }
+    }
+    .map_err(|e| CliError::new(e.code(), e.to_string()))
+}
+
+/// Where `plugins search` writes. The text report prints the credential helper notices as
+/// lines on `notices`, standard error. The JSON document carries them in its own `notices`,
+/// so the JSON variant holds no standard error writer: no notice line can reach standard error
+/// (plugins.md, section 8.1), and the library writes to no stream it is not given.
+enum SearchStreams<'a> {
+    /// The text report on `out`, and its notice lines on `notices`.
+    Text {
+        out: &'a mut dyn std::io::Write,
+        notices: &'a mut dyn std::io::Write,
+    },
+    /// The JSON document on `out`. `printed` is set once the search has printed it.
+    Json {
+        out: &'a mut dyn std::io::Write,
+        printed: &'a mut bool,
+    },
+}
+
+/// The indexes that `plugins search` reads, in search order: the default index unless
+/// `[index] default = false`, then each `[[index.extra]]` entry in config order
+/// (plugin-index.md, section 6). The config loader has already checked the table, so an entry
+/// without a name or a source cannot reach here.
+fn index_specs(
+    config: Option<&slopvac_config::LoadedConfig>,
+) -> Vec<slopvac_plugins::index::IndexSpec> {
+    use slopvac_plugins::index::IndexSpec;
+    // The loader keeps one setting per leaf key, so `[index]` is read as `index.default` and
+    // `index.extra`, never as a table.
+    let value = |key: &str| config.and_then(|c| c.project_value(&["index", key]));
+    let default = value("default")
+        .as_ref()
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(true);
+    let mut specs = Vec::new();
+    if default {
+        specs.push(IndexSpec::default_index());
+    }
+    if let Some(serde_json::Value::Array(extras)) = value("extra") {
+        for extra in &extras {
+            let field = |k: &str| extra.get(k).and_then(serde_json::Value::as_str);
+            if let (Some(name), Some(source)) = (field("name"), field("source")) {
+                specs.push(IndexSpec::extra(name, source));
+            }
+        }
+    }
+    specs
+}
+
+/// The cache of the plugin indexes: `plugin-index` in the per-user cache directory
+/// (policies.md, section 1.8).
+fn index_cache_dir(env: &dyn Env) -> Result<PathBuf, CliError> {
+    index_cache_path(env).map_err(|e| plugins_setup_failed(&e))
+}
+
+/// As [`index_cache_dir`], with the failure as its detail.
+fn index_cache_path(env: &dyn Env) -> Result<PathBuf, String> {
+    let lookup = |name: &str| env.var(name).ok_or(std::env::VarError::NotPresent);
+    slopvac_fs::cache_dir_with(&lookup, &|| env.home_dir())
+        .map(|dir| dir.join("plugin-index"))
+        .map_err(|e| e.to_string())
+}
+
+/// The nearest `slopvac.toml`, which `plugins add` edits, and the extended file that declares
+/// the `plugins` list when the project config does not.
+fn project_config(config: &slopvac_config::LoadedConfig) -> Option<slopvac_plugins::ProjectConfig> {
+    use slopvac_config::ConfigLayer;
+    let project = config
+        .files
+        .iter()
+        .rfind(|f| f.layer == ConfigLayer::Project)?;
+    let plugins_from = config
+        .project_setting(&["plugins"])
+        .filter(|s| s.source.layer != ConfigLayer::Project)
+        .map(|s| s.source.file.clone().unwrap_or_default());
+    Some(slopvac_plugins::ProjectConfig::new(
+        config.root.join("slopvac.toml"),
+        project.display.clone(),
+        plugins_from,
+    ))
+}
+
+/// The current time in the form the plugins library reads.
+fn utc_now() -> String {
+    slopvac_plugins::sign::utc_time(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX)),
+    )
+}
+
+/// The compiled keys with the user's pins from the trust store in `state_dir`, and the
+/// revocation cache there. `slopvac plugins` and a lint run's load of synced plugins read the
+/// same keys and the same pins. The third value is `SLOPVAC_TRUST`. Every command that builds the
+/// plugin runner or loads synced plugins reads it here, as the operating system holds it, so a
+/// value of invalid UTF-8 counts as set. It is parsed only when a code plugin needs a trust
+/// answer.
+///
+/// # Errors
+/// `plugins-setup-failed` when the compiled keys or the revocation source do not parse, the
+/// trust store's code when its pins cannot be read, and the revocation cache's own code when it
+/// cannot be set up.
+pub(crate) fn trust_inputs(
+    env: &dyn Env,
+    state_dir: &std::path::Path,
+    root: &std::path::Path,
+) -> Result<
+    (
+        slopvac_plugins::sign::KeyPolicy,
+        slopvac_plugins::revoke::Revocations,
+        slopvac_plugins::trust::TrustEnv,
+    ),
+    CliError,
+> {
+    use slopvac_plugins::{oci, revoke, sign};
+    let mut policy =
+        sign::KeyPolicy::compiled().map_err(|e| plugins_setup_failed(&e.to_string()))?;
+    // Each pin binds one registry host and namespace, so a pin never verifies an artifact
+    // from another host. A store whose pins cannot be read stops the command.
+    policy.pinned = slopvac_plugins::trust::TrustStore::open(state_dir)
+        .pinned_map()
+        .map_err(|e| {
+            let e = slopvac_plugins::RunError::trust_store(root, &e);
+            CliError::new(e.code(), e.to_string())
+        })?;
+    let source = oci::Reference::parse(revoke::DEFAULT_SOURCE)
+        .map_err(|e| plugins_setup_failed(&e.to_string()))?;
+    let revocations = revoke::Revocations::with_compiled_root(state_dir, source, &utc_now())
+        .map_err(|e| CliError::new(e.code(), e.to_string()))?;
+    let trusted_env =
+        slopvac_plugins::trust::TrustEnv::from_os(&env.var_os("SLOPVAC_TRUST").unwrap_or_default());
+    Ok((policy, revocations, trusted_env))
+}
+
+/// The refusal of a `SLOPVAC_TRUST` that holds an entry that is not a content hash: the code
+/// `trust-env-invalid` and the position of the entry, never the entry.
+pub(crate) fn trust_env_error(
+    error: &slopvac_plugins::trust::TrustError,
+    root: &std::path::Path,
+) -> CliError {
+    let e = slopvac_plugins::RunError::trust_store(root, error);
+    CliError::new(e.code(), e.to_string())
+}
+
+/// `slopvac doctor`: print the report, and exit 2 when something needs attention. The config
+/// sources are the files the preflight resolved, ending at a failure.
 fn doctor(
     root: &ArgMatches,
     m: &ArgMatches,
+    preflight: &Preflight,
     env: &dyn Env,
     out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
-    use crate::doctor::stubs::{EnvDirs, LocalConfigSources};
+    use crate::doctor::dirs::SharedDirs;
     use crate::doctor::update::InstalledUpdateProbe;
     let cwd = std::env::current_dir().unwrap_or_default();
+    let scan = preflight
+        .outcome()
+        .map_or_else(Default::default, |outcome| {
+            crate::doctor::config::scan(&cwd, preflight.explicit(), outcome)
+        });
     let report = crate::doctor::build(&crate::doctor::Inputs {
         env,
         cwd: &cwd,
         offline_flag: root.get_flag("offline"),
-        explicit_config: m.get_one::<PathBuf>("config").map(PathBuf::as_path),
         version: env!("CARGO_PKG_VERSION"),
         update: &InstalledUpdateProbe::new(),
-        config: &LocalConfigSources,
-        dirs: &EnvDirs,
+        config: &scan,
+        dirs: &SharedDirs,
         walk_limit: crate::doctor::WALK_LIMIT,
+        plugin_load: &crate::doctor::load::RunLoad::default(),
     });
-    let text = if m.get_one::<String>("format").is_some_and(|f| f == "json") {
+    let text = if output::format_value(m) == Some("json") {
         report.to_json()
     } else {
         report.to_text()
@@ -286,13 +1011,81 @@ fn doctor(
     })
 }
 
+/// Lint options that parse but have no wiring to the engine yet.
+const UNWIRED_LINT_FLAGS: [&str; 2] = ["diff-base", "diff-working-tree"];
+
+/// Refuse a lint option this build cannot honour, before any file is linted.
+///
+/// Running an ordinary lint instead would let `--fix` or a diff scope pass unnoticed.
+fn reject_unwired_lint_flags(m: &ArgMatches) -> Result<(), CliError> {
+    for name in UNWIRED_LINT_FLAGS {
+        let given = m.try_contains_id(name).unwrap_or(false)
+            && m.value_source(name) == Some(clap::parser::ValueSource::CommandLine);
+        if given {
+            return Err(not_wired(&format!("lint --{name}")));
+        }
+    }
+    Ok(())
+}
+
+/// Refuse `--explain-config` with a format other than `text` or `json`, or with an option it
+/// would ignore.
+///
+/// It prints from the config files. A setting flag, a rule selection or a report route has no
+/// effect on it, and the command never says so by itself.
+fn reject_explain_config_options(m: &ArgMatches) -> Result<(), CliError> {
+    use crate::lint_messages::LintOptionError;
+    if !m.get_flag("explain-config") {
+        return Ok(());
+    }
+    if let Some(format) = output::explicit_format(m)
+        && format != Format::Text
+        && format != Format::Json
+    {
+        return Err(LintOptionError::ExplainConfigFormat {
+            flag: output::format_flag(m).unwrap_or_default(),
+        }
+        .into());
+    }
+    for option in EXPLAIN_CONFIG_REFUSED {
+        let given = m.try_contains_id(option).unwrap_or(false)
+            && m.value_source(option) == Some(clap::parser::ValueSource::CommandLine);
+        if given {
+            return Err(LintOptionError::ExplainConfigOption {
+                option: format!("--{option}"),
+            }
+            .into());
+        }
+    }
+    Ok(())
+}
+
+/// Options that `--explain-config` refuses: command-line settings, rule selection and the
+/// report destination. Explaining the command-line layer is separate work.
+const EXPLAIN_CONFIG_REFUSED: [&str; 8] = [
+    "min-score",
+    "max-per-100-words",
+    "locale",
+    "category",
+    "disable",
+    "out",
+    "open",
+    "verbose",
+];
+
+/// The refusal for `--explain-config`, from the matches of the one parse.
+fn explain_config_refusal(matches: &ArgMatches) -> Option<CliError> {
+    let (_, m) = matches.subcommand().filter(|(name, _)| *name == "lint")?;
+    reject_explain_config_options(m).err()
+}
+
 /// Fail with the 3.0 pointer when a removed 2.x option was given.
 fn reject_removed(m: &ArgMatches, names: &[&str]) -> Result<(), CliError> {
     for name in names {
         if m.contains_id(name)
             && let Some(message) = cli::removed_message(name)
         {
-            return Err(CliError::new("removed-option", message));
+            return Err(IoMessage::removed_option(message));
         }
     }
     Ok(())
@@ -340,27 +1133,40 @@ fn update_runtime(
     )
 }
 
-fn migrate(m: &ArgMatches, out: &mut dyn std::io::Write) -> Result<u8, CliError> {
-    let linter = slopvac_migrate::EngineLinter::new(vec![crate::rule_catalog::core()?])
-        .map_err(|e| CliError::new(e.code(), e.to_string()))?;
+fn migrate(m: &ArgMatches, env: &dyn Env, out: &mut dyn std::io::Write) -> Result<u8, CliError> {
+    // The rule sets are built on the first lint: `--restore` and an empty plan lint nothing.
+    let linter = crate::migrate_lint::engine_linter()?;
+    // The backup record lives in the per-user cache, outside the project it vouches for.
+    let state = slopvac_fs::cache_dir_with(
+        &|name| env.var(name).ok_or(std::env::VarError::NotPresent),
+        &std::env::home_dir,
+    )
+    .map_err(|e| cache_dir_failed(&e.to_string()))?;
     slopvac_migrate::execute(
         m,
         &linter,
         &slopvac_agents::content::steering_block(slopvac_agents::content::BlockKind::Standard),
+        &state,
         out,
     )
     .map(|()| exit::PASS)
     .map_err(|e| CliError::new(e.code(), e.to_string()))
 }
 
-fn write_stdout(out: &mut dyn std::io::Write, bytes: &[u8]) -> Result<u8, CliError> {
+/// The error for a per-user cache directory that cannot be resolved.
+fn cache_dir_failed(reason: &str) -> CliError {
+    let (code, text) = slopvac_migrate::io_failed("cache directory", reason);
+    CliError::new(code, text)
+}
+
+/// Write `bytes` to `out` and flush it. A failure is `output-failed` with the I/O error kind.
+pub(crate) fn write_stdout(out: &mut dyn std::io::Write, bytes: &[u8]) -> Result<u8, CliError> {
     out.write_all(bytes)
         .and_then(|()| out.flush())
         .map_err(|err| {
-            CliError::new(
-                "output-failed",
-                format!("cannot write output: {}", err.kind()),
-            )
+            IoMessage::output_failed(&IoMessage::RunOutputFailed {
+                kind: err.kind().to_string(),
+            })
         })?;
     Ok(exit::PASS)
 }
@@ -368,18 +1174,15 @@ fn write_stdout(out: &mut dyn std::io::Write, bytes: &[u8]) -> Result<u8, CliErr
 /// Start the language server with the rules and the settings of the project config.
 fn lsp(m: &ArgMatches) -> Result<slopvac_lsp::Exit, CliError> {
     let root = std::env::current_dir().unwrap_or_default();
-    let (rules, settings) = engine::project_settings(&root)?;
-    let linter = slopvac_lsp::EngineLinter::new(vec![rules], settings)
-        .map_err(|e| CliError::new("engine-unavailable", e.to_string()))?;
-    slopvac_lsp::run(m, linter).map_err(|e| CliError::new("lsp-failed", e.to_string()))
+    let server = crate::lsp_project::project_linter(&root).into_server();
+    slopvac_lsp::run(m, server).map_err(|e| IoMessage::lsp_failed(e.to_string()))
 }
 
 fn man(m: &ArgMatches, out: &mut dyn std::io::Write) -> Result<u8, CliError> {
     let failed = |err: std::io::Error| {
-        CliError::new(
-            "output-failed",
-            format!("cannot write man pages: {}", err.kind()),
-        )
+        IoMessage::output_failed(&IoMessage::ManWriteFailed {
+            kind: err.kind().to_string(),
+        })
     };
     if let Some(dir) = m.get_one::<PathBuf>("out-dir") {
         generate::write_man_pages(dir).map_err(failed)?;
@@ -389,22 +1192,163 @@ fn man(m: &ArgMatches, out: &mut dyn std::io::Write) -> Result<u8, CliError> {
     write_stdout(out, &page)
 }
 
+/// `slopvac lint`. `refusal` is the preflight's failure, which stops the run before any input
+/// resolves, as a config that the engine cannot load does.
 fn lint(
     m: &ArgMatches,
+    refusal: Option<&CliError>,
+    env: &dyn Env,
+    globals: Globals,
     out: &mut dyn std::io::Write,
     err_out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
-    lint_with(m, &mut std::io::stdin().lock(), &EngineLinter, out, err_out)
+    let console = output::Console {
+        env,
+        color: globals.color,
+    };
+    // Before any path can deliver a report, even the refused report of a config that does
+    // not load, so no report replaces an input that the command line names. Options that
+    // `--stdin` refuses are a usage error, and the run reports that first.
+    if m.get_flag("stdin") {
+        stdin::plan(m)?;
+    }
+    if let Err(error) = out_names_operand(m, &std::env::current_dir().unwrap_or_default()) {
+        return out_refused(m, error, out);
+    }
+    if let Some(error) = refusal {
+        return lint_refused(m, error, console, out, err_out);
+    }
+    lint_with(
+        m,
+        &mut std::io::stdin().lock(),
+        &EngineLinter,
+        console,
+        out,
+        err_out,
+    )
+}
+
+/// Report a run that could not start, in the form `lint` reports a config it cannot load:
+/// the error on stderr, and with `--format json` the report with no documents
+/// (config.md, section 1.4.1).
+fn lint_refused(
+    m: &ArgMatches,
+    error: &CliError,
+    console: output::Console<'_>,
+    out: &mut dyn std::io::Write,
+    err_out: &mut dyn std::io::Write,
+) -> Result<u8, CliError> {
+    let request = LintRequest {
+        root: std::env::current_dir().unwrap_or_default(),
+        ..LintRequest::default()
+    };
+    let outcome = crate::engine::refused(&request, error);
+    for err in &outcome.incomplete {
+        let _ = writeln!(err_out, "{err}");
+    }
+    let json = output::explicit_format(m) == Some(Format::Json);
+    if !m.get_flag("explain-config") || json {
+        output::deliver(m, &outcome, console, out, err_out)?;
+    }
+    Ok(exit::INCOMPLETE)
+}
+
+/// `out-names-input` when `--out` names an existing file that the command line names as a
+/// lint input: a target given as a path to a file, or standard input redirected from the
+/// file. Files compare by device and inode. A directory or glob target is checked after
+/// discovery, in the engine. A path, `--out` included, is read as discovery reads it. A probe
+/// that fails for a reason other than a missing file refuses the run with `input-unreadable`.
+fn out_names_operand(m: &ArgMatches, root: &std::path::Path) -> Result<(), CliError> {
+    let Some(out) = m.get_one::<PathBuf>("out") else {
+        return Ok(());
+    };
+    let shown = crate::redact::shown_path(out, root);
+    // The file that delivery would replace: `missing/../a.md` names `a.md`.
+    let Some(report) = probe(&root.join(slopvac_engine::discover::resolve_target(out)))
+        .map_err(|err| destination_probe(&err))?
+    else {
+        return Ok(());
+    };
+    let names_report =
+        |input: &std::fs::Metadata| input.is_file() && slopvac_fs::same_file(input, &report);
+    if m.get_flag("stdin") && names_report(&stdin_metadata()?) {
+        return Err(IoMessage::out_names_input(shown));
+    }
+    for target in m.get_many::<PathBuf>("targets").into_iter().flatten() {
+        // The path that discovery would open: `missing/../a.md` names `a.md`.
+        let meta = probe_operand(target, root)?;
+        if meta.is_some_and(|input| names_report(&input)) {
+            return Err(IoMessage::out_names_input(shown));
+        }
+    }
+    Ok(())
+}
+
+/// The metadata of the file that the operand `target` names, or `None` when the probe proves
+/// that no literal file can be there, for discovery to settle after expansion: the file is
+/// missing, or a glob-shaped operand has a component over the name limit. Any other error,
+/// permission denial included, refuses the run, whatever the operand looks like: discovery
+/// prefers a literal path to its expansion.
+fn probe_operand(
+    target: &std::path::Path,
+    root: &std::path::Path,
+) -> Result<Option<std::fs::Metadata>, CliError> {
+    let operand = root.join(slopvac_engine::discover::resolve_target(target));
+    match probe(&operand) {
+        Ok(meta) => Ok(meta),
+        Err(err) if err.kind() == std::io::ErrorKind::InvalidFilename && is_glob(target) => {
+            Ok(None)
+        }
+        Err(_) => Err(unreadable_probe(&crate::redact::shown_path(target, root))),
+    }
+}
+
+/// Whether `target` holds a character that discovery reads as part of a glob.
+fn is_glob(target: &std::path::Path) -> bool {
+    target.to_string_lossy().contains(['*', '?', '[', '{'])
+}
+
+/// The metadata of the file behind standard input, as `fstat` on descriptor 0 reads it.
+fn stdin_metadata() -> Result<std::fs::Metadata, CliError> {
+    use std::os::fd::AsFd as _;
+    let fd = std::io::stdin()
+        .as_fd()
+        .try_clone_to_owned()
+        .map_err(|_| unreadable_probe(crate::redact::STDIN_NAME))?;
+    std::fs::File::from(fd)
+        .metadata()
+        .map_err(|_| unreadable_probe(crate::redact::STDIN_NAME))
+}
+
+/// Stop a run whose report would replace an input. With `--format json` the refused report
+/// goes to stdout, as for a run that could not start, and never to the `--out` file.
+fn out_refused(
+    m: &ArgMatches,
+    error: CliError,
+    out: &mut dyn std::io::Write,
+) -> Result<u8, CliError> {
+    if output::explicit_format(m) == Some(Format::Json) {
+        let report = slopvac_report::render(
+            Format::Json,
+            &crate::engine::failure_report(&error),
+            &slopvac_report::NoSources,
+        )
+        .map_err(|err| IoMessage::render_failed(err.to_string()))?;
+        write_stdout(out, report.as_bytes())?;
+    }
+    Err(error)
 }
 
 fn lint_with(
     m: &ArgMatches,
     stdin_source: &mut dyn std::io::Read,
     linter: &dyn Linter,
+    console: output::Console<'_>,
     out: &mut dyn std::io::Write,
     err_out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
     reject_removed(m, &cli::REMOVED_LINT_NAMES)?;
+    reject_explain_config_options(m)?;
     let stdin = if m.get_flag("stdin") {
         let plan = stdin::plan(m)?;
         tracing::debug!(language = plan.language, mode = plan.mode, "stdin plan");
@@ -416,12 +1360,13 @@ fn lint_with(
         Some((plan, bytes)) => (Some(plan), Some(bytes)),
         None => (None, None),
     };
+    reject_unwired_lint_flags(m)?;
     let targets: Vec<PathBuf> = m
         .get_many::<PathBuf>("targets")
         .map(|v| v.cloned().collect())
         .unwrap_or_default();
     if stdin.is_none() && targets.is_empty() {
-        return Err(CliError::new("no-input", "pass paths or use --stdin"));
+        return Err(IoMessage::no_input());
     }
     tracing::info!(
         targets = targets.len(),
@@ -429,13 +1374,15 @@ fn lint_with(
         "lint start"
     );
     let root = std::env::current_dir().unwrap_or_default();
-    let outcome = linter.lint(&LintRequest {
+    let request = LintRequest {
         root,
         targets,
         stdin,
         stdin_plan: plan,
         config: m.get_one::<PathBuf>("config").cloned(),
         code_comments: m.get_one::<String>("mode").map(String::as_str) == Some("code-comments"),
+        fix: m.get_flag("fix"),
+        out: m.get_one::<PathBuf>("out").cloned(),
         overrides: lint_settings::Overrides {
             min_score: m.get_one::<f64>("min-score").copied(),
             max_per_100_words: m.get_one::<f64>("max-per-100-words").copied(),
@@ -447,12 +1394,43 @@ fn lint_with(
                 .get_many::<String>("disable")
                 .map(|v| v.cloned().collect())
                 .unwrap_or_default(),
+            locale: m.get_one::<String>("locale").cloned(),
         },
-    });
+        binary_clock: Some(console.env.clock()),
+    };
+    if m.get_flag("explain-config") {
+        let explained = linter.explain_config(&request);
+        for err in &explained.incomplete {
+            let _ = writeln!(err_out, "{err}");
+        }
+        if output::explicit_format(m) == Some(Format::Json) {
+            // A run that could not start prints what `lint --format json` prints.
+            if let Some(refusal) = &explained.refusal {
+                output::deliver(m, refusal, console, out, err_out)?;
+            } else {
+                let document = crate::explain_config::Document::new(explained.inputs)
+                    .with_content_not_applied(explained.content_not_applied)
+                    .render()
+                    .map_err(|err| IoMessage::render_failed(err.to_string()))?;
+                write_stdout(out, document.as_bytes())?;
+            }
+        } else {
+            write_stdout(out, explained.text.as_bytes())?;
+        }
+        return Ok(if explained.incomplete.is_empty() {
+            exit::PASS
+        } else {
+            exit::INCOMPLETE
+        });
+    }
+    let outcome = linter.lint(&request);
+    if let Some(refusal) = outcome.refusal {
+        return out_refused(m, refusal, out);
+    }
     for err in &outcome.incomplete {
         let _ = writeln!(err_out, "{err}");
     }
-    output::deliver(m, &outcome, out, err_out)?;
+    output::deliver(m, &outcome, console, out, err_out)?;
     tracing::info!(documents = outcome.documents, "lint done");
     Ok(if !outcome.incomplete.is_empty() {
         exit::INCOMPLETE
@@ -480,6 +1458,10 @@ mod tests {
             self.0.borrow_mut().push(request.clone());
             RunOutcome::default()
         }
+
+        fn explain_config(&self, _request: &LintRequest) -> crate::engine::ExplainOutcome {
+            crate::engine::ExplainOutcome::default()
+        }
     }
 
     fn requests_for(args: &[&str], input: &[u8]) -> Vec<LintRequest> {
@@ -489,7 +1471,20 @@ mod tests {
         let (_, m) = matches.subcommand().expect("lint");
         let recorder = Recorder::default();
         let mut err = Vec::new();
-        lint_with(m, &mut &*input, &recorder, &mut Vec::new(), &mut err).expect("lint runs");
+        let env = crate::env::MapEnv::default();
+        let console = output::Console {
+            env: &env,
+            color: false,
+        };
+        lint_with(
+            m,
+            &mut &*input,
+            &recorder,
+            console,
+            &mut Vec::new(),
+            &mut err,
+        )
+        .expect("lint runs");
         recorder.0.into_inner()
     }
 
@@ -600,5 +1595,366 @@ mod tests {
             Some(ColorChoice::Always)
         );
         assert_eq!(scan_color_flag(&a(&["s", "x"])), None);
+    }
+
+    #[test]
+    fn an_unresolvable_cache_directory_is_a_migrate_io_failure() {
+        let reason = slopvac_fs::cache_dir_with(&|_| Err(std::env::VarError::NotPresent), &|| None)
+            .expect_err("no home directory")
+            .to_string();
+        assert_eq!(
+            cache_dir_failed(&reason).to_string(),
+            "error[migrate-io-failed]: cache directory: cannot determine the home directory"
+        );
+    }
+}
+
+#[cfg(test)]
+mod plugin_dir_tests {
+    use super::*;
+    use crate::env::MapEnv;
+
+    /// Publish takes its project root from the config that the preflight read. The test removes
+    /// that config after the preflight and before publish asks for it, as another process could:
+    /// the root stays the project, not the subdirectory the command runs in.
+    #[test]
+    #[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+    fn publish_keeps_the_preflight_root_when_the_config_goes_away_after_the_preflight() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = std::fs::canonicalize(dir.path()).unwrap();
+        let file = project.join("slopvac.toml");
+        std::fs::write(&file, "schema_version = 3\n").unwrap();
+        let sub = project.join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        let preflight = Preflight::run(preflight::Mode::Strict, &sub, None);
+        std::fs::remove_file(&file).unwrap();
+        let config = strict_config(&preflight);
+        assert_eq!(project_root(&sub, config.as_deref()), project);
+    }
+
+    /// The preflight of `plugins publish` is strict, so it always runs and reads the config that
+    /// publish then uses.
+    #[test]
+    #[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+    fn the_preflight_of_publish_is_strict() {
+        let matches = crate::cli::command()
+            .try_get_matches_from([
+                "slopvac",
+                "plugins",
+                "publish",
+                "--to",
+                "oci://h/a/b",
+                "--signature",
+                "s",
+            ])
+            .unwrap();
+        assert_eq!(preflight::Mode::of(&matches), preflight::Mode::Strict);
+    }
+
+    #[test]
+    fn the_plugin_store_is_in_the_data_directory_and_not_in_the_cache() {
+        let env = MapEnv::new(
+            &[
+                ("XDG_DATA_HOME", "/xdg/data"),
+                ("XDG_CACHE_HOME", "/xdg/cache"),
+                ("XDG_STATE_HOME", "/xdg/state"),
+            ],
+            false,
+        );
+        let dirs = plugin_dirs(&env, PathBuf::from("/project")).unwrap();
+        assert!(
+            dirs.cache_dir.starts_with("/xdg/data"),
+            "{:?}",
+            dirs.cache_dir
+        );
+        assert!(
+            dirs.state_dir.starts_with("/xdg/state"),
+            "{:?}",
+            dirs.state_dir
+        );
+    }
+
+    /// The runner works from the config snapshot that the command resolved and never discovers
+    /// the config again: given project A's snapshot while the working directory is B, it reads
+    /// A's lock.
+    #[test]
+    fn the_runner_reads_the_project_of_the_resolved_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+        let tree = a.join("plugins/p");
+        std::fs::create_dir_all(&tree).unwrap();
+        std::fs::create_dir_all(a.join(".slopvac")).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(tree.join("main.txt"), "x").unwrap();
+        std::fs::write(a.join("slopvac.toml"), "schema_version = 3\n").unwrap();
+        let digest = slopvac_plugins::extract::tree_hash(&tree).unwrap();
+        std::fs::write(
+            a.join(".slopvac/plugins.lock"),
+            format!(
+                "schema_version = 3\n\n[[plugins]]\nid = \"p\"\nkind = \"code\"\n\
+                 version = \"1.0.0\"\nslopvac_api = 1\nsource = \"plugins/p\"\n\
+                 digest = \"{digest}\"\n"
+            ),
+        )
+        .unwrap();
+        let presets = crate::lint_settings::presets();
+        let config = slopvac_config::Discovery::new(presets)
+            .nearest(&a)
+            .unwrap()
+            .expect("project A's config");
+        let home = dir.path().join("home");
+        let (data, state) = (home.join("data"), home.join("state"));
+        let env = MapEnv::new(
+            &[
+                ("XDG_DATA_HOME", data.to_str().unwrap()),
+                ("XDG_STATE_HOME", state.to_str().unwrap()),
+            ],
+            false,
+        );
+
+        let found = with_plugin_runner(true, &env, &b, Some(&config), |runner, _| {
+            Ok(runner.locked_code("p").map(|pack| pack.id.to_string()))
+        });
+
+        assert_eq!(found.ok().and_then(Result::ok).as_deref(), Some("p"));
+    }
+
+    /// Only `plugins search` reads the index cache, so the runner of the other commands needs
+    /// no cache directory: with the data and state directories set and no home or cache
+    /// directory known, it still builds.
+    #[test]
+    fn the_runner_needs_no_cache_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let (data, state) = (dir.path().join("data"), dir.path().join("state"));
+        let env = MapEnv::new(
+            &[
+                ("XDG_DATA_HOME", data.to_str().unwrap()),
+                ("XDG_STATE_HOME", state.to_str().unwrap()),
+            ],
+            false,
+        );
+        assert!(index_cache_dir(&env).is_err(), "a cache directory is known");
+
+        let built = with_plugin_runner(true, &env, dir.path(), None, |_, _| Ok(()));
+
+        assert!(
+            built.is_ok(),
+            "{}",
+            built.err().map(|e| e.to_string()).unwrap_or_default()
+        );
+    }
+
+    /// Only an online `plugins add` without `--source` reads the indexes, so only it resolves
+    /// the index cache directory: with none known, it carries the setup failure to the read, and
+    /// every other run needs none.
+    #[rstest::rstest]
+    #[case::add_online(&["add", "acme"], false, true)]
+    #[case::add_offline(&["add", "acme"], true, false)]
+    #[case::add_with_a_source(&["add", "acme", "--source", "oci://ghcr.io/acme/acme"], false, false)]
+    #[case::sync(&["sync"], false, false)]
+    fn only_an_online_add_without_a_source_needs_the_index_cache(
+        #[case] args: &[&str],
+        #[case] offline: bool,
+        #[case] needs: bool,
+    ) {
+        let env = MapEnv::new(&[], false);
+        assert!(index_cache_dir(&env).is_err(), "a cache directory is known");
+        let words = ["slopvac", "plugins"]
+            .into_iter()
+            .chain(args.iter().copied());
+        let matches = cli::command().try_get_matches_from(words).expect("parses");
+        let m = matches.subcommand_matches("plugins").expect("plugins");
+
+        let got = add_index_cache(m, offline, &env, None);
+
+        assert_eq!(got.is_some(), needs);
+        assert!(got.is_none_or(|cache| cache.is_err()));
+    }
+
+    /// With no cache directory known, an online `plugins add` without `--source` still reports
+    /// each refusal that comes before the index read: a local check, an unknown `--index`, or
+    /// an empty selection.
+    #[rstest::rstest]
+    #[case::outside_a_project(None, &["acme"], "plugins-add-no-config")]
+    #[case::invalid_id(None, &["Bad_Id"], "config-invalid-value")]
+    #[case::invalid_range(Some(""), &["acme", "--version", "not a range"], "config-invalid-value")]
+    #[case::no_index_configured(Some("[index]\ndefault = false\n"), &["acme"], "plugins-add-not-listed")]
+    #[case::unknown_index(Some(""), &["acme", "--index", "nope"], "index-unknown")]
+    fn with_no_cache_directory_an_add_reports_what_it_finds_before_the_read(
+        #[case] table: Option<&str>,
+        #[case] args: &[&str],
+        #[case] code: &str,
+    ) {
+        let got = add_with_no_cache_directory(table, args);
+
+        assert_eq!(got.map_err(|e| e.code), Err(code));
+    }
+
+    /// An add that reaches the index read with no cache directory known fails with the setup
+    /// failure of that directory, and reads no index over a scratch cache.
+    #[test]
+    fn with_no_cache_directory_an_add_that_reads_an_index_fails_to_set_up() {
+        let got = add_with_no_cache_directory(Some(""), &["acme"]);
+
+        let want = index_cache_dir(&MapEnv::new(&[], false)).expect_err("no cache directory");
+        let got = got.expect_err("the add was refused");
+        assert_eq!((got.code, got.to_string()), (want.code, want.to_string()));
+    }
+
+    /// Run `slopvac plugins add <args>` online in a project whose `slopvac.toml` holds `table`,
+    /// or outside a project for `None`, with the data and state directories set and no home or
+    /// cache directory known.
+    fn add_with_no_cache_directory(table: Option<&str>, args: &[&str]) -> Result<u8, CliError> {
+        let dir = tempfile::tempdir().unwrap();
+        let config = table.map(|table| {
+            std::fs::write(
+                dir.path().join("slopvac.toml"),
+                format!("schema_version = 3\n{table}"),
+            )
+            .unwrap();
+            slopvac_config::Discovery::new(crate::lint_settings::presets())
+                .nearest(dir.path())
+                .unwrap()
+                .expect("the project config")
+        });
+        let (data, state) = (dir.path().join("data"), dir.path().join("state"));
+        let env = MapEnv::new(
+            &[
+                ("XDG_DATA_HOME", data.to_str().unwrap()),
+                ("XDG_STATE_HOME", state.to_str().unwrap()),
+            ],
+            false,
+        );
+        assert!(index_cache_dir(&env).is_err(), "a cache directory is known");
+        let words = ["slopvac", "plugins", "add"]
+            .into_iter()
+            .chain(args.iter().copied());
+        let matches = cli::command().try_get_matches_from(words).expect("parses");
+        let m = matches.subcommand_matches("plugins").expect("plugins");
+
+        plugins_in(
+            m,
+            false,
+            &env,
+            dir.path(),
+            config.as_deref(),
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &mut false,
+        )
+    }
+
+    /// An online `plugins add` without `--source` reads the indexes through the same per-user
+    /// cache directory as `plugins search`, so the rollback floor and the cache fallback hold
+    /// across both commands.
+    #[test]
+    fn an_online_add_reads_the_index_cache_that_search_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache_home = dir.path().join("cache");
+        let env = MapEnv::new(&[("XDG_CACHE_HOME", cache_home.to_str().unwrap())], false);
+        let matches = cli::command()
+            .try_get_matches_from(["slopvac", "plugins", "add", "acme"])
+            .expect("parses");
+        let m = matches.subcommand_matches("plugins").expect("plugins");
+
+        let cache = add_index_cache(m, false, &env, None)
+            .expect("an index cache")
+            .unwrap();
+
+        let search = slopvac_plugins::index::IndexCache::new(index_cache_dir(&env).unwrap());
+        let name = slopvac_plugins::index::DEFAULT_INDEX_NAME;
+        assert_eq!(cache.file(name), search.file(name));
+        assert!(cache.file(name).is_some_and(|f| f.starts_with(&cache_home)));
+    }
+
+    /// With `[index] default = false` and no extra index, no index is selected: the search
+    /// sets up no directory, so with no home, data, state or cache directory known it still
+    /// has no results, prints nothing and exits 0, online and offline (plugin-index.md).
+    #[test]
+    fn with_no_index_configured_a_search_needs_no_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("slopvac.toml"),
+            "schema_version = 3\n[index]\ndefault = false\n",
+        )
+        .unwrap();
+        let config = slopvac_config::Discovery::new(crate::lint_settings::presets())
+            .nearest(dir.path())
+            .unwrap()
+            .expect("the project config");
+        let env = MapEnv::new(&[], false);
+        assert!(index_cache_dir(&env).is_err(), "a cache directory is known");
+        let matches = cli::command()
+            .try_get_matches_from(["slopvac", "plugins", "search", "acme"])
+            .expect("parses");
+        let search = matches
+            .subcommand_matches("plugins")
+            .and_then(|m| m.subcommand_matches("search"))
+            .expect("a search");
+
+        for offline in [false, true] {
+            let (mut out, mut err) = (Vec::new(), Vec::new());
+            let code = plugin_search(
+                search,
+                offline,
+                &env,
+                dir.path(),
+                Some(&config),
+                SearchStreams::Text {
+                    out: &mut out,
+                    notices: &mut err,
+                },
+            );
+
+            assert_eq!(code.map_err(|e| e.to_string()), Ok(0), "offline: {offline}");
+            assert_eq!(String::from_utf8_lossy(&out), "", "offline: {offline}");
+            assert_eq!(String::from_utf8_lossy(&err), "", "offline: {offline}");
+        }
+    }
+
+    /// `--index acme` with no index configured names an index that does not exist: the search
+    /// refuses with `index-unknown` before it sets up any directory, so with no home known it
+    /// still fails (a `CliError` always exits 2) with nothing on stdout, online and offline (plugin-index.md, I14).
+    #[test]
+    fn with_no_index_configured_a_named_index_is_unknown() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("slopvac.toml"),
+            "schema_version = 3\n[index]\ndefault = false\n",
+        )
+        .unwrap();
+        let config = slopvac_config::Discovery::new(crate::lint_settings::presets())
+            .nearest(dir.path())
+            .unwrap()
+            .expect("the project config");
+        let env = MapEnv::new(&[], false);
+        assert!(index_cache_dir(&env).is_err(), "a cache directory is known");
+        let matches = cli::command()
+            .try_get_matches_from(["slopvac", "plugins", "search", "acme", "--index", "acme"])
+            .expect("parses");
+        let search = matches
+            .subcommand_matches("plugins")
+            .and_then(|m| m.subcommand_matches("search"))
+            .expect("a search");
+
+        for offline in [false, true] {
+            let mut out = Vec::new();
+            let result = plugin_search(
+                search,
+                offline,
+                &env,
+                dir.path(),
+                Some(&config),
+                SearchStreams::Text {
+                    out: &mut out,
+                    notices: &mut Vec::new(),
+                },
+            );
+
+            let err = result.expect_err("an unknown index is refused");
+            assert_eq!(err.code, "index-unknown", "offline: {offline}");
+            assert!(err.message.contains("acme"), "{}", err.message);
+            assert_eq!(String::from_utf8_lossy(&out), "", "offline: {offline}");
+        }
     }
 }

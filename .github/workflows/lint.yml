@@ -90,13 +90,9 @@ jobs:
         run: pip install "zizmor==1.6.0"
       - name: zizmor
         run: zizmor .github/workflows/*.yml
-      - name: Install yamllint
-        run: pip install "yamllint==1.37.1"
-      - name: yamllint
-        run: yamllint -c .yamllint.yml .github/workflows/ .github/ci-paths.yml
   typos:
     if: ${{ inputs.code || inputs.docs || inputs.ci }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -116,7 +112,7 @@ jobs:
 
   lychee:
     if: ${{ inputs.docs }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -138,7 +134,7 @@ jobs:
 
   markdownlint:
     if: ${{ inputs.docs }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -150,19 +146,46 @@ jobs:
 
   taplo:
     if: ${{ inputs.config }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      # mise reads the taplo pin from mise.toml, the same pin the local prek hook uses. The
+      # aqua registry has no checksum for taplo, so mise.lock holds the sha256 of each release
+      # asset and MISE_LOCKED makes the install fail without a matching lock entry.
+      - name: Install taplo
+        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        env:
+          MISE_LOCKED: "1"
         with:
-          enable-cache: true
+          version: 2026.11.9
+          # The mise binary for the runner: SHA256SUMS of mise v2026.11.9, linux-arm64 and linux-x64.
+          sha256: >-
+            ${{ runner.arch == 'ARM64'
+            && 'b8dd05af6447cee933928664982a8cb2fa646e6951cfc8539db23ce2554a7b04'
+            || 'f13f3e5ec88807e0161669b3aa07a91d84478cdf1e95b5b92b63f85a25d42395' }}
+          install_args: taplo
+          cache: false
+          env: false
+          add_shims_to_path: false
+      # Link just the taplo binary into its own directory, as the prek job does for ast-grep.
+      - name: Put taplo on PATH
+        run: |
+          set -eu
+          dirs="$(mise bin-paths taplo)"
+          if [ "$(printf '%s\n' "$dirs" | wc -l)" -ne 1 ] || [ ! -x "$dirs/taplo" ]; then
+            echo "expected one taplo install directory, got: $dirs" >&2
+            exit 1
+          fi
+          bin="$RUNNER_TEMP/taplo-bin"
+          mkdir -p "$bin"
+          ln -s "$dirs/taplo" "$bin/taplo"
+          echo "$bin" >> "$GITHUB_PATH"
       - name: taplo
-        run: uvx taplo@0.9.3 fmt --check
+        run: taplo fmt --check
 
   pinact:
     if: ${{ inputs.ci || inputs.action }}
@@ -195,17 +218,21 @@ jobs:
       - name: Install the pinned toolchain
         run: bash scripts/ci/install-rust-toolchain.sh
       - name: Install Rust hook tools
-        uses: taiki-e/install-action@4a76afe23f9e08d2d9550fb56e556444e8611d21 # v2.90.4
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
         with:
           tool: cargo-deny@0.20.2,cargo-shear@1.14.1,cargo-sort@2.1.4,typos-cli@1.51.1
-      # mise reads the ast-grep pin from mise.toml and verifies the download through its aqua
-      # backend. Only ast-grep's bin directory joins PATH, added below: no shims, no mise.toml
-      # [env] and no cache write.
+      # mise reads the ast-grep and taplo pins from mise.toml. The aqua registry carries no
+      # checksum for either, so mise.lock holds the sha256 of each release asset and
+      # MISE_LOCKED makes the install fail without a matching entry. Only the tool bin
+      # directories join PATH, added below: no shims, no mise.toml [env] and no cache write.
       - name: Install ast-grep
         uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        env:
+          MISE_LOCKED: "1" # mise.lock holds the sha256 of each ast-grep and taplo asset
         with:
           version: 2026.11.9
-          install_args: ast-grep
+          sha256: f13f3e5ec88807e0161669b3aa07a91d84478cdf1e95b5b92b63f85a25d42395
+          install_args: ast-grep taplo
           cache: false
           env: false
           add_shims_to_path: false
@@ -224,12 +251,24 @@ jobs:
           mkdir -p "$bin"
           ln -s "$dirs/ast-grep" "$bin/ast-grep"
           echo "$bin" >> "$GITHUB_PATH"
+      - name: Put taplo on PATH
+        run: |
+          set -eu
+          dirs="$(mise bin-paths taplo)"
+          if [ "$(printf '%s\n' "$dirs" | wc -l)" -ne 1 ] || [ ! -x "$dirs/taplo" ]; then
+            echo "expected one taplo install directory, got: $dirs" >&2
+            exit 1
+          fi
+          bin="$RUNNER_TEMP/taplo-bin"
+          mkdir -p "$bin"
+          ln -s "$dirs/taplo" "$bin/taplo"
+          echo "$bin" >> "$GITHUB_PATH"
       - name: Run configured hooks
         run: uvx prek@0.5.2 run --all-files
 
   complexity:
     if: ${{ inputs.complexity }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -266,7 +305,7 @@ jobs:
 
   shell-lint:
     if: ${{ inputs.shell }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -303,7 +342,7 @@ jobs:
           if-no-files-found: ignore
   python-lint:
     if: ${{ inputs.code }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -326,93 +365,94 @@ jobs:
       - name: ruff
         working-directory: packages/slopvac-lint
         run: uvx ruff@0.16.3 check .
-  # Runs this repo's own action against this repo, from the working tree rather
-  # than a published tag. A composite action that breaks is only visible when it
-  # is executed, and no unit test executes one.
-  action:
-    if: ${{ inputs.action }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      security-events: write # the SARIF upload
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0 # changed-files-only needs the merge base
-      - name: Run the action on this repo's docs
-        id: slopvac
-        uses: ./
-        with:
-          paths: README.md packages/slopvac-lint/README.md packages/slopvac-lint/docs
-          source: ./packages/slopvac-lint # the working tree, not the last release
-          sarif: "true"
-          # This repository's authored prose passes the configured thresholds;
-          # keep the dogfood run blocking so regressions cannot land unnoticed.
-          fail-on-findings: "true"
-      - name: Report what the action returned
-        env:
-          SCORE: ${{ steps.slopvac.outputs.score }}
-          FINDINGS: ${{ steps.slopvac.outputs.findings }}
-          ERRORS: ${{ steps.slopvac.outputs.errors }}
-          PASSED: ${{ steps.slopvac.outputs.passed }}
-          SARIF: ${{ steps.slopvac.outputs.sarif }}
-        run: |
-          set -euo pipefail
-          echo "score=$SCORE findings=$FINDINGS errors=$ERRORS passed=$PASSED"
-          # An empty output means the step exited before writing them, which is a
-          # broken action reported as a clean run.
-          test -n "$SCORE" || { echo "the action returned no score"; exit 1; }
-          test -s "$SARIF" || { echo "the action wrote no SARIF"; exit 1; }
-          python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$SARIF"
   prose:
     if: ${{ inputs.docs }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The gate step below runs the linter through uvx, which the runner image does not
-      # carry. Without this the step exits 127 on `uvx: command not found`, after vale has
-      # already installed and the styles have built.
-      - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      # The gate runs the 3.x binary built from this checkout. No release exists to pin
+      # before 3.0.0, so the checkout is the version. It needs neither Vale nor uv.
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          enable-cache: true
-      - name: Install vale
-        run: python3 scripts/install_vale.py --prefix "$HOME/.local/bin"
-      - name: Add vale to PATH
-        run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          key: prose
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build the slopvac binary
+        run: cargo build --locked -p slopvac
+      # `packages/slopvac-lint/docs` is passed as a directory, not as a list of files. The
+      # specimen files inside it are excluded in `slopvac.toml`, so a new doc is gated the
+      # moment it is added instead of being silently unchecked.
+      #
+      # The step fails on exit 1 (a gate failed) and on exit 2 (the run was incomplete or
+      # the invocation was invalid, for example a config that is not on schema 3). Exit 2
+      # is never a pass. The step prints the real exit code and re-raises it.
       - name: Gate this repo's own docs
+        env:
+          SLOPVAC_NO_UPDATE_CHECK: "1"
+          SLOPVAC_OFFLINE: "1"
         run: |
-          set -euo pipefail
-          # `docs/` is passed as a directory, not as a list of files. The two
-          # specimen files inside it are excluded in `slopvac.toml`, so a new doc
-          # is gated the moment it is added instead of being silently unchecked.
-          uvx --from ./packages/slopvac-lint slopvac lint \
+          set -uo pipefail
+          status=0
+          target/debug/slopvac lint \
             README.md packages/slopvac-lint/README.md \
-            packages/slopvac-lint/docs
+            packages/slopvac-lint/docs || status=$?
+          # The starter config is gated in code-comments mode. A mode applies to a whole
+          # run, so it is a second invocation. The step keeps the higher exit code.
+          docs_status=$status
+          status=0
+          target/debug/slopvac lint --mode code-comments \
+            crates/slopvac/templates/slopvac.toml || status=$?
+          if [ "$docs_status" -gt "$status" ]; then
+            status=$docs_status
+          fi
+          echo "slopvac exited $status"
+          exit "$status"
       # Findings for reviewdog. The gate above keeps deciding pass or fail; this step
-      # only records what it found, so a status above 1 is left to the gate. Comments
-      # are posted by .github/workflows/reviewdog.yml, never from this read-only job.
+      # only records what it found, so a lint status above 1 is left to the gate. It runs
+      # the linter twice, once on the Markdown docs and once on the starter config in
+      # code-comments mode, because a mode applies to a whole run. Each run writes its own
+      # SARIF file, and the step merges the runs of the reports that exist into
+      # findings.sarif. A run that exits above 1 wrote no complete report and is skipped.
+      # A jq failure on those reports is an infrastructure failure, not a finding, so it
+      # fails the step. Comments are posted by .github/workflows/reviewdog.yml, never from
+      # this read-only job.
       - name: Export prose findings
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          SLOPVAC_NO_UPDATE_CHECK: "1"
+          SLOPVAC_OFFLINE: "1"
         run: |
           set -euo pipefail
           mkdir -p reviewdog-out
           printf '%s\n' "$PR_NUMBER" > reviewdog-out/pr-number
           status=0
-          uvx --from ./packages/slopvac-lint slopvac lint \
+          target/debug/slopvac lint \
             README.md packages/slopvac-lint/README.md \
             packages/slopvac-lint/docs \
-            --format sarif --out reviewdog-out/findings.sarif || status=$?
+            --format sarif --out reviewdog-out/docs.sarif || status=$?
           echo "slopvac exited $status while exporting findings"
+          config_status=0
+          target/debug/slopvac lint --mode code-comments \
+            crates/slopvac/templates/slopvac.toml \
+            --format sarif --out reviewdog-out/config.sarif || config_status=$?
+          echo "slopvac exited $config_status while exporting starter config findings"
+          parts=()
+          if [ "$status" -le 1 ] && [ -s reviewdog-out/docs.sarif ]; then
+            parts+=(reviewdog-out/docs.sarif)
+          fi
+          if [ "$config_status" -le 1 ] && [ -s reviewdog-out/config.sarif ]; then
+            parts+=(reviewdog-out/config.sarif)
+          fi
+          if [ "${#parts[@]}" -gt 0 ]; then
+            jq -s '.[0] + {runs: [.[].runs[]]}' "${parts[@]}" > reviewdog-out/findings.sarif
+          fi
       - name: Upload prose findings
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -426,7 +466,7 @@ jobs:
   # Internal consistency gate for the reusable lint suite. A skipped job is
   # accepted only when the caller explicitly classified it as irrelevant.
   gate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     needs:
       - workflow-lint
@@ -439,7 +479,6 @@ jobs:
       - complexity
       - shell-lint
       - python-lint
-      - action
       - prose
     if: always()
     steps:
@@ -477,7 +516,6 @@ jobs:
               "complexity": flag("COMPLEXITY"),
               "shell-lint": flag("SHELL"),
               "python-lint": flag("CODE"),
-              "action": flag("ACTION"),
               "prose": flag("DOCS"),
           }
 

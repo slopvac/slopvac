@@ -8,7 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 
-use crate::TermsError;
+use crate::messages::TermsText;
+use crate::{EntryProblem, TermsError};
 
 /// One term.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,35 +35,57 @@ impl TermEntry {
     /// # Errors
     /// [`TermsError::Entry`] naming the first problem.
     pub(crate) fn validate(&self, path: &str) -> Result<(), TermsError> {
-        let err = |message: String| TermsError::Entry {
+        let err = |problem: EntryProblem, message: String| TermsError::Entry {
             path: path.to_owned(),
             message,
+            number: None,
+            problem,
         };
-        if self.term.trim().is_empty() {
-            return Err(err("term is empty".to_owned()));
+        if self.term.chars().count() < MIN_TEXT_LEN || self.term.trim().is_empty() {
+            return Err(err(
+                EntryProblem::MissingWord,
+                TermsText::TermEmpty.to_string(),
+            ));
         }
         if self.ignore_case && self.case_sensitive {
-            return Err(err(format!(
-                "term `{}` sets both ignore_case and case_sensitive",
-                self.term
-            )));
+            return Err(err(
+                EntryProblem::ConflictingCasing,
+                TermsText::ConflictingCasing {
+                    term: self.term.clone(),
+                }
+                .to_string(),
+            ));
         }
         if let Some(kind) = self.kind.as_deref().filter(|k| !is_kebab_label(k)) {
-            return Err(err(format!(
-                "term `{}` has kind {kind:?}; use a kebab-case label such as `product`",
-                self.term
-            )));
+            return Err(err(
+                EntryProblem::BadKind,
+                TermsText::BadKind {
+                    term: self.term.clone(),
+                    kind: format!("{kind:?}"),
+                }
+                .to_string(),
+            ));
         }
         let mut variants = BTreeSet::new();
         for v in &self.variants {
-            if v.is_empty() {
-                return Err(err(format!("term `{}` has an empty variant", self.term)));
+            if v.chars().count() < MIN_TEXT_LEN {
+                return Err(err(
+                    EntryProblem::BadVariant,
+                    TermsText::EmptyVariant {
+                        term: self.term.clone(),
+                    }
+                    .to_string(),
+                ));
             }
             if !variants.insert(v.as_str()) {
-                return Err(err(format!(
-                    "term `{}` lists variant `{v}` twice",
-                    self.term
-                )));
+                return Err(err(
+                    EntryProblem::BadVariant,
+                    TermsText::RepeatedVariant {
+                        term: self.term.clone(),
+                        variant: v.clone(),
+                    }
+                    .to_string(),
+                ));
             }
         }
         Ok(())
@@ -76,6 +99,35 @@ pub struct TermsFile {
     pub schema_version: u32,
     /// The terms, in file order.
     pub terms: Vec<TermEntry>,
+}
+
+/// The only `schema_version` of a terms file this crate reads.
+pub const TERMS_SCHEMA_VERSION: u32 = slopvac_model::SchemaVersion::VALUE as u32;
+
+/// The pattern a `kind` must match: a kebab-case label. The terms schema publishes it from here,
+/// and `is_kebab_label` checks it; a property test holds the two to one verdict.
+pub(crate) const KIND_PATTERN: &str = slopvac_model::SLUG;
+
+/// The fewest characters of a term and of a variant, counted before any trimming. The schema
+/// states it as `minLength`, and the reader refuses a shorter one. A term must also have a
+/// character that is not white space, which [`TERM_PATTERN`] states.
+pub(crate) const MIN_TEXT_LEN: usize = 1;
+
+/// The pattern of a term: at least one character that is not white space, as `str::trim` reads
+/// it. The class lists the Unicode `White_Space` code points one by one, because the portable
+/// subset has no `\s` and the engines read `\s` differently at U+0085 and U+FEFF. A property
+/// test holds this pattern and the reader to one verdict. A variant has no such pattern: the
+/// reader does not trim it.
+pub(crate) const TERM_PATTERN: &str =
+    "[^\\u0009-\\u000D \\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]";
+
+/// Whether a casing mode is on when the file does not say. The schema publishes it as the
+/// `default` of both modes.
+pub(crate) const DEFAULT_CASING: bool = false;
+
+/// [`DEFAULT_CASING`] as the function that serde's `default` attribute takes.
+pub(crate) fn default_casing() -> bool {
+    DEFAULT_CASING
 }
 
 #[derive(Deserialize)]
@@ -93,9 +145,9 @@ struct RawTerm {
     variants: Vec<String>,
     #[serde(default)]
     kind: Option<String>,
-    #[serde(default)]
+    #[serde(default = "default_casing")]
     ignore_case: bool,
-    #[serde(default)]
+    #[serde(default = "default_casing")]
     case_sensitive: bool,
     #[serde(flatten)]
     extra: BTreeMap<String, toml::Value>,
@@ -129,15 +181,17 @@ impl TermsFile {
             path: path.to_owned(),
             message: e.to_string(),
         })?;
-        if raw.schema_version != 3 {
+        if raw.schema_version != TERMS_SCHEMA_VERSION {
             return Err(TermsError::SchemaVersion {
                 path: path.to_owned(),
                 found: raw.schema_version.to_string(),
             });
         }
-        let entry_err = |message: String| TermsError::Entry {
+        let entry_err = |problem: EntryProblem, number: usize, message: String| TermsError::Entry {
             path: path.to_owned(),
             message,
+            number: Some(number),
+            problem,
         };
         let unknown = |key: &str| TermsError::UnknownKey {
             path: path.to_owned(),
@@ -149,7 +203,7 @@ impl TermsFile {
         let Some(raw_terms) = raw.terms else {
             return Err(TermsError::Parse {
                 path: path.to_owned(),
-                message: "missing `terms` array; use `terms = []` for an empty list".to_owned(),
+                message: TermsText::MissingTermsArray.to_string(),
             });
         };
         let mut seen = BTreeSet::new();
@@ -165,12 +219,23 @@ impl TermsFile {
                 ignore_case: t.ignore_case,
                 case_sensitive: t.case_sensitive,
             };
-            if entry.term.trim().is_empty() {
-                return Err(entry_err(format!("term {} is empty", i + 1)));
+            if entry.term.chars().count() < MIN_TEXT_LEN || entry.term.trim().is_empty() {
+                return Err(entry_err(
+                    EntryProblem::MissingWord,
+                    i + 1,
+                    TermsText::TermEmptyAt { number: i + 1 }.to_string(),
+                ));
             }
-            entry.validate(path)?;
+            entry.validate(path).map_err(|e| e.at_entry(i + 1))?;
             if !seen.insert(entry.term.clone()) {
-                return Err(entry_err(format!("duplicate term `{}`", entry.term)));
+                return Err(entry_err(
+                    EntryProblem::Duplicate,
+                    i + 1,
+                    TermsText::DuplicateTerm {
+                        term: entry.term.clone(),
+                    }
+                    .to_string(),
+                ));
             }
             terms.push(entry);
         }

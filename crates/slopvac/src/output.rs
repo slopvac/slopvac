@@ -6,9 +6,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use clap::{ArgMatches, parser::ValueSource};
-use slopvac_report::{Format, render};
+use slopvac_report::{Format, HumanStyle, RenderOptions, render_human};
 
+use crate::cli_messages::IoMessage;
 use crate::engine::RunOutcome;
+use crate::env::Env;
 use crate::errors::CliError;
 
 /// Shows a written report to the user.
@@ -32,9 +34,7 @@ impl Opener for SystemOpener {
         } else if cfg!(target_os = "linux") {
             "xdg-open"
         } else {
-            return Err(std::io::Error::other(
-                "no opener is known for this platform",
-            ));
+            return Err(std::io::Error::other(IoMessage::OpenNoOpener.text()));
         };
         let status = Command::new(program)
             .arg(path)
@@ -45,29 +45,104 @@ impl Opener for SystemOpener {
         if status.success() {
             Ok(())
         } else {
-            Err(std::io::Error::other(format!(
-                "{program} exited with {status}"
-            )))
+            Err(std::io::Error::other(
+                IoMessage::OpenExited {
+                    program: program.to_owned(),
+                    status: status.to_string(),
+                }
+                .text(),
+            ))
         }
     }
 }
 
-/// The format a run uses.
-///
-/// As in 2.x, `--out` without an explicit `--format` writes an HTML page, and so does
-/// `--open`.
+/// Whether the shorthand flag `name` is on the command line. A command that does not declare it
+/// has none.
+fn shorthand_given(m: &ArgMatches, name: &str) -> bool {
+    m.try_get_one::<bool>(name).ok().flatten().copied() == Some(true)
+}
+
+/// The format the arguments of a `lint` run name, or `None` when they name none.
 ///
 /// # Panics
 /// When the clap tree offers a format that `slopvac-report` does not know.
 #[must_use]
-pub fn chosen_format(m: &ArgMatches) -> Format {
-    let given = m.value_source("format") == Some(ValueSource::CommandLine);
-    let name = if (m.get_one::<PathBuf>("out").is_some() || m.get_flag("open")) && !given {
-        "html"
+pub fn explicit_format(m: &ArgMatches) -> Option<Format> {
+    if let Some(format) = crate::cli::lint_shorthands().find(|name| shorthand_given(m, name)) {
+        return Format::from_name(format);
+    }
+    if m.value_source("format") != Some(ValueSource::CommandLine) {
+        return None;
+    }
+    let name = m.get_one::<String>("format")?;
+    Some(Format::from_name(name).expect("every --format value has a renderer"))
+}
+
+/// The option of a `lint` run that names its format, as the user wrote it: `--sarif` for a
+/// shorthand, `--format sarif` otherwise. `None` when the arguments name none.
+#[must_use]
+pub fn format_flag(m: &ArgMatches) -> Option<String> {
+    if let Some(name) = crate::cli::lint_shorthands().find(|name| shorthand_given(m, name)) {
+        return Some(format!("--{name}"));
+    }
+    explicit_format(m).map(|format| {
+        IoMessage::FormatOption {
+            format: format.name().to_owned(),
+        }
+        .text()
+    })
+}
+
+/// The format a `lint` run uses. The first rule that applies decides:
+///
+/// 1. the format the arguments name ([`explicit_format`]): `--format` or a shorthand;
+/// 2. `html` with `--out` or `--open`, as in 2.x;
+/// 3. `pretty` when standard output is a terminal, and `text` otherwise.
+///
+/// Colour does not take part: `--color always` on a pipe still gets `text`.
+#[must_use]
+pub fn resolve_format(m: &ArgMatches, env: &dyn Env) -> Format {
+    if let Some(format) = explicit_format(m) {
+        format
+    } else if m.get_one::<PathBuf>("out").is_some() || m.get_flag("open") {
+        Format::Html
+    } else if env.stdout_is_terminal() {
+        Format::Pretty
     } else {
-        m.get_one::<String>("format").map_or("text", String::as_str)
-    };
-    Format::from_name(name).expect("every --format value has a renderer")
+        Format::Text
+    }
+}
+
+/// The `--format` value of a command other than `lint`, which declares its own default.
+#[must_use]
+pub fn format_value(m: &ArgMatches) -> Option<&str> {
+    if let Some(name) = crate::cli::INSPECT_SHORTHANDS
+        .into_iter()
+        .find(|name| shorthand_given(m, name))
+    {
+        return Some(name);
+    }
+    m.get_one::<String>("format").map(String::as_str)
+}
+
+/// Where a `lint` report goes: the environment, for the terminal and its width, and the
+/// colour setting the run resolved.
+#[derive(Clone, Copy)]
+pub struct Console<'a> {
+    /// The process environment.
+    pub env: &'a dyn Env,
+    /// Colour output is on.
+    pub color: bool,
+}
+
+impl Console<'_> {
+    /// The human style for a report written to standard output.
+    fn stdout_style(&self) -> HumanStyle {
+        HumanStyle::default()
+            .with_color(self.color)
+            .with_terminal(self.env.stdout_is_terminal())
+            .with_width(self.env.terminal_width())
+    }
 }
 
 /// Render the outcome and send it to standard output or the `--out` file.
@@ -76,18 +151,25 @@ pub fn chosen_format(m: &ArgMatches) -> Format {
 /// `report: <path>` line. `--open` shows the written report; without `--out` it writes the
 /// HTML page to a temporary file first, as 2.x did.
 ///
+/// On standard output a styled format ([`Format::is_styled`]) follows the console: its
+/// colour, whether it is a terminal and its width. It is written through
+/// [`anstream::AutoStream`] with the resolved colour choice, never its own detection. A file
+/// is not a terminal and gets no colour. Every other format writes its bytes as rendered.
+///
 /// # Errors
 /// `render-failed` when a format cannot render, `output-failed` when writing fails, `usage`
 /// when `--open` is combined with a format other than `html`.
 pub fn deliver(
     m: &ArgMatches,
     outcome: &RunOutcome,
+    console: Console<'_>,
     out: &mut dyn std::io::Write,
     err_out: &mut dyn std::io::Write,
 ) -> Result<(), CliError> {
     deliver_with(
         m,
         outcome,
+        console,
         out,
         err_out,
         &SystemOpener,
@@ -102,38 +184,54 @@ pub fn deliver(
 pub fn deliver_with(
     m: &ArgMatches,
     outcome: &RunOutcome,
+    console: Console<'_>,
     out: &mut dyn std::io::Write,
     err_out: &mut dyn std::io::Write,
     opener: &dyn Opener,
     ci: bool,
 ) -> Result<(), CliError> {
     let open = m.get_flag("open");
-    let format = chosen_format(m);
+    let format = resolve_format(m, console.env);
     if open && format != Format::Html {
-        return Err(CliError::new(
-            "usage",
-            "--open shows an HTML report; drop --format or use --format html.",
-        ));
+        return Err(IoMessage::usage(&IoMessage::OpenNeedsHtml {
+            flag: format_flag(m).unwrap_or_default(),
+        }));
     }
-    let rendered = render(format, &outcome.report, &outcome.sources)
-        .map_err(|err| CliError::new("render-failed", err.to_string()))?;
     let failed = |err: std::io::Error| {
-        CliError::new(
-            "output-failed",
-            format!("cannot write the report: {}", err.kind()),
-        )
+        IoMessage::output_failed(&IoMessage::ReportWriteFailed {
+            kind: err.kind().to_string(),
+        })
     };
     let target = match m.get_one::<PathBuf>("out") {
         Some(path) => Some(path.clone()),
         None if open => Some(temp_report().map_err(failed)?),
         None => None,
     };
+    // A file is not a terminal: it gets no colour and no padding.
+    let style = match target {
+        Some(_) => HumanStyle::default(),
+        None => console.stdout_style(),
+    };
+    let rendered = render_human(
+        format,
+        &outcome.report,
+        &outcome.sources,
+        &RenderOptions::default(),
+        style,
+    )
+    .map_err(|err| IoMessage::render_failed(err.to_string()))?;
     let Some(path) = target else {
-        out.write_all(rendered.as_bytes()).map_err(failed)?;
+        let bytes = if format.is_styled() {
+            styled(&rendered, console.color).map_err(failed)?
+        } else {
+            rendered.into_bytes()
+        };
+        out.write_all(&bytes).map_err(failed)?;
         return out.flush().map_err(failed);
     };
     write_file(&path, &rendered).map_err(failed)?;
-    writeln!(out, "report: {}", path.display()).map_err(failed)?;
+    let line = IoMessage::OutputReportPath { path: path.clone() };
+    writeln!(out, "{}", line.text()).map_err(failed)?;
     out.flush().map_err(failed)?;
     if open {
         show(&path, opener, ci, err_out);
@@ -141,13 +239,35 @@ pub fn deliver_with(
     Ok(())
 }
 
+/// `rendered` the way the console takes it: passed through [`anstream::AutoStream`] with the
+/// colour choice the run resolved, never the stream's own detection. With colour off it
+/// strips any escape sequence, so none reaches the output.
+///
+/// The stream wraps a buffer, not `out`, because `AutoStream` takes a trait object only when
+/// it is `'static`, and `out` may borrow. The explicit choice still strips stray escapes when
+/// colour is off. A buffer is never a console, so nothing is adapted for a native Windows
+/// console, which 3.0 does not support (docs/engineering.md).
+fn styled(rendered: &str, color: bool) -> std::io::Result<Vec<u8>> {
+    let choice = if color {
+        anstream::ColorChoice::Always
+    } else {
+        anstream::ColorChoice::Never
+    };
+    let mut stream = anstream::AutoStream::new(Vec::new(), choice);
+    stream.write_all(rendered.as_bytes())?;
+    Ok(stream.into_inner())
+}
+
 /// Open the report unless CI is on. A refusal or a failure is a warning: the report is
 /// already written, so the run's outcome does not change.
 fn show(path: &Path, opener: &dyn Opener, ci: bool, err_out: &mut dyn std::io::Write) {
     if ci {
-        let _ = writeln!(err_out, "not opening the report: CI is set.");
+        let _ = writeln!(err_out, "{}", IoMessage::OpenSkippedCi.text());
     } else if let Err(err) = opener.open(&absolute(path)) {
-        let _ = writeln!(err_out, "warning: could not open the report: {err}");
+        let warning = IoMessage::OpenFailed {
+            detail: err.to_string(),
+        };
+        let _ = writeln!(err_out, "{}", warning.text());
     }
 }
 

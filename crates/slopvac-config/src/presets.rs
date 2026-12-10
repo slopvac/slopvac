@@ -5,7 +5,7 @@ use crate::source::Setting;
 /// A config file that a pack ships.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PackFile {
-    /// Path shown in provenance, `pack:<id>/<path>`.
+    /// Path shown in provenance, `plugin:<id>/<path>`.
     pub display: String,
     /// The file text.
     pub text: String,
@@ -44,29 +44,16 @@ pub trait Presets {
         Ok(())
     }
 
+    /// Whether the genre chain adds its settings for the `styles` list. It is `false` when any
+    /// listed style sets `genre_settings = false` (config.md, section 1.1): the genre layer then
+    /// adds nothing, and a later style cannot turn it back on. The default is `true`.
+    fn genre_settings(&self, _listed: &[String]) -> bool {
+        true
+    }
+
     /// The settings of a genre and of the genres it extends, lowest first, in layer `genre`.
     fn genre_chain(&self, name: &str) -> Vec<Vec<Setting>>;
 
-    /// A config that a pack ships, named by an `extends = ["<pack>:<name>"]` entry.
+    /// A config that a pack ships, named by an `extends = ["<plugin>:<name>"]` entry.
     fn pack_config(&self, name: &str) -> Option<PackFile>;
-}
-
-// STUB(slopvac-8l4.4.10): no pack supplies anything until the pack loader lands, so styles,
-// genres and `<pack>:<name>` extends targets all resolve to nothing.
-/// A [`Presets`] with no packs behind it.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct NoPresets;
-
-impl Presets for NoPresets {
-    fn style(&self, _name: &str) -> Option<Vec<Setting>> {
-        None
-    }
-
-    fn genre_chain(&self, _name: &str) -> Vec<Vec<Setting>> {
-        Vec::new()
-    }
-
-    fn pack_config(&self, _name: &str) -> Option<PackFile> {
-        None
-    }
 }

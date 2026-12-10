@@ -1,0 +1,9 @@
+schema_version = 3
+
+[[plugins]]
+id = "provider"
+kind = "code"
+version = "1.0.0"
+slopvac_api = 1
+source = "plugins/provider"
+digest = "sha256:3d0b64047bd83aa5c95636218df46bdd4d6ca502096a285d8af02d7c1bdcaae0"

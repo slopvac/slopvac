@@ -1,11 +1,12 @@
 //! `slopvac self update` through the public `Runtime` interface, with an injected fetcher.
+#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use slopvac_update::command::{self, Runtime};
+use slopvac_update::command::{self, Runtime, Supported};
 use slopvac_update::fetch::{FetchError, Fetcher};
 use slopvac_update::notice::Cache;
 use slopvac_update::verify::{
@@ -150,12 +151,18 @@ fn verifier_rejection_leaves_the_binary_untouched() {
 
 /// A server whose archive carries `payload`, with `signature` as its `.minisig`.
 fn signed_server(payload: &[u8], signature: &str) -> Arc<Server> {
+    signed_server_bytes(&archive(payload), signature)
+}
+
+/// A server whose archive is `archive_bytes` verbatim (already a finished `.tar.gz`, not a
+/// payload to wrap), with `signature` as its `.minisig`.
+fn signed_server_bytes(archive_bytes: &[u8], signature: &str) -> Arc<Server> {
     let url = format!("{BASE}/v3.1.0/slopvac-{TARGET}.tar.gz");
     Arc::new(Server {
         files: HashMap::from([
             (LATEST.to_owned(), br#"{"tag_name":"v3.1.0"}"#.to_vec()),
             (format!("{url}.minisig"), signature.as_bytes().to_vec()),
-            (url, archive(payload)),
+            (url, archive_bytes.to_vec()),
         ]),
         hits: AtomicUsize::new(0),
     })
@@ -269,6 +276,65 @@ fn release_key_rejects_an_archive_signed_by_another_key() {
     assert_eq!(content(&fx.exe), b"old binary");
 }
 
+/// All entries directly beside `exe`, sorted.
+fn sibling_entries(exe: &Path) -> Vec<std::ffi::OsString> {
+    let mut names: Vec<_> = std::fs::read_dir(exe.parent().unwrap())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    names.sort();
+    names
+}
+
+/// Serves a bad signature that would still pass the release-identity checks (the trusted
+/// comment's name and version), so only the hash check can catch it. Returns the bytes the
+/// server serves as the archive, and the `.minisig` text served beside it.
+type BadSignature = fn(&minisign::KeyPair) -> (Vec<u8>, String);
+
+/// TM-32, case one: a signature the release key made over the honest archive, with a different
+/// archive served under it. The trusted comment is genuine; only the served bytes are not what
+/// it covers.
+fn signature_over_different_bytes(keys: &minisign::KeyPair) -> (Vec<u8>, String) {
+    let sig = sign(keys, &archive(b"new binary"));
+    (archive(b"evil binary"), sig)
+}
+
+/// TM-32, case two: the exact archive the signature covers, with its last byte flipped. The
+/// signature is genuine for the untampered bytes; only the one changed byte is wrong.
+fn right_archive_one_tampered_byte(keys: &minisign::KeyPair) -> (Vec<u8>, String) {
+    let signed = archive(b"new binary");
+    let sig = sign(keys, &signed);
+    let mut served = signed;
+    let last = served.len() - 1;
+    served[last] ^= 0x01;
+    (served, sig)
+}
+
+/// TM-32 (`docs/contract/threat-model.md`): a release archive with a bad signature leaves
+/// `self update` failing closed on the verification code, the installed binary byte for byte as
+/// it was, and no temporary or backup file beside it (only the ever-present update lock, which
+/// every attempt leaves whether it succeeds or fails).
+#[rstest::rstest]
+#[case::signature_over_different_bytes(signature_over_different_bytes)]
+#[case::right_archive_one_tampered_byte(right_archive_one_tampered_byte)]
+fn tm32_bad_signature_leaves_binary_and_its_directory_untouched(#[case] build: BadSignature) {
+    let keys = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+    let fx = installed();
+    let before = sibling_entries(&fx.exe);
+    let (served, sig) = build(&keys);
+    let verifier = MinisignVerifier::from_base64(&keys.pk.to_base64()).unwrap();
+    let rt = runtime(&fx, signed_server_bytes(&served, &sig), Box::new(verifier));
+
+    let err = update(&rt).unwrap_err();
+
+    assert_eq!(err.code, "update-verification-failed");
+    assert_eq!(content(&fx.exe), b"old binary");
+    let mut expected = before;
+    expected.push(std::ffi::OsString::from("slopvac.update.lock"));
+    expected.sort();
+    assert_eq!(sibling_entries(&fx.exe), expected);
+}
+
 #[test]
 fn a_validly_signed_next_minor_candidate_is_refused_before_any_download() {
     const LINUX: &str = "x86_64-unknown-linux-gnu";
@@ -296,7 +362,7 @@ fn a_validly_signed_next_minor_candidate_is_refused_before_any_download() {
         hits: AtomicUsize::new(0),
     });
     let fx = installed();
-    let mut rt = runtime(&fx, srv.clone(), Box::new(verifier));
+    let mut rt = runtime(&fx, Arc::clone(&srv), Box::new(verifier));
     rt.target = Some(LINUX);
     let err = update(&rt).unwrap_err();
     assert_eq!(err.code, "update-prerelease-refused");
@@ -312,7 +378,7 @@ fn a_validly_signed_next_minor_candidate_is_refused_before_any_download() {
 fn already_current_downloads_nothing() {
     let fx = installed();
     let srv = server("3.0.0");
-    let rt = runtime(&fx, srv.clone(), Box::new(Fixed(Ok(()))));
+    let rt = runtime(&fx, Arc::clone(&srv), Box::new(Fixed(Ok(()))));
     assert_eq!(update(&rt).unwrap(), "slopvac 3.0.0 is up to date.\n");
     assert_eq!(
         srv.hits.load(Ordering::SeqCst),
@@ -326,7 +392,7 @@ fn already_current_downloads_nothing() {
 fn offline_makes_no_request() {
     let fx = installed();
     let srv = server("3.1.0");
-    let mut rt = runtime(&fx, srv.clone(), Box::new(Fixed(Ok(()))));
+    let mut rt = runtime(&fx, Arc::clone(&srv), Box::new(Fixed(Ok(()))));
     rt.offline = true;
     let err = update(&rt).unwrap_err();
     assert_eq!(err.code, "offline-network-needed");
@@ -344,7 +410,7 @@ fn other_installs_print_their_upgrade_command_and_change_nothing() {
     std::fs::write(&exe, b"old binary").unwrap();
     let fx = Fixture { dir, exe };
     let srv = server("3.1.0");
-    let rt = runtime(&fx, srv.clone(), Box::new(Fixed(Ok(()))));
+    let rt = runtime(&fx, Arc::clone(&srv), Box::new(Fixed(Ok(()))));
     let err = update(&rt).unwrap_err();
     assert_eq!(err.code, "self-update-unmanaged");
     assert!(err.message.contains("homebrew"), "{}", err.message);
@@ -368,7 +434,8 @@ fn version_json_reports_method_and_a_cached_notice() {
             latest: "4.0.0".into(),
         })
         .unwrap();
-    let doc: serde_json::Value = serde_json::from_str(&command::version_json(&rt)).unwrap();
+    let doc: serde_json::Value =
+        serde_json::from_str(&command::version_json(&rt, &Supported::default())).unwrap();
     assert_eq!(doc["name"], "slopvac");
     assert_eq!(doc["version"], "3.0.0");
     assert_eq!(doc["install_method"], "installer");
@@ -385,11 +452,82 @@ fn version_json_reports_method_and_a_cached_notice() {
 }
 
 #[test]
+fn version_json_lists_supported_versions_per_artifact() {
+    let fx = installed();
+    let rt = runtime(&fx, server("3.1.0"), Box::new(Fixed(Ok(()))));
+    let supported = Supported {
+        schema_versions: BTreeMap::from([("alpha", vec![3]), ("beta", vec![2, 3])]),
+        slopvac_api: vec![1, 2],
+    };
+    let doc: serde_json::Value =
+        serde_json::from_str(&command::version_json(&rt, &supported)).unwrap();
+    assert_eq!(
+        doc["schema_versions"],
+        serde_json::json!({"alpha": [3], "beta": [2, 3]})
+    );
+    assert_eq!(doc["slopvac_api"], serde_json::json!([1, 2]));
+}
+
+/// The document with a cached notice, byte for byte: keys in alphabetical order, no spaces, one
+/// trailing newline. The text is worked out from the message catalog, not read back from the
+/// writer: 3.0.0 to 4.0.0 is a new major version on an installer install.
+const WITH_NOTICE: &str = concat!(
+    r#"{"install_method":"installer","name":"slopvac","notices":[{"code":"update-available","#,
+    r#""level":"info","message":"slopvac 4.0.0 is available (you have 3.0.0). Upgrade with "#,
+    r#"`slopvac self update`. This is a new major version. Run `slopvac migrate` to update "#,
+    r#"your configuration.","x-current":"3.0.0","x-latest":"4.0.0","#,
+    r#""x-migrate-hint":"This is a new major version. Run `slopvac migrate` to update your "#,
+    r#"configuration.","x-upgrade-command":"slopvac self update"}],"#,
+    r#""schema_version":3,"schema_versions":{"alpha":[3],"beta":[2,3]},"slopvac_api":[1,2],"#,
+    r#""version":"3.0.0"}"#,
+    "\n"
+);
+
+#[rstest::rstest]
+#[case::online(false)]
+#[case::offline(true)]
+fn version_json_bytes_with_a_cached_notice(#[case] offline: bool) {
+    let fx = installed();
+    let mut rt = runtime(&fx, server("3.1.0"), Box::new(Fixed(Ok(()))));
+    rt.offline = offline;
+    Cache::default_for(&*rt.var)
+        .unwrap()
+        .write(&slopvac_update::notice::Entry {
+            checked_at: 5_000,
+            latest: "4.0.0".into(),
+        })
+        .unwrap();
+    let supported = Supported {
+        schema_versions: BTreeMap::from([("alpha", vec![3]), ("beta", vec![2, 3])]),
+        slopvac_api: vec![1, 2],
+    };
+    assert_eq!(command::version_json(&rt, &supported), WITH_NOTICE);
+}
+
+#[rstest::rstest]
+#[case::online(false)]
+#[case::offline(true)]
+fn version_json_bytes_without_a_notice(#[case] offline: bool) {
+    let fx = installed();
+    let mut rt = runtime(&fx, server("3.1.0"), Box::new(Fixed(Ok(()))));
+    rt.offline = offline;
+    assert_eq!(
+        command::version_json(&rt, &Supported::default()),
+        concat!(
+            r#"{"install_method":"installer","name":"slopvac","notices":[],"#,
+            r#""schema_version":3,"schema_versions":{},"slopvac_api":[],"version":"3.0.0"}"#,
+            "\n"
+        )
+    );
+}
+
+#[test]
 fn version_json_never_starts_a_refresh() {
     let fx = installed();
     let srv = server("3.1.0");
-    let rt = runtime(&fx, srv.clone(), Box::new(Fixed(Ok(()))));
-    let doc: serde_json::Value = serde_json::from_str(&command::version_json(&rt)).unwrap();
+    let rt = runtime(&fx, Arc::clone(&srv), Box::new(Fixed(Ok(()))));
+    let doc: serde_json::Value =
+        serde_json::from_str(&command::version_json(&rt, &Supported::default())).unwrap();
     assert_eq!(doc["notices"], serde_json::json!([]));
     assert_eq!(srv.hits.load(Ordering::SeqCst), 0);
 }
@@ -402,7 +540,7 @@ fn unknown_installs_point_to_the_slopvac_org_releases() {
     std::fs::write(&exe, b"old binary").unwrap();
     let fx = Fixture { dir, exe };
     let srv = server("3.1.0");
-    let rt = runtime(&fx, srv.clone(), Box::new(Fixed(Ok(()))));
+    let rt = runtime(&fx, Arc::clone(&srv), Box::new(Fixed(Ok(()))));
     let err = update(&rt).unwrap_err();
     assert_eq!(err.code, "self-update-unmanaged");
     assert!(
@@ -412,4 +550,217 @@ fn unknown_installs_point_to_the_slopvac_org_releases() {
         err.message
     );
     assert_eq!(srv.hits.load(Ordering::SeqCst), 0);
+}
+
+/// A release server for `version`, signed like release CI signs it.
+fn signed_release(keys: &minisign::KeyPair, version: &str, binary: &[u8]) -> Server {
+    let url = format!("{BASE}/v{version}/slopvac-{TARGET}.tar.gz");
+    let bytes = archive(binary);
+    let sig = sign_with(keys, &bytes, Some(&comment(TARGET, version)));
+    Server {
+        files: HashMap::from([
+            (
+                LATEST.to_owned(),
+                format!(r#"{{"tag_name":"v{version}"}}"#).into_bytes(),
+            ),
+            (format!("{url}.minisig"), sig.into_bytes()),
+            (url, bytes),
+        ]),
+        hits: AtomicUsize::new(0),
+    }
+}
+
+/// Serves `inner`, and stops the first archive download until the test lets it go.
+///
+/// The download happens while the update holds the lock, so the test controls exactly when the
+/// holder finishes without any sleep.
+struct Gate {
+    inner: Server,
+    entered: std::sync::Mutex<std::sync::mpsc::Sender<()>>,
+    release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+    held: std::sync::atomic::AtomicBool,
+}
+
+impl Fetcher for Gate {
+    fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>, FetchError> {
+        if url != LATEST && !self.held.swap(true, Ordering::SeqCst) {
+            self.entered.lock().unwrap().send(()).unwrap();
+            self.release.lock().unwrap().recv().unwrap();
+        }
+        self.inner.get(url, limit)
+    }
+}
+
+type Outcome = Result<String, command::Failure>;
+
+/// What the second update of a [`race`] reports to the test.
+enum Event {
+    /// It found the lock held and is waiting for it.
+    Waiting,
+    /// It ended, which is only possible without a lock to wait for.
+    Finished,
+}
+
+/// Two `self update` runs on one installed binary. The first stops inside its download, so it
+/// holds the lock. The second starts then. The test lets the first go only after the second
+/// reports that it is waiting for the lock, or has finished because nothing made it wait, so the
+/// order of the two runs never depends on timing. Returns the install and each run's outcome,
+/// first then second.
+fn race(first: (&str, &[u8]), second: (&str, &[u8])) -> (Fixture, Outcome, Outcome) {
+    use std::sync::mpsc::channel;
+
+    let keys = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+    let fx = installed();
+    let build = |version: &str, fetcher: Arc<dyn Fetcher + Send + Sync>| {
+        let verifier = MinisignVerifier::from_base64(&keys.pk.to_base64()).unwrap();
+        let mut rt = runtime(&fx, server(version), Box::new(verifier));
+        rt.fetcher = fetcher;
+        rt
+    };
+    let (entered_tx, entered_rx) = channel();
+    let (release_tx, release_rx) = channel();
+    let (event_tx, event_rx) = channel();
+    let (first_out, second_out) = std::thread::scope(|scope| {
+        let first_run = scope.spawn(|| {
+            // `Runtime` is not `Send`, so each thread builds its own.
+            let gate = Gate {
+                inner: signed_release(&keys, first.0, first.1),
+                entered: std::sync::Mutex::new(entered_tx),
+                release: std::sync::Mutex::new(release_rx),
+                held: false.into(),
+            };
+            update(&build(first.0, Arc::new(gate)))
+        });
+        entered_rx.recv().unwrap();
+        let second_run = scope.spawn(|| {
+            let plain = signed_release(&keys, second.0, second.1);
+            let mut rt = build(second.0, Arc::new(plain));
+            let waiting = std::sync::Mutex::new(event_tx.clone());
+            rt.on_lock_wait = Some(Arc::new(move || {
+                let _ = waiting.lock().unwrap().send(Event::Waiting); // The test may be past it.
+            }));
+            let outcome = update(&rt);
+            let _ = event_tx.send(Event::Finished); // The test may be past it.
+            outcome
+        });
+        event_rx.recv().unwrap();
+        release_tx.send(()).unwrap();
+        (first_run.join().unwrap(), second_run.join().unwrap())
+    });
+    (fx, first_out, second_out)
+}
+
+#[test]
+fn racing_updates_end_on_the_newer_release_when_the_older_holds_the_lock_first() {
+    let (fx, older, newer) = race(("3.1.0", b"binary 3.1.0"), ("3.2.0", b"binary 3.2.0"));
+    assert_eq!(older.unwrap(), "Updated slopvac 3.0.0 to 3.1.0.\n");
+    assert_eq!(newer.unwrap(), "Updated slopvac 3.0.0 to 3.2.0.\n");
+    assert_eq!(content(&fx.exe), b"binary 3.2.0");
+}
+
+#[test]
+fn a_waiting_older_update_does_not_roll_back_a_newer_install() {
+    let (fx, newer, older) = race(("3.2.0", b"binary 3.2.0"), ("3.1.0", b"binary 3.1.0"));
+    assert_eq!(newer.unwrap(), "Updated slopvac 3.0.0 to 3.2.0.\n");
+    let refused = older.unwrap_err();
+    assert_eq!(refused.code, "self-update-failed");
+    assert!(
+        refused
+            .message
+            .contains("refusing to install 3.1.0: it is not newer than the running 3.2.0"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(content(&fx.exe), b"binary 3.2.0");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_planted_lock_symlink_fails_with_its_own_code_and_leaves_the_target_alone() {
+    let fx = installed();
+    let victim = fx.dir.path().join("victim");
+    std::fs::write(&victim, b"precious").unwrap();
+    let lock = fx.exe.with_file_name("slopvac.update.lock");
+    std::os::unix::fs::symlink(&victim, lock).unwrap();
+    let rt = runtime(&fx, server("3.1.0"), Box::new(Fixed(Ok(()))));
+    let failure = update(&rt).unwrap_err();
+    assert_eq!(failure.code, "update-lock-unsafe");
+    assert_eq!(content(&victim), b"precious");
+    assert_eq!(content(&fx.exe), b"old binary");
+}
+
+/// Another installer puts a script at the install path that prints `body`. Returns the
+/// fingerprint of the binary that this process "started" as.
+#[cfg(unix)]
+fn replaced_by_other_installer(fx: &Fixture, body: &str) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let started_as = slopvac_update::pipeline::running_fingerprint(&fx.exe).unwrap();
+    std::fs::write(&fx.exe, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&fx.exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+    started_as
+}
+
+#[cfg(unix)]
+#[test]
+fn an_installed_binary_with_an_unknown_version_fails_with_its_own_code() {
+    let fx = installed();
+    let started_as = replaced_by_other_installer(&fx, "echo not json");
+    let before = content(&fx.exe);
+    let mut rt = runtime(&fx, server("3.2.0"), Box::new(Fixed(Ok(()))));
+    rt.running_sha = Some(started_as);
+    let failure = update(&rt).unwrap_err();
+    assert_eq!(failure.code, "update-version-unknown");
+    assert_eq!(content(&fx.exe), before);
+}
+
+/// Serves `inner`, and runs `during_lookup` when the latest version is asked for, which is the
+/// first network call `self update` makes.
+#[cfg(unix)]
+struct SwapDuringLookup<F: Fn() + Send + Sync> {
+    inner: Arc<Server>,
+    during_lookup: F,
+}
+
+#[cfg(unix)]
+impl<F: Fn() + Send + Sync> Fetcher for SwapDuringLookup<F> {
+    fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>, FetchError> {
+        if url == LATEST {
+            (self.during_lookup)();
+        }
+        self.inner.get(url, limit)
+    }
+}
+
+// The runtime takes no fingerprint up front here (`running_sha` is `None`, as in the real
+// process). Another installer swaps in 3.3.0 while the update asks for the latest version. The
+// update must not credit that new file to the running 3.0.0 and install 3.2.0 over it.
+#[cfg(unix)]
+#[test]
+fn a_binary_swapped_during_the_version_lookup_is_not_taken_for_the_running_one() {
+    use std::os::unix::fs::PermissionsExt;
+    let fx = installed();
+    let exe = fx.exe.clone();
+    let mut rt = runtime(&fx, server("3.2.0"), Box::new(Fixed(Ok(()))));
+    assert!(rt.running_sha.is_none());
+    rt.fetcher = Arc::new(SwapDuringLookup {
+        inner: server("3.2.0"),
+        during_lookup: move || {
+            std::fs::write(
+                &exe,
+                "#!/bin/sh\necho '{\"name\":\"slopvac\",\"version\":\"3.3.0\"}'\n",
+            )
+            .unwrap();
+            std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        },
+    });
+    let failure = update(&rt).unwrap_err();
+    assert_eq!(failure.code, "self-update-failed");
+    assert!(
+        failure
+            .message
+            .contains("refusing to install 3.2.0: it is not newer than the running 3.3.0"),
+        "{}",
+        failure.message
+    );
+    assert_ne!(content(&fx.exe), b"new binary");
 }

@@ -276,3 +276,10 @@ fn the_first_token_is_everything_up_to_the_first_space() {
     // A code span that holds a space is one token.
     assert_eq!(found.residual_capitals("`a b` Install Redis"), 1);
 }
+
+#[test]
+fn residual_capitals_ignore_anchor_link_labels_without_inferred_names() {
+    let found = infer(&Counts::default(), &Dictionary::default());
+    // A table of contents echoes headings, so its labels are not capitals.
+    assert_eq!(found.residual_capitals("Install [Desktop](#setup)"), 0);
+}

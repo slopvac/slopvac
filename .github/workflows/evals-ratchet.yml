@@ -5,7 +5,7 @@ name: Eval ratchet
 # summary and never fails the run while the ratchet is in report mode. Set the
 # repository variable SLOPVAC_EVALS_GATE to `enforce` to make a regression fail it.
 # Called from test.yml when the evals path class matches (pull requests, merge
-# queue and pushes to main); .github/ci-paths.yml owns the paths and the Tests
+# queue and the nightly run); .github/ci-paths.yml owns the paths and the Tests
 # gate checks the run. It also runs by hand.
 
 on:
@@ -18,7 +18,7 @@ permissions:
 jobs:
   ratchet:
     name: Score rules against the baseline
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     env:
       SLOPVAC_EVALS_GATE: ${{ vars.SLOPVAC_EVALS_GATE || 'report' }}
@@ -36,8 +36,13 @@ jobs:
         with:
           enable-cache: true
 
+      - name: Cache Vale download
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vale-cache
+          key: vale-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install_vale.py') }}
       - name: Install vale
-        run: python3 scripts/install_vale.py --prefix "$HOME/.local/bin"
+        run: python3 scripts/install_vale.py --prefix "$HOME/.local/bin" --cache-dir "$RUNNER_TEMP/vale-cache"
 
       - name: Add vale to PATH
         run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"

@@ -1,0 +1,80 @@
+{
+  "description": "Routing of one format that two or more enabled hooks list (plugin-protocol.md section 5.5.1, host row H43). No hook wins by default. Without a mapping in the user's config, the host sends the file to no extractor, reports binary-format-ambiguous in the document's unchecked list, names every hook that claims the format and the config key that resolves it, and the run exits 2. With a mapping to one of the claiming hooks, only that hook gets the file. Each hook is a label: a plugin hook is <plugin>:<hook>, and the built-in extractor is built-in:<hook>. The config key is the format's key in the [formats] table. The CLI test crates/slopvac/tests/lint_synced_plugins.rs runs the plugin-and-built-in-unmapped case through slopvac lint. The mapped cases wait for the [formats] config key, which the config does not accept yet, so no runner executes them today.",
+  "config_key_prefix": "formats.",
+  "cases": [
+    {
+      "id": "two-plugins-unmapped",
+      "path": "deck/slides.pptx",
+      "format": "pptx",
+      "hooks": [
+        "alpha:office",
+        "beta:slides"
+      ],
+      "mapping": null,
+      "sent_to": [],
+      "named_hooks": [
+        "alpha:office",
+        "beta:slides"
+      ],
+      "config_key": "formats.pptx",
+      "unchecked": [
+        "binary-format-ambiguous"
+      ],
+      "exit": 2
+    },
+    {
+      "id": "two-plugins-mapped",
+      "path": "deck/slides.pptx",
+      "format": "pptx",
+      "hooks": [
+        "alpha:office",
+        "beta:slides"
+      ],
+      "mapping": "beta:slides",
+      "sent_to": [
+        "beta:slides"
+      ],
+      "named_hooks": [],
+      "config_key": null,
+      "unchecked": [],
+      "exit": 0
+    },
+    {
+      "id": "plugin-and-built-in-unmapped",
+      "path": "docs/guide.docx",
+      "format": "docx",
+      "hooks": [
+        "alpha:office",
+        "built-in:office"
+      ],
+      "mapping": null,
+      "sent_to": [],
+      "named_hooks": [
+        "alpha:office",
+        "built-in:office"
+      ],
+      "config_key": "formats.docx",
+      "unchecked": [
+        "binary-format-ambiguous"
+      ],
+      "exit": 2
+    },
+    {
+      "id": "plugin-and-built-in-mapped",
+      "path": "docs/guide.docx",
+      "format": "docx",
+      "hooks": [
+        "alpha:office",
+        "built-in:office"
+      ],
+      "mapping": "alpha:office",
+      "sent_to": [
+        "alpha:office"
+      ],
+      "named_hooks": [],
+      "config_key": null,
+      "unchecked": [],
+      "exit": 0
+    }
+  ]
+}

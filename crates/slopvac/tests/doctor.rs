@@ -3,6 +3,12 @@
 //!
 //! Every JSON document the binary prints in these tests is also validated against
 //! `schemas/v3/doctor-report.schema.json`.
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,12 +17,15 @@ use assert_cmd::Command;
 use predicates::prelude::*;
 use serde_json::{Value, json};
 
-const LOCK: &str = include_str!("../../../schemas/v3/conformance/packs-lock/valid/full.toml");
+const LOCK: &str = include_str!("../../../schemas/v3/conformance/plugins-lock/valid/full.toml");
 
 /// An isolated world: a project directory, a home with no state, and a sentinel name that must
 /// never reach the output.
 struct World {
     root: tempfile::TempDir,
+    /// Whether the update check is on. It is off by default, so an ordinary run never starts a
+    /// refresh after the report.
+    updates: bool,
 }
 
 impl World {
@@ -28,7 +37,20 @@ impl World {
         for dir in ["project", "home", "cache"] {
             fs::create_dir(root.path().join(dir)).unwrap();
         }
-        Self { root }
+        Self {
+            root,
+            updates: false,
+        }
+    }
+
+    /// A world for tests that read the update state: the check is on. Its cache is empty, stale
+    /// or unreadable in most of them, so a refresh could start. The proxy below refuses every
+    /// connection at once, so none reaches the network.
+    fn with_updates() -> Self {
+        Self {
+            updates: true,
+            ..Self::new()
+        }
     }
 
     fn project(&self) -> PathBuf {
@@ -87,7 +109,11 @@ impl World {
 
     /// `slopvac doctor` with a clean environment.
     fn doctor(&self) -> Command {
-        let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
+        self.doctor_with(Command::cargo_bin("slopvac").expect("binary builds"))
+    }
+
+    /// `doctor` on `cmd`, a command for some copy of the binary, with a clean environment.
+    fn doctor_with(&self, mut cmd: Command) -> Command {
         for var in [
             "SLOPVAC_OFFLINE",
             "SLOPVAC_LOG",
@@ -96,6 +122,11 @@ impl World {
             "XDG_DATA_HOME",
             "XDG_STATE_HOME",
             "LOCALAPPDATA",
+            // Install detection reads these. A receipt or cargo home on the host would change
+            // `install_method`, so the temporary home holds the only receipt directory.
+            "AXOUPDATER_CONFIG_PATH",
+            "XDG_CONFIG_HOME",
+            "CARGO_HOME",
             "CI",
             "NO_UPDATE_NOTIFIER",
             "SLOPVAC_NO_UPDATE_CHECK",
@@ -104,6 +135,14 @@ impl World {
             "CLICOLOR_FORCE",
         ] {
             cmd.env_remove(var);
+        }
+        if self.updates {
+            // Port 9 on the loopback address refuses connections, for every proxy variable ureq reads.
+            for var in ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"] {
+                cmd.env(var, "http://127.0.0.1:9");
+            }
+        } else {
+            cmd.env("SLOPVAC_NO_UPDATE_CHECK", "1");
         }
         cmd.env("NO_COLOR", "1")
             .env("HOME", self.home())
@@ -162,24 +201,6 @@ fn validator() -> jsonschema::Validator {
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 #[test]
-fn a_clean_project_reports_ok_with_the_documented_shape() {
-    let w = World::new();
-    let (code, doc) = w.json(&[], |_| {});
-    assert_eq!(code, 0);
-    assert_eq!(doc["schema_version"], 3);
-    assert_eq!(doc["ok"], true);
-    assert_eq!(doc["slopvac"]["version"], CURRENT);
-    assert_eq!(doc["slopvac"]["install_method"], "unknown");
-    assert_eq!(doc["platform"]["os"], std::env::consts::OS);
-    assert_eq!(doc["platform"]["arch"], std::env::consts::ARCH);
-    assert_eq!(doc["config"], json!({"ok": true, "sources": []}));
-    assert_eq!(doc["packs"]["lockfile"]["status"], "absent");
-    assert_eq!(doc["packs"]["items"], json!([]));
-    assert_eq!(doc["trust"]["status"], "absent");
-    assert_eq!(doc["offline"], json!({"effective": false, "sources": []}));
-}
-
-#[test]
 fn text_is_the_default_format_and_ends_with_the_verdict() {
     let w = World::new();
     w.doctor()
@@ -236,19 +257,6 @@ fn a_file_in_the_working_directory_is_shown_relative_to_it() {
 }
 
 #[test]
-fn the_config_option_names_one_file_and_skips_discovery() {
-    let w = World::new();
-    w.write("slopvac.toml", "{{{ not toml");
-    w.write("ci/other.toml", "schema_version = 3\n");
-    let (code, doc) = w.json(&["--config", "ci/other.toml"], |_| {});
-    assert_eq!(code, 0);
-    assert_eq!(
-        doc["config"]["sources"],
-        json!([{"layer": "explicit", "file": "ci/other.toml", "status": "ok", "error": null}])
-    );
-}
-
-#[test]
 fn a_missing_config_file_fails_the_check() {
     let w = World::new();
     let (code, doc) = w.json(&["--config", "nope.toml"], |_| {});
@@ -287,11 +295,14 @@ fn broken_config_files_get_a_status_and_never_echo_their_content() {
 #[test]
 fn doctor_reports_an_unreadable_config_that_stops_every_other_command() {
     let w = World::new();
-    fs::create_dir(w.project().join("slopvac.toml")).unwrap();
+    fs::write(w.project().join("slopvac.toml"), [0xff, 0xfe, 0x00]).unwrap();
     // Doctor runs, prints the document and exits 2 itself.
     let (code, doc) = w.json(&[], |_| {});
     assert_eq!(code, 2);
-    assert_eq!(doc["config"]["sources"][0]["status"], "unreadable");
+    assert_eq!(
+        doc["config"]["sources"],
+        json!([{"layer": "project", "file": "slopvac.toml", "status": "unreadable", "error": "not valid UTF-8"}])
+    );
     // Any other command stops on the same file before it runs.
     Command::cargo_bin("slopvac")
         .unwrap()
@@ -301,30 +312,293 @@ fn doctor_reports_an_unreadable_config_that_stops_every_other_command() {
         .assert()
         .code(2)
         .stdout("")
-        .stderr(predicate::str::contains("error[config-unreadable]"));
-    // And `doctor --help` is help, not a doctor run.
+        .stderr(predicate::str::starts_with("error[config-io]"));
+    // And `doctor --help` is help, not a doctor run, so it skips the preflight.
     Command::cargo_bin("slopvac")
         .unwrap()
         .current_dir(w.project())
         .args(["doctor", "--help"])
         .assert()
-        .code(2)
-        .stderr(predicate::str::contains("error[config-unreadable]"));
+        .code(0);
 }
 
 #[test]
-fn an_oversize_or_non_regular_config_is_unreadable() {
+fn an_oversize_config_is_unreadable() {
     let w = World::new();
     w.write("slopvac.toml", &"#".repeat(1024 * 1024 + 1));
     let (code, doc) = w.json(&[], |_| {});
     assert_eq!(code, 2);
-    assert_eq!(doc["config"]["sources"][0]["status"], "unreadable");
+    assert_eq!(
+        doc["config"]["sources"],
+        json!([{"layer": "project", "file": "slopvac.toml", "status": "unreadable", "error": "larger than 1048576 bytes"}])
+    );
+}
 
-    fs::remove_file(w.project().join("slopvac.toml")).unwrap();
+#[test]
+fn a_directory_named_slopvac_toml_is_not_a_config() {
+    let w = World::new();
     fs::create_dir(w.project().join("slopvac.toml")).unwrap();
     let (code, doc) = w.json(&[], |_| {});
+    assert_eq!(code, 0);
+    assert_eq!(doc["config"], json!({"ok": true, "sources": []}));
+}
+
+#[test]
+fn a_config_option_that_names_a_directory_is_unreadable() {
+    let w = World::new();
+    fs::create_dir(w.project().join("ci")).unwrap();
+    let (code, doc) = w.json(&["--config", "ci"], |_| {});
     assert_eq!(code, 2);
-    assert_eq!(doc["config"]["sources"][0]["error"], "not a regular file");
+    assert_eq!(
+        doc["config"]["sources"],
+        json!([{"layer": "explicit", "file": "ci", "status": "unreadable", "error": "cannot read the file"}])
+    );
+}
+
+/// One `config.sources` entry.
+fn source(layer: &str, file: &str, status: &str, error: Option<&str>) -> Value {
+    json!({"layer": layer, "file": file, "status": status, "error": error})
+}
+
+#[test]
+fn every_extended_file_is_listed_once_in_the_order_it_is_read() {
+    let w = World::new();
+    // slopvac.toml extends a and b, and both extend c: c is read once, under a.
+    w.write(
+        "slopvac.toml",
+        "schema_version = 3\nextends = [\"conf/a.toml\", \"conf/b.toml\"]\n",
+    );
+    w.write(
+        "conf/a.toml",
+        "schema_version = 3\nextends = [\"c.toml\"]\n",
+    );
+    w.write(
+        "conf/b.toml",
+        "schema_version = 3\nextends = [\"c.toml\"]\n",
+    );
+    w.write("conf/c.toml", "schema_version = 3\n");
+    let (code, doc) = w.json(&[], |_| {});
+    assert_eq!(code, 0);
+    assert_eq!(
+        doc["config"],
+        json!({"ok": true, "sources": [
+            source("project", "slopvac.toml", "ok", None),
+            source("extends", "conf/a.toml", "ok", None),
+            source("extends", "conf/c.toml", "ok", None),
+            source("extends", "conf/b.toml", "ok", None),
+        ]})
+    );
+}
+
+#[test]
+fn the_config_option_lists_its_extended_files() {
+    let w = World::new();
+    w.write("slopvac.toml", "{{{ not toml");
+    w.write(
+        "ci/other.toml",
+        "schema_version = 3\nextends = [\"base.toml\"]\n",
+    );
+    w.write("ci/base.toml", "schema_version = 3\n");
+    let (code, doc) = w.json(&["--config", "ci/other.toml"], |_| {});
+    assert_eq!(code, 0);
+    assert_eq!(
+        doc["config"]["sources"],
+        json!([
+            source("explicit", "ci/other.toml", "ok", None),
+            source("extends", "ci/base.toml", "ok", None),
+        ])
+    );
+}
+
+#[test]
+fn a_plugin_config_is_not_listed() {
+    let w = World::new();
+    w.write(
+        "slopvac.toml",
+        "schema_version = 3\nextends = [\"nopack:base\"]\n",
+    );
+    let (code, doc) = w.json(&[], |_| {});
+    assert_eq!(code, 2);
+    assert_eq!(
+        doc["config"]["sources"],
+        json!([source(
+            "project",
+            "slopvac.toml",
+            "invalid",
+            Some("an `extends` entry names a plugin config that is not available (line 2)")
+        )])
+    );
+}
+
+const EXTENDS_BASE: &str = "schema_version = 3\nextends = [\"base.toml\", \"never.toml\"]\n";
+
+#[rstest::rstest]
+#[case::missing(None, "missing", "file not found")]
+#[case::oversize(Some(vec![b'#'; 1024 * 1024 + 1]), "unreadable", "larger than 1048576 bytes")]
+#[case::not_utf8(Some(vec![0xff, 0xfe]), "unreadable", "cannot read the file")]
+fn an_extended_file_that_cannot_be_read_gets_the_status_and_ends_the_list(
+    #[case] body: Option<Vec<u8>>,
+    #[case] status: &str,
+    #[case] error: &str,
+) {
+    let w = World::new();
+    w.write("slopvac.toml", EXTENDS_BASE);
+    w.write("never.toml", "schema_version = 3\n");
+    if let Some(body) = body {
+        fs::write(w.project().join("base.toml"), body).unwrap();
+    }
+    let (code, doc) = w.json(&[], |_| {});
+    assert_eq!(code, 2);
+    assert_eq!(
+        doc["config"],
+        json!({"ok": false, "sources": [
+            source("project", "slopvac.toml", "ok", None),
+            source("extends", "base.toml", status, Some(error)),
+        ]})
+    );
+}
+
+#[rstest::rstest]
+#[case::missing("gone/child.toml", "missing", "file not found")]
+#[case::file_ancestor("base/child.toml", "missing", "file not found")]
+#[case::directory("dir.toml", "unreadable", "cannot read the file")]
+fn an_extends_target_is_classified_from_the_diagnostic_code(
+    #[case] target: &str,
+    #[case] status: &str,
+    #[case] error: &str,
+) {
+    let w = World::new();
+    w.write(
+        "slopvac.toml",
+        &format!("schema_version = 3\nextends = [{target:?}]\n"),
+    );
+    fs::write(w.project().join("base"), "x").unwrap();
+    fs::create_dir(w.project().join("dir.toml")).unwrap();
+    let (code, doc) = w.json(&[], |_| {});
+    assert_eq!(code, 2);
+    assert_eq!(
+        doc["config"],
+        json!({"ok": false, "sources": [
+            source("project", "slopvac.toml", "ok", None),
+            source("extends", target, status, Some(error)),
+        ]})
+    );
+}
+
+#[rstest::rstest]
+#[case::not_toml("schema_version = 3\n{{{\n", "invalid", "not valid TOML (line 2)")]
+#[case::legacy(
+    "[vale]\nbinary = \"vale\"\n",
+    "legacy",
+    "2.x configuration: run `slopvac migrate`"
+)]
+#[case::newer("schema_version = 4\n", "invalid", "unsupported schema_version")]
+#[case::unknown_key("schema_version = 3\nbogus = 1\n", "invalid", "unknown key (line 2)")]
+#[case::bad_value(
+    "schema_version = 3\n[network]\noffline = \"yes\"\n",
+    "invalid",
+    "invalid configuration (line 3)"
+)]
+#[case::extends_loop(
+    "schema_version = 3\nextends = [\"slopvac.toml\"]\n",
+    "invalid",
+    "the `extends` entries form a loop (line 2)"
+)]
+fn a_refused_extended_file_gets_a_fixed_message_and_ends_the_list(
+    #[case] body: &str,
+    #[case] status: &str,
+    #[case] error: &str,
+) {
+    let w = World::new();
+    w.write("slopvac.toml", EXTENDS_BASE);
+    w.write("never.toml", "schema_version = 3\n");
+    w.write("base.toml", body);
+    let (code, doc) = w.json(&[], |_| {});
+    assert_eq!(code, 2);
+    assert_eq!(
+        doc["config"],
+        json!({"ok": false, "sources": [
+            source("project", "slopvac.toml", "ok", None),
+            source("extends", "base.toml", status, Some(error)),
+        ]})
+    );
+}
+
+#[test]
+fn a_chain_over_its_depth_budget_makes_the_file_that_passes_it_invalid() {
+    let w = World::new();
+    // Each file extends the next: 40 levels is over the depth budget of 32.
+    w.write(
+        "slopvac.toml",
+        "schema_version = 3\nextends = [\"f1.toml\"]\n",
+    );
+    for n in 1..40 {
+        w.write(
+            &format!("f{n}.toml"),
+            &format!("schema_version = 3\nextends = [\"f{}.toml\"]\n", n + 1),
+        );
+    }
+    w.write("f40.toml", "schema_version = 3\n");
+    let (code, doc) = w.json(&[], |_| {});
+    assert_eq!(code, 2);
+    let sources = doc["config"]["sources"].as_array().unwrap();
+    let (last, before) = sources.split_last().unwrap();
+    assert_eq!(last["status"], "invalid");
+    assert_eq!(
+        last["error"],
+        "the `extends` chain is over its budget (line 2)"
+    );
+    assert!(before.iter().all(|s| s["status"] == "ok"), "{sources:?}");
+    assert_eq!(sources[0]["layer"], "project");
+    assert!(
+        sources[1..].iter().all(|s| s["layer"] == "extends"),
+        "{sources:?}"
+    );
+}
+
+#[test]
+fn a_2x_dotfile_met_by_the_search_is_listed_as_the_project_layer() {
+    let w = World::new();
+    w.write(".slopvac.toml", "[vale]\nbinary = \"vale\"\n");
+    let (code, doc) = w.json(&[], |_| {});
+    assert_eq!(code, 2);
+    assert_eq!(
+        doc["config"]["sources"],
+        json!([source(
+            "project",
+            ".slopvac.toml",
+            "legacy",
+            Some("2.x configuration: run `slopvac migrate`")
+        )])
+    );
+}
+
+#[test]
+fn a_config_that_does_not_resolve_turns_update_checks_off() {
+    let w = World::with_updates();
+    w.write("slopvac.toml", "schema_version = 3\nbogus = 1\n");
+    let (code, doc) = w.json(&[], |_| {});
+    assert_eq!(code, 2);
+    assert_eq!(doc["update"]["checks"], "disabled");
+    assert_eq!(doc["update"]["disabled_by"], "config");
+}
+
+#[test]
+fn offline_set_in_an_extended_file_is_a_config_source() {
+    let w = World::new();
+    w.write(
+        "slopvac.toml",
+        "schema_version = 3\nextends = [\"base.toml\"]\n[network]\noffline = false\n",
+    );
+    w.write(
+        "base.toml",
+        "schema_version = 3\n[network]\noffline = true\n",
+    );
+    let (_, doc) = w.json(&[], |_| {});
+    assert_eq!(
+        doc["offline"],
+        json!({"effective": true, "sources": ["config"]})
+    );
 }
 
 #[test]
@@ -364,7 +638,7 @@ fn cache_entry(w: &World, latest: &str) {
 
 #[test]
 fn update_state_comes_from_the_cached_check() {
-    let w = World::new();
+    let w = World::with_updates();
     let (_, unknown) = w.json(&[], |_| {});
     assert_eq!(unknown["update"]["state"], "unknown");
     assert_eq!(unknown["update"]["latest"], Value::Null);
@@ -385,7 +659,7 @@ fn update_state_comes_from_the_cached_check() {
 
 #[test]
 fn update_checks_report_why_they_are_off() {
-    let w = World::new();
+    let w = World::with_updates();
     w.write(
         "slopvac.toml",
         "schema_version = 3\n[network]\nupdate_check = false\n",
@@ -417,14 +691,14 @@ fn update_checks_report_why_they_are_off() {
 #[test]
 fn the_lockfile_lists_each_pack_with_its_state() {
     let w = World::new();
-    w.write(".slopvac/packs.lock", LOCK);
+    w.write(".slopvac/plugins.lock", LOCK);
     let (code, doc) = w.json(&[], |c| w.place_dirs(c));
     assert_eq!(code, 0);
     assert_eq!(
-        doc["packs"]["lockfile"],
-        json!({"file": ".slopvac/packs.lock", "status": "ok", "error": null})
+        doc["plugins"]["lockfile"],
+        json!({"file": ".slopvac/plugins.lock", "status": "ok", "error": null})
     );
-    let items = doc["packs"]["items"].as_array().unwrap();
+    let items = doc["plugins"]["items"].as_array().unwrap();
     let ids: Vec<&str> = items.iter().map(|p| p["id"].as_str().unwrap()).collect();
     let mut sorted = ids.clone();
     sorted.sort_unstable();
@@ -433,7 +707,7 @@ fn the_lockfile_lists_each_pack_with_its_state() {
     let tagger = items.iter().find(|p| p["id"] == "acme-tagger").unwrap();
     assert_eq!(
         *tagger,
-        json!({"id": "acme-tagger", "version": "0.3.1", "kind": "plugin", "state": "not-installed"})
+        json!({"id": "acme-tagger", "version": "0.3.1", "kind": "code", "state": "not-installed"})
     );
 }
 
@@ -441,19 +715,20 @@ fn the_lockfile_lists_each_pack_with_its_state() {
 fn an_invalid_lockfile_fails_the_check() {
     let w = World::new();
     w.write(
-        ".slopvac/packs.lock",
-        "schema_version = 3\n[[packs]]\nid = \"BAD ID\"\n",
+        ".slopvac/plugins.lock",
+        "schema_version = 3\n[[plugins]]\nid = \"BAD ID\"\n",
     );
     let (code, doc) = w.json(&[], |_| {});
     assert_eq!(code, 2);
     assert_eq!(doc["ok"], false);
-    assert_eq!(doc["packs"]["lockfile"]["status"], "invalid");
-    assert_eq!(doc["packs"]["items"], json!([]));
-    assert!(doc["packs"]["lockfile"]["error"].as_str().is_some());
+    assert_eq!(doc["plugins"]["lockfile"]["status"], "invalid");
+    assert_eq!(doc["plugins"]["items"], json!([]));
+    assert!(doc["plugins"]["lockfile"]["error"].as_str().is_some());
 }
 
 #[test]
 fn trust_reports_counts_and_fingerprints_but_never_keys() {
+    use slopvac_plugins::sign::{PinScope, PublicKey};
     use slopvac_plugins::trust::{DeclSummary, TrustRecord, TrustStore};
     let w = World::new();
     let store = TrustStore::open(w.state_root());
@@ -461,7 +736,13 @@ fn trust_reports_counts_and_fingerprints_but_never_keys() {
         .unwrap()
         .pk
         .to_base64();
-    store.pin_key("acme", &key, "2026-11-15T00:00:00Z").unwrap();
+    store
+        .pin_key(
+            &PinScope::new("ghcr.io", "acme"),
+            &PublicKey::from_base64(&key).unwrap(),
+            "2026-11-15T00:00:00Z",
+        )
+        .unwrap();
     store
         .record(TrustRecord {
             hash: "sha256:".to_owned() + &"a".repeat(64),
@@ -471,9 +752,11 @@ fn trust_reports_counts_and_fingerprints_but_never_keys() {
             key_fingerprint: None,
             manifest_digest: None,
             key_id: None,
+            trust_key_id: None,
             declaration: DeclSummary {
                 network: false,
                 hooks: vec![],
+                hook_formats: Some(std::collections::BTreeMap::new()),
                 required_features: vec![],
                 optional_features: vec![],
             },
@@ -553,7 +836,7 @@ fn without_a_home_the_directories_are_unresolved() {
 fn doctor_changes_nothing_on_disk() {
     let w = World::new();
     w.write("slopvac.toml", "schema_version = 3\n");
-    w.write(".slopvac/packs.lock", LOCK);
+    w.write(".slopvac/plugins.lock", LOCK);
     let snapshot = |dir: &Path| -> Vec<PathBuf> {
         let mut found = Vec::new();
         let mut stack = vec![dir.to_owned()];
@@ -569,6 +852,8 @@ fn doctor_changes_nothing_on_disk() {
         found
     };
     let before = snapshot(w.root.path());
+    // The fixture sets `SLOPVAC_NO_UPDATE_CHECK=1`. Policy lets `doctor` write the update cache,
+    // and `tests/update_notice.rs` covers that. This test pins that `doctor` writes nothing else.
     w.json(&[], |_| {});
     w.doctor().assert().code(0);
     assert_eq!(snapshot(w.root.path()), before);
@@ -585,81 +870,101 @@ fn both_formats(w: &World) -> (Value, String) {
 fn lockfile_errors_say_where_and_never_echo_file_content() {
     const LEAK: &str = "LEAKME-4242";
     let bad_digest = format!(
-        "schema_version = 3\n[[packs]]\nid = \"acme\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\nsource = \"oci://ghcr.io/acme/p:1\"\ndigest = \"sha256:{LEAK}\"\n"
+        "schema_version = 3\n[[plugins]]\nid = \"acme\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\nsource = \"oci://ghcr.io/acme/p:1\"\ndigest = \"sha256:{LEAK}\"\n"
     );
-    let bad_id = format!("schema_version = 3\n[[packs]]\nid = \"{LEAK} BAD\"\n");
-    let unknown_key = format!("schema_version = 3\n[[packs]]\n{LEAK} = 1\n");
+    let bad_id = format!("schema_version = 3\n[[plugins]]\nid = \"{LEAK} BAD\"\n");
+    let unknown_key = format!("schema_version = 3\n[[plugins]]\n{LEAK} = 1\n");
     let syntax = format!("schema_version = 3\n{LEAK} = = =\n");
     let w = World::new();
     for (body, want) in [
-        (bad_digest, "invalid value at /packs/0/digest"),
-        (bad_id, "invalid value at /packs/0"),
-        (unknown_key, "invalid value at /packs/0"),
+        (bad_digest, "invalid value at /plugins/0/digest"),
+        (bad_id, "invalid value at /plugins/0"),
+        (unknown_key, "invalid value at /plugins/0"),
         (syntax, "not a valid lockfile"),
     ] {
-        w.write(".slopvac/packs.lock", &body);
+        w.write(".slopvac/plugins.lock", &body);
         let (doc, text) = both_formats(&w);
-        assert_eq!(doc["packs"]["lockfile"]["status"], "invalid", "{body}");
-        assert_eq!(doc["packs"]["lockfile"]["error"], want, "{body}");
+        assert_eq!(doc["plugins"]["lockfile"]["status"], "invalid", "{body}");
+        assert_eq!(doc["plugins"]["lockfile"]["error"], want, "{body}");
         assert!(!doc.to_string().contains(LEAK), "json leaked for {body}");
         assert!(!text.contains(LEAK), "text leaked for {body}");
         assert!(text.contains(want), "text: {text}");
     }
 }
 
-/// A pack installed in the store the way `plugins sync` lays it out: a tree named by its hash
-/// and a ref from the locked digest to that tree.
-fn install_pack(data_root: &Path, lock_digest_hex: &str) -> PathBuf {
+/// The manifest of a data plugin `acme-docs` 1.2.0 that provides nothing.
+const ACME_DOCS_MANIFEST: &str = "schema_version = 3\nid = \"acme-docs\"\nversion = \"1.2.0\"\n\
+                                  slopvac_api = 1\nkind = \"data\"\n\n[provides]\n";
+
+/// Installs a tree of `files` in the store the way `plugins sync` lays out a git source: a tree
+/// named by its hash and a ref from the lock digest, which is that hash. Writes a lock with one data plugin `acme-docs` 1.2.0 from a git source pinned
+/// to that hash, so the entry needs no signature. Returns the tree directory.
+fn install_git_pack(w: &World, files: &[(&str, &str)]) -> PathBuf {
     use slopvac_plugins::extract::tree_hash;
     use slopvac_plugins::sync::Store;
-    let store = Store::new(data_root);
+    let data_root = w.data_root();
+    let store = Store::new(&data_root);
     for dir in ["trees", "blobs", "refs"] {
         fs::create_dir_all(data_root.join(dir)).unwrap();
     }
     let scratch = data_root.join("trees/scratch");
     fs::create_dir_all(&scratch).unwrap();
-    fs::write(scratch.join("pack.toml"), "id = \"acme-docs\"\n").unwrap();
+    for (name, body) in files {
+        fs::write(scratch.join(name), body).unwrap();
+    }
     let hash = tree_hash(&scratch).unwrap();
     let tree = store.tree_dir(&hash);
     fs::rename(&scratch, &tree).unwrap();
-    fs::write(data_root.join("refs").join(lock_digest_hex), hash.hex()).unwrap();
+    fs::write(data_root.join("refs").join(hash.hex()), hash.hex()).unwrap();
+    w.write(
+        ".slopvac/plugins.lock",
+        &format!(
+            "schema_version = 3\n\n[[plugins]]\nid = \"acme-docs\"\nkind = \"data\"\n\
+             version = \"1.2.0\"\nslopvac_api = 1\n\
+             source = \"git+https://github.com/acme/docs@{}\"\ndigest = \"{}\"\n",
+            "0".repeat(40),
+            hash.as_str()
+        ),
+    );
     tree
 }
 
-const ACME_DOCS_DIGEST_HEX: &str =
-    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+/// The report entry of plugin `id`.
+fn plugin_entry<'a>(doc: &'a Value, id: &str) -> &'a Value {
+    doc["plugins"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == id)
+        .unwrap()
+}
 
 #[test]
 fn an_intact_installed_pack_is_recorded_and_a_tampered_one_fails_the_check() {
     let w = World::new();
-    w.write(".slopvac/packs.lock", LOCK);
-    let tree = install_pack(&w.data_root(), ACME_DOCS_DIGEST_HEX);
+    let tree = install_git_pack(&w, &[("slopvac-plugin.toml", ACME_DOCS_MANIFEST)]);
     let with_data = |c: &mut Command| w.place_dirs(c);
     let state_of = |doc: &Value, id: &str| -> String {
-        doc["packs"]["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|p| p["id"] == id)
-            .unwrap()["state"]
-            .as_str()
-            .unwrap()
-            .to_owned()
+        plugin_entry(doc, id)["state"].as_str().unwrap().to_owned()
     };
 
     let (code, doc) = w.json(&[], with_data);
-    assert_eq!(code, 0);
-    assert_eq!(state_of(&doc, "acme-docs"), "recorded");
+    let acme = plugin_entry(&doc, "acme-docs");
+    assert_eq!(state_of(&doc, "acme-docs"), "recorded", "{acme}");
+    assert_eq!(acme["load"]["status"], "loaded", "{acme}");
+    assert_eq!(code, 0, "{doc}");
+    assert_eq!(doc["ok"], true);
 
-    fs::write(tree.join("pack.toml"), "id = \"evil\"\n").unwrap();
+    let evil = ACME_DOCS_MANIFEST.replace("1.2.0", "6.6.6");
+    fs::write(tree.join("slopvac-plugin.toml"), &evil).unwrap();
     let (code, doc) = w.json(&[], with_data);
     assert_eq!(code, 2);
     assert_eq!(doc["ok"], false);
     assert_eq!(state_of(&doc, "acme-docs"), "tampered");
     // Doctor repairs nothing: the edited file is still there.
     assert_eq!(
-        fs::read_to_string(tree.join("pack.toml")).unwrap(),
-        "id = \"evil\"\n"
+        fs::read_to_string(tree.join("slopvac-plugin.toml")).unwrap(),
+        evil
     );
 
     let mut cmd = w.doctor();
@@ -668,6 +973,21 @@ fn an_intact_installed_pack_is_recorded_and_a_tampered_one_fails_the_check() {
         .code(2)
         .stdout(predicate::str::contains("acme-docs 1.2.0 (data) tampered"))
         .stdout(predicate::str::ends_with("problems found\n"));
+}
+
+/// An intact tree is recorded, but a tree that holds no plugin manifest does not load. Doctor's
+/// load refuses it, and a refusal fails the check (doctor.md, section 2.4).
+#[test]
+fn an_intact_tree_without_a_plugin_manifest_is_refused_and_fails_the_check() {
+    let w = World::new();
+    install_git_pack(&w, &[("pack.toml", "id = \"acme-docs\"\n")]);
+    let (code, doc) = w.json(&[], |c| w.place_dirs(c));
+    let acme = plugin_entry(&doc, "acme-docs");
+    assert_eq!(acme["state"], "recorded", "{acme}");
+    assert_eq!(acme["load"]["status"], "refused", "{acme}");
+    assert!(acme["load"]["code"].is_string(), "{acme}");
+    assert_eq!(code, 2);
+    assert_eq!(doc["ok"], false);
 }
 
 #[cfg(unix)]
@@ -713,12 +1033,13 @@ fn a_fifo_trust_file_does_not_hang_doctor() {
 /// Write a hand-made `trust.json` whose single pin is `pin`.
 fn write_trust(w: &World, pin: &Value) {
     fs::create_dir_all(w.state_root()).unwrap();
-    let doc = json!({"schema_version": 1, "records": [], "pins": [pin]});
+    let doc = json!({"schema_version": 2, "records": [], "pins": [pin]});
     fs::write(w.state_root().join("trust.json"), doc.to_string()).unwrap();
 }
 
 fn pin(namespace: &str, fingerprint: &str, key: &str) -> Value {
     json!({
+        "registry": "ghcr.io",
         "namespace": namespace,
         "fingerprint": fingerprint,
         "key": key,
@@ -822,7 +1143,7 @@ fn a_directory_that_is_the_working_directory_is_shown_as_a_dot() {
 
 #[test]
 fn a_cached_version_that_is_not_semver_counts_as_unknown() {
-    let w = World::new();
+    let w = World::with_updates();
     for garbage in ["not-a-version", "99", "v3.0.0", ""] {
         cache_entry(&w, garbage);
         let (code, doc) = w.json(&[], |_| {});
@@ -888,7 +1209,7 @@ fn a_receipt_for_another_location_leaves_the_method_unknown() {
 
 #[test]
 fn the_text_report_gives_the_upgrade_command_when_an_update_is_cached() {
-    let w = World::new();
+    let w = World::with_updates();
     let receipts = w.root.path().join("receipts");
     write_receipt(&receipts, &binary_dir());
     cache_entry(&w, "99.0.0");
@@ -904,10 +1225,29 @@ fn the_text_report_gives_the_upgrade_command_when_an_update_is_cached() {
 }
 
 #[test]
-fn doctor_never_writes_the_update_cache() {
-    let w = World::new();
-    let (_, _) = w.json(&[], |_| {});
-    assert!(!w.cache().join("update-check.json").exists());
+fn the_text_report_points_a_cargo_install_at_the_releases_page_when_an_update_is_cached() {
+    let w = World::with_updates();
+    // A binary under `<CARGO_HOME>/bin` with no receipt is classed as a cargo install.
+    let cargo_home = fs::canonicalize(w.root.path()).unwrap().join("cargo-home");
+    let bin = cargo_home.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let exe = bin.join(assert_cmd::cargo::cargo_bin("slopvac").file_name().unwrap());
+    fs::copy(assert_cmd::cargo::cargo_bin("slopvac"), &exe).unwrap();
+    cache_entry(&w, "99.0.0");
+    let out = w
+        .doctor_with(Command::new(&exe))
+        .env("CARGO_HOME", &cargo_home)
+        .env_remove("AXOUPDATER_CONFIG_PATH")
+        .output()
+        .unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains("(cargo)"), "{text}");
+    assert!(
+        text.contains(
+            "update: 99.0.0 is available. See https://github.com/slopvac/slopvac/releases.\n"
+        ),
+        "{text}"
+    );
 }
 
 /// Make a FIFO with no writer at `path`.
@@ -923,7 +1263,7 @@ fn fifo(path: &Path) {
 #[cfg(unix)]
 #[test]
 fn a_fifo_as_the_update_cache_does_not_hang_doctor() {
-    let w = World::new();
+    let w = World::with_updates();
     fifo(&w.cache().join("update-check.json"));
     let (code, doc) = w.json(&[], |c| {
         c.timeout(std::time::Duration::from_secs(20));
@@ -936,7 +1276,7 @@ fn a_fifo_as_the_update_cache_does_not_hang_doctor() {
 #[cfg(unix)]
 #[test]
 fn a_symlink_to_an_endless_device_as_the_update_cache_is_not_read() {
-    let w = World::new();
+    let w = World::with_updates();
     std::os::unix::fs::symlink("/dev/zero", w.cache().join("update-check.json")).unwrap();
     let (code, doc) = w.json(&[], |c| {
         c.timeout(std::time::Duration::from_secs(20));
@@ -947,7 +1287,7 @@ fn a_symlink_to_an_endless_device_as_the_update_cache_is_not_read() {
 
 #[test]
 fn an_oversize_update_cache_is_reported_unknown() {
-    let w = World::new();
+    let w = World::with_updates();
     let padding = "x".repeat(70 * 1024);
     fs::write(
         w.cache().join("update-check.json"),
@@ -989,4 +1329,119 @@ fn an_oversize_install_receipt_is_ignored() {
         c.env("AXOUPDATER_CONFIG_PATH", &receipts);
     });
     assert_eq!(doc["slopvac"]["install_method"], "unknown");
+}
+
+/// Doctor reports the directories the shared resolver gives the plugin store and the trust store:
+/// same location (found through the bytes planted there), same source, path redacted.
+#[rstest::rstest]
+#[case::absolute_xdg(false)]
+#[case::relative_xdg_is_ignored(true)]
+fn directories_are_the_ones_the_shared_resolver_gives(#[case] relative_xdg: bool) {
+    use slopvac_fs::{DirKind, resolve_dir_with};
+    let w = World::new();
+    let xdg = |dir: &str| {
+        if relative_xdg {
+            format!("rel-{dir}")
+        } else {
+            w.root.path().join(dir).display().to_string()
+        }
+    };
+    let vars = [
+        ("HOME", w.home().display().to_string()),
+        ("SLOPVAC_CACHE_DIR", w.cache().display().to_string()),
+        ("XDG_DATA_HOME", xdg("xdg-data")),
+        ("XDG_STATE_HOME", xdg("xdg-state")),
+    ];
+    let lookup = |name: &str| {
+        vars.iter()
+            .find(|(k, _)| *k == name)
+            .map(|(_, v)| v.clone())
+            .ok_or(std::env::VarError::NotPresent)
+    };
+    let kinds = [
+        ("cache", DirKind::Cache),
+        ("data", DirKind::Data),
+        ("state", DirKind::State),
+    ];
+    for (i, (_, kind)) in kinds.iter().enumerate() {
+        let want = resolve_dir_with(*kind, &lookup, &|| None).unwrap();
+        fs::create_dir_all(&want.path).unwrap();
+        fs::write(want.path.join("planted"), vec![0u8; 10 + i]).unwrap();
+    }
+    let mut cmd = w.doctor();
+    cmd.args(["--format", "json"]);
+    for (k, v) in &vars {
+        cmd.env(k, v);
+    }
+    let doc: Value = serde_json::from_slice(&cmd.output().unwrap().stdout).unwrap();
+    for (i, (name, kind)) in kinds.iter().enumerate() {
+        let want = resolve_dir_with(*kind, &lookup, &|| None).unwrap();
+        let got = &doc["directories"][*name];
+        assert_eq!(got["source"], want.source, "{name}");
+        assert_eq!(got["exists"], true, "{name}");
+        assert_eq!(got["bytes"], 10 + i, "{name}");
+        let leaf = want.path.file_name().unwrap().to_str().unwrap();
+        assert_eq!(got["path"], format!("<external>/{leaf}"), "{name}");
+    }
+}
+
+#[rstest::rstest]
+#[case::data("XDG_DATA_HOME", "data", ".local/share")]
+#[case::state("XDG_STATE_HOME", "state", ".local/state")]
+fn a_relative_xdg_value_falls_back_to_the_home_default(
+    #[case] var: &str,
+    #[case] name: &str,
+    #[case] home_default: &str,
+) {
+    let w = World::new();
+    let dir = w.home().join(home_default).join("slopvac");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("planted"), [0u8; 7]).unwrap();
+    let (_, doc) = w.json(&[], |c| {
+        c.env(var, "relative/dir");
+    });
+    let got = &doc["directories"][name];
+    assert_eq!(got["source"], "default");
+    assert_eq!(got["exists"], true);
+    assert_eq!(got["bytes"], 7);
+    assert_eq!(got["path"], "<external>/slopvac");
+}
+
+mod compat {
+    mod preserve {
+        use super::super::*;
+
+        /// Compat: cmd:doctor
+        #[test]
+        fn a_clean_project_reports_ok_with_the_documented_shape() {
+            let w = World::new();
+            let (code, doc) = w.json(&[], |_| {});
+            assert_eq!(code, 0);
+            assert_eq!(doc["schema_version"], 3);
+            assert_eq!(doc["ok"], true);
+            assert_eq!(doc["slopvac"]["version"], CURRENT);
+            assert_eq!(doc["slopvac"]["install_method"], "unknown");
+            assert_eq!(doc["platform"]["os"], std::env::consts::OS);
+            assert_eq!(doc["platform"]["arch"], std::env::consts::ARCH);
+            assert_eq!(doc["config"], json!({"ok": true, "sources": []}));
+            assert_eq!(doc["plugins"]["lockfile"]["status"], "absent");
+            assert_eq!(doc["plugins"]["items"], json!([]));
+            assert_eq!(doc["trust"]["status"], "absent");
+            assert_eq!(doc["offline"], json!({"effective": false, "sources": []}));
+        }
+
+        /// Compat: opt:doctor:--config
+        #[test]
+        fn the_config_option_names_one_file_and_skips_discovery() {
+            let w = World::new();
+            w.write("slopvac.toml", "{{{ not toml");
+            w.write("ci/other.toml", "schema_version = 3\n");
+            let (code, doc) = w.json(&["--config", "ci/other.toml"], |_| {});
+            assert_eq!(code, 0);
+            assert_eq!(
+                doc["config"]["sources"],
+                json!([{"layer": "explicit", "file": "ci/other.toml", "status": "ok", "error": null}])
+            );
+        }
+    }
 }

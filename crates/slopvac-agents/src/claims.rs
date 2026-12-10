@@ -10,11 +10,13 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use clap::{Arg, ArgMatches, Command};
+use schemars::JsonSchema;
 use serde::Serialize;
-
-use slopvac_text::TextError;
+use slopvac_messages::Catalog as _;
+use slopvac_model::SchemaVersion;
 
 use crate::error::AgentsError;
+use crate::messages::{AgentsPhrase, AgentsText};
 
 /// Pairs below this similarity are not aligned.
 const MIN_ALIGN: f64 = 0.35;
@@ -36,30 +38,38 @@ struct Segment {
 }
 
 /// A literal that a reviewer must see survive.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, JsonSchema)]
 pub struct Literal {
     /// `number`, `code`, `flag`, `identifier` or `name`.
+    #[schemars(extend("type" = "string", "enum" = ["number", "code", "flag", "identifier", "name"]))]
     pub kind: &'static str,
     /// The literal text.
     pub text: String,
 }
 
 /// A changed or added sentence of the revision.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+#[schemars(transform = crate::schema::claim)]
 pub struct Claim {
     /// 1-based line of the sentence in the revision.
+    #[schemars(range(min = 1))]
     pub line: usize,
     /// The revised sentence.
     pub text: String,
     /// `changed` or `added`.
+    #[schemars(extend("type" = "string", "enum" = ["changed", "added"]))]
     pub change: &'static str,
     /// The aligned original sentence, for `changed`.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(transform = slopvac_model::absent_not_null)]
     pub original: Option<String>,
     /// Line of the original sentence.
+    #[schemars(range(min = 1))]
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(transform = slopvac_model::absent_not_null)]
     pub original_line: Option<usize>,
     /// TF-IDF cosine similarity of the pair, 0 for `added`.
+    #[schemars(range(min = 0.0, max = 1.0))]
     pub similarity: f64,
     /// Literals only the revision has.
     pub literals_added: Vec<Literal>,
@@ -74,22 +84,25 @@ pub struct Claim {
 }
 
 /// An original sentence with no aligned revised sentence.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+#[schemars(transform = crate::schema::dropped)]
 pub struct Dropped {
     /// 1-based line in the original.
+    #[schemars(range(min = 1))]
     pub line: usize,
     /// The original sentence.
     pub text: String,
     /// Literals that appear nowhere in the revision.
     pub lost_literals: Vec<Literal>,
     /// Share of the sentence's content words found anywhere in the revision.
+    #[schemars(range(min = 0.0, max = 1.0))]
     pub token_coverage: f64,
     /// True when the sentence looks lost rather than merged.
     pub fact_candidate: bool,
 }
 
 /// Counts for a comparison.
-#[derive(Debug, Clone, Serialize, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, JsonSchema, Default, PartialEq, Eq)]
 pub struct Summary {
     /// Sentences in the original.
     pub original_sentences: usize,
@@ -106,10 +119,10 @@ pub struct Summary {
 }
 
 /// The claims JSON for a reviewer.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Report {
-    /// Report format version.
-    pub schema_version: u8,
+    /// Always 3.
+    pub schema_version: SchemaVersion,
     /// Counts.
     pub summary: Summary,
     /// Changed and added sentences, in revision order.
@@ -137,7 +150,7 @@ fn starts_block(line: &str) -> bool {
         || ordered
 }
 
-fn segments(text: &str, engine: &dyn TextEngine) -> Result<Vec<Segment>, AgentsError> {
+fn segments(text: &str) -> Result<Vec<Segment>, AgentsError> {
     let mut out = Vec::new();
     let mut lines = text.lines().enumerate().peekable();
     if lines.peek().is_some_and(|(_, l)| l.trim() == "---") {
@@ -150,10 +163,12 @@ fn segments(text: &str, engine: &dyn TextEngine) -> Result<Vec<Segment>, AgentsE
     }
     let mut para: Vec<String> = Vec::new();
     let mut para_line = 0;
-    let flush =
+    // One budget for the whole text: each paragraph draws on what the earlier ones left.
+    let mut budget = SentenceBudget::new(text.len());
+    let mut flush =
         |para: &mut Vec<String>, line: usize, out: &mut Vec<Segment>| -> Result<(), AgentsError> {
             if !para.is_empty() {
-                for s in engine.sentences(&para.join(" "))? {
+                for s in sentences(&para.join(" "), &mut budget)? {
                     out.push(Segment {
                         text: s,
                         line,
@@ -201,32 +216,6 @@ const STOPWORDS: [&str; 34] = [
     "if", "then", "so", "do", "does", "has",
 ];
 
-/// The sentence splitter and word tokenizer that claims builds on.
-///
-/// The one implementation is [`SlopvacText`]. The trait is the seam that lets a test
-/// make segmentation fail, which no input reaches with the current PCRE2 limits.
-trait TextEngine {
-    /// Sentences of one Markdown paragraph.
-    fn sentences(&self, paragraph: &str) -> Result<Vec<String>, TextError>;
-    /// Word tokens of one sentence. Spans the tokenizer collapses appear as placeholders.
-    fn words(&self, text: &str) -> Result<Vec<String>, TextError>;
-}
-
-struct SlopvacText;
-
-impl TextEngine for SlopvacText {
-    fn sentences(&self, paragraph: &str) -> Result<Vec<String>, TextError> {
-        Ok(slopvac_text::split_sentences(paragraph)?
-            .into_iter()
-            .map(|s| s.text)
-            .collect())
-    }
-
-    fn words(&self, text: &str) -> Result<Vec<String>, TextError> {
-        slopvac_text::tokens(text)
-    }
-}
-
 fn normalize(t: &str) -> String {
     let t = t.to_lowercase();
     if t.len() > 3 && t.ends_with('s') && !t.ends_with("ss") {
@@ -234,6 +223,32 @@ fn normalize(t: &str) -> String {
     } else {
         t
     }
+}
+
+/// The sentences a whole text may hold, as `slopvac-context` allows a text of its length.
+struct SentenceBudget {
+    limit: usize,
+    left: usize,
+}
+
+impl SentenceBudget {
+    fn new(text_len: usize) -> Self {
+        let limit = slopvac_context::sentence_budget(text_len);
+        Self { limit, left: limit }
+    }
+}
+
+/// Sentences of one Markdown paragraph, charged to the budget of the text it is in.
+fn sentences(paragraph: &str, budget: &mut SentenceBudget) -> Result<Vec<String>, AgentsError> {
+    let limit = budget.limit;
+    let found = slopvac_text::split_sentences_within(paragraph, budget.left)?
+        .ok_or(slopvac_context::Error::SentenceLimit { limit })?;
+    // The splitter stops at `left`, so this cannot fail; the error keeps it from panicking.
+    budget.left = budget
+        .left
+        .checked_sub(found.len())
+        .ok_or(slopvac_context::Error::SentenceLimit { limit })?;
+    Ok(found.into_iter().map(|s| s.text).collect())
 }
 
 /// Content tokens for alignment: the engine's word tokens, lowercased, without
@@ -244,8 +259,8 @@ fn normalize(t: &str) -> String {
 /// at the start). A placeholder keeps its lexical identity here: every plain word of
 /// the text, beyond the occurrences the ordinary tokens already carry, is added back, so one fact reads the
 /// same in both sentences.
-fn tokens(text: &str, engine: &dyn TextEngine) -> Result<Vec<String>, AgentsError> {
-    let raw = engine.words(text)?;
+fn tokens(text: &str) -> Result<Vec<String>, AgentsError> {
+    let raw = slopvac_text::tokens(text)?;
     let collapsed = raw.iter().any(|t| !t.chars().any(char::is_alphanumeric));
     let mut out: Vec<String> = raw
         .iter()
@@ -257,16 +272,12 @@ fn tokens(text: &str, engine: &dyn TextEngine) -> Result<Vec<String>, AgentsErro
     if collapsed {
         // Occurrence counts of the words the ordinary tokens already carry.
         let mut carried: HashMap<String, usize> = HashMap::new();
-        for part in raw
-            .iter()
-            .flat_map(|t| t.split(|c: char| !c.is_alphanumeric()))
-            .filter(|w| !w.is_empty())
-        {
-            *carried.entry(normalize(part)).or_insert(0) += 1;
+        for part in raw.iter().flat_map(|t| slopvac_text::joined_words(t)) {
+            *carried.entry(normalize(&part)).or_insert(0) += 1;
         }
-        for word in text.split(|c: char| !c.is_alphanumeric()) {
+        for word in slopvac_text::joined_words(text) {
             let word = word.to_lowercase();
-            if word.is_empty() || STOPWORDS.contains(&word.as_str()) {
+            if STOPWORDS.contains(&word.as_str()) {
                 continue;
             }
             let word = normalize(&word);
@@ -281,13 +292,9 @@ fn tokens(text: &str, engine: &dyn TextEngine) -> Result<Vec<String>, AgentsErro
 
 type Vector = HashMap<String, f64>;
 
-fn vectorize(
-    text: &str,
-    idf: &HashMap<String, f64>,
-    engine: &dyn TextEngine,
-) -> Result<Vector, AgentsError> {
+fn vectorize(text: &str, idf: &HashMap<String, f64>) -> Result<Vector, AgentsError> {
     let mut v = Vector::new();
-    for t in tokens(text, engine)? {
+    for t in tokens(text)? {
         *v.entry(t).or_insert(0.0) += 1.0;
     }
     for (t, w) in &mut v {
@@ -386,14 +393,10 @@ fn round(x: f64) -> f64 {
     (x * 1000.0).round() / 1000.0
 }
 
-fn idf_table(
-    old: &[Segment],
-    new: &[Segment],
-    engine: &dyn TextEngine,
-) -> Result<HashMap<String, f64>, AgentsError> {
+fn idf_table(old: &[Segment], new: &[Segment]) -> Result<HashMap<String, f64>, AgentsError> {
     let mut df: HashMap<String, usize> = HashMap::new();
     for s in old.iter().chain(new) {
-        for t in tokens(&s.text, engine)?.into_iter().collect::<HashSet<_>>() {
+        for t in tokens(&s.text)?.into_iter().collect::<HashSet<_>>() {
             *df.entry(t).or_insert(0) += 1;
         }
     }
@@ -411,24 +414,33 @@ fn idf_table(
 /// Returns `claims-text-failed` when `slopvac-text` fails to segment or tokenize, for example
 /// when a pattern exhausts PCRE2's match limit.
 pub fn compare(original: &str, revised: &str) -> Result<Report, AgentsError> {
-    compare_with(original, revised, &SlopvacText)
+    compare_sides(original, revised).map_err(|(_, error)| error)
 }
 
-fn compare_with(
-    original: &str,
-    revised: &str,
-    engine: &dyn TextEngine,
-) -> Result<Report, AgentsError> {
-    let old = segments(original, engine)?;
-    let new = segments(revised, engine)?;
-    let idf = idf_table(&old, &new, engine)?;
+/// The two inputs of a comparison.
+#[derive(Clone, Copy)]
+enum Side {
+    Original,
+    Revised,
+}
+
+/// [`compare`], and with a failure the input whose text was being segmented.
+fn compare_sides(original: &str, revised: &str) -> Result<Report, (Option<Side>, AgentsError)> {
+    let old = segments(original).map_err(|e| (Some(Side::Original), e))?;
+    let new = segments(revised).map_err(|e| (Some(Side::Revised), e))?;
+    align(&old, &new, revised).map_err(|e| (None, e))
+}
+
+/// Align the segments of the original with those of the revision and list the claims.
+fn align(old: &[Segment], new: &[Segment], revised: &str) -> Result<Report, AgentsError> {
+    let idf = idf_table(old, new)?;
     let old_v = old
         .iter()
-        .map(|s| vectorize(&s.text, &idf, engine))
+        .map(|s| vectorize(&s.text, &idf))
         .collect::<Result<Vec<Vector>, _>>()?;
     let new_v = new
         .iter()
-        .map(|s| vectorize(&s.text, &idf, engine))
+        .map(|s| vectorize(&s.text, &idf))
         .collect::<Result<Vec<Vector>, _>>()?;
 
     let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
@@ -499,10 +511,10 @@ fn compare_with(
         });
     }
 
-    let dropped = dropped_facts(&old, &old_to_new, revised, engine)?;
+    let dropped = dropped_facts(old, &old_to_new, revised)?;
     summary.dropped = dropped.len();
     Ok(Report {
-        schema_version: 1,
+        schema_version: SchemaVersion,
         summary,
         claims,
         dropped,
@@ -518,10 +530,9 @@ fn dropped_facts(
     old: &[Segment],
     aligned: &HashMap<usize, (usize, f64)>,
     revised: &str,
-    engine: &dyn TextEngine,
 ) -> Result<Vec<Dropped>, AgentsError> {
     let revised_lower = revised.to_lowercase();
-    let revised_tokens: HashSet<String> = tokens(revised, engine)?.into_iter().collect();
+    let revised_tokens: HashSet<String> = tokens(revised)?.into_iter().collect();
     let mut dropped = Vec::new();
     for (i, seg) in old.iter().enumerate() {
         if aligned.contains_key(&i) {
@@ -531,7 +542,7 @@ fn dropped_facts(
             .into_iter()
             .filter(|l| !revised_lower.contains(&l.text.to_lowercase()))
             .collect();
-        let own = tokens(&seg.text, engine)?;
+        let own = tokens(&seg.text)?;
         let coverage = if own.is_empty() {
             1.0
         } else {
@@ -555,13 +566,13 @@ fn dropped_facts(
 #[must_use]
 pub fn command() -> Command {
     Command::new("claims")
-        .about("List the claims a revision changed, added or dropped")
+        .about(AgentsPhrase::ClaimsAbout.as_static())
         .arg(
             Arg::new("revised")
                 .value_name("REVISED")
                 .required(true)
                 .value_parser(clap::value_parser!(PathBuf))
-                .help("The revised document"),
+                .help(AgentsPhrase::Revised.as_static()),
         )
         .arg(
             Arg::new("original")
@@ -569,14 +580,14 @@ pub fn command() -> Command {
                 .value_name("FILE")
                 .required(true)
                 .value_parser(clap::value_parser!(PathBuf))
-                .help("The document before the revision"),
+                .help(AgentsPhrase::Original.as_static()),
         )
         .arg(
             Arg::new("format")
                 .long("format")
                 .value_parser(["json", "text"])
                 .default_value("json")
-                .help("Output format"),
+                .help(AgentsPhrase::ClaimsFormat.as_static()),
         )
 }
 
@@ -585,101 +596,124 @@ pub fn command() -> Command {
 pub fn render_text(report: &Report) -> String {
     let mut out = String::new();
     for c in &report.claims {
-        let _ = writeln!(out, "{} line {}: {}", c.change, c.line, c.text);
+        let line = AgentsText::ClaimLine {
+            change: c.change.to_owned(),
+            line: c.line,
+            text: c.text.clone(),
+        };
+        let _ = writeln!(out, "{line}");
         for l in &c.literals_removed {
-            let _ = writeln!(out, "  removed {} {}", l.kind, l.text);
+            let removed = AgentsText::ClaimRemoved {
+                kind: l.kind.to_owned(),
+                text: l.text.clone(),
+            };
+            let _ = writeln!(out, "  {removed}");
         }
         for l in &c.literals_added {
-            let _ = writeln!(out, "  added {} {}", l.kind, l.text);
+            let added = AgentsText::ClaimAdded {
+                kind: l.kind.to_owned(),
+                text: l.text.clone(),
+            };
+            let _ = writeln!(out, "  {added}");
         }
         if c.negation_changed {
-            let _ = writeln!(out, "  negation changed");
+            let _ = writeln!(out, "  {}", AgentsPhrase::NegationChanged.as_static());
         }
     }
     for d in &report.dropped {
-        let tag = if d.fact_candidate {
-            "dropped fact"
+        let line = if d.fact_candidate {
+            AgentsText::ClaimDroppedFact {
+                line: d.line,
+                text: d.text.clone(),
+            }
         } else {
-            "dropped, covered"
+            AgentsText::ClaimDroppedCovered {
+                line: d.line,
+                text: d.text.clone(),
+            }
         };
-        let _ = writeln!(out, "{tag} line {}: {}", d.line, d.text);
+        let _ = writeln!(out, "{line}");
     }
     out
 }
 
-/// Run the parsed `claims` command. Reads two local files and nothing else.
+/// Read the file the user named within the document cap, `slopvac_fs::MAX_DOCUMENT_BYTES`.
+/// A file over the cap is refused as `document-too-large`, the code every other document
+/// read uses, with the path shown under the working directory.
+///
+/// The capped reader refuses a final-component symlink, but a linked input has always worked
+/// here. As the sibling readers do (`slopvac-terms` `read.rs`), resolve the link first, then
+/// read the target under the cap. A link to a FIFO or a device then fails as not regular
+/// without blocking. When the path cannot be resolved, the original path is read, so a missing
+/// file keeps its error. Errors name the path the user gave, never the resolved one.
+fn read_input(path: PathBuf) -> Result<String, AgentsError> {
+    let resolved = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+    slopvac_fs::read_capped_regular_to_string(
+        &resolved,
+        slopvac_fs::MAX_DOCUMENT_BYTES,
+        slopvac_fs::ReadOptions::new(),
+    )
+    .map_err(|e| match e.input_kind() {
+        Some(slopvac_fs::InputKind::TooLarge) => document_too_large(&path),
+        Some(slopvac_fs::InputKind::NotUtf8) => {
+            AgentsError::io(path, std::io::Error::from(std::io::ErrorKind::InvalidData))
+        }
+        _ => AgentsError::io(path, crate::fsx::read_failure(&e)),
+    })
+}
+
+/// The `document-too-large` refusal for `path`.
+fn document_too_large(path: &std::path::Path) -> AgentsError {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let shown = slopvac_fs::display_under_root(path, &cwd);
+    let message = slopvac_config::document_size_message(shown, slopvac_fs::MAX_DOCUMENT_BYTES);
+    AgentsError::new_coded(message.code(), message.to_string())
+}
+
+/// Run the parsed `claims` command. Reads two local files, each up to the document cap,
+/// and nothing else.
+///
+/// # Errors
+/// `document-too-large` when an input is over the cap, an I/O error for another
+/// unreadable file, and the errors of [`compare`]. A text that passes the sentence budget is
+/// refused as [`AgentsError::InputBudget`], which names the input. With the default JSON format
+/// the `slopvac` binary reports such a refusal as the notice envelope of `lint --format json`,
+/// not as this command's report.
 pub fn run(matches: &ArgMatches) -> Result<String, AgentsError> {
-    let read = |id: &str| -> Result<String, AgentsError> {
-        let path = matches.get_one::<PathBuf>(id).cloned().unwrap_or_default();
-        std::fs::read_to_string(&path).map_err(|e| AgentsError::io(path, e))
-    };
-    let report = compare(&read("original")?, &read("revised")?)?;
+    let path_of = |id: &str| matches.get_one::<PathBuf>(id).cloned().unwrap_or_default();
+    let original = read_input(path_of("original"))?;
+    let revised = read_input(path_of("revised"))?;
+    let report =
+        compare_sides(&original, &revised).map_err(|(side, error)| match (side, error) {
+            (Some(side), AgentsError::Context(source)) if source.budget().is_some() => {
+                let path = match side {
+                    Side::Original => path_of("original"),
+                    Side::Revised => path_of("revised"),
+                };
+                // `display_physical` takes absolute paths, so a relative input joins the
+                // working directory first.
+                let cwd = std::env::current_dir().unwrap_or_default();
+                AgentsError::InputBudget {
+                    shown: slopvac_fs::display_physical(&cwd.join(&path), &cwd),
+                    source: Box::new(source),
+                }
+            }
+            (_, error) => error,
+        })?;
     if matches
         .get_one::<String>("format")
         .is_some_and(|f| f == "text")
     {
         return Ok(render_text(&report));
     }
-    let mut json = serde_json::to_string_pretty(&report)
-        .map_err(|e| AgentsError::Usage(format!("claims json: {e}")))?;
+    let mut json = serde_json::to_string_pretty(&report).map_err(|e| {
+        AgentsError::usage(
+            AgentsText::ClaimsJsonFailed {
+                detail: e.to_string(),
+            }
+            .to_string(),
+        )
+    })?;
     json.push('\n');
     Ok(json)
-}
-
-#[cfg(test)]
-mod tests {
-    use slopvac_text::Pattern;
-
-    use super::*;
-
-    /// A real `TextError`: a backtracking pattern that exhausts PCRE2's match limit.
-    fn real_text_error() -> TextError {
-        let pattern = Pattern::new(r"(a+)+$", false).expect("pattern compiles");
-        pattern
-            .is_match(&format!("{}!", "a".repeat(64)))
-            .expect_err("the match limit stops the search")
-    }
-
-    /// Fails like the production engine does, with a real error, on one step only.
-    struct Failing {
-        sentences: bool,
-        words: bool,
-    }
-
-    impl TextEngine for Failing {
-        fn sentences(&self, paragraph: &str) -> Result<Vec<String>, TextError> {
-            if self.sentences {
-                Err(real_text_error())
-            } else {
-                SlopvacText.sentences(paragraph)
-            }
-        }
-        fn words(&self, text: &str) -> Result<Vec<String>, TextError> {
-            if self.words {
-                Err(real_text_error())
-            } else {
-                SlopvacText.words(text)
-            }
-        }
-    }
-
-    #[test]
-    fn a_sentence_split_failure_returns_the_stable_code() {
-        let engine = Failing {
-            sentences: true,
-            words: false,
-        };
-        let err = compare_with("One fact. Two facts.", "One fact.", &engine).unwrap_err();
-        assert_eq!(err.code(), "claims-text-failed");
-    }
-
-    #[test]
-    fn a_tokenizer_only_failure_returns_the_stable_code() {
-        let engine = Failing {
-            sentences: false,
-            words: true,
-        };
-        let err = compare_with("One fact. Two facts.", "One fact.", &engine).unwrap_err();
-        assert_eq!(err.code(), "claims-text-failed");
-    }
 }

@@ -1,6 +1,9 @@
 //! Safe application of fixer edits and recipe plans: threats O6 to O9 of
-//! `docs/contract/threat-model.md`. Test names cite the test ids TM-15 to TM-18
+//! `docs/contract/threat-model.md`. Test names cite the test ids TM-14 to TM-18
 //! and H22 (`docs/contract/plugin-protocol.md` section 12.1).
+#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+
+mod support;
 
 use std::fs;
 use std::path::Path;
@@ -13,7 +16,7 @@ use slopvac_plugins::apply::{
 #[cfg(unix)]
 use slopvac_plugins::apply::{SeamStage, WriteOutcome};
 use slopvac_plugins::hooks::{FixEdit, MAX_INSERTED_BYTES, RecipeAction, RecipeFile, Span};
-use tempfile::TempDir;
+use support::Scratch;
 
 fn edit(start: u64, end: u64, text: &str) -> FixEdit {
     FixEdit {
@@ -51,13 +54,13 @@ fn dry() -> PlanOptions {
 
 /// A project root and a sibling directory outside it.
 struct Sandbox {
-    _tmp: TempDir,
+    _tmp: Scratch,
     root: std::path::PathBuf,
     outside: std::path::PathBuf,
 }
 
 fn sandbox() -> Sandbox {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = support::scratch();
     let root = tmp.path().join("project");
     let outside = tmp.path().join("outside");
     fs::create_dir(&root).unwrap();
@@ -160,7 +163,7 @@ fn edits_reject_a_source_that_is_not_utf8() {
 }
 
 #[test]
-fn edits_reject_more_than_the_edit_count_limit() {
+fn tm14_edits_reject_more_than_the_edit_count_limit() {
     let many: Vec<FixEdit> = (0..1001).map(|_| edit(0, 0, "")).collect();
     assert!(matches!(
         edited_bytes(b"a", &many),
@@ -525,7 +528,7 @@ fn h22_a_symlink_target_outside_the_root_is_refused_and_nothing_is_written() {
 const DENIED: [&str; 16] = [
     ".git/config",
     ".git/hooks/pre-commit",
-    ".slopvac/packs.lock",
+    ".slopvac/plugins.lock",
     ".slopvac/trust.toml",
     ".github/workflows/ci.yml",
     ".env",
@@ -556,6 +559,57 @@ fn tm16_each_denied_path_is_refused_without_approval_and_nothing_is_written() {
         assert!(!report.wrote, "{denied}");
         assert!(names(&s.root).is_empty(), "{denied}: {:?}", names(&s.root));
     }
+}
+
+#[rstest::rstest]
+#[case::nested_state_dir("a/.slopvac/x")]
+#[case::deeply_nested_state_dir("a/b/.slopvac/plugins.lock")]
+#[case::root_dot_config(".slopvac.toml")]
+#[case::nested_dot_config("a/.slopvac.toml")]
+#[case::root_config("slopvac.toml")]
+#[case::nested_config("a/slopvac.toml")]
+#[case::mixed_case_state_dir(".SlopVac/x")]
+#[case::mixed_case_nested_state_dir("a/.SlopVac/x")]
+#[case::mixed_case_dot_config(".SLOPVAC.TOML")]
+#[case::mixed_case_nested_dot_config("a/.SLOPVAC.TOML")]
+#[case::mixed_case_nested_config("a/SlopVac.toml")]
+#[case::long_s_state_dir("a/.\u{17f}lopvac/plugins.lock")]
+#[case::long_s_root_state_dir(".\u{17f}lopvac/x")]
+#[case::long_s_dot_config(".\u{17f}lopvac.toml")]
+#[case::long_s_nested_config("a/\u{17f}lopvac.toml")]
+fn tm16_slopvac_state_and_config_are_refused_at_any_depth(#[case] denied: &str) {
+    let s = sandbox();
+    let report = apply_plan(&s.root, &[write_file(denied, "x")], &PlanOptions::default());
+    let status = only_status(&report, 0);
+    assert!(
+        matches!(status, EntryStatus::Refused(ApplyError::Sensitive { .. })),
+        "{denied}: {status:?}"
+    );
+    assert!(!report.wrote, "{denied}");
+    assert!(names(&s.root).is_empty(), "{denied}: {:?}", names(&s.root));
+}
+
+#[test]
+fn tm16_workflows_are_refused_at_the_root_only() {
+    let s = sandbox();
+    let root = apply_plan(
+        &s.root,
+        &[write_file(".github/workflows/ci.yml", "x")],
+        &dry(),
+    );
+    assert!(matches!(
+        only_status(&root, 0),
+        EntryStatus::Refused(ApplyError::Sensitive { .. })
+    ));
+    let nested = apply_plan(
+        &s.root,
+        &[write_file("a/.github/workflows/ci.yml", "x")],
+        &dry(),
+    );
+    assert_eq!(
+        *only_status(&nested, 0),
+        ok_status("a/.github/workflows/ci.yml")
+    );
 }
 
 #[test]
@@ -761,6 +815,114 @@ fn tm18_a_path_that_differs_only_in_case_from_an_existing_file_is_refused() {
     assert_eq!(fs::read_to_string(s.root.join("Notes.md")).unwrap(), "mine");
 }
 
+/// Name pairs that one case-insensitive file system treats as the same name,
+/// worked out from Unicode `CaseFolding.txt` and the NTFS uppercase table.
+#[rstest::rstest]
+#[case::long_s("docs/\u{17F}.md", "docs/s.md")]
+#[case::kelvin("docs/\u{212A}.md", "docs/k.md")]
+#[case::dotless_i("docs/\u{131}.md", "docs/I.md")]
+#[case::nfd_vs_nfc("docs/\u{E9}.md", "docs/e\u{301}.md")]
+fn tm18_plan_entries_that_collide_under_full_folding_are_duplicates(
+    #[case] first: &str,
+    #[case] second: &str,
+) {
+    let s = sandbox();
+    let plan = [write_file(first, "1"), write_file(second, "2")];
+    let report = apply_plan(&s.root, &plan, &PlanOptions::default());
+    assert_eq!(*only_status(&report, 0), ok_status(first));
+    assert_eq!(
+        *only_status(&report, 1),
+        EntryStatus::Refused(ApplyError::DuplicatePath(second.into()))
+    );
+}
+
+#[rstest::rstest]
+#[case::long_s("\u{17F}.md", "s.md")]
+#[case::kelvin("\u{212A}.md", "k.md")]
+#[case::dotless_i("\u{131}.md", "I.md")]
+fn tm18_an_existing_file_that_differs_only_under_full_folding_is_a_case_twin(
+    #[case] existing: &str,
+    #[case] planned: &str,
+) {
+    let s = sandbox();
+    fs::write(s.root.join(existing), "mine").unwrap();
+    let report = apply_plan(
+        &s.root,
+        &[write_file(planned, "x")],
+        &PlanOptions::default(),
+    );
+    assert_eq!(
+        *only_status(&report, 0),
+        EntryStatus::Refused(ApplyError::CaseCollision {
+            path: planned.into(),
+            existing: existing.into(),
+        })
+    );
+}
+
+/// The existing file has the decomposed name, as HFS+ stores it, and the plan
+/// asks for the composed one.
+#[test]
+fn tm18_an_existing_decomposed_name_is_a_case_twin_of_the_composed_one() {
+    let s = sandbox();
+    fs::write(s.root.join("e\u{301}.md"), "mine").unwrap();
+    let report = apply_plan(
+        &s.root,
+        &[write_file("\u{E9}.md", "x")],
+        &PlanOptions::default(),
+    );
+    assert_eq!(
+        *only_status(&report, 0),
+        EntryStatus::Refused(ApplyError::CaseCollision {
+            path: "\u{E9}.md".into(),
+            existing: "e\u{301}.md".into(),
+        })
+    );
+}
+
+/// Code points that ext4 casefold strips and HFS+ partly skips.
+#[rstest::rstest]
+#[case::zero_width_space("\u{200B}")]
+#[case::soft_hyphen("\u{AD}")]
+#[case::zero_width_non_joiner("\u{200C}")]
+fn tm18_an_ignorable_code_point_does_not_hide_a_sensitive_path(#[case] ignorable: &str) {
+    for clean in ["slopvac.toml", ".slopvac/plugins.lock"] {
+        let at = clean.find('v').unwrap();
+        let hidden = format!("{}{ignorable}{}", &clean[..at], &clean[at..]);
+        let s = sandbox();
+        let report = apply_plan(
+            &s.root,
+            &[write_file(&hidden, "x")],
+            &PlanOptions::default(),
+        );
+        let status = only_status(&report, 0);
+        assert!(
+            matches!(status, EntryStatus::Refused(ApplyError::Sensitive { .. })),
+            "{hidden:?}: {status:?}"
+        );
+        assert!(report.entries[0].sensitive.is_some(), "{hidden:?}");
+        assert!(names(&s.root).is_empty(), "{hidden:?}");
+    }
+}
+
+#[rstest::rstest]
+#[case::zero_width_space("\u{200B}")]
+#[case::soft_hyphen("\u{AD}")]
+#[case::zero_width_non_joiner("\u{200C}")]
+fn tm18_plan_entries_that_differ_only_by_an_ignorable_code_point_are_duplicates(
+    #[case] ignorable: &str,
+) {
+    let s = sandbox();
+    let second = format!("docs/no{ignorable}tes.md");
+    let plan = [write_file("docs/notes.md", "1"), write_file(&second, "2")];
+    let report = apply_plan(&s.root, &plan, &PlanOptions::default());
+    assert_eq!(*only_status(&report, 0), ok_status("docs/notes.md"));
+    assert_eq!(
+        *only_status(&report, 1),
+        EntryStatus::Refused(ApplyError::DuplicatePath(second))
+    );
+}
+
 // ---- review round 1 ----
 
 #[cfg(unix)]
@@ -774,7 +936,7 @@ fn seam(
 }
 
 #[test]
-fn inserted_bytes_are_capped_at_the_limit_and_one_more_is_refused() {
+fn tm14_inserted_bytes_are_capped_at_the_limit_and_one_more_is_refused() {
     let at_cap = edit(0, 0, &"x".repeat(MAX_INSERTED_BYTES));
     assert_eq!(
         edited_bytes(b"", &[at_cap]).unwrap().len(),
@@ -789,6 +951,61 @@ fn inserted_bytes_are_capped_at_the_limit_and_one_more_is_refused() {
     fs::write(s.root.join("a.md"), "").unwrap();
     assert!(apply_edits(&s.root, "a.md", b"", std::slice::from_ref(&over)).is_err());
     assert_eq!(fs::read_to_string(s.root.join("a.md")).unwrap(), "");
+}
+
+/// The cap counts the bytes of all edits together, not each edit alone.
+#[test]
+fn tm14_inserted_bytes_summed_over_several_edits_pass_the_cap_and_apply_nothing() {
+    let half = MAX_INSERTED_BYTES / 2;
+    let s = sandbox();
+    fs::write(s.root.join("a.md"), "ab").unwrap();
+    let over = [
+        edit(0, 0, &"x".repeat(half)),
+        edit(1, 1, &"y".repeat(half + 1)),
+    ];
+    assert!(matches!(
+        apply_edits(&s.root, "a.md", b"ab", &over),
+        Err(ApplyError::InvalidEdits(_))
+    ));
+    assert_eq!(fs::read_to_string(s.root.join("a.md")).unwrap(), "ab");
+    let at_cap = [edit(0, 0, &"x".repeat(half)), edit(1, 1, &"y".repeat(half))];
+    assert_eq!(
+        edited_bytes(b"ab", &at_cap).unwrap().len(),
+        2 + MAX_INSERTED_BYTES
+    );
+}
+
+/// The wire path: a fixer reply past either cap is `plugin-output-invalid`.
+/// The finding spans 300,000 bytes, so the reply cap is 4 x 300,000 + 4,096,
+/// held to the 1 MiB ceiling.
+#[test]
+fn tm14_a_fixer_reply_past_either_cap_is_plugin_output_invalid() {
+    use serde_json::json;
+    use slopvac_plugins::hooks::{Finding, MAX_EDITS_PER_DOCUMENT, parse_edits};
+
+    let text = "a".repeat(300_000);
+    let findings = [Finding {
+        rule: "core:x".into(),
+        severity: "warning".into(),
+        span: Span {
+            start: 0,
+            end: 300_000,
+        },
+        message: "m".into(),
+    }];
+    let one = |t: &str| json!({"finding": 0, "span": {"start": 0, "end": 0}, "text": t});
+    let code = |entry: Value| {
+        parse_edits(&entry, &text, &findings)
+            .unwrap_err()
+            .slopvac_code()
+            .to_owned()
+    };
+    let at_cap = json!({"edits": [one(&"y".repeat(MAX_INSERTED_BYTES))]});
+    assert!(parse_edits(&at_cap, &text, &findings).is_ok());
+    let over = json!({"edits": [one(&"y".repeat(MAX_INSERTED_BYTES + 1))]});
+    assert_eq!(code(over), "plugin-output-invalid");
+    let many: Vec<Value> = (0..=MAX_EDITS_PER_DOCUMENT).map(|_| one("")).collect();
+    assert_eq!(code(json!({ "edits": many })), "plugin-output-invalid");
 }
 
 #[cfg(unix)]

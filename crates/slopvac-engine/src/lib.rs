@@ -19,10 +19,14 @@
 //! line and no source range, as 2.x did.
 //!
 //! The settings come from the resolved configuration as plain data ([`Settings`]). Rule
-//! kinds the engine does not run yet (structure checks and the metrics it does not measure)
-//! are skipped, and each document says so in an `info` notice. A capitalization rule in a
+//! kinds the engine does not run yet (the metrics it does not measure) are skipped, and each
+//! document says so in an `info` notice. A capitalization rule in a
 //! style other than sentence is skipped with a `warning` notice, which makes the check
 //! incomplete.
+//!
+//! Structure rules run by check name. `heading-hierarchy` flags a skipped heading level. A
+//! structure check the engine does not know is reported in the `info` notice of rules that
+//! did not run.
 //!
 //! Vocabulary rules enforce a word blocklist ([`Engine::with_blocklist`]) on the
 //! part-of-speech tagger of `slopvac-pos`. One rule owns the sweep. Without a blocklist
@@ -41,10 +45,18 @@
 //! [`skip_ranges`] is the reusable part for other crates: the source ranges a rule skips.
 //! [`discover`] finds the files to lint. [`diff_scope`] finds the lines a branch or the
 //! work tree changed, to scope findings and fixes to them.
+#![allow(
+    clippy::allow_attributes_without_reason,
+    clippy::expect_used,
+    reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
+)]
 
+mod binary;
 mod capitalization;
 pub mod cases;
+mod comments;
 mod commit;
+mod context_text;
 mod diagrams;
 pub mod diff_scope;
 mod directives;
@@ -54,7 +66,9 @@ mod file;
 mod fix;
 mod lint;
 pub mod locale;
+mod matcher_work;
 mod matching;
+mod messages;
 mod metrics;
 mod prepare;
 mod protect;
@@ -62,22 +76,40 @@ pub mod rst;
 mod score;
 mod settings;
 mod skip;
+mod structure;
 mod tagging;
 mod terms;
 
-pub use commit::{MAX_FILE_BYTES, Refusal, Step};
-pub use diagrams::{
-    DIAGRAM_PACK, DiagramChecker, DiagramHit, DiagramInput, DiagramRule, SignalChecker,
-    diagram_rule_set,
-};
-pub use exceptions::{Detector, Detectors, DuplicateDetector, MatchSite, TextOrigin};
-pub use file::{FileFix, FileResult, fix_file, fix_file_hooked};
-pub use fix::{FixError, FixReport, SkipReason, Skipped, fix_document, unified_diff};
+pub use binary::{BinaryExtractor, BinaryInput, BinaryRead, builtin_binary_extractor};
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
-pub use lint::nearby_block_visits;
-pub use lint::{Engine, EngineError, Input, Kind};
+pub use binary::{binary_extractions, binary_notice_comparisons, binary_offset_steps};
+pub use commit::{AclCheckFailed, MAX_FILE_BYTES, Refusal, Root, RootChanged, Step};
+pub use diagrams::{
+    DiagramChecker, DiagramHit, DiagramInput, DiagramRule, SignalChecker, diagram_rule_set,
+};
+pub use directives::{
+    allow_directive, disable_directive, disable_next_line_directive, enable_directive,
+};
+pub use exceptions::{Detector, Detectors, DuplicateDetector, MatchSite, TextOrigin};
+pub use file::{FileContext, FileFix, FileResult, fix_file, fix_file_in};
+pub use fix::{FixError, FixReport, SkipReason, Skipped, fix_document, unified_diff};
+pub use lint::{Engine, EngineError, Input, Kind, LintOutcome, Preparsed, extract_code};
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+pub use lint::{heading_type_visits, nearby_block_visits, prose_finding_bytes, term_probes};
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+pub use matcher_work::matcher_entries;
+pub use messages::{detail_entries, notice_entries, phrase_entries, refusal_entries, text_entries};
 pub use score::{CategoryInfo, Scoring, score_document};
 pub use settings::{CategoryDials, Level, Mode, Settings, Thresholds};
 pub use skip::{SkipRanges, skip_ranges};
-pub use terms::{TERMS_PACK, terms_rule_set};
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+pub use tagging::take_split_visits;
+pub use terms::terms_rule_set;
+
+/// The pack id of the built-in core rules, the prefix of every built-in rule id: the term-casing
+/// and diagram rule sets take it, so their rules read `core:terms.casing` and `core:diagram.*`.
+pub const CORE_PACK: &str = "core";

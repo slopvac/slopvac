@@ -1,6 +1,10 @@
 //! Shared helpers for the conformance tests.
 
-#![allow(dead_code, unreachable_pub)]
+#![allow(
+    dead_code,
+    unreachable_pub,
+    reason = "test support: each test binary uses a subset of the helpers; test support: items are shared across test binaries"
+)]
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -51,6 +55,25 @@ pub fn patch_layer(value: &mut Value) {
         }
         Value::Array(items) => items.iter_mut().for_each(patch_layer),
         _ => {}
+    }
+}
+
+/// `value` with each whole float written as an integer, as slopvac itself writes it, so two
+/// documents compare by the numbers they hold and not by how they spell them.
+pub fn integers(value: &Value) -> Value {
+    match value {
+        Value::Number(n) if n.is_f64() => n
+            .to_string()
+            .strip_suffix(".0")
+            .and_then(|whole| whole.parse::<u64>().ok())
+            .map_or_else(|| value.clone(), |whole| Value::Number(whole.into())),
+        Value::Array(items) => Value::Array(items.iter().map(integers).collect()),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(key, item)| (key.clone(), integers(item)))
+                .collect(),
+        ),
+        _ => value.clone(),
     }
 }
 

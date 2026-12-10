@@ -11,23 +11,28 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, SystemTime};
 
 use flate2::read::MultiGzDecoder;
+use regex::Regex;
 use sha2::{Digest as _, Sha256};
 use slopvac_sanitize::line as esc;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::hooks::check_relative_path;
+use crate::manifest_head::entry_point;
+use crate::messages::transport::{TransportPhrase, TransportText};
+use crate::pyenv::MANIFEST_FILE;
 
 /// Limits from the threat model, section 5.5.
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
     /// Compressed layer size.
     pub compressed_bytes: u64,
-    /// Expanded size of one artifact.
+    /// Expanded size of one artifact. Values above the verification ceiling of 256 MiB are
+    /// clamped to it, so every extracted tree also verifies.
     pub expanded_bytes: u64,
     /// Largest expanded-to-compressed ratio, checked once 1 MiB has expanded.
     pub max_ratio: u64,
@@ -51,6 +56,15 @@ impl Default for Limits {
     }
 }
 
+impl Limits {
+    /// The expanded size an artifact may reach: [`Limits::expanded_bytes`], clamped to the bytes
+    /// a stored tree may hold, so a tree over the ceiling is refused as too large while it is
+    /// read instead of failing verification once it is staged.
+    pub(crate) fn expanded_limit(&self) -> u64 {
+        self.expanded_bytes.min(MAX_TREE_BYTES)
+    }
+}
+
 /// Name of the sidecar that records which files are executable. It sits at the
 /// tree root and is hashed like any other file, so the executable set is part of
 /// the tree hash on every platform instead of depending on file system modes.
@@ -60,9 +74,9 @@ const MAX_META_BYTES: u64 = 64 * 1024;
 /// Ceiling on nodes (files, directories and the sidecar) in a stored tree.
 /// Extraction and verification charge the same [`NodeBudget`], and extraction
 /// clamps its limit to this ceiling, so a tree that extracts also verifies.
-const MAX_TREE_NODES: usize = 20_000;
+pub(crate) const MAX_TREE_NODES: usize = 20_000;
 /// Deepest directory nesting verification accepts (path segments).
-const MAX_TREE_DEPTH: usize = 32;
+pub(crate) const MAX_TREE_DEPTH: usize = 32;
 /// Most bytes tree verification hashes.
 const MAX_TREE_BYTES: u64 = 256 << 20;
 /// Longest sidecar line: a path of at most 1024 bytes plus its newline.
@@ -87,10 +101,9 @@ impl NodeBudget {
     fn charge(&mut self, n: usize) -> Result<(), ExtractError> {
         self.used = self.used.saturating_add(n);
         if self.used > self.limit {
-            return Err(refused(format!(
-                "tree has more than {} files and directories",
-                self.limit
-            )));
+            return Err(refused(
+                TransportText::ExtractNodes { limit: self.limit }.to_string(),
+            ));
         }
         Ok(())
     }
@@ -121,6 +134,14 @@ pub enum ExtractError {
         /// The tree.
         path: PathBuf,
     },
+    /// A file the caller asked to keep in memory is over the limit the caller set. Nothing is
+    /// wrong with the tree; the caller cannot hold it.
+    CaptureLimit {
+        /// The file, relative to the tree root.
+        path: String,
+        /// The limit it went over, in bytes.
+        cap: u64,
+    },
     /// A file system operation failed.
     Io {
         /// The operation.
@@ -135,13 +156,22 @@ impl ExtractError {
     #[must_use]
     pub fn unescaped(&self) -> String {
         match self {
-            Self::Refused(m) => format!("archive refused: {m}"),
-            Self::Malformed(m) => format!("archive is malformed: {m}"),
-            Self::Tampered { path } => format!(
-                "cached tree {} does not match its hash",
-                path.to_string_lossy()
-            ),
-            Self::Io { what, source } => format!("{what}: {source}"),
+            Self::Refused(m) => TransportText::ExtractRefused { detail: m.clone() }.to_string(),
+            Self::Malformed(m) => TransportText::ExtractMalformed { detail: m.clone() }.to_string(),
+            Self::Tampered { path } => TransportText::ExtractTampered {
+                path: path.to_string_lossy().into_owned(),
+            }
+            .to_string(),
+            Self::CaptureLimit { path, cap } => TransportText::ExtractCaptureLimit {
+                path: path.clone(),
+                cap: *cap,
+            }
+            .to_string(),
+            Self::Io { what, source } => TransportText::ExtractIo {
+                what: what.clone(),
+                detail: source.to_string(),
+            }
+            .to_string(),
         }
     }
 }
@@ -186,7 +216,9 @@ impl TreeHash {
         if ok {
             Ok(Self(s.to_owned()))
         } else {
-            Err(refused(format!("`{s}` is not a sha256 tree hash")))
+            Err(refused(
+                TransportText::ExtractTreeHash { hash: s.to_owned() }.to_string(),
+            ))
         }
     }
 
@@ -216,7 +248,8 @@ impl std::fmt::Display for TreeHash {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
+/// Lowercase hex of `bytes`.
+pub(crate) fn hex(bytes: &[u8]) -> String {
     let mut s = String::with_capacity(bytes.len() * 2);
     for b in bytes {
         s.push(char::from(b"0123456789abcdef"[usize::from(b >> 4)]));
@@ -261,6 +294,10 @@ pub struct Extracted {
     /// Where a cached tree that failed verification and was too large to delete
     /// was moved. It still occupies storage until the operator removes it.
     pub quarantined: Option<PathBuf>,
+    /// The content of `slopvac-plugin.toml` at the root, as the pass that produced `hash` read
+    /// it, or `None` when the tree has none. What is parsed from these bytes is what the hash
+    /// covers.
+    pub manifest: Option<Vec<u8>>,
 }
 
 /// What [`evict`] did with a tree.
@@ -294,10 +331,9 @@ impl<R: Read> Read for Counting<R> {
         let n = self.inner.read(buf)?;
         let total = self.seen.fetch_add(n as u64, Ordering::SeqCst) + n as u64;
         if total > self.limit {
-            return Err(io::Error::other(format!(
-                "compressed size exceeds {} bytes",
-                self.limit
-            )));
+            return Err(io::Error::other(
+                TransportText::ExtractCompressedSize { limit: self.limit }.to_string(),
+            ));
         }
         Ok(n)
     }
@@ -315,28 +351,39 @@ impl<R: Read> Read for Guarded<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = self.inner.read(buf)?;
         self.expanded += n as u64;
-        if self.expanded > self.limits.expanded_bytes {
-            return Err(io::Error::other(format!(
-                "expanded size exceeds {} bytes",
-                self.limits.expanded_bytes
-            )));
+        let limit = self.limits.expanded_limit();
+        if self.expanded > limit {
+            return Err(io::Error::other(
+                TransportText::ExtractExpandedSize { limit }.to_string(),
+            ));
         }
         let comp = self.compressed.load(Ordering::SeqCst).max(1);
         if self.expanded > (1 << 20) && self.expanded / comp > self.limits.max_ratio {
-            return Err(io::Error::other(format!(
-                "compression ratio exceeds {} to 1",
-                self.limits.max_ratio
-            )));
+            return Err(io::Error::other(
+                TransportText::ExtractRatio {
+                    limit: self.limits.max_ratio,
+                }
+                .to_string(),
+            ));
         }
         Ok(n)
     }
 }
 
 fn normalise_entry_path(raw: &[u8]) -> Result<String, ExtractError> {
-    let s = std::str::from_utf8(raw).map_err(|_| refused("entry path is not UTF-8"))?;
+    let s = std::str::from_utf8(raw)
+        .map_err(|_| refused(TransportPhrase::ExtractPathUtf8.as_static()))?;
     let s = s.strip_prefix("./").unwrap_or(s);
     let s = s.strip_suffix('/').unwrap_or(s);
-    check_name(s).map_err(|e| refused(format!("entry path `{s}`: {e}")))?;
+    check_name(s).map_err(|e| {
+        refused(
+            TransportText::ExtractEntryPath {
+                path: s.to_owned(),
+                detail: e,
+            }
+            .to_string(),
+        )
+    })?;
     Ok(s.to_owned())
 }
 
@@ -353,7 +400,7 @@ fn normalised(dir: &Path) -> PathBuf {
 fn check_name(s: &str) -> Result<(), String> {
     check_relative_path(s)?;
     if s.contains(':') {
-        return Err("colon in path".into());
+        return Err(TransportPhrase::ExtractPathColon.as_static().into());
     }
     Ok(())
 }
@@ -370,7 +417,15 @@ fn claim(
         match names.get(key) {
             None => {}
             Some((orig, true)) if is_dir && orig == path => {}
-            Some((orig, _)) => return Err(refused(format!("`{path}` collides with `{orig}`"))),
+            Some((orig, _)) => {
+                return Err(refused(
+                    TransportText::ExtractCollision {
+                        path: path.to_owned(),
+                        existing: orig.clone(),
+                    }
+                    .to_string(),
+                ));
+            }
         }
     }
     for key in keys {
@@ -400,7 +455,14 @@ fn claim_with_parents(
 }
 
 /// Keys under which two names count as the same file. Names collide when any
-/// key matches; the prefixes keep the two key spaces apart.
+/// key matches; the prefixes keep the two key spaces apart. The sensitive-path
+/// deny list classifies from these same keys.
+///
+/// Both keys first drop every `Default_Ignorable_Code_Point` (zero-width
+/// space, soft hyphen, the joiners, variation selectors and so on). ext4
+/// casefold strips them before it folds, so `.slopvac` and `.slop\u{200B}vac`
+/// name the same file there. The HFS+ comparison table skips some of them, such
+/// as U+200C and U+FEFF, so `.slop\u{200C}vac` is the same file there too.
 ///
 /// The canonical key is the caseless match of Unicode 3.13 (D145):
 /// `NFD(toCasefold(NFD(x)))`. The case fold is the full, table-backed
@@ -415,7 +477,15 @@ fn claim_with_parents(
 /// one character. The keys can merge more names than a given file system does,
 /// which only refuses more archives; pack paths are not limited to ASCII, so
 /// refusing non-ASCII names was not an option.
-fn collision_keys(path: &str) -> [String; 2] {
+pub(crate) fn collision_keys(path: &str) -> [String; 2] {
+    static IGNORABLE: LazyLock<Regex> = LazyLock::new(|| {
+        #[expect(
+            clippy::expect_used,
+            reason = "a constant pattern that always compiles"
+        )]
+        Regex::new(r"\p{Default_Ignorable_Code_Point}").expect("a valid constant pattern")
+    });
+    let path = IGNORABLE.replace_all(path, "");
     let decomposed: String = path.nfd().collect();
     let canonical: String = caseless::default_case_fold_str(&decomposed).nfd().collect();
     let upper: String = path
@@ -468,8 +538,18 @@ fn set_mode(path: &Path, mode: u32) -> io::Result<()> {
 /// its parent, and the store must live under a per-user location such as
 /// `%LOCALAPPDATA%`. This is a documented residual risk (CWE-732).
 pub(crate) fn ensure_private_dir(path: &Path) -> Result<(), ExtractError> {
-    fs::create_dir_all(path).map_err(io_err(format!("creating {}", path.display())))?;
-    set_mode(path, 0o700).map_err(io_err(format!("securing {}", path.display())))
+    fs::create_dir_all(path).map_err(io_err(
+        TransportText::ExtractCreating {
+            path: path.display().to_string(),
+        }
+        .to_string(),
+    ))?;
+    set_mode(path, 0o700).map_err(io_err(
+        TransportText::ExtractSecuring {
+            path: path.display().to_string(),
+        }
+        .to_string(),
+    ))
 }
 
 /// Create or reuse a directory the store owns (`.staging`) and restrict it to the
@@ -480,10 +560,23 @@ pub(crate) fn ensure_private_child(path: &Path) -> Result<(), ExtractError> {
     match fs::create_dir(path) {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-        Err(e) => return Err(io_err(format!("creating {}", path.display()))(e)),
+        Err(e) => {
+            return Err(io_err(
+                TransportText::ExtractCreating {
+                    path: path.display().to_string(),
+                }
+                .to_string(),
+            )(e));
+        }
     }
-    let meta = inspect_private_child(path)?
-        .ok_or_else(|| refused(format!("{} vanished while securing it", path.display())))?;
+    let meta = inspect_private_child(path)?.ok_or_else(|| {
+        refused(
+            TransportText::ExtractVanished {
+                path: path.display().to_string(),
+            }
+            .to_string(),
+        )
+    })?;
     secure_checked(path, &meta)
 }
 
@@ -491,10 +584,12 @@ pub(crate) fn ensure_private_child(path: &Path) -> Result<(), ExtractError> {
 fn check_owner(path: &Path, meta: &fs::Metadata) -> Result<(), ExtractError> {
     use std::os::unix::fs::MetadataExt;
     if meta.uid() != rustix::process::getuid().as_raw() {
-        return Err(refused(format!(
-            "{} is owned by another user",
-            path.display()
-        )));
+        return Err(refused(
+            TransportText::ExtractOwner {
+                path: path.display().to_string(),
+            }
+            .to_string(),
+        ));
     }
     Ok(())
 }
@@ -512,13 +607,22 @@ fn inspect_private_child(path: &Path) -> Result<Option<fs::Metadata>, ExtractErr
     let meta = match fs::symlink_metadata(path) {
         Ok(m) => m,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(io_err(format!("inspecting {}", path.display()))(e)),
+        Err(e) => {
+            return Err(io_err(
+                TransportText::ExtractInspecting {
+                    path: path.display().to_string(),
+                }
+                .to_string(),
+            )(e));
+        }
     };
     if !meta.is_dir() {
-        return Err(refused(format!(
-            "{} is a link or not a directory",
-            path.display()
-        )));
+        return Err(refused(
+            TransportText::ExtractDirectory {
+                path: path.display().to_string(),
+            }
+            .to_string(),
+        ));
     }
     check_owner(path, &meta)?;
     Ok(Some(meta))
@@ -530,26 +634,51 @@ fn secure_checked(path: &Path, meta: &fs::Metadata) -> Result<(), ExtractError> 
     check_owner(path, meta)?;
     // chmod through a handle, and make sure the handle is the directory that was
     // inspected, so a swap between the check and the open changes nothing.
-    let dir = File::open(path).map_err(io_err(format!("opening {}", path.display())))?;
-    let opened = dir
-        .metadata()
-        .map_err(io_err(format!("inspecting {}", path.display())))?;
+    let dir = File::open(path).map_err(io_err(
+        TransportText::ExtractOpening {
+            path: path.display().to_string(),
+        }
+        .to_string(),
+    ))?;
+    let opened = dir.metadata().map_err(io_err(
+        TransportText::ExtractInspecting {
+            path: path.display().to_string(),
+        }
+        .to_string(),
+    ))?;
     if (opened.dev(), opened.ino()) != (meta.dev(), meta.ino()) {
-        return Err(refused(format!("{} changed while opening", path.display())));
+        return Err(refused(
+            TransportText::ExtractChanged {
+                path: path.display().to_string(),
+            }
+            .to_string(),
+        ));
     }
     dir.set_permissions(fs::Permissions::from_mode(0o700))
-        .map_err(io_err(format!("securing {}", path.display())))
+        .map_err(io_err(
+            TransportText::ExtractSecuring {
+                path: path.display().to_string(),
+            }
+            .to_string(),
+        ))
 }
 
 #[cfg(not(unix))]
 fn secure_checked(path: &Path, _: &fs::Metadata) -> Result<(), ExtractError> {
-    set_mode(path, 0o700).map_err(io_err(format!("securing {}", path.display())))
+    set_mode(path, 0o700).map_err(io_err(
+        TransportText::ExtractSecuring {
+            path: path.display().to_string(),
+        }
+        .to_string(),
+    ))
 }
 
 /// Extract a `.tar.gz` stream into `store` and return the final tree.
 ///
-/// `executable` lists the relative paths that become mode 0755. Everything else
-/// is 0644. Archive modes and owners are ignored. On success the tree is
+/// Archive modes and owners are ignored. Every file is installed 0444, except the `command` of a
+/// native code plugin that the archive's own `slopvac-plugin.toml` names, which is installed
+/// 0555 when it is a file of the archive. The executable set is worked out after the whole
+/// stream is read, so no file is executable while the stream is staged. On success the tree is
 /// read-only and sits at `store/tree-<hex>`. On any error nothing is left in
 /// the store except possibly an unreferenced staging directory, which
 /// [`clean_staging`] removes.
@@ -557,23 +686,41 @@ fn secure_checked(path: &Path, _: &fs::Metadata) -> Result<(), ExtractError> {
 /// # Errors
 /// [`ExtractError::Refused`] for a rule violation, [`ExtractError::Malformed`]
 /// for bad gzip or tar, [`ExtractError::Io`] for file system failures.
-pub fn extract_targz<S: std::hash::BuildHasher>(
+pub fn extract_targz(
     archive: impl Read,
     store: &Path,
-    executable: &HashSet<String, S>,
     limits: Limits,
 ) -> Result<Extracted, ExtractError> {
+    extract_targz_accepting(archive, store, limits, |_| {
+        Ok::<(), std::convert::Infallible>(())
+    })?
+    .map_err(|never| match never {})
+}
+
+/// As [`extract_targz`], with `accept` asked about the manifest at the root of the archive, as
+/// the extraction pass read it, before the tree reaches the store. When `accept` refuses, the
+/// staged tree is removed, nothing is published, and its error is returned in the inner
+/// `Result`.
+///
+/// # Errors
+/// As [`extract_targz`].
+pub(crate) fn extract_targz_accepting<E>(
+    archive: impl Read,
+    store: &Path,
+    limits: Limits,
+    accept: impl FnOnce(Option<&[u8]>) -> Result<(), E>,
+) -> Result<Result<Extracted, E>, ExtractError> {
     ensure_private_dir(store)?;
     let staging_parent = store.join(".staging");
     ensure_private_child(&staging_parent)?;
     let staging = tempfile::Builder::new()
         .prefix("x-")
         .tempdir_in(&staging_parent)
-        .map_err(io_err("creating the staging directory"))?;
+        .map_err(io_err(TransportPhrase::ExtractCreateStaging.as_static()))?;
     let root = staging.path().join("tree");
-    fs::create_dir(&root).map_err(io_err("creating the tree directory"))?;
+    fs::create_dir(&root).map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?;
 
-    let result = unpack(archive, &root, store, executable, limits);
+    let result = unpack(archive, &root, store, limits, accept);
     // Discarded copies (a duplicate of a stored tree, or a failed install) can be
     // sealed, which TempDir cannot delete. Unseal and remove them here.
     let leftover = if root.exists() {
@@ -583,7 +730,7 @@ pub fn extract_targz<S: std::hash::BuildHasher>(
     };
     let closed = staging
         .close()
-        .map_err(io_err("removing the staging directory"));
+        .map_err(io_err(TransportPhrase::ExtractRemoveStaging.as_static()));
     let out = result?;
     leftover?;
     closed?;
@@ -591,10 +738,10 @@ pub fn extract_targz<S: std::hash::BuildHasher>(
 }
 
 /// A tree built file by file in a private staging directory, for sources that
-/// are not a `.tar.gz` (a pinned git commit). Nothing reaches the store until
-/// [`StagedTree::install`], so the caller can hash the tree, compare it with the
-/// lock and drop it without a trace. Dropping the value removes the staging
-/// directory.
+/// are not a `.tar.gz` (a pinned git commit). Nothing reaches the store until the
+/// caller installs it under a hash it has accepted, so the caller can hash the
+/// tree, compare it with the lock and drop it without a trace. Dropping the value
+/// removes the staging directory.
 ///
 /// Files are created exclusively with a plain name, so a second spelling of one
 /// name or a path through a link fails instead of replacing anything. The
@@ -627,9 +774,9 @@ impl StagedTree {
         let staging = tempfile::Builder::new()
             .prefix("x-")
             .tempdir_in(&staging_parent)
-            .map_err(io_err("creating the staging directory"))?;
+            .map_err(io_err(TransportPhrase::ExtractCreateStaging.as_static()))?;
         let root = staging.path().join("tree");
-        fs::create_dir(&root).map_err(io_err("creating the tree directory"))?;
+        fs::create_dir(&root).map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?;
         Ok(Self {
             staging,
             root,
@@ -664,10 +811,12 @@ impl StagedTree {
         self.dirs.extend(parents);
         let target = self.root.join(&rel);
         if let Some(dir) = target.parent() {
-            fs::create_dir_all(dir).map_err(io_err("creating a directory"))?;
+            fs::create_dir_all(dir)
+                .map_err(io_err(TransportPhrase::ExtractCreateDirectory.as_static()))?;
         }
-        let mut out =
-            create_file(&target, executable).map_err(io_err(format!("creating `{rel}`")))?;
+        let mut out = create_file(&target, executable).map_err(io_err(
+            TransportText::ExtractCreatingFile { path: rel.clone() }.to_string(),
+        ))?;
         let (_, len) = hash_stream(content, Some(&mut out), &rel, None)?;
         self.bytes += len;
         self.files += 1;
@@ -691,13 +840,51 @@ impl StagedTree {
         tree_hash(&self.root)
     }
 
-    /// Seal the tree and move it into `store` under its hash. The hash is
-    /// computed again here, so what is stored is what was hashed last.
+    /// [`Self::hash`], and the content of the manifest at the root as the same pass read it, or
+    /// `None` when the tree has none.
     ///
     /// # Errors
-    /// As [`tree_hash`], plus [`ExtractError::Io`] when the move fails.
-    pub fn install(self, store: &Path) -> Result<Extracted, ExtractError> {
-        let hash = tree_hash(&self.root)?;
+    /// As [`tree_hash`], and [`ExtractError::CaptureLimit`] when the manifest is over 1 MiB.
+    pub fn hash_capturing(&self) -> Result<(TreeHash, Option<Vec<u8>>), ExtractError> {
+        tree_hash_capturing(&self.root, MANIFEST_FILE)
+    }
+
+    /// Seal a tree that a pass has accepted under `accepted`, and move it into `store` under that
+    /// hash. The tree is hashed again to seal it, and a hash that differs from `accepted` is
+    /// refused with [`ExtractError::Tampered`] before anything is moved, so no tree is published
+    /// under a hash nobody compared. The caller keeps the manifest of the accepting pass; the one
+    /// in the returned [`Extracted`] is that of the second pass, and equal to it whenever the
+    /// hashes agree.
+    ///
+    /// The only caller is the git source of `sync`.
+    ///
+    /// # Errors
+    /// As [`tree_hash`], [`ExtractError::CaptureLimit`] when the manifest at the root is over
+    /// 1 MiB, [`ExtractError::Tampered`] when the tree no longer hashes to `accepted` (the path
+    /// in it is redacted, as the staging directory is private), and [`ExtractError::Io`] when
+    /// the move fails.
+    pub(crate) fn install(
+        self,
+        store: &Path,
+        accepted: &TreeHash,
+    ) -> Result<Extracted, ExtractError> {
+        let (hash, manifest) = hash_walk(&self.root, &Keep::File(MANIFEST_FILE), &mut |_, _| {})?;
+        if hash != *accepted {
+            return Err(ExtractError::Tampered {
+                // The staging directory is private to this run; only its shape is shown.
+                path: PathBuf::from(slopvac_fs::display_under_root(&self.root, Path::new("."))),
+            });
+        }
+        let manifest = manifest.into_iter().next().map(|(_, bytes)| bytes);
+        self.install_hashed(store, hash, manifest)
+    }
+
+    fn install_hashed(
+        self,
+        store: &Path,
+        hash: TreeHash,
+        manifest: Option<Vec<u8>>,
+    ) -> Result<Extracted, ExtractError> {
         let exec: HashSet<&str> = self.executable.iter().map(String::as_str).collect();
         let result = install(&self.root, store, &hash, &exec);
         let leftover = if self.root.exists() {
@@ -708,7 +895,7 @@ impl StagedTree {
         let closed = self
             .staging
             .close()
-            .map_err(io_err("removing the staging directory"));
+            .map_err(io_err(TransportPhrase::ExtractRemoveStaging.as_static()));
         let (root, quarantined) = result?;
         leftover?;
         closed?;
@@ -718,17 +905,16 @@ impl StagedTree {
             files: self.files,
             bytes: self.bytes,
             quarantined,
+            manifest,
         })
     }
 }
 
-fn unpack<S: std::hash::BuildHasher>(
+fn scan_archive(
     archive: impl Read,
-    root: &Path,
-    store: &Path,
-    executable: &HashSet<String, S>,
+    root: Option<&Path>,
     limits: Limits,
-) -> Result<Extracted, ExtractError> {
+) -> Result<Scanned, ExtractError> {
     let seen = Arc::new(AtomicU64::new(0));
     let counted = Counting {
         inner: archive,
@@ -746,7 +932,6 @@ fn unpack<S: std::hash::BuildHasher>(
     let malformed = |e: io::Error| ExtractError::Malformed(e.to_string());
 
     let mut files: Vec<FileRecord> = Vec::new();
-    let mut exec_paths: Vec<String> = Vec::new();
     let mut names: HashMap<String, (String, bool)> = HashMap::new();
     claim(&mut names, EXEC_SIDECAR, false)?;
     let mut count = 0usize;
@@ -754,6 +939,7 @@ fn unpack<S: std::hash::BuildHasher>(
     let mut dirs: HashSet<String> = HashSet::new();
     let mut bytes = 0u64;
     let mut pending_name: Option<Vec<u8>> = None;
+    let mut manifest: Option<Vec<u8>> = None;
 
     // Raw entries: the tar crate's own preprocessing allocates sparse
     // descriptors before any type check, so long names and PAX records are
@@ -762,11 +948,16 @@ fn unpack<S: std::hash::BuildHasher>(
         let mut entry = entry.map_err(malformed)?;
         count += 1;
         if count > limits.entries {
-            return Err(refused(format!("more than {} entries", limits.entries)));
+            return Err(refused(
+                TransportText::ExtractEntries {
+                    limit: limits.entries,
+                }
+                .to_string(),
+            ));
         }
         let kind = entry.header().entry_type();
         if kind.is_gnu_sparse() {
-            return Err(refused("sparse entries are not accepted"));
+            return Err(refused(TransportPhrase::ExtractSparse.as_static()));
         }
         if kind.is_gnu_longname() {
             let mut name = read_meta(&mut entry)?;
@@ -784,9 +975,12 @@ fn unpack<S: std::hash::BuildHasher>(
         }
         let is_dir = kind.is_dir();
         if !(kind.is_file() || is_dir) {
-            return Err(refused(format!(
-                "entry type {kind:?} is not a regular file or directory"
-            )));
+            return Err(refused(
+                TransportText::ExtractEntryType {
+                    kind: format!("{kind:?}"),
+                }
+                .to_string(),
+            ));
         }
         let raw_name = pending_name
             .take()
@@ -799,46 +993,155 @@ fn unpack<S: std::hash::BuildHasher>(
         let parents = new_parents(&dirs, &rel);
         budget.charge(parents.len() + 1)?;
         dirs.extend(parents);
-        let exec = executable.contains(&rel);
-        let rec = write_entry(&mut entry, root, rel, exec)?;
-        bytes += rec.len;
-        if exec {
-            exec_paths.push(rec.path.clone());
+        let is_manifest = rel == MANIFEST_FILE;
+        // Every file is written as not executable: the set is known only once the stream ends.
+        let (rec, kept) = write_entry(&mut entry, root, rel, is_manifest)?;
+        if is_manifest {
+            manifest = kept;
         }
+        bytes += rec.len;
         files.push(rec);
     }
     if pending_name.is_some() {
         return Err(ExtractError::Malformed(
-            "a long name describes no entry".into(),
+            TransportPhrase::ExtractLongName.as_static().into(),
         ));
     }
     // Drain what follows the tar end marker so trailing data counts against the limits.
     let mut rest = tar.into_inner();
     io::copy(&mut rest, &mut io::sink()).map_err(malformed)?;
 
-    let file_count = files.len();
-    if !exec_paths.is_empty() {
-        budget.charge(1)?;
-    }
-    if let Some(rec) = write_sidecar(root, &mut exec_paths)? {
-        files.push(rec);
-    }
+    Ok(Scanned {
+        root: root.map(Path::to_path_buf),
+        files,
+        budget,
+        bytes,
+        manifest,
+    })
+}
 
-    let hash = tree_hash_of(files);
-    let exec_set: HashSet<&str> = exec_paths.iter().map(String::as_str).collect();
-    let (final_dir, quarantined) = install(root, store, &hash, &exec_set)?;
-    Ok(Extracted {
+/// What the stream stage of one pass over an archive found. No file is executable yet:
+/// [`Scanned::finish`] derives the executable set from the manifest that the stream captured,
+/// and only then is the tree hash known.
+pub(crate) struct Scanned {
+    /// The staged tree that the stream wrote, or `None` for a pass that only hashes.
+    root: Option<PathBuf>,
+    files: Vec<FileRecord>,
+    budget: NodeBudget,
+    bytes: u64,
+    manifest: Option<Vec<u8>>,
+}
+
+/// A finished pass over an archive.
+pub(crate) struct Finished {
+    /// The tree hash, which covers the executable set.
+    pub(crate) hash: TreeHash,
+    exec_paths: Vec<String>,
+    manifest: Option<Vec<u8>>,
+    files: usize,
+    bytes: u64,
+}
+
+impl Scanned {
+    /// Derive the executable set from the captured manifest, write the executable list into the
+    /// staged tree when there is one, and hash the tree. A loader calls this only after the
+    /// archive matched the digest that the lock pins, so the manifest it parses is covered by
+    /// that digest.
+    ///
+    /// # Errors
+    /// [`ExtractError::Refused`] when the executable list takes the tree past its node limit,
+    /// and [`ExtractError::Io`] when the list cannot be written.
+    pub(crate) fn finish(mut self) -> Result<Finished, ExtractError> {
+        let file_count = self.files.len();
+        let files = &self.files;
+        let mut exec_paths: Vec<String> = entry_point(self.manifest.as_deref(), |path| {
+            files.iter().any(|f| f.path == path)
+        })
+        .into_iter()
+        .collect();
+        for rec in &mut self.files {
+            if exec_paths.contains(&rec.path) {
+                rec.executable = true;
+            }
+        }
+        if !exec_paths.is_empty() {
+            self.budget.charge(1)?;
+        }
+        if let Some(rec) = write_sidecar(self.root.as_deref(), &mut exec_paths)? {
+            self.files.push(rec);
+        }
+        Ok(Finished {
+            hash: tree_hash_of(self.files),
+            exec_paths,
+            manifest: self.manifest,
+            files: file_count,
+            bytes: self.bytes,
+        })
+    }
+}
+
+fn unpack<E>(
+    archive: impl Read,
+    root: &Path,
+    store: &Path,
+    limits: Limits,
+    accept: impl FnOnce(Option<&[u8]>) -> Result<(), E>,
+) -> Result<Result<Extracted, E>, ExtractError> {
+    let done = scan_archive(archive, Some(root), limits)?.finish()?;
+    if let Err(refusal) = accept(done.manifest.as_deref()) {
+        return Ok(Err(refusal));
+    }
+    let exec_set: HashSet<&str> = done.exec_paths.iter().map(String::as_str).collect();
+    let (final_dir, quarantined) = install(root, store, &done.hash, &exec_set)?;
+    Ok(Ok(Extracted {
         quarantined,
         root: final_dir,
-        hash,
-        files: file_count,
-        bytes,
-    })
+        hash: done.hash,
+        files: done.files,
+        bytes: done.bytes,
+        manifest: done.manifest,
+    }))
+}
+
+/// The stream stage of extracting `archive`, with the rules and limits of [`extract_targz`] and
+/// nothing written to disk. [`Scanned::finish`] then gives the tree hash that extraction gives.
+///
+/// This is how a loader derives the hash of a cached artifact without trusting the tree that
+/// the store holds for it.
+///
+/// # Errors
+/// As [`extract_targz`], except for failures of the file system.
+pub(crate) fn scan_targz(archive: impl Read, limits: Limits) -> Result<Scanned, ExtractError> {
+    scan_archive(archive, None, limits)
+}
+
+/// How many archive manifests this thread has parsed to derive an executable set. A test reads
+/// it to check that a loader parses the manifest only after the archive matched its digest.
+#[cfg(feature = "test-support")]
+#[must_use]
+pub fn manifest_reads() -> usize {
+    crate::manifest_head::entry_point_reads()
+}
+
+/// The manifest at the root of `archive`, or `None` when it has none, read under every rule and
+/// limit of [`extract_targz`], the executable list included, with nothing written to disk. An
+/// archive that extraction would refuse is refused here too. `plugins update` reads a new
+/// version's manifest this way.
+///
+/// # Errors
+/// As [`extract_targz`], except for failures of the file system.
+pub(crate) fn manifest_of_targz(
+    archive: impl Read,
+    limits: Limits,
+) -> Result<Option<Vec<u8>>, ExtractError> {
+    scan_archive(archive, None, limits)
+        .and_then(Scanned::finish)
+        .map(|done| done.manifest)
 }
 
 /// Write the executable list into the staged tree and return its record.
 fn write_sidecar(
-    root: &Path,
+    root: Option<&Path>,
     exec_paths: &mut [String],
 ) -> Result<Option<FileRecord>, ExtractError> {
     if exec_paths.is_empty() {
@@ -846,10 +1149,14 @@ fn write_sidecar(
     }
     exec_paths.sort();
     let sidecar = sidecar_bytes(exec_paths);
-    let mut out = create_file(&root.join(EXEC_SIDECAR), false)
-        .map_err(io_err("creating the executable list"))?;
-    out.write_all(&sidecar)
-        .map_err(io_err("writing the executable list"))?;
+    if let Some(root) = root {
+        let mut out = create_file(&root.join(EXEC_SIDECAR), false).map_err(io_err(
+            TransportPhrase::ExtractCreateExecutableList.as_static(),
+        ))?;
+        out.write_all(&sidecar).map_err(io_err(
+            TransportPhrase::ExtractWriteExecutableList.as_static(),
+        ))?;
+    }
     Ok(Some(FileRecord {
         path: EXEC_SIDECAR.to_owned(),
         executable: false,
@@ -864,11 +1171,18 @@ fn pax_paths(block: &[u8]) -> Result<Vec<Vec<u8>>, ExtractError> {
     let mut paths = Vec::new();
     for ext in tar::PaxExtensions::new(block) {
         let ext = ext.map_err(|e| ExtractError::Malformed(e.to_string()))?;
-        let key = ext.key().map_err(|_| refused("PAX key is not UTF-8"))?;
+        let key = ext
+            .key()
+            .map_err(|_| refused(TransportPhrase::ExtractPaxUtf8.as_static()))?;
         if key == "path" {
             paths.push(ext.value_bytes().to_vec());
         } else if key == "size" || key.starts_with("GNU.sparse") {
-            return Err(refused(format!("PAX record `{key}` is not accepted")));
+            return Err(refused(
+                TransportText::ExtractPaxRecord {
+                    key: key.to_owned(),
+                }
+                .to_string(),
+            ));
         }
     }
     Ok(paths)
@@ -877,31 +1191,53 @@ fn pax_paths(block: &[u8]) -> Result<Vec<Vec<u8>>, ExtractError> {
 /// Write one regular file into the staged tree and record its digest.
 fn write_entry(
     entry: &mut tar::Entry<'_, impl Read>,
-    root: &Path,
+    root: Option<&Path>,
     rel: String,
-    exec: bool,
-) -> Result<FileRecord, ExtractError> {
-    let target = root.join(&rel);
-    if let Some(dir) = target.parent() {
-        fs::create_dir_all(dir).map_err(io_err("creating a directory"))?;
+    keep: bool,
+) -> Result<(FileRecord, Option<Vec<u8>>), ExtractError> {
+    // With no root the entry is only hashed.
+    let mut out = None;
+    if let Some(root) = root {
+        let target = root.join(&rel);
+        if let Some(dir) = target.parent() {
+            fs::create_dir_all(dir)
+                .map_err(io_err(TransportPhrase::ExtractCreateDirectory.as_static()))?;
+        }
+        out = Some(create_file(&target, false).map_err(io_err(
+            TransportText::ExtractCreatingFile { path: rel.clone() }.to_string(),
+        ))?);
     }
-    let mut out = create_file(&target, exec).map_err(io_err(format!("creating `{rel}`")))?;
     let declared = entry
         .header()
         .size()
         .map_err(|e| ExtractError::Malformed(e.to_string()))?;
-    let (sha, len) = hash_stream(entry, Some(&mut out), &rel, None)?;
-    if len != declared {
-        return Err(ExtractError::Malformed(format!(
-            "`{rel}` is shorter than its header says"
-        )));
+    let cap = if keep { MAX_CAPTURE_BYTES } else { 0 };
+    // `cap` is 0 or `MAX_CAPTURE_BYTES` (1 MiB), a constant that fits every `usize`, so the
+    // fallback is unreachable and no fallible path is added.
+    let mut tee = Capture::new(&mut *entry, cap, usize::try_from(cap).unwrap_or(usize::MAX));
+    let hashed = hash_stream(&mut tee, out.as_mut(), &rel, None);
+    if keep && tee.over {
+        return Err(ExtractError::CaptureLimit {
+            path: rel,
+            cap: MAX_CAPTURE_BYTES,
+        });
     }
-    Ok(FileRecord {
-        path: rel,
-        executable: exec,
-        sha,
-        len,
-    })
+    let (sha, len) = hashed?;
+    let kept = keep.then_some(tee.kept);
+    if len != declared {
+        return Err(ExtractError::Malformed(
+            TransportText::ExtractShortEntry { path: rel.clone() }.to_string(),
+        ));
+    }
+    Ok((
+        FileRecord {
+            path: rel,
+            executable: false,
+            sha,
+            len,
+        },
+        kept,
+    ))
 }
 
 fn sidecar_bytes(sorted: &[String]) -> Vec<u8> {
@@ -915,7 +1251,7 @@ fn sidecar_bytes(sorted: &[String]) -> Vec<u8> {
 
 fn set_pending(slot: &mut Option<Vec<u8>>, name: Vec<u8>) -> Result<(), ExtractError> {
     if slot.replace(name).is_some() {
-        return Err(refused("two names describe the same entry"));
+        return Err(refused(TransportPhrase::ExtractTwoNames.as_static()));
     }
     Ok(())
 }
@@ -928,9 +1264,12 @@ fn read_meta(entry: &mut impl Read) -> Result<Vec<u8>, ExtractError> {
         .read_to_end(&mut buf)
         .map_err(|e| ExtractError::Malformed(e.to_string()))?;
     if buf.len() as u64 > MAX_META_BYTES {
-        return Err(refused(format!(
-            "extension header larger than {MAX_META_BYTES} bytes"
-        )));
+        return Err(refused(
+            TransportText::ExtractExtensionSize {
+                limit: MAX_META_BYTES,
+            }
+            .to_string(),
+        ));
     }
     Ok(buf)
 }
@@ -943,10 +1282,78 @@ fn install(
     hash: &TreeHash,
     exec: &HashSet<&str>,
 ) -> Result<(PathBuf, Option<PathBuf>), ExtractError> {
+    install_observed(root, store, hash, exec, &mut |_, _| {})
+}
+
+/// A point in [`install_observed`] at which its observer runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    /// The tree that is published has been hashed and accepted, and nothing is sealed or moved
+    /// yet. The path is the staged tree.
+    Accepted,
+    /// The tree is in its place in the store and sealed. The path is the published tree.
+    Published,
+}
+
+/// [`install`], with `observe` called at each [`Stage`]. The unit tests use it to write to the
+/// tree at the moments a same-user writer could.
+///
+/// The staged tree is sealed so its modes match the executable set, then copied into a new
+/// private snapshot directory beside it while it is hashed. Only a snapshot whose hash is `hash`
+/// is sealed and moved into the store, so a write through a handle that was open on a staged
+/// file reaches no published file. Once published, the tree is hashed again, and a tree that no
+/// longer has `hash` is removed and refused. A same-user writer that opens the snapshot by path
+/// inside the private staging directory is the accepted residual risk (threat model R6).
+fn install_observed(
+    root: &Path,
+    store: &Path,
+    hash: &TreeHash,
+    exec: &HashSet<&str>,
+    observe: &mut dyn FnMut(Stage, &Path),
+) -> Result<(PathBuf, Option<PathBuf>), ExtractError> {
+    let snapshot = root.with_file_name(SNAPSHOT_DIR);
+    let result = publish_snapshot(root, &snapshot, store, hash, exec, observe);
+    // A snapshot that was not published (refused, or a duplicate of a stored tree) can be
+    // sealed, which the caller's staging cleanup cannot delete.
+    let leftover = if fs::symlink_metadata(&snapshot).is_ok() {
+        evict(&snapshot).map(drop)
+    } else {
+        Ok(())
+    };
+    let out = result?;
+    leftover?;
+    Ok(out)
+}
+
+/// The name of the snapshot directory, beside the staged tree in its private staging directory.
+const SNAPSHOT_DIR: &str = "snapshot";
+
+fn publish_snapshot(
+    root: &Path,
+    snapshot: &Path,
+    store: &Path,
+    hash: &TreeHash,
+    exec: &HashSet<&str>,
+    observe: &mut dyn FnMut(Stage, &Path),
+) -> Result<(PathBuf, Option<PathBuf>), ExtractError> {
+    // The staging directory is private to this run; only its shape is shown.
+    let tampered = || ExtractError::Tampered {
+        path: PathBuf::from(slopvac_fs::display_under_root(root, Path::new("."))),
+    };
     seal(root, root, exec)?;
+    fs::create_dir(snapshot).map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?;
+    set_mode(snapshot, 0o700).map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?;
+    match snapshot_copy(root, snapshot) {
+        Ok(copied) if copied == *hash => {}
+        Ok(_) | Err(ExtractError::Refused(_)) => return Err(tampered()),
+        Err(e) => return Err(e),
+    }
+    observe(Stage::Accepted, root);
+    seal(snapshot, snapshot, exec)?;
     let final_dir = store.join(format!("tree-{}", hash.hex()));
     let mut quarantined = None;
-    match fs::rename(root, &final_dir) {
+    let mut published = true;
+    match fs::rename(snapshot, &final_dir) {
         Ok(()) => {}
         Err(_) if final_dir.exists() => {
             // Another process stored the same tree first. Keep it only if it verifies.
@@ -954,18 +1361,37 @@ fn install(
                 if let Evicted::Quarantined(aside) = evict(&final_dir)? {
                     quarantined = Some(aside);
                 }
-                fs::rename(root, &final_dir).map_err(io_err("storing the tree"))?;
+                fs::rename(snapshot, &final_dir)
+                    .map_err(io_err(TransportPhrase::ExtractStoreTree.as_static()))?;
+            } else {
+                published = false;
             }
         }
         Err(e) => {
             return Err(ExtractError::Io {
-                what: "storing the tree".into(),
+                what: TransportPhrase::ExtractStoreTree.as_static().into(),
                 source: e,
             });
         }
     }
     // Renaming a directory needs write access to it, so the root is sealed last.
-    set_mode(&final_dir, 0o555).map_err(io_err("sealing the tree"))?;
+    set_mode(&final_dir, 0o555).map_err(io_err(TransportPhrase::ExtractSealTree.as_static()))?;
+    observe(Stage::Published, &final_dir);
+    // The second check: what the store now holds under `hash` must still have it. Only a
+    // confirmed mismatch removes the tree. A tree that cannot be read may be valid, so the
+    // install fails closed with the I/O error and leaves it in place.
+    if published {
+        match verify_tree(&final_dir, hash) {
+            Ok(()) => {}
+            Err(ExtractError::Tampered { .. }) => {
+                evict(&final_dir)?;
+                return Err(ExtractError::Tampered {
+                    path: PathBuf::from(slopvac_fs::display_under_root(&final_dir, Path::new("."))),
+                });
+            }
+            Err(e) => return Err(e),
+        }
+    }
     Ok((final_dir, quarantined))
 }
 
@@ -977,23 +1403,30 @@ fn hash_stream(
     cap: Option<u64>,
 ) -> Result<([u8; 32], u64), ExtractError> {
     let mut hasher = Sha256::new();
-    let mut buf = vec![0u8; 64 * 1024];
+    let mut buf = vec![0u8; HASH_CHUNK];
     let mut len = 0u64;
     loop {
-        let n = src
-            .read(&mut buf)
-            .map_err(|e| ExtractError::Malformed(format!("`{what}`: {e}")))?;
+        let n = src.read(&mut buf).map_err(|e| read_failure(what, e))?;
         if n == 0 {
             break;
         }
         hasher.update(&buf[..n]);
         if let Some(out) = sink.as_deref_mut() {
-            out.write_all(&buf[..n])
-                .map_err(io_err(format!("writing `{what}`")))?;
+            out.write_all(&buf[..n]).map_err(io_err(
+                TransportText::ExtractEntryWrite {
+                    what: what.to_owned(),
+                }
+                .to_string(),
+            ))?;
         }
         len += n as u64;
         if cap.is_some_and(|c| len > c) {
-            return Err(refused(format!("`{what}` is larger than allowed")));
+            return Err(refused(
+                TransportText::ExtractEntrySize {
+                    what: what.to_owned(),
+                }
+                .to_string(),
+            ));
         }
     }
     Ok((hasher.finalize().into(), len))
@@ -1002,13 +1435,18 @@ fn hash_stream(
 /// Make files read-only and directories non-writable, bottom-up. The base
 /// directory itself is left for the caller, which seals it last.
 fn seal(base: &Path, dir: &Path, exec: &HashSet<&str>) -> Result<(), ExtractError> {
-    for entry in fs::read_dir(dir).map_err(io_err("reading a directory"))? {
-        let entry = entry.map_err(io_err("reading a directory"))?;
+    for entry in
+        fs::read_dir(dir).map_err(io_err(TransportPhrase::ExtractReadDirectory.as_static()))?
+    {
+        let entry = entry.map_err(io_err(TransportPhrase::ExtractReadDirectory.as_static()))?;
         let path = entry.path();
-        let ty = entry.file_type().map_err(io_err("inspecting an entry"))?;
+        let ty = entry
+            .file_type()
+            .map_err(io_err(TransportPhrase::ExtractInspectEntry.as_static()))?;
         if ty.is_dir() {
             seal(base, &path, exec)?;
-            set_mode(&path, 0o555).map_err(io_err("sealing a directory"))?;
+            set_mode(&path, 0o555)
+                .map_err(io_err(TransportPhrase::ExtractSealDirectory.as_static()))?;
         } else {
             let rel = path
                 .strip_prefix(base)
@@ -1021,7 +1459,7 @@ fn seal(base: &Path, dir: &Path, exec: &HashSet<&str>) -> Result<(), ExtractErro
             } else {
                 0o444
             };
-            set_mode(&path, mode).map_err(io_err("sealing a file"))?;
+            set_mode(&path, mode).map_err(io_err(TransportPhrase::ExtractSealFile.as_static()))?;
         }
     }
     Ok(())
@@ -1043,18 +1481,20 @@ fn is_executable(_: &Path) -> bool {
 /// A path checked a moment ago may have been swapped for a FIFO or a link to a device. The open
 /// does not block (a FIFO with no writer would hang an ordinary open), and the check runs on the
 /// handle, not the name, so a swap cannot slip between check and read. Regular files ignore the
-/// non-blocking flag.
+/// non-blocking flag. A link is not followed: the open of one fails, and that failure is reported
+/// like any other handle that is not a regular file.
 ///
 /// # Errors
-/// An [`io::ErrorKind::InvalidInput`] error when the handle is not a regular file, or the open's
-/// own error.
+/// An [`io::ErrorKind::InvalidInput`] error when the handle is not a regular file or the path is
+/// a link, or the open's own error.
 pub(crate) fn open_regular(path: &Path) -> io::Result<File> {
     let mut opts = OpenOptions::new();
     opts.read(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(i32::try_from(rustix::fs::OFlags::NONBLOCK.bits()).unwrap_or_default());
+        let flags = rustix::fs::OFlags::NONBLOCK | rustix::fs::OFlags::NOFOLLOW;
+        opts.custom_flags(i32::try_from(flags.bits()).unwrap_or_default());
     }
     #[cfg(windows)]
     {
@@ -1063,29 +1503,453 @@ pub(crate) fn open_regular(path: &Path) -> io::Result<File> {
         // (InvalidInput) instead of the open failing with PermissionDenied.
         opts.custom_flags(0x0200_0000);
     }
-    let file = opts.open(path)?;
+    let file = opts.open(path).map_err(|e| {
+        #[cfg(unix)]
+        if e.raw_os_error() == Some(rustix::io::Errno::LOOP.raw_os_error()) {
+            return not_regular();
+        }
+        e
+    })?;
     if file.metadata()?.is_file() {
         Ok(file)
     } else {
-        Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "not a regular file",
-        ))
+        Err(not_regular())
     }
+}
+
+/// Open the entry `path` under `root` for reading, as [`open_regular`] does, without following a
+/// link at any component. Each directory of `path` is opened from the one above it through a
+/// handle that refuses a link, so a link put in place of a parent directory is refused, not
+/// followed. `root` itself is opened as named.
+///
+/// # Errors
+/// An [`io::ErrorKind::InvalidInput`] error when a component is a link or not a directory, or the
+/// handle is not a regular file, and the open's own error otherwise.
+#[cfg(unix)]
+pub(crate) fn open_regular_under(root: &Path, path: &Path) -> io::Result<File> {
+    open_regular_in(
+        &cap_std::fs::Dir::open_ambient_dir(root, cap_std::ambient_authority())?,
+        path,
+    )
+}
+
+/// [`open_regular_under`] from the open directory `root` instead of a path, so a root that is
+/// renamed or replaced after it was opened is not followed.
+///
+/// # Errors
+/// As [`open_regular_under`].
+#[cfg(unix)]
+pub(crate) fn open_regular_in(root: &cap_std::fs::Dir, path: &Path) -> io::Result<File> {
+    use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _};
+    use cap_std::fs::OpenOptionsExt as _;
+    use std::path::Component;
+    // A link, or something other than a directory, where a directory is expected.
+    let refused = |e: io::Error| {
+        let link = [rustix::io::Errno::LOOP, rustix::io::Errno::NOTDIR]
+            .iter()
+            .any(|errno| e.raw_os_error() == Some(errno.raw_os_error()));
+        if link { not_regular() } else { e }
+    };
+    let mut names = Vec::new();
+    for part in path.components() {
+        match part {
+            Component::Normal(name) => names.push(name),
+            _ => return Err(not_regular()),
+        }
+    }
+    let Some((file_name, parents)) = names.split_last() else {
+        return Err(not_regular());
+    };
+    let mut dir = root.try_clone()?;
+    for name in parents {
+        dir = dir.open_dir_nofollow(name).map_err(refused)?;
+    }
+    let mut opts = cap_std::fs::OpenOptions::new();
+    opts.read(true).follow(FollowSymlinks::No);
+    opts.custom_flags(i32::try_from(rustix::fs::OFlags::NONBLOCK.bits()).unwrap_or_default());
+    let file = dir.open_with(file_name, &opts).map_err(refused)?.into_std();
+    if file.metadata()?.is_file() {
+        Ok(file)
+    } else {
+        Err(not_regular())
+    }
+}
+
+/// [`open_regular`] on `root` joined with `path` off Unix, where no handle walk is used.
+#[cfg(not(unix))]
+pub(crate) fn open_regular_under(root: &Path, path: &Path) -> io::Result<File> {
+    open_regular(&root.join(path))
+}
+
+/// The error of a handle that is not a regular file.
+fn not_regular() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        TransportPhrase::ExtractNotRegular.as_static(),
+    )
 }
 
 /// A reader that keeps a copy of what it reads, so a file hashed in one pass is parsed from the
 /// same bytes instead of being opened a second time.
-struct Capture<'a> {
-    inner: &'a mut File,
+struct Capture<'a, R: Read> {
+    inner: &'a mut R,
     kept: Vec<u8>,
+    /// Most bytes to keep. A file over it is still hashed, and `over` says it did not fit.
+    cap: u64,
+    /// Most bytes the buffer may hold in capacity. It grows by doubling, but never past this, so
+    /// a file read to a budget does not leave a buffer rounded up far beyond it.
+    limit: usize,
+    over: bool,
+    /// Bytes pulled through the reader, kept or not. A test hook: it exists only with the
+    /// `test-support` feature, so a release build has no such state on the read path.
+    #[cfg(feature = "test-support")]
+    seen: u64,
 }
 
-impl Read for Capture<'_> {
+/// Most bytes a hash pass keeps of one file it is asked to capture by name. The executable
+/// list has its own bound, the size of the tree, so a valid list over this still verifies.
+const MAX_CAPTURE_BYTES: u64 = 1 << 20;
+
+/// Most bytes read past a tree budget failure to find out whether a captured file also crossed
+/// its capture cap. It is one hash chunk: the budget check already lets a read overshoot by that
+/// much, so the probe at most doubles an overshoot that was already allowed. It is fixed, and
+/// does not depend on the caller's cap, so a file that keeps growing costs a bounded read and a
+/// bounded buffer however large the cap is.
+const PROBE_ALLOWANCE: u64 = HASH_CHUNK as u64;
+
+/// Bytes [`hash_stream`] reads at a time.
+const HASH_CHUNK: usize = 64 * 1024;
+
+/// What a hash pass keeps besides the executable list.
+enum Keep<'a> {
+    /// Nothing.
+    Nothing,
+    /// The file with this name at the root of the tree, up to [`MAX_CAPTURE_BYTES`].
+    File(&'a str),
+    /// The file with this name at the root of the tree, up to this many bytes.
+    Sized(&'a str, u64),
+    /// Every file, up to this many bytes in all.
+    All(u64),
+}
+
+/// The capture buffer could not be allocated. It is the inner error of the `io::Error` that a
+/// failed reservation raises, so the read that was filling the buffer fails with it, and its
+/// source is the allocator's [`std::collections::TryReserveError`].
+#[derive(Debug)]
+struct CaptureAlloc(std::collections::TryReserveError);
+
+impl std::fmt::Display for CaptureAlloc {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&TransportText::ExtractCaptureAlloc.to_string())
+    }
+}
+
+impl std::error::Error for CaptureAlloc {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.0)
+    }
+}
+
+/// Reserve room for exactly `additional` more bytes in `kept`.
+fn reserve_exact(kept: &mut Vec<u8>, additional: usize) -> io::Result<()> {
+    kept.try_reserve_exact(additional)
+        .map_err(|e| io::Error::new(io::ErrorKind::OutOfMemory, CaptureAlloc(e)))
+}
+
+/// The error of a failed read of `what` while it is hashed. A failed capture reservation keeps
+/// its cause as [`ExtractError::Io`], whose source chain ends in the allocator's error. Any
+/// other failed read is a malformed entry, as it was.
+fn read_failure(what: &str, e: io::Error) -> ExtractError {
+    if matches!(e.get_ref(), Some(inner) if inner.is::<CaptureAlloc>()) {
+        return ExtractError::Io {
+            what: TransportText::ExtractReadingFile {
+                path: what.to_owned(),
+            }
+            .to_string(),
+            source: e,
+        };
+    }
+    ExtractError::Malformed(
+        TransportText::ExtractEntryRead {
+            what: what.to_owned(),
+            detail: e.to_string(),
+        }
+        .to_string(),
+    )
+}
+
+/// What one captured read left behind.
+struct Captured {
+    hashed: Result<([u8; 32], u64), ExtractError>,
+    kept: Vec<u8>,
+    over: bool,
+    #[cfg(feature = "test-support")]
+    seen: u64,
+}
+
+/// Hash `src` through a [`Capture`] that keeps up to `cap` bytes, reading at most `bound` bytes
+/// of it, and stops with a refusal when the file passes `budget`. When `probe` is set and the
+/// budget ran out before the cap was seen to be crossed, it reads on for at most
+/// [`PROBE_ALLOWANCE`] bytes to find out whether the cap was crossed too. A probe that cannot
+/// show it leaves the budget refusal as it was.
+fn hash_captured<R: Read>(
+    src: &mut R,
+    cap: u64,
+    bound: u64,
+    budget: u64,
+    probe: bool,
+    rel: &str,
+) -> Captured {
+    let mut limited = src.take(bound);
+    // The buffer holds what was read, which is at most the smaller of the cap and the budget plus
+    // the chunk that crossed it.
+    // `budget` and `cap` are caller values: the sum may overflow `u64` and the result need not
+    // fit a `usize`. Both are checked, and a failure is a refusal of the file, never a silently
+    // smaller or larger buffer.
+    let limit = cap
+        .min(budget)
+        .checked_add(1 + HASH_CHUNK as u64)
+        .and_then(|n| usize::try_from(n).ok());
+    let Some(limit) = limit else {
+        return Captured {
+            hashed: Err(refused(
+                TransportText::ExtractTreeSize {
+                    path: rel.to_owned(),
+                }
+                .to_string(),
+            )),
+            kept: Vec::new(),
+            over: false,
+            #[cfg(feature = "test-support")]
+            seen: 0,
+        };
+    };
+    let mut tee = Capture::new(&mut limited, cap, limit);
+    let hashed = hash_stream(&mut tee, None, rel, Some(budget));
+    // Only a budget refusal is probed. A read error is kept as it was.
+    if probe && matches!(hashed, Err(ExtractError::Refused(_))) && !tee.over {
+        tee.probe(PROBE_ALLOWANCE);
+    }
+    Captured {
+        hashed,
+        kept: tee.kept,
+        over: tee.over,
+        #[cfg(feature = "test-support")]
+        seen: tee.seen,
+    }
+}
+
+/// Test hooks of a walk. With the `test-support` feature they hold the callbacks a test hangs on
+/// the walk. Without it the type is zero-sized and its methods are empty, so a release build
+/// compiles the hooks, the byte counter they report and the calls to them out.
+#[cfg(feature = "test-support")]
+type BeforeRead<'a> = &'a mut dyn FnMut(&str, &Path);
+
+/// Called with the bytes pulled from a file, the capacity of its buffer and the bytes retained.
+#[cfg(feature = "test-support")]
+type AfterRead<'a> = &'a mut dyn FnMut(u64, usize, usize);
+
+#[cfg(feature = "test-support")]
+#[derive(Default)]
+struct Hooks<'a> {
+    before_read: Option<BeforeRead<'a>>,
+    after_read: Option<AfterRead<'a>>,
+}
+
+#[cfg(feature = "test-support")]
+impl Hooks<'_> {
+    fn before_read(&mut self, rel: &str, path: &Path) {
+        if let Some(f) = self.before_read.as_mut() {
+            f(rel, path);
+        }
+    }
+
+    /// Report the bytes pulled from a captured file and the capacity of its buffer.
+    fn after_read(&mut self, c: &Captured) {
+        if let Some(f) = self.after_read.as_mut() {
+            f(c.seen, c.kept.capacity(), c.kept.len());
+        }
+    }
+}
+
+#[cfg(not(feature = "test-support"))]
+#[derive(Default)]
+struct Hooks<'a>(std::marker::PhantomData<&'a ()>);
+
+#[cfg(not(feature = "test-support"))]
+#[expect(clippy::unused_self, reason = "the release hooks do nothing")]
+impl Hooks<'_> {
+    fn before_read(&mut self, _rel: &str, _path: &Path) {}
+
+    fn after_read(&mut self, _captured: &Captured) {}
+}
+
+impl<'a, R: Read> Capture<'a, R> {
+    fn new(inner: &'a mut R, cap: u64, limit: usize) -> Self {
+        Self {
+            inner,
+            kept: Vec::new(),
+            cap,
+            limit,
+            over: false,
+            #[cfg(feature = "test-support")]
+            seen: 0,
+        }
+    }
+
+    /// Append to the buffer, growing it by doubling up to `limit` and never past what is needed
+    /// beyond that.
+    fn keep(&mut self, data: &[u8]) -> io::Result<()> {
+        let need = self.kept.len() + data.len();
+        if need > self.kept.capacity() {
+            let target = need.max(self.kept.capacity().saturating_mul(2).min(self.limit));
+            let extra = target - self.kept.len();
+            reserve_exact(&mut self.kept, extra)?;
+        }
+        self.kept.extend_from_slice(data);
+        Ok(())
+    }
+
+    /// Read on for at most `allowance` bytes to find out whether the cap is crossed. The bytes
+    /// are counted and dropped, so the probe adds nothing to the buffer.
+    fn probe(&mut self, allowance: u64) {
+        let mut rest = [0u8; 4096];
+        let mut left = allowance;
+        let mut extra = 0u64;
+        while left > 0 {
+            let want = rest.len().min(usize::try_from(left).unwrap_or(rest.len()));
+            let n = match self.inner.read(&mut rest[..want]) {
+                Ok(n) if n > 0 => n as u64,
+                _ => break,
+            };
+            #[cfg(feature = "test-support")]
+            {
+                self.seen += n;
+            }
+            left -= n;
+            extra += n;
+            if self.kept.len() as u64 + extra > self.cap {
+                self.over = true;
+                break;
+            }
+        }
+    }
+}
+
+impl<R: Read> Read for Capture<'_, R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = self.inner.read(buf)?;
-        self.kept.extend_from_slice(&buf[..n]);
+        #[cfg(feature = "test-support")]
+        {
+            self.seen += n as u64;
+        }
+        // `usize` widens to `u64` without loss on every supported target.
+        if self.kept.len() as u64 + n as u64 <= self.cap {
+            self.keep(&buf[..n])?;
+        } else {
+            self.over = true;
+        }
         Ok(n)
+    }
+}
+
+/// Test seam: [`tree_hash_capturing_files`], with `after_hash` called for each file right after
+/// the pass has read it.
+///
+/// # Errors
+/// As [`tree_hash_capturing_files`].
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub fn tree_hash_capturing_files_observed(
+    dir: &Path,
+    cap: u64,
+    after_hash: &mut dyn FnMut(&str, &Path),
+) -> Result<(TreeHash, std::collections::BTreeMap<String, Vec<u8>>), ExtractError> {
+    hash_walk(dir, &Keep::All(cap), after_hash)
+}
+
+/// Test seam: [`tree_hash_capturing`] with the tree byte budget given, `before_read` called with
+/// each file's path after its metadata was checked and before it is read, and `after_read` called
+/// with the bytes pulled from each captured file the capacity of the buffer that kept them and the number of bytes it retained.
+///
+/// # Errors
+/// As [`tree_hash_capturing`].
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub fn tree_hash_capturing_probed(
+    dir: &Path,
+    name: &str,
+    tree_budget: u64,
+    before_read: &mut dyn FnMut(&Path),
+    after_read: &mut dyn FnMut(u64, usize, usize),
+) -> Result<(TreeHash, Option<Vec<u8>>), ExtractError> {
+    let mut before = |_: &str, p: &Path| before_read(p);
+    let (hash, mut kept) = hash_walk_with(
+        dir,
+        &Keep::File(name),
+        &mut |_, _| {},
+        &mut Hooks {
+            before_read: Some(&mut before),
+            after_read: Some(after_read),
+        },
+        tree_budget,
+        None,
+        None,
+    )?;
+    Ok((hash, kept.remove(name)))
+}
+
+/// Test seam: [`tree_hash_capturing_files`] with the same hooks as [`tree_hash_capturing_probed`].
+///
+/// # Errors
+/// As [`tree_hash_capturing_files`].
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub fn tree_hash_capturing_files_probed(
+    dir: &Path,
+    cap: u64,
+    tree_budget: u64,
+    before_read: &mut dyn FnMut(&Path),
+    after_read: &mut dyn FnMut(u64, usize, usize),
+) -> Result<(TreeHash, std::collections::BTreeMap<String, Vec<u8>>), ExtractError> {
+    let mut before = |_: &str, p: &Path| before_read(p);
+    hash_walk_with(
+        dir,
+        &Keep::All(cap),
+        &mut |_, _| {},
+        &mut Hooks {
+            before_read: Some(&mut before),
+            after_read: Some(after_read),
+        },
+        tree_budget,
+        None,
+        None,
+    )
+}
+
+/// [`verify_tree`], and the content of the manifest at the root of the tree as the same pass read
+/// it, or `None` when the tree has none. A caller that accepts the tree on this result parses the
+/// manifest from these bytes and never reads the file again.
+///
+/// # Errors
+/// [`ExtractError::Tampered`] only when a hash finished and differs from `expected`. A walk that
+/// is refused ends in [`ExtractError::Refused`] (this differs from [`verify_tree`], which reports
+/// it as tampering), and [`ExtractError::CaptureLimit`] when the manifest is over 1 MiB. A tree
+/// over the byte budget is one of those refusals. A stored tree passed that budget when it was
+/// stored, so sync treats the refusal as tampering: offline it evicts the tree and reports
+/// `cache-tampered`, and online it attempts a repair.
+pub fn verify_tree_capturing(
+    dir: &Path,
+    expected: &TreeHash,
+) -> Result<Option<Vec<u8>>, ExtractError> {
+    match hash_walk(dir, &Keep::File(MANIFEST_FILE), &mut |_, _| {}) {
+        Ok((actual, mut kept)) if actual == *expected => Ok(kept.remove(MANIFEST_FILE)),
+        Ok(_) => Err(ExtractError::Tampered {
+            path: dir.to_owned(),
+        }),
+        // A walk that refused did not finish a hash, so nothing was compared: the refusal is
+        // reported as it is.
+        Err(e) => Err(e),
     }
 }
 
@@ -1104,6 +1968,61 @@ pub fn tree_hash(dir: &Path) -> Result<TreeHash, ExtractError> {
     tree_hash_observed(dir, &mut |_, _| {})
 }
 
+/// [`tree_hash`], and every file of the tree as the same pass hashed it, by relative path.
+/// A caller that loads the tree from these bytes never opens a file again, so what it loads is
+/// what the hash covers. The files are kept in memory, so `cap` bounds their total size.
+///
+/// # Errors
+/// As [`tree_hash`], and [`ExtractError::CaptureLimit`] when the files together are over `cap`.
+pub fn tree_hash_capturing_files(
+    dir: &Path,
+    cap: u64,
+) -> Result<(TreeHash, std::collections::BTreeMap<String, Vec<u8>>), ExtractError> {
+    hash_walk(dir, &Keep::All(cap), &mut |_, _| {})
+}
+
+/// [`tree_hash`], and every file of the tree as the same pass hashed it, by relative path, bounded
+/// only by the tree's own limits. The private copy that a spawn runs from is written from these
+/// bytes.
+///
+/// # Errors
+/// As [`tree_hash`]. A tree past the byte bound is a [`ExtractError::CaptureLimit`].
+pub(crate) fn tree_snapshot(
+    dir: &Path,
+) -> Result<(TreeHash, std::collections::BTreeMap<String, Vec<u8>>), ExtractError> {
+    hash_walk(dir, &Keep::All(MAX_TREE_BYTES), &mut |_, _| {})
+}
+
+/// The files that the executable list among `files` names. `files` must come from a hash pass,
+/// which has already checked the list against the tree.
+pub(crate) fn listed_executables(
+    files: &std::collections::BTreeMap<String, Vec<u8>>,
+) -> HashSet<&str> {
+    files
+        .get(EXEC_SIDECAR)
+        .map(|list| {
+            list.split(|&b| b == b'\n')
+                .filter(|line| !line.is_empty())
+                .filter_map(|line| std::str::from_utf8(line).ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// [`tree_hash`], and the bytes of the file `name` at the root of the tree as the same pass
+/// hashed them, or `None` when the tree has no such file. A caller that parses the file reads
+/// these bytes and never opens the file again, so what it parses is what the hash covers.
+///
+/// # Errors
+/// As [`tree_hash`], and [`ExtractError::CaptureLimit`] when the file is over 1 MiB.
+pub fn tree_hash_capturing(
+    dir: &Path,
+    name: &str,
+) -> Result<(TreeHash, Option<Vec<u8>>), ExtractError> {
+    let (hash, mut kept) = hash_walk(dir, &Keep::File(name), &mut |_, _| {})?;
+    Ok((hash, kept.remove(name)))
+}
+
 /// [`tree_hash`] with a callback after each file is hashed, given its relative name and path.
 ///
 /// The callback is the test seam for the single-read guarantee: a test rewrites the sidecar from
@@ -1112,66 +2031,216 @@ fn tree_hash_observed(
     dir: &Path,
     after_hash: &mut dyn FnMut(&str, &Path),
 ) -> Result<TreeHash, ExtractError> {
+    hash_walk(dir, &Keep::Nothing, after_hash).map(|(hash, _)| hash)
+}
+
+/// The walk behind [`tree_hash`] and the capturing variants: one pass that hashes every file,
+/// reads the executable list, and keeps what `keep` asks for, by relative path.
+fn hash_walk(
+    dir: &Path,
+    keep: &Keep<'_>,
+    after_hash: &mut dyn FnMut(&str, &Path),
+) -> Result<(TreeHash, std::collections::BTreeMap<String, Vec<u8>>), ExtractError> {
+    hash_walk_with(
+        dir,
+        keep,
+        after_hash,
+        &mut Hooks::default(),
+        MAX_TREE_BYTES,
+        None,
+        None,
+    )
+}
+
+/// Copy the tree at `dir` into the new, empty directory `to` while hashing it, with the rules
+/// and bounds of [`tree_hash`], and return the hash of the bytes that were copied. The copy is a
+/// set of new files, so a handle open on a file of `dir` cannot reach it.
+fn snapshot_copy(dir: &Path, to: &Path) -> Result<TreeHash, ExtractError> {
+    hash_walk_with(
+        dir,
+        &Keep::Nothing,
+        &mut |_, _| {},
+        &mut Hooks::default(),
+        MAX_TREE_BYTES,
+        Some(to),
+        None,
+    )
+    .map(|(hash, _)| hash)
+}
+
+/// [`hash_walk`] with the tree byte budget given, and `before_read` called for each file after its
+/// metadata was checked and before it is opened. The unit tests use the two to make a file grow
+/// at the one moment a read would see more bytes than its metadata said. When `copy_to` is set,
+/// every directory and file is also written below it, from the bytes that are hashed.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one pass: the hash, the executable list and the capture share its state"
+)]
+fn hash_walk_with(
+    dir: &Path,
+    keep: &Keep<'_>,
+    after_hash: &mut dyn FnMut(&str, &Path),
+    hooks: &mut Hooks<'_>,
+    tree_budget: u64,
+    copy_to: Option<&Path>,
+    mut digests: Option<&mut FileDigests>,
+) -> Result<(TreeHash, std::collections::BTreeMap<String, Vec<u8>>), ExtractError> {
     let dir = normalised(dir);
     let dir = dir.as_path();
-    let root_meta = fs::symlink_metadata(dir).map_err(io_err("inspecting the tree root"))?;
+    let root_meta = fs::symlink_metadata(dir)
+        .map_err(io_err(TransportPhrase::ExtractInspectRoot.as_static()))?;
     if !root_meta.is_dir() {
-        return Err(refused("the tree root is a link or not a directory"));
+        return Err(refused(TransportPhrase::ExtractRootType.as_static()));
     }
     let mut files = Vec::new();
     let mut names: HashMap<String, (String, bool)> = HashMap::new();
     let mut stack = vec![(dir.to_owned(), String::new())];
     let mut nodes = NodeBudget::new(MAX_TREE_NODES);
-    let mut budget = MAX_TREE_BYTES;
+    let mut budget = tree_budget;
     let mut sidecar: Option<Vec<u8>> = None;
+    let mut captured = std::collections::BTreeMap::new();
+    let mut keep_left = match keep {
+        Keep::All(total) => *total,
+        _ => 0,
+    };
     let mut on_disk_exec: HashSet<String> = HashSet::new();
     while let Some((path, prefix)) = stack.pop() {
-        for entry in fs::read_dir(&path).map_err(io_err("reading a directory"))? {
-            let entry = entry.map_err(io_err("reading a directory"))?;
+        for entry in fs::read_dir(&path)
+            .map_err(io_err(TransportPhrase::ExtractReadDirectory.as_static()))?
+        {
+            let entry = entry.map_err(io_err(TransportPhrase::ExtractReadDirectory.as_static()))?;
             nodes.charge(1)?;
             let name = entry
                 .file_name()
                 .into_string()
-                .map_err(|_| refused("a file name is not UTF-8"))?;
+                .map_err(|_| refused(TransportPhrase::ExtractNameUtf8.as_static()))?;
             let rel = if prefix.is_empty() {
                 name
             } else {
                 format!("{prefix}/{name}")
             };
-            check_name(&rel).map_err(|e| refused(format!("`{rel}`: {e}")))?;
+            check_name(&rel).map_err(|e| {
+                refused(
+                    TransportText::ExtractPath {
+                        path: rel.clone(),
+                        detail: e,
+                    }
+                    .to_string(),
+                )
+            })?;
             let child = entry.path();
-            let meta = fs::symlink_metadata(&child).map_err(io_err("inspecting an entry"))?;
+            let meta = fs::symlink_metadata(&child)
+                .map_err(io_err(TransportPhrase::ExtractInspectEntry.as_static()))?;
             if meta.is_dir() {
                 claim(&mut names, &rel, true)?;
+                if let Some(to) = copy_to {
+                    fs::create_dir(to.join(&rel))
+                        .map_err(io_err(TransportPhrase::ExtractCreateDirectory.as_static()))?;
+                }
                 stack.push((child, rel));
             } else if meta.is_file() {
                 claim(&mut names, &rel, false)?;
+                let wanted = match keep {
+                    Keep::Nothing => false,
+                    Keep::File(name) | Keep::Sized(name, _) => *name == rel,
+                    Keep::All(_) => true,
+                };
+                // The capture cap is checked first, before the tree budget, so a file over
+                // both is a capture limit and never a tree size violation.
+                let (capture_cap, reported_cap) = match keep {
+                    Keep::All(total) => (keep_left, *total),
+                    Keep::Sized(_, cap) => (*cap, *cap),
+                    _ => (MAX_CAPTURE_BYTES, MAX_CAPTURE_BYTES),
+                };
+                if wanted && meta.len() > capture_cap {
+                    return Err(ExtractError::CaptureLimit {
+                        path: rel,
+                        cap: reported_cap,
+                    });
+                }
                 if meta.len() > budget {
-                    return Err(refused(format!("`{rel}` exceeds the tree size bound")));
+                    return Err(refused(
+                        TransportText::ExtractTreeSize { path: rel.clone() }.to_string(),
+                    ));
                 }
                 if is_executable(&child) {
                     on_disk_exec.insert(rel.clone());
                 }
+                hooks.before_read(&rel, &child);
                 let mut f = open_regular(&child).map_err(|e| {
                     if e.kind() == io::ErrorKind::InvalidInput {
-                        refused(format!("`{rel}` is not a regular file"))
+                        refused(TransportText::ExtractFileType { path: rel.clone() }.to_string())
                     } else {
-                        io_err(format!("reading `{rel}`"))(e)
+                        io_err(TransportText::ExtractReadingFile { path: rel.clone() }.to_string())(
+                            e,
+                        )
                     }
                 })?;
-                let (sha, len) = if rel == EXEC_SIDECAR {
-                    let mut tee = Capture {
-                        inner: &mut f,
-                        kept: Vec::new(),
+                let mut out = match copy_to {
+                    Some(to) => Some(create_file(&to.join(&rel), false).map_err(io_err(
+                        TransportText::ExtractCreatingFile { path: rel.clone() }.to_string(),
+                    ))?),
+                    None => None,
+                };
+                let (sha, len) = if wanted || rel == EXEC_SIDECAR {
+                    // The list is bounded by the tree. A file kept for the caller is bounded
+                    // by what the caller allows.
+                    let cap = if wanted { capture_cap } else { budget };
+                    // A file kept for the caller is read to its cap plus one byte at most, so a
+                    // file that grew since its metadata was read costs no more than that.
+                    let bound = if wanted {
+                        cap.min(u64::MAX - 1) + 1
+                    } else {
+                        u64::MAX
                     };
-                    let hashed = hash_stream(&mut tee, None, &rel, Some(budget))?;
-                    sidecar = Some(tee.kept);
+                    let tee = hash_captured(&mut f, cap, bound, budget, wanted, &rel);
+                    hooks.after_read(&tee);
+                    let Captured {
+                        hashed, kept, over, ..
+                    } = tee;
+                    // The capture cap decides first: a file that outgrew it is a capture limit,
+                    // whether or not the tree budget ran out in the same read.
+                    if over {
+                        // A file kept for the caller over its cap is a limit of its own. The
+                        // executable list over the tree budget is a tree size violation.
+                        return Err(if wanted {
+                            ExtractError::CaptureLimit {
+                                path: rel.clone(),
+                                cap: reported_cap,
+                            }
+                        } else {
+                            refused(
+                                TransportText::ExtractTreeSize { path: rel.clone() }.to_string(),
+                            )
+                        });
+                    }
+                    let hashed = hashed?;
+                    if let Some(out) = out.as_mut() {
+                        out.write_all(&kept).map_err(io_err(
+                            TransportText::ExtractEntryWrite { what: rel.clone() }.to_string(),
+                        ))?;
+                    }
+                    if wanted {
+                        // The capture held at most `keep_left` bytes, so this cannot underflow.
+                        if matches!(keep, Keep::All(_)) {
+                            keep_left -= kept.len() as u64;
+                        }
+                        if rel == EXEC_SIDECAR {
+                            sidecar = Some(kept.clone());
+                        }
+                        captured.insert(rel.clone(), kept);
+                    } else {
+                        sidecar = Some(kept);
+                    }
                     hashed
                 } else {
-                    hash_stream(&mut f, None, &rel, Some(budget))?
+                    hash_stream(&mut f, out.as_mut(), &rel, Some(budget))?
                 };
                 after_hash(&rel, &child);
                 budget -= len;
+                if let Some(d) = digests.as_deref_mut() {
+                    d.insert(rel.clone(), sha);
+                }
                 files.push(FileRecord {
                     path: rel,
                     executable: false,
@@ -1179,7 +2248,9 @@ fn tree_hash_observed(
                     len,
                 });
             } else {
-                return Err(refused(format!("`{rel}` is a link or special file")));
+                return Err(refused(
+                    TransportText::ExtractSpecialFile { path: rel.clone() }.to_string(),
+                ));
             }
         }
     }
@@ -1191,14 +2262,16 @@ fn tree_hash_observed(
         for f in &files {
             let on_disk = on_disk_exec.contains(f.path.as_str());
             if on_disk && !f.executable {
-                return Err(refused("a file has the executable bit but is not listed"));
+                return Err(refused(
+                    TransportPhrase::ExtractExecutableUnlisted.as_static(),
+                ));
             }
             if !on_disk && f.executable {
-                return Err(refused("a listed file lost its executable bit"));
+                return Err(refused(TransportPhrase::ExtractExecutableBit.as_static()));
             }
         }
     }
-    Ok(tree_hash_of(files))
+    Ok((tree_hash_of(files), captured))
 }
 
 /// Parse the sidecar bytes (read once while the tree was hashed) and flag the files it lists.
@@ -1217,21 +2290,23 @@ fn mark_executables(bytes: &[u8], files: &mut [FileRecord]) -> Result<(), Extrac
         let n = (&mut reader)
             .take(MAX_SIDECAR_LINE)
             .read_until(b'\n', &mut line)
-            .map_err(io_err("reading the executable list"))?;
+            .map_err(io_err(
+                TransportPhrase::ExtractReadExecutableList.as_static(),
+            ))?;
         if n == 0 {
             return Ok(());
         }
         if line.pop() != Some(b'\n') {
-            return Err(refused("the executable list has a bad line"));
+            return Err(refused(TransportPhrase::ExtractExecutableLine.as_static()));
         }
         if !previous.is_empty() && line <= previous {
-            return Err(refused("the executable list is not sorted and unique"));
+            return Err(refused(TransportPhrase::ExtractExecutableOrder.as_static()));
         }
         let idx = files
             .binary_search_by(|r| r.path.as_bytes().cmp(line.as_slice()))
-            .map_err(|_| refused("the executable list names a missing file"))?;
+            .map_err(|_| refused(TransportPhrase::ExtractExecutableMissing.as_static()))?;
         if files[idx].path == EXEC_SIDECAR {
-            return Err(refused("the executable list names itself"));
+            return Err(refused(TransportPhrase::ExtractExecutableSelf.as_static()));
         }
         files[idx].executable = true;
         std::mem::swap(&mut previous, &mut line);
@@ -1243,8 +2318,60 @@ fn mark_executables(bytes: &[u8], files: &mut [FileRecord]) -> Result<(), Extrac
 /// # Errors
 /// [`ExtractError::Tampered`] on any difference. Callers evict the entry and fail the run (exit 2).
 pub fn verify_tree(dir: &Path, expected: &TreeHash) -> Result<(), ExtractError> {
-    match tree_hash(dir) {
-        Ok(actual) if actual == *expected => Ok(()),
+    verify_tree_keeping(dir, expected, None).map(|_| ())
+}
+
+/// [`verify_tree`], and the file `keep` names at the root of the tree as the same pass hashed
+/// it, up to the byte cap it gives, or `None` when the tree has no such file. A caller that uses
+/// these bytes never opens the file again, so what it uses is what the hash covers.
+///
+/// # Errors
+/// As [`verify_tree`], and [`ExtractError::CaptureLimit`] when the kept file is over its cap.
+pub(crate) fn verify_tree_keeping(
+    dir: &Path,
+    expected: &TreeHash,
+    keep: Option<(&str, u64)>,
+) -> Result<Option<Vec<u8>>, ExtractError> {
+    verify_tree_inner(dir, expected, keep, None)
+}
+
+/// The sha256 of each file of a tree, by relative path, as one hash pass read it.
+pub(crate) type FileDigests = std::collections::BTreeMap<String, [u8; 32]>;
+
+/// [`verify_tree_keeping`], and the sha256 of every file as the verifying pass read it. A caller
+/// that checks a file it reads again against these digests uses only bytes the tree hash covers.
+///
+/// # Errors
+/// As [`verify_tree_keeping`].
+pub(crate) fn verify_tree_recording(
+    dir: &Path,
+    expected: &TreeHash,
+    keep: Option<(&str, u64)>,
+) -> Result<(Option<Vec<u8>>, FileDigests), ExtractError> {
+    let mut digests = FileDigests::new();
+    let kept = verify_tree_inner(dir, expected, keep, Some(&mut digests))?;
+    Ok((kept, digests))
+}
+
+fn verify_tree_inner(
+    dir: &Path,
+    expected: &TreeHash,
+    keep: Option<(&str, u64)>,
+    digests: Option<&mut FileDigests>,
+) -> Result<Option<Vec<u8>>, ExtractError> {
+    let rule = keep.map_or(Keep::Nothing, |(name, cap)| Keep::Sized(name, cap));
+    match hash_walk_with(
+        dir,
+        &rule,
+        &mut |_, _| {},
+        &mut Hooks::default(),
+        MAX_TREE_BYTES,
+        None,
+        digests,
+    ) {
+        Ok((actual, mut kept)) if actual == *expected => {
+            Ok(keep.and_then(|(name, _)| kept.remove(name)))
+        }
         Ok(_) | Err(ExtractError::Refused(_)) => Err(ExtractError::Tampered {
             path: dir.to_owned(),
         }),
@@ -1268,15 +2395,33 @@ const QUARANTINE_PREFIX: &str = ".quarantine-";
 /// # Errors
 /// [`ExtractError::Io`] when removal or quarantine fails.
 pub fn evict(dir: &Path) -> Result<Evicted, ExtractError> {
+    evict_bounded(dir, &[])
+}
+
+/// [`evict`] for one directory under `.staging`. An install that was interrupted can leave both
+/// its staged tree and its snapshot there, each a tree within the node and depth bounds, so each
+/// of those two children is charged to a node budget of its own and its depth counts from its
+/// own root. Everything else in the directory shares the budget of the directory, and its depth
+/// counts from the directory, as in [`evict`].
+fn evict_staging_run(dir: &Path) -> Result<Evicted, ExtractError> {
+    evict_bounded(dir, &[STAGED_TREE_DIR, SNAPSHOT_DIR])
+}
+
+/// The name of the staged tree in its private staging directory.
+const STAGED_TREE_DIR: &str = "tree";
+
+/// [`evict`], with each child of `dir` named in `own_budget` walked under a node budget of its
+/// own, so the walk reads at most `MAX_TREE_NODES` nodes for each of them and for the rest.
+fn evict_bounded(dir: &Path, own_budget: &[&str]) -> Result<Evicted, ExtractError> {
     let dir = normalised(dir);
     let dir = dir.as_path();
     if !fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()) {
         return remove_tree(dir).map(|()| Evicted::Removed);
     }
-    // (directory, depth); the root is depth 0, as in verification.
-    let mut stack = vec![(dir.to_owned(), 0usize)];
-    let mut nodes = NodeBudget::new(MAX_TREE_NODES);
-    while let Some((path, depth)) = stack.pop() {
+    // (directory, depth, budget); the root is depth 0, as in verification.
+    let mut stack = vec![(dir.to_owned(), 0usize, 0usize)];
+    let mut budgets = vec![NodeBudget::new(MAX_TREE_NODES)];
+    while let Some((path, depth, budget)) = stack.pop() {
         let _ = set_mode(&path, 0o700);
         let Ok(rd) = fs::read_dir(&path) else {
             continue;
@@ -1284,12 +2429,25 @@ pub fn evict(dir: &Path) -> Result<Evicted, ExtractError> {
         let mut oversized = false;
         for e in rd.flatten() {
             let Ok(ty) = e.file_type() else { continue };
-            if nodes.charge(1).is_err() || (ty.is_dir() && depth >= MAX_TREE_DEPTH) {
+            if budgets[budget].charge(1).is_err() || (ty.is_dir() && depth >= MAX_TREE_DEPTH) {
                 oversized = true;
                 break;
             }
             if ty.is_dir() {
-                stack.push((e.path(), depth + 1));
+                let own = depth == 0
+                    && own_budget
+                        .iter()
+                        .any(|n| e.file_name().to_str() == Some(*n));
+                let next = if own {
+                    budgets.push(NodeBudget::new(MAX_TREE_NODES));
+                    budgets.len() - 1
+                } else {
+                    budget
+                };
+                // A tree with a budget of its own is also a root for the depth bound, as it was
+                // when it was verified on its own.
+                let next_depth = if own { 0 } else { depth + 1 };
+                stack.push((e.path(), next_depth, next));
             } else if cfg!(windows) && ty.is_file() {
                 // Windows refuses to delete read-only files.
                 let _ = set_mode(&e.path(), 0o600);
@@ -1309,7 +2467,10 @@ fn remove_tree(dir: &Path) -> Result<(), ExtractError> {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(ExtractError::Io {
-            what: format!("removing {}", dir.display()),
+            what: TransportText::ExtractRemoving {
+                path: dir.display().to_string(),
+            }
+            .to_string(),
             source: e,
         }),
     }
@@ -1329,10 +2490,12 @@ fn quarantine(dir: &Path) -> Result<PathBuf, ExtractError> {
         std::process::id(),
         SERIAL.fetch_add(1, Ordering::Relaxed)
     ));
-    fs::rename(dir, &aside).map_err(io_err(format!(
-        "quarantining {} (too many entries to remove)",
-        dir.display()
-    )))?;
+    fs::rename(dir, &aside).map_err(io_err(
+        TransportText::ExtractQuarantining {
+            path: dir.display().to_string(),
+        }
+        .to_string(),
+    ))?;
     Ok(aside)
 }
 
@@ -1370,7 +2533,7 @@ pub fn clean_staging(store: &Path, max_age: Duration) -> Result<StagingReport, E
         if !old {
             continue;
         }
-        match evict(&e.path()) {
+        match evict_staging_run(&e.path()) {
             Ok(Evicted::Removed) => report.removed += 1,
             Ok(Evicted::Quarantined(aside)) => report.quarantined.push(aside),
             Err(_) => {}
@@ -1488,5 +2651,616 @@ mod single_read_tests {
         tree_hash_observed(scratch.path(), &mut |rel, _| seen.push(rel.to_owned())).unwrap();
         seen.sort();
         assert_eq!(seen, [EXEC_SIDECAR, "run.sh"]);
+    }
+
+    #[test]
+    fn a_captured_file_holds_the_bytes_that_were_hashed() {
+        let scratch = tempfile::tempdir().unwrap();
+        let plain = scratch.path().join("plain");
+        let swapped = scratch.path().join("swapped");
+        for root in [&plain, &swapped] {
+            fs::create_dir_all(root).unwrap();
+            fs::write(root.join("m.toml"), b"first\n").unwrap();
+        }
+        let expected = tree_hash(&plain).unwrap();
+
+        // Right after the file is hashed, replace it. A second read would see the new bytes;
+        // the capture holds the ones that were hashed.
+        let (hash, kept) = hash_walk(&swapped, &Keep::File("m.toml"), &mut |rel, path| {
+            if rel == "m.toml" {
+                fs::write(path, b"second\n").unwrap();
+            }
+        })
+        .unwrap();
+
+        assert_eq!(hash, expected);
+        assert_eq!(kept.get("m.toml").map(Vec::as_slice), Some(&b"first\n"[..]));
+    }
+
+    #[test]
+    fn nothing_is_captured_when_the_named_file_is_absent() {
+        let scratch = tempfile::tempdir().unwrap();
+        tree(scratch.path());
+        let (_, kept) = hash_walk(scratch.path(), &Keep::File("m.toml"), &mut |_, _| {}).unwrap();
+        assert!(kept.is_empty());
+    }
+
+    #[test]
+    fn every_file_is_captured_as_it_was_hashed() {
+        let scratch = tempfile::tempdir().unwrap();
+        fs::create_dir_all(scratch.path().join("rules")).unwrap();
+        fs::write(scratch.path().join("m.toml"), b"one\n").unwrap();
+        fs::write(scratch.path().join("rules/a.yml"), b"two\n").unwrap();
+        let expected = tree_hash(scratch.path()).unwrap();
+
+        let (hash, files) = tree_hash_capturing_files(scratch.path(), 1 << 20).unwrap();
+
+        assert_eq!(hash, expected);
+        assert_eq!(files.get("m.toml").map(Vec::as_slice), Some(&b"one\n"[..]));
+        assert_eq!(
+            files.get("rules/a.yml").map(Vec::as_slice),
+            Some(&b"two\n"[..])
+        );
+    }
+
+    #[test]
+    fn files_over_the_capture_total_are_a_limit_of_their_own() {
+        let scratch = tempfile::tempdir().unwrap();
+        fs::write(scratch.path().join("a"), vec![b'x'; 10]).unwrap();
+        fs::write(scratch.path().join("b"), vec![b'y'; 10]).unwrap();
+
+        let err = tree_hash_capturing_files(scratch.path(), 15).unwrap_err();
+
+        assert!(
+            matches!(err, ExtractError::CaptureLimit { cap: 15, .. }),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn a_refused_install_shows_no_absolute_path() {
+        let scratch = tempfile::tempdir().unwrap();
+        let store = scratch.path().join("trees");
+        let mut staged = StagedTree::new(&store, Limits::default()).unwrap();
+        staged.write_file("a", &mut &b"x"[..], false).unwrap();
+        let other = scratch.path().join("other");
+        fs::create_dir(&other).unwrap();
+        fs::write(other.join("a"), b"y").unwrap();
+        let wrong = tree_hash(&other).unwrap();
+
+        let err = staged.install(&store, &wrong).unwrap_err();
+
+        assert!(matches!(err, ExtractError::Tampered { .. }), "{err:?}");
+        let text = err.to_string();
+        assert!(
+            !text.contains(scratch.path().to_str().unwrap()),
+            "the text names the staging path: {text}"
+        );
+        assert_eq!(
+            absolute_path_in(&text),
+            None,
+            "the text holds an absolute path: {text}"
+        );
+        assert!(
+            text.contains("<external>/tree"),
+            "the staging directory is not shown in its redacted form: {text}"
+        );
+    }
+
+    /// Make `path` grow to `len` bytes (sparse) just before the walk reads it.
+    fn grow(path: &Path, len: u64) {
+        let file = fs::OpenOptions::new().write(true).open(path).unwrap();
+        file.set_len(len).unwrap();
+    }
+
+    #[test]
+    fn a_file_that_grows_past_the_cap_as_the_tree_budget_runs_out_is_a_capture_limit() {
+        let scratch = tempfile::tempdir().unwrap();
+        let manifest = scratch.path().join("m.toml");
+        fs::write(&manifest, b"x").unwrap();
+
+        // The budget is 1 KiB under the 1 MiB capture cap. The file grows to 3 MiB (sparse)
+        // between its metadata and its read, so the budget trips first. A bounded probe then
+        // finds that the cap was crossed too, and the cap decides.
+        let err = tree_hash_capturing_probed(
+            scratch.path(),
+            "m.toml",
+            MAX_CAPTURE_BYTES - 1024,
+            &mut |_| grow(&manifest, 3 << 20),
+            &mut |_, _, _| {},
+        )
+        .unwrap_err();
+
+        assert!(
+            matches!(err, ExtractError::CaptureLimit { cap, .. } if cap == MAX_CAPTURE_BYTES),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn a_file_that_grows_far_past_the_budget_stays_refused_and_is_read_only_a_little_further() {
+        let scratch = tempfile::tempdir().unwrap();
+        let big = scratch.path().join("big.bin");
+        fs::write(&big, b"x").unwrap();
+        let budget: u64 = 256 << 10;
+        let mut seen = Vec::new();
+        let mut capacity = Vec::new();
+        let mut retained = Vec::new();
+
+        // The caller's cap is 64 MiB, far above the budget. The file grows to 3 MiB, so the
+        // budget trips and the cap cannot be shown crossed: the original refusal stands, and the
+        // walk has pulled at most the budget plus one hash chunk plus the probe allowance, a
+        // bound that does not depend on the cap or on how far the file grew.
+        let err = tree_hash_capturing_files_probed(
+            scratch.path(),
+            64 << 20,
+            budget,
+            &mut |_| grow(&big, 3 << 20),
+            &mut |n, cap, kept| {
+                seen.push(n);
+                capacity.push(cap);
+                retained.push(kept);
+            },
+        )
+        .unwrap_err();
+
+        assert!(matches!(err, ExtractError::Refused(_)), "{err:?}");
+        assert_eq!(seen.len(), 1, "one captured file");
+        assert!(
+            seen[0] <= budget + 2 * (64 << 10),
+            "{} bytes pulled from a file over a {budget} byte budget",
+            seen[0]
+        );
+        // The buffer that kept the bytes is bounded the same way, not rounded up by doubling.
+        assert!(
+            capacity[0] == 327_681,
+            "a buffer of {} bytes for a file over a {budget} byte budget, not 327681",
+            capacity[0]
+        );
+        // The probe counts its bytes and drops them: what is retained stops at the hash read,
+        // which ends with the chunk that crossed the budget, and the probe read more than that.
+        assert!(
+            retained[0] as u64 <= budget + HASH_CHUNK as u64,
+            "{} bytes retained for a file over a {budget} byte budget",
+            retained[0]
+        );
+        assert!(
+            seen[0] > retained[0] as u64,
+            "the probe read nothing past the hash read ({} of {} bytes)",
+            retained[0],
+            seen[0]
+        );
+    }
+
+    /// A reader that yields 16 bytes, fails once, and then yields bytes without end.
+    struct FailsOnce(u8);
+
+    impl Read for FailsOnce {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.0 += 1;
+            match self.0 {
+                1 => {
+                    buf[..16].fill(b'x');
+                    Ok(16)
+                }
+                2 => Err(io::Error::other("injected")),
+                _ => {
+                    buf.fill(b'x');
+                    Ok(buf.len())
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_read_error_during_capture_is_kept_and_never_turned_into_a_capture_limit() {
+        // The cap is 20 bytes and the reader would cross it right after the error: a probe that
+        // ran after the error would report a capture limit for a file that failed to read.
+        let captured = hash_captured(&mut FailsOnce(0), 20, 1 << 20, 1 << 20, true, "m.toml");
+
+        assert!(!captured.over, "the cap was not crossed before the failure");
+        assert!(
+            matches!(captured.hashed, Err(ExtractError::Malformed(_))),
+            "{:?}",
+            captured.hashed
+        );
+    }
+
+    /// A reader whose every read fails as a failed capture reservation does.
+    struct OutOfMemory;
+
+    impl Read for OutOfMemory {
+        fn read(&mut self, _buf: &mut [u8]) -> io::Result<usize> {
+            Err(reserve_exact(&mut Vec::new(), usize::MAX).unwrap_err())
+        }
+    }
+
+    #[test]
+    fn a_failed_capture_reservation_keeps_the_allocator_error_as_its_source() {
+        let err = reserve_exact(&mut Vec::new(), usize::MAX).unwrap_err();
+
+        assert!(
+            matches!(err.get_ref(), Some(inner) if inner.is::<CaptureAlloc>()),
+            "{err:?}"
+        );
+        assert!(std::error::Error::source(&err).is_some(), "{err:?}");
+    }
+
+    #[test]
+    fn a_failed_capture_reservation_in_a_hash_pass_is_not_a_malformed_archive() {
+        // The tar-entry path and the tree-capture path both hash through `hash_stream`.
+        let err = hash_stream(&mut OutOfMemory, None, "m.toml", None).unwrap_err();
+
+        assert!(matches!(&err, ExtractError::Io { .. }), "{err:?}");
+        let io = std::error::Error::source(&err).expect("the io error");
+        assert!(std::error::Error::source(io).is_some(), "{io:?}");
+    }
+
+    #[test]
+    fn a_failed_capture_reservation_in_a_tree_capture_is_not_a_malformed_archive() {
+        let captured = hash_captured(&mut OutOfMemory, 1 << 20, 1 << 20, 1 << 20, true, "m.toml");
+
+        assert!(
+            matches!(captured.hashed, Err(ExtractError::Io { .. })),
+            "{:?}",
+            captured.hashed
+        );
+    }
+
+    #[test]
+    fn a_cap_and_budget_that_overflow_the_buffer_limit_are_refused() {
+        // `cap.min(budget) + 1 + a chunk` overflows `u64`; it must not saturate into a limit.
+        let captured = hash_captured(
+            &mut &b"x"[..],
+            u64::MAX,
+            u64::MAX,
+            u64::MAX,
+            false,
+            "m.toml",
+        );
+
+        assert!(
+            matches!(captured.hashed, Err(ExtractError::Refused(_))),
+            "{:?}",
+            captured.hashed
+        );
+    }
+
+    /// The first absolute path in `text`: a `/` that starts a path segment, that is, one that does
+    /// not follow a letter, digit or one of `._-~`. The one exemption is the exact marker
+    /// `<external>/`. A relative `a/b` follows a letter, so it does not count.
+    fn absolute_path_in(text: &str) -> Option<&str> {
+        let mut prev: Option<char> = None;
+        for (i, c) in text.char_indices() {
+            let starts_segment = prev.is_none_or(|p| !(p.is_alphanumeric() || "._-~".contains(p)));
+            if c == '/' && starts_segment && !text[..i].ends_with("<external>") {
+                return Some(&text[i..]);
+            }
+            prev = Some(c);
+        }
+        None
+    }
+
+    #[test]
+    fn the_absolute_path_check_catches_quoted_and_bracketed_paths() {
+        for bad in [
+            "at /abs/path",
+            "`/abs/path`",
+            "(/abs/path)",
+            "\"/abs/path\"",
+            "[/abs/path]",
+            ">/abs/path",
+            "|/abs/path",
+            "<external>/ok then >/abs/path",
+            "/abs/path",
+        ] {
+            assert!(absolute_path_in(bad).is_some(), "missed in {bad}");
+        }
+        for good in [
+            "cached tree <external>/tree does not match",
+            "<external>/tree/sub",
+            "see a/b",
+            "",
+        ] {
+            assert!(absolute_path_in(good).is_none(), "false hit in {good}");
+        }
+    }
+
+    #[test]
+    fn a_file_over_the_capture_cap_and_the_tree_budget_is_a_capture_limit() {
+        // A sparse file, so it costs no disk: over the tree budget by its metadata alone.
+        let scratch = tempfile::tempdir().unwrap();
+        let file = fs::File::create(scratch.path().join("m.toml")).unwrap();
+        file.set_len(MAX_TREE_BYTES + 1).unwrap();
+
+        let err = tree_hash_capturing(scratch.path(), "m.toml").unwrap_err();
+
+        assert!(
+            matches!(err, ExtractError::CaptureLimit { cap, .. } if cap == MAX_CAPTURE_BYTES),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn a_named_file_over_the_capture_cap_is_a_limit_of_its_own() {
+        let scratch = tempfile::tempdir().unwrap();
+        let big = vec![b'x'; usize::try_from(MAX_CAPTURE_BYTES).unwrap() + 1];
+        fs::write(scratch.path().join("m.toml"), big).unwrap();
+
+        let err = tree_hash_capturing(scratch.path(), "m.toml").unwrap_err();
+
+        assert!(
+            matches!(err, ExtractError::CaptureLimit { ref path, cap } if path == "m.toml" && cap == MAX_CAPTURE_BYTES),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn an_executable_list_over_the_manifest_cap_still_hashes() {
+        // A sorted, unique list of files that exist, over 1 MiB: 4,300 names of 241 bytes.
+        let scratch = tempfile::tempdir().unwrap();
+        let bin = scratch.path().join("bin");
+        fs::create_dir(&bin).unwrap();
+        let pad = "x".repeat(236);
+        let mut list = String::new();
+        for i in 0..4_300 {
+            let name = format!("{i:04}-{pad}");
+            fs::write(bin.join(&name), b"#!/bin/sh\n").unwrap();
+            #[cfg(unix)]
+            fs::set_permissions(
+                bin.join(&name),
+                std::os::unix::fs::PermissionsExt::from_mode(0o755),
+            )
+            .unwrap();
+            list.push_str("bin/");
+            list.push_str(&name);
+            list.push('\n');
+        }
+        assert!(list.len() as u64 > MAX_CAPTURE_BYTES);
+        fs::write(scratch.path().join(EXEC_SIDECAR), &list).unwrap();
+
+        let hash = tree_hash(scratch.path()).unwrap();
+
+        // The same hash through the capturing pass: the list is read once, whatever its size.
+        assert_eq!(
+            tree_hash_capturing(scratch.path(), "m.toml").unwrap().0,
+            hash
+        );
+    }
+}
+
+#[cfg(test)]
+mod scan_tests {
+    use rstest::rstest;
+
+    use super::*;
+
+    const NATIVE: &str = "kind = \"code\"\n[plugin]\ncommand = \"bin/run\"\n";
+    const PYTHON: &str = "kind = \"code\"\n[plugin]\nruntime = \"python\"\ncommand = \"bin/run\"\n";
+
+    fn targz(files: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut builder = tar::Builder::new(Vec::new());
+        for (name, data) in files {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(data.len() as u64);
+            header.set_mode(0o755);
+            header.set_entry_type(tar::EntryType::Regular);
+            builder.append_data(&mut header, name, *data).unwrap();
+        }
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gz.write_all(&builder.into_inner().unwrap()).unwrap();
+        gz.finish().unwrap()
+    }
+
+    /// The loader's pass, a scan and then `finish`, gives the hash that extraction gives, with
+    /// and without a manifest that names an executable.
+    #[rstest]
+    #[case::native(Some(NATIVE))]
+    #[case::python(Some(PYTHON))]
+    #[case::no_manifest(None)]
+    fn a_scan_then_finish_gives_the_hash_of_extraction(#[case] manifest: Option<&str>) {
+        let mut files: Vec<(&str, &[u8])> = vec![("bin/run", b"#!/bin/sh\n"), ("a.txt", b"a")];
+        if let Some(text) = manifest {
+            files.push((MANIFEST_FILE, text.as_bytes()));
+        }
+        let bytes = targz(&files);
+        let store = tempfile::tempdir().unwrap();
+
+        let extracted = extract_targz(
+            bytes.as_slice(),
+            &store.path().join("trees"),
+            Limits::default(),
+        )
+        .unwrap();
+        let scanned = scan_targz(bytes.as_slice(), Limits::default())
+            .unwrap()
+            .finish()
+            .unwrap();
+
+        assert_eq!(scanned.hash, extracted.hash);
+    }
+
+    /// `plugins update` reads a new version's manifest through `manifest_of_targz`, so a native
+    /// archive that only the executable list takes past the node limit is refused there too.
+    #[test]
+    fn the_manifest_read_charges_the_executable_list_like_the_loader() {
+        let bytes = targz(&[
+            ("x", b"x"),
+            ("slopvac-plugin.toml", NATIVE.as_bytes()),
+            ("bin/run", b"#!"),
+        ]);
+        let at = |nodes| Limits {
+            nodes,
+            ..Limits::default()
+        };
+        // x, the manifest, bin and bin/run: four nodes, five with the executable list.
+        assert!(
+            manifest_of_targz(bytes.as_slice(), at(5))
+                .unwrap()
+                .is_some()
+        );
+        let err = manifest_of_targz(bytes.as_slice(), at(4)).expect_err("5 > 4");
+        assert!(matches!(err, ExtractError::Refused(_)), "{err:?}");
+    }
+}
+
+/// What reaches the store is exactly the tree that was accepted (slopvac-8l4.9.111, item 2).
+#[cfg(test)]
+#[cfg(unix)]
+mod publish_tests {
+    use std::io::Seek as _;
+
+    use super::*;
+
+    /// A staged tree under `scratch`, its hash, and the store to publish it into.
+    fn staged(scratch: &Path) -> (PathBuf, PathBuf, TreeHash) {
+        let root = scratch.join("staging/tree");
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::write(root.join("a.txt"), b"honest").unwrap();
+        fs::write(root.join("sub/b.txt"), b"also honest").unwrap();
+        let store = scratch.join("trees");
+        fs::create_dir(&store).unwrap();
+        let hash = tree_hash(&root).unwrap();
+        (root, store, hash)
+    }
+
+    /// A handle opened on a staged file before the seal can still write after the tree was
+    /// hashed, because a mode change does not revoke it. The write must not reach the store.
+    #[test]
+    fn a_write_through_a_handle_opened_before_the_seal_does_not_reach_the_store() {
+        let scratch = tempfile::tempdir().unwrap();
+        let (root, store, hash) = staged(scratch.path());
+        let mut held = OpenOptions::new()
+            .write(true)
+            .open(root.join("a.txt"))
+            .unwrap();
+
+        let (published, _) =
+            install_observed(&root, &store, &hash, &HashSet::new(), &mut |at, _| {
+                if at == Stage::Accepted {
+                    held.rewind().unwrap();
+                    held.write_all(b"swapped").unwrap();
+                }
+            })
+            .unwrap();
+
+        assert_eq!(fs::read(published.join("a.txt")).unwrap(), b"honest");
+        verify_tree(&published, &hash).unwrap();
+    }
+
+    /// A tree that changes once it is in the store, before the install returns, is refused and
+    /// removed, so no tree is left under a hash it does not have.
+    #[test]
+    fn a_tree_changed_after_it_was_published_is_refused_and_removed() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let scratch = tempfile::tempdir().unwrap();
+        let (root, store, hash) = staged(scratch.path());
+        let mut seen = None;
+
+        let result = install_observed(&root, &store, &hash, &HashSet::new(), &mut |at, dir| {
+            if at == Stage::Published {
+                let file = dir.join("a.txt");
+                fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+                fs::write(&file, b"swapped").unwrap();
+                seen = Some(dir.to_owned());
+            }
+        });
+
+        assert!(
+            matches!(result, Err(ExtractError::Tampered { .. })),
+            "{result:?}"
+        );
+        let published = seen.expect("the tree was published");
+        assert!(!published.exists(), "the changed tree is left in the store");
+    }
+
+    /// A published tree that cannot be read during the second check is an I/O failure, not
+    /// tampering: the install fails closed with the I/O error, and the tree, which may be
+    /// valid, is not removed (#940 review).
+    #[test]
+    fn a_read_failure_after_publish_is_an_io_error_and_keeps_the_tree() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let scratch = tempfile::tempdir().unwrap();
+        let (root, store, hash) = staged(scratch.path());
+        let mut seen = None;
+
+        let result = install_observed(&root, &store, &hash, &HashSet::new(), &mut |at, dir| {
+            if at == Stage::Published {
+                // Unreadable for this user, so the second hash cannot open it.
+                fs::set_permissions(dir.join("a.txt"), fs::Permissions::from_mode(0o000)).unwrap();
+                seen = Some(dir.to_owned());
+            }
+        });
+
+        assert!(matches!(result, Err(ExtractError::Io { .. })), "{result:?}");
+        let published = seen.expect("the tree was published");
+        assert!(
+            published.exists(),
+            "a tree that could not be read was removed"
+        );
+        fs::set_permissions(published.join("a.txt"), fs::Permissions::from_mode(0o444)).unwrap();
+        verify_tree(&published, &hash).unwrap();
+    }
+
+    /// `count` empty files in a new directory `dir`.
+    fn wide(dir: &Path, count: usize) {
+        fs::create_dir(dir).unwrap();
+        for i in 0..count {
+            File::create(dir.join(format!("f{i}"))).unwrap();
+        }
+    }
+
+    /// An install interrupted with both the staged tree and its snapshot in place leaves two
+    /// trees in one staging directory. Each is in the node bounds, so the sweep removes both
+    /// and quarantines neither (#940 review).
+    #[test]
+    fn the_sweep_bounds_the_staged_tree_and_its_snapshot_each_on_its_own() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let scratch = tempfile::tempdir().unwrap();
+        let store = scratch.path().join("trees");
+        let parent = store.join(".staging");
+        fs::create_dir_all(&parent).unwrap();
+        fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::set_permissions(&parent, fs::Permissions::from_mode(0o700)).unwrap();
+        let run = parent.join("x-interrupted");
+        fs::create_dir(&run).unwrap();
+        // Each tree is in the bounds, and the two together are over them.
+        let each = MAX_TREE_NODES / 2 + 1;
+        wide(&run.join("tree"), each);
+        wide(&run.join(SNAPSHOT_DIR), each);
+
+        let report = clean_staging(&store, Duration::ZERO).unwrap();
+
+        assert_eq!(report.quarantined, Vec::<PathBuf>::new());
+        assert!(!run.exists(), "the interrupted install is left in staging");
+    }
+
+    /// A staged tree and a snapshot each nested exactly to the depth bound pass verification, so
+    /// the sweep must count their depth from their own roots and remove them, not quarantine the
+    /// staging directory that holds them (#940 review, round 2).
+    #[test]
+    fn the_sweep_measures_the_depth_of_the_tree_and_snapshot_from_their_own_roots() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let scratch = tempfile::tempdir().unwrap();
+        let store = scratch.path().join("trees");
+        let parent = store.join(".staging");
+        fs::create_dir_all(&parent).unwrap();
+        fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::set_permissions(&parent, fs::Permissions::from_mode(0o700)).unwrap();
+        let run = parent.join("x-deep");
+        for child in ["tree", SNAPSHOT_DIR] {
+            let mut p = run.join(child);
+            for _ in 0..MAX_TREE_DEPTH {
+                p.push("d");
+            }
+            fs::create_dir_all(&p).unwrap();
+            // A directory path of exactly the bound, which a tree on its own may hold.
+            tree_hash(&run.join(child)).unwrap();
+        }
+
+        let report = clean_staging(&store, Duration::ZERO).unwrap();
+
+        assert_eq!(report.quarantined, Vec::<PathBuf>::new());
+        assert!(!run.exists(), "the interrupted install is left in staging");
     }
 }

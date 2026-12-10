@@ -1,20 +1,32 @@
 //! Installed-binary smoke tests for the commands whose logic lives in owner crates:
 //! `terms`, `genre`, `validate`, `setup` and `prime`. Each gets its help and one real
 //! behaviour, plus path redaction where the command prints a user path.
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
 
 use assert_cmd::Command;
 use predicates::prelude::*;
 use std::fs;
 use std::path::Path;
 
+mod stderr_mode;
+
 fn slopvac(dir: &Path) -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
+    // Tests stay off the network: the update notice may refresh its cache after lint, doctor and prime.
+    cmd.env("SLOPVAC_NO_UPDATE_CHECK", "1");
     for var in [
         "SLOPVAC_OFFLINE",
         "SLOPVAC_LOG",
         "FORCE_COLOR",
         "CLICOLOR_FORCE",
     ] {
+        cmd.env_remove(var);
+    }
+    for var in stderr_mode::TERMINAL_STDERR {
         cmd.env_remove(var);
     }
     cmd.env("NO_COLOR", "1").current_dir(dir);
@@ -95,6 +107,109 @@ fn genre_prints_the_genre_and_its_scores() {
         .assert()
         .code(0)
         .stdout(predicate::str::starts_with("a.md: consumer (default)\n"));
+}
+
+const TUTORIAL_BLOCK: &str = "---\nslopvac:\n  v: 3\n  genre: tutorial\n---\n# Title\n";
+
+/// `genre` reads the declared genre under the project's front matter policy, as `lint` does.
+#[rstest::rstest]
+#[case::default_policy(None, "a.md: tutorial (explicit)\n")]
+#[case::explicitly_allowed(
+    Some("[frontmatter]\nallow = [\"genre\"]\n"),
+    "a.md: tutorial (explicit)\n"
+)]
+#[case::front_matter_disabled(
+    Some("[frontmatter]\nenabled = false\n"),
+    "a.md: consumer (default)\n"
+)]
+fn genre_reads_the_block_under_the_project_policy(
+    #[case] policy: Option<&str>,
+    #[case] first_line: &str,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("a.md"), TUTORIAL_BLOCK).unwrap();
+    if let Some(policy) = policy {
+        fs::write(
+            dir.path().join("slopvac.toml"),
+            format!("schema_version = 3\n\n{policy}"),
+        )
+        .unwrap();
+    }
+    slopvac(dir.path())
+        .args(["genre", "a.md"])
+        .assert()
+        .code(0)
+        .stdout(predicate::str::starts_with(first_line));
+}
+
+#[test]
+fn genre_reports_block_errors_with_a_code_and_exit_2() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("a.md"),
+        "---\nslopvac:\n  v: 3\n  genre: tutorial\n  locale: PRIVATE_SENTINEL\n---\n# Title\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 3\n\n[frontmatter]\nallow = [\"locale\"]\n",
+    )
+    .unwrap();
+    slopvac(dir.path())
+        .args(["genre", "a.md"])
+        .assert()
+        .code(2)
+        .stdout(predicate::str::starts_with("a.md: consumer (default)\n"))
+        .stderr(predicate::str::contains(
+            "error[config-frontmatter-field-denied]",
+        ))
+        .stderr(
+            predicate::str::contains("a.md:")
+                .and(predicate::str::contains("PRIVATE_SENTINEL").not()),
+        );
+}
+
+/// A link resolves to the file that the config search starts from, as `lint` resolves it.
+#[rstest::rstest]
+#[case::nested_target("sub/real.md", "sub")]
+#[case::external_target("../outside/real.md", "../outside")]
+fn genre_finds_the_config_of_the_resolved_file(#[case] target: &str, #[case] config_dir: &str) {
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("project");
+    for dir in ["project/sub", "outside"] {
+        fs::create_dir_all(root.path().join(dir)).unwrap();
+    }
+    let real = project.join(target);
+    fs::write(&real, TUTORIAL_BLOCK).unwrap();
+    // The config next to the real file turns front matter off. The link's own directory has none.
+    fs::write(
+        project.join(config_dir).join("slopvac.toml"),
+        "schema_version = 3\n\n[frontmatter]\nenabled = false\n",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(&real, project.join("link.md")).unwrap();
+    slopvac(&project)
+        .args(["genre", "link.md"])
+        .assert()
+        .code(0)
+        .stdout(predicate::str::starts_with("link.md: consumer (default)\n"));
+}
+
+#[test]
+fn genre_refuses_an_unreadable_project_config() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("a.md"), TUTORIAL_BLOCK).unwrap();
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 3\nnonsense = 1\n",
+    )
+    .unwrap();
+    slopvac(dir.path())
+        .args(["genre", "a.md"])
+        .assert()
+        .code(2)
+        .stdout("")
+        .stderr(predicate::str::contains("error[config-unknown-key]"));
 }
 
 #[test]
@@ -206,21 +321,6 @@ fn setup_under_an_external_root_prints_no_absolute_path() {
 }
 
 #[test]
-fn prime_prints_the_base_guide_and_topics() {
-    let dir = tempfile::tempdir().unwrap();
-    slopvac(dir.path())
-        .arg("prime")
-        .assert()
-        .code(0)
-        .stdout(predicate::str::starts_with("# Slopvac agent guidance"));
-    slopvac(dir.path())
-        .args(["prime", "write"])
-        .assert()
-        .code(0)
-        .stdout(predicate::str::starts_with("# Prime: write"));
-}
-
-#[test]
 fn prime_refuses_an_unknown_topic_as_a_usage_error() {
     let dir = tempfile::tempdir().unwrap();
     slopvac(dir.path())
@@ -265,6 +365,111 @@ fn setup_error_under_an_external_root_names_the_file_without_its_directories() {
 }
 
 #[test]
+fn setup_error_under_a_relative_external_root_hides_the_parent_directories() {
+    let base = tempfile::tempdir().unwrap();
+    let work = base.path().join("work");
+    fs::create_dir(&work).unwrap();
+    let private = base.path().join("private-project");
+    fs::create_dir(&private).unwrap();
+    fs::write(private.join("AGENTS.md"), "<!-- slopvac:begin -->\n").unwrap();
+    let out = slopvac(&work)
+        .args(["setup", "agents", "--root", "../private-project"])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        err.starts_with("error[steering-malformed]: malformed or ambiguous slopvac markers in <external>/AGENTS.md;"),
+        "{err}"
+    );
+    assert!(!err.contains("private-project"), "{err}");
+}
+
+#[test]
+fn setup_with_a_missing_relative_root_shows_the_root_once() {
+    let work = tempfile::tempdir().unwrap();
+    let out = slopvac(work.path())
+        .args(["setup", "agents", "--root", "missing"])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(!err.contains("missing/missing"), "{err}");
+}
+
+/// A run directory whose project root is a directory named `AGENTS.md`, so the root and the
+/// project-relative steering path share their leading component.
+fn root_named_like_the_steering_file(content: &[u8]) -> tempfile::TempDir {
+    let work = tempfile::tempdir().unwrap();
+    let root = work.path().join("AGENTS.md");
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("AGENTS.md"), content).unwrap();
+    work
+}
+
+#[test]
+fn setup_error_for_a_root_named_like_the_steering_file_keeps_both_components() {
+    let work = root_named_like_the_steering_file(b"\xff\xfe");
+    let out = slopvac(work.path())
+        .args(["setup", "agents", "--root", "AGENTS.md"])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        err.starts_with("error[steering-not-utf8]: steering must be UTF-8: AGENTS.md/AGENTS.md"),
+        "{err}"
+    );
+}
+
+#[test]
+fn setup_unclosed_fence_for_a_root_named_like_the_steering_file_keeps_both_components() {
+    let work = root_named_like_the_steering_file(b"```sh\nno closing fence\n");
+    let out = slopvac(work.path())
+        .args(["setup", "agents", "--root", "AGENTS.md"])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        err.starts_with(
+            "error[steering-malformed]: AGENTS.md/AGENTS.md has an unterminated code fence"
+        ),
+        "{err}"
+    );
+}
+
+#[test]
+fn setup_malformed_markers_for_a_root_named_like_the_steering_file_keep_both_components() {
+    let work = root_named_like_the_steering_file(b"<!-- slopvac:begin -->\n");
+    let out = slopvac(work.path())
+        .args(["setup", "agents", "--root", "AGENTS.md"])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(err.contains("markers in AGENTS.md/AGENTS.md;"), "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn setup_error_under_a_symlinked_root_that_points_outside_is_external() {
+    let work = tempfile::tempdir().unwrap();
+    let outside = external();
+    fs::write(outside.path().join("AGENTS.md"), "<!-- slopvac:begin -->\n").unwrap();
+    std::os::unix::fs::symlink(outside.path(), work.path().join("link")).unwrap();
+    let out = slopvac(work.path())
+        .args(["setup", "agents", "--root", "link"])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(err.contains("markers in <external>/AGENTS.md;"), "{err}");
+    assert_clean(&err, &outside);
+    assert!(!err.contains("link"), "{err}");
+}
+
+#[test]
 fn genre_error_for_an_unreadable_external_file_hides_its_directories() {
     let work = tempfile::tempdir().unwrap();
     let outside = external();
@@ -281,6 +486,119 @@ fn genre_error_for_an_unreadable_external_file_hides_its_directories() {
         "{err}"
     );
     assert_clean(&err, &outside);
+}
+
+/// The document size cap, 64 MiB (policies 1.9).
+const DOCUMENT_CAP: u64 = 64 * 1024 * 1024;
+
+fn sparse(path: &Path, len: u64) {
+    fs::File::create(path)
+        .and_then(|f| f.set_len(len))
+        .expect("sparse file");
+}
+
+#[test]
+fn genre_refuses_a_file_one_byte_over_the_document_cap() {
+    let work = tempfile::tempdir().unwrap();
+    sparse(&work.path().join("big.md"), DOCUMENT_CAP + 1);
+    slopvac(work.path())
+        .args(["genre", "big.md"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::starts_with(
+            "error[document-too-large]: big.md: larger than the 64 MiB document limit",
+        ));
+}
+
+#[test]
+fn genre_reads_a_file_exactly_at_the_document_cap() {
+    let work = tempfile::tempdir().unwrap();
+    sparse(&work.path().join("edge.md"), DOCUMENT_CAP);
+    slopvac(work.path())
+        .args(["genre", "edge.md"])
+        .assert()
+        .code(0)
+        .stdout(predicate::str::starts_with("edge.md: "));
+}
+
+#[cfg(unix)]
+#[test]
+fn genre_refuses_a_fifo_without_blocking() {
+    let work = tempfile::tempdir().unwrap();
+    let made = std::process::Command::new("mkfifo")
+        .arg(work.path().join("trap.md"))
+        .status()
+        .expect("mkfifo runs");
+    assert!(made.success());
+    slopvac(work.path())
+        .timeout(std::time::Duration::from_secs(20))
+        .args(["genre", "trap.md"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::starts_with(
+            "error[input-unreadable]: trap.md: cannot read",
+        ));
+}
+
+/// Hostile file names and how a diagnostic must show them: each control or bidi character as
+/// a `\u{..}` escape, so the name cannot move the cursor, start a line or reorder text.
+const HOSTILE_NAMES: [(&str, &str); 3] = [
+    ("x\u{1b}[2Jy.md", "x\\u{1b}[2Jy.md"),
+    ("x\ny.md", "x\\u{a}y.md"),
+    ("x\u{202e}y.md", "x\\u{202e}y.md"),
+];
+
+fn assert_one_clean_line(err: &str) {
+    assert_eq!(err.lines().count(), 1, "{err:?}");
+    assert!(
+        !err.chars().any(|c| c.is_control() && c != '\n') && !err.contains('\u{202e}'),
+        "{err:?}"
+    );
+}
+
+#[rstest::rstest]
+#[case::escape(0)]
+#[case::newline(1)]
+#[case::bidi(2)]
+fn genre_escapes_a_hostile_name_in_the_too_large_refusal(#[case] which: usize) {
+    let (name, shown) = HOSTILE_NAMES[which];
+    let work = tempfile::tempdir().unwrap();
+    sparse(&work.path().join(name), DOCUMENT_CAP + 1);
+    let out = slopvac(work.path()).args(["genre", name]).output().unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(
+        err,
+        format!("error[document-too-large]: {shown}: larger than the 64 MiB document limit\n")
+    );
+    assert_one_clean_line(&err);
+}
+
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::escape(0)]
+#[case::newline(1)]
+#[case::bidi(2)]
+fn genre_escapes_a_hostile_name_in_the_unreadable_refusal(#[case] which: usize) {
+    let (name, shown) = HOSTILE_NAMES[which];
+    let work = tempfile::tempdir().unwrap();
+    let made = std::process::Command::new("mkfifo")
+        .arg(work.path().join(name))
+        .status()
+        .expect("mkfifo runs");
+    assert!(made.success());
+    let out = slopvac(work.path())
+        .timeout(std::time::Duration::from_secs(20))
+        .args(["genre", name])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(
+        err,
+        format!("error[input-unreadable]: {shown}: cannot read\n")
+    );
+    assert_one_clean_line(&err);
 }
 
 #[test]
@@ -515,4 +833,26 @@ fn terms_with_an_oversize_file_names_it_without_its_directories() {
     );
     assert_clean(&err, &outside);
     assert!(!err.contains("big dir"), "{err}");
+}
+
+mod compat {
+    mod preserve {
+        use super::super::*;
+
+        /// Compat: cmd:prime
+        #[test]
+        fn prime_prints_the_base_guide_and_topics() {
+            let dir = tempfile::tempdir().unwrap();
+            slopvac(dir.path())
+                .arg("prime")
+                .assert()
+                .code(0)
+                .stdout(predicate::str::starts_with("# Slopvac agent guidance"));
+            slopvac(dir.path())
+                .args(["prime", "write"])
+                .assert()
+                .code(0)
+                .stdout(predicate::str::starts_with("# Prime: write"));
+        }
+    }
 }

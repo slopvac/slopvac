@@ -24,6 +24,12 @@
 //! is not read. Outside a repository only `.gitignore` files in the target and
 //! below apply.
 //!
+//! [`Options::binary`] adds binary containers to a prose selection. A walk selects the
+//! names that give a listed format alone (`slopvac_extract::is_binary_name`): the Office
+//! Open XML and `OpenDocument` suffixes, `.drawio.png` and `.excalidraw.png`. An explicit
+//! file or a glob match also selects a bare `.png`, an `.epub` and a `.pdf`, so that the
+//! linter can read the PNG's embedded source or report the format it does not read.
+//!
 //! [`Options::excludes`] applies config `exclude` patterns to every collected
 //! file, explicit ones included; an excluded explicit file lands in
 //! [`Discovery::skipped`].
@@ -32,7 +38,8 @@ mod exclude;
 mod kind;
 mod syntax;
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
 
 use globset::GlobBuilder;
@@ -40,6 +47,7 @@ use ignore::WalkBuilder;
 
 pub use exclude::{ExcludeError, Excludes};
 pub use kind::FileKind;
+pub use syntax::resolve_target;
 
 /// Directory names a walk never enters (below the target itself).
 pub const SKIP_DIRS: &[&str] = &[
@@ -80,6 +88,9 @@ pub struct Options {
     /// explicitly or found by a walk or glob, as `Config.is_excluded` did in 2.x.
     /// An excluded explicit file is reported in [`Discovery::skipped`].
     pub excludes: Option<Excludes>,
+    /// Select binary containers as [`FileKind::Binary`] beside the prose kinds. Off by
+    /// default. A code-comments selection ignores it.
+    pub binary: bool,
 }
 
 impl Options {
@@ -103,6 +114,18 @@ impl Options {
         self.excludes = excludes;
         self
     }
+
+    /// The same options with binary containers selected or not.
+    #[must_use]
+    pub const fn with_binary(mut self, binary: bool) -> Self {
+        self.binary = binary;
+        self
+    }
+
+    /// Whether binary containers are selected: asked for, and the selection has prose.
+    fn selects_binary(&self) -> bool {
+        self.binary && self.selection != Selection::CodeComments
+    }
 }
 
 /// A file chosen for linting.
@@ -112,6 +135,33 @@ pub struct DiscoveredFile {
     pub path: PathBuf,
     /// What the file holds.
     pub kind: FileKind,
+    /// Whether the user named the file, as a target or through a glob, rather than a
+    /// directory walk finding it. A named file in a format no extractor reads is an error; a
+    /// walked one is passed over (plugin-protocol.md section 5.5.1).
+    pub named: bool,
+}
+
+impl DiscoveredFile {
+    /// Fold `other`, another listing of the same file, into this one. The file counts as named
+    /// when either listing named it. A named binary listing gives its kind and path, the name
+    /// that format detection reads, over any other listing, so a named `flow.drawio.png` link
+    /// to a walked `blob.md` reads as the diagram whichever listing came first. Otherwise this
+    /// listing keeps its kind and path.
+    pub fn merge(&mut self, other: Self) {
+        let named = self.named || other.named;
+        if other.outranks(self) {
+            *self = other;
+        }
+        self.named = named;
+    }
+
+    /// Whether this listing's kind and path win over `other`'s: a named listing over a walked
+    /// one, then a binary kind over a text kind. Two text listings keep the first, as before
+    /// binary containers were selected.
+    fn outranks(&self, other: &Self) -> bool {
+        let binary = |f: &Self| f.kind == FileKind::Binary;
+        (binary(self) || binary(other)) && (self.named, binary(self)) > (other.named, binary(other))
+    }
 }
 
 /// A target that was asked for and not linted, with the reason.
@@ -138,10 +188,10 @@ pub struct Discovery {
 #[derive(Debug, thiserror::Error)]
 pub enum DiscoverError {
     /// A target is not a file, a directory or a pattern with a match.
-    #[error("no such file or directory: {0}")]
+    #[error("{}", crate::messages::discover_missing(.0))]
     NoSuchTarget(String),
     /// An explicit file is not a supported source language in comment mode.
-    #[error("{path}: {message}")]
+    #[error("{}", crate::messages::unsupported_source(.path, .message))]
     UnsupportedSource {
         /// The offending file.
         path: PathBuf,
@@ -149,7 +199,7 @@ pub enum DiscoverError {
         message: String,
     },
     /// A glob target holds more brace alternatives than discovery will expand.
-    #[error("glob {pattern} expands to more than {limit} alternatives")]
+    #[error("{}", crate::messages::glob_limit(.pattern, *.limit))]
     TooManyAlternatives {
         /// The pattern as given.
         pattern: String,
@@ -157,7 +207,7 @@ pub enum DiscoverError {
         limit: usize,
     },
     /// A glob target does not parse.
-    #[error("invalid glob {pattern}: {source}")]
+    #[error("{}", crate::messages::glob_invalid(.pattern, .source))]
     InvalidGlob {
         /// The pattern as given.
         pattern: String,
@@ -165,7 +215,7 @@ pub enum DiscoverError {
         source: globset::Error,
     },
     /// The directory walk hit an I/O error.
-    #[error("walking {path}: {source}")]
+    #[error("{}", crate::messages::walk_error(.path, .source))]
     Walk {
         /// The walk root.
         path: PathBuf,
@@ -175,7 +225,10 @@ pub enum DiscoverError {
 }
 
 /// Expand `targets` into the files to lint.
-#[allow(clippy::needless_pass_by_value)] // callers build `Options` inline
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "callers build `Options` inline"
+)]
 pub fn discover<S: AsRef<str>>(
     targets: &[S],
     options: Options,
@@ -197,9 +250,21 @@ pub fn discover<S: AsRef<str>>(
         }
     }
 
-    let mut seen = HashSet::new();
-    out.files
-        .retain(|f| seen.insert(std::fs::canonicalize(&f.path).unwrap_or_else(|_| f.path.clone())));
+    // The first listing of a file keeps its place. The listings merge into one
+    // (`DiscoveredFile::merge`), whatever their order.
+    let mut first: HashMap<PathBuf, usize> = HashMap::new();
+    let mut files: Vec<DiscoveredFile> = Vec::with_capacity(out.files.len());
+    for file in std::mem::take(&mut out.files) {
+        let key = std::fs::canonicalize(&file.path).unwrap_or_else(|_| file.path.clone());
+        match first.entry(key) {
+            Entry::Occupied(at) => files[*at.get()].merge(file),
+            Entry::Vacant(slot) => {
+                slot.insert(files.len());
+                files.push(file);
+            }
+        }
+    }
+    out.files = files;
     Ok(out)
 }
 
@@ -237,18 +302,21 @@ fn explicit(path: &Path, options: &Options, out: &mut Discovery) -> Result<(), D
     if is_excluded(options, path) {
         out.skipped.push(Skipped {
             path: path.to_path_buf(),
-            reason: "matches an exclude pattern".to_owned(),
+            reason: crate::messages::EnginePhrase::DiscoverExcluded.text(),
         });
         return Ok(());
     }
-    match select(&name, selection) {
+    let kind = select(&name, selection)
+        .or_else(|| FileKind::named_binary(&name).filter(|_| options.selects_binary()));
+    match kind {
         Some(kind) => out.files.push(DiscoveredFile {
             path: path.to_path_buf(),
             kind,
+            named: true,
         }),
         None => out.skipped.push(Skipped {
             path: path.to_path_buf(),
-            reason: "not a file kind this run lints".to_owned(),
+            reason: crate::messages::EnginePhrase::DiscoverKindSkipped.text(),
         }),
     }
     Ok(())
@@ -261,10 +329,11 @@ fn unsupported_message(name: &str) -> String {
         None if lower.is_empty() => "<extensionless>".to_owned(),
         None => lower,
     };
-    format!(
-        "unsupported source language for '{shown}'; supported extensions: {}",
-        kind::supported_extensions()
-    )
+    crate::messages::EngineDetails::DiscoverUnsupported {
+        path: shown,
+        extensions: kind::supported_extensions(),
+    }
+    .to_string()
 }
 
 fn walk_dir(root: &Path, options: &Options, out: &mut Discovery) -> Result<(), DiscoverError> {
@@ -310,14 +379,22 @@ fn walk_dir(root: &Path, options: &Options, out: &mut Discovery) -> Result<(), D
         if is_excluded(options, &path) {
             continue;
         }
-        if let Some(kind) = select(&name, options.selection) {
-            out.files.push(DiscoveredFile { path, kind });
+        let kind = select(&name, options.selection)
+            .or_else(|| FileKind::walked_binary(&name).filter(|_| options.selects_binary()));
+        if let Some(kind) = kind {
+            out.files.push(DiscoveredFile {
+                path,
+                kind,
+                named: false,
+            });
         } else if options.selection != Selection::Prose && FileKind::prose(&name).is_none() {
-            out.notes.push(format!(
-                "unsupported source language skipped: {} ({})",
-                path.display(),
-                unsupported_message(&name)
-            ));
+            out.notes.push(
+                crate::messages::EngineDetails::DiscoverSkipped {
+                    path: path.display().to_string(),
+                    extensions: unsupported_message(&name),
+                }
+                .to_string(),
+            );
         }
     }
     Ok(())

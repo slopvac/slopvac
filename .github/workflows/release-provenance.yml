@@ -1,21 +1,37 @@
 name: Release provenance
 
 # Reusable gate for stable releases (bead slopvac-8l4.13.4). The cargo-dist
-# release workflow calls it as a plan job, so a stable `vX.Y.Z` tag cannot
-# publish unless a passed candidate (rc/vX.Y.Z-rc.N) tested the same tree.
-# The release workflow only starts on plain vX.Y.Z tags.
+# release workflow (release.yml) and the PyPI workflow (publish-pypi.yml) both
+# call it, so a stable `vX.Y.Z` tag cannot publish unless a passed candidate
+# (rc/vX.Y.Z-rc.N, a push run of publish-pypi.yml) tested the same tree.
+# Both callers only start on plain vX.Y.Z tags.
 
 # A maintainer can also dispatch it with a tag to run only the tag ruleset check,
 # token mint included. That path skips the candidate checks and publishes nothing.
+# A caller that publishes needs the candidate check, so `require-candidate` defaults
+# on: the check runs on a tag, and a final step fails the job when it did not pass
+# (for example a call on a branch). Only a run that cannot publish, the release plan
+# on a pull request, passes false. The direct dispatch declares no such input, so it
+# runs the ruleset check alone.
 on:
   workflow_call:
-    secrets:
-      RELEASE_APP_PRIVATE_KEY:
+    inputs:
+      require-candidate:
+        description: Fail unless the passed-candidate check ran and passed.
+        type: boolean
+        default: true
+      peer-workflow:
         description: >-
-          Private key of the release GitHub App, whose installation on this
-          repository needs Administration: read so the tag ruleset check can see
-          bypass actors.
-        required: true
+          File name of the other release workflow. When set, the job also waits for
+          that workflow's release gate job on this tag and fails unless it succeeded.
+        type: string
+        default: ""
+      own-workflow:
+        description: >-
+          File name of the calling workflow. The peer check needs it to find this
+          push's own run, so a caller that sets peer-workflow sets this too.
+        type: string
+        default: ""
   workflow_dispatch:
     inputs:
       tag:
@@ -30,8 +46,14 @@ permissions:
 jobs:
   provenance:
     name: Stable release has a passed candidate
+    # The release App key lives in this environment, so no caller passes it. Pull
+    # requests run this job without minting, and their ref is not a deployable ref, so
+    # the environment applies only when the mint step below runs: keep the two
+    # conditions identical. An empty string means no environment.
+    environment: ${{ (github.ref_type == 'tag' || inputs.tag != '') && 'release-app' || '' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # The peer check waits up to two hours (scripts/release_provenance.py).
+    timeout-minutes: 135
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,8 +62,10 @@ jobs:
           persist-credentials: false
 
       - name: Check the candidate
-        # Pull requests run the release plan too; only a tag push can publish.
-        if: ${{ github.ref_type == 'tag' && inputs.tag == '' }}
+        id: candidate
+        # Pull requests run the release plan too; only a tag can publish. The
+        # direct dispatch has no `require-candidate` input and skips this step.
+        if: ${{ inputs.require-candidate && github.ref_type == 'tag' }}
         env:
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
@@ -49,6 +73,30 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 scripts/release_provenance.py check-stable "$TAG" --repo "$REPO" --sha "$EVENT_SHA"
+
+      # A stable tag starts publish-pypi.yml and release.yml, and each runs its own
+      # release gate. This step makes each wait for the other's gate job, so a gate
+      # that fails in either workflow stops both. It reads Actions runs with the
+      # workflow token and fails closed. It needs exactly one push run of each workflow
+      # for this tag and commit within ten minutes, so an older or a second push cannot
+      # approve this one. A manual dispatch measures from the push it publishes.
+      - name: Check the peer release gate
+        id: peer
+        if: >-
+          ${{ inputs.require-candidate && inputs.peer-workflow != '' &&
+          github.ref_type == 'tag' }}
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          PEER: ${{ inputs.peer-workflow }}
+          OWN: ${{ inputs.own-workflow }}
+          RUN_ID: ${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/release_provenance.py check-peer-gate "$TAG" \
+            --repo "$REPO" --sha "$SHA" --workflow "$PEER" --own-workflow "$OWN" \
+            --run-id "$RUN_ID"
 
       # GitHub returns bypass_actors only to a token that can administer the
       # repository, which GITHUB_TOKEN cannot. The release App's installation token
@@ -83,3 +131,19 @@ jobs:
           GH_TOKEN: ${{ steps.ruleset-token.outputs.token }}
         run: |
           python3 scripts/release_ruleset.py check "$TAG" --repo "$REPO"
+
+      # The steps above skip on a branch. A caller that required the candidate
+      # check must not pass on a skip, so fail closed.
+      - name: Fail when a required peer gate check did not pass
+        if: >-
+          ${{ inputs.require-candidate && inputs.peer-workflow != '' &&
+          steps.peer.outcome != 'success' }}
+        run: |
+          echo "::error::The peer release gate was required but did not pass on a tag."
+          exit 1
+
+      - name: Fail when a required candidate check did not pass
+        if: ${{ inputs.require-candidate && steps.candidate.outcome != 'success' }}
+        run: |
+          echo "::error::The passed-candidate check was required but did not run on a tag."
+          exit 1

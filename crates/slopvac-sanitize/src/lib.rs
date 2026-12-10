@@ -8,6 +8,7 @@
 //! |---|---|
 //! | Terminal or log, several lines | [`terminal`] |
 //! | Terminal or log, one line | [`line()`] |
+//! | Escaped pieces that a layout wrapped onto new lines | [`rewrapped`] |
 //! | Markdown | [`markdown`] |
 //! | HTML text or attribute | [`html`] |
 //! | SARIF, `CodeClimate` and other JSON text fields | [`structured`] |
@@ -86,6 +87,16 @@ pub fn is_unsafe(c: char) -> bool {
         .is_ok()
 }
 
+/// The code points that [`is_unsafe`] flags, as sorted, non-overlapping, inclusive `(low, high)`
+/// ranges.
+///
+/// A caller that must state the same set in another form, such as a schema pattern, builds it
+/// from these ranges, so the set has one source.
+#[must_use]
+pub fn unsafe_ranges() -> &'static [(u32, u32)] {
+    tables::UNSAFE
+}
+
 fn push_escape(out: &mut String, c: char) {
     let _ = write!(out, "\\u{{{:x}}}", u32::from(c));
 }
@@ -153,6 +164,24 @@ pub fn terminal(text: &str) -> String {
 #[must_use]
 pub fn line(text: &str) -> String {
     guard_commands(&visible(text, false))
+}
+
+/// Escapes the runner's command introducers again in text that a layout built from pieces
+/// that already went through [`line()`] or [`terminal`], such as a table that wraps a long
+/// cell onto more lines.
+///
+/// A wrap can move a `::` from the middle of a value to the start of a line, where a CI
+/// log reads it as a workflow command. This escapes the first `:` of a `::` that starts a
+/// line, after any leading whitespace, and every `##[`. It changes nothing else, so the
+/// pieces are not escaped twice.
+///
+/// ```
+/// assert_eq!(slopvac_sanitize::rewrapped("   ::warning::x"), "   \\u{3a}:warning::x");
+/// assert_eq!(slopvac_sanitize::rewrapped("a\\u{1b} ::b"), "a\\u{1b} ::b");
+/// ```
+#[must_use]
+pub fn rewrapped(text: &str) -> String {
+    guard_commands(text)
 }
 
 /// Makes text safe for a string field in SARIF, `CodeClimate` or another JSON
@@ -338,6 +367,15 @@ mod tests {
         for c in "Zürich – ok ✓ 日本語 😀 \u{a0}~\u{378}".chars() {
             assert!(!is_unsafe(c), "{c:?}");
         }
+    }
+
+    #[test]
+    fn unsafe_ranges_hold_exactly_the_flagged_code_points() {
+        let in_ranges = |code: u32| unsafe_ranges().iter().any(|&(l, h)| l <= code && code <= h);
+        let bad: Vec<u32> = (0..0x11_0000_u32)
+            .filter(|&code| char::from_u32(code).is_some_and(|c| is_unsafe(c) != in_ranges(code)))
+            .collect();
+        assert!(bad.is_empty(), "{bad:x?}");
     }
 
     #[test]

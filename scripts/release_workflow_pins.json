@@ -1,0 +1,23 @@
+{
+  "_comment": "A pin update needs the same review as a workflow change. Review the generated diff for the named job before updating its pin.",
+  "jobs": {
+    "announce": "682a90138310a6a4cbb98acba3e0fa3068fedd21f40a1380b1aa4e18f76ad802",
+    "build-global-artifacts": "562ef33393ece284a4819450a2e3105b34a2f56bf31ddcf6930f75185d2c9603",
+    "build-local-artifacts": "8c2207e956e271ab8da69daa3f131a19e952a520f32e7bd2d4a15e8908f0e11c",
+    "custom-release-provenance": "68185475fddf543b263c43f51bbfb73baff0db502e94b9f37f0c64e110c56435",
+    "host": "4f7892aef02929a55a074eac63c03ea64fd9173d62be95accf20c0a5ca8de140",
+    "plan": "3ce21960ce825546f6c2f09d3a8e9e30926733e33d9e94daf692c7f461a72297",
+    "publish-homebrew-formula": "10836d58afa9d8a9368f36542a6d020051d13f9cf26e43a2174f0d1c307ad8da",
+    "publish-legacy-release": "ed6222bbf59a96ae969594b73671275801fa4430fb993780ba28a64fe074d4c9",
+    "release-gate": "532e7cc904d628eb8052bbe53b280dfa5d88636e68351ffca60405b603a7fc16",
+    "route": "503bc7f7768f0ce367a5388cb4b489d3bd7341ae1e69dea2bc5f867c6d44c037",
+    "sign": "eb18978e63ed2ce82ff7d1a541ba8fc53aa1014cabb3bfbb03d14dc83fcb2c6c"
+  },
+  "workflow": {
+    "_jobs_header": "2012b182a308b22cd153966064559bd30abe875313792b4e218e73cacb6e00c6",
+    "_preamble": "33c1b0d00d1dcc099f4bb224316b8bf8a52668089e935bd5273f1059cc57f9e8",
+    "name": "12eef9030d0c7029010c4635689f58328d109e6a85ed1a9245b20f3955b7db39",
+    "on": "0e4f687865c1c2cb80b1216d75abc622a7cd58081ddd33e26d3eb8226385bdc9",
+    "permissions": "57df8823e70e3e60bb962fb5b29bb202875368266a9ade97e2fe5c39e8cfb430"
+  }
+}

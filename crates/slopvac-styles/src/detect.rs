@@ -12,6 +12,9 @@
 
 use std::path::Path;
 
+use slopvac_model::{Notice, NoticeLevel, NoticeMessage};
+
+use crate::messages::StyleMessage;
 use crate::source::BuiltinSource;
 
 /// A known style guide: how projects name it and which bundled preset encodes it.
@@ -84,49 +87,134 @@ impl Suggestion {
     /// One human line: the suggestion and where it was found.
     #[must_use]
     pub fn describe(&self) -> String {
-        let at = format!("{}:{}", self.evidence.file, self.evidence.line);
+        let style = self.style.clone();
+        let file = self.evidence.file.clone();
+        let line = self.evidence.line;
         match &self.preset {
-            Some(p) => format!("{}: suggest the \"{p}\" preset ({at})", self.style),
-            None => format!("{}: no bundled preset ({at})", self.style),
+            Some(preset) => StyleMessage::SuggestPreset {
+                style,
+                preset: preset.clone(),
+                file,
+                line,
+            },
+            None => StyleMessage::NoPreset { style, file, line },
         }
+        .to_string()
     }
+}
+
+/// A detection file that was skipped and that the caller must report.
+///
+/// Only a file over the size cap is reported. A missing or unreadable file is
+/// the normal case for a project that does not use that file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkippedFile {
+    /// The file, relative to the project root.
+    pub file: String,
+    /// The stable code of the notice, `style-detect-file-too-large`.
+    pub code: &'static str,
+}
+
+impl SkippedFile {
+    /// The info notice, already valid, so a caller renders it with no fallible step.
+    ///
+    /// `label` is the file's root-relative display path.
+    #[must_use]
+    #[expect(
+        clippy::expect_used,
+        reason = "StyleMessage is this crate's derived catalog: its code is kebab-case and its template is nonempty"
+    )]
+    pub fn notice(&self, label: &str) -> Notice {
+        let message = NoticeMessage::try_from_catalog(&StyleMessage::DetectFileTooLarge {
+            label: label.to_owned(),
+        })
+        .expect("the style catalog supplies a valid notice message");
+        Notice::from_catalog(NoticeLevel::Info, message)
+    }
+}
+
+/// What [`detect_house_styles`] found and what it skipped.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Detection {
+    /// The house styles the project declares.
+    pub suggestions: Vec<Suggestion>,
+    /// The files detection skipped for size, in source order.
+    pub skipped: Vec<SkippedFile>,
 }
 
 /// Detect the house styles `root` declares.
 ///
-/// The result is ordered by source (`.vale.ini`, `STYLE.md`, `_STYLE.md`,
+/// The suggestions are ordered by source (`.vale.ini`, `STYLE.md`, `_STYLE.md`,
 /// `CONTRIBUTING.md`) and then by line. A style appears once, at its first match.
+/// A file over the size cap is not read; it comes back in [`Detection::skipped`].
 #[must_use]
-pub fn detect_house_styles(root: &Path) -> Vec<Suggestion> {
+pub fn detect_house_styles(root: &Path) -> Detection {
     let mut found: Vec<Suggestion> = Vec::new();
+    let mut skipped: Vec<SkippedFile> = Vec::new();
     let mut add = |s: Suggestion| {
         if !found.iter().any(|f| f.style == s.style) {
             found.push(s);
         }
     };
-    if let Some(text) = read(root, ".vale.ini") {
+    let mut load = |name: &str| match read_checked(root, name) {
+        Ok(text) => Some(text),
+        Err(skip) => {
+            if let Some(code) = skip.code() {
+                skipped.push(SkippedFile {
+                    file: name.to_owned(),
+                    code,
+                });
+            }
+            None
+        }
+    };
+    if let Some(text) = load(".vale.ini") {
         vale_styles(&text).into_iter().for_each(&mut add);
     }
     for name in ["STYLE.md", "_STYLE.md"] {
-        if let Some(text) = read(root, name) {
+        if let Some(text) = load(name) {
             phrase_matches(name, &text, |_| true)
                 .into_iter()
                 .for_each(&mut add);
         }
     }
-    if let Some(text) = read(root, "CONTRIBUTING.md") {
+    if let Some(text) = load("CONTRIBUTING.md") {
         let in_style = style_section_lines(&text);
         phrase_matches("CONTRIBUTING.md", &text, |n| in_style.contains(&n))
             .into_iter()
             .for_each(&mut add);
     }
-    found
+    Detection {
+        suggestions: found,
+        skipped,
+    }
 }
 
 /// The most bytes read from one file. A larger file is skipped.
 const MAX_BYTES: u64 = 1024 * 1024;
 
-/// Read a regular file under `root`, or `None`.
+/// Why [`read_checked`] skipped a file.
+#[derive(Debug, PartialEq, Eq)]
+enum Skip {
+    /// The file is larger than [`MAX_BYTES`].
+    TooLarge,
+    /// The file is missing, outside the root, not a regular file, not UTF-8 or unreadable.
+    Unusable,
+}
+
+impl Skip {
+    /// The stable code of the skip, or `None` when the file is merely unusable.
+    ///
+    /// `style-detect-file-too-large` is the code for [`Skip::TooLarge`].
+    fn code(&self) -> Option<&'static str> {
+        match self {
+            Skip::TooLarge => Some("style-detect-file-too-large"),
+            Skip::Unusable => None,
+        }
+    }
+}
+
+/// Read a regular file under `root`, or say why it was skipped.
 ///
 /// The path is resolved first. A target outside the root is skipped. The file is
 /// opened without blocking, so a FIFO swapped in after the check cannot hang the
@@ -135,20 +223,23 @@ const MAX_BYTES: u64 = 1024 * 1024;
 ///
 /// A local writer who races a symlink swap between the containment check and the
 /// open is out of scope: they already control the repository's files.
-fn read(root: &Path, name: &str) -> Option<String> {
+fn read_checked(root: &Path, name: &str) -> Result<String, Skip> {
     use std::io::Read;
-    let root = std::fs::canonicalize(root).ok()?;
-    let path = std::fs::canonicalize(root.join(name)).ok()?;
+    let unusable = |_| Skip::Unusable;
+    let root = std::fs::canonicalize(root).map_err(unusable)?;
+    let path = std::fs::canonicalize(root.join(name)).map_err(unusable)?;
     if !path.starts_with(&root) {
-        return None;
+        return Err(Skip::Unusable);
     }
-    let file = open_regular(&path).ok()?;
+    let file = open_regular(&path).map_err(unusable)?;
     let mut bytes = Vec::new();
-    file.take(MAX_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    file.take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(unusable)?;
     if bytes.len() as u64 > MAX_BYTES {
-        return None;
+        return Err(Skip::TooLarge);
     }
-    String::from_utf8(bytes).ok()
+    String::from_utf8(bytes).map_err(|_| Skip::Unusable)
 }
 
 /// Open `path` for reading and require the opened handle to be a regular file.

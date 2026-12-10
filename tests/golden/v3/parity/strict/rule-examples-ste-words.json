@@ -258,13 +258,13 @@
       {
         "budget": 0.4,
         "category": "ste-procedural",
-        "errors": 8,
-        "findings": 8,
-        "gating_per_100_words": 2.996,
+        "errors": 5,
+        "findings": 7,
+        "gating_per_100_words": 1.873,
         "over_budget": true,
-        "per_100_words": 2.996,
+        "per_100_words": 2.622,
         "score": 0.0,
-        "suggestions": 0,
+        "suggestions": 2,
         "warnings": 0
       },
       {
@@ -294,12 +294,12 @@
       {
         "budget": 0.5,
         "category": "ste-sentences",
-        "errors": 5,
-        "findings": 5,
-        "gating_per_100_words": 1.873,
-        "over_budget": true,
-        "per_100_words": 1.873,
-        "score": 5.9,
+        "errors": 0,
+        "findings": 0,
+        "gating_per_100_words": 0.0,
+        "over_budget": false,
+        "per_100_words": 0.0,
+        "score": 100.0,
         "suggestions": 0,
         "warnings": 0
       },
@@ -328,7 +328,7 @@
         "warnings": 0
       }
     ],
-    "errors": 29,
+    "errors": 21,
     "findings": [
       {
         "ai_signal": "none",
@@ -494,7 +494,7 @@
         "message": "The condition follows the command (\"Ensure that the migration completed before you restart the worker.\"). Put the condition first.",
         "replacement": null,
         "rule_id": "core:ste-procedural.condition-after-command",
-        "severity": "error",
+        "severity": "suggestion",
         "span": {
           "end": 340,
           "start": 274
@@ -511,27 +511,10 @@
         "message": "The condition follows the command (\"Make sure that the migration completed before you restart the worker.\"). Put the condition first.",
         "replacement": null,
         "rule_id": "core:ste-procedural.condition-after-command",
-        "severity": "error",
+        "severity": "suggestion",
         "span": {
           "end": 411,
           "start": 342
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 13,
-        "line": 13,
-        "matched_text": "The worker",
-        "message": "Missing article before \"The worker\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 423,
-          "start": 413
         }
       },
       {
@@ -655,23 +638,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 29,
-        "line": 29,
-        "matched_text": "The runner",
-        "message": "Missing article before \"The runner\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 832,
-          "start": 822
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "ste-words",
         "column": 12,
         "end_column": 19,
@@ -685,23 +651,6 @@
         "span": {
           "end": 840,
           "start": 833
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 31,
-        "line": 31,
-        "matched_text": "The runner",
-        "message": "Missing article before \"The runner\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 890,
-          "start": 880
         }
       },
       {
@@ -810,23 +759,6 @@
         "ai_signal": "none",
         "category": "ste-procedural",
         "column": 1,
-        "end_column": 35,
-        "end_line": 41,
-        "line": 41,
-        "matched_text": "Nuke the cache directory and start",
-        "message": "This step carries more than one instruction (\"Nuke the cache directory and start\").",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-        "severity": "error",
-        "span": {
-          "end": 1211,
-          "start": 1177
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 1,
         "end_column": 37,
         "end_line": 43,
         "line": 43,
@@ -838,40 +770,6 @@
         "span": {
           "end": 1256,
           "start": 1220
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 45,
-        "line": 45,
-        "matched_text": "The worker",
-        "message": "Missing article before \"The worker\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 1275,
-          "start": 1265
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 47,
-        "line": 47,
-        "matched_text": "The worker",
-        "message": "Missing article before \"The worker\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 1353,
-          "start": 1343
         }
       },
       {
@@ -946,31 +844,30 @@
     "gate": {
       "passed": false,
       "reasons": [
-        "29 error(s), limit 0",
-        "12.17 severity-weighted findings per 100 words, budget 1.5",
+        "21 error(s), limit 0",
+        "9.18 severity-weighted findings per 100 words, budget 1.5",
         "score 0.0, minimum 85.0",
         "prose-craft at 1.31 severity-weighted findings per 100 words, budget 0.8",
         "prose-inflation at 0.75 severity-weighted findings per 100 words, budget 0.3",
-        "ste-procedural at 3.00 severity-weighted findings per 100 words, budget 0.4",
-        "ste-sentences at 1.87 severity-weighted findings per 100 words, budget 0.5",
+        "ste-procedural at 1.87 severity-weighted findings per 100 words, budget 0.4",
         "ste-verbs at 0.75 severity-weighted findings per 100 words, budget 0.4",
         "ste-words at 4.12 severity-weighted findings per 100 words, budget 0.5"
       ]
     },
     "paragraphs": 28,
     "path": "rule-examples-ste-words.md",
-    "per_100_words": 13.483,
+    "per_100_words": 11.236,
     "profile": "strict",
     "prose": {
-      "errors": 29,
-      "findings": 36,
-      "per_100_words": 13.483,
+      "errors": 21,
+      "findings": 30,
+      "per_100_words": 11.236,
       "warnings": 7
     },
     "score": 0.0,
     "sentences": 30,
-    "suggestions": 0,
-    "total_findings": 36,
+    "suggestions": 2,
+    "total_findings": 30,
     "unchecked": [],
     "warnings": 7,
     "words": 267

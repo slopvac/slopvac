@@ -8,22 +8,22 @@ Field descriptions live in the schemas. This page states the semantics the schem
 ## Files and ids
 
 A category file holds one category and its rules.
-A pack ships many category files.
-A rule can also stand alone in its own file, which then carries `schema_version`.
+A plugin ships many category files.
+A rule can also stand alone in its own file, which then carries `schema_version`, a [whole number](README.md#whole-numbers).
 
 A rule has a local `id` ([`LocalRuleId`](../../schemas/v3/rule.schema.json#/$defs/LocalRuleId)).
 Its qualified form is [`RuleId`](../../schemas/v3/common.schema.json#/$defs/RuleId):
-`<pack>:<category>.<rule>` for a rule from a category file, for example `core:prose-craft.acronym-periods`.
-The schema accepts any `<pack>:<id>`, because a plugin can report a rule with a bare id such as `core:passive-voice`.
-The pack id comes from the pack manifest.
-Built-in rules live in the reserved pack `core`.
-The pack and category come from the manifest and the file, so a rule file does not restate them.
+`<plugin>:<category>.<rule>` for a rule from a category file, for example `core:prose-craft.acronym-periods`.
+The schema accepts any `<plugin>:<id>`, because a plugin can report a rule with a bare id such as `core:passive-voice`.
+The plugin id comes from the plugin manifest.
+Built-in rules live in the reserved plugin `core`.
+The plugin and category come from the manifest and the file, so a rule file does not restate them.
 
 Every output carries the qualified id.
 Configuration accepts a short name where it is unambiguous.
 An ambiguous short name is a configuration error that lists the candidates.
 
-[`RuleProvenance`](../../schemas/v3/common.schema.json#/$defs/RuleProvenance) records which pack supplied a rule at run time.
+[`RuleProvenance`](../../schemas/v3/common.schema.json#/$defs/RuleProvenance) records which plugin supplied a rule at run time.
 It appears in reports and in `slopvac rules`.
 It is not the same as `citation`, which is the rule author's note on where the idea comes from.
 2.x called the author's note `provenance`; the converter renames it.
@@ -76,7 +76,10 @@ In 3.0 the rule names it in `check`.
 ## PCRE2 patterns
 
 Patterns use PCRE2 10.43 or later.
-The engine runs them with JIT where the platform has it, under a match limit.
+For a command that matches text, rule patterns run on the PCRE2 JIT where the platform has it, under the JIT match limit.
+When the JIT reaches that limit or its stack cap, or the thread cannot build a JIT stack, the call runs again on the interpreter.
+A plugin pattern whose JIT code would pass the run's JIT code budget runs on the interpreter, under its match limit.
+A pattern that sets `(*LIMIT_DEPTH=…)` or `(*LIMIT_HEAP=…)` in its leading option verbs also runs on the interpreter, because the JIT ignores both limits.
 The schema ([`Pcre2Pattern`](../../schemas/v3/rule.schema.json#/$defs/Pcre2Pattern)) enforces what a schema can.
 The loader compiles every pattern and rejects the rest.
 
@@ -85,6 +88,25 @@ The loader compiles every pattern and rejects the rest.
 - A lookbehind needs a finite maximum length of at most 255 characters.
   Use `{n,m}` instead of `+`, `*` or `{n,}` inside a lookbehind.
   Top-level alternatives may differ in length.
+- A plugin pattern may not hold a long repeat of one item inside a possessive quantifier, an atomic group or a lookaround, such as `(?=[a-z]*)`, `[a-z]*+` or `(?>[a-z]*)`.
+  A long repeat is greedy or possessive, with no upper bound or one above 255.
+  The match limit counts such a scan as one step, so one match could take time quadratic in the text.
+  Such a pattern fails the load with `rules-pattern-unbounded-scan`.
+  A repeat of `\X` or of a backreference counts as long at any count above one, because each one matches a run of any length.
+  Use a bounded repeat such as `\s{1,3}`, a lazy one such as `[a-z]*?`, or move the repeat out of the group.
+- A plugin pattern that uses syntax this check does not read fails the load with `rules-pattern-unchecked-syntax`.
+  Write an octal character as `\o{12}` or `\012`, and a backreference above 9 as `\g{12}`.
+  The check does not read this syntax:
+  - The `x` or `U` option, as in `(?x)` or `(?U:…)`.
+  - A subroutine call or recursion, such as `(?1)`, `(?&name)`, `(?P>name)`, `(?R)` or `\g<1>`.
+  - A `(?[…])` extended class.
+  - Outside a character class, a numeric escape of two or more digits that does not start with `0`, such as `\12`.
+- The check reads the pattern as written and does not prove every pattern it passes costs linear time.
+  It bounds the work at one start offset, not the retries across start offsets.
+  An unanchored pattern such as `[a-z]*[!?]` can still take time quadratic in the text.
+  A failing backreference compares its group inside one step, and a single `\X` scans its whole grapheme cluster inside one step.
+- Only the core pack built into the binary is trusted and skips both checks.
+  That trust comes only from the copy in the binary: files loaded from disk under the `core` id, and any pack source from outside the loader, are checked like any plugin.
 - Named groups use `(?<name>...)` or `(?P<name>...)`.
 - Case folding follows `ignore_case`. An inline `(?i)` or `(?i:...)` also works.
 
@@ -105,10 +127,27 @@ Under 2.x the placeholder stayed in the pattern as literal text. The effect is t
 `paragraph`, `document` or `raw`. The default is `prose`.
 `prose` leaves out code fences, inline code, URLs and front matter.
 `raw` reaches everything and is for formatting rules.
+A `raw` rule matches one line at a time, without the line terminator. A raw pattern therefore cannot match across lines, and `$` (or `(?![\s\S])`) anchors at the end of the line.
+
+A raw HTML block is checked as one plain paragraph. It has no containers and no element kinds, so the `heading`, `list`, `table` and `quote` exclusions do not reach inside it. Only its markup is excluded.
+
+These parts of a Markdown or MDX file are markup, not prose:
+
+- The `:::` directive markers.
+- MDX `import` and `export` blocks.
+- The `{#id}` attribute of a heading.
+- An image-only paragraph, because the text of an image is not read.
+
+## Reference behavior
+
+Where this contract describes the procedural or descriptive `text_type`, the position of a metric finding, a match that spans several lines, or `match_all_caps`, it follows the native engine of 2.x, not the behavior of Vale.
+
+A word, and the class of a character, follow the Python reference as `slopvac-text` implements it. The reference is `packages/slopvac-lint/src/slopvac/analyze.py`, and [`metrics.md`](../../packages/slopvac-lint/docs/metrics.md) states the word-counting phases.
+
+Part-of-speech tags are English and use the Penn Treebank tag set. The tagger is a Rust port of the tagger of the `prose` library, version 3.3.1.
 
 `body-sentence` is a sentence that is not in a heading or a table.
-It came with the 2.x change that fixed `ste-procedural.condition-after-command`
-([#268](https://github.com/slopvac/slopvac/pull/268)), which was not merged when this spec was written.
+It exists for `ste-procedural.condition-after-command`.
 It equals `sentence` with `exclude_blocks: [heading, table]`, and the scope stays for that rule's sake.
 
 `exclude_blocks` lists block kinds the rule must not look inside, on top of what the scope already leaves out.
@@ -119,10 +158,16 @@ It equals `sentence` with `exclude_blocks: [heading, table]`, and the scope stay
 ([`ContextTag`](../../schemas/v3/common.schema.json#/$defs/ContextTag)).
 `only` runs the rule on text that carries at least one listed tag.
 `skip` silences it on text that carries any listed tag.
-The tags are registered by taggers and are defined with the data packs (slopvac-8l4.2.4).
+The tags are registered by taggers and are defined with the data plugins.
+An unregistered tag is still a tag: it affects only rules that name it.
 
 `applies_to` narrows the rule by lint `modes` and by `genres`.
 An absent key means no restriction.
+`genres` lists bare genre ids, so it names core genres only. A document of a plugin genre has the qualified id `<plugin>:<genre>`, which no bare entry matches, so `acme:g` never matches a bare `g`.
+
+- `applies_to.genres` restricts the rule in `slopvac lint`, and in `slopvac rules --genre`. A rule that names other genres does not report on the document, and `rules --genre` leaves it out unless `--include-excluded` is given.
+- A category's `recommended_for` is only a filter of `slopvac rules --genre`. It does not restrict lint.
+- In both, a bare entry matches a core genre only.
 
 ## Exceptions
 
@@ -135,6 +180,50 @@ The detector is a built-in or a context tag of the same name.
 Without `detector`, the exception only legitimizes an annotation.
 The 2.x engine resolves one detector itself: `quotation`.
 The converter sets it for that name and leaves every other exception without a detector.
+
+### Built-in detectors
+
+The engine has three built-in detectors: `quotation`, `code-span` and `negated-antecedent`.
+A built-in name takes precedence over a context tag of the same name.
+A detector only removes a finding. It never changes the span or the message of the finding it keeps.
+When a detector cannot reach a verdict, the finding stays.
+
+`code-span` holds when the source span of the match lies wholly inside one of the spans that the parser records in `Document::code_spans`.
+A match that only overlaps a recorded span stays.
+The parser records these spans:
+
+- In Markdown and MDX, each inline code span, backticks included. Code inside an image description is not recorded.
+- In HTML, each `<code>`, `<kbd>` or `<samp>` element, tags included. The parser does not visit the children of a `<pre>` element, so a `<code>` inside `<pre>` is not recorded.
+
+A fenced or indented code block, and an HTML `<pre>` element, is a block, not a recorded span.
+The `prose` scope already leaves out inline code, so this detector matters to a rule whose scope reads inline code, such as `raw`.
+
+`negated-antecedent` is for a contrast of the form `X does A; it does not B`.
+It holds when the negated term of the match already appeared in one of the two sentences before the match.
+The contrast then answers something the text has said, and is no invented foil.
+
+The detector finds the negated term in the matched text, as follows:
+
+1. The negated clause is the text after the first `;` or `,` of the match. A match with neither has no term.
+2. The clause ends at the first `;`, `:`, `,`, em dash (U+2014), en dash (U+2013), `(`, `)`, `[`, `]`, `{` or `}` in it.
+3. A word is a run of characters that are Unicode Alphabetic or Numeric (Rust's `char::is_alphanumeric`), `-` or `_`, with leading and trailing `-` and `_` removed, in lowercase. A run that is empty after the trim is discarded. Quote marks are not part of a word, so a quoted object such as `"YAML"` is the word `yaml`.
+4. `not` must be one of the first three words of the clause, as in `not`, `it is not` or `it does not`. Otherwise the match has no term.
+5. The words after `not` count up to the first clause opener: `and`, `because`, `but`, `if`, `or`, `so`, `than`, `that`, `unless`, `when`, `where`, `which`, `while`, `who`, `whom` or `whose`.
+6. The term is the last counted word that is not a function word. The function words are `a`, `all`, `also`, `always`, `an`, `and`, `any`, `anymore`, `are`, `as`, `at`, `be`, `by`, `each`, `even`, `ever`, `every`, `for`, `from`, `here`, `his`, `her`, `in`, `into`, `is`, `it`, `its`, `itself`, `just`, `more`, `most`, `much`, `never`, `of`, `on`, `one`, `only`, `onto`, `other`, `our`, `over`, `same`, `some`, `still`, `such`, `that`, `the`, `their`, `them`, `there`, `these`, `they`, `this`, `those`, `to`, `under`, `very`, `with`, `yet` and `your`. In `not the old XML format` the term is `format`, the head of the closing phrase. A clause with no such word has no term.
+
+Two words are the same term when their comparison keys are equal.
+The key of a word drops one final `s` when the rest is at least three bytes long and does not itself end in `s`.
+So `servers` matches `server` and `YAMLs` matches `yaml`, while `class` keeps its key and `bus` stays `bus`.
+No other stemming applies.
+
+The window is the two sentences before the match, split as `slopvac-text` splits sentences.
+They come first from the text before the match in its own block.
+When that text holds fewer than two sentences, the last sentences of the nearest earlier block that has prose supply the rest.
+A sentence three or more back is not read, and neither is any block before that earlier block.
+When the text the rule matched in is not projected prose, such as a `raw` line, the window comes only from that text before the match, and no earlier block is read.
+The detector holds when a word of a sentence in the window has the key of the term.
+
+The rule corpus files `detector-code-span.json` and `detector-negated-antecedent.json` in `schemas/v3/conformance/rule/valid` hold the conformance vectors as `cases`, and the engine test `builtin_detectors` runs them.
 
 ## Test cases
 
@@ -150,14 +239,19 @@ A case needs at least one of the three.
 `examples` are before-and-after pairs for the rule's documentation page.
 For a mechanical rule the runner also treats `bad` as a case with at least one finding
 and `good` as a case with none.
+
+The case runner exits 1 when any case or example of a mechanically checkable rule fails, whatever else it could not check. Otherwise it exits 2 when an active rule of a mechanically checkable kind was not checked, which it reports as the warning notice `cases-rule-unchecked` with the rule ids in `data.rules`. Otherwise it exits 0. Judgement rules are documentation only: they never run as cases and never change the exit code.
+
 A judgement rule has examples and no cases.
 
 ## Category
 
 A category is the unit users enable, disable and score by.
 `weight` sets its share of the score.
+A category with weight 0 counts for nothing.
+When no category has a positive weight, every finding counts ([lint-report.md](lint-report.md#read-a-report)).
 `max_per_100_words` is a density budget keyed by profile name.
-The profile mapping (slopvac-8l4.2.10) owns what those keys mean.
+The profile mapping in [profiles.md](profiles.md) owns what those keys mean.
 Rule ids are unique within a category; the loader checks that.
 
 ## Converting 2.x rules
@@ -169,7 +263,7 @@ python scripts/contract/convert_rules_v2_to_v3.py OUT_DIR [--rules-dir DIR] [--t
 ```
 
 It writes one `<category>.json` per category.
-`tests/contract/test_rule_conversion.py` converts every shipped rule and validates the result, so the converted output is not committed.
+`tests/contract/test_rule_conversion.py` converts every shipped rule and validates the result. The converted core category files are committed under `crates/slopvac-plugin-loader/core/categories/`. The converter regenerates them, and `tests/contract/test_rules_fixtures.py` checks them for drift.
 
 The mapping:
 
@@ -184,7 +278,7 @@ The mapping:
 - A judgement rule gets severity `suggestion`, as the 2.x loader forced.
 - A missing `severity` becomes `warning`, and a missing `scope` becomes `prose`.
 - The converter fails, naming the rule id, on a `\u` or `\U` escape and on an unbounded
-  lookbehind. It does not rewrite either. The shipped 2.x data has neither since PR #276.
+  lookbehind. It does not rewrite either. The shipped 2.x data has neither.
 - The `title-case-heading` pattern gets `match.placeholders` for `ALLOWED_WORDS`. No other rule is checked, because 2.x substitutes the placeholder for that rule alone.
 - A null member of `provenance` is dropped from `citation`.
 - A category id outside `[a-z][a-z0-9-]*` is rejected before any output path is built.

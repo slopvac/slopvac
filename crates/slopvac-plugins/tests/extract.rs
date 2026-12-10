@@ -1,6 +1,10 @@
 //! Extraction tests: the malicious-archive corpus (TM-43 to TM-47).
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
 
-use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
@@ -12,6 +16,7 @@ use slopvac_plugins::extract::{
     Evicted, ExtractError, Limits, StagedTree, TreeHash, clean_staging, evict, extract_targz,
     tree_hash, verify_tree,
 };
+mod support;
 
 const GOLDEN: &str = "sha256:649fc82b4e4db008e801244b088e12aa52921acb707eb30efdc6d60930ecdefa";
 
@@ -158,7 +163,7 @@ fn extract(
     store: &Store,
     bytes: &[u8],
 ) -> Result<slopvac_plugins::extract::Extracted, ExtractError> {
-    extract_targz(bytes, store.path(), &HashSet::new(), Limits::default())
+    extract_targz(bytes, store.path(), Limits::default())
 }
 
 fn assert_refused_cleanly(name: &str, bytes: &[u8]) {
@@ -175,14 +180,13 @@ fn assert_refused_cleanly(name: &str, bytes: &[u8]) {
 #[test]
 fn a_good_archive_is_stored_under_its_hash_and_matches_a_recomputation() {
     let store = Store::new("good");
-    let exec: HashSet<String> = ["bin/run".to_owned()].into();
     let a = archive(&[
         kind("bin/", b'5', ""),
         file("bin/run", b"#!/bin/sh\n"),
         file("pack.toml", b"name = 'x'\n"),
         file("./docs/readme.md", b"hi"),
     ]);
-    let out = extract_targz(a.as_slice(), store.path(), &exec, Limits::default()).unwrap();
+    let out = extract_targz(a.as_slice(), store.path(), Limits::default()).unwrap();
     assert_eq!(out.files, 3);
     assert_eq!(
         out.root,
@@ -206,26 +210,23 @@ fn the_hash_does_not_depend_on_entry_order_or_directory_entries() {
 }
 
 #[test]
-fn different_content_or_the_executable_flag_changes_the_hash() {
+fn different_content_changes_the_hash() {
     let s = Store::new("diff");
-    let base = archive(&[file("run", b"x")]);
-    let plain = extract_targz(
-        base.as_slice(),
-        s.path(),
-        &HashSet::new(),
-        Limits::default(),
-    )
-    .unwrap();
-    let exec = extract_targz(
-        base.as_slice(),
-        s.path(),
-        &["run".to_owned()].into(),
-        Limits::default(),
-    )
-    .unwrap();
+    let plain = extract(&s, &archive(&[file("run", b"x")])).unwrap();
     let edited = extract(&s, &archive(&[file("run", b"y")])).unwrap();
-    assert_ne!(plain.hash, exec.hash);
     assert_ne!(plain.hash, edited.hash);
+}
+
+/// The manifest at the root of a plugin archive.
+const MANIFEST: &str = "slopvac-plugin.toml";
+
+/// A native code plugin manifest whose `[plugin]` command is `command`.
+fn native(command: &str) -> String {
+    format!(
+        "schema_version = 3\nid = \"x\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"code\"\n\
+         [plugin]\ncommand = \"{command}\"\nnetwork = false\nhooks = []\n\
+         features = {{ required = [], optional = [] }}\n"
+    )
 }
 
 #[cfg(unix)]
@@ -242,14 +243,9 @@ fn archive_modes_are_ignored_and_the_tree_is_read_only() {
             link: "",
         },
         file("g", b"y"),
+        file("slopvac-plugin.toml", native("g").as_bytes()),
     ]);
-    let out = extract_targz(
-        a.as_slice(),
-        store.path(),
-        &["g".to_owned()].into(),
-        Limits::default(),
-    )
-    .unwrap();
+    let out = extract_targz(a.as_slice(), store.path(), Limits::default()).unwrap();
     let mode = |p: &str| fs::metadata(out.root.join(p)).unwrap().permissions().mode() & 0o7777;
     assert_eq!(mode("f"), 0o444, "setuid and write bits must not survive");
     assert_eq!(mode("g"), 0o555);
@@ -336,7 +332,7 @@ fn tm44_limits_stop_bombs() {
         ..Limits::default()
     };
     assert!(matches!(
-        extract_targz(a.as_slice(), store.path(), &HashSet::new(), tight),
+        extract_targz(a.as_slice(), store.path(), tight),
         Err(ExtractError::Refused(_))
     ));
 
@@ -348,12 +344,42 @@ fn tm44_limits_stop_bombs() {
         expanded_bytes: 1000,
         ..Limits::default()
     };
-    assert!(extract_targz(a.as_slice(), store.path(), &HashSet::new(), small).is_err());
+    assert!(extract_targz(a.as_slice(), store.path(), small).is_err());
     let tiny = Limits {
         compressed_bytes: 100,
         ..Limits::default()
     };
-    assert!(extract_targz(a.as_slice(), store.path(), &HashSet::new(), tiny).is_err());
+    assert!(extract_targz(a.as_slice(), store.path(), tiny).is_err());
+    assert_eq!(store.trees(), Vec::<String>::new());
+    assert_eq!(store.staging_entries(), 0);
+}
+
+#[test]
+fn a_raised_expanded_limit_stops_at_the_verification_ceiling_with_a_size_error() {
+    // One file of 257 MiB: past the 256 MiB a stored tree may hold. Each MiB is a gzip member
+    // of its own, so the archive stays small and is built once.
+    const MIB: usize = 1 << 20;
+    let store = Store::new("ceiling");
+    let mut a = gz(&header(b"big", b'0', 257 * MIB, 0o644, b""));
+    let chunk = gz(&vec![0u8; MIB]);
+    for _ in 0..257 {
+        a.extend_from_slice(&chunk);
+    }
+    a.extend(gz(&[0u8; 1024]));
+    let raised = Limits {
+        expanded_bytes: 1 << 30,
+        max_ratio: u64::MAX,
+        ..Limits::default()
+    };
+
+    let err = extract_targz(a.as_slice(), store.path(), raised).unwrap_err();
+
+    assert!(!matches!(err, ExtractError::Tampered { .. }), "{err:?}");
+    assert!(
+        err.to_string()
+            .contains(&format!("expanded size exceeds {} bytes", 256 * MIB)),
+        "{err}"
+    );
     assert_eq!(store.trees(), Vec::<String>::new());
     assert_eq!(store.staging_entries(), 0);
 }
@@ -462,15 +488,8 @@ fn tm47_the_store_and_staging_directories_are_private() {
         );
     }
 }
-fn put(store: &Store, exec: &[&str], entries: &[Entry<'_>]) -> slopvac_plugins::extract::Extracted {
-    let set: HashSet<String> = exec.iter().map(|s| (*s).to_owned()).collect();
-    extract_targz(
-        archive(entries).as_slice(),
-        store.path(),
-        &set,
-        Limits::default(),
-    )
-    .unwrap()
+fn put(store: &Store, entries: &[Entry<'_>]) -> slopvac_plugins::extract::Extracted {
+    extract_targz(archive(entries).as_slice(), store.path(), Limits::default()).unwrap()
 }
 
 #[test]
@@ -478,14 +497,17 @@ fn the_tree_hash_is_a_fixed_value_on_every_platform() {
     // Worked out apart from the code: sha256 over the sorted records
     // `F\0 path \0 exec len(be u64) sha256(content)`. The executable set is the
     // sidecar file `.slopvac-exec` ("bin/run\n"), which is itself a record.
+    // The tree is staged file by file, as a git source is, so that it holds the executable
+    // file and its list and nothing else.
     let store = Store::new("golden");
-    let out = put(
-        &store,
-        &["bin/run"],
-        &[file("bin/run", b"#!/bin/sh\n"), file("pack.toml", b"n\n")],
-    );
-    assert_eq!(out.hash.as_str(), GOLDEN);
-    assert_eq!(tree_hash(&out.root).unwrap().as_str(), GOLDEN);
+    let mut tree = StagedTree::new(store.path(), Limits::default()).unwrap();
+    tree.write_file("bin/run", &mut &b"#!/bin/sh\n"[..], true)
+        .unwrap();
+    tree.write_file("pack.toml", &mut &b"n\n"[..], false)
+        .unwrap();
+    tree.write_file(".slopvac-exec", &mut &b"bin/run\n"[..], false)
+        .unwrap();
+    assert_eq!(tree.hash().unwrap().as_str(), GOLDEN);
 }
 
 #[cfg(unix)]
@@ -493,7 +515,7 @@ fn the_tree_hash_is_a_fixed_value_on_every_platform() {
 fn tm46_flipping_the_executable_bit_on_disk_fails_verification() {
     use std::os::unix::fs::PermissionsExt;
     let store = Store::new("chmod");
-    let out = put(&store, &[], &[file("a", b"1")]);
+    let out = put(&store, &[file("a", b"1")]);
     fs::set_permissions(&out.root, fs::Permissions::from_mode(0o755)).unwrap();
     fs::set_permissions(out.root.join("a"), fs::Permissions::from_mode(0o555)).unwrap();
     assert!(matches!(
@@ -508,7 +530,7 @@ fn tm46_names_that_alias_in_the_hash_are_refused_during_verification() {
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::PermissionsExt;
     let store = Store::new("alias");
-    let out = put(&store, &[], &[file("d/b", b"2")]);
+    let out = put(&store, &[file("d/b", b"2")]);
     let honest = out.hash.clone();
     fs::set_permissions(&out.root, fs::Permissions::from_mode(0o755)).unwrap();
     fs::set_permissions(out.root.join("d"), fs::Permissions::from_mode(0o755)).unwrap();
@@ -544,7 +566,7 @@ fn tm46_names_that_alias_in_the_hash_are_refused_during_verification() {
 #[test]
 fn tm46_a_root_that_is_a_symlink_is_refused() {
     let store = Store::new("rootlink");
-    let out = put(&store, &[], &[file("a", b"1")]);
+    let out = put(&store, &[file("a", b"1")]);
     let link = store.path().join("link");
     std::os::unix::fs::symlink(&out.root, &link).unwrap();
     assert!(matches!(tree_hash(&link), Err(ExtractError::Refused(_))));
@@ -768,20 +790,18 @@ fn nodes(limit: usize) -> Limits {
 
 fn extract_with(
     store: &Store,
-    exec: &[&str],
     files: &[&str],
     limits: Limits,
 ) -> Result<slopvac_plugins::extract::Extracted, ExtractError> {
     let entries: Vec<Entry<'_>> = files.iter().map(|n| file(n, b"x")).collect();
-    let set: HashSet<String> = exec.iter().map(|s| (*s).to_owned()).collect();
-    extract_targz(archive(&entries).as_slice(), store.path(), &set, limits)
+    extract_targz(archive(&entries).as_slice(), store.path(), limits)
 }
 
 #[test]
 fn a_tree_at_the_node_limit_extracts_and_verifies() {
     // Worked out by hand: a/b/c/f (4 nodes) + d/g (2) + h (1) = 7 nodes.
     let store = Store::new("nodes-ok");
-    let out = extract_with(&store, &[], &["a/b/c/f", "d/g", "h"], nodes(7)).unwrap();
+    let out = extract_with(&store, &["a/b/c/f", "d/g", "h"], nodes(7)).unwrap();
     verify_tree(&out.root, &out.hash).unwrap();
 }
 
@@ -789,7 +809,7 @@ fn a_tree_at_the_node_limit_extracts_and_verifies() {
 fn implicit_parent_directories_count_toward_the_node_limit() {
     // Three archive entries, but seven nodes on disk: refused at 6.
     let store = Store::new("nodes-over");
-    let err = extract_with(&store, &[], &["a/b/c/f", "d/g", "h"], nodes(6))
+    let err = extract_with(&store, &["a/b/c/f", "d/g", "h"], nodes(6))
         .expect_err("7 nodes against a limit of 6");
     assert!(matches!(err, ExtractError::Refused(_)), "{err:?}");
     assert_eq!(store.trees(), Vec::<String>::new());
@@ -800,18 +820,25 @@ fn implicit_parent_directories_count_toward_the_node_limit() {
 fn shared_parents_are_counted_once() {
     // a, a/b, a/b/f, a/b/g: four nodes.
     let store = Store::new("nodes-shared");
-    let out = extract_with(&store, &[], &["a/b/f", "a/b/g"], nodes(4)).unwrap();
+    let out = extract_with(&store, &["a/b/f", "a/b/g"], nodes(4)).unwrap();
     verify_tree(&out.root, &out.hash).unwrap();
 }
 
 #[test]
 fn the_sidecar_counts_as_a_node() {
-    // x, y, e plus the executable list: four nodes.
+    // x, the manifest, e plus the executable list: four nodes.
+    let text = native("e");
+    let entries = [
+        file("x", b"x"),
+        file("slopvac-plugin.toml", text.as_bytes()),
+        file("e", b"x"),
+    ];
     let store = Store::new("nodes-sidecar");
-    let out = extract_with(&store, &["e"], &["x", "y", "e"], nodes(4)).unwrap();
+    let out = extract_targz(archive(&entries).as_slice(), store.path(), nodes(4)).unwrap();
     verify_tree(&out.root, &out.hash).unwrap();
     let store = Store::new("nodes-sidecar-over");
-    let err = extract_with(&store, &["e"], &["x", "y", "e"], nodes(3)).expect_err("4 > 3");
+    let err =
+        extract_targz(archive(&entries).as_slice(), store.path(), nodes(3)).expect_err("4 > 3");
     assert!(matches!(err, ExtractError::Refused(_)), "{err:?}");
 }
 #[cfg(unix)]
@@ -821,7 +848,14 @@ mod hostile_cache {
 
     fn with_sidecar(name: &str, content: &[u8]) -> (Store, std::path::PathBuf) {
         let store = Store::new(name);
-        let out = put(&store, &["run"], &[file("run", b"#!"), file("b", b"1")]);
+        let out = put(
+            &store,
+            &[
+                file("run", b"#!"),
+                file("b", b"1"),
+                file(MANIFEST, native("run").as_bytes()),
+            ],
+        );
         let side = out.root.join(".slopvac-exec");
         fs::set_permissions(&side, fs::Permissions::from_mode(0o644)).unwrap();
         fs::write(&side, content).unwrap();
@@ -863,7 +897,14 @@ mod hostile_cache {
     #[test]
     fn tm46_a_declared_executable_that_lost_its_bit_fails_verification() {
         let store = Store::new("lostbit");
-        let out = put(&store, &["run"], &[file("run", b"#!"), file("b", b"1")]);
+        let out = put(
+            &store,
+            &[
+                file("run", b"#!"),
+                file("b", b"1"),
+                file(MANIFEST, native("run").as_bytes()),
+            ],
+        );
         fs::set_permissions(out.root.join("run"), fs::Permissions::from_mode(0o444)).unwrap();
         assert!(matches!(
             verify_tree(&out.root, &out.hash),
@@ -958,7 +999,7 @@ fn a_node_limit_above_the_verification_ceiling_is_clamped_to_it() {
         ..Limits::default()
     };
     let store = Store::new("clamp");
-    let err = extract_with(&store, &[], &refs, limits).expect_err("20 001 nodes");
+    let err = extract_with(&store, &refs, limits).expect_err("20 001 nodes");
     assert!(matches!(err, ExtractError::Refused(_)), "{err:?}");
     assert_eq!(store.trees(), Vec::<String>::new());
 }
@@ -1179,7 +1220,7 @@ fn write(tree: &mut StagedTree, path: &str) -> Result<(), ExtractError> {
 
 #[test]
 fn a_staged_tree_stops_at_the_node_limit_before_creating_the_file() {
-    let store = tempfile::tempdir().unwrap();
+    let store = support::scratch();
     let limits = Limits {
         nodes: 3,
         ..Limits::default()
@@ -1196,7 +1237,7 @@ fn a_staged_tree_stops_at_the_node_limit_before_creating_the_file() {
 
 #[test]
 fn a_staged_tree_counts_implicit_parents_once() {
-    let store = tempfile::tempdir().unwrap();
+    let store = support::scratch();
     let limits = Limits {
         nodes: 4,
         ..Limits::default()
@@ -1209,7 +1250,7 @@ fn a_staged_tree_counts_implicit_parents_once() {
 
 #[test]
 fn a_staged_tree_refuses_a_name_that_collides_with_a_parent_before_creating_it() {
-    let store = tempfile::tempdir().unwrap();
+    let store = support::scratch();
     let mut tree = StagedTree::new(&store.path().join("trees"), Limits::default()).unwrap();
     write(&mut tree, "Dir/x").unwrap();
 

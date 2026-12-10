@@ -54,15 +54,19 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+#[cfg(feature = "test-support")]
+use std::sync::Arc;
+#[cfg(feature = "test-support")]
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde::{Deserialize, Serialize};
-use slopvac_sanitize::line as esc;
 use thiserror::Error;
 
+use crate::messages::trust::{self as messages, RevokePhrase, codes};
 use crate::oci::{Client, Digest, OciError, Reference};
 use crate::sign::{
-    MEDIA_MINISIG, PublicKey, RELEASE_KEY_FILE, SignError, is_key_id, parse_canonical,
-    release_key_from, utc_seconds, verify_bytes,
+    MAX_MINISIG_BYTES, MEDIA_MINISIG, PublicKey, RELEASE_KEY_FILE, SignError, is_key_id,
+    parse_canonical, release_key_from, utc_seconds, verify_bytes,
 };
 use crate::trust::{Revocation, TrustRecord};
 
@@ -82,7 +86,6 @@ pub const MAX_LIST_BYTES: usize = 1 << 20;
 pub const STALE_AFTER_DAYS: i64 = 30;
 
 const DAY: i64 = 86_400;
-const MAX_MINISIG_BYTES: u64 = 4 * 1024;
 const CACHE_FILE: &str = "revocations.json";
 const LOCK_FILE: &str = "revocations.lock";
 const MAX_CACHE_BYTES: u64 = 3 << 20;
@@ -91,42 +94,35 @@ const MAX_CACHE_BYTES: u64 = 3 << 20;
 #[derive(Debug, Error)]
 pub enum RevocationError {
     /// No root key is configured, so no list can verify. Fails closed.
-    #[error("no first-party root key is configured to verify the revocation list")]
+    #[error("{}", messages::revoke_no_root_key())]
     NoRootKey,
     /// The compiled root key does not parse. Fails closed like [`Self::NoRootKey`].
-    #[error("the compiled first-party root key is unusable: {0}")]
+    #[error("{}", messages::revoke_root_key_unusable(.0))]
     RootKey(String),
     /// The list is larger than [`MAX_LIST_BYTES`].
-    #[error("the revocation list is larger than {MAX_LIST_BYTES} bytes")]
+    #[error("{}", messages::revoke_too_large(MAX_LIST_BYTES))]
     TooLarge,
     /// The list is not a valid version 1 list.
-    #[error("the revocation list is invalid: {}", esc(.0))]
+    #[error("{}", messages::revoke_invalid(.0))]
     Invalid(String),
     /// No root key signed these bytes.
-    #[error("the revocation list is not signed by the first-party root key")]
+    #[error("{}", messages::revoke_bad_signature())]
     BadSignature,
     /// The registry or the network failed, or withheld the list.
-    #[error("the revocation list could not be fetched: {0}")]
+    #[error("{}", messages::revoke_unavailable(&.0.to_string()))]
     Fetch(#[from] OciError),
     /// The fetched list is past its signed `expires`: the source serves an
     /// old list. Treated like a withheld list.
-    #[error(
-        "the revocation list served online expired at {}; the source is replaying an old list",
-        esc(.expires)
-    )]
+    #[error("{}", messages::revoke_expired(.expires))]
     Expired {
         /// The list's `expires`.
         expires: String,
     },
     /// The artifact does not have the shape of a list artifact.
-    #[error("the revocation list artifact is malformed: {}", esc(.0))]
+    #[error("{}", messages::revoke_layout(.0))]
     Layout(String),
     /// The fetched list is older than the cached one.
-    #[error(
-        "the fetched revocation list (issued {}) is older than the cached one (issued {})",
-        esc(.fetched),
-        esc(.cached)
-    )]
+    #[error("{}", messages::revoke_rollback(.cached, .fetched))]
     Rollback {
         /// `issued` of the cached list.
         cached: String,
@@ -135,16 +131,13 @@ pub enum RevocationError {
     },
     /// The fetched list has the cached list's `issued` time but other
     /// content: two signed lists claim one moment, and the cache is kept.
-    #[error(
-        "the fetched revocation list differs from the cached one with the same issued time ({})",
-        esc(.issued)
-    )]
+    #[error("{}", messages::revoke_equivocation(.issued))]
     Equivocation {
         /// The shared `issued` time.
         issued: String,
     },
     /// The cache file does not hold a list the root signed.
-    #[error("the revocation cache {} is damaged: {}; run an online sync to replace it", esc(&.path.to_string_lossy()), esc(.why))]
+    #[error("{}", messages::revoke_cache_damaged(.path, .why))]
     CacheInvalid {
         /// The cache file.
         path: PathBuf,
@@ -152,7 +145,7 @@ pub enum RevocationError {
         why: String,
     },
     /// A file operation on the cache failed.
-    #[error("revocation cache: {}: {}", esc(.what), esc(&.source.to_string()))]
+    #[error("{}", messages::revoke_cache_io(.what, &.source.to_string()))]
     Io {
         /// The operation.
         what: String,
@@ -161,7 +154,7 @@ pub enum RevocationError {
         source: io::Error,
     },
     /// The caller's clock is not a `YYYY-MM-DDTHH:MM:SSZ` time.
-    #[error("the current time `{}` is not YYYY-MM-DDTHH:MM:SSZ", esc(.0))]
+    #[error("{}", messages::revoke_clock(.0))]
     Clock(String),
 }
 
@@ -175,13 +168,15 @@ impl RevocationError {
             | Self::TooLarge
             | Self::Invalid(_)
             | Self::BadSignature
-            | Self::Layout(_) => "revocation-list-invalid",
-            Self::Fetch(_) => "revocation-list-unavailable",
-            Self::Expired { .. } => "revocation-list-expired",
-            Self::Rollback { .. } => "revocation-list-rollback",
-            Self::Equivocation { .. } => "revocation-list-equivocation",
-            Self::CacheInvalid { .. } | Self::Io { .. } => "revocation-cache-invalid",
-            Self::Clock(_) => "revocation-clock-invalid",
+            | Self::Layout(_) => codes::LIST_INVALID,
+            // A refused credential helper is a login problem, not an
+            // unavailable list.
+            Self::Fetch(e) => e.code().unwrap_or(codes::LIST_UNAVAILABLE),
+            Self::Expired { .. } => codes::LIST_EXPIRED,
+            Self::Rollback { .. } => codes::LIST_ROLLBACK,
+            Self::Equivocation { .. } => codes::LIST_EQUIVOCATION,
+            Self::CacheInvalid { .. } | Self::Io { .. } => codes::CACHE_INVALID,
+            Self::Clock(_) => codes::CLOCK_INVALID,
         }
     }
 }
@@ -192,11 +187,12 @@ impl From<SignError> for RevocationError {
             SignError::BadSignature => Self::BadSignature,
             SignError::StatementTooLarge => Self::TooLarge,
             // The raw reason: `Invalid` escapes it once, on display.
-            SignError::NotCanonical(m) => {
-                Self::Invalid(format!("the signed statement is not canonical JSON: {m}"))
-            }
+            SignError::NotCanonical(m) => Self::Invalid(messages::sign_not_canonical_raw(&m)),
             SignError::InvalidStatement(m) => {
-                Self::Invalid(format!("the signed statement is invalid: {m}"))
+                Self::Invalid(messages::sign_invalid_statement_raw(&m))
+            }
+            SignError::StatementFields(cause) => {
+                Self::Invalid(messages::sign_invalid_statement_raw(&cause.to_string()))
             }
             other => Self::Invalid(other.to_string()),
         }
@@ -206,8 +202,8 @@ impl From<SignError> for RevocationError {
 /// The reason in `e` before escaping, for a variant that escapes it once.
 fn raw_reason(e: RevocationError) -> String {
     match e {
-        RevocationError::Invalid(m) => format!("the revocation list is invalid: {m}"),
-        RevocationError::Layout(m) => format!("the revocation list artifact is malformed: {m}"),
+        RevocationError::Invalid(m) => messages::revoke_invalid_raw(&m),
+        RevocationError::Layout(m) => messages::revoke_layout_raw(&m),
         other => other.to_string(),
     }
 }
@@ -231,8 +227,8 @@ pub enum Revoked {
 impl std::fmt::Display for Revoked {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Key(id) => write!(f, "revoked: publisher key {}", esc(id)),
-            Self::Digest(d) => write!(f, "revoked: artifact {}", esc(d)),
+            Self::Key(id) => f.write_str(&messages::revoke_flag_key(id)),
+            Self::Digest(d) => f.write_str(&messages::revoke_flag_artifact(d)),
         }
     }
 }
@@ -292,23 +288,23 @@ impl RevocationList {
         let doc: ListDoc = parse_canonical(statement, MAX_LIST_BYTES)?;
         let invalid = |why: &str| Err(RevocationError::Invalid(why.to_owned()));
         if doc.schema_version != 1 || doc.kind != LIST_TYPE {
-            return invalid("not a version 1 revocation list");
+            return invalid(RevokePhrase::NotVersionOne.as_static());
         }
         let (Some(issued), Some(expires)) = (utc_seconds(&doc.issued), utc_seconds(&doc.expires))
         else {
-            return invalid("issued or expires is not a valid UTC time");
+            return invalid(RevokePhrase::Time.as_static());
         };
         if expires <= issued || expires - issued > STALE_AFTER_DAYS * DAY {
-            return invalid("expires must be after issued by at most 30 days");
+            return invalid(RevokePhrase::Window.as_static());
         }
         if !doc.keys.iter().all(|k| is_key_id(k)) {
-            return invalid("a key id is not 16 uppercase hex digits");
+            return invalid(RevokePhrase::KeyId.as_static());
         }
         if doc.digests.iter().any(|d| Digest::parse(d).is_err()) {
-            return invalid("a digest is not sha256 with 64 lowercase hex digits");
+            return invalid(RevokePhrase::Digest.as_static());
         }
         if !strictly_sorted(&doc.keys) || !strictly_sorted(&doc.digests) {
-            return invalid("keys and digests must be sorted and unique");
+            return invalid(RevokePhrase::Unsorted.as_static());
         }
         Ok(Self {
             issued: Some(doc.issued),
@@ -402,8 +398,8 @@ impl RevocationNotice {
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
-            Self::Missing => "revocation-list-missing",
-            Self::Stale { .. } => "revocation-list-stale",
+            Self::Missing => codes::LIST_MISSING,
+            Self::Stale { .. } => codes::LIST_STALE,
         }
     }
 }
@@ -411,15 +407,10 @@ impl RevocationNotice {
 impl std::fmt::Display for RevocationNotice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Missing => f.write_str(
-                "no revocation list has been fetched; run `slopvac plugins sync` online",
-            ),
-            Self::Stale { issued, expires } => write!(
-                f,
-                "the cached revocation list (issued {}) expired at {}; run `slopvac plugins sync` online",
-                esc(issued),
-                esc(expires)
-            ),
+            Self::Missing => f.write_str(&messages::revoke_notice_missing()),
+            Self::Stale { issued, expires } => {
+                f.write_str(&messages::revoke_notice_stale(issued, expires))
+            }
         }
     }
 }
@@ -433,6 +424,55 @@ pub struct Current {
     pub fetched_at: Option<String>,
     /// Notices to print. They do not block.
     pub notices: Vec<RevocationNotice>,
+}
+
+/// A revocation list whose statement verified against the release root compiled into the
+/// binary. Only [`Revocations::verified_cached`] makes one, and only on a source built by
+/// [`Revocations::with_compiled_root`], so a cache miss, the unsigned default list and a list
+/// verified against roots that the caller supplied never become one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedRevocations {
+    list: RevocationList,
+}
+
+impl VerifiedRevocations {
+    /// The verified list.
+    #[must_use]
+    pub fn list(&self) -> &RevocationList {
+        &self.list
+    }
+
+    /// Whether the list is past its signed `expires` at `now`, as `YYYY-MM-DDTHH:MM:SSZ`, or
+    /// `None` when `now` is not a time in that form, so no expiry can be confirmed or ruled out.
+    #[must_use]
+    pub fn expired_at(&self, now: &str) -> Option<bool> {
+        utc_seconds(now).map(|now| self.list.expired_at(now))
+    }
+
+    /// The notice for this list once it is past its signed `expires`.
+    #[must_use]
+    pub fn stale_notice(&self) -> RevocationNotice {
+        RevocationNotice::Stale {
+            issued: self.list.issued().unwrap_or_default().to_owned(),
+            expires: self.list.expires().unwrap_or_default().to_owned(),
+        }
+    }
+
+    /// Test seam: a list verified against the test root `root` in place of the compiled release
+    /// root. Production code never calls this.
+    ///
+    /// # Errors
+    /// The verification errors of [`RevocationList::verify`].
+    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
+    pub fn for_tests(
+        statement: &[u8],
+        minisig: &str,
+        root: &PublicKey,
+    ) -> Result<Self, RevocationError> {
+        RevocationList::verify(statement, minisig, std::slice::from_ref(root))
+            .map(|list| Self { list })
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -459,6 +499,11 @@ pub struct Revocations {
     source: Reference,
     now: String,
     now_at: i64,
+    /// Whether `roots` is the compiled release root, as [`Revocations::with_compiled_root`]
+    /// sets it.
+    compiled_root: bool,
+    #[cfg(feature = "test-support")]
+    touched: Option<Arc<AtomicUsize>>,
 }
 
 impl Revocations {
@@ -481,7 +526,28 @@ impl Revocations {
             source,
             now: now.to_owned(),
             now_at,
+            compiled_root: false,
+            #[cfg(feature = "test-support")]
+            touched: None,
         })
+    }
+
+    /// Test seam: count each use of this source, taken before the cache or the network is
+    /// touched. A test proves that a path never consults the revocation source by asserting
+    /// zero.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_access_counter_for_tests(mut self, counter: Arc<AtomicUsize>) -> Self {
+        self.touched = Some(counter);
+        self
+    }
+
+    #[cfg(feature = "test-support")]
+    fn touch(&self) {
+        if let Some(counter) = &self.touched {
+            counter.fetch_add(1, Ordering::SeqCst);
+        }
     }
 
     /// The shipped configuration: the compiled first-party release key is the
@@ -498,6 +564,24 @@ impl Revocations {
         Self::with_root_text(RELEASE_KEY_FILE, dir, source, now)
     }
 
+    /// Test seam: a source whose one root is `root`, taken as the compiled release root, so
+    /// [`Revocations::verified_cached`] confirms a list that a test root signed.
+    ///
+    /// # Errors
+    /// [`RevocationError::Clock`] for a malformed `now`.
+    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
+    pub fn with_root_for_tests(
+        dir: impl Into<PathBuf>,
+        root: PublicKey,
+        source: Reference,
+        now: &str,
+    ) -> Result<Self, RevocationError> {
+        let mut revocations = Self::new(dir, vec![root], source, now)?;
+        revocations.compiled_root = true;
+        Ok(revocations)
+    }
+
     fn with_root_text(
         key_file: &str,
         dir: impl Into<PathBuf>,
@@ -506,7 +590,9 @@ impl Revocations {
     ) -> Result<Self, RevocationError> {
         let root =
             release_key_from(key_file).map_err(|e| RevocationError::RootKey(e.to_string()))?;
-        Self::new(dir, vec![root], source, now)
+        let mut revocations = Self::new(dir, vec![root], source, now)?;
+        revocations.compiled_root = true;
+        Ok(revocations)
     }
 
     /// The root keys that verify a list.
@@ -528,14 +614,17 @@ impl Revocations {
     /// # Errors
     /// [`RevocationError::Io`] when the lock file cannot be created or locked.
     pub fn lock(&self) -> Result<CacheLock, RevocationError> {
-        create_private_dir(&self.dir).map_err(io_err("creating the state directory"))?;
+        #[cfg(feature = "test-support")]
+        self.touch();
+        create_private_dir(&self.dir).map_err(io_err(RevokePhrase::CreateDir.as_static()))?;
         let file = OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
             .open(self.dir.join(LOCK_FILE))
-            .map_err(io_err("opening the cache lock"))?;
-        file.lock().map_err(io_err("locking the cache"))?;
+            .map_err(io_err(RevokePhrase::OpenLock.as_static()))?;
+        file.lock()
+            .map_err(io_err(RevokePhrase::LockCache.as_static()))?;
         Ok(CacheLock { _file: file })
     }
 
@@ -545,6 +634,8 @@ impl Revocations {
     /// [`RevocationError::CacheInvalid`] when the cache exists but does not
     /// hold a list a root key signed.
     pub fn cached(&self) -> Result<Current, RevocationError> {
+        #[cfg(feature = "test-support")]
+        self.touch();
         let Some((list, fetched_at)) = self.read_cache()? else {
             return Ok(Current {
                 list: RevocationList::default(),
@@ -567,6 +658,22 @@ impl Revocations {
         })
     }
 
+    /// The cached list as a [`VerifiedRevocations`]: `Some` only when this source has the
+    /// compiled release root and its cache holds a list that root signed. A cache miss, a
+    /// damaged cache and a source built with other roots give `None`. Never uses the network.
+    #[must_use]
+    pub fn verified_cached(&self) -> Option<VerifiedRevocations> {
+        if !self.compiled_root {
+            return None;
+        }
+        #[cfg(feature = "test-support")]
+        self.touch();
+        match self.read_cache() {
+            Ok(Some((list, _))) => Some(VerifiedRevocations { list }),
+            _ => None,
+        }
+    }
+
     /// Fetch, verify and cache the list. A damaged cache is replaced.
     ///
     /// # Errors
@@ -578,6 +685,8 @@ impl Revocations {
     /// cache's `issued` time, and
     /// cache write failures. The cache is unchanged on any error.
     pub fn refresh(&self, client: &Client) -> Result<Current, RevocationError> {
+        #[cfg(feature = "test-support")]
+        self.touch();
         let (statement, minisig) = self.fetch(client)?;
         let list = RevocationList::verify(&statement, &minisig, &self.roots)?;
         if list.expired_at(self.now_at) {
@@ -586,7 +695,7 @@ impl Revocations {
             });
         }
         let statement = String::from_utf8(statement)
-            .map_err(|_| RevocationError::Invalid("the list is not UTF-8".into()))?;
+            .map_err(|_| RevocationError::Invalid(RevokePhrase::NotUtf8.as_static().into()))?;
 
         // Re-read, compare and replace as one step under the lock.
         let _lock = self.lock()?;
@@ -624,21 +733,21 @@ impl Revocations {
         let layout = |why: &str| RevocationError::Layout(why.to_owned());
         let manifest = client.fetch_manifest(&self.source)?.manifest()?;
         if manifest.artifact_type.as_deref() != Some(ARTIFACT_TYPE_REVOCATIONS) {
-            return Err(layout("the artifact type is not a revocation list"));
+            return Err(layout(RevokePhrase::ArtifactType.as_static()));
         }
         let [a, b] = manifest.layers.as_slice() else {
-            return Err(layout("a list artifact has exactly two layers"));
+            return Err(layout(RevokePhrase::LayerCount.as_static()));
         };
         let (list, sig) = match (a.media_type.as_str(), b.media_type.as_str()) {
             (MEDIA_REVOCATIONS, MEDIA_MINISIG) => (a, b),
             (MEDIA_MINISIG, MEDIA_REVOCATIONS) => (b, a),
-            _ => return Err(layout("the layers are not a list and its signature")),
+            _ => return Err(layout(RevokePhrase::LayerTypes.as_static())),
         };
         if list.size > MAX_LIST_BYTES as u64 {
             return Err(RevocationError::TooLarge);
         }
         let statement = client.fetch_blob_bytes(&self.source, list, MAX_LIST_BYTES as u64)?;
-        let sig = client.fetch_blob_bytes(&self.source, sig, MAX_MINISIG_BYTES)?;
+        let sig = client.fetch_blob_bytes(&self.source, sig, MAX_MINISIG_BYTES as u64)?;
         let sig = String::from_utf8(sig).map_err(|_| RevocationError::BadSignature)?;
         Ok((statement, sig))
     }
@@ -659,11 +768,11 @@ impl Revocations {
             .read_to_end(&mut raw)
             .map_err(|e| invalid(e.to_string()))?;
         if raw.len() as u64 > MAX_CACHE_BYTES {
-            return Err(invalid("too large".into()));
+            return Err(invalid(RevokePhrase::CacheTooLarge.as_static().into()));
         }
         let doc: CacheDoc = serde_json::from_slice(&raw).map_err(|e| invalid(e.to_string()))?;
         if doc.schema_version != 1 || utc_seconds(&doc.fetched_at).is_none() {
-            return Err(invalid("unsupported schema_version or fetch time".into()));
+            return Err(invalid(RevokePhrase::CacheSchema.as_static().into()));
         }
         let list = RevocationList::verify(doc.statement.as_bytes(), &doc.minisig, &self.roots)
             .map_err(|e| invalid(raw_reason(e)))?;
@@ -671,23 +780,24 @@ impl Revocations {
     }
 
     fn write_cache(&self, doc: &CacheDoc) -> Result<(), RevocationError> {
-        create_private_dir(&self.dir).map_err(io_err("creating the state directory"))?;
+        create_private_dir(&self.dir).map_err(io_err(RevokePhrase::CreateDir.as_static()))?;
         let bytes = serde_json::to_vec(doc).map_err(|e| RevocationError::Io {
-            what: "encoding the cache".into(),
+            what: RevokePhrase::EncodeCache.as_static().into(),
             source: io::Error::other(e),
         })?;
         let mut tmp = tempfile::Builder::new()
             .prefix(".revocations-")
             .tempfile_in(&self.dir)
-            .map_err(io_err("creating a temporary cache file"))?;
-        set_private_file(tmp.path()).map_err(io_err("securing the cache file"))?;
-        tmp.write_all(&bytes).map_err(io_err("writing the cache"))?;
+            .map_err(io_err(RevokePhrase::TempCache.as_static()))?;
+        set_private_file(tmp.path()).map_err(io_err(RevokePhrase::SecureCache.as_static()))?;
+        tmp.write_all(&bytes)
+            .map_err(io_err(RevokePhrase::WriteCache.as_static()))?;
         tmp.as_file()
             .sync_all()
-            .map_err(io_err("syncing the cache"))?;
+            .map_err(io_err(RevokePhrase::SyncCache.as_static()))?;
         tmp.persist(self.cache_file())
             .map_err(|e| RevocationError::Io {
-                what: "replacing the cache".into(),
+                what: RevokePhrase::ReplaceCache.as_static().into(),
                 source: e.error,
             })?;
         Ok(())
@@ -695,7 +805,7 @@ impl Revocations {
 }
 
 #[cfg(unix)]
-fn create_private_dir(dir: &Path) -> io::Result<()> {
+pub(crate) fn create_private_dir(dir: &Path) -> io::Result<()> {
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
     fs::DirBuilder::new()
         .recursive(true)
@@ -705,7 +815,7 @@ fn create_private_dir(dir: &Path) -> io::Result<()> {
 }
 
 #[cfg(not(unix))]
-fn create_private_dir(dir: &Path) -> io::Result<()> {
+pub(crate) fn create_private_dir(dir: &Path) -> io::Result<()> {
     fs::create_dir_all(dir)
 }
 
@@ -737,5 +847,28 @@ mod tests {
                 Revocations::with_root_text(text, "unused", source.clone(), "2026-11-01T00:00:00Z");
             assert!(matches!(r, Err(RevocationError::RootKey(_))), "{text:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod refusal_code_tests {
+    use super::*;
+
+    #[test]
+    fn a_helper_refusal_during_the_list_fetch_keeps_its_code() {
+        let refusal = OciError::HelperUntrusted {
+            program: "docker-credential-x".into(),
+            dir: "tools".into(),
+        };
+        assert_eq!(
+            RevocationError::Fetch(refusal).code(),
+            "credential-helper-untrusted"
+        );
+    }
+
+    #[test]
+    fn another_fetch_failure_stays_revocation_list_unavailable() {
+        let err = RevocationError::Fetch(OciError::NotFound("list".into()));
+        assert_eq!(err.code(), "revocation-list-unavailable");
     }
 }

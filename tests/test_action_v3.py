@@ -2,27 +2,37 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import signal
 import stat
+import subprocess
 import sys
+import tomllib
 from pathlib import Path
+from subprocess import CompletedProcess
+from unittest.mock import patch
 
 import pytest
 import yaml
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
+pytest_plugins = ["real_binary"]  # the real-binary fixtures
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "action_v3.py"
-FAKE_SLOPVAC = ROOT / ".github" / "action-fixtures" / "fake-slopvac.py"
-ACTION = ROOT / "action-v3" / "action.yml"
+ACTION = ROOT / "action.yml"
 SCHEMAS = ROOT / "schemas" / "v3"
 SPEC = importlib.util.spec_from_file_location("action_v3", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
 action = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = action
 SPEC.loader.exec_module(action)
+
+# The escaper is one shared module that `action_v3.py` imports.
+sys.path.insert(0, str(ROOT / "scripts"))
+import workflow_escape  # noqa: E402
 
 PR = {
     "EVENT_NAME": "pull_request",
@@ -59,11 +69,43 @@ def test_unknown_reporter_is_an_error():
 FORMATS = ["json", "rdjsonl", "sarif", "codeclimate"]
 
 
+# A process double for what the real binary cannot be told to do: die from a
+# signal, exit 70, exit 1 from `plugins sync` (the real command exits 0 or 2)
+# and log the exact argv it received. It writes no report content; every test of report
+# content runs the real binary (see real_binary.py).
+PROCESS_DOUBLE = """#!/usr/bin/env python3
+import json, os, signal, sys
+
+args = sys.argv[1:]
+if args == ["--version"]:
+    print(os.environ.get("FAKE_VERSION", ""))
+    sys.exit(int(os.environ.get("FAKE_EXIT_VERSION", "0")))
+if os.environ.get("FAKE_LOG"):
+    with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(args) + "\\n")
+if os.environ.get("FAKE_SHOW_GITHUB_ACTIONS"):
+    sys.stderr.write("GITHUB_ACTIONS=" + os.environ.get("GITHUB_ACTIONS", "") + "\\n")
+if os.environ.get("FAKE_SHOW_RELAYED"):
+    relayed = os.environ.get("SLOPVAC_STDERR_RELAYED", "")
+    sys.stderr.write("SLOPVAC_STDERR_RELAYED=" + relayed + "\\n")
+if os.environ.get("FAKE_STDERR"):
+    sys.stderr.buffer.write(os.environ["FAKE_STDERR"].encode("utf-8", "surrogateescape"))
+if "plugins" in args and "sync" in args:
+    sys.exit(int(os.environ.get("FAKE_EXIT_SYNC", "0")))
+fmt = args[args.index("--format") + 1]
+with open(args[args.index("--out") + 1], "w", encoding="utf-8") as handle:
+    handle.write("{}\\n")
+if os.environ.get("FAKE_SIGNAL_" + fmt.upper()):
+    os.kill(os.getpid(), signal.Signals(int(os.environ["FAKE_SIGNAL_" + fmt.upper()])))
+sys.exit(int(os.environ.get("FAKE_EXIT_" + fmt.upper(), "1")))
+"""
+
+
 @pytest.fixture
 def binary(tmp_path):
-    """The stand-in binary, with every format exiting 0 unless a test says otherwise."""
+    """The process double, with every format exiting 0 unless a test says otherwise."""
     target = tmp_path / "slopvac"
-    target.write_text(FAKE_SLOPVAC.read_text(encoding="utf-8"), encoding="utf-8")
+    target.write_text(PROCESS_DOUBLE, encoding="utf-8")
     target.chmod(target.stat().st_mode | stat.S_IXUSR)
     return target
 
@@ -107,7 +149,7 @@ def _format(argv):
 
 
 def test_each_report_is_rendered_and_arguments_stay_whole(run, tmp_path):
-    code, log, outputs = run(FAKE_EXIT_JSON="1")
+    _, log, outputs = run(FAKE_EXIT_JSON="1")
     assert [_format(argv) for argv in log] == FORMATS
     for argv in log:
         assert argv[: argv.index("--format")] == ["--offline", "lint"]
@@ -117,12 +159,6 @@ def test_each_report_is_rendered_and_arguments_stay_whole(run, tmp_path):
             "docs/b c.md",
             "--odd.md",
         ]
-    assert (code, outputs["findings"], outputs["passed"], outputs["score"]) == (
-        1,
-        "1",
-        "false",
-        "96.0",
-    )
     assert outputs["sarif-file"] == str(tmp_path / "x.sarif")
 
 
@@ -161,14 +197,15 @@ def test_default_report_destinations_land_in_the_workspace_not_the_runner_temp(
     assert not (temp / "slopvac.rdjsonl").exists()
 
 
-def test_rdjsonl_is_written_to_a_nested_workspace_path(run, tmp_path):
-    target = tmp_path / "reports" / "sub" / "slopvac.rdjsonl"
-    code, _, outputs = run(RDJSONL_FILE=str(target))
+def test_rdjsonl_is_written_to_a_nested_workspace_path(real_run):
+    target = real_run.workspace / "reports" / "sub" / "slopvac.rdjsonl"
+    code, outputs = real_run(
+        "slop.md", RDJSONL_FILE="reports/sub/slopvac.rdjsonl", FAIL_ON_FINDINGS="false"
+    )
     assert code == 0
     assert outputs["rdjsonl-file"] == str(target)
-    assert json.loads(target.read_text(encoding="utf-8"))["source"] == {
-        "name": "slopvac"
-    }
+    first = json.loads(target.read_text(encoding="utf-8").splitlines()[0])
+    assert first["source"] == {"name": "slopvac"}
 
 
 def test_rdjsonl_survives_a_findings_failure_at_the_requested_path(run, tmp_path):
@@ -308,17 +345,187 @@ def test_no_targets_passes_without_running_the_binary(tmp_path):
     assert (code, out.read_text(encoding="utf-8")) == (0, "passed=true\n")
 
 
+# ---- binary stderr never reaches the job log as a workflow command -----------
+
+# A target path with a newline reaches the binary's stderr verbatim. Expected
+# values are worked out by hand from GitHub's workflow-command rules: `::`
+# becomes %3A%3A, `%` becomes %25, `##[` is neutralised, a bell is shown as
+# \u{7}, and each line stays a line.
+HOSTILE_STDERR = (
+    "cannot read a.md\n::error::x %0A\n::set-output name=p::1\n##[group]g\a\n"
+)
+ESCAPED_STDERR = (
+    "cannot read a.md\n"
+    "%3A%3Aerror%3A%3Ax %250A\n"
+    "%3A%3Aset-output name=p%3A%3A1\n"
+    "\\u{23}#[group]g\\u{7}\n"
+)
+
+
+VECTORS = json.loads(
+    (ROOT / "tests" / "fixtures" / "workflow-escape-vectors.json").read_text(
+        encoding="utf-8"
+    )
+)["workflow_data"]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [pytest.param(v["input"], v["expected"], id=v["name"]) for v in VECTORS],
+)
+def test_the_escaper_agrees_with_slopvac_sanitize_on_the_shared_vectors(text, expected):
+    assert workflow_escape.escape_workflow_data(text) == expected
+    assert action.escape_workflow_data is workflow_escape.escape_workflow_data
+
+
+def _assert_no_workflow_command(text):
+    assert not [ln for ln in text.splitlines() if ln.lstrip().startswith("::")]
+
+
+def test_lint_stderr_is_escaped_before_it_reaches_the_job_log(run, capfd):
+    run(FAKE_STDERR=HOSTILE_STDERR)
+    err = capfd.readouterr().err
+    _assert_no_workflow_command(err)
+    # one copy per report format: the four runs each emit the same text
+    assert err == ESCAPED_STDERR * len(FORMATS)
+
+
+def test_sync_stderr_is_escaped_before_it_reaches_the_job_log(sync, capfd):
+    sync(locked=True, FAKE_STDERR=HOSTILE_STDERR)
+    err = capfd.readouterr().err
+    _assert_no_workflow_command(err)
+    assert err == ESCAPED_STDERR
+
+
+# Only LF ends a record. NEL, LS, FS and the like stay in their line, shown as
+# the visible escape that names them; CRLF loses its CR, a lone CR is escaped.
+SEPARATOR_STDERR = "cannot read a\x85b\u2028c\x1cd.md\r\nnext\rline\n"
+SEPARATOR_SHOWN = "cannot read a\\u{85}b\\u{2028}c\\u{1c}d.md\nnext%0Dline\n"
+
+
+def test_lint_stderr_keeps_unicode_separators_in_their_line(run, capfd):
+    run(FAKE_STDERR=SEPARATOR_STDERR)
+    assert capfd.readouterr().err == SEPARATOR_SHOWN * len(FORMATS)
+
+
+def test_sync_stderr_keeps_unicode_separators_in_their_line(sync, capfd):
+    sync(locked=True, FAKE_STDERR=SEPARATOR_STDERR)
+    assert capfd.readouterr().err == SEPARATOR_SHOWN
+
+
+def test_stderr_that_is_not_utf8_is_shown_not_dropped(sync, capfd):
+    sync(locked=True, FAKE_STDERR="bad \udcff byte\n")
+    assert capfd.readouterr().err == "bad \ufffd byte\n"
+
+
+# ---- a binary that escapes its own stderr ------------------------------------
+
+# From 3.0.0-rc.3 the binary escapes its stderr when GITHUB_ACTIONS is set
+# (slopvac-8l4.12.62), so the Action passes that stderr through and does not
+# escape it a second time. Any other answer to `--version` keeps the relay.
+ESCAPING = "slopvac 3.0.0-rc.3"
+
+
+@pytest.mark.parametrize(
+    ("printed", "exit_code", "escapes"),
+    [
+        ("slopvac 3.0.0-rc.3", 0, True),
+        ("slopvac 3.0.0-rc.10", 0, True),  # rc numbers compare as numbers
+        ("slopvac 3.0.0", 0, True),  # the final release follows its candidates
+        ("slopvac 3.0.1", 0, True),
+        ("slopvac 4.0.0-rc.1", 0, True),
+        ("Python 3.11.9\nslopvac 3.1.0", 0, True),  # a noise line first
+        ("slopvac 3.0.0-rc.2", 0, False),
+        ("slopvac 3.0.0-rc.1", 0, False),
+        ("slopvac 2.99.0", 0, False),
+        ("slopvac 0.0.0", 0, False),  # a build from a checkout
+        ("slopvac, version 3.0.0rc3", 0, False),  # the 2.x package format
+        ("slopvac 3.0.0-beta.4", 0, False),  # another prerelease form
+        ("slopvac 3.0.0-rc.3+local", 0, False),
+        ("slopvac 3.0.0-rc.3 extra", 0, False),
+        ("tool slopvac 3.0.0", 0, False),
+        ("", 0, False),
+        ("slopvac 3.0.0-rc.3", 1, False),  # a failed run
+    ],
+)
+def test_only_a_release_that_escapes_its_stderr_passes_the_gate(
+    binary, printed, exit_code, escapes
+):
+    env = {"FAKE_VERSION": printed, "FAKE_EXIT_VERSION": str(exit_code)}
+    assert action.escapes_stderr(str(binary), env) is escapes
+
+
+def test_a_binary_that_does_not_start_fails_the_gate(tmp_path):
+    assert action.escapes_stderr(str(tmp_path / "missing"), {}) is False
+
+
+# What a binary that escapes its own stderr prints for HOSTILE_STDERR.
+SELF_ESCAPED = ESCAPED_STDERR
+
+
+def test_lint_passes_self_escaped_stderr_through_once(run, capfd):
+    run(FAKE_VERSION=ESCAPING, FAKE_STDERR=SELF_ESCAPED)
+    err = capfd.readouterr().err
+    _assert_no_workflow_command(err)
+    assert "%2525" not in err
+    assert err == SELF_ESCAPED * len(FORMATS)
+
+
+def test_sync_passes_self_escaped_stderr_through_once(sync, capfd):
+    sync(locked=True, FAKE_VERSION=ESCAPING, FAKE_STDERR=SELF_ESCAPED)
+    assert capfd.readouterr().err == SELF_ESCAPED
+
+
+def test_a_binary_that_passes_the_gate_runs_with_github_actions_set(
+    run, capfd, monkeypatch
+):
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    run(FAKE_VERSION=ESCAPING, FAKE_SHOW_GITHUB_ACTIONS="1")
+    assert capfd.readouterr().err == "GITHUB_ACTIONS=true\n" * len(FORMATS)
+
+
+@pytest.mark.parametrize("version", ["slopvac 3.0.0-rc.2", "", "slopvac 0.0.0"])
+def test_an_older_binary_keeps_the_relay(run, capfd, version):
+    run(FAKE_VERSION=version, FAKE_STDERR=HOSTILE_STDERR)
+    assert capfd.readouterr().err == ESCAPED_STDERR * len(FORMATS)
+
+
+# A binary that fails the gate but escapes its own stderr, such as a build from a
+# checkout (0.0.0), would have its text escaped twice. So the relay tells every
+# binary it runs to write raw stderr, and the binary that passes the gate is told
+# nothing of the kind, even when the step environment sets it.
+@pytest.mark.parametrize("version", ["slopvac 0.0.0", "slopvac 3.0.0-rc.2", ""])
+def test_the_relay_asks_the_binary_for_raw_stderr(run, sync, capfd, version):
+    run(FAKE_VERSION=version, FAKE_SHOW_RELAYED="1")
+    assert capfd.readouterr().err == "SLOPVAC_STDERR_RELAYED=1\n" * len(FORMATS)
+    sync(locked=True, FAKE_VERSION=version, FAKE_SHOW_RELAYED="1")
+    assert capfd.readouterr().err == "SLOPVAC_STDERR_RELAYED=1\n"
+
+
+def test_a_binary_that_passes_the_gate_is_not_told_its_stderr_is_relayed(
+    run, sync, capfd, monkeypatch
+):
+    monkeypatch.setenv("SLOPVAC_STDERR_RELAYED", "1")
+    run(FAKE_VERSION=ESCAPING, FAKE_SHOW_RELAYED="1", SLOPVAC_STDERR_RELAYED="1")
+    assert capfd.readouterr().err == "SLOPVAC_STDERR_RELAYED=\n" * len(FORMATS)
+    sync(locked=True, FAKE_VERSION=ESCAPING, FAKE_SHOW_RELAYED="1")
+    assert capfd.readouterr().err == "SLOPVAC_STDERR_RELAYED=\n"
+
+
 # ---- plugins sync ------------------------------------------------------------
+
+# A lockfile the real command accepts offline: schema 3, no entries.
+EMPTY_LOCK = "schema_version = 3\nplugins = []\n"
 
 
 @pytest.fixture
 def sync(tmp_path, binary):
-    lock = tmp_path / ".slopvac" / "packs.lock"
+    lock = tmp_path / ".slopvac" / "plugins.lock"
 
     def go(*, locked: bool, **extra):
         if locked:
             lock.parent.mkdir(exist_ok=True)
-            lock.write_text("schema_version = 1\n", encoding="utf-8")
+            lock.write_text(EMPTY_LOCK, encoding="utf-8")
         log = tmp_path / "log"
         log.unlink(missing_ok=True)
         env = {"BINARY": str(binary), "FAKE_LOG": str(log), "LOCKFILE": str(lock)}
@@ -346,14 +553,87 @@ def test_a_failed_sync_fails_the_action(sync, status):
     assert sync(locked=True, FAKE_EXIT_SYNC=status)[0] == 2
 
 
+@pytest.fixture
+def real_sync(tmp_path, monkeypatch, slopvac_binary):
+    """Run the Action's ``sync`` against the real binary in a throwaway project.
+
+    The project has its own config, so the repository's 2.x ``slopvac.toml`` is
+    never the nearest one, and the plugin store and state sit under ``tmp_path``.
+    The binary path is made absolute before the ``chdir``, so a relative
+    ``SLOPVAC_BIN`` cannot resolve against the project.
+    """
+    binary_path = Path(slopvac_binary).resolve()
+    project = tmp_path / "project"
+    (project / ".slopvac").mkdir(parents=True)
+    (project / "slopvac.toml").write_text("schema_version = 3\n", encoding="utf-8")
+    monkeypatch.chdir(project)
+    env = {
+        "BINARY": str(binary_path),
+        "HOME": str(tmp_path / "home"),
+        "XDG_DATA_HOME": str(tmp_path / "data"),
+        "XDG_STATE_HOME": str(tmp_path / "state"),
+        "XDG_CACHE_HOME": str(tmp_path / "cache"),
+    }
+    for name in ("CI", "LOCKFILE"):
+        monkeypatch.delenv(name, raising=False)
+
+    def go(lock_text: str | None, config: str | None = None, **extra: str) -> int:
+        if config is not None:
+            (project / "slopvac.toml").write_text(config, encoding="utf-8")
+        if lock_text is not None:
+            (project / ".slopvac" / "plugins.lock").write_text(lock_text, encoding="utf-8")
+        return action.sync({**env, **extra})
+
+    return go
+
+
+def test_real_sync_accepts_a_lockfile_with_no_plugins(real_sync, capfd):
+    assert real_sync(EMPTY_LOCK) == 0
+    captured = capfd.readouterr()
+    assert captured.err == ""
+    assert "::error" not in captured.out
+
+
+def test_real_sync_without_a_lockfile_skips_with_a_notice(real_sync, capfd):
+    assert real_sync(None) == 0
+    assert capfd.readouterr().out == (
+        "::notice title=slopvac::no .slopvac/plugins.lock; skipping plugins sync\n"
+    )
+
+
+# A config that names a plugin the lockfile does not list. Only CI checks the
+# config against the lock (policies.md, section 1.4: CI runs from the lockfile).
+CONFIG_WITH_PLUGIN = (
+    'schema_version = 3\n\n[[plugins]]\nid = "acme-demo"\nsource = "ghcr.io/acme/demo"\n'
+)
+
+
+def test_real_sync_outside_ci_does_not_compare_the_config_with_the_lock(real_sync):
+    assert real_sync(EMPTY_LOCK, config=CONFIG_WITH_PLUGIN) == 0
+
+
+def test_real_sync_under_ci_fails_when_the_config_outgrew_the_lock(real_sync, capfd):
+    assert real_sync(EMPTY_LOCK, config=CONFIG_WITH_PLUGIN, CI="true") == 2
+    captured = capfd.readouterr()
+    assert captured.err.startswith("error[lock-mismatch]:")
+    assert captured.out == "::error title=slopvac::plugins sync failed (status 2)\n"
+
+
+def test_real_sync_fails_the_action_on_a_lockfile_the_command_refuses(real_sync, capfd):
+    assert real_sync("not a lockfile") == 2
+    captured = capfd.readouterr()
+    assert captured.err.startswith("error[plugins-lock-invalid]:")
+    assert captured.out == "::error title=slopvac::plugins sync failed (status 2)\n"
+
+
 def _steps():
     return yaml.safe_load(ACTION.read_text(encoding="utf-8"))["runs"]["steps"]
 
 
 def test_sync_is_a_named_step_before_the_lint_step():
     names = [step["name"] for step in _steps()]
-    assert names.index("Sync packs") < names.index("Lint")
-    sync_step = _steps()[names.index("Sync packs")]
+    assert names.index("Sync plugins") < names.index("Lint")
+    sync_step = _steps()[names.index("Sync plugins")]
     assert sync_step["run"].endswith('action_v3.py" sync')
     assert "continue-on-error" not in sync_step
 
@@ -459,15 +739,120 @@ def test_reviewdog_install_failure_does_not_fail_the_action():
     assert install["continue-on-error"] is True
 
 
-# ---- reports are contract-valid and reach their consumers --------------------
+# ---- the real binary: reports are contract-valid and reach their consumers ----
 
 
 @pytest.fixture
-def reports(tmp_path, run):
-    _, _, outputs = run(FAKE_EXIT_JSON="1")
-    return {
+def real_run(slop_project, slopvac_binary, tmp_path, monkeypatch):
+    """Run ``action.lint`` with the real binary on documents of ``slop_project``."""
+    monkeypatch.chdir(slop_project)
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+
+    def go(*documents, **extra):
+        paths = tmp_path / "paths"
+        paths.write_bytes("".join(f"{d}\0" for d in documents).encode())
+        github_output = tmp_path / "out"
+        github_output.unlink(missing_ok=True)
+        env = {
+            "BINARY": str(slopvac_binary),
+            "PATH_LIST": str(paths),
+            "RUNNER_TEMP": str(tmp_path),
+            "GITHUB_WORKSPACE": str(workspace),
+            "GITHUB_OUTPUT": str(github_output),
+            **extra,
+        }
+        code = action.lint(env)
+        outputs = dict(
+            line.split("=", 1)
+            for line in github_output.read_text(encoding="utf-8").splitlines()
+        )
+        return code, outputs
+
+    go.workspace = workspace
+    return go
+
+
+@pytest.fixture
+def reports(real_run):
+    code, outputs = real_run("slop.md")
+    assert code == 1
+    return outputs, {
         fmt: Path(outputs[f"{fmt}-file"]).read_text(encoding="utf-8") for fmt in FORMATS
     }
+
+
+def test_a_sloppy_document_fails_the_gate_with_the_json_summary(reports):
+    outputs, texts = reports
+    summary = json.loads(texts["json"])["summary"]
+    assert summary["passed"] is False
+    assert summary["findings"] == int(outputs["findings"]) > 0
+    assert outputs["passed"] == "false"
+
+
+@pytest.mark.parametrize("document", ["slop.md", "clean.md"])
+def test_the_action_forwards_the_score_of_the_json_summary(real_run, document):
+    _, outputs = real_run(document, FAIL_ON_FINDINGS="false")
+    report = json.loads(Path(outputs["json-file"]).read_text(encoding="utf-8"))
+    assert float(outputs["score"]) == report["summary"]["score"]
+
+
+def test_a_clean_document_passes_the_gate(real_run):
+    code, outputs = real_run("clean.md")
+    assert (code, outputs["passed"]) == (0, "true")
+
+
+@pytest.mark.parametrize(
+    ("document", "env", "gate_passed", "expected"),
+    [
+        pytest.param(
+            "clean.md",
+            lambda ws: {"SARIF_FILE": str(ws / "blocked")},
+            True,
+            (action.INCOMPLETE, "false"),
+            id="renderer-failure",
+        ),
+        pytest.param(
+            "clean.md",
+            lambda ws: {"REPORT_JSON": str(ws / "blocked")},
+            None,
+            (action.INCOMPLETE, "false"),
+            id="no-json-report",
+        ),
+        pytest.param(
+            "clean.md", lambda ws: {}, True, (action.OK, "true"), id="clean-run"
+        ),
+        pytest.param(
+            "slop.md",
+            lambda ws: {"FAIL_ON_FINDINGS": "false"},
+            False,
+            (action.OK, "false"),
+            id="findings-not-failing",
+        ),
+    ],
+)
+def test_passed_is_true_only_for_a_complete_run_that_met_every_threshold(
+    real_run, document, env, gate_passed, expected
+):
+    # A directory at a report destination: the binary cannot save that report and exits 2.
+    (real_run.workspace / "blocked").mkdir()
+    code, outputs = real_run(document, **env(real_run.workspace))
+    report = outputs.get("json-file")
+    gate = json.loads(Path(report).read_text(encoding="utf-8")) if report else None
+    assert (gate["summary"]["passed"] if gate else None) is gate_passed
+    assert (code, outputs.get("passed")) == expected
+
+
+def test_every_format_reports_the_same_number_of_findings(reports):
+    outputs, texts = reports
+    (run_,) = json.loads(texts["sarif"])["runs"]
+    counts = {
+        "json": int(outputs["findings"]),
+        "rdjsonl": len(texts["rdjsonl"].splitlines()),
+        "sarif": len(run_["results"]),
+        "codeclimate": len(json.loads(texts["codeclimate"])),
+    }
+    assert set(counts.values()) == {counts["json"]}
 
 
 def test_the_json_report_matches_the_lint_report_schema(reports):
@@ -478,39 +863,68 @@ def test_the_json_report_matches_the_lint_report_schema(reports):
     schema = json.loads((SCHEMAS / "lint-report.schema.json").read_text("utf-8"))
     errors = list(
         Draft202012Validator(schema, registry=registry).iter_errors(
-            json.loads(reports["json"])
+            json.loads(reports[1]["json"])
         )
     )
     assert errors == []
 
 
-def test_the_rdjsonl_report_is_one_diagnostic_per_line(reports):
-    lines = reports["rdjsonl"].splitlines()
-    assert len(lines) == 1
-    diagnostic = json.loads(lines[0])
-    assert diagnostic["location"]["path"] == "docs/a.md"
-    assert diagnostic["location"]["range"]["start"] == {"line": 4, "column": 12}
-    assert diagnostic["message"] and diagnostic["severity"] == "WARNING"
+# "This groundbreaking solution ...": the promotional phrase spans columns 6-29
+# of line 1 of the sloppy fixture, counted by hand from the text.
+PROMOTION_RANGE = {"start": {"line": 1, "column": 6}, "end": {"line": 1, "column": 29}}
 
 
-def test_the_sarif_report_has_one_result(reports):
-    sarif = json.loads(reports["sarif"])
+def test_the_rdjsonl_report_is_what_reviewdog_reads(reports):
+    diagnostics = [json.loads(line) for line in reports[1]["rdjsonl"].splitlines()]
+    assert diagnostics
+    for diagnostic in diagnostics:
+        assert diagnostic["source"] == {"name": "slopvac"}
+        assert diagnostic["severity"] in {"ERROR", "WARNING", "INFO"}
+        assert diagnostic["location"]["path"] == "slop.md"
+        assert diagnostic["message"] and diagnostic["code"]["value"]
+    promoted = next(
+        d for d in diagnostics if d["code"]["value"].startswith("core:prose-promotion.")
+    )
+    assert promoted["location"]["range"] == PROMOTION_RANGE
+
+
+def test_the_sarif_report_is_what_code_scanning_reads(reports):
+    sarif = json.loads(reports[1]["sarif"])
     assert sarif["version"] == "2.1.0"
     (run_,) = sarif["runs"]
     assert run_["tool"]["driver"]["name"] == "slopvac"
-    (result,) = run_["results"]
-    region = result["locations"][0]["physicalLocation"]["region"]
-    assert (result["ruleId"], region["startLine"]) == (
-        "core:prose-inflation.slop-lexicon",
-        4,
+    promoted = next(
+        r for r in run_["results"] if r["ruleId"].startswith("core:prose-promotion.")
     )
+    assert promoted["locations"][0]["physicalLocation"] == {
+        "artifactLocation": {"uri": "slop.md"},
+        "region": {"startLine": 1, "startColumn": 6, "endLine": 1, "endColumn": 29},
+    }
 
 
 def test_the_codeclimate_report_is_an_issue_array(reports):
-    (issue,) = json.loads(reports["codeclimate"])
-    assert issue["type"] == "issue"
-    assert issue["location"] == {"path": "docs/a.md", "lines": {"begin": 4, "end": 4}}
-    assert re.fullmatch(r"[0-9a-f]{32}", issue["fingerprint"])
+    issues = json.loads(reports[1]["codeclimate"])
+    assert issues
+    for issue in issues:
+        assert issue["type"] == "issue"
+        assert issue["location"]["path"] == "slop.md"
+        assert re.fullmatch(r"[0-9a-f]{16}", issue["fingerprint"])
+
+
+@pytest.mark.parametrize(
+    ("env", "reporters"),
+    [
+        pytest.param(PR, ["github-pr-review"], id="same-repo"),
+        pytest.param(FORK, ["github-pr-annotations"], id="fork"),
+    ],
+)
+def test_reviewdog_receives_the_real_rdjsonl_on_same_repo_and_fork_prs(
+    report, reports, env, reporters
+):
+    rdjsonl = reports[1]["rdjsonl"]
+    _, seen, calls = report(env, RDJSONL=reports[0]["rdjsonl-file"])
+    assert seen == reporters
+    assert calls[0]["stdin"] == rdjsonl
 
 
 def _step(name):
@@ -542,3 +956,335 @@ def test_expressions_reach_scripts_only_through_env_and_actions_are_pinned():
         assert "${{" not in step.get("run", ""), step["name"]
         if "uses" in step and not step["uses"].startswith("./"):
             assert re.search(r"@[0-9a-f]{40}$", step["uses"]), step["uses"]
+
+
+GUIDANCE = "set `version: 3.0.0rc1`"
+
+
+def _run_version_check(tmp_path, printed, exit_code=0, noise=""):
+    """Run the "Check the slopvac version" step against a fake binary.
+
+    ``printed`` goes to stdout and ``noise`` to stderr.
+    """
+    fake = tmp_path / "slopvac"
+    fake.write_text(
+        f"#!/bin/sh\ncat <<'EOF_OUT'\n{printed}\nEOF_OUT\n"
+        f"cat >&2 <<'EOF_ERR'\n{noise}\nEOF_ERR\nexit {exit_code}\n",
+        encoding="utf-8",
+    )
+    fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
+    step = _step("Check the slopvac version")
+    assert step["shell"] == "bash"
+    return subprocess.run(
+        ["bash", "-c", step["run"]],
+        env={"PATH": os.environ["PATH"], "BINARY": str(fake)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.mark.parametrize(
+    ("printed", "noise"),
+    [
+        ("slopvac 3.0.0-rc.1", ""),  # the Rust CLI (clap), semver prerelease
+        ("slopvac 3.0.0", ""),
+        ("slopvac 3.1.0", ""),
+        ("slopvac 10.0.2", ""),
+        ("slopvac, version 3.0.0rc1", ""),  # click's format, PEP 440 prerelease
+        ("slopvac, version 3.2.0", ""),
+        ("slopvac 3.0.0", "Python 2.7.18 warning: something"),  # stderr is ignored
+        ("Python 3.11.9\nslopvac 3.0.0", ""),  # a noise line before the version line
+    ],
+)
+def test_version_check_accepts_3_or_later(tmp_path, printed, noise):
+    result = _run_version_check(tmp_path, printed, noise=noise)
+    assert result.returncode == 0, result.stdout
+
+
+@pytest.mark.parametrize(
+    ("printed", "noise", "found"),
+    [
+        ("slopvac, version 2.18.1", "", "2.18.1"),  # click's format, the 2.x package
+        ("slopvac 0.9.4", "", "0.9.4"),
+        ("Python 3.11.9\nslopvac, version 2.18.1", "", "2.18.1"),
+        ("2026.11.20\nslopvac, version 2.18.1", "", "2.18.1"),
+        ("slopvac, version 2.18.1", "Python 3.11.9", "2.18.1"),
+    ],
+)
+def test_version_check_refuses_older_than_3(tmp_path, printed, noise, found):
+    result = _run_version_check(tmp_path, printed, noise=noise)
+    assert result.returncode != 0
+    assert result.stdout.startswith("::error::")
+    assert f"slopvac {found} is older than 3.0" in result.stdout
+    assert GUIDANCE in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("printed", "noise", "code"),
+    [
+        ("garbage", "", 0),
+        ("", "", 0),
+        ("slopvac 3.0.0", "", 1),
+        ("v3", "", 0),
+        ("Python 3.11.9", "", 0),  # a version that is not slopvac's
+        ("2026.11.20", "", 0),  # a date
+        ("", "slopvac 3.0.0", 0),  # the version only on stderr
+        ("tool slopvac 3.0.0", "", 0),  # the slopvac line is not anchored
+        ("slopvac 3.0.0 extra words", "", 0),
+    ],
+)
+def test_version_check_fails_closed_on_unreadable_output(
+    tmp_path, printed, noise, code
+):
+    result = _run_version_check(tmp_path, printed, exit_code=code, noise=noise)
+    assert result.returncode != 0
+    assert result.stdout.startswith("::error::")
+    assert GUIDANCE in result.stdout
+
+
+def test_version_check_never_echoes_binary_output_into_the_annotation(tmp_path):
+    result = _run_version_check(tmp_path, "::set-output name=x::y %0A")
+    assert "set-output" not in result.stdout
+
+
+def test_version_check_sits_between_install_and_the_first_use_of_the_binary():
+    steps = _steps()
+    names = [s["name"] for s in steps]
+    check = names.index("Check the slopvac version")
+    install = names.index("Install slopvac")
+    first_use = next(
+        i
+        for i, s in enumerate(steps)
+        if "BINARY" in s.get("env", {}) and s["name"] != "Check the slopvac version"
+    )
+    assert install < check < first_use
+    assert steps[check]["if"] == steps[install]["if"]
+
+
+def test_input_paths_keep_a_quoted_path_with_spaces_whole():
+    assert action.parse_input_paths('README.md "docs/release notes.md"') == [
+        "README.md",
+        "docs/release notes.md",
+    ]
+
+
+def test_changed_only_without_pull_request_base_fails_closed(tmp_path, capsys):
+    env = {"CHANGED_ONLY": "true", "INPUT_PATHS": ".", "RUNNER_TEMP": str(tmp_path)}
+    assert action.resolve_targets(env) == 1
+    assert "requires" in capsys.readouterr().out
+    assert not (tmp_path / "slopvac-paths").exists()
+
+
+def test_changed_only_resolves_exact_base_and_prose_paths(tmp_path):
+    env = {
+        "CHANGED_ONLY": "true",
+        "INPUT_PATHS": "ignored.md",
+        "BASE_SHA": "abc123",
+        "RUNNER_TEMP": str(tmp_path),
+    }
+    calls: list[list[str]] = []
+
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        if command[:3] == ["git", "cat-file", "-e"]:
+            return CompletedProcess(command, 0, stdout="", stderr="")
+        return CompletedProcess(
+            command, 0, stdout=b"docs/release notes.md\0", stderr=b""
+        )
+
+    with patch("action_v3.subprocess.run", side_effect=fake_run):
+        assert action.resolve_targets(env) == 0
+
+    assert calls[0] == ["git", "cat-file", "-e", "abc123^{commit}"]
+    assert "abc123...HEAD" in calls[1]
+    assert "--" in calls[1]
+    assert action._read_paths(tmp_path / "slopvac-paths") == ["docs/release notes.md"]
+
+
+def test_changed_only_missing_merge_base_fails_closed(tmp_path, capsys):
+    env = {
+        "CHANGED_ONLY": "true",
+        "INPUT_PATHS": ".",
+        "BASE_SHA": "missing",
+        "RUNNER_TEMP": str(tmp_path),
+    }
+
+    def missing_base(command, **kwargs):
+        return CompletedProcess(command, 128, stdout=b"", stderr=b"missing object")
+
+    with patch("action_v3.subprocess.run", side_effect=missing_base):
+        assert action.resolve_targets(env) == 1
+    assert "merge base" in capsys.readouterr().out
+
+
+# (file name, the line the log must show). Worked out from the workflow-command
+# grammar: the runner acts on `::` and `##[` anywhere in a line, so both must go,
+# along with `%`, CR and LF, which would otherwise end or forge a command.
+HOSTILE_NAMES = [
+    ("a.md\n::error::forged.md", "a.md%0A%3A%3Aerror%3A%3Aforged.md"),
+    ("a.md\r::add-mask::secret.md", "a.md%0D%3A%3Aadd-mask%3A%3Asecret.md"),
+    ("::stop-commands::tok.md", "%3A%3Astop-commands%3A%3Atok.md"),
+    ("mid::dle.md", "mid%3A%3Adle.md"),
+    ("##[add-mask]x.md", "\\u{23}#[add-mask]x.md"),
+    ("100%0A.md", "100%250A.md"),
+    ("a\rb.md", "a%0Db.md"),
+    ("a\nb.md", "a%0Ab.md"),
+    ("bell\x07esc\x1b.md", "bell\\u{7}esc\\u{1b}.md"),
+]
+
+
+def _changed_file(name):
+    def fake_run(command, **kwargs):
+        if command[:3] == ["git", "cat-file", "-e"]:
+            return CompletedProcess(command, 0, stdout="", stderr="")
+        return CompletedProcess(command, 0, stdout=name.encode() + b"\0", stderr=b"")
+
+    return fake_run
+
+
+@pytest.mark.parametrize(("name", "logged"), HOSTILE_NAMES)
+def test_changed_file_names_are_escaped_in_log_output(tmp_path, capsys, name, logged):
+    env = {"CHANGED_ONLY": "true", "BASE_SHA": "abc123", "RUNNER_TEMP": str(tmp_path)}
+    with patch("action_v3.subprocess.run", side_effect=_changed_file(name)):
+        assert action.resolve_targets(env) == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    assert lines == [f"- {logged}"]
+    assert not any("::" in line or "##[" in line for line in lines)
+
+
+@pytest.mark.parametrize(("name", "logged"), HOSTILE_NAMES)
+def test_resolved_target_names_reach_the_linter_unchanged(run, tmp_path, name, logged):
+    resolve_env = {
+        "CHANGED_ONLY": "true",
+        "BASE_SHA": "abc123",
+        "RUNNER_TEMP": str(tmp_path),
+    }
+    with patch("action_v3.subprocess.run", side_effect=_changed_file(name)):
+        assert action.resolve_targets(resolve_env) == 0
+
+    code, log, _ = run(PATH_LIST=str(tmp_path / "slopvac-paths"))
+
+    assert code == 0
+    assert log
+    assert all(argv[-1] == name for argv in log)
+
+
+# ---- every message the script prints is one escaped workflow command ---------
+
+# LF would end the command and let the next line start another; a literal `%0A`
+# would decode to LF at the runner unless `%` is escaped; `::` and `##[` start a
+# command anywhere in a line.
+INJECTION = "a\n%0A::warning::x\n##[error]x"
+
+
+def _assert_one_command(captured, kind):
+    """The grammar: ``::<kind> <props>::<data>`` on one line, nothing else.
+
+    A command line holds exactly two ``::`` (the property and data separators)
+    and the runner reads no other command, so no ``::`` or ``##[`` may remain in
+    the data, and stderr (a relay) may hold neither at all.
+    """
+    lines = captured.out.splitlines()
+    assert len(lines) == 1
+    assert lines[0].startswith(f"::{kind} title=slopvac::")
+    assert lines[0].count("::") == 2
+    assert "%250A" in lines[0]  # the literal %0A in the input, now inert
+    assert "##[" not in captured.out + captured.err
+    assert "::" not in captured.err
+
+
+def test_an_action_error_message_is_escaped(monkeypatch, capfd):
+    monkeypatch.setenv("PATH_LIST", f"/nonexistent/{INJECTION}")
+    assert action.main(["action_v3.py", "lint"]) == 2
+    _assert_one_command(capfd.readouterr(), "error")
+
+
+def test_a_notice_message_is_escaped(capfd):
+    # The full payload is a valid POSIX file name: only "/" and NUL are barred.
+    assert action.sync({"LOCKFILE": f"/nonexistent/{INJECTION}"}) == 0
+    _assert_one_command(capfd.readouterr(), "notice")
+
+
+def test_the_reviewdog_unavailable_warning_is_escaped(report, capfd):
+    report(PR, REVIEWDOG=f"/nonexistent/{INJECTION}")
+    _assert_one_command(capfd.readouterr(), "warning")
+
+
+def test_the_fallback_warning_is_escaped(report, monkeypatch, capfd):
+    monkeypatch.setattr(action, "REVIEW", INJECTION)
+    monkeypatch.setattr(action, "choose_reporter", lambda env: (INJECTION, True))
+    code, seen, _ = report(PR, RD_FAIL=INJECTION)
+    assert (code, seen) == (0, [INJECTION, "github-pr-annotations"])
+    _assert_one_command(capfd.readouterr(), "warning")
+
+
+def test_git_diff_stderr_is_escaped(tmp_path, capfd):
+    env = {"CHANGED_ONLY": "true", "BASE_SHA": "abc123", "RUNNER_TEMP": str(tmp_path)}
+
+    def fake_run(command, **kwargs):
+        if command[:3] == ["git", "cat-file", "-e"]:
+            return CompletedProcess(command, 0, stdout="", stderr="")
+        return CompletedProcess(command, 128, stdout=b"", stderr=INJECTION.encode())
+
+    with patch("action_v3.subprocess.run", side_effect=fake_run):
+        assert action.resolve_targets(env) == 1
+    captured = capfd.readouterr()
+    assert captured.out.splitlines() == [
+        "::error title=slopvac::could not determine changed prose files"
+    ]
+    assert captured.err == "a\n%250A%3A%3Awarning%3A%3Ax\n\\u{23}#[error]x\n"
+
+
+DISPOSITIONS = ROOT / "docs" / "contract" / "compat" / "dispositions.toml"
+REFUSE_STEP = "Refuse removed 2.x inputs"
+
+
+def _removed_inputs():
+    rows = tomllib.loads(DISPOSITIONS.read_text(encoding="utf-8"))
+    return sorted(
+        key.removeprefix("action:input:")
+        for key, row in rows.items()
+        if key.startswith("action:input:") and row["disposition"] == "remove"
+    )
+
+
+def _refuse(**inputs):
+    """Run the refusal step's script with the given inputs set, as the runner would."""
+    step = _step(REFUSE_STEP)
+    env = {k: "" for k in step["env"]}
+    for name, value in inputs.items():
+        marker = "${{ inputs." + name.replace("_", "-") + " }}"
+        (var,) = [k for k, v in step["env"].items() if v == marker]
+        env[var] = value
+    return subprocess.run(
+        ["bash", "-c", step["run"]], env=env, capture_output=True, text=True
+    )
+
+
+def test_the_declared_removed_inputs_match_the_contract_dispositions():
+    declared = {
+        name
+        for name, spec in yaml.safe_load(ACTION.read_text(encoding="utf-8"))[
+            "inputs"
+        ].items()
+        if spec["description"].startswith("Removed in 3.0")
+    }
+    assert declared == set(_removed_inputs())
+
+
+def test_the_refusal_step_runs_before_anything_installs():
+    assert _steps()[0]["name"] == REFUSE_STEP
+
+
+@pytest.mark.parametrize("name", _removed_inputs())
+def test_a_removed_input_fails_with_exit_2_and_guidance(name):
+    done = _refuse(**{name.replace("-", "_"): "x"})
+    assert done.returncode == 2
+    assert f"the input '{name}' was removed in 3.0" in done.stdout
+    assert "docs/migrate-2-to-3.md#6-removed-in-30" in done.stdout
+
+
+def test_no_removed_input_set_passes_the_refusal_step():
+    assert _refuse().returncode == 0

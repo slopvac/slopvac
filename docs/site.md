@@ -18,11 +18,11 @@ Everything below the API major lives under `/v3/`, so a future major version get
 
 | Path | Content |
 | --- | --- |
-| `/v3/rules/<category>/<rule>/` | One page per rule. Outputs link here. |
+| `/v3/rules/<category>/<rule>/` | One page per rule of the built-in `core` plugin. Outputs link here. A rule of another plugin has no page, and its output carries no link. |
 | `/v3/rules/<category>/` | Category index. |
 | `/v3/styles/`, `/v3/genres/` | Style presets and genres. |
 | `/v3/plugins/protocol/` | Plugin protocol v1 reference. |
-| `/v3/plugins/packs/` | Pack reference. |
+| `/v3/plugins/bundled/` | Reference pages for the bundled plugins. |
 | `/schemas/v3/<name>.schema.json` | Published JSON Schema files. |
 | `/api/` | Rustdoc for the workspace crates. |
 
@@ -32,18 +32,24 @@ Run `just docs` to write the Markdown source tree to `build/site-src`. Nothing g
 
 Run `just docs-check` locally after `just docs` to check that `build/site-src` matches a fresh build. It builds the tree in memory, compares paths and contents, and reports each missing, changed, or obsolete file. It changes nothing. It is a local consistency check, not protection against drift in committed output, because no generated output is committed. Both commands fail on a broken link or a schema with the wrong `$id`.
 
-Run `just docs-site` to build the Starlight site in `site/dist` and copy the rustdoc output to `site/dist/api`. It needs Node from `mise.toml`. Dependabot watches `site/package.json`.
+Run `just docs-site` to build the Starlight site in `site/dist` and copy the rustdoc output to `site/dist/api`. It needs Node from `mise.toml`. Renovate watches `site/package.json`.
 
 GitHub Pages publishes the site from `.github/workflows/docs-deploy.yml` on pushes to `main`. It calls `.github/workflows/docs-site.yml`, which also runs from `test.yml` on pull requests when the `docs-site` path class matches. A pull request builds everything and deploys nothing. The build steps are:
 
-1. Run the generator tests.
-2. Generate the pages into a temporary directory.
-3. Lint the generated Markdown with slopvac. `docs/site-lint.toml` holds the gate settings.
-4. Build the Starlight site.
-5. Build rustdoc with warnings denied and copy it to `dist/api`.
-6. Check internal links with lychee.
-7. On `main` only, upload the site as the Pages artifact and deploy that same artifact.
+1. Build the `slopvac` binary, which the generator runs for the rule listing.
+2. Run the generator tests. A push skips this step, because the merge-group run already ran the tests on the same tree.
+3. Generate the pages into a temporary directory.
+4. Lint the generated Markdown with slopvac. `docs/site-lint.toml` holds the gate settings.
+5. Build the Starlight site.
+6. Build rustdoc with warnings denied and copy it to `dist/api`.
+7. Check internal links with lychee.
+8. In a run of `docs-deploy.yml`, upload the site as the Pages artifact. That includes a manual run on another ref. Only a run on `main` deploys the artifact.
 
 The repository publishes with the GitHub Actions source. Changing the source in the repository settings stops deployment.
 
-The styles, genres, and pack pages are placeholders until the style, genre, and pack code exists. The rules page generator reads the Python rule data until the Rust rule loader replaces it.
+The generator takes each reference from the data that ships:
+
+- The rule pages come from the typed output of `slopvac rules --format json`. The generator builds the `slopvac` binary with cargo from the checkout and runs it. It needs the Rust toolchain.
+- The style, term and genre pages come from the `reference` example of the crate that owns them. The generator runs each example through cargo.
+- The command line and error code pages come from examples of the `slopvac` crate.
+- The plugin protocol, plugin manifest and configuration pages come from the committed schemas. The protocol page also reads its error codes from `docs/reference/plugin-protocol-codes.json`. The bundled plugin pages come from the plugin manifests under `packages/slopvac-plugin/examples`.

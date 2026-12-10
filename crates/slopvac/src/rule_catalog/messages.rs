@@ -1,0 +1,90 @@
+//! The messages of the rule catalogue: the error code for core rules that fail to load.
+
+use slopvac_messages::{Catalog, Entry};
+
+use crate::errors::CliError;
+
+/// Why the rule catalogue cannot be built.
+#[derive(Debug, Clone, PartialEq, Eq, Catalog)]
+pub(crate) enum RuleCatalogError {
+    /// An embedded core rule file fails to load.
+    #[code("rules-unavailable")]
+    #[message("{detail}")]
+    RulesUnavailable {
+        /// The loader's own text. It names only the embedded file, never a path.
+        detail: String,
+    },
+}
+
+impl From<RuleCatalogError> for CliError {
+    /// The code and the text both come from the catalog entry.
+    fn from(error: RuleCatalogError) -> Self {
+        Self::new(error.code(), slopvac_messages::render(&error))
+    }
+}
+
+/// The entries of `RuleCatalogError`, for the registry.
+#[must_use]
+pub fn message_entries() -> &'static [Entry] {
+    <RuleCatalogError as Catalog>::entries()
+}
+
+/// What the rule catalogue reports about the synced plugins of a run.
+#[derive(Debug, Clone, PartialEq, Eq, Catalog)]
+pub(crate) enum RuleCatalogNotice {
+    /// A synced plugin provides files that the run does not apply.
+    #[code("plugin-content-not-applied")]
+    #[notice(
+        "plugin `{plugin}` provides {kinds} that this run does not apply, so their checks did not run"
+    )]
+    PluginContentNotApplied {
+        /// The plugin id, escaped for one line.
+        plugin: String,
+        /// The kinds, as the fixed kind names joined by `, `.
+        kinds: String,
+    },
+    /// A synced plugin's genre or style sets a key that it may not set, which the run drops.
+    #[code("plugin-setting-ignored")]
+    #[notice(
+        "plugin `{plugin}` sets `{key}`, which a plugin's genre or style may not set, so the run ignored the setting"
+    )]
+    PluginSettingIgnored {
+        /// The plugin id, escaped for one line.
+        plugin: String,
+        /// The qualified key, escaped for one line.
+        key: String,
+    },
+}
+
+/// The entries of `RuleCatalogNotice`, for the registry.
+#[must_use]
+pub fn notice_entries() -> &'static [Entry] {
+    <RuleCatalogNotice as Catalog>::entries()
+}
+
+/// How the notice names a claimant of a binary format.
+#[derive(Debug, Clone, PartialEq, Eq, Catalog)]
+pub(crate) enum ClaimantLabel {
+    /// The built-in extractor, by its hook id.
+    #[code("binary-claimant-built-in")]
+    #[text("built-in:{hook}")]
+    BuiltIn {
+        /// The hook id of the built-in extractor.
+        hook: String,
+    },
+    /// A `binary-extractor` hook of a plugin.
+    #[code("binary-claimant-plugin")]
+    #[text("plugin {name}:{hook}")]
+    Plugin {
+        /// The plugin name.
+        name: String,
+        /// The hook id.
+        hook: String,
+    },
+}
+
+/// The entries of `ClaimantLabel`, for the registry.
+#[must_use]
+pub fn claimant_entries() -> &'static [Entry] {
+    <ClaimantLabel as Catalog>::entries()
+}

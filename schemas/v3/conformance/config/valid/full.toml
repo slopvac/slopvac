@@ -32,7 +32,8 @@ allow = ["colour", "slopvac"]
 files = [".slopvac/terms.toml"]
 blocklists = ["docs/blocklist.toml"]
 
-[[packs]]
+# A data plugin and a code plugin share the one list.
+[[plugins]]
 id = "acme"
 source = "oci://ghcr.io/acme/slopvac-acme"
 version = "1.2.0"
@@ -40,6 +41,17 @@ version = "1.2.0"
 [[plugins]]
 id = "acme-tagger"
 source = "../plugins/acme-tagger"
+
+[index]
+default = false
+
+[[index.extra]]
+name = "acme"
+source = "https://plugins.acme.example/index.json"
+
+[[index.extra]]
+name = "mirror"
+source = "oci://ghcr.io/acme/slopvac-index@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 [[genres]]
 genre = "reference"

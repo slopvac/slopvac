@@ -5,7 +5,7 @@ line and column numbers, the mapping from extracted prose back to source bytes, 
 conversion to each output format and to LSP. It owns the semantics of three shared
 shapes: [`Span`](../../schemas/v3/common.schema.json#/$defs/Span),
 [`LineCol`](../../schemas/v3/common.schema.json#/$defs/LineCol) and
-[`Edit`](../../schemas/v3/common.schema.json#/$defs/Edit). Bead: slopvac-8l4.2.11.
+[`Edit`](../../schemas/v3/common.schema.json#/$defs/Edit).
 
 The words MUST, SHOULD and MAY carry their RFC 2119 meaning.
 
@@ -70,6 +70,8 @@ offsets.
 - A span addresses source bytes. A projected range addresses extracted text, and the
   projection mapping converts one to the other.
 
+A span or position field follows the [whole-number rule](README.md#whole-numbers): a reader takes `3.0` as `3`.
+
 JSON Schema cannot state `start <= end` or the boundary rules. The schema checks
 integer and minimum only, so a consumer MUST validate the rest. The reference converter
 and the vectors define the checks.
@@ -106,6 +108,23 @@ range `[start, end)` in bytes. Projected offsets count code points of the concat
 text. Source ranges ascend and never overlap. Gaps between them are source the parser
 dropped: markup, tags, delimiters and line terminators.
 
+One exception applies to the table cells of a reStructuredText grid table. The cells read one
+by one, and a cell that wraps over several lines can end after the next cell starts in the
+source. In the projection of a document, two things then differ from the rule above:
+
+- The text tokens of a table may be out of source order. They still never overlap one
+  another.
+- The space that stands for the line break inside a wrapped cell is a **bridge**. Its range
+  runs from the end of one line of the cell to the start of the next, so it covers the source
+  of the cells beside it and can overlap the text tokens of a later cell. The space between
+  two cells is a zero-width synthetic bridge at the end of the previous cell. A bridge belongs
+  to no extent of the block, so the source it covers is not taken for that block's text.
+
+A projected range maps to the hull of the real tokens it touches: the smallest start and the
+largest end, so the span never inverts. A range over only the bridge inside a cell maps to the
+bridge's own range. Markdown and HTML tables put no bridge inside a cell, and their cells ascend. Every other projection keeps the full rule: tokens ascend and never overlap. The vector
+`table_cells_out_of_order` covers the exception.
+
 | Kind | Projected text | Source range |
 | --- | --- | --- |
 | `identity` | The source characters themselves | Exact. Each code point maps to its own bytes |
@@ -114,7 +133,7 @@ dropped: markup, tags, delimiters and line terminators.
 | `opaque` | Text a syntax rule produced, such as a JSX string expression | The whole construct |
 | `collapse` | One space for a whitespace run | The whole run, newlines included |
 | `masked` | A placeholder for text that rules must not read, such as inline code | The whole masked construct |
-| `wrap` | One synthetic space for a soft wrap | Empty, at the end of the previous real token |
+| `wrap` | One synthetic space for a soft wrap, or for a tag or comment between two words in a standalone HTML file | Empty, at the end of the previous real token |
 
 All kinds except `wrap` are **real**: they have a non-empty source range. Every projected
 point of a non-identity token maps to the whole token range. `wrap` is the only
@@ -149,8 +168,11 @@ Three consequences follow:
 - **Markdown and MDX.** Entities, backslash escapes and MDX escaped braces, such as `\{`, are
   tokens. A JSX string expression that renders text is `opaque`. Soft wraps are `wrap`.
   Inline code is `masked`.
-- **HTML.** Entities are `entity`. Tags and comments are gaps. A run of whitespace, with
-  or without newlines, is one `collapse` token.
+- **HTML.** Entities are `entity`. Tags and comments are gaps. A run of whitespace, with or
+  without newlines, is one `collapse` token. A standalone HTML file gives one paragraph for
+  each source line outside `<pre>` that has visible text, whatever element holds that text.
+  A tag or comment between two words, with no white space on either side, adds a `wrap`
+  space that maps to no source bytes, as 2.x does.
 - **reStructuredText.** The core parses the document with docutils. docutils records the
   source lines of every block and keeps the source text of every inline construct, and the
   core places each node's words inside that node's own lines, never elsewhere in the file.
@@ -206,16 +228,51 @@ after it is at column 2. An invalid offset is invalid against the segment text.
 - **SARIF uses `logicalLocations`.** The result location carries the container path as
   `physicalLocation.artifactLocation.uri`, percent-encoded as the SARIF report does, with
   no `region`. The locator is `logicalLocations[].fullyQualifiedName`, with kind `resource`
-  for a container part and `element` only for an XML element. A SARIF region would claim a
+  for a container part and `element` only for an XML element. When the origin carries no
+  kind, the renderer writes `resource`. A SARIF region would claim a
   position in the artifact bytes, which the local line and column are not. The local span
   goes in `location.properties["slopvac/local"]` as a `start` and `end` pair of
-  `LineCol`, and `message.text` repeats the text form for people. GitHub code scanning may
+  `LineCol`, and `message.text` repeats the text form for people. When the finding has no
+  `end_line` and `end_column`, `slopvac/local` carries only `start`. GitHub code scanning may
   show no line annotation for these alerts, because the location has no region.
+- **rdjsonl and Checkstyle keep the container path.**
+  The file is the container path: `location.path` in rdjsonl, `<file name>` in Checkstyle. The position
+  fields hold a file-level anchor at line 1. In rdjsonl that is a `location.range` with
+  only a start, at line 1 and column 1. In Checkstyle it is `line="1"` with no `column`.
+  The anchor is not a position in the container bytes. The real position is the text form
+  `path!locator:line:col`, which ends the `message`. rdjsonl also puts the text form in
+  `original_output`. A binary-host finding has no `suggestions`, because it takes no fix.
+- **Code Climate and GitHub annotations use the same anchor.** A Code Climate issue has the
+  container as `location.path` and `location.lines` from line 1 to line 1, and the text
+  form ends its `description`. A GitHub annotation has the container as `file`, `line=1` and
+  no `col`, and the text form ends its message.
+- **reviewdog compatibility is not guaranteed.** The same rule applies here. The diff filter modes `added`
+  and `diff_context` keep a finding only when line 1 of the container is in the diff, so
+  they can drop binary-host findings. Run reviewdog with `-filter-mode=file` or
+  `-filter-mode=nofilter` for binary hosts. An `efm` pattern that reads `path:line:col`
+  does not split the text form at the `!`, so slopvac does not support `efm` input for
+  binary-host findings.
 - **Binary hosts take no Edit and no fix.** The span addresses segment text, and an `Edit`
   addresses container bytes that the linter cannot rewrite. The linter MUST NOT emit an
   `Edit` for a binary-host finding, and an edit set aimed at one is invalid.
+- **Each segment is linted as its own text run.** Inline directives, exclusions and
+  context tags hold only inside the segment that holds them, so a `slopvac-disable` in one
+  segment does not hide a finding in another. Segment ids are the ordinals `s1` to `sN` in
+  reading order.
+- **A segment's `context` is a context tag.** A segment's `context` applies to its whole
+  segment as a context tag. Rules match it by name, as for a tagger's tag, and it adds to
+  the tags the genre declares.
+- **One genre holds for the whole container.** A genre that the document declares wins.
+  Otherwise the linter detects the genre once, over the segment texts joined in reading
+  order, within the size limit of a text document, and applies it to every segment.
+- **A container is one document in the report.** Its findings are sorted by segment, then
+  by position, then by rule id. Its word count is the sum over its segments, and the
+  linter scores it once over all its findings and words. Its `unchecked` entries and its
+  notices are the union of those of its segments, in order. A container with no segments,
+  such as an empty file or a file with no source, is a document with no words and no
+  findings, plus the notice of its outcome.
 
-The origin contract (bead slopvac-8l4.2.29) defines the locator grammar and the
+The origin contract in [lint-report.md](lint-report.md) defines the locator grammar and the
 `Finding.origin` field that carries it. Neither is defined here.
 
 ## Edit
@@ -410,7 +467,7 @@ survives editors that normalize text. The sections are:
 - `spans`: start and end positions per unit, and the payload of every output format except LSP.
 - `invalid_spans`: spans that MUST be rejected.
 - `edits` and `invalid_edits`: edit sets and their results.
-- `projections`: token lists and the span each projected range maps to.
+- `projections`: token lists and the span each projected range maps to. A case with `"unordered": true` holds table-cell tokens that are out of source order, and a token with `"bridge": true` in it may overlap the source of the text tokens.
 - `lsp_ranges`: LSP ranges per encoding, computed over the received buffer text. They include BOM regression vectors.
 - `lsp_negotiation`: client offers and the encoding the server picks.
 - `binary_hosts` and `binary_host_invalid_spans`: segment-local positions, physical

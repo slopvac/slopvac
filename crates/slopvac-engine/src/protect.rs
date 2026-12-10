@@ -10,7 +10,7 @@
 
 use std::ops::Range;
 
-use pulldown_cmark::{Event, LinkType, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{BrokenLink, CowStr, Event, LinkType, Options, Parser, Tag, TagEnd};
 use slopvac_model::Span;
 
 const OPTIONS: Options = Options::ENABLE_TABLES
@@ -18,9 +18,41 @@ const OPTIONS: Options = Options::ENABLE_TABLES
     .union(Options::ENABLE_TASKLISTS)
     .union(Options::ENABLE_HEADING_ATTRIBUTES);
 
+/// Run `f` with a lookup that tells whether a reference label is defined in any of `texts`.
+/// The lookup matches labels as `CommonMark` does, with Unicode case folding (so `ß` finds
+/// `SS`), because the labels are read back by the parser itself.
+pub(crate) fn with_definitions<R>(texts: &[&str], f: impl FnOnce(&dyn Fn(&str) -> bool) -> R) -> R {
+    // Each label, once normalized, as a definition of its own.
+    let mut joined = String::new();
+    for text in texts {
+        let mut parser = Parser::new_ext(text, OPTIONS);
+        parser.by_ref().for_each(drop);
+        for (label, _) in parser.reference_definitions().iter() {
+            joined.push('[');
+            joined.push_str(label);
+            joined.push_str("]: x\n\n");
+        }
+    }
+    let mut parser = Parser::new_ext(&joined, OPTIONS);
+    parser.by_ref().for_each(drop);
+    let defs = parser.reference_definitions();
+    f(&|label| defs.get(label).is_some())
+}
+
 /// The protected spans in `source`, reading from `body_start` (the front matter, if any,
 /// ends there).
 pub(crate) fn destinations(source: &str, body_start: usize) -> Vec<Span> {
+    destinations_with(source, body_start, &|_| false)
+}
+
+/// [`destinations`], where a reference to a label that `elsewhere` knows counts as resolved
+/// although its definition is not in `source`: the definition sits in another text, such as
+/// another comment of the same file.
+pub(crate) fn destinations_with(
+    source: &str,
+    body_start: usize,
+    elsewhere: &dyn Fn(&str) -> bool,
+) -> Vec<Span> {
     let mut spans = Vec::new();
     let mut push = |range: Range<usize>| {
         if let Ok(span) = Span::new(range.start, range.end) {
@@ -28,7 +60,11 @@ pub(crate) fn destinations(source: &str, body_start: usize) -> Vec<Span> {
         }
     };
     let body = &source[body_start..];
-    let mut events = Parser::new_ext(body, OPTIONS).into_offset_iter();
+    let resolve = |link: BrokenLink<'_>| {
+        elsewhere(&link.reference).then(|| (CowStr::from(""), CowStr::from("")))
+    };
+    let mut events =
+        Parser::new_with_broken_link_callback(body, OPTIONS, Some(resolve)).into_offset_iter();
     // Open links: where the last child ends, so the rest of the node is the target part.
     let mut open: Vec<(LinkType, usize)> = Vec::new();
     for (event, range) in events.by_ref() {
@@ -43,11 +79,14 @@ pub(crate) fn destinations(source: &str, body_start: usize) -> Vec<Span> {
                     let target = text_end..whole.end;
                     match link_type {
                         // An address is all target.
-                        // `[text]` and `[text][]` are named by the label, which is the text.
+                        // `[text]` and `[text][]` are named by the label, which is the text,
+                        // also when the definition sits in another text.
                         LinkType::Autolink
                         | LinkType::Email
                         | LinkType::Collapsed
-                        | LinkType::Shortcut => push(shift(&whole)),
+                        | LinkType::CollapsedUnknown
+                        | LinkType::Shortcut
+                        | LinkType::ShortcutUnknown => push(shift(&whole)),
                         _ => push(shift(&target)),
                     }
                 }

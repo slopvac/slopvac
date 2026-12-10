@@ -1,5 +1,11 @@
 //! Resource limits, the stalled-frame rule and stderr logging (threat model
 //! P6, TM-5, P14; plugin-protocol.md sections 6.3 and 7).
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
 #![cfg(unix)]
 
 mod common;
@@ -41,7 +47,7 @@ fn beside(pidfile: &std::path::Path, suffix: &str) -> std::path::PathBuf {
 }
 
 /// Start `mode` with a pid file in a new scratch directory.
-fn start_logged(name: &str, mode: &str, c: &HostConfig) -> (std::path::PathBuf, Plugin) {
+fn start_logged(name: &str, mode: &str, c: &HostConfig) -> (ScratchDir, Plugin) {
     let dir = scratch(name);
     let p = Plugin::start(
         &spec_with(mode, &json!({}), Some(&dir.join("pids")), decl()),
@@ -75,7 +81,6 @@ fn a_write_past_the_file_size_limit_ends_the_plugin_with_a_diagnostic() {
     )
     .unwrap();
     let err = failure_within(&p, NO_HANG).expect("the write was not stopped");
-    std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(err.slopvac_code(), "plugin-exited", "{err}");
     assert!(
         err.to_string()
@@ -106,7 +111,6 @@ fn a_launcher_ended_by_sigterm_after_a_detached_descendant_leaves_the_teardown_i
     let err = failure_within(&p, NO_HANG).expect("the launcher's death was not noticed");
     let left = p.teardown();
     end(&daemon);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(err.slopvac_code(), "plugin-exited", "{err}");
     assert!(left.incomplete, "{left:?}");
 }
@@ -119,13 +123,13 @@ fn a_launcher_ended_by_sigterm_after_a_detached_descendant_leaves_the_teardown_i
 fn descendants_of_a_plugin_that_exits_on_its_own_die_and_its_status_is_kept() {
     let (dir, p) = start_logged("sweep", "leave-and-exit", &cfg());
     let pids = pids_n(&dir.join("pids"), 3);
+    let guard = EndBound::fixture(&dir.join("pids"), &pids);
     let err = failure_within(&p, NO_HANG).expect("the exit was not noticed");
     let gone = wait_gone(&pids);
     let left = p.teardown();
     if !gone {
-        end(&pids);
+        guard.end();
     }
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "descendants {pids:?} survived");
     assert!(left.is_complete(), "{left:?}");
     assert!(err.to_string().contains("exit status: 3"), "{err}");
@@ -143,7 +147,6 @@ fn a_launcher_cleanup_that_runs_out_of_time_leaves_the_teardown_incomplete() {
     let _ = failure_within(&p, NO_HANG).expect("the exit was not noticed");
     let left = p.teardown();
     end(&pids);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(left.incomplete, "{left:?}");
 }
 
@@ -169,18 +172,19 @@ fn tm5_an_allocation_loop_ends_at_the_wall_clock_cap_with_a_diagnostic() {
     let (dir, p) = start_logged("tm5-alloc", "alloc", &c);
     let err = failure_within(&p, NO_HANG).expect("the allocation loop was not ended");
     let looped = beside(&dir.join("pids"), ".loop").exists();
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(looped, "the cap fired before the loop started");
     assert_eq!(err.slopvac_code(), "plugin-timeout", "{err}");
     assert!(err.to_string().contains("wall-clock cap"), "{err}");
 }
 
-/// The ids of the processes in process group `pgid`.
+/// The ids of the processes in process group `pgid`. A `ps` that fails
+/// fails the test, so an unreadable table never reads as an empty group.
 fn members(pgid: i32) -> Vec<i32> {
     let out = std::process::Command::new("/bin/ps")
         .args(["-A", "-o", "pid=,pgid="])
         .output()
-        .unwrap();
+        .expect("cannot run ps");
+    assert!(out.status.success(), "ps failed: {}", out.status);
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|l| {
@@ -197,8 +201,16 @@ fn members(pgid: i32) -> Vec<i32> {
 fn tm5_a_fork_loop_ends_at_the_wall_clock_cap_and_every_fork_dies() {
     let mut c = cfg();
     c.caps.wall_clock = LOOP_CAP;
-    let (dir, p) = start_logged("tm5-fork", "fork-loop", &c);
+    let dir = scratch("tm5-fork");
     let pidfile = dir.join("pids");
+    // Every fork inherits the marker, so the owner can end a survivor, on
+    // unwind too. The leftover check reads the process group by id, so a
+    // fork whose marker the owner cannot see still counts.
+    let marker = Marker::new("tm5-fork");
+    let _owner = marker.owner();
+    let mut s = spec_with("fork-loop", &json!({}), Some(&pidfile), decl());
+    marker.mark(&mut s);
+    let p = Plugin::start(&s, &c, &Allow).expect("plugin starts");
     let group = pids_n(&beside(&pidfile, ".leader"), 1)[0];
     let err = failure_within(&p, NO_HANG).expect("the fork loop was not ended");
     // Written after the first fork.
@@ -209,12 +221,13 @@ fn tm5_a_fork_loop_ends_at_the_wall_clock_cap_and_every_fork_dies() {
         std::thread::sleep(Duration::from_millis(50));
         left = members(group);
     }
-    end(&left);
-    std::fs::remove_dir_all(&dir).unwrap();
+    let ended = marker.end_all(Duration::from_secs(10));
     assert!(looped, "the cap fired before the loop started");
     assert_eq!(err.slopvac_code(), "plugin-timeout", "{err}");
     assert!(err.to_string().contains("wall-clock cap"), "{err}");
     assert!(left.is_empty(), "forks {left:?} survived");
+    let ended = ended.expect("the owner could not end the marked processes");
+    assert!(ended.is_empty(), "the owner could not end {ended:?}");
 }
 
 /// A loader hook that writes, for each process it loads into, that process's
@@ -264,7 +277,6 @@ fn a_manifest_loader_hook_runs_in_the_plugin_under_its_limits_and_never_in_the_l
     let tagged = p.tag("main", &docs(1));
     drop(p);
     let lines = std::fs::read_to_string(&log).unwrap_or_default();
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(tagged.is_ok(), "{tagged:?}");
     let loaded: Vec<&str> = lines.lines().collect();
     // (open-file limit, process name) for each process the hook ran in.
@@ -408,7 +420,6 @@ fn each_stderr_line_is_logged_at_debug_level_sanitized_and_cut_at_4_kib() {
         }
         drop(p);
     });
-    std::fs::remove_dir_all(&dir).unwrap();
     let lines = stderr_lines(&events);
     assert_eq!(
         lines,

@@ -1,4 +1,10 @@
-#![allow(missing_docs)]
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+#![allow(missing_docs, reason = "test crate: nothing public to document")]
 //! Adversarial and generated HTML: no panics, valid positions, linear time.
 
 use std::fmt::Write;
@@ -635,8 +641,16 @@ const SAFE: &[&str] = &[
     "<!x>",
 ];
 
+/// Markup around and inside the template under test. A `<template/>` in HTML hides what
+/// follows it, because HTML ignores the slash, so it would swallow the end tag or the
+/// sentinel that the test expects.
 fn safe_soup() -> impl Strategy<Value = String> {
-    prop::collection::vec(prop::sample::select(SAFE), 0..20).prop_map(|v| v.concat())
+    let atoms: Vec<&str> = SAFE
+        .iter()
+        .copied()
+        .filter(|a| !a.contains("<template/>"))
+        .collect();
+    prop::collection::vec(prop::sample::select(atoms), 0..20).prop_map(|v| v.concat())
 }
 
 /// Markup without SVG, `MathML` or templates, for what comes before a context under test.
@@ -649,22 +663,11 @@ fn html_soup() -> impl Strategy<Value = String> {
     prop::collection::vec(prop::sample::select(atoms), 0..20).prop_map(|v| v.concat())
 }
 
-/// The same for inside a template. A `<template/>` there opens a nested template, because
-/// HTML ignores the slash, so it would swallow the end tag that the test expects.
-fn inside_soup() -> impl Strategy<Value = String> {
-    let atoms: Vec<&str> = SAFE
-        .iter()
-        .copied()
-        .filter(|a| !a.contains("<template/>"))
-        .collect();
-    prop::collection::vec(prop::sample::select(atoms), 0..20).prop_map(|v| v.concat())
-}
-
 proptest! {
     #[test]
     fn a_paragraph_after_a_skipped_template_keeps_its_text_and_position(
         before in safe_soup(),
-        inside in inside_soup(),
+        inside in safe_soup(),
         after in safe_soup(),
     ) {
         let source = format!(
@@ -714,10 +717,35 @@ fn a_skipped_template_remembers_the_svg_around_it() {
 }
 
 #[test]
-fn a_self_closed_template_hides_nothing() {
+fn a_self_closed_template_hides_what_follows_it() {
+    // HTML ignores the slash, so `b` is template content, which is never shown.
     let source = "<p>a<template/>b</p>";
     let (doc, _) = parse_html_budget(source, whole(source), UNLIMITED, UNLIMITED).unwrap();
-    assert_eq!(doc.blocks[0].projection.as_ref().unwrap().text(), "ab");
+    assert_eq!(doc.blocks[0].projection.as_ref().unwrap().text(), "a");
+}
+
+#[test]
+fn a_self_closed_template_in_svg_hides_nothing() {
+    let source = "<svg><template/><text>b</text></svg>";
+    let (doc, _) = parse_html_budget(source, whole(source), UNLIMITED, UNLIMITED).unwrap();
+    assert_eq!(doc.blocks[0].projection.as_ref().unwrap().text(), "b");
+}
+// Known limitation, slopvac-8l4.3.100: a table moves the `<svg>` out of it, so the scan's
+// walk up the tree finds no SVG around the self-closed template. It reads the template as an
+// HTML one and skips everything after it. A browser keeps `<template/>` in SVG as an empty
+// element and shows `visible` and `tail`. When the bead lands, flip both assertions.
+#[test]
+fn known_limitation_a_self_closed_template_in_svg_moved_out_of_a_table_hides_what_follows() {
+    let source = "<table><svg><template/><text>visible</text></svg></table><p>tail</p>";
+    let (doc, _) = parse_html_budget(source, whole(source), UNLIMITED, UNLIMITED).unwrap();
+    let texts: Vec<_> = doc
+        .blocks
+        .iter()
+        .filter_map(|b| b.projection.as_ref())
+        .map(slopvac_parse::Projection::text)
+        .collect();
+    assert!(!texts.iter().any(|t| t.contains("tail")), "{texts:?}");
+    assert!(!texts.iter().any(|t| t.contains("visible")), "{texts:?}");
 }
 #[test]
 fn a_self_closed_template_in_svg_inside_a_skipped_template_does_not_nest() {

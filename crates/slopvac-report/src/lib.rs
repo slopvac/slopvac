@@ -3,29 +3,39 @@
 //! One [`Report`] renders to every format. A format that needs a
 //! column in another unit than code points reads the original text through [`Sources`].
 
+mod buffer;
 mod checkstyle;
 mod codeclimate;
 mod escape;
+mod full;
 mod github;
 mod html;
 mod junit;
 mod locate;
 mod markdown;
+mod messages;
+mod origin;
+mod pretty;
 mod rdjsonl;
 mod sarif;
 mod text;
 
 use std::collections::HashMap;
 
-use slopvac_model::{PositionError, Report};
+use slopvac_model::Report;
 
 pub use locate::{Located, Pos};
+pub use messages::{RenderError, entries as message_entries};
 
 /// An output format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     /// Human-readable lines.
     Text,
+    /// Findings grouped under a header per document, for a person at a terminal.
+    Pretty,
+    /// The `pretty` layout with the source line of each finding quoted under a caret.
+    Full,
     /// The v3 lint report.
     Json,
     /// GitHub Actions annotations.
@@ -48,8 +58,10 @@ pub enum Format {
 
 impl Format {
     /// Every format, in help order.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 12] = [
         Self::Text,
+        Self::Pretty,
+        Self::Full,
         Self::Json,
         Self::Github,
         Self::Sarif,
@@ -66,6 +78,8 @@ impl Format {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Text => "text",
+            Self::Pretty => "pretty",
+            Self::Full => "full",
             Self::Json => "json",
             Self::Github => "github",
             Self::Sarif => "sarif",
@@ -82,6 +96,20 @@ impl Format {
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|f| f.name() == name)
+    }
+
+    /// Whether the format is laid out for a person, which gets no `--<name>` shorthand:
+    /// `--format` covers it.
+    #[must_use]
+    pub const fn is_human(self) -> bool {
+        matches!(self, Self::Text | Self::Pretty | Self::Full)
+    }
+
+    /// Whether the format styles its text when [`HumanStyle::with_color`] turns colour on.
+    /// Only a styled format writes escape sequences of its own.
+    #[must_use]
+    pub const fn is_styled(self) -> bool {
+        matches!(self, Self::Pretty | Self::Full)
     }
 }
 
@@ -107,35 +135,12 @@ impl Sources for NoSources {
     }
 }
 
-/// Why a report could not be rendered.
-#[derive(Debug, thiserror::Error)]
-pub enum RenderError {
-    /// The format needs the document text and the caller gave none.
-    #[error("{format} output needs the text of {path}")]
-    MissingSource {
-        /// Format that needs it.
-        format: &'static str,
-        /// Document path.
-        path: String,
-    },
-    /// A span does not fit the document text.
-    #[error("{path}: {source}")]
-    Position {
-        /// Document path.
-        path: String,
-        /// The problem.
-        source: PositionError,
-    },
-    /// Serialisation failed.
-    #[error("cannot serialise the report: {0}")]
-    Json(#[from] serde_json::Error),
-}
-
 /// Options that change rendered output without changing its structure.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenderOptions {
     /// Base URL of the published docs, ending in `/` (for example `https://host/slopvac/`).
-    /// Rule pages sit at `<base>v3/rules/<category>/<rule>/`. `None` omits rule links.
+    /// Rule pages of the `core` plugin sit at `<base>v3/rules/<category>/<rule>/`. `None` omits
+    /// rule links.
     pub docs_base: Option<String>,
 }
 
@@ -145,6 +150,77 @@ impl Default for RenderOptions {
         Self {
             docs_base: option_env!("SLOPVAC_DOCS_BASE").map(str::to_owned),
         }
+    }
+}
+
+/// The width a human format lays out to when the caller sets none.
+pub const DEFAULT_WIDTH: u16 = 80;
+
+/// How a human format that lays text out for a person, `pretty`, paints and fits its output:
+/// colour, whether the output is a terminal, and the width. [`render_human`] takes it. `text`
+/// and the machine-readable formats ignore it.
+///
+/// Build it from [`HumanStyle::default`] and the `with_` methods.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HumanStyle {
+    /// Whether a human format styles its text with ANSI escape sequences.
+    color: bool,
+    /// Whether the output is a terminal.
+    terminal: bool,
+    /// The width, in columns, that a human format lays its text out to.
+    width: u16,
+}
+
+impl Default for HumanStyle {
+    /// Colour off, not a terminal, and [`DEFAULT_WIDTH`] columns.
+    fn default() -> Self {
+        Self {
+            color: false,
+            terminal: false,
+            width: DEFAULT_WIDTH,
+        }
+    }
+}
+
+impl HumanStyle {
+    /// This style with colour on or off. With colour off, no format writes an escape
+    /// sequence of its own.
+    #[must_use]
+    pub const fn with_color(mut self, color: bool) -> Self {
+        self.color = color;
+        self
+    }
+
+    /// This style for output that goes to a terminal, or not.
+    #[must_use]
+    pub const fn with_terminal(mut self, terminal: bool) -> Self {
+        self.terminal = terminal;
+        self
+    }
+
+    /// This style with a layout width of `width` columns.
+    #[must_use]
+    pub const fn with_width(mut self, width: u16) -> Self {
+        self.width = width;
+        self
+    }
+
+    /// Whether colour is on.
+    #[must_use]
+    pub const fn color(&self) -> bool {
+        self.color
+    }
+
+    /// Whether the output goes to a terminal.
+    #[must_use]
+    pub const fn terminal(&self) -> bool {
+        self.terminal
+    }
+
+    /// The layout width in columns.
+    #[must_use]
+    pub const fn width(&self) -> u16 {
+        self.width
     }
 }
 
@@ -163,10 +239,29 @@ impl RenderOptions {
             .unwrap_or(local);
         Some(format!("{base}/{API_VERSION}/rules/{category}/{name}/"))
     }
+
+    /// The page for the rule `id`, when a docs address is set and the rule has a page.
+    ///
+    /// Only the rules of the built-in plugin `core` have pages (`docs/site.md`). A rule of
+    /// another plugin has none, so this returns `None` for it. `category` is the bare category
+    /// id of the rule, which is how a report names a category of `core`.
+    #[must_use]
+    pub fn rule_page(&self, id: &slopvac_model::RuleId, category: &str) -> Option<String> {
+        if id.pack() != slopvac_model::RESERVED_ID {
+            return None;
+        }
+        self.rule_url(category, id.local())
+    }
 }
 
 /// The docs path segment for this schema line.
 pub const API_VERSION: &str = "v3";
+
+/// Render one notice as the text format shows it in a report, without a trailing newline.
+#[must_use]
+pub fn render_notice(notice: &slopvac_model::Notice) -> String {
+    text::notice_line(notice)
+}
 
 /// Render `report` in `format` with default options. Output ends with one newline, or is empty (no findings in a line format).
 pub fn render(
@@ -177,15 +272,29 @@ pub fn render(
     render_with(format, report, sources, &RenderOptions::default())
 }
 
-/// Render `report` in `format`.
+/// Render `report` in `format`. A human format gets [`HumanStyle::default`].
 pub fn render_with(
     format: Format,
     report: &Report,
     sources: &dyn Sources,
     options: &RenderOptions,
 ) -> Result<String, RenderError> {
+    render_human(format, report, sources, options, HumanStyle::default())
+}
+
+/// Render `report` in `format`, with `style` for a human format that lays text out for a
+/// person. Every other format renders as [`render_with`] does.
+pub fn render_human(
+    format: Format,
+    report: &Report,
+    sources: &dyn Sources,
+    options: &RenderOptions,
+    style: HumanStyle,
+) -> Result<String, RenderError> {
     let mut out = match format {
         Format::Text => text::render(report),
+        Format::Pretty => pretty::render(report, style),
+        Format::Full => full::render(report, style, sources),
         Format::Json => serde_json::to_string_pretty(report)?,
         Format::Github => github::render(report),
         Format::Sarif => sarif::render(report, sources, options)?,

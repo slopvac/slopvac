@@ -23,6 +23,24 @@ Worked examples of each tool live in [`crates/slopvac/tests/testing_toolkit.rs`]
 - Never edit a snapshot or an expected value just to pass. Read the diff, decide which side is wrong, then change that side.
 - Do not snapshot text that changes with every edit, such as timestamps or absolute paths. Redact it first.
 
+## Conformance tests
+
+The release gate runs every test whose name starts with `conformance::`. Put a test that checks a row of the [policies.md](contract/policies.md#4-conformance-tests) section 4 table, or a published conformance corpus, inside a `mod conformance { ... }` block in its test file, and begin the block with `use super::*;` when it needs the helpers above it. Keep `mod` declarations of support files, such as `mod support;`, outside the block, because an inline module looks for its files in another directory.
+
+Mark each row test with the doc line `/// Conformance: <ID>`, for example `/// Conformance: N11`. One test may serve several rows: `/// Conformance: N11, N17`. A pytest, `tests/contract/test_policies_section4_rows.py`, reads the row IDs from the table. It fails when an N row has no marked test, when a marker names an ID that the table lacks, and when a marked test is outside the module. A marker counts only on a runnable test whose `cfg` the pytest can read and that holds on Linux (`unix`, `test` or `target_os = "linux"`), so a `not(...)`, `all(...)` or `any(...)` condition does not count. In CI the pytest also runs `cargo nextest list` and fails when a marked test is missing from its own test binary.
+
+The marker belongs to the item just below its block of doc comments and attributes, and that item must be the test function. Keep the marker and the `#[test]` in one block with no blank line, and no other item between them. The pytest reads every attribute of the block, including those above the marker, so an `#[ignore]` or a `cfg` there stops the marker from counting. Put marked tests in a top-level `crates/<crate>/tests/<name>.rs` file that uses the default test harness. A marker in a subdirectory of `tests/`, in a target with `harness = false`, or in a crate with `autotests = false` does not count, and the pytest reports it with the reason.
+
+## Temporary directories
+
+A test that creates files gets its directory from `tempfile` and holds the guard until the test ends. Do not call `into_path()`, `keep()` or `mem::forget`, do not bind the guard to `_`, and do not store it in a `static`, which is never dropped. A directory that every test process shares, such as an empty working directory, has one fixed name under the temp directory.
+
+The plugin extractor seals every tree it installs, with directories at `0555` and files at `0444`. `TempDir` ignores the error when it cannot delete inside a sealed directory, so the whole directory stays in the temp directory. A test in `slopvac-plugins` that installs, extracts or syncs a tree takes its directory from `support::scratch()` in `tests/support/mod.rs`. That wrapper restores owner access first and then deletes the tree.
+
+A test that removes permissions from a directory restores them with a drop guard, so the guard runs when the test panics and `TempDir` can delete the tree.
+
+Some leaks stay. A test that a timeout, `SIGKILL` or a full disk ends never runs `Drop`. Point `TMPDIR` at a directory that the runner creates for each run and removes afterwards, so these leftovers do not collect in `/tmp`. When a run passes, its `TMPDIR` should hold no `.tmp*` entry.
+
 ## Snapshots
 
 Review pending snapshots with `cargo insta review`, or accept them with `cargo insta accept`. CI never writes snapshots: insta treats a missing or different snapshot as a failure when the `CI` variable is set. Commit the `.snap` files.
@@ -46,6 +64,15 @@ The scheduled workflow `rust-fuzz.yml` runs every target for 5 minutes each nigh
 ## Mutation testing
 
 `just mutants` runs cargo-mutants, which changes the code and reports changes that no test catches. Pass a crate name to limit the run: `just mutants slopvac-text`. Settings live in `.cargo/mutants.toml`. A full run takes hours, so `rust-mutants.yml` runs it weekly and on demand. It does not gate pull requests, and it uploads `mutants.out`. Read `missed.txt` there: each line is behaviour a test should pin down.
+
+## Benchmarks
+
+`just bench` runs the divan benchmarks in `crates/slopvac-engine/benches/lint.rs`, in a release build. Pass divan options after the recipe name, for example `just bench lint_markdown`. Pull request CI does not run them.
+
+- `lint_markdown` lints `scripts/perf/fixtures/clean.md` and `scripts/perf/fixtures/readme.md` with the core rules at the `normal` profile. The engine is built before the timed loop, so the numbers hold the lint alone.
+- `build_core_engine` compiles the core rules and builds the engine. The bench reads the category files before the timer starts, because the binary compiles them in.
+
+The bench builds the core rule set from the category files in `crates/slopvac-plugin-loader/core/categories`, as the binary does. The bench target shares the crate's dev-dependencies, so it is built with the work-counter features that some tests turn on. Updating the counters adds overhead to the lint path. A bench number measures the engine in-process with those counters on. Compare bench numbers with each other, on one machine. The numbers for the installed binary come from `scripts/perf/binary_bench.py` and `scripts/perf/binary-budgets.toml` (see [the readiness gate](release/readiness-gate.md#installed-binary-budgets)).
 
 ## Dependencies
 

@@ -32,6 +32,7 @@ mod audit;
 mod catalog;
 mod entry;
 mod ftl;
+mod suggest;
 mod template;
 mod value;
 
@@ -40,4 +41,5 @@ pub use catalog::{Catalog, render, write_message};
 pub use entry::{Entry, Kind, Param, ParamKind};
 pub use ftl::to_ftl;
 pub use slopvac_messages_derive::Catalog;
+pub use suggest::closest;
 pub use value::{Arg, ToCount, Value};

@@ -1,6 +1,15 @@
 //! The case runner on synthetic rules and on the shipped core rules.
-
-#![allow(missing_docs)]
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+#![allow(
+    clippy::print_stderr,
+    reason = "test code: it prints diagnostics to the test log"
+)]
+#![allow(missing_docs, reason = "test crate: nothing public to document")]
 
 mod common;
 
@@ -182,7 +191,7 @@ fn reasons(report: &CaseReport) -> Vec<(Origin, String)> {
 }
 
 #[test]
-fn a_rule_that_is_switched_off_is_incomplete_not_passed() {
+fn a_rule_that_is_switched_off_is_not_run_and_not_passed() {
     let set = ruleset(vec![common::category(
         "cat",
         &[foo_rule(&json!({"cases": [{"input": "foo", "want": 1}]}))],
@@ -190,15 +199,8 @@ fn a_rule_that_is_switched_off_is_incomplete_not_passed() {
     let mut s = settings();
     s.rule_levels.insert(id("core:cat.r"), Level::Off);
     let report = run_cases(&Engine::new(vec![set], s).unwrap(), None).unwrap();
-    assert_eq!(report.passed(), 0);
-    assert_eq!(
-        reasons(&report),
-        [(
-            Origin::Case(0),
-            "the rule is switched off or does not apply under the engine settings".to_owned()
-        )]
-    );
-    assert_eq!(report.exit_code(), 2);
+    assert!(report.results.is_empty(), "{report}");
+    assert_eq!(report.exit_code(), 0);
 }
 
 fn passed_flags(report: &CaseReport) -> Vec<bool> {
@@ -286,17 +288,15 @@ fn a_vocabulary_rule_needs_a_blocklist_and_isolation_keeps_it() {
 }
 
 #[test]
-fn an_engine_without_checkable_rules_is_an_error_not_a_pass() {
+fn an_engine_without_checkable_rules_is_an_empty_run_that_exits_0() {
     let judgement = common::rule(
         "j",
         &json!({"kind": "judgement", "question": "Is it vague?"}),
         &json!({"severity": "suggestion"}),
     );
-    let err = run_cases(&engine(&[judgement]), None).unwrap_err();
-    assert_eq!(
-        err.to_string(),
-        "no rule has cases or checkable examples to run"
-    );
+    let report = run_cases(&engine(&[judgement]), None).unwrap();
+    assert!(report.results.is_empty(), "{report}");
+    assert_eq!(report.exit_code(), 0);
 }
 
 #[test]
@@ -338,7 +338,7 @@ fn coverage_leaves_out_an_id_that_a_later_non_lexical_definition_replaces() {
 fn a_rule_the_engine_cannot_execute_never_passes_a_zero_count_case() {
     let structure = common::rule(
         "s",
-        &json!({"kind": "structure", "check": "heading-hierarchy"}),
+        &json!({"kind": "structure", "check": "unknown-check"}),
         &json!({"cases": [{"input": "nothing to see", "want": 0}]}),
     );
     let report = run_cases(&engine(&[structure]), None).unwrap();
@@ -362,17 +362,6 @@ fn a_testable_rule_without_cases_or_examples_is_incomplete() {
             "the rule has no cases or checkable examples".to_owned()
         )]
     );
-    assert_eq!(report.exit_code(), 2);
-}
-
-#[test]
-fn a_selected_judgement_rule_is_incomplete() {
-    let judgement = common::rule(
-        "j",
-        &json!({"kind": "judgement", "question": "Is it vague?"}),
-        &json!({"severity": "suggestion"}),
-    );
-    let report = run_cases(&engine(&[judgement]), Some(&id("core:cat.j"))).unwrap();
     assert_eq!(report.exit_code(), 2);
 }
 
@@ -474,11 +463,15 @@ fn coverage_flags_rules_that_match_nothing_in_the_corpus() {
 
 fn core_engine() -> Engine {
     let dir =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../slopvac-rules/tests/fixtures/core-v3");
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../slopvac-plugin-loader/core/categories");
     let set = RuleSet::load_dir(
         &PackId::new("core").unwrap(),
         &dir,
-        &CompileOptions::default(),
+        // The core patterns are trusted, as in the embedded core load (`CompileOptions`).
+        &CompileOptions {
+            trusted_patterns: true,
+            ..CompileOptions::default()
+        },
     )
     .unwrap_or_else(|e| panic!("core rules must load:\n{e}"));
     Engine::new(vec![set], settings()).unwrap()
@@ -489,8 +482,8 @@ fn core_engine() -> Engine {
 /// starts to pass must leave the list.
 const KNOWN_FAILURES: &[(&str, &str)] = &[];
 
-const METRIC: &str = "metric rule: no cases, and examples do not run for non-lexical rules";
-const STRUCTURE: &str = "structure rule: no cases, and the engine does not run structure checks";
+const METRIC: &str = "metric rule: no cases or examples, or a metric the engine does not measure";
+const STRUCTURE: &str = "structure rule: no cases or checkable examples";
 const VOCABULARY: &str = "vocabulary rule: no cases, and it needs a word blocklist to run";
 
 /// Core rules with no executable check, with the reason. They report `Incomplete`, so the
@@ -506,36 +499,7 @@ const NO_EXECUTABLE_CHECK: &[(&str, &str)] = &[
     ("core:ai-tells-formatting.inline-header-list", METRIC),
     ("core:ai-tells-formatting.heading-hierarchy", STRUCTURE),
     ("core:prose-craft.sentence-length", METRIC),
-    ("core:prose-discipline.run-on", METRIC),
     ("core:prose-format.prose-block", METRIC),
-    ("core:ste-descriptive.sentence-too-long-descriptive", METRIC),
-    ("core:ste-descriptive.paragraph-too-many-sentences", METRIC),
-    ("core:ste-nouns.multiword-noun-too-long", METRIC),
-    (
-        "core:ste-practices.inconsistent-wording-for-same-step",
-        STRUCTURE,
-    ),
-    ("core:ste-procedural.sentence-too-long-procedural", METRIC),
-    (
-        "core:ste-punctuation.colon-terminates-sentence-for-count",
-        METRIC,
-    ),
-    (
-        "core:ste-safety.safety-block-missing-consequence",
-        STRUCTURE,
-    ),
-    (
-        "core:ste-sentences.complex-text-not-in-vertical-list",
-        METRIC,
-    ),
-    (
-        "core:ste-sentences.vertical-list-lead-in-missing-colon",
-        STRUCTURE,
-    ),
-    (
-        "core:ste-sentences.vertical-list-item-punctuation",
-        STRUCTURE,
-    ),
     ("core:ste-verbs.verb-form-not-listed", VOCABULARY),
     (
         "core:ste-words.word-outside-controlled-vocabulary",
@@ -549,7 +513,6 @@ const NO_EXECUTABLE_CHECK: &[(&str, &str)] = &[
         "core:ste-words.verb-or-adjective-form-not-permitted",
         VOCABULARY,
     ),
-    ("core:ste-words.inconsistent-term-for-same-thing", STRUCTURE),
 ];
 
 fn names(list: &[(&str, &str)]) -> Vec<String> {
@@ -624,12 +587,13 @@ fn the_command_exits_2_on_an_incomplete_check() {
     assert_eq!(
         out,
         "core:cat.bare cases: incomplete: the rule has no cases or checkable examples\n\
-         0 passed, 0 failed, 1 incomplete\n"
+         0 passed, 0 failed, 1 incomplete\n\
+         notice[cases-rule-unchecked]: 1 active rule(s) of a mechanically checkable kind were not checked by the case runner\n"
     );
 }
 
 #[test]
-fn the_command_rejects_a_pack_with_nothing_to_run() {
+fn the_command_exits_0_on_a_pack_with_only_judgement_rules() {
     let dir = tempfile::tempdir().unwrap();
     let judgement = common::rule(
         "j",
@@ -638,14 +602,36 @@ fn the_command_rejects_a_pack_with_nothing_to_run() {
     );
     let (name, text) = common::category("cat", &[judgement]);
     std::fs::write(dir.path().join(name), text).unwrap();
-    let m = slopvac_engine::cases::cli::command()
-        .try_get_matches_from(["cases", dir.path().to_str().unwrap()])
-        .unwrap();
-    let err = slopvac_engine::cases::cli::run(&m, &mut Vec::new()).unwrap_err();
+    let (code, out) = cli(&[dir.path().to_str().unwrap()]);
     assert_eq!(
-        err.to_string(),
-        "no rule has cases or checkable examples to run"
+        (code, out.as_str()),
+        (0, "0 passed, 0 failed, 0 incomplete\n")
     );
+}
+
+#[test]
+fn the_plugin_option_names_the_plugin_whose_rule_runs() {
+    let dir = pack_dir(1);
+    let (code, out) = cli(&[
+        dir.path().to_str().unwrap(),
+        "--plugin",
+        "acme",
+        "--rule",
+        "acme:cat.r",
+    ]);
+    assert_eq!(
+        (code, out.as_str()),
+        (0, "1 passed, 0 failed, 0 incomplete\n")
+    );
+}
+
+#[test]
+fn the_retired_pack_option_is_a_usage_error() {
+    let dir = pack_dir(1);
+    let err = slopvac_engine::cases::cli::command()
+        .try_get_matches_from(["cases", dir.path().to_str().unwrap(), "--pack", "acme"])
+        .unwrap_err();
+    assert_eq!(err.kind(), clap::error::ErrorKind::UnknownArgument);
 }
 
 #[test]
@@ -719,8 +705,8 @@ fn core_coverage_report(docs: &[&(String, String)], file: &str) {
     std::fs::write(&out, format!("{report}\n")).unwrap();
     eprintln!("{report}\nwritten to {}", out.display());
     assert_eq!(cov.documents, docs.len());
-    // The lexical rules: tokens, substitution and pattern.
-    assert_eq!(cov.findings.len(), 146);
+    // Every mechanically checkable rule the engine runs: all kinds but judgement.
+    assert_eq!(cov.findings.len(), 164);
     assert!(
         cov.findings.values().any(|n| *n > 0),
         "no core rule matched anything in the corpus"
@@ -768,4 +754,62 @@ fn a_corpus_file_one_byte_over_the_document_cap_is_refused_with_its_code() {
         err.to_string().starts_with("[document-too-large] "),
         "{err}"
     );
+}
+
+#[test]
+fn a_fifo_coverage_file_is_refused_without_blocking() {
+    let dir = pack_dir(1);
+    let fifo = dir.path().join("pipe.md");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let pack = dir.path().to_str().unwrap().to_owned();
+    let corpus = fifo.to_str().unwrap().to_owned();
+    let probe = fifo.clone();
+    let result = common::within_timeout(&probe, move || {
+        let m = slopvac_engine::cases::cli::command()
+            .try_get_matches_from(["cases", &pack, "--coverage", &corpus])
+            .unwrap();
+        slopvac_engine::cases::cli::run(&m, &mut Vec::new())
+    });
+    let err = result.unwrap_err();
+    assert!(err.to_string().contains("not a regular file"), "{err}");
+}
+
+/// A link to a regular corpus file is read through the link.
+#[test]
+fn a_symlinked_coverage_file_is_read() {
+    let dir = pack_dir(1);
+    let real = dir.path().join("real.txt");
+    std::fs::write(&real, "no match here").unwrap();
+    let link = dir.path().join("doc.md");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let (code, out) = cli(&[
+        dir.path().to_str().unwrap(),
+        "--coverage",
+        link.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 0, "{out}");
+}
+
+/// A dangling link is a missing file, as before.
+#[test]
+fn a_dangling_coverage_link_is_a_not_found_error() {
+    let dir = pack_dir(1);
+    let link = dir.path().join("doc.md");
+    std::os::unix::fs::symlink(dir.path().join("gone.md"), &link).unwrap();
+    let m = slopvac_engine::cases::cli::command()
+        .try_get_matches_from([
+            "cases",
+            dir.path().to_str().unwrap(),
+            "--coverage",
+            link.to_str().unwrap(),
+        ])
+        .unwrap();
+    let err = slopvac_engine::cases::cli::run(&m, &mut Vec::new()).unwrap_err();
+    assert!(err.to_string().contains("No such file"), "{err}");
 }

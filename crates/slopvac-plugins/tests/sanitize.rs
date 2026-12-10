@@ -3,6 +3,9 @@
 //! Every error type that interpolates text from a plugin, a registry, a cache
 //! or a lock file must show it escaped. Each case below puts the same hostile
 //! string into string fields and checks the whole message.
+#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+
+mod support;
 
 use slopvac_plugins::apply::ApplyError;
 use slopvac_plugins::extract::ExtractError;
@@ -45,7 +48,7 @@ fn cases() -> Vec<(&'static str, String)> {
             PluginError::Rpc(RpcError {
                 code: -1,
                 message: h(),
-                slopvac_code: "c".into(),
+                plugin_code: "c".into(),
                 data: serde_json::Value::Null,
             })
             .to_string(),
@@ -72,11 +75,11 @@ fn cases() -> Vec<(&'static str, String)> {
             SignError::KeyNotPinned {
                 key_id: h(),
                 namespace: h(),
+                registry: h(),
             }
             .to_string(),
         ),
         ("Trust::Program", TrustError::Program(h()).to_string()),
-        ("Trust::NotAHash", TrustError::NotAHash(h()).to_string()),
         ("Oci::Invalid", OciError::Invalid(h()).to_string()),
         ("Oci::NotFound", OciError::NotFound(h()).to_string()),
         (
@@ -127,7 +130,7 @@ fn an_exited_plugin_keeps_its_stderr_lines_and_escapes_the_rest() {
 fn a_link_name_the_name_check_lets_through_is_escaped_in_the_extract_error() {
     // A soft hyphen and a byte order mark pass the name check, so the
     // link rejection interpolates the name itself.
-    let dir = tempfile::tempdir().unwrap();
+    let dir = support::scratch();
     std::os::unix::fs::symlink("elsewhere", dir.path().join("a\u{ad}b\u{feff}")).unwrap();
     let err = slopvac_plugins::extract::tree_hash(dir.path()).unwrap_err();
     assert_eq!(
@@ -151,11 +154,32 @@ fn declaration_differences_escape_manifest_names() {
     let summary = |hooks: &[&str]| DeclSummary {
         network: false,
         hooks: hooks.iter().map(|h| (*h).to_owned()).collect(),
+        hook_formats: Some(std::collections::BTreeMap::new()),
         required_features: vec![],
         optional_features: vec![],
     };
     let changes = summary(&[]).diff(&summary(&["tag\u{202e}\n::error::x"]));
     assert_eq!(changes, ["hook added: tag\\u{202e}\\u{a}::error::x"]);
+}
+
+#[test]
+fn declaration_format_differences_escape_manifest_names() {
+    use slopvac_plugins::trust::DeclSummary;
+    let summary = |formats: &[&str]| DeclSummary {
+        network: false,
+        hooks: vec!["binary-extractor/o\u{202e}".to_owned()],
+        hook_formats: Some(std::collections::BTreeMap::from([(
+            "binary-extractor/o\u{202e}".to_owned(),
+            formats.iter().map(|f| (*f).to_owned()).collect(),
+        )])),
+        required_features: vec![],
+        optional_features: vec![],
+    };
+    let changes = summary(&["docx"]).diff(&summary(&["docx", "x\n::error::y"]));
+    assert_eq!(
+        changes,
+        ["hook binary-extractor/o\\u{202e} format added: x\\u{a}::error::y"]
+    );
 }
 
 // ---- composed and nested paths (review round 2) ----
@@ -173,7 +197,7 @@ fn a_recipe_path_in_the_approval_list_is_escaped_not_debug_printed() {
         "content": "x",
     }]});
     let files = parse_recipe(&result).unwrap();
-    let root = tempfile::tempdir().unwrap();
+    let root = support::scratch();
     let options = PlanOptions {
         dry_run: true,
         allow_sensitive: vec![],
@@ -214,7 +238,7 @@ fn a_locked_source_in_the_lock_mismatch_is_escaped() {
     let msg = check_lock(&lock, &[resolved]).unwrap_err().to_string();
     assert_eq!(
         msg,
-        "the lock does not match the resolved packs:\n\
+        "the lock does not match the resolved plugins:\n\
          changed: p source https://example.org/a\\u{23}#[error]x.tgz \
          -> https://example.org/b\\u{23}#[add-mask]y.tgz\n"
     );
@@ -224,7 +248,7 @@ fn a_locked_source_in_the_lock_mismatch_is_escaped() {
 #[cfg(unix)]
 fn a_store_path_with_hostile_characters_is_escaped_once() {
     use slopvac_plugins::sync::Store;
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = support::scratch();
     // U+202E, a literal backslash and a legacy command in a directory name.
     let root = tmp.path().join("s\u{202e}\\n##[e]");
     std::fs::create_dir_all(root.join(".lock")).unwrap();
@@ -238,7 +262,7 @@ fn a_store_path_with_hostile_characters_is_escaped_once() {
 #[cfg(unix)]
 fn a_planted_link_in_a_store_with_a_hostile_path_is_escaped_once() {
     use slopvac_plugins::sync::Store;
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = support::scratch();
     let root = tmp.path().join("s\u{202e}\\n##[e]");
     std::fs::create_dir_all(&root).unwrap();
     std::os::unix::fs::symlink(tmp.path(), root.join("trees")).unwrap();
@@ -251,7 +275,7 @@ fn a_planted_link_in_a_store_with_a_hostile_path_is_escaped_once() {
 }
 
 #[test]
-fn a_digest_in_a_manifest_is_escaped_once_in_the_parse_error() {
+fn a_digest_in_a_manifest_never_reaches_the_parse_error() {
     use slopvac_plugins::oci::{Digest, Fetched};
     let body = r#"{"schemaVersion":2,"config":{"mediaType":"x","digest":"bad\u202e\\##[","size":1},"layers":[]}"#;
     let fetched = Fetched {
@@ -260,11 +284,9 @@ fn a_digest_in_a_manifest_is_escaped_once_in_the_parse_error() {
         body: body.as_bytes().to_vec(),
     };
     let msg = fetched.manifest().unwrap_err().to_string();
-    assert!(
-        msg.starts_with(
-            "invalid OCI input: manifest: digest `bad\\u{202e}\\\\\\u{23}#[` is not sha256"
-        ),
-        "{msg}"
+    assert_eq!(
+        msg,
+        "invalid OCI input: manifest: a field is missing or has the wrong type or form"
     );
 }
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import re
+import shlex
 import sys
 import tomllib
 from pathlib import Path
@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location(
     "golden", ROOT / "scripts" / "contract" / "golden.py"
 )
+assert _spec is not None and _spec.loader is not None
 golden = importlib.util.module_from_spec(_spec)
 sys.modules["golden"] = golden
 _spec.loader.exec_module(golden)
@@ -109,9 +110,81 @@ def test_pin_matches_the_reference_in_use():
     assert golden.verify_pin() == []
 
 
-def test_pin_records_the_reference_commit():
+def test_pin_records_no_commit():
     recorded = tomllib.loads(golden.PIN_TOML.read_text("utf-8"))
-    assert re.fullmatch(r"[0-9a-f]{40}", recorded["python_commit"])
+    assert set(recorded) == {"python_src_sha256", "launcher_sha256", "vale"}
+
+
+def test_verify_pin_runs_no_subprocess(monkeypatch):
+    def refuse(*args, **kwargs):
+        raise AssertionError("a subprocess ran")
+
+    recorded = tomllib.loads(golden.PIN_TOML.read_text("utf-8"))
+    monkeypatch.setattr(golden, "vale_version", lambda: recorded["vale"])
+    monkeypatch.setattr(golden.subprocess, "run", refuse)
+    assert golden.verify_pin() == []
+
+
+def _tree(root, files):
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return root
+
+
+SOURCES = {"a.py": "x = 1\n", "rules/r.yml": "k: v\n", "rules/a-b.yml": "k: w\n"}
+
+
+def test_source_hash_ignores_creation_order(tmp_path):
+    forward = _tree(tmp_path / "f", SOURCES)
+    backward = _tree(tmp_path / "b", dict(reversed(SOURCES.items())))
+    assert golden.reference_tree_hash(forward) == golden.reference_tree_hash(backward)
+
+
+def test_source_hash_ignores_files_outside_the_reference_set(tmp_path):
+    base = golden.reference_tree_hash(_tree(tmp_path / "a", SOURCES))
+    extra = _tree(
+        tmp_path / "b",
+        {**SOURCES, "notes.md": "n", "__pycache__/a.py": "junk", ".git": "gitdir"},
+    )
+    assert golden.reference_tree_hash(extra) == base
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"a.py": "x = 2\n"},
+        {"rules/r.yml": "k: other\n"},
+        {"new.json": "{}"},
+    ],
+    ids=["source-edit", "rule-data-edit", "added-file"],
+)
+def test_source_hash_changes_with_a_reference_file(tmp_path, change):
+    base = golden.reference_tree_hash(_tree(tmp_path / "a", SOURCES))
+    changed = golden.reference_tree_hash(_tree(tmp_path / "b", {**SOURCES, **change}))
+    assert changed != base
+
+
+def test_source_hash_changes_when_a_file_moves(tmp_path):
+    base = golden.reference_tree_hash(_tree(tmp_path / "a", {"a.py": "x"}))
+    moved = golden.reference_tree_hash(_tree(tmp_path / "b", {"sub/a.py": "x"}))
+    assert moved != base
+
+
+def test_source_hash_ignores_the_version_a_release_pr_sets(tmp_path):
+    line = '__version__ = "{}"  # x-release-please-version\n'
+    base = golden.reference_tree_hash(
+        _tree(tmp_path / "a", {"i.py": line.format("0.0.0")})
+    )
+    bumped = golden.reference_tree_hash(
+        _tree(tmp_path / "b", {"i.py": line.format("3.0.0-rc.4")})
+    )
+    unmarked = golden.reference_tree_hash(
+        _tree(tmp_path / "c", {"i.py": '__version__ = "3.0.0-rc.4"\n'})
+    )
+    assert bumped == base
+    assert unmarked != base
 
 
 def test_verify_pin_names_a_source_hash_mismatch(monkeypatch):
@@ -120,6 +193,17 @@ def test_verify_pin_names_a_source_hash_mismatch(monkeypatch):
         golden, "current_pin", lambda src: {**real(src), "python_src_sha256": "0" * 64}
     )
     assert any(p.startswith("python_src_sha256") for p in golden.verify_pin())
+
+
+def test_verify_pin_names_a_launcher_only_change(monkeypatch, tmp_path):
+    launcher = tmp_path / "golden_reference.py"
+    launcher.write_text(
+        golden.REFERENCE_LAUNCHER.read_text("utf-8") + "# no reference switch\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(golden, "REFERENCE_LAUNCHER", launcher)
+    problems = golden.verify_pin()
+    assert [p.split(":")[0] for p in problems] == ["launcher_sha256"]
 
 
 def test_verify_pin_names_a_vale_mismatch(monkeypatch):
@@ -136,6 +220,110 @@ def test_record_refuses_a_checkout_that_does_not_match_the_pin(monkeypatch, caps
     assert golden.main(["record", "--reference", REFERENCE]) == 2
     assert ran == []
     assert "does not match pin.toml" in capsys.readouterr().err
+
+
+def _stale_tree(root):
+    """A slopvac package other than the checkout, with the modules the launcher loads."""
+    stale = root / "slopvac"
+    stale.mkdir(parents=True)
+    for name in ("__init__.py", "cli.py", "pipeline.py"):
+        (stale / name).write_text("# an older build\n")
+    return stale
+
+
+def _marker_command(tmp_path):
+    marker = tmp_path / "ran"
+    script = tmp_path / "reference"
+    script.write_text(f"#!/bin/sh\ntouch {shlex.quote(str(marker))}\n")
+    script.chmod(0o755)
+    return str(script), marker
+
+
+def test_the_launcher_reports_the_slopvac_source_it_imports():
+    argv = [*shlex.split(golden.REFERENCE_COMMAND), "--print-slopvac-source"]
+    proc = golden.subprocess.run(argv, capture_output=True, text=True, check=True)
+    assert Path(proc.stdout.strip()) == golden.REFERENCE_SRC
+
+
+def test_the_default_reference_from_the_checkout_passes():
+    assert golden.installed_reference_problems(golden.REFERENCE_COMMAND) == []
+
+
+@pytest.mark.parametrize("safe_path", [None, "1"], ids=["plain", "safe-path"])
+def test_record_refuses_a_stale_slopvac_first_on_pythonpath(
+    monkeypatch, capsys, tmp_path, safe_path
+):
+    stale = _stale_tree(tmp_path)
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    if safe_path:
+        monkeypatch.setenv("PYTHONSAFEPATH", safe_path)
+    monkeypatch.setattr(golden, "verify_pin", list)
+    ran = []
+    monkeypatch.setattr(golden, "run_binary", lambda *a, **k: ran.append(a))
+    assert golden.main(["record"]) == 2
+    assert ran == []
+    err = capsys.readouterr().err
+    assert "installed source" in err
+    assert str(stale) in err
+
+
+def test_a_slopvac_next_to_the_launcher_is_the_one_checked(monkeypatch, tmp_path):
+    launcher = tmp_path / "launch" / "golden_reference.py"
+    stale = _stale_tree(launcher.parent)
+    launcher.write_text(golden.REFERENCE_LAUNCHER.read_text("utf-8"))
+    command = shlex.join([sys.executable, str(launcher)])
+    problems = golden.installed_reference_problems(command)
+    assert len(problems) == 1
+    assert str(stale) in problems[0]
+
+
+@pytest.mark.parametrize("default", [False, True], ids=["other", "bad-pin-default"])
+def test_a_rejected_reference_starts_no_process(monkeypatch, tmp_path, default):
+    command, marker = _marker_command(tmp_path)
+    monkeypatch.setattr(golden, "run_binary", lambda *a, **k: ({}, {}))
+    if default:
+        monkeypatch.setattr(golden, "REFERENCE_COMMAND", command)
+        monkeypatch.setattr(golden, "verify_pin", lambda: ["vale: pinned 'x'"])
+        assert golden.main(["record"]) == 2
+    else:
+        monkeypatch.setattr(golden, "verify_pin", list)
+        assert golden.main(["record", "--reference", command]) == 2
+    assert not marker.exists()
+
+
+def test_a_reference_program_that_cannot_be_found_fails_closed(tmp_path):
+    problems = golden.installed_reference_problems(str(tmp_path / "no-such-slopvac"))
+    assert len(problems) == 1
+    assert "cannot report" in problems[0]
+
+
+@pytest.mark.parametrize(
+    "body", ["exit 3\n", "exit 0\n"], ids=["non-zero-exit", "empty-output"]
+)
+def test_a_reference_that_reports_no_source_fails_closed(tmp_path, body):
+    script = tmp_path / "reference"
+    script.write_text(f"#!/bin/sh\n{body}")
+    script.chmod(0o755)
+    problems = golden.installed_reference_problems(str(script))
+    assert len(problems) == 1
+    assert "cannot report" in problems[0]
+    assert str(script) in problems[0]
+
+
+def test_a_probe_that_times_out_fails_closed(monkeypatch):
+    timeouts = []
+
+    def stall(argv, **kwargs):
+        timeouts.append(kwargs.get("timeout"))
+        raise golden.subprocess.TimeoutExpired(argv, kwargs.get("timeout"))
+
+    monkeypatch.setattr(golden.subprocess, "run", stall)
+    problems = golden.installed_reference_problems(golden.REFERENCE_COMMAND)
+    assert len(timeouts) == 1
+    assert isinstance(timeouts[0], (int, float)) and 0 < timeouts[0] < float("inf")
+    assert len(problems) == 1
+    assert "timed out" in problems[0]
+    assert str(golden.REFERENCE_LAUNCHER) in problems[0]
 
 
 # --- how a binary is run ---------------------------------------------------
@@ -218,7 +406,109 @@ def test_staged_files_keep_their_real_extension(captured):
 
 @pytest.mark.parametrize("mode", ["parity"])
 def test_the_python_reference_matches_its_golden(mode):
-    assert golden.compare(mode, REFERENCE, flavor="2x") == []
+    assert golden.compare(mode, golden.REFERENCE_COMMAND, flavor="2x") == []
+
+
+def test_record_runs_the_golden_reference_by_default(monkeypatch, tmp_path):
+    monkeypatch.setattr(golden, "verify_pin", list)
+    monkeypatch.setattr(golden, "installed_reference_problems", lambda command: [])
+    monkeypatch.setattr(golden, "golden_path", lambda p, i: tmp_path / p / f"{i}.json")
+    monkeypatch.setattr(golden, "runs_path", lambda p: tmp_path / f"{p}.json")
+    ran = []
+
+    def fake_run(command, mode, profile, inputs, flavor):
+        ran.append((command, flavor))
+        return {}, {}
+
+    monkeypatch.setattr(golden, "run_binary", fake_run)
+    assert golden.main(["record"]) == 0
+    assert ran == [(golden.REFERENCE_COMMAND, "2x")] * len(golden.PROFILES)
+
+
+def test_record_refuses_a_reference_other_than_the_golden_reference(
+    monkeypatch, capsys
+):
+    monkeypatch.setattr(golden, "verify_pin", list)
+    monkeypatch.setattr(golden, "installed_reference_problems", lambda command: [])
+    ran = []
+    monkeypatch.setattr(golden, "run_binary", lambda *a, **k: ran.append(a))
+    assert golden.main(["record", "--reference", "slopvac"]) == 2
+    assert ran == []
+    assert "hybrid reference" in capsys.readouterr().err
+
+
+def _rule(rule_id):
+    from slopvac.rules import load_ruleset
+
+    return next(r for r in load_ruleset().rules if r.qualified_id == rule_id)
+
+
+def test_the_reference_runs_metric_and_text_type_rules_natively():
+    from slopvac.model import RuleKind, TextType
+    from slopvac.pipeline import reference_native_rules
+
+    lexical = _rule("prose-craft.wordiness")
+    assert lexical.kind is not RuleKind.METRIC and lexical.text_type is TextType.ANY
+    metric = lexical.model_copy(
+        update={"id": "metric", "kind": RuleKind.METRIC, "metric": "sentence_words"}
+    )
+    typed = lexical.model_copy(update={"id": "typed", "text_type": TextType.PROCEDURAL})
+    assert reference_native_rules([lexical, metric, typed]) == {
+        metric.qualified_id,
+        typed.qualified_id,
+    }
+
+
+def _vale_finding(rule_id, matched):
+    from slopvac.enums import Severity
+    from slopvac.model import Finding
+
+    return Finding(
+        path="doc.md",
+        line=1,
+        column=1,
+        rule_id=rule_id,
+        category=rule_id.split(".")[0],
+        severity=Severity.ERROR,
+        message="m",
+        matched_text=matched,
+    )
+
+
+def test_the_reference_drops_vale_all_caps_matches_of_rules_that_skip_them():
+    from slopvac.pipeline import reference_vale_findings
+
+    rules = [
+        _rule("docs-discipline.internal-refs"),
+        _rule("docs-discipline.status-language"),
+    ]
+    assert not rules[0].match_all_caps and rules[1].match_all_caps
+    kept = reference_vale_findings(
+        [
+            _vale_finding("docs-discipline.internal-refs", "ADR"),
+            _vale_finding("docs-discipline.internal-refs", "adr"),
+            _vale_finding("docs-discipline.status-language", "TBD"),
+        ],
+        rules,
+    )
+    assert [(f.rule_id, f.matched_text) for f in kept] == [
+        ("docs-discipline.internal-refs", "adr"),
+        ("docs-discipline.status-language", "TBD"),
+    ]
+
+
+def test_the_reference_drops_vale_findings_of_natively_run_rules():
+    from slopvac.pipeline import reference_vale_findings
+
+    rules = [_rule("prose-craft.sentence-length"), _rule("prose-craft.wordiness")]
+    kept = reference_vale_findings(
+        [
+            _vale_finding("prose-craft.sentence-length", "We"),
+            _vale_finding("prose-craft.wordiness", "utilize"),
+        ],
+        rules,
+    )
+    assert [f.rule_id for f in kept] == ["prose-craft.wordiness"]
 
 
 def test_diff_of_a_binary_with_itself_is_empty():
@@ -231,7 +521,7 @@ def _shim(tmp_path, body):
     shim = tmp_path / "shim.py"
     shim.write_text(
         "import json, subprocess, sys\n"
-        f"p = subprocess.run([{REFERENCE!r}, *sys.argv[1:]], capture_output=True, text=True)\n"
+        f"p = subprocess.run([*{shlex.split(golden.REFERENCE_COMMAND)!r}, *sys.argv[1:]], capture_output=True, text=True)\n"
         "r = json.loads(p.stdout)\n" + body,
         encoding="utf-8",
     )
@@ -246,7 +536,9 @@ def test_diff_reports_a_changed_severity(tmp_path, capsys):
         "print(json.dumps(r))\n"
         "sys.exit(p.returncode)\n",
     )
-    code = golden.main(["diff", "--a", REFERENCE, "--b", shim, "--flavor", "2x"])
+    code = golden.main(
+        ["diff", "--a", golden.REFERENCE_COMMAND, "--b", shim, "--flavor", "2x"]
+    )
     assert code == 1
     assert "differs in" in capsys.readouterr().out
 
@@ -352,6 +644,31 @@ def test_2x_and_v3_reports_project_to_the_same_document():
     assert golden.project_document(v3, SOURCE, 3) == two
 
 
+@pytest.mark.parametrize(
+    ("source", "line", "column", "offset"),
+    [
+        # "Café " is 5 code points and 6 bytes, so column 6 starts at byte 6.
+        pytest.param("Café ok.\n", 1, 6, 6, id="multibyte"),
+        # "one\r\n" is 5 bytes, so column 1 of line 2 is byte 5 and the text has no final newline.
+        pytest.param("one\r\ntwo", 2, 1, 5, id="crlf-last-line"),
+        # The BOM is 3 bytes in offsets but no column: column 2 is "i", after "\ufeffH" (4 bytes).
+        pytest.param("\ufeffHi\nyo", 1, 2, 4, id="bom"),
+    ],
+)
+def test_v3_metric_finding_without_a_range_is_a_point_at_its_offset(
+    source, line, column, offset
+):
+    doc = _doc_2x()
+    f = doc["findings"][0]
+    f.update(rule_id="core:metric.x", line=line, column=column, matched_text="")
+    f.pop("end_column")
+    f.pop("replacement")
+    doc["gate"] = {"passed": True, "reasons": []}
+    finding = golden.project_document(doc, source.encode(), 3)["findings"][0]
+    assert finding["span"] == {"start": offset, "end": offset}
+    assert (finding["end_line"], finding["end_column"]) == (line, column)
+
+
 def test_multi_edit_fix_has_no_2x_replacement():
     doc = _doc_2x()
     f = doc["findings"][0]
@@ -371,6 +688,198 @@ def test_a_document_with_an_unchecked_note_exits_2_whatever_its_gate():
     assert golden.exit_for({"unchecked": ["x"], "gate": {"passed": False}}) == 2
     assert golden.exit_for({"unchecked": [], "gate": {"passed": False}}) == 1
     assert golden.exit_for({"unchecked": [], "gate": {"passed": True}}) == 0
+
+
+# --- what only 3.x reports -------------------------------------------------
+
+MARKDOWN_INPUT = next(e for e in INPUTS if golden.group_key(e) == "prose:markdown")
+
+
+def _category(name):
+    return {
+        "category": name,
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0,
+    }
+
+
+def _doc_3(**fields):
+    """The v3 form of ``_doc_2x``: same counts, a gate object and notice entries."""
+    doc = _doc_2x()
+    doc.update(gate={"passed": True, "reasons": []}, unchecked=[])
+    f = doc["findings"][0]
+    f.update(rule_id="core:ste-sentences.x", end_line=1, span={"start": 10, "end": 19})
+    f.pop("replacement")
+    return {**doc, **fields}
+
+
+def _report(schema_version, doc):
+    return {
+        "schema_version": schema_version,
+        "summary": {"score": doc["score"], "categories": doc["categories"]},
+        "documents": [doc],
+    }
+
+
+def _binary(tmp_path, report, exit_code=0):
+    """A command that prints ``report`` with one copy of its document per linted file."""
+    recorded = tmp_path / "report.json"
+    recorded.write_text(json.dumps(report), encoding="utf-8")
+    script = tmp_path / "binary.py"
+    script.write_text(
+        "import json, sys\n"
+        f"report = json.loads(open({str(recorded)!r}, encoding='utf-8').read())\n"
+        "names = sys.argv[2 : sys.argv.index('--config')]\n"
+        "doc = report['documents'][0]\n"
+        "report['documents'] = [{**doc, 'path': n, 'findings': []} for n in names]\n"
+        "print(json.dumps(report))\n"
+        f"sys.exit({exit_code})\n",
+        encoding="utf-8",
+    )
+    return f"{sys.executable} {script}"
+
+
+def test_categories_that_only_3x_reports_are_outside_the_projection():
+    shared = [_category("ste-sentences")]
+    only_3x = [_category("terms"), _category("diagram")]
+    two = golden.project_report(
+        _report(1, {**_doc_2x(), "categories": shared}), 0, {"a.md": SOURCE}
+    )
+    v3 = _doc_3(
+        categories=shared + only_3x, unchecked=[{"level": "info", "message": "note"}]
+    )
+    assert golden.project_report(_report(3, v3), 0, {"a.md": SOURCE}) == two
+
+
+def test_the_run_record_of_a_3x_binary_drops_the_3x_only_categories(tmp_path):
+    doc = _doc_3(
+        categories=[
+            _category("ste-sentences"),
+            _category("terms"),
+            _category("diagram"),
+        ]
+    )
+    results, runs = golden.run_binary(
+        _binary(tmp_path, _report(3, doc)), "parity", "normal", [MARKDOWN_INPUT]
+    )
+    (run,) = runs.values()
+    assert [c["category"] for c in run["summary"]["categories"]] == ["ste-sentences"]
+    (result,) = results.values()
+    assert [c["category"] for c in result["document"]["categories"]] == [
+        "ste-sentences"
+    ]
+
+
+def test_no_recorded_golden_holds_a_3x_only_category():
+    """Dropping the 3.x-only categories leaves the recorded parity golden as it is."""
+    assert sorted(golden.V3_ONLY_CATEGORIES) == ["diagram", "terms"]
+    for path in (golden.GOLDEN / "parity").rglob("*.json"):
+        doc = json.loads(path.read_text(encoding="utf-8"))["document"]
+        assert (
+            not {c["category"] for c in doc["categories"]} & golden.V3_ONLY_CATEGORIES
+        )
+    for path in (golden.GOLDEN / "runs").glob("*.json"):
+        for run in json.loads(path.read_text(encoding="utf-8")).values():
+            names = {c["category"] for c in run["summary"]["categories"]}
+            assert not names & golden.V3_ONLY_CATEGORIES
+
+
+@pytest.mark.parametrize(
+    ("level", "passed", "exit_code"),
+    [
+        pytest.param("info", True, 0, id="info-passed"),
+        pytest.param("info", False, 1, id="info-failed"),
+        pytest.param("warning", True, 2, id="warning"),
+    ],
+)
+def test_only_a_warning_level_3x_entry_makes_a_document_incomplete(
+    tmp_path, level, passed, exit_code
+):
+    entry = {"code": "comment-rules-not-run", "level": level, "message": "note"}
+    doc = _doc_3(gate={"passed": passed, "reasons": []}, unchecked=[entry])
+    results, _ = golden.run_binary(
+        _binary(tmp_path, _report(3, doc)), "parity", "normal", [MARKDOWN_INPUT]
+    )
+    (result,) = results.values()
+    assert result["exit_code"] == exit_code
+    # The projection keeps the message alone, as the recorded golden holds it.
+    assert result["document"]["unchecked"] == ["note"]
+
+
+@pytest.mark.parametrize(
+    "level",
+    [
+        pytest.param("<missing>", id="missing"),
+        pytest.param(None, id="null"),
+        pytest.param("notice", id="unknown"),
+        pytest.param("INFO", id="wrong-case"),
+        pytest.param(1, id="non-string"),
+    ],
+)
+def test_a_3x_entry_without_the_info_level_makes_a_document_incomplete(tmp_path, level):
+    entry = {"code": "x", "message": "note"}
+    if level != "<missing>":
+        entry["level"] = level
+    doc = _doc_3(gate={"passed": True, "reasons": []}, unchecked=[entry])
+    results, _ = golden.run_binary(
+        _binary(tmp_path, _report(3, doc)), "parity", "normal", [MARKDOWN_INPUT]
+    )
+    (result,) = results.values()
+    assert result["exit_code"] == 2
+
+
+def test_a_2x_string_entry_still_makes_a_document_incomplete(tmp_path):
+    doc = {**_doc_2x(), "unchecked": ["note"]}
+    results, _ = golden.run_binary(
+        _binary(tmp_path, _report(1, doc)), "parity", "normal", [MARKDOWN_INPUT], "2x"
+    )
+    (result,) = results.values()
+    assert result["exit_code"] == 2
+
+
+@pytest.mark.parametrize(
+    ("matched", "replacement", "cased"),
+    [
+        pytest.param("start", "begin", "begin", id="lower"),
+        pytest.param("Start", "begin", "Begin", id="sentence-initial"),
+        pytest.param("START", "begin", "BEGIN", id="all-caps"),
+        pytest.param("2FA", "two-factor", "TWO-FACTOR", id="caps-and-digits"),
+        pytest.param("Utilize it", "use it", "Use it", id="mixed-case"),
+        pytest.param("start", None, None, id="no-replacement"),
+        # Python 3.14 (Unicode 16) and the pinned Rust (Unicode 17) disagree on
+        # whether U+16EA0 is upper-case, so only ASCII letters decide the case.
+        pytest.param("\U00016ea0", "begin", "begin", id="unicode-17-letter"),
+        pytest.param("Ünder", "begin", "begin", id="non-ascii-capital"),
+        pytest.param("ÜNDER", "begin", "BEGIN", id="ascii-caps-beside-non-ascii"),
+        pytest.param("Start", "élan", "élan", id="non-ascii-replacement-head"),
+        pytest.param("START", "ünder", "üNDER", id="non-ascii-replacement-caps"),
+    ],
+)
+def test_a_3x_check_cases_the_recorded_replacement_like_its_match(
+    tmp_path, monkeypatch, matched, replacement, cased
+):
+    finding = {"matched_text": matched, "replacement": replacement}
+    recorded = {
+        "exit_code": 0,
+        "document": {"unchecked": [], "gate": {"passed": True}, "findings": [finding]},
+    }
+    path = tmp_path / "golden.json"
+    path.write_text(golden.render_golden(recorded), encoding="utf-8")
+    monkeypatch.setattr(golden, "golden_path", lambda profile, input_id: path)
+    monkeypatch.setattr(golden, "load_deltas", list)
+
+    def replacement_for(flavor):
+        want = golden.expected("parity", "normal", "x", flavor)
+        return want["document"]["findings"][0]["replacement"]
+
+    assert replacement_for("3x") == cased
+    # The 2.x reference reports the replacement as the rule gives it, and the file stays.
+    assert replacement_for("2x") == replacement
+    assert json.loads(path.read_text(encoding="utf-8")) == recorded
 
 
 # --- policy deltas ---------------------------------------------------------
@@ -443,6 +952,48 @@ def test_changed_delta_patches_the_finding_and_the_document():
     assert out["document"]["score"] == 95.0
 
 
+def test_changed_delta_clears_the_keys_it_lists():
+    base = _base()
+    base["document"]["findings"][0]["replacement"] = "begin"
+    out = golden.apply_deltas(
+        base, "normal", "x", [_delta(kind="changed", clear=["replacement"])]
+    )
+    assert out["document"]["findings"][0]["replacement"] is None
+
+
+@pytest.mark.parametrize(
+    ("extra", "error"),
+    [
+        ({"set": {"severity": "error"}, "clear": ["severity"]}, "both"),
+        ({"clear": ["no_such_key"]}, "unknown"),
+    ],
+)
+def test_changed_delta_refuses_a_bad_clear(extra, error):
+    with pytest.raises(ValueError, match=error):
+        golden.apply_deltas(_base(), "normal", "x", [_delta(kind="changed", **extra)])
+
+
+def test_added_delta_clears_the_keys_it_lists():
+    finding = _finding("core:a.d", 7, 1)
+    out = golden.apply_deltas(
+        _base(),
+        "normal",
+        "x",
+        [_delta(kind="added", finding=finding, clear=["replacement"])],
+    )
+    added = next(f for f in out["document"]["findings"] if f["rule_id"] == "core:a.d")
+    assert added == {**finding, "replacement": None}
+
+
+@pytest.mark.parametrize(
+    ("clear", "error"), [(["severity"], "both"), (["no_such_key"], "unknown")]
+)
+def test_added_delta_refuses_a_bad_clear(clear, error):
+    delta = _delta(kind="added", finding=_finding("core:a.d", 7, 1), clear=clear)
+    with pytest.raises(ValueError, match=error):
+        golden.apply_deltas(_base(), "normal", "x", [delta])
+
+
 def test_delta_for_another_input_is_ignored():
     base = _base()
     assert golden.apply_deltas(base, "normal", "y", [_delta()]) == base
@@ -506,8 +1057,184 @@ def test_a_run_delta_patches_the_run_summary_and_exit_status():
     }
 
 
+def _document_delta(**kw):
+    return {"input": "x", "profile": "normal", "kind": "document", **kw}
+
+
+def test_a_document_delta_moves_document_values_and_names_no_finding():
+    base = _base()
+    out = golden.apply_deltas(
+        base, "normal", "x", [_document_delta(document={"score": 80.0})]
+    )
+    assert out["document"]["score"] == 80.0
+    assert _rules(out) == _rules(base)
+
+
+def test_a_document_delta_sets_the_expected_exit_status():
+    # A recorded 2.x note makes the document exit 2; the delta records the 3.x exit.
+    base = _base()
+    base["document"]["unchecked"] = ["comment rules did not run"]
+    assert golden.apply_deltas(base, "normal", "x", [])["exit_code"] == 2
+    out = golden.apply_deltas(
+        base,
+        "normal",
+        "x",
+        [_document_delta(document={"unchecked": ["notice"]}, exit_code=0)],
+    )
+    assert (out["document"]["unchecked"], out["exit_code"]) == (["notice"], 0)
+
+
+def test_a_document_delta_for_another_input_is_ignored():
+    base = _base()
+    delta = _document_delta(input="y", document={"score": 1.0}, exit_code=2)
+    assert golden.apply_deltas(base, "normal", "x", [delta]) == base
+
+
+def _categories():
+    return [
+        {"category": "a", "findings": 1, "budget": None, "score": 90.0},
+        {"category": "b", "findings": 0, "budget": None, "score": 100.0},
+    ]
+
+
+def test_a_keyed_categories_table_merges_into_the_recorded_entries():
+    base = _base()
+    base["document"]["categories"] = _categories()
+    patch = {"categories": {"a": {"findings": 2, "score": 80.0}}}
+    out = golden.apply_deltas(base, "normal", "x", [_document_delta(document=patch)])
+    want = _categories()
+    want[0].update(findings=2, score=80.0)
+    assert out["document"]["categories"] == want
+
+
+def test_a_run_delta_merges_a_keyed_categories_table():
+    base = {"prose:mdx": {"exit_code": 0, "summary": {"categories": _categories()}}}
+    run = {"group": "prose:mdx", "summary": {"categories": {"b": {"findings": 3}}}}
+    out = golden.apply_run_deltas(base, "normal", [{"profile": "normal", "run": run}])
+    assert [c["findings"] for c in out["prose:mdx"]["summary"]["categories"]] == [1, 3]
+
+
+def test_a_keyed_categories_table_clears_a_budget():
+    base = _base()
+    base["document"]["categories"] = _categories()
+    base["document"]["categories"][0]["budget"] = 1.5
+    patch = {"categories": {"a": {"score": 80.0, "clear": ["budget"]}}}
+    out = golden.apply_deltas(base, "normal", "x", [_document_delta(document=patch)])
+    want = _categories()
+    want[0].update(score=80.0)
+    assert out["document"]["categories"] == want
+
+
+def test_a_run_delta_clears_a_category_budget():
+    categories = _categories()
+    categories[1]["budget"] = 0.4
+    base = {"prose:mdx": {"exit_code": 0, "summary": {"categories": categories}}}
+    run = {
+        "group": "prose:mdx",
+        "summary": {"categories": {"b": {"clear": ["budget"]}}},
+    }
+    out = golden.apply_run_deltas(base, "normal", [{"profile": "normal", "run": run}])
+    assert out["prose:mdx"]["summary"]["categories"][1]["budget"] is None
+
+
+@pytest.mark.parametrize(
+    ("patch", "error"),
+    [
+        ({"zzz": {"findings": 1}}, "unknown category"),
+        ({"a": {"nope": 1}}, "unknown key"),
+        ({"a": {"clear": ["score"]}}, "clears only"),
+        ({"a": {"clear": "budget"}}, "clears only"),
+        ({"a": {"budget": 1.0, "clear": ["budget"]}}, "both"),
+    ],
+)
+def test_a_keyed_categories_table_refuses_unknown_names(patch, error):
+    base = _base()
+    base["document"]["categories"] = _categories()
+    delta = _document_delta(document={"categories": patch})
+    with pytest.raises(ValueError, match=error):
+        golden.apply_deltas(base, "normal", "x", [delta])
+
+
 def _mode_deltas(monkeypatch, *deltas):
     monkeypatch.setattr(golden, "load_deltas", lambda: list(deltas))
+
+
+# A malformed keyed category patch, and the words its refusal names.
+BAD_CATEGORY_PATCHES = [
+    pytest.param({"a": {"clear": "budget"}}, "clear", id="clear-is-a-string"),
+    pytest.param({"a": {"clear": [1]}}, "clear", id="clear-holds-a-number"),
+    pytest.param({"a": {"clear": ["score"]}}, "clears only", id="clear-score"),
+    pytest.param({"a": {"nope": 1}}, "unknown key", id="unknown-key"),
+    pytest.param(
+        {"a": {"budget": 1.0, "clear": ["budget"]}}, "both", id="set-and-clear"
+    ),
+    pytest.param({"a": 1}, "not a table", id="patch-is-a-number"),
+]
+
+
+@pytest.mark.parametrize(("patch", "error"), BAD_CATEGORY_PATCHES)
+@pytest.mark.parametrize("where", ["document", "run"])
+def test_deltas_for_refuses_a_malformed_category_patch(
+    monkeypatch, patch, error, where
+):
+    table = {"categories": patch}
+    if where == "document":
+        delta = _document_delta(input="issue-254", document=table)
+    else:
+        delta = _document_delta(input="issue-254", run={"group": "g", "summary": table})
+    _mode_deltas(monkeypatch, {**delta, "modes": ["parity"]})
+    with pytest.raises(ValueError, match=error):
+        golden.deltas_for("policy", "3x")
+
+
+def _known(**kw):
+    """A delta for a real golden input, which ``deltas_for`` validates."""
+    return _delta(**{"input": "issue-254", **kw})
+
+
+@pytest.mark.parametrize(
+    ("delta", "key"),
+    [
+        (_known(kind="changed", clear={"replacement": True}), "clear"),
+        (_known(kind="changed", clear=["replacement", 1]), "clear"),
+        (_known(kind="document"), "rule_id"),
+        (_document_delta(input="issue-254", line=3), "line"),
+        (_document_delta(input="issue-254", column=1), "column"),
+        (_document_delta(input="issue-254", finding={}), "finding"),
+        (_document_delta(input="issue-254", set={}), "set"),
+        (_document_delta(input="issue-254", clear=[]), "clear"),
+        (_document_delta(input="issue-25x"), "issue-25x"),
+        (_known(input="issue-25x"), "issue-25x"),
+        (_known(profile="lax"), "lax"),
+        (_known(kind="moved"), "moved"),
+        (_known(kind="changed", cleer=["replacement"]), "cleer"),
+        (_known(kind="changed"), "set"),
+        (_known(kind="changed", set={}, clear=[]), "set"),
+        (_known(reasn="typo"), "reasn"),
+        (_document_delta(input="issue-254", document={"findings": []}), "findings"),
+        (_known(kind="changed", clear=["span"]), "span"),
+        (_known(kind="changed", clear=["end_line"]), "end_line"),
+        (_known(kind="added", finding={}, clear=["end_column"]), "end_column"),
+        (_known(kind="changed", set=["replacement"]), "set"),
+        (_known(kind="added", finding=[]), "finding"),
+        (_document_delta(input="issue-254", document=[]), "document"),
+        (_known(kind="changed", set={"message": "x"}, clear=["message"]), "message"),
+        (_known(kind="changed", set={"note_text": "x"}), "note_text"),
+        (_known(kind="added", finding={"rule": "a"}), "rule"),
+        (
+            _document_delta(input="issue-254", document={"category_scores": []}),
+            "category_scores",
+        ),
+    ],
+)
+@pytest.mark.parametrize("mode", ["parity", "policy"])
+def test_deltas_for_refuses_a_malformed_delta(monkeypatch, delta, key, mode):
+    # Every entry is checked before the mode filter, so a parity-only delta is
+    # refused in a policy run too. The refusal names the key and the delta.
+    _mode_deltas(monkeypatch, {**delta, "modes": ["parity"]})
+    with pytest.raises(ValueError, match=key) as refusal:
+        golden.deltas_for(mode, "3x")
+    assert "issue-25" in str(refusal.value)
 
 
 @pytest.mark.parametrize(
@@ -515,7 +1242,7 @@ def _mode_deltas(monkeypatch, *deltas):
     [("parity", False), ("preserve", False), ("policy", True)],
 )
 def test_a_delta_without_modes_applies_to_policy_only(monkeypatch, mode, applies):
-    _mode_deltas(monkeypatch, _delta())
+    _mode_deltas(monkeypatch, _known())
     assert bool(golden.deltas_for(mode, "3x")) is applies
 
 
@@ -524,17 +1251,141 @@ def test_a_delta_without_modes_applies_to_policy_only(monkeypatch, mode, applies
     [("parity", True), ("preserve", False), ("policy", True)],
 )
 def test_a_delta_applies_to_the_modes_it_lists(monkeypatch, mode, applies):
-    _mode_deltas(monkeypatch, _delta(modes=["parity", "policy"]))
+    _mode_deltas(monkeypatch, _known(modes=["parity", "policy"]))
     assert bool(golden.deltas_for(mode, "3x")) is applies
 
 
 @pytest.mark.parametrize("mode", ["parity", "preserve", "policy"])
 def test_the_2x_reference_never_gets_a_delta(monkeypatch, mode):
-    _mode_deltas(monkeypatch, _delta(modes=["parity", "preserve", "policy"]))
+    _mode_deltas(monkeypatch, _known(modes=["parity", "preserve", "policy"]))
     assert golden.deltas_for(mode, "2x") == []
 
 
+def _rule_delta(**kw):
+    return {
+        "profile": "normal",
+        "kind": "rule",
+        "reason": "r",
+        "approved_by": "a",
+        **kw,
+    }
+
+
+def test_a_rule_delta_removes_every_finding_of_its_rule_id_in_its_profile_only():
+    deltas = [
+        _rule_delta(rule_id="core:a.b", removed=True),
+        _rule_delta(profile="strict", rule_id="core:a.c", removed=True),
+    ]
+    out = golden.apply_deltas(_base(), "normal", "any-input", deltas)
+    assert _rules(out) == _rules(_base())[1:]
+
+
+def test_a_rule_delta_sets_the_severity_of_every_finding_of_its_prefix_only():
+    deltas = [
+        _rule_delta(rule_prefix="core:ste-", set={"severity": "suggestion"}),
+        _rule_delta(profile="strict", rule_prefix="core:a.", set={"severity": "error"}),
+    ]
+    out = golden.apply_deltas(_base(), "normal", "any-input", deltas)
+    severities = [f["severity"] for f in out["document"]["findings"]]
+    assert severities == ["warning", "error", "suggestion", "suggestion"]
+
+
+@pytest.mark.parametrize(
+    ("delta", "key"),
+    [
+        (_rule_delta(rule_id="core:a.b", removed=True, line=3), "line"),
+        (_rule_delta(rule_id="core:a.b", removed=True, input="issue-254"), "input"),
+        (_rule_delta(rule_id="a", rule_prefix="a", removed=True), "rule_prefix"),
+        (_rule_delta(removed=True), "rule_prefix"),
+        (_rule_delta(rule_id="a", removed=True, set={"severity": "error"}), "set"),
+        (_rule_delta(rule_id="a"), "set"),
+        (_rule_delta(rule_id="a", removed=False), "removed"),
+        (_rule_delta(rule_id="a", set={"message": "x"}), "set"),
+        (_rule_delta(rule_id="a", set={"severity": "fatal"}), "fatal"),
+        (_rule_delta(profile="lax", rule_id="a", removed=True), "lax"),
+        (_rule_delta(rule_id="", removed=True), "nonempty string"),
+        (_rule_delta(rule_prefix="", removed=True), "nonempty string"),
+        (_rule_delta(rule_id=1, removed=True), "nonempty string"),
+        (_rule_delta(rule_prefix=["core:"], removed=True), "nonempty string"),
+        (
+            {
+                k: v
+                for k, v in _rule_delta(rule_id="a", removed=True).items()
+                if k != "profile"
+            },
+            "profile",
+        ),
+    ],
+)
+def test_deltas_for_refuses_a_malformed_rule_delta(monkeypatch, delta, key):
+    _mode_deltas(monkeypatch, {**delta, "modes": ["parity"]})
+    with pytest.raises(ValueError, match=key):
+        golden.deltas_for("policy", "3x")
+
+
+def test_a_well_formed_rule_delta_is_accepted(monkeypatch):
+    _mode_deltas(monkeypatch, _rule_delta(rule_prefix="core:ste-", removed=True))
+    assert len(golden.deltas_for("policy", "3x")) == 1
+
+
+def _deltas_copy(monkeypatch, tmp_path):
+    path = tmp_path / "deltas.toml"
+    path.write_bytes(golden.DELTAS_TOML.read_bytes())
+    monkeypatch.setattr(golden, "DELTAS_TOML", path)
+    return path
+
+
+def test_derive_with_a_missing_binary_leaves_the_deltas_byte_identical(
+    monkeypatch, tmp_path
+):
+    path = _deltas_copy(monkeypatch, tmp_path)
+    before = path.read_bytes()
+    args = golden.argparse.Namespace(candidate=str(tmp_path / "no-such-binary"))
+    with pytest.raises((OSError, SystemExit)):
+        golden.cmd_derive(args)
+    assert path.read_bytes() == before
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["deltas.toml"]
+
+
+def test_derive_reads_the_reviewed_deltas_only_and_rewrites_the_derived_ones(
+    monkeypatch, tmp_path
+):
+    path = _deltas_copy(monkeypatch, tmp_path)
+    head = path.read_text(encoding="utf-8").split(f"\n{golden.DERIVED_MARKER}\n")[0]
+    seen = []
+
+    def derived(candidate, reviewed):
+        seen.append(reviewed)
+        return [("issue-254", "normal", {"document": {"score": 1.0}})]
+
+    monkeypatch.setattr(golden, "derived_deltas", derived)
+    assert golden.cmd_derive(golden.argparse.Namespace(candidate="c")) == 0
+    assert seen == [tomllib.loads(head)["delta"]]
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith(head.rstrip("\n") + f"\n\n{golden.DERIVED_MARKER}\n")
+    last = tomllib.loads(text)["delta"][-1]
+    assert (last["input"], last["profile"], last["kind"]) == (
+        "issue-254",
+        "normal",
+        "document",
+    )
+    assert last["document"] == {"score": 1.0}
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["deltas.toml"]
+
+
 # --- flavor isolation through compare ---------------------------------------
+
+
+# The recorded (match, replacement) pairs whose replacement a 3.x binary capitalises.
+# Every other recorded pair keeps its replacement as recorded.
+CASED_REPLACEMENTS = {
+    ("Architected", "designed"): "Designed",
+    ("As mentioned above", "earlier on this page"): "Earlier on this page",
+    ("Ensure", "make sure"): "Make sure",
+    ("Set up", "configure"): "Configure",
+    ("Spin up", "start"): "Start",
+    ("The example below", "the following one"): "The following one",
+}
 
 
 def _parity_binary(monkeypatch, deltas):
@@ -566,10 +1417,22 @@ def _parity_binary(monkeypatch, deltas):
         **deltas,
     }
     monkeypatch.setattr(golden, "load_deltas", lambda: [delta])
+    # A 3.x binary reports each replacement in the case of its match. The cased
+    # forms are spelled out here, not computed, so a bug in the harness's casing
+    # helper cannot make the candidate and the expectation agree.
+    cased = json.loads(json.dumps(parity))
+    for value in cased.values():
+        for f in value["document"]["findings"]:
+            if f.get("replacement") is not None:
+                key = (f["matched_text"], f["replacement"])
+                f["replacement"] = CASED_REPLACEMENTS.get(key, f["replacement"])
     monkeypatch.setattr(
         golden,
         "run_binary",
-        lambda command, mode, prof, ins, flavor="3x": (parity, runs),
+        lambda command, mode, prof, ins, flavor="3x": (
+            cased if flavor == "3x" else parity,
+            runs,
+        ),
     )
 
 
@@ -578,9 +1441,7 @@ def _compare(mode, flavor):
 
 
 @pytest.mark.parametrize("mode", ["parity", "preserve", "policy"])
-def test_the_2x_reference_is_compared_without_deltas_in_every_mode(
-    monkeypatch, mode
-):
+def test_the_2x_reference_is_compared_without_deltas_in_every_mode(monkeypatch, mode):
     _parity_binary(monkeypatch, {"modes": ["parity", "preserve", "policy"]})
     assert _compare(mode, "2x") == []
 
@@ -642,3 +1503,194 @@ def test_vale_falls_back_to_the_original_path_when_the_python_dir_has_none(
     monkeypatch.setattr(sys, "executable", str(python_dir / "python"))
     monkeypatch.setenv("PATH", f"{other_dir}:/usr/bin:/bin")
     assert golden.vale_version() == "9.9.9"
+
+
+# --- residue: classified check lines -----------------------------------------
+
+LINE = "strict/stacklok-before: differs in ['findings']"
+FP = "0" * 64
+
+
+def _residue(**kw):
+    return {
+        "line": LINE,
+        "fingerprint": FP,
+        "class": "vale",
+        "reason": "r",
+        "modes": ["parity", "preserve"],
+        **kw,
+    }
+
+
+def _check(monkeypatch, mode, problems, *entries):
+    pairs = [(p, FP) if isinstance(p, str) else p for p in problems]
+    monkeypatch.setattr(golden, "differences", lambda *a, **k: list(pairs))
+    monkeypatch.setattr(golden, "load_residue", lambda: list(entries))
+    return golden.main(["check", "--candidate", "unused", "--mode", mode])
+
+
+def test_an_unlisted_check_line_fails(monkeypatch, capsys):
+    code = _check(monkeypatch, "parity", [f"parity/{LINE}"])
+    assert code == 1
+    assert f"unclassified: parity/{LINE}" in capsys.readouterr().err
+
+
+def test_a_listed_line_with_another_fingerprint_fails(monkeypatch, capsys):
+    code = _check(monkeypatch, "parity", [(f"parity/{LINE}", "1" * 64)], _residue())
+    assert code == 1
+    err = capsys.readouterr().err
+    assert f"unclassified: parity/{LINE} [fingerprint {'1' * 64}]" in err
+    assert f"stale residue entry for parity: {LINE}" in err
+
+
+def test_a_stale_residue_entry_fails(monkeypatch, capsys):
+    code = _check(monkeypatch, "parity", [], _residue())
+    assert code == 1
+    assert f"stale residue entry for parity: {LINE}" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("mode", ["parity", "preserve"])
+def test_a_fully_classified_run_passes_and_still_prints_the_residue(
+    monkeypatch, capsys, mode
+):
+    other = "normal: run prose:markdown summary differs in ['score']"
+    entries = (
+        _residue(),
+        _residue(line=other, **{"class": ["vale", "block-position"]}),
+    )
+    code = _check(monkeypatch, mode, [f"{mode}/{LINE}", f"{mode}/{other}"], *entries)
+    assert code == 0
+    err = capsys.readouterr().err
+    assert f"residue [vale]: {mode}/{LINE}" in err
+    assert f"residue [vale, block-position]: {mode}/{other}" in err
+
+
+def test_a_residue_entry_applies_only_to_its_modes(monkeypatch, capsys):
+    code = _check(monkeypatch, "policy", [f"policy/{LINE}"], _residue())
+    assert code == 1
+    err = capsys.readouterr().err
+    assert f"unclassified: policy/{LINE}" in err
+    assert "stale" not in err
+
+
+def _golden_binary(monkeypatch, mutate):
+    """A fake binary that reports the expected documents, changed by ``mutate``."""
+
+    def run(command, mode, profile, inputs, flavor="3x"):
+        results = {e["id"]: golden.expected(mode, profile, e["id"]) for e in inputs}
+        if profile == "normal":
+            mutate(results)
+        return results, golden.expected_runs(mode, profile)
+
+    monkeypatch.setattr(golden, "run_binary", run)
+
+
+def test_a_new_change_in_a_listed_document_fails_though_its_line_is_the_same(
+    monkeypatch, capsys
+):
+    # A document with a replacement and another finding: move the other finding, list
+    # that line, then also change the replacement. The line text stays the same.
+    doc_id, rep, other = next(
+        (e["id"], i, j)
+        for e in INPUTS
+        for fs in [golden.expected("parity", "normal", e["id"])["document"]["findings"]]
+        for i, f in enumerate(fs)
+        if f.get("replacement")
+        for j in range(len(fs))
+        if j != i
+    )
+
+    def moved(results):
+        results[doc_id]["document"]["findings"][other]["column"] += 1000
+
+    def moved_and_replaced(results):
+        moved(results)
+        results[doc_id]["document"]["findings"][rep]["replacement"] = "zzz"
+
+    _golden_binary(monkeypatch, moved)
+    ((line, fingerprint),) = golden.differences("parity", "unused")
+    entry = _residue(line=line.removeprefix("parity/"), fingerprint=fingerprint)
+    monkeypatch.setattr(golden, "load_residue", lambda: [entry])
+    assert golden.main(["check", "--candidate", "unused"]) == 0
+
+    _golden_binary(monkeypatch, moved_and_replaced)
+    ((changed, _),) = golden.differences("parity", "unused")
+    assert changed == line
+    assert golden.main(["check", "--candidate", "unused"]) == 1
+    assert f"unclassified: {line} [fingerprint " in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("entry", "key"),
+    [
+        (_residue(**{"class": "other"}), "class"),
+        (_residue(**{"class": []}), "class"),
+        (_residue(**{"class": ["vale", "vale"]}), "class"),
+        (_residue(**{"class": ["vale", "other"]}), "class"),
+        (_residue(reason=""), "reason"),
+        (_residue(modes=[]), "modes"),
+        (_residue(modes=["lax"]), "modes"),
+        (_residue(line=""), "line"),
+        (_residue(fingerprint="abc"), "fingerprint"),
+        (_residue(reasn="typo"), "reasn"),
+    ],
+)
+def test_residue_for_refuses_a_malformed_entry(monkeypatch, entry, key):
+    monkeypatch.setattr(golden, "load_residue", lambda: [entry])
+    with pytest.raises(ValueError, match=key):
+        golden.residue_for("parity", "3x")
+
+
+ENTRY_TOML = (
+    f'[[residue]]\nline = "x"\nreason = "r"\nmodes = ["parity"]\nfingerprint = "{FP}"\n'
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "key"),
+    [
+        ("resdiue = []\n", "resdiue"),
+        ("residue = 1\n", "residue"),
+        ("residue = [1]\n", "residue"),
+        (ENTRY_TOML + 'class = [["vale"]]\n', "class"),
+        (ENTRY_TOML + "class = 1\n", "class"),
+        (ENTRY_TOML.replace('["parity"]', "[1]") + 'class = "vale"\n', "modes"),
+        (ENTRY_TOML.replace('"r"', "1") + 'class = "vale"\n', "reason"),
+        (
+            ENTRY_TOML.replace(f'fingerprint = "{FP}"\n', "") + 'class = "vale"\n',
+            "fingerprint",
+        ),
+    ],
+)
+def test_check_refuses_a_malformed_residue_file(monkeypatch, tmp_path, text, key):
+    path = tmp_path / "residue.toml"
+    path.write_text(text, encoding="utf-8")
+    monkeypatch.setattr(golden, "RESIDUE_TOML", path)
+    monkeypatch.setattr(golden, "differences", lambda *a, **k: [])
+    with pytest.raises(ValueError, match=key):
+        golden.main(["check", "--candidate", "unused"])
+
+
+def test_a_duplicate_residue_line_is_refused(monkeypatch):
+    monkeypatch.setattr(golden, "load_residue", lambda: [_residue(), _residue()])
+    with pytest.raises(ValueError, match="duplicate"):
+        golden.residue_for("parity", "3x")
+
+
+def test_the_2x_reference_gets_no_residue(monkeypatch):
+    monkeypatch.setattr(golden, "load_residue", lambda: [_residue()])
+    assert golden.residue_for("parity", "2x") == []
+
+
+@pytest.mark.parametrize("mode", golden.MODES)
+def test_the_recorded_residue_list_is_well_formed(mode):
+    golden.residue_for(mode, "3x")
+
+
+def test_write_atomically_keeps_the_existing_file_mode(tmp_path):
+    target = tmp_path / "deltas.toml"
+    target.write_text("old\n", encoding="utf-8")
+    target.chmod(0o644)
+    golden.write_atomically(target, "new\n")
+    assert target.read_text(encoding="utf-8") == "new\n"
+    assert target.stat().st_mode & 0o777 == 0o644

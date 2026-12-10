@@ -3,7 +3,16 @@
 //! The expected tags are linguistic facts worked out apart from the code (a noun follows
 //! "the", a verb follows "we"), and the scope cases state what Vale lints: prose inside
 //! inline HTML, no inline code, hyphenated words whole.
-
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+#![allow(
+    clippy::allow_attributes_without_reason,
+    reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
+)]
 #![allow(
     missing_docs,
     clippy::assert_is_empty,
@@ -96,11 +105,15 @@ fn a_flagged_word_reports_the_owner_rule_with_exact_position_and_message() {
     );
     let finding = &doc.findings[0];
     assert_eq!(
-        finding.matched_text, "Deploy",
+        finding.matched_text(),
+        "Deploy",
         "the word is matched in any case"
     );
-    assert_eq!(finding.message.as_str(), "\"Deploy\" is on the blocklist.");
-    assert_eq!(finding.extent.unwrap().span.start(), 18);
+    assert_eq!(
+        finding.message().as_str(),
+        "\"Deploy\" is on the blocklist."
+    );
+    assert_eq!(finding.extent().unwrap().span.start(), 18);
 }
 
 #[test]
@@ -111,7 +124,7 @@ fn inline_code_is_not_prose() {
     );
     assert_eq!(places(&doc).len(), 1);
     // Column 23 is the second `deploy`; the first sits inside the code span.
-    assert_eq!(doc.findings[0].start.column(), 23);
+    assert_eq!(doc.findings[0].start().column(), 23);
 }
 
 #[test]
@@ -127,9 +140,9 @@ fn tags_around_inline_code_match_the_source() {
 fn a_word_after_inline_code_and_multibyte_text_has_an_exact_span() {
     let source = "\u{e9}t\u{e9} `a` `b` and the deploy.\n";
     let doc = lint(&[("deploy", "noun")], source);
-    let span = doc.findings[0].extent.unwrap().span;
+    let span = doc.findings[0].extent().unwrap().span;
     assert_eq!(&source[span.start()..span.end()], "deploy");
-    assert_eq!(doc.findings[0].start.column(), 21);
+    assert_eq!(doc.findings[0].start().column(), 21);
 }
 
 #[test]
@@ -150,7 +163,7 @@ fn prose_inside_inline_html_is_linted() {
     let source = "This is <em>easy</em> to do.\n";
     let doc = lint(&[("easy", "adjective")], source);
     assert_eq!(matched(&doc), ["easy"]);
-    assert_eq!(doc.findings[0].start.column(), 13);
+    assert_eq!(doc.findings[0].start().column(), 13);
 }
 
 #[test]
@@ -159,7 +172,10 @@ fn prose_inside_inline_html_in_a_table_cell_is_linted() {
     let doc = lint(&[("request", "verb")], source);
     assert_eq!(matched(&doc), ["request"]);
     assert_eq!(
-        (doc.findings[0].start.line(), doc.findings[0].start.column()),
+        (
+            doc.findings[0].start().line(),
+            doc.findings[0].start().column()
+        ),
         (3, 13)
     );
 }
@@ -177,7 +193,7 @@ fn a_directive_suppresses_a_vocabulary_finding() {
     let source = "<!-- slopvac-disable-next-line -->\nThe deploy failed.\n\nThe deploy again.\n";
     let doc = lint(&[("deploy", "noun")], source);
     assert_eq!(doc.findings.len(), 1);
-    assert_eq!(doc.findings[0].start.line(), 4);
+    assert_eq!(doc.findings[0].start().line(), 4);
 }
 
 #[test]
@@ -194,7 +210,7 @@ fn a_quotation_exception_keeps_a_quoted_word_out() {
         ))
         .unwrap();
     assert_eq!(doc.findings.len(), 1);
-    assert_eq!(doc.findings[0].start.column(), 27);
+    assert_eq!(doc.findings[0].start().column(), 27);
 }
 
 #[test]
@@ -318,7 +334,7 @@ fn excluded_blocks_are_not_swept() {
             &[("deploy", "noun")],
             text,
         );
-        let lines: Vec<usize> = doc.findings.iter().map(|f| f.start.line()).collect();
+        let lines: Vec<usize> = doc.findings.iter().map(|f| f.start().line()).collect();
         assert_eq!(lines, kept_lines, "exclude_blocks {kind}");
     }
 }
@@ -359,7 +375,7 @@ fn raw_html_blocks_in_markdown_are_swept() {
     let at: Vec<(usize, usize, &str)> = doc
         .findings
         .iter()
-        .map(|f| (f.start.line(), f.start.column(), f.matched_text.as_str()))
+        .map(|f| (f.start().line(), f.start().column(), f.matched_text()))
         .collect();
     assert_eq!(at, [(5, 8, "request"), (10, 15, "easy")]);
 }
@@ -369,7 +385,7 @@ fn a_raw_html_block_in_a_block_quote_keeps_exact_positions() {
     let source = "> <td>We request data</td>\n";
     let doc = lint(&[("request", "verb")], source);
     assert_eq!(doc.findings.len(), 1);
-    let span = doc.findings[0].extent.unwrap().span;
+    let span = doc.findings[0].extent().unwrap().span;
     assert_eq!(&source[span.start()..span.end()], "request");
 }
 
@@ -377,7 +393,7 @@ fn a_raw_html_block_in_a_block_quote_keeps_exact_positions() {
 fn fallback_owners_report_a_blocklist_message_without_open_placeholders() {
     // The shipped vocabulary rules, with the preferred owner and then the next ones off.
     let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../slopvac-rules/tests/fixtures/core-v3");
+        .join("../slopvac-plugin-loader/core/categories");
     let owner = "ste-words.word-outside-controlled-vocabulary";
     let wrong = "ste-words.word-used-in-wrong-part-of-speech";
     let forms = "ste-words.verb-or-adjective-form-not-permitted";
@@ -386,7 +402,11 @@ fn fallback_owners_report_a_blocklist_message_without_open_placeholders() {
         let set = slopvac_rules::RuleSet::load_dir(
             &slopvac_model::PackId::new("core").unwrap(),
             &core,
-            &slopvac_rules::CompileOptions::default(),
+            // The core patterns are trusted, as in the embedded core load.
+            &slopvac_rules::CompileOptions {
+                trusted_patterns: true,
+                ..slopvac_rules::CompileOptions::default()
+            },
         )
         .unwrap();
         let mut s = settings();
@@ -406,11 +426,11 @@ fn fallback_owners_report_a_blocklist_message_without_open_placeholders() {
         let sweep: Vec<_> = doc
             .findings
             .iter()
-            .filter(|f| f.matched_text == "deploy" && f.message.as_str().contains("blocklist"))
+            .filter(|f| f.matched_text() == "deploy" && f.message().as_str().contains("blocklist"))
             .collect();
         assert_eq!(sweep.len(), 1, "off: {off:?}");
         assert_eq!(
-            sweep[0].message.as_str(),
+            sweep[0].message().as_str(),
             "\"deploy\" is on this project's word blocklist as a noun.",
             "off: {off:?}"
         );
@@ -438,8 +458,8 @@ fn quoted_html_prose_keeps_its_sentence_across_lines_and_exact_positions() {
     let doc = lint(&[("request", "verb")], source);
     assert_eq!(doc.findings.len(), 1);
     let finding = &doc.findings[0];
-    assert_eq!((finding.start.line(), finding.start.column()), (2, 3));
-    let span = finding.extent.unwrap().span;
+    assert_eq!((finding.start().line(), finding.start().column()), (2, 3));
+    let span = finding.extent().unwrap().span;
     assert_eq!(&source[span.start()..span.end()], "request");
 }
 
@@ -448,7 +468,7 @@ fn raw_html_in_a_list_item_is_swept_with_exact_positions() {
     let source = "- item\n\n  <p>Please\n  request data</p>\n";
     let doc = lint(&[("request", "verb")], source);
     assert_eq!(doc.findings.len(), 1);
-    let span = doc.findings[0].extent.unwrap().span;
+    let span = doc.findings[0].extent().unwrap().span;
     assert_eq!(&source[span.start()..span.end()], "request");
 }
 
@@ -474,7 +494,7 @@ fn an_escaped_backtick_stays_attached_to_its_word_as_in_vale() {
 const QUOTED_HTML: &str = "> <p>Please request data</p>\n\n<p>Please request data</p>\n";
 
 fn lines(doc: &Document) -> Vec<usize> {
-    doc.findings.iter().map(|f| f.start.line()).collect()
+    doc.findings.iter().map(|f| f.start().line()).collect()
 }
 
 #[test]

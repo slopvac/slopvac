@@ -3,14 +3,16 @@
 use std::path::{Path, PathBuf};
 
 use clap::{Arg, ArgAction, ArgMatches, Command, builder::PossibleValuesParser};
+use slopvac_model::{Notice, NoticeLevel};
 
 use crate::block::{self, State};
 use crate::content::{self, BlockKind};
-use crate::error::AgentsError;
+use crate::error::{AgentsError, notice};
 use crate::fsx::Project;
 use crate::guidance::Guidance;
-use crate::harness::{self, Harness};
+use crate::harness::{self, AgentFormat, Harness};
 use crate::managed;
+use crate::messages::{AgentsMessage, AgentsPhrase, AgentsText, quoted};
 
 /// Exit code: pass.
 pub const EXIT_OK: u8 = 0;
@@ -50,27 +52,74 @@ pub struct Outcome {
     pub lines: Vec<String>,
     /// Exit code.
     pub exit: u8,
+    /// Warnings that leave the exit code alone.
+    pub notices: Vec<Notice>,
 }
 
 /// The `setup` subcommand, for the CLI epic to mount.
 #[must_use]
 pub fn command() -> Command {
     Command::new("setup")
-        .about("Install or remove project-local steering for a harness")
+        .about(AgentsPhrase::SetupAbout.as_static())
         .arg(
             Arg::new("harness")
                 .value_name("HARNESS")
-                .help("Required unless --list is used")
+                .help(AgentsPhrase::SetupHarness.as_static())
                 .value_parser(PossibleValuesParser::new(harness::names())),
         )
-        .arg(Arg::new("list").long("list").action(ArgAction::SetTrue).help("List supported harnesses"))
-        .arg(Arg::new("remove").long("remove").action(ArgAction::SetTrue).conflicts_with("check").help("Remove the managed block, skill and reviewer agent"))
-        .arg(Arg::new("check").long("check").action(ArgAction::SetTrue).help("Report whether the managed files are current without changing them"))
-        .arg(Arg::new("root").long("root").value_name("DIR").default_value(".").value_parser(clap::value_parser!(PathBuf)).help("Project directory that holds the steering files"))
-        .arg(Arg::new("block").long("block").value_parser(["minimal", "standard"]).default_value("standard").help("Size of the steering block"))
-        .arg(Arg::new("no-skill").long("no-skill").action(ArgAction::SetTrue).help("Install no slopvac-prose skill"))
-        .arg(Arg::new("agent").long("agent").action(ArgAction::SetTrue).help("Install the reviewer agent file, which runs only when `slopvac prime review` calls it"))
-        .arg(Arg::new("reviewer-model").long("reviewer-model").value_name("MODEL").requires("agent").help("Model for the reviewer agent; it must differ from the author's model"))
+        .arg(
+            Arg::new("list")
+                .long("list")
+                .action(ArgAction::SetTrue)
+                .help(AgentsPhrase::SetupList.as_static()),
+        )
+        .arg(
+            Arg::new("remove")
+                .long("remove")
+                .action(ArgAction::SetTrue)
+                .conflicts_with("check")
+                .help(AgentsPhrase::SetupRemove.as_static()),
+        )
+        .arg(
+            Arg::new("check")
+                .long("check")
+                .action(ArgAction::SetTrue)
+                .help(AgentsPhrase::SetupCheck.as_static()),
+        )
+        .arg(
+            Arg::new("root")
+                .long("root")
+                .value_name("DIR")
+                .default_value(".")
+                .value_parser(clap::value_parser!(PathBuf))
+                .help(AgentsPhrase::SetupRoot.as_static()),
+        )
+        .arg(
+            Arg::new("block")
+                .long("block")
+                .value_parser(["minimal", "standard"])
+                .default_value("standard")
+                .help(AgentsPhrase::SetupBlock.as_static()),
+        )
+        .arg(
+            Arg::new("no-skill")
+                .long("no-skill")
+                .action(ArgAction::SetTrue)
+                .help(AgentsPhrase::SetupNoSkill.as_static()),
+        )
+        .arg(
+            Arg::new("agent")
+                .long("agent")
+                .action(ArgAction::SetTrue)
+                .help(AgentsPhrase::SetupAgent.as_static()),
+        )
+        .arg(
+            Arg::new("reviewer-model")
+                .long("reviewer-model")
+                .value_name("MODEL")
+                .requires("agent")
+                .help(AgentsPhrase::SetupReviewerModel.as_static()),
+        )
 }
 
 /// Read [`Options`] from parsed arguments.
@@ -107,8 +156,8 @@ pub fn run(matches: &ArgMatches) -> Result<Outcome, AgentsError> {
     execute(&opts)
 }
 
-fn usage(message: &str) -> AgentsError {
-    AgentsError::Usage(message.into())
+fn usage(message: impl Into<String>) -> AgentsError {
+    AgentsError::usage(message)
 }
 
 struct Plan {
@@ -120,6 +169,8 @@ struct Plan {
     block_text: String,
     skill_text: Option<String>,
     agent_text: Option<String>,
+    /// The reviewer agent is wanted but its model is unset.
+    reviewer_model_unset: bool,
 }
 
 type Paths = (PathBuf, Option<PathBuf>, Option<PathBuf>);
@@ -142,6 +193,7 @@ fn list(project: &Project) -> Result<Outcome, AgentsError> {
     Ok(Outcome {
         lines,
         exit: EXIT_OK,
+        notices: Vec::new(),
     })
 }
 
@@ -149,29 +201,47 @@ fn plan(opts: &Options) -> Result<Plan, AgentsError> {
     let name = opts
         .harness
         .as_deref()
-        .ok_or_else(|| usage("HARNESS is required unless --list is used."))?;
+        .ok_or_else(|| usage(AgentsPhrase::HarnessRequired.as_static()))?;
     let harness = harness::find(name).ok_or_else(|| {
-        usage(&format!(
-            "unknown harness {name:?}; choose from: {}",
-            harness::names().join(", ")
-        ))
+        usage(
+            AgentsText::HarnessUnknown {
+                name: quoted(name),
+                choices: harness::names().join(", "),
+            }
+            .to_string(),
+        )
     })?;
     if opts.check && opts.remove {
-        return Err(usage("--check and --remove cannot be used together."));
+        return Err(usage(AgentsPhrase::CheckRemove.as_static()));
     }
     if opts.agent && harness.agent_format().is_none() {
-        return Err(usage(&format!(
-            "{name} has no reviewer agent file; drop --agent."
-        )));
+        return Err(usage(
+            AgentsText::NoAgentFile {
+                harness: name.to_owned(),
+            }
+            .to_string(),
+        ));
     }
     if let Some(m) = &opts.reviewer_model {
         if !opts.agent {
-            return Err(usage("--reviewer-model needs --agent."));
+            return Err(usage(AgentsPhrase::ModelNeedsAgent.as_static()));
         }
         if !content::valid_model(m) {
-            return Err(usage(&format!("invalid reviewer model {m:?}.")));
+            return Err(usage(
+                AgentsText::ModelInvalid { model: quoted(m) }.to_string(),
+            ));
+        }
+        if let Some(format) = harness.agent_format() {
+            content::check_model_format(format, m).map_err(|message| {
+                AgentsError::coded(&AgentsMessage::ReviewerModelFormat { message })
+            })?;
         }
     }
+    // `inherit` leaves the choice to the harness, which is the same as no model.
+    let model = opts
+        .reviewer_model
+        .as_deref()
+        .filter(|m| *m != content::INHERIT);
     let project = Project::open(&opts.root)?;
     let (steering, skill, agent) = paths(&harness, &project)?;
     Ok(Plan {
@@ -184,12 +254,29 @@ fn plan(opts: &Options) -> Result<Plan, AgentsError> {
         agent_text: harness
             .agent_format()
             .filter(|_| opts.agent)
-            .map(|fmt| content::reviewer_agent(fmt, opts.reviewer_model.as_deref())),
+            .map(|fmt| content::reviewer_agent(fmt, model)),
+        reviewer_model_unset: opts.agent && model.is_none(),
         harness,
     })
 }
 
-fn check(p: &Plan) -> Outcome {
+fn notices(p: &Plan) -> Result<Vec<Notice>, AgentsError> {
+    if !p.reviewer_model_unset {
+        return Ok(Vec::new());
+    }
+    let picks = match p.harness.agent_format() {
+        Some(AgentFormat::Claude) => AgentsPhrase::PicksClaude,
+        _ => AgentsPhrase::PicksOpencode,
+    };
+    Ok(vec![notice(
+        NoticeLevel::Warning,
+        &AgentsMessage::ReviewerModelUnset {
+            picks: picks.as_static().to_owned(),
+        },
+    )?])
+}
+
+fn check(p: &Plan) -> Result<Outcome, AgentsError> {
     let mut states = vec![(
         block::block_state(&p.project, &p.steering, &p.block_text),
         &p.steering,
@@ -214,7 +301,11 @@ fn check(p: &Plan) -> Outcome {
         .iter()
         .map(|(s, path)| format!("{} {}", s.word(), p.project.display(path)))
         .collect();
-    Outcome { lines, exit }
+    Ok(Outcome {
+        lines,
+        exit,
+        notices: notices(p)?,
+    })
 }
 
 fn skill_in_use_elsewhere(p: &Plan) -> bool {
@@ -233,20 +324,22 @@ fn remove(p: &Plan) -> Result<Outcome, AgentsError> {
     let project = &p.project;
     let mut lines = vec![status(
         project,
-        "removed from",
+        Verb::Removed,
         block::remove_block(project, &p.steering)?,
         &p.steering,
     )];
     if let Some(s) = &p.skill {
         if skill_in_use_elsewhere(p) {
-            lines.push(format!(
-                "kept {} (another harness uses it)",
-                project.display(s)
-            ));
+            lines.push(
+                AgentsText::StatusKept {
+                    path: project.display(s),
+                }
+                .to_string(),
+            );
         } else {
             lines.push(status(
                 project,
-                "removed from",
+                Verb::Removed,
                 managed::sync(project, s, None)?,
                 s,
             ));
@@ -255,7 +348,7 @@ fn remove(p: &Plan) -> Result<Outcome, AgentsError> {
     if let Some(a) = &p.agent {
         lines.push(status(
             project,
-            "removed from",
+            Verb::Removed,
             managed::sync(project, a, None)?,
             a,
         ));
@@ -263,6 +356,7 @@ fn remove(p: &Plan) -> Result<Outcome, AgentsError> {
     Ok(Outcome {
         lines,
         exit: EXIT_OK,
+        notices: Vec::new(),
     })
 }
 
@@ -277,37 +371,71 @@ enum Unrequested {
 
 fn install(p: &Plan, unrequested: Unrequested) -> Result<Outcome, AgentsError> {
     let project = &p.project;
+    let skill = p
+        .skill
+        .as_ref()
+        .filter(|_| p.skill_text.is_some() || unrequested == Unrequested::Remove);
+    let agent = p
+        .agent
+        .as_ref()
+        .filter(|_| p.agent_text.is_some() || unrequested == Unrequested::Remove);
+    // Check every target before writing any, so a refusal leaves the project untouched.
+    block::preflight(project, &p.steering, &p.block_text)?;
+    for path in skill.into_iter().chain(agent) {
+        managed::preflight(project, path)?;
+    }
     let preamble = if p.harness.name == "kiro" && !project.exists(&p.steering)? {
         "---\ninclusion: always\n---"
     } else {
         ""
     };
-    let changed = block::update_block(project, &p.steering, &p.block_text, preamble)?;
-    let mut lines = vec![status(project, "updated", changed, &p.steering)];
-    if let Some(s) = &p.skill
-        && (p.skill_text.is_some() || unrequested == Unrequested::Remove)
-    {
-        let changed = managed::sync(project, s, p.skill_text.as_deref())?;
-        lines.push(status(project, "updated", changed, s));
+    let mut lines = Vec::new();
+    let mut changed_files = Vec::new();
+    let mut step = |path: &Path, run: &dyn Fn() -> Result<bool, AgentsError>| match run() {
+        Ok(changed) => {
+            if changed {
+                changed_files.push(path.display().to_string());
+            }
+            lines.push(status(project, Verb::Updated, changed, path));
+            Ok(())
+        }
+        Err(source) if changed_files.is_empty() => Err(source),
+        Err(source) => Err(AgentsError::Partial {
+            changed: changed_files.clone(),
+            source: Box::new(source),
+        }),
+    };
+    step(&p.steering, &|| {
+        block::update_block(project, &p.steering, &p.block_text, preamble)
+    })?;
+    if let Some(s) = skill {
+        step(s, &|| managed::sync(project, s, p.skill_text.as_deref()))?;
     }
-    if let Some(a) = &p.agent
-        && (p.agent_text.is_some() || unrequested == Unrequested::Remove)
-    {
-        let changed = managed::sync(project, a, p.agent_text.as_deref())?;
-        lines.push(status(project, "updated", changed, a));
+    if let Some(a) = agent {
+        step(a, &|| managed::sync(project, a, p.agent_text.as_deref()))?;
     }
     Ok(Outcome {
         lines,
         exit: EXIT_OK,
+        notices: notices(p)?,
     })
 }
 
-fn status(project: &Project, verb: &str, changed: bool, path: &Path) -> String {
-    format!(
-        "{} {}",
-        if changed { verb } else { "unchanged" },
-        project.display(path)
-    )
+/// What a changed file reports: the managed text was taken out or put in.
+#[derive(Clone, Copy)]
+enum Verb {
+    Removed,
+    Updated,
+}
+
+fn status(project: &Project, verb: Verb, changed: bool, path: &Path) -> String {
+    let path = project.display(path);
+    match (changed, verb) {
+        (false, _) => AgentsText::StatusUnchanged { path },
+        (true, Verb::Removed) => AgentsText::StatusRemoved { path },
+        (true, Verb::Updated) => AgentsText::StatusUpdated { path },
+    }
+    .to_string()
 }
 
 /// Run setup with explicit options.
@@ -317,7 +445,7 @@ pub fn execute(opts: &Options) -> Result<Outcome, AgentsError> {
     }
     let p = plan(opts)?;
     if opts.check {
-        Ok(check(&p))
+        check(&p)
     } else if opts.remove {
         remove(&p)
     } else {
@@ -335,7 +463,7 @@ pub fn execute(opts: &Options) -> Result<Outcome, AgentsError> {
 /// As [`execute`]; also a usage error when `list`, `remove` or `check` is set.
 pub fn install_keeping_unrequested(opts: &Options) -> Result<Outcome, AgentsError> {
     if opts.list || opts.remove || opts.check {
-        return Err(usage("install takes no --list, --remove or --check."));
+        return Err(usage(AgentsPhrase::InstallFlags.as_static()));
     }
     install(&plan(opts)?, Unrequested::Keep)
 }

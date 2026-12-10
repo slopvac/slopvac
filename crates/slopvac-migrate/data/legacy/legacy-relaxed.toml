@@ -6,6 +6,7 @@
 # Judgement rules always get an entry: their level is the review level of the tier.
 schema_version = 3
 description = "Category and rule levels that the 2.x relaxed profile set. `slopvac migrate` selects it."
+genre_settings = false
 
 [categories.ai-residue]
 severity = "error"
@@ -36,21 +37,16 @@ severity = "warning"
 max_per_100_words = 1.5
 weight = 1.0
 
-[categories.docs-discipline]
+[categories.diagram]
 severity = "off"
 
-[categories.meta]
-severity = "error"
-max_per_100_words = 0.0
-weight = 1.0
+[categories.docs-discipline]
+severity = "off"
 
 [categories.orwell]
 severity = "warning"
 max_per_100_words = 2.0
 weight = 1.0
-
-[categories.orwell-voice]
-severity = "off"
 
 [categories.prose-agency]
 severity = "suggestion"
@@ -58,9 +54,6 @@ max_per_100_words = 2.0
 weight = 0.5
 
 [categories.prose-craft]
-severity = "off"
-
-[categories.prose-density]
 severity = "off"
 
 [categories.prose-discipline]
@@ -119,10 +112,10 @@ weight = 0.8
 [categories.ste-verbs]
 severity = "off"
 
-[categories.ste-vocabulary]
+[categories.ste-words]
 severity = "off"
 
-[categories.ste-words]
+[categories.terms]
 severity = "off"
 
 [rules]
@@ -251,6 +244,7 @@ severity = "off"
 "prose-scope.implementation-leak" = "off"
 "prose-scope.epigram" = "off"
 "prose-scope.formulaic-subject-verb-slogan" = "off"
+"prose-scope.mixed-content-types" = "off"
 "ste-descriptive.information-not-gradual" = "off"
 "ste-descriptive.missing-key-word-structure" = "off"
 "ste-descriptive.paragraph-without-related-information" = "off"
@@ -267,7 +261,6 @@ severity = "off"
 "ste-punctuation.parentheses-misuse" = "off"
 "ste-safety.risk-level-word-missing-or-wrong" = "error"
 "ste-sentences.sentence-not-short-or-clear" = "suggestion"
-"ste-sentences.vertical-list-item-punctuation" = "off"
 "ste-sentences.missing-connector-between-related-sentences" = "off"
 "ste-sentences.missing-article-or-determiner" = "off"
 "ste-verbs.verb-form-not-listed" = "off"
@@ -283,3 +276,4 @@ severity = "off"
 "ste-words.domain-noun-not-organization-approved" = "off"
 "ste-words.domain-noun-too-long-or-unclear" = "off"
 "ste-words.domain-verb-category-membership" = "off"
+"ste-words.spelling" = "off"

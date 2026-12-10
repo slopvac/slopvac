@@ -259,13 +259,13 @@
         "budget": 1.0,
         "category": "ste-procedural",
         "errors": 0,
-        "findings": 1,
-        "gating_per_100_words": 0.397,
+        "findings": 0,
+        "gating_per_100_words": 0.0,
         "over_budget": false,
-        "per_100_words": 0.794,
-        "score": 88.1,
+        "per_100_words": 0.0,
+        "score": 100.0,
         "suggestions": 0,
-        "warnings": 1
+        "warnings": 0
       },
       {
         "budget": 1.5,
@@ -383,23 +383,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 100,
-        "end_column": 107,
-        "end_line": 3,
-        "line": 3,
-        "matched_text": "It then",
-        "message": "This step carries more than one instruction (\"It then\").",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-        "severity": "warning",
-        "span": {
-          "end": 290,
-          "start": 283
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "ste-words",
         "column": 108,
         "end_column": 116,
@@ -418,18 +401,18 @@
       {
         "ai_signal": "none",
         "category": "ste-descriptive",
-        "column": 27,
-        "end_column": 29,
+        "column": 1,
+        "end_column": 1,
         "end_line": 5,
         "line": 5,
-        "matched_text": ". ",
+        "matched_text": "",
         "message": "This paragraph has 7 sentences. Use six or fewer.",
         "replacement": null,
         "rule_id": "core:ste-descriptive.paragraph-too-many-sentences",
         "severity": "warning",
         "span": {
-          "end": 406,
-          "start": 404
+          "end": 378,
+          "start": 378
         }
       },
       {
@@ -470,27 +453,25 @@
     "gate": {
       "passed": false,
       "reasons": [
-        "3.17 severity-weighted findings per 100 words, budget 3.0",
-        "score 68.6, minimum 70.0",
         "ste-words at 1.59 severity-weighted findings per 100 words, budget 1.5"
       ]
     },
     "paragraphs": 4,
     "path": "rule-examples-ste-descriptive.md",
-    "per_100_words": 6.349,
+    "per_100_words": 5.556,
     "profile": "normal",
     "prose": {
       "errors": 0,
-      "findings": 8,
-      "per_100_words": 6.349,
-      "warnings": 8
+      "findings": 7,
+      "per_100_words": 5.556,
+      "warnings": 7
     },
-    "score": 68.6,
+    "score": 72.2,
     "sentences": 16,
     "suggestions": 0,
-    "total_findings": 8,
+    "total_findings": 7,
     "unchecked": [],
-    "warnings": 8,
+    "warnings": 7,
     "words": 126
   },
   "exit_code": 1

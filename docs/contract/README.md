@@ -7,8 +7,9 @@ The schemas in schemas/v3 are generated from the Rust types by slopvac-schemas. 
 
 - `schemas/v3/<artifact>.schema.json` uses kebab-case names. The artifacts are:
   `common`, `lint-report`, `rule`, `category`, `config`, `frontmatter`,
-  `pack-manifest`, `style`, `genre`, `tagger`, `blocklist`, `terms`, `packs-lock`,
-  `pack-index`, `doctor-report` and `plugin-protocol`.
+  `plugin-manifest`, `style`, `genre`, `tagger`, `blocklist`, `terms`, `plugins-lock`,
+  `plugins-output`, `plugin-index`, `doctor-report`, `explain-config`, `rules-output`,
+  `claims`, `review-plan`, `plugin-protocol` and `version`.
 - `schemas/v3/conformance/<artifact>/valid/` and `invalid/` hold instances in native
   TOML, YAML or JSON.
 - `invalid/cases.toml` maps each invalid file to a JSON pointer where it must fail.
@@ -18,18 +19,19 @@ The schemas in schemas/v3 are generated from the Rust types by slopvac-schemas. 
 ## Specs
 
 - [doctor.md](doctor.md) specifies the `doctor` command and its JSON report.
-- [pack-index.md](pack-index.md) specifies the pack index and `packs search`.
+- [plugin-index.md](plugin-index.md) specifies the plugin index and `plugins search`.
 - [policies.md](policies.md) sets the network, accessibility and API lifecycle policies.
-- [packs.md](packs.md) specifies data packs, styles, genres, taggers, terms and the lockfile.
+- [plugins.md](plugins.md) specifies data plugins and code plugins, the `slopvac plugins` commands, namespaces, signing keys, styles, genres, taggers, terms and the lockfile.
 - [profiles.md](profiles.md) maps 2.x profiles and tiers onto the 3.0 model.
 - [compat/](compat/) holds the 2.x to 3.0 compatibility matrix and its dispositions.
 
 ## Conventions
 
 - Schemas use the JSON Schema 2020-12 dialect.
+- <a id="whole-numbers"></a>Whole numbers: integer fields of slopvac's contract data, such as versions (`schema_version`, `slopvac_api`), lint-report positions and counts, spans and segment ranges, and notice payloads (limits, line numbers), accept a number written with a fraction or an exponent, such as `2.0` or `2e0`, as JSON Schema does. slopvac reads such a number as a 64-bit float, and it counts as whole when that float is whole (`3.0000000000000001` rounds to `3.0`), within the field's bounds and at most 2^53 - 1 (9007199254740991). An integer written without a fraction or exponent is read exactly, up to the field's bounds. Two places are strict: a rule's `cases[].want` and the plugin protocol ([plugin-protocol.md](plugin-protocol.md#22-message-size-and-depth)) take plain JSON integers only and refuse `1.0`.
 - `$id` is `https://slopvac.github.io/slopvac/schemas/v3/<file>`. It never changes.
 - Every root instance carries `schema_version` set to 3. Lint JSON jumps from 1 to 3.
-  Minor changes are additive only. `slopvac_api` in pack manifests is a separate version.
+  Minor changes are additive only. `slopvac_api` in plugin manifests is a separate version.
 - Shared shapes live in `common.schema.json`. A change to a shared def links the owner
   bead named in that def's `description`.
 - A schema without a root shape, such as `common`, takes instances named

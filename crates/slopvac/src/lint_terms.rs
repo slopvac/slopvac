@@ -1,0 +1,449 @@
+//! The term inputs of an engine: project terms files, the terms files of the listed plugins,
+//! blocklists and the term-casing rule pack, from the resolved `terms` settings.
+//!
+//! `terms.allow` already reaches the engine as `Settings::allowed_words`. `terms.files` and
+//! `terms.blocklists` are paths relative to the file that holds the value
+//! (docs/contract/config.md), so each is resolved against that file's directory. The terms
+//! files of the plugins that the root config lists come with the run's plugins, and they rank
+//! after the project's files and before the built-in list. Every engine the CLI builds, for
+//! `lint` and for the language server, goes through `build_engine`.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use serde_json::Value as Json;
+use slopvac_config::{ConfigLayer, Resolved};
+use slopvac_engine::{CORE_PACK, Engine, Settings, terms_rule_set};
+use slopvac_messages::Catalog as _;
+use slopvac_model::{PackId, SchemaVersion};
+use slopvac_plugin_loader::LoadedPack;
+use slopvac_rules::RuleSet;
+use slopvac_terms::{Blocklist, MAX_TERMS_FILE_BYTES, TermEntry, TermsError, TermsFile};
+
+use crate::errors::CliError;
+
+pub(crate) mod messages;
+use messages::TermsMessage;
+
+/// An error with the code and text of `message`.
+fn refusal(message: &TermsMessage) -> CliError {
+    CliError::new(message.code(), slopvac_messages::render(message))
+}
+
+/// An `engine-unavailable` error whose detail is `detail`.
+pub(crate) fn engine_unavailable(detail: String) -> CliError {
+    refusal(&TermsMessage::EngineUnavailable { detail })
+}
+
+/// The files that feed an engine's term checks.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TermInputs {
+    /// `terms.files`, in priority order.
+    pub files: Vec<PathBuf>,
+    /// `terms.blocklists`, in priority order.
+    pub blocklists: Vec<PathBuf>,
+    /// The entries of the listed plugins' terms files. They rank after `files` and before the
+    /// built-in list.
+    pub plugins: PluginTerms,
+}
+
+impl TermInputs {
+    /// These inputs with `plugins` as the entries of the listed plugins' terms files.
+    #[must_use]
+    pub(crate) fn with_plugins(mut self, plugins: PluginTerms) -> Self {
+        self.plugins = plugins;
+        self
+    }
+}
+
+/// The entries of the terms files of the plugins that the root config lists, in the order the
+/// config lists the plugins, then in `provides` order. A run reads and checks them once, when
+/// it loads its plugins. The debug form gives only the count, so an engine key or a log line
+/// carries no term.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct PluginTerms(Arc<Vec<TermEntry>>);
+
+impl PluginTerms {
+    /// Whether no listed plugin supplies a term.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl std::fmt::Debug for PluginTerms {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("PluginTerms").field(&self.0.len()).finish()
+    }
+}
+
+/// The terms of the plugins `listed`, in that order, read from their loaded packs in `packs`.
+/// A plugin that the config does not list adds none, even when a listed plugin requires it.
+///
+/// # Errors
+/// `terms-invalid` for a file over the terms file cap or one that is not a valid terms file.
+/// The message names the file as `plugin:<id>/<path>` and holds none of its text.
+pub(crate) fn plugin_terms(
+    listed: &[PackId],
+    packs: &[LoadedPack],
+) -> Result<PluginTerms, CliError> {
+    let mut entries = Vec::new();
+    for id in listed {
+        let Some(pack) = packs.iter().find(|p| &p.manifest().id == id) else {
+            continue;
+        };
+        for (path, text) in pack.terms() {
+            let shown = format!("plugin:{id}/{}", path.as_str());
+            let what = TermsMessage::LoadTermsFile;
+            if text.len() as u64 > MAX_TERMS_FILE_BYTES {
+                let cap = MAX_TERMS_FILE_BYTES;
+                let detail = slopvac_messages::render(&TermsMessage::TooLarge { cap });
+                return Err(invalid_as(shown, &what, &detail));
+            }
+            let file = TermsFile::parse(&shown, text).map_err(|e| failed_as(shown, &what, &e))?;
+            entries.extend(file.terms);
+        }
+    }
+    Ok(PluginTerms(Arc::new(entries)))
+}
+
+/// The term-casing rule pack.
+///
+/// # Errors
+/// `engine-unavailable` when the shipped term pack does not load.
+pub fn casing_rule_set() -> Result<RuleSet, CliError> {
+    terms_rule_set(&PackId::new(CORE_PACK).expect("the core plugin id is valid"))
+        .map_err(|e| engine_unavailable(e.to_string()))
+}
+
+fn paths_at(resolved: &Resolved, key: &str, root: &Path) -> Vec<PathBuf> {
+    let path = ["terms", key];
+    let Some(list) = resolved.get(&path).and_then(Json::as_array) else {
+        return Vec::new();
+    };
+    // The paths are relative to the file that holds the value: the directory of the config
+    // file, or the project root when no file is known. A style lives in a plugin, outside the
+    // project root, so a value from the style layer names no files. The layer decides, never
+    // the file name: a local config may sit in a directory named `plugin:<id>`.
+    let source = resolved.source(&path);
+    if source.is_some_and(|s| s.layer == ConfigLayer::Style) {
+        return Vec::new();
+    }
+    let base = match source.and_then(|s| s.file.as_deref()) {
+        Some(file) => root
+            .join(file)
+            .parent()
+            .map_or_else(|| root.to_path_buf(), Path::to_path_buf),
+        None => root.to_path_buf(),
+    };
+    list.iter()
+        .filter_map(Json::as_str)
+        .map(|p| base.join(p))
+        .collect()
+}
+
+/// The term files and blocklists the resolved settings name. `root` is the directory of the
+/// project config, which the config sources are relative to. The inputs hold no plugin terms:
+/// a run adds the terms of its listed plugins after it loads them.
+#[must_use]
+pub fn inputs(resolved: &Resolved, root: &Path) -> TermInputs {
+    TermInputs {
+        files: paths_at(resolved, "files", root),
+        blocklists: paths_at(resolved, "blocklists", root),
+        plugins: PluginTerms::default(),
+    }
+}
+
+/// A terms error as a message that holds no word, term or key from the file, and a path that is
+/// safe to show. The file's text never reaches stderr, a report or the language server: only
+/// the entry number and the kind of failure do.
+/// A URL named as a file shows as its redacted URL, kept out of the path form that would fold
+/// its `://` to `:/`. Any other file resolves physically, so a link out of the root shows as
+/// `<external>/<file name>` (config.md, 1.4.1).
+fn failed(path: &Path, what: &TermsMessage, error: &TermsError, cwd: &Path) -> CliError {
+    let raw = path.to_string_lossy();
+    let shown = match raw.find("://") {
+        // `paths_at` joined the URL onto the config file's directory, which ends at a `/`.
+        Some(at) => {
+            let start = raw[..at].rfind('/').map_or(0, |slash| slash + 1);
+            crate::redact::redact_embedded_urls(&raw[start..])
+        }
+        None => crate::redact::shown_path(path, cwd),
+    };
+    failed_as(shown, what, error)
+}
+
+/// [`failed`] for a file shown as `shown`.
+fn failed_as(shown: String, what: &TermsMessage, error: &TermsError) -> CliError {
+    let version = || SchemaVersion::VALUE.to_string();
+    let say = slopvac_messages::render;
+    let detail = match error {
+        TermsError::Io { .. } => say(&TermsMessage::NotReadable),
+        TermsError::TooLarge { cap, .. } => say(&TermsMessage::TooLarge { cap: *cap }),
+        TermsError::Parse { .. } => say(&TermsMessage::Malformed),
+        TermsError::MissingSchemaVersion { .. } => {
+            say(&TermsMessage::NoSchemaVersion { version: version() })
+        }
+        TermsError::SchemaVersion { .. } => {
+            say(&TermsMessage::SchemaVersionUnsupported { version: version() })
+        }
+        TermsError::UnknownKey { .. } => say(&TermsMessage::UnknownKey),
+        TermsError::Entry {
+            number: Some(number),
+            problem,
+            ..
+        } => say(&TermsMessage::EntryNumbered {
+            number: *number,
+            problem: problem.describe().to_owned(),
+        }),
+        TermsError::Entry { problem, .. } => say(&TermsMessage::EntryUnnumbered {
+            problem: problem.describe().to_owned(),
+        }),
+    };
+    invalid_as(shown, what, &detail)
+}
+
+/// The `terms-invalid` refusal of the file shown as `shown`, with `detail`, one of the
+/// `cli-terms-*` sentences, as the reason.
+fn invalid_as(shown: String, what: &TermsMessage, detail: &str) -> CliError {
+    let say = slopvac_messages::render;
+    // The path is the user's own text, so it is escaped for the terminal. The report keeps it raw.
+    let invalid = |shown: String| TermsMessage::Invalid {
+        shown,
+        what: say(what),
+        detail: detail.to_owned(),
+    };
+    let on_terminal = invalid(slopvac_sanitize::line(&shown));
+    CliError::new(on_terminal.code(), say(&on_terminal)).with_report_message(&say(&invalid(shown)))
+}
+
+/// Build the engine for `sets` and `settings` with the project's terms and blocklists, and the
+/// genres and taggers of `context`, or the built-in ones when it is `None`.
+///
+/// # Errors
+/// `terms-invalid` for a terms file or blocklist that cannot be read or is malformed, and
+/// `engine-unavailable` when the engine cannot be built.
+pub(crate) fn build_engine(
+    context: Option<&crate::rule_catalog::RunContext>,
+    sets: Vec<Arc<RuleSet>>,
+    settings: Settings,
+    terms: &TermInputs,
+    cwd: &Path,
+) -> Result<Engine, CliError> {
+    build_engine_reading(context, sets, settings, terms, cwd, &TermsFile::load)
+}
+
+/// [`build_engine`] with the terms file read passed in, so a test can change a file between
+/// the one read and anything that would read it again.
+fn build_engine_reading(
+    context: Option<&crate::rule_catalog::RunContext>,
+    sets: Vec<Arc<RuleSet>>,
+    settings: Settings,
+    terms: &TermInputs,
+    cwd: &Path,
+    read_terms: &dyn Fn(&Path) -> Result<TermsFile, TermsError>,
+) -> Result<Engine, CliError> {
+    // Each file is read once, and the engine gets the entries that passed validation. A second
+    // read by the engine could fail with a message that holds the file's text.
+    let mut entries = Vec::new();
+    for file in &terms.files {
+        let loaded =
+            read_terms(file).map_err(|e| failed(file, &TermsMessage::LoadTermsFile, &e, cwd))?;
+        entries.extend(loaded.terms);
+    }
+    // The plugins' entries come after the project's, so a project term wins over a plugin term
+    // with the same text, and both win over the built-in list.
+    entries.extend(terms.plugins.0.iter().cloned());
+    let mut blocklist = Blocklist::default();
+    for file in &terms.blocklists {
+        let loaded = Blocklist::load(file)
+            .map_err(|e| failed(file, &TermsMessage::LoadBlocklist, &e, cwd))?;
+        blocklist.merge(loaded);
+    }
+    let unavailable = |e: slopvac_engine::EngineError| engine_unavailable(e.to_string());
+    let mut engine = crate::rule_catalog::engine(context, sets, settings).map_err(unavailable)?;
+    if !terms.files.is_empty() || !terms.plugins.is_empty() {
+        engine = engine.with_term_entries(entries);
+    }
+    if !blocklist.is_empty() {
+        // The engine's message can quote a word of the blocklist, so it is not forwarded.
+        engine = engine.with_blocklist(&blocklist).map_err(|_| {
+            engine_unavailable(slopvac_messages::render(
+                &TermsMessage::BlocklistUncompilable,
+            ))
+        })?;
+    }
+    Ok(engine)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lint_settings::{self, Overrides};
+    use crate::rule_catalog::Catalog;
+    use slopvac_config::LoadedConfig;
+    use slopvac_engine::Input;
+
+    const SENTINEL: &str = "SENTINEL-NOT-A-TERMS-FILE {{{";
+
+    /// A local config in a directory named `plugin:local` names its files on disk, so its
+    /// `terms.files` and `terms.blocklists` stay, resolved against that directory. Its
+    /// `ConfigSource.file` starts with `plugin:`, the form a plugin file also takes.
+    #[cfg(unix)]
+    #[test]
+    fn a_local_config_under_a_plugin_colon_directory_keeps_its_terms() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        let base = root.join("plugin:local");
+        std::fs::create_dir(&base).expect("base dir");
+        std::fs::write(
+            base.join("base.toml"),
+            "schema_version = 3\n\n[terms]\nfiles = [\"terms.toml\"]\nblocklists = [\"block.toml\"]\n",
+        )
+        .expect("base config");
+        let config = root.join("slopvac.toml");
+        std::fs::write(
+            &config,
+            format!(
+                "schema_version = 3\nextends = [\"{}\"]\n",
+                base.join("base.toml").display()
+            ),
+        )
+        .expect("config");
+        let loaded =
+            slopvac_config::load(&config, lint_settings::presets()).expect("the config loads");
+        let resolved = lint_settings::resolve(
+            &loaded,
+            Path::new("doc.md"),
+            &lint_settings::DocumentLayers::default(),
+            lint_settings::presets(),
+        );
+        let file = resolved
+            .source(&["terms", "files"])
+            .and_then(|s| s.file.clone());
+        assert_eq!(file.as_deref(), Some("plugin:local/base.toml"));
+        assert_eq!(
+            inputs(&resolved, &root),
+            TermInputs {
+                files: vec![base.join("terms.toml")],
+                blocklists: vec![base.join("block.toml")],
+                plugins: PluginTerms::default(),
+            }
+        );
+    }
+
+    /// Presets with one style, `house`, whose `terms.files` and `terms.blocklists` come from a
+    /// style file inside a plugin, in layer `style`.
+    struct HouseStyle;
+
+    impl slopvac_config::Presets for HouseStyle {
+        fn style(&self, name: &str) -> Option<Vec<slopvac_config::Setting>> {
+            let setting = |key: &str, value: &str| slopvac_config::Setting {
+                path: vec!["terms".to_owned(), key.to_owned()],
+                value: serde_json::json!([value]),
+                source: slopvac_config::ConfigSource {
+                    layer: ConfigLayer::Style,
+                    file: Some("plugin:acme/styles/house.toml".to_owned()),
+                    line: std::num::NonZeroUsize::new(1),
+                    column: std::num::NonZeroUsize::new(1),
+                },
+            };
+            (name == "house").then(|| {
+                vec![
+                    setting("files", "terms.toml"),
+                    setting("blocklists", "block.toml"),
+                ]
+            })
+        }
+
+        fn genre_chain(&self, _name: &str) -> Vec<Vec<slopvac_config::Setting>> {
+            Vec::new()
+        }
+
+        fn pack_config(&self, _name: &str) -> Option<slopvac_config::PackFile> {
+            None
+        }
+    }
+
+    /// A style lives in a plugin, outside the project root, so the `terms.files` and
+    /// `terms.blocklists` that a style sets name no files.
+    #[test]
+    fn the_terms_files_and_blocklists_of_a_style_are_skipped() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        let config = root.join("slopvac.toml");
+        std::fs::write(&config, "schema_version = 3\nstyles = [\"house\"]\n").expect("config");
+        let presets = HouseStyle;
+        let loaded = slopvac_config::load(&config, &presets).expect("the config loads");
+        let resolved = loaded.resolve(
+            Path::new("doc.md"),
+            &slopvac_config::Inputs {
+                presets: &presets,
+                front_matter: &[],
+                directives: &[],
+                cli: &[],
+                env: &[],
+            },
+        );
+        for key in ["files", "blocklists"] {
+            let source = resolved.source(&["terms", key]).expect("the style sets it");
+            assert_eq!(source.layer, ConfigLayer::Style, "terms.{key}");
+        }
+        assert_eq!(inputs(&resolved, &root), TermInputs::default());
+    }
+
+    #[test]
+    fn a_validated_terms_file_is_not_read_again() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("terms.toml");
+        std::fs::write(
+            &file,
+            "schema_version = 3\n\n[[terms]]\nterm = \"Zorblax\"\n",
+        )
+        .expect("terms");
+        let config = LoadedConfig::without_files(dir.path().to_path_buf());
+        let resolved = lint_settings::resolve(
+            &config,
+            Path::new("doc.md"),
+            &lint_settings::DocumentLayers::default(),
+            lint_settings::presets(),
+        );
+        let catalog = Catalog::load().expect("the rules load");
+        let settings = lint_settings::build(&catalog, &resolved, Vec::new(), &Overrides::default())
+            .expect("settings");
+        let inputs = TermInputs {
+            files: vec![file.clone()],
+            blocklists: Vec::new(),
+            plugins: PluginTerms::default(),
+        };
+        // The one read returns the valid file, then the file on disk becomes unreadable
+        // content. Anything that read the path again would fail on the sentinel.
+        let read_once = |path: &Path| {
+            let loaded = TermsFile::load(path);
+            std::fs::write(path, SENTINEL).expect("replace the file");
+            loaded
+        };
+        let engine = build_engine_reading(
+            None,
+            catalog.into_sets(),
+            settings,
+            &inputs,
+            dir.path(),
+            &read_once,
+        )
+        .unwrap_or_else(|e| panic!("the validated entries govern the engine: {e}"));
+        let doc = engine
+            .lint(&Input::markdown(
+                "doc.md",
+                "The team deploys zorblax today.\n",
+            ))
+            .expect("lint");
+        let matched: Vec<&str> = doc
+            .findings
+            .iter()
+            .filter(|f| f.rule_id().as_str() == "core:terms.casing")
+            .map(slopvac_model::Finding::matched_text)
+            .collect();
+        assert_eq!(matched, ["zorblax"]);
+    }
+}

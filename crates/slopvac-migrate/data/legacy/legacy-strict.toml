@@ -6,6 +6,7 @@
 # Judgement rules always get an entry: their level is the review level of the tier.
 schema_version = 3
 description = "Category and rule levels that the 2.x strict profile set. `slopvac migrate` selects it."
+genre_settings = false
 
 [categories.ai-residue]
 severity = "error"
@@ -42,24 +43,18 @@ severity = "error"
 max_per_100_words = 0.3
 weight = 1.5
 
+[categories.diagram]
+severity = "off"
+
 [categories.docs-discipline]
 severity = "error"
 max_per_100_words = 0.2
 weight = 1.2
 
-[categories.meta]
-severity = "error"
-max_per_100_words = 0.0
-weight = 1.0
-
 [categories.orwell]
 severity = "error"
 max_per_100_words = 0.4
 weight = 1.5
-
-[categories.orwell-voice]
-severity = "warning"
-weight = 0.5
 
 [categories.prose-agency]
 severity = "error"
@@ -70,11 +65,6 @@ weight = 1.2
 severity = "warning"
 max_per_100_words = 0.8
 weight = 1.0
-
-[categories.prose-density]
-severity = "warning"
-max_per_100_words = 0.5
-weight = 0.8
 
 [categories.prose-discipline]
 severity = "error"
@@ -146,15 +136,13 @@ severity = "error"
 max_per_100_words = 0.4
 weight = 1.2
 
-[categories.ste-vocabulary]
-severity = "warning"
-max_per_100_words = 2.0
-weight = 0.8
-
 [categories.ste-words]
 severity = "error"
 max_per_100_words = 0.5
 weight = 1.2
+
+[categories.terms]
+severity = "off"
 
 [rules]
 "ai-tells-structure.contrastive-appositive" = "warning"
@@ -216,6 +204,7 @@ weight = 1.2
 "prose-inclusive.device-assumption" = "off"
 "prose-inclusive.exclusive" = "off"
 "prose-scope.code-change-prose-scope" = "error"
+"prose-scope.mixed-content-types" = "error"
 "ste-descriptive.information-not-gradual" = "error"
 "ste-descriptive.missing-key-word-structure" = "error"
 "ste-descriptive.paragraph-without-related-information" = "suggestion"
@@ -229,13 +218,18 @@ weight = 1.2
 "ste-practices.latin-abbreviation" = "off"
 "ste-practices.gendered-or-exclusionary-language" = "off"
 "ste-practices.possessive-form-unclear" = "suggestion"
+"ste-procedural.condition-after-command" = "suggestion"
 "ste-punctuation.parentheses-misuse" = "suggestion"
 "ste-safety.risk-level-word-missing-or-wrong" = "error"
 "ste-sentences.sentence-not-short-or-clear" = "error"
 "ste-sentences.missing-connector-between-related-sentences" = "error"
+"ste-verbs.verb-form-not-listed" = "off"
 "ste-verbs.past-participle-not-adjectival" = "error"
 "ste-verbs.gerund-outside-noun-use" = "error"
+"ste-words.word-outside-controlled-vocabulary" = "off"
+"ste-words.word-used-in-wrong-part-of-speech" = "off"
 "ste-words.word-used-outside-permitted-sense" = "error"
+"ste-words.verb-or-adjective-form-not-permitted" = "off"
 "ste-words.domain-noun-category-membership" = "error"
 "ste-words.unapproved-word-not-a-domain-noun" = "error"
 "ste-words.domain-noun-not-organization-approved" = "error"

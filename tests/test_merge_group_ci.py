@@ -238,11 +238,13 @@ def test_ci_runs_on_merge_group_checks_requested():
 
 PUSH_MAIN = {"event_name": "push", "ref": "refs/heads/main", "sha": "1" * 40}
 NEXT_PUSH = {"event_name": "push", "ref": "refs/heads/main", "sha": "2" * 40}
+NIGHTLY = {"event_name": "schedule", "ref": "refs/heads/main", "sha": "1" * 40}
+MANUAL = {**NIGHTLY, "event_name": "workflow_dispatch"}
 
 
 def test_concurrency_group_is_unique_per_run():
     template = load("test.yml")["concurrency"]["group"]
-    contexts = (PULL_REQUEST, MERGE_GROUP, OTHER_ENTRY, PUSH_MAIN, NEXT_PUSH)
+    contexts = (PULL_REQUEST, MERGE_GROUP, OTHER_ENTRY, PUSH_MAIN, NEXT_PUSH, NIGHTLY)
     groups = [evaluate(template, ctx(c)) for c in contexts]
     assert groups == [
         "ci-7",
@@ -250,13 +252,14 @@ def test_concurrency_group_is_unique_per_run():
         "ci-refs/heads/gh-readonly-queue/main/pr-8-dddd",
         "ci-" + "1" * 40,
         "ci-" + "2" * 40,
+        "ci-refs/heads/main",
     ]
 
 
 # A false expression yields the boolean false, which Actions renders as 'false'.
 @pytest.mark.parametrize(
     ("context", "cancels"),
-    [(PULL_REQUEST, "true"), (MERGE_GROUP, "false"), (PUSH_MAIN, "false")],
+    [(PULL_REQUEST, "true"), (MERGE_GROUP, "false"), (PUSH_MAIN, "false"), (NIGHTLY, "false")],
 )
 def test_only_pull_request_runs_cancel_a_superseded_run(context, cancels):
     template = load("test.yml")["concurrency"]["cancel-in-progress"]
@@ -265,7 +268,7 @@ def test_only_pull_request_runs_cancel_a_superseded_run(context, cancels):
 
 def rust_cache_steps() -> dict[tuple[str, str], dict]:
     found = {}
-    for workflow in ("test.yml", "docs-site.yml"):
+    for workflow in ("test.yml", "docs-site.yml", "action-test.yml"):
         for name, job in load(workflow)["jobs"].items():
             for step in job.get("steps", []):
                 if step.get("uses", "").startswith("Swatinem/rust-cache@"):
@@ -278,13 +281,16 @@ def test_every_rust_cache_step_is_checked():
         ("test.yml", "rust-static"),
         ("test.yml", "rust"),
         ("test.yml", "rust-msrv"),
+        ("test.yml", "test"),
+        ("test.yml", "plugins"),
         ("docs-site.yml", "build"),
+        ("action-test.yml", "action"),
     }
 
 
 @pytest.mark.parametrize(
     ("context", "saves"),
-    [(PUSH_MAIN, "true"), (PULL_REQUEST, "false"), (MERGE_GROUP, "false")],
+    [(PUSH_MAIN, "true"), (NIGHTLY, "true"), (PULL_REQUEST, "false"), (MERGE_GROUP, "false")],
 )
 @pytest.mark.parametrize("where", sorted(rust_cache_steps()))
 def test_rust_cache_is_saved_only_from_main(where, context, saves):
@@ -293,6 +299,7 @@ def test_rust_cache_is_saved_only_from_main(where, context, saves):
 
 
 # --- per-event matrices -------------------------------------------------------
+# (the partition-aware cache guard is test_rust_cache_saved_by_one_row_per_platform below)
 
 TEST_JOBS = load("test.yml")["jobs"]
 
@@ -321,30 +328,110 @@ def test_pull_requests_test_rust_on_linux_x64_only():
     ]
 
 
+def rust_row(name, part=None):
+    """The exact matrix row a leg must have; `part` is the nextest partition, if split."""
+    runner, target = EVERY_RUST_LEG[name]
+    row = {"name": name, "os": runner}
+    if target:
+        row["target"] = target
+        row["musl"] = True
+    if name == "macos-x64":
+        row["timeout"] = 75
+    if part:
+        row["part"], row["parts"] = part, "2"
+    return row
+
+
+def split(name):
+    return [rust_row(name, "1"), rust_row(name, "2")]
+
+
+QUEUE_ROWS = [
+    rust_row("linux-x64"),
+    rust_row("linux-arm64"),
+    *split("linux-x64-musl"),
+    rust_row("linux-arm64-musl"),
+    *split("macos-x64"),
+]
+NIGHTLY_ROWS = [
+    *QUEUE_ROWS[:-2],
+    rust_row("macos-arm64"),
+    *QUEUE_ROWS[-2:],
+]
+# A push builds each platform once, so the legs that the queue splits stay whole and
+# each platform's cache is saved by exactly one job.
+PUSH_ROWS = [
+    rust_row("linux-x64"),
+    rust_row("linux-arm64"),
+    rust_row("linux-x64-musl"),
+    rust_row("linux-arm64-musl"),
+    rust_row("macos-x64"),
+]
+
+
 @pytest.mark.parametrize(
     ("context", "expected"),
     [
-        (PUSH_MAIN, set(EVERY_RUST_LEG)),
-        (MERGE_GROUP, set(EVERY_RUST_LEG) - {"macos-arm64"}),
+        (PUSH_MAIN, PUSH_ROWS),
+        (MERGE_GROUP, QUEUE_ROWS),
+        (NIGHTLY, NIGHTLY_ROWS),
+        (MANUAL, NIGHTLY_ROWS),
     ],
-    ids=["main", "queue"],
+    ids=["main", "queue", "nightly", "manual"],
 )
 def test_rust_legs_per_event(context, expected):
-    legs = matrix_axis("rust", "include", context)
-    by_name = {leg["name"]: (leg["os"], leg.get("target")) for leg in legs}
-    assert by_name == {n: EVERY_RUST_LEG[n] for n in expected}
-    assert len(legs) == len(expected)
-    assert all(leg.get("musl", False) == ("target" in leg) for leg in legs)
+    # Every row is compared whole, so a partition cannot lose its runner, target or timeout.
+    assert matrix_axis("rust", "include", context) == expected
+
+
+def test_macos_x64_gets_75_minutes_on_both_partitions_and_nothing_else_does():
+    legs = matrix_axis("rust", "include", MERGE_GROUP)
+    assert [leg.get("timeout") for leg in legs if leg["name"] == "macos-x64"] == [75, 75]
+    assert all("timeout" not in leg for leg in legs if leg["name"] != "macos-x64")
+
+
+def rust_cache_save_if() -> str:
+    step = rust_cache_steps()[("test.yml", "rust")]
+    return step["with"]["save-if"]
+
+
+@pytest.mark.parametrize(
+    ("context", "rows"),
+    [(PUSH_MAIN, PUSH_ROWS), (NIGHTLY, NIGHTLY_ROWS), (MANUAL, NIGHTLY_ROWS)],
+    ids=["main", "nightly", "manual"],
+)
+def test_rust_cache_saved_by_one_row_per_platform(context, rows):
+    # Both partitions of a split leg restore the cache; only partition 1 saves it.
+    saved = [
+        row
+        for row in rows
+        if evaluate(rust_cache_save_if(), {**ctx(context), "matrix": row}) == "true"
+    ]
+    assert sorted(r["name"] for r in saved) == sorted({r["name"] for r in rows})
+    assert all(r.get("part", "1") == "1" for r in saved)
+
+
+@pytest.mark.parametrize("context", [PULL_REQUEST, MERGE_GROUP], ids=["pr", "queue"])
+def test_rust_cache_is_never_saved_off_main(context):
+    for row in NIGHTLY_ROWS:
+        got = evaluate(rust_cache_save_if(), {**ctx(context), "matrix": row})
+        assert got == "false"
+
+
+def test_the_rust_timeout_is_read_per_leg_with_a_45_minute_default():
+    template = TEST_JOBS["rust"]["timeout-minutes"]
+    assert evaluate(template, {"matrix": {"timeout": 75}}) == "75"
+    assert evaluate(template, {"matrix": {}}) == "45"
 
 
 @pytest.mark.parametrize(
     ("context", "versions"),
     [
         (PULL_REQUEST, ["3.11", "3.14"]),
-        (MERGE_GROUP, EVERY_PYTHON),
-        (PUSH_MAIN, EVERY_PYTHON),
+        (MERGE_GROUP, ["3.14"]),
+        (NIGHTLY, EVERY_PYTHON),
     ],
-    ids=["pull_request", "queue", "main"],
+    ids=["pull_request", "queue", "nightly"],
 )
 def test_python_versions_per_event(context, versions):
     assert matrix_axis("lint-package", "python", context) == versions
@@ -352,8 +439,8 @@ def test_python_versions_per_event(context, versions):
 
 @pytest.mark.parametrize(
     "context",
-    [PULL_REQUEST, MERGE_GROUP, PUSH_MAIN],
-    ids=["pull_request", "queue", "main"],
+    [PULL_REQUEST, MERGE_GROUP, NIGHTLY],
+    ids=["pull_request", "queue", "nightly"],
 )
 def test_rules_reference_check_runs_on_exactly_one_python_leg(context):
     step = next(
@@ -391,13 +478,13 @@ def test_agnix_diff_base_uses_the_merge_group_base():
     assert evaluate(base, ctx(pr)) == "a" * 40
 
 
-def test_secret_scan_of_a_queue_entry_is_bounded_by_the_group_range():
+def test_secret_scan_of_a_queue_entry_is_bounded_by_the_computed_range():
     steps = load("security.yml")["jobs"]["trufflehog"]["steps"]
     queue = next(s for s in steps if s["name"] == "Scan merge queue entry")
     assert condition(queue["if"], ctx(MERGE_GROUP))
     assert not condition(queue["if"], ctx(PULL_REQUEST))
-    assert evaluate(queue["with"]["base"], ctx(MERGE_GROUP)) == "b" * 40
-    assert evaluate(queue["with"]["head"], ctx(MERGE_GROUP)) == "c" * 40
+    assert queue["with"]["base"] == "${{ steps.range.outputs.base }}"
+    assert queue["with"]["head"] == "${{ steps.range.outputs.head }}"
     pushed = next(s for s in steps if s["name"] == "Scan pushed commits")
     assert not condition(pushed["if"], ctx(MERGE_GROUP))
 
@@ -446,14 +533,22 @@ GATE_SCRIPT = "\n".join(
 )
 
 
-def run_security_gate(event: str, dependencies: bool, review: str) -> int:
+def run_security_gate(
+    event: str,
+    dependencies: bool,
+    review: str,
+    secrets: bool = False,
+    secret_scan: str = "skipped",
+    trufflehog: str = "skipped",
+) -> int:
     expected_osv = "success" if dependencies else "skipped"
     needs = {
         "dependency-review": {"result": review},
-        "trufflehog": {"result": "skipped"},
+        "trufflehog": {"result": trufflehog},
         "codeql": {"result": "skipped"},
         "osv": {"result": expected_osv},
         "trivy": {"result": "skipped"},
+        "trivy-secret": {"result": secret_scan},
     }
     env = {
         "RESULTS": json.dumps(needs),
@@ -461,7 +556,7 @@ def run_security_gate(event: str, dependencies: bool, review: str) -> int:
         "CODE": "false",
         "DEPENDENCIES": "true" if dependencies else "false",
         "FILESYSTEM": "false",
-        "SECRETS": "false",
+        "SECRETS": "true" if secrets else "false",
     }
     return subprocess.run(
         [sys.executable, "-c", GATE_SCRIPT],
@@ -480,6 +575,22 @@ def test_security_gate_requires_dependency_review_exactly_when_classified(
 ):
     accepted = review == ("success" if dependencies else "skipped")
     assert (run_security_gate(event, dependencies, review) == 0) is accepted
+
+
+@pytest.mark.parametrize("event", ["pull_request", "merge_group"])
+@pytest.mark.parametrize("secret_scan", ["success", "skipped", "failure"])
+def test_security_gate_requires_the_trivy_secret_scan_when_secrets_are_classified(
+    event, secret_scan
+):
+    # trufflehog is skipped here (nightly only), so only the Trivy scan varies.
+    assert "trivy-secret" in load("security.yml")["jobs"]["security-gate"]["needs"]
+    accepted = secret_scan == "success"
+    gate = run_security_gate(event, False, "skipped", True, secret_scan)
+    assert (gate == 0) is accepted
+
+
+def test_security_gate_rejects_a_trivy_secret_scan_that_was_not_classified():
+    assert run_security_gate("pull_request", False, "skipped", False, "success") == 1
 
 
 def test_security_gate_expects_dependency_review_skipped_on_push():
@@ -523,7 +634,7 @@ def runs(expression: str, context: dict) -> bool:
 def test_every_pull_request_workflow_runs_when_a_draft_is_marked_ready():
     workflows = pull_request_workflows()
     assert set(workflows) == {
-        "action-v3-test.yml",
+        "release-gate.yml",
         "release.yml",
         "test.yml",
         "wheels.yml",
@@ -539,7 +650,7 @@ def test_every_pull_request_workflow_runs_when_a_draft_is_marked_ready():
 
 
 ROOT_JOBS = [
-    ("action-v3-test.yml", "action"),
+    ("release-gate.yml", "release-gate"),
     ("release.yml", "route"),
     ("test.yml", "changes"),
     ("test.yml", "quick-lint"),
@@ -563,10 +674,17 @@ def test_root_jobs_skip_a_draft(workflow, job, context):
     assert not runs(load(workflow)["jobs"][job]["if"], context)
 
 
+# quick-lint skips on a push to main: the queue run already linted that commit.
+SKIPS_ON_PUSH = {("test.yml", "quick-lint")}
+
+
 @pytest.mark.parametrize("context", NOT_DRAFT, ids=NOT_DRAFT_IDS)
 @pytest.mark.parametrize(("workflow", "job"), ROOT_JOBS)
 def test_root_jobs_run_for_everything_but_a_draft(workflow, job, context):
-    assert runs(load(workflow)["jobs"][job]["if"], context)
+    expected = (
+        context["event_name"] != "push" if (workflow, job) in SKIPS_ON_PUSH else True
+    )
+    assert runs(load(workflow)["jobs"][job]["if"], context) is expected
 
 
 GATE_DRAFT = load("test.yml")["jobs"]["gate"]["steps"][0]["env"]["DRAFT"]
@@ -961,3 +1079,184 @@ def test_schema_check_compares_a_pull_request_with_its_merge_base(tmp_path):
     git, python = run_schema_step(tmp_path, pull)
     assert "git merge-base origin/main HEAD" in git
     assert python == ["python3 scripts/contract/schema_compat.py --base MERGEBASE"]
+
+
+# --- Rust scope: only pull requests narrow ------------------------------------
+
+SCOPE_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "ci" / "rust_scope.py"
+CHANGES_STEPS = load("test.yml")["jobs"]["changes"]["steps"]
+FORCE_STEP = next(s for s in CHANGES_STEPS if s.get("id") == "force")
+SCOPE_STEP = next(s for s in CHANGES_STEPS if s.get("id") == "scope")
+
+
+def changes_scope(event: str, routing_changed: bool, tmp_path: Path) -> dict[str, str]:
+    """Run the force step, then the scope script with a cargo-delta that must not run."""
+    out = tmp_path / "force_output"
+    out.touch()
+    subprocess.run(
+        ["bash", "-c", FORCE_STEP["run"]],
+        env={
+            **os.environ,
+            "EVENT_NAME": event,
+            "ROUTING_CHANGED": "true" if routing_changed else "false",
+            "GITHUB_OUTPUT": str(out),
+        },
+        check=True,
+    )
+    forced = out.read_text().strip() == "force_all=true"
+    tripwire = tmp_path / "ran"
+    stub = tmp_path / "stub"
+    stub.write_text(f"#!/bin/sh\ntouch {tripwire}\nexit 1\n")
+    stub.chmod(0o755)
+    scope_out = tmp_path / "scope_output"
+    scope_out.touch()
+    subprocess.run(
+        [sys.executable, str(SCOPE_SCRIPT), "--delta", str(stub)],
+        env={
+            **os.environ,
+            "EVENT_NAME": event,
+            "BASE_REF": "main",
+            # The workflow passes `force_all || rust != 'true'`; with Rust routed it is force_all.
+            "FORCE_ALL": "true" if forced else "false",
+            "GITHUB_OUTPUT": str(scope_out),
+        },
+        check=True,
+        capture_output=True,
+    )
+    result = dict(line.split("=", 1) for line in scope_out.read_text().splitlines())
+    result["asked_cargo_delta"] = str(tripwire.exists())
+    return result
+
+
+@pytest.mark.parametrize("event", ["merge_group", "push"])
+def test_the_queue_and_main_run_the_whole_workspace_without_cargo_delta(
+    event, tmp_path
+):
+    assert changes_scope(event, False, tmp_path) == {
+        "rust_scope": "all",
+        "rust_modified": "--workspace",
+        "rust_affected": "--workspace",
+        "asked_cargo_delta": "False",
+    }
+
+
+def test_editing_the_routing_runs_the_whole_workspace_even_on_a_pull_request(tmp_path):
+    outputs = changes_scope("pull_request", True, tmp_path)
+    assert outputs["rust_scope"] == "all"
+    assert outputs["asked_cargo_delta"] == "False"
+
+
+def test_a_pull_request_asks_cargo_delta_and_a_failing_answer_widens_to_all(tmp_path):
+    outputs = changes_scope("pull_request", False, tmp_path)
+    assert outputs["asked_cargo_delta"] == "True"
+    assert outputs["rust_scope"] == "all"
+
+
+def test_the_scope_step_forces_everything_unless_rust_is_routed_and_unforced():
+    force = SCOPE_STEP["env"]["FORCE_ALL"]
+    assert "steps.force.outputs.force_all == 'true'" in force
+    assert "steps.filter.outputs.rust != 'true'" in force
+
+
+def test_the_changes_job_fetches_history_for_the_diff_base():
+    checkout = next(s for s in CHANGES_STEPS if s["name"] == "Checkout")
+    assert checkout["with"]["fetch-depth"] == "0"
+    assert SCOPE_STEP["env"]["BASE_REF"] == "${{ github.base_ref }}"
+
+
+# --- merge-group trim: fewer scans and one Python on the queue ----------------
+
+SECURITY_JOBS = load("security.yml")["jobs"]
+
+
+def security_condition(job: str, context: dict, **inputs) -> bool:
+    flags = {"code": False, "secrets": False, "dependencies": False, **inputs}
+    return condition(SECURITY_JOBS[job]["if"], {**ctx(context), "inputs": flags})
+
+
+@pytest.mark.parametrize("context", [PULL_REQUEST, MERGE_GROUP, PUSH_MAIN])
+def test_trufflehog_does_not_run_on_pull_requests_merge_groups_or_pushes(context):
+    assert security_condition("trufflehog", context, secrets=True) is False
+
+
+@pytest.mark.parametrize("context", [NIGHTLY, MANUAL], ids=["nightly", "manual"])
+def test_trufflehog_runs_nightly_and_on_manual_dispatch(context):
+    assert security_condition("trufflehog", context) is True
+
+
+def test_codeql_runs_on_pull_requests_and_nightly_but_not_in_a_merge_group():
+    assert security_condition("codeql", PULL_REQUEST, code=True) is True
+    assert security_condition("codeql", NIGHTLY) is True
+    assert security_condition("codeql", MANUAL) is True
+    assert security_condition("codeql", MERGE_GROUP, code=True) is False
+
+
+def run_trim_gate(event: str, results: dict[str, str], **flags: str) -> int:
+    needs = {
+        name: {"result": "skipped"}
+        for name in (
+            "dependency-review",
+            "trufflehog",
+            "codeql",
+            "osv",
+            "trivy",
+            "trivy-secret",
+        )
+    }
+    for name, result in results.items():
+        needs[name] = {"result": result}
+    env = {
+        "RESULTS": json.dumps(needs),
+        "EVENT_NAME": event,
+        "CODE": flags.get("code", "false"),
+        "DEPENDENCIES": "false",
+        "FILESYSTEM": "false",
+        "SECRETS": flags.get("secrets", "false"),
+    }
+    return subprocess.run(
+        [sys.executable, "-c", GATE_SCRIPT],
+        env={**os.environ, **env},
+        capture_output=True,
+        text=True,
+        check=False,
+    ).returncode
+
+
+def test_security_gate_accepts_codeql_and_trufflehog_skipped_in_a_merge_group():
+    gate = run_trim_gate("merge_group", {"trivy-secret": "success"}, code="true", secrets="true")
+    assert gate == 0
+
+
+def test_security_gate_rejects_codeql_that_ran_in_a_merge_group_as_unclassified():
+    # Fail closed: the queue skips CodeQL, so a result there means the routing drifted.
+    assert run_trim_gate("merge_group", {"codeql": "success"}, code="true") == 1
+
+
+def test_security_gate_still_requires_codeql_on_a_pull_request():
+    assert run_trim_gate("pull_request", {"codeql": "success"}, code="true") == 0
+    assert run_trim_gate("pull_request", {"codeql": "failure"}, code="true") == 1
+    assert run_trim_gate("pull_request", {"codeql": "skipped"}, code="true") == 1
+
+
+@pytest.mark.parametrize("event", ["pull_request", "merge_group"])
+def test_security_gate_accepts_trufflehog_skipped_and_rejects_it_when_it_runs(event):
+    assert run_trim_gate(event, {"trivy-secret": "success"}, secrets="true") == 0
+    # The job is skipped here, so any result at all, a pass included, is unclassified.
+    for result in ("failure", "success", "cancelled"):
+        bad = {"trivy-secret": "success", "trufflehog": result}
+        assert run_trim_gate(event, bad, secrets="true") == 1, result
+
+
+@pytest.mark.parametrize("event", ["schedule", "workflow_dispatch"])
+def test_security_gate_requires_trufflehog_and_codeql_on_full_runs(event):
+    ok = {
+        "trufflehog": "success",
+        "codeql": "success",
+        "osv": "success",
+        "trivy": "success",
+    }
+    assert run_trim_gate(event, ok) == 0
+    assert run_trim_gate(event, {**ok, "trufflehog": "failure"}) == 1
+    assert run_trim_gate(event, {**ok, "trufflehog": "skipped"}) == 1
+    for result in ("failure", "skipped", "cancelled"):
+        assert run_trim_gate(event, {**ok, "codeql": result}) == 1, result

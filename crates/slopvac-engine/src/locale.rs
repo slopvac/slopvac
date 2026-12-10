@@ -17,15 +17,18 @@
 //! spellings of its terms) neither flag nor trigger a replacement.
 
 use std::collections::{BTreeSet, HashMap};
-use std::fmt;
 use std::path::PathBuf;
 use std::sync::LazyLock;
 
 use serde::Deserialize;
-use serde_json::{Value, json};
-use slopvac_model::PackId;
-use slopvac_rules::{CompileOptions, LoadErrors, RuleSet};
+use slopvac_model::{AiSignal, NonEmptyString, PackId, Severity};
+use slopvac_rules::{
+    AiSignalSource, Category, Citation, CompileOptions, Example as RuleExample, Exception,
+    LoadError, LoadErrorKind, LoadErrors, LoadedCategory, LocalRuleId, Match, Pcre2Pattern, Rule,
+    RuleSet, Scope, Slug, SteRef, SubstitutionMatch, Substitutions, UniqueVec,
+};
 use slopvac_terms::TermSet;
+use slopvac_text::TextType;
 
 /// The category the generated rule joins. It keeps that category's weight and budget.
 pub const CATEGORY: &str = "ste-words";
@@ -43,6 +46,13 @@ struct Example {
 #[derive(Deserialize)]
 struct Data {
     locales: Vec<String>,
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "only the drift test reads it: the default comes from slopvac-config"
+        )
+    )]
     default: String,
     variants: Vec<[String; 2]>,
     allowlist: Vec<String>,
@@ -67,7 +77,7 @@ impl Locale {
     /// The locale used when none is set.
     #[must_use]
     pub fn default_locale() -> Self {
-        Self::parse(&TABLE.default).unwrap_or(Self::EnUs)
+        Self::parse(slopvac_config::DEFAULT_LOCALE).unwrap_or(Self::EnUs)
     }
 
     /// The locale with this tag, or `None` for a tag the table does not know.
@@ -108,38 +118,20 @@ impl Locale {
 }
 
 /// Why the spelling rule could not be built.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum LocaleError {
     /// The tag is not a known locale. 2.x reported this as a note and skipped the check, so a
     /// typo did not stop the other rules.
+    #[error("{}", crate::messages::locale_unknown(.0))]
     Unknown(String),
     /// The rules have no `ste-words` category to hold the rule.
+    #[error("{}", crate::messages::locale_category(CATEGORY))]
     MissingCategory,
     /// The generated rule failed to load: a pattern did not compile, or an example
     /// disagreed with it.
+    #[error("{}", crate::messages::locale_load(.0))]
     Load(LoadErrors),
 }
-
-impl fmt::Display for LocaleError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unknown(tag) => write!(
-                f,
-                "locale \"{tag}\" is not known, so spelling was NOT checked. Known: {}.",
-                Locale::known().join(", ")
-            ),
-            Self::MissingCategory => {
-                write!(
-                    f,
-                    "the {CATEGORY} category is missing, so spelling was NOT checked."
-                )
-            }
-            Self::Load(e) => write!(f, "the generated spelling rule failed to load: {e}"),
-        }
-    }
-}
-
-impl std::error::Error for LocaleError {}
 
 /// The inflected forms of a base word. Only regular patterns, and only where the result is
 /// unambiguous: a form this misses is a miss, and a form it invents is a false finding.
@@ -230,55 +222,129 @@ pub fn term_words(terms: &TermSet) -> Vec<String> {
     terms.spellings().map(str::to_owned).collect()
 }
 
-fn rule_json(spelling: &Spelling) -> Value {
+/// Unwrap a value built from the bundled table, a constant or a checked message. Each call
+/// site passes input that is valid by construction, so a failure is a bug in this crate. A
+/// part that the project's config shapes (`terms.allow`, the base category) uses [`built`].
+#[expect(
+    clippy::expect_used,
+    reason = "the input is a constant or bundled data that is valid by construction"
+)]
+fn bundled<T, E: std::fmt::Debug>(built: Result<T, E>) -> T {
+    built.expect("the generated spelling rule is built from valid parts")
+}
+
+/// A part that config can make invalid, with the reason it is refused. An allow list that
+/// exempts every spelling leaves no substitution, for one.
+fn built<T, E: std::fmt::Display>(part: Result<T, E>) -> Result<T, String> {
+    part.map_err(|e| e.to_string())
+}
+
+fn slug(name: &str) -> Slug {
+    bundled(Slug::new(name))
+}
+
+fn text(value: impl Into<String>) -> NonEmptyString {
+    bundled(NonEmptyString::new(value))
+}
+
+/// The generated rule as typed values. It equals what the rule file path produced: a
+/// `warning` over `prose`, any text type, and a match that skips words in capitals.
+///
+/// Fails with the reason when the config leaves the rule invalid.
+fn rule(spelling: &Spelling) -> Result<Rule, String> {
     let tag = spelling.locale.tag();
-    let examples: Vec<Value> = TABLE
+    let examples: Vec<RuleExample> = TABLE
         .examples
         .get(tag)
         .into_iter()
         .flatten()
-        .map(|e| json!({"bad": e.bad, "good": e.good}))
+        .map(|e| RuleExample::new(e.bad.clone(), Some(e.good.clone())))
         .collect();
-    let substitutions: serde_json::Map<String, Value> = spelling
-        .substitutions
+    // The rule file listed the substitutions as a JSON object, which orders its keys, so the
+    // rule keeps them sorted by key.
+    let mut entries: Vec<&(String, String)> = spelling.substitutions.iter().collect();
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    if entries.is_empty() {
+        // Only `terms.allow` can empty the list, so say so rather than the type's bare reason.
+        return Err(crate::messages::EnginePhrase::LocaleNoSubstitutions
+            .as_static()
+            .to_owned());
+    }
+    let substitutions = built(Substitutions::new(
+        entries
+            .into_iter()
+            .map(|(from, to)| (bundled(Pcre2Pattern::new(from.clone())), to.clone()))
+            .collect(),
+    ))?;
+    let allowlist = spelling
+        .allowlist
         .iter()
-        .map(|(from, to)| (from.clone(), Value::String(to.clone())))
-        .collect();
-    json!({
-        "id": RULE,
-        "name": format!("Use {tag} spelling"),
-        "message": format!("Use the {tag} spelling \"{{replacement}}\"."),
-        "severity": "warning",
-        "scope": "prose",
-        "match": {"kind": "substitution", "substitutions": substitutions, "ignore_case": true},
-        "exceptions": [
-            {"name": "identifier-fidelity"},
-            {"name": "quotation", "detector": "quotation"},
-            {"name": "code-span"},
-            {"name": "proper-noun"},
-            {"name": "api-name"},
-        ],
-        "allowlist": spelling.allowlist,
-        "examples": examples,
-        "fix": format!("Use the {tag} spelling."),
-        "ai_signal": "none",
-        "ai_signal_source": "unmeasured",
-        "citation": {
-            "source": "ASD-STE100",
-            "ste_ref": "9:1.14",
-            "note": "Generated from the locale table rather than written as a rule, because the \
-                correct spelling depends on the project and a rule's substitution map has only \
-                one direction. Rule 1.14 asks for American spelling; that is `locale = \"en-US\"`, \
-                the default, rather than a rule a British English project cannot turn off.",
-        },
+        .map(|word| built(NonEmptyString::new(word.clone())))
+        .collect::<Result<Vec<_>, _>>()?;
+    let exceptions = [
+        ("identifier-fidelity", None),
+        ("quotation", Some("quotation")),
+        ("code-span", None),
+        ("proper-noun", None),
+        ("api-name", None),
+    ]
+    .map(|(name, detector)| Exception::new(slug(name), detector.map(slug)));
+    Ok(Rule {
+        schema_version: None,
+        id: bundled(LocalRuleId::new(RULE)),
+        name: text(crate::messages::EngineDetails::LocaleRuleName { tag: tag.into() }.to_string()),
+        message: text(
+            crate::messages::EngineDetails::LocaleRuleMessage { tag: tag.into() }.to_string(),
+        ),
+        severity: Severity::Warning,
+        scope: Scope::Prose,
+        text_type: TextType::Any,
+        match_: Match::Substitution(SubstitutionMatch::new(substitutions, true)),
+        exclude_blocks: None,
+        contexts: None,
+        applies_to: None,
+        exceptions: Some(bundled(UniqueVec::new(exceptions.into()))),
+        allowlist: Some(built(UniqueVec::new(allowlist))?),
+        examples: Some(examples),
+        cases: None,
+        fix: Some(crate::messages::EngineDetails::LocaleRuleFix { tag: tag.into() }.to_string()),
+        ai_signal: AiSignal::None,
+        ai_signal_source: AiSignalSource::Unmeasured,
+        citation: Citation::new(
+            text("ASD-STE100"),
+            Some(bundled(SteRef::new("9:1.14"))),
+            Some(
+                crate::messages::EnginePhrase::LocaleCitation
+                    .as_static()
+                    .to_owned(),
+            ),
+        ),
     })
+}
+
+/// The `ste-words` category of `base`, holding only the generated rule.
+///
+/// Fails with the reason when the config leaves the rule invalid.
+fn category(base: &LoadedCategory, spelling: &Spelling) -> Result<Category, String> {
+    let mut category = Category::new(
+        base.id().clone(),
+        base.title().clone(),
+        base.description().clone(),
+        vec![rule(spelling)?],
+    );
+    category.weight = base.weight();
+    category.max_per_100_words = base.max_per_100_words().cloned();
+    if !base.recommended_for().is_empty() {
+        category.recommended_for = Some(built(UniqueVec::new(base.recommended_for().to_vec()))?);
+    }
+    Ok(category)
 }
 
 /// The generated spelling rule for `locale`, as a rule set holding one `ste-words` category.
 ///
 /// The category copies the metadata of `base`'s `ste-words` category, so the rule scores with
 /// that category's weight and budget. Pass the set to the engine beside `base`; its rule id is
-/// `<pack>:ste-words.spelling`. A `spelling` rule that `base` already defines is replaced:
+/// `<plugin>:ste-words.spelling`. A `spelling` rule that `base` already defines is replaced:
 /// the engine gives a rule id to the last set that defines it, so pass this set after `base`.
 ///
 /// Returns `Ok(None)` for `und`, which turns the check off on purpose.
@@ -286,7 +352,8 @@ fn rule_json(spelling: &Spelling) -> Value {
 /// # Errors
 /// [`LocaleError::Unknown`] for a tag the table does not know, [`LocaleError::MissingCategory`]
 /// when `base` has no `ste-words` category, and [`LocaleError::Load`] when the generated rule
-/// does not load.
+/// does not load. A `terms.allow` that exempts every spelling is a load error under the
+/// generated rule's label, as it was when the rule loaded from a file.
 pub fn spelling_rules(
     pack: &PackId,
     base: &RuleSet,
@@ -298,28 +365,24 @@ pub fn spelling_rules(
     let Some(spelling) = spelling(locale, allow) else {
         return Ok(None);
     };
-    let category = base
+    let category_of_base = base
         .categories()
         .iter()
         .find(|c| c.id().as_str() == CATEGORY)
         .ok_or(LocaleError::MissingCategory)?;
-    let mut doc = json!({
-        "schema_version": 3,
-        "id": CATEGORY,
-        "title": category.title().as_str(),
-        "description": category.description().as_str(),
-        "weight": category.weight().get(),
-        "rules": [rule_json(&spelling)],
-    });
-    if let Some(budget) = category.max_per_100_words() {
-        doc["max_per_100_words"] = serde_json::to_value(budget).expect("a budget serializes");
-    }
-    if !category.recommended_for().is_empty() {
-        doc["recommended_for"] =
-            serde_json::to_value(category.recommended_for()).expect("genre ids serialize");
-    }
-    let file = PathBuf::from(format!("<generated locale {tag}>.json"));
-    RuleSet::from_sources(pack, [(file, doc.to_string())], options)
+    let file = PathBuf::from(
+        crate::messages::EngineDetails::LocaleSourceLabel { tag: tag.into() }.to_string(),
+    );
+    let category = category(category_of_base, &spelling).map_err(|reason| {
+        LocaleError::Load(LoadErrors::from(LoadError {
+            file: file.clone(),
+            line: None,
+            column: None,
+            rule: None,
+            kind: LoadErrorKind::Parse(reason),
+        }))
+    })?;
+    RuleSet::from_categories(pack, [(file, category)], options)
         .map(Some)
         .map_err(LocaleError::Load)
 }
@@ -327,6 +390,11 @@ pub fn spelling_rules(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_bundled_default_is_the_config_default() {
+        assert_eq!(TABLE.default, slopvac_config::DEFAULT_LOCALE);
+    }
 
     fn pairs(locale: Locale) -> Vec<(String, String)> {
         spelling(locale, &[]).unwrap().substitutions
@@ -369,5 +437,132 @@ mod tests {
     fn repeated_allowed_words_are_listed_once() {
         let s = spelling(Locale::EnGb, &["color".to_owned()]).unwrap();
         assert_eq!(s.allowlist.iter().filter(|w| *w == "color").count(), 1);
+    }
+
+    /// The rule-file JSON the typed values replaced, kept to prove the two agree.
+    fn legacy(spelling: &Spelling, base: &LoadedCategory, file: &str) -> RuleSet {
+        use serde_json::{Map, Value, json};
+        let tag = spelling.locale.tag();
+        let examples: Vec<Value> = TABLE
+            .examples
+            .get(tag)
+            .into_iter()
+            .flatten()
+            .map(|e| json!({"bad": e.bad, "good": e.good}))
+            .collect();
+        let substitutions: Map<String, Value> = spelling
+            .substitutions
+            .iter()
+            .map(|(from, to)| (from.clone(), Value::String(to.clone())))
+            .collect();
+        let mut doc = json!({
+            "schema_version": 3,
+            "id": CATEGORY,
+            "title": base.title().as_str(),
+            "description": base.description().as_str(),
+            "weight": base.weight().get(),
+            "rules": [{
+                "id": RULE,
+                "name": crate::messages::EngineDetails::LocaleRuleName { tag: tag.into() }.to_string(),
+                "message": crate::messages::EngineDetails::LocaleRuleMessage { tag: tag.into() }.to_string(),
+                "severity": "warning",
+                "scope": "prose",
+                "match": {"kind": "substitution", "substitutions": substitutions, "ignore_case": true},
+                "exceptions": [
+                    {"name": "identifier-fidelity"},
+                    {"name": "quotation", "detector": "quotation"},
+                    {"name": "code-span"},
+                    {"name": "proper-noun"},
+                    {"name": "api-name"},
+                ],
+                "allowlist": spelling.allowlist,
+                "examples": examples,
+                "fix": crate::messages::EngineDetails::LocaleRuleFix { tag: tag.into() }.to_string(),
+                "ai_signal": "none",
+                "ai_signal_source": "unmeasured",
+                "citation": {
+                    "source": "ASD-STE100",
+                    "ste_ref": "9:1.14",
+                    "note": crate::messages::EnginePhrase::LocaleCitation.as_static(),
+                },
+            }],
+        });
+        if let Some(budget) = base.max_per_100_words() {
+            doc["max_per_100_words"] = serde_json::to_value(budget).unwrap();
+        }
+        if !base.recommended_for().is_empty() {
+            doc["recommended_for"] = serde_json::to_value(base.recommended_for()).unwrap();
+        }
+        RuleSet::from_sources(
+            &PackId::new("core").unwrap(),
+            [(PathBuf::from(file), doc.to_string())],
+            &CompileOptions::default(),
+        )
+        .unwrap()
+    }
+
+    fn custom_base() -> RuleSet {
+        let doc = serde_json::json!({
+            "schema_version": 3,
+            "id": CATEGORY,
+            "title": "Custom title",
+            "description": "Custom description.",
+            "weight": 2.5,
+            "max_per_100_words": {"normal": 0.7},
+            "recommended_for": ["reference"],
+            "rules": [{
+                "id": "other",
+                "name": "Other",
+                "message": "Other rule {match}.",
+                "match": {"kind": "substitution", "substitutions": {"flavor": "flavour"}},
+                "citation": {"source": "test"}
+            }]
+        });
+        RuleSet::from_sources(
+            &PackId::new("core").unwrap(),
+            [(PathBuf::from("custom.json"), doc.to_string())],
+            &CompileOptions::default(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn typed_rule_equals_the_rule_file_it_replaced() {
+        let base = custom_base();
+        for tag in ["en-US", "en-GB"] {
+            let allow = vec!["Behavior".to_owned(), "colour".to_owned()];
+            let typed = spelling_rules(
+                &PackId::new("core").unwrap(),
+                &base,
+                tag,
+                &allow,
+                &CompileOptions::default(),
+            )
+            .unwrap()
+            .unwrap();
+            let label =
+                crate::messages::EngineDetails::LocaleSourceLabel { tag: tag.into() }.to_string();
+            let old = legacy(
+                &spelling(Locale::parse(tag).unwrap(), &allow).unwrap(),
+                &base.categories()[0],
+                &label,
+            );
+            let (t, o) = (&typed.categories()[0], &old.categories()[0]);
+            assert_eq!(typed.len(), old.len());
+            assert_eq!(t.id(), o.id());
+            assert_eq!(t.title(), o.title());
+            assert_eq!(t.description(), o.description());
+            assert_eq!(t.weight(), o.weight());
+            assert_eq!(t.max_per_100_words(), o.max_per_100_words());
+            assert_eq!(t.recommended_for(), o.recommended_for());
+            assert_eq!(t.file(), o.file());
+            assert_eq!(t.rules()[0].id(), o.rules()[0].id());
+            assert_eq!(t.rules()[0].rule(), o.rules()[0].rule());
+            let sample = "The colour of the behavior, and organisers who initialise it.";
+            assert_eq!(
+                t.rules()[0].find_all(sample).unwrap(),
+                o.rules()[0].find_all(sample).unwrap()
+            );
+        }
     }
 }

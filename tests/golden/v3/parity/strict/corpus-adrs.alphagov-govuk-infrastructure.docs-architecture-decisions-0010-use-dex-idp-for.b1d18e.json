@@ -349,6 +349,23 @@
       },
       {
         "ai_signal": "none",
+        "category": "prose-craft",
+        "column": 1,
+        "end_column": 1,
+        "end_line": 13,
+        "line": 13,
+        "matched_text": "",
+        "message": "sentence of 72 words > 34 -- split it, or convert the enumeration to a list",
+        "replacement": null,
+        "rule_id": "core:prose-craft.sentence-length",
+        "severity": "warning",
+        "span": {
+          "end": 210,
+          "start": 210
+        }
+      },
+      {
+        "ai_signal": "none",
         "category": "ste-descriptive",
         "column": 1,
         "end_column": 1,
@@ -361,23 +378,6 @@
         "severity": "error",
         "span": {
           "end": 210,
-          "start": 210
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "prose-craft",
-        "column": 1,
-        "end_column": 3,
-        "end_line": 13,
-        "line": 13,
-        "matched_text": "We",
-        "message": "sentence of 76 words > 34 -- split it, or convert the enumeration to a list",
-        "replacement": null,
-        "rule_id": "core:prose-craft.sentence-length",
-        "severity": "warning",
-        "span": {
-          "end": 212,
           "start": 210
         }
       },
@@ -757,6 +757,23 @@
       },
       {
         "ai_signal": "none",
+        "category": "prose-craft",
+        "column": 1,
+        "end_column": 1,
+        "end_line": 33,
+        "line": 33,
+        "matched_text": "",
+        "message": "sentence of 36 words > 34 -- split it, or convert the enumeration to a list",
+        "replacement": null,
+        "rule_id": "core:prose-craft.sentence-length",
+        "severity": "warning",
+        "span": {
+          "end": 2575,
+          "start": 2575
+        }
+      },
+      {
+        "ai_signal": "none",
         "category": "ste-descriptive",
         "column": 1,
         "end_column": 1,
@@ -821,23 +838,6 @@
         "span": {
           "end": 2589,
           "start": 2578
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "prose-craft",
-        "column": 134,
-        "end_column": 138,
-        "end_line": 33,
-        "line": 33,
-        "matched_text": "This",
-        "message": "sentence of 36 words > 34 -- split it, or convert the enumeration to a list",
-        "replacement": null,
-        "rule_id": "core:prose-craft.sentence-length",
-        "severity": "warning",
-        "span": {
-          "end": 2712,
-          "start": 2708
         }
       },
       {

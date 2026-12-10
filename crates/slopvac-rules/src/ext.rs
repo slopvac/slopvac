@@ -2,7 +2,10 @@
 //! unique lists, validated text and absent-but-never-null members.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::fmt;
+use std::hash::Hash;
+use std::marker::PhantomData;
 use std::ops::Deref;
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
@@ -12,37 +15,193 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 /// The `x-` keys an object accepts and ignores. Any other unknown key is an error.
 ///
 /// Embed it as `#[serde(flatten)] #[schemars(skip)]` and add `additionalProperties: false`
-/// plus `patternProperties` to the struct's schema.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct Extensions;
+/// plus `patternProperties` to the struct's schema. `T` is the struct that embeds it: an
+/// unknown key reports the members of `T`'s schema as the expected ones, in the words of
+/// [`de::Error::unknown_field`], so the loader can name the nearest valid key.
+pub(crate) struct Extensions<T>(PhantomData<fn() -> T>);
 
-impl<'de> Deserialize<'de> for Extensions {
+impl<T> fmt::Debug for Extensions<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Extensions")
+    }
+}
+
+impl<T> Clone for Extensions<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for Extensions<T> {}
+
+impl<T> Extensions<T> {
+    /// The empty marker, usable in `const fn` constructors.
+    pub(crate) const fn new() -> Self {
+        Self(PhantomData)
+    }
+}
+
+impl<T> Default for Extensions<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<T> PartialEq for Extensions<T> {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl<T> Eq for Extensions<T> {}
+
+impl<T> Hash for Extensions<T> {
+    fn hash<H: std::hash::Hasher>(&self, _: &mut H) {}
+}
+
+/// The member names of `T`'s schema, in schema order.
+fn members<T: JsonSchema>() -> Vec<String> {
+    let schema = T::json_schema(&mut SchemaGenerator::default());
+    schema
+        .get("properties")
+        .and_then(serde_json::Value::as_object)
+        .map(|p| p.keys().cloned().collect())
+        .unwrap_or_default()
+}
+
+/// The member names of each object schema in `T`'s schema, or in a schema it refers to, that
+/// requires `field`.
+pub(crate) fn tables_requiring<T: JsonSchema>(field: &str) -> Vec<Vec<String>> {
+    let schema = SchemaGenerator::default().into_root_schema_for::<T>();
+    let mut tables = Vec::new();
+    let mut open = vec![schema.as_value()];
+    while let Some(value) = open.pop() {
+        match value {
+            serde_json::Value::Object(map) => {
+                let requires = map
+                    .get("required")
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(|r| r.iter().any(|n| n.as_str() == Some(field)));
+                if let Some(properties) = map
+                    .get("properties")
+                    .and_then(serde_json::Value::as_object)
+                    .filter(|_| requires)
+                {
+                    tables.push(properties.keys().cloned().collect());
+                }
+                open.extend(map.values());
+            }
+            serde_json::Value::Array(items) => open.extend(items),
+            _ => {}
+        }
+    }
+    tables
+}
+
+/// The names of the fields, of any object schema in `T`'s schema, whose value schema requires
+/// `field`: an object schema that requires it, directly or through a `$ref`, `oneOf`, `anyOf`
+/// or `allOf`.
+pub(crate) fn fields_holding<T: JsonSchema>(field: &str) -> Vec<String> {
+    let schema = SchemaGenerator::default().into_root_schema_for::<T>();
+    let root = schema.as_value();
+    let mut holders = Vec::new();
+    let mut open = vec![root];
+    while let Some(value) = open.pop() {
+        match value {
+            serde_json::Value::Object(map) => {
+                if let Some(properties) =
+                    map.get("properties").and_then(serde_json::Value::as_object)
+                {
+                    holders.extend(
+                        properties
+                            .iter()
+                            .filter(|(_, value)| requires(root, value, field))
+                            .map(|(name, _)| name.clone()),
+                    );
+                }
+                open.extend(map.values());
+            }
+            serde_json::Value::Array(items) => open.extend(items),
+            _ => {}
+        }
+    }
+    holders
+}
+
+/// Whether `schema`, a subschema of `root`, is an object schema that requires `field`, directly
+/// or through a `$ref` into `root`, `oneOf`, `anyOf` or `allOf`. Each `$ref` is followed once.
+fn requires(root: &serde_json::Value, schema: &serde_json::Value, field: &str) -> bool {
+    let mut followed = HashSet::new();
+    let mut open = vec![schema];
+    while let Some(schema) = open.pop() {
+        let Some(map) = schema.as_object() else {
+            continue;
+        };
+        if map
+            .get("required")
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|r| r.iter().any(|n| n.as_str() == Some(field)))
+        {
+            return true;
+        }
+        if let Some(reference) = map.get("$ref").and_then(serde_json::Value::as_str)
+            && followed.insert(reference)
+        {
+            open.extend(
+                reference
+                    .strip_prefix('#')
+                    .and_then(|pointer| root.pointer(pointer)),
+            );
+        }
+        for combinator in ["oneOf", "anyOf", "allOf"] {
+            open.extend(
+                map.get(combinator)
+                    .and_then(serde_json::Value::as_array)
+                    .into_iter()
+                    .flatten(),
+            );
+        }
+    }
+    false
+}
+
+/// The error [`de::Error::unknown_field`] would give for `key`, with owned names.
+fn unknown_field<E: de::Error>(key: &str, expected: &[String]) -> E {
+    if expected.is_empty() {
+        return E::custom(format_args!("unknown field `{key}`, there are no fields"));
+    }
+    let names: Vec<String> = expected.iter().map(|n| format!("`{n}`")).collect();
+    E::custom(format_args!(
+        "unknown field `{key}`, expected one of {}",
+        names.join(", ")
+    ))
+}
+
+impl<'de, T: JsonSchema> Deserialize<'de> for Extensions<T> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct V;
-        impl<'de> Visitor<'de> for V {
-            type Value = Extensions;
+        struct V<T>(PhantomData<fn() -> T>);
+        impl<'de, T: JsonSchema> Visitor<'de> for V<T> {
+            type Value = Extensions<T>;
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 f.write_str("only `x-` extension keys")
             }
 
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Extensions, A::Error> {
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Extensions<T>, A::Error> {
                 while let Some(key) = map.next_key::<String>()? {
                     if !key.starts_with("x-") {
-                        return Err(de::Error::custom(format!(
-                            "unknown field `{key}` (extension keys start with `x-`)"
-                        )));
+                        return Err(unknown_field(&key, &members::<T>()));
                     }
                     map.next_value::<IgnoredAny>()?;
                 }
-                Ok(Extensions)
+                Ok(Extensions::default())
             }
         }
-        deserializer.deserialize_map(V)
+        deserializer.deserialize_map(V(PhantomData))
     }
 }
 
-impl Serialize for Extensions {
+impl<T> Serialize for Extensions<T> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeMap;
         serializer.serialize_map(Some(0))?.end()
@@ -52,6 +211,29 @@ impl Serialize for Extensions {
 /// A list with at least `MIN` items and no repeats.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UniqueVec<T, const MIN: usize = 0>(Vec<T>);
+
+impl<T: Eq + Hash, const MIN: usize> UniqueVec<T, MIN> {
+    /// Wrap items built in code, under the rules a file's list obeys: at least `MIN` items
+    /// and no repeats.
+    ///
+    /// # Errors
+    /// The list is shorter than `MIN`, or an item repeats an earlier one.
+    pub fn new(items: Vec<T>) -> Result<Self, ValueError> {
+        if items.len() < MIN {
+            return Err(ValueError::new(
+                "list length",
+                format!("{} items, at least {MIN} needed", items.len()),
+            ));
+        }
+        if let Some(i) = first_repeat(&items) {
+            return Err(ValueError::new(
+                "list of unique items",
+                format!("item {i} repeats an earlier one"),
+            ));
+        }
+        Ok(Self(items))
+    }
+}
 
 impl<T, const MIN: usize> UniqueVec<T, MIN> {
     /// The items in file order.
@@ -76,7 +258,13 @@ impl<'a, T, const MIN: usize> IntoIterator for &'a UniqueVec<T, MIN> {
     }
 }
 
-impl<'de, T: Deserialize<'de> + PartialEq, const MIN: usize> Deserialize<'de>
+/// The index of the first item that repeats an earlier one, in one pass of hash lookups.
+fn first_repeat<T: Eq + Hash>(items: &[T]) -> Option<usize> {
+    let mut seen: HashSet<&T> = HashSet::with_capacity(items.len());
+    items.iter().position(|item| !seen.insert(item))
+}
+
+impl<'de, T: Deserialize<'de> + Eq + Hash, const MIN: usize> Deserialize<'de>
     for UniqueVec<T, MIN>
 {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -87,12 +275,10 @@ impl<'de, T: Deserialize<'de> + PartialEq, const MIN: usize> Deserialize<'de>
                 items.len()
             )));
         }
-        for (i, item) in items.iter().enumerate() {
-            if items[..i].contains(item) {
-                return Err(de::Error::custom(format!(
-                    "items must be unique, item {i} repeats an earlier one"
-                )));
-            }
+        if let Some(i) = first_repeat(&items) {
+            return Err(de::Error::custom(format!(
+                "items must be unique, item {i} repeats an earlier one"
+            )));
         }
         Ok(Self(items))
     }
@@ -154,7 +340,7 @@ impl ValueError {
 
 /// Define a validated text newtype with a schema `pattern`.
 macro_rules! text_newtype {
-    ($(#[$meta:meta])* $name:ident, $kind:literal, $check:expr, $pattern:literal) => {
+    ($(#[$meta:meta])* $name:ident, $inline:literal, $description:literal, $kind:literal, $check:expr, $pattern:expr) => {
         $(#[$meta])*
         #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
         #[serde(try_from = "String", into = "String")]
@@ -203,8 +389,16 @@ macro_rules! text_newtype {
                 stringify!($name).into()
             }
 
+            fn inline_schema() -> bool {
+                $inline
+            }
+
             fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
-                schemars::json_schema!({ "type": "string", "pattern": $pattern })
+                let mut schema = schemars::json_schema!({ "type": "string", "pattern": $pattern });
+                if !$description.is_empty() {
+                    schema.insert("description".into(), $description.into());
+                }
+                schema
             }
         }
     };
@@ -217,4 +411,71 @@ pub(crate) fn is_slug(s: &str, separator: char) -> bool {
     let mut chars = s.chars();
     chars.next().is_some_and(|c| c.is_ascii_lowercase())
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == separator)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::hash::{Hash, Hasher};
+
+    use serde::Deserialize;
+
+    use super::UniqueVec;
+
+    thread_local! {
+        static HASHES: Cell<usize> = const { Cell::new(0) };
+        static COMPARES: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// An item that counts every hash and equality call made on it.
+    #[derive(Debug, Deserialize)]
+    struct Counted(usize);
+
+    impl PartialEq for Counted {
+        fn eq(&self, other: &Self) -> bool {
+            COMPARES.with(|c| c.set(c.get() + 1));
+            self.0 == other.0
+        }
+    }
+    impl Eq for Counted {}
+    impl Hash for Counted {
+        fn hash<H: Hasher>(&self, state: &mut H) {
+            HASHES.with(|c| c.set(c.get() + 1));
+            self.0.hash(state);
+        }
+    }
+
+    /// Deserialize `items` as a unique list and report the hashes and comparisons it cost.
+    fn parse(items: &[usize]) -> (Result<UniqueVec<Counted, 1>, String>, usize, usize) {
+        let text = serde_json::to_string(items).unwrap();
+        HASHES.with(|c| c.set(0));
+        COMPARES.with(|c| c.set(0));
+        let result = serde_json::from_str(&text).map_err(|e: serde_json::Error| e.to_string());
+        (result, HASHES.with(Cell::get), COMPARES.with(Cell::get))
+    }
+
+    /// A quadratic scan makes n(n-1)/2 comparisons, 5e9 for 100,000 items. A hash set hashes
+    /// each item at most once and compares only on a bucket collision.
+    #[test]
+    fn deserializing_distinct_items_costs_work_linear_in_the_list() {
+        let n = 100_000;
+        let items: Vec<usize> = (0..n).collect();
+        let (result, hashes, compares) = parse(&items);
+        assert_eq!(result.unwrap().len(), n);
+        assert!(hashes <= n, "{hashes} hashes for {n} items");
+        assert!(compares <= 2 * n, "{compares} comparisons for {n} items");
+    }
+
+    #[test]
+    fn deserializing_a_repeat_names_the_first_repeated_index() {
+        let mut items: Vec<usize> = (0..1_000).collect();
+        items.push(7);
+        items.push(8);
+        let (result, _, _) = parse(&items);
+        let err = result.unwrap_err();
+        assert!(
+            err.contains("items must be unique, item 1000 repeats an earlier one"),
+            "{err}"
+        );
+    }
 }

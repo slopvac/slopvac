@@ -1,16 +1,43 @@
 # Lint report schema
 
 `slopvac lint --format json` writes one report that validates against
-[`schemas/v3/lint-report.schema.json`](../../schemas/v3/lint-report.schema.json). The
-bead is slopvac-8l4.2.2. This page states what the schema cannot: where each 2.x key
+[`schemas/v3/lint-report.schema.json`](../../schemas/v3/lint-report.schema.json).
+This page states what the schema cannot: where each 2.x key
 went, and the rules a consumer relies on. Field descriptions live in the schema.
 
 ## Read a report
 
+An integer field of a report, such as a line, a column or a count, follows the [whole-number rule](README.md#whole-numbers): a reader takes `3.0` as `3`.
+
 - `schema_version` is 3. Lint JSON jumps from 1 to 3, so no report carries 2.
 - Consumers must branch on `notices[].code` and `unchecked[].code`, never on the message
   text. A code keeps its meaning for the whole 3.x line. Codes are kebab-case.
+- Extractors share four codes: `extract-unsupported`, `extract-malformed`, `extract-budget`
+  and `extract-output-invalid`. Unsupported content inside a supported input, such as a
+  Mermaid `gitGraph` block or a PlantUML mind map, is a root `notices` entry with the code
+  `extract-unsupported` and level `info`. The run stays complete and exits 0. Malformed
+  content (`extract-malformed`) and content over a limit (`extract-budget`) are `unchecked`
+  entries at level `warning`. They make the run incomplete and exit 2.
+- An unknown diagram type in a recognized fence, such as `gitGraph` or `@startmindmap`, is
+  unsupported. A broken diagram of a type slopvac reads, such as an unclosed `@startuml`
+  block or Mermaid front matter that never closes, is `extract-malformed`.
+- A diagram that no diagram rule reads, such as a `mermaid` fence in a run with no diagram rule on, is an `unchecked` entry with the code `diagram-unchecked` at level `warning`. The run is incomplete and exits 2. A fence with the info string `drawio` is a code block, not a diagram. The diagram rules are experimental and ship off, so by default a diagram fence is `diagram-unchecked` as this item says. Only a `categories` or `rules` entry turns one on. A genre or style level does not turn on a rule that ships off. A fence that an active diagram rule reads adds no `diagram-unchecked`.
+- Content that slopvac skips counts toward no score and no gate. The report shows that it
+  was skipped, through the `extract-unsupported` notice.
+- Three cases exit 2 although the input may be valid. A whole input that the user names in a
+  format slopvac does not read, such as EPUB or PDF, is an error. An encrypted or
+  password-protected container is an error. A file whose name promises source but holds
+  none, such as `.drawio.png`, `.excalidraw.png` or `.drawio.svg`, is `binary-no-source` for
+  a binary file and `extract-malformed` with the reason `no diagram source` for a
+  diagram file. A plain PNG or SVG with no source is not an error. It is info and exits 0.
+- `extract-output-invalid` belongs to first-party extractors only. The result of a failed
+  third-party plugin is `plugin-output-invalid`.
 - `slopvac_version` names the tool build. It does not signal a schema change.
+- Binary extraction adds root notices. Skipped content inside a binary document is an
+  `info` notice `extract-unsupported`, never an `unchecked` entry, and it does not change the
+  exit code. Every output format carries it, and the language server shows it as an
+  Information diagnostic. [plugin-protocol.md section 5.5.4](plugin-protocol.md#554-outcomes)
+  defines it and the other binary codes.
 - The schema is strict, because it is the producer contract. Slopvac writes only reports
   that validate, and its own tests check that. A consumer must ignore unknown fields, as
   [the field policy](policies.md) requires, so a later 3.x release can add keys. Keys that
@@ -24,6 +51,40 @@ went, and the rules a consumer relies on. Field descriptions live in the schema.
   Their byte ranges address the original text and never overlap.
 - `gate` is the verdict for one document under its profile. Exit codes still come from
   the run: 0 passes, 1 means that a gate failed, 2 means that the run was incomplete.
+- The document `score` and the `max_total_per_100_words`, `max_errors` and
+  `max_warnings` gates count the findings of the categories that have a positive weight.
+  The findings of a category with weight 0 stay in the report and count toward none of
+  them. When no category has a positive weight, every finding counts, as in 2.x, so the
+  gates fail closed.
+- `summary.passed` is the verdict for the run. It is true only when the run is complete
+  and every document passed its gate, so it is true exactly when `lint` exits 0. An
+  incomplete run, which exits 2, reports `false`, also when it linted no document.
+  With `--out`, the saved file records the verdict of the lint run. If slopvac then fails
+  to print the line that names the file, the run exits 2, and the file keeps its verdict.
+- With `--fix`, slopvac writes the safe fixes to each file first and then lints the file
+  as it is after the write. The report describes the fixed file, and the findings that
+  remain decide exit 0 or 1. A file that the fix refuses to write, such as a file outside
+  the project root, stays unchanged and does not appear in `documents`. The report
+  carries a `warning` notice with the refusal code, such as `fix-outside-root`, and the
+  file's path, and the run exits 2.
+- `--out` with `--fix` takes the report. Slopvac still writes the fixes to the files in
+  place.
+- `--out` must name a file apart from every lint input. When `--out` names a file that a
+  target reaches, by any path to it, such as `./a.md`, `missing/../a.md`, a symlink or a
+  hard link, the run exits 2 with `out-names-input`, with or without `--fix`. Standard
+  input redirected from the file counts too. Slopvac refuses before it writes anything: no
+  fix and no report, so the input stays unchanged. A path that the command line names is
+  refused even when the config does not load or the run rejects the file. With
+  `--format json`, stdout carries the incomplete report with the refusal as its notice, and
+  the `--out` file is not written. An `--out` file that does not exist yet names no input.
+  An `--out` path that slopvac cannot examine for a reason other than a missing file, such as
+  a directory it may not search or a path under a regular file, stops the run with exit 2 and
+  `output-failed`, before any file is linted or fixed. A failed probe of an operand, of
+  standard input or of a discovered input stops the run with `input-unreadable`. Only a
+  missing file, or a glob operand with a name over the limit, defers an operand: the report
+  compares it after discovery.
+- `--fix` with `--stdin` is a usage error (`usage`). The run exits 2, writes nothing to
+  stdout, and changes no file.
 
 ## New in v3
 
@@ -32,15 +93,59 @@ These keys have no 2.x counterpart.
 - Root: `notices`, replacing `notes`.
 - Document: `genre` with its `reasons`, `contexts_seen`, `config_sources`
   ([`ConfigSource`](../../schemas/v3/common.schema.json#/$defs/ConfigSource)) and `gate`.
-- Finding: `pack`, `span`, `end_line`, `contexts`, `fix` and `provenance`
+- Finding: `plugin`, `span`, `end_line`, `contexts`, `fix` and `provenance`
   ([`RuleProvenance`](../../schemas/v3/common.schema.json#/$defs/RuleProvenance)) and
   the optional `origin` (see [Finding origin](#finding-origin)).
 
 ## Notice data
 
 A notice may carry `data`, a JSON object whose values may be any JSON value, nested objects and arrays included. A notice with no details
-omits it. The schema does not constrain the keys. Each notice code documents its own
-keys, and a consumer must ignore keys it does not know.
+omits it. Each notice code documents its own keys, and a consumer must ignore keys it does not know. For each code in the tables below, the schema declares the documented keys and their types. For any other code, the schema does not constrain the keys.
+
+These codes list rule ids in `data.rules`, an array of strings in sorted order:
+
+- `rule-kind-not-implemented`
+- `rule-style-not-implemented`
+- `comment-rules-not-run`
+- `comment-rule-named-not-run`
+- `cases-rule-unchecked`
+
+`extract-unsupported` has these keys:
+
+| Key | Meaning |
+| --- | --- |
+| `data.document` | The path of the document that holds the skipped content, as shown in the report. |
+| `data.kind` | What was skipped. For skipped diagram content, the format of the diagram, such as `mermaid`, `plantuml`, `excalidraw`, `drawio`, `drawio-svg` or `drawio-png`. For content that a binary extractor skipped inside a container, the name of the container member, such as `word/embeddings/oleObject1.bin`. |
+
+`diagram-unchecked` has these keys:
+
+| Key | Meaning |
+| --- | --- |
+| `data.kind` | The format of the diagram, with the diagram formats that `extract-unsupported` lists, and never a part name. |
+| `data.line` | The one-based line of the opening fence. Absent for a diagram file. |
+
+`input-unsupported` as an `unchecked` entry of a document has this key:
+
+| Key | Meaning |
+| --- | --- |
+| `data.format` | The format of the whole input, which no extractor reads. It is a format id from [plugin-protocol.md, section 5.5.1](plugin-protocol.md#format-ids), such as `docx` or `drawio-png`. Slopvac does not read `epub` and `pdf`, so they are values too. |
+
+The same code as a root notice marks a named input that no reader takes, such as `book.zip`. That notice carries no `data`.
+
+`review-model-same` and `review-model-reported-mismatch` locate a model. A notice carries no `path` and no document text. The keys of each code:
+
+| Key | Codes | Meaning |
+| --- | --- | --- |
+| `data.author` | `review-model-same` | The author model name. |
+| `data.author_source` | `review-model-same` | Where the author model came from: `flag`, `config` or `none`. |
+| `data.reviewer` | `review-model-same` | The reviewer model name that matches the author. |
+| `data.reviewer_source` | `review-model-same` | Where the reviewer model came from: `flag`, `config`, `provider` or `reported`. |
+| `data.requested` | `review-model-reported-mismatch` | The reviewer model the review asked for. |
+| `data.requested_source` | `review-model-reported-mismatch` | Where the requested model came from: `flag` or `config`. |
+| `data.reported` | `review-model-reported-mismatch` | The model the provider reports. |
+| `data.items` | `review-model-same`, `review-model-reported-mismatch` | The payload items the reported model covers, as an array of `{role, line}`. Present when `reviewer_source` is `reported`, and always on the mismatch notice. |
+
+An `items` entry has the `role` of the payload item (`changed`, `added`, `dropped`, `original_document` or `revised_document`) and its `line`. The line sits in the revision, except for `dropped` and `original_document`, which sit in the original. `items` has at least one entry.
 
 `extract-budget` has these keys:
 
@@ -58,17 +163,94 @@ keys, and a consumer must ignore keys it does not know.
 | `locator` | Unicode code points. |
 | `text` | UTF-8 bytes of extracted text. |
 | `in-flight` | Bytes. |
-| `frame` | Bytes, the negotiated `maxMessageBytes`. |
+| `fragments` | Count of extracted fragments. |
+| `retained-bytes` | Bytes of fragment locations and converted text. |
+| `inflated-bytes` | Bytes inflated from the compressed draw.io pages of one file. A page over the limit reports this name, also when the draw.io file is embedded in a PNG. |
+| `xml-nodes` | Count of XML nodes in one draw.io file, or in all XML parts inspected during extraction of one OOXML or ODF container. |
+| `xml-attributes` | Count of attributes on one XML element, in a draw.io file or in one OOXML or ODF part. |
+| `xml-namespaces` | Count of namespace declarations in one OOXML or ODF part. |
+| `xml-depth` | Levels of element nesting in one OOXML or ODF part. |
+| `xml-bytes` | Bytes of one OOXML or ODF XML part. |
+| `input` | Bytes of the OOXML or ODF input file. |
+| `zip-entries` | Count of ZIP entries in the central directory. |
+| `zip-directory` | Bytes of the ZIP central directory. |
+| `entry` | Bytes read from one ZIP entry. |
+| `container` | Bytes read from all entries of one OOXML or ODF package. |
+| `zip-ratio` | The largest ratio of inflated to compressed bytes of one ZIP entry, as n for n to 1. |
+| `png-chunks` | Count of chunks in one PNG. |
+| `png-chunk` | Data bytes of one PNG text chunk. |
+| `png-inflated` | Bytes inflated from the compressed PNG text chunks of one file, including an Excalidraw scene compressed inside a chunk. |
+| `deadline` | A cooperative budget, in milliseconds, for one document of a first-party extractor. The extractor checks it before each part of an OOXML or ODF container that detection or extraction reads, and stops at the first check after it passes. One part can run past it, so it is not a wall-clock cap. |
+
+The names from `fragments` to `deadline` come from the native extractors, and [threat-model.md, section 5.6](threat-model.md#56-limits-for-binary-containers) lists the limits.
+
+The plugin wire budgets of binary extraction are `segments`, `part`, `locator`, `text` and `in-flight`; the [`BinaryBudget`](../../schemas/v3/plugin-protocol.schema.json#/$defs/BinaryBudget) enum in the plugin protocol schema lists them. A frame overflow is not a budget breach: it is the protocol error `message-too-large`.
 
 The list of budget names can grow in a later 3.x release, so a consumer must handle a
 name it does not know. The plugin protocol's error `data` for the same code uses the
 same keys.
 
+`config-budget-exceeded` has these keys:
+
+| Key | Meaning |
+| --- | --- |
+| `data.budget` | Name of the config cap that the load passed: `extends-depth`, `extends-files`, `extends-bytes`, `extends-applied-bytes`, `file-blocks` or `index-extra`. |
+| `data.limit` | The integer limit, in the unit of that cap. |
+| `data.path` | The config file at which the budget tripped, relative to the root, or `<external>/<file name>` outside it (policies.md, sections 1.7 and 1.9). Never an absolute path. For the `extends-*` budgets it is the file whose `extends` entry passed the limit; for `extends-depth` that is the last file accepted, because its own entry would nest too deep. For `file-blocks` and `index-extra` it is the file that holds the entries. |
+
+`context-budget-exceeded` has the same three keys. `data.budget` names a document budget from policies.md, section 1.9, such as `tags`, and `data.limit` is in the unit that section gives for it. `data.path` is the document as the report shows it.
+
+`rules-budget-exceeded` has the same three keys. Its `data.budget` names a plugin budget from policies.md, section 1.9. The budgets `plugin-files`, `plugin-entries`, `plugin-bytes` and `rule-entries` count one plugin. The budgets `plugin-run-bytes`, `plugin-run-rules` and `plugin-run-pattern-bytes` count every plugin of the run. Its `data.limit` is in the unit that section gives for the budget. Its `data.path` is the directory of the plugin whose load crossed the budget, or for `rule-entries` the rule file. The path is relative to the root, or `<external>/<name>` outside it, such as a plugin in the store. The built-in core has no directory, so its refusal can leave out `data.path`.
+
+The budget keys appear wherever the code appears: on a notice, on an `unchecked` entry and on an error. They are not only notice data. The rule loader fills them on its error today, and the report carries them for `config-budget-exceeded`.
+
+`config-unknown-rule` is a `warning` notice. It does not make the run incomplete and does not change its exit status. A config layer named a rule id that no rule has. This covers a rule that 3.0 removed. The notice has one entry for each place that names the id. Its `path` is the config file, relative to the root, or `<external>/<file name>` outside it. The notice has these keys:
+
+| Key | Meaning |
+| --- | --- |
+| `data.rule` | The id as the config wrote it, qualified or bare. |
+| `data.line` | The one-based line of the key. Absent without a line. |
+| `data.column` | The one-based column of the key. Absent without a column. |
+
+A notice whose code this section does not list may still carry `data`. A consumer reads only the keys it knows and ignores the rest.
+
+## Human formats
+
+`text`, `pretty` and `full` are for people. None has a schema.
+
+- `text` is the stable flat form. Each finding is one line, `path:line:column severity rule-id message`. After the findings of a document come its checks that did not run, its verdict and its gate reasons. The notices and a summary line end the output. It has no color and no padding, so its bytes depend only on the report. A program that reads human output reads `text`. `lint` prints it when stdout is not a terminal, and with `--format text`. With `--out` or `--open` and neither `--format` nor a shorthand, `lint` writes `html` instead, on a terminal or not.
+- `pretty` is for a person at a terminal, and its layout is not stable: it may change in any release. It groups the findings under one header per document, which can wrap. It colors them when color is on ([policies, sections 2.1 and 2.2](policies.md#21-plain-and-no-color-output)). `lint` prints it on a terminal when the command names no format and neither `--out` nor `--open`.
+- `full` is `pretty` with the source line of each finding quoted under a caret that marks the span, and its layout is not stable either. A finding that has no span or no source text prints as its `pretty` row. So does a finding whose line has a character the snippet renderer measures differently, or whose snippet would be wider than the terminal. `lint` prints it only with `--format full`; it has no shorthand.
+
+A report that `--out` writes never has color or terminal padding, because a file is not a terminal.
+
+## Root notices in other formats
+
+Each format maps a root notice to its lowest severity, or to an informational form, with its code and its level. A `warning` notice takes the next level up. What a notice does to the outcome of a run:
+
+- The CLI exit code does not change.
+- The JUnit test case for a notice always passes, so a notice adds no failure.
+- In SARIF, a `warning` notice sets `invocations[0].executionSuccessful` to `false`. An `info` notice leaves it unchanged.
+
+A notice that names a file appears in every format below. A notice that names no file, such as `directory-entries-skipped`, appears only in json, sarif, junit, markdown, html, text, pretty and full. Rdjsonl, codeclimate and checkstyle leave it out, because each of those formats places an entry in a file. The reviewdog fork path (docs/ci/github-action.md) reads only the rdjsonl report, so it carries findings and the notices that name a file.
+
+| Format | Where the notice goes | Level `info` / `warning` |
+| --- | --- | --- |
+| json | The root `notices` array. | `info` / `warning` |
+| sarif | A `toolExecutionNotifications` entry. `descriptor.id` is the code. The entry has no location, so the path shows only where the message text names it. | `note` / `warning` |
+| rdjsonl | One diagnostic after the findings, for a notice that names a file. `code.value` is the code, and `location` is line 1, column 1 of the path. | `INFO` / `WARNING` |
+| codeclimate | One issue after the findings, for a notice that names a file. `check_name` is the code, and the location is line 1 of the path. | `info` / `minor` |
+| junit | A test case in a `slopvac` suite after the documents. The class name is the path, or `.` when the notice names no file. The case name is the code and the ordinal of the notice among the notices with that code and class name, from 1, such as `extract-unsupported 2`. `system-out` holds the level, the code and the message. | in `system-out` |
+| checkstyle | An `<error>` in a `<file>` named for the path, after the documents, with no line, for a notice that names a file. `source` is the code. | `info` / `warning` |
+| markdown, html | A line in the notices list, with the level, the code and the message. | in the line |
+
+The text, pretty and full formats print each notice as `notice[<code>]: <message>`. The `github` format prints one annotation for each `extract-unsupported` notice that names a file, after the findings: `::notice` for every level, with `file` set to the path, `line=1` and `title` set to the code. It prints no other notice.
+
 ## Finding origin
 
 A container document, such as a Word file or a draw.io diagram, is linted as a list of
 extracted text segments. `origin` names the segment that holds a match. It is optional
-and absent for plain text files. The bead is slopvac-8l4.2.29.
+and absent for plain text files.
 
 | Key | Meaning |
 | --- | --- |
@@ -76,6 +258,7 @@ and absent for plain text files. The bead is slopvac-8l4.2.29.
 | `label` | Display name for people. Never an identity. |
 | `segment` | Segment id, unique within the document. |
 | `range` | Match range as UTF-8 byte offsets into the segment text, `[start, end)`. |
+| `kind` | Optional. What the locator names: `resource` for a container part, `element` for an XML element. The set is closed. Absent when the extractor gives no kind. |
 
 `range` uses the closed `SegmentRange` shape, not the common `Span`. A `Span` addresses
 the original file bytes, and a segment range does not. `SegmentRange` takes no `x-` keys.
@@ -105,12 +288,18 @@ the original file bytes, and a segment range does not. `SegmentRange` takes no `
   bidirectional overrides (U+202A to U+202E, U+2066 to U+2069). Every other character,
   including `/`, `#`, `[`, `]`, `@` and non-ASCII text, appears as is. A `%` in a locator
   is always the start of a `%XX` escape, so the schema rejects `%zz` and `%0a`.
-- Length: at most 512 code points. A producer that needs more shortens the path by using
+- Length: at most 3072 code points of the escaped form. A binary extractor sends at most
+  1024 characters, and the host checks the two limits in this order: (1) at most 1024
+  characters as sent; (2) the escaped length at most 3072, else the document fails with
+  `extract-budget` and `data.budget` `locator` (see
+  [plugin-protocol.md section 5.5.5](plugin-protocol.md#555-limits)). A percent sign or an
+  ASCII control character escapes to 3 characters and U+2028 to 9, so a locator within the first
+  limit can still breach the second. A producer that needs more shortens the path by using
   a stable id the format provides, and never truncates.
 - Uniqueness: within one document, a `locator` identifies one `segment` and a `segment`
   has one `locator`. Findings in the same segment share both and differ in `range`. Each pair of
   segments has distinct locators and distinct ids. JSON Schema cannot check this across findings, so the
-  producer validator of slopvac-8l4.20.1 enforces it, and a consumer may rely on it.
+  producer validator enforces it, and a consumer may rely on it.
 - The `label` holds at most 256 code points, with the same forbidden characters but no
   escaping. A segment id matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?![\s\S])`.
 
@@ -136,11 +325,13 @@ result for a finding with an origin gets:
   `region`. A region would claim a position in the artifact bytes, and the segment-local
   line and column are not one.
 - `locations[0].logicalLocations[0].fullyQualifiedName` set to the escaped `locator`,
-  and `name` set to `label`. Its `kind` is `resource` for a container part and `element`
-  only for an XML element.
+  and `name` set to `label`. Its `kind` is the origin's `kind`: `resource` for a container
+  part and `element` only for an XML element. When the origin carries no kind, it is
+  `resource`.
 - `locations[0].properties["slopvac/local"]` holding the local start and end as a pair
   of `LineCol` values under `start` and `end`, plus `"unit": "code-point"` and
-  `"base": 1`. Lines and columns are 1-based, and the column counts Unicode code points
+  `"base": 1`. SARIF omits `end` when the finding has no extent, as in
+  [positions](positions.md#binary-hosts). Lines and columns are 1-based, and the column counts Unicode code points
   from the segment line start, as in [positions](positions.md#binary-hosts). They are not
   UTF-16 code units, whatever `columnKind` a SARIF region would use.
 - `message.text` repeating the text form `path!locator:line:col`. The renderer encodes
@@ -152,11 +343,14 @@ show no line annotation for these alerts, because the location has no region.
 
 ### Fingerprints
 
-A fingerprint for a finding with an origin hashes the rule id, `locator`, the start and
-end of `range`, and the normalized `matched_text`. It leaves out `span` and every position in
+A fingerprint for a finding with an origin hashes the document path, the rule id,
+`locator`, the start and end of `range`, and the normalized `matched_text`. Normalizing
+replaces each run of Unicode whitespace with one space and removes the space at either
+end. The fingerprint leaves out `span` and every position in
 the container. Moving a segment inside the container, or recompressing it, keeps the
 fingerprint, and editing the segment text before the match changes `range` and the
-fingerprint, as it does for plain text. The renderers and fingerprints are slopvac-8l4.20.12.
+fingerprint, as it does for plain text. A finding without an origin keeps its own inputs:
+the document path, the rule id, the start line and column, and the message.
 
 `contexts` names the text context a match sits in. Comment text in a source file carries
 the tag `code-comment`, singular like `prose` and `code-span`. The input mode
@@ -191,7 +385,7 @@ models in `slopvac.report` and `slopvac.model`.
 | `RunSummary.categories` | preserve | Unchanged. |
 | `RunSummary.ai_register` | preserve | Unchanged. |
 | `RunSummary.prose` | preserve | Unchanged. |
-| `CategorySummary.category` | preserve | Unchanged. |
+| `CategorySummary.category` | preserve | The value is the bare id for a `core` category and `<plugin>:<category>` for a category of another plugin, such as `acme:style`. |
 | `CategorySummary.findings` | preserve | Unchanged. |
 | `CategorySummary.errors` | preserve | Unchanged. |
 | `CategorySummary.warnings` | preserve | Unchanged. |
@@ -216,7 +410,7 @@ models in `slopvac.report` and `slopvac.model`.
 | `DocumentScore.passed` | rename | Becomes `gate.passed`. |
 | `DocumentScore.failure_reasons` | rename | Becomes `gate.reasons`. A failed gate lists at least one reason. A passed gate lists none. |
 | `DocumentScore.unchecked` | preserve | Same key. Entries change from strings to Notices with a stable `code`. |
-| `CategoryScore.category` | preserve | Unchanged. `budget` stays nullable. |
+| `CategoryScore.category` | preserve | The value is the bare id for a `core` category and `<plugin>:<category>` for a category of another plugin, such as `acme:style`. `budget` stays nullable. |
 | `CategoryScore.findings` | preserve | Unchanged. `budget` stays nullable. |
 | `CategoryScore.errors` | preserve | Unchanged. `budget` stays nullable. |
 | `CategoryScore.warnings` | preserve | Unchanged. `budget` stays nullable. |
@@ -227,18 +421,18 @@ models in `slopvac.report` and `slopvac.model`.
 | `CategoryScore.score` | preserve | Unchanged. `budget` stays nullable. |
 | `CategoryScore.over_budget` | preserve | Unchanged. `budget` stays nullable. |
 | `Finding.path` | remove | Redundant with the owning document's `path`. A consumer that needs it reads the parent document. |
-| `Finding.line` | preserve | Same keys. `column` and `end_column` now follow the position rules of slopvac-8l4.2.11. `end_column` is present only with `span`. |
-| `Finding.column` | preserve | Same keys. `column` and `end_column` now follow the position rules of slopvac-8l4.2.11. `end_column` is present only with `span`. |
-| `Finding.end_column` | preserve | Same keys. `column` and `end_column` now follow the position rules of slopvac-8l4.2.11. `end_column` is present only with `span`. |
-| `Finding.rule_id` | preserve | Same key. The value uses the form `<pack>:<id>`, such as `core:orwell.not-un`. 2.x emitted `<category>.<id>`. |
-| `Finding.category` | preserve | Unchanged. |
+| `Finding.line` | preserve | Same keys. `column` and `end_column` now follow the position rules in [positions.md](positions.md). `end_column` is present only with `span`. |
+| `Finding.column` | preserve | Same keys. `column` and `end_column` now follow the position rules in [positions.md](positions.md). `end_column` is present only with `span`. |
+| `Finding.end_column` | preserve | Same keys. `column` and `end_column` now follow the position rules in [positions.md](positions.md). `end_column` is present only with `span`. |
+| `Finding.rule_id` | preserve | Same key. The value uses the form `<plugin>:<id>`, such as `core:orwell.not-un`. 2.x emitted `<category>.<id>`. |
+| `Finding.category` | preserve | The value is the bare id for a `core` category and `<plugin>:<category>` for a category of another plugin, such as `acme:style`. |
 | `Finding.severity` | preserve | Unchanged. |
 | `Finding.message` | preserve | Unchanged. |
 | `Finding.ai_signal` | preserve | Unchanged. |
 | `Finding.matched_text` | preserve | Unchanged. |
 | `Finding.replacement` | rename | Becomes `fix.edits`, a list of byte-range edits instead of one replacement string. |
-| `Finding.ste_ref` | remove | Rule metadata, not finding data. `slopvac explain` prints it, and `provenance` names the pack and source. |
-| `Finding.orwell_ref` | remove | Rule metadata, not finding data. `slopvac explain` prints it, and `provenance` names the pack and source. |
+| `Finding.ste_ref` | remove | Rule metadata, not finding data. `slopvac explain` prints it, and `provenance` names the plugin and source. |
+| `Finding.orwell_ref` | remove | Rule metadata, not finding data. `slopvac explain` prints it, and `provenance` names the plugin and source. |
 | `AiRegisterSummary.findings` | preserve | Unchanged. |
 | `AiRegisterSummary.errors` | preserve | Unchanged. |
 | `AiRegisterSummary.warnings` | preserve | Unchanged. |
@@ -246,13 +440,11 @@ models in `slopvac.report` and `slopvac.model`.
 
 ## Consumers to migrate
 
-These 2.x readers and writers use the old keys. The 3.0 output beads own the move:
-slopvac-8l4.12.2 for the formats and slopvac-8l4.13.6 for the action.
+These 2.x readers and writers use the old keys and must move to the 3.0 keys.
 
-- `action_entry.py` reads the JSON report. Owner: slopvac-8l4.13.6.
-- The SARIF builder in `report.py`. Owner: slopvac-8l4.12.2.
-- `html.py`. Owner: slopvac-8l4.12.2.
-- The annotation output in `pipeline.py`. Owner: slopvac-8l4.12.2.
+- The SARIF builder in `report.py`.
+- `html.py`.
+- The annotation output in `pipeline.py`.
 
 ## Conformance
 

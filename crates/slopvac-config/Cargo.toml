@@ -14,15 +14,22 @@ clap.workspace = true
 frontmatter-spans.workspace = true
 ignore.workspace = true
 saphyr.workspace = true
+schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+slopvac-comments.workspace = true
 slopvac-fs.workspace = true
-strsim.workspace = true
+slopvac-messages.workspace = true
+slopvac-model.workspace = true
+slopvac-sanitize.workspace = true
 thiserror.workspace = true
 toml_edit.workspace = true
 
 [dev-dependencies]
 insta.workspace = true
+jsonschema.workspace = true
+proptest.workspace = true
+rstest.workspace = true
 tempfile.workspace = true
 
 [lints]

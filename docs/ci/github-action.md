@@ -1,6 +1,8 @@
 # GitHub Action
 
-The action installs slopvac, lints the files you choose, and reports the findings. The exit code of `slopvac lint` is the gate: the job passes or fails on it, whatever the reporters do. Until the 3.0 cutover the action lives in `action-v3/`; at release it moves to the repository root and the examples below apply as written.
+The action installs slopvac, lints the files you choose, and reports the findings. The exit code of `slopvac lint` is the gate: the job passes or fails on it, whatever the reporters do. The action lives at the repository root, so the examples below apply as written.
+
+Pin the action to a full commit SHA, with the version as a trailing comment. The repository publishes no moving major tag such as `v3`, and its `v*` tags are immutable. Replace the placeholder with a SHA from `git ls-remote https://github.com/slopvac/slopvac 'refs/tags/v3.0.0' 'refs/tags/v3.0.0^{}'`. Copy it from the `^{}` row when that row is present (an annotated tag), otherwise from the plain row. Dependabot and Renovate update a SHA pin and its version comment together.
 
 ```yaml
 permissions:
@@ -15,7 +17,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: slopvac/slopvac@v3
+      - uses: slopvac/slopvac@<full commit SHA of the v3.0.0 tag> # v3.0.0
         with:
           paths: README.md docs/
           changed-files-only: true
@@ -31,9 +33,20 @@ jobs:
 
 The `reporter` input takes `auto`, `review`, `annotations` or `none`. With `auto`, the action tries a review with suggestions on a pull request from the same repository that Dependabot did not open. The action cannot see the token's permissions, so if reviewdog fails to post the review, for example on a read-only token, it logs a warning and posts annotations instead. In every other pull request it uses annotations, which need no write permission. On pushes it uses a check run. A reviewdog install or post failure only warns; the slopvac exit code stays the gate.
 
-When the project has a `.slopvac/packs.lock` lockfile, a separate `Sync packs` step runs `slopvac plugins sync` before the lint. A failed sync fails the action.
+A separate `Sync plugins` step runs before the lint. When the working directory has a `.slopvac/plugins.lock` lockfile, the step runs `slopvac plugins sync`, which installs what the lockfile pins and checks each digest. Without a lockfile, the step prints a notice and passes. The notice does not show that the project needs no plugins. A project that depends on plugins must commit `.slopvac/plugins.lock`, so the step syncs them before the lint, which runs with `--offline`.
 
-The lint steps always run with `--offline`, so they never reach the network. Installing slopvac and syncing packs still do.
+The sync is incomplete, and fails the action, on any nonzero exit or a crash from a signal. The binary exits 2 in these cases:
+
+- It cannot read or accept the lockfile.
+- A download fails.
+- A digest does not match.
+- The config and the lockfile list different plugin ids (`lock-mismatch`). A configured plugin has no lock entry, or a lock entry is no longer needed.
+
+To fix a `lock-mismatch`, run `slopvac plugins sync` outside CI. It updates `.slopvac/plugins.lock`. Commit the updated file.
+
+The step prints the binary's error line, then `plugins sync failed (status <n>)`. The lint step does not run after a failed sync, and `fail-on-findings: false` does not soften it.
+
+The lint steps always run with `--offline`, so they never reach the network. Installing slopvac and syncing plugins still do.
 
 Set `fail-on-findings: false` to report without failing the job. That softens only exit 1. An incomplete check (exit 2), any other exit status and a crash from a signal always fail the job.
 
@@ -52,7 +65,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: slopvac
-        uses: slopvac/slopvac@v3
+        uses: slopvac/slopvac@<full commit SHA of the v3.0.0 tag> # v3.0.0
         with:
           reporter: none
           sarif: false
@@ -85,4 +98,4 @@ The action itself refuses `rdjsonl-file`, `sarif-file` and the Code Climate path
 
 ## Inputs and outputs
 
-See `action-v3/action.yml` for every input and output. The binary version comes from `version`. Pin it for reproducible runs, or leave it empty for the latest stable release.
+See `action.yml` at the repository root for every input and output. The action has no 2.x compatibility mode. The binary version comes from `version`. Until 3.0.0 is released, set `version: 3.0.0rc1` or later. An empty value installs the latest stable release, which is still a 2.x package, and the Action then stops with an error that says so. Once 3.0.0 is released, an empty value installs it. Pin the version for reproducible runs.

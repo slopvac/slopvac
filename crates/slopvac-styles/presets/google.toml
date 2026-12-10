@@ -12,7 +12,7 @@
 # broader than the guide, so this preset leaves them alone. Each policy has one
 # checker, so a single mistake yields a single finding.
 schema_version = 3
-description = "Google developer documentation style: sentence-case headings, semicolons allowed, no vertical-list requirement, no Latin abbreviations, inclusive terms."
+description = "Google developer documentation style: sentence-case headings, semicolons allowed, no vertical-list requirement, no Latin abbreviations, inclusive terms, and the automated STE controlled-vocabulary and safety checks turned off."
 conflicts = ["ste"]
 
 [rules]
@@ -20,12 +20,24 @@ conflicts = ["ste"]
 "ai-tells-formatting.title-case-heading" = "warning"
 # Semicolons are allowed; STE bans them.
 "ste-punctuation.semicolon-used" = "off"
-# Google does not ask for a vertical list for complex content or its punctuation.
+# Google does not ask for a vertical list for complex content.
 "ste-sentences.complex-text-not-in-vertical-list" = "off"
-"ste-sentences.vertical-list-lead-in-missing-colon" = "off"
-"ste-sentences.vertical-list-item-punctuation" = "off"
 # Say "for example", not "e.g." (the one Latin-abbreviation checker).
 "ste-practices.latin-abbreviation" = "warning"
 # Inclusive terms such as allowlist and blocklist (the one terminology checker).
 "prose-inclusive.exclusive" = "warning"
 "prose-inclusive.ableist" = "warning"
+# Google prefers the present tense but allows other tenses, so this only suggests.
+"ste-verbs.complex-tense" = "suggestion"
+# Google allows phrasal verbs such as "set up".
+"ste-practices.phrasal-verb" = "off"
+# Google allows an omitted "that" before a clause.
+"ste-practices.omitted-conjunction-that" = "off"
+# Google allows a colon after a lead-in that is not a counted list.
+"ste-punctuation.colon-terminates-sentence-for-count" = "off"
+
+[categories]
+# Google has no controlled vocabulary, so the STE word-list checks do not apply.
+ste-words = "off"
+# Google has no STE safety-instruction format, so these checks do not apply.
+ste-safety = "off"

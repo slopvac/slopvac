@@ -1,0 +1,38 @@
+{
+  "description": "Where the extract-unsupported notice shows up (plugin-protocol.md section 5.5.4, host row H46). The only document is a docx file with one skipped embedded object, so the run has one notice and no unchecked entry. Every output format carries the notice with its code, its info level and its document path, and the language server publishes one diagnostic with severity Information on that document. Each format maps info to its own lowest severity or informational form; this file pins only what every format carries. The run exits 0. The renderers and the language server will run this file once the engine's lint_binary is on main, so no runner executes it today.",
+  "document": {
+    "path": "docs/report.docx",
+    "result": {
+      "document": "d1",
+      "outcome": "empty",
+      "unsupported": [
+        {
+          "part": "word/embeddings/oleObject1.bin"
+        }
+      ]
+    }
+  },
+  "notice": {
+    "code": "extract-unsupported",
+    "level": "info",
+    "path": "docs/report.docx"
+  },
+  "output_formats": [
+    "json",
+    "sarif",
+    "rdjsonl",
+    "codeclimate",
+    "junit",
+    "checkstyle",
+    "markdown",
+    "html"
+  ],
+  "language_server": {
+    "diagnostics": 1,
+    "severity": "Information",
+    "document": "docs/report.docx",
+    "code": "extract-unsupported"
+  },
+  "exit": 0,
+  "unchecked": []
+}

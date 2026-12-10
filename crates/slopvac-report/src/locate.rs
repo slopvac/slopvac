@@ -50,6 +50,7 @@ impl<'a> DocIndex<'a> {
     fn position_error(&self, source: slopvac_model::PositionError) -> RenderError {
         RenderError::Position {
             path: self.doc.path.as_str().to_owned(),
+            reason: source.to_string(),
             source,
         }
     }
@@ -63,10 +64,10 @@ impl<'a> DocIndex<'a> {
         unit: ColumnUnit,
     ) -> Result<Located, RenderError> {
         let start = Pos {
-            line: finding.start.line(),
-            column: finding.start.column(),
+            line: finding.start().line(),
+            column: finding.start().column(),
         };
-        let Some(extent) = finding.extent else {
+        let Some(extent) = finding.extent() else {
             return Ok(Located { start, end: None });
         };
         if let (None, ColumnUnit::CodePoint) = (&self.index, unit) {

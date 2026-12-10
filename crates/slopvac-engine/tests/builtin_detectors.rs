@@ -1,0 +1,38 @@
+//! The built-in exception detectors `code-span` and `negated-antecedent` behave as
+//! docs/contract/rules.md, section Exceptions, states. The vectors are the `cases` of the
+//! rule corpus files `schemas/v3/conformance/rule/valid/detector-*.json`, so the schema
+//! checks them as rules and this test runs them through the engine.
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+#![allow(missing_docs, reason = "test crate: nothing public to document")]
+
+mod common;
+
+use rstest::rstest;
+use slopvac_engine::cases::{Outcome, run_cases};
+
+#[rstest]
+#[case::code_span("detector-code-span.json")]
+#[case::negated_antecedent("detector-negated-antecedent.json")]
+fn every_case_of_a_detector_vector_file_passes(#[case] file: &str) {
+    let path = common::root()
+        .join("schemas/v3/conformance/rule/valid")
+        .join(file);
+    let mut rule = common::read_json(&path);
+    let cases = rule["cases"].as_array().map_or(0, Vec::len);
+    assert!(cases > 0, "{file} has no cases");
+    // A standalone rule file carries `schema_version`; a rule inside a category does not.
+    rule.as_object_mut().unwrap().remove("schema_version");
+    let report = run_cases(&common::engine(&[rule]), None).unwrap();
+    assert_eq!(report.results.len(), cases, "{report}");
+    let failed: Vec<String> = report
+        .results
+        .iter()
+        .filter(|r| r.outcome != Outcome::Passed)
+        .map(|r| format!("{:?}: {:?}", r.origin, r.outcome))
+        .collect();
+    assert!(failed.is_empty(), "{file}:\n{}", failed.join("\n"));
+}

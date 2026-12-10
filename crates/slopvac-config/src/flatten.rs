@@ -1,13 +1,15 @@
 //! Turn a validated tree into the leaf settings a layer contributes.
 
-use crate::source::{Layer, Setting, Source};
+use slopvac_model::ConfigLayer;
+
+use crate::source::{Setting, located_source};
 use crate::tree::{LineIndex, Node, Value};
 
 /// Where the settings of one document live.
 #[derive(Debug, Clone, Copy)]
 pub struct Origin<'a> {
     /// The layer the settings belong to.
-    pub layer: Layer,
+    pub layer: ConfigLayer,
     /// Path shown in provenance, relative to the project root.
     pub file: &'a str,
     /// The full text the tree's spans index into.
@@ -21,9 +23,20 @@ pub struct Origin<'a> {
 /// field by field.
 #[must_use]
 pub fn flatten(node: &Node, origin: Origin<'_>, skip: &[&str]) -> Vec<Setting> {
-    let lines = LineIndex::new(origin.text);
+    flatten_with(node, origin, skip, &LineIndex::new(origin.text))
+}
+
+/// [`flatten`] with a line index of `origin.text` that the caller built, so many trees of one
+/// document share one index.
+#[must_use]
+pub fn flatten_with(
+    node: &Node,
+    origin: Origin<'_>,
+    skip: &[&str],
+    lines: &LineIndex<'_>,
+) -> Vec<Setting> {
     let mut out = Vec::new();
-    walk(node, &mut Vec::new(), skip, origin, &lines, &mut out);
+    walk(node, &mut Vec::new(), skip, origin, lines, &mut out);
     out
 }
 
@@ -48,12 +61,7 @@ fn walk(
         }
         path.push(e.key.clone());
         let (line, column) = lines.line_col(e.key_span.start);
-        let source = Source {
-            layer: origin.layer,
-            file: Some(origin.file.to_owned()),
-            line: Some(line),
-            column: Some(column),
-        };
+        let source = located_source(origin.layer, Some(origin.file.to_owned()), line, column);
         let bare_profile = path.as_slice() == ["profile"];
         let bare_category = matches!(path.as_slice(), [c, _] if c == "categories");
         match &e.node.value {
@@ -79,6 +87,8 @@ fn walk(
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroUsize;
+
     use super::*;
     use crate::tree::parse_toml;
     use serde_json::json;
@@ -88,12 +98,39 @@ mod tests {
         flatten(
             &root,
             Origin {
-                layer: Layer::Project,
+                layer: ConfigLayer::Project,
                 file: "slopvac.toml",
                 text,
             },
             &["schema_version", "overrides", "genres", "extends"],
         )
+    }
+
+    /// Many keys on one line cost one lookup each, and a lookup reads at most one byte of the
+    /// text: the provenance of a key never rescans the line before it. 2 000 keys on one line
+    /// make 2 001 lookups (the keys and `t`). A lookup that rescanned the line prefix would
+    /// read about 2 000 x 15 000 bytes.
+    #[test]
+    fn many_keys_on_one_line_read_the_text_once_per_key() {
+        const KEYS: usize = 2_000;
+        let pairs: Vec<String> = (0..KEYS).map(|i| format!("k{i} = {i}")).collect();
+        let text = format!("t = {{ {} }}\n", pairs.join(", "));
+        crate::tree::TEXT_BYTES_READ.with(|n| n.set(0));
+        let s = settings(&text);
+        let read = crate::tree::TEXT_BYTES_READ.with(std::cell::Cell::get);
+        assert_eq!(s.len(), KEYS);
+        assert!(
+            read <= KEYS + 1,
+            "{read} bytes read for {} lookups",
+            KEYS + 1
+        );
+        // The last key sits at its byte offset on line 1: the text is ASCII.
+        let last = format!("k{}", KEYS - 1);
+        let column = text.find(&format!("{last} =")).unwrap() + 1;
+        assert_eq!(
+            find(&s, &["t", &last]).source.column,
+            NonZeroUsize::new(column)
+        );
     }
 
     fn find<'a>(s: &'a [Setting], path: &[&str]) -> &'a Setting {
@@ -134,7 +171,10 @@ mod tests {
     fn source_points_at_the_key() {
         let s = settings("locale = \"en-GB\"\n\n[thresholds]\nmax_errors = 2\n");
         let src = &find(&s, &["thresholds", "max_errors"]).source;
-        assert_eq!((src.line, src.column), (Some(4), Some(1)));
+        assert_eq!(
+            (src.line, src.column),
+            (NonZeroUsize::new(4), NonZeroUsize::new(1))
+        );
         assert_eq!(src.file.as_deref(), Some("slopvac.toml"));
     }
 }

@@ -12,7 +12,7 @@
 //! exists in safe Rust today (bead slopvac-8l4.3.35).
 
 use std::ffi::{OsStr, OsString};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::ambient_authority;
@@ -53,13 +53,25 @@ pub enum Refusal {
 }
 
 impl Refusal {
-    /// The stable code of a refusal that has one: `document-too-large` for
-    /// [`Refusal::TooLarge`]. The other refusals have no code yet.
+    /// The stable code of the refusal, in kebab-case. `document-too-large` is the code the
+    /// input size caps use for [`Refusal::TooLarge`]. The other refusals each have a code
+    /// that starts with `fix-`.
     #[must_use]
-    pub fn code(self) -> Option<&'static str> {
+    pub fn code(self) -> &'static str {
+        use crate::messages::FixRefusal;
+        use slopvac_messages::Catalog;
         match self {
-            Refusal::TooLarge => Some("document-too-large"),
-            _ => None,
+            Refusal::OutsideRoot => FixRefusal::OutsideRoot.code(),
+            Refusal::Symlink => FixRefusal::Symlink.code(),
+            Refusal::NotRegular => FixRefusal::NotRegular.code(),
+            Refusal::Hardlinked => FixRefusal::Hardlinked.code(),
+            Refusal::NotOwner => FixRefusal::NotOwner.code(),
+            Refusal::TooLarge => slopvac_config::Code::DocumentTooLarge.as_str(),
+            Refusal::UnsafeDirectory => FixRefusal::UnsafeDirectory.code(),
+            Refusal::GroupMismatch => FixRefusal::GroupMismatch.code(),
+            Refusal::AclPresent => FixRefusal::AclPresent.code(),
+            Refusal::UnsupportedPlatform => FixRefusal::UnsupportedPlatform.code(),
+            Refusal::Changed => FixRefusal::Changed.code(),
         }
     }
 }
@@ -164,7 +176,7 @@ fn read_all(file: &mut File) -> std::io::Result<Option<Vec<u8>>> {
     match slopvac_fs::read_capped(file, max_bytes()) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(slopvac_fs::Error::CapExceeded { .. }) => Ok(None),
-        Err(slopvac_fs::Error::Read(source)) => Err(source),
+        Err(slopvac_fs::Error::Read { source, .. }) => Err(source),
         Err(e) => Err(std::io::Error::other(e.to_string())),
     }
 }
@@ -185,13 +197,99 @@ fn nonblocking(_: &mut OpenOptions) -> std::io::Result<()> {
     Ok(())
 }
 
+/// The source of the I/O error that a failed ACL check returns, so a caller can tell it
+/// from other I/O errors and word it itself.
+#[derive(Debug, thiserror::Error)]
+#[error("the ACL check failed")]
+pub struct AclCheckFailed;
+
+/// The source of the I/O error that [`Root::open`] returns when the root path was replaced
+/// while it was being opened, so a caller can tell it from other I/O errors and word it
+/// itself.
+#[derive(Debug, thiserror::Error)]
+#[error("the project root changed while it was opened")]
+pub struct RootChanged;
+
+/// The project root as an open directory handle.
+///
+/// [`Root::open`] is the only place the root is opened by pathname. Every later open, stage
+/// and rename goes through the handle, so replacing the path with a link afterwards cannot
+/// move a fix to another directory. The path, and its canonical form resolved once at open,
+/// are kept only to turn an absolute file path into a relative one.
+#[derive(Debug)]
+pub struct Root {
+    dir: Dir,
+    path: PathBuf,
+    canonical: Option<PathBuf>,
+}
+
+impl Root {
+    /// Open the directory at `path` and hold it. A link at `path` is followed here, once.
+    ///
+    /// # Errors
+    ///
+    /// Returns the I/O error when `path` is not an openable directory.
+    pub fn open(path: &Path) -> std::io::Result<Self> {
+        Self::open_hooked(path, &mut || {})
+    }
+
+    /// [`Root::open`] with a callback that runs after the directory is open and before its
+    /// canonical path is resolved. Tests use it to swap the path in that window.
+    #[doc(hidden)]
+    pub fn open_hooked(path: &Path, between: &mut dyn FnMut()) -> std::io::Result<Self> {
+        let dir = Dir::open_ambient_dir(path, ambient_authority())?;
+        between();
+        // Resolved here, once, so a link or a relative root still has an absolute spelling
+        // to match targets against. It is never resolved again.
+        let canonical = path.canonicalize().ok();
+        if let Some(canonical) = &canonical {
+            Self::check_same_directory(&dir, canonical)?;
+        }
+        Ok(Self {
+            dir,
+            path: path.to_path_buf(),
+            canonical,
+        })
+    }
+
+    /// Refuse a canonical path that names another directory than the one held: the path was
+    /// swapped between the open and the lookup. A failure to read either side fails too.
+    #[cfg(unix)]
+    fn check_same_directory(dir: &Dir, canonical: &Path) -> std::io::Result<()> {
+        use cap_std::fs::MetadataExt as _;
+        use std::os::unix::fs::MetadataExt as _;
+        let held = dir.dir_metadata()?;
+        let named = std::fs::metadata(canonical)?;
+        if (held.dev(), held.ino()) == (named.dev(), named.ino()) {
+            Ok(())
+        } else {
+            Err(std::io::Error::other(RootChanged))
+        }
+    }
+
+    #[cfg(not(unix))]
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "the same signature as the unix check, which can fail"
+    )]
+    fn check_same_directory(_: &Dir, _: &Path) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    /// The spellings of the root that an absolute target may start with: the path the root
+    /// was opened under and its canonical form. Do not open either again.
+    pub(crate) fn spellings(&self) -> impl Iterator<Item = &Path> {
+        std::iter::once(self.path.as_path()).chain(self.canonical.as_deref())
+    }
+}
+
 /// Walk to the parent of `relative` below `root` without following a link, and open the
 /// file for reading. The caller checks what the file is.
 fn open_file(
-    root: &Path,
+    root: &Root,
     relative: &Path,
 ) -> std::io::Result<Result<(Dir, OsString, File), Refusal>> {
-    let mut parent = Dir::open_ambient_dir(root, ambient_authority())?;
+    let mut parent = root.dir.try_clone()?;
     let mut names: Vec<&OsStr> = relative.iter().collect();
     let Some(name) = names.pop() else {
         return Ok(Err(Refusal::OutsideRoot));
@@ -218,6 +316,25 @@ fn open_file(
     }
 }
 
+/// Open `relative` below `root` without following a link and read it, for a file that is
+/// never written. Only what a read needs is checked: a regular file within the size cap. The
+/// write checks (link count, owner) do not apply, so a hard link or another owner does not
+/// stop the read.
+pub(crate) fn read(root: &Root, relative: &Path) -> std::io::Result<Result<Vec<u8>, Refusal>> {
+    let (_, _, mut file) = match open_file(root, relative)? {
+        Ok(opened) => opened,
+        Err(refusal) => return Ok(Err(refusal)),
+    };
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Ok(Err(Refusal::NotRegular));
+    }
+    if checked_len(meta.len()) > max_bytes() {
+        return Ok(Err(Refusal::TooLarge));
+    }
+    Ok(read_all(&mut file)?.ok_or(Refusal::TooLarge))
+}
+
 #[cfg(unix)]
 pub(crate) use unix::open;
 
@@ -229,7 +346,7 @@ pub(crate) use other::open;
 mod other {
     use std::path::Path;
 
-    use super::{Refusal, checked_len, max_bytes, open_file, read_all};
+    use super::{Refusal, Root, read};
 
     /// Nothing to commit with: this platform does not write in place.
     pub(crate) struct Handle;
@@ -247,24 +364,10 @@ mod other {
     }
 
     pub(crate) fn open(
-        root: &Path,
+        root: &Root,
         relative: &Path,
     ) -> std::io::Result<Result<(Handle, Vec<u8>), Refusal>> {
-        let (_, _, mut file) = match open_file(root, relative)? {
-            Ok(opened) => opened,
-            Err(refusal) => return Ok(Err(refusal)),
-        };
-        let meta = file.metadata()?;
-        if !meta.is_file() {
-            return Ok(Err(Refusal::NotRegular));
-        }
-        if checked_len(meta.len()) > max_bytes() {
-            return Ok(Err(Refusal::TooLarge));
-        }
-        let Some(bytes) = read_all(&mut file)? else {
-            return Ok(Err(Refusal::TooLarge));
-        };
-        Ok(Ok((Handle, bytes)))
+        Ok(read(root, relative)?.map(|bytes| (Handle, bytes)))
     }
 }
 
@@ -281,7 +384,7 @@ mod unix {
     use rustix::io::Errno;
 
     use super::{
-        Hook, Refusal, Step, checked_len, fits, max_bytes, nonblocking, open_file, read_all,
+        Hook, Refusal, Root, Step, checked_len, fits, max_bytes, nonblocking, open_file, read_all,
     };
 
     /// What names a file: device and inode, size and modification time.
@@ -327,19 +430,145 @@ mod unix {
         }
     }
 
-    /// Whether `fd` carries the ACL attribute `name`. Only Linux exposes ACLs as extended
-    /// attributes. macOS keeps them in a hidden attribute and other systems elsewhere, so
-    /// there an ACL is not detected.
+    /// Which ACL a check looks for.
+    #[derive(Clone, Copy)]
+    pub(super) enum Acl {
+        /// An ACL on the file itself, which a replacement file would lose.
+        Access,
+        /// An ACL on the directory a replacement is written to: one that new files in it
+        /// would inherit and, on macOS, any entry that allows access, which could let
+        /// another user change the directory while its mode bits look safe.
+        Directory,
+    }
+
+    /// Whether `fd` carries the ACL. Linux keeps ACLs in extended attributes.
     #[cfg(any(target_os = "linux", target_os = "android"))]
-    fn has_acl(fd: impl std::os::fd::AsFd, name: &str) -> std::io::Result<bool> {
+    fn has_acl(fd: impl std::os::fd::AsFd, which: Acl) -> std::io::Result<bool> {
+        let name = match which {
+            Acl::Access => "system.posix_acl_access",
+            Acl::Directory => "system.posix_acl_default",
+        };
         let mut buffer = [0u8; 4096];
         acl_decision(rustix::fs::fgetxattr(fd, name, &mut buffer[..]))
     }
 
-    #[cfg(not(any(target_os = "linux", target_os = "android")))]
-    #[allow(clippy::unnecessary_wraps)]
-    fn has_acl(_: impl std::os::fd::AsFd, _: &str) -> std::io::Result<bool> {
+    /// Whether `fd` carries the ACL. macOS hides its ACL attribute from the extended
+    /// attribute calls, and `acl_get_fd` is an `unsafe` foreign call that this workspace
+    /// forbids. So `ls -lde`, which prints the entries under the file, answers for the path
+    /// the descriptor names. An error fails the check instead of passing the file.
+    #[cfg(target_os = "macos")]
+    fn has_acl(fd: impl std::os::fd::AsFd, which: Acl) -> std::io::Result<bool> {
+        use std::os::unix::ffi::OsStrExt;
+        let path = rustix::fs::getpath(fd)?;
+        // `ls` prints the name unescaped, so a newline in it would split the first line and
+        // could pass for an entry. Do not guess: treat the ACL as present.
+        if path.to_bytes().contains(&b'\n') {
+            return Ok(true);
+        }
+        let output = std::process::Command::new("/bin/ls")
+            .env_clear()
+            .env("LC_ALL", "C")
+            .stdin(std::process::Stdio::null())
+            .arg("-lde")
+            .arg("--")
+            .arg(OsStr::from_bytes(path.to_bytes()))
+            .output()?;
+        if !output.status.success() {
+            return Err(std::io::Error::other(super::AclCheckFailed));
+        }
+        Ok(lists_acl(&String::from_utf8_lossy(&output.stdout), which))
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "the same signature as the platforms that read an ACL and can fail"
+    )]
+    fn has_acl(_: impl std::os::fd::AsFd, _: Acl) -> std::io::Result<bool> {
         Ok(false)
+    }
+
+    /// Whether `ls -lde` output lists an ACL entry (a line like `" 0: group:everyone allow
+    /// read"` under the file line). For [`Acl::Directory`] the whole listing must parse, and
+    /// only `deny` entries that new files do not inherit pass.
+    #[cfg_attr(
+        all(not(target_os = "macos"), not(test)),
+        expect(dead_code, reason = "only the macOS ACL check parses `ls` output")
+    )]
+    pub(super) fn lists_acl(output: &str, which: Acl) -> bool {
+        /// Whether an entry, the text after `N: `, denies without new files inheriting it.
+        /// `ls` prints it as `<principal>[ inherited] <kind> <rights>`, with one space
+        /// before and one after the kind even when no rights follow, and the rights as a
+        /// comma-separated list of names without spaces (`printacl` in Apple's `file_cmds`
+        /// `ls/print.c`). A principal name can hold spaces or a kind word, so the parser
+        /// splits the rights off at the last space and the kind off the end of the rest.
+        /// An entry without a principal, or with a right it does not know, fails.
+        fn denies_without_file_inherit(entry: &str) -> bool {
+            /// The rights and flags `ls` prints for a directory.
+            const DIRECTORY_RIGHTS: [&str; 17] = [
+                "list",
+                "add_file",
+                "search",
+                "delete",
+                "add_subdirectory",
+                "delete_child",
+                "readattr",
+                "writeattr",
+                "readextattr",
+                "writeextattr",
+                "readsecurity",
+                "writesecurity",
+                "chown",
+                "file_inherit",
+                "directory_inherit",
+                "limit_inherit",
+                "only_inherit",
+            ];
+            let Some((head, rights)) = entry.rsplit_once(' ') else {
+                return false;
+            };
+            let Some(principal) = head.strip_suffix(" deny") else {
+                return false;
+            };
+            let principal = principal.strip_suffix(" inherited").unwrap_or(principal);
+            let rights_known =
+                rights.is_empty() || rights.split(',').all(|r| DIRECTORY_RIGHTS.contains(&r));
+            !principal.is_empty()
+                && principal.trim() == principal
+                && rights_known
+                && !rights.split(',').any(|r| r == "file_inherit")
+        }
+        /// Whether a directory listing passes: entry lines alone follow the header, numbered
+        /// from 0 without a gap, and each denies without new files inheriting it. `ls`
+        /// counts an entry it cannot read without printing it, so a gap hides an entry. A
+        /// header marked `+` (an ACL and no extended attributes) needs at least one entry.
+        fn directory_passes(output: &str) -> bool {
+            let mut lines = output.lines();
+            let Some(header) = lines.next() else {
+                return false;
+            };
+            let mut count = 0usize;
+            for line in lines {
+                let Some((index, entry)) = line.strip_prefix(' ').and_then(|l| l.split_once(": "))
+                else {
+                    return false;
+                };
+                if index != count.to_string() || !denies_without_file_inherit(entry) {
+                    return false;
+                }
+                count += 1;
+            }
+            count > 0 || header.as_bytes().get(10) != Some(&b'+')
+        }
+        if let Acl::Directory = which {
+            return !directory_passes(output);
+        }
+        output.lines().skip(1).any(|line| {
+            let Some((index, _)) = line.trim_start().split_once(": ") else {
+                return false;
+            };
+            !index.is_empty() && index.chars().all(|c| c.is_ascii_digit())
+        })
     }
 
     /// An open file with the directory it was found in.
@@ -354,7 +583,7 @@ mod unix {
 
     /// Open `relative` below `root` without following a link, check it and read it.
     pub(crate) fn open(
-        root: &Path,
+        root: &Root,
         relative: &Path,
     ) -> std::io::Result<Result<(Handle, Vec<u8>), Refusal>> {
         let (parent, name, mut file) = match open_file(root, relative)? {
@@ -437,14 +666,13 @@ mod unix {
                 return Ok(Some(Refusal::UnsafeDirectory));
             }
             // A replacement is a new file: it gets none of the original's ACL, and the
-            // directory's default ACL could add readers once the mode is applied.
+            // directory's default ACL could add readers once the mode is applied. On macOS
+            // an allow entry on the directory can also let another user change it.
             // The directory handle may be a path-only descriptor on Linux, which the
             // attribute calls reject with EBADF. A readable handle to the same directory,
             // opened relative to it, does not have that limit.
             let readable_parent = self.parent.open(".")?;
-            if has_acl(&self.file, "system.posix_acl_access")?
-                || has_acl(&readable_parent, "system.posix_acl_default")?
-            {
+            if has_acl(&self.file, Acl::Access)? || has_acl(&readable_parent, Acl::Directory)? {
                 return Ok(Some(Refusal::AclPresent));
             }
             hook(Step::Create)?;
@@ -565,7 +793,7 @@ mod unix {
 
         use std::path::Path;
 
-        use super::{acl_decision, directory_trusted, open, owner_trusted};
+        use super::{Acl, acl_decision, directory_trusted, lists_acl, open, owner_trusted};
         use crate::commit::{Refusal, seam};
 
         fn project(text: &str) -> tempfile::TempDir {
@@ -579,7 +807,8 @@ mod unix {
             let dir = project("12345");
             // The check sees 0 bytes, as if the file had been empty when it ran.
             let _seam = seam::set(4, Some(0));
-            let opened = open(dir.path(), Path::new("doc.md")).unwrap();
+            let opened =
+                open(&super::Root::open(dir.path()).unwrap(), Path::new("doc.md")).unwrap();
             assert_eq!(opened.err(), Some(Refusal::TooLarge));
         }
 
@@ -587,7 +816,9 @@ mod unix {
         fn a_file_exactly_at_the_cap_is_read_whole() {
             let dir = project("1234");
             let _seam = seam::set(4, None);
-            let (_, bytes) = open(dir.path(), Path::new("doc.md")).unwrap().unwrap();
+            let (_, bytes) = open(&super::Root::open(dir.path()).unwrap(), Path::new("doc.md"))
+                .unwrap()
+                .unwrap();
             assert_eq!(bytes, b"1234");
         }
 
@@ -595,7 +826,10 @@ mod unix {
         fn a_replacement_over_the_cap_is_refused_before_staging() {
             let dir = project("1234");
             let _seam = seam::set(4, None);
-            let (mut handle, bytes) = open(dir.path(), Path::new("doc.md")).unwrap().unwrap();
+            let (mut handle, bytes) =
+                open(&super::Root::open(dir.path()).unwrap(), Path::new("doc.md"))
+                    .unwrap()
+                    .unwrap();
             let refusal = handle.commit("12345", &bytes, &mut |_| Ok(())).unwrap();
             assert_eq!(refusal, Some(Refusal::TooLarge));
             assert_eq!(std::fs::read(dir.path().join("doc.md")).unwrap(), b"1234");
@@ -607,7 +841,10 @@ mod unix {
         fn a_replacement_at_the_cap_is_written() {
             let dir = project("1234");
             let _seam = seam::set(4, None);
-            let (mut handle, bytes) = open(dir.path(), Path::new("doc.md")).unwrap().unwrap();
+            let (mut handle, bytes) =
+                open(&super::Root::open(dir.path()).unwrap(), Path::new("doc.md"))
+                    .unwrap()
+                    .unwrap();
             let refusal = handle.commit("abcd", &bytes, &mut |_| Ok(())).unwrap();
             assert_eq!(refusal, None);
             assert_eq!(std::fs::read(dir.path().join("doc.md")).unwrap(), b"abcd");
@@ -658,6 +895,97 @@ mod unix {
                 acl_decision(Err(Errno::IO)).is_err(),
                 "other errors are errors"
             );
+        }
+
+        #[test]
+        fn listed_entries_under_the_file_line_are_an_acl() {
+            let plain = "-rw-r--r--  1 u  staff  2 Nov 21 14:33 f\n";
+            let with_acl =
+                "-rw-r--r--+ 1 u  staff  2 Nov 21 14:33 f\n 0: group:everyone allow read\n";
+            let inheriting = "drwxr-xr-x+ 2 u  staff 64 Nov 21 14:33 d\n 0: group:everyone allow add_file,file_inherit\n";
+            assert!(!lists_acl(plain, Acl::Access));
+            assert!(lists_acl(with_acl, Acl::Access));
+            assert!(lists_acl(with_acl, Acl::Directory), "an allow entry");
+            assert!(lists_acl(inheriting, Acl::Directory));
+            // A name that looks like an entry is on the first line, which is skipped.
+            assert!(!lists_acl(" 0: x\n", Acl::Access));
+        }
+
+        /// `ls -lde` output for a directory with one entry.
+        fn directory_with(entry: &str) -> String {
+            format!("drwx------+ 2 u  staff 64 Nov 21 14:33 d\n 0: {entry}\n")
+        }
+
+        #[test]
+        fn a_directory_passes_only_with_no_entries_or_deny_entries_new_files_do_not_inherit() {
+            let refused = [
+                (
+                    "group:everyone allow add_file,delete_child",
+                    "an allow entry",
+                ),
+                ("user:u inherited allow list", "an inherited allow entry"),
+                (
+                    "group:everyone deny chown,file_inherit",
+                    "a deny entry new files inherit",
+                ),
+                ("group:everyone allow", "an entry without permissions"),
+                ("group:everyone", "an entry without a kind"),
+            ];
+            for (entry, why) in refused {
+                assert!(lists_acl(&directory_with(entry), Acl::Directory), "{why}");
+            }
+            let passed = [
+                ("group:everyone deny chown", "a deny entry"),
+                ("user:u inherited deny delete", "an inherited deny entry"),
+                ("group:allowed deny chown", "a principal named like a kind"),
+                (
+                    "group:everyone deny add_subdirectory,directory_inherit",
+                    "a deny entry only new directories inherit",
+                ),
+            ];
+            for (entry, why) in passed {
+                assert!(!lists_acl(&directory_with(entry), Acl::Directory), "{why}");
+            }
+            let plain = "drwx------  2 u  staff 64 Nov 21 14:33 d\n";
+            assert!(!lists_acl(plain, Acl::Directory), "no entries");
+        }
+
+        // `ls` prints an entry as ` N: <principal>[ inherited] <kind> <rights>`, with a
+        // space after the kind even when no rights follow (`printacl` in Apple's `file_cmds`
+        // `ls/print.c`).
+
+        #[test]
+        fn an_allow_entry_without_rights_for_a_principal_ending_in_deny_is_refused() {
+            let entry = "group:may deny allow ";
+            assert!(lists_acl(&directory_with(entry), Acl::Directory));
+        }
+
+        #[test]
+        fn an_entry_without_a_principal_is_refused() {
+            let entry = " deny chown";
+            assert!(lists_acl(&directory_with(entry), Acl::Directory));
+        }
+
+        // `ls` numbers the entries from 0 and counts one it cannot read without printing
+        // it. The header carries `+` after the mode when the file has an ACL and no
+        // extended attributes, and only entry lines follow it.
+        const HEADER: &str = "drwx------+ 2 u  staff 64 Nov 21 14:33 d\n";
+
+        #[test]
+        fn a_gap_in_the_entry_numbers_is_refused() {
+            let output = format!("{HEADER} 1: group:everyone deny chown\n");
+            assert!(lists_acl(&output, Acl::Directory));
+        }
+
+        #[test]
+        fn a_row_that_is_not_an_entry_is_refused() {
+            let output = format!("{HEADER} 0: group:everyone deny chown\nallow list\n");
+            assert!(lists_acl(&output, Acl::Directory));
+        }
+
+        #[test]
+        fn a_header_marked_with_an_acl_but_no_entries_is_refused() {
+            assert!(lists_acl(HEADER, Acl::Directory));
         }
     }
 }

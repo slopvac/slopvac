@@ -13,30 +13,42 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "docs"))
 
 import build_site
+import rules_listing
 
 REAL_SCHEMAS = ROOT / "schemas" / "v3"
 PREFIX = "https://slopvac.github.io/slopvac/schemas/v3/"
 
 
 @pytest.fixture
-def site_dir(tmp_path: Path) -> Path:
-    rules = tmp_path / "rules"
-    rules.mkdir()
-    (rules / "demo.yml").write_text(
-        "id: demo\ntitle: Demo\ndescription: A demo.\nrules:\n"
-        "  - id: no-foo\n    name: Avoid foo\n    kind: pattern\n"
-        "    message: 'foo \"quoted\"'\n"
+def site_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr(
+        build_site,
+        "rules_listing",
+        lambda: rules_listing.listing(
+            [rules_listing.category("demo", title="Demo", description="A demo.")],
+            [
+                rules_listing.rule(
+                    "demo", "no-foo", name="Avoid foo", message='foo "quoted"'
+                )
+            ],
+        ),
     )
     schemas = tmp_path / "schemas"
     schemas.mkdir()
     (schemas / "a.schema.json").write_text(
         json.dumps({"$id": f"{PREFIX}a.schema.json", "description": "d", "$defs": {}})
     )
-    for name in ("plugin-protocol", "pack-manifest", "config", "common"):
+    for name in (
+        "plugin-protocol",
+        "plugin-protocol-codes",
+        "plugin-manifest",
+        "config",
+        "common",
+    ):
         shutil.copy(REAL_SCHEMAS / f"{name}.schema.json", schemas)
     packs = tmp_path / "packs" / "demo"
     packs.mkdir(parents=True)
-    (packs / "slopvac-pack.toml").write_text(
+    (packs / "slopvac-plugin.toml").write_text(
         'schema_version = 3\nid = "demo"\nversion = "1.0.0"\nslopvac_api = 1\n'
         'kind = "data"\n'
     )
@@ -49,9 +61,8 @@ def site_dir(tmp_path: Path) -> Path:
         [
             "--out", str(tmp_path / "out"),
             "--config", str(config),
-            "--rules-dir", str(rules),
             "--schemas-dir", str(schemas),
-            "--packs-dir", str(tmp_path / "packs"),
+            "--plugins-dir", str(tmp_path / "packs"),
             "--starlight", str(site),
         ]
     )  # fmt: skip
@@ -96,7 +107,6 @@ def test_stale_generated_pages_are_removed_on_rebuild(site_dir: Path) -> None:
         [
             "--out", str(site_dir.parent / "out"),
             "--config", str(site_dir.parent / "site.toml"),
-            "--rules-dir", str(site_dir.parent / "rules"),
             "--schemas-dir", str(site_dir.parent / "schemas"),
             "--starlight", str(site_dir),
         ]
@@ -106,8 +116,8 @@ def test_stale_generated_pages_are_removed_on_rebuild(site_dir: Path) -> None:
 
 
 def test_pack_pages_keep_the_published_packs_urls(site_dir: Path) -> None:
-    # /v3/plugins/packs/ lists the pack, and each pack sits one level below it.
-    assert "(demo/)" in _page(site_dir, "plugins/packs/index.md")
-    page = _page(site_dir, "plugins/packs/demo/index.md")
+    # /v3/plugins/bundled/ lists the plugin, and each plugin sits one level below it.
+    assert "(demo/)" in _page(site_dir, "plugins/bundled/index.md")
+    page = _page(site_dir, "plugins/bundled/demo/index.md")
     assert "(../../manifest/)" in page
     assert "(../../protocol/)" in page

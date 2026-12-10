@@ -18,6 +18,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 
+use crate::extract::collision_keys;
 use crate::hooks::{RecipeAction, RecipeFile};
 
 use super::fs::{
@@ -126,9 +127,11 @@ fn check(
         let content = file.content.as_deref();
         merge_warnings(&mut entry.warnings, harness_warnings(&at.resolved, content));
     }
-    if !seen.insert(at.resolved.to_lowercase()) {
+    let keys = collision_keys(&at.resolved);
+    if keys.iter().any(|k| seen.contains(k)) {
         return Err(ApplyError::DuplicatePath(file.path.clone()));
     }
+    seen.extend(keys);
     let mut needs = Vec::new();
     for p in [file.path.as_str(), at.resolved.as_str()] {
         if let Some(why) = deny_reason(p) {
@@ -155,10 +158,12 @@ fn check(
     }
     let needs_content = matches!(file.action, RecipeAction::Write | RecipeAction::Merge);
     if needs_content && file.content.is_none() {
-        return Err(ApplyError::InvalidPlan(format!(
-            "`{}` has no content",
-            file.path
-        )));
+        return Err(ApplyError::InvalidPlan(
+            crate::messages::transport::TransportText::ApplyContentMissing {
+                path: file.path.clone(),
+            }
+            .to_string(),
+        ));
     }
     let current = match at.parent(false)? {
         None => Current::Absent,
@@ -201,9 +206,14 @@ fn apply_one(
             None => Ok(WriteOutcome::Absent),
         },
         RecipeAction::Write | RecipeAction::Merge => {
-            let parent = at
-                .parent(true)?
-                .ok_or_else(|| ApplyError::Io(format!("{}: no directory", at.resolved)))?;
+            let parent = at.parent(true)?.ok_or_else(|| {
+                ApplyError::Io(
+                    crate::messages::transport::TransportText::ApplyNoDirectory {
+                        path: at.resolved.clone(),
+                    }
+                    .to_string(),
+                )
+            })?;
             let content = file.content.as_deref().unwrap_or_default();
             replace(
                 &parent,

@@ -1,16 +1,22 @@
 //! `slopvac doctor`: a read-only report on the binary, its configuration and its local state.
 //!
 //! The JSON shape is `schemas/v3/doctor-report.schema.json`; docs/contract/doctor.md specifies
-//! it. Doctor opens no connection and changes no file. Data owned by other beads comes through
-//! the traits below; [`stubs`] holds the local stand-ins.
+//! it. Doctor opens no connection and changes no file. The update facts and the directories come
+//! through the traits below, and [`config`] lists the files of the resolved configuration.
 
+pub mod config;
+pub mod dirs;
+pub mod load;
+mod messages;
 pub mod read;
-pub mod stubs;
+mod schema;
 pub mod update;
 
 use std::path::{Path, PathBuf};
 
+use schemars::JsonSchema;
 use serde::Serialize;
+use slopvac_model::x_extensions;
 use slopvac_plugins::lock::{LockError, Lockfile, PackKind};
 use slopvac_plugins::sign::PublicKey;
 use slopvac_plugins::sync::{PackState, Store, status};
@@ -18,6 +24,8 @@ use slopvac_plugins::trust::{MAX_STORE_FILE_BYTES, parse_store};
 
 use crate::env::Env;
 use crate::redact::path_for_log as redacted_path;
+use messages::Doctor;
+pub use messages::message_entries;
 use read::{ReadProblem, read_bounded};
 
 /// A path safe to print (policies.md, section 1.7), with `/` as the separator on every
@@ -62,10 +70,11 @@ pub trait UpdateProbe {
 }
 
 /// One status of a config source.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
+#[schemars(inline, transform = schema::extensible)]
 pub enum SourceStatus {
-    /// Parses and declares `schema_version` 3.
+    /// Reads, parses and passes validation.
     Ok,
     /// A 2.x file.
     Legacy,
@@ -80,7 +89,7 @@ pub enum SourceStatus {
 /// A config file that was found, before path redaction.
 #[derive(Debug, Clone)]
 pub struct RawSource {
-    /// `explicit` or `project`.
+    /// `explicit`, `project` or `extends`.
     pub layer: &'static str,
     /// Where the file is.
     pub path: PathBuf,
@@ -90,21 +99,17 @@ pub struct RawSource {
     pub error: Option<String>,
 }
 
-/// What a config scan found.
+/// What resolving the configuration found.
 #[derive(Debug, Clone, Default)]
 pub struct ConfigScan {
-    /// Sources in layer order.
+    /// Sources in the order the resolution read them, ending at a failure.
     pub sources: Vec<RawSource>,
-    /// `[network] offline = true` in a source.
+    /// The resolved `[network] offline` is on.
     pub offline: bool,
-    /// `[network] update_check` in a source.
+    /// The resolved `[network] update_check`.
     pub update_check: Option<bool>,
-}
-
-/// Source of [`ConfigScan`].
-pub trait ConfigSources {
-    /// Find the config sources for `cwd`, or the one `--config` file.
-    fn scan(&self, cwd: &Path, explicit: Option<&Path>) -> ConfigScan;
+    /// The configuration does not resolve, so no update check starts.
+    pub unresolved: bool,
 }
 
 /// A per-user directory and how it was chosen.
@@ -154,123 +159,259 @@ pub struct Inputs<'a> {
     pub cwd: &'a Path,
     /// `--offline` was given.
     pub offline_flag: bool,
-    /// `--config FILE`.
-    pub explicit_config: Option<&'a Path>,
     /// The running version.
     pub version: &'a str,
     /// Update facts.
     pub update: &'a dyn UpdateProbe,
-    /// Config discovery.
-    pub config: &'a dyn ConfigSources,
+    /// The configuration sources, from the command preflight.
+    pub config: &'a ConfigScan,
     /// Per-user directories.
     pub dirs: &'a dyn Dirs,
     /// Most entries the size walk of a directory visits. Use [`WALK_LIMIT`].
     pub walk_limit: usize,
+    /// Loads each locked plugin that is installed and intact. Use [`load::RunLoad`].
+    pub plugin_load: &'a dyn load::PluginLoad,
 }
 
+/// The only `schema_version` of the doctor report.
+pub const SCHEMA_VERSION: u8 = 3;
+
 /// The report. Field order is the JSON key order.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
 pub struct Report {
+    // The shared definition, not the Rust integer range.
+    #[schemars(schema_with = "schema::schema_version")]
     schema_version: u8,
-    /// Nothing needs attention.
+    /// True when nothing needs attention: configuration is valid, the lockfile parses, no plugin
+    /// is tampered, every installed plugin loads or only awaits `plugins trust`, and the trust
+    /// store is readable. The exit code is 0 when true and 2 when false. An available update, a
+    /// missing lockfile, an empty trust store or a plugin that awaits trust do not make it false.
     pub ok: bool,
     slopvac: Binary,
     platform: Platform,
     update: Update,
     offline: Offline,
     config: Config,
-    packs: Packs,
+    plugins: Packs,
     trust: Trust,
     directories: Directories,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
 struct Binary {
+    /// The running version.
+    #[schemars(length(min = 1))]
     version: String,
+    /// How this binary was installed. `unknown` when no channel matches.
+    #[schemars(schema_with = "schema::install_method")]
     install_method: &'static str,
+    /// The command that upgrades this install, or null when the channel is unknown.
     upgrade_command: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
 struct Platform {
+    /// Operating system, as Rust reports it (`linux`, `macos`, `windows`).
+    #[schemars(length(min = 1))]
     os: &'static str,
+    /// CPU architecture, as Rust reports it (`x86_64`, `aarch64`).
+    #[schemars(length(min = 1))]
     arch: &'static str,
 }
 
-#[derive(Debug, Serialize)]
+/// What the cached update check says. Doctor reads the cache and starts no request in this
+/// build.
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
 struct Update {
+    /// `enabled` or `disabled`. Disabled when `disabled_by` is set.
+    #[schemars(schema_with = "schema::update_checks")]
     checks: &'static str,
+    /// Why checks are off: offline mode, the CI variable, an opt-out variable, or
+    /// `[network] update_check = false`. Null when enabled.
+    #[schemars(schema_with = "schema::update_disabled_by")]
     disabled_by: Option<&'static str>,
+    /// `available` when the cached latest release is newer than the running version, `current`
+    /// when it is not, `unknown` when no cached answer exists or the cached version is not a
+    /// semantic version.
+    #[schemars(schema_with = "schema::update_state")]
     state: &'static str,
+    /// The cached latest release version, or null.
     latest: Option<String>,
+    /// Unix seconds of the cached check, or null.
     checked_at: Option<u64>,
 }
 
-#[derive(Debug, Serialize)]
+/// Sticky offline mode (policies.md, section 1.3).
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
 struct Offline {
     effective: bool,
+    /// Every source that turned offline on, in the order flag, env, config.
+    #[schemars(schema_with = "schema::offline_sources")]
     sources: Vec<&'static str>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
 struct DoctorConfigFile {
+    /// `explicit` for the file named with `--config`, `project` for the nearest config or a 2.x
+    /// config that the search meets, `extends` for a file that an `extends` entry names. The set
+    /// can grow.
+    #[schemars(schema_with = "schema::config_layer")]
     layer: &'static str,
+    #[schemars(with = "schema::PathText")]
     file: String,
+    /// `ok` when the file reads, parses and passes validation. `legacy` for a 2.x file.
+    /// `missing`, `unreadable` or `invalid` otherwise.
     status: SourceStatus,
+    #[schemars(schema_with = "schema::nullable_message")]
     error: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
 struct Config {
+    /// True when every listed source has status `ok`. True with no sources: the defaults apply.
     ok: bool,
     sources: Vec<DoctorConfigFile>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(rename = "LockedPlugin", transform = x_extensions)]
 struct PackEntry {
+    #[schemars(length(min = 1))]
     id: String,
+    #[schemars(length(min = 1))]
     version: String,
+    #[schemars(schema_with = "schema::plugin_kind")]
     kind: &'static str,
+    /// `recorded`: installed and intact. `in-place`: a project directory that matches the lock.
+    /// `changed`: a project directory that differs from the lock. `tampered`: installed but
+    /// differs from its record. `not-installed`: absent from the store.
+    #[schemars(schema_with = "schema::plugin_state")]
     state: &'static str,
+    /// Whether the plugin loads as a lint run whose config lists it would load it. Present when
+    /// the state is `recorded` or `in-place`, and absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Load")]
+    load: Option<Load>,
 }
 
-#[derive(Debug, Serialize)]
-struct Lock {
-    file: String,
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(rename = "PluginLoad", transform = x_extensions)]
+struct Load {
+    /// `loaded`: the plugin and the plugins it requires load. `refused`: the load refuses it,
+    /// and `code` says why.
+    #[schemars(schema_with = "schema::plugin_load_status")]
     status: &'static str,
+    /// The code a lint run reports for the refusal, such as `plugin-untrusted`. Null when the
+    /// plugin loads.
+    #[schemars(schema_with = "schema::nullable_code")]
+    code: Option<&'static str>,
+    /// The code plugin that `plugins trust` clears, when a missing approval is the cause. It
+    /// is the plugin itself or one it requires. Only the text report shows it.
+    #[serde(skip)]
+    #[schemars(skip)]
+    awaiting_trust: Option<String>,
+}
+
+impl Load {
+    fn of(result: Result<(), load::Refusal>) -> Self {
+        match result {
+            Ok(()) => Self {
+                status: "loaded",
+                code: None,
+                awaiting_trust: None,
+            },
+            Err(refusal) => Self {
+                status: "refused",
+                code: Some(refusal.code),
+                awaiting_trust: refusal.awaiting_trust,
+            },
+        }
+    }
+
+    /// A refusal that the loader says only an approval is missing for: a normal state of an
+    /// install, which `plugins trust` ends.
+    const fn awaits_trust(&self) -> bool {
+        self.awaiting_trust.is_some()
+    }
+
+    /// A refusal other than [`Load::awaits_trust`]: the plugin is broken, revoked or refused,
+    /// or its launch cannot be trusted.
+    const fn fails_the_check(&self) -> bool {
+        self.code.is_some() && !self.awaits_trust()
+    }
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(inline, transform = x_extensions)]
+struct Lock {
+    #[schemars(with = "schema::PathText")]
+    file: String,
+    /// `absent` is not an error: a project need not use plugins.
+    #[schemars(schema_with = "schema::lockfile_status")]
+    status: &'static str,
+    #[schemars(schema_with = "schema::nullable_message")]
     error: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(rename = "Plugins", transform = x_extensions)]
 struct Packs {
     lockfile: Lock,
+    /// One entry per locked plugin, sorted by id. Empty unless the lockfile status is `ok`.
     items: Vec<PackEntry>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
 struct PinnedKey {
+    /// The pinned namespace, in the plugin id pattern. Doctor reports a store that holds any
+    /// other text as unreadable.
+    #[schemars(extend("pattern" = r"^[a-z][a-z0-9-]{0,63}(?![\s\S])"))]
     namespace: String,
+    /// SHA-256 of the public key, 64 lowercase hex digits, derived by doctor from the stored
+    /// key. The key itself is never printed.
+    #[schemars(extend("pattern" = r"^[0-9a-f]{64}(?![\s\S])"))]
     fingerprint: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
 struct Trust {
+    /// `absent` when no trust file exists yet.
+    #[schemars(schema_with = "schema::trust_status")]
     status: &'static str,
+    #[schemars(schema_with = "schema::nullable_message")]
     error: Option<String>,
+    /// Number of recorded plugin approvals.
     trusted_plugins: usize,
     pinned_keys: Vec<PinnedKey>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
 struct Directory {
+    #[schemars(with = "schema::PathText")]
     path: String,
+    /// How the location was chosen: an environment variable name, or `default`.
+    #[schemars(length(min = 1))]
     source: String,
     exists: bool,
+    /// Total size of regular files found, or null when the directory does not exist. Counts at
+    /// most 10000 entries.
     bytes: Option<u64>,
+    /// True when the walk stopped at the entry limit, so `bytes` is a lower bound.
     truncated: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
 struct Directories {
     cache: Directory,
     data: Directory,
@@ -345,49 +486,19 @@ fn pack_state(state: &PackState) -> &'static str {
     }
 }
 
-/// Keys a lockfile may hold. A pointer segment outside this set came from the file, so it is
-/// shown as `*`.
-const LOCK_KEYS: [&str; 12] = [
-    "schema_version",
-    "packs",
-    "id",
-    "kind",
-    "version",
-    "slopvac_api",
-    "source",
-    "digest",
-    "signature",
-    "key_id",
-    "not_before",
-    "requires",
-];
-
 /// Where a lockfile is wrong, with nothing the file said. The parser's own message can echo the
-/// rejected value, so it is dropped (CWE-209). Only the location survives, and only the segments
-/// that are known keys or array indexes.
+/// rejected value, so it is dropped (CWE-209). The plugins library keeps only the location.
 fn lock_diagnostic(e: &LockError) -> String {
-    if e.pointer.is_empty() {
-        return "not a valid lockfile".to_owned();
-    }
-    let shown: Vec<&str> = e
-        .pointer
-        .split('/')
-        .skip(1)
-        .map(|seg| {
-            if LOCK_KEYS.contains(&seg)
-                || (!seg.is_empty() && seg.len() <= 6 && seg.bytes().all(|b| b.is_ascii_digit()))
-            {
-                seg
-            } else {
-                "*"
-            }
-        })
-        .collect();
-    format!("invalid value at /{}", shown.join("/"))
+    e.diagnostic()
 }
 
-fn packs_report(project_root: &Path, cwd: &Path, store_root: Option<&Path>) -> Packs {
-    let lock_path = project_root.join(".slopvac").join("packs.lock");
+fn packs_report(
+    project_root: &Path,
+    cwd: &Path,
+    store_root: Option<&Path>,
+    plugin_load: &dyn load::PluginLoad,
+) -> Packs {
+    let lock_path = project_root.join(".slopvac").join("plugins.lock");
     let file = path_for_log(&lock_path, cwd);
     let lock = |status, error: Option<String>| Lock {
         file: file.clone(),
@@ -403,11 +514,11 @@ fn packs_report(project_root: &Path, cwd: &Path, store_root: Option<&Path>) -> P
         Ok(None) => return empty(lock("absent", None)),
         Err(problem) => {
             let why = match problem {
-                ReadProblem::NotRegular => "not a regular file",
-                ReadProblem::TooLarge => "larger than the lockfile limit",
-                ReadProblem::Io => "cannot read the file",
+                ReadProblem::NotRegular => Doctor::LockNotRegular,
+                ReadProblem::TooLarge => Doctor::LockTooLarge,
+                ReadProblem::Io => Doctor::LockUnreadable,
             };
-            return empty(lock("unreadable", Some(why.to_owned())));
+            return empty(lock("unreadable", Some(why.to_string())));
         }
     };
     let parsed = match Lockfile::parse(&text) {
@@ -415,10 +526,7 @@ fn packs_report(project_root: &Path, cwd: &Path, store_root: Option<&Path>) -> P
         Err(e) => return empty(lock("invalid", Some(lock_diagnostic(&e)))),
     };
     let Some(root) = store_root else {
-        return empty(lock(
-            "unreadable",
-            Some("pack store: no data directory could be derived".to_owned()),
-        ));
+        return empty(lock("unreadable", Some(Doctor::LockNoDataDir.to_string())));
     };
     match status(&Store::new(root), project_root, &parsed) {
         Ok(statuses) => Packs {
@@ -432,15 +540,17 @@ fn packs_report(project_root: &Path, cwd: &Path, store_root: Option<&Path>) -> P
                     version: pack.version.to_string(),
                     kind: match pack.kind {
                         PackKind::Data => "data",
-                        PackKind::Plugin => "plugin",
+                        PackKind::Code => "code",
                     },
                     state: pack_state(&s.state),
+                    load: matches!(s.state, PackState::Recorded(_) | PackState::InPlace(_))
+                        .then(|| Load::of(plugin_load.load(project_root, &pack.id))),
                 })
                 .collect(),
         },
         Err(_) => empty(lock(
             "unreadable",
-            Some("pack store: cannot read the installed packs".to_owned()),
+            Some(Doctor::LockStoreUnreadable.to_string()),
         )),
     }
 }
@@ -454,9 +564,9 @@ fn is_namespace(s: &str) -> bool {
 }
 
 fn trust_report(state_dir: Option<&Path>) -> Trust {
-    let none = |status, error: Option<&str>| Trust {
+    let none = |status, error: Option<Doctor>| Trust {
         status,
-        error: error.map(str::to_owned),
+        error: error.map(|e| e.to_string()),
         trusted_plugins: 0,
         pinned_keys: Vec::new(),
     };
@@ -471,21 +581,18 @@ fn trust_report(state_dir: Option<&Path>) -> Trust {
         Ok(Some(t)) => t,
         Err(problem) => {
             let why = match problem {
-                ReadProblem::NotRegular => "the trust store is not a regular file",
-                ReadProblem::TooLarge => "the trust store is larger than the reader accepts",
-                ReadProblem::Io => "the trust store cannot be read",
+                ReadProblem::NotRegular => Doctor::TrustNotRegular,
+                ReadProblem::TooLarge => Doctor::TrustTooLarge,
+                ReadProblem::Io => Doctor::TrustUnreadable,
             };
             return none("unreadable", Some(why));
         }
     };
-    let Ok(snapshot) = parse_store(text.as_bytes(), &path) else {
-        return none("unreadable", Some("the trust store is damaged"));
-    };
-    let invalid_pin = || {
-        none(
-            "unreadable",
-            Some("the trust store holds an invalid pinned key"),
-        )
+    let invalid_pin = || none("unreadable", Some(Doctor::TrustInvalidPin));
+    let snapshot = match parse_store(text.as_bytes(), &path) {
+        Ok(snapshot) => snapshot,
+        Err(e) if e.is_invalid_pin_key() => return invalid_pin(),
+        Err(_) => return none("unreadable", Some(Doctor::TrustDamaged)),
     };
     // Nothing stored is printed as it stands. The key must parse, the fingerprint is derived from
     // it (a stored one must agree), and the namespace must look like a pack id, so a hand-edited
@@ -513,10 +620,23 @@ fn trust_report(state_dir: Option<&Path>) -> Trust {
     }
 }
 
+/// Whether nothing needs attention (doctor.md, section 2.4): a plugin that only awaits
+/// `plugins trust` does not count, and any other refused load does.
+fn report_ok(config: &Config, plugins: &Packs, trust: &Trust) -> bool {
+    config.ok
+        && !matches!(plugins.lockfile.status, "invalid" | "unreadable")
+        && plugins.items.iter().all(|p| p.state != "tampered")
+        && !plugins
+            .items
+            .iter()
+            .any(|p| p.load.as_ref().is_some_and(Load::fails_the_check))
+        && trust.status != "unreadable"
+}
+
 /// Build the report.
 #[must_use]
 pub fn build(i: &Inputs<'_>) -> Report {
-    let scan = i.config.scan(i.cwd, i.explicit_config);
+    let scan = i.config;
 
     let mut offline_sources = Vec::new();
     if i.offline_flag {
@@ -530,13 +650,20 @@ pub fn build(i: &Inputs<'_>) -> Report {
     }
     let offline_on = !offline_sources.is_empty();
 
+    // While the configuration does not resolve, no update check starts (config.md, section
+    // 2.2), and the reason doctor names is `config`.
+    let update_check = if scan.unresolved {
+        Some(false)
+    } else {
+        scan.update_check
+    };
     let cache = i.dirs.cache(i.env);
     let data = i.dirs.data(i.env);
     let state = i.dirs.state(i.env);
 
     let facts = i
         .update
-        .facts(i.env, offline_on, scan.update_check, cache.path.as_deref());
+        .facts(i.env, offline_on, update_check, cache.path.as_deref());
     // A cached answer that is not a semantic version cannot be compared, so it counts as no
     // answer, and the text is not echoed.
     let cached = facts.cached_latest.as_ref().and_then(|(latest, at)| {
@@ -562,7 +689,7 @@ pub fn build(i: &Inputs<'_>) -> Report {
         .and_then(|s| s.path.parent())
         .map_or_else(|| i.cwd.to_owned(), Path::to_owned);
 
-    let packs = packs_report(&project_root, i.cwd, data.path.as_deref());
+    let plugins = packs_report(&project_root, i.cwd, data.path.as_deref(), i.plugin_load);
     let trust = trust_report(state.path.as_deref());
 
     let config = Config {
@@ -579,13 +706,10 @@ pub fn build(i: &Inputs<'_>) -> Report {
             .collect(),
     };
 
-    let ok = config.ok
-        && !matches!(packs.lockfile.status, "invalid" | "unreadable")
-        && packs.items.iter().all(|p| p.state != "tampered")
-        && trust.status != "unreadable";
+    let ok = report_ok(&config, &plugins, &trust);
 
     Report {
-        schema_version: 3,
+        schema_version: SCHEMA_VERSION,
         ok,
         slopvac: Binary {
             version: i.version.to_owned(),
@@ -612,7 +736,7 @@ pub fn build(i: &Inputs<'_>) -> Report {
             sources: offline_sources,
         },
         config,
-        packs,
+        plugins,
         trust,
         directories: Directories {
             cache: directory(&cache, i.cwd, i.walk_limit),
@@ -620,6 +744,16 @@ pub fn build(i: &Inputs<'_>) -> Report {
             state: directory(&state, i.cwd, i.walk_limit),
         },
     }
+}
+
+/// The indent of a locked plugin under the lockfile line. It is layout, so the message holds no
+/// leading space.
+const PLUGIN_ITEM_INDENT: &str = "  ";
+
+/// Append `message` and a line break to `out`.
+fn push_line(out: &mut String, message: &Doctor) {
+    out.push_str(&message.to_string());
+    out.push('\n');
 }
 
 impl Report {
@@ -634,79 +768,175 @@ impl Report {
     /// A short human summary, one fact per line.
     #[must_use]
     pub fn to_text(&self) -> String {
-        use std::fmt::Write as _;
         let mut out = String::new();
-        let _ = writeln!(
-            out,
-            "slopvac {} ({}) on {}/{}",
-            self.slopvac.version, self.slopvac.install_method, self.platform.os, self.platform.arch
-        );
-        let _ = match (&self.update.latest, self.update.state) {
-            (Some(latest), "available") => {
-                let hint = self
-                    .slopvac
-                    .upgrade_command
-                    .as_deref()
-                    .map_or(String::new(), |c| format!(" Upgrade with `{c}`."));
-                writeln!(out, "update: {latest} is available.{hint}")
-            }
-            (Some(latest), _) => writeln!(out, "update: up to date (latest known {latest})"),
-            (None, _) => writeln!(out, "update: no cached check"),
+        let binary = Doctor::LineBinary {
+            version: self.slopvac.version.clone(),
+            method: self.slopvac.install_method.to_owned(),
+            os: self.platform.os.to_owned(),
+            arch: self.platform.arch.to_owned(),
         };
+        push_line(&mut out, &binary);
+        self.text_update(&mut out);
+        self.text_config(&mut out);
+        self.text_plugins(&mut out);
+        let trust = Doctor::LineTrust {
+            status: self.trust.status.to_owned(),
+            approvals: self.trust.trusted_plugins,
+            pins: self.trust.pinned_keys.len(),
+        };
+        push_line(&mut out, &trust);
+        self.text_directories(&mut out);
+        let verdict = if self.ok {
+            Doctor::LineOk
+        } else {
+            Doctor::LineProblems
+        };
+        push_line(&mut out, &verdict);
+        out
+    }
+
+    /// The update, update check and offline lines.
+    fn text_update(&self, out: &mut String) {
+        let update = match (&self.update.latest, self.update.state) {
+            (Some(latest), "available") => {
+                let latest = latest.clone();
+                match self.slopvac.upgrade_command.as_deref() {
+                    Some(command) => Doctor::LineUpdateAvailableUpgrade {
+                        latest,
+                        command: command.to_owned(),
+                    },
+                    None => Doctor::LineUpdateAvailableReleases {
+                        latest,
+                        url: slopvac_update::install::RELEASES_URL.to_owned(),
+                    },
+                }
+            }
+            (Some(latest), _) => Doctor::LineUpdateCurrent {
+                latest: latest.clone(),
+            },
+            (None, _) => Doctor::LineUpdateNone,
+        };
+        push_line(out, &update);
         if let Some(why) = self.update.disabled_by {
-            let _ = writeln!(out, "update checks: off ({why})");
+            let off = Doctor::LineUpdateOff {
+                reason: why.to_owned(),
+            };
+            push_line(out, &off);
         }
         if self.offline.effective {
-            let _ = writeln!(out, "offline: on ({})", self.offline.sources.join(", "));
+            let offline = Doctor::LineOffline {
+                sources: self.offline.sources.join(", "),
+            };
+            push_line(out, &offline);
         }
+    }
+
+    /// One line for each config source, or the line that says there is none.
+    fn text_config(&self, out: &mut String) {
         if self.config.sources.is_empty() {
-            let _ = writeln!(out, "config: none found, defaults apply");
+            push_line(out, &Doctor::LineConfigNone);
         }
         for s in &self.config.sources {
-            let detail = s
-                .error
-                .as_deref()
-                .map_or(String::new(), |e| format!(": {e}"));
             let status = serde_json::to_value(s.status)
                 .ok()
                 .and_then(|v| v.as_str().map(str::to_owned))
                 .unwrap_or_default();
-            let _ = writeln!(out, "config {}: {} {status}{detail}", s.layer, s.file);
+            let (layer, path) = (s.layer.to_owned(), s.file.clone());
+            let source = match &s.error {
+                Some(error) => Doctor::LineConfigSourceError {
+                    layer,
+                    path,
+                    status,
+                    error: error.clone(),
+                },
+                None => Doctor::LineConfigSource {
+                    layer,
+                    path,
+                    status,
+                },
+            };
+            push_line(out, &source);
         }
-        let lock = &self.packs.lockfile;
-        let detail = lock
-            .error
-            .as_deref()
-            .map_or(String::new(), |e| format!(": {e}"));
-        let _ = writeln!(out, "packs: {} {}{detail}", lock.file, lock.status);
-        for p in &self.packs.items {
-            let _ = writeln!(out, "  {} {} ({}) {}", p.id, p.version, p.kind, p.state);
+    }
+
+    /// The lockfile line and one indented line for each locked plugin.
+    fn text_plugins(&self, out: &mut String) {
+        let lock = &self.plugins.lockfile;
+        let (path, status) = (lock.file.clone(), lock.status.to_owned());
+        let line = match &lock.error {
+            Some(error) => Doctor::LinePluginsError {
+                path,
+                status,
+                error: error.clone(),
+            },
+            None => Doctor::LinePlugins { path, status },
+        };
+        push_line(out, &line);
+        for p in &self.plugins.items {
+            let (id, version, kind, state) = (
+                p.id.clone(),
+                p.version.clone(),
+                p.kind.to_owned(),
+                p.state.to_owned(),
+            );
+            let item = match &p.load {
+                None => Doctor::LinePluginItem {
+                    id,
+                    version,
+                    kind,
+                    state,
+                },
+                Some(Load { code: None, .. }) => Doctor::LinePluginItemLoaded {
+                    id,
+                    version,
+                    kind,
+                    state,
+                },
+                // The advice names the code plugin that `plugins trust` takes, which is a
+                // dependency when the entry is a data plugin that requires it.
+                Some(Load {
+                    awaiting_trust: Some(trust),
+                    ..
+                }) => Doctor::LinePluginItemAwaitingTrust {
+                    id,
+                    version,
+                    kind,
+                    state,
+                    trust: trust.clone(),
+                },
+                Some(Load {
+                    code: Some(code), ..
+                }) => Doctor::LinePluginItemRefused {
+                    id,
+                    version,
+                    kind,
+                    state,
+                    code: (*code).to_owned(),
+                },
+            };
+            out.push_str(PLUGIN_ITEM_INDENT);
+            push_line(out, &item);
         }
-        let _ = writeln!(
-            out,
-            "trust: {} ({} plugin approvals, {} pinned keys)",
-            self.trust.status,
-            self.trust.trusted_plugins,
-            self.trust.pinned_keys.len()
-        );
+    }
+
+    /// One line for each per-user directory.
+    fn text_directories(&self, out: &mut String) {
         for (name, d) in [
             ("cache", &self.directories.cache),
             ("data", &self.directories.data),
             ("state", &self.directories.state),
         ] {
-            let size = d.bytes.map_or(String::new(), |b| {
-                format!(", {b} bytes{}", if d.truncated { "+" } else { "" })
-            });
-            let _ = writeln!(
-                out,
-                "{name} dir: {} ({}{})",
-                d.path,
-                if d.exists { "exists" } else { "absent" },
-                size
-            );
+            let (name, path) = (name.to_owned(), d.path.clone());
+            let line = match (d.exists, d.bytes) {
+                (false, _) => Doctor::DirAbsent { name, path },
+                (true, None) => Doctor::DirPresent { name, path },
+                (true, Some(bytes)) if d.truncated => {
+                    Doctor::DirSizedTruncated { name, path, bytes }
+                }
+                (true, Some(bytes)) => Doctor::DirSized { name, path, bytes },
+            };
+            push_line(out, &line);
         }
-        let _ = writeln!(out, "{}", if self.ok { "ok" } else { "problems found" });
-        out
     }
 }
 
@@ -734,13 +964,90 @@ mod tests {
             env: &env,
             cwd: Path::new("/nonexistent-cwd"),
             offline_flag: false,
-            explicit_config: None,
             version,
             update: &Fixed(cached.map(|v| (v.to_owned(), 7))),
-            config: &stubs::LocalConfigSources,
-            dirs: &stubs::EnvDirs,
+            config: &ConfigScan::default(),
+            dirs: &dirs::SharedDirs,
             walk_limit: WALK_LIMIT,
+            plugin_load: &Loads,
         })
+    }
+
+    /// A load that every plugin passes. The unit reports here reach no lockfile.
+    struct Loads;
+
+    impl load::PluginLoad for Loads {
+        fn load(&self, _: &Path, _: &slopvac_plugins::lock::PackId) -> Result<(), load::Refusal> {
+            Ok(())
+        }
+    }
+
+    fn entry(state: &'static str, load: Option<Result<(), load::Refusal>>) -> PackEntry {
+        PackEntry {
+            id: "acme".into(),
+            version: "1.0.0".into(),
+            kind: "code",
+            state,
+            load: load.map(Load::of),
+        }
+    }
+
+    /// A refusal that only an approval of the code plugin `trust` is missing for.
+    fn awaiting(trust: &str) -> load::Refusal {
+        load::Refusal {
+            code: "plugin-untrusted",
+            awaiting_trust: Some(trust.to_owned()),
+        }
+    }
+
+    #[test]
+    fn the_load_of_a_plugin_is_in_its_entry_and_its_line_and_absent_without_a_load() {
+        let mut r = report("3.0.0", None);
+        r.plugins.items = vec![
+            entry("recorded", Some(Ok(()))),
+            entry("in-place", Some(Err(awaiting("base")))),
+            entry(
+                "recorded",
+                Some(Err(load::Refusal::other("plugin-revoked"))),
+            ),
+            entry("tampered", None),
+        ];
+        let json: serde_json::Value = serde_json::from_str(&r.to_json()).unwrap();
+        let items = &json["plugins"]["items"];
+        assert_eq!(
+            items[0]["load"],
+            serde_json::json!({"status": "loaded", "code": null})
+        );
+        assert_eq!(
+            items[1]["load"],
+            serde_json::json!({"status": "refused", "code": "plugin-untrusted"})
+        );
+        assert!(items[3].get("load").is_none(), "{}", items[3]);
+        let text = r.to_text();
+        assert!(
+            text.contains("  acme 1.0.0 (code) recorded, loads\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains(
+                "  acme 1.0.0 (code) in-place, awaiting trust: run `slopvac plugins trust base`\n"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains("  acme 1.0.0 (code) recorded, refused: plugin-revoked\n"),
+            "{text}"
+        );
+        assert!(text.contains("  acme 1.0.0 (code) tampered\n"), "{text}");
+    }
+
+    #[test]
+    fn only_a_refusal_other_than_awaiting_trust_fails_the_check() {
+        assert!(!Load::of(Ok(())).fails_the_check());
+        assert!(!Load::of(Err(awaiting("acme"))).fails_the_check());
+        // The code alone does not decide: a launch that no trust covers has the same code.
+        assert!(Load::of(Err(load::Refusal::other("plugin-untrusted"))).fails_the_check());
+        assert!(Load::of(Err(load::Refusal::other("plugin-revoked"))).fails_the_check());
     }
 
     #[test]
@@ -759,8 +1066,8 @@ mod tests {
         assert_eq!(report("3.0.0", None).update.state, "unknown");
     }
 
-    /// The cache entry of a report built over `dir` with the given walk limit.
-    fn cache_entry(dir: &Path, walk_limit: usize) -> serde_json::Value {
+    /// A report built over `dir` as the cache directory, with the given walk limit.
+    fn cache_report(dir: &Path, walk_limit: usize) -> Report {
         struct Dirs(PathBuf);
         impl super::Dirs for Dirs {
             fn cache(&self, _: &dyn Env) -> Located {
@@ -774,20 +1081,48 @@ mod tests {
             }
         }
         let env = MapEnv::default();
-        let report = build(&Inputs {
+        build(&Inputs {
             env: &env,
             cwd: Path::new("/nonexistent-cwd"),
             offline_flag: false,
-            explicit_config: None,
             version: "3.0.0",
             update: &Fixed(None),
-            config: &stubs::LocalConfigSources,
+            config: &ConfigScan::default(),
             dirs: &Dirs(dir.to_owned()),
             walk_limit,
-        });
-        serde_json::from_str::<serde_json::Value>(&report.to_json()).unwrap()["directories"]
-            ["cache"]
-            .clone()
+            plugin_load: &Loads,
+        })
+    }
+
+    /// The cache entry of a report built over `dir` with the given walk limit.
+    fn cache_entry(dir: &Path, walk_limit: usize) -> serde_json::Value {
+        let json = cache_report(dir, walk_limit).to_json();
+        serde_json::from_str::<serde_json::Value>(&json).unwrap()["directories"]["cache"].clone()
+    }
+
+    #[test]
+    fn the_text_summary_marks_a_size_that_stopped_at_the_walk_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["a", "b", "c", "d", "e"] {
+            std::fs::write(dir.path().join(name), b"xy").unwrap();
+        }
+        let end = |limit| {
+            let text = cache_report(dir.path(), limit).to_text();
+            let line = text.lines().find(|l| l.starts_with("cache dir: ")).unwrap();
+            line.rsplit_once(" (").unwrap().1.to_owned()
+        };
+        // The path is a temporary one, so only the parenthesised end of the line is pinned.
+        assert_eq!(end(5), "exists, 10 bytes)");
+        assert_eq!(end(3), "exists, 6 bytes+)");
+    }
+
+    #[test]
+    fn the_text_summary_says_when_the_cached_release_is_not_newer() {
+        let text = report("3.1.0", Some("3.0.0")).to_text();
+        assert!(
+            text.contains("update: up to date (latest known 3.0.0)\n"),
+            "{text}"
+        );
     }
 
     #[test]
@@ -829,13 +1164,13 @@ mod tests {
         };
         for (pointer, want) in [
             ("", "not a valid lockfile"),
-            ("/packs/12/digest", "invalid value at /packs/12/digest"),
-            ("/packs/0/LEAK", "invalid value at /packs/0/*"),
+            ("/plugins/12/digest", "invalid value at /plugins/12/digest"),
+            ("/plugins/0/LEAK", "invalid value at /plugins/0/*"),
             (
-                "/packs/0/signature/key_id",
-                "invalid value at /packs/0/signature/key_id",
+                "/plugins/0/signature/key_id",
+                "invalid value at /plugins/0/signature/key_id",
             ),
-            ("/packs/9999999", "invalid value at /packs/*"),
+            ("/plugins/9999999", "invalid value at /plugins/*"),
         ] {
             assert_eq!(lock_diagnostic(&err(pointer)), want, "{pointer}");
         }

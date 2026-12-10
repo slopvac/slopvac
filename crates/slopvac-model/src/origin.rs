@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 /// Longest locator, in code points.
-const LOCATOR_MAX_CHARS: usize = 512;
+const LOCATOR_MAX_CHARS: usize = 3072;
 /// Longest label, in code points.
 const LABEL_MAX_CHARS: usize = 256;
 /// Longest segment id, in characters.
@@ -26,16 +26,16 @@ fn forbidden(c: char) -> bool {
 #[non_exhaustive]
 pub enum OriginError {
     /// A locator is empty, too long, has a forbidden character or a bad `%` escape.
-    #[error("invalid origin locator: {0}")]
+    #[error("{}", crate::messages::origin_locator(.0))]
     Locator(&'static str),
     /// A label is empty, too long or has a forbidden character.
-    #[error("invalid origin label: {0}")]
+    #[error("{}", crate::messages::origin_label(.0))]
     Label(&'static str),
     /// A segment id is not 1 to 64 characters of `[A-Za-z0-9._-]` starting with a letter or digit.
-    #[error("invalid segment id")]
+    #[error("{}", crate::messages::ModelText::SegmentId)]
     SegmentId,
     /// A range starts after it ends.
-    #[error("segment range start {start} is after end {end}")]
+    #[error("{}", crate::messages::ModelText::SegmentRange { start: *.start, end: *.end })]
     Range {
         /// Start offset.
         start: usize,
@@ -49,16 +49,20 @@ pub type Result<T> = std::result::Result<T, OriginError>;
 
 fn check_locator(s: &str) -> Result<()> {
     if s.is_empty() {
-        return Err(OriginError::Locator("empty"));
+        return Err(OriginError::Locator(
+            crate::messages::ModelPhrase::Empty.as_static(),
+        ));
     }
     if s.chars().count() > LOCATOR_MAX_CHARS {
-        return Err(OriginError::Locator("too long"));
+        return Err(OriginError::Locator(
+            crate::messages::ModelPhrase::TooLong.as_static(),
+        ));
     }
     let mut chars = s.chars();
     while let Some(c) = chars.next() {
         if forbidden(c) {
             return Err(OriginError::Locator(
-                "forbidden character, percent-escape it",
+                crate::messages::ModelPhrase::LocatorCharacter.as_static(),
             ));
         }
         if c == '%' {
@@ -69,7 +73,7 @@ fn check_locator(s: &str) -> Result<()> {
             });
             if !ok {
                 return Err(OriginError::Locator(
-                    "`%` must start %XX with uppercase hex",
+                    crate::messages::ModelPhrase::LocatorEscape.as_static(),
                 ));
             }
         }
@@ -79,11 +83,17 @@ fn check_locator(s: &str) -> Result<()> {
 
 fn check_label(s: &str) -> Result<()> {
     if s.is_empty() {
-        Err(OriginError::Label("empty"))
+        Err(OriginError::Label(
+            crate::messages::ModelPhrase::Empty.as_static(),
+        ))
     } else if s.chars().count() > LABEL_MAX_CHARS {
-        Err(OriginError::Label("too long"))
+        Err(OriginError::Label(
+            crate::messages::ModelPhrase::TooLong.as_static(),
+        ))
     } else if s.chars().any(forbidden) {
-        Err(OriginError::Label("forbidden character"))
+        Err(OriginError::Label(
+            crate::messages::ModelPhrase::LabelCharacter.as_static(),
+        ))
     } else {
         Ok(())
     }
@@ -117,7 +127,9 @@ pub struct SegmentRange {
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "SegmentRange", extend("additionalProperties" = false))]
 struct SegmentRangeRepr {
+    #[serde(deserialize_with = "crate::whole::whole")]
     start: usize,
+    #[serde(deserialize_with = "crate::whole::whole")]
     end: usize,
 }
 
@@ -196,6 +208,9 @@ macro_rules! checked_string {
             fn schema_name() -> Cow<'static, str> {
                 stringify!($name).into()
             }
+            fn inline_schema() -> bool {
+                true
+            }
             fn json_schema(_: &mut SchemaGenerator) -> Schema {
                 $schema
             }
@@ -210,7 +225,7 @@ checked_string!(
     json_schema!({
         "type": "string",
         "minLength": 1,
-        "maxLength": 512,
+        "maxLength": 3072,
         "pattern": "^(?:[^%\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]|%[0-9A-F]{2})+(?![\\s\\S])"
     })
 );
@@ -235,6 +250,57 @@ checked_string!(
     })
 );
 
+/// What the locator of an origin names: resource for a container part, element for an XML
+/// element. The set is closed. SARIF writes it as logicalLocations[].kind, and resource for
+/// an origin without one (positions.md, Binary hosts).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+#[schemars(inline)]
+#[non_exhaustive]
+pub enum OriginKind {
+    /// A part of the container, or a place inside one.
+    Resource,
+    /// An XML element.
+    Element,
+}
+
+impl OriginKind {
+    /// Every kind, in the order the schema lists them.
+    pub const ALL: &'static [Self] = &[Self::Resource, Self::Element];
+
+    /// The wire name of each kind, in the order of [`Self::ALL`].
+    const NAMES: &'static [&'static str] = &[Self::Resource.as_str(), Self::Element.as_str()];
+
+    /// The name the kind has on the wire.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Resource => "resource",
+            Self::Element => "element",
+        }
+    }
+
+    /// The kind whose wire name is `value`, or `None` for a name outside the closed set.
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|kind| kind.as_str() == value)
+    }
+}
+
+// The decoder reads a string only, so it refuses a tagged object such as `{"element": null}`,
+// as the schema does. A derived decoder would take that form.
+impl<'de> Deserialize<'de> for OriginKind {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let value = String::deserialize(deserializer)?;
+        Self::parse(&value).ok_or_else(|| serde::de::Error::unknown_variant(&value, Self::NAMES))
+    }
+}
+
 /// Where a finding sits in a container document such as a Word file or a diagram.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(try_from = "OriginWire", into = "OriginWire")]
@@ -244,13 +310,14 @@ pub struct Origin {
     label: OriginLabel,
     segment: SegmentId,
     range: SegmentRange,
+    kind: Option<OriginKind>,
 }
 
 /// Wire shape of [`Origin`].
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "Origin", extend("additionalProperties" = false, "patternProperties" = {"^x-": true}))]
 struct OriginWire {
-    /// Percent-escaped locator, unique per segment within the document.
+    /// Percent-escaped locator, unique per segment within the document. Opaque: a consumer compares it byte for byte and never parses it.
     locator: OriginLocator,
     /// Display name of the segment.
     label: OriginLabel,
@@ -258,6 +325,14 @@ struct OriginWire {
     segment: SegmentId,
     /// Extracted match range in UTF-8 bytes, local to the segment's text.
     range: SegmentRange,
+    /// What the locator names. Absent when the extractor gives no kind.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::values::present"
+    )]
+    #[schemars(transform = crate::schema::absent_not_null)]
+    kind: Option<OriginKind>,
 }
 
 impl TryFrom<OriginWire> for Origin {
@@ -268,6 +343,7 @@ impl TryFrom<OriginWire> for Origin {
             label: w.label,
             segment: w.segment,
             range: w.range,
+            kind: w.kind,
         })
     }
 }
@@ -279,12 +355,13 @@ impl From<Origin> for OriginWire {
             label: o.label,
             segment: o.segment,
             range: o.range,
+            kind: o.kind,
         }
     }
 }
 
 impl Origin {
-    /// Build an origin from already validated parts.
+    /// Build an origin from already validated parts, with no kind.
     #[must_use]
     pub const fn new(
         locator: OriginLocator,
@@ -297,7 +374,15 @@ impl Origin {
             label,
             segment,
             range,
+            kind: None,
         }
+    }
+
+    /// The same origin with `kind` as what its locator names.
+    #[must_use]
+    pub const fn with_kind(mut self, kind: OriginKind) -> Self {
+        self.kind = Some(kind);
+        self
     }
 
     /// Percent-escaped locator.
@@ -322,5 +407,11 @@ impl Origin {
     #[must_use]
     pub const fn range(&self) -> SegmentRange {
         self.range
+    }
+
+    /// What the locator names, or `None` when the extractor gave no kind.
+    #[must_use]
+    pub const fn kind(&self) -> Option<OriginKind> {
+        self.kind
     }
 }

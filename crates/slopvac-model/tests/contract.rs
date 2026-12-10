@@ -1,3 +1,8 @@
+#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+#![allow(
+    clippy::allow_attributes_without_reason,
+    reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
+)]
 #![allow(missing_docs, clippy::cast_possible_truncation)]
 
 use serde_json::Value;
@@ -285,24 +290,19 @@ fn consumer_side_serde_ignores_unknown_fields() {
 
 #[test]
 fn finding_without_span_omits_span_and_end() {
-    let f = Finding {
-        rule_id: RuleId::new("slop:x").unwrap(),
-        pack: PackId::new("slop").unwrap(),
-        category: slopvac_model::CategoryId::new("metrics").unwrap(),
-        severity: Severity::Warning,
-        message: slopvac_model::NonEmptyString::new("m").unwrap(),
-        start: LineCol::new(1, 1).unwrap(),
-        extent: None,
-        contexts: slopvac_model::Contexts::new(vec![
-            slopvac_model::ContextTag::new("prose").unwrap(),
-        ])
-        .unwrap(),
-        ai_signal: slopvac_model::AiSignal::None,
-        matched_text: String::new(),
-        fix: None,
-        provenance: None,
-        origin: None,
-    };
+    let f = Finding::new(
+        RuleId::new("slop:x").unwrap(),
+        PackId::new("slop").unwrap(),
+        slopvac_model::CategoryName::new("metrics").unwrap(),
+        Severity::Warning,
+        slopvac_model::NonEmptyString::new("m").unwrap(),
+        LineCol::new(1, 1).unwrap(),
+        slopvac_model::AiSignal::None,
+    )
+    .with_contexts(
+        slopvac_model::Contexts::new(vec![slopvac_model::ContextTag::new("prose").unwrap()])
+            .unwrap(),
+    );
     let json = serde_json::to_value(&f).unwrap();
     assert!(json.get("span").is_none() && json.get("end_line").is_none());
     assert_eq!(json["ai_signal"], "none");

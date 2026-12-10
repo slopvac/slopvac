@@ -1,11 +1,16 @@
 //! Before and after findings from the engine.
+#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+
+mod support;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
 use slopvac_migrate::{
-    BACKUP_DIR, EngineLinter, Error, Finding, Linter, Options, Phase, RenameTable, plan,
+    EngineLinter, Error, Finding, Linter, Options, Phase, RenameTable, command, plan, run,
 };
 use slopvac_model::PackId;
 use slopvac_rules::{CompileOptions, RuleSet};
@@ -37,7 +42,7 @@ fn linter_with(rules: &[Value]) -> EngineLinter {
         &CompileOptions::default(),
     )
     .unwrap();
-    EngineLinter::new(vec![set]).unwrap()
+    EngineLinter::new(vec![set], Box::new(support::NoConfig))
 }
 
 fn write(root: &Path, name: &str, text: &str) {
@@ -54,7 +59,7 @@ fn counts(findings: &[Finding]) -> Vec<(&str, usize)> {
 }
 
 #[test]
-fn before_and_after_counts_come_from_the_engine() {
+fn a_2x_bare_id_suppression_holds_on_the_before_side() {
     let dir = tempfile::tempdir().unwrap();
     write(
         dir.path(),
@@ -65,26 +70,111 @@ fn before_and_after_counts_come_from_the_engine() {
     let p = plan(dir.path(), &RenameTable::bundled(), Options::default(), "").unwrap();
     let linter = linter();
 
-    let before = linter.lint(dir.path(), Phase::Before, &[]).unwrap();
+    let before = linter
+        .lint(dir.path(), Phase::Before, &p.before_overlay(dir.path()))
+        .unwrap();
     let after = linter
         .lint(dir.path(), Phase::After, &p.overlay(dir.path()))
         .unwrap();
 
-    // Before, the 2.x id has no pack: the directive is reported and suppresses nothing.
-    assert_eq!(
-        counts(&before),
-        [
-            ("core:meta.invalid-suppression", 1),
-            ("core:orwell.stale-figure", 2)
-        ]
-    );
-    // After, the qualified id suppresses the paragraph below it and no other.
+    // 2.x accepts the bare id, so on both sides it suppresses the paragraph below it and
+    // no other, and no side reports it as an invalid suppression.
+    assert_eq!(counts(&before), [("core:orwell.stale-figure", 1)]);
     assert_eq!(counts(&after), [("core:orwell.stale-figure", 1)]);
 }
 
 #[test]
+fn a_2x_suppression_of_a_removed_rule_is_not_a_finding_on_the_before_side() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "doc.md",
+        "<!-- slopvac-allow: rule=ste-words.inconsistent-term-for-same-thing reason=r -->\nPlease leverage it.\n",
+    );
+    let p = plan(dir.path(), &RenameTable::bundled(), Options::default(), "").unwrap();
+
+    let before = linter()
+        .lint(dir.path(), Phase::Before, &p.before_overlay(dir.path()))
+        .unwrap();
+
+    assert_eq!(counts(&before), [("core:orwell.stale-figure", 1)]);
+}
+
+/// A suppression above a paragraph, then a directive of a removed rule on its own line
+/// between that paragraph and the next.
+const BETWEEN_PARAGRAPHS: &str = "<!-- slopvac-allow: rule=orwell.stale-figure reason=dead-metaphor -->\nPlease leverage it.\n<!-- slopvac-allow: rule=ste-words.inconsistent-term-for-same-thing reason=r -->\nWe leverage more.\n";
+
+#[test]
+fn a_removed_rule_directive_keeps_the_paragraph_boundary_on_both_sides() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "doc.md", BETWEEN_PARAGRAPHS);
+    let p = plan(dir.path(), &RenameTable::bundled(), Options::default(), "").unwrap();
+    let linter = linter();
+
+    let before = linter
+        .lint(dir.path(), Phase::Before, &p.before_overlay(dir.path()))
+        .unwrap();
+    let after = linter
+        .lint(dir.path(), Phase::After, &p.overlay(dir.path()))
+        .unwrap();
+
+    // The removed-rule directive ends the first paragraph, so the first suppression does
+    // not reach the second paragraph, and its finding stays.
+    assert_eq!(counts(&before), [("core:orwell.stale-figure", 1)]);
+    assert_eq!(counts(&after), [("core:orwell.stale-figure", 1)]);
+}
+
+#[test]
+fn the_written_file_keeps_the_paragraph_boundary_of_a_removed_rule_directive() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    write(dir.path(), "doc.md", BETWEEN_PARAGRAPHS);
+    let linter = linter();
+    let m = command().get_matches_from(["migrate", dir.path().to_str().unwrap(), "--write"]);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+
+    let code = run(&m, &linter, "", cache.path(), &mut out, &mut err);
+
+    assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
+    // Linted from disk, the migrated file still holds the second paragraph's finding.
+    let written = linter.lint(dir.path(), Phase::After, &[]).unwrap();
+    assert_eq!(counts(&written), [("core:orwell.stale-figure", 1)]);
+}
+
+#[test]
+fn a_directive_over_more_than_one_line_does_not_widen_the_suppression_above_it() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "doc.md",
+        "<!-- slopvac-allow: rule=core:orwell.stale-figure reason=dead-metaphor -->\n<!-- slopvac-allow: rule=ste-words.inconsistent-term-for-same-thing reason=r\n-->\nPlease leverage it.\n",
+    );
+    let p = plan(dir.path(), &RenameTable::bundled(), Options::default(), "").unwrap();
+    let linter = linter();
+
+    let before = linter
+        .lint(dir.path(), Phase::Before, &p.before_overlay(dir.path()))
+        .unwrap();
+    let after = linter
+        .lint(dir.path(), Phase::After, &p.overlay(dir.path()))
+        .unwrap();
+
+    // The first directive covers the `-->` line, so the prose keeps its finding. The
+    // second directive does not end on its own line, so the engine reports it, as 2.x did.
+    let expected = [
+        ("core:meta.invalid-suppression", 1),
+        ("core:orwell.stale-figure", 1),
+    ];
+    assert_eq!(counts(&before), expected);
+    assert_eq!(counts(&after), expected);
+}
+
+#[test]
 fn backup_directories_at_any_depth_are_not_linted() {
-    for backup in [BACKUP_DIR.to_owned(), format!("nested/{BACKUP_DIR}")] {
+    for backup in [
+        ".slopvac/migrate-backup/20261120T064000Z",
+        "nested/.slopvac/migrate-backup/20261120T064000Z",
+    ] {
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), "doc.md", "Please leverage it.\n");
         write(dir.path(), "nested/doc.md", "Please leverage it.\n");
@@ -113,16 +203,27 @@ fn an_unreadable_backup_directory_is_never_read() {
     write(dir.path(), "doc.md", "Please leverage it.\n");
     write(
         dir.path(),
-        &format!("{BACKUP_DIR}/doc.md"),
+        ".slopvac/migrate-backup/20261120T064000Z/doc.md",
         "Please leverage it.\n",
     );
-    let backup = dir.path().join(BACKUP_DIR);
+    let backup = dir.path().join(".slopvac/migrate-backup");
     fs::set_permissions(&backup, fs::Permissions::from_mode(0o000)).unwrap();
 
     let before = linter().lint(dir.path(), Phase::Before, &[]);
 
     fs::set_permissions(&backup, fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(counts(&before.unwrap()), [("core:orwell.stale-figure", 1)]);
+}
+
+#[test]
+fn documents_beside_the_backup_directory_are_linted() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), ".slopvac/doc.md", "Please leverage it.\n");
+    write(dir.path(), ".slopvac/other/doc.md", "Please leverage it.\n");
+
+    let before = linter().lint(dir.path(), Phase::Before, &[]).unwrap();
+
+    assert_eq!(counts(&before), [("core:orwell.stale-figure", 2)]);
 }
 
 #[test]
@@ -160,4 +261,209 @@ fn a_warning_that_part_of_the_check_did_not_run_fails_the_lint() {
     };
     assert!(message.contains("rule-style-not-implemented"), "{message}");
     assert_eq!(Error::Lint(message).code(), "migrate-lint-failed");
+}
+
+/// A [`slopvac_migrate::Configure`] double that gives every document per-document genres and
+/// the declared genre `genre`, as the CLI does for a document whose `slopvac:` block names one.
+struct Declaring(Option<&'static str>);
+
+impl slopvac_migrate::Configure for Declaring {
+    fn check_root(&self, _root: &Path, _config: Option<&str>) -> Result<(), Error> {
+        Ok(())
+    }
+
+    fn load<'a>(
+        &'a self,
+        _dir: &Path,
+        _config: Option<&str>,
+    ) -> Result<slopvac_migrate::SettingsOf<'a>, Error> {
+        let declared = self.0.map(str::to_owned);
+        Ok(Box::new(move |_, _| {
+            let mut settings = slopvac_engine::Settings::new(
+                slopvac_model::NonEmptyString::new("normal").unwrap(),
+                slopvac_model::GenreResult {
+                    id: slopvac_model::GenreRef::new("consumer").unwrap(),
+                    source: slopvac_model::GenreSource::Default,
+                    reasons: Vec::new(),
+                },
+            );
+            settings.genre_assignments = Some(Vec::new());
+            Ok(slopvac_migrate::DocumentSettings::new(settings)
+                .with_declared_genre(declared.clone()))
+        }))
+    }
+}
+
+/// The document is linted under the genre that its settings say it declares. The genre
+/// `change-comms` turns the history rule off, and the default genre `consumer` keeps it at
+/// `warning`.
+#[rstest::rstest]
+#[case::declared_change_comms(Some("change-comms"), 0)]
+#[case::no_declaration(None, 1)]
+fn the_lint_uses_the_genre_the_settings_declare(
+    #[case] declared: Option<&'static str>,
+    #[case] expected: usize,
+) {
+    let history = json!({
+        "id": "history-internal-reference", "name": "n", "message": "Found {match}.",
+        "severity": "warning",
+        "match": {"kind": "tokens", "tokens": ["leverage"]},
+        "citation": {"source": "s"}
+    });
+    let category = json!({
+        "schema_version": 3, "id": "docs-discipline", "title": "t", "description": "d",
+        "rules": [history]
+    });
+    let set = RuleSet::from_sources(
+        &PackId::new("core").unwrap(),
+        [(PathBuf::from("docs-discipline.json"), category.to_string())],
+        &CompileOptions::default(),
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "doc.md", "We leverage it.\n");
+
+    let findings = EngineLinter::new(vec![set], Box::new(Declaring(declared)))
+        .lint(dir.path(), Phase::After, &[])
+        .unwrap();
+
+    let count = findings
+        .iter()
+        .find(|f| f.rule == "core:docs-discipline.history-internal-reference")
+        .map_or(0, |f| f.count);
+    assert_eq!(count, expected, "{findings:?}");
+}
+
+/// A deferred linter over the `orwell` category that counts how often its rule sets are built.
+fn counting_linter() -> (EngineLinter, Arc<AtomicUsize>) {
+    let built = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&built);
+    let category = json!({
+        "schema_version": 3, "id": "orwell", "title": "t", "description": "d",
+        "rules": [stale_figure()]
+    });
+    let linter = EngineLinter::deferred(
+        Box::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+            RuleSet::from_sources(
+                &PackId::new("core").unwrap(),
+                [(PathBuf::from("orwell.json"), category.to_string())],
+                &CompileOptions::default(),
+            )
+            .map(|set| vec![set])
+            .map_err(|e| Error::Lint(e.to_string()))
+        }),
+        Box::new(support::NoConfig),
+    );
+    (linter, built)
+}
+
+fn migrate_with(linter: &EngineLinter, root: &Path, flags: &[&str]) -> i32 {
+    let cache = tempfile::tempdir().unwrap();
+    let mut args = vec!["migrate", root.to_str().unwrap()];
+    args.extend_from_slice(flags);
+    let m = command().get_matches_from(args);
+    run(
+        &m,
+        linter,
+        "",
+        cache.path(),
+        &mut Vec::new(),
+        &mut Vec::new(),
+    )
+}
+
+#[test]
+fn a_restore_builds_no_rule_sets() {
+    let dir = tempfile::tempdir().unwrap();
+    let (linter, built) = counting_linter();
+
+    migrate_with(&linter, dir.path(), &["--restore"]);
+
+    assert_eq!(built.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn an_empty_plan_builds_no_rule_sets() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "doc.md", "Plain text.\n");
+    let (linter, built) = counting_linter();
+
+    assert_eq!(migrate_with(&linter, dir.path(), &[]), 0);
+
+    assert_eq!(built.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_plan_that_lints_builds_the_rule_sets_once() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "doc.md", BETWEEN_PARAGRAPHS);
+    let (linter, built) = counting_linter();
+
+    assert_eq!(migrate_with(&linter, dir.path(), &[]), 0);
+
+    // The before and after sides share one build.
+    assert_eq!(built.load(Ordering::SeqCst), 1);
+}
+
+/// A [`slopvac_migrate::Configure`] double that records the root config text each lint hands
+/// to `check_root`, and refuses a root config that reads `refuse`.
+struct RootRecording(Arc<std::sync::Mutex<Vec<Option<String>>>>);
+
+impl slopvac_migrate::Configure for RootRecording {
+    fn check_root(&self, _root: &Path, config: Option<&str>) -> Result<(), Error> {
+        self.0.lock().unwrap().push(config.map(str::to_owned));
+        if config == Some("refuse") {
+            return Err(Error::Lint("root refused".into()));
+        }
+        Ok(())
+    }
+
+    fn load<'a>(
+        &'a self,
+        dir: &Path,
+        config: Option<&str>,
+    ) -> Result<slopvac_migrate::SettingsOf<'a>, Error> {
+        support::NoConfig.load(dir, config.filter(|_| false))
+    }
+}
+
+/// Every document has a nearer config than the root, so no document loads the root config.
+/// The lint still checks the root config once per side: the text on disk with no overlay,
+/// and the overlay's text when the overlay replaces it.
+#[test]
+fn the_lint_checks_the_root_config_when_every_document_has_a_nearer_config() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "slopvac.toml", "refuse");
+    write(dir.path(), "sub/slopvac.toml", "nested");
+    write(dir.path(), "sub/doc.md", "Plain text.\n");
+    let set = RuleSet::from_sources(
+        &PackId::new("core").unwrap(),
+        [(
+            PathBuf::from("orwell.json"),
+            json!({
+                "schema_version": 3, "id": "orwell", "title": "t", "description": "d",
+                "rules": [stale_figure()]
+            })
+            .to_string(),
+        )],
+        &CompileOptions::default(),
+    )
+    .unwrap();
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let linter = EngineLinter::new(vec![set], Box::new(RootRecording(Arc::clone(&seen))));
+
+    let refused = linter.lint(dir.path(), Phase::Before, &[]);
+    let overlay = [(dir.path().join("slopvac.toml"), "accept".to_owned())];
+    let accepted = linter.lint(dir.path(), Phase::After, &overlay);
+
+    assert!(
+        matches!(&refused, Err(Error::Lint(m)) if m == "root refused"),
+        "{refused:?}"
+    );
+    assert!(accepted.is_ok(), "{accepted:?}");
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [Some("refuse".to_owned()), Some("accept".to_owned())]
+    );
 }

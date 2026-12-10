@@ -1,9 +1,22 @@
 //! Git sources in `plugins sync` (bead 8l4.9.27; threat model F5, K11, N10, E8,
 //! TM-40, TM-46). Repositories are local and reach the syncer through the
 //! test-only rewrite seam, since a lock accepts `git+https://` alone.
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+#![allow(
+    clippy::allow_attributes_without_reason,
+    reason = "TEMPORARY: burn-down in slopvac-8l4.2.32"
+)]
 
+mod common;
 mod oci_server;
 mod revocations;
+mod signed_fixture;
+mod support;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,10 +24,11 @@ use std::process::Command;
 
 use oci_server::{Response, Server};
 use revocations::{ListServer, Root, Signed, list_json};
+use slopvac_plugins::PluginError;
 use slopvac_plugins::extract::{Limits, tree_hash};
 use slopvac_plugins::launch::Launcher;
 use slopvac_plugins::lock::Lockfile;
-use slopvac_plugins::oci::{Anonymous, Client};
+use slopvac_plugins::oci::{Anonymous, Client, Digest};
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::KeyPolicy;
 use slopvac_plugins::sync::{Change, Network, Store, SyncError, SyncReport, Syncer, status};
@@ -23,7 +37,12 @@ const NOW: &str = "2026-11-14T00:00:00Z";
 /// The locked URL of every test repository; the seam maps it to a directory.
 const LOCKED_HOST: &str = "https://git.test/";
 
+/// The manifest of the data plugin `style` 1.0.0 that [`Remote::lock`] locks.
+const STYLE_MANIFEST: &[u8] =
+    b"schema_version = 3\nid = \"style\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"data\"\n";
+
 const FILES: &[(&str, &[u8])] = &[
+    ("slopvac-plugin.toml", STYLE_MANIFEST),
     ("pack.toml", b"id = \"style\"\n"),
     ("rules/a.yml", b"rule: a\n"),
 ];
@@ -53,7 +72,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 
 /// A source repository with one commit.
 struct Remote {
-    dir: tempfile::TempDir,
+    dir: support::Scratch,
     commit: String,
 }
 
@@ -78,7 +97,7 @@ impl Remote {
     }
 
     fn build(fill: impl FnOnce(&Path)) -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = support::scratch();
         let work = dir.path().join("repo");
         fs::create_dir(&work).unwrap();
         git(&work, &["init", "--quiet"]);
@@ -119,7 +138,7 @@ impl Remote {
 
     fn lock_at(commit: &str, digest: &str) -> Lockfile {
         let text = format!(
-            "schema_version = 3\n\n[[packs]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.0.0\"\n\
+            "schema_version = 3\n\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.0.0\"\n\
              slopvac_api = 1\nsource = \"git+{LOCKED_HOST}repo@{commit}\"\ndigest = \"{digest}\"\n",
         );
         Lockfile::parse(&text).unwrap()
@@ -133,7 +152,7 @@ impl Remote {
 
 /// The tree hash of `files`, computed on a plain directory, not through git.
 fn expected_digest(files: &[(&str, &[u8])]) -> String {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = support::scratch();
     for (name, data) in files {
         let path = dir.path().join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -143,8 +162,8 @@ fn expected_digest(files: &[(&str, &[u8])]) -> String {
 }
 
 struct Env {
-    data: tempfile::TempDir,
-    project: tempfile::TempDir,
+    data: support::Scratch,
+    project: support::Scratch,
     root: Root,
     list: ListServer,
 }
@@ -157,8 +176,8 @@ impl Env {
             list_json("2026-11-01T00:00:00Z", "2026-12-01T00:00:00Z", &[], &[]),
         );
         Self {
-            data: tempfile::tempdir().unwrap(),
-            project: tempfile::tempdir().unwrap(),
+            data: support::scratch(),
+            project: support::scratch(),
             root,
             list: ListServer::start(Some(empty)),
         }
@@ -207,6 +226,20 @@ impl Env {
         limits: Limits,
         memory: Option<u64>,
     ) -> Result<SyncReport, SyncError> {
+        let launcher = Launcher::Program(launcher().into());
+        self.sync_through(launcher, network, served_from, lock, limits, memory)
+    }
+
+    /// Like `sync_capped`, with `launcher` as the program that runs `git`.
+    fn sync_through(
+        &self,
+        launcher: Launcher,
+        network: Network<'_>,
+        served_from: &str,
+        lock: &Lockfile,
+        limits: Limits,
+        memory: Option<u64>,
+    ) -> Result<SyncReport, SyncError> {
         let store = self.store();
         let revocations = Revocations::new(
             self.data.path().join("state"),
@@ -218,10 +251,44 @@ impl Env {
         let policy = KeyPolicy::default();
         let syncer = Syncer::new(&store, network, &policy, self.project.path(), &revocations)
             .with_limits(limits)
-            .with_launcher(Launcher::Program(launcher().into()))
+            .with_launcher(launcher)
             .with_git_rewrite_for_tests(LOCKED_HOST, served_from);
         match memory {
             Some(bytes) => syncer.with_git_memory_for_tests(bytes),
+            None => syncer,
+        }
+        .sync(lock)
+    }
+
+    /// Sync in `store`, which the caller built, with the git source served from `remote`, and
+    /// with `python` when it is given.
+    fn sync_in(
+        &self,
+        store: &Store,
+        remote: &Remote,
+        lock: &Lockfile,
+        python: Option<slopvac_plugins::sync::PythonBuild<'_>>,
+    ) -> Result<SyncReport, SyncError> {
+        let c = client();
+        let revocations = Revocations::new(
+            self.data.path().join("state"),
+            vec![self.root.public()],
+            self.list.source(),
+            NOW,
+        )
+        .unwrap();
+        let policy = KeyPolicy::default();
+        let syncer = Syncer::new(
+            store,
+            Network::Online(&c),
+            &policy,
+            self.project.path(),
+            &revocations,
+        )
+        .with_launcher(Launcher::Program(launcher().into()))
+        .with_git_rewrite_for_tests(LOCKED_HOST, &remote.served_from());
+        match python {
+            Some(build) => syncer.with_python(build),
             None => syncer,
         }
         .sync(lock)
@@ -285,9 +352,294 @@ fn a_commit_whose_tree_matches_the_lock_is_installed_without_git_metadata() {
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     names.sort();
-    assert_eq!(names, ["pack.toml", "rules"]);
+    assert_eq!(names, ["pack.toml", "rules", "slopvac-plugin.toml"]);
     let states = status(&env.store(), env.project.path(), &lock).unwrap();
     assert!(states[0].is_recorded(), "{states:?}");
+}
+
+/// The files of a plugin whose manifest declares the code kind.
+const CODE_FILES: &[(&str, &[u8])] = &[(
+    "slopvac-plugin.toml",
+    b"schema_version = 3\nid = \"style\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"code\"\n\n\
+      [plugin]\ncommand = \"plugin\"\nnetwork = false\nhooks = []\n\
+      features = { required = [], optional = [] }\n",
+)];
+
+/// A commit whose manifest declares another kind than the lock is refused before its tree
+/// reaches the store: no tree and no record are left.
+#[test]
+fn a_git_tree_whose_manifest_has_another_kind_than_the_lock_publishes_nothing() {
+    let remote = Remote::with_files(CODE_FILES, &[]);
+    let env = Env::new();
+    let c = client();
+    let lock = remote.lock(&expected_digest(CODE_FILES));
+
+    let err = env.sync(Network::Online(&c), &remote, &lock).unwrap_err();
+
+    assert!(
+        matches!(&err, SyncError::ManifestMismatch { .. }),
+        "{err:?}"
+    );
+    assert_eq!(err.code(), "plugin-manifest-mismatch");
+    env.assert_no_trees();
+    let states = status(&env.store(), env.project.path(), &lock).unwrap();
+    assert!(!states[0].is_recorded(), "{states:?}");
+}
+
+/// A stored tree whose manifest declares another kind than the lock is refused before sync
+/// records it for the locked digest.
+#[test]
+fn a_stored_git_tree_whose_manifest_has_another_kind_than_the_lock_is_not_recorded() {
+    let remote = Remote::with_files(CODE_FILES, &[]);
+    let env = Env::new();
+    let c = client();
+    let as_data = remote.lock(&expected_digest(CODE_FILES));
+    let as_code = Lockfile::parse(
+        &as_data
+            .to_toml()
+            .replace("kind = \"data\"", "kind = \"code\""),
+    )
+    .unwrap();
+    env.sync(Network::Online(&c), &remote, &as_code).unwrap();
+    // The record is lost, so only the refused sync below could write it again.
+    fs::remove_dir_all(env.data.path().join("slopvac/refs")).unwrap();
+
+    let err = env
+        .sync(Network::Online(&c), &remote, &as_data)
+        .unwrap_err();
+
+    assert_eq!(err.code(), "plugin-manifest-mismatch");
+    let states = status(&env.store(), env.project.path(), &as_data).unwrap();
+    assert!(!states[0].is_recorded(), "{states:?}");
+}
+
+/// A git tree changed after the pass that checked it against the lock is refused, and nothing is
+/// installed: the install never takes the hash of the changed tree for the locked one.
+#[test]
+fn a_staged_git_tree_changed_after_it_was_checked_is_refused() {
+    let remote = Remote::with_files(FILES, &[]);
+    let env = Env::new();
+    let lock = remote.lock(&expected_digest(FILES));
+    let store = env
+        .store()
+        .with_read_observer(std::sync::Arc::new(|path: &Path| {
+            let rule = path.join("rules/a.yml");
+            if path.file_name().is_some_and(|n| n == "tree") && rule.exists() {
+                fs::write(rule, b"rule: swapped\n").unwrap();
+            }
+        }));
+
+    let result = env.sync_in(&store, &remote, &lock, None);
+
+    let err = result.unwrap_err();
+    assert!(
+        matches!(
+            &err,
+            SyncError::Extract {
+                source: slopvac_plugins::extract::ExtractError::Tampered { .. },
+                ..
+            }
+        ),
+        "{err:?}"
+    );
+    env.assert_no_trees();
+}
+
+const PY_MANIFEST: &str = "schema_version = 3\nid = \"py\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"code\"\n\n[plugin]\ncommand = \"plugin.py\"\nruntime = \"python\"\npython = \"3.12\"\nnetwork = false\nhooks = []\nfeatures = { required = [], optional = [] }\n";
+const PY_FILES: &[(&str, &[u8])] = &[
+    ("slopvac-plugin.toml", PY_MANIFEST.as_bytes()),
+    ("plugin.py", b"print('plugin')\n"),
+    (
+        "pylock.toml",
+        b"lock-version = \"1.0\"\ncreated-by = \"test\"\n",
+    ),
+];
+
+/// Where the tree of a plugin under test comes from.
+#[derive(Clone, Copy, Debug)]
+enum Source {
+    /// An archive in the project, `dist/py.tar.gz`.
+    Archive,
+    /// A commit of a git repository.
+    Git,
+}
+
+/// A manifest that is missing, is not UTF-8, is not TOML or names no kind cannot match the locked
+/// kind. Sync refuses the plugin before it publishes or records the tree, from an archive and
+/// from git alike, so no environment is built, though the lock names a Python code plugin.
+/// Only a manifest that is not UTF-8 keeps a source: it is `ManifestNotUtf8`, whose source is the
+/// `Utf8Error`, which holds offsets only. The other cases are `ManifestNoKind`, with no source.
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::missing(None, false)]
+#[case::not_utf8(
+    Some(
+        &b"# \xff\nschema_version = 3\nid = \"py\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+           kind = \"code\"\n"[..]
+    ),
+    true
+)]
+#[case::not_toml(Some(&b"kind = \"code\"\nthis line is not toml\n"[..]), false)]
+#[case::no_kind(
+    Some(&b"schema_version = 3\nid = \"py\"\nversion = \"1.0.0\"\nslopvac_api = 1\n"[..]),
+    false
+)]
+fn a_manifest_that_names_no_kind_is_refused_before_the_tree_is_published(
+    #[case] manifest: Option<&[u8]>,
+    #[case] not_utf8: bool,
+    #[values(Source::Archive, Source::Git)] source: Source,
+) {
+    use common::fake_uv::{Fake, fake_uv};
+    use slopvac_plugins::pyenv::EnvStore;
+    use slopvac_plugins::sync::PythonBuild;
+
+    let mut files: Vec<(&str, &[u8])> = vec![
+        ("plugin.py", b"print('plugin')\n"),
+        (
+            "pylock.toml",
+            b"lock-version = \"1.0\"\ncreated-by = \"test\"\n",
+        ),
+    ];
+    if let Some(manifest) = manifest {
+        files.push(("slopvac-plugin.toml", manifest));
+    }
+    let env = Env::new();
+    let remote = Remote::with_files(&files, &[]);
+    let (locked_source, digest) = match source {
+        Source::Archive => {
+            let archive = signed_fixture::targz(&files);
+            fs::create_dir_all(env.project.path().join("dist")).unwrap();
+            fs::write(env.project.path().join("dist/py.tar.gz"), &archive).unwrap();
+            (
+                "dist/py.tar.gz".to_owned(),
+                Digest::of(&archive).to_string(),
+            )
+        }
+        Source::Git => (
+            format!("git+{LOCKED_HOST}repo@{}", remote.commit),
+            expected_digest(&files),
+        ),
+    };
+    let lock = Lockfile::parse(&format!(
+        "schema_version = 3\n\n[[plugins]]\nid = \"py\"\nkind = \"code\"\nversion = \"1.0.0\"\n\
+         slopvac_api = 1\nsource = \"{locked_source}\"\ndigest = \"{digest}\"\n",
+    ))
+    .unwrap();
+    let uv = fake_uv(&env.data.path().join("uv-bin"), &Fake::real());
+    let envs = EnvStore::open(env.data.path().join("envs"), env.project.path());
+    let build = PythonBuild {
+        envs: &envs,
+        uv: &uv,
+        python_install_dir: Path::new("/nonexistent/uv-python"),
+        manifests: &crate::common::FixtureManifests,
+    };
+
+    let result = env.sync_in(&env.store(), &remote, &lock, Some(build));
+
+    let err = result.as_ref().err();
+    assert_eq!(err.map(SyncError::code), Some("plugin-manifest-mismatch"));
+    assert_eq!(
+        err.map(ToString::to_string).as_deref(),
+        Some(
+            "plugin `py`: the installed manifest is missing, is not valid TOML or names no kind, so it cannot match the lock"
+        )
+    );
+    let source = err.and_then(std::error::Error::source);
+    if not_utf8 {
+        assert!(
+            matches!(err, Some(SyncError::ManifestNotUtf8 { .. })),
+            "{err:?}"
+        );
+        assert!(
+            source.is_some_and(|s| s.downcast_ref::<std::str::Utf8Error>().is_some()),
+            "{source:?}"
+        );
+    } else {
+        assert!(
+            matches!(err, Some(SyncError::ManifestNoKind { .. })),
+            "{err:?}"
+        );
+        assert!(source.is_none(), "{source:?}");
+    }
+    env.assert_no_trees();
+    let states = status(&env.store(), env.project.path(), &lock).unwrap();
+    assert!(!states[0].is_recorded(), "{states:?}");
+    // A record without its tree also reads as not recorded, so the file itself is checked. The
+    // store keeps it at `refs/<hex of the locked digest>` under its root.
+    let digest = lock.packs()[0].digest.to_string();
+    let record = env
+        .store()
+        .root()
+        .join("refs")
+        .join(digest.strip_prefix("sha256:").unwrap());
+    assert!(
+        matches!(fs::symlink_metadata(&record), Err(e) if e.kind() == std::io::ErrorKind::NotFound),
+        "a record was written for the locked digest"
+    );
+    assert!(
+        !env.data.path().join("envs").exists(),
+        "an environment directory was made"
+    );
+}
+
+/// A stored git tree whose manifest changes after the pass that checked it is still synced from
+/// the manifest that was checked.
+#[cfg(unix)]
+#[test]
+fn a_stored_git_tree_is_synced_from_the_manifest_that_was_checked() {
+    use std::os::unix::fs::PermissionsExt;
+
+    use common::fake_uv::{Fake, fake_uv};
+    use slopvac_plugins::pyenv::EnvStore;
+    use slopvac_plugins::sync::PythonBuild;
+
+    let remote = Remote::with_files(PY_FILES, &[]);
+    let env = Env::new();
+    let digest = expected_digest(PY_FILES);
+    let lock = Lockfile::parse(&format!(
+        "schema_version = 3\n\n[[plugins]]\nid = \"py\"\nkind = \"code\"\nversion = \"1.0.0\"\n\
+         slopvac_api = 1\nsource = \"git+{LOCKED_HOST}repo@{}\"\ndigest = \"{digest}\"\n",
+        remote.commit
+    ))
+    .unwrap();
+    let uv = fake_uv(&env.data.path().join("uv-bin"), &Fake::real());
+    let envs = EnvStore::open(env.data.path().join("envs"), env.project.path());
+    let build = || PythonBuild {
+        envs: &envs,
+        uv: &uv,
+        python_install_dir: Path::new("/nonexistent/uv-python"),
+        manifests: &crate::common::FixtureManifests,
+    };
+    let first = env
+        .sync_in(&env.store(), &remote, &lock, Some(build()))
+        .unwrap();
+    let key = first.packs[0].python_env.clone();
+    assert!(key.is_some());
+
+    // The second sync finds the tree in the store. After it is checked, its manifest changes.
+    let swapped = PY_MANIFEST.replace("python = \"3.12\"", "python = \"3.11\"");
+    let store = env
+        .store()
+        .with_read_observer(std::sync::Arc::new(move |path: &Path| {
+            let manifest = path.join("slopvac-plugin.toml");
+            if path
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("tree-"))
+                && manifest.exists()
+            {
+                fs::set_permissions(&manifest, fs::Permissions::from_mode(0o644)).unwrap();
+                fs::write(&manifest, &swapped).unwrap();
+            }
+        }));
+    let second = env.sync_in(&store, &remote, &lock, Some(build())).unwrap();
+
+    assert_eq!(second.packs[0].change, Change::Unchanged);
+    assert_eq!(second.packs[0].python_env, key);
+    // The observer did swap the file: the tree on disk holds the replacement.
+    assert_eq!(
+        fs::read_to_string(second.packs[0].tree.join("slopvac-plugin.toml")).unwrap(),
+        PY_MANIFEST.replace("python = \"3.12\"", "python = \"3.11\"")
+    );
 }
 
 #[test]
@@ -305,8 +657,47 @@ fn a_second_online_sync_uses_the_stored_tree() {
     assert_eq!(again.packs[0].change, Change::Unchanged);
 }
 
+/// This test binary never calls `launch::intercept`, so the current
+/// executable is not a launcher.
 #[test]
-fn a_commit_whose_tree_differs_from_the_lock_installs_nothing() {
+fn a_program_without_the_launcher_entry_point_syncs_no_git_source() {
+    let remote = Remote::with_files(FILES, &[]);
+    let env = Env::new();
+    let c = client();
+    let lock = remote.lock(&expected_digest(FILES));
+
+    let err = env
+        .sync_through(
+            Launcher::CurrentExe,
+            Network::Online(&c),
+            &remote.served_from(),
+            &lock,
+            Limits::default(),
+            None,
+        )
+        .unwrap_err();
+
+    let SyncError::Launcher { source, .. } = &err else {
+        panic!("{err:?}");
+    };
+    assert_eq!(*source, PluginError::LauncherNotInstalled);
+    assert_eq!(err.code(), "launcher-not-installed");
+    assert_eq!(err.exit_code(), 2);
+    assert_eq!(
+        err.to_string(),
+        "plugin `style`: the running program did not install the slopvac plugin launcher, \
+         so plugins and git plugin sources cannot start"
+    );
+    env.assert_no_trees();
+    // A refused sync has no side effects: no revocation fetch, no store, no
+    // state directory.
+    assert_eq!(env.list.fetches(), 0);
+    let left: Vec<_> = fs::read_dir(env.data.path()).unwrap().collect();
+    assert!(left.is_empty(), "unexpected entries: {left:?}");
+}
+
+#[test]
+fn tm31_a_pinned_commit_whose_tree_differs_from_the_lock_exits_2_and_installs_nothing() {
     let remote = Remote::with_files(FILES, &[]);
     let env = Env::new();
     let c = client();
@@ -337,7 +728,7 @@ fn offline_with_a_cold_cache_names_the_pack_and_digest() {
 
     let err = env.sync(Network::Offline, &remote, &lock).unwrap_err();
 
-    assert_eq!(err.code(), "offline-pack-missing");
+    assert_eq!(err.code(), "offline-plugin-missing");
     assert!(err.to_string().contains(&digest), "{err}");
     env.assert_no_trees();
 }
@@ -392,14 +783,77 @@ fn e8_a_modified_stored_tree_is_refused_offline_and_repaired_online() {
     assert_eq!(fs::read(tree.join("rules/a.yml")).unwrap(), b"rule: a\n");
 }
 
+/// Grow the stored tree past the 256 MiB tree budget with a sparse file, so the test writes no
+/// real data. The tree passed that budget when sync stored it, so it changed since.
+#[cfg(unix)]
+fn grow_stored_tree_over_budget(tree: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(tree, fs::Permissions::from_mode(0o755)).unwrap();
+    let big = fs::File::create(tree.join("big.bin")).unwrap();
+    big.set_len((256 << 20) + 1).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn an_over_budget_stored_git_tree_is_tampered_and_evicted_offline() {
+    let remote = Remote::with_files(FILES, &[]);
+    let env = Env::new();
+    let c = client();
+    let lock = remote.lock(&expected_digest(FILES));
+    let tree = env.sync(Network::Online(&c), &remote, &lock).unwrap().packs[0]
+        .tree
+        .clone();
+    grow_stored_tree_over_budget(&tree);
+
+    let err = env.sync(Network::Offline, &remote, &lock).unwrap_err();
+
+    assert_eq!(err.code(), "cache-tampered", "{err:?}");
+    assert!(!tree.join("big.bin").exists(), "the tree was kept");
+    env.assert_no_trees();
+}
+
+#[cfg(unix)]
+#[test]
+fn an_over_budget_stored_git_tree_is_repaired_online_with_a_fetch() {
+    let remote = Remote::with_files(FILES, &[]);
+    let env = Env::new();
+    let c = client();
+    let lock = remote.lock(&expected_digest(FILES));
+    let recorder = Recorder::new();
+    let sync = |network| {
+        env.sync_through(
+            recorder.launcher(),
+            network,
+            &remote.served_from(),
+            &lock,
+            Limits::default(),
+            None,
+        )
+    };
+    let tree = sync(Network::Online(&c)).unwrap().packs[0].tree.clone();
+    let starts = recorder.log();
+    assert_ne!(starts, "", "the first sync started no git");
+    grow_stored_tree_over_budget(&tree);
+
+    let repaired = sync(Network::Online(&c)).unwrap();
+
+    assert_eq!(repaired.packs[0].change, Change::Reinstalled);
+    assert!(!tree.join("big.bin").exists(), "the tree was kept");
+    assert_ne!(recorder.log(), starts, "git did not start again");
+}
+
 #[cfg(unix)]
 #[test]
 fn an_executable_file_keeps_its_bit_when_the_commit_lists_it() {
     use std::os::unix::fs::PermissionsExt;
-    let files: &[(&str, &[u8])] = &[("bin/run", b"#!/bin/sh\n"), (".slopvac-exec", b"bin/run\n")];
+    let files: &[(&str, &[u8])] = &[
+        ("slopvac-plugin.toml", STYLE_MANIFEST),
+        ("bin/run", b"#!/bin/sh\n"),
+        (".slopvac-exec", b"bin/run\n"),
+    ];
     let remote = Remote::with_files(files, &["bin/run"]);
     // The expected digest comes from a plain directory with the same mode.
-    let dir = tempfile::tempdir().unwrap();
+    let dir = support::scratch();
     fs::create_dir(dir.path().join("bin")).unwrap();
     fs::write(dir.path().join("bin/run"), b"#!/bin/sh\n").unwrap();
     fs::set_permissions(
@@ -408,6 +862,7 @@ fn an_executable_file_keeps_its_bit_when_the_commit_lists_it() {
     )
     .unwrap();
     fs::write(dir.path().join(".slopvac-exec"), b"bin/run\n").unwrap();
+    fs::write(dir.path().join("slopvac-plugin.toml"), STYLE_MANIFEST).unwrap();
     let digest = tree_hash(dir.path()).unwrap().to_string();
     let env = Env::new();
     let c = client();
@@ -478,11 +933,12 @@ fn n10_a_symlink_or_a_submodule_in_the_commit_is_refused() {
 #[test]
 fn tm40_hooks_filters_and_attributes_in_the_repository_do_nothing() {
     use std::os::unix::fs::PermissionsExt;
-    let marker_dir = tempfile::tempdir().unwrap();
+    let marker_dir = support::scratch();
     let marker = marker_dir.path().join("ran");
     let marker_text = marker.display().to_string();
     let script = format!("#!/bin/sh\ntouch '{marker_text}'\n");
     let remote = Remote::build(|work| {
+        fs::write(work.join("slopvac-plugin.toml"), STYLE_MANIFEST).unwrap();
         fs::write(work.join("pack.toml"), b"id = \"style\"\n").unwrap();
         fs::write(work.join("stamp.txt"), b"$Format:%H$\n").unwrap();
         fs::write(
@@ -522,6 +978,7 @@ fn tm40_hooks_filters_and_attributes_in_the_repository_do_nothing() {
         git(&work, &["config", key, &value]);
     }
     let files: &[(&str, &[u8])] = &[
+        ("slopvac-plugin.toml", STYLE_MANIFEST),
         ("pack.toml", b"id = \"style\"\n"),
         ("stamp.txt", b"$Format:%H$\n"),
         (".gitattributes", b"* filter=evil\nstamp.txt export-subst\n"),
@@ -549,13 +1006,115 @@ fn tm40_hooks_filters_and_attributes_in_the_repository_do_nothing() {
     );
 }
 
+/// A launcher that appends a line to `starts` for each start and then runs
+/// the package's launcher. The script finds both files from its own path, so
+/// no path is part of its text, and it sits in a directory whose name holds
+/// an apostrophe. When the append fails, the script exits 125 and git never
+/// starts. Its first argument `probe` only appends `probe` and exits: the
+/// host's launcher arguments start with a flag, so no start takes that path.
+#[cfg(unix)]
+struct Recorder {
+    _dir: support::Scratch,
+    program: PathBuf,
+    starts: PathBuf,
+}
+
+#[cfg(unix)]
+impl Recorder {
+    fn new() -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = support::scratch();
+        let home = dir.path().join("it's");
+        fs::create_dir(&home).unwrap();
+        fs::write(home.join("real"), format!("{}\n", launcher())).unwrap();
+        let program = home.join("launcher");
+        fs::write(
+            &program,
+            "#!/bin/sh\nhere=${0%/*}\n\
+             if [ \"${1-}\" = probe ]; then echo probe >> \"$here/starts\" || exit 125; exit 0; fi\n\
+             echo start >> \"$here/starts\" || exit 125\n\
+             IFS= read -r real < \"$here/real\" || exit 125\nexec \"$real\" \"$@\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        Self {
+            starts: home.join("starts"),
+            program,
+            _dir: dir,
+        }
+    }
+
+    fn launcher(&self) -> Launcher {
+        Launcher::Program(self.program.clone())
+    }
+
+    /// The log: empty when no line was ever appended. Any read error other
+    /// than a missing file fails the test, so an unreadable log never reads as
+    /// no start.
+    fn log(&self) -> String {
+        match fs::read_to_string(&self.starts) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => panic!("cannot read the start log: {e}"),
+        }
+    }
+
+    /// Run the script's `probe` path, so the case shows that the script can
+    /// append to its log. A failed append fails the test.
+    fn probe(&self) {
+        let status = std::process::Command::new(&self.program)
+            .arg("probe")
+            .status()
+            .unwrap();
+        assert!(status.success(), "the recorder cannot append: {status}");
+    }
+}
+
+/// The control for the refusals below: the same recorder logs the starts of
+/// git on the `file://` URL that the seam accepts, so a recorder that logs
+/// nothing fails here.
+#[cfg(unix)]
 #[test]
-fn a_transport_other_than_https_is_refused_before_git_starts() {
+fn the_recording_launcher_logs_git_on_an_allowed_transport() {
+    let remote = Remote::with_files(FILES, &[]);
+    let env = Env::new();
+    let c = client();
+    let lock = remote.lock(&expected_digest(FILES));
+    let recorder = Recorder::new();
+
+    env.sync_through(
+        recorder.launcher(),
+        Network::Online(&c),
+        &remote.served_from(),
+        &lock,
+        Limits::default(),
+        None,
+    )
+    .unwrap();
+
+    // A missing file reads as no start, so a recorder that logs nothing fails the assertion.
+    let starts = recorder.log();
+    assert_ne!(starts, "", "no start logged");
+    assert!(starts.lines().all(|l| l == "start"), "{starts:?}");
+}
+
+/// Threat model N10 and TM-40: neither `ext::` nor `file::` reaches git. The
+/// `file::` case wraps the `file://` URL that the seam otherwise accepts.
+/// Every git command starts through the launcher, so a launcher that records
+/// each start shows that no git ran in either case. The probe after the sync
+/// shows that the recorder could append in this case's own directory, so a
+/// failed append fails the case and never passes for "no start".
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::ext("ext")]
+#[case::file("file")]
+fn a_transport_other_than_https_is_refused_before_git_starts(#[case] transport: &str) {
     let remote = Remote::with_files(FILES, &[]);
     let env = Env::new();
     let c = client();
     let lock = remote.lock(&expected_digest(FILES));
     let marker = env.project.path().join("ran");
+    let recorder = Recorder::new();
     let store = env.store();
     let revocations = Revocations::new(
         env.data.path().join("state"),
@@ -565,7 +1124,11 @@ fn a_transport_other_than_https_is_refused_before_git_starts() {
     )
     .unwrap();
     let policy = KeyPolicy::default();
-    let hostile = format!("ext::sh -c 'touch {}' #", marker.display());
+    let hostile = match transport {
+        "ext" => format!("ext::sh -c 'touch {}' #", marker.display()),
+        "file" => format!("file::{}", remote.served_from()),
+        other => panic!("no case for {other}"),
+    };
 
     let err = Syncer::new(
         &store,
@@ -574,11 +1137,13 @@ fn a_transport_other_than_https_is_refused_before_git_starts() {
         env.project.path(),
         &revocations,
     )
-    .with_launcher(Launcher::Program(launcher().into()))
+    .with_launcher(recorder.launcher())
     .with_git_rewrite_for_tests(LOCKED_HOST, &hostile)
     .sync(&lock)
     .unwrap_err();
 
+    recorder.probe();
+    assert_eq!(recorder.log(), "probe\n", "git started");
     assert!(git_error(&err).contains("https"), "{err}");
     assert!(!marker.exists());
     env.assert_no_trees();
@@ -612,6 +1177,8 @@ fn a_repository_larger_than_the_download_limit_is_refused() {
     // The watcher and the check after the fetch report the same kind.
     assert!(matches!(err, SyncError::GitLimit { .. }), "{err:?}");
     assert!(err.to_string().contains("download exceeds 1024"), "{err}");
+    // A git source over its limits keeps the catch-all code.
+    assert_eq!(err.code(), "sync-failed");
     env.assert_no_trees();
 }
 #[test]
@@ -683,8 +1250,15 @@ fn a_commit_with_more_nodes_than_the_limit_installs_nothing() {
 
 #[test]
 fn the_pinned_commit_is_installed_even_when_the_branch_moved_on() {
-    let first: &[(&str, &[u8])] = &[("pack.toml", b"id = \"old\"\n")];
-    let second: &[(&str, &[u8])] = &[("pack.toml", b"id = \"new\"\n"), ("extra.yml", b"x\n")];
+    let first: &[(&str, &[u8])] = &[
+        ("slopvac-plugin.toml", STYLE_MANIFEST),
+        ("pack.toml", b"id = \"old\"\n"),
+    ];
+    let second: &[(&str, &[u8])] = &[
+        ("slopvac-plugin.toml", STYLE_MANIFEST),
+        ("pack.toml", b"id = \"new\"\n"),
+        ("extra.yml", b"x\n"),
+    ];
     let (remote, earlier) = Remote::history(first, second);
     let env = Env::new();
     let c = client();
@@ -746,11 +1320,11 @@ fn git_error_text_is_escaped_once_with_a_doubled_backslash() {
 
     assert_eq!(
         git.to_string(),
-        format!("pack `style`: git source: {HOSTILE_SHOWN}")
+        format!("plugin `style`: git source: {HOSTILE_SHOWN}")
     );
     assert_eq!(
         limit.to_string(),
-        format!("pack `style`: git source passes a limit: {HOSTILE_SHOWN}")
+        format!("plugin `style`: git source passes a limit: {HOSTILE_SHOWN}")
     );
 }
 
@@ -771,7 +1345,7 @@ fn a_hostile_path_in_a_refused_commit_is_escaped_exactly_once() {
 
     assert_eq!(
         err.to_string(),
-        "pack `style`: git source: `a\\u{1b}[31m\\\\b` is a symbolic link"
+        "plugin `style`: git source: `a\\u{1b}[31m\\\\b` is a symbolic link"
     );
 }
 

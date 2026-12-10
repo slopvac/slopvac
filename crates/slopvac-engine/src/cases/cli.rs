@@ -4,10 +4,10 @@
 //! mounts them (as `pack test`); nothing here owns `main`.
 
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use slopvac_model::{GenreId, GenreResult, GenreSource, NonEmptyString, PackId, RuleId};
+use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PackId, RuleId};
 use slopvac_rules::{CompileOptions, LoadErrors, RuleSet};
 
 use super::{coverage, run_cases};
@@ -18,7 +18,7 @@ use crate::{Engine, EngineError, Input, Settings};
 #[non_exhaustive]
 pub enum CasesError {
     /// An argument is not a valid value.
-    #[error("{0}")]
+    #[error("{}", crate::messages::git_error(.0))]
     Argument(String),
     /// The pack did not load.
     #[error(transparent)]
@@ -30,7 +30,7 @@ pub enum CasesError {
     #[error(transparent)]
     Cases(#[from] super::CasesError),
     /// A corpus file is larger than the document cap. Its stable code is `document-too-large`.
-    #[error("[document-too-large] {path} is larger than {cap} bytes")]
+    #[error("{}", crate::messages::document_too_large(.path.clone(), *.cap))]
     TooLarge {
         /// The file.
         path: String,
@@ -38,7 +38,7 @@ pub enum CasesError {
         cap: u64,
     },
     /// A corpus file or the output failed.
-    #[error("{path}: {source}")]
+    #[error("{}", crate::messages::path_error(.path, .source))]
     Io {
         /// The file, or `output`.
         path: String,
@@ -51,54 +51,73 @@ pub enum CasesError {
 #[must_use]
 pub fn command() -> Command {
     Command::new("cases")
-        .about("Run the test cases of a rule pack")
+        .about(crate::messages::EnginePhrase::CasesAbout.as_static())
         .arg(
             Arg::new("dir")
                 .required(true)
                 .value_name("DIR")
-                .help("Directory of category files"),
+                .help(crate::messages::EnginePhrase::CasesDirHelp.as_static()),
         )
         .arg(
-            Arg::new("pack")
-                .long("pack")
+            Arg::new("plugin")
+                .long("plugin")
                 .value_name("ID")
                 .default_value("core")
-                .help("Pack id of the rules"),
+                .help(crate::messages::EnginePhrase::CasesPluginHelp.as_static()),
         )
         .arg(
             Arg::new("rule")
                 .long("rule")
                 .value_name("ID")
-                .help("Run one rule only"),
+                .help(crate::messages::EnginePhrase::CasesRuleHelp.as_static()),
         )
         .arg(
             Arg::new("coverage")
                 .long("coverage")
                 .value_name("FILE")
                 .action(ArgAction::Append)
-                .help("Also report the rules that match nothing in these Markdown files"),
+                .help(crate::messages::EnginePhrase::CasesCoverageHelp.as_static()),
         )
 }
 
 /// Run a parsed `cases` command and write the report to `out`.
 ///
-/// Returns the exit code: 0 when every check passes, 1 when a case fails, 2 when no case failed but a
-/// check was incomplete. An `Err` is invalid input, which the caller maps to exit 2 as well.
+/// Returns the exit code: 0 when every check passes, 1 when a case or example fails, 2 when
+/// none failed but a rule went unchecked, which the output reports as the warning notice
+/// `cases-rule-unchecked`. An `Err` is invalid input, which the caller maps to exit 2 as well.
 /// Unmatched rules in a coverage report do not change the code.
 pub fn run(matches: &ArgMatches, out: &mut dyn Write) -> Result<i32, CasesError> {
     let text = |name: &str| matches.get_one::<String>(name);
-    let pack = PackId::new(text("pack").map_or("core", String::as_str))
-        .map_err(|e| CasesError::Argument(format!("--pack: {e}")))?;
+    let pack = PackId::new(text("plugin").map_or("core", String::as_str)).map_err(|e| {
+        CasesError::Argument(
+            crate::messages::EngineDetails::CaseArgument {
+                argument: "--plugin".into(),
+                reason: e.to_string(),
+            }
+            .to_string(),
+        )
+    })?;
     let only = text("rule")
         .map(|r| RuleId::new(r.as_str()))
         .transpose()
-        .map_err(|e| CasesError::Argument(format!("--rule: {e}")))?;
+        .map_err(|e| {
+            CasesError::Argument(
+                crate::messages::EngineDetails::CaseArgument {
+                    argument: "--rule".into(),
+                    reason: e.to_string(),
+                }
+                .to_string(),
+            )
+        })?;
     let dir = PathBuf::from(text("dir").map_or("", String::as_str));
     let set = RuleSet::load_dir(&pack, &dir, &CompileOptions::default())?;
     let engine = Engine::new(vec![set], default_settings()?)?;
 
     let report = run_cases(&engine, only.as_ref())?;
     emit(out, &report.to_string())?;
+    if let Some(notice) = report.unchecked_notice() {
+        emit(out, &slopvac_report::render_notice(&notice))?;
+    }
     let files: Vec<&String> = matches
         .get_many::<String>("coverage")
         .into_iter()
@@ -108,26 +127,47 @@ pub fn run(matches: &ArgMatches, out: &mut dyn Write) -> Result<i32, CasesError>
         let sources = files
             .iter()
             .map(|p| {
-                slopvac_fs::read_text_capped(Path::new(p), crate::MAX_FILE_BYTES).map_err(|e| {
-                    match e {
-                        slopvac_fs::Error::CapExceeded { cap } => CasesError::TooLarge {
-                            path: (*p).clone(),
-                            cap,
-                        },
-                        slopvac_fs::Error::Io { source, .. } | slopvac_fs::Error::Read(source) => {
-                            CasesError::Io {
-                                path: (*p).clone(),
-                                source,
-                            }
-                        }
-                        other => CasesError::Io {
-                            path: (*p).clone(),
-                            source: std::io::Error::new(
-                                std::io::ErrorKind::InvalidData,
-                                other.to_string(),
-                            ),
-                        },
-                    }
+                let shown = (*p).clone();
+                // The reader refuses a symlink, but a linked corpus file is supported. Resolve
+                // the link first; a missing file or a dangling link is a not-found error.
+                let resolved = std::fs::canonicalize(p).map_err(|source| CasesError::Io {
+                    path: shown.clone(),
+                    source,
+                })?;
+                slopvac_fs::read_capped_regular_to_string(
+                    &resolved,
+                    crate::MAX_FILE_BYTES,
+                    slopvac_fs::ReadOptions::new(),
+                )
+                .map_err(|e| match e {
+                    slopvac_fs::Error::Input {
+                        kind: slopvac_fs::InputKind::TooLarge,
+                        ..
+                    } => CasesError::TooLarge {
+                        path: shown,
+                        cap: crate::MAX_FILE_BYTES,
+                    },
+                    slopvac_fs::Error::Input {
+                        kind: slopvac_fs::InputKind::NotFound,
+                        ..
+                    } => CasesError::Io {
+                        path: shown,
+                        source: std::io::ErrorKind::NotFound.into(),
+                    },
+                    slopvac_fs::Error::Input {
+                        source: Some(source),
+                        ..
+                    } => CasesError::Io {
+                        path: shown,
+                        source,
+                    },
+                    other => CasesError::Io {
+                        path: shown,
+                        source: std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            other.to_string(),
+                        ),
+                    },
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -154,7 +194,7 @@ pub fn default_settings() -> Result<Settings, CasesError> {
     Ok(Settings::new(
         NonEmptyString::new("normal").map_err(|e| bad(&e))?,
         GenreResult {
-            id: GenreId::new("reference").map_err(|e| bad(&e))?,
+            id: GenreRef::new("reference").map_err(|e| bad(&e))?,
             source: GenreSource::Default,
             reasons: Vec::new(),
         },

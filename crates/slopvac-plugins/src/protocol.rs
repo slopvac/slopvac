@@ -3,7 +3,24 @@
 //! Shapes follow `schemas/v3/plugin-protocol.schema.json`. Unknown fields are
 //! ignored in every message (plugin-protocol.md section 9).
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+mod requests;
+pub(crate) mod schema;
+pub(crate) mod text;
+
+pub use schema::ProtocolMessage;
+use schema::{
+    FeatureNameSchema, ProtocolVersion, UniqueItems, bare_entry, bare_fields, network_note,
+};
+
+pub(crate) use requests::{
+    BinaryDocument, BinaryExtractParams, CancelParams, CompleteParams, ExtractParams, FixParams,
+    HostCapabilities, HostInfo, HostLimits, InitializeParams, InitializedParams, Notification,
+    RecipeParams, RenderParams, Request, RequestId, ScoreParams, TagParams, encode_capped,
+    request_len, request_len_as,
+};
 
 /// Highest protocol version the host speaks.
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -11,6 +28,36 @@ pub const PROTOCOL_VERSION: u32 = 1;
 pub const MIN_PROTOCOL_VERSION: u32 = 1;
 /// The one registered v1 feature.
 pub const FEATURE_DOCUMENT_PATH: &str = "document-path";
+
+/// The lifecycle method names the host sends. Hook methods come from [`HookKind::method`].
+pub(crate) mod method {
+    /// The first request.
+    pub(crate) const INITIALIZE: &str = "initialize";
+    /// The notification that ends the handshake.
+    pub(crate) const INITIALIZED: &str = "initialized";
+    /// The request that starts the shutdown.
+    pub(crate) const SHUTDOWN: &str = "shutdown";
+    /// The notification that tells the plugin to leave.
+    pub(crate) const EXIT: &str = "exit";
+    /// The notification that withdraws a request.
+    pub(crate) const CANCEL_REQUEST: &str = "$/cancelRequest";
+    /// The tagger hook.
+    pub(crate) const TAGGER_TAG: &str = "tagger/tag";
+    /// The extractor hook.
+    pub(crate) const EXTRACTOR_EXTRACT: &str = "extractor/extract";
+    /// The reporter hook.
+    pub(crate) const REPORTER_RENDER: &str = "reporter/render";
+    /// The fixer hook.
+    pub(crate) const FIXER_FIX: &str = "fixer/fix";
+    /// The scorer hook.
+    pub(crate) const SCORER_SCORE: &str = "scorer/score";
+    /// The provider hook.
+    pub(crate) const PROVIDER_COMPLETE: &str = "provider/complete";
+    /// The recipe hook.
+    pub(crate) const RECIPE_PLAN: &str = "recipe/plan";
+    /// The binary extractor hook.
+    pub(crate) const BINARY_EXTRACTOR_EXTRACT: &str = "binary-extractor/extract";
+}
 
 /// A hook kind the host knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -29,11 +76,13 @@ pub enum HookKind {
     Provider,
     /// Plan agent-harness files.
     Recipe,
+    /// Read prose out of a binary file (section 5.5).
+    BinaryExtractor,
 }
 
 impl HookKind {
     /// Every kind, in declaration order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Tagger,
         Self::Extractor,
         Self::Reporter,
@@ -41,6 +90,7 @@ impl HookKind {
         Self::Scorer,
         Self::Provider,
         Self::Recipe,
+        Self::BinaryExtractor,
     ];
 
     /// The kind name on the wire.
@@ -54,6 +104,7 @@ impl HookKind {
             Self::Scorer => "scorer",
             Self::Provider => "provider",
             Self::Recipe => "recipe",
+            Self::BinaryExtractor => "binary-extractor",
         }
     }
 
@@ -61,13 +112,14 @@ impl HookKind {
     #[must_use]
     pub fn method(self) -> &'static str {
         match self {
-            Self::Tagger => "tagger/tag",
-            Self::Extractor => "extractor/extract",
-            Self::Reporter => "reporter/render",
-            Self::Fixer => "fixer/fix",
-            Self::Scorer => "scorer/score",
-            Self::Provider => "provider/complete",
-            Self::Recipe => "recipe/plan",
+            Self::Tagger => method::TAGGER_TAG,
+            Self::Extractor => method::EXTRACTOR_EXTRACT,
+            Self::Reporter => method::REPORTER_RENDER,
+            Self::Fixer => method::FIXER_FIX,
+            Self::Scorer => method::SCORER_SCORE,
+            Self::Provider => method::PROVIDER_COMPLETE,
+            Self::Recipe => method::RECIPE_PLAN,
+            Self::BinaryExtractor => method::BINARY_EXTRACTOR_EXTRACT,
         }
     }
 
@@ -79,25 +131,116 @@ impl HookKind {
 }
 
 /// One hook a plugin offers or may offer.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+///
+/// `formats` is read only on a `binary-extractor` hook, where it must be a nonempty list of
+/// distinct format ids (section 5.5.1). On every other kind it is an unknown field, so any value
+/// is ignored (section 9).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 pub struct HookDecl {
     /// Hook kind name.
     pub kind: String,
     /// Plugin-local hook id.
     pub id: String,
+    /// The binary formats a `binary-extractor` hook reads (section 5.5.1). Every other kind
+    /// leaves it empty, and an empty list is absent on the wire.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub formats: Vec<String>,
+}
+
+impl HookDecl {
+    /// A hook of `kind` with the plugin-local `id` and no formats.
+    #[must_use]
+    pub fn new(kind: impl Into<String>, id: impl Into<String>) -> Self {
+        Self {
+            kind: kind.into(),
+            id: id.into(),
+            formats: Vec::new(),
+        }
+    }
+
+    /// Whether this hook, from an `initialize` reply, is one that `declared` allows: the same
+    /// kind and id (section 4.3). A `binary-extractor` hook also lists a nonempty list of
+    /// distinct formats, none of which the declared hook does not list, though it may list fewer
+    /// (section 5.5.1). Only that kind defines `formats`, so on every other kind the key is an
+    /// unknown field and is ignored (section 9).
+    #[must_use]
+    pub fn within(&self, declared: &Self) -> bool {
+        self.kind == declared.kind
+            && self.id == declared.id
+            && (self.kind != HookKind::BinaryExtractor.as_str()
+                || (formats_have_shape(&self.formats)
+                    && self.formats.iter().all(|f| declared.formats.contains(f))))
+    }
+}
+
+/// Whether `formats` is a nonempty list with each id once, as `HookDecl` requires of a
+/// `binary-extractor` hook.
+fn formats_have_shape(formats: &[String]) -> bool {
+    let mut seen = std::collections::BTreeSet::new();
+    !formats.is_empty() && formats.iter().all(|f| seen.insert(f.as_str()))
+}
+
+impl<'de> Deserialize<'de> for HookDecl {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        /// `formats` as found: a list of strings, or any other value, which only a
+        /// `binary-extractor` hook refuses.
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Formats {
+            List(Vec<String>),
+            Other(serde::de::IgnoredAny),
+        }
+
+        #[derive(Deserialize)]
+        struct Wire {
+            kind: String,
+            id: String,
+            #[serde(default)]
+            formats: Option<Formats>,
+        }
+
+        let Wire { kind, id, formats } = Wire::deserialize(deserializer)?;
+        let formats = if kind == HookKind::BinaryExtractor.as_str() {
+            match formats {
+                Some(Formats::List(list)) if formats_have_shape(&list) => list,
+                _ => {
+                    return Err(serde::de::Error::custom(
+                        crate::messages::host::HostPhrase::BinaryFormatsShape.as_static(),
+                    ));
+                }
+            }
+        } else {
+            Vec::new()
+        };
+        Ok(Self { kind, id, formats })
+    }
+}
+
+impl JsonSchema for HookDecl {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "HookDecl".into()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schema::hook_decl(generator)
+    }
 }
 
 /// Features a plugin requires or would like.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(inline, transform = bare_entry)]
 pub struct FeatureSet {
     /// Features that must be granted.
+    #[schemars(with = "UniqueItems<FeatureNameSchema>")]
     pub required: Vec<String>,
     /// Features used when granted.
+    #[schemars(with = "UniqueItems<FeatureNameSchema>")]
     pub optional: Vec<String>,
 }
 
 /// The pre-spawn declaration in the trusted manifest (section 4.3).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[schemars(description = text::PLUGIN_DECLARATION, transform = bare_fields)]
 pub struct PluginDeclaration {
     /// Whether the plugin may open connections.
     pub network: bool,
@@ -107,17 +250,56 @@ pub struct PluginDeclaration {
     pub features: FeatureSet,
 }
 
+impl<'de> Deserialize<'de> for PluginDeclaration {
+    /// Decodes the declaration, then refuses a `binary-extractor` hook that lists a format the
+    /// protocol does not define (section 5.5.1). Only the manifest is held to that closed list:
+    /// an `initialize` reply that offers another format is decoded and then fails the match
+    /// against this declaration (`plugin-declaration-mismatch`, section 4.3).
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Wire {
+            network: bool,
+            hooks: Vec<HookDecl>,
+            features: FeatureSet,
+        }
+
+        let Wire {
+            network,
+            hooks,
+            features,
+        } = Wire::deserialize(deserializer)?;
+        let unlisted = hooks
+            .iter()
+            .flat_map(|h| &h.formats)
+            .any(|f| slopvac_extract::BinaryFormat::from_id(f).is_none());
+        if unlisted {
+            return Err(serde::de::Error::custom(
+                crate::messages::host::HostPhrase::BinaryFormatsUnlisted.as_static(),
+            ));
+        }
+        Ok(Self {
+            network,
+            hooks,
+            features,
+        })
+    }
+}
+
 /// Name and version pair.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "Name", description = text::NAME, transform = bare_fields)]
 pub struct NameVersion {
     /// Program name.
+    #[schemars(length(min = 1))]
     pub name: String,
     /// Program version.
+    #[schemars(length(min = 1))]
     pub version: String,
 }
 
 /// Capabilities in the plugin's `initialize` reply.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[schemars(inline, transform = bare_entry, transform = network_note)]
 pub struct ReplyCapabilities {
     /// Hooks offered.
     pub hooks: Vec<HookDecl>,
@@ -129,24 +311,30 @@ pub struct ReplyCapabilities {
 }
 
 /// Limits in the plugin's `initialize` reply.
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+#[schemars(inline, transform = bare_entry)]
 pub struct ReplyLimits {
     /// Body size limit, both directions.
     #[serde(rename = "maxMessageBytes")]
+    #[schemars(range(min = 65536))]
     pub max_message_bytes: u64,
     /// Documents per request.
     #[serde(rename = "maxBatchDocuments")]
+    #[schemars(range(min = 1))]
     pub max_batch_documents: u64,
     /// Requests the plugin handles at once.
     #[serde(rename = "maxInFlight")]
+    #[schemars(range(min = 1))]
     pub max_in_flight: u64,
 }
 
 /// The plugin's `initialize` result.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[schemars(description = text::INITIALIZE_RESULT, transform = bare_fields)]
 pub struct InitializeResult {
     /// Picked version.
     #[serde(rename = "protocolVersion")]
+    #[schemars(with = "ProtocolVersion")]
     pub protocol_version: u32,
     /// Who the plugin says it is.
     #[serde(rename = "pluginInfo")]
@@ -169,6 +357,81 @@ mod tests {
         assert_eq!(HookKind::parse("telepath"), None);
     }
 
+    /// The kinds the host knew before `binary-extractor`, with their wire names and methods.
+    const EXISTING: [(&str, &str); 7] = [
+        ("tagger", "tagger/tag"),
+        ("extractor", "extractor/extract"),
+        ("reporter", "reporter/render"),
+        ("fixer", "fixer/fix"),
+        ("scorer", "scorer/score"),
+        ("provider", "provider/complete"),
+        ("recipe", "recipe/plan"),
+    ];
+
+    #[test]
+    fn the_existing_hook_kinds_keep_their_names_methods_and_order() {
+        for ((name, method), kind) in EXISTING.into_iter().zip(HookKind::ALL) {
+            assert_eq!(kind.as_str(), name);
+            assert_eq!(kind.method(), method);
+            assert_eq!(HookKind::parse(name), Some(kind));
+        }
+        assert_eq!(HookKind::ALL[EXISTING.len()], HookKind::BinaryExtractor);
+        assert_eq!(HookKind::ALL.len(), EXISTING.len() + 1);
+        let binary = HookKind::parse("binary-extractor");
+        assert_eq!(binary, Some(HookKind::BinaryExtractor));
+        assert_eq!(
+            HookKind::BinaryExtractor.method(),
+            "binary-extractor/extract"
+        );
+    }
+
+    #[test]
+    fn an_existing_hook_declaration_parses_and_writes_as_before() {
+        for (name, _) in EXISTING {
+            let text = format!(r#"{{"kind":"{name}","id":"main"}}"#);
+            let decl: HookDecl = serde_json::from_str(&text).unwrap();
+            assert_eq!(decl, HookDecl::new(name, "main"));
+            assert_eq!(decl.formats, Vec::<String>::new());
+            assert_eq!(serde_json::to_string(&decl).unwrap(), text);
+            let manifest: PluginDeclaration = serde_json::from_value(serde_json::json!({
+                "network": false,
+                "hooks": [{"kind": name, "id": "main"}],
+                "features": {"required": [], "optional": []}
+            }))
+            .unwrap();
+            assert_eq!(manifest.hooks, vec![HookDecl::new(name, "main")]);
+        }
+    }
+
+    #[test]
+    fn a_binary_extractor_declaration_keeps_its_formats_in_order() {
+        let text = r#"{"kind":"binary-extractor","id":"office","formats":["pptx","docx"]}"#;
+        let decl: HookDecl = serde_json::from_str(text).unwrap();
+        assert_eq!(decl.formats, ["pptx", "docx"]);
+        assert_eq!(serde_json::to_string(&decl).unwrap(), text);
+    }
+
+    #[test]
+    fn a_reply_hook_is_within_its_declaration_by_kind_id_and_formats() {
+        let binary = |formats: &[&str]| HookDecl {
+            formats: formats.iter().map(|f| (*f).to_owned()).collect(),
+            ..HookDecl::new("binary-extractor", "office")
+        };
+        assert!(binary(&["docx"]).within(&binary(&["docx", "pptx"])));
+        // The list must be nonempty and unique before the subset decides anything.
+        assert!(!binary(&[]).within(&binary(&["docx"])));
+        assert!(!binary(&["docx", "docx"]).within(&binary(&["docx"])));
+        assert!(!binary(&["docx", "pptx"]).within(&binary(&["docx"])));
+        assert!(!binary(&["docx"]).within(&HookDecl::new("binary-extractor", "other")));
+        // On another kind `formats` is an unknown key, so it decides nothing.
+        let tagger = HookDecl {
+            formats: vec!["docx".to_owned()],
+            ..HookDecl::new("tagger", "main")
+        };
+        assert!(tagger.within(&HookDecl::new("tagger", "main")));
+        assert!(!tagger.within(&HookDecl::new("fixer", "main")));
+    }
+
     #[test]
     fn initialize_result_ignores_unknown_fields_and_requires_known_ones() {
         let ok = serde_json::json!({
@@ -185,5 +448,84 @@ mod tests {
             .unwrap()
             .remove("requiresNetwork");
         assert!(serde_json::from_value::<InitializeResult>(missing).is_err());
+    }
+
+    /// An `initialize` result that offers `hook`.
+    fn reply_with(hook: &serde_json::Value) -> serde_json::Value {
+        serde_json::json!({
+            "protocolVersion": 1, "pluginInfo": {"name": "p", "version": "1"},
+            "capabilities": {"hooks": [hook], "features": {"required": [], "optional": []},
+                             "requiresNetwork": false},
+            "limits": {"maxMessageBytes": 65536, "maxBatchDocuments": 1, "maxInFlight": 1}
+        })
+    }
+
+    /// A manifest declaration that declares `hook`.
+    fn declaration_with(hook: &serde_json::Value) -> serde_json::Value {
+        serde_json::json!({
+            "network": false, "hooks": [hook], "features": {"required": [], "optional": []}
+        })
+    }
+
+    #[rstest::rstest]
+    #[case::number(serde_json::json!(7))]
+    #[case::string(serde_json::json!("x"))]
+    #[case::null(serde_json::Value::Null)]
+    #[case::object(serde_json::json!({"docx": true}))]
+    #[case::numbers(serde_json::json!([1, 2]))]
+    #[case::empty(serde_json::json!([]))]
+    #[case::formats(serde_json::json!(["docx", "docx"]))]
+    fn an_existing_hook_ignores_formats_of_any_shape(#[case] formats: serde_json::Value) {
+        for (name, _) in EXISTING {
+            let hook = serde_json::json!({"kind": name, "id": "main", "formats": formats});
+            let decl: HookDecl = serde_json::from_value(hook.clone()).unwrap();
+            assert_eq!(decl, HookDecl::new(name, "main"), "{name} {formats}");
+            let reply: InitializeResult = serde_json::from_value(reply_with(&hook)).unwrap();
+            assert_eq!(reply.capabilities.hooks, vec![HookDecl::new(name, "main")]);
+            let manifest: PluginDeclaration =
+                serde_json::from_value(declaration_with(&hook)).unwrap();
+            assert_eq!(manifest.hooks, vec![HookDecl::new(name, "main")]);
+        }
+    }
+
+    #[rstest::rstest]
+    #[case::missing(None)]
+    #[case::null(Some(serde_json::Value::Null))]
+    #[case::number(Some(serde_json::json!(7)))]
+    #[case::string(Some(serde_json::json!("docx")))]
+    #[case::not_strings(Some(serde_json::json!([1])))]
+    #[case::empty(Some(serde_json::json!([])))]
+    #[case::duplicate(Some(serde_json::json!(["docx", "pptx", "docx"])))]
+    fn a_binary_extractor_hook_needs_a_nonempty_list_of_distinct_formats(
+        #[case] formats: Option<serde_json::Value>,
+    ) {
+        let mut hook = serde_json::json!({"kind": "binary-extractor", "id": "office"});
+        if let Some(formats) = &formats {
+            hook["formats"] = formats.clone();
+        }
+        assert!(
+            serde_json::from_value::<HookDecl>(hook.clone()).is_err(),
+            "{hook}"
+        );
+        let reply = serde_json::from_value::<InitializeResult>(reply_with(&hook));
+        assert!(reply.is_err(), "the initialize reply: {hook}");
+        let manifest = serde_json::from_value::<PluginDeclaration>(declaration_with(&hook));
+        assert!(manifest.is_err(), "the manifest declaration: {hook}");
+    }
+
+    #[rstest::rstest]
+    #[case::unknown("pages")]
+    #[case::trailing_lf("docx\n")]
+    #[case::uppercase("DOCX")]
+    fn a_binary_extractor_hook_lists_only_protocol_formats(#[case] id: &str) {
+        let hook = serde_json::json!({"kind": "binary-extractor", "id": "office", "formats": ["docx", id]});
+        let refusal = serde_json::from_value::<PluginDeclaration>(declaration_with(&hook))
+            .expect_err("the manifest refuses an unlisted format id")
+            .to_string();
+        assert!(refusal.contains("formats"), "{refusal}");
+        // The shape is fine, so the hook and the reply decode; the host's match against the
+        // manifest then refuses the reply as a declaration mismatch.
+        assert!(serde_json::from_value::<HookDecl>(hook.clone()).is_ok());
+        assert!(serde_json::from_value::<InitializeResult>(reply_with(&hook)).is_ok());
     }
 }
