@@ -16,14 +16,16 @@ use slopvac_model::{ContextTag, NonEmptyString, SLUG, SchemaVersion, x_extension
 use slopvac_rules::UniqueVec;
 
 use crate::pattern::Unlimited;
-use crate::schema::{Extensions, TAGGER_SCHEMA_VERSION, check_schema_version, present};
+use crate::schema::{
+    Extensions, TAGGER_SCHEMA_VERSION, check_schema_version, plain_name_enum, present, read_yaml,
+};
 use crate::structural::{Scope, Settings, StructuralTagger, When};
 use crate::{
     BlockKind, BlockView, DocumentView, Error, Pattern, PatternBudget, Tag, TagSink, Tagger,
 };
 
 /// The text unit that receives the tag. The span of a tag is the whole unit.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 #[schemars(inline)]
 pub enum Unit {
@@ -39,6 +41,14 @@ pub enum Unit {
     /// A table cell block.
     TableCell,
 }
+
+plain_name_enum!(Unit {
+    "sentence" => Sentence,
+    "paragraph" => Paragraph,
+    "heading" => Heading,
+    "list-item" => ListItem,
+    "table-cell" => TableCell,
+});
 
 impl Unit {
     fn as_str(self) -> &'static str {
@@ -176,12 +186,12 @@ fn to_f32(confidence: f64) -> f32 {
 impl TaggerSpec {
     /// Parse one tagger from YAML.
     pub fn from_yaml(text: &str) -> Result<Self, Error> {
-        serde_saphyr::from_str(text).map_err(Error::Yaml)
+        read_yaml(text)
     }
 
     /// Parse a YAML list of taggers.
     pub fn list_from_yaml(text: &str) -> Result<Vec<Self>, Error> {
-        serde_saphyr::from_str(text).map_err(Error::Yaml)
+        read_yaml(text)
     }
 
     /// Check the rules that the schema states and compile the patterns.

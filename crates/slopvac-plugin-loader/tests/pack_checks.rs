@@ -66,7 +66,7 @@ fn a_genre_that_does_not_fit_the_schema_is_refused_with_its_position_and_no_file
         matches!(
             error,
             PackError::Artifact {
-                fault: ArtifactFault::SchemaAt { line: 4, column: 6 },
+                fault: ArtifactFault::Schema { at: Some((4, 6)) },
                 ..
             }
         ),

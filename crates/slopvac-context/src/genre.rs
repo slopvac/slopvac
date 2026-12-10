@@ -18,7 +18,7 @@ use slopvac_model::is_slug;
 
 use crate::schema::{
     DEFAULT_MIN_SCORE, DEFAULT_WEIGHT, EXCLUSIVE_MINIMUM, Extensions, GENRE_SCHEMA_VERSION,
-    MIN_SIGNALS, check_schema_version, present, unit_variant,
+    MIN_SIGNALS, check_schema_version, plain_name_enum, present, read_yaml, unit_variant,
 };
 use crate::{BlockKind, DocumentView, Error, Pattern, PatternBudget, normalize_path};
 
@@ -32,7 +32,7 @@ use crate::{BlockKind, DocumentView, Error, Pattern, PatternBudget, normalize_pa
 pub use slopvac_config::Level as RuleLevel;
 
 /// Strictness profile that the genre selects when no other layer sets one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 #[schemars(inline)]
 pub enum Profile {
@@ -43,6 +43,12 @@ pub enum Profile {
     /// Relaxed.
     Relaxed,
 }
+
+plain_name_enum!(Profile {
+    "strict" => Strict,
+    "normal" => Normal,
+    "relaxed" => Relaxed,
+});
 
 impl Profile {
     /// The profile name as written in data files.
@@ -57,8 +63,7 @@ impl Profile {
 }
 
 /// A density budget: a number, or `none` to clear a budget from a lower layer.
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
-#[serde(untagged)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Budget {
     /// Findings per 100 words, at least 0.
     Limit(f64),
@@ -368,7 +373,7 @@ pub struct GenreSpec {
 impl GenreSpec {
     /// Parse one genre from YAML.
     pub fn from_yaml(text: &str) -> Result<Self, Error> {
-        serde_saphyr::from_str(text).map_err(Error::Yaml)
+        read_yaml(text)
     }
 
     /// Check the rules that the schema states beyond field types.
@@ -541,7 +546,7 @@ impl Signal {
 
 /// Parse a YAML list of genre definitions.
 pub fn parse_genres(yaml: &str) -> Result<Vec<GenreSpec>, Error> {
-    serde_saphyr::from_str(yaml).map_err(Error::Yaml)
+    read_yaml(yaml)
 }
 
 #[derive(Clone)]

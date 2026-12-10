@@ -14,7 +14,7 @@ use serde::Deserialize;
 use slopvac_model::x_extensions;
 use slopvac_rules::Pcre2Pattern;
 
-use crate::schema::{Extensions, present};
+use crate::schema::{Extensions, plain_name_enum, present};
 use crate::{
     BlockKind, BlockView, DocumentView, Error, Pattern, PatternBudget, Tag, TagSink, normalize_path,
 };
@@ -25,7 +25,7 @@ use crate::{
 /// with `when`.
 // The generated schema takes this doc for `scope`, because schemars gives an inlined enum's doc
 // priority over the field's, so the restriction is stated here.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 #[schemars(inline)]
 pub enum Scope {
@@ -39,6 +39,13 @@ pub enum Scope {
     /// The whole document.
     Document,
 }
+
+plain_name_enum!(Scope {
+    "sentence" => Sentence,
+    "paragraph" => Paragraph,
+    "section" => Section,
+    "document" => Document,
+});
 
 /// Structural conditions. All given conditions must hold. `path` and `front_matter` are
 /// document conditions; `heading_path`, `admonition_title` and `block_kind` are block

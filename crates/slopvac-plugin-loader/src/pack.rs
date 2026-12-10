@@ -243,13 +243,11 @@ fn artifact(path: &PackPath, text: &str, source: &slopvac_context::Error) -> Pac
         };
     }
     let fault = match source {
-        E::Yaml(_) => match slopvac_config::tree::parse_yaml(text) {
+        E::Yaml(_) | E::UnitMap { .. } => match slopvac_config::tree::parse_yaml(text) {
             Err(e) => return syntax(path, text, &e),
-            Ok(_) => source
-                .yaml_position()
-                .map_or(ArtifactFault::Schema, |(line, column)| {
-                    ArtifactFault::SchemaAt { line, column }
-                }),
+            Ok(_) => ArtifactFault::Schema {
+                at: source.yaml_position(),
+            },
         },
         E::Pattern { .. } | E::PatternTooLong { .. } => ArtifactFault::Pattern,
         E::Glob { .. } | E::GlobSet(_) | E::SignalGlob { .. } => ArtifactFault::Glob,

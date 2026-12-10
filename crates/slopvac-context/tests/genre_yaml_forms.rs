@@ -91,3 +91,18 @@ fn a_plain_name_and_a_number_still_read() {
     assert_eq!(budget("c"), Some(Budget::Limit(2.0)));
     assert_eq!(budget("d"), Some(Budget::None(NoBudget::None)));
 }
+
+#[rstest]
+#[case::unit("unit: {heading: ~}\n", "heading", (6, 7))]
+#[case::scope("scope: {section: ~}\n", "section", (6, 8))]
+fn a_tagger_enum_in_map_form_is_refused(
+    #[case] body: &str,
+    #[case] name: &str,
+    #[case] at: (u64, u64),
+) {
+    let yaml = format!("schema_version: 3\nid: t\ntag: procedure\nwhen:\n  sentence: x\n{body}");
+    let error = slopvac_context::TaggerSpec::from_yaml(&yaml).unwrap_err();
+    assert_eq!(error.code(), MAP_CODE, "{error}");
+    assert!(error.to_string().contains(&format!("`{name}`")), "{error}");
+    assert_eq!(error.yaml_position(), Some(at), "{error}");
+}

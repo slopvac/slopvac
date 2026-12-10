@@ -54,7 +54,7 @@ pub(crate) enum ContextMessage {
     #[code("context-yaml-invalid")]
     #[text("{reason}")]
     YamlInvalid { reason: String },
-    /// A name of a unit variant was written as a one-entry map, or as another non-string value.
+    /// A name of a unit variant was written as a one-entry map, not as a plain string.
     #[code("context-unit-map-form")]
     #[text("write a plain name such as `{name}`, not a map")]
     UnitMapForm { name: String },

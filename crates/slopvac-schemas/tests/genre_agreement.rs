@@ -224,13 +224,14 @@ fn the_schema_gives_the_readers_verdict_on_a_document(#[case] extra: Value, #[ca
     json!({"detect": {"signals": [{"kind": {"text": null}, "pattern": "x"}]}}),
     (5, 13)
 )]
+#[case::profile("profile: {strict: ~}\n", json!({"profile": {"strict": null}}), (3, 10))]
 fn the_map_form_is_refused_by_the_reader_and_both_schemas(
     #[case] yaml: &str,
     #[case] json: Value,
     #[case] at: (u64, u64),
 ) {
     let error = GenreSpec::from_yaml(&format!("schema_version: 3\nid: demo\n{yaml}")).unwrap_err();
-    assert_eq!(error.code(), "context-yaml-invalid", "{error}");
+    assert_eq!(error.code(), "context-unit-map-form", "{error}");
     assert_eq!(error.yaml_position(), Some(at), "{error}");
     let document = genre(&json);
     for (label, files) in [("generated", generated()), ("committed", committed())] {

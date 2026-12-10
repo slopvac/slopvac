@@ -139,6 +139,19 @@ pub(crate) enum PackMessage {
     #[code("plugin-file-not-loaded")]
     #[text("`{path}` does not load: {reason}")]
     FileNotLoaded { path: String, reason: String },
+    /// A genre or tagger file does not fit its schema, and the reader gave no position.
+    #[code("plugin-artifact-schema")]
+    #[text("the file does not match its schema")]
+    ArtifactSchema,
+    /// A genre or tagger file does not fit its schema, at a position.
+    #[code("plugin-artifact-schema-at")]
+    #[text("the file does not match its schema at line {line}, column {column}")]
+    ArtifactSchemaAt {
+        #[count]
+        line: u64,
+        #[count]
+        column: u64,
+    },
     /// A rule or category file has a key that its schema does not define. The key as written
     /// is file text, so the sentence leaves it out.
     #[code("plugin-rule-key-unknown")]
