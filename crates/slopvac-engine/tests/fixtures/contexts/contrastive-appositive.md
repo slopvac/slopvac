@@ -12,6 +12,9 @@ The parser checks inputs; it does not need the network.
 <!-- silent: fp, the negated clause says require (requirement skip and pattern lookahead) -->
 The client signs requests; it does not require a token.
 
+<!-- silent: fp, the tagger tags only and the negated clause has no requirement word (requirement skip only) -->
+The parser reads only JSON; it does not read YAML.
+
 <!-- fires: tp, nine spaces after the period still start the next sentence -->
 The tool loads files.         The parser reads JSON; it does not read YAML.
 
