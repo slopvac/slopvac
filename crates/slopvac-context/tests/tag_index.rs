@@ -290,17 +290,28 @@ fn wrapped_kinds(kinds: usize) -> Vec<(Tag, usize)> {
         .collect()
 }
 
+/// `kinds` tags of distinct kinds, each in two pieces: all share the first piece, and each
+/// has a second piece of its own, so no two have the same pieces.
+fn wrapped_kinds_apart(kinds: usize) -> Vec<(Tag, usize)> {
+    (0..kinds)
+        .flat_map(|i| {
+            let kind = format!("k{i:05}");
+            [(tag(&kind, 0..10), i), (tag(&kind, 100 + i..110 + i), i)]
+        })
+        .collect()
+}
+
 /// Ranges in the first cell and past the second: every tag holds the first range, and none
 /// covers both, so a lookup finds nothing, whatever it costs.
 const MISSES: [Range<usize>; 2] = [2..5, 40..45];
 
-/// Many tags on one wrapped cell and many lookups that cross its boundary cost kinds times
-/// lookups when each lookup looks at each tag. The budget caps the looks over all lookups, so
-/// the work stops soon after the cap, and the index says so.
+/// Many tags with pieces of their own on one wrapped cell and many lookups that cross its
+/// boundary cost kinds times lookups when each lookup looks at each tag. The budget caps the
+/// looks over all lookups, so the work stops soon after the cap, and the index says so.
 #[test]
 fn the_lookup_budget_stops_the_work_when_lookups_look_at_too_many_tags() {
     let (kinds, lookups, limit) = (1_000, 1_000, 10_000);
-    let index = TagIndex::from_pieces(wrapped_kinds(kinds)).with_lookup_budget(limit);
+    let index = TagIndex::from_pieces(wrapped_kinds_apart(kinds)).with_lookup_budget(limit);
     let _ = take_lookup_steps();
     for _ in 0..lookups {
         assert_eq!(index.kinds_covering(&MISSES), Vec::<&str>::new());
@@ -372,4 +383,92 @@ fn groups_that_differ_in_a_later_piece_kind_are_not_merged() {
         index.kinds_covering_among(&query, &["c", "b", "z"]),
         ["b", "c"]
     );
+}
+
+/// A document of `elsewhere` two-piece tags of kinds `e0`, `e1` and so on, each on a cell of
+/// its own after byte 1000, and `on_cell` two-piece tags of kinds `c0`, `c1` and so on, all on
+/// the cell at `0..10` and `20..30`.
+fn cell_and_elsewhere(on_cell: usize, elsewhere: usize) -> TagIndex {
+    let mut pieces: Vec<(Tag, usize)> = (0..on_cell)
+        .flat_map(|j| {
+            let kind = format!("c{j}");
+            [(tag(&kind, 0..10), j), (tag(&kind, 20..30), j)]
+        })
+        .collect();
+    pieces.extend((0..elsewhere).flat_map(|i| {
+        let kind = format!("e{i}");
+        let at = 1_000 + i * 40;
+        let group = on_cell + i;
+        [(tag(&kind, at..at + 5), group), (tag(&kind, at + 10..at + 15), group)]
+    }));
+    TagIndex::from_pieces(pieces)
+}
+
+/// The steps of one gate lookup for a match across the cell's two pieces, and of one for a
+/// match inside its first piece, with a gate on `c0` and the first `width` kinds found
+/// elsewhere.
+fn gate_lookup_steps(index: &TagIndex, width: usize) -> (usize, usize) {
+    let names: Vec<String> = (0..width).map(|i| format!("e{i}")).collect();
+    let mut wanted: Vec<&str> = vec!["c0"];
+    wanted.extend(names.iter().map(String::as_str));
+    let _ = take_lookup_steps();
+    assert_eq!(index.kinds_covering_among(&[2..5, 22..25], &wanted), ["c0"]);
+    let covering = take_lookup_steps();
+    assert_eq!(index.kinds_at_among(&(2..5), &wanted), ["c0"]);
+    (covering, take_lookup_steps())
+}
+
+/// A gate that names every kind of a pack costs a lookup as much as a gate of a few kinds: the
+/// steps of one lookup stop growing once the gate names more kinds than a lookup asks one by
+/// one, here at 9 kinds, however many more it names.
+#[test]
+fn a_gate_lookup_costs_the_same_however_many_kinds_the_gate_names() {
+    let index = cell_and_elsewhere(4, 512);
+    let (narrow_covering, narrow_at) = gate_lookup_steps(&index, 8);
+    let (covering, at) = gate_lookup_steps(&index, 16);
+    for width in [64, 256, 512] {
+        assert_eq!(gate_lookup_steps(&index, width), (covering, at), "width {width}");
+    }
+    // The widest per-kind gate bounds every gate: no width costs more than nine per-kind
+    // lookups or one merged lookup, whichever the gate takes.
+    for width in [0, 1, 4, 8, 16, 512] {
+        let (c, a) = gate_lookup_steps(&index, width);
+        assert!(c <= narrow_covering.max(covering), "width {width}: {c} steps");
+        assert!(a <= narrow_at.max(at), "width {width}: {a} steps");
+    }
+    // A look for each of 512 kinds takes a few steps each, over a thousand; the merged
+    // lookup takes a few dozen.
+    assert!(covering < 100 && at < 100, "{covering} and {at} steps");
+}
+
+/// A gate of one kind costs the same however many kinds sit on the text it looks at.
+#[test]
+fn a_narrow_gate_lookup_costs_the_same_however_many_kinds_sit_on_the_cell() {
+    let steps = gate_lookup_steps(&cell_and_elsewhere(1, 64), 0);
+    for on_cell in [8, 64, 512] {
+        assert_eq!(
+            gate_lookup_steps(&cell_and_elsewhere(on_cell, 64), 0),
+            steps,
+            "{on_cell} kinds on the cell"
+        );
+    }
+}
+
+/// Tags of many kinds with the same pieces cost a covering lookup one visit, not one for each
+/// kind, and the lookup still answers every kind: the steps of many lookups do not grow with
+/// the kinds on the cell.
+#[test]
+fn kinds_with_the_same_pieces_cost_a_covering_lookup_one_visit() {
+    let lookups = 1_000;
+    let mut used = Vec::new();
+    for kinds in [10, 100, 1_000] {
+        let index = TagIndex::from_pieces(wrapped_kinds(kinds));
+        let _ = take_lookup_steps();
+        for _ in 0..lookups {
+            assert_eq!(index.kinds_covering(&[2..5, 22..25]).len(), kinds);
+            assert!(index.kinds_covering(&MISSES).is_empty());
+        }
+        used.push(take_lookup_steps());
+    }
+    assert_eq!(used[0], used[2], "steps for 10, 100 and 1,000 kinds: {used:?}");
 }
