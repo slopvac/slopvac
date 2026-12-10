@@ -203,3 +203,38 @@ fn the_schema_gives_the_readers_verdict_on_a_document(#[case] extra: Value, #[ca
         );
     }
 }
+
+/// The one-entry map form of a unit enum, `{<name>: ~}`, as YAML text and as the JSON that a
+/// schema sees. This is the one known exception to agreement: the reader, which reads the text
+/// through `from_yaml` the way a genre file is read, accepts it, and both schemas refuse it.
+/// Bead `slopvac-wrz4` makes the reader refuse it at enum fields; then this test flips to
+/// "refused by all three".
+#[rstest]
+#[case::rule_level("rules:\n  r: {error: ~}\n", json!({"rules": {"r": {"error": null}}}))]
+#[case::category_level(
+    "categories:\n  c:\n    severity: {warning: ~}\n",
+    json!({"categories": {"c": {"severity": {"warning": null}}}})
+)]
+#[case::budget_sentinel(
+    "categories:\n  c:\n    max_per_100_words: {none: ~}\n",
+    json!({"categories": {"c": {"max_per_100_words": {"none": null}}}})
+)]
+#[case::signal_kind(
+    "detect:\n  signals:\n    - kind: {text: ~}\n      pattern: x\n",
+    json!({"detect": {"signals": [{"kind": {"text": null}, "pattern": "x"}]}})
+)]
+#[case::profile("profile: {strict: ~}\n", json!({"profile": {"strict": null}}))]
+fn the_map_form_is_the_known_exception_the_reader_accepts_and_both_schemas_refuse(
+    #[case] yaml: &str,
+    #[case] json: Value,
+) {
+    let spec = GenreSpec::from_yaml(&format!("schema_version: 3\nid: demo\n{yaml}")).unwrap();
+    assert!(spec.validate().is_ok());
+    let document = genre(&json);
+    for (label, files) in [("generated", generated()), ("committed", committed())] {
+        assert!(
+            !validator(&files).is_valid(&document),
+            "the {label} schema takes {document}"
+        );
+    }
+}

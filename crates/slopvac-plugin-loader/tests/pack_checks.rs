@@ -55,6 +55,29 @@ fn a_genre_that_breaks_a_schema_rule_is_refused(#[case] text: &str) {
     );
 }
 
+#[test]
+fn a_genre_that_does_not_fit_the_schema_is_refused_with_its_position_and_no_file_text() {
+    let text = "schema_version: 3\nid: g\nrules:\n  r: fatal\n";
+    let dir = pack("acme", "genres = [\"g.yaml\"]", &[("g.yaml", text)]);
+
+    let error = load(&dir, Source::Pack).unwrap_err();
+
+    assert!(
+        matches!(
+            error,
+            PackError::Artifact {
+                fault: ArtifactFault::Schema { at: Some((4, 3)) },
+                ..
+            }
+        ),
+        "{error}"
+    );
+    assert_eq!(
+        error.to_string(),
+        "`g.yaml` does not load: the file does not match its schema at line 4, column 3"
+    );
+}
+
 #[rstest]
 #[case::confidence_out_of_range(
     "schema_version: 3\nid: t\ntag: procedure\nconfidence: 2\nmatch:\n  - pattern: 'a'\n"
