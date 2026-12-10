@@ -3961,3 +3961,131 @@ fn the_unmapped_plugin_and_built_in_routing_vector_holds() {
     }
     assert!(message.contains(key), "{message}");
 }
+
+/// `count` sentences of 4 bytes each.
+fn sentences(count: usize) -> String {
+    "Go. ".repeat(count)
+}
+
+/// The limit of the sentences budget for a document of `len` bytes (policies.md, the
+/// sentences row): one sentence per 8 bytes, plus 65,536.
+fn sentence_limit(len: usize) -> usize {
+    len / 8 + 65_536
+}
+
+/// The `context-budget-exceeded` notices of `report`.
+fn budget_notices(report: &Value) -> Vec<Value> {
+    report["notices"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|n| n["code"] == "context-budget-exceeded")
+        .cloned()
+        .collect()
+}
+
+/// Lint `doc.md` holding `source` and assert that the run is refused for the sentences budget
+/// with `context-budget-exceeded` and exit 2 exactly when `refused`.
+fn assert_sentence_budget(sandbox: &Sandbox, source: &str, refused: bool) {
+    fs::write(sandbox.project().join("doc.md"), source).unwrap();
+    let (code, report, stderr) = sandbox.lint();
+    let notices = budget_notices(&report);
+    if refused {
+        assert_eq!(code, Some(2), "{stderr}");
+        assert_eq!(notices.len(), 1, "{report}");
+        assert_eq!(notices[0]["data"]["budget"], "sentences", "{report}");
+        assert_eq!(
+            notices[0]["data"]["limit"],
+            sentence_limit(source.len()),
+            "{report}"
+        );
+        assert!(
+            stderr.contains("error[context-budget-exceeded]"),
+            "{stderr}"
+        );
+    } else {
+        assert_eq!(notices, Vec::<Value>::new(), "{report}");
+        assert_ne!(code, Some(2), "{stderr}");
+    }
+}
+
+/// The prose split and the split of a code block that a plugin tagger reads draw on one
+/// sentence count (policies.md, the sentences row). A paragraph and a code block of 70000
+/// sentences each make a document of about 560,000 bytes, whose limit is about 135,500. The
+/// paragraph fits it, and so does the block, which the tagger alone reads without the
+/// paragraph. Together they are 140000 and are refused.
+#[rstest]
+#[case::prose_and_a_tagged_code_block(true, true, true)]
+#[case::prose_and_an_untagged_code_block(false, true, false)]
+#[case::a_tagged_code_block_alone(true, false, false)]
+fn a_code_block_a_plugin_tagger_reads_draws_on_the_count_of_the_prose(
+    #[case] with_tagger: bool,
+    #[case] with_prose: bool,
+    #[case] refused: bool,
+) {
+    const COUNT: usize = 70_000;
+    let sandbox = Sandbox::new();
+    let mut files = vec![("categories/c.json", category())];
+    let mut provides = "categories = [\"categories/c.json\"]".to_owned();
+    if with_tagger {
+        provides.push_str("\ntaggers = [\"taggers/t.yaml\"]");
+        files.push((
+            "taggers/t.yaml",
+            "schema_version: 3\nid: acme-c\ntag: acme-k\nscope: sentence\nwhen:\n  \
+             block_kind: code-block\n  sentence: 'zzz'\n"
+                .to_owned(),
+        ));
+    }
+    sandbox.install("data", &provides, &files);
+    let prose = if with_prose {
+        format!("{}\n\n", sentences(COUNT))
+    } else {
+        String::new()
+    };
+    let source = format!("{prose}```\n{}\n```\n", sentences(COUNT));
+    let limit =
+        sentence_limit(format!("{}\n\n```\n{}\n```\n", sentences(COUNT), sentences(COUNT)).len());
+    assert!(
+        (COUNT..2 * COUNT).contains(&limit),
+        "each split fits alone, not both"
+    );
+
+    assert_sentence_budget(&sandbox, &source, refused);
+}
+
+/// The prose split and the split of the composite text that a plugin lexical rule of document
+/// scope reads draw on one sentence count (policies.md, the sentences row). A paragraph of
+/// 60000 sentences makes a document of about 240,000 bytes, whose limit is about 95,500. The
+/// prose split and the composite text hold 60000 each and fit alone: the same rule at sentence
+/// scope builds no composite text, and the run passes. Together they are 120000 and are
+/// refused.
+#[rstest]
+#[case::a_document_rule(true)]
+#[case::a_sentence_rule(false)]
+fn the_composite_text_a_plugin_document_rule_reads_draws_on_the_count_of_the_prose(
+    #[case] document_scope: bool,
+) {
+    const COUNT: usize = 60_000;
+    let scope = if document_scope {
+        r#","scope":"document""#
+    } else {
+        ""
+    };
+    let rule = format!(
+        r#"{{"id":"doc","name":"N","message":"Found {{match}}.","severity":"warning","match":{{"kind":"tokens","tokens":["{WORD}"]}}{scope},"citation":{{"source":"s"}}}}"#
+    );
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/c.json\"]",
+        &[("categories/c.json", category_with_rules("c", &rule))],
+    );
+    let source = format!("{}\n", sentences(COUNT));
+    let limit = sentence_limit(source.len());
+    assert!(
+        (COUNT..2 * COUNT).contains(&limit),
+        "each split fits alone, not both"
+    );
+
+    assert_sentence_budget(&sandbox, &source, document_scope);
+}
