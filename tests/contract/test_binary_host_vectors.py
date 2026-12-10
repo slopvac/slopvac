@@ -67,16 +67,16 @@ def test_a_format_claimed_twice_needs_a_mapping(case: dict) -> None:
         assert case["exit"] == 0
 
 
-def test_the_routing_cases_cover_two_plugins_and_a_plugin_with_a_built_in() -> None:
+def test_the_routing_cases_cover_two_plugins_and_a_plugin_with_a_core_hook() -> None:
     claimants = {tuple(sorted(c["hooks"])) for c in ROUTING["cases"]}
     plugins_only = [
-        h for h in claimants if all(not x.startswith("built-in:") for x in h)
+        h for h in claimants if all(not x.startswith("core:") for x in h)
     ]
-    with_built_in = [h for h in claimants if any(x.startswith("built-in:") for x in h)]
+    with_core = [h for h in claimants if any(x.startswith("core:") for x in h)]
     assert plugins_only
-    assert with_built_in
+    assert with_core
     for mapped in (True, False):
-        for kind in (plugins_only, with_built_in):
+        for kind in (plugins_only, with_core):
             assert any(
                 (c["mapping"] is not None) is mapped
                 and tuple(sorted(c["hooks"])) in kind

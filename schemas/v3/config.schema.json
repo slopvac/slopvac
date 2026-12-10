@@ -42,6 +42,76 @@
         "type": "object"
       }
     },
+    "Formats": {
+      "additionalProperties": false,
+      "description": "Which hook reads each binary format that two or more enabled hooks claim. Project-scoped. A key is a format id of plugin-protocol.md section 5.5.1; `tests/formats_table.rs` holds the keys equal to that list. Semantics: docs/contract/config.md, section 1.3.3.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "docm": {
+          "$ref": "#/$defs/HookRef"
+        },
+        "docx": {
+          "$ref": "#/$defs/HookRef"
+        },
+        "dotm": {
+          "$ref": "#/$defs/HookRef"
+        },
+        "dotx": {
+          "$ref": "#/$defs/HookRef"
+        },
+        "drawio-png": {
+          "$ref": "#/$defs/HookRef"
+        },
+        "excalidraw-png": {
+          "$ref": "#/$defs/HookRef"
+        },
+        "odp": {
+          "$ref": "#/$defs/HookRef"
+        },
+        "ods": {
+          "$ref": "#/$defs/HookRef"
+        },
+        "odt": {
+          "$ref": "#/$defs/HookRef"
+        },
+        "plantuml-png": {
+          "$ref": "#/$defs/HookRef"
+        },
+        "potm": {
+          "$ref": "#/$defs/HookRef"
+        },
+        "potx": {
+          "$ref": "#/$defs/HookRef"
+        },
+        "ppsm": {
+          "$ref": "#/$defs/HookRef"
+        },
+        "ppsx": {
+          "$ref": "#/$defs/HookRef"
+        },
+        "pptm": {
+          "$ref": "#/$defs/HookRef"
+        },
+        "pptx": {
+          "$ref": "#/$defs/HookRef"
+        },
+        "xlsm": {
+          "$ref": "#/$defs/HookRef"
+        },
+        "xlsx": {
+          "$ref": "#/$defs/HookRef"
+        },
+        "xltm": {
+          "$ref": "#/$defs/HookRef"
+        },
+        "xltx": {
+          "$ref": "#/$defs/HookRef"
+        }
+      },
+      "type": "object"
+    },
     "FrontmatterPolicy": {
       "additionalProperties": false,
       "description": "Which fields of a document's `slopvac:` block take effect. A block field outside the allowed set is an error at its line and column.",
@@ -158,6 +228,11 @@
         }
       },
       "type": "object"
+    },
+    "HookRef": {
+      "description": "The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>` for a built-in extractor. The run checks that the hook exists and lists the format.",
+      "pattern": "^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*(?![\\s\\S])",
+      "type": "string"
     },
     "IndexConfig": {
       "additionalProperties": false,
@@ -500,6 +575,9 @@
         "type": "string"
       },
       "type": "array"
+    },
+    "formats": {
+      "$ref": "#/$defs/Formats"
     },
     "frontmatter": {
       "$ref": "#/$defs/FrontmatterPolicy"

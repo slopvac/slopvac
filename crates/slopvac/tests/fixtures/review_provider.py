@@ -34,6 +34,14 @@ the test writes before each run:
   error and leaves; "duplicate_key" repeats the key PLUGIN-SECRET-KEY in an entry.
 - "stderr": a line written to standard error before the answer to `provider/complete`, which
   the plugin then sends as usual.
+
+The `slopvac lint` routing tests also use it as a binary extractor: with a `binary-extractor`
+hook in "offer_hooks", each `binary-extractor/extract` request appends one JSON line to
+LOG_DIR/extracts with the hook, the format and the byte length of each document, never its
+bytes. The answer is one extracted segment that reads "extract_text" (default "We leverage
+synergy."). "extract": "exit" writes PLUGIN-SECRET-MESSAGE to standard error and leaves, and
+"extract": "invalid" answers with a `segments` value that is not a list. "extract":
+"invalid_first" answers the first request that way and every later one as usual.
 """
 
 import json
@@ -85,7 +93,7 @@ def read_msg():
         if name.lower() == b"content-length":
             length = int(value)
     global last_body
-    last_body = inp.read(length)
+    last_body = inp.read(-1 if length is None else length)
     return json.loads(last_body)
 
 
@@ -214,6 +222,43 @@ while True:
             send({"jsonrpc": "2.0", "id": id_, "result": {"results": s["results"]}})
         else:
             send({"jsonrpc": "2.0", "id": id_, "result": {"results": answer(params, s)}})
+    elif method == "binary-extractor/extract":
+        params = msg["params"]
+        docs = params["documents"]
+        try:
+            with open(os.path.join(log_dir, "extracts")) as f:
+                first = not f.read()
+        except FileNotFoundError:
+            first = True
+        with open(os.path.join(log_dir, "extracts"), "a") as f:
+            for d in docs:
+                f.write(json.dumps({
+                    "extractor": params["extractor"],
+                    "format": d["format"],
+                    "byte_length": d["byte_length"],
+                }) + "\n")
+        s = script()
+        how = s.get("extract")
+        if how == "exit":
+            leave_with_secret()
+        results = []
+        for d in docs:
+            if how == "invalid" or (how == "invalid_first" and first):
+                results.append({"document": d["id"], "outcome": "extracted", "segments": "PLUGIN-SECRET-MESSAGE"})
+                continue
+            results.append({
+                "document": d["id"],
+                "outcome": "extracted",
+                "segments": [{
+                    "part": "word/document.xml",
+                    "locator": "w:p[1]",
+                    "span": {"start": 0, "end": d["byte_length"]},
+                    "text": s.get("extract_text", "We leverage synergy."),
+                    "context": "prose",
+                    "role": "body",
+                }],
+            })
+        send({"jsonrpc": "2.0", "id": id_, "result": {"results": results}})
     elif method == "shutdown":
         how = script().get("shutdown")
         if how == "garbage":

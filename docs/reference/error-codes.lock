@@ -362,6 +362,7 @@ config-extends-loop text
 config-extends-missing error
 config-extends-no-pack text
 config-extends-no-plugin text
+config-format-unclaimed error
 config-frontmatter-denied text
 config-frontmatter-denied-help text
 config-frontmatter-field-denied error
@@ -441,6 +442,7 @@ config-missing-key error
 config-no-schema-version text
 config-not-found error
 config-noun-any-plugin-id text
+config-noun-hook-ref text
 config-noun-index-name text
 config-noun-pack-id text
 config-noun-plugin-id text
@@ -592,6 +594,7 @@ engine-binary-budget text
 engine-binary-declined-format text
 engine-binary-declined-variant text
 engine-binary-extractor-twice text
+engine-binary-hook-failed text
 engine-binary-malformed text
 engine-binary-not-binary text
 engine-binary-not-read text

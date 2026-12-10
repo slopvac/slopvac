@@ -14,6 +14,21 @@ pub(crate) enum RuleCatalogError {
         /// The loader's own text. It names only the embedded file, never a path.
         detail: String,
     },
+    /// A `[formats]` mapping names a hook that does not list the format.
+    #[code("config-format-unclaimed")]
+    #[message(
+        "{place}: `formats.{format}` names `{hook}`, which does not read {format}; the hooks that read it are {claimants}"
+    )]
+    FormatUnclaimed {
+        /// Where the config sets the key, as `<file>:<line>:<column>`, escaped for one line.
+        place: String,
+        /// The format id.
+        format: String,
+        /// The hook as the config writes it, escaped for one line.
+        hook: String,
+        /// The label of each hook that lists the format, quoted and comma separated.
+        claimants: String,
+    },
 }
 
 impl From<RuleCatalogError> for CliError {
@@ -67,7 +82,7 @@ pub fn notice_entries() -> &'static [Entry] {
 pub(crate) enum ClaimantLabel {
     /// The built-in extractor, by its hook id.
     #[code("binary-claimant-built-in")]
-    #[text("built-in:{hook}")]
+    #[text("core:{hook}")]
     BuiltIn {
         /// The hook id of the built-in extractor.
         hook: String,

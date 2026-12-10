@@ -1254,7 +1254,7 @@ fn odt() -> Vec<u8> {
 /// stops while detection reads its markers or between two parts, with `extract-budget` for
 /// the `deadline` budget of 30 s and exit 2. The probe read reads the clock once to start
 /// its deadline and once before each part that detection or extraction reads, and not again
-/// after the check that failed; the lint read starts a deadline of its own. The
+/// after the check that failed; the lint reports that read and does not read the file again. The
 /// plugin half, a hanging `binary-extractor/extract` killed at the hook timeout, is
 /// `a_plugin_that_does_not_answer_in_time_is_a_timeout` in
 /// `crates/slopvac-plugins/tests/binary_extract.rs`.
@@ -1289,7 +1289,7 @@ fn an_office_file_past_its_deadline_stops_between_parts_and_exits_2(
         serde_json::json!({"budget": "deadline", "limit": 30_000})
     );
     assert!(stderr.contains("deadline"), "{stderr}");
-    // The probe read and the lint read each start their own deadline: the probe reads the
-    // clock `still + 1` times, and the lint read twice, to start and at its first check.
-    assert_eq!(clock.reads.load(Ordering::Relaxed), still + 3);
+    // The probe reads the clock `still + 1` times. Its read ended the file, so the lint keeps
+    // that read and starts no deadline of its own.
+    assert_eq!(clock.reads.load(Ordering::Relaxed), still + 1);
 }

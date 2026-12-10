@@ -3007,3 +3007,11 @@ pointer = "/$defs/Term/properties/term/pattern"
 kind = "pattern-changed"
 reason = "8l4.8.15: the schema matches the reader; whitespace-only terms were never accepted"
 approved_by = "lead"
+
+# Binary format routing (slopvac-8l4.20.40, PR #1139): the optional project key [formats].
+[[allow]]
+file = "config.schema.json"
+pointer = "/properties"
+kind = "constraint-changed"
+reason = "Binary format routing (slopvac-8l4.20.40) adds one optional top-level key, formats, which maps a binary format id to the `<plugin>:<hook>` that reads it (docs/contract/plugin-protocol.md section 5.5, docs/contract/config.md section 1.3.3). The change only adds a property to an input schema, so every config accepted before is still accepted."
+approved_by = "lead (8l4.20.40 review)"

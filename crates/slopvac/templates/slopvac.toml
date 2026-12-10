@@ -81,6 +81,69 @@ profile = "normal"
 # index.
 # extra = []
 
+# Which hook reads each binary format that two or more enabled hooks claim.
+# [formats]
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# docm = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# docx = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# dotm = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# dotx = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# drawio-png = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# excalidraw-png = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# odp = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# ods = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# odt = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# plantuml-png = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# potm = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# potx = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# ppsm = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# ppsx = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# pptm = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# pptx = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# xlsm = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# xlsx = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# xltm = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# xltx = "plugin:hook"
+
 # Agent review.
 # [review]
 # Model name of the author.

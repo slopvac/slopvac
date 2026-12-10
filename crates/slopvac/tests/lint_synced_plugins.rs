@@ -3853,21 +3853,21 @@ fn document_at<'a>(report: &'a Value, path: &str) -> &'a Value {
     "guide.docx",
     docx("We leverage synergy."),
     "docx",
-    "`built-in:office`"
+    "`core:office`"
 )]
 #[case::a_plugin_named_built_in(
     "built-in",
     "guide.docx",
     docx("We leverage synergy."),
     "docx",
-    "`built-in:office`"
+    "`core:office`"
 )]
 #[case::a_drawio_png(
     "acme",
     "chart.drawio.png",
     drawio_png("We leverage synergy."),
     "drawio-png",
-    "`built-in:diagrams`"
+    "`core:diagrams`"
 )]
 fn a_format_a_plugin_and_a_built_in_claim_is_unchecked_as_binary_format_ambiguous(
     #[case] plugin: &str,
@@ -3918,9 +3918,9 @@ fn a_plugin_claim_on_another_format_leaves_the_built_in_reading_the_file() {
 
 /// The unmapped plugin and built-in case of `binary-format-routing.json`, run through the
 /// binary: no extractor gets the file, the entry names every hook and the config key, and the
-/// exit is the vector's. Its mapped cases need the `[formats]` key, which the config does not
-/// have yet, and its two-plugin cases name no built-in hook although the built-in extractor
-/// claims every 3.0 format, so neither runs here.
+/// exit is the vector's. `lint_formats_routing.rs` runs its mapped plugin-and-built-in case. Its
+/// two-plugin cases name no built-in hook although the built-in extractor claims every 3.0
+/// format, so they do not run here.
 #[test]
 fn the_unmapped_plugin_and_built_in_routing_vector_holds() {
     let vectors: Value = serde_json::from_str(include_str!(
@@ -3938,7 +3938,7 @@ fn the_unmapped_plugin_and_built_in_routing_vector_holds() {
         .unwrap()
         .iter()
         .filter_map(Value::as_str)
-        .find(|h| !h.starts_with("built-in:"))
+        .find(|h| !h.starts_with("core:"))
         .expect("a plugin hook");
     let (plugin, hook) = plugin_hook.split_once(':').unwrap();
     let format = case["format"].as_str().unwrap();

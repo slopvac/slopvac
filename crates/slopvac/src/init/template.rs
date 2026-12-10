@@ -16,7 +16,7 @@ const WIDTH: usize = 78;
 /// Plain keys, in the order the template lists them.
 const SCALARS: [&str; 6] = ["mode", "extends", "styles", "exclude", "profile", "locale"];
 /// Tables.
-const TABLES: [&str; 9] = [
+const TABLES: [&str; 10] = [
     "thresholds",
     "categories",
     "rules",
@@ -25,6 +25,7 @@ const TABLES: [&str; 9] = [
     "guidance",
     "network",
     "index",
+    "formats",
     "review",
 ];
 /// Arrays of tables.
@@ -32,7 +33,7 @@ const ARRAYS: [&str; 3] = ["plugins", "genres", "overrides"];
 /// Keys the template sets for real.
 const ACTIVE: [(&str, &str); 2] = [("schema_version", "3"), ("profile", "\"normal\"")];
 /// Names tried, in order, for a string with a `pattern`. The first one that matches wins.
-const NAME_CANDIDATES: [&str; 2] = ["example", "example-name"];
+const NAME_CANDIDATES: [&str; 3] = ["example", "example-name", "plugin:hook"];
 
 /// The two schemas and whether examples are live.
 struct Ctx<'a> {
