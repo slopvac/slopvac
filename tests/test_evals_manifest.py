@@ -52,7 +52,13 @@ def test_no_unlisted_files_under_corpus():
 
 
 def test_only_permissive_licences_are_committed():
-    assert {d["license"] for d in COMMITTED} <= lib.PERMISSIVE
+    for doc in COMMITTED:
+        assert lib.may_commit(doc["license"], doc["genre"]), doc["id"]
+    shared = {d["license"] for d in COMMITTED} - lib.PERMISSIVE
+    assert shared <= lib.SHARE_ALIKE
+    assert {d["genre"] for d in COMMITTED if d["license"] in shared} <= (
+        lib.SHARE_ALIKE_GENRES
+    )
     # Non-permissive upstream documents exist and stay in the cache.
     cache_only = [d for d in DOCS if d["origin"] == "human" and not d["committed"]]
     assert cache_only
@@ -73,6 +79,22 @@ def test_human_documents_predate_the_cutoff():
     assert late == []
 
 
+def test_share_alike_is_committed_only_in_the_vendor_docs_genre():
+    assert lib.may_commit("CC-BY-SA-4.0", "vendor-docs")
+    assert not lib.may_commit("CC-BY-SA-4.0", "product")
+    assert not lib.may_commit("GPL-3.0-only", "vendor-docs")
+    assert lib.may_commit("CC-BY-4.0", "product")
+    doc = copy.deepcopy(next(d for d in DOCS if d["origin"] == "human"))
+    doc.update(
+        committed=True,
+        genre="vendor-docs",
+        license="CC-BY-SA-4.0",
+        path="corpus/vendor-docs/x.corpus",
+    )
+    manifest = {"schema": 1, "repos": MANIFEST["repos"], "documents": [doc]}
+    assert not [e for e in lib.validate_manifest(manifest) if "may not" in e]
+
+
 def _mutated(**changes):
     doc = copy.deepcopy(next(d for d in DOCS if d["origin"] == "human"))
     doc.update(changes)
@@ -89,6 +111,15 @@ def _mutated(**changes):
         ({"origin": "oracle"}, "unknown origin"),
         (
             {"committed": True, "license": "GPL-3.0-only", "path": "corpus/x.corpus"},
+            "may not be committed",
+        ),
+        (
+            {
+                "committed": True,
+                "genre": "product",
+                "license": "CC-BY-SA-4.0",
+                "path": "corpus/x.corpus",
+            },
             "may not be committed",
         ),
     ],

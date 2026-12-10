@@ -42,6 +42,10 @@ GENRES = (
     "ui-strings",
     "code-comments",
     "diagrams",
+    # Product and service documentation from cloud and software vendors, kept
+    # apart from `product` so it neither seeds derived documents nor shifts
+    # their sample. It measures false positives on product names.
+    "vendor-docs",
     # Chat answers have no documentation genre; only stated-llm uses this one.
     "assistant-answers",
 )
@@ -73,6 +77,19 @@ PERMISSIVE = frozenset(
 )
 # Committed copies stay small so the repository does not grow without bound.
 MAX_COMMITTED_BYTES = 32 * 1024
+# Share-alike licences are committed only for whole corpus files in these
+# genres. The ShareAlike term then binds those files alone, which NOTICE says;
+# nothing else in the repository is adapted from them.
+SHARE_ALIKE = frozenset({"CC-BY-SA-4.0"})
+SHARE_ALIKE_GENRES = frozenset({"vendor-docs"})
+
+
+def may_commit(licence: str | None, genre: str | None) -> bool:
+    """Whether a document under `licence` in `genre` may live under corpus/."""
+    return licence in PERMISSIVE or (
+        licence in SHARE_ALIKE and genre in SHARE_ALIKE_GENRES
+    )
+
 
 SOURCE_TYPES = (
     "github-file",
@@ -277,7 +294,7 @@ def _validate_doc(
         path = doc.get("path")
         if not isinstance(path, str) or ".." in path or path.startswith("/"):
             errors.append(f"{ident}: committed documents need a relative path")
-        if doc.get("license") not in PERMISSIVE:
+        if not may_commit(doc.get("license"), genre):
             errors.append(
                 f"{ident}: licence {doc.get('license')!r} may not be committed"
             )

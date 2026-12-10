@@ -2,6 +2,7 @@
 
     python -m evals.curate                 # discover, hash, write manifest + files
     python -m evals.curate --dry-run       # print counts only
+    python -m evals.curate --only NAME     # re-curate matching sources, keep the rest
 
 Selection is deterministic for a given upstream state: every random choice
 seeds from `SEED` plus the source identity, and every source is pinned to the
@@ -146,7 +147,7 @@ def make_doc(
         raise RuntimeError(f"{repo}: no SPDX licence; set license in sources.toml")
     ident = doc_id(genre, repo, key)
     size = len(lib.normalise(text).encode())
-    committed = licence in lib.PERMISSIVE and size <= lib.MAX_COMMITTED_BYTES
+    committed = lib.may_commit(licence, genre) and size <= lib.MAX_COMMITTED_BYTES
     doc: dict[str, Any] = {
         "id": ident,
         "genre": genre,
@@ -503,9 +504,51 @@ HANDLERS = {
 }
 
 
+def replace_all(
+    final: Curated, repos: dict[str, Any], kept: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Start a fresh manifest from a full run and clear the committed tree."""
+    # Rewrite the committed tree wholesale so dropped documents leave no files.
+    for stale in CORPUS.rglob("*.corpus"):
+        stale.unlink()
+    return {
+        "schema": lib.SCHEMA_VERSION,
+        "human_cutoff": lib.HUMAN_CUTOFF,
+        "seed": SEED,
+        "repos": dict(sorted(repos.items())),
+        "documents": [d for d, _ in final] + kept,
+    }
+
+
+def merge_only(
+    old: dict[str, Any], final: Curated, repos: dict[str, Any]
+) -> dict[str, Any]:
+    """Merge a `--only` run into the existing manifest.
+
+    Records and repositories of the sources that did not run stay as they
+    were, and so do their committed files. A record the selected sources
+    produce again replaces the old one with the same id. A record they no
+    longer produce stays; a full run drops it.
+    """
+    fresh = {doc["id"]: doc for doc, _ in final}
+    for doc in old["documents"]:
+        if (
+            doc["id"] in fresh
+            and doc.get("committed")
+            and not fresh[doc["id"]]["committed"]
+        ):
+            lib.committed_file(doc).unlink(missing_ok=True)
+    manifest = dict(old)
+    manifest["repos"] = dict(sorted({**old.get("repos", {}), **repos}.items()))
+    manifest["documents"] = [
+        d for d in old["documents"] if d["id"] not in fresh
+    ] + list(fresh.values())
+    return manifest
+
+
 def main(argv: list[str] | None = None) -> int:
     global TOKEN
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--only", help="substring of the source name to run")
     args = parser.parse_args(argv)
@@ -541,18 +584,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         return 0
 
-    # Rewrite the committed tree wholesale so dropped documents leave no files.
-    for stale in CORPUS.rglob("*.corpus"):
-        stale.unlink()
+    manifest = (
+        merge_only(old, final, repos) if args.only else replace_all(final, repos, kept)
+    )
     for doc, text in final:
         write_committed(doc, text)
-    manifest = {
-        "schema": lib.SCHEMA_VERSION,
-        "human_cutoff": lib.HUMAN_CUTOFF,
-        "seed": SEED,
-        "repos": dict(sorted(repos.items())),
-        "documents": [d for d, _ in final] + kept,
-    }
     lib.dump_manifest(manifest)
     errors = lib.validate_manifest(manifest)
     for error in errors[:20]:

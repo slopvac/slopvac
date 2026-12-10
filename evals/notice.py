@@ -23,6 +23,13 @@ SHA-256 for every file.
 
 The cached documents that evals.fetch downloads are not redistributed here.
 
+The files licensed CC-BY-SA-4.0 are all in evals/corpus/vendor-docs. Each
+stays under that licence, and so does any adaptation of it. The ShareAlike
+term covers those files only, not the rest of this repository.
+
+The GoogleCloudPlatform/community tutorials have authors from Google and from
+its user community; each tutorial names its author.
+
 """
 
 

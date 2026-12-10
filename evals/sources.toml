@@ -167,6 +167,106 @@ count = 4
 min_bytes = 3000
 max_bytes = 30000
 
+# --- vendor docs ---------------------------------------------------------
+#
+# Product documentation from cloud and software vendors, for false positives
+# on product and programme names. Each source is one vendor; `vendor` in the
+# rule-accuracy labels names it. Licences were read at each pinned commit:
+#
+# - awsdocs/amazon-s3-developer-guide and aws/aws-eks-best-practices:
+#   LICENSE-SUMMARY says the documentation is CC-BY-SA-4.0 and the sample
+#   code MIT-0; the licence API answers NOASSERTION. Share-alike is committed
+#   only in this genre (corpuslib.SHARE_ALIKE_GENRES).
+# - GoogleCloudPlatform/community: LICENSE.md puts content under CC-BY-4.0
+#   and code samples under Apache-2.0. Authors include Google staff and
+#   community contributors.
+# - MicrosoftDocs/azure-docs, MicrosoftDocs/dynamics365smb-docs and
+#   cloudflare/cloudflare-docs: LICENSE is CC-BY-4.0, LICENSE-CODE is MIT.
+# - auth0/docs: LICENSE is MIT, which the licence API reports.
+#
+# The azure-docs tree is larger than one GitHub tree response, which ends in
+# articles/data-factory; the overview pages below come from that part.
+
+[[source]]
+name = "vendor-docs: aws s3"
+genre = "vendor-docs"
+repo = "awsdocs/amazon-s3-developer-guide"
+license = "CC-BY-SA-4.0"
+format = "markdown"
+prefix = "doc_source/"
+count = 3
+max_bytes = 30000
+per_dir = 3
+
+[[source]]
+name = "vendor-docs: aws eks best practices"
+genre = "vendor-docs"
+repo = "aws/aws-eks-best-practices"
+license = "CC-BY-SA-4.0"
+format = "markdown"
+prefix = "content/"
+count = 3
+max_bytes = 30000
+per_dir = 1
+
+[[source]]
+name = "vendor-docs: azure overviews"
+genre = "vendor-docs"
+repo = "MicrosoftDocs/azure-docs"
+license = "CC-BY-4.0"
+format = "markdown"
+prefix = "articles/"
+must = "^articles/[^/]+/overview\\.md$"
+count = 5
+max_bytes = 30000
+
+[[source]]
+name = "vendor-docs: google cloud community tutorials"
+genre = "vendor-docs"
+repo = "GoogleCloudPlatform/community"
+license = "CC-BY-4.0"
+format = "markdown"
+prefix = "tutorials/"
+skip = "tutorial-template"
+count = 5
+max_bytes = 30000
+per_dir = 1
+
+[[source]]
+name = "vendor-docs: auth0 docs"
+genre = "vendor-docs"
+repo = "auth0/docs"
+format = "markdown"
+prefix = "articles/"
+skip = "^articles/(quickstart|libraries|api|connections|extensions|appliance)/|/includes/"
+count = 5
+max_bytes = 30000
+per_dir = 1
+
+[[source]]
+name = "vendor-docs: cloudflare docs"
+genre = "vendor-docs"
+repo = "cloudflare/cloudflare-docs"
+license = "CC-BY-4.0"
+format = "markdown"
+prefix = "content/"
+skip = "change-log|_partials|/reference/"
+count = 5
+max_bytes = 30000
+per_dir = 1
+
+[[source]]
+name = "vendor-docs: dynamics 365 business central"
+genre = "vendor-docs"
+repo = "MicrosoftDocs/dynamics365smb-docs"
+license = "CC-BY-4.0"
+format = "markdown"
+prefix = "business-central/"
+skip = "LocalFunctionality|includes/"
+count = 5
+max_bytes = 30000
+per_dir = 5
+
 # --- tutorials -----------------------------------------------------------
 
 [[source]]
