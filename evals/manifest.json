@@ -31,7 +31,7 @@
    "commit_date": "2022-10-15",
    "license": null,
    "license_revision": "bedae8a0835ec022ba5f55536447cdb6c4d5ef9a",
-   "copyright": "copyright notice that is included in or attached to the work",
+   "copyright": "The GoogleCloudPlatform/community authors (see its AUTHORS file)",
    "public": true,
    "public_checked_at": "2026-12-10"
   },
@@ -66,7 +66,7 @@
    "commit_date": "2022-10-31",
    "license": null,
    "license_revision": "3b80c9ca72f57838915dd8faf0d98b22e97c8fee",
-   "copyright": "copyright and certain other rights. Our licenses are",
+   "copyright": "Copyright (c) Microsoft Corporation",
    "public": true,
    "public_checked_at": "2026-12-10"
   },
@@ -76,7 +76,7 @@
    "commit_date": "2022-10-31",
    "license": null,
    "license_revision": "c88d3c7d01e0b242fbcc94c12da7281694e3b9b4",
-   "copyright": "copyright and certain other rights. Our licenses are",
+   "copyright": "Copyright (c) Microsoft Corporation",
    "public": true,
    "public_checked_at": "2026-12-10"
   },
@@ -181,7 +181,7 @@
    "commit_date": "2022-10-19",
    "license": null,
    "license_revision": "2569b12ba685ae69f90fe8435863e28324ae991c",
-   "copyright": "The aws/aws-eks-best-practices authors",
+   "copyright": "Copyright 2019 Amazon.com, Inc. or its affiliates. All Rights Reserved.",
    "public": true,
    "public_checked_at": "2026-12-10"
   },
@@ -191,7 +191,7 @@
    "commit_date": "2021-01-20",
    "license": null,
    "license_revision": "e5e6bbd2771d39e8ce3736849548a94b98d5094b",
-   "copyright": "The awsdocs/amazon-s3-developer-guide authors",
+   "copyright": "Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.",
    "public": true,
    "public_checked_at": "2026-12-10"
   },
@@ -232,7 +232,7 @@
    "commit_date": "2022-10-31",
    "license": null,
    "license_revision": "019a32f673ea965b7eba3827796735a5bb22aa5f",
-   "copyright": "The cloudflare/cloudflare-docs authors",
+   "copyright": "Copyright (c) 2021 Cloudflare, Inc.",
    "public": true,
    "public_checked_at": "2026-12-10"
   },
@@ -20653,7 +20653,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-SA-4.0",
+   "license": "CC-BY-SA-4.0 AND MIT-0",
    "date": "2022-10-19",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -20678,7 +20678,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-SA-4.0",
+   "license": "CC-BY-SA-4.0 AND MIT-0",
    "date": "2022-10-19",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -20703,7 +20703,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-SA-4.0",
+   "license": "CC-BY-SA-4.0 AND MIT-0",
    "date": "2022-10-19",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -20728,7 +20728,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-SA-4.0",
+   "license": "CC-BY-SA-4.0 AND MIT-0",
    "date": "2021-01-20",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -20753,7 +20753,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-SA-4.0",
+   "license": "CC-BY-SA-4.0 AND MIT-0",
    "date": "2021-01-20",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -20778,7 +20778,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-SA-4.0",
+   "license": "CC-BY-SA-4.0 AND MIT-0",
    "date": "2021-01-20",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -20803,7 +20803,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-4.0",
+   "license": "CC-BY-4.0 AND MIT",
    "date": "2022-10-31",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -20828,7 +20828,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-4.0",
+   "license": "CC-BY-4.0 AND MIT",
    "date": "2022-10-31",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -20853,7 +20853,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-4.0",
+   "license": "CC-BY-4.0 AND MIT",
    "date": "2022-10-31",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -20878,7 +20878,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-4.0",
+   "license": "CC-BY-4.0 AND MIT",
    "date": "2022-10-31",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -20903,7 +20903,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-4.0",
+   "license": "CC-BY-4.0 AND MIT",
    "date": "2022-10-31",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -20928,7 +20928,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-4.0",
+   "license": "CC-BY-4.0 AND MIT",
    "date": "2022-10-31",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -20953,7 +20953,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-4.0",
+   "license": "CC-BY-4.0 AND Apache-2.0",
    "date": "2022-10-15",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -20978,7 +20978,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-4.0",
+   "license": "CC-BY-4.0 AND Apache-2.0",
    "date": "2022-10-15",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -21003,7 +21003,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-4.0",
+   "license": "CC-BY-4.0 AND Apache-2.0",
    "date": "2022-10-15",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -21028,7 +21028,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-4.0",
+   "license": "CC-BY-4.0 AND Apache-2.0",
    "date": "2022-10-15",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -21053,7 +21053,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-4.0",
+   "license": "CC-BY-4.0 AND Apache-2.0",
    "date": "2022-10-15",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -21078,7 +21078,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-4.0",
+   "license": "CC-BY-4.0 AND MIT",
    "date": "2022-10-31",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -21103,7 +21103,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-4.0",
+   "license": "CC-BY-4.0 AND MIT",
    "date": "2022-10-31",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -21128,7 +21128,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-4.0",
+   "license": "CC-BY-4.0 AND MIT",
    "date": "2022-10-31",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -21153,7 +21153,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-4.0",
+   "license": "CC-BY-4.0 AND MIT",
    "date": "2022-10-31",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -21178,7 +21178,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-4.0",
+   "license": "CC-BY-4.0 AND MIT",
    "date": "2022-10-31",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -21203,7 +21203,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-4.0",
+   "license": "CC-BY-4.0 AND MIT",
    "date": "2022-10-31",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -21228,7 +21228,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-4.0",
+   "license": "CC-BY-4.0 AND MIT",
    "date": "2022-10-31",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -21253,7 +21253,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-4.0",
+   "license": "CC-BY-4.0 AND MIT",
    "date": "2022-10-31",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -21278,7 +21278,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-4.0",
+   "license": "CC-BY-4.0 AND MIT",
    "date": "2022-10-31",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -21303,7 +21303,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-4.0",
+   "license": "CC-BY-4.0 AND MIT",
    "date": "2022-10-31",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -21328,7 +21328,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-4.0",
+   "license": "CC-BY-4.0 AND MIT",
    "date": "2022-10-31",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -21353,7 +21353,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-4.0",
+   "license": "CC-BY-4.0 AND MIT",
    "date": "2022-10-31",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -21378,7 +21378,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-4.0",
+   "license": "CC-BY-4.0 AND MIT",
    "date": "2022-10-31",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -21403,7 +21403,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-4.0",
+   "license": "CC-BY-4.0 AND MIT",
    "date": "2022-10-31",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -21428,7 +21428,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-4.0",
+   "license": "CC-BY-4.0 AND MIT",
    "date": "2022-10-31",
    "provenance": {
     "date_source": "commit.committer.date",
@@ -21453,7 +21453,7 @@
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
-   "license": "CC-BY-4.0",
+   "license": "CC-BY-4.0 AND MIT",
    "date": "2022-10-31",
    "provenance": {
     "date_source": "commit.committer.date",

@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "commit": "e00503485f3d6a229d52ec542d72d9e5087952a8",
-  "manifest_sha256": "ed3718210ff63d894b9dcc5824c7b43ed0b12ebba2b001863bcc47e08837de23",
+  "commit": "b1b7168f87d9fad60f695f6367c0df728ac0634e",
+  "manifest_sha256": "df584d8b3fe42c23a9be9944e2c6baccb3f80895b8d351c9ce5f1b3b312388e1",
   "human_words": 395044,
   "rules": {
     "core:ai-residue.chat-leakage": {
@@ -923,8 +923,8 @@
         "n": 1
       },
       "precision": {
-        "hits": 13,
-        "n": 13
+        "hits": 11,
+        "n": 11
       },
       "human_findings": 67
     },

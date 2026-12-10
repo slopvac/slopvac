@@ -171,12 +171,17 @@ max_bytes = 30000
 #
 # Product documentation from cloud and software vendors, for false positives
 # on product and programme names. Each source is one vendor; `vendor` in the
-# rule-accuracy labels names it. Licences were read at each pinned commit:
+# rule-accuracy labels names it. Licences were read at each pinned commit.
+# Each `license` names the prose licence AND the licence of the code samples
+# in the prose, and `copyright` the holder that the code licence names, for
+# NOTICE:
 #
 # - awsdocs/amazon-s3-developer-guide and aws/aws-eks-best-practices:
 #   LICENSE-SUMMARY says the documentation is CC-BY-SA-4.0 and the sample
-#   code MIT-0; the licence API answers NOASSERTION. Share-alike is committed
-#   only in this genre (corpuslib.SHARE_ALIKE_GENRES).
+#   code MIT-0 (the S3 guide calls it a modified MIT licence; its
+#   LICENSE-SAMPLECODE is the MIT-0 text). The licence API answers
+#   NOASSERTION. Share-alike is committed only in this genre
+#   (corpuslib.SHARE_ALIKE_GENRES).
 # - GoogleCloudPlatform/community: LICENSE.md puts content under CC-BY-4.0
 #   and code samples under Apache-2.0. Authors include Google staff and
 #   community contributors.
@@ -194,7 +199,8 @@ max_bytes = 30000
 name = "vendor-docs: aws s3"
 genre = "vendor-docs"
 repo = "awsdocs/amazon-s3-developer-guide"
-license = "CC-BY-SA-4.0"
+license = "CC-BY-SA-4.0 AND MIT-0"
+copyright = "Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved."
 format = "markdown"
 prefix = "doc_source/"
 must = "(?i)welcome|overview|intro|what-is"
@@ -206,7 +212,8 @@ per_dir = 3
 name = "vendor-docs: aws eks best practices"
 genre = "vendor-docs"
 repo = "aws/aws-eks-best-practices"
-license = "CC-BY-SA-4.0"
+license = "CC-BY-SA-4.0 AND MIT-0"
+copyright = "Copyright 2019 Amazon.com, Inc. or its affiliates. All Rights Reserved."
 format = "markdown"
 prefix = "content/"
 count = 3
@@ -217,7 +224,8 @@ per_dir = 1
 name = "vendor-docs: azure overviews"
 genre = "vendor-docs"
 repo = "MicrosoftDocs/azure-docs"
-license = "CC-BY-4.0"
+license = "CC-BY-4.0 AND MIT"
+copyright = "Copyright (c) Microsoft Corporation"
 format = "markdown"
 prefix = "articles/"
 must = "^articles/[^/]+/overview\\.md$"
@@ -228,7 +236,8 @@ max_bytes = 30000
 name = "vendor-docs: google cloud community tutorials"
 genre = "vendor-docs"
 repo = "GoogleCloudPlatform/community"
-license = "CC-BY-4.0"
+license = "CC-BY-4.0 AND Apache-2.0"
+copyright = "The GoogleCloudPlatform/community authors (see its AUTHORS file)"
 format = "markdown"
 prefix = "tutorials/"
 skip = "tutorial-template"
@@ -252,7 +261,8 @@ per_dir = 1
 name = "vendor-docs: cloudflare docs"
 genre = "vendor-docs"
 repo = "cloudflare/cloudflare-docs"
-license = "CC-BY-4.0"
+license = "CC-BY-4.0 AND MIT"
+copyright = "Copyright (c) 2021 Cloudflare, Inc."
 format = "markdown"
 prefix = "content/"
 must = "^content/[^/]+/_index\\.md$|/(about|overview)(\\.md|/)"
@@ -265,7 +275,8 @@ per_dir = 1
 name = "vendor-docs: dynamics 365 business central"
 genre = "vendor-docs"
 repo = "MicrosoftDocs/dynamics365smb-docs"
-license = "CC-BY-4.0"
+license = "CC-BY-4.0 AND MIT"
+copyright = "Copyright (c) Microsoft Corporation"
 format = "markdown"
 prefix = "business-central/"
 must = "(?i)overview|about|intro|welcome"
@@ -291,7 +302,8 @@ per_dir = 5
 name = "vendor-docs purposive: azure"
 genre = "vendor-docs"
 repo = "MicrosoftDocs/azure-docs"
-license = "CC-BY-4.0"
+license = "CC-BY-4.0 AND MIT"
+copyright = "Copyright (c) Microsoft Corporation"
 format = "markdown"
 prefix = "articles/"
 must = "^articles/[^/]+/[^/]*(overview|introduction|concepts?)[^/]*\\.md$"
@@ -304,7 +316,8 @@ per_dir = 1
 name = "vendor-docs purposive: dynamics 365 business central"
 genre = "vendor-docs"
 repo = "MicrosoftDocs/dynamics365smb-docs"
-license = "CC-BY-4.0"
+license = "CC-BY-4.0 AND MIT"
+copyright = "Copyright (c) Microsoft Corporation"
 format = "markdown"
 prefix = "business-central/"
 skip = "LocalFunctionality|includes/"
@@ -317,7 +330,8 @@ per_dir = 4
 name = "vendor-docs purposive: cloudflare"
 genre = "vendor-docs"
 repo = "cloudflare/cloudflare-docs"
-license = "CC-BY-4.0"
+license = "CC-BY-4.0 AND MIT"
+copyright = "Copyright (c) 2021 Cloudflare, Inc."
 format = "markdown"
 prefix = "content/"
 skip = "change-log|_partials|/reference/"

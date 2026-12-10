@@ -23,6 +23,8 @@ The repository commits each document with a permissive licence and at most 32 Ki
 
 The repository also commits CC-BY-SA-4.0 text, but only in `vendor-docs` files (`corpuslib.may_commit`). AWS publishes its guides under that licence. Each such file stays under CC-BY-SA-4.0 as a whole. The ShareAlike term binds only those files, as `NOTICE` states.
 
+Vendor documentation puts its prose under one licence and the code samples in it under another. Its records carry an SPDX expression such as `CC-BY-4.0 AND MIT`, and each term must be committable on its own. `NOTICE` ends with the licence texts and notices that the committed licences require.
+
 ## Provenance
 
 A record may carry an optional `provenance` object. It is part of the manifest digest that results and the baseline use, so changing a licence revision, licence basis or date source invalidates them. The digest leaves out `public_checked_at`, which only says when a check ran.

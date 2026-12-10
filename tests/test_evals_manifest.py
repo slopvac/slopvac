@@ -54,9 +54,9 @@ def test_no_unlisted_files_under_corpus():
 def test_only_permissive_licences_are_committed():
     for doc in COMMITTED:
         assert lib.may_commit(doc["license"], doc["genre"]), doc["id"]
-    shared = {d["license"] for d in COMMITTED} - lib.PERMISSIVE
-    assert shared <= lib.SHARE_ALIKE
-    assert {d["genre"] for d in COMMITTED if d["license"] in shared} <= (
+    terms = {t for d in COMMITTED for t in lib.licence_terms(d["license"])}
+    assert terms - lib.PERMISSIVE <= lib.SHARE_ALIKE
+    assert {d["genre"] for d in COMMITTED if lib.is_share_alike(d["license"])} <= (
         lib.SHARE_ALIKE_GENRES
     )
     # Non-permissive upstream documents exist and stay in the cache.
@@ -214,3 +214,28 @@ def test_outline_leaks_no_sentence_from_the_parent():
         for sentence in split_sentences("\n".join(lines[first : last + 1])):
             if len(sentence.split()) >= 8:
                 assert sentence not in outline
+
+
+def test_a_licence_expression_is_committed_only_when_every_term_is():
+    assert lib.may_commit("CC-BY-4.0 AND MIT", "product")
+    assert lib.may_commit("CC-BY-SA-4.0 AND MIT-0", "vendor-docs")
+    assert not lib.may_commit("CC-BY-SA-4.0 AND MIT-0", "product")
+    assert not lib.may_commit("CC-BY-4.0 AND GPL-3.0-only", "vendor-docs")
+    assert not lib.may_commit(None, "vendor-docs")
+
+
+def test_share_alike_text_must_live_under_its_genre_directory():
+    doc = copy.deepcopy(next(d for d in DOCS if d["origin"] == "human"))
+    doc.update(
+        committed=True,
+        genre="vendor-docs",
+        license="CC-BY-SA-4.0 AND MIT-0",
+        path="corpus/product/x.corpus",
+    )
+    manifest = {"schema": 1, "repos": MANIFEST["repos"], "documents": [doc]}
+    assert any(
+        "must live under corpus/vendor-docs/" in e
+        for e in lib.validate_manifest(manifest)
+    )
+    doc["path"] = "corpus/vendor-docs/x.corpus"
+    assert not any("must live" in e for e in lib.validate_manifest(manifest))

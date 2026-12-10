@@ -107,6 +107,10 @@ mod accuracy {
         rule: String,
         document: String,
         line: usize,
+        /// The matched text, or for older label sets the sentence. It picks which finding on
+        /// the line the row judges when the line has several.
+        #[serde(default)]
+        text: String,
         verdict: String,
     }
 
@@ -121,7 +125,8 @@ mod accuracy {
         bank_entries: usize,
     }
 
-    type Found = Vec<(String, usize)>;
+    /// `(rule, line, matched text)` for each finding of one document.
+    type Found = Vec<(String, usize, String)>;
 
     /// Bank and label rule names may carry no pack; findings do.
     fn qualified(rule: &str) -> String {
@@ -142,7 +147,7 @@ mod accuracy {
         std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
     }
 
-    /// Lint each text as Markdown and return the `(rule, line)` pairs of its findings.
+    /// Lint each text as Markdown and return the `(rule, line, matched text)` of its findings.
     fn lint_all(engine: &Engine, texts: &[(String, String)]) -> Vec<Found> {
         let inputs: Vec<Input<'_>> = texts.iter().map(|(p, t)| Input::new(p, t)).collect();
         engine
@@ -153,7 +158,13 @@ mod accuracy {
                 doc.unwrap_or_else(|e| panic!("{path}: {e}"))
                     .findings
                     .iter()
-                    .map(|f| (f.rule_id().to_string(), f.start().line()))
+                    .map(|f| {
+                        (
+                            f.rule_id().to_string(),
+                            f.start().line(),
+                            f.matched_text().to_owned(),
+                        )
+                    })
                     .collect()
             })
             .collect()
@@ -180,7 +191,31 @@ mod accuracy {
     fn fires(found: &Found, rule: &str, lo: usize, hi: usize) -> bool {
         found
             .iter()
-            .any(|(r, line)| r == rule && (lo..=hi).contains(line))
+            .any(|(r, line, _)| r == rule && (lo..=hi).contains(line))
+    }
+
+    /// Pair label rows with findings one to one. Each row takes at most one finding of its
+    /// rule on its line, and no finding serves two rows. A row first takes a finding whose
+    /// matched text equals its `text`; the rows left then take the remaining findings on
+    /// their line in order. Returns, for each row, the index of its finding in `found`.
+    fn pair_rows(found: &Found, rows: &[(&str, usize, &str)]) -> Vec<Option<usize>> {
+        let mut taken = vec![false; found.len()];
+        let mut paired = vec![None; rows.len()];
+        for exact in [true, false] {
+            for (slot, (rule, line, text)) in paired.iter_mut().zip(rows) {
+                if slot.is_some() {
+                    continue;
+                }
+                let pick = found.iter().enumerate().position(|(i, (r, l, m))| {
+                    !taken[i] && r == rule && l == line && (!exact || m == text)
+                });
+                if let Some(i) = pick {
+                    taken[i] = true;
+                    *slot = Some(i);
+                }
+            }
+        }
+        paired
     }
 
     /// Hand-judged labels: precision of what the engine reports now, and recall of the true
@@ -195,6 +230,7 @@ mod accuracy {
         let mut label_files = tracked_files(dir, "labels/rule-accuracy");
         label_files.retain(|p| p.extension().is_some_and(|e| e == "jsonl"));
         label_files.sort();
+        let mut rows: Vec<(LabelRow, bool)> = Vec::new();
         for file in label_files.iter().map(|f| dir.join(f)) {
             for line in read(&file).lines().filter(|l| !l.is_empty()) {
                 let mut row: LabelRow = serde_json::from_str(line)
@@ -205,26 +241,44 @@ mod accuracy {
                     "fp" => false,
                     _ => continue,
                 };
-                let found = by_id
-                    .get(row.document.as_str())
-                    .unwrap_or_else(|| panic!("label for an unknown document {}", row.document));
-                let rule_card = card.rules.entry(row.rule.clone()).or_default();
-                if tp {
-                    *positives.entry(row.rule.clone()).or_default() += 1;
-                    let hit = fires(
-                        found,
-                        &row.rule,
-                        row.line.saturating_sub(LINE_SLACK),
-                        row.line + LINE_SLACK,
-                    );
-                    bump(&mut rule_card.recall, hit);
-                }
-                let reported = found
-                    .iter()
-                    .filter(|(r, l)| *r == row.rule && *l == row.line)
-                    .count() as u64;
-                rule_card.judge(reported, tp);
+                rows.push((row, tp));
             }
+        }
+        // One pairing per document, over the rows of every rule, so each finding serves one row.
+        let mut by_doc: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+        for (i, (row, _)) in rows.iter().enumerate() {
+            by_doc.entry(row.document.as_str()).or_default().push(i);
+        }
+        let mut reported = vec![false; rows.len()];
+        for (doc, indices) in &by_doc {
+            let found = by_id
+                .get(doc)
+                .unwrap_or_else(|| panic!("label for an unknown document {doc}"));
+            let keys: Vec<(&str, usize, &str)> = indices
+                .iter()
+                .map(|&i| {
+                    let row = &rows[i].0;
+                    (row.rule.as_str(), row.line, row.text.as_str())
+                })
+                .collect();
+            for (&i, pick) in indices.iter().zip(pair_rows(found, &keys)) {
+                reported[i] = pick.is_some();
+            }
+        }
+        for ((row, tp), reported) in rows.iter().zip(reported) {
+            let found = by_id[row.document.as_str()];
+            let rule_card = card.rules.entry(row.rule.clone()).or_default();
+            if *tp {
+                *positives.entry(row.rule.clone()).or_default() += 1;
+                let hit = fires(
+                    found,
+                    &row.rule,
+                    row.line.saturating_sub(LINE_SLACK),
+                    row.line + LINE_SLACK,
+                );
+                bump(&mut rule_card.recall, hit);
+            }
+            rule_card.judge(u64::from(reported), *tp);
         }
         positives
     }
@@ -271,7 +325,7 @@ mod accuracy {
         for (doc, found) in docs.iter().zip(&findings) {
             if doc["origin"] == "human" {
                 card.human_words += doc["words"].as_u64().unwrap();
-                for (rule, _) in found {
+                for (rule, _, _) in found {
                     card.rules.entry(rule.clone()).or_default().human_findings += 1;
                 }
             }
@@ -415,6 +469,37 @@ mod accuracy {
                 .join("\n"),
             result.new_rules.len(),
         );
+    }
+
+    fn finding(rule: &str, line: usize, text: &str) -> (String, usize, String) {
+        (rule.to_owned(), line, text.to_owned())
+    }
+
+    /// Two findings of one rule on one line pair with two rows, one each, so neither row
+    /// counts both findings.
+    #[test]
+    fn two_matches_on_one_line_pair_with_two_rows() {
+        let found = vec![
+            finding("core:r", 12, "leverage"),
+            finding("core:r", 12, "powerful"),
+            finding("core:other", 12, "powerful"),
+        ];
+        let rows = [("core:r", 12, "powerful"), ("core:r", 12, "leverage")];
+        assert_eq!(pair_rows(&found, &rows), [Some(1), Some(0)]);
+    }
+
+    /// A row whose text matches no finding takes a free finding on its line, and a row with
+    /// no free finding left is unmatched.
+    #[test]
+    fn rows_without_a_text_match_take_the_free_findings_in_order() {
+        let found = vec![finding("core:r", 3, "a"), finding("core:r", 3, "b")];
+        let rows = [
+            ("core:r", 3, "the whole sentence"),
+            ("core:r", 3, "b"),
+            ("core:r", 3, "another sentence"),
+            ("core:r", 4, "a"),
+        ];
+        assert_eq!(pair_rows(&found, &rows), [Some(0), Some(1), None, None]);
     }
 
     #[test]

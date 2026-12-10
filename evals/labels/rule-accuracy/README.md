@@ -72,7 +72,7 @@ The purposive stratum favors proper-name false positives by design. Its precisio
 
 ### Rubric
 
-A finding is `tp` when the matched word does what the rule targets in running prose. Examples are a promotional adjective in a product pitch, or `Leverage Cloud Shell` for "use". It is `fp` with `fp_kind: proper-name` when the word belongs to a name. A coined tier name that sells, such as the Auth0 support tier with that label, stays `proper-name`. Its note then says that the name itself sells. All `fp_kind: other` rows are the tax term `value-added tax`.
+A finding is `tp` when the matched word does what the rule targets in running prose. Examples are a promotional adjective in a product pitch, or `Leverage Cloud Shell` for "use". It is `fp` with `fp_kind: proper-name` when the word belongs to a name. A coined tier name that sells, such as the Auth0 support tier with that label, stays `proper-name`. Its note then says that the name itself sells. A named page, wizard, feature or program counts as a name too, so link text with an article title, a page heading and the name of a setup guide are `proper-name`. The tax term `value-added tax` in running prose is `fp_kind: other`.
 
 Three calls were close:
 
@@ -89,8 +89,8 @@ Per rule:
 | Rule | Stratum | Findings | TP | FP proper-name | FP other | Precision |
 | --- | --- | --- | --- | --- | --- | --- |
 | `business-jargon` | random | 1 | 1 | 0 | 0 | 100% (1/1) |
-| `business-jargon` | purposive | 12 | 2 | 0 | 10 | 17% (2/12) |
-| `business-jargon` | combined | 13 | 3 | 0 | 10 | 23% (3/13) |
+| `business-jargon` | purposive | 12 | 2 | 8 | 2 | 17% (2/12) |
+| `business-jargon` | combined | 13 | 3 | 8 | 2 | 23% (3/13) |
 | `slop-lexicon` | random | 7 | 7 | 0 | 0 | 100% (7/7) |
 | `slop-lexicon` | purposive | 4 | 4 | 0 | 0 | 100% (4/4) |
 | `slop-lexicon` | combined | 11 | 11 | 0 | 0 | 100% (11/11) |
@@ -123,10 +123,10 @@ Per vendor:
 | `cloudflare` | purposive | 4 | 4 | 0 | 0 | 100% (4/4) |
 | `cloudflare` | combined | 6 | 6 | 0 | 0 | 100% (6/6) |
 | `dynamics-365-business-central` | random | 1 | 1 | 0 | 0 | 100% (1/1) |
-| `dynamics-365-business-central` | purposive | 10 | 0 | 0 | 10 | 0% (0/10) |
-| `dynamics-365-business-central` | combined | 11 | 1 | 0 | 10 | 9% (1/11) |
+| `dynamics-365-business-central` | purposive | 10 | 0 | 8 | 2 | 0% (0/10) |
+| `dynamics-365-business-central` | combined | 11 | 1 | 8 | 2 | 9% (1/11) |
 | all | random | 12 | 12 | 0 | 0 | 100% (12/12) |
-| all | purposive | 27 | 9 | 8 | 10 | 33% (9/27) |
-| all | combined | 39 | 21 | 8 | 10 | 54% (21/39) |
+| all | purposive | 27 | 9 | 16 | 2 | 33% (9/27) |
+| all | combined | 39 | 21 | 16 | 2 | 54% (21/39) |
 
-The random stratum has no false positive. In the purposive stratum, `marketing-lexicon` gives every proper-name false positive, all on the Auth0 support tier. The `business-jargon` rule gives every other false positive, all on the tax term. The Azure `Well-Architected Framework` does not fire, because `business-jargon` skips that name. No cell holds more than 13 findings. Treat the numbers as a first baseline, not as rates.
+The random stratum has no false positive. In the purposive stratum, `marketing-lexicon` gives 8 proper-name false positives, all on the Auth0 support tier. The `business-jargon` rule gives the other 10 false positives, all on the tax term. Of those, 8 sit in Business Central page titles, link text and a setup guide name, so they are `proper-name`, and 2 sit in running prose. The Azure `Well-Architected Framework` does not fire, because `business-jargon` skips that name. No cell holds more than 13 findings. Treat the numbers as a first baseline, not as rates.
