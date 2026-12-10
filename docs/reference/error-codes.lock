@@ -592,6 +592,7 @@ engine-binary-budget text
 engine-binary-declined-format text
 engine-binary-declined-variant text
 engine-binary-extractor-twice text
+engine-binary-hook-failed text
 engine-binary-malformed text
 engine-binary-not-binary text
 engine-binary-not-read text
