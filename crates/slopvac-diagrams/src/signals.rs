@@ -233,6 +233,19 @@ fn prose_words(label: &str, literal_n: bool) -> (usize, bool) {
     })
 }
 
+/// The counted words of `label` and whether it holds a code token.
+///
+/// A code token in a gathered multi-line block (`joined`) exempts only its own physical line, so
+/// a prose line beside a filename still counts. In any other label, the caller skips the whole
+/// label on a code token, so every word counts here.
+fn label_words(label: &str, joined: bool, literal_n: bool) -> (usize, bool) {
+    if joined {
+        return prose_words(label, literal_n);
+    }
+    let list = words(label, literal_n);
+    (list.len(), list.iter().any(|w| is_code_token(w)))
+}
+
 fn gloss_split(label: &str, literal_n: bool) -> Option<(&str, &str)> {
     let line = find_break(label, literal_n).map(|(at, len)| (at, len, true));
     let other = [":", " - ", " – ", " / ", "("]
@@ -275,9 +288,13 @@ pub fn check_labels(source: &str, fragments: &[Fragment], format: Format) -> Vec
     let mut out = Vec::new();
     for f in fragments {
         let label = label_text(source, f);
-        // A code token exempts only its own physical line: a multi-line note or action joins
-        // its lines with `\n`, and a prose line beside a filename still counts.
-        let (count, has_code) = prose_words(label, literal_n);
+        let (count, has_code) = label_words(label, f.joined, literal_n);
+        if has_code
+            && !f.joined
+            && matches!(f.role, Role::Node | Role::Edge | Role::Group | Role::Note)
+        {
+            continue;
+        }
         let finding = |signal, message: String| SignalHit {
             signal,
             span: f.span.clone(),
@@ -559,6 +576,7 @@ mod tests {
             text: None,
             role,
             logical: String::new(),
+            joined: false,
         }
     }
 
@@ -696,6 +714,7 @@ mod tests {
             text: Some("one two three four five six seven".to_string()),
             role: Role::Node,
             logical: String::new(),
+            joined: false,
         };
         let hits = check_labels(source, std::slice::from_ref(&fragment), Format::Mermaid);
         assert_eq!(hits.len(), 1);
@@ -731,6 +750,7 @@ mod tests {
             text: Some("a b c d e f g".to_string()),
             role: Role::Node,
             logical: String::new(),
+            joined: false,
         };
         assert_eq!(
             check_labels(src, &[f], Format::Mermaid)[0].signal,

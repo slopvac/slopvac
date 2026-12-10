@@ -106,14 +106,23 @@ impl<'a> Out<'a> {
             Origin::Direct(_) => (off + a..off + b, None),
             Origin::Whole(whole) => (whole.clone(), Some(s[a..b].to_owned())),
         };
-        self.emit(span, text, role, id);
+        self.emit(span, text, role, id, false);
     }
 
-    fn emit(&mut self, span: Range<usize>, text: Option<String>, role: Role, id: &str) {
+    /// Emit one fragment. `joined` marks a gathered multi-line block.
+    fn emit(
+        &mut self,
+        span: Range<usize>,
+        text: Option<String>,
+        role: Role,
+        id: &str,
+        joined: bool,
+    ) {
         self.frags.push(Fragment {
             span,
             text,
             role,
+            joined,
             logical: format!(
                 "plantuml.{}/{}[{}]",
                 self.kind.name(),
@@ -145,7 +154,7 @@ impl<'a> Out<'a> {
             Origin::Whole(whole) => gathered.whole(whole.clone()),
         };
         match kept {
-            Some((span, text)) => self.emit(span, text, role, id),
+            Some((span, text)) => self.emit(span, text, role, id, true),
             None => self.frags.exhaust_retained(),
         }
     }

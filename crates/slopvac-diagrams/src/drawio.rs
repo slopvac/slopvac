@@ -320,6 +320,7 @@ fn cells(model: Node<'_, '_>, page: &str, origin: &Origin, out: &mut Sink) {
             text,
             role,
             logical: format!("drawio/{}/{}[{}]", clip(page), role.as_str(), clip(id)),
+            joined: false,
         });
     }
 }

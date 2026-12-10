@@ -49,6 +49,7 @@ impl<'a> Emitter<'a> {
             text,
             role,
             logical: format!("mermaid.{}/{}[{}]", self.diagram, role.as_str(), clip(id)),
+            joined: true,
         });
     }
 
@@ -91,6 +92,7 @@ impl<'a> Emitter<'a> {
             text,
             role,
             logical: format!("mermaid.{}/{}[{}]", self.diagram, role.as_str(), clip(id)),
+            joined: false,
         });
     }
 }

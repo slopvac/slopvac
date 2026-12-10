@@ -173,3 +173,13 @@ fn a_break_tag_split_over_two_lines_counts_as_one_break(
         .any(|(signal, _)| *signal == Signal::LabelRunOn);
     assert_eq!(run_on, middle == "all the", "{expected:?}");
 }
+
+// A draw.io HTML label turns `<br>` into a line break, but it is one label, not a gathered
+// block: a code token anywhere in it exempts the whole label, as before.
+#[test]
+fn a_drawio_label_with_a_code_token_after_a_break_is_exempt() {
+    let source = "<mxfile><diagram name=\"P\"><mxGraphModel><root><mxCell id=\"2\" \
+         value=\"Keys rotate every night at the edge&lt;br&gt;config.yaml\" \
+         style=\"html=1;\" vertex=\"1\" parent=\"1\"/></root></mxGraphModel></diagram></mxfile>";
+    assert_eq!(signals(Format::Drawio, source), Vec::<Signal>::new());
+}
