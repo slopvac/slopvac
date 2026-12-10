@@ -3,8 +3,17 @@
 <!-- fires: tp, the negated term is new to the text -->
 The module loads files. The parser reads JSON; it does not read YAML.
 
-<!-- silent: fp, the negation is a requirement (requirement skip) -->
+<!-- silent: fp, the negation is a requirement (requirement skip and pattern lookahead) -->
 The module loads files. The parser reads JSON; it must not read YAML.
+
+<!-- silent: fp, the negated clause says need, which the requirement tagger lacks (pattern lookahead) -->
+The parser checks inputs; it does not need the network.
+
+<!-- silent: fp, the negated clause says require (requirement skip and pattern lookahead) -->
+The client signs requests; it does not require a token.
+
+<!-- fires: tp, nine spaces after the period still start the next sentence -->
+The tool loads files.         The parser reads JSON; it does not read YAML.
 
 <!-- fires: tp, a requirement in the sentence before is outside the tag -->
 The parser must read JSON. The tool reads files; it does not read sockets.
