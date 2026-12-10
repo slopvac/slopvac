@@ -159,19 +159,12 @@ fn find_break(label: &str, literal_n: bool) -> Option<(usize, usize)> {
 fn segments(label: &str, literal_n: bool) -> Vec<(usize, &str)> {
     let mut out = Vec::new();
     let mut at = 0;
-    loop {
-        let rest = &label[at..];
-        match find_break(rest, literal_n) {
-            Some((b, len)) => {
-                out.push((at, &rest[..b]));
-                at += b + len;
-            }
-            None => {
-                out.push((at, rest));
-                return out;
-            }
-        }
+    while let Some((b, len)) = find_break(&label[at..], literal_n) {
+        out.push((at, &label[at..at + b]));
+        at += b + len;
     }
+    out.push((at, &label[at..]));
+    out
 }
 
 /// The words of one segment. Tokens without a letter or digit are dropped.
@@ -214,14 +207,14 @@ fn is_code_token(word: &str) -> bool {
 /// Each segment between breaks then belongs to the physical line its first byte is on.
 fn prose_words(label: &str, literal_n: bool) -> (usize, bool) {
     let mut lines: Vec<(usize, Vec<&str>)> = Vec::new();
-    let (mut line, mut seen) = (0, 0);
+    let (mut number, mut seen) = (0, 0);
     for (at, segment) in segments(label, literal_n) {
-        line += label[seen..at].matches('\n').count();
+        number += label[seen..at].matches('\n').count();
         seen = at;
         let list = segment_words(segment);
         match lines.last_mut() {
-            Some((last, words)) if *last == line => words.extend(list),
-            _ => lines.push((line, list.collect())),
+            Some((previous, found)) if *previous == number => found.extend(list),
+            _ => lines.push((number, list.collect())),
         }
     }
     lines.iter().fold((0, false), |(count, code), (_, list)| {
