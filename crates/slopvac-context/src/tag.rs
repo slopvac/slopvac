@@ -742,14 +742,12 @@ impl TagIndex {
 }
 
 /// A rule's `contexts` field.
-#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ContextGate {
-    /// The rule runs only where one of these tags is present.
-    #[serde(default)]
-    pub only: Vec<String>,
+    /// The rule runs only where one of these tags is present. `None` (absent) puts no
+    /// restriction on the rule; `Some` of an empty list allows no text at all.
+    pub only: Option<Vec<String>>,
     /// The rule is silent where any of these tags is present.
-    #[serde(default)]
     pub skip: Vec<String>,
 }
 
@@ -760,6 +758,8 @@ impl ContextGate {
         if self.skip.iter().any(|s| kinds.contains(&s.as_str())) {
             return false;
         }
-        self.only.is_empty() || self.only.iter().any(|o| kinds.contains(&o.as_str()))
+        self.only
+            .as_ref()
+            .is_none_or(|only| only.iter().any(|o| kinds.contains(&o.as_str())))
     }
 }

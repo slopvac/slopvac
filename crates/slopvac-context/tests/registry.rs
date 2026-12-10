@@ -232,10 +232,15 @@ fn pcre2_execution_errors_surface_instead_of_missing_tags() {
 #[test]
 fn context_gate_semantics() {
     let gate = |only: &[&str], skip: &[&str]| ContextGate {
-        only: only.iter().map(|s| (*s).into()).collect(),
+        only: (!only.is_empty()).then(|| only.iter().map(|s| (*s).into()).collect()),
         skip: skip.iter().map(|s| (*s).into()).collect(),
     };
-    let cases: [(ContextGate, &[&str], bool); 6] = [
+    let empty_only = ContextGate {
+        only: Some(Vec::new()),
+        skip: Vec::new(),
+    };
+    let cases: [(ContextGate, &[&str], bool); 7] = [
+        (empty_only, &["procedure"], false),
         (gate(&[], &[]), &[], true),
         (gate(&[], &["change-note"]), &["change-note"], false),
         (gate(&[], &["change-note"]), &["requirement"], true),
