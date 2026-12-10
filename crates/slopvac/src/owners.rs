@@ -239,6 +239,9 @@ struct GenreRun<'a> {
 /// before any file is read, as `lint` computes them: `root`, the directory of each resolved
 /// file, and the repository root above each.
 fn genre_roots(root: &Path, files: &[String]) -> Vec<PathBuf> {
+    // An input that does not resolve contributes no start, as in `lint`'s `project_roots`: a
+    // file that cannot be resolved is refused when it is read, so no document of it is
+    // linted from a directory that its path would have named.
     let starts = files.iter().filter_map(|path| {
         std::fs::canonicalize(root.join(path))
             .ok()
@@ -270,15 +273,20 @@ impl Assigned {
     }
 }
 
-/// The `--assign` blocks that select the file at `cli_path` (see [`assign_path`]), as blocks
-/// that select the one document the engine resolves. The `--assign` patterns match the path
-/// that the command line gives, apart from the path that the config's blocks match.
+/// The `--assign` blocks for the file at `cli_path` (see [`assign_path`]), as blocks the engine
+/// resolves against the one document. A block that selects the file matches every path; one
+/// that does not has no pattern and matches none, so each block keeps its place and the reason
+/// names the option's own index. The `--assign` patterns match the path that the command line
+/// gives, apart from the path that the config's blocks match.
 fn assigned_for(extra: &[Assigned], cli_path: &str) -> Vec<slopvac_context::GenreAssignment> {
     extra
         .iter()
-        .filter(|a| a.files.is_match(Path::new(cli_path)))
         .map(|a| slopvac_context::GenreAssignment {
-            files: vec!["**".to_owned()],
+            files: if a.files.is_match(Path::new(cli_path)) {
+                vec!["**".to_owned()]
+            } else {
+                Vec::new()
+            },
             genre: a.genre.clone(),
         })
         .collect()
@@ -367,9 +375,17 @@ fn genre_of(
         .get_or_insert_default()
         .extend(assigned_for(extra, &assign_path(path, root)));
     let fixed = settings.genre.clone();
-    let probe = crate::rule_catalog::engine(rules.context(), rules.shared_sets(), settings)
-        .map_err(|e| genre_failed(&e))?
-        .with_project_roots(roots.clone());
+    // The engine refuses a document it cannot take (a table over the tag build budget, say).
+    // That refuses this file only, named by its shown path, and the run goes on, as `lint`
+    // marks one file unchecked and reports the others.
+    let refuse = |e: &dyn std::fmt::Display| genre_failed(&format!("{shown}: {e}"));
+    let probe = match crate::rule_catalog::engine(rules.context(), rules.shared_sets(), settings) {
+        Ok(probe) => probe.with_project_roots(roots.clone()),
+        Err(e) => {
+            failures.push(refuse(&e));
+            return Ok(None);
+        }
+    };
     // The engine input is the one `lint` builds: the config's blocks match the path relative
     // to the config root, and without a config the engine reads the shown path.
     let relative = config.as_ref().map(|_| engine::rel_text(&rel));
@@ -380,14 +396,17 @@ fn genre_of(
     if let Some(genre) = &declared {
         input = input.with_declared_genre(genre);
     }
-    let pre = probe.preparse(&input).map_err(|e| genre_failed(&e))?;
-    // An engine that chooses no genre per document lints it with the genre of its settings.
-    Ok(Some(
-        probe
-            .explain_genre(&input, &pre)
-            .map_err(|e| genre_failed(&e))?
-            .unwrap_or_else(|| unscored(&fixed)),
-    ))
+    let chosen = probe
+        .preparse(&input)
+        .and_then(|pre| probe.explain_genre(&input, &pre));
+    match chosen {
+        // An engine that chooses no genre per document lints it with the genre of its settings.
+        Ok(result) => Ok(Some(result.unwrap_or_else(|| unscored(&fixed)))),
+        Err(e) => {
+            failures.push(refuse(&e));
+            Ok(None)
+        }
+    }
 }
 
 /// `genre` as the genre registry reports a choice, without scores.
