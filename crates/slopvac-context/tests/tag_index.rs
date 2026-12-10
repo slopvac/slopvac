@@ -476,7 +476,7 @@ fn kinds_with_the_same_pieces_cost_a_covering_lookup_one_visit() {
         let _ = take_lookup_steps();
         for _ in 0..lookups {
             assert_eq!(index.kinds_covering(&[2..5, 22..25]).len(), kinds);
-            assert!(index.kinds_covering(&MISSES).is_empty());
+            assert_eq!(index.kinds_covering(&MISSES), Vec::<&str>::new());
         }
         used.push(take_lookup_steps());
     }

@@ -645,7 +645,7 @@ impl TagIndex {
 
     /// The kinds among `wanted` that hold for `span`: [`Self::kinds_at`] restricted to
     /// `wanted`, sorted and unique. A lookup costs `O(w log n)` for `w` wanted kinds in the
-    /// document, up to [`PER_KIND_LOOKUPS`] of them, whatever other kinds the document has;
+    /// document, up to eight of them, whatever other kinds the document has;
     /// past that it costs one [`Self::kinds_at`].
     #[must_use]
     pub fn kinds_at_among<'k>(&self, span: &Range<usize>, wanted: &[&'k str]) -> Vec<&'k str> {
@@ -668,7 +668,7 @@ impl TagIndex {
 
     /// The kinds among `wanted` that [`Self::kinds_covering`] would answer, sorted and
     /// unique. A lookup costs `O(w log n)` for `w` wanted kinds in the document, up to
-    /// [`PER_KIND_LOOKUPS`] of them, plus the visits of the several-piece tags of those kinds,
+    /// eight of them, plus the visits of the several-piece tags of those kinds,
     /// whatever other kinds the document has; past that it costs one
     /// [`Self::kinds_covering`].
     #[must_use]
