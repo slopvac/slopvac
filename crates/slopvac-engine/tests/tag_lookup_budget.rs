@@ -179,5 +179,9 @@ fn finding_contexts_on_a_cell_of_many_kinds_cost_looks_that_grow_with_findings_n
     let (few_kinds, _) = recorded(10, 10);
     assert_eq!(steps, few_kinds, "looks for 400 kinds and for 10");
     let (more_findings, _) = recorded(400, 40);
-    assert_eq!(more_findings, 4 * steps, "looks for 2,360 findings and for 590");
+    assert_eq!(
+        more_findings,
+        4 * steps,
+        "looks for 2,360 findings and for 590"
+    );
 }

@@ -537,7 +537,10 @@ impl TagIndex {
             if repeated.contains(g) || !one_kind {
                 continue;
             }
-            let layout = m.iter().map(|&i| (tags[i].span.start, tags[i].span.end)).collect();
+            let layout = m
+                .iter()
+                .map(|&i| (tags[i].span.start, tags[i].span.end))
+                .collect();
             match layouts.entry(layout) {
                 std::collections::hash_map::Entry::Occupied(rep) => {
                     shared.entry(*rep.get()).or_default().push(first);
@@ -771,7 +774,12 @@ impl TagIndex {
                     .is_some_and(|p| ranges.iter().all(|r| p.covers(r)));
                 if covered {
                     set.insert(kind);
-                    set.extend(shared.into_iter().flatten().map(|&t| self.tags[t].kind.as_str()));
+                    set.extend(
+                        shared
+                            .into_iter()
+                            .flatten()
+                            .map(|&t| self.tags[t].kind.as_str()),
+                    );
                 }
                 true
             });

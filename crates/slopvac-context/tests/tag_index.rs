@@ -399,7 +399,10 @@ fn cell_and_elsewhere(on_cell: usize, elsewhere: usize) -> TagIndex {
         let kind = format!("e{i}");
         let at = 1_000 + i * 40;
         let group = on_cell + i;
-        [(tag(&kind, at..at + 5), group), (tag(&kind, at + 10..at + 15), group)]
+        [
+            (tag(&kind, at..at + 5), group),
+            (tag(&kind, at + 10..at + 15), group),
+        ]
     }));
     TagIndex::from_pieces(pieces)
 }
@@ -427,13 +430,20 @@ fn a_gate_lookup_costs_the_same_however_many_kinds_the_gate_names() {
     let (narrow_covering, narrow_at) = gate_lookup_steps(&index, 8);
     let (covering, at) = gate_lookup_steps(&index, 16);
     for width in [64, 256, 512] {
-        assert_eq!(gate_lookup_steps(&index, width), (covering, at), "width {width}");
+        assert_eq!(
+            gate_lookup_steps(&index, width),
+            (covering, at),
+            "width {width}"
+        );
     }
     // The widest per-kind gate bounds every gate: no width costs more than nine per-kind
     // lookups or one merged lookup, whichever the gate takes.
     for width in [0, 1, 4, 8, 16, 512] {
         let (c, a) = gate_lookup_steps(&index, width);
-        assert!(c <= narrow_covering.max(covering), "width {width}: {c} steps");
+        assert!(
+            c <= narrow_covering.max(covering),
+            "width {width}: {c} steps"
+        );
         assert!(a <= narrow_at.max(at), "width {width}: {a} steps");
     }
     // A look for each of 512 kinds takes a few steps each, over a thousand; the merged
@@ -470,5 +480,8 @@ fn kinds_with_the_same_pieces_cost_a_covering_lookup_one_visit() {
         }
         used.push(take_lookup_steps());
     }
-    assert_eq!(used[0], used[2], "steps for 10, 100 and 1,000 kinds: {used:?}");
+    assert_eq!(
+        used[0], used[2],
+        "steps for 10, 100 and 1,000 kinds: {used:?}"
+    );
 }

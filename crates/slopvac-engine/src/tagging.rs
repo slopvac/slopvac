@@ -223,14 +223,27 @@ impl<'a> View<'a> {
 }
 
 impl View<'_> {
+    /// The entry whose code block `block` is: the same text and span. A view a tagger built
+    /// itself, over text of its own, is none.
+    fn code_entry(&self, block: &BlockView<'_>) -> Option<usize> {
+        self.by_text
+            .get(&(block.text.as_ptr().addr(), block.text.len()))
+            .copied()
+            .filter(|&i| {
+                let entry = &self.entries[i];
+                entry.projection.is_none() && entry.span == block.span
+            })
+    }
+
     /// The sentences of a code block, charged to the document's sentence budget the first time
-    /// any tagger reads the block.
+    /// any tagger reads the block. A block that is not one of the document's own is split and
+    /// charged each time it is read, since nothing tells two such blocks apart.
     fn code_sentences<'a>(
         &self,
         block: &BlockView<'a>,
     ) -> Result<Vec<SentenceView<'a>>, ContextError> {
-        let key = (block.text.as_ptr().addr(), block.text.len());
-        let cached = self.balance.code_split(key);
+        let key = self.code_entry(block);
+        let cached = key.and_then(|k| self.balance.code_split(k));
         let ranges = if let Some(ranges) = cached {
             ranges
         } else {
@@ -253,7 +266,9 @@ impl View<'_> {
                     Ok((s.span.clone(), offset, s.text.len()))
                 })
                 .collect::<Result<Vec<CodeSentence>, ContextError>>()?;
-            self.balance.keep_code_split(key, ranges.clone());
+            if let Some(key) = key {
+                self.balance.keep_code_split(key, ranges.clone());
+            }
             ranges
         };
         Ok(ranges
