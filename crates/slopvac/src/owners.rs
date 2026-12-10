@@ -57,7 +57,7 @@ fn exit_code(code: i32) -> u8 {
 }
 
 fn shown(path: &str) -> String {
-    redact::shown_path(Path::new(path), &cwd())
+    slopvac_sanitize::line(&redact::shown_path(Path::new(path), &cwd()))
 }
 
 fn terms_error(err: &TermsError) -> CliError {
@@ -105,7 +105,7 @@ fn agents_message(err: &AgentsError, root: &Path) -> String {
     let cwd = cwd();
     // Every path in an `AgentsError` is relative to the root the caller passed. An absolute
     // path (a file the user named on the command line) replaces the root in `join`.
-    let path = |p: &Path| redact::shown_path(&root.join(p), &cwd);
+    let path = |p: &Path| slopvac_sanitize::line(&redact::shown_path(&root.join(p), &cwd));
     let say = |message: OwnersMessage| slopvac_messages::render(&message);
     match err {
         AgentsError::UnsafeTarget(target) => say(OwnersMessage::UnsafeTarget {
@@ -150,10 +150,11 @@ fn agents_message(err: &AgentsError, root: &Path) -> String {
                 })
             );
             let body = rendered.strip_prefix(&prefix).unwrap_or(&rendered);
-            // Replace each path the owner named, whole, before any text inference.
-            let mut body = body.to_owned();
+            // Escape the text, keeping its layout newlines, then replace each path the owner
+            // named, whole, before any text inference. `shown` escapes its path once.
+            let mut body = slopvac_sanitize::terminal(body);
             for named in source.paths() {
-                body = body.replace(named.as_str(), &shown(&named));
+                body = body.replace(&slopvac_sanitize::terminal(&named), &shown(&named));
             }
             redact::redact_absolute(&body, &cwd)
         }

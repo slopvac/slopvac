@@ -1035,7 +1035,7 @@ fn internal(what: &str, err: impl std::fmt::Display) -> CliError {
         what: what.to_owned(),
         detail: err.to_string(),
     };
-    CliError::new(text.code(), slopvac_messages::render(&text))
+    CliError::escaping(text.code(), &slopvac_messages::render(&text))
 }
 
 /// What a `--category` or `--disable` name selects, with the plugin resolved.

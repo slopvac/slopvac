@@ -106,7 +106,7 @@ fn plugin_dir(m: &ArgMatches) -> PathBuf {
 }
 
 fn shown(path: &Path, cwd: &Path) -> String {
-    crate::redact::shown_path(path, cwd)
+    slopvac_sanitize::line(&crate::redact::shown_path(path, cwd))
 }
 
 fn refusal(message: &AuthorText) -> CliError {
