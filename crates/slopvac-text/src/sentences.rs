@@ -165,6 +165,10 @@ fn terminal_cut(
         let rest = &text[index + 1..];
         let gap_len = rest.find(|c| !regex_space(c)).unwrap_or(rest.len());
         let (gap, remainder) = rest.split_at(gap_len);
+        // A code span after a dotted initialism never opens a sentence, at any gap width.
+        if remainder.starts_with(SENTINEL) {
+            return Ok(None);
+        }
         if !remainder.is_empty()
             && gap.chars().count() < 2
             && (gap != " " || !is_initialism_opener(remainder)?)
@@ -646,6 +650,14 @@ mod tests {
         assert_eq!(
             texts("Set a flag, e.g. \0 for the run."),
             ["Set a flag, e.g. \0 for the run."]
+        );
+    }
+
+    #[test]
+    fn a_dotted_initialism_two_spaces_before_a_code_span_keeps_its_sentence() {
+        assert_eq!(
+            texts("Set a flag, e.g.  \0 for the run."),
+            ["Set a flag, e.g.  \0 for the run."]
         );
     }
 
