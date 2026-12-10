@@ -38,6 +38,8 @@ ment = "ment"
 # `control_fpr` is the false-positive-rate key in eval scorecards.
 fpr = "fpr"
 ness = "ness"
+# `[Gg]rade` in the vendor-docs `contains` patterns of evals/sources.toml.
+rade = "rade"
 ful = "ful"
 ist = "ist"
 ure = "ure"
