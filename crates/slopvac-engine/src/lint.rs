@@ -2981,8 +2981,8 @@ fn choose_genre(
 }
 
 /// What [`Engine::detect_genre`] and [`Engine::explain_genre`] choose a genre over: the front
-/// matter of `pre`, and the text and sentences that the lint of the document detects its genre
-/// over.
+/// matter of `pre`, and the text that the lint of the document detects its genre over. The
+/// choice reads no sentence, so the read splits no block (see [`Prepared::unsplit`]).
 fn genre_read<'a>(
     input: &Input<'a>,
     pre: &'a Preparsed,
@@ -2997,7 +2997,7 @@ fn genre_read<'a>(
         .masked
         .as_ref()
         .map_or(input.source, |(_, lexical)| lexical.as_str());
-    let prepared = Prepared::new(text, &pre.parsed)?;
+    let prepared = Prepared::unsplit(text, &pre.parsed)?;
     Ok((front_matter, prepared))
 }
 

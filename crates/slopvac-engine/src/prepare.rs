@@ -740,6 +740,33 @@ impl<'a> Prepared<'a> {
         })
     }
 
+    /// The document as genre selection reads it. This checks the cell budget of
+    /// [`Prepared::new`] but splits no prose block. Genre selection reads blocks, headings, the
+    /// path and the front matter, never sentences, and a split costs time in proportion to the
+    /// text: seconds for a document at the size cap, and up to minutes in a debug build.
+    ///
+    /// # Errors
+    /// Returns [`EngineError::CellBudget`] when the document has more table cells than its
+    /// size allows.
+    pub(crate) fn unsplit(source: &'a str, doc: &'a Document) -> Result<Self, EngineError> {
+        let cell_limit = cell_budget(source.len());
+        let cells = doc
+            .blocks
+            .iter()
+            .filter(|b| matches!(b.kind, BlockKind::TableCell { .. }))
+            .filter(|b| b.projection.as_ref().is_some_and(|p| !p.text().is_empty()))
+            .count();
+        if cells > cell_limit {
+            return Err(EngineError::CellBudget { limit: cell_limit });
+        }
+        Ok(Self {
+            source,
+            blocks: Vec::new(),
+            composite: OnceCell::new(),
+            balance: SentenceBalance::new(sentence_budget(source.len())),
+        })
+    }
+
     /// The sentence balance of the document. Every phase that keeps a split charges it, so the
     /// phases together stay within the budget.
     pub(crate) const fn balance(&self) -> &SentenceBalance {
