@@ -106,3 +106,33 @@ fn a_tagger_enum_in_map_form_is_refused(
     assert!(error.to_string().contains(&format!("`{name}`")), "{error}");
     assert_eq!(error.yaml_position(), Some(at), "{error}");
 }
+
+#[rstest]
+#[case::base64("rules:\n  r: !!binary ZXJyb3I=\n")]
+#[case::literal("rules:\n  r: !!binary error\n")]
+#[case::profile("profile: !!binary c3RyaWN0\n")]
+fn a_binary_tag_is_refused_on_a_unit_enum_in_both_spellings(#[case] body: &str) {
+    let error = refusal(body);
+    assert_ne!(error.code(), MAP_CODE, "{error}");
+}
+
+#[rstest]
+#[case::double_quoted("rules:\n  r: \"error\"\n")]
+#[case::single_quoted("rules:\n  r: 'error'\n")]
+fn a_quoted_plain_name_still_reads(#[case] body: &str) {
+    assert_eq!(parse(body).rules["r"], RuleLevel::Error);
+}
+
+#[test]
+fn a_yes_in_front_matter_equals_is_still_a_boolean() {
+    let spec =
+        parse("detect:\n  signals:\n    - kind: front-matter\n      key: k\n      equals: yes\n");
+    let equals = spec.detect.unwrap().signals.remove(0).equals;
+    assert_eq!(equals, Some(slopvac_context::Scalar::Bool(true)));
+}
+
+#[test]
+fn a_yes_in_case_sensitive_is_still_a_boolean() {
+    let yaml = "schema_version: 3\nid: t\ntag: procedure\nmatch:\n  - pattern: a\n    case_sensitive: yes\n";
+    assert!(slopvac_context::TaggerSpec::from_yaml(yaml).is_ok());
+}
