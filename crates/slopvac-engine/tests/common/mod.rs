@@ -362,3 +362,40 @@ pub fn wrapped_rst(lines: usize) -> slopvac_engine::rst::RstOptions {
     options.interpreter = Some(python);
     options
 }
+
+/// A paragraph of `sentences` copies of `sentence`.
+pub fn paragraph(sentence: &str, sentences: usize) -> String {
+    format!("{}\n", vec![sentence; sentences].join(" "))
+}
+
+/// A table of `rows` rows of `columns` cells that each read `cell`, with its header.
+pub fn table(rows: usize, columns: usize, cell: &str) -> String {
+    let row = format!("{}|\n", format!("|{cell}").repeat(columns));
+    let rule = format!("{}|\n", "|-".repeat(columns));
+    format!("{row}{rule}{}", row.repeat(rows))
+}
+
+/// 150000 requirements of 8 bytes: a tag for every 9 bytes, over the one for every 64 that
+/// the tag ceiling allows. Returns the text and the ceiling.
+pub fn over_the_tag_ceiling() -> (String, usize) {
+    let source = paragraph("It must.", 150_000);
+    let limit = source.len() / 64 + 65_536;
+    (source, limit)
+}
+
+/// 300000 sentences of 3 bytes: over one sentence for every 8 bytes plus 65,536. Returns the
+/// text and that budget.
+pub fn over_the_sentence_budget() -> (String, usize) {
+    let source = paragraph("Go.", 300_000);
+    let limit = source.len() / 8 + 65_536;
+    (source, limit)
+}
+
+/// 300100 table cells that each read `cell`, which holds one or two bytes: over one cell for
+/// every 4 bytes plus 65,536. Returns the text and that budget.
+pub fn over_the_cell_budget(cell: &str) -> (String, usize) {
+    assert!(cell.len() <= 2, "{cell:?} would not fill the cell budget");
+    let source = table(3_000, 100, cell);
+    let limit = source.len() / 4 + 65_536;
+    (source, limit)
+}

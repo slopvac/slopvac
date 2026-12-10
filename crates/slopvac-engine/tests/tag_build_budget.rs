@@ -11,11 +11,10 @@
     reason = "test code: a panic is a failed test"
 )]
 #![cfg(unix)]
-#![allow(missing_docs, reason = "test crate: nothing public to document")]
 
 mod common;
 
-use common::{wrapped_rst, wrapped_table};
+use common::{paragraph, table, wrapped_rst, wrapped_table};
 use serde_json::json;
 use slopvac_context::{TagRegistry, TaggerSpec, take_build_elements, take_materialised_tags};
 use slopvac_engine::{Engine, EngineError, Input};
@@ -28,11 +27,6 @@ fn ceiling(source_len: usize) -> usize {
 
 fn engine() -> Engine {
     common::engine(&[common::tokens("r", "leverage", &json!({}))])
-}
-
-/// A paragraph of `sentences` copies of `sentence`.
-fn paragraph(sentence: &str, sentences: usize) -> String {
-    format!("{}\n", vec![sentence; sentences].join(" "))
 }
 
 /// `kinds` taggers, each tagging a table cell that holds `Must` with a kind of its own.
@@ -116,18 +110,11 @@ fn a_paragraph_of_one_character_sentences_is_not_checked_before_its_sentences_ar
     );
 }
 
-/// A table of `rows` rows of `columns` cells of one character, with its header.
-fn table(rows: usize, columns: usize) -> String {
-    let row = format!("{}|\n", "|a".repeat(columns));
-    let rule = format!("{}|\n", "|-".repeat(columns));
-    format!("{row}{rule}{}", row.repeat(rows))
-}
-
 #[test]
 fn a_table_of_cells_of_one_character_is_not_checked_and_builds_no_index() {
     // 3000 rows of 100 cells of 2 bytes each: 300000 cells in about 603000 bytes, one for
     // every 2 bytes, over the one for every 4 that the cell budget allows.
-    let source = table(3_000, 100);
+    let source = table(3_000, 100, "a");
     let limit = source.len() / 4 + 65_536;
     let _ = (take_build_elements(), take_materialised_tags());
     let _ = slopvac_text::take_cell_records_built();
@@ -145,7 +132,7 @@ fn a_table_of_cells_of_one_character_is_not_checked_and_builds_no_index() {
 #[test]
 fn a_table_with_one_cell_in_every_four_bytes_is_checked() {
     // 300000 rows of one cell: `|a|` and a newline, one cell for every 4 bytes.
-    let source = table(300_000, 1);
+    let source = table(300_000, 1, "a");
     let result = engine().lint(&Input::markdown("a.md", &source));
     assert!(result.is_ok(), "{:?}", result.map(|d| d.findings.len()));
 }
@@ -371,11 +358,12 @@ fn a_budget_failure_in_a_code_block_wins_over_a_later_tagger_that_fails()
 }
 
 #[test]
-fn the_antecedent_look_back_asks_the_earlier_block_only_for_the_records_it_is_missing() {
+fn the_antecedent_look_back_holds_one_record_per_split_at_its_peak_when_it_asks_the_earlier_block_for_the_one_it_is_missing() {
     // The match sits in a sentence whose text before it, `It reads JSON`, is one sentence, so
     // one of the two antecedents is missing. The table cell before it holds 300000 sentences,
-    // which preparation reads as one: the cell is asked for one record, so at most one is
-    // alive at once.
+    // which preparation reads as one: the cell is asked for one record. The counter is the
+    // peak of one split, so it does not count the record of the current block that the
+    // look-back holds beside it.
     let source = format!(
         "| h |\n|---|\n| {} |\n\nIt reads JSON; it does not read YAML.\n",
         "Go. ".repeat(300_000)
@@ -384,7 +372,7 @@ fn the_antecedent_look_back_asks_the_earlier_block_only_for_the_records_it_is_mi
     let result = antecedent_engine(&json!({})).lint(&Input::markdown("a.md", &source));
     assert!(result.is_ok(), "{:?}", result.map(|d| d.findings.len()));
     let held = slopvac_text::take_peak_sentences_held();
-    assert_eq!(held, 1, "{held} records alive at once");
+    assert_eq!(held, 1, "{held} records at the peak of one split");
 }
 
 #[test]
@@ -434,12 +422,12 @@ fn a_tagger_split_and_a_document_rule_split_that_each_fit_are_refused_together()
     Ok(())
 }
 
-/// `count` taggers, each reading the sentences of code blocks and matching none.
-fn code_sentence_taggers(count: usize) -> Result<TagRegistry, Box<dyn std::error::Error>> {
+/// `count` taggers, each tagging the sentence `Needle.` of code blocks with a kind of its own.
+fn code_needle_taggers(count: usize) -> Result<TagRegistry, Box<dyn std::error::Error>> {
     let mut registry = TagRegistry::new();
     for i in 0..count {
         let yaml = format!(
-            "schema_version: 3\nid: c{i}\ntag: k{i}\nscope: sentence\nwhen:\n  block_kind: code-block\n  sentence: 'zzz'\n"
+            "schema_version: 3\nid: c{i}\ntag: k{i}\nscope: sentence\nwhen:\n  block_kind: code-block\n  sentence: 'Needle'\n"
         );
         registry.register(Box::new(TaggerSpec::from_yaml(&yaml)?.compile()?))?;
     }
@@ -452,13 +440,21 @@ fn two_taggers_that_read_the_same_code_block_charge_its_sentences_once()
     // One code block of 100000 sentences of 3 bytes: about 300,000 bytes, so a budget of
     // 300,000 / 8 + 65,536, about 103,000. One read fits. Two reads, if each charged, would
     // be 200000 and do not.
-    let source = format!("```\n{}\n```\n", "a. ".repeat(100_000));
+    let source = format!("```\n{}Needle.\n```\n", "a. ".repeat(100_000));
     let limit = source.len() / 8 + 65_536;
     assert!(100_000 <= limit, "one read fits");
     assert!(200_000 > limit, "two charged reads do not");
-    let result = engine()
-        .with_taggers(code_sentence_taggers(2)?)
-        .lint(&Input::markdown("a.md", &source));
-    assert_eq!(result.map(|d| d.findings.len()), Ok(0));
+    let doc = engine()
+        .with_taggers(code_needle_taggers(2)?)
+        .lint(&Input::markdown("a.md", &source))?;
+    assert_eq!(doc.findings.len(), 0);
+    // Both taggers ran, and each tagged the sentence it matches: a second tagger that was
+    // skipped would leave its kind out.
+    let seen: Vec<&str> = doc
+        .contexts_seen
+        .iter()
+        .map(slopvac_model::ContextTag::as_str)
+        .collect();
+    assert!(seen.contains(&"k0") && seen.contains(&"k1"), "{seen:?}");
     Ok(())
 }
