@@ -3,7 +3,11 @@
 //! Each test runs the real binary into one failure and checks the `error[<code>]: <text>` line
 //! against the entry registered for that code: the code must be registered, and the text must be
 //! the registered template with its parameters filled in.
-
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
 #![cfg(unix)]
 
 use std::os::unix::fs::PermissionsExt;
@@ -194,5 +198,12 @@ fn an_offline_gh_run_comes_from_the_catalog() {
     assert_eq!(output.status.code(), Some(2));
     let (code, message) = error_line(&output.stderr);
     assert_eq!(code, "offline-network-needed");
-    assert_eq!(message, entry("offline-network-needed").template);
+    // The code lives in the `slopvac-update` catalog, whose template takes the command name.
+    assert!(
+        slopvac_update::error_entries()
+            .iter()
+            .any(|e| e.code == "offline-network-needed"),
+        "offline-network-needed is not registered"
+    );
+    assert_eq!(message, "offline: report --gh --yes needs the network");
 }

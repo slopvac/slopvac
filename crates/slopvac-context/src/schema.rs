@@ -1,18 +1,23 @@
 //! Pieces shared by the pack file structs (`schemas/v3/genre.schema.json` and
-//! `tagger.schema.json`): the `x-` extension rule and the name patterns.
+//! `tagger.schema.json`): the `x-` extension rule and the bounds. The name checks are
+//! `slopvac_model::is_slug` and `slopvac_config::{is_ref, is_rule_key}`.
 
 use std::fmt;
 
 use serde::Deserialize;
 use serde::de::{self, IgnoredAny, MapAccess, Visitor};
 
+use slopvac_model::SchemaVersion;
+
 use crate::Error;
 
-/// The only `schema_version` of a genre file this crate reads.
-pub const GENRE_SCHEMA_VERSION: u32 = 3;
+/// The only `schema_version` of a genre file this crate reads: the one `slopvac-model` holds
+/// in `SchemaVersion::VALUE`, which the schema states too.
+pub const GENRE_SCHEMA_VERSION: u32 = SchemaVersion::VALUE as u32;
 
-/// The only `schema_version` of a declarative tagger file this crate reads.
-pub const TAGGER_SCHEMA_VERSION: u32 = 3;
+/// The only `schema_version` of a declarative tagger file this crate reads: the same
+/// `SchemaVersion::VALUE`.
+pub const TAGGER_SCHEMA_VERSION: u32 = SchemaVersion::VALUE as u32;
 
 /// Keys that no field claims. Keys with the prefix `x-` are ignored; any other key is an
 /// error, as in the schemas (`patternProperties` `^x-` with `additionalProperties: false`).
@@ -63,29 +68,52 @@ pub(crate) fn check_schema_version(what: &str, v: u32, expected: u32) -> Result<
     }
 }
 
-/// `^[a-z][a-z0-9-]*$`: genre ids, tagger ids and `ContextTag`.
-pub(crate) fn is_name(s: &str) -> bool {
-    let mut chars = s.chars();
-    chars.next().is_some_and(|c| c.is_ascii_lowercase())
-        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-}
+/// A signal weight and the `min_score` of a genre must be greater than this. The reader checks
+/// it and the schema states it as `exclusiveMinimum`.
+pub(crate) const EXCLUSIVE_MINIMUM: u32 = 0;
 
-/// `Ref`: `^([a-z][a-z0-9-]*:)?[a-z][a-z0-9-]*$`.
-pub(crate) fn is_ref(s: &str) -> bool {
-    match s.split_once(':') {
-        Some((pack, name)) => is_name(pack) && is_name(name),
-        None => is_name(s),
+/// The weight of a signal that sets none.
+pub(crate) const DEFAULT_WEIGHT: u32 = 1;
+
+/// The score a genre needs to be a candidate when its `detect` sets none.
+pub(crate) const DEFAULT_MIN_SCORE: u32 = 1;
+
+/// The fewest signals of a `detect` block.
+pub(crate) const MIN_SIGNALS: usize = 1;
+
+#[cfg(test)]
+mod patterns;
+
+/// Read the name of a unit variant the way a derived enum does: a plain string, or a map with
+/// one entry whose key is the name and whose value is null. `find` maps a name to its variant, so
+/// the spellings stay with the type that owns them.
+pub(crate) fn unit_variant<'de, D, T>(
+    d: D,
+    what: &'static str,
+    names: &'static [&'static str],
+    find: fn(&str) -> Option<T>,
+) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct V<T> {
+        names: &'static [&'static str],
+        find: fn(&str) -> Option<T>,
     }
-}
 
-/// `RuleKey`: `^([a-z][a-z0-9-]*:)?[A-Za-z0-9][A-Za-z0-9._-]*$`.
-pub(crate) fn is_rule_key(s: &str) -> bool {
-    let name = match s.split_once(':') {
-        Some((pack, name)) if is_name(pack) => name,
-        Some(_) => return false,
-        None => s,
-    };
-    let mut chars = name.chars();
-    chars.next().is_some_and(|c| c.is_ascii_alphanumeric())
-        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    impl<'de, T> Visitor<'de> for V<T> {
+        type Value = T;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(f, "one of {:?}", self.names)
+        }
+
+        fn visit_enum<A: de::EnumAccess<'de>>(self, data: A) -> Result<T, A::Error> {
+            let (name, variant) = data.variant::<String>()?;
+            de::VariantAccess::unit_variant(variant)?;
+            (self.find)(&name).ok_or_else(|| de::Error::unknown_variant(&name, self.names))
+        }
+    }
+
+    d.deserialize_enum(what, names, V { names, find })
 }

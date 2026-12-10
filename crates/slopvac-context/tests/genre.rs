@@ -1,9 +1,14 @@
 //! Genre registry behaviour through the public API.
+#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+#![allow(
+    clippy::allow_attributes_without_reason,
+    reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
+)]
 #![allow(clippy::assert_is_empty)]
 
 use slopvac_context::{
-    Budget, Error, GenreAssignment, GenreRegistry, GenreSource, NoBudget, PlainDocument, Profile,
-    ResolveOptions, RuleLevel, builtin_genres, parse_genres,
+    Budget, DeclaredGenre, GenreAssignment, GenreRegistry, GenreSource, NoBudget, PlainDocument,
+    Profile, ResolveOptions, RuleLevel, builtin_genres, parse_genres,
 };
 
 fn resolve(path: &str, src: &str) -> slopvac_context::GenreResult {
@@ -79,7 +84,10 @@ fn adr_path_detects_internal() {
 
 #[test]
 fn front_matter_beats_detection() {
-    let r = resolve("CHANGELOG.md", "---\ngenre: reference\n---\n# T\n\nBody.\n");
+    let r = resolve(
+        "CHANGELOG.md",
+        "---\nslopvac:\n  v: 3\n  genre: reference\n---\n# T\n\nBody.\n",
+    );
     assert_eq!(
         (r.id.as_str(), r.source),
         ("reference", GenreSource::Explicit)
@@ -111,6 +119,7 @@ fn assignments_apply_in_file_order_and_the_last_match_wins() {
             &ResolveOptions {
                 assignments: &assignments,
                 relative_path: None,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -139,20 +148,38 @@ fn assignments_use_the_relative_path() {
             &ResolveOptions {
                 assignments: &assignments,
                 relative_path: Some("docs/a.md"),
+                ..Default::default()
             },
         )
         .unwrap();
     assert_eq!(r.id, "internal");
 }
 
-#[test]
-fn unknown_genre_is_an_error() {
+/// A genre that front matter declares is document content (policies.md, section 1.7): the
+/// error names the `genre` key and the document, never the value.
+#[rstest::rstest]
+#[case::from_front_matter(DeclaredGenre::FromFrontMatter)]
+#[case::given(DeclaredGenre::Given(Some("zz-secret-value")))]
+fn an_unknown_declared_genre_names_the_key_but_not_the_value(#[case] declared: DeclaredGenre<'_>) {
     let reg = builtin_genres().unwrap();
-    let doc = PlainDocument::from_markdown("a.md", "---\ngenre: nope\n---\n# T\n\nBody.\n");
-    assert!(matches!(
-        reg.resolve(&doc, &ResolveOptions::default()),
-        Err(Error::UnknownGenre(id)) if id == "nope"
-    ));
+    let doc = PlainDocument::from_markdown(
+        "a.md",
+        "---\nslopvac:\n  v: 3\n  genre: zz-secret-value\n---\n# T\n\nBody.\n",
+    );
+    let err = reg
+        .resolve(
+            &doc,
+            &ResolveOptions {
+                declared,
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+    let text = err.to_string();
+    assert!(!text.contains("zz-secret-value"), "{text}");
+    assert!(!err.raw_message().contains("zz-secret-value"), "{err:?}");
+    assert!(!format!("{err:?}").contains("zz-secret-value"), "{err:?}");
+    assert!(text.contains("a.md") && text.contains("`genre`"), "{text}");
 }
 
 const CHAIN: &str = "
@@ -514,6 +541,7 @@ fn render_escapes_control_and_bidi_characters() {
             detail: format!("heading `{HOSTILE}`"),
         }],
         scores: vec![(HOSTILE.to_string(), 1.0)],
+        assigned: None,
     };
     let text = slopvac_context::render(HOSTILE, &r);
     assert_eq!(
@@ -526,10 +554,9 @@ fn render_escapes_control_and_bidi_characters() {
 
 #[test]
 fn a_read_error_escapes_the_path() {
-    let m = slopvac_context::command()
-        .try_get_matches_from(["genre", "no\u{1b}]8;;\u{202e}/such.md"])
-        .unwrap();
-    let msg = slopvac_context::run(&m).unwrap_err().to_string();
+    let msg = slopvac_context::read_document("no\u{1b}]8;;\u{202e}/such.md")
+        .unwrap_err()
+        .to_string();
     assert!(msg.starts_with("no\\u{1b}]8;;\\u{202e}/such.md: "), "{msg}");
     assert!(!msg.contains(['\u{1b}', '\u{202e}']), "{msg:?}");
 }
@@ -539,14 +566,39 @@ fn an_assign_error_escapes_the_argument() {
     let m = slopvac_context::command()
         .try_get_matches_from(["genre", "a.md", "--assign", "x\u{1b}\u{202e}"])
         .unwrap();
-    let msg = slopvac_context::run(&m).unwrap_err().to_string();
+    let msg = slopvac_context::assignments(&m).unwrap_err().to_string();
     assert!(!msg.contains(['\u{1b}', '\u{202e}']), "{msg:?}");
+}
+
+/// Whether a `[[genres]]` block with `patterns` assigns its genre to `path`.
+fn files_match(patterns: &[String], path: &str) -> Result<bool, slopvac_context::Error> {
+    let reg = slopvac_context::GenreRegistry::new(
+        slopvac_context::parse_genres(
+            "- {schema_version: 3, id: base}\n- {schema_version: 3, id: hit}\n",
+        )
+        .unwrap(),
+        "base",
+    )
+    .unwrap();
+    let assignments = [slopvac_context::GenreAssignment {
+        files: patterns.to_vec(),
+        genre: "hit".into(),
+    }];
+    let doc = slopvac_context::PlainDocument::from_markdown(path, "t\n");
+    let opts = slopvac_context::ResolveOptions {
+        assignments: &assignments,
+        relative_path: None,
+        ..Default::default()
+    };
+    Ok(reg.resolve(&doc, &opts)?.id == "hit")
 }
 
 mod error_sources {
     use std::error::Error as _;
 
-    use slopvac_context::{Error, GenreSpec, Pattern, TaggerSpec, files_match, parse_genres};
+    use slopvac_context::{Error, GenreSpec, Pattern, TaggerSpec, parse_genres};
+
+    use super::files_match;
 
     const BAD_YAML: &str = "{ unclosed";
     const BAD_GLOB_GENRE: &str = "- schema_version: 3\n  id: a\n  detect:\n    signals:\n      - { kind: path, glob: '[' }\n";
@@ -597,10 +649,7 @@ mod error_sources {
 
     #[test]
     fn a_read_error_keeps_the_io_source() {
-        let m = slopvac_context::command()
-            .try_get_matches_from(["genre", "no-such-file.md"])
-            .unwrap();
-        let err = slopvac_context::run(&m).unwrap_err();
+        let err = slopvac_context::read_document("no-such-file.md").unwrap_err();
         assert!(has_source(&err), "{err:?}");
         assert!(err.to_string().starts_with("no-such-file.md: "), "{err}");
     }
@@ -609,8 +658,10 @@ mod error_sources {
 mod display_escaping {
     use slopvac_context::{
         Error, GenreAssignment, GenreRegistry, GenreSpec, Pattern, PlainDocument, ResolveOptions,
-        files_match, parse_genres,
+        parse_genres,
     };
+
+    use super::files_match;
 
     const BAD: &str = "x\u{1b}[31m\u{202e}y";
 
@@ -634,6 +685,7 @@ mod display_escaping {
         let opts = ResolveOptions {
             assignments: &assignments,
             relative_path: None,
+            ..Default::default()
         };
         let err = reg
             .resolve(&PlainDocument::from_markdown("a.md", "t\n"), &opts)
@@ -711,4 +763,33 @@ mod display_escaping {
     fn glob_errors_are_escaped() {
         clean(&files_match(&[format!("{BAD}\\")], "a.md").unwrap_err());
     }
+}
+
+// Declared contexts come from the genre files, from their parents and from `with_contexts`, in
+// no order and with repeats. The registry reports each tag once, sorted.
+#[test]
+fn declared_context_tags_are_sorted_and_unique_across_files_parents_and_the_host() {
+    let reg = GenreRegistry::new(
+        parse_genres(
+            "
+- schema_version: 3
+  id: base
+  contexts: [zeta, alpha]
+- schema_version: 3
+  id: child
+  extends: [base]
+  contexts: [mid, alpha]
+",
+        )
+        .unwrap(),
+        "child",
+    )
+    .unwrap()
+    .with_contexts("child", &["beta", "zeta"])
+    .unwrap();
+
+    assert_eq!(
+        reg.declared_context_tags().unwrap(),
+        vec!["alpha", "beta", "mid", "zeta"]
+    );
 }

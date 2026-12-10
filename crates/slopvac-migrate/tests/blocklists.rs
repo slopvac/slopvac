@@ -2,14 +2,15 @@
 //!
 //! The 2.x inputs follow what the 2.x loader accepted: no `schema_version`, and a `pos` that
 //! it trimmed and lower-cased before matching its 25 listed spellings.
+#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
 use std::fs;
 use std::path::Path;
 
 use rstest::rstest;
 use slopvac_migrate::{
-    Error, Limits, NullLinter, Options, Plan, RenameTable, apply, command, plan, plan_with_limits,
-    render_diff, run,
+    Error, Limits, NullLinter, Options, Plan, RenameTable, apply as apply_in, command, plan,
+    plan_with_limits, render_diff, run,
 };
 use slopvac_terms::{Blocklist, Pos};
 
@@ -45,6 +46,12 @@ fn plan_of(root: &Path) -> Result<Plan, Error> {
     plan(root, &RenameTable::bundled(), Options::default(), STEERING)
 }
 
+/// Apply `p` under `root`, with the restore record in a throwaway cache directory.
+fn apply(root: &Path, p: &Plan) -> Result<(), Error> {
+    let cache = tempfile::tempdir().unwrap();
+    apply_in(root, p, cache.path())
+}
+
 fn project(config: &str, blocklist: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), "slopvac.toml", config);
@@ -55,7 +62,8 @@ fn project(config: &str, blocklist: &str) -> tempfile::TempDir {
 fn run_cli(args: &[&str]) -> (i32, String, String) {
     let m = command().get_matches_from(std::iter::once("migrate").chain(args.iter().copied()));
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = run(&m, &NullLinter, STEERING, &mut out, &mut err);
+    let cache = tempfile::tempdir().unwrap();
+    let code = run(&m, &NullLinter, STEERING, cache.path(), &mut out, &mut err);
     (
         code,
         String::from_utf8(out).unwrap(),
@@ -92,7 +100,11 @@ reason = \"Jargon.\"
     );
     assert_eq!(
         read(dir.path(), "slopvac.toml"),
-        "schema_version = 3\n\n[terms]\nblocklists = [\"words.toml\"]\n"
+        "schema_version = 3\n\n[terms]\nblocklists = [\"words.toml\"]\n\n[rules]\n\
+         \"core:ste-verbs.verb-form-not-listed\" = \"warning\"\n\
+         \"core:ste-words.verb-or-adjective-form-not-permitted\" = \"warning\"\n\
+         \"core:ste-words.word-outside-controlled-vocabulary\" = \"warning\"\n\
+         \"core:ste-words.word-used-in-wrong-part-of-speech\" = \"warning\"\n"
     );
     let loaded = Blocklist::load(&dir.path().join("words.toml")).unwrap();
     assert_eq!(loaded.len(), 2);
@@ -227,7 +239,7 @@ fn an_unknown_pos_is_reported_with_its_line_and_nothing_is_written(#[case] raw: 
     );
     assert_eq!(read(dir.path(), "words.toml"), old);
     assert_eq!(read(dir.path(), "slopvac.toml"), CONFIG);
-    assert!(!dir.path().join(".slopvac-migrate-backup").exists());
+    assert!(!dir.path().join(".slopvac").exists());
 }
 
 #[test]
@@ -266,7 +278,7 @@ fn a_blocklist_outside_the_project_is_refused_and_never_written(#[case] path: &s
     assert!(err.starts_with("error[migrate-unsafe-path]: "), "{err}");
     assert!(!err.contains(parent.path().to_str().unwrap()), "{err}");
     assert_eq!(read(parent.path(), "outside.toml"), OLD);
-    assert!(!root.join(".slopvac-migrate-backup").exists());
+    assert!(!root.join(".slopvac").exists());
 }
 
 #[test]
@@ -404,7 +416,7 @@ fn a_path_through_a_symlink_is_refused_and_nothing_is_written(#[case] path: &str
     assert!(err.starts_with("error[migrate-unsafe-path]: "), "{err}");
     assert_eq!(read(dir.path(), "real/words.toml"), OLD);
     assert_eq!(read(dir.path(), "slopvac.toml"), config);
-    assert!(!dir.path().join(".slopvac-migrate-backup").exists());
+    assert!(!dir.path().join(".slopvac").exists());
 }
 
 /// A message never quotes the blocklist: a parser echoes the text it stopped at, and file
@@ -466,11 +478,13 @@ fn a_blocklist_over_the_terms_file_cap_exits_2_and_nothing_is_written() {
     assert_eq!(code, 2);
     assert_eq!(
         err,
-        format!("error[terms-file-too-large]: words.toml: larger than {CAP} bytes\n")
+        format!(
+            "error[terms-file-too-large]: [terms-file-too-large] words.toml is larger than {CAP} bytes\n"
+        )
     );
     assert_eq!(read(dir.path(), "words.toml"), big);
     assert_eq!(read(dir.path(), "slopvac.toml"), CONFIG);
-    assert!(!dir.path().join(".slopvac-migrate-backup").exists());
+    assert!(!dir.path().join(".slopvac").exists());
 }
 
 #[test]
@@ -511,7 +525,7 @@ fn a_regular_file_cancelled_by_a_parent_step_is_not_a_directory() {
     assert!(err.contains("file not found"), "{err}");
     assert_eq!(read(dir.path(), "words.toml"), OLD);
     assert_eq!(read(dir.path(), "slopvac.toml"), before);
-    assert!(!dir.path().join(".slopvac-migrate-backup").exists());
+    assert!(!dir.path().join(".slopvac").exists());
 }
 
 #[test]
@@ -530,4 +544,33 @@ fn a_missing_absolute_reference_is_reported_relative_to_the_project() {
         err,
         "error[config-legacy-dropped]: slopvac.toml:2: `vocabulary.path`: blocklist `docs/missing.toml`: file not found\n"
     );
+}
+
+/// Dotted keys inside nested inline tables stay within the parser's per-construct limits and
+/// build thousands of tables, past what the recursive walks take.
+#[test]
+fn a_deeply_nested_blocklist_exits_2_with_its_file_and_line_and_nothing_is_written() {
+    let path = vec!["k"; 70].join(".");
+    let old = format!(
+        "# Words we refuse\n{}x = 1{}\n",
+        format!("{path} = {{ ").repeat(70),
+        " }".repeat(70)
+    );
+    let dir = project(CONFIG, &old);
+    let e = plan_of(dir.path()).unwrap_err();
+    assert_eq!(
+        dropped_text(&e),
+        "words.toml:2: `entries`: tables nest more than 32 levels deep"
+    );
+
+    let (code, _, err) = run_cli(&[dir.path().to_str().unwrap(), "--write"]);
+    assert_eq!(code, 2);
+    assert!(
+        err.starts_with(
+            "error[config-legacy-dropped]: words.toml:2: `entries`: tables nest more than 32 levels deep"
+        ),
+        "{err}"
+    );
+    assert_eq!(read(dir.path(), "words.toml"), old);
+    assert_eq!(read(dir.path(), "slopvac.toml"), CONFIG);
 }

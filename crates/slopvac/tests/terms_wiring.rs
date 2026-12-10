@@ -1,6 +1,7 @@
 //! Terms in `slopvac lint` and `slopvac lsp`: project terms files, `terms.allow`, blocklists
 //! and the term-casing rule (bead 8.10 acceptance: a project term spelled wrongly is flagged,
 //! `terms.allow` suppresses it, the language server reports the same).
+#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
 use assert_cmd::Command;
 use predicates::prelude::*;
@@ -12,6 +13,8 @@ mod support;
 
 fn slopvac() -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
+    // Tests stay off the network: the update notice may refresh its cache after lint, doctor and prime.
+    cmd.env("SLOPVAC_NO_UPDATE_CHECK", "1");
     cmd.current_dir(support::neutral_dir());
     for var in [
         "SLOPVAC_OFFLINE",
@@ -63,7 +66,7 @@ fn rule_ids(path: &Path) -> Vec<String> {
 fn a_project_terms_file_enforces_its_casing() {
     let config = "schema_version = 3\n\n[terms]\nfiles = [\"terms.toml\"]\n";
     let (_dir, path) = project(config, &[("terms.toml", TERMS_FILE)], MISCASED);
-    assert_eq!(rule_ids(&path), ["terms:terms.casing"]);
+    assert_eq!(rule_ids(&path), ["core:terms.casing"]);
     slopvac()
         .arg("lint")
         .arg(&path)
@@ -81,7 +84,7 @@ fn without_the_terms_file_the_term_is_not_known() {
 fn terms_file_paths_are_relative_to_the_config_that_names_them() {
     let config = "schema_version = 3\n\n[terms]\nfiles = [\"data/terms.toml\"]\n";
     let (_dir, path) = project(config, &[("data/terms.toml", TERMS_FILE)], MISCASED);
-    assert_eq!(rule_ids(&path), ["terms:terms.casing"]);
+    assert_eq!(rule_ids(&path), ["core:terms.casing"]);
 }
 
 #[test]
@@ -96,13 +99,46 @@ fn the_built_in_terms_still_apply_next_to_project_terms() {
     let config = "schema_version = 3\n\n[terms]\nfiles = [\"terms.toml\"]\n";
     let doc = "# Title\n\nThe team uses Github for the code.\n";
     let (_dir, path) = project(config, &[("terms.toml", TERMS_FILE)], doc);
-    assert_eq!(rule_ids(&path), ["terms:terms.casing"]);
+    assert_eq!(rule_ids(&path), ["core:terms.casing"]);
+}
+
+#[test]
+fn a_lowercase_single_word_term_is_reported_once_and_the_run_exits_0() {
+    let config = "schema_version = 3\n\n[terms]\nfiles = [\"terms.toml\"]\n";
+    let terms =
+        "schema_version = 3\n\n[[terms]]\nterm = \"seamless\"\n\n[[terms]]\nterm = \"Zorblax\"\n";
+    let doc = "# Title\n\nThe team deploys Zorblax on Friday.\n";
+    let (dir, path) = project(config, &[("terms.toml", terms), ("other.md", doc)], doc);
+    let out = slopvac()
+        .args(["lint", "--format", "json"])
+        .arg(&path)
+        .arg(dir.path().join("other.md"))
+        .output()
+        .expect("run");
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let report: Value = serde_json::from_slice(&out.stdout).expect("json report");
+    let refused: Vec<&Value> = report["notices"]
+        .as_array()
+        .expect("notices")
+        .iter()
+        .filter(|n| n["code"] == "term-exemption-refused")
+        .collect();
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert_eq!(refused[0]["level"], "info");
+    assert_eq!(refused[0]["data"]["terms"], serde_json::json!(["seamless"]));
 }
 
 #[test]
 fn a_blocklist_entry_is_flagged_and_without_one_the_run_says_so() {
     let doc = "# Title\n\nManagers synergize the teams on Friday.\n";
-    let config = "schema_version = 3\n\n[terms]\nblocklists = [\"words.toml\"]\n";
+    // Only the STE vocabulary rules read a blocklist, and STE ships off, so one is turned on.
+    let config = "schema_version = 3\n\n[terms]\nblocklists = [\"words.toml\"]\n\n[rules]\n\
+                  \"ste-words.word-outside-controlled-vocabulary\" = \"warning\"\n";
     let (_dir, path) = project(config, &[("words.toml", BLOCKLIST)], doc);
     let ids = rule_ids(&path);
     assert!(ids.iter().any(|id| id.contains("vocabulary")), "{ids:?}");
@@ -211,13 +247,16 @@ fn projects_with_the_same_settings_and_different_terms_files_stay_apart() {
     let config = "schema_version = 3\n\n[terms]\nfiles = [\"terms.toml\"]\n";
     let doc = "# Title\n\nThe team deploys zorblax and quuxify on Friday.\n";
     let dir = tempfile::tempdir().expect("tempdir");
-    for (project, term) in [("a", "Zorblax"), ("b", "Quuxify")] {
+    // Each project also declares a lowercase single word, so each group refuses one.
+    for (project, term, lower) in [("a", "Zorblax", "wibble"), ("b", "Quuxify", "awoo")] {
         let root = dir.path().join(project);
         fs::create_dir_all(&root).expect("project");
         fs::write(root.join("slopvac.toml"), config).expect("config");
         fs::write(
             root.join("terms.toml"),
-            format!("schema_version = 3\n\n[[terms]]\nterm = \"{term}\"\n"),
+            format!(
+                "schema_version = 3\n\n[[terms]]\nterm = \"{term}\"\n\n[[terms]]\nterm = \"{lower}\"\n"
+            ),
         )
         .expect("terms");
         fs::write(root.join("doc.md"), doc).expect("doc");
@@ -243,6 +282,18 @@ fn projects_with_the_same_settings_and_different_terms_files_stay_apart() {
     };
     assert_eq!(matched("a/doc.md"), ["zorblax"]);
     assert_eq!(matched("b/doc.md"), ["quuxify"]);
+    // The run reports one refusal notice with the spellings of both groups, sorted.
+    let refused: Vec<&Value> = report["notices"]
+        .as_array()
+        .expect("notices")
+        .iter()
+        .filter(|n| n["code"] == "term-exemption-refused")
+        .collect();
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert_eq!(
+        refused[0]["data"]["terms"],
+        serde_json::json!(["awoo", "wibble"])
+    );
 }
 
 #[test]
@@ -278,7 +329,7 @@ fn a_category_qualified_with_its_own_pack_still_resolves() {
 
 #[test]
 fn the_term_casing_rule_can_be_turned_off_by_its_id() {
-    let config = "schema_version = 3\n\n[terms]\nfiles = [\"terms.toml\"]\n\n[rules]\n\"terms:terms.casing\" = \"off\"\n";
+    let config = "schema_version = 3\n\n[terms]\nfiles = [\"terms.toml\"]\n\n[rules]\n\"core:terms.casing\" = \"off\"\n";
     let (_dir, path) = project(config, &[("terms.toml", TERMS_FILE)], MISCASED);
     assert_eq!(rule_ids(&path), Vec::<String>::new());
 }
@@ -289,10 +340,12 @@ fn frame(body: &str) -> String {
 
 /// The messages a `slopvac lsp` session writes for `text` opened in `dir`.
 fn lsp_output(dir: &Path, text: &str) -> String {
+    // The document sits in the project, so the project config applies to it.
+    let uri = format!("file://{}/doc.md", dir.display());
     let open = serde_json::json!({
         "jsonrpc": "2.0", "method": "textDocument/didOpen",
         "params": {"textDocument": {
-            "uri": "file:///work/doc.md", "languageId": "markdown", "version": 1, "text": text}}
+            "uri": uri, "languageId": "markdown", "version": 1, "text": text}}
     });
     let input = [
         r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}"#.to_owned(),
@@ -322,11 +375,11 @@ fn the_language_server_reports_a_project_term_and_honours_terms_allow() {
     let config = "schema_version = 3\n\n[terms]\nfiles = [\"terms.toml\"]\n";
     let (dir, _) = project(config, &[("terms.toml", TERMS_FILE)], MISCASED);
     let reported = lsp_output(dir.path(), MISCASED);
-    assert!(reported.contains("terms:terms.casing"), "{reported}");
+    assert!(reported.contains("core:terms.casing"), "{reported}");
 
     let allowed =
         "schema_version = 3\n\n[terms]\nfiles = [\"terms.toml\"]\nallow = [\"zorblax\"]\n";
     let (dir2, _) = project(allowed, &[("terms.toml", TERMS_FILE)], MISCASED);
     let quiet = lsp_output(dir2.path(), MISCASED);
-    assert!(!quiet.contains("terms:terms.casing"), "{quiet}");
+    assert!(!quiet.contains("core:terms.casing"), "{quiet}");
 }

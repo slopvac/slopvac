@@ -3,8 +3,13 @@
 //! `behavior:inspection-filters`, `behavior:inspection-formats`).
 //!
 //! Expected counts come from the converted 2.x core files under
-//! `crates/slopvac-rules/tests/fixtures/core-v3`, counted with `jq`, not from
-//! the code under test. The rules are embedded by STUB(slopvac-8l4.12.27).
+//! `crates/slopvac-plugin-loader/core/categories` and the term-casing pack data, not from
+//! the code under test. The core plugin embeds those files.
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
 
 use assert_cmd::Command;
 use predicates::prelude::*;
@@ -12,6 +17,8 @@ use serde_json::Value;
 
 fn slopvac() -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
+    // Tests stay off the network: the update notice may refresh its cache after lint, doctor and prime.
+    cmd.env("SLOPVAC_NO_UPDATE_CHECK", "1");
     for var in [
         "SLOPVAC_OFFLINE",
         "SLOPVAC_LOG",
@@ -42,33 +49,75 @@ fn json(args: &[&str]) -> Value {
     serde_json::from_str(&stdout(args)).expect("json output")
 }
 
+/// The category files `slopvac rules` lists: the converted core files, the term-casing pack,
+/// which the binary loads from the engine crate's data file, and the experimental diagram
+/// pack, which ships off.
+fn category_files() -> Vec<std::path::PathBuf> {
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = vec![
+        manifest.join("../slopvac-engine/data/terms-pack.json"),
+        manifest.join("../slopvac-diagrams/pack/diagram.json"),
+    ];
+    for entry in std::fs::read_dir(manifest.join("../slopvac-plugin-loader/core/categories"))
+        .expect("fixture dir")
+    {
+        let path = entry.expect("entry").path();
+        if path.extension().is_some_and(|e| e == "json") {
+            files.push(path);
+        }
+    }
+    files
+}
+
+/// The number of categories `slopvac rules` lists.
+fn fixture_categories() -> usize {
+    category_files().len()
+}
+
+/// Every listed rule as `(recommended_for, match kind)`.
+fn fixture_rules() -> Vec<(Vec<String>, String)> {
+    let mut out = Vec::new();
+    for path in category_files() {
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("read"))
+            .expect("fixture json");
+        let genres: Vec<String> = v["recommended_for"]
+            .as_array()
+            .expect("recommended_for")
+            .iter()
+            .map(|g| g.as_str().expect("genre").to_owned())
+            .collect();
+        // The diagram rules ship off, and `--genre` leaves out a category that ships off
+        // unless the genre names it. No built-in genre names `diagram`.
+        let genres = if v["id"] == "diagram" {
+            Vec::new()
+        } else {
+            genres
+        };
+        for rule in v["rules"].as_array().expect("rules") {
+            let kind = rule["match"]["kind"].as_str().expect("kind").to_owned();
+            out.push((genres.clone(), kind));
+        }
+        // The catalogue also holds the spelling rule that the engine generates for the
+        // locale, a substitution rule in `ste-words` (docs/contract/profiles.md).
+        if v["id"] == "ste-words" {
+            out.push((genres.clone(), "substitution".to_owned()));
+        }
+    }
+    out
+}
+
 const CHAT_LEAKAGE: &str = "core:ai-residue.chat-leakage";
 
 #[test]
-fn rules_lists_every_core_and_term_casing_rule_with_a_count_line() {
-    // 232 core rules in 26 categories, and the one rule of the `terms` category.
+fn rules_lists_every_core_rule_with_a_count_line() {
     let text = stdout(&["rules"]);
-    assert_eq!(text.lines().count(), 234, "233 rules and the count line");
+    let n = fixture_rules().len();
+    assert_eq!(text.lines().count(), n + 1, "{n} rules and the count line");
+    let categories = fixture_categories();
     assert!(
-        text.ends_with("233 rule(s) in 27 category(ies)\n"),
+        text.ends_with(&format!("{n} rule(s) in {categories} category(ies)\n")),
         "{text}"
     );
-}
-
-#[test]
-fn rules_text_row_shows_id_kind_severity_scope_and_source() {
-    let text = stdout(&["rules", "--category", "ai-residue"]);
-    let row: Vec<&str> = text.lines().next().unwrap().split_whitespace().collect();
-    assert_eq!(&row[..4], [CHAT_LEAKAGE, "pattern", "error", "prose"]);
-}
-
-#[test]
-fn category_and_kind_filters_combine() {
-    let text = stdout(&["rules", "--category", "orwell", "--kind", "judgement"]);
-    let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines.len(), 2, "{text}");
-    assert!(lines[0].starts_with("core:orwell.concrete-floor "));
-    assert_eq!(lines[1], "1 rule(s) in 1 category(ies)");
 }
 
 #[test]
@@ -89,14 +138,29 @@ fn category_may_repeat() {
 #[test]
 fn kind_filter_counts_match_the_data() {
     let v = json(&["rules", "--kind", "judgement", "--format", "json"]);
-    assert_eq!(v["rules"].as_array().unwrap().len(), 68);
+    let expected = fixture_rules()
+        .iter()
+        .filter(|(_, kind)| kind == "judgement")
+        .count();
+    assert_eq!(v["rules"].as_array().unwrap().len(), expected);
+    assert!(
+        v["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"] == "core:prose-scope.mixed-content-types"),
+        "the mixed content types rule is a judgement rule"
+    );
 }
 
 #[test]
 fn genre_keeps_only_rules_in_categories_recommended_for_it() {
-    // 227 core rules and the term-casing rule, which suits `consumer`.
     let v = json(&["rules", "--genre", "consumer", "--format", "json"]);
-    assert_eq!(v["rules"].as_array().unwrap().len(), 228);
+    let expected = fixture_rules()
+        .iter()
+        .filter(|(genres, _)| genres.iter().any(|g| g == "consumer"))
+        .count();
+    assert_eq!(v["rules"].as_array().unwrap().len(), expected);
 }
 
 #[test]
@@ -109,7 +173,10 @@ fn a_genre_no_category_recommends_lists_nothing() {
 fn rules_json_has_plugin_categories_and_linked_rules() {
     let v = json(&["rules", "--format", "json"]);
     assert_eq!(v["plugin"], "core");
-    assert_eq!(v["categories"].as_array().unwrap().len(), 27);
+    assert_eq!(
+        v["categories"].as_array().unwrap().len(),
+        fixture_categories()
+    );
     let rule = &v["rules"][0];
     assert_eq!(rule["id"], CHAT_LEAKAGE);
     assert_eq!(rule["category"], "ai-residue");
@@ -139,27 +206,6 @@ fn rules_markdown_groups_rules_under_category_headings() {
         "{md}"
     );
     assert!(md.contains("- Severity: `error`"), "{md}");
-}
-
-#[test]
-fn explain_text_shows_the_rule_in_full() {
-    let text = stdout(&["explain", CHAT_LEAKAGE]);
-    assert!(
-        text.starts_with("core:ai-residue.chat-leakage -- Delete chat-session leakage\n"),
-        "{text}"
-    );
-    assert!(
-        text.contains("kind: pattern   severity: error   scope: prose"),
-        "{text}"
-    );
-    assert!(
-        text.contains("<!-- slopvac-allow: rule=core:ai-residue.chat-leakage reason=quotation -->"),
-        "{text}"
-    );
-    assert!(
-        text.contains("Page: https://slopvac.github.io/slopvac/v3/rules/ai-residue/chat-leakage/"),
-        "{text}"
-    );
 }
 
 #[test]
@@ -249,47 +295,6 @@ fn unknown_rule_is_an_incomplete_run() {
 }
 
 #[test]
-fn rule_output_never_names_a_removed_rule() {
-    let removed = [
-        "vertical-list-lead-in-missing-colon",
-        "vertical-list-item-punctuation",
-        "safety-block-missing-consequence",
-        "inconsistent-term-for-same-thing",
-        "inconsistent-wording-for-same-step",
-    ];
-    let outputs = [
-        stdout(&["explain", "core:ste-descriptive.missing-key-word-structure"]),
-        stdout(&["rules", "--format", "md"]),
-        stdout(&["rules", "--format", "json"]),
-        stdout(&["rules"]),
-    ];
-    for out in &outputs {
-        for id in removed {
-            assert!(!out.contains(id), "{id} appears in the output");
-        }
-    }
-}
-
-#[test]
-fn the_removed_structure_rules_are_unknown_rules() {
-    for id in [
-        "core:ste-sentences.vertical-list-lead-in-missing-colon",
-        "core:ste-sentences.vertical-list-item-punctuation",
-        "core:ste-safety.safety-block-missing-consequence",
-        "core:ste-words.inconsistent-term-for-same-thing",
-        "core:ste-practices.inconsistent-wording-for-same-step",
-    ] {
-        slopvac()
-            .args(["explain", id])
-            .assert()
-            .code(2)
-            .stderr(predicate::str::starts_with(format!(
-                "error[unknown-rule]: unknown rule: {id}."
-            )));
-    }
-}
-
-#[test]
 fn bare_2x_rule_id_points_at_migrate() {
     slopvac()
         .args(["explain", "ai-residue.chat-leakage"])
@@ -304,8 +309,6 @@ fn bare_2x_rule_id_points_at_migrate() {
 #[test]
 fn removed_options_point_at_the_replacement() {
     for args in [
-        &["rules", "--profile", "strict"][..],
-        &["rules", "--rules-dir", "x"][..],
         &["explain", CHAT_LEAKAGE, "--profile", "strict"][..],
         &["explain", CHAT_LEAKAGE, "--rules-dir", "x"][..],
     ] {
@@ -393,35 +396,12 @@ fn rule_json(args: &[&str], file: &std::path::Path) -> Value {
 }
 
 #[test]
-fn a_rules_entry_changes_the_effective_severity_and_names_its_line() {
-    let (_dir, file) =
-        config("schema_version = 3\n\n[rules]\n\"ai-residue.chat-leakage\" = \"off\"\n");
-    let v = rule_json(&["explain", CHAT_LEAKAGE], &file);
-    assert_eq!(v["severity"], "error", "the shipped level stays visible");
-    assert_eq!(v["effective_severity"], "off");
-    assert_eq!(v["severity_from"], "project slopvac.toml:4:1");
-}
-
-#[test]
 fn a_qualified_rule_key_works_too() {
     let (_dir, file) = config(
         "schema_version = 3\n\n[rules]\n\"core:ai-residue.chat-leakage\" = \"suggestion\"\n",
     );
     let v = rule_json(&["explain", CHAT_LEAKAGE], &file);
     assert_eq!(v["effective_severity"], "suggestion");
-}
-
-#[test]
-fn a_category_entry_sets_every_rule_in_it() {
-    let (_dir, file) = config("schema_version = 3\n\n[categories]\norwell = \"suggestion\"\n");
-    let v = rule_json(&["rules", "--category", "orwell"], &file);
-    let rules = v["rules"].as_array().unwrap();
-    assert_eq!(rules.len(), 5);
-    assert!(
-        rules
-            .iter()
-            .all(|r| r["effective_severity"] == "suggestion")
-    );
 }
 
 #[test]
@@ -439,7 +419,10 @@ fn a_bundled_style_changes_severities_and_names_the_style() {
     let (_dir, file) = config("schema_version = 3\nstyles = [\"google\"]\n");
     let v = rule_json(&["explain", "core:ste-punctuation.semicolon-used"], &file);
     assert_eq!(v["effective_severity"], "off");
-    assert_eq!(v["severity_from"], "style preset:google:22:1");
+    assert_eq!(
+        v["severity_from"],
+        "style plugin:core/styles/google.toml:22:1"
+    );
 }
 
 #[test]
@@ -465,6 +448,47 @@ fn the_profile_severity_shift_moves_rules_that_no_entry_names() {
         w["effective_severity"], "error",
         "results clamp at the ends"
     );
+}
+
+/// An inherited style level moves with the profile `severity_shift`, and `explain` shows the
+/// level that `lint` reports (slopvac-8l4.3.81). The `ste` style puts `ste-punctuation` at
+/// `suggestion` (the lowest shifted level, so -1 clamps there); no config entry names the semicolon rule, so the shift applies to the style level.
+#[test]
+fn a_style_level_is_shifted_by_the_profile_in_explain_and_lint() {
+    const SEMICOLON: &str = "core:ste-punctuation.semicolon-used";
+    for (shift, level) in [
+        (0, "suggestion"),
+        (1, "warning"),
+        (2, "error"),
+        (-1, "suggestion"),
+    ] {
+        let (_dir, file) = config(&format!(
+            "schema_version = 3\nstyles = [\"ste\"]\n\n[profile]\nname = \"normal\"\nseverity_shift = {shift}\n"
+        ));
+        let doc = file.with_file_name("doc.md");
+        std::fs::write(
+            &doc,
+            "# Title\n\nThe team ships on Friday; the docs follow.\n",
+        )
+        .unwrap();
+        let v = rule_json(&["explain", SEMICOLON], &file);
+        assert_eq!(v["effective_severity"], level, "explain, shift {shift}");
+        let out = slopvac()
+            .args(["lint", "--format", "json", "--config"])
+            .arg(&file)
+            .arg(&doc)
+            .output()
+            .unwrap();
+        let report: Value = serde_json::from_slice(&out.stdout).expect("json report");
+        let seen: Vec<&str> = report["documents"][0]["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| f["rule_id"] == SEMICOLON)
+            .map(|f| f["severity"].as_str().unwrap())
+            .collect();
+        assert_eq!(seen, [level], "lint, shift {shift}");
+    }
 }
 
 #[test]
@@ -541,6 +565,34 @@ fn an_unknown_style_is_named_with_the_styles_that_ship() {
         ));
 }
 
+/// A judgement rule whose 2.x normal level differs from the level it ships with: it ships at
+/// `suggestion`, and the 2.x normal profile reviews it at `error` (`core:legacy-normal`).
+const CONCRETE_FLOOR: &str = "core:orwell.concrete-floor";
+
+/// A `core:legacy-*` style ships, so `rules` and `explain` read the levels it sets.
+#[test]
+fn rules_lists_the_judgement_rules_of_a_genre_under_a_legacy_style() {
+    let (_dir, file) = config("schema_version = 3\nstyles = [\"core:legacy-normal\"]\n");
+    let v = rule_json(
+        &["rules", "--kind", "judgement", "--genre", "consumer"],
+        &file,
+    );
+    let entry = v["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == CONCRETE_FLOOR)
+        .expect("the judgement rule is listed");
+    assert_eq!(entry["effective_severity"], "error");
+}
+
+#[test]
+fn explain_reads_the_level_that_a_legacy_style_sets() {
+    let (_dir, file) = config("schema_version = 3\nstyles = [\"core:legacy-normal\"]\n");
+    let v = rule_json(&["explain", CONCRETE_FLOOR], &file);
+    assert_eq!(v["effective_severity"], "error");
+}
+
 /// A base config and a project config that extends it, in one directory.
 fn extended(base: &str, project: &str) -> (tempfile::TempDir, std::path::PathBuf) {
     let dir = tempfile::tempdir().unwrap();
@@ -605,7 +657,10 @@ fn the_ste_style_lowers_a_rule_through_its_category() {
     let v = rule_json(&["explain", "core:ste-punctuation.semicolon-used"], &file);
     assert_eq!(v["severity"], "warning");
     assert_eq!(v["effective_severity"], "suggestion");
-    assert_eq!(v["severity_from"], "style preset:ste:12:21");
+    assert_eq!(
+        v["severity_from"],
+        "style plugin:core/styles/ste.toml:12:21"
+    );
 }
 
 #[test]
@@ -832,22 +887,22 @@ fn an_extends_cycle_through_an_external_file_hides_its_directories() {
     }
 }
 
-const TERM_CASING: &str = "terms:terms.casing";
+const TERM_CASING: &str = "core:terms.casing";
 
 #[test]
-fn a_terms_only_listing_names_the_terms_plugin() {
+fn a_terms_only_listing_names_the_core_plugin() {
     let v = json(&["rules", "--category", "terms", "--format", "json"]);
-    assert_eq!(v["plugin"], "terms");
-    assert_eq!(v["plugins"], serde_json::json!(["terms"]));
+    assert_eq!(v["plugin"], "core");
+    assert_eq!(v["plugins"], serde_json::json!(["core"]));
     let rules = v["rules"].as_array().unwrap();
     assert_eq!(rules.len(), 1);
-    assert_eq!(rules[0]["plugin"], "terms");
+    assert_eq!(rules[0]["plugin"], "core");
 }
 
 #[test]
-fn a_mixed_listing_names_every_plugin_and_each_entry_its_own() {
+fn the_full_listing_names_core_once_and_each_entry_its_own() {
     let v = json(&["rules", "--format", "json"]);
-    assert_eq!(v["plugins"], serde_json::json!(["core", "terms"]));
+    assert_eq!(v["plugins"], serde_json::json!(["core"]));
     let plugin_of = |list: &str, id: &str| {
         v[list]
             .as_array()
@@ -858,9 +913,9 @@ fn a_mixed_listing_names_every_plugin_and_each_entry_its_own() {
             .clone()
     };
     assert_eq!(plugin_of("rules", CHAT_LEAKAGE), "core");
-    assert_eq!(plugin_of("rules", TERM_CASING), "terms");
+    assert_eq!(plugin_of("rules", TERM_CASING), "core");
     assert_eq!(plugin_of("categories", "ai-residue"), "core");
-    assert_eq!(plugin_of("categories", "terms"), "terms");
+    assert_eq!(plugin_of("categories", "terms"), "core");
 }
 
 #[test]
@@ -879,4 +934,97 @@ fn rules_lists_the_term_casing_rule() {
 fn explain_finds_the_term_casing_rule() {
     let text = stdout(&["explain", TERM_CASING]);
     assert!(text.starts_with(TERM_CASING), "{text}");
+}
+
+const CASING: &str = "core:terms.casing";
+
+fn rule_ids(args: &[&str]) -> Vec<String> {
+    json(args)["rules"]
+        .as_array()
+        .expect("rules")
+        .iter()
+        .map(|r| r["id"].as_str().expect("id").to_owned())
+        .collect()
+}
+
+#[test]
+fn a_qualified_category_filter_lists_the_rules_of_that_plugin() {
+    let ids = rule_ids(&["rules", "--category", "core:terms", "--format", "json"]);
+    assert_eq!(ids, [CASING]);
+}
+
+mod compat {
+    mod preserve {
+        use super::super::*;
+
+        /// Compat: cmd:rules
+        #[test]
+        fn rules_text_row_shows_id_kind_severity_scope_and_source() {
+            let text = stdout(&["rules", "--category", "ai-residue"]);
+            let row: Vec<&str> = text.lines().next().unwrap().split_whitespace().collect();
+            assert_eq!(&row[..4], [CHAT_LEAKAGE, "pattern", "error", "prose"]);
+        }
+
+        /// Compat: opt:rules:--kind
+        #[test]
+        fn category_and_kind_filters_combine() {
+            let text = stdout(&["rules", "--category", "orwell", "--kind", "judgement"]);
+            let lines: Vec<&str> = text.lines().collect();
+            assert_eq!(lines.len(), 2, "{text}");
+            assert!(lines[0].starts_with("core:orwell.concrete-floor "));
+            assert_eq!(lines[1], "1 rule(s) in 1 category(ies)");
+        }
+
+        /// Compat: cmd:explain
+        #[test]
+        fn explain_text_shows_the_rule_in_full() {
+            let text = stdout(&["explain", CHAT_LEAKAGE]);
+            assert!(
+                text.starts_with("core:ai-residue.chat-leakage -- Delete chat-session leakage\n"),
+                "{text}"
+            );
+            assert!(
+                text.contains("kind: pattern   severity: error   scope: prose"),
+                "{text}"
+            );
+            assert!(
+                text.contains(
+                    "<!-- slopvac-allow: rule=core:ai-residue.chat-leakage reason=quotation -->"
+                ),
+                "{text}"
+            );
+            assert!(
+                text.contains(
+                    "Page: https://slopvac.github.io/slopvac/v3/rules/ai-residue/chat-leakage/"
+                ),
+                "{text}"
+            );
+        }
+
+        /// Compat: opt:explain:--config
+        #[test]
+        fn a_rules_entry_changes_the_effective_severity_and_names_its_line() {
+            let (_dir, file) =
+                config("schema_version = 3\n\n[rules]\n\"ai-residue.chat-leakage\" = \"off\"\n");
+            let v = rule_json(&["explain", CHAT_LEAKAGE], &file);
+            assert_eq!(v["severity"], "error", "the shipped level stays visible");
+            assert_eq!(v["effective_severity"], "off");
+            assert_eq!(v["severity_from"], "project slopvac.toml:4:1");
+        }
+
+        /// Compat: opt:rules:--config
+        #[test]
+        fn a_category_entry_sets_every_rule_in_it() {
+            let (_dir, file) =
+                config("schema_version = 3\n\n[categories]\norwell = \"suggestion\"\n");
+            let v = rule_json(&["rules", "--category", "orwell"], &file);
+            let rules = v["rules"].as_array().unwrap();
+            assert_eq!(rules.len(), 5);
+            assert!(
+                rules
+                    .iter()
+                    .all(|r| r["effective_severity"] == "suggestion")
+            );
+        }
+    }
 }

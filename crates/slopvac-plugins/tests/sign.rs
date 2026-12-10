@@ -1,4 +1,5 @@
 //! Signature verification tests (TM-22 to TM-25, TM-30 parts, threat model section 7.3).
+#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
 mod oci_server;
 
@@ -7,22 +8,24 @@ use std::io::Cursor;
 use std::sync::Arc;
 
 use oci_server::{Response, Server};
+use rstest::rstest;
 use serde_json::json;
 use slopvac_plugins::oci::{
     Anonymous, Client, Descriptor, MEDIA_MANIFEST, Manifest, OciError, Reference,
 };
 use slopvac_plugins::sign::{
     ANNOTATION_ID, ANNOTATION_VERSION, Expectation, KeyPolicy, MEDIA_MINISIG, MEDIA_STATEMENT,
-    PublicKey, SignError, Statement, canonical_json, fetch_and_verify, release_key,
-    signature_layers, verify,
+    PinScope, PublicKey, SignError, Statement, canonical_json, fetch_and_verify, plugins_key,
+    release_key, signature_layers, verify,
 };
 
 const NS: &str = "acme";
+const REG: &str = "ghcr.io";
 const ID: &str = "style";
-const ART: &str = "application/vnd.slopvac.pack.v1";
+const ART: &str = "application/vnd.slopvac.plugin.data.v1";
 type Edit = Box<dyn Fn(&mut Manifest)>;
 
-const LAYER: &str = "application/vnd.slopvac.pack.layer.v1.tar+gzip";
+const LAYER: &str = "application/vnd.slopvac.plugin.layer.v1.tar+gzip";
 
 struct Key {
     pk: minisign::PublicKey,
@@ -85,19 +88,33 @@ fn sign_manifest(
     not_before: &str,
     payload: &[(&str, &[u8])],
 ) -> Signed {
+    sign_manifest_naming(
+        key,
+        &key.public().key_id(),
+        ns,
+        id,
+        version,
+        not_before,
+        payload,
+    )
+}
+
+/// Sign with `key` while the statement names `key_id`, which may be another key's.
+fn sign_manifest_naming(
+    key: &Key,
+    key_id: &str,
+    ns: &str,
+    id: &str,
+    version: &str,
+    not_before: &str,
+    payload: &[(&str, &[u8])],
+) -> Signed {
     let mut manifest = base_manifest(payload);
     manifest.annotations.insert(ANNOTATION_ID.into(), id.into());
     manifest
         .annotations
         .insert(ANNOTATION_VERSION.into(), version.into());
-    let st = Statement::for_manifest(
-        ns,
-        id,
-        version,
-        &key.public().key_id(),
-        not_before,
-        &manifest,
-    );
+    let st = Statement::for_manifest(ns, id, version, key_id, not_before, &manifest);
     let statement = st.canonical_bytes();
     let minisig = key.sign(&statement);
     manifest
@@ -125,8 +142,16 @@ fn good(key: &Key) -> Signed {
 }
 
 fn policy(pinned: &[&Key]) -> KeyPolicy {
+    policy_on(REG, pinned)
+}
+
+/// `pinned` pinned for [`NS`] on `registry`.
+fn policy_on(registry: &str, pinned: &[&Key]) -> KeyPolicy {
     KeyPolicy {
-        pinned: BTreeMap::from([(NS.to_owned(), pinned.iter().map(|k| k.public()).collect())]),
+        pinned: BTreeMap::from([(
+            PinScope::new(registry, NS),
+            pinned.iter().map(|k| k.public()).collect(),
+        )]),
         ..KeyPolicy::default()
     }
 }
@@ -134,9 +159,10 @@ fn policy(pinned: &[&Key]) -> KeyPolicy {
 fn expect() -> Expectation<'static> {
     Expectation {
         id: ID,
+        registry: REG,
         namespace: NS,
         version: "1.2.0",
-        artifact_type: ART,
+        artifact_types: &[ART],
         floor: None,
         allow_downgrade: false,
     }
@@ -244,9 +270,40 @@ fn tm22_tm24_a_key_that_is_not_pinned_is_refused() {
     let s = good(&signer);
     let err = run(&s, &policy(&[&other]), &expect()).unwrap_err();
     assert!(matches!(err, SignError::KeyNotPinned { .. }), "{err:?}");
-    assert!(err.to_string().contains("slopvac plugins trust --key"));
+    assert_eq!(
+        err.to_string(),
+        format!(
+            "key {} is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file>`",
+            signer.public().key_id()
+        )
+    );
     let err = run(&s, &KeyPolicy::default(), &expect()).unwrap_err();
     assert!(matches!(err, SignError::KeyNotPinned { .. }), "{err:?}");
+}
+
+/// On a registry other than the default host, the pin command in the hint names the registry,
+/// so the key it pins is the one that this artifact's pair needs. The default host keeps the
+/// short form, which `tm22_tm24_a_key_that_is_not_pinned_is_refused` asserts.
+#[test]
+fn a_key_not_pinned_on_another_registry_is_refused_with_the_registry_in_the_hint() {
+    let signer = Key::new();
+    let other = Key::new();
+    let s = good(&signer);
+    let on_example = Expectation {
+        registry: "registry.example",
+        ..expect()
+    };
+
+    let err = run(&s, &policy_on("registry.example", &[&other]), &on_example).unwrap_err();
+
+    assert!(matches!(err, SignError::KeyNotPinned { .. }), "{err:?}");
+    assert_eq!(
+        err.to_string(),
+        format!(
+            "key {} is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file> --registry registry.example`",
+            signer.public().key_id()
+        )
+    );
 }
 
 #[test]
@@ -289,7 +346,7 @@ fn tm24_a_first_party_namespace_verifies_only_against_compiled_keys() {
         first_party: vec![compiled.public()],
         first_party_namespaces: vec!["slopvac".into()],
         pinned: BTreeMap::from([(
-            "slopvac".to_owned(),
+            PinScope::new(REG, "slopvac"),
             vec![user_pinned.public(), compiled.public()],
         )]),
     };
@@ -361,7 +418,7 @@ fn the_statement_must_be_canonical_json_within_limits() {
     };
     assert!(matches!(
         run(&s3, &p, &expect()),
-        Err(SignError::InvalidStatement(_))
+        Err(SignError::StatementFields(_))
     ));
 
     let huge = vec![b' '; 70 * 1024];
@@ -413,7 +470,7 @@ fn the_requested_id_version_and_type_must_match_the_signed_ones() {
             ..expect()
         },
         Expectation {
-            artifact_type: "application/vnd.slopvac.revocations.v1",
+            artifact_types: &["application/vnd.slopvac.revocations.v1"],
             ..expect()
         },
     ] {
@@ -422,6 +479,19 @@ fn the_requested_id_version_and_type_must_match_the_signed_ones() {
             "{e:?}"
         );
     }
+}
+
+/// A request may accept more than one type: the signed type must be one of them.
+#[rstest]
+#[case::the_first_of_two(&[ART, "application/vnd.slopvac.revocations.v1"])]
+#[case::the_second_of_two(&["application/vnd.slopvac.revocations.v1", ART])]
+fn a_signed_type_that_the_request_accepts_verifies(#[case] accepted: &'static [&'static str]) {
+    let key = Key::new();
+    let e = Expectation {
+        artifact_types: accepted,
+        ..expect()
+    };
+    assert_eq!(run(&good(&key), &policy(&[&key]), &e), Ok(()));
 }
 
 #[test]
@@ -491,9 +561,26 @@ fn fetch_and_verify_reads_the_signature_blobs_from_the_registry() {
     });
     let r = Reference::parse(&format!("{}/acme/style:1.2.0", server.registry())).unwrap();
     let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
-    let v = fetch_and_verify(&client, &r, &s.manifest, &policy(&[&key]), &expect()).unwrap();
+    let e = Expectation {
+        registry: &r.registry,
+        ..expect()
+    };
+    let v = fetch_and_verify(
+        &client,
+        &r,
+        &s.manifest,
+        &policy_on(&r.registry, &[&key]),
+        &e,
+    )
+    .unwrap();
     assert_eq!(v.statement().version, "1.2.0");
-    let wrong = fetch_and_verify(&client, &r, &s.manifest, &policy(&[&Key::new()]), &expect());
+    let wrong = fetch_and_verify(
+        &client,
+        &r,
+        &s.manifest,
+        &policy_on(&r.registry, &[&Key::new()]),
+        &e,
+    );
     assert!(matches!(wrong, Err(SignError::KeyNotPinned { .. })));
 }
 
@@ -601,15 +688,15 @@ fn fixed_manifest() -> Manifest {
 #[test]
 fn a_fixed_vector_from_the_minisign_cli_has_the_expected_identity_and_verifies() {
     let key = fixed_key();
-    assert_eq!(key.key_id(), "684BF07F758E0DD7");
+    assert_eq!(key.key_id(), "37A318160944A523");
     assert_eq!(
         key.fingerprint(),
-        "331d813cac2254b59314d744d5a1f12aad3f7c39598d80f8466fc64655d41e11"
+        "e0a6a274617b57019ca719aec15c62032fcc621762e337ae44c31fe7c1187a6c"
     );
     let st: Statement = serde_json::from_slice(FIXED_STATEMENT).unwrap();
     assert_eq!(st.canonical_bytes(), FIXED_STATEMENT);
     let policy = KeyPolicy {
-        pinned: BTreeMap::from([(NS.to_owned(), vec![key])]),
+        pinned: BTreeMap::from([(PinScope::new(REG, NS), vec![key])]),
         ..KeyPolicy::default()
     };
     assert_eq!(
@@ -628,7 +715,7 @@ fn a_fixed_vector_from_the_minisign_cli_has_the_expected_identity_and_verifies()
 #[test]
 fn a_legacy_non_prehashed_signature_is_refused() {
     let policy = KeyPolicy {
-        pinned: BTreeMap::from([(NS.to_owned(), vec![fixed_key()])]),
+        pinned: BTreeMap::from([(PinScope::new(REG, NS), vec![fixed_key()])]),
         ..KeyPolicy::default()
     };
     assert_eq!(
@@ -650,8 +737,8 @@ fn a_key_pinned_for_one_namespace_cannot_sign_another() {
     let b = Key::new();
     let policy = KeyPolicy {
         pinned: BTreeMap::from([
-            ("acme".to_owned(), vec![a.public()]),
-            ("other".to_owned(), vec![b.public()]),
+            (PinScope::new(REG, "acme"), vec![a.public()]),
+            (PinScope::new(REG, "other"), vec![b.public()]),
         ]),
         ..KeyPolicy::default()
     };
@@ -675,6 +762,83 @@ fn a_key_pinned_for_one_namespace_cannot_sign_another() {
         Err(SignError::KeyNotPinned { namespace, .. }) if namespace == "other"
     ));
     assert_eq!(for_other(&b), Ok(()));
+}
+
+// ---- A pin binds one pair of registry host and namespace ----
+
+fn on_registry(registry: &str) -> Expectation<'_> {
+    Expectation {
+        registry,
+        ..expect()
+    }
+}
+
+#[test]
+fn a_key_pinned_on_one_registry_does_not_sign_the_namespace_on_another() {
+    let key = Key::new();
+    let policy = policy_on("registry-a.example", &[&key]);
+    assert!(matches!(
+        run(&good(&key), &policy, &on_registry("registry-b.example")),
+        Err(SignError::KeyNotPinned { namespace, .. }) if namespace == NS
+    ));
+}
+
+#[test]
+fn one_namespace_pinned_on_two_registries_verifies_each_with_its_own_key() {
+    let a = Key::new();
+    let b = Key::new();
+    let policy = KeyPolicy {
+        pinned: BTreeMap::from([
+            (PinScope::new("registry-a.example", NS), vec![a.public()]),
+            (PinScope::new("registry-b.example", NS), vec![b.public()]),
+        ]),
+        ..KeyPolicy::default()
+    };
+    assert_eq!(
+        run(&good(&b), &policy, &on_registry("registry-b.example")),
+        Ok(())
+    );
+    assert!(matches!(
+        run(&good(&b), &policy, &on_registry("registry-a.example")),
+        Err(SignError::KeyNotPinned { .. })
+    ));
+}
+
+#[rstest]
+#[case::pin_upper_fetch_lower("GHCR.io", "ghcr.io")]
+#[case::pin_lower_fetch_upper("ghcr.io", "GHCR.IO")]
+#[case::pin_default_port_fetch_none("ghcr.io:443", "ghcr.io")]
+#[case::pin_none_fetch_default_port("ghcr.io", "ghcr.io:443")]
+#[case::pin_upper_default_port_fetch_none("GHCR.IO:443", "ghcr.io")]
+#[case::pin_padded_port_fetch_plain("registry.example:05000", "registry.example:5000")]
+fn a_pin_matches_its_registry_host_in_any_case(#[case] pinned: &str, #[case] fetched: &str) {
+    let key = Key::new();
+    assert_eq!(
+        run(
+            &good(&key),
+            &policy_on(pinned, &[&key]),
+            &on_registry(fetched)
+        ),
+        Ok(())
+    );
+}
+
+#[rstest]
+#[case::default_host("ghcr.io")]
+#[case::other_host("registry.example:5000")]
+fn the_slopvac_namespace_verifies_with_the_first_party_key_on_any_registry(#[case] registry: &str) {
+    let compiled = Key::new();
+    let policy = KeyPolicy {
+        first_party: vec![compiled.public()],
+        first_party_namespaces: vec!["slopvac".into()],
+        pinned: BTreeMap::new(),
+    };
+    let e = Expectation {
+        registry,
+        namespace: "slopvac",
+        ..expect()
+    };
+    assert_eq!(run(&signed_in(&compiled, "slopvac"), &policy, &e), Ok(()));
 }
 
 /// A correctly signed statement whose fields `edit` changed after the manifest was bound.
@@ -731,7 +895,7 @@ fn a_signed_statement_with_a_malformed_namespace_or_id_is_refused() {
         let mut pol = policy(&[&key]);
         if field == "namespace" {
             e.namespace = value;
-            pol.pinned = BTreeMap::from([(value.to_owned(), vec![key.public()])]);
+            pol.pinned = BTreeMap::from([(PinScope::new(REG, value), vec![key.public()])]);
         } else {
             e.id = value;
         }
@@ -776,7 +940,17 @@ fn fetch_with_minisig_size(size: usize) -> (Result<(), SignError>, usize) {
     });
     let r = Reference::parse(&format!("{}/acme/style:1.2.0", server.registry())).unwrap();
     let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
-    let result = fetch_and_verify(&client, &r, &s.manifest, &policy(&[&key]), &expect());
+    let e = Expectation {
+        registry: &r.registry,
+        ..expect()
+    };
+    let result = fetch_and_verify(
+        &client,
+        &r,
+        &s.manifest,
+        &policy_on(&r.registry, &[&key]),
+        &e,
+    );
     let hits = server.count(&format!(
         "/v2/acme/style/blobs/{}",
         s.manifest.layers[3].digest
@@ -814,12 +988,15 @@ const RELEASE_PUB_FILE: &str = include_str!("../../../keys/slopvac-release.pub")
 #[test]
 fn the_compiled_release_key_has_the_published_key_id() {
     // The key id is bytes 2..10 of the decoded key line, shown little-endian.
-    // Worked out by hand from the base64 line: 6D AC 70 45 DB 4B 91 D9.
+    // Worked out by hand from the base64 line: 0E 4D 88 C6 D6 10 11 78.
     let line = RELEASE_PUB_FILE.lines().nth(1).unwrap();
     let raw = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, line).unwrap();
-    assert_eq!(raw[2..10], [0x6D, 0xAC, 0x70, 0x45, 0xDB, 0x4B, 0x91, 0xD9]);
-    assert_eq!(release_key().unwrap().key_id(), "D9914BDB4570AC6D");
+    assert_eq!(raw[2..10], [0x0E, 0x4D, 0x88, 0xC6, 0xD6, 0x10, 0x11, 0x78]);
+    assert_eq!(release_key().unwrap().key_id(), "781110D6C6884D0E");
 }
+
+const PLUGINS_PUB_FILE: &str = include_str!("../../../keys/slopvac-plugins.pub");
+const PLUGINS_KEY_ID: &str = "089DF22CF142CD2B";
 
 fn first_party_signed(key: &Key) -> Signed {
     sign_manifest(
@@ -841,10 +1018,8 @@ fn first_party_expect() -> Expectation<'static> {
 }
 
 #[test]
-fn the_compiled_policy_binds_the_first_party_namespace_to_the_release_key() {
+fn the_compiled_policy_fixes_the_namespace_list_and_pins_nothing() {
     let policy = KeyPolicy::compiled().unwrap();
-    assert_eq!(policy.first_party.len(), 1);
-    assert_eq!(policy.first_party[0].key_id(), "D9914BDB4570AC6D");
     assert_eq!(policy.first_party_namespaces, ["slopvac"]);
     assert!(policy.pinned.is_empty());
 }
@@ -874,7 +1049,7 @@ fn reserved_policy(compiled: &Key, pinned_for: &str, pinned: &Key) -> KeyPolicy 
     KeyPolicy {
         first_party: vec![compiled.public()],
         first_party_namespaces: vec!["slopvac".into()],
-        pinned: BTreeMap::from([(pinned_for.to_owned(), vec![pinned.public()])]),
+        pinned: BTreeMap::from([(PinScope::new(REG, pinned_for), vec![pinned.public()])]),
     }
 }
 
@@ -929,7 +1104,7 @@ fn a_slopvac_artifact_signed_by_a_pinned_key_is_refused_even_without_the_first_p
     let bare = KeyPolicy {
         first_party: vec![compiled.public()],
         first_party_namespaces: Vec::new(),
-        pinned: BTreeMap::from([("slopvac".to_owned(), vec![pinned.public()])]),
+        pinned: BTreeMap::from([(PinScope::new(REG, "slopvac"), vec![pinned.public()])]),
     };
     assert!(matches!(
         run(&signed_in(&pinned, "slopvac"), &bare, &e),
@@ -939,6 +1114,188 @@ fn a_slopvac_artifact_signed_by_a_pinned_key_is_refused_even_without_the_first_p
 }
 
 #[test]
-fn the_plugins_key_slot_holds_no_key_until_one_is_issued() {
-    assert!(slopvac_plugins::sign::plugins_key().unwrap().is_none());
+fn the_compiled_plugins_key_parses_with_the_issued_key_id() {
+    // Bytes 2..10 of the decoded key line, little-endian, worked out by hand from
+    // the key ID in the file's comment line: 2B CD 42 F1 2C F2 9D 08.
+    let comment = PLUGINS_PUB_FILE.lines().next().unwrap();
+    assert!(comment.ends_with(PLUGINS_KEY_ID), "{comment}");
+    let line = PLUGINS_PUB_FILE.lines().nth(1).unwrap();
+    let raw = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, line).unwrap();
+    assert_eq!(raw[2..10], [0x2B, 0xCD, 0x42, 0xF1, 0x2C, 0xF2, 0x9D, 0x08]);
+    assert_eq!(plugins_key().unwrap().key_id(), PLUGINS_KEY_ID);
+}
+
+#[test]
+fn the_plugins_key_is_not_the_release_key() {
+    let plugins = plugins_key().unwrap();
+    let release = release_key().unwrap();
+    assert_ne!(plugins.key_id(), release.key_id());
+    assert_ne!(plugins.fingerprint(), release.fingerprint());
+}
+
+#[rstest]
+#[case::built_in("core")]
+#[case::third_party("acme")]
+fn the_first_party_key_list_gives_no_trust_outside_the_first_party_namespace(
+    #[case] namespace: &str,
+) {
+    // A key in the first-party list, here a test key beside the plugins key, signs
+    // nothing in `core` or a third-party namespace. The secret half of the plugins
+    // key is not available to tests, so a positive check for `slopvac` is not
+    // possible; the existing first-party tests cover that path with injected keys.
+    let signer = Key::new();
+    let policy = KeyPolicy {
+        first_party: vec![plugins_key().unwrap(), signer.public()],
+        first_party_namespaces: vec!["slopvac".into()],
+        pinned: BTreeMap::new(),
+    };
+    let e = Expectation {
+        namespace,
+        ..expect()
+    };
+    assert!(matches!(
+        run(&signed_in(&signer, namespace), &policy, &e),
+        Err(SignError::KeyNotPinned { .. })
+    ));
+}
+
+// ---- The compiled policy binds `slopvac` to the plugins key ----
+
+fn compiled_first_party_ids() -> Vec<String> {
+    KeyPolicy::compiled()
+        .unwrap()
+        .first_party
+        .iter()
+        .map(PublicKey::key_id)
+        .collect()
+}
+
+#[test]
+fn the_compiled_policy_verifies_the_slopvac_namespace_with_the_plugins_key() {
+    assert_eq!(compiled_first_party_ids(), [PLUGINS_KEY_ID]);
+}
+
+/// A `slopvac` statement that names `key_id`, signed by a test key.
+fn slopvac_naming(key_id: &str) -> Signed {
+    sign_manifest_naming(
+        &Key::new(),
+        key_id,
+        "slopvac",
+        ID,
+        "1.2.0",
+        "2026-11-01T00:00:00Z",
+        &[(LAYER, b"x")],
+    )
+}
+
+fn slopvac_expect() -> Expectation<'static> {
+    Expectation {
+        namespace: "slopvac",
+        ..expect()
+    }
+}
+
+#[test]
+fn a_slopvac_statement_naming_the_release_key_is_refused_by_the_compiled_policy() {
+    let s = slopvac_naming(&release_key().unwrap().key_id());
+    assert!(matches!(
+        run(&s, &KeyPolicy::compiled().unwrap(), &slopvac_expect()),
+        Err(SignError::KeyNotPinned { .. })
+    ));
+}
+
+#[test]
+fn a_slopvac_statement_naming_the_release_key_is_refused_with_no_first_party_key() {
+    // The release key sits in the pin table for `slopvac`, which never opens it.
+    let release = release_key().unwrap();
+    let policy = KeyPolicy {
+        first_party: Vec::new(),
+        first_party_namespaces: vec!["slopvac".into()],
+        pinned: BTreeMap::from([(PinScope::new(REG, "slopvac"), vec![release.clone()])]),
+    };
+    assert!(matches!(
+        run(
+            &slopvac_naming(&release.key_id()),
+            &policy,
+            &slopvac_expect()
+        ),
+        Err(SignError::KeyNotPinned { .. })
+    ));
+}
+
+#[test]
+fn a_slopvac_statement_naming_the_plugins_key_with_a_bad_signature_is_refused() {
+    let s = slopvac_naming(PLUGINS_KEY_ID);
+    assert_eq!(
+        run(&s, &KeyPolicy::compiled().unwrap(), &slopvac_expect()),
+        Err(SignError::BadSignature)
+    );
+}
+
+#[rstest]
+#[case::unpinned(None)]
+#[case::another_key_pinned(Some(Key::new()))]
+fn a_third_party_namespace_does_not_verify_through_the_first_party_list(
+    #[case] pinned: Option<Key>,
+) {
+    // The signer is in the first-party list, so only the namespace check can refuse it.
+    let signer = Key::new();
+    let mut policy = KeyPolicy::compiled().unwrap();
+    policy.first_party.push(signer.public());
+    if let Some(p) = &pinned {
+        policy
+            .pinned
+            .insert(PinScope::new(REG, "acme"), vec![p.public()]);
+    }
+    let e = Expectation {
+        namespace: "acme",
+        ..expect()
+    };
+    assert!(matches!(
+        run(&signed_in(&signer, "acme"), &policy, &e),
+        Err(SignError::KeyNotPinned { .. })
+    ));
+}
+
+#[test]
+fn a_core_statement_is_refused_under_the_compiled_policy_whichever_key_signed_it() {
+    let e = Expectation {
+        namespace: "core",
+        ..expect()
+    };
+    assert!(matches!(
+        run(
+            &signed_in(&Key::new(), "core"),
+            &KeyPolicy::compiled().unwrap(),
+            &e
+        ),
+        Err(SignError::KeyNotPinned { .. })
+    ));
+}
+
+#[rstest]
+#[case::other_port("ghcr.io:5000", "ghcr.io")]
+#[case::port_on_another_host("registry.example:443", "ghcr.io")]
+fn a_pin_on_another_port_does_not_sign_the_default_port(
+    #[case] pinned: &str,
+    #[case] fetched: &str,
+) {
+    let key = Key::new();
+    assert!(matches!(
+        run(
+            &good(&key),
+            &policy_on(pinned, &[&key]),
+            &on_registry(fetched)
+        ),
+        Err(SignError::KeyNotPinned { .. })
+    ));
+}
+
+#[rstest]
+#[case::default_port("ghcr.io:443", "ghcr.io")]
+#[case::upper_case("GHCR.IO", "ghcr.io")]
+#[case::padded_port("registry.example:05000", "registry.example:5000")]
+#[case::other_port_kept("registry.example:5000", "registry.example:5000")]
+fn a_pin_scope_names_its_host_without_the_default_port(#[case] given: &str, #[case] host: &str) {
+    assert_eq!(PinScope::new(given, NS).registry(), host);
 }

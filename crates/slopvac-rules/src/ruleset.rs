@@ -10,12 +10,21 @@ use slopvac_model::{CategoryId, Density, GenreId, NonEmptyString, PackId, RuleId
 use slopvac_text::TextError;
 
 use crate::error::{LoadError, LoadErrorKind, LoadErrors, PackBudget};
-use crate::matcher::{CompileOptions, LexicalMatcher, compile};
+use crate::matcher::{
+    CompileError, CompileOptions, LexicalMatcher, Planned, depends_on_options, plan,
+};
 use crate::model::{Category, LocalRuleId, Match, MatchKind, ProfileName, Rule, Scope, Weight};
+use crate::parse_error;
+use crate::scan_cost::scan_refusal;
 
 /// The most bytes of one rule or category file. The largest shipped file is about 130 KiB, so
 /// 2 MiB leaves more than a tenfold margin for a pack.
 pub const MAX_RULE_FILE_BYTES: u64 = 2 * 1024 * 1024;
+
+/// The longest authored pattern a rule or category file may carry, in UTF-8 bytes as written,
+/// before placeholders expand. Patterns that the loader builds keep the larger
+/// `slopvac-pcre2` limit.
+pub const MAX_AUTHORED_PATTERN_BYTES: usize = 8192;
 
 // Budget names in `docs/contract/policies.md` section 1.9 and their constants:
 // `plugin-files` is `MAX_PACK_FILES`, `plugin-bytes` is `MAX_PACK_BYTES`, `plugin-entries` is
@@ -167,6 +176,55 @@ pub struct RuleSet {
     pack: PackId,
     categories: Vec<LoadedCategory>,
     index: HashMap<RuleId, (usize, usize)>,
+    /// Whether the load skipped the example check (`CompileOptions::skip_example_check`), so
+    /// [`RuleSet::fit_jit`] applies the same policy to a matcher it compiles again.
+    skip_example_check: bool,
+}
+
+/// A budget over the work of compiling patterns, which a host passes to
+/// [`RuleSet::from_sources_budgeted`]. The loader asks it around each pattern, so a load stops at
+/// the first pattern that would cross the budget and no later pattern compiles.
+pub trait CompileBudget {
+    /// Called before a pattern of `source_bytes` compiles. An error stops the load and no more
+    /// patterns compile.
+    ///
+    /// # Errors
+    /// The budget that the pattern would cross.
+    fn reserve(&mut self, source_bytes: usize) -> Result<(), BudgetHit>;
+
+    /// Called after a pattern of `source_bytes` compiled to `compiled_bytes` (the size PCRE2
+    /// reports), which settles the reservation.
+    ///
+    /// # Errors
+    /// The budget that the compiled size crossed.
+    fn settle(&mut self, source_bytes: usize, compiled_bytes: usize) -> Result<(), BudgetHit>;
+
+    /// Called after a pattern compiled with `jit_bytes` of JIT code, before
+    /// [`CompileBudget::settle`]. `false` keeps the pattern off the JIT: the loader compiles it
+    /// again for the interpreter and the load goes on. The default admits all JIT code.
+    fn admit_jit(&mut self, jit_bytes: usize) -> bool {
+        let _ = jit_bytes;
+        true
+    }
+}
+
+/// The budget a [`CompileBudget`] refused, with its limit in the unit of the budget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BudgetHit {
+    /// The budget.
+    pub budget: PackBudget,
+    /// Its limit.
+    pub limit: u64,
+}
+
+/// How many rules the category file `file` declares, from its text, with no pattern compiled.
+///
+/// A host that loads many files checks this against its own budget before it compiles anything.
+///
+/// # Errors
+/// The [`LoadError`] that loading the file would report for a file that does not parse.
+pub fn count_rules(file: &Path, text: &str) -> Result<usize, LoadError> {
+    Ok(parse::<Category>(file, text)?.rules.len())
 }
 
 impl RuleSet {
@@ -188,6 +246,7 @@ impl RuleSet {
             let read_error = |message: String| LoadError {
                 file: p.clone(),
                 line: None,
+                column: None,
                 rule: None,
                 kind: LoadErrorKind::Read(message),
             };
@@ -204,6 +263,7 @@ impl RuleSet {
                 Some(slopvac_fs::InputKind::TooLarge) => LoadError {
                     file: p.clone(),
                     line: None,
+                    column: None,
                     rule: None,
                     kind: LoadErrorKind::TooLarge(MAX_RULE_FILE_BYTES),
                 },
@@ -213,9 +273,9 @@ impl RuleSet {
             if bytes > MAX_PACK_BYTES {
                 return Err(over_budget(dir, PackBudget::Bytes, MAX_PACK_BYTES));
             }
-            Ok((p, text))
+            Ok(Source::Text(p, text))
         });
-        Self::build(pack, sources, options)
+        Self::build(pack, sources, options, None)
     }
 
     /// Load category files already read into memory. The extension of each path selects the
@@ -228,46 +288,112 @@ impl RuleSet {
         sources: impl IntoIterator<Item = (PathBuf, String)>,
         options: &CompileOptions,
     ) -> Result<Self, LoadErrors> {
-        Self::build(pack, sources.into_iter().map(Ok), options)
+        Self::build(
+            pack,
+            sources
+                .into_iter()
+                .map(|(file, text)| Ok(Source::Text(file, text))),
+            options,
+            None,
+        )
+    }
+
+    /// Build a set from categories made in code, as a host does for a rule it generates.
+    /// `label` stands where a file path would: errors name it. The categories take the same
+    /// path as loaded files: duplicate ids, entry and pattern limits, pattern compilation and
+    /// rule examples are checked, and report the same errors. The values are already typed, so
+    /// nothing is serialized and parsed again, and the checks a file passes as it is read run
+    /// on each rule: a judgement rule's constraints, a `contexts` or `applies_to` that sets
+    /// neither key, an empty `placeholders` map, and a case or range that names nothing. Each
+    /// failure is a [`LoadErrorKind::Parse`]. The validation is equivalent to the file loader's,
+    /// but the message text can differ where the file loader reports first through serde, such
+    /// as for an empty `want` range.
+    ///
+    /// # Errors
+    /// As [`RuleSet::load_dir`], except that no file can fail to read or parse.
+    pub fn from_categories(
+        pack: &PackId,
+        categories: impl IntoIterator<Item = (PathBuf, Category)>,
+        options: &CompileOptions,
+    ) -> Result<Self, LoadErrors> {
+        Self::build(
+            pack,
+            categories
+                .into_iter()
+                .map(|(label, category)| Ok(Source::Typed(label, category))),
+            options,
+            None,
+        )
+    }
+
+    /// Like [`RuleSet::from_sources`], and asks `budget` around the compile of each pattern. A
+    /// pattern the budget refuses ends the load: the errors found so far and one
+    /// [`LoadErrorKind::BudgetExceeded`] come back, and no later pattern compiles.
+    ///
+    /// # Errors
+    /// As [`RuleSet::load_dir`], and the budget refusal.
+    pub fn from_sources_budgeted(
+        pack: &PackId,
+        sources: impl IntoIterator<Item = (PathBuf, String)>,
+        options: &CompileOptions,
+        budget: &mut dyn CompileBudget,
+    ) -> Result<Self, LoadErrors> {
+        Self::build(
+            pack,
+            sources
+                .into_iter()
+                .map(|(file, text)| Ok(Source::Text(file, text))),
+            options,
+            Some(budget),
+        )
     }
 
     /// Compile sources one at a time. A source that fails to arrive stops the load at once.
     fn build(
         pack: &PackId,
-        sources: impl IntoIterator<Item = Result<(PathBuf, String), LoadError>>,
+        sources: impl IntoIterator<Item = Result<Source, LoadError>>,
         options: &CompileOptions,
+        mut budget: Option<&mut dyn CompileBudget>,
     ) -> Result<Self, LoadErrors> {
         let mut errors = Vec::new();
         let mut categories: Vec<LoadedCategory> = Vec::new();
         let mut seen: HashSet<CategoryId> = HashSet::new();
         for source in sources {
-            let (file, text) = source?;
-            let mut category = match parse::<Category>(&file, &text) {
-                Ok(c) => c,
-                Err(e) => {
-                    errors.push(e);
-                    continue;
-                }
+            let (file, text, mut category) = match source? {
+                Source::Text(file, text) => match parse::<Category>(&file, &text) {
+                    Ok(c) => (file, text, c),
+                    Err(e) => {
+                        errors.push(e);
+                        continue;
+                    }
+                },
+                // A typed category has no text, so its rules carry no line.
+                Source::Typed(file, category) => (file, String::new(), category),
             };
             if !seen.insert(category.id.clone()) {
                 errors.push(LoadError {
                     file,
                     line: None,
+                    column: None,
                     rule: None,
                     kind: LoadErrorKind::DuplicateCategory(category.id.to_string()),
                 });
                 continue;
             }
             let rules = std::mem::take(&mut category.rules);
-            let loaded = load_rules(
+            let (loaded, hit) = load_rules(
                 pack,
                 &category.id,
                 rules,
-                &file,
-                &text,
+                (&file, &text),
                 options,
+                budget.as_mut().map(|b| &mut **b as &mut dyn CompileBudget),
                 &mut errors,
             );
+            if let Some(hit) = hit {
+                errors.push(over_budget(&file, hit.budget, hit.limit));
+                return Err(LoadErrors(errors));
+            }
             categories.push(LoadedCategory {
                 meta: category,
                 rules: loaded,
@@ -291,6 +417,7 @@ impl RuleSet {
             pack: pack.clone(),
             categories,
             index,
+            skip_example_check: options.skip_example_check,
         })
     }
 
@@ -298,6 +425,56 @@ impl RuleSet {
     #[must_use]
     pub fn pack(&self) -> &PackId {
         &self.pack
+    }
+
+    /// Count each pattern's JIT code against `budget` again, in load order, and compile again
+    /// for the interpreter each pattern whose JIT code [`CompileBudget::admit_jit`] does not
+    /// admit. A host that registers sets compiled under another budget calls this, so the JIT
+    /// code of a run stays within the run's own budget (slopvac-8l4.14.95). Each rebuilt matcher
+    /// runs the rule's examples again under the load's skip policy, because the engines count
+    /// match work differently: a rule whose examples fail on it refuses the set, as a load under
+    /// the tighter budget would, and keeps its old matcher.
+    ///
+    /// # Errors
+    /// [`LoadErrors`] with a [`LoadErrorKind::Compile`] for each pattern that does not compile
+    /// again, which only an allocation failure causes, and the example errors of each rule whose
+    /// examples fail on its rebuilt matcher. A host refuses the set.
+    pub fn fit_jit(&mut self, budget: &mut dyn CompileBudget) -> Result<(), LoadErrors> {
+        let mut errors = Vec::new();
+        let skip_example_check = self.skip_example_check;
+        for rule in self.categories.iter_mut().flat_map(|c| c.rules.iter_mut()) {
+            let Some(matcher) = rule.matcher.as_mut() else {
+                continue;
+            };
+            if !matcher.is_jit() || budget.admit_jit(matcher.jit_size()) {
+                continue;
+            }
+            let error = |kind| LoadError {
+                file: rule.file.clone(),
+                line: rule.line,
+                column: None,
+                rule: Some(rule.id.local().to_owned()),
+                kind,
+            };
+            match matcher.without_jit() {
+                Ok(rebuilt) => {
+                    let before = errors.len();
+                    if !skip_example_check || depends_on_options(&rule.rule.match_) {
+                        check_examples(&rule.rule, &rebuilt, |kind| errors.push(error(kind)));
+                    }
+                    // A matcher whose examples fail stays as it was, so a retry fails the same way.
+                    if errors.len() == before {
+                        *matcher = rebuilt;
+                    }
+                }
+                Err(e) => errors.push(error(LoadErrorKind::Compile(e.to_string()))),
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(LoadErrors(errors))
+        }
     }
 
     /// The categories, in file-name order.
@@ -351,6 +528,7 @@ fn pack_files(dir: &Path) -> Result<Vec<PathBuf>, LoadError> {
     let read_error = |path: &Path, e: &std::io::Error| LoadError {
         file: path.to_path_buf(),
         line: None,
+        column: None,
         rule: None,
         kind: LoadErrorKind::Read(e.to_string()),
     };
@@ -395,6 +573,7 @@ fn over_budget(dir: &Path, budget: PackBudget, limit: u64) -> LoadError {
     LoadError {
         file: PathBuf::from(&path),
         line: None,
+        column: None,
         rule: None,
         kind: LoadErrorKind::BudgetExceeded {
             budget,
@@ -404,28 +583,53 @@ fn over_budget(dir: &Path, budget: PackBudget, limit: u64) -> LoadError {
     }
 }
 
+/// A category as `RuleSet::build` receives it.
+enum Source {
+    /// Text in a format the path's extension names.
+    Text(PathBuf, String),
+    /// A category already typed, under a label.
+    Typed(PathBuf, Category),
+}
+
 fn load_rules(
     pack: &PackId,
     category: &CategoryId,
     rules: Vec<Rule>,
-    file: &Path,
-    text: &str,
+    (file, text): (&Path, &str),
     options: &CompileOptions,
+    mut budget: Option<&mut dyn CompileBudget>,
     errors: &mut Vec<LoadError>,
-) -> Vec<LoadedRule> {
+) -> (Vec<LoadedRule>, Option<BudgetHit>) {
     let mut seen: HashSet<LocalRuleId> = HashSet::new();
     let mut loaded = Vec::new();
+    // Every pack's patterns run on the JIT for a command that matches text
+    // (`CompileOptions::jit`). A JIT that gives up is redone on the interpreter under its match
+    // limit (threat-model.md, X1), and the budget keeps JIT code bounded (X3): a pattern whose
+    // JIT code it does not admit compiles again for the interpreter (slopvac-8l4.14.89).
+    let jit = options.jit;
+    // Every load runs each rule's examples against its pattern, so a set that disagrees with
+    // itself never loads. Only the load of the core pack built into the binary opts out
+    // (`CompileOptions::skip_example_check`): a load cannot change that pack, and
+    // `core_rules.rs` runs the same check. A caller's files under the `core` id stay checked, and
+    // so does a rule whose pattern takes caller options (`depends_on_options`), because those
+    // options can change what it matches.
     for rule in rules {
         let local = rule.id.clone();
         let line = rule_line(text, local.as_str());
         let error = |kind| LoadError {
             file: file.to_path_buf(),
             line,
+            column: None,
             rule: Some(format!("{category}.{local}")),
             kind,
         };
         if !seen.insert(local.clone()) {
             errors.push(error(LoadErrorKind::DuplicateRule(local.to_string())));
+            continue;
+        }
+        // A file's rule passed these checks as it was read; a typed rule has not.
+        if let Err(reason) = rule.check() {
+            errors.push(error(LoadErrorKind::Parse(reason)));
             continue;
         }
         if entry_count(&rule.match_) > MAX_RULE_ENTRIES {
@@ -435,14 +639,53 @@ fn load_rules(
             errors.push(e);
             continue;
         }
-        let matcher = match compile(&rule.match_, options) {
+        if let Some(len) = longest_over_cap(&rule.match_) {
+            // The loader keeps no position for a value inside a rule, so the error carries
+            // the line where the rule starts.
+            let e = error(LoadErrorKind::PatternTooLong {
+                len,
+                limit: MAX_AUTHORED_PATTERN_BYTES,
+            });
+            errors.push(e);
+            continue;
+        }
+        let planned = plan(&rule.match_, options);
+        if let (Some(p), Some(b)) = (&planned, budget.as_deref_mut())
+            && let Err(hit) = b.reserve(p.source_len())
+        {
+            return (loaded, Some(hit));
+        }
+        let source_len = planned.as_ref().map_or(0, Planned::source_len);
+        let compiled = match &planned {
+            Some(p) => compile_within(p, jit, budget.as_deref_mut()).map(Some),
+            None => Ok(None),
+        };
+        let matcher = match compiled {
             Ok(m) => m,
             Err(e) => {
                 errors.push(error(LoadErrorKind::Compile(e.to_string())));
                 continue;
             }
         };
-        if let Some(m) = &matcher {
+        // A pattern that compiles but scans a long run inside one counted step, or uses syntax
+        // that check does not model, is refused, so a syntax error still reports as one.
+        if !options.trusted_patterns
+            && let Some(refusal) = authored_patterns(&rule.match_)
+                .into_iter()
+                .find_map(scan_refusal)
+        {
+            errors.push(error(refusal));
+            continue;
+        }
+        if let (Some(m), Some(b)) = (&matcher, budget.as_deref_mut())
+            && let Err(hit) = b.settle(source_len, m.compiled_size())
+        {
+            return (loaded, Some(hit));
+        }
+        if let Some(m) = matcher
+            .as_ref()
+            .filter(|_| !options.skip_example_check || depends_on_options(&rule.match_))
+        {
             let before = errors.len();
             check_examples(&rule, m, |kind| errors.push(error(kind)));
             if errors.len() > before {
@@ -460,7 +703,48 @@ fn load_rules(
             line,
         });
     }
-    loaded
+    (loaded, None)
+}
+
+/// Compile `planned`, for the JIT when `jit` is set, and ask `budget` to admit its JIT code.
+/// A pattern whose JIT code it refuses compiles again for the interpreter.
+fn compile_within(
+    planned: &Planned,
+    jit: bool,
+    budget: Option<&mut (dyn CompileBudget + '_)>,
+) -> Result<LexicalMatcher, CompileError> {
+    let matcher = planned.compile(jit)?;
+    if let Some(b) = budget
+        && matcher.is_jit()
+        && !b.admit_jit(matcher.jit_size())
+    {
+        return planned.compile(false);
+    }
+    Ok(matcher)
+}
+
+/// The authored patterns of a match: the `pattern` of a pattern match and the keys of a
+/// substitution map. Tokens are literals, and the loader builds their pattern.
+fn authored_patterns(m: &Match) -> Vec<&str> {
+    match m {
+        Match::Pattern(p) => vec![p.pattern.as_str()],
+        Match::Substitution(s) => s
+            .substitutions
+            .entries()
+            .iter()
+            .map(|(p, _)| p.as_str())
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The length of the longest authored pattern, when it is over the cap.
+fn longest_over_cap(m: &Match) -> Option<usize> {
+    authored_patterns(m)
+        .into_iter()
+        .map(str::len)
+        .filter(|len| *len > MAX_AUTHORED_PATTERN_BYTES)
+        .max()
 }
 
 /// How many tokens or substitutions a rule lists, the part of a match that grows with the file.
@@ -514,36 +798,33 @@ impl Format {
     }
 }
 
-fn line_of_offset(text: &str, offset: usize) -> u32 {
-    let end = offset.min(text.len());
-    let lines = text.as_bytes()[..end].split(|b| *b == b'\n').count();
-    u32::try_from(lines).unwrap_or(u32::MAX)
-}
-
 /// Parse a file in the format its extension names.
-pub(crate) fn parse<T: DeserializeOwned>(file: &Path, text: &str) -> Result<T, LoadError> {
-    let fail = |line: Option<u32>, kind: LoadErrorKind| LoadError {
+pub(crate) fn parse<T: DeserializeOwned + schemars::JsonSchema>(
+    file: &Path,
+    text: &str,
+) -> Result<T, LoadError> {
+    let fail = |at: parse_error::Located| LoadError {
         file: file.to_path_buf(),
-        line,
+        line: at.line,
+        column: at.column,
         rule: None,
-        kind,
+        kind: at.kind,
     };
     let Some(format) = Format::of(file) else {
-        return Err(fail(None, LoadErrorKind::UnsupportedFormat));
+        return Err(fail(parse_error::Located {
+            line: None,
+            column: None,
+            kind: LoadErrorKind::UnsupportedFormat,
+        }));
     };
     match format {
-        Format::Json => serde_json::from_str(text).map_err(|e| {
-            let line = u32::try_from(e.line()).ok().filter(|l| *l > 0);
-            fail(line, LoadErrorKind::Parse(e.to_string()))
-        }),
-        Format::Toml => toml::from_str(text).map_err(|e| {
-            let line = e.span().map(|s| line_of_offset(text, s.start));
-            fail(line, LoadErrorKind::Parse(e.message().to_owned()))
-        }),
-        Format::Yaml => serde_saphyr::from_str(text).map_err(|e| {
-            let line = e.location().and_then(|l| u32::try_from(l.line()).ok());
-            fail(line, LoadErrorKind::Parse(e.to_string()))
-        }),
+        Format::Json => {
+            serde_json::from_str(text).map_err(|e| fail(parse_error::json::<T>(text, &e)))
+        }
+        Format::Toml => parse_error::toml(text).map_err(fail),
+        Format::Yaml => {
+            serde_saphyr::from_str(text).map_err(|e| fail(parse_error::yaml::<T>(text, &e)))
+        }
     }
 }
 

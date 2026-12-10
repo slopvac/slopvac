@@ -1,0 +1,205 @@
+//! Safe summaries of pack-file problems: a location and a fixed reason, never file text.
+
+use std::fmt;
+
+/// What is wrong with one category file or rule, in words that hold no file text.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum RuleFault {
+    /// The file could not be read.
+    #[error("cannot read the file")]
+    Read,
+    /// The file is over the size limit.
+    #[error("the file is over the size limit")]
+    TooLarge,
+    /// The pack is over a budget.
+    #[error("the plugin is over a budget")]
+    Budget,
+    /// The file does not parse as a category file.
+    #[error("the file does not parse")]
+    Parse,
+    /// A table has a key that its schema does not define. The key as written is file text,
+    /// so the fault leaves it out.
+    #[error("{}", crate::messages::rule_key_unknown(.nearest.as_deref()))]
+    UnknownKey {
+        /// The valid key of that table nearest to the one written, when one is close. It is a
+        /// schema name, never file text.
+        nearest: Option<String>,
+    },
+    /// The file type is not supported.
+    #[error("unsupported file type")]
+    UnsupportedFormat,
+    /// Two files define the same category.
+    #[error("duplicate category")]
+    DuplicateCategory,
+    /// Two rules of a category share an id.
+    #[error("duplicate rule id")]
+    DuplicateRule,
+    /// A pattern does not compile.
+    #[error("a pattern does not compile")]
+    Compile,
+    /// A pattern repeats one item without a short bound inside a possessive quantifier, an
+    /// atomic group or a lookaround, so one match could take time quadratic in the text. The
+    /// construct and the byte offset are not file text.
+    #[error("{}", slopvac_rules::LoadErrorKind::UnboundedScan { construct: *.construct, offset: *.offset })]
+    UnboundedScan {
+        /// The construct that holds the repeat.
+        construct: slopvac_rules::ScanConstruct,
+        /// Byte offset of the construct in the authored pattern.
+        offset: usize,
+    },
+    /// A pattern uses syntax that the check for unbounded scans does not model: the `x` or `U`
+    /// option, or a subroutine call or recursion. The syntax and the byte offset are not file
+    /// text.
+    #[error("{}", slopvac_rules::LoadErrorKind::UncheckedSyntax { syntax: *.syntax, offset: *.offset })]
+    UncheckedSyntax {
+        /// The syntax the check does not model.
+        syntax: slopvac_rules::UncheckedSyntax,
+        /// Byte offset of the syntax in the authored pattern.
+        offset: usize,
+    },
+    /// A problem in the embedded core pack, in the rules loader's own words: the rule id and
+    /// the cause, such as the compiler's message and its remedy for an old linked PCRE2. The
+    /// core is the binary's own data, so its text may be shown; a plugin's never is.
+    #[error("{detail}")]
+    Core {
+        /// The rule (`<category>.<rule>`), when the problem has one, and the loader's cause.
+        detail: String,
+    },
+    /// A `bad` example does not match its rule.
+    #[error("example {index}: the bad text does not match the rule")]
+    BadExample {
+        /// Zero-based example index.
+        index: usize,
+    },
+    /// A `good` example matches its rule.
+    #[error("example {index}: the good text matches the rule")]
+    GoodExample {
+        /// Zero-based example index.
+        index: usize,
+    },
+    /// Matching hit a limit.
+    #[error("matching hit a limit")]
+    Match,
+}
+
+impl From<&slopvac_rules::LoadErrorKind> for RuleFault {
+    fn from(kind: &slopvac_rules::LoadErrorKind) -> Self {
+        use slopvac_rules::LoadErrorKind as K;
+        match kind {
+            K::Read(_) => Self::Read,
+            K::TooLarge(_) => Self::TooLarge,
+            K::BudgetExceeded { .. } => Self::Budget,
+            K::UnsupportedFormat => Self::UnsupportedFormat,
+            K::DuplicateCategory(_) => Self::DuplicateCategory,
+            K::DuplicateRule(_) => Self::DuplicateRule,
+            K::Compile(_) => Self::Compile,
+            K::UnboundedScan { construct, offset } => Self::UnboundedScan {
+                construct: *construct,
+                offset: *offset,
+            },
+            K::UncheckedSyntax { syntax, offset } => Self::UncheckedSyntax {
+                syntax: *syntax,
+                offset: *offset,
+            },
+            K::BadExampleDoesNotMatch { index, .. } => Self::BadExample { index: *index },
+            K::GoodExampleMatches { index, .. } => Self::GoodExample { index: *index },
+            K::Match(_) => Self::Match,
+            K::UnknownKey { nearest, .. } => Self::UnknownKey {
+                nearest: nearest.clone().filter(|n| is_schema_name(n)),
+            },
+            _ => Self::Parse,
+        }
+    }
+}
+
+/// Whether `name` has the shape of a schema member name: lowercase ASCII letters, digits and
+/// underscores. The loader takes the nearest key from the parser's list of expected names, so
+/// this keeps any other text out of the fault.
+fn is_schema_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// One problem in a category file: where, and a fixed reason.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct RuleProblem {
+    /// The pack-relative file.
+    pub file: String,
+    /// The one-based line, when known.
+    pub line: Option<u32>,
+    /// The one-based column in code points, when known, and only together with `line`.
+    pub column: Option<u32>,
+    /// What is wrong.
+    pub fault: RuleFault,
+}
+
+impl RuleProblem {
+    /// A problem at `file` and `line`.
+    #[must_use]
+    pub fn new(file: impl Into<String>, line: Option<u32>, fault: RuleFault) -> Self {
+        Self {
+            file: file.into(),
+            line,
+            column: None,
+            fault,
+        }
+    }
+
+    /// The same problem at `column` of its line. A problem without a line keeps no column.
+    #[must_use]
+    pub fn with_column(mut self, column: Option<u32>) -> Self {
+        self.column = column.filter(|_| self.line.is_some());
+        self
+    }
+}
+
+impl fmt::Display for RuleProblem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.file)?;
+        if let Some(line) = self.line {
+            write!(f, ":{line}")?;
+            if let Some(column) = self.column {
+                write!(f, ":{column}")?;
+            }
+        }
+        write!(f, ": {}", self.fault)
+    }
+}
+
+pub(crate) fn render_problems(problems: &[RuleProblem]) -> String {
+    problems
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// What is wrong with a genre or tagger file, in words that hold no file text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum ArtifactFault {
+    /// The text is not well-formed YAML.
+    #[error("the YAML is malformed at line {line}, column {column}")]
+    Syntax {
+        /// One-based line.
+        line: usize,
+        /// One-based column.
+        column: usize,
+    },
+    /// The YAML does not fit the schema.
+    #[error("the file does not match its schema")]
+    Schema,
+    /// A pattern does not compile or is over the size limit.
+    #[error("a pattern is not valid")]
+    Pattern,
+    /// A glob is not valid.
+    #[error("a glob is not valid")]
+    Glob,
+    /// The file breaks a rule that the schema states beyond field types.
+    #[error("the file breaks a schema rule")]
+    Invalid,
+}

@@ -236,7 +236,7 @@ rules:
       strict: enforced
       normal: advisory
       relaxed: excluded
-    pattern: '^\s*(?:[A-Z][a-z]+)\s+(?:config|manifest|worker|queue|token|endpoint|repository|branch|cache|index|schema|dashboard|runner|scheduler|cluster|node|pod|container|service|database)\b(?!\s+(?:is|are|can|will|has|have|must|does|do))'
+    pattern: '^\s*(?!(?:The|An?|This|These|That|Those|Each|Every|Any|No|Some|Our|Your|Its|Their|My|His|Her)\b)(?:[A-Z][a-z]+)\s+(?:config|manifest|worker|queue|token|endpoint|repository|branch|cache|index|schema|dashboard|runner|scheduler|cluster|node|pod|container|service|database)\b(?!\s+(?:is|are|can|will|has|have|must|does|do))'
     ignore_case: false
     exceptions:
       - quotation
@@ -251,6 +251,14 @@ rules:
         good: Restart the worker after you edit the config.
       - bad: Delete branch when the merge completes.
         good: Delete the branch when the merge completes.
+      - bad: Restart cache before you deploy.
+        good: The cache needs care.
+      - bad: Restart index after the schema changes.
+        good: This index is stale after the schema changes.
+      - bad: Note worker throughput.
+        good: Each worker restarts after you edit its config.
+      - bad: Restart runner after the build fails.
+        good: Our runner restarts after the build fails.
     ai_signal: none
     ai_signal_source: unmeasured
     provenance:

@@ -6,13 +6,9 @@
 
 use std::collections::HashMap;
 
+use crate::messages::DiagramPhrase;
 use crate::sink::{Sink, clip};
-use crate::{Extraction, ExtractionStatus, Fragment, Role, lines};
-
-struct Line<'a> {
-    off: usize,
-    text: &'a str,
-}
+use crate::{Extraction, ExtractionStatus, Fragment, Role, line_iter, line_iter_from};
 
 struct Emitter {
     diagram: &'static str,
@@ -105,28 +101,22 @@ fn failed(status: ExtractionStatus) -> (Extraction, Work) {
 
 /// Extract and also return the work done.
 fn extract_counted(src: &str, base: usize) -> (Extraction, Work) {
-    let lines: Vec<Line<'_>> = lines(src)
-        .into_iter()
-        .map(|l| Line {
-            off: base + l.start,
-            text: l.text,
-        })
-        .collect();
-    let mut iter = lines.iter().peekable();
-    let mut front = Vec::new();
+    let mut iter = line_iter(src).peekable();
+    // The front matter: the source range holding the starts of its lines.
+    let mut front = None;
     if iter.peek().is_some_and(|l| l.text.trim_end() == "---") {
         iter.next();
-        let mut closed = false;
-        for l in iter.by_ref() {
-            if l.text.trim_end() == "---" {
-                closed = true;
-                break;
-            }
-            front.push(l);
-        }
-        if !closed {
-            return failed(ExtractionStatus::Malformed("front matter is not closed"));
-        }
+        let start = iter.peek().map_or(src.len(), |l| l.start);
+        let Some(end) = iter
+            .by_ref()
+            .find(|l| l.text.trim_end() == "---")
+            .map(|l| l.start)
+        else {
+            return failed(ExtractionStatus::Malformed(
+                DiagramPhrase::FrontMatterOpen.as_static(),
+            ));
+        };
+        front = Some(start..end);
     }
     let mut header = None;
     for l in iter.by_ref() {
@@ -135,7 +125,7 @@ fn extract_counted(src: &str, base: usize) -> (Extraction, Work) {
             continue;
         }
         let lead = l.text.len() - l.text.trim_start().len();
-        header = Some((l.off + lead, t));
+        header = Some((base + l.start + lead, t));
         break;
     }
     let diagram = match header.map(|(_, t)| first_word(t).split(';').next().unwrap_or("")) {
@@ -147,7 +137,7 @@ fn extract_counted(src: &str, base: usize) -> (Extraction, Work) {
         None => return (Extraction::default(), Work::default()),
         Some(_) => {
             return failed(ExtractionStatus::Unsupported(
-                "unsupported Mermaid diagram type",
+                DiagramPhrase::MermaidUnsupported.as_static(),
             ));
         }
     };
@@ -157,14 +147,16 @@ fn extract_counted(src: &str, base: usize) -> (Extraction, Work) {
         work: 0,
         statements: 0,
     };
-    for l in front {
+    let front_lines =
+        front.map(|r| line_iter_from(src, r.start).take_while(move |l| l.start < r.end));
+    for l in front_lines.into_iter().flatten() {
         if em.out.is_full() {
             break;
         }
         em.work += l.text.len();
         if let Some(rest) = l.text.strip_prefix("title:") {
             em.push(
-                l.off,
+                base + l.start,
                 l.text,
                 "title:".len(),
                 "title:".len() + rest.len(),
@@ -187,7 +179,7 @@ fn extract_counted(src: &str, base: usize) -> (Extraction, Work) {
         }
         em.statements += 1;
         let lead = l.text.len() - l.text.trim_start().len();
-        statement(&mut em, &mut state, l.off + lead, l.text.trim());
+        statement(&mut em, &mut state, base + l.start + lead, l.text.trim());
     }
     let (fragments, hit) = em.out.finish();
     (

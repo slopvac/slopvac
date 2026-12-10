@@ -1,6 +1,7 @@
 //! Safe application of fixer edits and recipe plans: threats O6 to O9 of
 //! `docs/contract/threat-model.md`. Test names cite the test ids TM-14 to TM-18
 //! and H22 (`docs/contract/plugin-protocol.md` section 12.1).
+#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
 mod support;
 
@@ -560,6 +561,57 @@ fn tm16_each_denied_path_is_refused_without_approval_and_nothing_is_written() {
     }
 }
 
+#[rstest::rstest]
+#[case::nested_state_dir("a/.slopvac/x")]
+#[case::deeply_nested_state_dir("a/b/.slopvac/plugins.lock")]
+#[case::root_dot_config(".slopvac.toml")]
+#[case::nested_dot_config("a/.slopvac.toml")]
+#[case::root_config("slopvac.toml")]
+#[case::nested_config("a/slopvac.toml")]
+#[case::mixed_case_state_dir(".SlopVac/x")]
+#[case::mixed_case_nested_state_dir("a/.SlopVac/x")]
+#[case::mixed_case_dot_config(".SLOPVAC.TOML")]
+#[case::mixed_case_nested_dot_config("a/.SLOPVAC.TOML")]
+#[case::mixed_case_nested_config("a/SlopVac.toml")]
+#[case::long_s_state_dir("a/.\u{17f}lopvac/plugins.lock")]
+#[case::long_s_root_state_dir(".\u{17f}lopvac/x")]
+#[case::long_s_dot_config(".\u{17f}lopvac.toml")]
+#[case::long_s_nested_config("a/\u{17f}lopvac.toml")]
+fn tm16_slopvac_state_and_config_are_refused_at_any_depth(#[case] denied: &str) {
+    let s = sandbox();
+    let report = apply_plan(&s.root, &[write_file(denied, "x")], &PlanOptions::default());
+    let status = only_status(&report, 0);
+    assert!(
+        matches!(status, EntryStatus::Refused(ApplyError::Sensitive { .. })),
+        "{denied}: {status:?}"
+    );
+    assert!(!report.wrote, "{denied}");
+    assert!(names(&s.root).is_empty(), "{denied}: {:?}", names(&s.root));
+}
+
+#[test]
+fn tm16_workflows_are_refused_at_the_root_only() {
+    let s = sandbox();
+    let root = apply_plan(
+        &s.root,
+        &[write_file(".github/workflows/ci.yml", "x")],
+        &dry(),
+    );
+    assert!(matches!(
+        only_status(&root, 0),
+        EntryStatus::Refused(ApplyError::Sensitive { .. })
+    ));
+    let nested = apply_plan(
+        &s.root,
+        &[write_file("a/.github/workflows/ci.yml", "x")],
+        &dry(),
+    );
+    assert_eq!(
+        *only_status(&nested, 0),
+        ok_status("a/.github/workflows/ci.yml")
+    );
+}
+
 #[test]
 fn tm16_a_remove_of_a_denied_path_is_refused_too() {
     let s = sandbox();
@@ -761,6 +813,114 @@ fn tm18_a_path_that_differs_only_in_case_from_an_existing_file_is_refused() {
     );
     assert_eq!(names(&s.root), ["Notes.md"]);
     assert_eq!(fs::read_to_string(s.root.join("Notes.md")).unwrap(), "mine");
+}
+
+/// Name pairs that one case-insensitive file system treats as the same name,
+/// worked out from Unicode `CaseFolding.txt` and the NTFS uppercase table.
+#[rstest::rstest]
+#[case::long_s("docs/\u{17F}.md", "docs/s.md")]
+#[case::kelvin("docs/\u{212A}.md", "docs/k.md")]
+#[case::dotless_i("docs/\u{131}.md", "docs/I.md")]
+#[case::nfd_vs_nfc("docs/\u{E9}.md", "docs/e\u{301}.md")]
+fn tm18_plan_entries_that_collide_under_full_folding_are_duplicates(
+    #[case] first: &str,
+    #[case] second: &str,
+) {
+    let s = sandbox();
+    let plan = [write_file(first, "1"), write_file(second, "2")];
+    let report = apply_plan(&s.root, &plan, &PlanOptions::default());
+    assert_eq!(*only_status(&report, 0), ok_status(first));
+    assert_eq!(
+        *only_status(&report, 1),
+        EntryStatus::Refused(ApplyError::DuplicatePath(second.into()))
+    );
+}
+
+#[rstest::rstest]
+#[case::long_s("\u{17F}.md", "s.md")]
+#[case::kelvin("\u{212A}.md", "k.md")]
+#[case::dotless_i("\u{131}.md", "I.md")]
+fn tm18_an_existing_file_that_differs_only_under_full_folding_is_a_case_twin(
+    #[case] existing: &str,
+    #[case] planned: &str,
+) {
+    let s = sandbox();
+    fs::write(s.root.join(existing), "mine").unwrap();
+    let report = apply_plan(
+        &s.root,
+        &[write_file(planned, "x")],
+        &PlanOptions::default(),
+    );
+    assert_eq!(
+        *only_status(&report, 0),
+        EntryStatus::Refused(ApplyError::CaseCollision {
+            path: planned.into(),
+            existing: existing.into(),
+        })
+    );
+}
+
+/// The existing file has the decomposed name, as HFS+ stores it, and the plan
+/// asks for the composed one.
+#[test]
+fn tm18_an_existing_decomposed_name_is_a_case_twin_of_the_composed_one() {
+    let s = sandbox();
+    fs::write(s.root.join("e\u{301}.md"), "mine").unwrap();
+    let report = apply_plan(
+        &s.root,
+        &[write_file("\u{E9}.md", "x")],
+        &PlanOptions::default(),
+    );
+    assert_eq!(
+        *only_status(&report, 0),
+        EntryStatus::Refused(ApplyError::CaseCollision {
+            path: "\u{E9}.md".into(),
+            existing: "e\u{301}.md".into(),
+        })
+    );
+}
+
+/// Code points that ext4 casefold strips and HFS+ partly skips.
+#[rstest::rstest]
+#[case::zero_width_space("\u{200B}")]
+#[case::soft_hyphen("\u{AD}")]
+#[case::zero_width_non_joiner("\u{200C}")]
+fn tm18_an_ignorable_code_point_does_not_hide_a_sensitive_path(#[case] ignorable: &str) {
+    for clean in ["slopvac.toml", ".slopvac/plugins.lock"] {
+        let at = clean.find('v').unwrap();
+        let hidden = format!("{}{ignorable}{}", &clean[..at], &clean[at..]);
+        let s = sandbox();
+        let report = apply_plan(
+            &s.root,
+            &[write_file(&hidden, "x")],
+            &PlanOptions::default(),
+        );
+        let status = only_status(&report, 0);
+        assert!(
+            matches!(status, EntryStatus::Refused(ApplyError::Sensitive { .. })),
+            "{hidden:?}: {status:?}"
+        );
+        assert!(report.entries[0].sensitive.is_some(), "{hidden:?}");
+        assert!(names(&s.root).is_empty(), "{hidden:?}");
+    }
+}
+
+#[rstest::rstest]
+#[case::zero_width_space("\u{200B}")]
+#[case::soft_hyphen("\u{AD}")]
+#[case::zero_width_non_joiner("\u{200C}")]
+fn tm18_plan_entries_that_differ_only_by_an_ignorable_code_point_are_duplicates(
+    #[case] ignorable: &str,
+) {
+    let s = sandbox();
+    let second = format!("docs/no{ignorable}tes.md");
+    let plan = [write_file("docs/notes.md", "1"), write_file(&second, "2")];
+    let report = apply_plan(&s.root, &plan, &PlanOptions::default());
+    assert_eq!(*only_status(&report, 0), ok_status("docs/notes.md"));
+    assert_eq!(
+        *only_status(&report, 1),
+        EntryStatus::Refused(ApplyError::DuplicatePath(second))
+    );
 }
 
 // ---- review round 1 ----

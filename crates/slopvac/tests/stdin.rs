@@ -3,6 +3,7 @@
 //!
 //! These tests cover input handling, option checks and name redaction. Findings are checked
 //! in `lint_engine.rs`.
+#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
 mod support;
 
@@ -11,6 +12,8 @@ use predicates::prelude::*;
 
 fn slopvac() -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
+    // Tests stay off the network: the update notice may refresh its cache after lint, doctor and prime.
+    cmd.env("SLOPVAC_NO_UPDATE_CHECK", "1");
     cmd.current_dir(support::neutral_dir());
     for var in [
         "SLOPVAC_OFFLINE",
@@ -64,38 +67,51 @@ fn rst_is_accepted_and_checked_when_a_converter_exists() {
     assert!(!String::from_utf8_lossy(&out.stderr).contains("error[usage]"));
 }
 
-// STUB(slopvac-8l4.12.28): the engine has no parser for plain text, HTML or comment mode yet,
-// so these inputs are accepted by the options and then reported as unsupported (exit 2),
-// never skipped silently.
-#[test]
-fn inputs_without_an_engine_parser_are_an_incomplete_run() {
-    let cases: [&[&str]; 3] = [
-        &["--language", "text"],
-        &["--language", "html"],
-        &["--mode", "code-comments", "--language", "python"],
-    ];
-    for args in cases {
-        stdin_lint(args)
-            .write_stdin("words\n")
-            .assert()
-            .code(2)
-            .stderr(predicate::str::starts_with(
-                "error[input-unsupported]: <stdin>",
-            ));
-    }
+fn comments_report(source: &str) -> (Option<i32>, serde_json::Value) {
+    let out = stdin_lint(&[
+        "--mode",
+        "code-comments",
+        "--language",
+        "python",
+        "--format",
+        "json",
+    ])
+    .write_stdin(source)
+    .output()
+    .expect("run");
+    let report = serde_json::from_slice(&out.stdout).expect("a JSON report");
+    (out.status.code(), report)
 }
 
 #[test]
-fn invalid_utf8_names_stdin_and_the_first_bad_byte() {
-    // "abc" is three valid bytes, so the first bad byte sits at offset 3.
-    stdin_lint(&[])
-        .write_stdin(&b"abc\xff text.\n"[..])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::starts_with(
-            "error[input-not-utf8]: <stdin>: not valid UTF-8 (byte 3)",
-        ))
-        .stdout(predicate::str::is_empty());
+fn a_clean_comment_on_stdin_passes_with_an_info_notice() {
+    let (code, report) = comments_report("# Parse the input.\nx = 1\n");
+    assert_eq!(code, Some(0), "{report}");
+    let notices: Vec<(&str, &str)> = report["documents"][0]["unchecked"]
+        .as_array()
+        .expect("unchecked")
+        .iter()
+        .map(|n| {
+            (
+                n["code"].as_str().expect("code"),
+                n["level"].as_str().expect("level"),
+            )
+        })
+        .collect();
+    assert_eq!(notices, [("comment-rules-not-run", "info")], "{report}");
+}
+
+#[test]
+fn a_flagged_comment_on_stdin_fails_the_run() {
+    let (code, report) = comments_report("# A silver bullet for parsing.\nx = 1\n");
+    assert_eq!(code, Some(1), "{report}");
+    let rules: Vec<&str> = report["documents"][0]["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .map(|f| f["rule_id"].as_str().expect("rule_id"))
+        .collect();
+    assert_eq!(rules, ["core:orwell.stale-figure"], "{report}");
 }
 
 #[test]
@@ -197,4 +213,24 @@ fn bad_options_fail_before_stdin_is_read() {
         .code(2)
         .stderr(predicate::str::contains("--fix is not supported"))
         .stderr(predicate::str::contains("UTF-8").not());
+}
+
+mod compat {
+    mod preserve {
+        use super::super::*;
+
+        /// Compat: behavior:stdin-invalid-utf8
+        #[test]
+        fn invalid_utf8_names_stdin_and_the_first_bad_byte() {
+            // "abc" is three valid bytes, so the first bad byte sits at offset 3.
+            stdin_lint(&[])
+                .write_stdin(&b"abc\xff text.\n"[..])
+                .assert()
+                .code(2)
+                .stderr(predicate::str::starts_with(
+                    "error[input-not-utf8]: <stdin>: not valid UTF-8 (byte 3)",
+                ))
+                .stdout(predicate::str::is_empty());
+        }
+    }
 }

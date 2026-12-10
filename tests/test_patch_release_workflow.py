@@ -12,6 +12,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.workflow_expr import evaluate as evaluate_condition
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "patch_release_workflow.py"
 SPEC = importlib.util.spec_from_file_location("patch_release_workflow", SCRIPT)
@@ -111,7 +113,9 @@ def test_no_job_writes_contents_with_the_workflow_token(workflow):
 
 @pytest.mark.parametrize("name", ["host", "publish-legacy-release"])
 def test_the_release_writers_mint_a_contents_token(workflow, name):
-    mint = next(s for s in workflow["jobs"][name]["steps"] if s.get("id") == "release-token")
+    mint = next(
+        s for s in workflow["jobs"][name]["steps"] if s.get("id") == "release-token"
+    )
     assert mint["with"]["permission-contents"] == "write"
     assert mint["with"]["repositories"] == "${{ github.event.repository.name }}"
     assert "secrets.GITHUB_TOKEN" not in str(workflow["jobs"][name]["permissions"])
@@ -146,37 +150,9 @@ def test_host_requires_the_provenance_job(workflow):
 def test_the_provenance_job_gets_no_secrets_and_read_permissions(workflow):
     job = workflow["jobs"]["custom-release-provenance"]
     assert job["uses"] == "./.github/workflows/release-provenance.yml"
-    # Only the app key reaches the called workflow; never `secrets: inherit`.
-    assert job["secrets"] == {
-        "RELEASE_APP_PRIVATE_KEY": "${{ secrets.RELEASE_APP_PRIVATE_KEY }}"
-    }
+    # The called workflow reads the key from its environment; nothing is passed down.
+    assert "secrets" not in job
     assert job["permissions"] == {"actions": "read", "contents": "read"}
-
-
-def _publish_jobs() -> dict:
-    return yaml.safe_load(
-        (ROOT / ".github" / "workflows" / "publish-lint.yml").read_text(
-            encoding="utf-8"
-        )
-    )["jobs"]
-
-
-def test_the_stable_pypi_job_waits_for_the_provenance_job():
-    publish = _publish_jobs()
-    assert "provenance" in publish["pypi"]["needs"]
-    assert publish["provenance"]["uses"] == "./.github/workflows/release-provenance.yml"
-
-
-def test_the_provenance_gate_applies_only_to_gated_versions():
-    publish = _publish_jobs()
-    assert "needs.build.outputs.gated == 'true'" in publish["provenance"]["if"]
-    # 2.x skips the gate job, and the stable job must still run then.
-    condition = publish["pypi"]["if"]
-    assert (
-        "(needs.build.outputs.gated != 'true' || needs.provenance.result == 'success')"
-        in condition
-    )
-    assert "!cancelled()" in condition
 
 
 # --- hardening the raw cargo-dist output -------------------------------------
@@ -281,15 +257,14 @@ def test_the_local_build_step_runs_under_bash_so_the_tag_flag_expands(workflow):
     assert "$TAG_FLAG" in build["run"]
 
 
-def test_the_host_job_rechecks_the_tag_before_dist_and_before_the_release(workflow):
+def test_the_host_job_rechecks_the_tag_before_the_downloads_and_before_the_release(
+    workflow,
+):
     steps = workflow["jobs"]["host"]["steps"]
     checks = [i for i, s in enumerate(steps) if "verify-tag" in s.get("run", "")]
-    host = next(i for i, s in enumerate(steps) if s.get("id") == "host")
-    publish = next(
-        i for i, s in enumerate(steps) if s.get("name") == "Publish the release"
-    )
-    assert checks == [host - 2, publish - 1]
-    assert steps[host - 1]["id"] == "release-token"
+    names = [s.get("name") for s in steps]
+    publish = names.index("Publish the release")
+    assert checks == [names.index("Download GitHub Artifacts") - 1, publish - 1]
     assert "gh release edit" in steps[publish]["run"]
     assert "--draft=false" in steps[publish]["run"]
     for index in checks:
@@ -331,8 +306,25 @@ def _as_list(needs) -> list[str]:
 def test_only_the_dist_entry_jobs_and_the_legacy_job_read_the_route(workflow):
     jobs = workflow["jobs"]
     routed = {n for n, j in jobs.items() if "route" in _as_list(j.get("needs"))}
-    assert routed == {"plan", "custom-release-provenance", "publish-legacy-release"}
-    assert jobs["plan"]["if"] == "${{ needs.route.outputs.gated == 'true' }}"
+    assert routed == {
+        "release-gate",  # expectation added for the new job
+        "plan",
+        "custom-release-provenance",
+        "publish-legacy-release",
+    }
+    # The gate runs on a tag push only; plan and provenance wait for it, and the
+    # draft-PR skip still comes from the route job.
+    assert (
+        jobs["release-gate"]["if"]
+        == "${{ needs.route.outputs.gated == 'true' && !github.event.pull_request }}"
+    )
+    assert jobs["plan"]["if"] == (
+        "${{ always() && needs.route.result == 'success'"
+        " && needs.route.outputs.gated == 'true'"
+        " && (needs.release-gate.result == 'success'"
+        " || (github.event.pull_request != null"
+        " && needs.release-gate.result == 'skipped')) }}"
+    )
     assert jobs["custom-release-provenance"]["if"] == jobs["plan"]["if"]
     legacy = jobs["publish-legacy-release"]
     assert legacy["if"] == "${{ needs.route.outputs.gated == 'false' }}"
@@ -342,6 +334,7 @@ def test_every_dist_job_depends_on_the_routed_plan(workflow):
     jobs = workflow["jobs"]
     others = set(jobs) - {
         "route",
+        "release-gate",  # expectation added for the new job: it needs only the route
         "plan",
         "custom-release-provenance",
         "publish-legacy-release",
@@ -416,11 +409,13 @@ def test_the_legacy_ruleset_check_reads_with_the_app_token_and_no_fallback(workf
     assert steps.index(_mint_step(steps)) < steps.index(checks[0])
 
 
-def test_the_pypi_gate_passes_only_the_app_key():
-    provenance = _publish_jobs()["provenance"]
-    assert provenance["secrets"] == {
-        "RELEASE_APP_PRIVATE_KEY": "${{ secrets.RELEASE_APP_PRIVATE_KEY }}"
-    }
+def test_the_pypi_gate_passes_no_secrets():
+    provenance = yaml.safe_load(
+        (ROOT / ".github" / "workflows" / "publish-pypi.yml").read_text(
+            encoding="utf-8"
+        )
+    )["jobs"]["provenance"]
+    assert "secrets" not in provenance
 
 
 # --- the reusable provenance workflow ------------------------------------------
@@ -433,76 +428,14 @@ def provenance() -> dict:
     return yaml.safe_load(PROVENANCE.read_text(encoding="utf-8"))
 
 
-# A minimal evaluator for the `if:` subset these workflows use: ==, !=, &&, ||, !,
-# parentheses, string literals and context names. Merge it with tests/workflow_expr.py
-# once that helper lands from the publish-lint test work.
-_TOKEN = re.compile(r"\s*(==|!=|&&|\|\||!|\(|\)|'[^']*'|[A-Za-z_][A-Za-z0-9_.]*)")
-
-
-def evaluate_condition(expression: str, context: dict[str, str]) -> bool:
-    text = expression.strip()
-    if text.startswith("${{") and text.endswith("}}"):
-        text = text[3:-2]
-    tokens = _TOKEN.findall(text)
-    position = 0
-
-    def peek() -> str | None:
-        return tokens[position] if position < len(tokens) else None
-
-    def take() -> str:
-        nonlocal position
-        position += 1
-        return tokens[position - 1]
-
-    def atom() -> str | bool:
-        token = take()
-        if token == "(":
-            value = either()
-            assert take() == ")"
-            return value
-        if token == "!":
-            return not truthy(atom())
-        if token.startswith("'"):
-            return token[1:-1]
-        return context[token]  # a missing context name is a test error
-
-    def truthy(value: str | bool) -> bool:
-        return bool(value)
-
-    def comparison() -> str | bool:
-        left = atom()
-        if peek() in ("==", "!="):
-            operator = take()
-            right = atom()
-            return (left == right) if operator == "==" else (left != right)
-        return left
-
-    def both() -> str | bool:
-        value = comparison()
-        while peek() == "&&":
-            take()
-            right = comparison()
-            value = right if truthy(value) else value
-        return value
-
-    def either() -> str | bool:
-        value = both()
-        while peek() == "||":
-            take()
-            right = both()
-            value = value if truthy(value) else right
-        return value
-
-    result = either()
-    assert position == len(tokens), f"unparsed input in {expression!r}"
-    return truthy(result)
-
-
-def test_the_app_key_is_a_required_workflow_call_secret(provenance):
+def test_the_app_key_is_no_workflow_call_secret(provenance):
     # PyYAML reads the bare `on` key as boolean True.
-    secrets = provenance[True]["workflow_call"]["secrets"]
-    assert list(secrets) == ["RELEASE_APP_PRIVATE_KEY"]
-    assert secrets["RELEASE_APP_PRIVATE_KEY"]["required"] is True
+    assert "secrets" not in provenance[True]["workflow_call"]
+
+
+@pytest.mark.parametrize("job", ["host", "publish-homebrew-formula", "publish-legacy-release"])
+def test_the_jobs_that_mint_the_app_token_run_in_release_app(workflow, job):
+    assert workflow["jobs"][job]["environment"] == "release-app"
 
 
 def test_the_ruleset_check_reads_with_the_minted_token_and_no_fallback(provenance):
@@ -531,28 +464,39 @@ def test_the_dispatch_input_is_a_required_tag_that_only_the_check_reads(provenan
     assert "inputs" not in check["run"]
 
 
-# Which provenance steps run, by how the workflow starts. `inputs.tag` is empty when
-# a release workflow calls it, even a caller that was itself dispatched, so those
-# callers still get the candidate check. A pull request or a plain branch run
-# starts no check: only a tag can publish.
+# Which provenance steps run, by how the workflow starts. The called workflow's
+# `inputs` context holds only the inputs it declares for `workflow_call`, never the
+# caller's own dispatch inputs, so `inputs.tag` is empty in every call (see
+# https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#inputs-context).
+# A caller that publishes passes `require-candidate`, and then the candidate check
+# runs on a tag and the closing step fails the job if the check did not pass. A
+# pull request run passes false: only a tag can publish.
 GATED_STEPS = {
     "Check the candidate": "candidate",
     "Mint the ruleset read token": "mint",
     "Require an immutable tag ruleset": "ruleset",
+    "Fail when a required candidate check did not pass": "closing",
 }
+# (ref type, tag input, require-candidate, outcome of the candidate step)
 RUNS = [
-    pytest.param("branch", "v2.9.1", {"mint", "ruleset"}, id="dispatch-from-a-branch"),
-    pytest.param("tag", "v2.9.1", {"mint", "ruleset"}, id="dispatch-on-a-tag-ref"),
-    pytest.param("tag", "", {"candidate", "mint", "ruleset"}, id="called-by-a-release"),
-    pytest.param("branch", "", set(), id="pull-request-or-branch-call"),
-]
+    pytest.param("branch", "v2.9.1", "", "skipped", {"mint", "ruleset"}, id="direct-dispatch-from-a-branch"),
+    pytest.param("tag", "v2.9.1", "", "skipped", {"mint", "ruleset"}, id="direct-dispatch-on-a-tag-ref"),
+    pytest.param("tag", "", True, "success", {"candidate", "mint", "ruleset"}, id="stable-tag-push-or-publish-pypi-dispatch-on-the-tag"),
+    pytest.param("branch", "", True, "skipped", {"closing"}, id="required-but-not-a-tag-fails-closed"),
+    pytest.param("branch", "", False, "skipped", set(), id="release-plan-on-a-pull-request"),
+]  # fmt: skip
 
 
-@pytest.mark.parametrize(("ref_type", "tag", "expected"), RUNS)
+@pytest.mark.parametrize(("ref_type", "tag", "required", "outcome", "expected"), RUNS)
 def test_each_start_runs_exactly_the_intended_provenance_steps(
-    provenance, ref_type, tag, expected
+    provenance, ref_type, tag, required, outcome, expected
 ):
-    context = {"github.ref_type": ref_type, "inputs.tag": tag}
+    context = {
+        "github.ref_type": ref_type,
+        "inputs.tag": tag,
+        "inputs.require-candidate": required,
+        "steps.candidate.outcome": outcome,
+    }
     steps = {
         s["name"]: s for s in provenance["jobs"]["provenance"]["steps"] if "name" in s
     }
@@ -562,6 +506,20 @@ def test_each_start_runs_exactly_the_intended_provenance_steps(
         if evaluate_condition(steps[name]["if"], context)
     }
     assert ran == expected
+
+
+def test_the_candidate_requirement_defaults_on_for_every_caller(provenance):
+    declared = provenance[True]["workflow_call"]["inputs"]["require-candidate"]
+    assert (declared["type"], declared["default"]) == ("boolean", True)
+
+
+def test_the_release_workflow_requires_a_candidate_except_on_pull_requests(workflow):
+    call = workflow["jobs"]["custom-release-provenance"]
+    assert call["with"] == {
+        "require-candidate": "${{ !github.event.pull_request }}",
+        "peer-workflow": "publish-pypi.yml",
+        "own-workflow": "release.yml",
+    }
 
 
 def test_the_provenance_workflow_has_no_write_permission(provenance):
@@ -622,6 +580,7 @@ def test_the_signing_job_needs_the_build_jobs_and_runs_when_the_host_job_would(
 ):
     sign = workflow["jobs"]["sign"]
     assert set(sign["needs"]) == {
+        "release-gate",  # expectation added for the new job
         "plan",
         "custom-release-provenance",
         "build-local-artifacts",
@@ -721,9 +680,11 @@ def test_the_host_job_fetches_and_verifies_the_signatures_before_the_upload(work
     assert "release_signing.py sign" not in verify
 
 
-def test_the_host_job_drops_its_own_manifest_so_every_upload_is_signed(workflow):
-    cleanup = _steps(workflow, "host")[_step_index(workflow, "host", "Cleanup")]["run"]
-    assert "rm -f artifacts/dist-manifest.json" in cleanup
+def test_the_host_job_downloads_no_dist_manifest_of_its_own(workflow):
+    steps = _steps(workflow, "host")
+    cleanup = steps[_step_index(workflow, "host", "Cleanup")]["run"]
+    assert "rm -f artifacts/*-dist-manifest.json" in cleanup
+    assert "dist-manifest.json" not in "".join(str(s.get("with", "")) for s in steps)
 
 
 # --- dist comes from a pinned archive ------------------------------------------
@@ -869,6 +830,7 @@ def test_every_ruleset_check_token_asks_only_for_administration_read():
     assert {name for name, _ in ruleset} == {
         "release.yml",
         "release-provenance.yml",
+        "plugin-release.yml",
     }
     for _, inputs in ruleset:
         permissions = {k: v for k, v in inputs.items() if k.startswith("permission-")}
@@ -1264,7 +1226,7 @@ def test_hardening_refuses_a_quoted_workflow_level_permissions_key(raw, quote):
 # --- the finished workflow is pinned, job by job ---------------------------------
 
 PIN_FILE = ROOT / "scripts" / "release_workflow_pins.json"
-HOST_ANCHOR = "      - id: host\n"
+HOST_ANCHOR = '      - name: "Download GitHub Artifacts"\n'
 SECRET_ANCHOR = "      # So we have access to the formula\n"
 # `announce` reads no secret and holds no write permission.
 PLAIN_ANCHOR = "  announce:\n    needs:\n"
@@ -1682,3 +1644,87 @@ def test_only_the_signing_job_references_the_signing_key_and_it_uses_the_release
     assert holders == ["sign"]
     assert workflow["jobs"]["sign"]["environment"] == "release"
     assert text.count("secrets.MINISIGN_SECRET_KEY") == 1
+
+
+# --- no job that can publish runs build output ------------------------------------
+
+_RUNS_DIST = re.compile(r"(^|[\s;&|(])(dist|cargo-dist)\s")
+_RUNS_BUILD_OUTPUT = re.compile(
+    r"(~/\.cargo/bin|target/distrib|\./artifacts|bash\s+artifacts|sh\s+artifacts|chmod\s+\+x)"
+)
+_TOKEN_MINT = "actions/create-github-app-token"
+
+
+def _holds_publishing_power(job: dict) -> bool:
+    """A job with a publishing credential: `contents: write` or a release App token mint.
+
+    This leaves out `id-token: write` and `packages: write`. The attestation and GHCR
+    jobs hold those by approved departure (docs/engineering.md).
+    """
+    if (job.get("permissions") or {}).get("contents") == "write":
+        return True
+    return any(
+        str(step.get("uses", "")).startswith(_TOKEN_MINT)
+        for step in job.get("steps", [])
+    )
+
+
+def _publishing_jobs(workflow) -> dict[str, dict]:
+    return {
+        name: job
+        for name, job in workflow["jobs"].items()
+        if _holds_publishing_power(job)
+    }
+
+
+def test_the_workflow_has_jobs_that_publish(workflow):
+    assert {"host", "publish-homebrew-formula", "publish-legacy-release"} <= set(
+        _publishing_jobs(workflow)
+    )
+
+
+def test_no_publishing_job_installs_or_runs_dist_or_built_binaries(workflow):
+    for name, job in _publishing_jobs(workflow).items():
+        for step in job["steps"]:
+            run = step.get("run", "")
+            assert not _RUNS_DIST.search(run), (name, step)
+            assert step.get("with", {}).get("name") != "cargo-dist-cache", (name, step)
+            assert not _RUNS_BUILD_OUTPUT.search(run), (name, step)
+
+
+def test_no_job_that_runs_dist_holds_contents_write_or_an_app_token_mint(workflow):
+    runners = {
+        name
+        for name, job in workflow["jobs"].items()
+        if any(_RUNS_DIST.search(s.get("run", "")) for s in job.get("steps", []))
+    }
+    assert {"plan", "build-local-artifacts", "build-global-artifacts"} <= runners
+    assert "host" not in runners
+    for name in runners:
+        assert name not in _publishing_jobs(workflow), name
+
+
+def test_the_host_job_verifies_every_signature_before_it_mints_or_uploads(workflow):
+    steps = workflow["jobs"]["host"]["steps"]
+    runs = [s.get("run", "") for s in steps]
+    verify = next(i for i, r in enumerate(runs) if "release_signing.py verify" in r)
+    mint = next(
+        i for i, s in enumerate(steps) if str(s.get("uses", "")).startswith(_TOKEN_MINT)
+    )
+    uploads = [i for i, r in enumerate(runs) if "gh release upload" in r]
+    assert uploads
+    assert verify < mint < min(uploads)
+    assert "artifacts" in runs[verify]
+    assert "verify-dir artifacts" in runs[verify]
+
+
+def test_the_host_job_uploads_only_the_list_the_verify_step_wrote(workflow):
+    steps = workflow["jobs"]["host"]["steps"]
+    verify = next(s for s in steps if "release_signing.py verify" in s.get("run", ""))
+    upload = next(s for s in steps if "gh release upload" in s.get("run", ""))
+    assert verify["env"]["UPLOAD_LIST"] == upload["env"]["UPLOAD_LIST"]
+    assert 'verify-dir artifacts --list "$UPLOAD_LIST"' in verify["run"]
+    assert upload["run"].strip() == (
+        'xargs -0 -a "$UPLOAD_LIST" gh release upload "$RELEASE_TAG"'
+    )
+    assert "artifacts/" not in upload["run"]

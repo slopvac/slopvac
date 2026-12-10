@@ -1,23 +1,51 @@
 //! Merge the layers for one file and keep the history of every value.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
 use serde::Serialize;
 use serde_json::{Map, Value as Json, json};
+use slopvac_model::{ConfigLayer, ConfigSource, Severity};
 
+use crate::level::Level;
 use crate::load::{BlockKind, LoadedConfig};
 use crate::messages::ConfigText;
 use crate::presets::Presets;
-use crate::source::{Layer, Setting, Source, display_path};
+use crate::schema::{
+    BUDGET_NONE, DEFAULT_ALLOW, DEFAULT_FRONTMATTER_ENABLED, DEFAULT_GUIDANCE_DEPTH,
+    DEFAULT_GUIDANCE_LEVEL, DEFAULT_GUIDANCE_REPORT, DEFAULT_GUIDANCE_REVIEW,
+    DEFAULT_GUIDANCE_WRITE, DEFAULT_MODE, DEFAULT_OFFLINE, DEFAULT_UPDATE_CHECK,
+};
+use crate::source::{Setting, display_path, layer_name};
+
+/// The core STE categories. They are off unless a layer turns them on, such as the `ste`
+/// style: STE stays out of the default behavior. The spelling rule lives in `ste-words` but
+/// is no STE rule, so it stays on at its shipped level.
+const STE_CATEGORIES: [&str; 9] = [
+    "core:ste-descriptive",
+    "core:ste-nouns",
+    "core:ste-practices",
+    "core:ste-procedural",
+    "core:ste-punctuation",
+    "core:ste-safety",
+    "core:ste-sentences",
+    "core:ste-verbs",
+    "core:ste-words",
+];
 
 /// Built-in defaults: the lowest layer.
 #[must_use]
 pub fn core_defaults() -> Vec<Setting> {
-    let core = |path: &[&str], value: Json| Setting::bare(Layer::Core, path, value);
+    let core = |path: &[&str], value: Json| Setting::bare(ConfigLayer::Core, path, value);
+    let ste_off = STE_CATEGORIES.iter().map(|c| {
+        core(
+            &["categories", c, "severity"],
+            Json::String("off".to_owned()),
+        )
+    });
     vec![
-        core(&["mode"], json!("prose")),
+        core(&["mode"], json!(DEFAULT_MODE)),
         core(
             &["exclude"],
             json!([
@@ -31,19 +59,26 @@ pub fn core_defaults() -> Vec<Setting> {
             ]),
         ),
         core(&["profile", "name"], json!("normal")),
-        core(&["frontmatter", "enabled"], json!(true)),
         core(
-            &["frontmatter", "allow"],
-            json!(["genre", "locale", "terms"]),
+            &["frontmatter", "enabled"],
+            json!(DEFAULT_FRONTMATTER_ENABLED),
         ),
-        core(&["guidance", "level"], json!("standard")),
-        core(&["guidance", "write"], json!("auto")),
-        core(&["guidance", "review"], json!("auto")),
-        core(&["guidance", "review_depth"], json!("subagent")),
-        core(&["guidance", "report"], json!("ask")),
-        core(&["network", "offline"], json!(false)),
-        core(&["network", "update_check"], json!(true)),
+        core(&["frontmatter", "allow"], json!(DEFAULT_ALLOW)),
+        core(&["guidance", "level"], json!(DEFAULT_GUIDANCE_LEVEL)),
+        core(&["guidance", "write"], json!(DEFAULT_GUIDANCE_WRITE)),
+        core(&["guidance", "review"], json!(DEFAULT_GUIDANCE_REVIEW)),
+        core(&["guidance", "review_depth"], json!(DEFAULT_GUIDANCE_DEPTH)),
+        core(&["guidance", "report"], json!(DEFAULT_GUIDANCE_REPORT)),
+        core(&["network", "offline"], json!(DEFAULT_OFFLINE)),
+        core(&["network", "update_check"], json!(DEFAULT_UPDATE_CHECK)),
     ]
+    .into_iter()
+    .chain(ste_off)
+    .chain([core(
+        &["rules", "core:ste-words.spelling"],
+        Json::String("warning".to_owned()),
+    )])
+    .collect()
 }
 
 /// Settings that come from outside the config files, for one document.
@@ -65,7 +100,7 @@ pub struct Inputs<'a> {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Contribution {
     /// Where it came from.
-    pub source: Source,
+    pub source: ConfigSource,
     /// The value. A category budget of `"none"` is stored as `null`.
     pub value: Json,
     /// Which layer instance set it: a style, a genre layer, a config file, a block, and so on,
@@ -74,11 +109,70 @@ pub struct Contribution {
     scope: usize,
 }
 
+/// One group's entry, before its path is final.
+struct Placed {
+    group: Vec<String>,
+    shown: Vec<String>,
+    fallback: Option<Vec<String>>,
+    explained: Explained,
+}
+
+/// One contribution in a group, with the filing a caller gave it.
+struct Member {
+    shown: Vec<String>,
+    fallback: Option<Vec<String>>,
+    rank: usize,
+    contribution: Contribution,
+}
+
+/// Where [`Resolved::explain_grouped`] files one contribution.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct GroupedKey {
+    /// The identity that contributions are merged under.
+    pub group: Vec<String>,
+    /// The spelling the entry shows when this contribution wins.
+    pub shown: Vec<String>,
+    /// Which spelling wins a tie between contributions of one layer instance: the lower rank.
+    /// The layer order decides first. A caller that reads the same key by [`Resolved::level_by_any`]
+    /// ranks its spellings by their order in that slice.
+    pub rank: usize,
+    /// A spelling to try when `shown` is also the displayed path of another entry. It is a
+    /// candidate, tried before the entry's `group` path and the numbered spellings of it, and
+    /// it is skipped when another entry already prints it. A caller sets it for a contribution
+    /// whose `shown` drops a qualifier, so that no two entries print under one path.
+    pub fallback: Option<Vec<String>>,
+}
+
+impl GroupedKey {
+    /// A filing under `group` that shows as `shown`, with tie rank `rank` and no fallback.
+    #[must_use]
+    pub fn new(group: Vec<String>, shown: Vec<String>, rank: usize) -> Self {
+        Self {
+            group,
+            shown,
+            rank,
+            fallback: None,
+        }
+    }
+
+    /// The same filing, with a fallback spelling for when `shown` is another entry's path. The
+    /// fallback is a candidate, not a promise: the entry takes the first free path among the
+    /// fallback, its own `group` path, and the `group` path with `#2`, `#3`, and so on.
+    #[must_use]
+    pub fn with_fallback(mut self, fallback: Vec<String>) -> Self {
+        self.fallback = Some(fallback);
+        self
+    }
+}
+
 /// The merged settings of one file, with the history of each key.
 #[derive(Debug, Clone, Default)]
 pub struct Resolved {
     entries: BTreeMap<Vec<String>, Vec<Contribution>>,
     scopes: usize,
+    /// Whether a listed style turned the genre layer off.
+    genre_layer_off: bool,
 }
 
 fn is_sticky(path: &[String]) -> bool {
@@ -86,11 +180,18 @@ fn is_sticky(path: &[String]) -> bool {
 }
 
 impl Resolved {
+    /// Whether the genre chain adds its settings. `false` when a listed style sets
+    /// `genre_settings = false` (config.md, section 1.1), whichever genre the document has.
+    #[must_use]
+    pub const fn genre_settings(&self) -> bool {
+        !self.genre_layer_off
+    }
+
     fn apply(&mut self, setting: Setting, scope: usize) {
         let clears_budget = matches!(
             setting.path.as_slice(),
             [c, _, f] if c == "categories" && f == "max_per_100_words"
-        ) && setting.value == json!("none");
+        ) && setting.value == json!(BUDGET_NONE);
         let value = if clears_budget {
             Json::Null
         } else {
@@ -151,7 +252,7 @@ impl Resolved {
 
     /// The layer and location that set the final value at `path`.
     #[must_use]
-    pub fn source(&self, path: &[&str]) -> Option<&Source> {
+    pub fn source(&self, path: &[&str]) -> Option<&ConfigSource> {
         let (k, h) = self.lookup(path)?;
         Self::winner(k, h).map(|c| &c.source)
     }
@@ -223,13 +324,13 @@ impl Resolved {
         );
         let as_level = |c: &Contribution, from| {
             Some(ResolvedLevel {
-                level: c.value.as_str()?.to_owned(),
+                level: ConfigLevel::from_value(&c.value)?,
                 source: c.source.clone(),
                 from,
             })
         };
         match (by_rule, by_category) {
-            (Some(r), Some(c)) if r.value != json!("off") && c.scope > r.scope => {
+            (Some(r), Some(c)) if r.value != json!(Level::Off.as_str()) && c.scope > r.scope => {
                 Some(floor(as_level(c, LevelFrom::Category)?))
             }
             (Some(r), _) => as_level(r, LevelFrom::Rule),
@@ -262,6 +363,12 @@ impl Resolved {
         self.newest(paths.iter().cloned()).map(|c| &c.value)
     }
 
+    /// The layer and location of the value that [`Resolved::get_by_any`] returns for `paths`.
+    #[must_use]
+    pub fn source_by_any<'a>(&'a self, paths: &[Vec<&'a str>]) -> Option<&'a ConfigSource> {
+        self.newest(paths.iter().cloned()).map(|c| &c.source)
+    }
+
     fn floored(&self, mut level: ResolvedLevel, categories: &[&str]) -> ResolvedLevel {
         let floor = self
             .newest(
@@ -269,12 +376,12 @@ impl Resolved {
                     .iter()
                     .map(|c| vec!["categories", *c, "minimum_severity"]),
             )
-            .and_then(|c| c.value.as_str());
-        if let Some(floor) = floor
-            && let (Some(have), Some(min)) = (severity_rank(&level.level), severity_rank(floor))
+            .and_then(|c| ConfigLevel::from_value(&c.value));
+        // `off` as a floor sets none, and an `off` level is never raised.
+        if let (Some(ConfigLevel::On(min)), ConfigLevel::On(have)) = (floor, level.level)
             && have < min
         {
-            floor.clone_into(&mut level.level);
+            level.level = ConfigLevel::On(min);
         }
         level
     }
@@ -295,6 +402,96 @@ impl Resolved {
             }
         }
         Json::Object(root)
+    }
+
+    /// As [`Resolved::explain`], with contributions that a caller knows to be spellings of
+    /// one key merged into one entry. `identify` gives each contribution the identity it
+    /// is grouped under and the spelling it is shown under. The merged history runs in the
+    /// order the layers apply, and the entry shows the spelling of the contribution that won.
+    #[must_use]
+    pub fn explain_grouped(
+        &self,
+        identify: impl Fn(&[String], &Contribution) -> GroupedKey,
+    ) -> Vec<Explained> {
+        let mut grouped: BTreeMap<Vec<String>, Vec<Member>> = BTreeMap::new();
+        for (path, history) in &self.entries {
+            for contribution in history {
+                let key = identify(path, contribution);
+                grouped.entry(key.group).or_default().push(Member {
+                    shown: key.shown,
+                    fallback: key.fallback,
+                    rank: key.rank,
+                    contribution: contribution.clone(),
+                });
+            }
+        }
+        let mut entries: Vec<Placed> = grouped
+            .into_iter()
+            .filter_map(|(group, mut members)| {
+                members.sort_by_key(|m| (m.contribution.scope, std::cmp::Reverse(m.rank)));
+                let history: Vec<Contribution> =
+                    members.iter().map(|m| m.contribution.clone()).collect();
+                let win = Self::winner(&group, &history)?;
+                let winner = members
+                    .iter()
+                    .zip(&history)
+                    .find(|(_, c)| std::ptr::eq(*c, win))
+                    .map(|(m, _)| m)?;
+                let explained = Explained {
+                    path: String::new(),
+                    value: win.value.clone(),
+                    source: win.source.clone(),
+                    overridden: history
+                        .iter()
+                        .filter(|c| !std::ptr::eq(*c, win))
+                        .cloned()
+                        .collect(),
+                };
+                Some(Placed {
+                    group,
+                    shown: winner.shown.clone(),
+                    fallback: winner.fallback.clone(),
+                    explained,
+                })
+            })
+            .collect();
+        // Each path prints once. An entry with no fallback claims its own spelling first. Then
+        // an entry with a fallback claims its own spelling if it is still free, in group order.
+        // The rest take their fallback, then their group's path, then the group's path with a
+        // number, so no two entries print alike and the result depends only on the entries.
+        let mut taken: HashSet<String> = HashSet::new();
+        let mut placed = vec![false; entries.len()];
+        for pass in 0..2 {
+            for (i, entry) in entries.iter_mut().enumerate() {
+                if entry.fallback.is_some() != (pass == 1) {
+                    continue;
+                }
+                let own = display_path(&entry.shown);
+                if taken.insert(own.clone()) {
+                    entry.explained.path = own;
+                    placed[i] = true;
+                }
+            }
+        }
+        for (i, entry) in entries.iter_mut().enumerate() {
+            if placed[i] {
+                continue;
+            }
+            let candidates = entry
+                .fallback
+                .iter()
+                .chain(std::iter::once(&entry.group))
+                .map(|p| display_path(p));
+            let chosen =
+                candidates.chain((2..).map(|n| format!("{}#{n}", display_path(&entry.group))));
+            for path in chosen {
+                if taken.insert(path.clone()) {
+                    entry.explained.path = path;
+                    break;
+                }
+            }
+        }
+        entries.into_iter().map(|e| e.explained).collect()
     }
 
     /// Each key with its final value, where it came from, and the values it replaced.
@@ -339,12 +536,52 @@ fn insert_at(map: &mut Map<String, Json>, path: &[String], value: Json) {
     }
 }
 
-fn severity_rank(level: &str) -> Option<u8> {
-    match level {
-        "suggestion" => Some(0),
-        "warning" => Some(1),
-        "error" => Some(2),
-        _ => None,
+/// A level as config spells it: a severity, or `off`, which `Severity` has no value for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ConfigLevel {
+    /// The rule does not run.
+    Off,
+    /// The rule reports at this severity.
+    On(Severity),
+}
+
+impl ConfigLevel {
+    /// The level a config value names, or `None` when it names neither `off` nor a severity.
+    #[must_use]
+    pub fn from_value(value: &Json) -> Option<Self> {
+        serde_json::from_value::<Level>(value.clone())
+            .ok()
+            .map(Self::from)
+    }
+
+    /// The config spelling: `off`, `suggestion`, `warning` or `error`. It is the spelling of
+    /// [`Level`], which holds no copy of it here.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        self.level().as_str()
+    }
+
+    /// The [`Level`] that declares this level's name.
+    #[must_use]
+    pub const fn level(self) -> Level {
+        match self {
+            Self::Off => Level::Off,
+            Self::On(Severity::Suggestion) => Level::Suggestion,
+            Self::On(Severity::Warning) => Level::Warning,
+            Self::On(Severity::Error) => Level::Error,
+        }
+    }
+}
+
+impl From<Level> for ConfigLevel {
+    fn from(level: Level) -> Self {
+        match level {
+            Level::Off => Self::Off,
+            Level::Suggestion => Self::On(Severity::Suggestion),
+            Level::Warning => Self::On(Severity::Warning),
+            Level::Error => Self::On(Severity::Error),
+        }
     }
 }
 
@@ -360,10 +597,10 @@ pub enum LevelFrom {
 /// The level of one rule after layer precedence.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedLevel {
-    /// `error`, `warning`, `suggestion` or `off`.
-    pub level: String,
+    /// The severity, or `off`.
+    pub level: ConfigLevel,
     /// The layer and location of the entry that set it.
-    pub source: Source,
+    pub source: ConfigSource,
     /// Whether a rule entry or a category entry set it.
     pub from: LevelFrom,
 }
@@ -376,7 +613,7 @@ pub struct Explained {
     /// The final value.
     pub value: Json,
     /// Where the final value came from.
-    pub source: Source,
+    pub source: ConfigSource,
     /// Lower contributions the final value replaced, lowest first.
     pub overridden: Vec<Contribution>,
 }
@@ -385,6 +622,21 @@ impl LoadedConfig {
     /// Merge every layer for the file at `rel`, a path relative to the project root.
     #[must_use]
     pub fn resolve(&self, rel: &Path, inputs: &Inputs<'_>) -> Resolved {
+        self.resolve_detecting(rel, inputs, None)
+    }
+
+    /// As [`LoadedConfig::resolve`], with the genre that detection chose for the document.
+    /// It supplies the genre layer only when no `[[genres]]` block, front matter, directive
+    /// or flag names a genre: an explicit genre always wins and the layer then comes from it.
+    /// When [`Presets::genre_settings`] is `false` for the `styles` list, the layer is empty
+    /// whichever genre the document has.
+    #[must_use]
+    pub fn resolve_detecting(
+        &self,
+        rel: &Path,
+        inputs: &Inputs<'_>,
+        detected: Option<&str>,
+    ) -> Resolved {
         let mut out = Resolved::default();
         out.apply_all(core_defaults());
 
@@ -407,6 +659,7 @@ impl LoadedConfig {
         for settings in inputs.presets.style_layers(&listed) {
             out.apply_all(settings);
         }
+        out.genre_layer_off = !inputs.presets.genre_settings(&listed);
 
         // The genre can come from any layer above the genre layer, so pick the winner first.
         let genre_blocks = matching
@@ -418,8 +671,11 @@ impl LoadedConfig {
             .chain(inputs.directives)
             .chain(inputs.cli)
             .rfind(|s| s.path == ["genre"])
-            .and_then(|s| s.value.as_str());
-        if let Some(name) = genre {
+            .and_then(|s| s.value.as_str())
+            .or(detected);
+        if let Some(name) = genre
+            && out.genre_settings()
+        {
             for layer in inputs.presets.genre_chain(name) {
                 out.apply_all(layer);
             }
@@ -441,8 +697,8 @@ impl LoadedConfig {
 
 /// Where a source points, such as `project slopvac.toml:3:1` or `core`.
 #[must_use]
-pub fn describe(source: &Source) -> String {
-    let mut out = source.layer.name().to_owned();
+pub fn describe(source: &ConfigSource) -> String {
+    let mut out = layer_name(source.layer).to_owned();
     if let Some(file) = &source.file {
         out.push(' ');
         out.push_str(file);
@@ -454,31 +710,36 @@ pub fn describe(source: &Source) -> String {
 }
 
 /// The `--explain-config` text: each key, its final value and origin, then the values it replaced.
+///
+/// `root` is how the config root appears in the text. The caller redacts it (policies 1.7), so
+/// the root and the path metadata (the config files and the origins) carry no absolute path.
+/// Values print as configured. Every field passes through
+/// [`slopvac_sanitize::line`], so a file name or a value cannot inject a control sequence or a
+/// line break.
 #[must_use]
-pub fn render_explain(config: &LoadedConfig, explained: &[Explained]) -> String {
+pub fn render_explain(config: &LoadedConfig, explained: &[Explained], root: &str) -> String {
+    use slopvac_sanitize::line;
     let mut out = String::new();
-    let root = ConfigText::ExplainRoot {
-        root: config.root.display().to_string(),
-    };
+    let root = ConfigText::ExplainRoot { root: line(root) };
     let _ = writeln!(out, "{root}");
     for f in &config.files {
         let file = ConfigText::ExplainFile {
-            file: f.display.clone(),
-            layer: f.layer.name().to_owned(),
+            file: line(&f.display),
+            layer: line(layer_name(f.layer)),
         };
         let _ = writeln!(out, "{file}");
     }
     for e in explained {
         let setting = ConfigText::ExplainSetting {
-            path: e.path.clone(),
-            value: e.value.to_string(),
-            origin: describe(&e.source),
+            path: line(&e.path),
+            value: line(&e.value.to_string()),
+            origin: line(&describe(&e.source)),
         };
         let _ = writeln!(out, "{setting}");
         for o in e.overridden.iter().rev() {
             let replaced = ConfigText::ExplainReplaced {
-                value: o.value.to_string(),
-                origin: describe(&o.source),
+                value: line(&o.value.to_string()),
+                origin: line(&describe(&o.source)),
             };
             let _ = writeln!(out, "    {replaced}");
         }

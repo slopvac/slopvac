@@ -1,4 +1,5 @@
 //! Atomic writes through the public API: visibility, cleanup and path-free errors.
+#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
 use std::fmt::Write;
 use std::os::unix::fs::PermissionsExt;
@@ -63,6 +64,19 @@ fn builder_options_apply() {
         .permissions()
         .mode();
     assert_eq!(mode & 0o777, 0o644);
+}
+
+#[test]
+fn a_forced_mode_replaces_the_wider_mode_of_an_existing_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("f");
+    std::fs::write(&path, b"old").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let opts = WriteOptions::new().forced_mode(0o600);
+    write_atomic(&root(&dir), Path::new("f"), b"new", opts).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"new");
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
 }
 
 #[test]

@@ -61,32 +61,32 @@ pub enum DiffScope {
 #[derive(Debug, Error)]
 pub enum DiffError {
     /// The `git` program did not start.
-    #[error("could not run git: {0}")]
+    #[error("{}", crate::messages::git_spawn(.0))]
     Spawn(#[source] std::io::Error),
     /// The directory is not inside a git work tree.
-    #[error("Git repository required: {0}")]
+    #[error("{}", crate::messages::git_repository(.0))]
     NotRepository(String),
     /// Git ran and failed. The text is its standard error.
-    #[error("{0}")]
+    #[error("{}", crate::messages::git_error(.0))]
     Git(String),
     /// The base is not a commit, or is not a usable revision name.
-    #[error("invalid Git revision: {0}")]
+    #[error("{}", crate::messages::git_revision(.0))]
     InvalidBase(String),
     /// Git printed a patch this parser does not accept.
-    #[error("malformed Git diff: {0}")]
+    #[error("{}", crate::messages::git_malformed(.0))]
     Malformed(String),
     /// Git needs an object this clone does not have, and fetching is off. Fetch it, then
     /// run again. The check is incomplete.
-    #[error("Git object missing from this clone: {0}")]
+    #[error("{}", crate::messages::git_object_missing(.0))]
     MissingObject(String),
     /// Git printed more than the output cap. The check is incomplete.
-    #[error("git output exceeded {0} bytes")]
+    #[error("{}", crate::messages::EngineText::GitOutputLimit { limit: *.0 })]
     OutputTooLarge(usize),
     /// Git ran past the deadline and was stopped. The check is incomplete.
-    #[error("git did not finish within {0:?}")]
+    #[error("{}", crate::messages::git_timeout(.0))]
     TimedOut(std::time::Duration),
     /// A changed file is larger than [`Limits::max_file`], so it was not read.
-    #[error("[document-too-large] changed file {} is larger than {limit} bytes", .path.display())]
+    #[error("{}", crate::messages::changed_file_too_large(.path, *.limit))]
     FileTooLarge {
         /// The file.
         path: PathBuf,
@@ -94,13 +94,13 @@ pub enum DiffError {
         limit: u64,
     },
     /// A changed file is no longer a regular file (a FIFO or a device now).
-    #[error("changed path is not a regular file: {}", .0.display())]
+    #[error("{}", crate::messages::git_not_regular(.0))]
     NotRegularFile(PathBuf),
     /// A changed path is a symlink.
-    #[error("symlinked changed path is not supported: {}", .0.display())]
+    #[error("{}", crate::messages::git_symlink(.0))]
     Symlink(PathBuf),
     /// A changed path is absolute or climbs out of the repository.
-    #[error("changed path escapes Git root: {}", .0.display())]
+    #[error("{}", crate::messages::git_escape(.0))]
     Escape(PathBuf),
 }
 
@@ -233,8 +233,14 @@ pub fn changed_lines_with(
             other => other,
         })?;
     let toplevel = patch::to_path(trim_newline(&toplevel))?;
-    let root = std::fs::canonicalize(&toplevel)
-        .map_err(|e| DiffError::Git(format!("cannot resolve the Git root: {e}")))?;
+    let root = std::fs::canonicalize(&toplevel).map_err(|e| {
+        DiffError::Git(
+            crate::messages::EngineText::GitResolveRoot {
+                reason: e.to_string(),
+            }
+            .to_string(),
+        )
+    })?;
 
     let range;
     let mut diff_args: Vec<&str> = git::DIFF_ARGS.to_vec();
@@ -353,12 +359,12 @@ fn locate(path: &Path) -> PathBuf {
 /// The first and last line of a finding's span, or `None` for a finding with no source
 /// range (a metric finding) or no matched text.
 fn span_lines(finding: &Finding) -> Option<(u32, u32)> {
-    let extent = finding.extent.as_ref()?;
-    if finding.matched_text.is_empty() {
+    let extent = finding.extent()?;
+    if finding.matched_text().is_empty() {
         return None;
     }
     let line = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
-    Some((line(finding.start.line()), line(extent.end.line())))
+    Some((line(finding.start().line()), line(extent.end.line())))
 }
 
 /// Whether any line of the finding's full span touches a changed range.
@@ -375,7 +381,7 @@ pub fn finding_in_scope(finding: &Finding, ranges: &[RangeInclusive<u32>]) -> bo
 /// fix, and every line of its span is changed.
 #[must_use]
 pub fn finding_fixable(finding: &Finding, ranges: &[RangeInclusive<u32>]) -> bool {
-    if finding.fix.is_none() || !finding_in_scope(finding, ranges) {
+    if finding.fix().is_none() || !finding_in_scope(finding, ranges) {
         return false;
     }
     span_lines(finding).is_some_and(|(first, last)| {

@@ -40,6 +40,11 @@
 //! it under a prefix and it passes them on without the prefix, so a variable
 //! such as `LD_PRELOAD` that a manifest names applies to the plugin and never
 //! runs code in the launcher before the limits are set.
+//!
+//! Before it starts the plugin, and before it lowers the open-file limit, the
+//! launcher marks every descriptor above 2 close-on-exec, so the plugin holds
+//! only its standard streams. It then lists its open descriptors, and on Linux
+//! reads the flags of each one; when it cannot, it starts no plugin.
 
 use std::ffi::{OsStr, OsString};
 #[cfg(unix)]
@@ -49,6 +54,8 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+
+use crate::messages::host::{self as messages, HostPhrase, HostText};
 
 /// The first argument that selects launcher mode.
 pub const FLAG: &str = "--slopvac-plugin-launcher";
@@ -64,10 +71,10 @@ static INSTALLED: AtomicBool = AtomicBool::new(false);
 pub(crate) enum LaunchError {
     /// The running program never called [`intercept`], so a child started
     /// through it would be the program itself, not the launcher.
-    #[error("the running program did not install the slopvac plugin launcher")]
+    #[error("{}", HostPhrase::NotInstalled.as_static())]
     NotInstalled,
     /// The OS cannot name the running executable.
-    #[error("cannot find the running executable: {0}")]
+    #[error("{}", messages::current_exe_failed(.0))]
     CurrentExe(#[source] std::io::Error),
 }
 
@@ -81,9 +88,6 @@ pub enum Launcher {
     /// `main`. Production uses this. A process that never called
     /// [`intercept`] gets [`PluginError::LauncherNotInstalled`](crate::PluginError::LauncherNotInstalled)
     /// and nothing starts.
-    // STUB(slopvac-8l4.9.24): the `slopvac` binary does not call `intercept`
-    // yet, so a plugin it starts this way fails closed with
-    // `launcher-not-installed`.
     #[default]
     CurrentExe,
     /// Another program that calls [`intercept`], such as this package's
@@ -169,6 +173,18 @@ pub(crate) fn command<'a>(
 /// failure the launcher prints one line to standard error and exits with
 /// status 127, so the plugin fails to start.
 pub fn intercept() {
+    intercept_with(fail);
+}
+
+/// Like [`intercept`], for a program that people also run by hand: a malformed launcher
+/// invocation prints the reason and the usage line, then exits 2, the usage-error status.
+/// The plugin host always sends a well-formed invocation, so this differs from [`intercept`]
+/// only for a typed command. A failure after the arguments parse still exits 127.
+pub fn intercept_for_users() {
+    intercept_with(usage_failure);
+}
+
+fn intercept_with(on_malformed: fn(&str) -> !) {
     INSTALLED.store(true, Ordering::Release);
     let mut argv = std::env::args_os();
     let _ = argv.next();
@@ -178,12 +194,38 @@ pub fn intercept() {
     let rest: Vec<OsString> = argv.collect();
     match parse(&rest) {
         Ok(plan) => run(&plan),
-        Err(m) => fail(&m),
+        Err(m) => on_malformed(&m),
     }
 }
 
+/// The usage line of the launcher program, which the plugin host alone starts.
+#[doc(hidden)]
+#[must_use]
+pub fn usage() -> String {
+    HostText::LaunchUsage {
+        flag: FLAG.to_owned(),
+    }
+    .to_string()
+}
+
+fn usage_failure(msg: &str) -> ! {
+    eprintln!(
+        "{}",
+        HostText::LaunchFailure {
+            message: msg.to_owned()
+        }
+    );
+    eprintln!("{}", usage());
+    std::process::exit(2)
+}
+
 fn fail(msg: &str) -> ! {
-    eprintln!("slopvac plugin launcher: {msg}");
+    eprintln!(
+        "{}",
+        HostText::LaunchFailure {
+            message: msg.to_owned()
+        }
+    );
     std::process::exit(127)
 }
 
@@ -191,7 +233,7 @@ fn fail(msg: &str) -> ! {
 /// nothing.
 fn parse(args: &[OsString]) -> Result<Plan, String> {
     let [cpu, nofile, fsize, data, sweep, sep, program, rest @ ..] = args else {
-        return Err("malformed arguments".into());
+        return Err(HostPhrase::MalformedArgs.as_static().into());
     };
     let num = |a: &OsString, key: &str| {
         a.to_str()
@@ -199,7 +241,12 @@ fn parse(args: &[OsString]) -> Result<Plan, String> {
             .and_then(|s| s.strip_prefix('='))
             .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
             .and_then(|s| s.parse::<u64>().ok())
-            .ok_or_else(|| format!("malformed `{key}` argument"))
+            .ok_or_else(|| {
+                HostText::MalformedArg {
+                    key: key.to_owned(),
+                }
+                .to_string()
+            })
     };
     let limits = Limits {
         cpu_secs: num(cpu, "cpu")?,
@@ -209,12 +256,12 @@ fn parse(args: &[OsString]) -> Result<Plan, String> {
     };
     let sweep = Duration::from_millis(num(sweep, "sweep")?);
     if sep != "--" {
-        return Err("malformed arguments".into());
+        return Err(HostPhrase::MalformedArgs.as_static().into());
     }
     let program = PathBuf::from(program);
     // An absolute path is never looked up through `PATH`.
     if !program.is_absolute() {
-        return Err("the plugin program is not an absolute path".into());
+        return Err(HostPhrase::ProgramNotAbsolute.as_static().into());
     }
     Ok(Plan {
         limits,
@@ -226,11 +273,14 @@ fn parse(args: &[OsString]) -> Result<Plan, String> {
 
 #[cfg(not(unix))]
 fn run(_plan: &Plan) -> ! {
-    fail("the launcher runs on Unix only")
+    fail(HostPhrase::UnixOnly.as_static())
 }
 
 #[cfg(unix)]
 fn run(plan: &Plan) -> ! {
+    if let Err(m) = seal_descriptors() {
+        fail(&m);
+    }
     if let Err(m) = apply(&plan.limits) {
         fail(&m);
     }
@@ -244,6 +294,63 @@ fn run(plan: &Plan) -> ! {
     start(cmd, plan.sweep)
 }
 
+/// Threat model P12: the plugin gets only descriptors 0 to 2. Mark every
+/// other one close-on-exec, so one that the host's parent passed in without
+/// the flag ends at the exec, then confirm it from a listing of the open
+/// descriptors. The exec-error pipe of `Command` opens later, with its own
+/// flag.
+///
+/// This runs before the open-file limit drops. Lowering the limit closes no
+/// descriptor, and a listing needs a free descriptor below the limit: without
+/// one, `close_fds` marks only the descriptors up to a fixed bound, and one
+/// numbered above it would reach the plugin.
+///
+/// On Linux, `/proc/self/fdinfo` gives the flags of each listed descriptor,
+/// and a listed descriptor without a readable entry fails the check.
+/// macOS has no such file, and reading the flags there needs `fcntl` on a raw
+/// descriptor, which is `unsafe`, so on macOS the check only confirms that
+/// the listing that `close_fds` reads can be made.
+#[cfg(unix)]
+fn seal_descriptors() -> Result<(), String> {
+    close_fds::set_fds_cloexec_threadsafe(3, &[]);
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::fs::{Mode, OFlags};
+        let listing = rustix::fs::open(
+            "/proc/self/fd",
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|e| linux::list_failed(&e))?;
+        linux::confirm_sealed(listing, std::path::Path::new("/proc/self/fdinfo"))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        open_descriptors().map_err(|e| {
+            HostText::ListDescriptors {
+                error: e.to_string(),
+            }
+            .to_string()
+        })?;
+        Ok(())
+    }
+}
+
+/// The open descriptors of this process, from the directory that lists them.
+/// The listing's own descriptor is among them, closed by the time this
+/// returns.
+#[cfg(all(unix, not(target_os = "linux")))]
+fn open_descriptors() -> std::io::Result<Vec<u64>> {
+    let mut fds = Vec::new();
+    for entry in std::fs::read_dir("/dev/fd")? {
+        // Every name in the directory is a descriptor number.
+        if let Some(fd) = entry?.file_name().to_str().and_then(|n| n.parse().ok()) {
+            fds.push(fd);
+        }
+    }
+    Ok(fds)
+}
+
 /// Set the limits on this process, soft and hard, never above a hard limit
 /// already in place.
 #[cfg(unix)]
@@ -255,19 +362,40 @@ fn apply(l: &Limits) -> Result<(), String> {
             current: Some(soft),
             maximum: Some(hard),
         };
-        setrlimit(resource, new).map_err(|e| format!("cannot set the {name} limit: {e}"))
+        setrlimit(resource, new).map_err(|e| {
+            HostText::SetLimit {
+                name: name.to_owned(),
+                error: e.to_string(),
+            }
+            .to_string()
+        })
     };
-    set(Resource::Core, "core size", 0, 0)?;
+    set(Resource::Core, HostPhrase::LimitCore.as_static(), 0, 0)?;
     set(
         Resource::Cpu,
-        "CPU time",
+        HostPhrase::LimitCpu.as_static(),
         l.cpu_secs,
         l.cpu_secs.saturating_add(1),
     )?;
-    set(Resource::Nofile, "open file", l.open_files, l.open_files)?;
-    set(Resource::Fsize, "file size", l.file_size, l.file_size)?;
+    set(
+        Resource::Nofile,
+        HostPhrase::LimitOpenFile.as_static(),
+        l.open_files,
+        l.open_files,
+    )?;
+    set(
+        Resource::Fsize,
+        HostPhrase::LimitFileSize.as_static(),
+        l.file_size,
+        l.file_size,
+    )?;
     #[cfg(target_os = "linux")]
-    set(Resource::Data, "memory", l.memory, l.memory)?;
+    set(
+        Resource::Data,
+        HostPhrase::LimitMemory.as_static(),
+        l.memory,
+        l.memory,
+    )?;
     Ok(())
 }
 
@@ -284,7 +412,12 @@ fn capped(soft: u64, hard: u64, ceiling: Option<u64>) -> (u64, u64) {
 fn start(mut cmd: Command, _sweep: Duration) -> ! {
     use std::os::unix::process::CommandExt;
     let err = cmd.exec();
-    fail(&format!("cannot run the plugin: {err}"))
+    fail(
+        &HostText::RunFailed {
+            error: err.to_string(),
+        }
+        .to_string(),
+    )
 }
 
 /// Start the plugin as a child, reap until it exits, clear what is left
@@ -293,16 +426,31 @@ fn start(mut cmd: Command, _sweep: Duration) -> ! {
 fn start(mut cmd: Command, sweep: Duration) -> ! {
     use rustix::process::{DumpableBehavior, getpid, set_child_subreaper, set_dumpable_behavior};
     if let Err(e) = set_child_subreaper(Some(getpid())) {
-        fail(&format!("cannot become a child subreaper: {e}"));
+        fail(
+            &HostText::Subreaper {
+                error: e.to_string(),
+            }
+            .to_string(),
+        );
     }
     // No process of the same user may attach to the launcher and fake its
     // exit; the plugin regains the default with its own `exec`.
     if let Err(e) = set_dumpable_behavior(DumpableBehavior::NotDumpable) {
-        fail(&format!("cannot refuse tracing: {e}"));
+        fail(
+            &HostText::RefuseTracing {
+                error: e.to_string(),
+            }
+            .to_string(),
+        );
     }
     let child = match cmd.spawn() {
         Ok(c) => c,
-        Err(e) => fail(&format!("cannot run the plugin: {e}")),
+        Err(e) => fail(
+            &HostText::RunFailed {
+                error: e.to_string(),
+            }
+            .to_string(),
+        ),
     };
     let plugin = rustix::process::Pid::from_child(&child);
     // The launcher reaps through `wait`; dropping the handle neither waits nor kills.
@@ -328,12 +476,65 @@ mod linux {
     //! id until the launcher reaps it, and the launcher signals such a
     //! process by id only between the scan and its next `wait`.
 
+    use std::os::fd::{AsRawFd, OwnedFd};
+    use std::path::Path;
     use std::time::{Duration, Instant};
 
+    use rustix::fs::Dir;
     use rustix::io::Errno;
+
+    use crate::messages::host::HostText;
     use rustix::process::{Pid, Signal, WaitOptions, WaitStatus, getpid, kill_process, wait};
 
     use super::fail;
+
+    /// The failure to list or inspect the open descriptors.
+    pub(super) fn list_failed(e: &dyn std::fmt::Display) -> String {
+        HostText::ListDescriptors {
+            error: e.to_string(),
+        }
+        .to_string()
+    }
+
+    /// Confirm from `fdinfo` that every descriptor above 2 that the open
+    /// directory `listing` names closes at the exec. `listing` stays open
+    /// until the check ends, so no file that the check opens takes its
+    /// number, and the check skips it by that number. Every other listed
+    /// descriptor needs a readable fdinfo entry with the close-on-exec flag.
+    pub(super) fn confirm_sealed(listing: OwnedFd, fdinfo: &Path) -> Result<(), String> {
+        let own = u64::try_from(listing.as_raw_fd()).map_err(|e| list_failed(&e))?;
+        let mut dir = Dir::new(listing).map_err(|e| list_failed(&e))?;
+        let mut listed = Vec::new();
+        for entry in &mut dir {
+            let entry = entry.map_err(|e| list_failed(&e))?;
+            // Every name but `.` and `..` is a descriptor number.
+            if let Some(fd) = entry.file_name().to_str().ok().and_then(|n| n.parse().ok()) {
+                listed.push(fd);
+            }
+        }
+        for fd in listed.into_iter().filter(|&fd| fd > 2 && fd != own) {
+            confirm_close_on_exec(fdinfo, fd)?;
+        }
+        drop(dir);
+        Ok(())
+    }
+
+    /// Confirm from `fdinfo` that `fd` closes at the exec. An entry that
+    /// cannot be read or holds no flags fails the check.
+    fn confirm_close_on_exec(fdinfo: &Path, fd: u64) -> Result<(), String> {
+        let info =
+            std::fs::read_to_string(fdinfo.join(fd.to_string())).map_err(|e| list_failed(&e))?;
+        // The kernel prints the open flags in octal, with `O_CLOEXEC` set for
+        // a descriptor that closes at exec.
+        let flags = info
+            .lines()
+            .find_map(|l| l.strip_prefix("flags:"))
+            .and_then(|v| u32::from_str_radix(v.trim(), 8).ok());
+        match flags {
+            Some(f) if f & rustix::fs::OFlags::CLOEXEC.bits() != 0 => Ok(()),
+            _ => Err(HostText::DescriptorInheritable { fd }.to_string()),
+        }
+    }
 
     /// Point the launcher's own standard streams at `/dev/null`, so that
     /// only the plugin and its descendants hold the host's pipes.
@@ -357,7 +558,12 @@ mod linux {
             match wait(WaitOptions::empty()) {
                 Ok(Some((pid, status))) if pid == plugin => return status,
                 Ok(_) | Err(Errno::INTR) => {}
-                Err(e) => fail(&format!("lost the plugin: {e}")),
+                Err(e) => fail(
+                    &HostText::LostPlugin {
+                        error: e.to_string(),
+                    }
+                    .to_string(),
+                ),
             }
         }
     }
@@ -413,5 +619,92 @@ mod linux {
             std::process::exit(128 + sig);
         }
         std::process::exit(127)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::os::fd::{AsRawFd, OwnedFd};
+        use std::path::Path;
+
+        use rustix::fs::{Mode, OFlags};
+        use rustix::io::Errno;
+
+        use super::confirm_sealed;
+        use crate::messages::host::HostText;
+
+        /// `dir`, open for listing as the launcher opens `/proc/self/fd`, and
+        /// a descriptor number that is not the listing's own.
+        fn open_listing(dir: &Path) -> (OwnedFd, u64) {
+            let handle = rustix::fs::open(
+                dir,
+                OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+                Mode::empty(),
+            )
+            .unwrap();
+            let other = u64::try_from(handle.as_raw_fd()).unwrap() + 1;
+            (handle, other)
+        }
+
+        /// Add descriptor `fd` to the fake listing `dir`.
+        fn list(dir: &Path, fd: u64) {
+            std::fs::write(dir.join(fd.to_string()), "").unwrap();
+        }
+
+        /// Write the fdinfo entry of `fd` into `dir`, with `flags`.
+        fn fdinfo(dir: &Path, fd: u64, flags: OFlags) {
+            let info = format!("pos:\t0\nflags:\t{:o}\nmnt_id:\t1\n", flags.bits());
+            std::fs::write(dir.join(fd.to_string()), info).unwrap();
+        }
+
+        /// Threat model P12: a listed descriptor whose fdinfo entry cannot be
+        /// read was never confirmed, so the launcher refuses to start.
+        #[test]
+        fn p12_the_launcher_refuses_a_listed_descriptor_without_fdinfo() {
+            let listing = tempfile::tempdir().unwrap();
+            let info = tempfile::tempdir().unwrap();
+            let (handle, fd) = open_listing(listing.path());
+            for fd in [0, 1, 2, fd] {
+                list(listing.path(), fd);
+            }
+            let got = confirm_sealed(handle, info.path());
+            let want = HostText::ListDescriptors {
+                error: std::io::Error::from(Errno::NOENT).to_string(),
+            }
+            .to_string();
+            assert_eq!(got, Err(want));
+        }
+
+        /// Threat model P12: the listing's own descriptor, found by its
+        /// number, is the one listed descriptor the check skips.
+        #[test]
+        fn p12_the_launcher_skips_only_its_listing_descriptor() {
+            let listing = tempfile::tempdir().unwrap();
+            let info = tempfile::tempdir().unwrap();
+            let (handle, other) = open_listing(listing.path());
+            let own = u64::try_from(handle.as_raw_fd()).unwrap();
+            list(listing.path(), own);
+            list(listing.path(), other);
+            fdinfo(info.path(), other, OFlags::RDONLY | OFlags::CLOEXEC);
+            assert_eq!(confirm_sealed(handle, info.path()), Ok(()));
+        }
+
+        /// Threat model P12: an fdinfo entry without the close-on-exec flag,
+        /// or without readable flags, fails the check.
+        #[test]
+        fn p12_the_launcher_refuses_an_fdinfo_entry_without_close_on_exec() {
+            for info_text in [None, Some("pos:\t0\n")] {
+                let listing = tempfile::tempdir().unwrap();
+                let info = tempfile::tempdir().unwrap();
+                let (handle, fd) = open_listing(listing.path());
+                list(listing.path(), fd);
+                match info_text {
+                    None => fdinfo(info.path(), fd, OFlags::RDONLY),
+                    Some(t) => std::fs::write(info.path().join(fd.to_string()), t).unwrap(),
+                }
+                let got = confirm_sealed(handle, info.path());
+                let want = HostText::DescriptorInheritable { fd }.to_string();
+                assert_eq!(got, Err(want), "{info_text:?}");
+            }
+        }
     }
 }

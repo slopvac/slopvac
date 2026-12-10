@@ -13,7 +13,7 @@
 //! under ignored `x-` keys are bounded only by the input cap. Text from the file that appears in an error is escaped, so control
 //! and bidirectional characters cannot forge output.
 //!
-//! Everything here is pure: no network, no file system, no extraction. The sync
+//! Everything here is pure, except [`read_project_lock`], which reads the file: no network, no extraction. The sync
 //! code produces [`ResolvedPack`] lists and feeds them to [`diff()`]; the update
 //! code feeds available versions to [`outdated()`].
 
@@ -21,9 +21,13 @@ mod diff;
 mod model;
 mod outdated;
 mod parse;
+mod read;
 mod write;
 
-pub use diff::{Change, Delta, LockDiff, ResolvedPack, diff};
+pub use diff::{
+    Change, ConfiguredPack, ConfiguredSource, Delta, LockDiff, OutOfRange, ResolvedPack,
+    config_drift, diff, entry_drift,
+};
 pub use model::{
     Digest, KeyId, LockError, LockedPack, Lockfile, MAX_API_VERSION, MAX_LOCK_BYTES, MAX_PACKS,
     MAX_REQUIRES, MAX_STRING_BYTES, NotBefore, PackId, PackKind, Signature, Source, SourceKind,
@@ -31,4 +35,7 @@ pub use model::{
 };
 pub use outdated::{OutdatedPack, outdated, parse_version_req};
 pub use parse::LOCK_SCHEMA_VERSION;
+pub use read::{LockFailure, LockReadError, Result as LockReadResult, read_project_lock};
+#[cfg(feature = "test-support")]
+pub use read::{LockReadObservation, observe_lock_reads};
 pub use semver::{Version, VersionReq};

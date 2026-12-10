@@ -2,29 +2,64 @@ set shell := ["bash", "-cu"]
 set positional-arguments
 
 # Dispatch stable publishing for an existing version tag; approve it in GitHub.
+# 3.x and later publish the binary wheels from publish-pypi.yml, which checks for a
+# passed candidate first. Earlier versions publish from publish-lint.yml.
 release VERSION:
     #!/usr/bin/env bash
     set -euo pipefail
     version={{quote(VERSION)}}
-    if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
         echo "expected stable version X.Y.Z, got $version" >&2
         exit 2
     fi
+    major="${BASH_REMATCH[1]}"
     tag="v$version"
     if ! git ls-remote --exit-code --refs origin "refs/tags/$tag" >/dev/null; then
         echo "tag $tag does not exist on origin" >&2
         exit 1
     fi
-    run_url="$(gh workflow run publish-lint.yml --ref "$tag" -f dry-run=false -f target=pypi)"
-    printf '%s\nRun waits for the pypi environment approval.\n' "$run_url"
+    if (( major >= 3 )); then
+        run_url="$(gh workflow run publish-pypi.yml --ref "$tag" -f tag="$tag" -f dry-run=false)"
+        note="Run checks for a passed candidate, then waits for the pypi environment approval."
+    else
+        run_url="$(gh workflow run publish-lint.yml --ref "$tag" -f dry-run=false -f target=pypi)"
+        note="Run waits for the pypi environment approval."
+    fi
+    printf '%s\n%s\n' "$run_url" "$note"
 
-# Rewrite the Cargo.lock extra-files in release-please-config.json for every workspace crate.
+# Rewrite the generated parts of release-please-config.json: Cargo.lock extra-files for every
+# workspace crate and one package per first-party plugin under plugins/.
 sync-release-please:
     python3 scripts/sync_release_please_crates.py
+
+# Regenerate schemas/v3 from the Rust types.
+schemas:
+    cargo run -p slopvac-schemas -- write
+
+# Record evals/baselines/rust.json for the offline accuracy gate. Run it from a clean checkout:
+# the baseline names the commit it came from. Commit the new file by itself.
+accuracy-baseline:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+        echo "the working tree has changes; record the baseline from a clean checkout" >&2
+        exit 2
+    fi
+    ACCURACY_RECORD=1 ACCURACY_COMMIT="$(git rev-parse HEAD)" \
+        cargo nextest run -p slopvac-engine --test accuracy --no-tests=fail \
+        -E 'test(=accuracy::no_rule_regressed_against_the_baseline)'
+
+# Fail when a committed schemas/v3 file differs from what the Rust types generate.
+schemas-check:
+    cargo run -p slopvac-schemas -- check
 
 # Run cargo-mutants over the workspace, or over PACKAGE (a crate name). Slow; needs cargo-mutants.
 mutants PACKAGE="":
     cargo mutants --locked {{ if PACKAGE == "" { "" } else { "--package " + quote(PACKAGE) } }}
+
+# Run the engine lint benchmarks (crates/slopvac-engine/benches/lint.rs). Local only; extra ARGS go to divan.
+bench *ARGS:
+    cargo bench --locked -p slopvac-engine --bench lint -- "$@"
 
 # Fuzz TARGET (see fuzz/fuzz_targets) for SECONDS on nightly. Needs cargo-fuzz.
 fuzz TARGET SECONDS="60":

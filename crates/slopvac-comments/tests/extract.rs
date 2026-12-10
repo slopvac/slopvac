@@ -1,4 +1,5 @@
 //! Extraction results per language, worked out by hand in `common`.
+#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
 mod common;
 
@@ -333,15 +334,6 @@ fn only_grammars_without_an_external_scanner_use_tree_sitter() {
     got.sort_unstable();
     want.sort_unstable();
     assert_eq!(got, want);
-}
-
-#[test]
-fn python_docstrings_are_strings_and_not_comments() {
-    let got = pairs(
-        Language::Python,
-        "def f():\n    \"\"\"A docstring.\"\"\"\n    x = \"# not a comment\"\n",
-    );
-    assert!(got.is_empty(), "{got:?}");
 }
 
 #[test]

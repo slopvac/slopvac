@@ -1,4 +1,10 @@
 //! Host conformance tests (plugin-protocol.md section 12.1) against a scripted fake plugin.
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
 #![cfg(unix)]
 
 mod common;
@@ -12,11 +18,11 @@ use common::*;
 use rstest::rstest;
 use serde_json::{Value, json};
 use slopvac_plugins::hooks::{
-    CompleteItem, Completion, Document, Finding, FindingsDocument, RecipeAction, RecipeFile,
-    Rendered, Segment, Span,
+    CompleteItem, CompleteRequest, Completion, Document, Finding, FindingsDocument, ProviderTask,
+    RecipeAction, RecipeFile, Rendered, Segment, Span,
 };
 use slopvac_plugins::{
-    BudgetCaps, DrainHook, HookKind, HostConfig, Plugin, PluginError, PluginSpec, ReadHook,
+    BudgetCaps, DrainHook, HookKind, HostConfig, Launch, Plugin, PluginError, PluginSpec, ReadHook,
     RunBudget, SpawnGate,
 };
 
@@ -71,7 +77,7 @@ fn init_error(numeric: i64, label: &str) -> PluginError {
 
 #[rstest]
 #[case::plugin_range_claims_the_version_label(-32060, "protocol-version-unsupported")]
-#[case::host_reserved_claims_the_version_label(-32010, "protocol-version-unsupported")]
+#[case::host_reserved_claims_the_version_label(-32012, "protocol-version-unsupported")]
 fn h5b_an_initialize_error_with_another_number_is_not_a_version_refusal(
     #[case] numeric: i64,
     #[case] label: &str,
@@ -175,7 +181,8 @@ fn h13_a_request_past_its_deadline_that_ignores_cancel_kills_the_plugin() {
     let p = Plugin::start(&spec("hang"), &tight(), &Allow).unwrap();
     let started = Instant::now();
     assert_eq!(code(&p.tag("main", &docs(1))), "plugin-timeout");
-    // hook 800 ms + grace 400 ms, against a plugin that would hang for 300 s
+    // The hook timeout and the cancel grace of `tight` end it, against a plugin that would
+    // hang for 300 s.
     assert!(started.elapsed() < NO_HANG);
     assert_eq!(
         p.failure().map(|e| e.slopvac_code().to_owned()),
@@ -204,7 +211,6 @@ fn h14_a_host_cancel_discards_the_cancelled_answer_without_a_diagnostic() {
         p.cancel_pending();
         h.join().unwrap()
     });
-    std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(code(&r), "request-cancelled");
     assert!(
         p.failure().is_none(),
@@ -265,17 +271,18 @@ fn h17_a_plugin_that_ignores_shutdown_is_killed_with_its_children() {
     )
     .unwrap();
     let pids = pids_from(&pidfile);
+    let guard = EndOnPanic(reach(&pids).1.to_vec());
     let out = p.shutdown();
     let (killed, reported) = reach(&pids);
     let gone = wait_gone(killed);
     end(reported);
-    std::fs::remove_dir_all(&dir).unwrap();
+    guard.disarm();
     assert!(!out.left, "the plugin did not leave on its own");
     assert!(gone, "children {killed:?} survived");
 }
 
 /// Start the `children` fixture: pids[0] stays in the group, pids[1] left it.
-fn children(name: &str) -> (PathBuf, Plugin, Vec<i32>) {
+fn children(name: &str) -> (ScratchDir, Plugin, Vec<i32>) {
     let dir = scratch(name);
     let pidfile = dir.join("pids");
     let p = Plugin::start(
@@ -291,10 +298,9 @@ fn children(name: &str) -> (PathBuf, Plugin, Vec<i32>) {
 #[cfg(target_os = "linux")]
 #[test]
 fn tm4_children_in_and_out_of_the_process_group_die_with_the_plugin() {
-    let (dir, p, pids) = children("tm4");
+    let (_dir, p, pids) = children("tm4");
     let out = p.shutdown();
     let gone = wait_gone(&pids);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(out.clean(), "{out:?}");
     assert!(gone, "children {pids:?} survived");
 }
@@ -304,7 +310,8 @@ fn tm4_children_in_and_out_of_the_process_group_die_with_the_plugin() {
 #[cfg(not(target_os = "linux"))]
 #[test]
 fn tm4_a_child_outside_the_group_is_reported_and_never_signalled() {
-    let (dir, p, pids) = children("tm4-report");
+    let (_dir, p, pids) = children("tm4-report");
+    let guard = EndOnPanic(pids[1..].to_vec());
     let out = p.shutdown();
     let in_group_gone = wait_gone(&pids[..1]);
     let state = std::process::Command::new("/bin/ps")
@@ -313,7 +320,7 @@ fn tm4_a_child_outside_the_group_is_reported_and_never_signalled() {
         .unwrap();
     let state = String::from_utf8_lossy(&state.stdout).trim().to_owned();
     end(&pids[1..]);
-    std::fs::remove_dir_all(&dir).unwrap();
+    guard.disarm();
     assert!(in_group_gone, "the group member {} survived", pids[0]);
     assert_eq!(out.teardown.escaped, [pids[1].unsigned_abs()], "{out:?}");
     assert!(!out.clean(), "{out:?}");
@@ -336,13 +343,181 @@ fn tm4_children_in_the_group_after_setsid_and_by_double_fork_die_with_a_hung_plu
     )
     .unwrap();
     let pids = pids_n(&pidfile, 3);
+    let guard = EndBound::fixture(&pidfile, &pids);
     drop(p);
     let gone = wait_gone(&pids);
     if !gone {
-        end(&pids);
+        guard.end();
     }
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "children {pids:?} survived");
+    assert!(guard.unexplained().is_empty(), "{guard:?}");
+}
+
+/// The unwind guard ends a fixture process that it holds when a check fails,
+/// even when the host's teardown left that process running. The test's own
+/// cleanup goes through a marker owner, not the guard under test, and the
+/// exit is watched through a pidfd, so a zombie reads as ended.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_unwind_guard_ends_a_held_process_that_the_teardown_left_running() {
+    if skip_without_pidfd("the_unwind_guard_ends_a_held_process_that_the_teardown_left_running") {
+        return;
+    }
+    let tmp = tempfile::Builder::new()
+        .prefix("slopvac-plugins-guard-unwind-")
+        .tempdir()
+        .unwrap();
+    let pidfile = tmp.path().join("pids");
+    let marker = Marker::new("guard-unwind");
+    let _owner = marker.owner();
+    let mut s = spec_with("children", &json!({}), Some(&pidfile), decl());
+    marker.mark(&mut s);
+    let p = Plugin::start(&s, &blind_teardown(cfg()), &Allow).unwrap();
+    // pids[0] stays in the plugin's group; pids[1] left it with `setsid`.
+    let pids = pids_from(&pidfile);
+    let watched = marker
+        .hold_within(pids[1], NO_HANG)
+        .expect("cannot bind the detached child")
+        .expect("the detached child carries the marker");
+    let guard = EndBound::fixture(&pidfile, &pids);
+    let bound = format!("{guard:?}");
+    let held = guard.unexplained().is_empty();
+    drop(p);
+    let left_running = !watched.exited_within(Duration::ZERO);
+    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        let _guard = guard;
+        panic!("a failed check with the guard in scope");
+    }));
+    let gone = watched.exited_within(Duration::from_secs(10));
+    assert!(unwound.is_err(), "the closure did not unwind");
+    assert!(held, "{bound}");
+    assert!(left_running, "the teardown ended {} itself", pids[1]);
+    assert!(gone, "the guard left {} running", pids[1]);
+}
+
+/// The owner ends the processes that carry its marker when it drops on
+/// unwind, and signals no process without the marker.
+#[test]
+fn the_owner_ends_its_marked_processes_on_unwind_and_no_other() {
+    if skip_without_pidfd("the_owner_ends_its_marked_processes_on_unwind_and_no_other") {
+        return;
+    }
+    let marker = Marker::new("owner-unwind");
+    let sleeper = ["-c", "import time; time.sleep(300)"];
+    let mut ours = OwnedChild::new(marker.command(python()).args(sleeper).spawn().unwrap());
+    let mut other = OwnedChild::new(
+        std::process::Command::new(python())
+            .args(sleeper)
+            .spawn()
+            .unwrap(),
+    );
+    let id = i32::try_from(ours.get_mut().id()).unwrap();
+    let end = Instant::now() + NO_HANG;
+    let mut found = marker.live();
+    while found != [id] && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+        found = marker.live();
+    }
+    let owner = marker.owner();
+    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        let _owner = owner;
+        panic!("a failed check with the owner in scope");
+    }));
+    let mut ended = None;
+    while ended.is_none() && Instant::now() < end {
+        ended = ours.get_mut().try_wait().unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let other_running = other.get_mut().try_wait().unwrap().is_none();
+    other.finish();
+    ours.finish();
+    assert!(unwound.is_err(), "the closure did not unwind");
+    assert_eq!(found, [id], "the marker names only the marked child");
+    assert!(ended.is_some(), "the owner left the marked child running");
+    assert!(
+        other_running,
+        "the owner signalled a process without its marker"
+    );
+}
+
+/// A missing pidfd fails a test in CI whatever the opt-out says. Outside CI
+/// it fails too, unless `SLOPVAC_ALLOW_NO_PIDFD=1` opts out, and then the
+/// skip line names the test, the reason and the variable.
+#[rstest]
+#[case::ci_without_opt_out(true, false, false)]
+#[case::ci_with_opt_out(true, true, false)]
+#[case::local_without_opt_out(false, false, false)]
+#[case::local_with_opt_out(false, true, true)]
+fn a_missing_pidfd_skips_only_outside_ci_with_the_opt_out(
+    #[case] ci: bool,
+    #[case] allowed: bool,
+    #[case] skips: bool,
+) {
+    let verdict = no_pidfd_verdict("probe_test", "Operation not permitted", ci, allowed);
+    assert_eq!(verdict.is_ok(), skips, "{verdict:?}");
+    let text = verdict.unwrap_or_else(|failure| failure);
+    assert!(text.contains("probe_test"), "{text}");
+    assert!(text.contains("Operation not permitted"), "{text}");
+    assert!(text.contains(NO_PIDFD_OPT_OUT), "{text}");
+}
+
+/// A killed child that nobody has reaped is a zombie: the id probe still
+/// finds it, and the pidfd shows that it exited.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_held_process_reads_as_exited_while_it_is_a_zombie() {
+    if skip_without_pidfd("a_held_process_reads_as_exited_while_it_is_a_zombie") {
+        return;
+    }
+    let marker = Marker::new("zombie");
+    let mut child = OwnedChild::new(
+        marker
+            .command(python())
+            .args(["-c", "import time; time.sleep(300)"])
+            .spawn()
+            .unwrap(),
+    );
+    let id = i32::try_from(child.get_mut().id()).unwrap();
+    let held = marker
+        .hold_within(id, NO_HANG)
+        .expect("cannot bind the child")
+        .expect("the child carries the marker");
+    let target = rustix::process::Pid::from_raw(id).unwrap();
+    rustix::process::kill_process(target, rustix::process::Signal::KILL).unwrap();
+    let exited = held.exited_within(Duration::from_secs(10));
+    let probed_gone = wait_gone_within(&[id], Duration::from_millis(300));
+    child.finish();
+    assert!(exited, "the pidfd showed no exit");
+    assert!(!probed_gone, "the unreaped child was reaped");
+}
+
+/// The unwind guard holds a process only below a parent that it holds, so
+/// a failed test never signals a process outside the fixture's tree. The
+/// test's own child has a parent the guard does not hold.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_unwind_guard_leaves_a_process_whose_parent_it_does_not_hold() {
+    let mut other = OwnedChild::new(
+        std::process::Command::new("/bin/sleep")
+            .arg("300")
+            .spawn()
+            .unwrap(),
+    );
+    let id = i32::try_from(other.get_mut().id()).unwrap();
+    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let guard = EndBound::of(&[], &[id]);
+        let left = guard.unexplained();
+        panic!("{left:?}");
+    }));
+    let running = other.get_mut().try_wait().unwrap().is_none();
+    other.finish();
+    let left = *unwound.unwrap_err().downcast::<String>().unwrap();
+    assert_eq!(
+        left,
+        format!("[({id}, Parent({}))]", std::process::id()),
+        "the guard held a process outside its tree"
+    );
+    assert!(running, "the guard signalled a process it did not hold");
 }
 
 /// A process name that is not UTF-8 hides nothing from the walk.
@@ -358,14 +533,15 @@ fn tm4_a_child_outside_the_group_with_a_name_that_is_not_utf8_dies_with_the_plug
     )
     .unwrap();
     let pids = pids_n(&pidfile, 1);
+    let guard = EndBound::fixture(&pidfile, &pids);
     let out = p.shutdown();
     let gone = wait_gone(&pids);
     if !gone {
-        end(&pids);
+        guard.end();
     }
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "the child {pids:?} survived");
     assert!(out.teardown.is_complete(), "{out:?}");
+    assert!(guard.unexplained().is_empty(), "{guard:?}");
 }
 
 /// The same child, left behind by a plugin that exits on its own, dies in
@@ -382,6 +558,7 @@ fn a_child_with_a_name_that_is_not_utf8_left_by_an_exiting_plugin_dies() {
     )
     .unwrap();
     let pids = pids_n(&pidfile, 1);
+    let guard = EndBound::fixture(&pidfile, &pids);
     let gone = wait_gone(&pids);
     let end_at = Instant::now() + NO_HANG;
     while p.failure().is_none() && Instant::now() < end_at {
@@ -389,9 +566,8 @@ fn a_child_with_a_name_that_is_not_utf8_left_by_an_exiting_plugin_dies() {
     }
     let left = p.teardown();
     if !gone {
-        end(&pids);
+        guard.end();
     }
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "the child {pids:?} survived");
     assert!(left.is_complete(), "{left:?}");
 }
@@ -411,7 +587,6 @@ fn tm4_a_child_of_a_child_that_left_the_group_dies_with_the_plugin() {
     let pids = pids_from(&pidfile);
     drop(p);
     let gone = wait_gone(&pids);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "descendants {pids:?} survived");
 }
 
@@ -427,11 +602,12 @@ fn tm4_a_hung_leader_that_moved_to_another_process_group_is_killed() {
     .unwrap();
     // The leader moved into the group its child pids[1] heads, then stopped reading.
     let pids = pids_from(&pidfile);
+    let guard = EndOnPanic(reach(&pids).1.to_vec());
     drop(p);
     let (killed, reported) = reach(&pids);
     let gone = wait_gone(killed);
     end(reported);
-    std::fs::remove_dir_all(&dir).unwrap();
+    guard.disarm();
     assert!(gone, "processes {killed:?} survived");
 }
 
@@ -449,24 +625,27 @@ fn tm4_a_chain_of_twelve_generations_outside_the_group_dies_with_the_plugin() {
     )
     .unwrap();
     let pids = pids_n(&pidfile, 12);
+    // Generation 12 first: each later one is a child of the one before.
+    let guard = EndBound::fixture(&pidfile, &pids);
     let out = p.shutdown();
     let gone = wait_gone(&pids);
     if !gone {
-        end(&pids);
+        guard.end();
     }
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "generations {pids:?} survived");
     assert!(out.teardown.is_complete(), "{out:?}");
+    assert!(guard.unexplained().is_empty(), "{guard:?}");
 }
 
 #[test]
 fn dropping_a_plugin_kills_its_process_group() {
-    let (dir, p, pids) = children("drop");
+    let (_dir, p, pids) = children("drop");
+    let guard = EndOnPanic(reach(&pids).1.to_vec());
     drop(p);
     let (killed, reported) = reach(&pids);
     let gone = wait_gone(killed);
     end(reported);
-    std::fs::remove_dir_all(&dir).unwrap();
+    guard.disarm();
     assert!(gone, "children {killed:?} survived");
 }
 
@@ -521,6 +700,73 @@ fn h21_the_plugin_sees_a_path_only_when_document_path_was_granted() {
 fn h24_a_response_with_an_unknown_id_is_ignored() {
     let p = start("unknown-id");
     assert!(p.tag("main", &docs(1)).is_ok());
+}
+
+/// The host logs the dropped reply with the plugin and the id, as it logs a second reply.
+#[test]
+fn h24_a_response_with_an_unknown_id_is_logged() {
+    let capture = log_capture::Capture::default();
+    tracing::subscriber::with_default(capture.clone(), || {
+        let p = start("unknown-id");
+        assert!(p.tag("main", &docs(1)).is_ok());
+    });
+    let events = capture.events();
+    let logged = events.iter().any(|(level, fields)| {
+        *level == tracing::Level::DEBUG
+            && fields.iter().any(|(k, _)| k == "plugin")
+            && fields.contains(&("id".to_owned(), "9999".to_owned()))
+    });
+    assert!(logged, "{events:?}");
+}
+
+/// A late answer reaches the host after its call returned and its registration dropped, by a
+/// cancel or by the deadline. The host logs it as a reply to no waiting request, with the
+/// dropped call's id, and the plugin lives on.
+#[rstest]
+#[case::after_a_cancel(false, "request-cancelled")]
+#[case::after_the_deadline(true, "plugin-timeout")]
+fn h24_an_answer_after_its_call_was_dropped_is_logged(
+    #[case] by_deadline: bool,
+    #[case] want: &str,
+) {
+    let dir = scratch("h24-dropped");
+    let pidfile = dir.join("pids");
+    let mut c = if by_deadline { tight() } else { cfg() };
+    c.timeouts.cancel_grace = cfg().timeouts.cancel_grace;
+    let capture = log_capture::Capture::default();
+    tracing::subscriber::with_default(capture.clone(), || {
+        let p = Plugin::start(
+            &spec_with("answer-after-drop", &json!({}), Some(&pidfile), decl()),
+            &c,
+            &Allow,
+        )
+        .unwrap();
+        let first = std::thread::scope(|s| {
+            let h = s.spawn(|| p.tag("main", &docs(1)));
+            if !by_deadline {
+                wait_received(&pidfile, "tagger/tag");
+                p.cancel_pending();
+            }
+            h.join().unwrap()
+        });
+        assert_eq!(code(&first), want);
+        assert!(p.tag("main", &docs(1)).is_ok(), "the plugin lives on");
+    });
+    let dropped = received(&pidfile)
+        .into_iter()
+        .find(|m| m["method"] == "tagger/tag")
+        .expect("the first tag request")["id"]
+        .to_string();
+    let events = capture.events();
+    let logged = events.iter().any(|(level, fields)| {
+        *level == tracing::Level::DEBUG
+            && fields.contains(&("id".to_owned(), dropped.clone()))
+            && fields.contains(&(
+                "message".to_owned(),
+                "dropped a reply to no waiting request".to_owned(),
+            ))
+    });
+    assert!(logged, "id {dropped}: {events:?}");
 }
 
 #[test]
@@ -609,10 +855,64 @@ fn h33_a_frame_that_stops_halfway_ends_in_a_timeout() {
 
 #[test]
 fn h1_a_body_over_the_limit_is_refused_before_it_is_read() {
-    // The body never comes and the hook timer is 30 s: a host that waited
+    // The fixture sends no body and the hook timer is 30 s: a host that waited
     // for it would report a timeout, not a violation.
     let p = start("oversize");
     assert_eq!(code(&p.tag("main", &docs(1))), "plugin-protocol-violation");
+}
+
+/// Threat model TM-1: a `Content-Length` of 4 GiB under the 16 MiB ceiling,
+/// with a 16 MiB + 1 byte body behind it. The fixture survives a closed pipe,
+/// so only the host's kill ends it, and a respawn would log a second
+/// `initialize`.
+#[test]
+fn tm1_an_oversized_header_kills_the_plugin_and_the_next_call_reuses_nothing() {
+    // Declared before the plugin, so the plugin drops first, on unwind too.
+    let dir = tempfile::Builder::new()
+        .prefix("slopvac-plugins-tm1-")
+        .tempdir()
+        .unwrap();
+    let pidfile = dir.path().join("pids");
+    let o = json!({"limits": {"maxMessageBytes": 16 << 20}});
+    let p = Plugin::start(
+        &spec_with("oversize-4g", &o, Some(&pidfile), decl()),
+        &cfg(),
+        &Allow,
+    )
+    .unwrap();
+    let pid = pids_n(&pidfile, 1);
+
+    let first = p.tag("main", &docs(1));
+    let gone = wait_gone(&pid);
+    let second = p.tag("main", &docs(1));
+    let methods: Vec<Value> = received(&pidfile)
+        .into_iter()
+        .map(|m| m["method"].clone())
+        .collect();
+    // A plugin still running is ended through the host's own handle on its
+    // group, never by signalling a PID that may have been reused.
+    drop(p);
+
+    assert_eq!(code(&first), "plugin-protocol-violation");
+    // The length check refused it before any parse or read of what followed.
+    let Err(PluginError::ProtocolViolation(why)) = &first else {
+        panic!("{first:?}");
+    };
+    assert!(
+        why.contains("body of 4294967296 bytes exceeds the limit of 16777216"),
+        "{why}"
+    );
+    assert!(gone, "the plugin {pid:?} outlived the framing error");
+    assert_eq!(code(&second), "plugin-protocol-violation");
+    assert_eq!(
+        methods,
+        [
+            json!("initialize"),
+            json!("initialized"),
+            json!("tagger/tag")
+        ],
+        "the second call reached a process"
+    );
 }
 
 #[test]
@@ -650,6 +950,59 @@ fn tm8_the_plugin_environment_holds_only_the_allowlist() {
     keys.retain(|k| *k != "LC_CTYPE" && *k != "__CF_USER_TEXT_ENCODING");
     assert_eq!(keys, ["ALLOWED_VAR", "LANG", "PATH"]);
     assert_eq!(env["PATH"], "/usr/bin:/bin");
+}
+
+/// Threat model P12 (TM-8), the inner half of the test below: a descriptor
+/// that the host holds without close-on-exec, as one its own parent passed
+/// in, never reaches the plugin. It runs in a child test process of its own
+/// and does nothing in any other run, so no other test's child can inherit
+/// the descriptor.
+#[test]
+fn tm8_inner_a_descriptor_the_host_holds_without_close_on_exec_never_reaches_the_plugin() {
+    use std::os::unix::fs::MetadataExt;
+    if std::env::var_os("SLOPVAC_TM8_FD_INNER").is_none() {
+        return;
+    }
+    let file = tempfile::tempfile().unwrap();
+    rustix::io::fcntl_setfd(&file, rustix::io::FdFlags::empty()).unwrap();
+    let meta = file.metadata().unwrap();
+    let p = start("fds");
+    let out = p.tag("main", &docs(1)).unwrap();
+    drop(p);
+    let fds: Vec<Value> =
+        serde_json::from_str(&out[0].outcome.as_ref().unwrap()[0].evidence).unwrap();
+    let leaked = fds
+        .iter()
+        .any(|f| f["dev"].as_u64() == Some(meta.dev()) && f["ino"].as_u64() == Some(meta.ino()));
+    assert!(
+        !leaked,
+        "the plugin holds the host's descriptor {}: {fds:?}",
+        std::os::fd::AsRawFd::as_raw_fd(&file)
+    );
+    println!("tm8-fd-inner-ran");
+}
+
+#[test]
+fn tm8_a_descriptor_the_host_holds_without_close_on_exec_never_reaches_the_plugin() {
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "tm8_inner_a_descriptor_the_host_holds_without_close_on_exec_never_reaches_the_plugin",
+            "--nocapture",
+        ])
+        .env("SLOPVAC_TM8_FD_INNER", "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        stdout.contains("tm8-fd-inner-ran"),
+        "the inner test ran: {stdout}"
+    );
 }
 
 const TM20_KEYS: [(&str, &str); 2] = [
@@ -752,7 +1105,6 @@ fn h15_an_exit_is_reported_at_once_when_a_child_keeps_standard_output_open() {
     let err = p.tag("main", &docs(1)).unwrap_err();
     let pids = pids_from(&pidfile);
     let gone = wait_gone(&pids);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(err.slopvac_code(), "plugin-exited", "{err}");
     // The hook timer is 30 s: `plugin-exited` came from the exit, not the timer.
     assert!(err.to_string().contains('3'), "{err}");
@@ -773,11 +1125,12 @@ fn tm5_the_lifetime_cap_kills_an_idle_plugin_and_its_children() {
     )
     .unwrap();
     let pids = pids_from(&pidfile);
+    let guard = EndOnPanic(reach(&pids).1.to_vec());
     let (killed, reported) = reach(&pids);
     let gone = wait_gone_within(killed, NO_HANG);
     end(reported);
+    guard.disarm();
     let code = p.failure().map(|e| e.slopvac_code().to_owned());
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "children {killed:?} survived the cap");
     assert_eq!(code.as_deref(), Some("plugin-timeout"));
     assert!(p.tag("main", &docs(1)).is_err());
@@ -798,7 +1151,6 @@ fn tm5_the_lifetime_cap_fails_a_request_that_is_waiting() {
     .unwrap();
     let err = p.tag("main", &docs(1)).unwrap_err();
     let got = received(&pidfile);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(
         got.iter().any(|m| m["method"] == "tagger/tag"),
         "the request was in flight"
@@ -821,7 +1173,6 @@ fn h13_the_hung_process_is_dead_after_the_kill() {
     assert!(alive(pids[0]));
     assert_eq!(code(&p.tag("main", &docs(1))), "plugin-timeout");
     let gone = wait_gone(&pids);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "hung plugin {pids:?} survived");
 }
 
@@ -1020,7 +1371,6 @@ fn h34_a_cancelled_request_id_is_not_reused() {
     assert_eq!(code(&first), "request-cancelled");
     // `initialize` was 1 and the cancelled request 2.
     let next = p.tag("main", &docs(1));
-    std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(next.unwrap()[0].outcome.as_ref().unwrap()[0].evidence, "3");
 }
 
@@ -1044,7 +1394,7 @@ fn a_plugin_that_acknowledges_shutdown_and_then_exits_3_has_not_shut_down_cleanl
 #[test]
 fn a_plugin_killed_at_shutdown_reports_the_kill_as_its_exit_status() {
     use std::os::unix::process::ExitStatusExt;
-    // The plugin never reads, so `shutdown` gets no answer and the exit timer kills it.
+    // The plugin reads no input, so `shutdown` gets no answer and the exit timer kills it.
     let p = Plugin::start(&spec("no-read"), &tight(), &Allow).unwrap();
     let out = p.shutdown();
     assert!(!out.left, "{out:?}");
@@ -1077,28 +1427,39 @@ fn a_plugin_that_ended_before_shutdown_has_not_shut_down_cleanly_even_with_statu
 }
 
 /// A start that fails after the spawn still reports what its teardown left:
-/// a child outside the group dies on Linux and is reported elsewhere.
+/// a child outside the group dies on Linux and is reported elsewhere. The
+/// test reads liveness by process id and ends a survivor only through its
+/// marker owner, so it never signals a saved id, and signals nothing once the
+/// child is gone.
 #[test]
 fn a_failed_start_reports_what_its_teardown_left() {
-    let dir = scratch("start-stray");
-    let pidfile = dir.join("pids");
+    let tmp = tempfile::Builder::new()
+        .prefix("slopvac-plugins-start-stray-")
+        .tempdir()
+        .unwrap();
+    let pidfile = tmp.path().join("pids");
+    let marker = Marker::new("start-stray");
+    let _owner = marker.owner();
     // The host refuses a reply with `maxInFlight` 0.
     let o = json!({"limits": {"maxInFlight": 0}});
-    let err = Plugin::start(
-        &spec_with("stray-init", &o, Some(&pidfile), decl()),
-        &cfg(),
-        &Allow,
-    )
-    .unwrap_err();
+    let mut s = spec_with("stray-init", &o, Some(&pidfile), decl());
+    marker.mark(&mut s);
+    let err = Plugin::start(&s, &cfg(), &Allow).unwrap_err();
     let stray = pids_n(&pidfile, 1);
+    // The probe fails the test when it cannot read the process table, so an
+    // unreadable answer never passes for a dead child.
     let gone = if cfg!(target_os = "linux") {
         wait_gone(&stray)
     } else {
         !alive(stray[0])
     };
-    end(&stray);
-    std::fs::remove_dir_all(&dir).unwrap();
+    let ended = marker.end_all(NO_HANG);
+    // A survivor that the owner could not see is still found here.
+    let cleaned = gone || wait_gone(&stray);
     assert_eq!(err.error.slopvac_code(), "plugin-output-invalid", "{err:?}");
+    let ended = ended.expect("the owner could not end the marked processes");
+    assert!(ended.is_empty(), "the owner could not end {ended:?}");
+    assert!(cleaned, "the child {stray:?} outlived the owner's cleanup");
     if cfg!(target_os = "linux") {
         assert!(gone, "the child {stray:?} survived");
         assert!(err.teardown.is_complete(), "{err:?}");
@@ -1134,7 +1495,7 @@ fn h1_a_frame_sent_with_the_initialize_reply_meets_the_negotiated_limit() {
 }
 
 /// Start the fixture offering every hook kind, logging what it receives.
-fn typed(name: &str) -> (Plugin, PathBuf) {
+fn typed(name: &str) -> (ScratchDir, Plugin, PathBuf) {
     let dir = scratch(name);
     let pidfile = dir.join("pids");
     let p = Plugin::start(
@@ -1143,7 +1504,7 @@ fn typed(name: &str) -> (Plugin, PathBuf) {
         &Allow,
     )
     .unwrap();
-    (p, pidfile)
+    (dir, p, pidfile)
 }
 
 /// The params of the one request with `method` the fixture received.
@@ -1167,10 +1528,9 @@ fn finding(start: u64, end: u64) -> Finding {
 
 #[test]
 fn extract_returns_the_segments_of_each_document() {
-    let (p, pidfile) = typed("extract");
+    let (_dir, p, pidfile) = typed("extract");
     let out = p.extract("main", &docs(1)).unwrap();
     let sent = sent_params(&pidfile, "extractor/extract");
-    std::fs::remove_dir_all(pidfile.parent().unwrap()).unwrap();
     let want = Segment {
         span: Span { start: 0, end: 4 },
         context: "prose".into(),
@@ -1185,7 +1545,7 @@ fn extract_returns_the_segments_of_each_document() {
 
 #[test]
 fn score_returns_a_score_per_document_and_none_where_the_scorer_skips() {
-    let (p, pidfile) = typed("score");
+    let (_dir, p, pidfile) = typed("score");
     let mut d = docs(2);
     d[0].text = "abcdef".into();
     let input = vec![
@@ -1200,7 +1560,6 @@ fn score_returns_a_score_per_document_and_none_where_the_scorer_skips() {
     ];
     let out = p.score("main", &input).unwrap();
     let sent = sent_params(&pidfile, "scorer/score");
-    std::fs::remove_dir_all(pidfile.parent().unwrap()).unwrap();
     // 1.5 per finding.
     assert_eq!(out[0].outcome, Ok(Some(3.0)));
     assert_eq!(out[1].outcome, Ok(None));
@@ -1216,12 +1575,11 @@ fn score_returns_a_score_per_document_and_none_where_the_scorer_skips() {
 
 #[test]
 fn render_returns_the_reporter_output() {
-    let (p, pidfile) = typed("render");
+    let (_dir, p, pidfile) = typed("render");
     let report = json!({"schema_version": 3});
     let options = json!({"width": 80});
     let out = p.render("main", &report, &options).unwrap();
     let sent = sent_params(&pidfile, "reporter/render");
-    std::fs::remove_dir_all(pidfile.parent().unwrap()).unwrap();
     assert_eq!(
         out,
         Rendered {
@@ -1237,7 +1595,7 @@ fn render_returns_the_reporter_output() {
 
 #[test]
 fn complete_returns_an_answer_or_an_error_per_item() {
-    let (p, pidfile) = typed("complete");
+    let (_dir, p, pidfile) = typed("complete");
     let items = [
         CompleteItem {
             id: "i1".into(),
@@ -1250,9 +1608,13 @@ fn complete_returns_an_answer_or_an_error_per_item() {
             instruction: Some("fail".into()),
         },
     ];
-    let out = p.complete("main", "rewrite", "m1", &items).unwrap();
+    let out = p
+        .complete(
+            "main",
+            &CompleteRequest::new(ProviderTask::Rewrite, Some("m1".into()), items.to_vec()),
+        )
+        .unwrap();
     let sent = sent_params(&pidfile, "provider/complete");
-    std::fs::remove_dir_all(pidfile.parent().unwrap()).unwrap();
     assert_eq!(
         out[0],
         Ok(Completion {
@@ -1273,12 +1635,11 @@ fn complete_returns_an_answer_or_an_error_per_item() {
 
 #[test]
 fn recipe_returns_the_planned_files() {
-    let (p, pidfile) = typed("recipe");
+    let (_dir, p, pidfile) = typed("recipe");
     let out = p
         .recipe("main", "claude", &json!({"marker": "hi"}))
         .unwrap();
     let sent = sent_params(&pidfile, "recipe/plan");
-    std::fs::remove_dir_all(pidfile.parent().unwrap()).unwrap();
     assert_eq!(
         out,
         vec![
@@ -1429,10 +1790,10 @@ struct BlockingGate {
 }
 
 impl SpawnGate for BlockingGate {
-    fn check(&self, _: &PluginSpec) -> Result<(), PluginError> {
+    fn check(&self, spec: &PluginSpec) -> Result<Launch, PluginError> {
         self.entered.send(()).unwrap();
         self.release.recv().unwrap();
-        Ok(())
+        Ok(Launch::as_named(spec))
     }
 }
 
@@ -1542,4 +1903,65 @@ fn tm2b_a_reader_that_outlasts_the_drain_wait_makes_the_shutdown_unclean() {
     assert!(out.violation.is_none(), "{out:?}");
     assert!(out.accounting_incomplete, "{out:?}");
     assert!(!out.clean(), "{out:?}");
+}
+
+/// The plugin ends after `shutdown` began and before the host registers its `shutdown`
+/// request. The ordering is fixed: the request waits until both the end of the output and the
+/// exit of the process have failed the waiting requests. The request still sees the end, so the
+/// shutdown reports an exit, not a timeout.
+#[test]
+fn an_end_before_the_shutdown_request_registers_is_reported_as_an_exit() {
+    use std::sync::atomic::{AtomicI32, Ordering};
+
+    let dir = scratch("end-before-shutdown");
+    let pidfile = dir.join("pids");
+    let (released_tx, released) = crossbeam_channel::bounded::<()>(2);
+    let group = Arc::new(AtomicI32::new(0));
+    let mut c = cfg();
+    c.release_hook = Some(DrainHook::new(move || {
+        let _ = released_tx.try_send(());
+    }));
+    let target = Arc::clone(&group);
+    c.shutdown_request_hook = Some(DrainHook::new(move || {
+        let id = target.load(Ordering::SeqCst);
+        let _ = std::process::Command::new("kill")
+            .args(["-9", "--", &format!("-{id}")])
+            .status();
+        for end in ["the end of the output", "the exit of the process"] {
+            assert!(
+                released.recv_timeout(NO_HANG).is_ok(),
+                "{end} never failed the waiting requests"
+            );
+        }
+    }));
+    let p = Plugin::start(
+        &spec_with("ok", &json!({}), Some(&pidfile), decl()),
+        &c,
+        &Allow,
+    )
+    .unwrap();
+    // The fixture writes its process group before it answers `initialize`.
+    let leader = std::fs::read_to_string(pidfile.with_extension("leader")).unwrap();
+    group.store(leader.trim().parse().unwrap(), Ordering::SeqCst);
+
+    let down = p.shutdown();
+
+    assert_eq!(
+        down.refused.as_ref().map(PluginError::slopvac_code),
+        Some("plugin-exited"),
+        "{down:?}"
+    );
+}
+
+/// `common::scratch` removes its directory when the guard drops.
+#[test]
+fn the_scratch_directory_is_removed_on_drop() {
+    let dir = scratch("drop-removes");
+    let root = dir.to_path_buf();
+    std::fs::write(root.join("f"), b"x").unwrap();
+    assert!(root.is_dir());
+
+    drop(dir);
+
+    assert!(!root.exists(), "{} was left behind", root.display());
 }

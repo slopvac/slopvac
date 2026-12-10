@@ -167,6 +167,34 @@ pub(crate) enum Line {
         rule: String,
         message: String,
     },
+    /// Where a finding in a binary host sits: the container path and the segment locator,
+    /// each with `%` and `!` percent-encoded, then the line and column in the segment text
+    /// (positions.md, Binary hosts).
+    #[code("report-binary-location")]
+    #[text("{path}!{locator}:{line}:{column}")]
+    BinaryLocation {
+        #[display_path]
+        path: String,
+        locator: String,
+        #[count]
+        line: usize,
+        #[count]
+        column: usize,
+    },
+    /// A finding's message, then where it sits in a binary host, for a format whose own
+    /// position fields only anchor the container.
+    #[code("report-binary-message")]
+    #[text("{message} {location}")]
+    BinaryMessage { message: String, location: String },
+    /// A finding in a binary host, in the text format.
+    #[code("report-text-binary-finding")]
+    #[text("{location} {severity} {rule} {message}")]
+    TextBinaryFinding {
+        location: String,
+        severity: String,
+        rule: String,
+        message: String,
+    },
     /// A check that did not run, in the text format.
     #[code("report-text-unchecked")]
     #[text("{path}: UNCHECKED [{code}] {message}")]
@@ -233,8 +261,12 @@ pub(crate) enum Line {
     },
     /// A notice in the Markdown report.
     #[code("report-markdown-notice")]
-    #[text("- `{code}`: {message}")]
-    MarkdownNotice { code: String, message: String },
+    #[text("- {level} `{code}`: {message}")]
+    MarkdownNotice {
+        level: String,
+        code: String,
+        message: String,
+    },
     /// A document heading in the Markdown report.
     #[code("report-markdown-document-heading")]
     #[text("## {path} {verdict}")]
@@ -273,6 +305,15 @@ pub(crate) enum Line {
         rule: String,
         message: String,
     },
+    /// A finding row of the Markdown table for a finding in a binary host.
+    #[code("report-markdown-binary-row")]
+    #[text("| {location} | {severity} | {rule} | {message} |")]
+    MarkdownBinaryRow {
+        location: String,
+        severity: String,
+        rule: String,
+        message: String,
+    },
     /// The HTML page title.
     #[code("report-html-page-title")]
     #[text("slopvac report: {verdict}")]
@@ -306,6 +347,125 @@ pub(crate) enum Line {
     HtmlFindingsCaption {
         #[display_path]
         path: String,
+    },
+    /// The header of one document in the pretty format: its path, its finding count, its
+    /// verdict and its score.
+    #[code("report-pretty-document")]
+    #[text("{path}  {findings}: {verdict}, score {score}")]
+    PrettyDocument {
+        #[display_path]
+        path: String,
+        findings: String,
+        verdict: String,
+        score: String,
+    },
+    /// Where a finding sits in its document, in the pretty format.
+    #[code("report-pretty-location")]
+    #[text("{line}:{column}")]
+    PrettyLocation {
+        #[count]
+        line: usize,
+        #[count]
+        column: usize,
+    },
+    /// A finding row of the pretty format when it is not laid out as a table.
+    #[code("report-pretty-row")]
+    #[text("{location} {severity} {message} {rule}")]
+    PrettyRow {
+        location: String,
+        severity: String,
+        message: String,
+        rule: String,
+    },
+    /// The first line of a finding in the pretty format when its row does not fit the
+    /// width: the location and the severity. The message and the rule ID follow on lines of
+    /// their own.
+    #[code("report-pretty-stacked")]
+    #[text("{location} {severity}")]
+    PrettyStacked { location: String, severity: String },
+    /// The totals line of the pretty format. Each count is one of the counted phrases below.
+    #[code("report-pretty-summary")]
+    #[text(
+        "{documents}, {findings} ({errors}, {warnings}, {suggestions}), score {score}: {verdict}"
+    )]
+    PrettySummary {
+        documents: String,
+        findings: String,
+        errors: String,
+        warnings: String,
+        suggestions: String,
+        score: String,
+        verdict: String,
+    },
+    /// One document, counted.
+    #[code("report-pretty-documents-one")]
+    #[text("{count} document")]
+    PrettyDocumentsOne {
+        #[count]
+        count: usize,
+    },
+    /// Any other number of documents, counted.
+    #[code("report-pretty-documents-other")]
+    #[text("{count} documents")]
+    PrettyDocumentsOther {
+        #[count]
+        count: usize,
+    },
+    /// One finding, counted.
+    #[code("report-pretty-findings-one")]
+    #[text("{count} finding")]
+    PrettyFindingsOne {
+        #[count]
+        count: usize,
+    },
+    /// Any other number of findings, counted.
+    #[code("report-pretty-findings-other")]
+    #[text("{count} findings")]
+    PrettyFindingsOther {
+        #[count]
+        count: usize,
+    },
+    /// One error, counted.
+    #[code("report-pretty-errors-one")]
+    #[text("{count} error")]
+    PrettyErrorsOne {
+        #[count]
+        count: usize,
+    },
+    /// Any other number of errors, counted.
+    #[code("report-pretty-errors-other")]
+    #[text("{count} errors")]
+    PrettyErrorsOther {
+        #[count]
+        count: usize,
+    },
+    /// One warning, counted.
+    #[code("report-pretty-warnings-one")]
+    #[text("{count} warning")]
+    PrettyWarningsOne {
+        #[count]
+        count: usize,
+    },
+    /// Any other number of warnings, counted.
+    #[code("report-pretty-warnings-other")]
+    #[text("{count} warnings")]
+    PrettyWarningsOther {
+        #[count]
+        count: usize,
+    },
+    /// One suggestion, counted.
+    #[code("report-pretty-suggestions-one")]
+    #[text("{count} suggestion")]
+    PrettySuggestionsOne {
+        #[count]
+        count: usize,
+    },
+    /// Any other number of suggestions, counted.
+    #[code("report-pretty-suggestions-other")]
+    #[text("{count} suggestions")]
+    PrettySuggestionsOther {
+        #[count]
+        count: usize,
     },
 }
 

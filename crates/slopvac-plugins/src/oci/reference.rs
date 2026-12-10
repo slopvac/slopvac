@@ -4,6 +4,7 @@ use std::fmt;
 
 use super::OciError;
 use super::types::Digest;
+use crate::messages::transport::{TransportPhrase, TransportText};
 
 /// A tag or a digest.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,7 +35,8 @@ pub struct Reference {
     pub target: Target,
 }
 
-fn valid_registry(s: &str) -> bool {
+/// Whether `s` is a registry host with an optional port, as a reference names it.
+pub(crate) fn valid_registry(s: &str) -> bool {
     let (host, port) = match s.rsplit_once(':') {
         Some((h, p)) => (h, Some(p)),
         None => (s, None),
@@ -44,9 +46,17 @@ fn valid_registry(s: &str) -> bool {
         && host
             .split('.')
             .all(|l| !l.is_empty() && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
-    let port_ok =
-        port.is_none_or(|p| !p.is_empty() && p.len() <= 5 && p.bytes().all(|b| b.is_ascii_digit()));
+    let port_ok = port.is_none_or(valid_port);
     host_ok && port_ok
+}
+
+/// Whether `p` is an explicit port: 1 to 5 ASCII digits naming 1 to 65535. A
+/// larger number would be dropped by the HTTP client, which then connects to the
+/// default port.
+pub(crate) fn valid_port(p: &str) -> bool {
+    (1..=5).contains(&p.len())
+        && p.bytes().all(|b| b.is_ascii_digit())
+        && p.parse::<u16>().is_ok_and(|n| n != 0)
 }
 
 fn valid_repository(s: &str) -> bool {
@@ -78,33 +88,70 @@ impl Reference {
     /// # Errors
     /// [`OciError::Invalid`] for any malformed part.
     pub fn parse(s: &str) -> Result<Self, OciError> {
-        let bad = |why: &str| OciError::Invalid(format!("reference `{s}`: {why}"));
+        let (registry, repository, target) = Self::parse_parts(s)?;
+        let target =
+            target.ok_or_else(|| Self::invalid(TransportPhrase::OciTargetRequired.as_static()))?;
+        Ok(Self {
+            registry,
+            repository,
+            target,
+        })
+    }
+
+    /// A refusal that names the reason only. The reference can carry a credential, so the
+    /// error never repeats it (policies.md, section 1.7).
+    fn invalid(why: &str) -> OciError {
+        OciError::Invalid(
+            TransportText::OciReference {
+                reason: why.to_owned(),
+            }
+            .to_string(),
+        )
+    }
+
+    /// Parse `registry/repository[:tag][@sha256:...]` under the same rules as [`parse`], with
+    /// the tag and digest optional. Returns the registry, the repository and the target, if
+    /// any. A config names a repository this way and leaves the version to the lock.
+    ///
+    /// # Errors
+    /// [`OciError::Invalid`] for any malformed part, a present but malformed tag or digest
+    /// included.
+    ///
+    /// [`parse`]: Self::parse
+    pub fn parse_parts(s: &str) -> Result<(String, String, Option<Target>), OciError> {
+        let bad = Self::invalid;
         let (rest, digest) = match s.split_once('@') {
-            Some((r, d)) => (r, Some(Digest::parse(d)?)),
+            Some((r, d)) => {
+                let digest =
+                    Digest::parse(d).map_err(|_| bad(TransportPhrase::OciBadDigest.as_static()))?;
+                (r, Some(digest))
+            }
             None => (s, None),
         };
-        let (registry, path) = rest.split_once('/').ok_or_else(|| bad("no repository"))?;
+        let (registry, path) = rest
+            .split_once('/')
+            .ok_or_else(|| bad(TransportPhrase::OciNoRepository.as_static()))?;
         if !valid_registry(registry) {
-            return Err(bad("bad registry host"));
+            return Err(bad(TransportPhrase::OciBadHost.as_static()));
         }
         let (repository, tag) = match path.rsplit_once(':') {
             Some((r, t)) if !t.contains('/') => (r, Some(t)),
             _ => (path, None),
         };
         if !valid_repository(repository) {
-            return Err(bad("bad repository name"));
+            return Err(bad(TransportPhrase::OciBadRepository.as_static()));
+        }
+        if let Some(t) = tag
+            && !valid_tag(t)
+        {
+            return Err(bad(TransportPhrase::OciBadTag.as_static()));
         }
         let target = match (digest, tag) {
-            (Some(d), _) => Target::Digest(d),
-            (None, Some(t)) if valid_tag(t) => Target::Tag(t.to_owned()),
-            (None, Some(_)) => return Err(bad("bad tag")),
-            (None, None) => return Err(bad("needs a tag or a digest")),
+            (Some(d), _) => Some(Target::Digest(d)),
+            (None, Some(t)) => Some(Target::Tag(t.to_owned())),
+            (None, None) => None,
         };
-        Ok(Self {
-            registry: registry.to_owned(),
-            repository: repository.to_owned(),
-            target,
-        })
+        Ok((registry.to_owned(), repository.to_owned(), target))
     }
 
     /// The same repository with another target.
@@ -161,6 +208,37 @@ mod tests {
         assert!(matches!(r.target, Target::Digest(_)));
     }
 
+    #[rstest::rstest]
+    #[case::empty("")]
+    #[case::leading_hyphen("-x")]
+    #[case::space("a b")]
+    fn a_digest_does_not_excuse_a_malformed_tag(#[case] tag: &str) {
+        let text = format!("ghcr.io/a/b:{tag}@{D}");
+        assert!(Reference::parse(&text).is_err(), "{text}");
+    }
+
+    /// A refused reference can carry a credential, so no part of the error chain repeats the
+    /// input: only the reason is kept (policies.md, section 1.7).
+    #[rstest::rstest]
+    #[case::token_in_a_tag_beside_a_digest(&format!("reg.example/acme/x:tok3n!secret@{D}"))]
+    #[case::user_info("reader:tok3n-secret@reg.example/acme/x:1")]
+    #[case::token_in_the_digest("reg.example/acme/x:1@sha256:tok3n-secret")]
+    #[case::token_in_the_repository("reg.example/acme/Tok3n-secret:1")]
+    #[case::token_without_a_target("reg.example/acme/tok3n-secret")]
+    fn a_refused_reference_keeps_the_input_out_of_the_error_chain(#[case] text: &str) {
+        let err = Reference::parse(text).unwrap_err();
+        let mut shown = vec![err.to_string(), format!("{err:?}")];
+        let mut cause = std::error::Error::source(&err);
+        while let Some(e) = cause {
+            shown.push(e.to_string());
+            shown.push(format!("{e:?}"));
+            cause = e.source();
+        }
+        for part in shown {
+            assert!(!part.to_lowercase().contains("tok3n"), "{part}");
+        }
+    }
+
     #[test]
     fn digest_wins_over_tag() {
         let r = Reference::parse(&format!("ghcr.io/a/b:1@{D}")).unwrap();
@@ -181,9 +259,19 @@ mod tests {
             "user@ghcr.io/a/b:1",
             "ghcr.io/a/b@sha256:xyz",
             "ghcr.io:port/a/b:1",
+            "ghcr.io:0/a/b:1",
+            "ghcr.io:65536/a/b:1",
+            "ghcr.io:99999/a/b:1",
             "/a/b:1",
         ] {
             assert!(Reference::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn ports_up_to_65535_are_accepted() {
+        for good in ["ghcr.io:1/a/b:1", "ghcr.io:65535/a/b:1"] {
+            assert!(Reference::parse(good).is_ok(), "{good}");
         }
     }
 }

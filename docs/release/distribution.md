@@ -10,7 +10,7 @@ The `slopvac` binary ships through cargo-dist (`dist`). The configuration lives 
   - Linux x86_64 (musl).
 - A shell installer and a Homebrew formula pushed to `slopvac/homebrew-tap`.
 - GitHub build attestations, checksums, a CycloneDX SBOM, and binaries built with `cargo-auditable`.
-- A minisign signature (`<file>.minisig`) for every published file: archives, installers, the Homebrew formula, checksum files, the SBOM and `dist-manifest.json`.
+- A minisign signature (`<file>.minisig`) for every published file: archives, installers, the Homebrew formula, checksum files, and the SBOM.
 
 ## Windows
 
@@ -29,18 +29,61 @@ Release-please owns the version, the tag, and the release notes. dist owns the a
 1. A maintainer merges the release PR. Release-please creates the `vX.Y.Z` tag and an unpublished GitHub release for it (`"draft": true` and `"force-tag-creation": true` in `release-please-config.json`). Without `force-tag-creation`, GitHub creates no tag until a release is published.
 2. The tag push starts `release.yml`. The `route` job reads the major version. From major 3 on, the dist pipeline runs; earlier tags take the 2.x path below.
 3. The pipeline builds the artifacts and, in parallel, runs the provenance gate and the tag ruleset check (`release-provenance.yml`).
-4. The `host` job signs every artifact with minisign and checks each signature. It then uploads the artifacts and signatures to the unpublished release. Right before it publishes, it checks again that the tag still points at the workflow commit. Then it publishes the release (`create-release = false` in `dist-workspace.toml`, so dist edits the existing release instead of creating one).
+4. The `host` job checks every signature against the committed key. It then mints the release token and uploads the verified artifacts and signatures to the unpublished release. It runs no dist. Right before it publishes, it checks again that the tag still points at the workflow commit. Then it publishes the release (`create-release = false` in `dist-workspace.toml`, so the release stays the one release-please made).
 5. Last, the Homebrew job mints a short-lived token from the release App, pushes the formula to the tap with it, and the smoke test installs the result.
 
-The release-please token matters. A tag that the default `GITHUB_TOKEN` creates does not start `release.yml`, because GitHub runs no workflow for events that token causes. The release-please workflow uses the GitHub App token when `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY` are set, and falls back to `GITHUB_TOKEN` otherwise. With the fallback, the release stays unpublished: nothing runs to publish it. Configure the App before relying on this flow.
+The release-please token matters. A tag that the default `GITHUB_TOKEN` creates does not start `release.yml`, because GitHub runs no workflow for events that token causes. The release-please workflow mints the GitHub App token from the `RELEASE_APP_CLIENT_ID` variable and the `RELEASE_APP_PRIVATE_KEY` secret of the `release-app` environment. A failed mint fails the job, so the workflow never falls back to `GITHUB_TOKEN`, whose tags would leave the release unpublished. Configure the App before relying on this flow.
 
 ### Releases before 3.0
 
-A tag with major version below 3 does not go through dist. The `publish-legacy-release` job (the only other job with `contents: write`) publishes the release that release-please made, so a 2.x release ends as it did when release-please published it directly. Right before it publishes, the job runs the same tag protection as the dist path: the ruleset check, then `verify-tag` (the remote tag must still equal the workflow commit). It also runs `release_provenance.py check-draft`, which reads the release read-only and fails unless it is unpublished and its author is `github-actions[bot]` or `<slug>[bot]`, where the repository variable `RELEASE_APP_SLUG` holds the release-please App's slug. When release-please runs with the App token, its releases are authored by `<slug>[bot]`, so `RELEASE_APP_SLUG` is required: without it the legacy publish job stops at `check-draft` and the 2.x release stays unpublished. The candidate gate does not apply to 2.x. The 2.x PyPI flow (`just release X.Y.Z`, then `publish-lint.yml`) is unchanged. The `route` job fails on a tag it cannot parse instead of skipping the checks.
+A tag with major version below 3 does not go through dist. The `publish-legacy-release` job publishes the release that release-please made, so a 2.x release ends as it did when release-please published it directly. Right before it publishes, the job runs the same tag protection as the dist path: the ruleset check, then `verify-tag` (the remote tag must still equal the workflow commit). It also runs `release_provenance.py check-draft`, which reads the release read-only and fails unless it is unpublished and its author is `github-actions[bot]` or `<slug>[bot]`, where the repository variable `RELEASE_APP_SLUG` holds the release-please App's slug. When release-please runs with the App token, its releases are authored by `<slug>[bot]`, so `RELEASE_APP_SLUG` is required: without it the legacy publish job stops at `check-draft` and the 2.x release stays unpublished. The candidate gate does not apply to 2.x. The 2.x PyPI flow (`just release X.Y.Z`, then `publish-lint.yml`) is unchanged. The `route` job fails on a tag it cannot parse instead of skipping the checks.
+
+### Plugin versions
+
+Each first-party plugin in `plugins/<name>/` has its own version and its own release PR. `scripts/sync_release_please_crates.py` generates one release-please package per directory that holds a `slopvac-plugin.toml`. Name the directory after the manifest `id`, using a name that fits the plugin tag name rule. Each package has:
+
+- Component `plugin-<name>`, tagged `plugin-<name>-vX.Y.Z`.
+- Its own `CHANGELOG.md` in the plugin directory.
+- A version bump in the manifest `version` key.
+- The same `draft` and `force-tag-creation` settings as the root package.
+
+The root package lists every plugin directory under `exclude-paths`. Release-please skips a commit for the root package only when every file the commit changes sits under one of those directories. Release-please 17.6.0 (`src/util/commit-exclude.ts`) matches an `exclude-paths` entry only as a directory prefix, so it cannot exclude `release-please-config.json`. Adding a plugin changes that file, which sits outside every plugin directory. That change alone makes a releasable commit count for the root package and bump the binary. A releasable commit has a `feat`, `fix` or `perf` type, or a breaking change.
+
+Once a plugin exists, the config sets `separate-pull-requests`, so a plugin release never shares a PR with a binary release. A new plugin gets no `.release-please-manifest.json` entry, because release-please reads an entry as a released version and would propose the next one. Instead, the script keeps `initial-version` equal to the plugin manifest `version` until the manifest has an entry for the plugin. Release-please adds that entry with the first release. After that, the script leaves `initial-version` alone. The quick-lint CI job runs the script with `--check`, which fails when:
+
+- A plugin has no package.
+- An unreleased plugin's `initial-version` is stale.
+- A plugin manifest `version` is not a SemVer version.
+
+Release-please parses every manifest version at startup. One version it cannot parse stops every package, the root included.
+
+The config sets `commit-search-depth` to 1500, so the root release notes reach back to the last binary release. It also sets a top-level `bootstrap-sha` at the v2.18.1 release commit. A package with no release tag yet reads only commits after it. Without it, an older empty commit with a `Release-As: 2.18.0` footer falls inside the search window, and release-please would propose 2.18.0 for a new plugin. A package with a release tag starts from that tag, so the setting needs no change for later plugins.
+
+#### Add a plugin without a binary release
+
+1. In one PR, add `plugins/<name>/`, run `just sync-release-please`, and commit the plugin with the generated config. Give the PR a `chore:` title, because the squash commit takes the title. Before you merge, read the final squash message, both title and body. GitHub copies the branch commit messages into the squash body. Remove every `BREAKING CHANGE:` marker and every `Release-As:` footer from it. With either marker, the changelog writer keeps a `chore` commit and release-please releases it. Without them, a `chore` commit releases nothing, so neither the root package nor the plugin gets a release PR from it.
+2. In a second PR, cut the first plugin release with a commit that changes only files in `plugins/<name>/`, for example its `CHANGELOG.md`. Give it a `feat(<name>):` title. Release-please proposes the package's `initial-version`, which is the manifest version. Make sure that the commit changes no file outside `plugins/<name>/`. When the commit changes only plugin files, release-please skips it for the root package and opens a release PR for `plugin-<name>` only.
+
+The `Plugins` job enforces the `chore:` title: `scripts/ci/check_plugin_title.py` fails a pull request that adds or removes a `plugins/<name>/` directory under a title that release-please releases: a type whose changelog section `release-please-config.json` shows, or any `!` title. After you retitle the PR, re-run the job, which reads the current title. The merge queue checks the squash commit's title again.
+
+A later plugin change stays out of the root package when its commit changes only files in `plugins/<name>/`. Removing a plugin changes the config and the manifest too, so give that PR a `chore:` title as well.
+
+A plugin tag does not start `release.yml`, because `plugin-*` does not match `v*`. The plugin release workflow that signs and pushes plugins is not on main yet. Until it lands, a merged plugin release PR leaves an unpublished GitHub release and its tag.
+
+#### Pull request checks
+
+The `Plugins` job in `test.yml` checks each plugin directory that a pull request or merge-queue entry changes. A scheduled or manual run checks every plugin. The job reports through `Tests gate`, and it builds nothing when no plugin changed. `scripts/ci/plugins_check.py` holds the checks:
+
+- `slopvac plugins validate` and `slopvac plugins test` must exit 0 with the binary built from the PR head. Exit 2, incomplete, fails too.
+- The same two commands must pass with the latest stable v3 release. The job downloads the `aarch64-unknown-linux-gnu` archive and checks its published sha256. It then checks the minisign signature against `keys/slopvac-release.pub`, and the trusted comment must name that archive and release. While GitHub lists no v3 release, the job skips this step with a notice. A release listing that is not well-formed fails the job, and so does an API, download or verification error.
+- The manifest `version` must be a SemVer version. When the plugin's `CHANGELOG.md` has a version heading outside a fenced code block, the top one must equal the manifest `version`.
+- A change that raises `slopvac_api` above the base manifest needs a breaking-change PR title, such as `feat(<name>)!: ...`, so that release-please bumps the plugin's major version. The job reads the title of the PR through the read-only token. After you fix the title, re-run the `Plugins` job; the merge queue reads the title again. A release PR whose manifest major is already above the base passes, and so does a new plugin.
+
+- `slopvac plugins build` must exit 0 twice, and the two OCI layout digests must match. Each build runs in a fresh copy of the plugin directory, so the second cannot reuse the first. The build runs with a fixed `SOURCE_DATE_EPOCH`, a fixed key id and a placeholder target, so it needs no secret and no registry. This check runs with both the HEAD binary and the release binary. The HEAD binary always builds. A release binary that answers `plugins build --help` with an unrecognized-subcommand error predates the command, so the job skips its double-build with a notice. Any other failure of that probe fails the job. Both digests must be sha256 OCI digests. The failure message names the plugin, the binary and both digests.
 
 ## Signatures
 
-Releases carry minisign signatures next to the GitHub build attestations. The release key has the id `D9914BDB4570AC6D` and no password. Its public half is `keys/slopvac-release.pub` in this repository.
+Releases carry minisign signatures next to the GitHub build attestations. The release key has the id `781110D6C6884D0E` and no password. Its public half is `keys/slopvac-release.pub` in this repository. The plugins key has the id `089DF22CF142CD2B`. Its public half is `keys/slopvac-plugins.pub`, compiled into the binary, and it signs first-party plugins and the first-party plugin index.
 
 Verify a download:
 
@@ -75,8 +118,8 @@ How the workflows sign:
 
 - `scripts/install_minisign.sh` installs a pinned minisign release and checks its sha256 before it runs anything.
 - `scripts/release_signing.py sign` writes the secret from `MINISIGN_SECRET_KEY` to a mode 600 file under `RUNNER_TEMP`, signs every file in the artifact directory with the trusted comment for the version in `--version`, deletes the key file, and verifies each signature against `keys/slopvac-release.pub`. Only the signing step sees the secret. The step never prompts, so an encrypted key fails the job.
-- Both workflows pass the version from the validated tag through an environment variable. The `host` job signs in `release.yml`, before it uploads to the unpublished release. In `candidate.yml` the `sign` job signs the archives, checksums and wheels before the PyPI upload, and the `prerelease` job attaches the signatures. A published release holds no unsigned asset.
-- The step fails closed. Without the public key file or the secret, the job stops before it uploads. `candidate.yml` also checks for the key in `validate`. Candidate wheels on PyPI carry no `.minisig`; the signed copies are on the GitHub prerelease. A stable release has no wheels on GitHub, so its wheels have no minisign signature.
+- Both workflows pass the version from the validated tag through an environment variable. The `sign` job signs in `release.yml`, before the `host` job uploads to the unpublished release. In `publish-pypi.yml` the `sign` job signs the archives, checksums and wheels before the PyPI upload, and the `prerelease` job attaches the signatures. A published release holds no unsigned asset.
+- The step fails closed. Without the public key file or the secret, the job stops before it uploads. `publish-pypi.yml` also checks for the key in `validate`. Candidate wheels on PyPI carry no `.minisig`; the signed copies are on the GitHub prerelease. A stable release has no wheels on GitHub, so its wheels have no minisign signature.
 
 To rotate the key, follow [Rotate the key](maintainer-setup.md#rotate-the-key). Releases already published keep verifying against the key that signed them, so keep the old public key under `keys/` with its key id in the file name, and record the change in the release notes.
 
@@ -95,13 +138,13 @@ dist build --artifacts=local --tag v<version>
 A maintainer must do these once. No workflow does them.
 
 - Create the `MINISIGN_SECRET_KEY` secret from the key described in [maintainer setup](maintainer-setup.md#release-signing-key) in the `release`, `candidate-signing` and `revocations` environments. No repository-level copy exists, and a test fails when a job reads a `MINISIGN_*` secret without declaring an environment. Release and candidate jobs stop without the secret or the committed public key.
-- Create the `slopvac/homebrew-tap` repository and install the release GitHub App on it (Contents: read and write). The Homebrew job mints a short-lived token from the App credentials `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY`, so no tap token secret exists.
+- Create the `slopvac/homebrew-tap` repository and install the release GitHub App on it (Contents: read and write). The Homebrew job mints a short-lived token from the App credentials, the `RELEASE_APP_CLIENT_ID` variable and the `RELEASE_APP_PRIVATE_KEY` secret of the `release-app` environment, so no tap token secret exists.
 - Configure the release-please GitHub App, as the flow section describes, and set the repository variable `RELEASE_APP_SLUG` to the App's slug. It is required: the 2.x publish job accepts only releases authored by `github-actions[bot]` or `<slug>[bot]`, and stops otherwise.
 - Give the release GitHub App the repository permission Administration: Read-only, and accept the new permission on the organization installation. The tag ruleset check mints a token from the App with only that permission to read bypass actors. If minting fails, the release stops with a message that names the permission.
 - Create the tag ruleset described next.
 - Enable GitHub immutable releases in the repository settings. Once a release is published, its tag and assets then cannot change. The flow above fits this: assets attach before the release is published.
 
-A pushed version tag starts the workflow, so only maintainers tag. The workflow starts only on plain `v<major>.<minor>.<patch>` tags, so it never publishes a prerelease. [Release candidates](candidates.md) run from a separate workflow on `rc/vX.Y.Z-rc.N` tags; this workflow does not handle them.
+A pushed version tag starts the workflow, so only maintainers tag. The workflow starts only on plain `v<major>.<minor>.<patch>` tags, so it never publishes a prerelease. `publish-pypi.yml` also starts on the same tag. It publishes the binary wheels to PyPI, behind the same provenance gate, and never touches the GitHub release. This workflow never uploads to PyPI, so the two cannot publish the same thing. [Release candidates](candidates.md) run from `publish-pypi.yml` on `rc/vX.Y.Z-rc.N` tags; this workflow does not handle them.
 
 ### Protect version tags
 
@@ -112,7 +155,43 @@ Create a repository ruleset with these settings:
 - Rules: restrict updates, restrict deletions, and block force pushes. In the API these are `update`, `deletion`, and `non_fast_forward`.
 - Bypass list: empty, or only the repository admin role. Any other bypass actor (a write role, a team, an app, a user, or a deploy key) lets that actor move the tag, so the check rejects the ruleset whatever the bypass mode.
 
+The release flow creates only immutable `vX.Y.Z` tags, plus the release candidate and plugin tags, and never creates or moves a major tag such as `v3`. The ruleset would block moving one anyway. Documentation therefore pins the Action to a full commit SHA with the version as a trailing comment, for example `slopvac/slopvac@<SHA> # v3.0.0`. Before the `v3.0.0` tag exists, the docs show a placeholder in place of the SHA, and `tests/test_action_pin_docs.py` checks both forms.
+
+This ruleset does not limit who creates `v*` tags; that takes the separate `v*` creation ruleset described in [maintainer setup](maintainer-setup.md#the-release-app-environment).
+
 Without this ruleset, someone who can write tags could move a tag after the checks pass. The `verify-tag` check narrows that window, and the ruleset closes it.
+
+### Protect plugin tags
+
+Plugin releases use `plugin-<name>-vX.Y.Z` tags, and they need their own ruleset. The `v*` ruleset does not match them. Create a second repository ruleset with the same settings as the `v*` ruleset, except for the target:
+
+- Target: tags, matching `refs/tags/plugin-*`.
+- Enforcement: active.
+- Rules: `update`, `deletion` and `non_fast_forward`.
+- Bypass list: empty, or only the repository admin role.
+
+`scripts/release_ruleset.py` holds one spec for each tag family: the `v*` release tags and the `plugin-*` plugin tags. `check` picks the spec from the tag. A `vX.Y.Z` tag needs a trusted ruleset that covers `refs/tags/v<semver>`, and a `plugin-<name>-vX.Y.Z` tag needs one that covers its own ref. A ruleset on `refs/tags/v*` never counts for a plugin tag, and one on `refs/tags/plugin-*` never counts for a release tag. For a plugin tag the script counts an include only if it is `~ALL`, `refs/tags/*`, `refs/tags/**`, `refs/tags/**/*`, `refs/tags/plugin-*`, or the exact tag ref. No workflow calls the check for plugin tags yet; the plugin release workflow will.
+
+GitHub can restrict who creates a matching tag. The `creation` rule allows only the bypass actors to create it, and a bypass list can hold a GitHub App. Plugin tags use this: only the release App, the one that runs release-please, creates them. Put the limit on a separate ruleset. An App bypass on the immutability ruleset would also let the App move and delete plugin tags. Create a third repository ruleset:
+
+- Target: tags, with exactly one include, `refs/tags/plugin-*`, and no exclude. A wider target such as `~ALL` would also stop maintainers from pushing the `rc/v*` candidate tags.
+- Enforcement: active.
+- Rules: `creation` and no other rule.
+- Bypass list: the release App with the bypass mode "always". You may add the repository admin role. Add no other actor.
+
+Then pin the rulesets again with `--release-app` (see [pin the tag rulesets](maintainer-setup.md#pin-the-tag-rulesets)). `update-pins` reads the bypass lists with your admin token and refuses to pin when:
+
+- a creation ruleset aimed at plugin tags has a target other than exactly `refs/tags/plugin-*`;
+- the creation ruleset has any rule besides `creation`;
+- its bypass list lacks the release App, or lists an actor other than the App and admins;
+- an immutability ruleset lists the App.
+
+It writes the creation ruleset to the pin file under `plugin_tag_creator`, together with the App slug and ID, apart from the immutability pins. `check` on a plugin tag then requires:
+
+- the update, deletion and non-fast-forward rules from pinned immutability rulesets;
+- the `creation` rule from a ruleset pinned under `plugin_tag_creator`, unchanged since pinning, with only that rule and exactly the `refs/tags/plugin-*` target.
+
+A `creation` rule on any other ruleset does not count, even an admin-only one. Without a `plugin_tag_creator` pin, every plugin tag fails. When GitHub shows the bypass list of the creation ruleset, it must be the pinned App and, at most, admins. The release App token can bypass the creation ruleset, so `check` accepts a reading token that can bypass a pinned creation ruleset. It still refuses a reading token that can bypass any immutability rule.
 
 `release-provenance.yml` runs `scripts/release_ruleset.py check` on every `vX.Y.Z` tag of major 3 and later, and the 2.x publish job runs it too. The script is read-only. It lists the tag rulesets (`GET /repos/{owner}/{repo}/rulesets`) and reads each one (`GET /repos/{owner}/{repo}/rulesets/{id}`). It trusts a ruleset that covers the tag only when all of these hold: the ruleset is active, `current_user_can_bypass` is `never` for the reading token, and its ID and `updated_at` match an entry in `scripts/release_ruleset_pins.json`. The active, trusted rulesets that cover the tag must together enforce the update, deletion and non-fast-forward rules. If the ruleset was edited, the check fails until a maintainer reviews it and updates the pin. When GitHub shows `bypass_actors`, the script also requires them to be the repository admin role (role id 5) or organization admins. It fails the release when the ruleset is missing, inactive, too narrow, changed since it was pinned, bypassable, or unreadable.
 
@@ -129,13 +208,13 @@ A git tag name can hold `$(...)` or backticks, and the generated workflow pastes
 - Only tags that match `v<digits>.<digits>.<digits>` start the workflow.
 - The first step of the plan job rejects any tag that is not exactly `vX.Y.Z`, before dist runs.
 - The tag reaches every shell step through an environment variable, never through `${{ }}` inside the script.
-- The `custom-release-provenance` plan job runs `release-provenance.yml` and passes it only the `RELEASE_APP_PRIVATE_KEY` secret, never `secrets: inherit`. The `host` job needs it, so a failed gate cannot let a release through when dist skips the build jobs. The gate runs on every `vX.Y.Z` tag of major 3 and later. It can pass only when a passed [candidate](candidates.md) run exists.
+- The `custom-release-provenance` plan job runs `release-provenance.yml` and passes it no secrets, and never `secrets: inherit`. The called workflow reads `RELEASE_APP_PRIVATE_KEY` from its own `release-app` environment on a tag or a manual run, and mints nothing on a pull request. The `host` job needs it, so a failed gate cannot let a release through when dist skips the build jobs. The gate runs on every `vX.Y.Z` tag of major 3 and later. It can pass only when a passed [candidate](candidates.md) run exists.
 - The gate binds to the commit. `release_provenance.py check-stable` takes the commit the workflow runs on (`$GITHUB_SHA`) and fails when the tag points anywhere else. It reads the candidate runs page by page, up to 1000 runs, and fails closed beyond that.
-- The host job re-resolves the tag on the remote (`release_provenance.py verify-tag`, peeled for annotated tags) before dist runs and again right before it publishes the release. It fails unless the tag still equals `$GITHUB_SHA`. The tag and commit reach the script through environment variables only.
+- The host job re-resolves the tag on the remote (`release_provenance.py verify-tag`, peeled for annotated tags) before it downloads any artifact and again right before it publishes the release. It fails unless the tag still equals `$GITHUB_SHA`. The host job installs and runs no dist and no downloaded file. It verifies every signature against the committed key, then mints the release token and uploads only the verified files. The tag and commit reach the script through environment variables only.
 - The build step runs under bash, and the dist flags reach it through environment variables.
 - The CycloneDX step output is read as `outputs.paths`, so the SBOM reaches the upload. dist 0.34.0 writes `output`, which is a typo.
-- The stable PyPI job in `publish-lint.yml` uses the same gate for versions 3.0.0 and later only. The `build` job decides this with `release_provenance.py requires-gate`. A 2.x release keeps its flow without the gate, because 2.x candidates are untagged branch builds that no candidate tag can prove.
-- The workflow token is read-only. Only the host job and the 2.x publish job can write contents.
+- The stable PyPI upload of 3.0.0 and later is the `publish` job in `publish-pypi.yml`. Its `provenance` job calls the same `release-provenance.yml`, and the upload needs it to pass. The wheels are built from the tagged commit that the gate checked, and the upload job runs `verify-tag` first. Both PyPI publishers also run `release_provenance.py check-dist` before each upload: the files must be exactly the expected set, and the project name and version in each file's metadata must match, so a build step cannot add a file that the version check never saw. `publish-lint.yml` builds the pure-Python 2.x package and refuses any version from 3.0.0 on: its upload jobs need `release_provenance.py is-legacy` to print true. A 2.x release keeps its flow without the gate, because 2.x candidates are untagged branch builds that no candidate tag can prove.
+- Every job in `release.yml` runs with a read-only workflow token (`contents: read`). Three jobs mint a release App token with Contents write: the `host` job (this repository, after it verifies the signatures), the `publish-legacy-release` job (this repository, for 2.x) and the `publish-homebrew-formula` job (the `slopvac/homebrew-tap` repository only).
 
 `dist-workspace.toml` sets `allow-dirty = ["ci"]` so dist accepts the hardened file. The script fails if a dist upgrade changes the template, and `tests/test_patch_release_workflow.py` hardens dist's raw output, `tests/fixtures/release.generated.yml`, and requires the result to equal the committed workflow byte for byte. After changing `dist-workspace.toml` or upgrading dist, run `scripts/dist_generate.sh --save-raw tests/fixtures/release.generated.yml` and commit both files.
 
@@ -162,6 +241,6 @@ Each release of major 3 and later publishes in this order: build, upload to the 
 - the shell installer on Linux and macOS.
 - `brew install slopvac/tap/slopvac` on Linux and macOS. It runs only when the tag is the repository's latest stable release, because the tap serves only that one; for an older tag the workflow logs why it skipped. It retries for about ten minutes, because the tap updates after the release.
 
-It starts after the `Release` workflow succeeds on a tag push. The workflow has no `release: published` trigger: the host job publishes the release with `GITHUB_TOKEN`, which raises no event, and such a trigger could start before the assets exist. To test any release again, run the workflow from the Actions tab and give a `tag` such as `v3.0.0`. The tag must be `vX.Y.Z` or `vX.Y.Z-rc.N`; `scripts/release_smoke.py` rejects anything else, and the tag reaches shell steps only through the environment. Tags of major 2 and earlier are skipped, because dist did not build them.
+It starts after the `Release` workflow succeeds on a tag push. The workflow has no `release: published` trigger: the host job publishes the release with the release App token, and a `release: published` trigger could start before the Homebrew tap update finishes. This workflow waits for the whole `Release` workflow, tap update included. To test any release again, run the workflow from the Actions tab and give a `tag` such as `v3.0.0`. The tag must be `vX.Y.Z` or `vX.Y.Z-rc.N`; `scripts/release_smoke.py` rejects anything else, and the tag reaches shell steps only through the environment. Tags of major 2 and earlier are skipped, because dist did not build them.
 
 The workflow needs a published release, so it has not run yet. The first real release is its first test.

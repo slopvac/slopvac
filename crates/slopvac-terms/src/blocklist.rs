@@ -11,6 +11,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
+use crate::messages::{TermsPhrase, TermsText};
 use crate::{EntryProblem, TermsError};
 
 /// Parts of speech a blocklist entry can name.
@@ -34,6 +35,49 @@ pub enum Pos {
     Article,
 }
 
+/// Every spelling of a part of speech that a blocklist accepts, in the order the schema lists
+/// them: the lowercase short and long forms, then the spaCy tags. The match is case-sensitive
+/// and does not trim. [`Pos::parse`] reads this table and the schema's `enum` is written from
+/// it, so the two cannot differ.
+pub(crate) const POS_FORMS: [(&str, Pos); 25] = [
+    ("n", Pos::Noun),
+    ("noun", Pos::Noun),
+    ("v", Pos::Verb),
+    ("verb", Pos::Verb),
+    ("adj", Pos::Adjective),
+    ("adjective", Pos::Adjective),
+    ("adv", Pos::Adverb),
+    ("adverb", Pos::Adverb),
+    ("prep", Pos::Preposition),
+    ("preposition", Pos::Preposition),
+    ("conj", Pos::Conjunction),
+    ("conjunction", Pos::Conjunction),
+    ("pron", Pos::Pronoun),
+    ("pronoun", Pos::Pronoun),
+    ("art", Pos::Article),
+    ("article", Pos::Article),
+    ("NOUN", Pos::Noun),
+    ("VERB", Pos::Verb),
+    ("ADJ", Pos::Adjective),
+    ("ADV", Pos::Adverb),
+    ("ADP", Pos::Preposition),
+    ("CCONJ", Pos::Conjunction),
+    ("SCONJ", Pos::Conjunction),
+    ("PRON", Pos::Pronoun),
+    ("DET", Pos::Article),
+];
+
+/// The spellings of [`POS_FORMS`], for the schema's `enum`.
+pub(crate) fn pos_names() -> Vec<&'static str> {
+    POS_FORMS.iter().map(|(form, _)| *form).collect()
+}
+
+/// The pattern of a word and of a reason: at least one character that is not white space. The
+/// schema publishes it, and the reader refuses a word or a reason that is blank after
+/// trimming; a property test holds the two to one verdict, including the code points where
+/// the engines read white space differently.
+pub(crate) const NON_BLANK_PATTERN: &str = r"\S";
+
 impl Pos {
     /// Parse a part of speech exactly as the blocklist schema lists it.
     ///
@@ -41,17 +85,10 @@ impl Pos {
     /// long forms, and the uppercase spaCy tags.
     #[must_use]
     pub fn parse(raw: &str) -> Option<Self> {
-        Some(match raw {
-            "n" | "noun" | "NOUN" => Self::Noun,
-            "v" | "verb" | "VERB" => Self::Verb,
-            "adj" | "adjective" | "ADJ" => Self::Adjective,
-            "adv" | "adverb" | "ADV" => Self::Adverb,
-            "prep" | "preposition" | "ADP" => Self::Preposition,
-            "conj" | "conjunction" | "CCONJ" | "SCONJ" => Self::Conjunction,
-            "pron" | "pronoun" | "PRON" => Self::Pronoun,
-            "art" | "article" | "DET" => Self::Article,
-            _ => return None,
-        })
+        POS_FORMS
+            .iter()
+            .find(|(form, _)| *form == raw)
+            .map(|(_, pos)| *pos)
     }
 }
 
@@ -80,7 +117,10 @@ struct Raw {
     schema_version: Option<serde_json::Value>,
     entries: Option<Vec<RawEntry>>,
     #[serde(flatten)]
-    #[allow(clippy::zero_sized_map_values)] // only the key names are reported
+    #[allow(
+        clippy::zero_sized_map_values,
+        reason = "only the key names are reported"
+    )]
     other: BTreeMap<String, serde::de::IgnoredAny>,
 }
 
@@ -91,12 +131,15 @@ struct RawEntry {
     reason: Option<String>,
     replacement: Option<String>,
     #[serde(flatten)]
-    #[allow(clippy::zero_sized_map_values)] // only the key names are checked
+    #[allow(
+        clippy::zero_sized_map_values,
+        reason = "only the key names are checked"
+    )]
     other: BTreeMap<String, serde::de::IgnoredAny>,
 }
 
 /// The only `schema_version` of a blocklist file this crate reads.
-pub const BLOCKLIST_SCHEMA_VERSION: u32 = 3;
+pub const BLOCKLIST_SCHEMA_VERSION: u32 = slopvac_model::SchemaVersion::VALUE as u32;
 
 /// Require `schema_version = 3`. A 2.x blocklist has none.
 fn check_version(path: &str, declared: Option<&serde_json::Value>) -> Result<(), TermsError> {
@@ -132,9 +175,12 @@ fn read_raw(path: &str, format: &str, text: &str) -> Result<Raw, TermsError> {
                 .map_err(|e| parse_err(e.to_string()))?
         }
         other => {
-            return Err(parse_err(format!(
-                "unrecognized suffix `{other}`; use .toml, .json, .yml or .yaml"
-            )));
+            return Err(parse_err(
+                TermsText::BadSuffix {
+                    suffix: other.to_owned(),
+                }
+                .to_string(),
+            ));
         }
     };
     Ok(raw)
@@ -210,15 +256,13 @@ impl Blocklist {
                 .map(|k| format!("`{k}`"))
                 .collect::<Vec<_>>();
             let named = if named.is_empty() {
-                "nothing".to_owned()
+                TermsPhrase::DefinesNothing.as_static().to_owned()
             } else {
                 named.join(", ")
             };
             return Err(TermsError::Parse {
                 path: path.to_owned(),
-                message: format!(
-                    "no `entries` array; it defines {named}. Each word is an `[[entries]]` table"
-                ),
+                message: TermsText::MissingEntries { named }.to_string(),
             });
         };
         let unknown = |key: String| TermsError::UnknownKey {
@@ -246,7 +290,7 @@ impl Blocklist {
                 return Err(entry_err(
                     EntryProblem::MissingWord,
                     number,
-                    format!("entry {number} has no `word`"),
+                    TermsText::EntryNoWord { number }.to_string(),
                 ));
             }
             let raw_pos = record.pos.unwrap_or_default();
@@ -254,10 +298,11 @@ impl Blocklist {
                 return Err(entry_err(
                     EntryProblem::UnknownPos,
                     number,
-                    format!(
-                        "entry `{word}` has an unrecognized `pos` {raw_pos:?}; use noun, verb, \
-                         adjective, adverb, preposition, conjunction, pronoun or article"
-                    ),
+                    TermsText::EntryUnknownPos {
+                        word,
+                        pos: format!("{raw_pos:?}"),
+                    }
+                    .to_string(),
                 ));
             };
             let reason = record.reason.unwrap_or_default().trim().to_owned();
@@ -265,9 +310,11 @@ impl Blocklist {
                 return Err(entry_err(
                     EntryProblem::MissingReason,
                     number,
-                    format!(
-                        "entry `{word}` ({pos:?}) has no `reason`; every refused word needs one"
-                    ),
+                    TermsText::EntryNoReason {
+                        word,
+                        pos: format!("{pos:?}"),
+                    }
+                    .to_string(),
                 ));
             }
             let key = (word.clone(), pos);
@@ -275,7 +322,13 @@ impl Blocklist {
                 return Err(entry_err(
                     EntryProblem::Duplicate,
                     number,
-                    format!("duplicate entry `{word}` ({pos:?}) at entries {first} and {number}"),
+                    TermsText::EntryDuplicate {
+                        word,
+                        pos: format!("{pos:?}"),
+                        first: *first,
+                        number,
+                    }
+                    .to_string(),
                 ));
             }
             at.insert(key.clone(), number);

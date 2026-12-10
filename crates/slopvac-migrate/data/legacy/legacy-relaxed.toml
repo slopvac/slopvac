@@ -6,6 +6,7 @@
 # Judgement rules always get an entry: their level is the review level of the tier.
 schema_version = 3
 description = "Category and rule levels that the 2.x relaxed profile set. `slopvac migrate` selects it."
+genre_settings = false
 
 [categories.ai-residue]
 severity = "error"
@@ -35,6 +36,9 @@ weight = 1.0
 severity = "warning"
 max_per_100_words = 1.5
 weight = 1.0
+
+[categories.diagram]
+severity = "off"
 
 [categories.docs-discipline]
 severity = "off"
@@ -109,6 +113,9 @@ weight = 0.8
 severity = "off"
 
 [categories.ste-words]
+severity = "off"
+
+[categories.terms]
 severity = "off"
 
 [rules]
@@ -237,6 +244,7 @@ severity = "off"
 "prose-scope.implementation-leak" = "off"
 "prose-scope.epigram" = "off"
 "prose-scope.formulaic-subject-verb-slogan" = "off"
+"prose-scope.mixed-content-types" = "off"
 "ste-descriptive.information-not-gradual" = "off"
 "ste-descriptive.missing-key-word-structure" = "off"
 "ste-descriptive.paragraph-without-related-information" = "off"
@@ -253,7 +261,6 @@ severity = "off"
 "ste-punctuation.parentheses-misuse" = "off"
 "ste-safety.risk-level-word-missing-or-wrong" = "error"
 "ste-sentences.sentence-not-short-or-clear" = "suggestion"
-"ste-sentences.vertical-list-item-punctuation" = "off"
 "ste-sentences.missing-connector-between-related-sentences" = "off"
 "ste-sentences.missing-article-or-determiner" = "off"
 "ste-verbs.verb-form-not-listed" = "off"

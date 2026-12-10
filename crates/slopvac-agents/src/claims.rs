@@ -10,9 +10,13 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use clap::{Arg, ArgMatches, Command};
+use schemars::JsonSchema;
 use serde::Serialize;
+use slopvac_messages::Catalog as _;
+use slopvac_model::SchemaVersion;
 
 use crate::error::AgentsError;
+use crate::messages::{AgentsPhrase, AgentsText};
 
 /// Pairs below this similarity are not aligned.
 const MIN_ALIGN: f64 = 0.35;
@@ -34,30 +38,38 @@ struct Segment {
 }
 
 /// A literal that a reviewer must see survive.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, JsonSchema)]
 pub struct Literal {
     /// `number`, `code`, `flag`, `identifier` or `name`.
+    #[schemars(extend("type" = "string", "enum" = ["number", "code", "flag", "identifier", "name"]))]
     pub kind: &'static str,
     /// The literal text.
     pub text: String,
 }
 
 /// A changed or added sentence of the revision.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+#[schemars(transform = crate::schema::claim)]
 pub struct Claim {
     /// 1-based line of the sentence in the revision.
+    #[schemars(range(min = 1))]
     pub line: usize,
     /// The revised sentence.
     pub text: String,
     /// `changed` or `added`.
+    #[schemars(extend("type" = "string", "enum" = ["changed", "added"]))]
     pub change: &'static str,
     /// The aligned original sentence, for `changed`.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(transform = slopvac_model::absent_not_null)]
     pub original: Option<String>,
     /// Line of the original sentence.
+    #[schemars(range(min = 1))]
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(transform = slopvac_model::absent_not_null)]
     pub original_line: Option<usize>,
     /// TF-IDF cosine similarity of the pair, 0 for `added`.
+    #[schemars(range(min = 0.0, max = 1.0))]
     pub similarity: f64,
     /// Literals only the revision has.
     pub literals_added: Vec<Literal>,
@@ -72,22 +84,25 @@ pub struct Claim {
 }
 
 /// An original sentence with no aligned revised sentence.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+#[schemars(transform = crate::schema::dropped)]
 pub struct Dropped {
     /// 1-based line in the original.
+    #[schemars(range(min = 1))]
     pub line: usize,
     /// The original sentence.
     pub text: String,
     /// Literals that appear nowhere in the revision.
     pub lost_literals: Vec<Literal>,
     /// Share of the sentence's content words found anywhere in the revision.
+    #[schemars(range(min = 0.0, max = 1.0))]
     pub token_coverage: f64,
     /// True when the sentence looks lost rather than merged.
     pub fact_candidate: bool,
 }
 
 /// Counts for a comparison.
-#[derive(Debug, Clone, Serialize, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, JsonSchema, Default, PartialEq, Eq)]
 pub struct Summary {
     /// Sentences in the original.
     pub original_sentences: usize,
@@ -104,10 +119,10 @@ pub struct Summary {
 }
 
 /// The claims JSON for a reviewer.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Report {
-    /// Report format version.
-    pub schema_version: u8,
+    /// Always 3.
+    pub schema_version: SchemaVersion,
     /// Counts.
     pub summary: Summary,
     /// Changed and added sentences, in revision order.
@@ -148,10 +163,12 @@ fn segments(text: &str) -> Result<Vec<Segment>, AgentsError> {
     }
     let mut para: Vec<String> = Vec::new();
     let mut para_line = 0;
-    let flush =
+    // One budget for the whole text: each paragraph draws on what the earlier ones left.
+    let mut budget = SentenceBudget::new(text.len());
+    let mut flush =
         |para: &mut Vec<String>, line: usize, out: &mut Vec<Segment>| -> Result<(), AgentsError> {
             if !para.is_empty() {
-                for s in sentences(&para.join(" "))? {
+                for s in sentences(&para.join(" "), &mut budget)? {
                     out.push(Segment {
                         text: s,
                         line,
@@ -208,12 +225,30 @@ fn normalize(t: &str) -> String {
     }
 }
 
-/// Sentences of one Markdown paragraph.
-fn sentences(paragraph: &str) -> Result<Vec<String>, AgentsError> {
-    Ok(slopvac_text::split_sentences(paragraph)?
-        .into_iter()
-        .map(|s| s.text)
-        .collect())
+/// The sentences a whole text may hold, as `slopvac-context` allows a text of its length.
+struct SentenceBudget {
+    limit: usize,
+    left: usize,
+}
+
+impl SentenceBudget {
+    fn new(text_len: usize) -> Self {
+        let limit = slopvac_context::sentence_budget(text_len);
+        Self { limit, left: limit }
+    }
+}
+
+/// Sentences of one Markdown paragraph, charged to the budget of the text it is in.
+fn sentences(paragraph: &str, budget: &mut SentenceBudget) -> Result<Vec<String>, AgentsError> {
+    let limit = budget.limit;
+    let found = slopvac_text::split_sentences_within(paragraph, budget.left)?
+        .ok_or(slopvac_context::Error::SentenceLimit { limit })?;
+    // The splitter stops at `left`, so this cannot fail; the error keeps it from panicking.
+    budget.left = budget
+        .left
+        .checked_sub(found.len())
+        .ok_or(slopvac_context::Error::SentenceLimit { limit })?;
+    Ok(found.into_iter().map(|s| s.text).collect())
 }
 
 /// Content tokens for alignment: the engine's word tokens, lowercased, without
@@ -379,9 +414,26 @@ fn idf_table(old: &[Segment], new: &[Segment]) -> Result<HashMap<String, f64>, A
 /// Returns `claims-text-failed` when `slopvac-text` fails to segment or tokenize, for example
 /// when a pattern exhausts PCRE2's match limit.
 pub fn compare(original: &str, revised: &str) -> Result<Report, AgentsError> {
-    let old = segments(original)?;
-    let new = segments(revised)?;
-    let idf = idf_table(&old, &new)?;
+    compare_sides(original, revised).map_err(|(_, error)| error)
+}
+
+/// The two inputs of a comparison.
+#[derive(Clone, Copy)]
+enum Side {
+    Original,
+    Revised,
+}
+
+/// [`compare`], and with a failure the input whose text was being segmented.
+fn compare_sides(original: &str, revised: &str) -> Result<Report, (Option<Side>, AgentsError)> {
+    let old = segments(original).map_err(|e| (Some(Side::Original), e))?;
+    let new = segments(revised).map_err(|e| (Some(Side::Revised), e))?;
+    align(&old, &new, revised).map_err(|e| (None, e))
+}
+
+/// Align the segments of the original with those of the revision and list the claims.
+fn align(old: &[Segment], new: &[Segment], revised: &str) -> Result<Report, AgentsError> {
+    let idf = idf_table(old, new)?;
     let old_v = old
         .iter()
         .map(|s| vectorize(&s.text, &idf))
@@ -459,10 +511,10 @@ pub fn compare(original: &str, revised: &str) -> Result<Report, AgentsError> {
         });
     }
 
-    let dropped = dropped_facts(&old, &old_to_new, revised)?;
+    let dropped = dropped_facts(old, &old_to_new, revised)?;
     summary.dropped = dropped.len();
     Ok(Report {
-        schema_version: 1,
+        schema_version: SchemaVersion,
         summary,
         claims,
         dropped,
@@ -514,13 +566,13 @@ fn dropped_facts(
 #[must_use]
 pub fn command() -> Command {
     Command::new("claims")
-        .about("List the claims a revision changed, added or dropped")
+        .about(AgentsPhrase::ClaimsAbout.as_static())
         .arg(
             Arg::new("revised")
                 .value_name("REVISED")
                 .required(true)
                 .value_parser(clap::value_parser!(PathBuf))
-                .help("The revised document"),
+                .help(AgentsPhrase::Revised.as_static()),
         )
         .arg(
             Arg::new("original")
@@ -528,14 +580,14 @@ pub fn command() -> Command {
                 .value_name("FILE")
                 .required(true)
                 .value_parser(clap::value_parser!(PathBuf))
-                .help("The document before the revision"),
+                .help(AgentsPhrase::Original.as_static()),
         )
         .arg(
             Arg::new("format")
                 .long("format")
                 .value_parser(["json", "text"])
                 .default_value("json")
-                .help("Output format"),
+                .help(AgentsPhrase::ClaimsFormat.as_static()),
         )
 }
 
@@ -544,43 +596,124 @@ pub fn command() -> Command {
 pub fn render_text(report: &Report) -> String {
     let mut out = String::new();
     for c in &report.claims {
-        let _ = writeln!(out, "{} line {}: {}", c.change, c.line, c.text);
+        let line = AgentsText::ClaimLine {
+            change: c.change.to_owned(),
+            line: c.line,
+            text: c.text.clone(),
+        };
+        let _ = writeln!(out, "{line}");
         for l in &c.literals_removed {
-            let _ = writeln!(out, "  removed {} {}", l.kind, l.text);
+            let removed = AgentsText::ClaimRemoved {
+                kind: l.kind.to_owned(),
+                text: l.text.clone(),
+            };
+            let _ = writeln!(out, "  {removed}");
         }
         for l in &c.literals_added {
-            let _ = writeln!(out, "  added {} {}", l.kind, l.text);
+            let added = AgentsText::ClaimAdded {
+                kind: l.kind.to_owned(),
+                text: l.text.clone(),
+            };
+            let _ = writeln!(out, "  {added}");
         }
         if c.negation_changed {
-            let _ = writeln!(out, "  negation changed");
+            let _ = writeln!(out, "  {}", AgentsPhrase::NegationChanged.as_static());
         }
     }
     for d in &report.dropped {
-        let tag = if d.fact_candidate {
-            "dropped fact"
+        let line = if d.fact_candidate {
+            AgentsText::ClaimDroppedFact {
+                line: d.line,
+                text: d.text.clone(),
+            }
         } else {
-            "dropped, covered"
+            AgentsText::ClaimDroppedCovered {
+                line: d.line,
+                text: d.text.clone(),
+            }
         };
-        let _ = writeln!(out, "{tag} line {}: {}", d.line, d.text);
+        let _ = writeln!(out, "{line}");
     }
     out
 }
 
-/// Run the parsed `claims` command. Reads two local files and nothing else.
+/// Read the file the user named within the document cap, `slopvac_fs::MAX_DOCUMENT_BYTES`.
+/// A file over the cap is refused as `document-too-large`, the code every other document
+/// read uses, with the path shown under the working directory.
+///
+/// The capped reader refuses a final-component symlink, but a linked input has always worked
+/// here. As the sibling readers do (`slopvac-terms` `read.rs`), resolve the link first, then
+/// read the target under the cap. A link to a FIFO or a device then fails as not regular
+/// without blocking. When the path cannot be resolved, the original path is read, so a missing
+/// file keeps its error. Errors name the path the user gave, never the resolved one.
+fn read_input(path: PathBuf) -> Result<String, AgentsError> {
+    let resolved = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+    slopvac_fs::read_capped_regular_to_string(
+        &resolved,
+        slopvac_fs::MAX_DOCUMENT_BYTES,
+        slopvac_fs::ReadOptions::new(),
+    )
+    .map_err(|e| match e.input_kind() {
+        Some(slopvac_fs::InputKind::TooLarge) => document_too_large(&path),
+        Some(slopvac_fs::InputKind::NotUtf8) => {
+            AgentsError::io(path, std::io::Error::from(std::io::ErrorKind::InvalidData))
+        }
+        _ => AgentsError::io(path, crate::fsx::read_failure(&e)),
+    })
+}
+
+/// The `document-too-large` refusal for `path`.
+fn document_too_large(path: &std::path::Path) -> AgentsError {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let shown = slopvac_fs::display_under_root(path, &cwd);
+    let message = slopvac_config::document_size_message(shown, slopvac_fs::MAX_DOCUMENT_BYTES);
+    AgentsError::new_coded(message.code(), message.to_string())
+}
+
+/// Run the parsed `claims` command. Reads two local files, each up to the document cap,
+/// and nothing else.
+///
+/// # Errors
+/// `document-too-large` when an input is over the cap, an I/O error for another
+/// unreadable file, and the errors of [`compare`]. A text that passes the sentence budget is
+/// refused as [`AgentsError::InputBudget`], which names the input. With the default JSON format
+/// the `slopvac` binary reports such a refusal as the notice envelope of `lint --format json`,
+/// not as this command's report.
 pub fn run(matches: &ArgMatches) -> Result<String, AgentsError> {
-    let read = |id: &str| -> Result<String, AgentsError> {
-        let path = matches.get_one::<PathBuf>(id).cloned().unwrap_or_default();
-        std::fs::read_to_string(&path).map_err(|e| AgentsError::io(path, e))
-    };
-    let report = compare(&read("original")?, &read("revised")?)?;
+    let path_of = |id: &str| matches.get_one::<PathBuf>(id).cloned().unwrap_or_default();
+    let original = read_input(path_of("original"))?;
+    let revised = read_input(path_of("revised"))?;
+    let report =
+        compare_sides(&original, &revised).map_err(|(side, error)| match (side, error) {
+            (Some(side), AgentsError::Context(source)) if source.budget().is_some() => {
+                let path = match side {
+                    Side::Original => path_of("original"),
+                    Side::Revised => path_of("revised"),
+                };
+                // `display_physical` takes absolute paths, so a relative input joins the
+                // working directory first.
+                let cwd = std::env::current_dir().unwrap_or_default();
+                AgentsError::InputBudget {
+                    shown: slopvac_fs::display_physical(&cwd.join(&path), &cwd),
+                    source: Box::new(source),
+                }
+            }
+            (_, error) => error,
+        })?;
     if matches
         .get_one::<String>("format")
         .is_some_and(|f| f == "text")
     {
         return Ok(render_text(&report));
     }
-    let mut json = serde_json::to_string_pretty(&report)
-        .map_err(|e| AgentsError::Usage(format!("claims json: {e}")))?;
+    let mut json = serde_json::to_string_pretty(&report).map_err(|e| {
+        AgentsError::usage(
+            AgentsText::ClaimsJsonFailed {
+                detail: e.to_string(),
+            }
+            .to_string(),
+        )
+    })?;
     json.push('\n');
     Ok(json)
 }

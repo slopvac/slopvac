@@ -1,4 +1,5 @@
-//! Behavior of the pack index through its public interface.
+//! Behavior of the plugin index through its public interface.
+#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
 use std::fs;
 use std::path::PathBuf;
@@ -6,8 +7,8 @@ use std::path::PathBuf;
 use rstest::rstest;
 use semver::Version;
 use slopvac_plugins::index::{
-    Index, IndexEntry, Listing, MAX_DESCRIPTION_CHARS, MAX_ENTRIES, MAX_INDEX_BYTES, PackKind,
-    PublisherKey, build_index, search,
+    Index, IndexEntry, Listing, MAX_DESCRIPTION_CHARS, MAX_ENTRIES, MAX_INDEX_BYTES,
+    MAX_SOURCE_CHARS, PackKind, PublisherKey, build_index, search,
 };
 
 fn key() -> PublisherKey {
@@ -32,7 +33,7 @@ fn listing(namespace: &str, id: &str, name: &str, description: &str) -> Listing 
 }
 
 fn entry(namespace: &str, id: &str) -> IndexEntry {
-    listing(namespace, id, id, "A pack.").into()
+    listing(namespace, id, id, "A plugin.").into()
 }
 
 // ---- conformance corpus (shared with the JSON Schema harness) ----
@@ -96,6 +97,101 @@ fn a_repeated_namespace_and_id_pair_is_an_error_but_the_same_id_in_two_namespace
     assert_eq!(twice.pointer, "/plugins/1/id");
     let two_namespaces = Index::new(vec![entry("acme", "a"), entry("beta", "a")]);
     assert_eq!(two_namespaces.unwrap().entries().len(), 2);
+}
+
+/// One valid entry as JSON, with `id`.
+fn entry_json(id: &str) -> String {
+    format!(
+        r#"{{"id":"{id}","namespace":"acme","name":"n","description":"d","version":"1.0.0","kind":"data","slopvac_api":1,"source":"oci://ghcr.io/acme/{id}","publisher_key":{{"key_id":"0123456789ABCDEF","fingerprint":"{}"}}}}"#,
+        "a".repeat(64)
+    )
+}
+
+#[rstest]
+#[case::bad_entry(entry_json("Bad"), "/plugins/0/id")]
+#[case::repeated_pair(format!("{},{}", entry_json("a"), entry_json("a")), "/plugins/1/id")]
+fn the_reader_stops_at_the_first_bad_entry_before_the_rest_of_the_document(
+    #[case] entries: String,
+    #[case] pointer: &str,
+) {
+    // The tail is not JSON: a reader that checks entries only after the whole document
+    // reports the syntax error at the root instead of the first bad entry.
+    let doc = format!(r#"{{"schema_version":3,"plugins":[{entries}, not json"#);
+    assert_eq!(Index::parse(doc.as_bytes()).unwrap_err().pointer, pointer);
+}
+
+#[rstest]
+#[case::root(r#"{"schema_version":3,"x-a":1,"x-a":2,"plugins":[]}"#.to_owned(), "")]
+#[case::entry(
+    format!(r#"{{"schema_version":3,"plugins":[{}]}}"#, entry_json("a").replacen('{', r#"{"x-a":1,"x-a":2,"#, 1)),
+    "/plugins/0"
+)]
+#[case::publisher_key(
+    format!(r#"{{"schema_version":3,"plugins":[{}]}}"#, entry_json("a").replace(r#""publisher_key":{"#, r#""publisher_key":{"x-a":1,"x-a":2,"#)),
+    "/plugins/0/publisher_key"
+)]
+fn a_repeated_x_key_is_an_error(#[case] doc: String, #[case] pointer: &str) {
+    assert_eq!(Index::parse(doc.as_bytes()).unwrap_err().pointer, pointer);
+}
+
+#[test]
+fn index_new_refuses_entries_whose_canonical_document_is_over_the_cap() {
+    // Each entry has a 2048-character source, about 3 KiB canonical, so 12000 pass 32 MiB.
+    let entries: Vec<IndexEntry> = (0..12_000)
+        .map(|i| {
+            let mut e = entry("acme", &format!("p{i}"));
+            let prefix = format!("oci://ghcr.io/acme/p{i}/");
+            e.source = format!("{prefix}{}", "s".repeat(MAX_SOURCE_CHARS - prefix.len()));
+            e.description = "d".repeat(MAX_DESCRIPTION_CHARS);
+            e
+        })
+        .collect();
+    let err = Index::new(entries).unwrap_err();
+    assert_eq!(err.pointer, "");
+}
+
+/// A compact document of `n` valid entries with sources and descriptions at their caps.
+fn compact_doc(n: usize) -> String {
+    let entries: Vec<String> = (0..n)
+        .map(|i| {
+            let prefix = format!("oci://ghcr.io/acme/p{i}/");
+            let source = format!("{prefix}{}", "s".repeat(MAX_SOURCE_CHARS - prefix.len()));
+            entry_json(&format!("p{i}"))
+                .replacen(&format!("oci://ghcr.io/acme/p{i}"), &source, 1)
+                .replacen(
+                    r#""description":"d""#,
+                    &format!(r#""description":"{}""#, "d".repeat(MAX_DESCRIPTION_CHARS)),
+                    1,
+                )
+        })
+        .collect();
+    format!(
+        r#"{{"schema_version":3,"plugins":[{}]}}"#,
+        entries.join(",")
+    )
+}
+
+/// The length of the canonical form of `doc`: two-space indent, as `Index::to_json` writes.
+fn canonical_len(doc: &str) -> usize {
+    let value: serde_json::Value = serde_json::from_str(doc).unwrap();
+    serde_json::to_string_pretty(&value).unwrap().len() + 1
+}
+
+#[test]
+fn parse_refuses_a_compact_document_under_the_cap_whose_canonical_form_is_over_it() {
+    let per_entry = compact_doc(2).len() - compact_doc(1).len();
+    let mut n = MAX_INDEX_BYTES / per_entry;
+    let mut doc = compact_doc(n);
+    while doc.len() > MAX_INDEX_BYTES {
+        n -= 1;
+        doc = compact_doc(n);
+    }
+    // The raw bytes pass the size check that runs before parsing, and every entry is valid,
+    // so only the canonical-size rule of `Index::new` can refuse it.
+    assert!(doc.len() <= MAX_INDEX_BYTES);
+    assert!(canonical_len(&doc) > MAX_INDEX_BYTES);
+    let err = Index::parse(doc.as_bytes()).unwrap_err();
+    assert_eq!(err.pointer, "");
 }
 
 // ---- build ----
@@ -469,8 +565,11 @@ fn invisible_and_format_characters_are_escaped_in_output() {
 fn rendered_hits_say_that_every_identity_claim_is_unverified() {
     let index = build_index([listing("acme", "a", "A", "d")]).unwrap();
     let text = search(&index, "a", 1).remove(0).render();
-    assert!(
-        text.contains("unverified: the namespace, source and key come from the index; pin a key with `slopvac plugins trust --key <fingerprint>`"),
+    assert_eq!(
+        text.lines().last(),
+        Some(
+            "  unverified: the namespace, source and key come from the index; pin a key with `slopvac plugins pin <namespace> <fingerprint> --key <file>`"
+        ),
         "{text}"
     );
     assert!(!text.contains("first-party"), "{text}");

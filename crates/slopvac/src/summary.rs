@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use slopvac_model::{
-    AiRegister, AiRegisterSummary, CategoryId, CategorySummary, Density, Document, RunSummary,
+    AiRegister, AiRegisterSummary, CategoryName, CategorySummary, Density, Document, RunSummary,
     Score,
 };
 
@@ -22,7 +22,7 @@ fn per_100(findings: usize, words: usize) -> Density {
     if words == 0 {
         Density::ZERO
     } else {
-        #[allow(clippy::cast_precision_loss)] // counts far below 2^52
+        #[allow(clippy::cast_precision_loss, reason = "counts far below 2^52")]
         density(round(findings as f64 / words as f64 * 100.0, 3))
     }
 }
@@ -42,7 +42,8 @@ fn axis<'a>(
     }
 }
 
-/// The summary of `documents`. No documents give a clean, passing summary.
+/// The summary of `documents`. No documents give a clean, passing summary. `passed` covers
+/// the documents only: the run's report also makes it false when the run is incomplete.
 #[must_use]
 pub fn summarize(documents: &[Document]) -> RunSummary {
     let words: usize = documents.iter().map(|d| d.words).sum();
@@ -51,9 +52,9 @@ pub fn summarize(documents: &[Document]) -> RunSummary {
         100.0
     } else {
         let weight = |d: &Document| d.words.max(1);
-        #[allow(clippy::cast_precision_loss)] // word counts far below 2^52
+        #[allow(clippy::cast_precision_loss, reason = "word counts far below 2^52")]
         let denominator: f64 = documents.iter().map(|d| weight(d) as f64).sum();
-        #[allow(clippy::cast_precision_loss)]
+        #[allow(clippy::cast_precision_loss, reason = "counts far below 2^52")]
         if words > 0 {
             documents
                 .iter()
@@ -65,7 +66,7 @@ pub fn summarize(documents: &[Document]) -> RunSummary {
         }
     };
 
-    let mut buckets: BTreeMap<&CategoryId, Vec<&slopvac_model::CategoryScore>> = BTreeMap::new();
+    let mut buckets: BTreeMap<&CategoryName, Vec<&slopvac_model::CategoryScore>> = BTreeMap::new();
     for document in documents {
         for entry in &document.categories {
             buckets.entry(&entry.category).or_default().push(entry);
@@ -75,7 +76,7 @@ pub fn summarize(documents: &[Document]) -> RunSummary {
         .into_iter()
         .map(|(category, entries)| {
             let found: usize = entries.iter().map(|e| e.findings).sum();
-            #[allow(clippy::cast_precision_loss)]
+            #[allow(clippy::cast_precision_loss, reason = "counts far below 2^52")]
             let mean = entries.iter().map(|e| e.score.get()).sum::<f64>() / entries.len() as f64;
             CategorySummary {
                 category: category.clone(),

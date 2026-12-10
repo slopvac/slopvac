@@ -10,7 +10,7 @@ use crate::lexicon::INITIALISM_SENTENCE_OPENERS;
 use crate::pattern::{TextError, find_all, matches_start, re};
 use crate::pyrules::{is_digit, is_upper, py_isspace, py_lstrip, py_strip, regex_space};
 use crate::tokens::{
-    CODE_SPAN, IDENTIFIER, PAREN_SPAN, QUOTED_SPAN, URL_OR_PATH, WORDLIKE, count_words,
+    CODE_SPAN, IDENTIFIER, PAREN_SPAN, QUOTED_SPAN, SENTINEL, URL_OR_PATH, WORDLIKE, count_words,
 };
 
 /// One sentence of a block of text.
@@ -39,6 +39,7 @@ pub fn cell_sentence(text: &str) -> Result<Option<Sentence>, TextError> {
         return Ok(None);
     }
     let leading = text.len() - py_lstrip(text).len();
+    counted::cell();
     Ok(Some(Sentence {
         text: part.to_owned(),
         start: leading,
@@ -142,12 +143,40 @@ fn is_initialism_opener(text: &str) -> Result<bool, TextError> {
 struct Scan {
     protected: Protected,
     runs: Vec<usize>,
+    /// Whether a masked code span may open a sentence. Only a test turns it off.
+    code_span_opens: bool,
+}
+
+/// Whether the text since the last cut holds word-like text. Each byte is read once between
+/// two cuts, so the check adds no rescan of the prefix.
+struct LeftWords {
+    checked: usize,
+    found: bool,
+}
+
+impl LeftWords {
+    fn reset(&mut self, at: usize) {
+        *self = Self {
+            checked: at,
+            found: false,
+        };
+    }
+
+    fn up_to(&mut self, text: &str, index: usize, work: &mut Work) -> Result<bool, TextError> {
+        if !self.found && self.checked < index {
+            work.tick(index - self.checked);
+            self.found = WORDLIKE.is_match(&text[self.checked..index])?;
+            self.checked = index;
+        }
+        Ok(self.found)
+    }
 }
 
 fn terminal_cut(
     text: &str,
     index: usize,
     scan: &Scan,
+    left: &mut LeftWords,
     work: &mut Work,
 ) -> Result<Option<usize>, TextError> {
     let mut protected_end = None;
@@ -164,6 +193,11 @@ fn terminal_cut(
         let rest = &text[index + 1..];
         let gap_len = rest.find(|c| !regex_space(c)).unwrap_or(rest.len());
         let (gap, remainder) = rest.split_at(gap_len);
+        // A code span after a dotted initialism never opens a sentence, at any gap width.
+        // The opener below skips `str.isspace` white space, so this check skips the same.
+        if py_lstrip(rest).starts_with(SENTINEL) {
+            return Ok(None);
+        }
         if !remainder.is_empty()
             && gap.chars().count() < 2
             && (gap != " " || !is_initialism_opener(remainder)?)
@@ -181,11 +215,31 @@ fn terminal_cut(
     if text[end..].chars().next().is_some_and(|c| !py_isspace(c)) {
         return Ok(None);
     }
-    Ok(match py_lstrip(&text[end..]).chars().next() {
+    // A masked code span opens a sentence too, a deliberate departure from the reference,
+    // but only when word-like text lies on both sides: since the last cut, and after the
+    // span before the next terminal mark. So the cut never leaves a piece without words
+    // that the split would drop.
+    let next = py_lstrip(&text[end..]);
+    Ok(match next.chars().next() {
         None => Some(end),
         Some(c) if is_upper(c) || is_digit(c) => Some(end),
+        Some(SENTINEL)
+            if scan.code_span_opens
+                && left.up_to(text, index, work)?
+                && words_before_terminal(next, work)? =>
+        {
+            Some(end)
+        }
         Some(_) => None,
     })
+}
+
+/// Whether `text` holds word-like text before its first `.`, `!` or `?`. The scan stops at
+/// that mark, so each mark is read by at most one scan.
+fn words_before_terminal(text: &str, work: &mut Work) -> Result<bool, TextError> {
+    let stop = text.find(['.', '!', '?']).unwrap_or(text.len());
+    work.tick(stop);
+    Ok(WORDLIKE.is_match(&text[..stop])?)
 }
 
 /// Python's `str.splitlines(keepends=True)` line breaks.
@@ -297,9 +351,120 @@ fn split_vertical_list<'a>(
     Ok(vec![(text, 0)])
 }
 
+/// Sentence records built on this thread, for the tests that bound allocation.
+#[cfg(feature = "work-counters")]
+mod counted {
+    use std::cell::Cell;
+
+    thread_local! {
+        static BUILT: Cell<usize> = const { Cell::new(0) };
+        static CUTS: Cell<usize> = const { Cell::new(0) };
+        static CELLS: Cell<usize> = const { Cell::new(0) };
+        static LIVE: Cell<usize> = const { Cell::new(0) };
+        static PEAK: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub(super) fn cut() {
+        CUTS.with(|c| c.set(c.get() + 1));
+    }
+
+    pub(super) fn cell() {
+        CELLS.with(|c| c.set(c.get() + 1));
+    }
+
+    pub(super) fn take_cells() -> usize {
+        CELLS.with(|c| c.replace(0))
+    }
+
+    pub(super) fn take_cuts() -> usize {
+        CUTS.with(|c| c.replace(0))
+    }
+
+    /// The records the caller of the splitter holds now.
+    pub(super) fn live(n: usize) {
+        LIVE.with(|c| c.set(n));
+    }
+
+    pub(super) fn take_peak() -> usize {
+        PEAK.with(|c| c.replace(0))
+    }
+
+    /// A record is being built: it and the records held now are alive together.
+    pub(super) fn built() {
+        BUILT.with(|c| c.set(c.get() + 1));
+        let alive = LIVE.with(Cell::get) + 1;
+        PEAK.with(|c| c.set(c.get().max(alive)));
+    }
+
+    pub(super) fn take() -> usize {
+        BUILT.with(|c| c.replace(0))
+    }
+}
+
+#[cfg(not(feature = "work-counters"))]
+mod counted {
+    #[inline(always)]
+    pub(super) fn built() {}
+
+    #[inline(always)]
+    pub(super) fn cut() {}
+
+    #[inline(always)]
+    pub(super) fn cell() {}
+
+    #[inline(always)]
+    pub(super) fn live(_n: usize) {}
+}
+
+/// The sentence records [`split_sentences`] and [`split_sentences_within`] built on this
+/// thread since the last call. A test that lints a document of very short sentences and
+/// reads the count shows whether the split stops at its limit or builds every sentence first.
+#[cfg(feature = "work-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn take_sentences_built() -> usize {
+    counted::take()
+}
+
+/// The sentence boundaries the splitter found on this thread since the last call. A split
+/// that stops at its limit finds about that many, and one that finds every boundary before it
+/// checks the limit finds them all.
+#[cfg(feature = "work-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn take_cuts_found() -> usize {
+    counted::take_cuts()
+}
+
+/// The records [`cell_sentence`] built on this thread since the last call.
+#[cfg(feature = "work-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn take_cell_records_built() -> usize {
+    counted::take_cells()
+}
+
+/// The most sentence records alive at once on this thread since the last call: the records the
+/// caller of a split held, and the one being built. It is sampled when a record is built.
+#[cfg(feature = "work-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn take_peak_sentences_held() -> usize {
+    counted::take_peak()
+}
+
 /// Split prose into sentences, applying vertical-list structure before punctuation.
 pub fn split_sentences(text: &str) -> Result<Vec<Sentence>, TextError> {
     split_sentences_counted(text, &mut Work::default())
+}
+
+/// Split prose as [`split_sentences`] does, but stop as soon as more than `max` sentences
+/// are found, so the result never holds more than `max`. Returns `None` in that case.
+///
+/// # Errors
+/// Returns a [`TextError`] when a pattern fails.
+pub fn split_sentences_within(text: &str, max: usize) -> Result<Option<Vec<Sentence>>, TextError> {
+    split_limited(text, &mut Work::default(), max)
 }
 
 /// Units of scanning the splitter does outside the single pass each pattern makes over a
@@ -316,17 +481,87 @@ impl Work {
 }
 
 fn split_sentences_counted(text: &str, work: &mut Work) -> Result<Vec<Sentence>, TextError> {
-    if py_strip(text).is_empty() {
-        return Ok(Vec::new());
+    Ok(split_limited(text, work, usize::MAX)?.unwrap_or_default())
+}
+
+/// A sentence the splitter found and has not built: the caller decides whether to build it.
+struct Pending<'a> {
+    part: &'a str,
+    start: usize,
+    end: usize,
+}
+
+impl Pending<'_> {
+    /// Build the record: copy the text and read its word count and type.
+    fn build(&self) -> Result<Sentence, TextError> {
+        counted::built();
+        Ok(Sentence {
+            text: self.part.to_owned(),
+            start: self.start,
+            end: self.end,
+            word_count: count_words(self.part)?,
+            text_type: classify_text_type(self.part)?,
+        })
     }
-    let mut out = Vec::new();
+}
+
+/// The sentence in `start..end` of `chunk`, which starts at `chunk_offset` in the text, or
+/// `None` when it holds no word. Nothing is built or classified.
+fn sentence_in(
+    chunk: &str,
+    chunk_offset: usize,
+    start: usize,
+    end: usize,
+) -> Result<Option<Pending<'_>>, TextError> {
+    let raw = chunk.get(start..end).unwrap_or_default();
+    let part = py_strip(raw);
+    let leading = raw.len() - py_lstrip(raw).len();
+    let absolute = chunk_offset + start + leading;
+    if part.is_empty() || !WORDLIKE.is_match(part)? {
+        return Ok(None);
+    }
+    Ok(Some(Pending {
+        part,
+        start: absolute,
+        end: absolute + part.len(),
+    }))
+}
+
+/// Hand each sentence of `text` to `visit` as the splitter finds it, before it is built, and
+/// stop when `visit` returns `false`. Nothing is held between sentences, so the caller decides
+/// what to build and keep, and a record it refuses is never built.
+fn each_sentence(
+    text: &str,
+    work: &mut Work,
+    visit: impl FnMut(Pending<'_>) -> Result<bool, TextError>,
+) -> Result<(), TextError> {
+    each_sentence_with(text, work, true, visit)
+}
+
+/// [`each_sentence`], with the code-span opener on or off. Only the property test turns it
+/// off, to compare the word totals of both splits.
+fn each_sentence_with(
+    text: &str,
+    work: &mut Work,
+    code_span_opens: bool,
+    mut visit: impl FnMut(Pending<'_>) -> Result<bool, TextError>,
+) -> Result<(), TextError> {
+    counted::live(0);
+    if py_strip(text).is_empty() {
+        return Ok(());
+    }
     for (chunk, chunk_offset) in split_vertical_list(text, work)? {
         work.tick(chunk.len());
         let scan = Scan {
             protected: Protected::new(protected_ranges(chunk)?),
             runs: dotted_runs(chunk.as_bytes()),
+            code_span_opens,
         };
-        let mut cuts = Vec::new();
+        let mut left = LeftWords {
+            checked: 0,
+            found: false,
+        };
+        let mut start = 0;
         let mut index = 0;
         while index < chunk.len() {
             let c = chunk[index..]
@@ -334,35 +569,71 @@ fn split_sentences_counted(text: &str, work: &mut Work) -> Result<Vec<Sentence>,
                 .next()
                 .expect("index on a char boundary");
             if matches!(c, '.' | '!' | '?')
-                && let Some(end) = terminal_cut(chunk, index, &scan, work)?
+                && let Some(end) = terminal_cut(chunk, index, &scan, &mut left, work)?
             {
-                cuts.push(end);
+                counted::cut();
+                left.reset(end);
+                if let Some(found) = sentence_in(chunk, chunk_offset, start, end)?
+                    && !visit(found)?
+                {
+                    return Ok(());
+                }
+                start = end;
                 index = end;
                 continue;
             }
             index += c.len_utf8();
         }
-        let mut start = 0;
-        cuts.push(chunk.len());
-        for end in cuts {
-            let raw = &chunk[start..end];
-            let part = py_strip(raw);
-            let leading = raw.len() - py_lstrip(raw).len();
-            let absolute = chunk_offset + start + leading;
-            start = end;
-            if part.is_empty() || !WORDLIKE.is_match(part)? {
-                continue;
-            }
-            out.push(Sentence {
-                text: part.to_owned(),
-                start: absolute,
-                end: absolute + part.len(),
-                word_count: count_words(part)?,
-                text_type: classify_text_type(part)?,
-            });
+        if let Some(found) = sentence_in(chunk, chunk_offset, start, chunk.len())?
+            && !visit(found)?
+        {
+            return Ok(());
         }
     }
-    Ok(out)
+    Ok(())
+}
+
+/// The sentences of `text`, or `None` when there are more than `max`. The first sentence past
+/// `max` is not built.
+fn split_limited(
+    text: &str,
+    work: &mut Work,
+    max: usize,
+) -> Result<Option<Vec<Sentence>>, TextError> {
+    let mut out = Vec::new();
+    let mut over = false;
+    each_sentence(text, work, |found| {
+        if out.len() >= max {
+            over = true;
+            return Ok(false);
+        }
+        counted::live(out.len());
+        out.push(found.build()?);
+        Ok(true)
+    })?;
+    Ok((!over).then_some(out))
+}
+
+/// The last `keep` sentences of `text`, nearest last, as [`split_sentences`] splits it, held
+/// at most `keep` at a time whatever the length of the text. The oldest record leaves before
+/// the next is built, so a record is never alive beside a full window.
+///
+/// # Errors
+/// Returns a [`TextError`] when a pattern fails.
+pub fn split_sentences_tail(text: &str, keep: usize) -> Result<Vec<Sentence>, TextError> {
+    let mut tail = std::collections::VecDeque::new();
+    if keep == 0 {
+        return Ok(Vec::new());
+    }
+    each_sentence(text, &mut Work::default(), |found| {
+        if tail.len() >= keep {
+            tail.pop_front();
+        }
+        counted::live(tail.len());
+        tail.push_back(found.build()?);
+        Ok(true)
+    })?;
+    Ok(tail.into())
 }
 
 #[cfg(test)]
@@ -374,6 +645,210 @@ mod tests {
         let cell = cell_sentence(" Stops it. Then waits. ").unwrap().unwrap();
         assert_eq!(cell.text, "Stops it. Then waits.");
         assert_eq!((cell.start, cell.end, cell.word_count), (1, 22, 4));
+    }
+
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "test: compares the limited split with the unlimited one on a short text"
+    )]
+    fn splitting_within_a_limit_stops_past_it_and_matches_the_plain_split_under_it() {
+        let text = "Go on. Stop it. Wait.";
+        assert_eq!(split_sentences_within(text, 2).unwrap(), None);
+        assert_eq!(
+            split_sentences_within(text, 3).unwrap(),
+            Some(split_sentences(text).unwrap())
+        );
+    }
+
+    #[cfg(feature = "work-counters")]
+    #[test]
+    fn a_limit_of_zero_builds_no_record() {
+        let _ = take_sentences_built();
+        assert_eq!(split_sentences_within("Go on. Stop it.", 0).unwrap(), None);
+        assert_eq!(take_sentences_built(), 0);
+    }
+
+    #[cfg(feature = "work-counters")]
+    #[test]
+    fn a_tail_of_zero_holds_no_record() {
+        let _ = take_peak_sentences_held();
+        assert_eq!(split_sentences_tail("Go on. Stop it.", 0).unwrap(), []);
+        assert_eq!(take_peak_sentences_held(), 0);
+    }
+
+    #[cfg(feature = "work-counters")]
+    #[test]
+    fn a_tail_of_two_never_holds_more_than_two_records_while_it_builds_the_next() {
+        // Five sentences, a window of two: each later one is built after the oldest left.
+        let _ = take_peak_sentences_held();
+        let got = split_sentences_tail("One a. Two b. Three c. Four d. Five e.", 2).unwrap();
+        let text: Vec<&str> = got.iter().map(|s| s.text.as_str()).collect();
+        assert_eq!(text, ["Four d.", "Five e."]);
+        assert_eq!(take_peak_sentences_held(), 2);
+    }
+
+    fn texts(text: &str) -> Vec<String> {
+        split_sentences_within(text, 8)
+            .unwrap()
+            .unwrap()
+            .into_iter()
+            .map(|s| s.text)
+            .collect()
+    }
+
+    #[test]
+    fn a_sentence_starts_at_a_leading_code_span() {
+        let text = "Every other row takes only the Rust tag. \0 lists the pending rows, \
+                    and \0 keeps it equal to the matrix.";
+        assert_eq!(
+            texts(text),
+            [
+                "Every other row takes only the Rust tag.",
+                "\0 lists the pending rows, and \0 keeps it equal to the matrix.",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_dotted_initialism_before_a_code_span_keeps_its_sentence() {
+        assert_eq!(
+            texts("Set a flag, e.g. \0 for the run."),
+            ["Set a flag, e.g. \0 for the run."]
+        );
+    }
+
+    #[test]
+    fn a_dotted_initialism_two_spaces_before_a_code_span_keeps_its_sentence() {
+        assert_eq!(
+            texts("Set a flag, e.g.  \0 for the run."),
+            ["Set a flag, e.g.  \0 for the run."]
+        );
+    }
+
+    #[test]
+    fn a_dotted_initialism_before_a_unit_separator_and_a_code_span_keeps_its_sentence() {
+        // U+001F is not regex white space, so the reference gap stops before it.
+        assert_eq!(
+            texts("Set a flag, e.g.  \u{1f}\0 for the run."),
+            ["Set a flag, e.g.  \u{1f}\0 for the run."]
+        );
+    }
+
+    #[test]
+    fn a_code_span_opens_a_sentence_only_when_words_follow_it() {
+        let cases: [(&str, &[&str]); 10] = [
+            ("\0. \0 runs.", &["\0. \0 runs."]),
+            ("Run it! \0. \0 runs.", &["Run it! \0.", "\0 runs."]),
+            ("Run this command. \0", &["Run this command. \0"]),
+            ("Run it. \0 \0.", &["Run it. \0 \0."]),
+            ("Run it. \0. Then stop.", &["Run it. \0.", "Then stop."]),
+            ("Run it. \0 runs.", &["Run it.", "\0 runs."]),
+            ("Run it.) \0 runs.", &["Run it.)", "\0 runs."]),
+            ("Run it.\" \0", &["Run it.\" \0"]),
+            (
+                "Café ouvert. \0 é ouvert.",
+                &["Café ouvert.", "\0 é ouvert."],
+            ),
+            ("Café ouvert. \0 — .", &["Café ouvert. \0 — ."]),
+        ];
+        for (text, want) in cases {
+            assert_eq!(texts(text), want, "{text:?}");
+        }
+    }
+
+    /// The document word total of a split, with the code-span opener on or off: the sum of
+    /// the sentence word counts, as the engine reports it.
+    fn words(text: &str, code_span_opens: bool) -> usize {
+        let mut total = 0;
+        each_sentence_with(text, &mut Work::default(), code_span_opens, |found| {
+            total += count_words(found.part)?;
+            Ok(true)
+        })
+        .unwrap();
+        total
+    }
+
+    #[test]
+    fn a_quote_the_word_count_finds_across_a_code_span_cut_counts_one_word_more() {
+        // The count collapses `a1` before quoted spans, so it sees the quote `'a. \0'` that
+        // the splitter, reading the raw text, does not protect. The cut splits that quote.
+        assert_eq!(texts("'a. \0'a1"), ["'a.", "\0'a1"]);
+        assert_eq!(
+            (words("'a. \0'a1", true), words("'a. \0'a1", false)),
+            (3, 2)
+        );
+    }
+
+    #[test]
+    fn a_quote_the_word_count_pairs_differently_across_a_cut_is_a_known_mismatch() {
+        // Opener on, the last two quotes pair (3 words); off, the first two pair (4 words)
+        // (slopvac-8l4.5.62).
+        assert_eq!(
+            (
+                words("'a. \0'a1 a a'", true),
+                words("'a. \0'a1 a a'", false)
+            ),
+            (3, 4)
+        );
+    }
+
+    #[test]
+    fn a_literal_control_character_after_a_cut_is_a_known_word_total_mismatch() {
+        // A literal U+001F between a terminal mark and a span: on, 2 words; off, 3
+        // (slopvac-8l4.5.63). The quote-free pieces leave U+001C to U+001F out for that reason.
+        assert_eq!(
+            (words("a.\u{1f}\0a", true), words("a.\u{1f}\0a", false)),
+            (2, 3)
+        );
+    }
+
+    /// The retained masked spans plus word-like characters over all sentences of a split.
+    fn kept(text: &str, code_span_opens: bool) -> usize {
+        let mut total = 0;
+        each_sentence_with(text, &mut Work::default(), code_span_opens, |found| {
+            for c in found.part.chars() {
+                total +=
+                    usize::from(c == SENTINEL || WORDLIKE.is_match(c.encode_utf8(&mut [0; 4]))?);
+            }
+            Ok(true)
+        })
+        .unwrap();
+        total
+    }
+
+    /// Pieces biased toward what the code-span opener reads, without quote characters or the
+    /// control characters U+001C to U+001F. `. \0` is a piece of its own, so a cut before a
+    /// code span is common.
+    const PIECES: &[&str] = &[
+        "\0", "\0", "\0", "\0", ".", ".", ".", "!", "?", " ", " ", " ", "  ", "\n", "e.g.", ")",
+        "(", "]", "a", "run", "Z", "7", "\u{e9}", ",", "a1", "x/y", "-", ". \0", ". \0",
+    ];
+
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig::with_cases(512))]
+        #[test]
+        fn the_code_span_opener_keeps_the_document_word_total(
+            pieces in proptest::collection::vec(proptest::sample::select(PIECES), 0..12)
+        ) {
+            let text = pieces.concat();
+            proptest::prop_assert_eq!(words(&text, true), words(&text, false), "{:?}", text);
+        }
+
+        /// Quotes can shift which words the count reaches, but never which retained masked
+        /// spans and word-like characters the sentences hold.
+        #[test]
+        fn the_code_span_opener_keeps_every_retained_span_and_word_character(
+            pieces in proptest::collection::vec(
+                proptest::sample::select(
+                    [PIECES, &["'", "\"", "\u{1c}", "\u{1d}", "\u{1e}", "\u{1f}"]].concat()
+                ),
+                0..12,
+            )
+        ) {
+            let text = pieces.concat();
+            proptest::prop_assert_eq!(kept(&text, true), kept(&text, false), "{:?}", text);
+        }
     }
 
     #[test]
@@ -395,6 +870,8 @@ mod tests {
             ("em space", "A.\u{2003}".repeat(n)),
             ("nbsp", "a.\u{a0}".repeat(n)),
             ("1. ", "1. ".repeat(n)),
+            ("a. \0 ", "a. \0 ".repeat(n)),
+            ("\0. ", "\0. ".repeat(n)),
         ]
     }
 

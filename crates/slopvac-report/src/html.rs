@@ -8,7 +8,8 @@ use slopvac_model::{Document, Report};
 
 use crate::escape::xml as e;
 use crate::messages::{Label, Line};
-use crate::text::{score_text, severity_word, verdict_word};
+use crate::origin::text_form;
+use crate::text::{notice_level_name, score_text, severity_word, verdict_word};
 
 const STYLE: &str = "\
 :root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--panel:#f3f3f3;--muted:#4d4d4d;--pass:#0b5d1e;--fail:#a40000;--focus:#0050c8}\
@@ -60,7 +61,8 @@ pub(crate) fn render(report: &Report) -> String {
         for n in &report.notices {
             let _ = writeln!(
                 out,
-                "<li><code>{}</code>: {}</li>",
+                "<li>{} <code>{}</code>: {}</li>",
+                notice_level_name(n.level),
                 e(n.code.as_str()),
                 e(n.message.as_str())
             );
@@ -159,14 +161,16 @@ fn document(out: &mut String, doc: &Document) {
             ])
         );
         for f in &doc.findings {
+            // A binary host names its place by the text form (positions.md, Binary hosts).
+            let at = text_form(doc.path.as_str(), f)
+                .unwrap_or_else(|| format!("{}:{}", f.start().line(), f.start().column()));
             let _ = writeln!(
                 out,
-                "<tr><td>{}:{}</td><td>{}</td><td><code>{}</code></td><td>{}</td></tr>",
-                f.start.line(),
-                f.start.column(),
-                severity_word(f.severity),
-                e(f.rule_id.as_str()),
-                e(f.message.as_str())
+                "<tr><td>{}</td><td>{}</td><td><code>{}</code></td><td>{}</td></tr>",
+                e(&at),
+                severity_word(f.severity()),
+                e(f.rule_id().as_str()),
+                e(f.message().as_str())
             );
         }
         out.push_str("</tbody></table>\n");

@@ -14,7 +14,9 @@ site URL, so changing ``site_url`` (for example for a custom domain) needs no
 edit to the committed schemas.
 
 Rules, schemas, the plugin protocol and plugin manifest references, the plugin
-pages, styles, terms and genres come from real data. The styles, terms and
+pages, styles, terms and genres come from real data. The rule pages come from the
+typed output of ``slopvac rules --format json``, run on the binary that cargo builds
+from this checkout. The styles, terms and
 genres pages come from each crate's ``reference`` example, which the builder
 runs through cargo.
 """
@@ -29,6 +31,7 @@ import re
 import shutil
 import subprocess
 import sys
+import os
 import tempfile
 import tomllib
 from collections.abc import Sequence
@@ -40,23 +43,23 @@ from urllib.parse import urlsplit
 import mdlinks
 import plugin_pages
 import starlight
-import yaml
 from mdtext import cell as _cell
 from mdtext import code, untrusted, untrusted_cell
 from mdtext import one_line as _one_line
 from mdtext import text as _text
 
 ROOT = Path(__file__).resolve().parents[2]
-RULES_DIR = ROOT / "packages" / "slopvac-lint" / "src" / "slopvac" / "rules"
 SCHEMAS_DIR = ROOT / "schemas" / "v3"
 REMOVED_RULES_FILE = ROOT / "docs" / "contract" / "compat" / "removed-rules.toml"
 DEFAULT_OUT = ROOT / "build" / "site-src"
 # Plugin manifests to document. The example plugin is the only committed one
 # until the plugin loader and the bundled core plugin exist.
 PACKS_DIR = ROOT / "packages" / "slopvac-plugin" / "examples"
-CONTRACT_DIR = ROOT / "docs" / "contract"
+REFERENCE_DIR = ROOT / "docs" / "reference"
 SITE_CONFIG = ROOT / "docs" / "site.toml"
 CARGO = "cargo"
+LISTING_TIMEOUT = 60  # seconds the `rules` command may run
+RULES_OUTPUT_SCHEMA = "rules-output.schema.json"
 
 Pages = dict[str, str]  # path relative to the site root -> file text
 
@@ -86,14 +89,23 @@ def load_site(path: Path = SITE_CONFIG) -> Site:
     return Site(url=url, api_version=data["api_version"])
 
 
-def rule_page_path(category: str, rule: str) -> str:
-    return f"rules/{category}/{rule}.md"
+def rule_name(category: str, local: str) -> str:
+    """The page name of a rule: its local id without the ``<category>.`` prefix.
+
+    This is the rule ``slopvac-report`` uses to build the link a finding carries
+    (``RenderOptions::rule_url``), so a page sits where the link points.
+    """
+    return local.removeprefix(f"{category}.")
 
 
-def rule_url(category: str, rule: str, site: Site | None = None) -> str:
+def rule_page_path(category: str, local: str) -> str:
+    return f"rules/{category}/{rule_name(category, local)}.md"
+
+
+def rule_url(category: str, local: str, site: Site | None = None) -> str:
     """Stable public URL of a rule page, as outputs link to it."""
     site = site or load_site()
-    return site.versioned_url(rule_page_path(category, rule).removesuffix(".md") + "/")
+    return site.versioned_url(rule_page_path(category, local).removesuffix(".md") + "/")
 
 
 _SLOT = re.compile(r"\{(\w+)\}")
@@ -135,48 +147,181 @@ def _example(number: int, example: dict) -> list[str]:
 
 
 def _rule_page(category: dict, rule: dict) -> str:
-    qualified = f"{category['id']}.{rule['id']}"
-    tiers = rule.get("tiers") or {
-        "strict": "enforced",
-        "normal": "enforced",
-        "relaxed": "excluded",
-    }
+    local = rule["id"].split(":", 1)[1]
     lines = [
         f"# {_text(rule['name'])}",
         "",
-        f"Rule `{qualified}` in the [{_text(category['title'])}](index.md) category.",
+        f"Rule `{local}` in the [{_text(category['title'])}](index.md) category.",
         "",
         "| Field | Value |",
         "| --- | --- |",
         f"| Kind | {_cell(rule['kind'])} |",
-        f"| Severity | {_cell(rule.get('severity', 'warning'))} |",
-        f"| Scope | {_cell(rule.get('scope', 'prose'))} |",
+        f"| Severity | {_cell(rule['severity'])} |",
+        f"| Scope | {_cell(rule['scope'])} |",
+        f"| Text type | {_cell(rule['text_type'])} |",
+        "",
+        "## Message",
+        "",
+        _message(rule["message"]),
     ]
-    lines += [f"| Profile `{name}` | `{_cell(tier)}` |" for name, tier in tiers.items()]
-    lines += ["", "## Message", "", _message(rule["message"])]
     if rule.get("fix"):
         lines += ["", "## Fix", "", _text(rule["fix"])]
-    if rule.get("rationale"):
-        lines += ["", "## Rationale", "", _text(rule["rationale"])]
     if rule.get("examples"):
         lines += ["", "## Examples"]
         for number, example in enumerate(rule["examples"], start=1):
             lines += _example(number, example)
     if rule.get("exceptions"):
         lines += ["", "## Exceptions", ""]
-        lines += [f"- {_text(item)}" for item in rule["exceptions"]]
-    provenance = rule.get("provenance") or {}
-    if provenance.get("source"):
-        lines += ["", "## Provenance", "", _text(provenance["source"])]
-        if provenance.get("url"):
-            lines += ["", f"<{provenance['url']}>"]
+        lines += [_exception(item) for item in rule["exceptions"]]
+    citation = rule["citation"]
+    lines += ["", "## Provenance", "", _text(citation["source"])]
+    if citation.get("url"):
+        lines += ["", f"<{citation['url']}>"]
+    for key, label in (("ste_ref", "STE reference"), ("orwell_ref", "Orwell reference")):
+        if citation.get(key):
+            lines += ["", f"{label}: {code(citation[key])}"]
     return "\n".join(lines) + "\n"
 
 
-def load_categories(rules_dir: Path = RULES_DIR) -> list[dict]:
-    """Every category document; one file may hold several, separated by ``---``."""
-    texts = (path.read_text() for path in sorted(rules_dir.glob("*.yml")))
-    return [doc for text in texts for doc in yaml.safe_load_all(text) if doc]
+def _exception(item: dict) -> str:
+    text = f"- {_text(item['name'])}"
+    if item.get("description"):
+        text += f": {_text(item['description'])}"
+    return text
+
+
+class RulesListingError(SystemExit):
+    """The ``rules`` command did not give a usable listing. Stops the build."""
+
+
+def slopvac_binary() -> Path:
+    """The ``slopvac`` binary that cargo builds from this checkout, as an absolute path.
+
+    No override exists: a binary from another commit could list other rules than the
+    checkout ships, and the pages would follow it. The build runs in the checkout, so it
+    uses the checkout's cargo settings and toolchain pin. It is a no-op when the binary is
+    current.
+    """
+    result = subprocess.run(
+        [CARGO, "build", "--quiet", "--locked", "-p", "slopvac", "--message-format=json"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise RulesListingError(f"building the slopvac binary failed:\n{result.stderr}")
+    for line in result.stdout.splitlines():
+        message = json.loads(line) if line.startswith("{") else {}
+        target = message.get("target") or {}
+        if (
+            message.get("reason") == "compiler-artifact"
+            and target.get("name") == "slopvac"
+            and "bin" in target.get("kind", [])
+            and message.get("executable")
+        ):
+            return Path(message["executable"]).resolve()
+    raise RulesListingError("cargo did not report a slopvac binary")
+
+
+def isolated_run(binary: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """Run ``binary`` in an empty directory with an empty home, so no project or user
+    settings reach it. A launch failure or a timeout stops the build with a clear error.
+
+    The command gets ``--config`` with a minimal file written in that directory. Without
+    it the CLI looks for the nearest ``slopvac.toml`` above its directory, and a project
+    file above the temporary directory would reach the run. The command must take
+    ``--config``, as ``rules`` does.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        config = Path(tmp) / "isolated.toml"
+        config.write_text("schema_version = 3\n", encoding="utf-8")
+        env = {
+            "PATH": os.environ.get("PATH", ""),
+            "HOME": tmp,
+            "XDG_CONFIG_HOME": tmp,
+            "XDG_CACHE_HOME": tmp,
+            "XDG_DATA_HOME": tmp,
+            "XDG_STATE_HOME": tmp,
+            "SLOPVAC_OFFLINE": "1",
+            "SLOPVAC_NO_UPDATE_CHECK": "1",
+        }
+        try:
+            return subprocess.run(
+                [str(binary), *args, "--config", str(config)],
+                cwd=tmp,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=LISTING_TIMEOUT,
+            )
+        except subprocess.TimeoutExpired:
+            raise RulesListingError(
+                f"`slopvac {' '.join(args)}` timed out after {LISTING_TIMEOUT} seconds"
+            ) from None
+        except OSError as err:
+            raise RulesListingError(f"could not run {binary}: {err}") from err
+
+
+def _check_against_schema(listing: dict) -> None:
+    """Stop the build when ``listing`` breaks ``rules-output.schema.json``.
+
+    The message names the JSON path of the first error and the keyword that failed,
+    and the field names a ``required`` error lists. It repeats no value of the document.
+    """
+    from jsonschema import Draft202012Validator
+    from referencing import Registry, Resource
+    from referencing.jsonschema import DRAFT202012
+
+    docs = {
+        path.name: json.loads(path.read_text())
+        for path in sorted(SCHEMAS_DIR.glob("*.schema.json"))
+    }
+    registry = Registry().with_resources(
+        [(doc["$id"], Resource.from_contents(doc, DRAFT202012)) for doc in docs.values()]
+    )
+    validator = Draft202012Validator(docs[RULES_OUTPUT_SCHEMA], registry=registry)
+    errors = sorted(
+        validator.iter_errors(listing), key=lambda e: [str(p) for p in e.absolute_path]
+    )
+    if errors:
+        first = errors[0]
+        where = "/" + "/".join(str(p) for p in first.absolute_path)
+        if first.validator == "required":
+            missing = [k for k in first.validator_value if k not in first.instance]
+            reason = f"missing {', '.join(missing)}"
+        else:
+            reason = f"fails `{first.validator}`"
+        raise RulesListingError(
+            f"`slopvac rules` output does not match {RULES_OUTPUT_SCHEMA} at {where}: {reason}"
+        )
+
+
+@cache
+def rules_listing() -> dict:
+    """The typed ``slopvac rules --format json`` document of the checkout's binary.
+
+    The pages use only what a rule ships with, never the level a configuration sets.
+    """
+    result = isolated_run(slopvac_binary(), "rules", "--format", "json")
+    if result.returncode != 0:
+        raise RulesListingError(
+            f"`slopvac rules` exited {result.returncode}:\n{result.stderr}"
+        )
+    try:
+        listing = json.loads(result.stdout)
+    except json.JSONDecodeError as err:
+        raise RulesListingError(f"`slopvac rules` did not print JSON: {err}") from err
+    if not isinstance(listing, dict):
+        raise RulesListingError("`slopvac rules` did not print a JSON object")
+    if listing.get("schema_version") != 3:
+        raise RulesListingError("`slopvac rules` did not print a version 3 document")
+    for key in ("categories", "rules"):
+        if not isinstance(listing.get(key), list):
+            raise RulesListingError(f"`slopvac rules` output lacks `{key}`")
+    _check_against_schema(listing)
+    return listing
 
 
 def removed_rules() -> frozenset[str]:
@@ -185,36 +330,68 @@ def removed_rules() -> frozenset[str]:
     return frozenset(entry["id"] for entry in tomllib.loads(text)["rules"])
 
 
-def generate_rules(rules_dir: Path = RULES_DIR) -> Pages:
-    # STUB(slopvac-8l4.19.8): reads the Python reference rule YAML; swap for the slopvac-rules loader.
+def core_rules(listing: dict) -> list[dict]:
+    """The rules of the built-in ``core`` plugin: the only rules that have pages."""
+    return [r for r in listing["rules"] if r["id"].startswith("core:")]
+
+
+def _check_rule_url(rule: dict, page: str, site: Site) -> None:
+    """The ``url`` of a rule must end with the URL path of the page written for it."""
+    url = rule.get("url")
+    if not url:
+        raise RulesListingError(f"rule {rule['id']} has no `url`")
+    want = f"/{site.api_version}/{page.removesuffix('.md')}/"
+    if not urlsplit(url).path.endswith(want):
+        raise RulesListingError(f"the `url` of rule {rule['id']} does not end with {want}")
+
+
+def generate_rules(listing: dict, site: Site | None = None) -> Pages:
+    """One page per ``core`` rule of ``listing``, plus a category and a root index.
+
+    The ``url`` a rule prints must end with the path of its page, so a report never
+    links to a page that is not there.
+    """
+    site = site or load_site()
+    if not core_rules(listing):
+        raise RulesListingError("the rules listing has no `core:` rule, so no page can be built")
     pages: Pages = {}
     index = ["# Rules", "", "One page per rule, grouped by category.", ""]
     removed = removed_rules()
-    for category in sorted(load_categories(rules_dir), key=lambda c: c["id"]):
-        rules = sorted(
-            (
-                r
-                for r in category.get("rules", [])
-                if f"{category['id']}.{r['id']}" not in removed
-            ),
-            key=lambda r: r["id"],
-        )
+    by_category: dict[str, list[dict]] = {}
+    for rule in core_rules(listing):
+        local = rule["id"].split(":", 1)[1]
+        if local not in removed:
+            by_category.setdefault(rule["category"], []).append(rule)
+    categories = {c["id"]: c for c in listing["categories"] if c["plugin"] == "core"}
+    for category_id in sorted(by_category):
+        if category_id not in categories:
+            raise RulesListingError(
+                f"rules of category {category_id} have no such category in the listing"
+            )
+        category = categories[category_id]
+        rules = sorted(by_category[category_id], key=lambda r: r["id"])
         cat_lines = [
             f"# {_text(category['title'])}",
             "",
-            _text(category.get("description", "")),
+            _text(category["description"]),
             "",
         ]
+        if category["recommended_for"]:
+            genres = ", ".join(code(g) for g in category["recommended_for"])
+            cat_lines += [f"Recommended for: {genres}.", ""]
         for rule in rules:
-            pages[rule_page_path(category["id"], rule["id"])] = _rule_page(
-                category, rule
-            )
+            local = rule["id"].split(":", 1)[1]
+            path = rule_page_path(category_id, local)
+            if path in pages:
+                raise SystemExit(f"two rules write {path}")
+            _check_rule_url(rule, path, site)
+            pages[path] = _rule_page(category, rule)
             cat_lines.append(
-                f"- [{_text(rule['name'])}]({rule['id']}.md): `{category['id']}.{rule['id']}`"
+                f"- [{_text(rule['name'])}]({rule_name(category_id, local)}.md): `{local}`"
             )
-        pages[f"rules/{category['id']}/index.md"] = "\n".join(cat_lines) + "\n"
+        pages[f"rules/{category_id}/index.md"] = "\n".join(cat_lines) + "\n"
         index.append(
-            f"- [{_text(category['title'])}]({category['id']}/index.md): {len(rules)} rules"
+            f"- [{_text(category['title'])}]({category_id}/index.md): {len(rules)} rules"
         )
     pages["rules/index.md"] = "\n".join(index) + "\n"
     return pages
@@ -227,7 +404,7 @@ def generate_schemas(site: Site, schemas_dir: Path = SCHEMAS_DIR) -> Pages:
     use the same prefix and end it with its own file name. Publishing replaces
     that prefix with the configured site URL.
     """
-    # STUB(slopvac-8l4.19.9): copies hand-written schemas; swap for schemars output from slopvac-model.
+    # The site publishes the committed schemas; `slopvac-schemas check` keeps them equal to the generator output.
     sources = {
         path.name: path.read_text()
         for path in sorted(schemas_dir.glob("*.schema.json"))
@@ -441,17 +618,17 @@ def index_page() -> str:
 
 def build(
     site: Site,
-    rules_dir: Path = RULES_DIR,
+    rules: dict | None = None,
     schemas_dir: Path = SCHEMAS_DIR,
     packs_dir: Path = PACKS_DIR,
-    contract_dir: Path = CONTRACT_DIR,
+    reference_dir: Path = REFERENCE_DIR,
 ) -> Pages:
     pages: Pages = {}
     schemas = plugin_pages.SchemaSet(schemas_dir)
     generated = (
-        generate_rules(rules_dir),
+        generate_rules(rules if rules is not None else rules_listing(), site),
         generate_schemas(site, schemas_dir),
-        plugin_pages.generate_protocol(schemas, contract_dir),
+        plugin_pages.generate_protocol(schemas, reference_dir),
         plugin_pages.generate_manifest(schemas),
         generate_styles(),
         generate_terms(),
@@ -527,10 +704,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--config", type=Path, default=SITE_CONFIG)
-    parser.add_argument("--rules-dir", type=Path, default=RULES_DIR)
     parser.add_argument("--schemas-dir", type=Path, default=SCHEMAS_DIR)
     parser.add_argument("--plugins-dir", type=Path, default=PACKS_DIR)
-    parser.add_argument("--contract-dir", type=Path, default=CONTRACT_DIR)
+    parser.add_argument("--reference-dir", type=Path, default=REFERENCE_DIR)
     parser.add_argument(
         "--check",
         action="store_true",
@@ -545,7 +721,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     site = load_site(args.config)
     pages = build(
-        site, args.rules_dir, args.schemas_dir, args.plugins_dir, args.contract_dir
+        site, None, args.schemas_dir, args.plugins_dir, args.reference_dir
     )
     problems = broken_links(pages) + schema_id_problems(pages, site)
     if args.check:

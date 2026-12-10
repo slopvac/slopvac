@@ -1,5 +1,14 @@
 //! Skip ranges and diagram rules.
-
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+#![allow(
+    clippy::allow_attributes_without_reason,
+    reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
+)]
 #![allow(
     missing_docs,
     clippy::assert_is_empty,
@@ -10,9 +19,10 @@
 mod common;
 
 use common::{category, id, ruleset, settings};
+use rstest::rstest;
 use slopvac_diagrams::Format;
 use slopvac_engine::{
-    DIAGRAM_PACK, DiagramChecker, DiagramHit, DiagramInput, DiagramRule, Engine, Input, Level,
+    CORE_PACK, DiagramChecker, DiagramHit, DiagramInput, DiagramRule, Engine, Input, Level,
     diagram_rule_set, skip_ranges,
 };
 use slopvac_model::{PackId, Severity, Span};
@@ -62,7 +72,7 @@ fn skip_ranges_hold_list_items_and_quotes() {
 const MERMAID: &str = "Intro text.\n\n```mermaid\nflowchart TD\n  A[This label has far too many words in it] --> B[End]\n```\n";
 
 fn diagram_engine(settings: slopvac_engine::Settings) -> Engine {
-    let pack = diagram_rule_set(&PackId::new(DIAGRAM_PACK).unwrap()).unwrap();
+    let pack = diagram_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
     Engine::new(vec![ruleset(vec![category("cat", &[])]), pack], settings).unwrap()
 }
 
@@ -73,13 +83,98 @@ fn a_fenced_diagram_is_checked_and_positioned_in_the_host_file() {
         .unwrap();
     assert_eq!(doc.findings.len(), 1);
     let f = &doc.findings[0];
-    assert_eq!(f.rule_id, id("diagrams:diagram.label-run-on"));
-    assert_eq!(f.category.as_str(), "diagram");
-    assert_eq!(f.severity, Severity::Warning);
-    assert_eq!(f.matched_text, "This label has far too many words in it");
+    assert_eq!(*f.rule_id(), id("core:diagram.label-run-on"));
+    assert_eq!(f.category().as_str(), "diagram");
+    assert_eq!(f.severity(), Severity::Warning);
+    assert_eq!(f.matched_text(), "This label has far too many words in it");
     // Line 5 is `  A[This ...`, and the label starts after the two spaces and `A[`.
-    assert_eq!((f.start.line(), f.start.column()), (5, 5));
-    assert!(f.contexts.iter().any(|c| c.as_str() == "diagram-label"));
+    assert_eq!((f.start().line(), f.start().column()), (5, 5));
+    assert!(f.contexts().iter().any(|c| c.as_str() == "diagram-label"));
+}
+
+fn sees_diagram_label(doc: &slopvac_model::Document) -> bool {
+    doc.contexts_seen
+        .iter()
+        .any(|c| c.as_str() == "diagram-label")
+}
+
+const CLEAN_FENCE: &str = "Intro.\n\n```mermaid\nflowchart TD\n  A[Start] --> B[End]\n```\n";
+const CLEAN_FILE: &str = "flowchart TD\n  A[Start] --> B[End]\n";
+const DIAGRAM_RULES: [&str; 8] = [
+    "label-run-on",
+    "label-title-plus-gloss",
+    "meta-reference",
+    "note-long",
+    "note-needed",
+    "over-explained",
+    "prose-restates",
+    "prose-restates-labels",
+];
+
+fn no_checker() -> Engine {
+    Engine::new(vec![ruleset(vec![category("cat", &[])])], settings()).unwrap()
+}
+
+fn rules_disabled() -> Engine {
+    let mut off = settings();
+    for rule in DIAGRAM_RULES {
+        off.rule_levels
+            .insert(id(&format!("core:diagram.{rule}")), Level::Off);
+    }
+    diagram_engine(off)
+}
+
+/// The default genre is `reference`, so a rule limited to `consumer` does not apply.
+fn genre_excludes_checker() -> Engine {
+    let rule = signal_rule(
+        "label-run-on",
+        "diagram-label-run-on",
+        &serde_json::json!({"applies_to": {"genres": ["consumer"]}}),
+    );
+    one_rule_engine(vec![("diagram", &rule)])
+}
+
+#[rstest]
+#[case::no_checker(no_checker())]
+#[case::rules_disabled(rules_disabled())]
+#[case::genre_excludes_checker(genre_excludes_checker())]
+#[case::checker_runs(diagram_engine(settings()))]
+fn contexts_seen_lists_the_diagram_context_whether_or_not_a_checker_runs(#[case] engine: Engine) {
+    let fenced = engine.lint(&Input::markdown("a.md", CLEAN_FENCE)).unwrap();
+    assert!(sees_diagram_label(&fenced), "fenced diagram");
+    let file = engine
+        .lint(&Input::diagram("flow.mmd", CLEAN_FILE, Format::Mermaid))
+        .unwrap();
+    assert!(sees_diagram_label(&file), "diagram file");
+}
+
+#[test]
+fn contexts_seen_lists_every_context_of_a_document_in_order() {
+    let pack = diagram_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
+    let dull = common::tokens("dull", "leverage", &serde_json::json!({}));
+    let engine = Engine::new(
+        vec![ruleset(vec![category("cat", &[dull])]), pack],
+        settings(),
+    )
+    .unwrap();
+    let source =
+        "You must leverage the cache.\n\n```mermaid\nflowchart TD\n  A[Start] --> B[End]\n```\n";
+    let doc = engine.lint(&Input::markdown("a.md", source)).unwrap();
+    let seen: Vec<&str> = doc
+        .contexts_seen
+        .iter()
+        .map(slopvac_model::ContextTag::as_str)
+        .collect();
+    // Sorted by name: the prose context comes after the diagram one.
+    assert_eq!(seen, ["diagram-label", "requirement"]);
+}
+
+#[test]
+fn contexts_seen_omits_the_diagram_context_without_a_diagram() {
+    let doc = diagram_engine(settings())
+        .lint(&Input::markdown("a.md", "Just prose here.\n"))
+        .unwrap();
+    assert!(!sees_diagram_label(&doc));
 }
 
 #[test]
@@ -90,9 +185,9 @@ fn a_quoted_fence_is_positioned_past_the_quote_markers() {
         .unwrap();
     assert_eq!(doc.findings.len(), 1);
     let f = &doc.findings[0];
-    assert_eq!(f.matched_text, "This label has far too many words in it");
+    assert_eq!(f.matched_text(), "This label has far too many words in it");
     // Line 3 is `> participant A as This ...`: the label starts after 19 bytes, so at column 20.
-    assert_eq!((f.start.line(), f.start.column()), (3, 20));
+    assert_eq!((f.start().line(), f.start().column()), (3, 20));
 }
 
 #[test]
@@ -103,7 +198,10 @@ fn a_diagram_file_is_checked_without_prose() {
         .unwrap();
     assert_eq!(doc.findings.len(), 1);
     assert_eq!(
-        (doc.findings[0].start.line(), doc.findings[0].start.column()),
+        (
+            doc.findings[0].start().line(),
+            doc.findings[0].start().column()
+        ),
         (2, 5)
     );
 }
@@ -112,7 +210,7 @@ fn a_diagram_file_is_checked_without_prose() {
 fn a_diagram_rule_obeys_its_level_and_a_disabled_region() {
     let mut off = settings();
     off.rule_levels
-        .insert(id("diagrams:diagram.label-run-on"), Level::Off);
+        .insert(id("core:diagram.label-run-on"), Level::Off);
     assert!(
         diagram_engine(off)
             .lint(&Input::markdown("a.md", MERMAID))
@@ -121,14 +219,13 @@ fn a_diagram_rule_obeys_its_level_and_a_disabled_region() {
             .is_empty()
     );
     let mut error = settings();
-    error.rule_levels.insert(
-        id("diagrams:diagram.label-run-on"),
-        Level::On(Severity::Error),
-    );
+    error
+        .rule_levels
+        .insert(id("core:diagram.label-run-on"), Level::On(Severity::Error));
     let doc = diagram_engine(error)
         .lint(&Input::markdown("a.md", MERMAID))
         .unwrap();
-    assert_eq!(doc.findings[0].severity, Severity::Error);
+    assert_eq!(doc.findings[0].severity(), Severity::Error);
     let hidden = format!("<!-- slopvac-disable -->\n\n{MERMAID}");
     assert!(
         diagram_engine(settings())
@@ -153,24 +250,21 @@ fn a_fence_without_a_diagram_language_is_not_a_diagram() {
 
 #[test]
 fn the_shipped_pack_holds_five_signal_rules_and_three_judgement_rules() {
-    let set = diagram_rule_set(&PackId::new(DIAGRAM_PACK).unwrap()).unwrap();
+    let set = diagram_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
     let mut got: Vec<_> = set
         .rules()
         .map(|r| (r.id().to_string(), r.rule().severity))
         .collect();
     got.sort_by(|a, b| a.0.cmp(&b.0));
     let want = [
-        ("diagrams:diagram.label-run-on", Severity::Warning),
-        (
-            "diagrams:diagram.label-title-plus-gloss",
-            Severity::Suggestion,
-        ),
-        ("diagrams:diagram.meta-reference", Severity::Warning),
-        ("diagrams:diagram.note-long", Severity::Warning),
-        ("diagrams:diagram.note-needed", Severity::Suggestion),
-        ("diagrams:diagram.over-explained", Severity::Suggestion),
-        ("diagrams:diagram.prose-restates", Severity::Suggestion),
-        ("diagrams:diagram.prose-restates-labels", Severity::Warning),
+        ("core:diagram.label-run-on", Severity::Warning),
+        ("core:diagram.label-title-plus-gloss", Severity::Suggestion),
+        ("core:diagram.meta-reference", Severity::Warning),
+        ("core:diagram.note-long", Severity::Warning),
+        ("core:diagram.note-needed", Severity::Suggestion),
+        ("core:diagram.over-explained", Severity::Suggestion),
+        ("core:diagram.prose-restates", Severity::Suggestion),
+        ("core:diagram.prose-restates-labels", Severity::Warning),
     ];
     assert_eq!(got, want.map(|(i, s)| (i.to_owned(), s)));
 }
@@ -180,14 +274,14 @@ fn the_pack_severity_is_the_shipped_level_and_a_category_level_replaces_it() {
     let source = "flowchart TD\n  A[This label has far too many words in it] --> B[End]\n";
     let input = Input::diagram("flow.mmd", source, Format::Mermaid);
     let shipped = diagram_engine(settings()).lint(&input).unwrap();
-    assert_eq!(shipped.findings[0].severity, Severity::Warning);
+    assert_eq!(shipped.findings[0].severity(), Severity::Warning);
     let mut capped = settings();
     capped.categories.insert(
-        slopvac_model::CategoryId::new("diagram").unwrap(),
+        slopvac_model::CategoryName::new("diagram").unwrap(),
         slopvac_engine::CategoryDials::default().with_level(Some(Level::On(Severity::Suggestion))),
     );
     let doc = diagram_engine(capped).lint(&input).unwrap();
-    assert_eq!(doc.findings[0].severity, Severity::Suggestion);
+    assert_eq!(doc.findings[0].severity(), Severity::Suggestion);
 }
 
 #[test]
@@ -198,10 +292,10 @@ fn a_title_plus_gloss_label_ships_as_a_suggestion() {
         .unwrap();
     assert_eq!(doc.findings.len(), 1);
     assert_eq!(
-        doc.findings[0].rule_id,
-        id("diagrams:diagram.label-title-plus-gloss")
+        *doc.findings[0].rule_id(),
+        id("core:diagram.label-title-plus-gloss")
     );
-    assert_eq!(doc.findings[0].severity, Severity::Suggestion);
+    assert_eq!(doc.findings[0].severity(), Severity::Suggestion);
 }
 
 /// A draw.io file whose one page is compressed. Its label is
@@ -216,10 +310,10 @@ fn a_compressed_drawio_label_reports_its_text_at_the_payload_span() {
         .unwrap();
     assert_eq!(doc.findings.len(), 1);
     let f = &doc.findings[0];
-    assert_eq!(f.rule_id, id("diagrams:diagram.label-run-on"));
-    assert_eq!(f.matched_text, "This label has far too many words in it");
+    assert_eq!(*f.rule_id(), id("core:diagram.label-run-on"));
+    assert_eq!(f.matched_text(), "This label has far too many words in it");
     let start = source.find(COMPRESSED_PAGE).unwrap();
-    let span = f.extent.unwrap().span;
+    let span = f.extent().unwrap().span;
     assert_eq!(
         (span.start(), span.end()),
         (start, start + COMPRESSED_PAGE.len())
@@ -244,7 +338,7 @@ fn a_compressed_drawio_message_fills_match_with_the_decoded_label() {
         .unwrap();
     assert_eq!(doc.findings.len(), 1);
     assert_eq!(
-        doc.findings[0].message.as_str(),
+        doc.findings[0].message().as_str(),
         "Cut This label has far too many words in it."
     );
 }
@@ -284,10 +378,10 @@ fn a_custom_checker_reports_under_its_own_pack() {
     let texts: Vec<_> = doc
         .findings
         .iter()
-        .map(|f| f.matched_text.as_str())
+        .map(slopvac_model::Finding::matched_text)
         .collect();
     assert_eq!(texts, ["This label has far too many words in it", "End"]);
-    assert!(doc.findings.iter().all(|f| f.pack.as_str() == "acme"));
+    assert!(doc.findings.iter().all(|f| f.pack().as_str() == "acme"));
 }
 
 const DIAGRAM: &str = "```mermaid\nflowchart TD\n  A[Start] --> B[End]\n```\n";
@@ -298,10 +392,10 @@ fn reference_texts(source: &str) -> Vec<(String, usize, usize)> {
         .unwrap();
     doc.findings
         .iter()
-        .filter(|f| f.rule_id == id("diagrams:diagram.meta-reference"))
+        .filter(|f| *f.rule_id() == id("core:diagram.meta-reference"))
         .map(|f| {
-            let span = f.extent.unwrap().span;
-            (f.matched_text.clone(), span.start(), span.end())
+            let span = f.extent().unwrap().span;
+            (f.matched_text().to_owned(), span.start(), span.end())
         })
         .collect()
 }
@@ -418,7 +512,7 @@ fn found(engine: &Engine, input: &Input<'_>) -> Vec<String> {
         .unwrap()
         .findings
         .iter()
-        .map(|f| f.rule_id.to_string())
+        .map(|f| f.rule_id().to_string())
         .collect()
 }
 
@@ -454,7 +548,7 @@ fn note_long_flags_a_six_word_note_and_not_a_five_word_one() {
     let flag = |n: &str| found(&engine, &Input::diagram("s.mmd", &note(n), Format::Mermaid));
     assert_eq!(
         flag("keys rotate every night at midnight"),
-        ["diagrams:diagram.note-long"]
+        ["core:diagram.note-long"]
     );
     assert_eq!(flag("keys rotate every night here"), Vec::<String>::new());
 }
@@ -468,7 +562,7 @@ fn prose_that_restates_the_labels_is_flagged_and_prose_that_adds_a_reason_is_not
     let doc = |prose: &str| format!("{prose}\n\n```mermaid\n{labels}```\n");
     assert_eq!(
         found(&engine, &Input::markdown("a.md", &doc(restating))),
-        ["diagrams:diagram.prose-restates-labels"]
+        ["core:diagram.prose-restates-labels"]
     );
     assert_eq!(
         found(&engine, &Input::markdown("a.md", &doc(adding))),
@@ -595,7 +689,7 @@ fn a_finding_carries_the_message_of_the_loaded_rule() {
     let engine = one_rule_engine(vec![("diagram", &rule)]);
     let doc = engine.lint(&Input::markdown("a.md", MERMAID)).unwrap();
     assert_eq!(
-        doc.findings[0].message.as_str(),
+        doc.findings[0].message().as_str(),
         "Shorten This label has far too many words in it."
     );
 }
@@ -650,7 +744,7 @@ fn the_ai_signal_of_a_diagram_rule_reaches_the_finding_and_the_summary() {
     }));
     let doc = engine.lint(&Input::markdown("a.md", MERMAID)).unwrap();
     assert_eq!(doc.findings.len(), 1);
-    assert_eq!(doc.findings[0].ai_signal, slopvac_model::AiSignal::Strong);
+    assert_eq!(doc.findings[0].ai_signal(), slopvac_model::AiSignal::Strong);
     assert_eq!(doc.ai_register.strong.findings, 1);
     assert_eq!(doc.ai_register.strong.warnings, 1);
     assert_eq!(doc.prose.findings, 0);
@@ -663,9 +757,9 @@ const ESCAPED_BREAK_LABEL: &str = r"Order Service\nhandles checkout and refunds"
 fn one_gloss_finding(doc: &slopvac_model::Document, line: usize, column: usize) {
     assert_eq!(doc.findings.len(), 1, "{:?}", doc.findings);
     let f = &doc.findings[0];
-    assert_eq!(f.rule_id, id("diagrams:diagram.label-title-plus-gloss"));
-    assert_eq!(f.matched_text, ESCAPED_BREAK_LABEL);
-    assert_eq!((f.start.line(), f.start.column()), (line, column));
+    assert_eq!(*f.rule_id(), id("core:diagram.label-title-plus-gloss"));
+    assert_eq!(f.matched_text(), ESCAPED_BREAK_LABEL);
+    assert_eq!((f.start().line(), f.start().column()), (line, column));
 }
 
 #[test]

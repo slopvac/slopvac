@@ -26,17 +26,21 @@ OIDC = {"id-token"}
 # Approved departures: scope -> the (workflow file, job) pairs that hold it today.
 # Add a pair only together with a row in docs/engineering.md.
 DEPARTURES: dict[str, set[tuple[str, str]]] = {
-    "packages": {("revocations.yml", "push")},
+    "packages": {
+        ("revocations.yml", "push"),
+        ("plugin-release.yml", "push"),
+        ("plugin-release.yml", "index-push"),
+        ("oci-live.yml", "live"),
+        ("oci-live.yml", "cleanup"),
+    },
     "security-events": {
-        ("lint.yml", "action"),
         ("security.yml", "codeql"),
         ("security.yml", "osv"),
         ("security.yml", "trivy"),
-        ("test.yml", "lint"),
         ("test.yml", "security"),
     },
     "attestations": {
-        ("candidate.yml", "prerelease"),
+        ("publish-pypi.yml", "prerelease"),
         ("release.yml", "build-local-artifacts"),
     },
     "pages": {("docs-deploy.yml", "deploy")},
@@ -70,7 +74,6 @@ MINTED_WRITERS = [
         "release-token",
         ("contents",),
         (
-            ("host", "env", "GH_TOKEN"),
             ("Upload the artifacts to the draft release", "env", "GH_TOKEN"),
             ("Publish the release", "env", "GH_TOKEN"),
         ),
@@ -83,7 +86,7 @@ MINTED_WRITERS = [
         (("Publish the release", "env", "GH_TOKEN"),),
     ),
     Writer(
-        "candidate.yml",
+        "publish-pypi.yml",
         "prerelease",
         "release-token",
         ("contents",),

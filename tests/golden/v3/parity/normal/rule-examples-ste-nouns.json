@@ -295,12 +295,12 @@
         "budget": 1.5,
         "category": "ste-sentences",
         "errors": 0,
-        "findings": 2,
+        "findings": 0,
         "gating_per_100_words": 0.0,
         "over_budget": false,
         "per_100_words": 0.0,
-        "score": 95.0,
-        "suggestions": 2,
+        "score": 100.0,
+        "suggestions": 0,
         "warnings": 0
       },
       {
@@ -380,40 +380,6 @@
           "end": 260,
           "start": 260
         }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 9,
-        "line": 9,
-        "matched_text": "The worker",
-        "message": "Missing article before \"The worker\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "suggestion",
-        "span": {
-          "end": 270,
-          "start": 260
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 11,
-        "line": 11,
-        "matched_text": "The worker",
-        "message": "Missing article before \"The worker\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "suggestion",
-        "span": {
-          "end": 332,
-          "start": 322
-        }
       }
     ],
     "gate": {
@@ -426,14 +392,14 @@
     "profile": "normal",
     "prose": {
       "errors": 0,
-      "findings": 5,
+      "findings": 3,
       "per_100_words": 0.0,
       "warnings": 0
     },
-    "score": 87.5,
+    "score": 92.5,
     "sentences": 6,
-    "suggestions": 5,
-    "total_findings": 5,
+    "suggestions": 3,
+    "total_findings": 3,
     "unchecked": [],
     "warnings": 0,
     "words": 58

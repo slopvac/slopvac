@@ -4,6 +4,7 @@
     release_signing.py require-key
     release_signing.py sign DIR --version VERSION
     release_signing.py verify FILE [FILE ...]
+    release_signing.py verify-dir DIR --list FILE
 
 ``sign`` writes ``<file>.minisig`` next to every regular file in DIR, then checks
 each signature against the committed public key before it returns. The workflows
@@ -36,6 +37,7 @@ import argparse
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -79,7 +81,7 @@ def require_key(pubkey: Path) -> None:
         )
 
 
-def _run(argv: list[str]) -> None:
+def _run(argv: list[str]) -> str:
     # stdin is closed so minisign can never wait on a terminal prompt.
     result = subprocess.run(
         argv,
@@ -91,29 +93,73 @@ def _run(argv: list[str]) -> None:
     if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip()
         raise SigningError(f"{' '.join(argv[:2])} failed: {detail}")
+    return result.stdout
+
+
+def _verify_one(binary: str, file: Path, pubkey: Path, quiet: str) -> str:
+    """Check one file's signature; return what minisign printed in `quiet` mode."""
+    signature = file.with_name(file.name + SIGNATURE_SUFFIX)
+    if not signature.is_file():
+        raise SigningError(f"no signature for {file.name}")
+    try:
+        return _run(
+            [binary, "-V", quiet, "-p", str(pubkey), "-m", str(file)]
+            + ["-x", str(signature)]
+        )
+    except SigningError as err:
+        raise SigningError(f"signature check failed for {file.name}: {err}") from err
 
 
 def verify(files: Sequence[Path], pubkey: Path) -> None:
     require_key(pubkey)
     binary = minisign_binary()
     for file in files:
-        signature = file.with_name(file.name + SIGNATURE_SUFFIX)
-        if not signature.is_file():
-            raise SigningError(f"no signature for {file.name}")
-        try:
-            _run(
-                [binary, "-V", "-q", "-p", str(pubkey), "-m", str(file)]
-                + ["-x", str(signature)]
-            )
-        except SigningError as err:
-            raise SigningError(f"signature check failed for {file.name}: {err}")
+        _verify_one(binary, file, pubkey, "-q")
+
+
+def verify_trusted(file: Path, pubkey: Path, comment: str) -> None:
+    """Verify one file and require its trusted comment to equal `comment`.
+
+    ``-Q`` makes minisign print only the trusted comment, and only once the signature,
+    which covers that comment, has verified. No human-readable output is parsed.
+    """
+    require_key(pubkey)
+    printed = _verify_one(minisign_binary(), file, pubkey, "-Q").rstrip("\n")
+    if printed != comment:
+        raise SigningError(
+            f"{file.name}: trusted comment {printed!r}, expected {comment!r}"
+        )
+
+
+def verify_directory(directory: Path, pubkey: Path) -> list[Path]:
+    """Verify every payload in DIR; return the payloads and their signatures.
+
+    The result is the only set of files a publisher may upload. A signature without a
+    payload, a payload without a signature and any entry that is not a regular file all
+    fail, so nothing reaches the release unchecked.
+    """
+    payloads = artifacts(directory)
+    names = {p.name for p in payloads}
+    orphans = sorted(
+        e.name
+        for e in directory.iterdir()
+        if e.name.endswith(SIGNATURE_SUFFIX)
+        and e.name[: -len(SIGNATURE_SUFFIX)] not in names
+    )
+    if orphans:
+        raise SigningError(f"signature without a payload: {orphans}")
+    verify(payloads, pubkey)
+    return sorted(
+        [*payloads, *(p.with_name(p.name + SIGNATURE_SUFFIX) for p in payloads)]
+    )
 
 
 def artifacts(directory: Path) -> list[Path]:
     if not directory.is_dir():
         raise SigningError(f"{directory} is not a directory")
     entries = sorted(directory.iterdir())
-    nested = [e.name for e in entries if not e.is_file()]
+    # lstat, not is_file: a symlink is not a regular file, whatever it points at.
+    nested = [e.name for e in entries if not stat.S_ISREG(e.lstat().st_mode)]
     if nested:
         raise SigningError(f"expected only files in {directory}, found: {nested}")
     files = [e for e in entries if not e.name.endswith(SIGNATURE_SUFFIX)]
@@ -160,7 +206,7 @@ def sign(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
     parser.add_argument("--pubkey", type=Path, default=PUBKEY)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("require-key")
@@ -168,6 +214,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     sign_parser.add_argument("directory", type=Path)
     sign_parser.add_argument("--version", required=True)
     commands.add_parser("verify").add_argument("files", type=Path, nargs="+")
+    verify_dir = commands.add_parser("verify-dir")
+    verify_dir.add_argument("directory", type=Path)
+    verify_dir.add_argument("--list", type=Path, required=True, dest="list_file")
     args = parser.parse_args(argv)
     try:
         if args.command == "require-key":
@@ -177,6 +226,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.directory, args.pubkey, dict(os.environ), args.version
             ):
                 print(f"signed {signature.name}")
+        elif args.command == "verify-dir":
+            listed = verify_directory(args.directory, args.pubkey)
+            args.list_file.write_bytes(
+                b"".join(str(f).encode() + b"\0" for f in listed)
+            )
+            print(f"verified {len(listed) // 2} file(s)")
         else:
             verify(args.files, args.pubkey)
             print(f"verified {len(args.files)} file(s)")

@@ -8,8 +8,10 @@ JSON line before the plugin acts on it, so a test can wait for receipt and
 check what the host sent. Standard library only.
 """
 
+import base64
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -17,6 +19,11 @@ import time
 mode = sys.argv[1] if len(sys.argv) > 1 else "ok"
 overrides = json.loads(sys.argv[2]) if len(sys.argv) > 2 else {}
 pidfile = sys.argv[3] if len(sys.argv) > 3 else None
+# MODE "wire" or "wire+MODE2" also appends the raw bytes of every frame received to
+# PIDFILE.wire, header included, and then behaves as "ok" or as MODE2.
+wire = mode == "wire" or mode.startswith("wire+")
+if wire:
+    mode = "ok" if mode == "wire" else mode[len("wire+") :]
 inp = sys.stdin.buffer
 out = sys.stdout.buffer
 
@@ -43,19 +50,82 @@ def sized_frame(obj, size):
     return b"Content-Length: %d\r\n\r\n" % len(body) + body
 
 
+# A parked fixture ends on its own after this many seconds. No test waits for that: it only
+# stops a host that never kills the plugin from leaving an orphan process behind.
+PARK_SAFETY_EXIT = 60
+
+
+def park():
+    """Read nothing more and wait for the host's kill, the event that ends a blocked write."""
+    # SIGALRM's default action ends the process, so a missed kill cannot leave it running.
+    signal.alarm(PARK_SAFETY_EXIT)
+    while True:
+        signal.pause()
+
+
+def park_after_head(script, length):
+    """Read the head of a large binary request, act on it as `script` says, then park.
+
+    x-binary "early_reply": answer from the head, which starts with the id, and then stop
+    reading, so the host's write of the rest blocks on the pipe. "stall": stop reading after
+    the head too, and never answer. "close_stdin": as "stall", but close standard input and
+    keep standard output open, so the host's write fails while the plugin stays alive.
+    "resume": with "early_reply" or "stall", read the rest of the request once SIGUSR1
+    arrives, so the host's write finishes when the test says, then park.
+    """
+    resume = script.get("resume")
+    head = inp.read(64)
+    id_ = int(head.split(b",")[0].split(b":")[1])
+    if pidfile:
+        # Written before the answer, so a test that has the answer can read it.
+        with open(pidfile, "w") as f:
+            f.write(f"{os.getpid()}\n{id_}\n")
+    early = script.get("early_reply")
+    if early is not None:
+        send({"jsonrpc": "2.0", "id": id_,
+              "result": {"results": [dict(early, document="d1")]}})
+    if script.get("close_stdin"):
+        os.close(0)
+    # The host's standard error reader sees this line once the head is read: the test's event
+    # that the request is registered and its write has started.
+    sys.stderr.write("parked\n")
+    sys.stderr.flush()
+    if resume:
+        await_resume()
+        inp.read(length - len(head))
+    park()
+
+
+def await_resume():
+    """Wait for the test's SIGUSR1, which startup blocked for a script with "resume"."""
+    signal.alarm(PARK_SAFETY_EXIT)
+    signal.sigwait({signal.SIGUSR1})
+    signal.alarm(0)
+
+
 def read_msg():
     length = None
+    raw = b""
     while True:
         line = inp.readline()
         if not line:
             return None
+        raw += line
         line = line.rstrip(b"\r\n")
         if not line:
             break
         name, _, value = line.partition(b":")
         if name.lower() == b"content-length":
             length = int(value)
+    script = overrides.get("x-binary", {})
+    parks = (script.get("early_reply") is not None or script.get("stall")
+             or script.get("close_stdin"))
+    if parks and (length or 0) > 65536:
+        park_after_head(script, length)
     body = inp.read(length)
+    if wire and pidfile:
+        with open(pidfile + ".wire", "ab") as f:
+            f.write(raw + body)
     return json.loads(body)
 
 
@@ -128,6 +198,8 @@ def tags_for(params):
             evidence = str(current_id)
         if mode == "rlimits":
             evidence = limits_evidence()
+        if mode == "fds":
+            evidence = json.dumps(open_fds())
         results.append(
             {
                 "document": doc["id"],
@@ -144,6 +216,22 @@ def tags_for(params):
     return {"results": results}
 
 
+def open_fds():
+    """The descriptors above 2 that this process holds, each with its file's device and inode."""
+    fds = []
+    for name in os.listdir("/dev/fd"):
+        fd = int(name)
+        if fd <= 2:
+            continue
+        try:
+            st = os.fstat(fd)
+        except OSError:
+            # The descriptor that listed the directory, closed by now.
+            continue
+        fds.append({"fd": fd, "dev": st.st_dev, "ino": st.st_ino})
+    return fds
+
+
 def write_pids(path, pids):
     """Write the pids to a temporary name, then rename, so a reader never sees part."""
     with open(path + ".tmp", "w") as f:
@@ -151,10 +239,16 @@ def write_pids(path, pids):
     os.rename(path + ".tmp", path)
 
 
+if overrides.get("x-binary", {}).get("resume"):
+    # Blocked before the test can learn the pid, so an early signal waits for sigwait.
+    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGUSR1})
+
 if pidfile:
     # The host's leader heads the plugin's process group: the launcher on
     # Linux, the plugin itself elsewhere.
     write_pids(pidfile + ".leader", [os.getpgrp()])
+    # The plugin itself, which the tests' process guard checks parents against.
+    write_pids(pidfile + ".plugin", [os.getpid()])
 
 
 def wait_for(path):
@@ -284,6 +378,10 @@ if mode == "stray-stdout":
 
 shut = False
 pending_tag = None
+pending_params = None
+# Mode "answer-after-drop": the tag request the plugin answered only with a cancel error.
+dropped_tag = None
+dropped_params = None
 tag_requests = 0
 current_id = None
 sized = int(mode.split(":")[1]) if mode.startswith("body:") else None
@@ -321,11 +419,16 @@ while True:
                 }
             )
             continue
-        if mode in ("hang", "stderr-after-exit") and pidfile:
+        if mode in ("hang", "stderr-after-exit", "oversize-4g") and pidfile:
             write_pids(pidfile, [os.getpid()])
         if mode == "stray-init":
             # A child outside the group, started before a reply the host refuses.
-            stray = subprocess.Popen(["sleep", "300"], start_new_session=True).pid
+            # It runs Python, not `sleep`: macOS `ps -E` shows no environment for
+            # a system binary, and the test finds the child by its environment.
+            stray = subprocess.Popen(
+                [sys.executable, "-c", "import time; time.sleep(300)"],
+                start_new_session=True,
+            ).pid
             write_pids(pidfile, [stray])
         if init_sized:
             send_sized(
@@ -452,13 +555,24 @@ while True:
         if mode in ("cancel-ok", "ids-cancel") and pending_tag is not None:
             error(pending_tag, -32005, "request-cancelled")
             pending_tag = None
+        elif mode == "answer-after-drop" and pending_tag is not None:
+            error(pending_tag, -32005, "request-cancelled")
+            dropped_tag, dropped_params = pending_tag, pending_params
+            pending_tag = None
         elif mode == "cancel-late-answer" and pending_tag is not None:
             result(pending_tag, tags_for(pending_params))
             pending_tag = None
     elif method == "tagger/tag":
-        if mode in ("hang", "cancel-ok", "cancel-late-answer"):
+        if mode in ("hang", "cancel-ok", "cancel-late-answer") or (
+            mode == "answer-after-drop" and dropped_tag is None
+        ):
             pending_tag = id_
             pending_params = msg["params"]
+        elif mode == "answer-after-drop":
+            # The host sends this request only after the dropped call returned, so the
+            # late answer reaches a host that no longer waits for it.
+            result(dropped_tag, tags_for(dropped_params))
+            result(id_, tags_for(msg["params"]))
         elif mode == "slow-frame":
             # Half a frame, a pause longer than the stall limit, then the rest.
             body = json.dumps(
@@ -512,6 +626,16 @@ while True:
         elif mode == "oversize":
             out.write(b"Content-Length: 99999999\r\n\r\n")
             out.flush()
+            time.sleep(300)
+        elif mode == "oversize-4g":
+            # Threat model TM-1: a 4 GiB header, then a 16 MiB + 1 byte body.
+            # A closed pipe does not end the plugin, so only a kill does.
+            try:
+                out.write(b"Content-Length: 4294967296\r\n\r\n")
+                out.write(b"x" * (16 * 1024 * 1024 + 1))
+                out.flush()
+            except OSError:
+                pass
             time.sleep(300)
         elif mode == "doc-error":
             docs = msg["params"]["documents"]
@@ -612,5 +736,42 @@ while True:
             {"path": "old.md", "action": "remove"},
         ]
         result(id_, {"files": files})
+    elif method == "binary-extractor/extract":
+        # OVERRIDES_JSON key "x-binary" scripts the answer: "entry" is sent as the result
+        # entry, "hang" never answers, "await_cancel" answers only the request's
+        # "$/cancelRequest" (mode "cancel-ok"), "answer_after" waits that many seconds before
+        # it answers, "resume" answers a request it read whole once SIGUSR1 arrives, and
+        # "reply_size" pads the reply to that many bytes.
+        # Without a script the plugin decodes the file and returns one segment that states
+        # the decoded length, or extract-malformed when bytes and byte_length disagree.
+        script = overrides.get("x-binary", {})
+        doc = msg["params"]["documents"][0]
+        if script.get("hang"):
+            time.sleep(300)
+        if script.get("await_cancel"):
+            pending_tag = id_
+            continue
+        if "answer_after" in script:
+            time.sleep(script["answer_after"])
+        if script.get("resume"):
+            await_resume()
+        entry = script.get("entry")
+        if entry is None:
+            raw = base64.b64decode(doc["bytes"], validate=True)
+            if len(raw) != doc["byte_length"]:
+                entry = {"error": {"code": -32009, "message": "length",
+                                   "data": {"slopvac_code": "extract-malformed"}}}
+            else:
+                entry = {"outcome": "extracted", "segments": [{
+                    "part": "word/document.xml", "locator": "p[1]",
+                    "span": {"start": 0, "end": len(raw)},
+                    "text": f"{doc['format']} {len(raw)}",
+                    "context": "prose", "role": "body"}]}
+        reply = {"jsonrpc": "2.0", "id": id_,
+                 "result": {"results": [dict(entry, document=doc["id"])]}}
+        if "reply_size" in script:
+            send_sized(reply, script["reply_size"])
+        else:
+            send(reply)
     elif id_ is not None:
         error(id_, -32601, "method-not-found")

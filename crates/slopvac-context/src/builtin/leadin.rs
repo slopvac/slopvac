@@ -23,6 +23,10 @@ impl Tagger for ListLeadInTagger {
         "change-note-list-lead-in"
     }
 
+    fn emitted_tags(&self) -> Vec<&str> {
+        vec!["change-note"]
+    }
+
     fn tag(&self, doc: &dyn DocumentView) -> Result<Vec<Tag>, Error> {
         let mut sink = TagSink::unbounded();
         self.tag_into(doc, &mut sink)?;
@@ -38,7 +42,7 @@ impl Tagger for ListLeadInTagger {
                     kind: "change-note".to_string(),
                     span: b.span.clone(),
                     confidence: 0.6,
-                    evidence: "change-note-list-lead-in: list under a version lead-in".to_string(),
+                    evidence: "change-note-list-lead-in: list under a version lead-in".into(),
                 })?,
                 BlockKind::ListItem => {}
                 BlockKind::Paragraph => {

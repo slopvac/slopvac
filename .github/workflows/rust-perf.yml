@@ -1,8 +1,9 @@
 name: Rust performance
 
 # Measures the installed release binary (startup, lint time, peak RSS, size) and
-# uploads the numbers. It reports only: budgets are agreed from these
-# measurements before any release gate uses them (slopvac-8l4.14.5).
+# uploads the numbers. On ubuntu-24.04, the reference platform of
+# scripts/perf/binary-budgets.toml, the run fails when a value is over its
+# budget. The other platforms report only.
 
 on:
   schedule:
@@ -26,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-latest]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,12 +46,20 @@ jobs:
         run: cargo build --release --locked -p slopvac
 
       - name: Measure
-        run: >-
-          python3 scripts/perf/binary_bench.py run
-          --binary target/release/slopvac
-          --output "$RUNNER_TEMP/perf.json"
+        env:
+          ENFORCE: ${{ matrix.os == 'ubuntu-24.04' }}
+        run: |
+          budgets=()
+          if [ "$ENFORCE" = true ]; then
+            budgets=(--budgets scripts/perf/binary-budgets.toml --enforce)
+          fi
+          python3 scripts/perf/binary_bench.py run \
+            --binary target/release/slopvac \
+            --output "$RUNNER_TEMP/perf.json" \
+            "${budgets[@]}"
 
       - name: Summarise
+        if: ${{ !cancelled() }}
         env:
           RUNNER_OS_LABEL: ${{ matrix.os }}
         run: |
@@ -63,6 +72,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload results
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: perf-${{ matrix.os }}
@@ -70,7 +80,7 @@ jobs:
 
   # perf_budget:: tests are excluded from the matrix test job (nextest ci
   # profile) because timing on shared runners is noisy. They run here one at a
-  # time. With no such test yet, nextest passes with zero tests.
+  # time. They compare the debug binary with itself (crates/slopvac/tests/perf_budget.rs).
   budget-tests:
     name: Budget tests
     runs-on: ubuntu-latest
@@ -95,4 +105,4 @@ jobs:
           tool: nextest@0.9.152
 
       - name: Run budget tests
-        run: cargo nextest run --workspace --locked --profile perf --no-tests=pass
+        run: cargo nextest run --workspace --locked --profile perf --no-tests=fail

@@ -12,6 +12,9 @@
 
 use std::path::Path;
 
+use slopvac_model::{Notice, NoticeLevel, NoticeMessage};
+
+use crate::messages::StyleMessage;
 use crate::source::BuiltinSource;
 
 /// A known style guide: how projects name it and which bundled preset encodes it.
@@ -84,11 +87,19 @@ impl Suggestion {
     /// One human line: the suggestion and where it was found.
     #[must_use]
     pub fn describe(&self) -> String {
-        let at = format!("{}:{}", self.evidence.file, self.evidence.line);
+        let style = self.style.clone();
+        let file = self.evidence.file.clone();
+        let line = self.evidence.line;
         match &self.preset {
-            Some(p) => format!("{}: suggest the \"{p}\" preset ({at})", self.style),
-            None => format!("{}: no bundled preset ({at})", self.style),
+            Some(preset) => StyleMessage::SuggestPreset {
+                style,
+                preset: preset.clone(),
+                file,
+                line,
+            },
+            None => StyleMessage::NoPreset { style, file, line },
         }
+        .to_string()
     }
 }
 
@@ -105,14 +116,20 @@ pub struct SkippedFile {
 }
 
 impl SkippedFile {
-    /// The info notice text. `label` is the file's root-relative display path.
+    /// The info notice, already valid, so a caller renders it with no fallible step.
     ///
-    /// The text stays here until the styles crate moves onto the message registry.
+    /// `label` is the file's root-relative display path.
     #[must_use]
-    pub fn message(&self, label: &str) -> String {
-        format!(
-            "{label} is over the 1 MiB style detection limit; house-style detection skipped it."
-        )
+    #[expect(
+        clippy::expect_used,
+        reason = "StyleMessage is this crate's derived catalog: its code is kebab-case and its template is nonempty"
+    )]
+    pub fn notice(&self, label: &str) -> Notice {
+        let message = NoticeMessage::try_from_catalog(&StyleMessage::DetectFileTooLarge {
+            label: label.to_owned(),
+        })
+        .expect("the style catalog supplies a valid notice message");
+        Notice::from_catalog(NoticeLevel::Info, message)
     }
 }
 

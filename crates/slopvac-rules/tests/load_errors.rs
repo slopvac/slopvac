@@ -1,5 +1,14 @@
 //! Loading reports every problem with its file and line, and validates examples.
-
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+#![allow(
+    clippy::allow_attributes_without_reason,
+    reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
+)]
 #![allow(missing_docs, clippy::single_range_in_vec_init)]
 
 mod common;
@@ -39,6 +48,77 @@ fn load(files: &[(&str, String)]) -> Result<RuleSet, LoadErrors> {
 
 fn errors(files: &[(&str, String)]) -> LoadErrors {
     load(files).expect_err("loading should fail")
+}
+
+#[test]
+fn the_core_id_alone_does_not_skip_the_example_check() {
+    // Caller-supplied files under the reserved id are still checked. Only the embedded core
+    // load opts out, through `CompileOptions::skip_example_check`.
+    let text = category(
+        "cat",
+        &[tokens_rule(
+            "dull",
+            "leverage",
+            &json!([{"bad": "Use the tool.", "good": "We leverage it."}]),
+        )],
+    );
+    let sources = || [(PathBuf::from("cat.json"), text.clone())];
+    let e = RuleSet::from_sources(
+        &PackId::new(slopvac_model::RESERVED_ID).unwrap(),
+        sources(),
+        &CompileOptions::default(),
+    )
+    .expect_err("the core id checks examples");
+    let kinds: Vec<_> = e.errors().iter().map(|e| e.kind.clone()).collect();
+    assert_eq!(
+        kinds,
+        [
+            LoadErrorKind::BadExampleDoesNotMatch {
+                index: 0,
+                text: "Use the tool.".into()
+            },
+            LoadErrorKind::GoodExampleMatches {
+                index: 0,
+                text: "We leverage it.".into()
+            },
+        ]
+    );
+    let skipped = CompileOptions {
+        skip_example_check: true,
+        ..CompileOptions::default()
+    };
+    let set = RuleSet::from_sources(&pack(), sources(), &skipped).unwrap();
+    assert_eq!(set.len(), 1);
+}
+
+#[test]
+fn a_placeholder_rule_is_checked_even_when_the_example_check_is_skipped() {
+    // The caller's `allowed_words` fill the placeholder, so they can break the examples.
+    let rule = json!({
+        "id": "cap", "name": "n", "message": "m",
+        "match": {
+            "kind": "pattern", "pattern": r"\b(?!(?:ALLOWED)\b)[A-Z][a-z]+\b",
+            "placeholders": {"ALLOWED": "allowed-words"}, "ignore_case": false
+        },
+        "examples": [{"bad": "Started", "good": "started"}],
+        "citation": {"source": "s"}
+    });
+    let text = category("cat", &[rule]);
+    let options = CompileOptions {
+        allowed_words: vec!["Started".into()],
+        skip_example_check: true,
+        ..CompileOptions::default()
+    };
+    let e = RuleSet::from_sources(&pack(), [(PathBuf::from("cat.json"), text)], &options)
+        .expect_err("the placeholder rule is checked");
+    let kinds: Vec<_> = e.errors().iter().map(|e| e.kind.clone()).collect();
+    assert_eq!(
+        kinds,
+        [LoadErrorKind::BadExampleDoesNotMatch {
+            index: 0,
+            text: "Started".into()
+        }]
+    );
 }
 
 #[test]
@@ -180,11 +260,11 @@ fn a_toml_error_names_its_line() {
 
 #[test]
 fn a_yaml_error_names_its_line() {
-    let text = "schema_version: 3\nid: cat\ntitle: t\ndescription: d\nrules:\n  - id: r\n    colour: red\n";
+    let text = "schema_version: 3\nid: cat\ntitle: t\ndescription: d\nrules:\n  - id: r\n    colour: red\n    name: n\n    message: m\n    match: {kind: tokens, tokens: [x]}\n    citation: {source: s}\n";
     let e = errors(&[("cat.yaml", text.into())]);
     let e = &e.errors()[0];
-    assert!(e.to_string().contains("colour"), "{e}");
-    assert_eq!(e.line, Some(7));
+    assert!(e.to_string().contains("unknown field `colour`"), "{e}");
+    assert_eq!((e.line, e.column), (Some(7), Some(5)));
 }
 
 #[test]
@@ -193,6 +273,493 @@ fn an_unknown_key_is_a_parse_error_with_the_key_in_the_message() {
         .replace("\"rules\"", "\"colour\": 1, \"rules\"");
     let e = errors(&[("cat.json", text)]);
     assert!(e.errors()[0].to_string().contains("unknown field `colour`"));
+}
+
+/// The one-based line and column of the first line that starts with `key`, after its indent.
+fn key_position(text: &str, key: &str) -> (u32, u32) {
+    let (index, line) = text
+        .lines()
+        .enumerate()
+        .find(|(_, l)| l.trim_start().starts_with(key))
+        .unwrap();
+    let indent = line.len() - line.trim_start().len();
+    (
+        u32::try_from(index + 1).unwrap(),
+        u32::try_from(indent + 1).unwrap(),
+    )
+}
+
+const TOML_MISSPELLED: &str = "schema_version = 3\nid = \"cat\"\ntitle = \"t\"\ndescription = \"d\"\n\n[[rules]]\nid = \"r\"\nname = \"n\"\nmessage = \"m\"\n  severty = \"warning\"\nmatch = { kind = \"tokens\", tokens = [\"x\"] }\ncitation = { source = \"s\" }\n";
+
+const JSON_MISSPELLED: &str = "{\n  \"schema_version\": 3,\n  \"id\": \"cat\",\n  \"title\": \"t\",\n  \"description\": \"d\",\n  \"rules\": [\n    {\n      \"id\": \"r\",\n      \"name\": \"n\",\n      \"message\": \"m\",\n      \"severty\": \"warning\",\n      \"match\": {\"kind\": \"tokens\", \"tokens\": [\"x\"]},\n      \"citation\": {\"source\": \"s\"}\n    }\n  ]\n}\n";
+
+const YAML_MISSPELLED: &str = "schema_version: 3\nid: cat\ntitle: t\ndescription: d\nrules:\n  - id: r\n    name: n\n    message: m\n    severty: warning\n    match: {kind: tokens, tokens: [x]}\n    citation: {source: s}\n";
+
+#[rstest::rstest]
+#[case::toml("rules/cat.toml", TOML_MISSPELLED, "severty")]
+#[case::json("rules/cat.json", JSON_MISSPELLED, "\"severty\"")]
+#[case::yaml("rules/cat.yaml", YAML_MISSPELLED, "severty")]
+fn a_misspelled_rule_key_names_its_file_line_column_and_the_nearest_valid_key(
+    #[case] file: &str,
+    #[case] text: &str,
+    #[case] written: &str,
+) {
+    let (line, column) = key_position(text, written);
+    let e = errors(&[(file, text.to_owned())]);
+    assert_eq!(e.errors().len(), 1, "{e}");
+    let e = &e.errors()[0];
+    assert_eq!(
+        e.to_string(),
+        format!(
+            "{file}:{line}:{column}: unknown field `severty`; the nearest valid key is `severity`"
+        )
+    );
+}
+
+/// A rule that misspells a required key with no valid twin: serde reports the missing field
+/// before the flattened extension keys see the misspelling.
+const TOML_MISSPELLED_REQUIRED: &str = "schema_version = 3\nid = \"cat\"\ntitle = \"t\"\ndescription = \"d\"\n\n[[rules]]\nid = \"r\"\nname = \"n\"\n  mesage = \"m\"\nmatch = { kind = \"tokens\", tokens = [\"x\"] }\ncitation = { source = \"s\" }\n";
+
+const JSON_MISSPELLED_REQUIRED: &str = "{\n  \"schema_version\": 3,\n  \"id\": \"cat\",\n  \"title\": \"t\",\n  \"description\": \"d\",\n  \"rules\": [\n    {\n      \"id\": \"r\",\n      \"name\": \"n\",\n      \"mesage\": \"m\",\n      \"match\": {\"kind\": \"tokens\", \"tokens\": [\"x\"]},\n      \"citation\": {\"source\": \"s\"}\n    }\n  ]\n}\n";
+
+const YAML_MISSPELLED_REQUIRED: &str = "schema_version: 3\nid: cat\ntitle: t\ndescription: d\nrules:\n  - id: r\n    name: n\n    mesage: m\n    match: {kind: tokens, tokens: [x]}\n    citation: {source: s}\n";
+
+#[rstest::rstest]
+#[case::toml("rules/cat.toml", TOML_MISSPELLED_REQUIRED, "mesage")]
+#[case::json("rules/cat.json", JSON_MISSPELLED_REQUIRED, "\"mesage\"")]
+#[case::yaml("rules/cat.yaml", YAML_MISSPELLED_REQUIRED, "mesage")]
+fn a_misspelled_required_key_names_the_key_and_the_missing_field_as_nearest(
+    #[case] file: &str,
+    #[case] text: &str,
+    #[case] written: &str,
+) {
+    let (line, column) = key_position(text, written);
+    let e = errors(&[(file, text.to_owned())]);
+    assert_eq!(e.errors().len(), 1, "{e}");
+    assert_eq!(
+        e.errors()[0].to_string(),
+        format!(
+            "{file}:{line}:{column}: unknown field `mesage`; the nearest valid key is `message`"
+        )
+    );
+}
+
+/// A YAML category with one rule whose members are `members`, one per line.
+fn yaml_rule(members: &[&str]) -> String {
+    let mut text =
+        "schema_version: 3\nid: cat\ntitle: t\ndescription: d\nrules:\n  - id: r\n".to_owned();
+    for member in members {
+        text.push_str("    ");
+        text.push_str(member);
+        text.push('\n');
+    }
+    text
+}
+
+/// The missing-field error of a file the loader names no misspelling for.
+fn missing_field(text: String, field: &str) {
+    missing_field_in("rules/cat.yaml", text, field);
+}
+
+/// The missing-field error of `file`, which the loader names no misspelling for.
+fn missing_field_in(file: &str, text: String, field: &str) {
+    let e = errors(&[(file, text)]);
+    assert_eq!(e.errors().len(), 1, "{e}");
+    let kind = &e.errors()[0].kind;
+    assert!(
+        matches!(kind, LoadErrorKind::Parse(reason) if reason.starts_with(&format!("missing field `{field}`"))),
+        "{kind:?}"
+    );
+}
+
+/// The unknown key and nearest valid key the loader names for a YAML file.
+fn unknown_key(text: String) -> (String, Option<String>) {
+    let e = errors(&[("rules/cat.yaml", text)]);
+    assert_eq!(e.errors().len(), 1, "{e}");
+    match &e.errors()[0].kind {
+        LoadErrorKind::UnknownKey { key, nearest } => (key.clone(), nearest.clone()),
+        kind => panic!("not an unknown key: {kind:?}"),
+    }
+}
+
+/// Serde reads the internally tagged `match` whole before it finds `tokens` missing, so the
+/// parser points at the rule. A rule-level `toknes` is not a misspelling of a member the rule
+/// defines, so the loader keeps the missing-field error.
+#[test]
+fn a_key_of_the_enclosing_table_is_not_named_for_a_missing_nested_field() {
+    missing_field(
+        yaml_rule(&[
+            "name: n",
+            "message: m",
+            "toknes: [x]",
+            "match: {kind: tokens}",
+            "citation: {source: s}",
+        ]),
+        "tokens",
+    );
+}
+
+/// A field that is absent, with no key that misspells it, keeps the missing-field error.
+#[test]
+fn an_absent_required_field_keeps_the_missing_field_error() {
+    missing_field(
+        yaml_rule(&[
+            "name: n",
+            "match: {kind: tokens, tokens: [x]}",
+            "citation: {source: s}",
+        ]),
+        "message",
+    );
+}
+
+/// Of two keys that misspell the missing field, the nearer one is named, in either order.
+#[rstest::rstest]
+#[case::nearer_last(&["mess: m", "mesage: m"])]
+#[case::nearer_first(&["mesage: m", "mess: m"])]
+fn the_nearest_of_two_misspellings_is_named(#[case] keys: &[&str]) {
+    let mut members = vec!["name: n"];
+    members.extend(keys);
+    members.extend([
+        "match: {kind: tokens, tokens: [x]}",
+        "citation: {source: s}",
+    ]);
+    assert_eq!(
+        unknown_key(yaml_rule(&members)),
+        ("mesage".to_owned(), Some("message".to_owned()))
+    );
+}
+
+/// The one-based line and column of the first occurrence of `written` in `text`.
+fn written_position(text: &str, written: &str) -> (u32, u32) {
+    let at = text.find(written).unwrap();
+    let line_start = text[..at].rfind('\n').map_or(0, |n| n + 1);
+    let line = text[..at].matches('\n').count() + 1;
+    (
+        u32::try_from(line).unwrap(),
+        u32::try_from(at - line_start + 1).unwrap(),
+    )
+}
+
+/// The error the loader gives for `text` in `file`, which must name `written` as a
+/// misspelling of `field` at the place `written` first occurs.
+fn names_misspelling(file: &str, text: &str, written: &str, key: &str, field: &str) {
+    let (line, column) = written_position(text, written);
+    let e = errors(&[(file, text.to_owned())]);
+    assert_eq!(e.errors().len(), 1, "{e}");
+    assert_eq!(
+        e.errors()[0].to_string(),
+        format!(
+            "{file}:{line}:{column}: unknown field `{key}`; the nearest valid key is `{field}`"
+        )
+    );
+}
+
+const CATEGORY_HEAD_TOML: &str = "schema_version = 3\nid = \"cat\"\ntitle = \"t\"\ndescription = \"d\"\n\n[[rules]]\nid = \"r\"\nname = \"n\"\nmessage = \"m\"\n";
+
+/// Serde reads the tagged `match` whole, and `serde-saphyr` reports its missing `tokens` at
+/// the rule's `match` key. The loader reads the mapping that key holds, against the matcher's
+/// members, and names its `toknes` where it is written, in flow and block style. TOML and JSON
+/// point at the matcher itself.
+#[rstest::rstest]
+#[case::yaml_flow("rules/cat.yaml", yaml_rule(&["name: n", "message: m", "match: {kind: tokens, toknes: [x]}", "citation: {source: s}"]), "toknes")]
+#[case::yaml_block("rules/cat.yaml", yaml_rule(&["name: n", "message: m", "match:", "  kind: tokens", "  toknes: [x]", "citation: {source: s}"]), "toknes")]
+#[case::yaml_last(
+    "rules/cat.yaml",
+    yaml_rule(&["name: n", "message: m", "citation: {source: s}", "match: {kind: tokens, toknes: [x]}"]),
+    "toknes"
+)]
+#[case::toml_inline(
+    "rules/cat.toml",
+    format!("{CATEGORY_HEAD_TOML}match = {{ kind = \"tokens\", toknes = [\"x\"] }}\ncitation = {{ source = \"s\" }}\n"),
+    "toknes"
+)]
+#[case::toml_table(
+    "rules/cat.toml",
+    format!("{CATEGORY_HEAD_TOML}citation = {{ source = \"s\" }}\n[rules.match]\nkind = \"tokens\"\ntoknes = [\"x\"]\n"),
+    "toknes"
+)]
+#[case::json(
+    "rules/cat.json",
+    JSON_MISSPELLED_REQUIRED
+        .replace("\"mesage\"", "\"message\"")
+        .replace("\"tokens\": [", "\"toknes\": ["),
+    "\"toknes\""
+)]
+fn a_misspelled_key_of_a_nested_match_is_named_where_it_is_written(
+    #[case] file: &str,
+    #[case] text: String,
+    #[case] written: &str,
+) {
+    names_misspelling(file, &text, written, "toknes", "tokens");
+}
+
+/// A merged mapping's keys count as present, and `<<` is no key of the rule, so the rule's own
+/// misspelling is named, wherever the merge is written.
+#[rstest::rstest]
+#[case::flow(&["<<: {name: n}", "mesage: m"])]
+#[case::block(&["<<:", "  name: n", "mesage: m"])]
+#[case::sequence(&["<<: [{name: n}, {fix: f}]", "mesage: m"])]
+#[case::after(&["mesage: m", "<<: {name: n}"])]
+#[case::merge_in_a_merge(&["<<: {<<: {name: n}, fix: f}", "mesage: m"])]
+fn a_misspelling_beside_a_yaml_merge_is_named(#[case] keys: &[&str]) {
+    let mut members = keys.to_vec();
+    members.extend([
+        "match: {kind: tokens, tokens: [x]}",
+        "citation: {source: s}",
+    ]);
+    names_misspelling(
+        "rules/cat.yaml",
+        &yaml_rule(&members),
+        "mesage",
+        "mesage",
+        "message",
+    );
+}
+
+/// A key of a merged mapping is never named, since the mapping can stand in more than one
+/// table, so these keep the missing-field error: a misspelling merged in, one merged in that is
+/// nearer than the rule's own, and a merge of an alias, whose keys the loader does not read.
+#[rstest::rstest]
+#[case::merged_in(yaml_rule(&["<<: {name: n, mesage: m}", "match: {kind: tokens, tokens: [x]}", "citation: {source: s}"]), "message")]
+#[case::merged_in_nearer(yaml_rule(&["<<: {name: n, mesage: m}", "mess: m", "match: {kind: tokens, tokens: [x]}", "citation: {source: s}"]), "message")]
+#[case::merged_alias(
+    "schema_version: 3\nid: cat\ntitle: t\ndescription: d\nx-d: &d {name: n}\nrules:\n  - id: r\n    <<: *d\n    mesage: m\n    match: {kind: tokens, tokens: [x]}\n    citation: {source: s}\n".to_owned(),
+    "message"
+)]
+#[case::merged_match(yaml_rule(&["name: n", "message: m", "<<: {match: {kind: tokens, toknes: [x]}}", "citation: {source: s}"]), "tokens")]
+#[case::anchored_match(yaml_rule(&["name: n", "message: m", "match: &m {kind: tokens, toknes: [x]}", "citation: {source: s}"]), "tokens")]
+fn a_merged_or_anchored_key_is_never_named(#[case] text: String, #[case] field: &str) {
+    missing_field(text, field);
+}
+
+/// Serde never reads the value of an `x-` key, so a misspelling inside one is not the table's,
+/// even when the key is the last one read, where `serde-saphyr` reports the missing field, and
+/// an undeclared key keeps the table from fitting. The value of an undeclared key is not read
+/// either, nor an `x-` value inside a matcher.
+#[rstest::rstest]
+#[case::rule_flow(yaml_rule(&["name: n", "match: {kind: tokens, tokens: [x]}", "citation: {source: s}", "x-note: {mesage: m}"]), "message")]
+#[case::rule_block(yaml_rule(&["name: n", "match: {kind: tokens, tokens: [x]}", "citation: {source: s}", "x-note:", "  mesage: m"]), "message")]
+#[case::category(
+    "schema_version: 3\nid: cat\ndescription: d\nrules: []\nx-meta: {sitle: t}\n".to_owned(),
+    "title"
+)]
+#[case::rule_beside_an_undeclared_key(yaml_rule(&["name: n", "zzzzzz: 0", "match: {kind: tokens, tokens: [x]}", "citation: {source: s}", "x-note: {mesage: m}"]), "message")]
+#[case::rule_block_beside_an_undeclared_key(yaml_rule(&["name: n", "zzzzzz: 0", "match: {kind: tokens, tokens: [x]}", "citation: {source: s}", "x-note:", "  mesage: m"]), "message")]
+#[case::rule_undeclared_key_value(yaml_rule(&["name: n", "zzzzzz: 0", "match: {kind: tokens, tokens: [x]}", "citation: {source: s}", "zzzzzy: {mesage: m}"]), "message")]
+#[case::category_beside_an_undeclared_key(
+    "schema_version: 3\nid: cat\ndescription: d\nrules: []\nzzzzzz: 0\nx-meta: {sitle: t}\n".to_owned(),
+    "title"
+)]
+#[case::matcher(yaml_rule(&["name: n", "message: m", "citation: {source: s}", "match: {kind: tokens, zzzzzz: 0, x-note: {toknes: [x]}}"]), "tokens")]
+fn a_key_inside_an_extension_value_is_never_named(#[case] text: String, #[case] field: &str) {
+    missing_field(text, field);
+}
+
+/// The rule's own misspelling is named when an `x-` value after it holds the same spelling.
+#[test]
+fn an_own_misspelling_beside_one_inside_an_extension_value_is_named() {
+    names_misspelling(
+        "rules/cat.yaml",
+        &yaml_rule(&[
+            "name: n",
+            "mesage: m",
+            "match: {kind: tokens, tokens: [x]}",
+            "citation: {source: s}",
+            "x-note: {mesage: m}",
+        ]),
+        "mesage",
+        "mesage",
+        "message",
+    );
+}
+
+/// `serde-saphyr` drops a merged key that the table writes itself, so the table's own
+/// misspelling is named where it is written, whether the merge comes before or after it.
+#[rstest::rstest]
+#[case::flow_before(&["<<: {mesage: inherited}", "mesage: explicit"])]
+#[case::block_before(&["<<:", "  mesage: inherited", "mesage: explicit"])]
+#[case::flow_after(&["mesage: explicit", "<<: {mesage: inherited}"])]
+#[case::block_after(&["mesage: explicit", "<<:", "  mesage: inherited"])]
+#[case::sequence(&["<<: [{name: n}, {mesage: inherited}]", "mesage: explicit"])]
+fn an_own_misspelling_shadowing_a_merged_one_is_named(#[case] keys: &[&str]) {
+    let mut members = vec!["name: n"];
+    members.extend(keys);
+    members.extend([
+        "match: {kind: tokens, tokens: [x]}",
+        "citation: {source: s}",
+    ]);
+    names_misspelling(
+        "rules/cat.yaml",
+        &yaml_rule(&members),
+        "mesage: explicit",
+        "mesage",
+        "message",
+    );
+}
+
+/// Two occurrences of one misspelling are a tie, so the missing-field error stays. TOML and
+/// YAML refuse the duplicate key itself first.
+#[rstest::rstest]
+#[case::json_rule(
+    "rules/cat.json",
+    JSON_MISSPELLED_REQUIRED.replace("\"mesage\": \"m\",", "\"mesage\": \"m\",\n      \"mesage\": \"m\","),
+    Some("message")
+)]
+#[case::json_match(
+    "rules/cat.json",
+    JSON_MISSPELLED_REQUIRED
+        .replace("\"mesage\"", "\"message\"")
+        .replace("\"tokens\": [\"x\"]", "\"toknes\": [\"x\"], \"toknes\": [\"y\"]"),
+    Some("tokens")
+)]
+#[case::toml("rules/cat.toml", TOML_MISSPELLED_REQUIRED.replace("  mesage = \"m\"\n", "mesage = \"m\"\nmesage = \"m\"\n"), None)]
+#[case::yaml("rules/cat.yaml", YAML_MISSPELLED_REQUIRED.replace("    mesage: m\n", "    mesage: m\n    mesage: m\n"), None)]
+fn one_misspelling_written_twice_names_no_key(
+    #[case] file: &str,
+    #[case] text: String,
+    #[case] field: Option<&str>,
+) {
+    if let Some(field) = field {
+        missing_field_in(file, text, field);
+        return;
+    }
+    let e = errors(&[(file, text)]);
+    assert_eq!(e.errors().len(), 1, "{e}");
+    let kind = &e.errors()[0].kind;
+    assert!(
+        matches!(kind, LoadErrorKind::Parse(reason) if reason.contains("duplicate")),
+        "{kind:?}"
+    );
+}
+
+/// Two keys equally near the missing field name no misspelling.
+#[test]
+fn two_equally_near_misspellings_keep_the_missing_field_error() {
+    missing_field(
+        yaml_rule(&[
+            "name: n",
+            "messag: m",
+            "messae: m",
+            "match: {kind: tokens, tokens: [x]}",
+            "citation: {source: s}",
+        ]),
+        "message",
+    );
+}
+
+/// The nearest valid key comes from the members of the rejected table, not from another table
+/// of the schema: a category's `sitle` is nearer a matcher's `style` than `title`.
+#[test]
+fn a_misspelled_category_key_is_matched_against_the_category_members() {
+    let text = "schema_version: 3\nid: cat\nsitle: t\ndescription: d\nrules: []\n".to_owned();
+    assert_eq!(
+        unknown_key(text),
+        ("sitle".to_owned(), Some("title".to_owned()))
+    );
+}
+
+/// A rule that misspells `severity` and holds the same misspelling as a key of a later `x-`
+/// extension object, which the loader ignores.
+const JSON_MISSPELLED_WITH_EXTENSION: &str = "{\n  \"schema_version\": 3,\n  \"id\": \"cat\",\n  \"title\": \"t\",\n  \"description\": \"d\",\n  \"rules\": [\n    {\n      \"id\": \"r\",\n      \"name\": \"n\",\n      \"message\": \"m\",\n      \"severty\": \"warning\",\n      \"match\": {\"kind\": \"tokens\", \"tokens\": [\"x\"]},\n      \"citation\": {\"source\": \"s\"},\n      \"x-notes\": {\n        \"severty\": \"kept\"\n      }\n    }\n  ]\n}\n";
+
+/// The rejected key is the rule's own `severty` on line 11, column 7, and not the key of the
+/// same name inside the rule's later `x-notes` object on line 15.
+#[test]
+fn a_json_unknown_key_is_located_in_its_own_object_not_in_a_later_extension() {
+    let e = errors(&[("cat.json", JSON_MISSPELLED_WITH_EXTENSION.to_owned())]);
+    assert_eq!(e.errors().len(), 1, "{e}");
+    let e = &e.errors()[0];
+    assert!(
+        matches!(&e.kind, LoadErrorKind::UnknownKey { key, .. } if key == "severty"),
+        "{e}"
+    );
+    assert_eq!((e.line, e.column), (Some(11), Some(7)), "{e}");
+}
+
+/// As [`JSON_MISSPELLED_WITH_EXTENSION`], with the `x-notes` object closed right before the
+/// rule's own brace, so the two closing braces are adjacent.
+const JSON_MISSPELLED_WITH_ADJACENT_EXTENSION: &str = "{\n  \"schema_version\": 3,\n  \"id\": \"cat\",\n  \"title\": \"t\",\n  \"description\": \"d\",\n  \"rules\": [\n    {\n      \"id\": \"r\",\n      \"name\": \"n\",\n      \"message\": \"m\",\n      \"severty\": \"warning\",\n      \"match\": {\"kind\": \"tokens\", \"tokens\": [\"x\"]},\n      \"citation\": {\"source\": \"s\"},\n      \"x-notes\": {\"severty\": \"kept\"}}\n  ]\n}\n";
+
+/// The rejected key is still the rule's own `severty` on line 11, column 7, when the `x-notes`
+/// object that holds the same name closes right before the rule does.
+#[test]
+fn a_json_unknown_key_is_located_in_its_own_object_when_an_extension_closes_beside_it() {
+    let e = errors(&[(
+        "cat.json",
+        JSON_MISSPELLED_WITH_ADJACENT_EXTENSION.to_owned(),
+    )]);
+    assert_eq!(e.errors().len(), 1, "{e}");
+    let e = &e.errors()[0];
+    assert!(
+        matches!(&e.kind, LoadErrorKind::UnknownKey { key, .. } if key == "severty"),
+        "{e}"
+    );
+    assert_eq!((e.line, e.column), (Some(11), Some(7)), "{e}");
+}
+
+/// A TOML rule file whose rule holds `body` as its `message`, before the rule's own misspelled
+/// `severty` key on line 12, column 3.
+fn toml_with_message(body: &str) -> String {
+    format!(
+        "schema_version = 3\nid = \"cat\"\ntitle = \"t\"\ndescription = \"d\"\n\n[[rules]]\nid = \"r\"\nname = \"n\"\nmessage = {body}\n  severty = \"warning\"\nmatch = {{ kind = \"tokens\", tokens = [\"x\"] }}\ncitation = {{ source = \"s\" }}\n"
+    )
+}
+
+/// A YAML rule file whose rule holds `body` as its `message`, before the rule's own misspelled
+/// `severty` key on line 10, column 5.
+fn yaml_with_message(body: &str) -> String {
+    format!(
+        "schema_version: 3\nid: cat\ntitle: t\ndescription: d\nrules:\n  - id: r\n    name: n\n    message: {body}\n    severty: warning\n    match: {{kind: tokens, tokens: [x]}}\n    citation: {{source: s}}\n"
+    )
+}
+
+/// Text inside a multiline string or block scalar that reads like the misspelled key never
+/// stands for it: the error names where the rule writes the key.
+#[rstest::rstest]
+#[case::toml_literal("cat.toml", toml_with_message("'''\nseverty = \"inside\"\n'''"), 12, 3)]
+#[case::toml_basic(
+    "cat.toml",
+    toml_with_message("\"\"\"\nseverty = \"inside\"\n\"\"\""),
+    12,
+    3
+)]
+#[case::yaml_literal("cat.yaml", yaml_with_message("|\n      severty: inside"), 10, 5)]
+#[case::yaml_folded("cat.yaml", yaml_with_message(">\n      severty: inside"), 10, 5)]
+#[case::yaml_quoted("cat.yaml", yaml_with_message("\"m\n      severty: inside\""), 10, 5)]
+fn an_unknown_key_is_located_where_it_is_written_not_inside_a_multiline_value(
+    #[case] file: &str,
+    #[case] text: String,
+    #[case] line: u32,
+    #[case] column: u32,
+) {
+    let e = errors(&[(file, text)]);
+    assert_eq!(e.errors().len(), 1, "{e}");
+    let e = &e.errors()[0];
+    assert!(
+        matches!(&e.kind, LoadErrorKind::UnknownKey { key, nearest } if key == "severty" && nearest.as_deref() == Some("severity")),
+        "{e}"
+    );
+    assert_eq!((e.line, e.column), (Some(line), Some(column)), "{e}");
+}
+
+#[rstest::rstest]
+#[case::toml(
+    "cat.toml",
+    "schema_version = 3\nid = \"cat\"\n  title = = 1\n",
+    "cat.toml:3:11: "
+)]
+#[case::json("cat.json", "{\n  \"id\": \"cat\",\n  oops\n}", "cat.json:3:3: ")]
+#[case::yaml("cat.yaml", "schema_version: 3\nid: [cat\n", "cat.yaml:2:5: ")]
+fn a_parse_error_names_its_line_and_column(
+    #[case] file: &str,
+    #[case] text: &str,
+    #[case] prefix: &str,
+) {
+    let e = errors(&[(file, text.to_owned())]);
+    let e = &e.errors()[0];
+    assert!(matches!(&e.kind, LoadErrorKind::Parse(_)), "{e}");
+    let shown = e.to_string();
+    assert!(shown.starts_with(prefix), "{shown}");
 }
 
 #[test]
@@ -246,6 +813,7 @@ fn an_allowed_word_exempts_the_heading_rule_it_is_injected_into() {
     let sources = vec![(PathBuf::from("c.json"), category("cat", &[rule]))];
     let options = CompileOptions {
         allowed_words: vec!["Acme".into()],
+        ..CompileOptions::default()
     };
     let set = RuleSet::from_sources(&pack(), sources, &options).unwrap();
     let rule = set.rules().next().unwrap();
@@ -544,4 +1112,132 @@ fn an_over_limit_substitution_map_is_refused_before_its_patterns_compile() {
     assert_eq!(e.errors().len(), 1, "{e}");
     let (budget, _, _) = budget_error(&e);
     assert_eq!(budget, "rule-entries");
+}
+
+#[test]
+fn the_rule_count_of_a_file_is_known_before_any_pattern_compiles() {
+    // The second rule's pattern does not compile, and counting never compiles it.
+    let bad = json!({
+        "id": "bad", "name": "n", "message": "m",
+        "match": {"kind": "pattern", "pattern": "("},
+        "citation": {"source": "s"}
+    });
+    let text = category("cat", &[tokens_rule("one", "leverage", &json!([])), bad]);
+
+    assert_eq!(
+        slopvac_rules::count_rules(std::path::Path::new("cat.json"), &text).unwrap(),
+        2
+    );
+}
+
+#[test]
+fn counting_the_rules_of_a_file_that_does_not_parse_is_the_load_error() {
+    let err = slopvac_rules::count_rules(std::path::Path::new("cat.json"), "{").unwrap_err();
+
+    assert_eq!(err.file, PathBuf::from("cat.json"));
+}
+
+mod compile_budget {
+    use std::path::PathBuf;
+
+    use slopvac_rules::{
+        BudgetHit, CompileBudget, CompileOptions, LoadErrorKind, PackBudget, RuleSet,
+    };
+
+    /// Refuses once more than `allowed` pattern bytes were reserved; records every call.
+    struct Spy {
+        allowed: usize,
+        reserved: usize,
+        reserves: usize,
+        settles: usize,
+    }
+
+    impl CompileBudget for Spy {
+        fn reserve(&mut self, source_bytes: usize) -> Result<(), BudgetHit> {
+            self.reserves += 1;
+            self.reserved += source_bytes;
+            if self.reserved > self.allowed {
+                return Err(BudgetHit {
+                    budget: PackBudget::RunPatternBytes,
+                    limit: 7,
+                });
+            }
+            Ok(())
+        }
+
+        fn settle(&mut self, _: usize, compiled: usize) -> Result<(), BudgetHit> {
+            self.settles += 1;
+            assert!(compiled > 0);
+            Ok(())
+        }
+    }
+
+    fn category(patterns: &[&str]) -> (PathBuf, String) {
+        let rules: Vec<String> = patterns
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                format!(
+                    r#"{{"id":"r{i}","name":"N","message":"m","match":{{"kind":"pattern","pattern":"{p}"}},"citation":{{"source":"s"}}}}"#
+                )
+            })
+            .collect();
+        (
+            PathBuf::from("c.json"),
+            format!(
+                r#"{{"schema_version":3,"id":"c","title":"T","description":"D","rules":[{}]}}"#,
+                rules.join(",")
+            ),
+        )
+    }
+
+    #[test]
+    fn a_refusing_budget_stops_the_load_before_the_next_pattern_compiles() {
+        let mut spy = Spy {
+            allowed: 0,
+            reserved: 0,
+            reserves: 0,
+            settles: 0,
+        };
+        // The second pattern would not compile, so a load that reached it would say so.
+        let sources = [category(&["a", "("])];
+
+        let err = RuleSet::from_sources_budgeted(
+            &slopvac_model::PackId::new("core").unwrap(),
+            sources,
+            &CompileOptions::default(),
+            &mut spy,
+        )
+        .unwrap_err();
+
+        assert_eq!((spy.reserves, spy.settles), (1, 0));
+        assert!(matches!(
+            err.errors().last().map(|e| &e.kind),
+            Some(LoadErrorKind::BudgetExceeded {
+                budget: PackBudget::RunPatternBytes,
+                limit: 7,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn an_allowing_budget_sees_each_pattern_reserved_then_settled() {
+        let mut spy = Spy {
+            allowed: usize::MAX,
+            reserved: 0,
+            reserves: 0,
+            settles: 0,
+        };
+
+        RuleSet::from_sources_budgeted(
+            &slopvac_model::PackId::new("core").unwrap(),
+            [category(&["a", "b"])],
+            &CompileOptions::default(),
+            &mut spy,
+        )
+        .unwrap();
+
+        assert_eq!((spy.reserves, spy.settles), (2, 2));
+    }
 }

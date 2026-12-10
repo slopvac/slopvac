@@ -1,0 +1,203 @@
+{
+  "schema_version": 3,
+  "slopvac_version": "3.0.0",
+  "summary": {
+    "documents": 0,
+    "words": 0,
+    "findings": 0,
+    "errors": 0,
+    "warnings": 0,
+    "suggestions": 0,
+    "per_100_words": 0.0,
+    "score": 100.0,
+    "passed": true,
+    "categories": [],
+    "ai_register": {
+      "strong": {
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "per_100_words": 0.0
+      },
+      "weak": {
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "per_100_words": 0.0
+      }
+    },
+    "prose": {
+      "findings": 0,
+      "errors": 0,
+      "warnings": 0,
+      "per_100_words": 0.0
+    }
+  },
+  "documents": [],
+  "notices": [
+    {
+      "code": "rule-kind-not-implemented",
+      "level": "warning",
+      "message": "Notice for rule-kind-not-implemented.",
+      "data": {
+        "rules": [
+          "core:a.b",
+          "core:c.d"
+        ]
+      }
+    },
+    {
+      "code": "rule-style-not-implemented",
+      "level": "warning",
+      "message": "Notice for rule-style-not-implemented.",
+      "data": {
+        "rules": [
+          "core:a.b"
+        ]
+      }
+    },
+    {
+      "code": "comment-rules-not-run",
+      "level": "info",
+      "message": "Notice for comment-rules-not-run.",
+      "data": {
+        "rules": [
+          "core:a.b"
+        ]
+      }
+    },
+    {
+      "code": "comment-rule-named-not-run",
+      "level": "warning",
+      "message": "Notice for comment-rule-named-not-run.",
+      "data": {
+        "rules": [
+          "core:a.b"
+        ]
+      }
+    },
+    {
+      "code": "cases-rule-unchecked",
+      "level": "warning",
+      "message": "Notice for cases-rule-unchecked.",
+      "data": {
+        "rules": [
+          "core:a.b"
+        ]
+      }
+    },
+    {
+      "code": "extract-unsupported",
+      "level": "info",
+      "message": "Notice for extract-unsupported.",
+      "data": {
+        "document": "docs/a.md",
+        "kind": "mermaid"
+      }
+    },
+    {
+      "code": "extract-unsupported",
+      "level": "info",
+      "message": "Notice for extract-unsupported.",
+      "data": {
+        "document": "docs/a.docx",
+        "kind": "word/embeddings/oleObject1.bin"
+      }
+    },
+    {
+      "code": "extract-budget",
+      "level": "warning",
+      "message": "Notice for extract-budget.",
+      "data": {
+        "budget": "fragments",
+        "limit": 1000
+      }
+    },
+    {
+      "code": "context-budget-exceeded",
+      "level": "warning",
+      "message": "Notice for context-budget-exceeded.",
+      "data": {
+        "budget": "tags",
+        "limit": 70000,
+        "path": "docs/a.md"
+      }
+    },
+    {
+      "code": "config-budget-exceeded",
+      "level": "warning",
+      "message": "Notice for config-budget-exceeded.",
+      "data": {
+        "budget": "extends-depth",
+        "limit": 32,
+        "path": "<external>/b.toml"
+      }
+    },
+    {
+      "code": "config-unknown-rule",
+      "level": "warning",
+      "message": "Notice for config-unknown-rule.",
+      "data": {
+        "rule": "core:a.b",
+        "line": 4,
+        "column": 2
+      }
+    },
+    {
+      "code": "config-unknown-rule",
+      "level": "warning",
+      "message": "Notice for config-unknown-rule.",
+      "data": {
+        "rule": "a.b"
+      }
+    },
+    {
+      "code": "review-model-same",
+      "level": "warning",
+      "message": "Notice for review-model-same.",
+      "data": {
+        "author": "a-model",
+        "author_source": "flag",
+        "reviewer": "a-model",
+        "reviewer_source": "provider"
+      }
+    },
+    {
+      "code": "review-model-same",
+      "level": "warning",
+      "message": "Notice for review-model-same.",
+      "data": {
+        "author": "a-model",
+        "author_source": "none",
+        "reviewer": "a-model",
+        "reviewer_source": "reported",
+        "items": [
+          {
+            "role": "original_document",
+            "line": 1
+          },
+          {
+            "role": "revised_document",
+            "line": 1
+          }
+        ]
+      }
+    },
+    {
+      "code": "review-model-reported-mismatch",
+      "level": "info",
+      "message": "Notice for review-model-reported-mismatch.",
+      "data": {
+        "requested": "a-model",
+        "requested_source": "config",
+        "reported": "b-model",
+        "items": [
+          {
+            "role": "changed",
+            "line": 3
+          }
+        ]
+      }
+    }
+  ]
+}

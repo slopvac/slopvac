@@ -15,7 +15,7 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
-use slopvac_comments::{Fragment, Language, TokenKind as CommentToken};
+use slopvac_comments::{CommentKind, Fragment, Language, TokenKind as CommentToken};
 use slopvac_model::Span;
 use slopvac_parse::{Block, BlockKind, Document, Projection, TokenKind, parse_markdown};
 
@@ -32,6 +32,9 @@ pub(crate) struct CommentText {
     /// [`CommentText::masked`] with the `<!-- ... -->` runs blanked too: what the rules that
     /// read the source text match, so a rule never matches the id in a directive.
     pub(crate) lexical: String,
+    /// The source ranges of comment text, in order, with contiguous runs merged and the
+    /// `<!-- ... -->` runs left out. A fix may only edit inside one of them.
+    pub(crate) text: Vec<Range<usize>>,
 }
 
 /// Extract the comments of `source` within the default work limits.
@@ -40,29 +43,120 @@ pub(crate) struct CommentText {
 /// Returns [`EngineError::Comments`] when a limit is hit: the file is then incomplete, not
 /// clean.
 pub(crate) fn read(source: &str, language: Language) -> Result<CommentText, EngineError> {
-    let fragments = slopvac_comments::extract(language, source)
-        .map_err(|e| EngineError::Comments(e.to_string()))?;
+    let fragments = slopvac_comments::extract(language, source).map_err(EngineError::Comments)?;
     let mut parsed = Document::default();
     let mut masked = source.as_bytes().to_vec();
+    let mut text: Vec<Range<usize>> = Vec::new();
     let mut kept = 0;
     for fragment in &fragments {
         for token in fragment.projection().tokens() {
             if token.kind == CommentToken::Identity {
                 blank(&mut masked, kept, token.src.start());
                 kept = token.src.end();
+                let start = token.src.start();
+                let mut last = 0;
+                for run in html_runs(&token.text)
+                    .into_iter()
+                    .chain(std::iter::once(token.text.len()..token.text.len()))
+                {
+                    if last < run.start {
+                        extend(&mut text, start + last..start + run.start);
+                    }
+                    last = run.end;
+                }
             }
         }
         parsed.blocks.push(block(fragment)?);
     }
     blank(&mut masked, kept, source.len());
-    let masked = String::from_utf8(masked)
-        .map_err(|e| EngineError::Internal(format!("masked comment text: {e}")))?;
+    let masked = String::from_utf8(masked).map_err(|e| {
+        EngineError::Internal(
+            crate::messages::EngineText::MaskedComment {
+                reason: e.to_string(),
+            }
+            .to_string(),
+        )
+    })?;
     let lexical = blank_html_comments(&masked);
     Ok(CommentText {
         parsed,
         masked,
         lexical,
+        text,
     })
+}
+
+/// Add `range` to the sorted runs in `text`, merged with the last run when the two touch.
+fn extend(text: &mut Vec<Range<usize>>, range: Range<usize>) {
+    match text.last_mut() {
+        Some(last) if last.end == range.start => last.end = range.end,
+        _ => text.push(range),
+    }
+}
+
+/// One comment of a file as a fix must keep it: where it is, what its fragments were
+/// written as, and its decoration, the bytes of the comment between and around its text.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Shape {
+    pub(crate) span: Range<usize>,
+    kinds: Vec<CommentKind>,
+    decoration: Vec<String>,
+}
+
+impl Shape {
+    /// Whether `other` has the same fragment kinds and decoration, wherever it sits.
+    pub(crate) fn same_but_span(&self, other: &Self) -> bool {
+        self.kinds == other.kinds && self.decoration == other.decoration
+    }
+}
+
+/// The comments of `source`, in order.
+///
+/// # Errors
+/// Returns [`EngineError::Comments`] when a limit is hit.
+pub(crate) fn shapes(source: &str, language: Language) -> Result<Vec<Shape>, EngineError> {
+    let fragments = slopvac_comments::extract(language, source).map_err(EngineError::Comments)?;
+    let mut shapes: Vec<(Shape, Vec<Range<usize>>)> = Vec::new();
+    for fragment in &fragments {
+        let comment = fragment.comment_span();
+        let span = comment.start()..comment.end();
+        let text = fragment
+            .projection()
+            .tokens()
+            .iter()
+            .filter(|t| t.kind == CommentToken::Identity)
+            .map(|t| t.src.start()..t.src.end());
+        match shapes.last_mut() {
+            Some((shape, runs)) if shape.span == span => {
+                shape.kinds.push(fragment.kind());
+                runs.extend(text);
+            }
+            _ => shapes.push((
+                Shape {
+                    span,
+                    kinds: vec![fragment.kind()],
+                    decoration: Vec::new(),
+                },
+                text.collect(),
+            )),
+        }
+    }
+    Ok(shapes
+        .into_iter()
+        .map(|(mut shape, runs)| {
+            let mut at = shape.span.start;
+            for run in runs
+                .iter()
+                .chain(std::iter::once(&(shape.span.end..shape.span.end)))
+            {
+                shape
+                    .decoration
+                    .push(source.get(at..run.start).unwrap_or_default().to_owned());
+                at = run.end;
+            }
+            shape
+        })
+        .collect())
 }
 
 /// The `<!-- ... -->` runs of one line, as byte ranges. A run that does not close on its line

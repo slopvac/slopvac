@@ -1,5 +1,6 @@
 //! Reading, discovery and terminal output: escapes are neutralised, caps and run limits
 //! stop the run, unreadable input is exit 2, and unsupported files are reported.
+#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
 use std::fs;
 use std::path::Path;
@@ -22,7 +23,8 @@ fn write(root: &Path, name: &str, text: impl AsRef<[u8]>) {
 fn cli(root: &Path) -> (i32, String, String) {
     let m = command().get_matches_from(["migrate", root.to_str().unwrap()]);
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = run(&m, &NullLinter, STEERING, &mut out, &mut err);
+    let state = tempfile::tempdir().unwrap();
+    let code = run(&m, &NullLinter, STEERING, state.path(), &mut out, &mut err);
     (
         code,
         String::from_utf8(out).unwrap(),
@@ -67,7 +69,10 @@ fn notes_and_warnings_neutralise_escapes() {
     let (code, out, _) = cli(dir.path());
     assert_eq!(code, 0, "{out}");
     assert!(!out.contains('\u{1b}'), "{out:?}");
-    assert!(out.contains("note: docs/\\u{1b}[31mred.md:1:"), "{out:?}");
+    assert!(
+        out.contains("note: migrate-rule-removed: docs/\\u{1b}[31mred.md:1:"),
+        "{out:?}"
+    );
     assert!(
         out.contains("warning: docs/\\u{1b}[31mred.md:2:"),
         "{out:?}"
@@ -180,7 +185,7 @@ fn a_malformed_pyproject_is_exit_2_with_file_and_line() {
     let (code, _, err) = cli(dir.path());
     assert_eq!(code, 2);
     assert!(
-        err.starts_with("error[config-invalid-toml]: pyproject.toml: line 2: "),
+        err.starts_with("error[config-parse]: pyproject.toml: line 2: "),
         "{err}"
     );
 }

@@ -22,6 +22,7 @@ COMMANDS = {
     "golden": [*NEXTEST, "test(/^golden::/)"],
     "accuracy": [*NEXTEST, "test(/^accuracy::/)"],
     "compat-preserve": [*NEXTEST, "test(/^compat::preserve/)"],
+    "compat-preserve-python": ["python3", "-m", "pytest", "-q", "-m", "compat"],
     "conformance": [*NEXTEST, "test(/^conformance::/)"],
     "conformance-contract": ["python3", "-m", "pytest", "-q", "tests/contract"],
     "migration-e2e": [*NEXTEST, "test(/^migration_e2e::/)"],
@@ -203,9 +204,10 @@ def test_missing_nextest_is_incomplete_not_fail(cli, evidence, monkeypatch):
     code, rows = cli(evidence)
     statuses = {r["id"]: r["status"] for r in rows}
     assert code == 2
-    assert {statuses[i] for i in ("golden", "migration-e2e", "perf-budgets")} == {
-        "incomplete"
-    }
+    assert {
+        statuses[i]
+        for i in ("golden", "migration-e2e", "conformance", "perf-budgets")
+    } == {"incomplete"}
     assert "fail" not in statuses.values()
 
 
@@ -539,9 +541,9 @@ def cli(monkeypatch, capsys):
 
 def test_main_exits_zero_and_lists_every_item(cli, evidence):
     code, rows = cli(evidence)
-    # 3 tracker items + suites-configured + 8 commands + 11 approvals.
+    # 3 tracker items + suites-configured + compat-pending + 9 commands + 10 approvals.
     assert code == 0
-    assert len(rows) == 22
+    assert len(rows) == 24
     assert {r["status"] for r in rows} == {"pass"}
 
 
@@ -579,4 +581,447 @@ def test_main_prints_a_table_by_default(monkeypatch, capsys, evidence):
     assert gate.main(["--evidence", str(evidence)]) == 0
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "| Item | Status | Evidence |"
-    assert len(out) == 2 + 22
+    assert len(out) == 2 + 24
+
+
+# --- command-only mode -------------------------------------------------------
+
+
+@pytest.fixture
+def commands_only_cli(monkeypatch, capsys, tmp_path):
+    """Run `main --commands-only`; return (exit code, rows, argv of every process run).
+
+    The evidence path never exists, so a read of it would show up as failing rows.
+    """
+
+    def run(runner=None, config=None):
+        calls: list[list[str]] = []
+        inner = runner or fake_runner({})
+
+        def recording(argv):
+            calls.append(list(argv))
+            return inner(argv)
+
+        monkeypatch.setattr(gate, "run_process", recording)
+        args = [
+            "--json",
+            "--commands-only",
+            "--evidence",
+            str(tmp_path / "absent.toml"),
+        ]
+        if config is not None:
+            path = tmp_path / "gate.toml"
+            path.write_text(config, encoding="utf-8")
+            args += ["--config", str(path)]
+        try:
+            code = gate.main(args)
+        except SystemExit as err:
+            raise AssertionError(
+                f"main exited {err.code}: {capsys.readouterr().err}"
+            ) from err
+        return code, json.loads(capsys.readouterr().out), calls
+
+    return run
+
+
+def test_commands_only_runs_the_nine_items_and_nothing_else(commands_only_cli):
+    code, rows, _ = commands_only_cli()
+    assert code == 0
+    assert [r["id"] for r in rows] == ["suites-configured", "compat-pending", *COMMANDS]
+    assert {r["status"] for r in rows} == {"pass"}
+
+
+def test_commands_only_never_runs_the_tracker_or_reads_the_evidence(commands_only_cli):
+    _, rows, calls = commands_only_cli()
+    assert [c for c in calls if c[0] == "bd"] == []
+    assert calls == list(COMMANDS.values())
+    assert not [r for r in rows if r["id"].startswith("evidence")]
+
+
+def test_commands_only_exits_one_when_an_item_fails(commands_only_cli):
+    code, rows, _ = commands_only_cli(runner=fake_runner({}, command_exit=3))
+    assert code == 1
+    assert {r["status"] for r in rows if r["id"] in COMMANDS} == {"fail"}
+
+
+def test_commands_only_exits_two_when_a_tool_is_missing(commands_only_cli, monkeypatch):
+    monkeypatch.setattr(
+        gate.shutil, "which", lambda name: None if name == "cargo-nextest" else name
+    )
+    code, rows, _ = commands_only_cli()
+    statuses = {r["id"]: r["status"] for r in rows}
+    assert code == 2
+    assert statuses["golden"] == "incomplete"
+    assert statuses["conformance-contract"] == "pass"
+    assert "fail" not in statuses.values()
+
+
+def test_commands_only_still_rejects_a_tampered_command(commands_only_cli):
+    shipped = (gate.REPO_ROOT / "scripts" / "release-gate.toml").read_text("utf-8")
+    tampered = shipped.replace('"test(/^golden::/)"', '"test(/^nothing::/)"')
+    assert tampered != shipped
+    code, rows, calls = commands_only_cli(config=tampered)
+    statuses = {r["id"]: r["status"] for r in rows}
+    assert code == 1
+    assert statuses["suites-configured"] == "fail"
+    assert "golden" not in statuses
+    assert not any("test(/^nothing::/)" in c for c in calls)
+
+
+def test_the_help_text_names_the_commands_only_flag(capsys):
+    with pytest.raises(SystemExit) as raised:
+        gate.main(["--help"])
+    assert raised.value.code == 0
+    assert "--commands-only" in capsys.readouterr().out
+
+
+def test_commands_only_exits_one_when_an_item_fails_and_another_is_incomplete(
+    commands_only_cli, monkeypatch
+):
+    monkeypatch.setattr(
+        gate.shutil,
+        "which",
+        lambda name: None if name == "cargo-nextest" else name,
+    )
+
+    def pytest_fails(argv):
+        code = 3 if argv[:3] == ["python3", "-m", "pytest"] else 0
+        return subprocess.CompletedProcess(argv, code, "", "boom")
+
+    code, rows, _ = commands_only_cli(runner=pytest_fails)
+    statuses = {r["id"]: r["status"] for r in rows}
+    assert statuses["golden"] == "incomplete"
+    assert statuses["conformance-contract"] == "fail"
+    assert code == 1
+
+
+# --- compatibility preserve rows ----------------------------------------------
+
+MODES = ["full", "commands-only"]
+RC_TAG = "rc/v3.0.0-rc.1"
+STABLE_TAG = "v3.0.0"
+# Each tag kind the rulings name; None runs without --tag.
+ALL_TAGS = [RC_TAG, STABLE_TAG, None]
+TAG_IDS = ["rc", "stable", "none"]
+COMPAT_PYTHON = COMMANDS["compat-preserve-python"]
+PENDING_ROWS = [
+    ("action:input:config", "slopvac-8l4.13.6"),
+    ("hook:slopvac", "slopvac-8l4.12.1"),
+]
+# Substrings of the two notices the rulings ask for, compared in lower case.
+NO_TAG_NOTICE = "no --tag given"
+NO_COMPAT_TEST_NOTICE = "no python test carries the compat marker"
+
+
+def write_pending(path: Path, rows=PENDING_ROWS) -> Path:
+    body = "# Preserve rows that no tagged test proves yet.\n"
+    for row_id, owner in rows:
+        body += f'\n[[row]]\nid = "{row_id}"\nowner = "{owner}"\n'
+    path.write_text(body, encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def run_main(monkeypatch, capsys, tmp_path):
+    """Run `main --json` in either mode; return (exit code, rows by id, argv run).
+
+    Full mode reads a complete evidence file and a clean tracker, so only the item under
+    test can change the exit code.
+    """
+
+    def run(mode, *, tag=None, pending=None, runner=None):
+        calls: list[list[str]] = []
+        inner = runner or fake_runner({})
+
+        def recording(argv):
+            calls.append(list(argv))
+            return inner(argv)
+
+        monkeypatch.setattr(gate, "run_process", recording)
+        evidence = write_evidence(tmp_path / "release-evidence.toml")
+        args = ["--json", "--evidence", str(evidence)]
+        if mode == "commands-only":
+            args.append("--commands-only")
+        if tag is not None:
+            args += ["--tag", tag]
+        if pending is not None:
+            args += ["--pending", str(pending)]
+        try:
+            code = gate.main(args)
+        except SystemExit as err:
+            raise AssertionError(
+                f"main exited {err.code}: {capsys.readouterr().err}"
+            ) from err
+        rows = {r["id"]: r for r in json.loads(capsys.readouterr().out)}
+        return code, rows, calls
+
+    return run
+
+
+def compat_python_exits(code: int):
+    def runner(argv):
+        if argv[0] == "bd":
+            return subprocess.CompletedProcess(argv, 0, "[]", "")
+        done = code if list(argv) == COMPAT_PYTHON else 0
+        return subprocess.CompletedProcess(argv, done, "", "")
+
+    return runner
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_both_modes_check_the_pending_list_and_run_the_python_preserve_tests(
+    run_main, tmp_path, mode
+):
+    _, rows, calls = run_main(
+        mode, tag=STABLE_TAG, pending=write_pending(tmp_path / "p.toml", [])
+    )
+    assert {"compat-pending", "compat-preserve-python"} <= set(rows)
+    assert COMPAT_PYTHON in calls
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_an_rc_tag_passes_and_lists_each_pending_row_with_its_owner(
+    run_main, tmp_path, mode
+):
+    code, rows, _ = run_main(
+        mode, tag=RC_TAG, pending=write_pending(tmp_path / "p.toml")
+    )
+    row = rows["compat-pending"]
+    assert (code, row["status"]) == (0, "pass")
+    for row_id, owner in PENDING_ROWS:
+        assert f"{row_id} ({owner})" in row["evidence"]
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_stable_tag_with_pending_rows_fails(run_main, tmp_path, mode):
+    code, rows, _ = run_main(
+        mode, tag=STABLE_TAG, pending=write_pending(tmp_path / "p.toml")
+    )
+    assert (code, rows["compat-pending"]["status"]) == (1, "fail")
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_stable_tag_with_no_pending_rows_passes(run_main, tmp_path, mode):
+    code, rows, _ = run_main(
+        mode, tag=STABLE_TAG, pending=write_pending(tmp_path / "p.toml", [])
+    )
+    assert (code, rows["compat-pending"]["status"]) == (0, "pass")
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_no_tag_passes_lists_the_rows_and_says_no_tag_was_given(
+    run_main, tmp_path, mode
+):
+    code, rows, _ = run_main(mode, pending=write_pending(tmp_path / "p.toml"))
+    row = rows["compat-pending"]
+    assert (code, row["status"]) == (0, "pass")
+    for row_id, owner in PENDING_ROWS:
+        assert f"{row_id} ({owner})" in row["evidence"]
+    assert NO_TAG_NOTICE in row["evidence"].lower()
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize(
+    "tag",
+    [
+        "",
+        "main",
+        "3.0.0",
+        "v3.0",
+        "v03.0.0",
+        "rc/v3.0.0",
+        "rc/v3.0.0-rc.0",
+        "rc/v3.0.0-rc.1x",
+        "v3.0.0-rc.1",
+        "refs/tags/v3.0.0",
+        "v3.0.0\n",
+    ],
+)
+def test_a_tag_of_neither_form_is_incomplete(run_main, tmp_path, mode, tag):
+    code, rows, _ = run_main(mode, tag=tag, pending=write_pending(tmp_path / "p.toml"))
+    assert (code, rows["compat-pending"]["status"]) == (2, "incomplete")
+
+
+def _missing(path: Path) -> Path:
+    return path
+
+
+def _directory(path: Path) -> Path:
+    path.mkdir()
+    return path
+
+
+def _not_utf8(path: Path) -> Path:
+    path.write_bytes(b'[[row]]\nid = "\xff"\nowner = "x"\n')
+    return path
+
+
+def _text(text: str):
+    def write(path: Path) -> Path:
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    return write
+
+
+def _bytes(data: bytes):
+    """Write the bytes as they are, so no newline translation can change them."""
+
+    def write(path: Path) -> Path:
+        path.write_bytes(data)
+        return path
+
+    return write
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("tag", ALL_TAGS, ids=TAG_IDS)
+@pytest.mark.parametrize(
+    "make",
+    [
+        _missing,
+        _directory,
+        _not_utf8,
+        _text("[[row]\nid = 1\n"),
+        # TOML forbids a bare carriage return; text-mode reading would turn it into
+        # a newline and the list would parse as empty.
+        _bytes(b"row = []\r"),
+        _text("row = 1\n"),
+        _text('[[row]]\nid = "hook:slopvac"\n'),
+        _text('[[row]]\nid = 7\nowner = "slopvac-8l4.12.1"\n'),
+    ],
+    ids=[
+        "missing",
+        "unreadable",
+        "not-utf8",
+        "bad-toml",
+        "bare-cr",
+        "row-not-a-table",
+        "row-without-owner",
+        "non-string-id",
+    ],
+)
+def test_an_unusable_pending_list_is_incomplete(run_main, tmp_path, mode, tag, make):
+    pending = make(tmp_path / "pending.toml")
+    code, rows, _ = run_main(mode, tag=tag, pending=pending)
+    assert (code, rows["compat-pending"]["status"]) == (2, "incomplete")
+
+
+def test_main_reads_the_contract_pending_list_by_default(run_main):
+    shipped = gate.REPO_ROOT / "docs" / "contract" / "compat" / "pending.toml"
+    expected = tomllib.loads(shipped.read_text(encoding="utf-8")).get("row", [])
+    _, rows, _ = run_main("commands-only", tag=RC_TAG)
+    evidence = rows["compat-pending"]["evidence"]
+    listed = {f"{r['id']} ({r['owner']})" for r in expected}
+    unlisted = [entry for entry in sorted(listed) if entry not in evidence]
+    assert unlisted == []
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("tag", [RC_TAG, None], ids=["rc", "none"])
+def test_python_preserve_tests_selecting_none_pass_with_a_notice_before_stable(
+    run_main, tmp_path, mode, tag
+):
+    code, rows, _ = run_main(
+        mode,
+        tag=tag,
+        pending=write_pending(tmp_path / "p.toml", []),
+        runner=compat_python_exits(5),
+    )
+    row = rows["compat-preserve-python"]
+    assert (code, row["status"]) == (0, "pass")
+    assert NO_COMPAT_TEST_NOTICE in row["evidence"].lower()
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_python_preserve_tests_selecting_none_fail_on_a_stable_tag(
+    run_main, tmp_path, mode
+):
+    code, rows, _ = run_main(
+        mode,
+        tag=STABLE_TAG,
+        pending=write_pending(tmp_path / "p.toml", []),
+        runner=compat_python_exits(5),
+    )
+    assert (code, rows["compat-preserve-python"]["status"]) == (1, "fail")
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("tag", ALL_TAGS, ids=TAG_IDS)
+@pytest.mark.parametrize("exit_code", [1, 2, 4])
+def test_a_python_preserve_test_failure_fails_on_every_tag(
+    run_main, tmp_path, mode, tag, exit_code
+):
+    code, rows, _ = run_main(
+        mode,
+        tag=tag,
+        pending=write_pending(tmp_path / "p.toml", []),
+        runner=compat_python_exits(exit_code),
+    )
+    assert (code, rows["compat-preserve-python"]["status"]) == (1, "fail")
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("tag", ALL_TAGS, ids=TAG_IDS)
+def test_passing_python_preserve_tests_pass(run_main, tmp_path, mode, tag):
+    code, rows, _ = run_main(
+        mode,
+        tag=tag,
+        pending=write_pending(tmp_path / "p.toml", []),
+        runner=compat_python_exits(0),
+    )
+    assert (code, rows["compat-preserve-python"]["status"]) == (0, "pass")
+
+
+def test_exit_five_from_another_pytest_item_still_fails(run_main, tmp_path):
+    def contract_selects_none(argv):
+        if argv[0] == "bd":
+            return subprocess.CompletedProcess(argv, 0, "[]", "")
+        done = 5 if list(argv) == COMMANDS["conformance-contract"] else 0
+        return subprocess.CompletedProcess(argv, done, "", "")
+
+    code, rows, _ = run_main(
+        "commands-only",
+        tag=RC_TAG,
+        pending=write_pending(tmp_path / "p.toml", []),
+        runner=contract_selects_none,
+    )
+    assert (code, rows["conformance-contract"]["status"]) == (1, "fail")
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        ["python3", "-m", "pytest", "-q"],
+        ["python3", "-m", "pytest", "-q", "-m", "not compat"],
+        ["python3", "-m", "pytest", "-q", "-m", "compat or not compat"],
+        [*COMPAT_PYTHON, "tests/contract"],
+        [*COMPAT_PYTHON, "-k", "nothing"],
+        ["python3", "-m", "pytest", "-m", "compat"],
+    ],
+)
+def test_a_changed_python_preserve_command_is_rejected(run):
+    result = gate.check_suites_configured(config_with("compat-preserve-python", run))
+    assert result.status == "fail"
+    assert "python3 -m pytest -q -m compat" in result.evidence
+
+
+def test_the_python_preserve_command_exits_five_when_no_test_is_marked(tmp_path):
+    """The shipped argv, run with this interpreter on a tree with no `compat` test."""
+    (tmp_path / "test_plain.py").write_text("def test_unmarked():\n    pass\n")
+    shipped = tomllib.loads(
+        (SCRIPT.parent / "release-gate.toml").read_text(encoding="utf-8")
+    )
+    entry = next(
+        (c for c in shipped["command"] if c["id"] == "compat-preserve-python"), None
+    )
+    assert entry is not None
+    assert entry["run"][0] == "python3"
+    done = subprocess.run(
+        [sys.executable, *entry["run"][1:]],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=tmp_path,
+    )
+    assert done.returncode == 5, done.stdout + done.stderr

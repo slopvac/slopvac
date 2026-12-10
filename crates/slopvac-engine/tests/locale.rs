@@ -6,7 +6,15 @@
 //! `fixtures/locale-divergences.json` lists the documents whose positions differ on purpose,
 //! with the reason; every other fact is still compared, and a listed difference must still
 //! exist.
-
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+#![allow(
+    clippy::allow_attributes_without_reason,
+    reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
+)]
 #![allow(missing_docs, clippy::assert_is_empty)]
 
 use std::collections::BTreeMap;
@@ -15,7 +23,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 use slopvac_engine::locale::{self, Locale, LocaleError};
 use slopvac_engine::{Engine, Input, Level, Settings};
-use slopvac_model::{GenreId, GenreResult, GenreSource, NonEmptyString, PackId};
+use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PackId};
 use slopvac_rules::{CompileOptions, RuleSet};
 use slopvac_terms::{TermEntry, TermSet};
 
@@ -34,7 +42,7 @@ fn pack() -> PackId {
 
 /// The core `ste-words` category: the base the generated rule joins.
 fn base() -> RuleSet {
-    let path = manifest().join("../slopvac-rules/tests/fixtures/core-v3/ste-words.json");
+    let path = manifest().join("../slopvac-plugin-loader/core/categories/ste-words.json");
     let text = std::fs::read_to_string(&path).unwrap();
     RuleSet::from_sources(&pack(), [(path, text)], &CompileOptions::default())
         .unwrap_or_else(|e| panic!("{e}"))
@@ -107,7 +115,7 @@ fn engine_over(base: RuleSet, tag: &str, allow: &[String], base_off: bool) -> En
     let mut settings = Settings::new(
         NonEmptyString::new("normal").unwrap(),
         GenreResult {
-            id: GenreId::new("reference").unwrap(),
+            id: GenreRef::new("reference").unwrap(),
             source: GenreSource::Default,
             reasons: Vec::new(),
         },
@@ -186,6 +194,38 @@ fn und_builds_no_rule_and_an_unknown_tag_says_so_as_2x_does() {
     );
 }
 
+/// A `terms.allow` that exempts every spelling leaves the rule no substitution. The rule file
+/// path refused that as a load error under the generated label; the typed path does the same.
+#[test]
+fn an_allow_list_that_exempts_every_spelling_is_a_load_error() {
+    let base = base();
+    for tag in ["en-US", "en-GB"] {
+        let every: Vec<String> = locale::spelling(Locale::parse(tag).unwrap(), &[])
+            .unwrap()
+            .substitutions
+            .into_iter()
+            .map(|(from, _)| from)
+            .collect();
+        let err = locale::spelling_rules(&pack(), &base, tag, &every, &CompileOptions::default())
+            .unwrap_err();
+        let LocaleError::Load(errors) = &err else {
+            panic!("{tag}: expected a load error, got {err:?}");
+        };
+        let [e] = errors.errors() else {
+            panic!("{tag}: expected one error, got {errors:?}");
+        };
+        assert_eq!(
+            e.file,
+            PathBuf::from(format!("<generated locale {tag}>.json"))
+        );
+        assert!(
+            matches!(&e.kind, slopvac_rules::LoadErrorKind::Parse(reason)
+                if reason == "The substitutions must name at least one entry, but terms.allow exempts every spelling."),
+            "{tag}: {e:?}"
+        );
+    }
+}
+
 type Row = (String, usize, usize, usize, String, String, String);
 
 fn rows_expected(findings: &Value) -> Vec<Row> {
@@ -212,15 +252,15 @@ fn rows_actual(engine: &Engine, name: &str, text: &str) -> Vec<Row> {
     doc.findings
         .iter()
         .map(|f| {
-            let end = f.extent.map_or(f.start, |e| e.end);
+            let end = f.extent().map_or(f.start(), |e| e.end);
             (
-                f.rule_id.to_string(),
-                f.start.line(),
-                f.start.column(),
+                f.rule_id().to_string(),
+                f.start().line(),
+                f.start().column(),
                 end.column(),
-                format!("{:?}", f.severity).to_lowercase(),
-                f.matched_text.clone(),
-                f.message.to_string(),
+                format!("{:?}", f.severity()).to_lowercase(),
+                f.matched_text().to_owned(),
+                f.message().to_string(),
             )
         })
         .collect()
@@ -361,7 +401,7 @@ fn the_generated_rule_replaces_a_spelling_rule_of_the_base() {
     let got: Vec<(String, String)> = doc
         .findings
         .iter()
-        .map(|f| (f.matched_text.clone(), format!("{:?}", f.severity)))
+        .map(|f| (f.matched_text().to_owned(), format!("{:?}", f.severity())))
         .collect();
     assert_eq!(got, [("colour".to_owned(), "Warning".to_owned())]);
 }

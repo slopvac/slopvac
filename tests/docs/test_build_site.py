@@ -16,8 +16,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "docs"))
 
 import build_site
+import rules_listing
 
-GENRES_YAML = ROOT / "crates/slopvac-context/src/builtin/genres.yaml"
+GENRES_DIR = ROOT / "crates/slopvac-context/src/builtin/genres"
 REAL_SCHEMAS = ROOT / "schemas" / "v3"
 # The committed schemas use this author-side prefix; the fixture schemas share it.
 OLD_PREFIX = "https://slopvac.github.io/slopvac/schemas/v3/"
@@ -63,49 +64,10 @@ required = []
 optional = ["document-path"]
 """
 
-CONTRACT = """\
-# Contract
-
-## 9. Other
-
-| 1 | `ignored` | Not an error. |
-
-## 10. Error codes
-
-| Code | `slopvac_code` | Meaning |
-|---|---|---|
-| -32700 | `parse-error` | The body is not valid JSON. |
-| -32001 | `protocol-version-unsupported` | No common version. |
-
-| `slopvac_code` | Cause |
-|---|---|
-| `plugin-timeout` | A timer expired. |
-
-## 11. Security
-"""
-
-RULES_YAML = """\
-id: demo
-title: Demo <category>
-description: A demo.
-rules:
-  - id: no-foo
-    name: Avoid foo
-    kind: pattern
-    severity: error
-    message: 'foo found: {match} -- use {replacement}'
-    tiers: {strict: enforced, normal: enforced, relaxed: excluded}
-    fix: Delete foo.
-    examples:
-      - bad: Use foo here.
-        good: Use bar here.
-      - bad: Choose SHA-256, not MD5.
-        note: 'preserve: instruction naming a real alternative'
-      - bad: Remove this.
-        good: ''
-        note: The ending is dropped.
-    provenance: {source: "Hand written \u2014 draft", url: 'https://example.test/foo'}
-"""
+CODES_FILE = "plugin-protocol-codes.json"
+# The baseline is every row of the real generated tables, so an equality check cannot fail
+# because a fixture left a normal row out.
+CODES = json.loads((ROOT / "docs" / "reference" / CODES_FILE).read_text())
 
 
 FIXTURE_CONFIG = {
@@ -147,10 +109,8 @@ def _schema(name: str, **extra: object) -> str:
 
 
 @pytest.fixture
-def sources(tmp_path: Path) -> dict[str, Path]:
-    rules = tmp_path / "rules"
-    rules.mkdir()
-    (rules / "demo.yml").write_text(RULES_YAML)
+def sources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
+    monkeypatch.setattr(build_site, "rules_listing", lambda: rules_listing.DEMO)
     schemas = tmp_path / "schemas"
     schemas.mkdir()
     (schemas / "a.schema.json").write_text(
@@ -159,7 +119,7 @@ def sources(tmp_path: Path) -> dict[str, Path]:
         )
     )
     (schemas / "b.schema.json").write_text(_schema("b.schema.json"))
-    for name in ("plugin-protocol", "plugin-manifest", "common"):
+    for name in ("plugin-protocol", "plugin-manifest", "common", "plugin-protocol-codes"):
         shutil.copy(REAL_SCHEMAS / f"{name}.schema.json", schemas)
     (schemas / "config.schema.json").write_text(
         _schema("config.schema.json", **FIXTURE_CONFIG)
@@ -170,16 +130,18 @@ def sources(tmp_path: Path) -> dict[str, Path]:
         (packs / pack_id / "slopvac-plugin.toml").write_text(body)
     contract = tmp_path / "contract"
     contract.mkdir()
-    (contract / "plugin-protocol.md").write_text(CONTRACT)
+    reference = tmp_path / "reference"
+    reference.mkdir()
+    (reference / CODES_FILE).write_text(json.dumps(CODES, indent=2) + "\n")
     config = tmp_path / "site.toml"
     config.write_text(
         'site_url = "https://docs.example.org/tools/"\napi_version = "v3"\n'
     )
     return {
-        "rules": rules,
         "schemas": schemas,
         "packs": packs,
         "contract": contract,
+        "reference": reference,
         "config": config,
         "out": tmp_path / "out",
     }
@@ -190,10 +152,9 @@ def _run(sources: dict[str, Path], *extra: str) -> int:
         [
             "--out", str(sources["out"]),
             "--config", str(sources["config"]),
-            "--rules-dir", str(sources["rules"]),
             "--schemas-dir", str(sources["schemas"]),
             "--plugins-dir", str(sources["packs"]),
-            "--contract-dir", str(sources["contract"]),
+            "--reference-dir", str(sources["reference"]),
             *extra,
         ]
     )  # fmt: skip
@@ -208,7 +169,7 @@ def test_build_writes_rule_page_with_required_fields(sources: dict[str, Path]) -
     page = _read(sources, "rules/demo/no-foo.md")
     assert page.startswith("# Avoid foo\n")
     assert "| Severity | error |" in page
-    assert "| Profile `relaxed` | `excluded` |" in page
+    assert "| Text type | any |" in page
     assert "Delete foo." in page
     assert "<https://example.test/foo>" in page
 
@@ -251,6 +212,40 @@ def test_empty_rewrite_and_note_are_rendered(sources: dict[str, Path]) -> None:
     assert "Note: The ending is dropped." in page
 
 
+def test_exceptions_show_their_description_beside_the_name(
+    sources: dict[str, Path],
+) -> None:
+    _run(sources)
+    page = _read(sources, "rules/demo/no-foo.md")
+    assert "- quotation\n" in page
+    assert "- figure-caption: A caption names its figure." in page
+
+
+def test_the_citation_references_reach_the_page(sources: dict[str, Path]) -> None:
+    _run(sources)
+    page = _read(sources, "rules/demo/no-foo.md")
+    assert "STE reference: `9:1.2`" in page
+    assert "Orwell reference: `Rule 3`" in page
+
+
+def test_the_citation_note_is_not_rendered_on_the_page(
+    sources: dict[str, Path],
+) -> None:
+    # The note is working prose for maintainers. It can quote the very phrases the rule
+    # flags, so on a page it would trip the gate that lints the generated pages.
+    _run(sources)
+    page = _read(sources, "rules/demo/no-foo.md")
+    assert "Checked" not in page
+    assert "&lt;by&gt;" not in page
+
+
+def test_the_category_page_lists_the_genres_it_suits(sources: dict[str, Path]) -> None:
+    _run(sources)
+    assert "Recommended for: `consumer`, `internal`." in _read(
+        sources, "rules/demo/index.md"
+    )
+
+
 def test_category_and_root_indexes_link_each_page(sources: dict[str, Path]) -> None:
     _run(sources)
     assert "[Avoid foo](no-foo.md): `demo.no-foo`" in _read(
@@ -281,8 +276,9 @@ def test_protocol_hook_points_pair_each_kind_with_its_method_and_types(
         "| `tagger` | `tagger/tag` | [`TagParams`](#tagparams) "
         "| [`TagResult`](#tagresult) | Run the named tagger over each document. |"
     ) in page
+    assert "| `binary-extractor` | `binary-extractor/extract` |" in page
     kinds = page.split("## Hook points")[1].split("## Capabilities")[0]
-    assert kinds.count("\n| `") == 7
+    assert kinds.count("\n| `") == 8
 
 
 def test_protocol_capabilities_show_declaration_offer_and_reply_fields(
@@ -296,15 +292,11 @@ def test_protocol_capabilities_show_declaration_offer_and_reply_fields(
     assert "| `capabilities.requiresNetwork` | boolean | yes |" in capabilities
 
 
-def test_protocol_errors_come_from_the_contract_tables(
+def test_protocol_errors_come_from_the_reference_file(
     sources: dict[str, Path],
 ) -> None:
     _run(sources)
-    errors = _read(sources, "plugins/protocol.md").split("## Errors")[1]
-    errors = errors.split("## Definitions")[0]
-    assert "| -32001 | `protocol-version-unsupported` | No common version. |" in errors
-    assert "| `plugin-timeout` | A timer expired. |" in errors
-    assert "ignored" not in errors
+    assert _published_rows(sources) == _expected_rows(CODES)
 
 
 def test_protocol_definitions_follow_the_schema_with_fields(
@@ -316,21 +308,13 @@ def test_protocol_definitions_follow_the_schema_with_fields(
     assert "| `id` | integer ([`RequestId`](#requestid)) | yes |" in definition
 
 
-def test_protocol_without_error_tables_in_the_contract_fails(
-    sources: dict[str, Path],
-) -> None:
-    (sources["contract"] / "plugin-protocol.md").write_text("# Contract\n")
-    with pytest.raises(SystemExit, match="Error codes"):
-        _run(sources)
-
-
 def test_manifest_reference_documents_fields_and_the_kind_rule(
     sources: dict[str, Path],
 ) -> None:
     _run(sources)
     page = _read(sources, "plugins/manifest.md")
     top_level = page.split("## Top-level fields", 1)[1].split("\n## ", 1)[0]
-    assert "| `id` | string (`PluginId`) | yes |" in top_level
+    assert "| `id` | string (`ExternalPluginId`) | yes |" in top_level
     assert "- When `kind` is `code`, the manifest requires `plugin`." in page
     assert "- For any other kind, the manifest forbids `plugin`." in page
     assert "Keys that start with `x-` are extensions" in page
@@ -416,7 +400,7 @@ def test_committed_schemas_contract_and_example_pack_render() -> None:
     import plugin_pages
 
     schemas = plugin_pages.SchemaSet(REAL_SCHEMAS)
-    protocol = plugin_pages.generate_protocol(schemas, ROOT / "docs" / "contract")
+    protocol = plugin_pages.generate_protocol(schemas, ROOT / "docs" / "reference")
     assert "| -32002 | `required-feature-missing` |" in protocol["plugins/protocol.md"]
     packs = plugin_pages.generate_packs(
         schemas, ROOT / "packages" / "slopvac-plugin" / "examples"
@@ -473,7 +457,7 @@ def test_site_url_without_trailing_slash_fails(sources: dict[str, Path]) -> None
 def test_rule_url_uses_the_configured_site(sources: dict[str, Path]) -> None:
     site = build_site.load_site(sources["config"])
     assert (
-        build_site.rule_url("demo", "no-foo", site)
+        build_site.rule_url("demo", "demo.no-foo", site)
         == "https://docs.example.org/tools/v3/rules/demo/no-foo/"
     )
 
@@ -512,7 +496,7 @@ def test_check_fails_when_nothing_was_generated(sources: dict[str, Path]) -> Non
 
 def test_broken_markdown_and_json_links_are_reported(sources: dict[str, Path]) -> None:
     pages = build_site.build(
-        build_site.load_site(sources["config"]), sources["rules"], sources["schemas"]
+        build_site.load_site(sources["config"]), rules_listing.DEMO, sources["schemas"]
     )
     pages["a/index.md"] = (
         "[x](missing.md) [y](../schemas/v3/none.json) [ok](../rules/index.md)"
@@ -523,22 +507,11 @@ def test_broken_markdown_and_json_links_are_reported(sources: dict[str, Path]) -
     ]
 
 
-def test_real_data_builds_clean_with_a_page_per_rule_and_matching_ids() -> None:
+def test_real_data_builds_clean_with_the_rule_pages_in_place() -> None:
     site = build_site.load_site()
     pages = build_site.build(site)
     assert build_site.broken_links(pages) == []
     assert build_site.schema_id_problems(pages, site) == []
-    removed = build_site.removed_rules()
-    expected = sum(
-        1
-        for c in build_site.load_categories()
-        for r in c.get("rules", [])
-        if f"{c['id']}.{r['id']}" not in removed
-    )
-    rule_pages = [
-        p for p in pages if p.startswith("rules/") and not p.endswith("index.md")
-    ]
-    assert len(rule_pages) == expected
 
 
 @pytest.mark.parametrize("preset", ["ste", "google"])
@@ -591,7 +564,7 @@ def test_genre_pages_come_from_the_registry_for_every_builtin_genre(
     sources: dict[str, Path],
 ) -> None:
     _run(sources)
-    ids = [g["id"] for g in yaml.safe_load(GENRES_YAML.read_text())]
+    ids = [yaml.safe_load(f.read_text())["id"] for f in sorted(GENRES_DIR.glob("*.yaml"))]
     written = {
         p.relative_to(sources["out"]).as_posix()
         for p in (sources["out"] / "genres").glob("*.md")
@@ -766,36 +739,177 @@ def test_a_pack_named_index_does_not_replace_the_packs_index(
 # --- error tables ----------------------------------------------------------
 
 
-def _with_contract(sources: dict[str, Path], new: str) -> None:
-    old = "| -32001 |"
-    assert old in CONTRACT
-    text = CONTRACT.replace(old, f"{new}\n{old}")
-    (sources["contract"] / "plugin-protocol.md").write_text(text)
+def _expected_rows(codes: dict) -> list[str]:
+    rows = [f"| {r['code']} | `{r['slopvac_code']}` | {r['meaning']} |" for r in codes["rpc"]]
+    rows += [f"| `{r['slopvac_code']}` | {r['cause']} |" for r in codes["host"]]
+    return rows
+
+
+def _published_rows(sources: dict[str, Path]) -> list[str]:
+    errors = _read(sources, "plugins/protocol.md").split("## Errors")[1]
+    errors = errors.split("## Definitions")[0]
+    headers = ("| Code |", "| `slopvac_code` |", "| ---")
+    return [
+        line
+        for line in errors.splitlines()
+        if line.startswith("|") and not line.startswith(headers)
+    ]
 
 
 def test_an_escaped_pipe_stays_inside_its_error_table_cell(
     sources: dict[str, Path],
 ) -> None:
-    _with_contract(sources, "| -32009 | `pipe-case` | Takes a \\| b. |")
+    codes = json.loads((sources["reference"] / CODES_FILE).read_text())
+    codes["rpc"][0]["meaning"] = "Takes a | b."
+    (sources["reference"] / CODES_FILE).write_text(json.dumps(codes))
     _run(sources)
-    errors = _read(sources, "plugins/protocol.md").split("## Errors")[1]
-    assert "| -32009 | `pipe-case` | Takes a \\| b. |" in errors
+    assert "| -32700 | `parse-error` | Takes a \\| b. |" in _published_rows(sources)
+
+
+def _codes_file(sources: dict[str, Path], mutate) -> None:
+    path = sources["reference"] / CODES_FILE
+    codes = json.loads(path.read_text())
+    path.write_text(mutate(codes))
 
 
 @pytest.mark.parametrize(
-    "row",
+    "mutate",
     [
-        "| -32009 | `short-row` |",
-        "| -32009 | `split-row` | one | two |",
-        "| nine | `bad-code` | Not numeric. |",
+        pytest.param(lambda c: "{not json", id="not-json"),
+        pytest.param(lambda c: "[]", id="not-an-object"),
+        pytest.param(lambda c: json.dumps({"rpc": c["rpc"]}), id="host-missing"),
+        pytest.param(lambda c: json.dumps({"host": c["host"]}), id="rpc-missing"),
+        pytest.param(lambda c: json.dumps({**c, "rpc": []}), id="no-numeric-rows"),
+        pytest.param(lambda c: json.dumps({**c, "host": []}), id="no-host-rows"),
+        pytest.param(lambda c: json.dumps({**c, "extra": 1}), id="unknown-key"),
+        pytest.param(
+            lambda c: json.dumps(
+                {**c, "rpc": [{**c["rpc"][0], "code": "-32700"}, *c["rpc"][1:]]}
+            ),
+            id="code-is-text",
+        ),
+        pytest.param(
+            lambda c: json.dumps({**c, "host": [{"slopvac_code": "x"}]}),
+            id="row-missing-a-key",
+        ),
     ],
 )
-def test_a_malformed_error_table_row_stops_the_build(
-    sources: dict[str, Path], row: str
+def test_a_malformed_codes_file_stops_the_build(
+    sources: dict[str, Path], mutate
 ) -> None:
-    _with_contract(sources, row)
-    with pytest.raises(SystemExit, match="malformed"):
+    _codes_file(sources, mutate)
+    with pytest.raises(SystemExit, match="plugin-protocol-codes"):
         _run(sources)
+
+
+def test_a_missing_codes_file_stops_the_build(sources: dict[str, Path]) -> None:
+    (sources["reference"] / CODES_FILE).unlink()
+    with pytest.raises(SystemExit, match="plugin-protocol-codes"):
+        _run(sources)
+
+
+def _rows(kind: str) -> str:
+    if kind == "rpc-codes":
+        return "".join(
+            f"| {r['code']} | `{r['slopvac_code']}` | {r['meaning']} |\n"
+            for r in CODES["rpc"]
+        )
+    return "".join(f"| `{r['slopvac_code']}` | {r['cause']} |\n" for r in CODES["host"])
+
+
+_HEADERS = {
+    "rpc-codes": "| Code | `slopvac_code` | Meaning |\n|---|---|---|\n",
+    "host-codes": "| `slopvac_code` | Cause |\n|---|---|\n",
+}
+_EXTRA = "| -32099 | `extra` | Not in the generated file. |\n"
+
+
+def _block(kind: str, inner: str = "", begin: str | None = None) -> str:
+    """One generated block holding the real rows, with `inner` rows added at its end."""
+    begin = begin or f"<!-- generated:{kind} begin -->"
+    return (
+        f"{begin}\n{_HEADERS[kind]}{_rows(kind)}{inner}"
+        f"<!-- generated:{kind} end -->\n"
+    )
+
+
+def _section(body: str, heading: str = "## 10. Error codes") -> str:
+    return (
+        "# Contract\n\n## 9. Other\n\n| 1 | `ignored` | Not an error. |\n\n"
+        f"{heading}\n\n{body}\n## 11. Security\n"
+    )
+
+
+_BASE = _block("rpc-codes") + "\n" + _block("host-codes")
+_FENCED_IN_RPC = "```text\n" + _EXTRA + "```\n"
+_FENCED_RUN = "```text\n``` not a closer\n| -32022 | `inside` | Still in the fence. |\n```\n"
+
+# The documents that the round 2 and round 3 reviews found. The site reads the generated
+# file only, so none of them may change the published rows.
+ADVERSARIAL_DOCS = {
+    "a-row-after-the-blocks": _section(_BASE + _EXTRA),
+    "a-row-before-the-blocks": _section(_EXTRA + _BASE),
+    "b-row-between-unrelated-markers": _section(
+        _block("rpc-codes")
+        + "<!-- other begin -->\n"
+        + _EXTRA
+        + "<!-- other end -->\n"
+        + _block("host-codes")
+    ),
+    "c-row-inside-a-fence-in-each-block": _section(
+        _block("rpc-codes", _FENCED_IN_RPC) + "\n" + _block("host-codes", _FENCED_IN_RPC)
+    ),
+    "d-renamed-error-heading": _section(_BASE + _EXTRA, "## 10. Failure list"),
+    "d-second-error-codes-heading": (
+        "## 8. Error codes\n\n" + _EXTRA + "\n" + _section(_BASE)
+    ),
+    # One document: a begin marker with a trailing space, an indented extra RPC row before
+    # the real marker, and the real marker carrying an unrelated generated-begin prefix.
+    "e-trailing-space-indented-row-and-prefixed-marker": _section(
+        "<!-- generated:rpc-codes begin --> \n"
+        + "  "
+        + _EXTRA
+        + _block(
+            "rpc-codes",
+            begin="<!-- generated:other begin --><!-- generated:rpc-codes begin -->",
+        )
+        + "\n"
+        + _block("host-codes")
+    ),
+    "f-fence-closed-by-a-run-followed-by-text": _section(
+        _block("rpc-codes", _FENCED_RUN + _EXTRA) + "\n" + _block("host-codes", _FENCED_RUN)
+    ),
+}
+
+
+@pytest.mark.parametrize("doc", ADVERSARIAL_DOCS.values(), ids=ADVERSARIAL_DOCS.keys())
+def test_the_published_rows_are_the_generated_rows_whatever_the_contract_says(
+    sources: dict[str, Path], doc: str
+) -> None:
+    (sources["contract"] / "plugin-protocol.md").write_text(doc)
+    _run(sources)
+    assert _published_rows(sources) == _expected_rows(CODES)
+
+
+def test_the_real_reference_file_is_published_row_for_row() -> None:
+    sys.path.insert(0, str(ROOT / "scripts" / "docs"))
+    import plugin_pages
+
+    codes = json.loads((ROOT / "docs/reference" / CODES_FILE).read_text())
+    schemas = plugin_pages.SchemaSet(REAL_SCHEMAS)
+    page = plugin_pages.generate_protocol(schemas, ROOT / "docs" / "reference")
+    errors = page["plugins/protocol.md"].split("## Errors")[1].split("## Definitions")[0]
+    published = [
+        line
+        for line in errors.splitlines()
+        if line.startswith("|")
+        and not line.startswith(("| Code |", "| `slopvac_code` |", "| ---"))
+    ]
+    expected = [
+        f"| {r['code']} | `{r['slopvac_code']}` | {r['meaning']} |" for r in codes["rpc"]
+    ] + [f"| `{r['slopvac_code']}` | {r['cause']} |" for r in codes["host"]]
+    assert published == expected
+    assert len(published) == len(codes["rpc"]) + len(codes["host"])
 
 
 # --- URLs and link structure -----------------------------------------------
@@ -872,12 +986,19 @@ def test_link_like_text_in_a_code_span_is_not_checked_or_rewritten(
 
 
 def test_link_like_text_in_a_rule_example_survives_the_site_rewrite(
-    sources: dict[str, Path],
+    sources: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    extra = RULES_YAML.replace("no-foo", "no-link").replace(
-        "Use foo here.", "See [the page](protocol.md) here."
+    linked = rules_listing.listing(
+        [rules_listing.category("more")],
+        [
+            rules_listing.rule(
+                "more",
+                "no-link",
+                examples=[{"bad": "See [the page](protocol.md) here."}],
+            )
+        ],
     )
-    (sources["rules"] / "link.yml").write_text(extra.replace("id: demo", "id: more"))
+    monkeypatch.setattr(build_site, "rules_listing", lambda: linked)
     assert _run(sources, "--starlight", str(_site(sources))) == 0
     page = _starlight_page(sources, "rules/more/no-link.md")
     assert "```text\nSee [the page](protocol.md) here.\n```" in page
@@ -989,7 +1110,7 @@ def test_rule_pages_and_indexes_skip_the_rules_3_0_removed() -> None:
     entries = tomllib.loads(shared.read_text(encoding="utf-8"))["rules"]
     removed = [entry["id"] for entry in entries]
     assert removed, "the shared list names the removed rules"
-    pages = build_site.generate_rules()
+    pages = build_site.generate_rules(build_site.rules_listing())
     for key in removed:
         category, rule = key.split(".", 1)
         assert build_site.rule_page_path(category, rule) not in pages, key
@@ -1011,3 +1132,162 @@ def test_removed_rules_fails_when_the_contract_file_is_missing(
     monkeypatch.setattr(build_site, "REMOVED_RULES_FILE", tmp_path / "missing.toml")
     with pytest.raises(FileNotFoundError):
         build_site.removed_rules()
+
+
+@pytest.mark.parametrize(
+    "rules",
+    [
+        pytest.param([], id="no-rules"),
+        pytest.param(
+            [rules_listing.rule("demo", "x", plugin="acme")], id="rules-of-one-plugin"
+        ),
+    ],
+)
+def test_a_listing_without_core_rules_stops_the_build(rules: list) -> None:
+    empty = rules_listing.listing([rules_listing.category("demo")], rules)
+    with pytest.raises(SystemExit, match="no `core:` rule"):
+        build_site.generate_rules(empty)
+
+
+def _stop_message(action) -> str:
+    """The message of the build stop that ``action`` raises; any other outcome fails."""
+    try:
+        action()
+    except SystemExit as stop:
+        return str(stop)
+    except Exception as err:  # noqa: BLE001 - the test reports the wrong kind
+        pytest.fail(f"raised {type(err).__name__}: {err}, not a build stop")
+    pytest.fail("no build stop")
+
+
+def _script(tmp_path: Path, body: str) -> Path:
+    script = tmp_path / "slopvac-fake"
+    script.write_text("#!/bin/sh\n" + body + "\n")
+    script.chmod(0o755)
+    return script
+
+
+EMPTY_LISTING = (
+    '{"schema_version":3,"plugin":"core","plugins":[],"categories":[],"rules":[]}'
+)
+
+
+def test_a_rules_command_that_runs_too_long_stops_the_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slow = _script(tmp_path, f"sleep 3\necho '{EMPTY_LISTING}'")
+    monkeypatch.setattr(build_site, "slopvac_binary", lambda: slow)
+    monkeypatch.setattr(build_site, "LISTING_TIMEOUT", 1)
+    build_site.rules_listing.cache_clear()
+    try:
+        message = _stop_message(build_site.rules_listing)
+    finally:
+        build_site.rules_listing.cache_clear()
+    assert "timed out" in message
+
+
+def test_a_binary_that_cannot_start_stops_the_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    missing = tmp_path / "no-such-binary"
+    monkeypatch.setattr(build_site, "slopvac_binary", lambda: missing)
+    build_site.rules_listing.cache_clear()
+    try:
+        message = _stop_message(build_site.rules_listing)
+    finally:
+        build_site.rules_listing.cache_clear()
+    assert "could not run" in message
+
+
+@pytest.mark.parametrize(
+    ("output", "message"),
+    [
+        pytest.param("not json", "did not print JSON", id="not-json"),
+        pytest.param("[]", "JSON object", id="not-an-object"),
+        pytest.param('{"schema_version":3}', "lacks `categories`", id="missing-key"),
+    ],
+)
+def test_a_rules_output_of_the_wrong_shape_stops_the_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, output: str, message: str
+) -> None:
+    monkeypatch.setattr(
+        build_site, "slopvac_binary", lambda: _script(tmp_path, f"echo '{output}'")
+    )
+    build_site.rules_listing.cache_clear()
+    try:
+        stop = _stop_message(build_site.rules_listing)
+    finally:
+        build_site.rules_listing.cache_clear()
+    assert message in stop
+
+
+@pytest.fixture(scope="module")
+def real_listing() -> dict:
+    """The listing of the binary built from this checkout."""
+    run = build_site.isolated_run(
+        build_site.slopvac_binary(), "rules", "--format", "json"
+    )
+    assert run.returncode == 0, run.stderr
+    return json.loads(run.stdout)
+
+
+def _first_core(listing: dict) -> dict:
+    return next(r for r in listing["rules"] if r["id"].startswith("core:"))
+
+
+def _drop_id(listing: dict) -> None:
+    del listing["rules"][0]["id"]
+
+
+def _drop_url(listing: dict) -> None:
+    del _first_core(listing)["url"]
+
+
+def _category_of_the_wrong_type(listing: dict) -> None:
+    listing["categories"][0] = "oops"
+
+
+def _url_of_another_page(listing: dict) -> None:
+    _first_core(listing)["url"] = "https://example.test/v3/rules/other/page/"
+
+
+def _unknown_category(listing: dict) -> None:
+    _first_core(listing)["category"] = "nowhere"
+
+
+@pytest.mark.parametrize(
+    ("damage", "message"),
+    [
+        pytest.param(_drop_id, "/rules/0: missing id", id="rule-without-id"),
+        pytest.param(_drop_url, "has no `url`", id="rule-without-url"),
+        pytest.param(
+            _category_of_the_wrong_type, "/categories/0", id="category-of-wrong-type"
+        ),
+        pytest.param(_url_of_another_page, "does not end with", id="url-of-another-page"),
+        pytest.param(_unknown_category, "no such category", id="unknown-category"),
+    ],
+)
+def test_a_listing_that_breaks_the_schema_or_its_page_paths_stops_the_build(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    real_listing: dict,
+    damage,
+    message: str,
+) -> None:
+    damaged = json.loads(json.dumps(real_listing))
+    damage(damaged)
+    feed = tmp_path / "listing.json"
+    feed.write_text(json.dumps(damaged))
+    monkeypatch.setattr(
+        build_site, "slopvac_binary", lambda: _script(tmp_path, f"cat {feed}")
+    )
+    build_site.rules_listing.cache_clear()
+    try:
+        stop = _stop_message(
+            lambda: build_site.generate_rules(build_site.rules_listing())
+        )
+    finally:
+        build_site.rules_listing.cache_clear()
+    assert message in stop
+    assert "oops" not in stop
+

@@ -1,9 +1,11 @@
 //! `slopvac lint` through the installed binary with the real engine: findings, gate, exit
 //! codes, config and the report formats (compat rows `cmd:lint`, `behavior:lint-exit-codes`;
 //! docs/contract/lint-report.md).
+#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
 use assert_cmd::Command;
 use predicates::prelude::*;
+use rstest::rstest;
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -18,6 +20,8 @@ const CLEAN: &str = "# Title\n\nThe cat sat on the mat.\n";
 
 fn slopvac() -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
+    // Tests stay off the network: the update notice may refresh its cache after lint, doctor and prime.
+    cmd.env("SLOPVAC_NO_UPDATE_CHECK", "1");
     cmd.current_dir(support::neutral_dir());
     for var in [
         "SLOPVAC_OFFLINE",
@@ -154,7 +158,7 @@ fn sarif_results_carry_the_rule_id_and_a_location() {
         .clone();
     let log: Value = serde_json::from_slice(&out).expect("sarif json");
     let results = log["runs"][0]["results"].as_array().expect("results");
-    assert_eq!(results.len(), 10);
+    assert_eq!(results.len(), 9);
     let first_error = results
         .iter()
         .find(|r| r["ruleId"] == "core:prose-inflation.slop-lexicon")
@@ -182,7 +186,7 @@ fn the_out_file_holds_the_real_report() {
         .code(1);
     let written: Value =
         serde_json::from_str(&fs::read_to_string(&target).expect("report")).unwrap();
-    assert_eq!(written["summary"]["findings"], 10);
+    assert_eq!(written["summary"]["findings"], 9);
 }
 
 #[test]
@@ -257,33 +261,6 @@ fn the_baseline_gate_of_the_warning_document_passes() {
 }
 
 #[test]
-fn min_score_alone_fails_the_gate_with_its_own_reason() {
-    let (_dir, path) = project("warn.md", &one_warning_in_a_long_document(), None);
-    let (code, reasons) = gate_with(&path, &["--min-score", "100"]);
-    assert_eq!(code, Some(1));
-    assert_eq!(reasons.len(), 1, "{reasons:?}");
-    assert!(
-        reasons[0].starts_with("score ") && reasons[0].ends_with("minimum 100.0"),
-        "{reasons:?}"
-    );
-}
-
-#[test]
-fn max_per_100_words_alone_fails_the_gate_with_its_own_reason() {
-    let (_dir, path) = project("warn.md", &one_warning_in_a_long_document(), None);
-    let (code, reasons) = gate_with(&path, &["--max-per-100-words", "0.1"]);
-    assert_eq!(code, Some(1));
-    // The baseline has no reason at all, so this one comes from the option. A lower density
-    // budget also lowers the score, so the score reason may follow it.
-    assert!(
-        reasons
-            .iter()
-            .any(|r| r.contains("severity-weighted findings per 100 words, budget 0.1")),
-        "{reasons:?}"
-    );
-}
-
-#[test]
 fn relaxed_numeric_options_replace_the_profile_thresholds() {
     let (_dir, path) = project("bad.md", SLOPPY, None);
     let (_, reasons) = gate_with(&path, &["--min-score", "0", "--max-per-100-words", "1000"]);
@@ -318,26 +295,358 @@ fn an_unknown_category_or_rule_name_is_a_usage_error() {
 }
 
 #[test]
-fn a_config_that_names_an_unknown_rule_or_category_is_rejected() {
-    for (config, code) in [
-        (
-            "schema_version = 3\n\n[rules]\n\"core:orwell.no-such-rule\" = \"off\"\n",
-            "error[config-unknown-rule]",
-        ),
-        (
-            "schema_version = 3\n\n[categories]\nno-such-category = \"off\"\n",
-            "error[config-unknown-category]",
-        ),
-    ] {
-        let (_dir, path) = project("bad.md", SLOPPY, Some(config));
-        slopvac()
-            .arg("lint")
-            .arg(&path)
-            .assert()
-            .code(2)
-            .stderr(predicate::str::contains(code))
-            .stderr(predicate::str::contains("slopvac.toml"));
+fn a_config_that_names_an_unknown_category_is_rejected() {
+    let config = "schema_version = 3\n\n[categories]\nno-such-category = \"off\"\n";
+    let (_dir, path) = project("bad.md", SLOPPY, Some(config));
+    slopvac()
+        .arg("lint")
+        .arg(&path)
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("error[config-unknown-category]"))
+        .stderr(predicate::str::contains("slopvac.toml"));
+}
+
+/// A symlinked file takes the config of the directory it resolves to, so that config is
+/// checked against the catalogue too.
+#[cfg(unix)]
+#[test]
+fn a_config_behind_a_symlinked_file_is_validated() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let top = fs::canonicalize(dir.path()).expect("canonical tempdir");
+    let real = top.join("real");
+    let lexical = top.join("lexical");
+    fs::create_dir_all(&real).expect("real dir");
+    fs::create_dir_all(&lexical).expect("lexical dir");
+    fs::write(real.join("a.md"), CLEAN).expect("doc");
+    fs::write(
+        real.join("slopvac.toml"),
+        "schema_version = 3\n\n[categories]\nno-such-category = \"off\"\n",
+    )
+    .expect("config");
+    std::os::unix::fs::symlink(real.join("a.md"), lexical.join("a.md")).expect("symlink");
+    slopvac()
+        .arg("lint")
+        .arg(lexical.join("a.md"))
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("error[config-unknown-category]"));
+}
+
+const NO_SUCH_RULE: &str = "core:orwell.no-such-rule";
+
+/// The root notices of a JSON report that carry `code`.
+fn notices_with<'a>(report: &'a Value, code: &str) -> Vec<&'a Value> {
+    report["notices"]
+        .as_array()
+        .expect("notices")
+        .iter()
+        .filter(|n| n["code"] == code)
+        .collect()
+}
+
+/// Lint the clean document of `dir` with its config and return the JSON report. The run must
+/// exit 0 and still lint the document.
+fn lint_clean_project(dir: &tempfile::TempDir) -> Value {
+    let out = slopvac()
+        .args(["lint", "--format", "json"])
+        .arg(dir.path().join("ok.md"))
+        .output()
+        .expect("run");
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let report: Value = serde_json::from_slice(&out.stdout).expect("a JSON report");
+    assert_eq!(report["documents"].as_array().map(Vec::len), Some(1));
+    report
+}
+
+/// The one `config-unknown-rule` notice of `report`, checked against what the config said.
+fn assert_one_unknown_rule_notice(
+    dir: &tempfile::TempDir,
+    report: &Value,
+    rule: &str,
+    file: &str,
+    line: u64,
+    column: u64,
+) {
+    let found = notices_with(report, "config-unknown-rule");
+    assert_eq!(found.len(), 1, "{:?}", report["notices"]);
+    let notice = found[0];
+    assert_eq!(notice["level"], "warning");
+    assert_eq!(notice["path"], file);
+    assert_eq!(notice["data"]["rule"], rule);
+    assert_eq!(notice["data"]["line"], line);
+    assert_eq!(notice["data"]["column"], column);
+    let message = notice["message"].as_str().expect("message");
+    assert!(message.contains(rule), "{message}");
+    assert!(
+        message.contains(&format!("{file}:{line}:{column}")),
+        "{message}"
+    );
+    let root = dir.path().to_string_lossy();
+    assert!(!message.contains(root.as_ref()), "{message}");
+}
+
+#[rstest]
+#[case::rules_table(
+    "schema_version = 3\n\n[rules]\n\"core:orwell.no-such-rule\" = \"off\"\n",
+    None,
+    NO_SUCH_RULE,
+    "slopvac.toml",
+    4
+)]
+#[case::bare_key(
+    "schema_version = 3\n\n[rules]\n\"orwell.no-such-rule\" = \"warning\"\n",
+    None,
+    "orwell.no-such-rule",
+    "slopvac.toml",
+    4
+)]
+#[case::overrides_block(
+    "schema_version = 3\n\n[[overrides]]\nfiles = [\"*.md\"]\n\n[overrides.rules]\n\"core:orwell.no-such-rule\" = \"off\"\n",
+    None,
+    NO_SUCH_RULE,
+    "slopvac.toml",
+    7
+)]
+#[case::genres_block(
+    "schema_version = 3\n\n[[genres]]\nfiles = [\"*.md\"]\ngenre = \"reference\"\n\n[genres.rules]\n\"core:orwell.no-such-rule\" = \"off\"\n",
+    None,
+    NO_SUCH_RULE,
+    "slopvac.toml",
+    8
+)]
+#[case::extended_config(
+    "schema_version = 3\nextends = [\"base.toml\"]\n",
+    Some(("base.toml", "schema_version = 3\n\n[rules]\n\"core:orwell.no-such-rule\" = \"off\"\n")),
+    NO_SUCH_RULE,
+    "base.toml",
+    4
+)]
+fn an_unknown_rule_in_a_config_layer_is_one_warning_notice_and_the_run_still_lints(
+    #[case] config: &str,
+    #[case] extra: Option<(&str, &str)>,
+    #[case] rule: &str,
+    #[case] file: &str,
+    #[case] line: u64,
+) {
+    let (dir, _) = project("ok.md", CLEAN, Some(config));
+    if let Some((name, text)) = extra {
+        fs::write(dir.path().join(name), text).expect("write extended config");
     }
+    let report = lint_clean_project(&dir);
+    // Each key starts its line, so the notice points at column 1.
+    assert_one_unknown_rule_notice(&dir, &report, rule, file, line, 1);
+}
+
+/// The data of an unknown rule notice is exactly `rule`, `line` and `column`, and the report
+/// validates against the published schema.
+#[test]
+fn an_unknown_rule_notice_carries_exactly_the_rule_and_its_position() {
+    // The key is on line 4 of the config and starts it, so it sits at column 1.
+    let config = "schema_version = 3\n\n[rules]\n\"core:orwell.no-such-rule\" = \"off\"\n";
+    let (dir, _) = project("ok.md", CLEAN, Some(config));
+    let report = lint_clean_project(&dir);
+    let found = notices_with(&report, "config-unknown-rule");
+    assert_eq!(found.len(), 1, "{report}");
+    assert_eq!(
+        found[0]["data"],
+        serde_json::json!({"rule": "core:orwell.no-such-rule", "line": 4, "column": 1}),
+        "{report}"
+    );
+    let errors: Vec<String> = support::report_validator()
+        .iter_errors(&report)
+        .map(|e| format!("{e} at {}", e.instance_path()))
+        .collect();
+    assert!(errors.is_empty(), "{errors:#?}");
+}
+
+#[rstest]
+#[case::vertical_list_lead_in("ste-sentences.vertical-list-lead-in-missing-colon")]
+#[case::vertical_list_item_punctuation("ste-sentences.vertical-list-item-punctuation")]
+#[case::safety_block_consequence("ste-safety.safety-block-missing-consequence")]
+#[case::inconsistent_term("ste-words.inconsistent-term-for-same-thing")]
+#[case::inconsistent_wording("ste-practices.inconsistent-wording-for-same-step")]
+fn a_rule_removed_in_3_0_is_an_unknown_rule_notice_not_an_error(#[case] removed: &str) {
+    let config = format!("schema_version = 3\n\n[rules]\n\"{removed}\" = \"off\"\n");
+    let (dir, _) = project("ok.md", CLEAN, Some(&config));
+    let report = lint_clean_project(&dir);
+    assert_one_unknown_rule_notice(&dir, &report, removed, "slopvac.toml", 4, 1);
+}
+
+#[test]
+fn a_config_with_only_known_rule_ids_has_no_unknown_rule_notice() {
+    let config = "schema_version = 3\n\n[rules]\n\"core:orwell.unsupported-evaluative\" = \"off\"\n\"prose-inflation.slop-lexicon\" = \"warning\"\n\n[categories]\norwell = \"warning\"\n\n[[overrides]]\nfiles = [\"*.md\"]\n\n[overrides.rules]\n\"core:prose-inflation.slop-lexicon\" = \"error\"\n";
+    let (dir, _) = project("ok.md", CLEAN, Some(config));
+    let report = lint_clean_project(&dir);
+    assert!(
+        notices_with(&report, "config-unknown-rule").is_empty(),
+        "{:?}",
+        report["notices"]
+    );
+}
+
+#[test]
+fn the_text_report_shows_the_unknown_rule_notice_and_exits_zero() {
+    let config = "schema_version = 3\n\n[rules]\n\"core:orwell.no-such-rule\" = \"off\"\n";
+    let (_dir, path) = project("ok.md", CLEAN, Some(config));
+    slopvac()
+        .arg("lint")
+        .arg(&path)
+        .assert()
+        .code(0)
+        .stdout(predicate::str::contains(
+            "notice[config-unknown-rule]: project slopvac.toml:4:1: unknown rule core:orwell.no-such-rule",
+        ));
+}
+
+const BASE_WITH_UNKNOWN_RULE: &str =
+    "schema_version = 3\n\n[rules]\n\"core:orwell.no-such-rule\" = \"off\"\n";
+
+/// A project that holds `ok.md` and a `slopvac.toml` with `config`, next to a sibling
+/// directory `zz-private-dir` that holds `files`. Returns the outer directory and the
+/// path of the document.
+fn project_beside_private_dir(
+    config: &str,
+    files: &[(&str, &str)],
+) -> (tempfile::TempDir, PathBuf) {
+    let outer = tempfile::tempdir().expect("tempdir");
+    let proj = outer.path().join("proj");
+    let private = outer.path().join("zz-private-dir");
+    fs::create_dir_all(&proj).expect("proj");
+    fs::create_dir_all(&private).expect("private");
+    fs::write(proj.join("ok.md"), CLEAN).expect("document");
+    fs::write(proj.join("slopvac.toml"), config).expect("config");
+    for (name, text) in files {
+        fs::write(private.join(name), text).expect("write extended config");
+    }
+    let document = proj.join("ok.md");
+    (outer, document)
+}
+
+#[test]
+fn an_unknown_rule_in_an_extended_config_outside_the_root_hides_its_directories() {
+    let config = "schema_version = 3\nextends = [\"../zz-private-dir/base.toml\"]\n";
+    let (outer, document) =
+        project_beside_private_dir(config, &[("base.toml", BASE_WITH_UNKNOWN_RULE)]);
+    let out = slopvac()
+        .args(["lint", "--format", "json"])
+        .arg(&document)
+        .output()
+        .expect("run");
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let report: Value = serde_json::from_slice(&out.stdout).expect("a JSON report");
+    let found = notices_with(&report, "config-unknown-rule");
+    assert_eq!(found.len(), 1, "{:?}", report["notices"]);
+    assert_eq!(found[0]["path"], "<external>/base.toml");
+    assert_eq!(found[0]["data"]["line"], 4);
+    assert_eq!(found[0]["data"]["column"], 1);
+    assert_eq!(
+        found[0]["message"],
+        "extends <external>/base.toml:4:1: unknown rule core:orwell.no-such-rule; \
+         use a rule id from `slopvac rules`"
+    );
+    // The document's `config_sources` keep the fuller provenance form; the notice must not.
+    let notice = found[0].to_string();
+    for leaked in [
+        "zz-private-dir",
+        "../",
+        outer.path().to_string_lossy().as_ref(),
+    ] {
+        assert!(!notice.contains(leaked), "{leaked}: {notice}");
+    }
+}
+
+#[rstest]
+#[case::repeated_entry("schema_version = 3\nextends = [\"base.toml\", \"base.toml\"]\n", &[])]
+#[case::diamond(
+    "schema_version = 3\nextends = [\"left.toml\", \"right.toml\"]\n",
+    &[
+        ("left.toml", "schema_version = 3\nextends = [\"base.toml\"]\n"),
+        ("right.toml", "schema_version = 3\nextends = [\"base.toml\"]\n"),
+    ]
+)]
+fn a_config_reached_twice_through_extends_reports_its_unknown_rule_once(
+    #[case] config: &str,
+    #[case] extra: &[(&str, &str)],
+) {
+    let (dir, _) = project("ok.md", CLEAN, Some(config));
+    fs::write(dir.path().join("base.toml"), BASE_WITH_UNKNOWN_RULE).expect("base");
+    for (name, text) in extra {
+        fs::write(dir.path().join(name), text).expect("write extended config");
+    }
+    let report = lint_clean_project(&dir);
+    assert_one_unknown_rule_notice(&dir, &report, NO_SUCH_RULE, "base.toml", 4, 1);
+}
+
+#[test]
+fn the_same_unknown_rule_at_two_locations_is_two_notices() {
+    let config = "schema_version = 3\nextends = [\"left.toml\", \"right.toml\"]\n";
+    let (dir, _) = project("ok.md", CLEAN, Some(config));
+    fs::write(dir.path().join("left.toml"), BASE_WITH_UNKNOWN_RULE).expect("left");
+    fs::write(dir.path().join("right.toml"), BASE_WITH_UNKNOWN_RULE).expect("right");
+    let report = lint_clean_project(&dir);
+    let paths: Vec<_> = notices_with(&report, "config-unknown-rule")
+        .iter()
+        .map(|n| n["path"].as_str().expect("path").to_owned())
+        .collect();
+    assert_eq!(paths, ["left.toml", "right.toml"]);
+}
+
+/// What a `slopvac lsp` session in `dir` writes for `text` opened as a document.
+fn lsp_session(dir: &Path, text: &str) -> Vec<Value> {
+    fn frame(body: &str) -> String {
+        format!("Content-Length: {}\r\n\r\n{body}", body.len())
+    }
+    let open = serde_json::json!({
+        "jsonrpc": "2.0", "method": "textDocument/didOpen",
+        "params": {"textDocument": {
+            "uri": "file:///work/doc.md", "languageId": "markdown", "version": 1, "text": text}}
+    });
+    let input: String = [
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}"#.to_owned(),
+        r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#.to_owned(),
+        open.to_string(),
+        r#"{"jsonrpc":"2.0","id":2,"method":"shutdown"}"#.to_owned(),
+        r#"{"jsonrpc":"2.0","method":"exit"}"#.to_owned(),
+    ]
+    .iter()
+    .map(|m| frame(m))
+    .collect();
+    let out = slopvac()
+        .current_dir(dir)
+        .arg("lsp")
+        .write_stdin(input)
+        .timeout(std::time::Duration::from_secs(60))
+        .assert()
+        .code(0)
+        .get_output()
+        .stdout
+        .clone();
+    support::lsp_bodies(&String::from_utf8_lossy(&out))
+}
+
+#[test]
+fn the_language_server_warns_once_about_an_unknown_rule_and_keeps_linting() {
+    let (dir, _) = project("ok.md", SLOPPY, Some(BASE_WITH_UNKNOWN_RULE));
+    let bodies = lsp_session(dir.path(), SLOPPY);
+    let shown: Vec<_> = bodies
+        .iter()
+        .filter(|b| b["method"] == "window/showMessage")
+        .collect();
+    assert_eq!(shown.len(), 1, "{bodies:?}");
+    // LSP message type 2 is Warning.
+    assert_eq!(shown[0]["params"]["type"], 2);
+    let message = shown[0]["params"]["message"].as_str().expect("message");
+    assert!(
+        message.contains("unknown rule core:orwell.no-such-rule"),
+        "{message}"
+    );
+    assert!(message.contains("slopvac.toml:4:1"), "{message}");
+    let diagnostics = bodies
+        .iter()
+        .filter(|b| b["method"] == "textDocument/publishDiagnostics")
+        .count();
+    assert!(diagnostics >= 1, "{bodies:?}");
 }
 
 #[test]
@@ -350,7 +659,10 @@ fn bare_rule_keys_and_qualified_category_keys_in_config_apply() {
         !ids.iter().any(|id| id.starts_with("core:orwell.")),
         "{ids:?}"
     );
-    assert!(ids.iter().any(|id| id.contains("ste-words")), "{ids:?}");
+    assert!(
+        ids.iter().any(|id| id.starts_with("core:prose-craft.")),
+        "{ids:?}"
+    );
 }
 
 #[test]
@@ -385,6 +697,43 @@ fn a_run_that_could_not_start_reports_a_notice_in_json() {
         .expect("run");
     let report: Value = serde_json::from_slice(&out.stdout).expect("json");
     assert_eq!(report["notices"][0]["level"], "warning");
+}
+
+/// The level of every notice in a report, whether it sits on a document or at the root.
+fn notice_levels(report: &Value) -> Vec<String> {
+    let documents = report["documents"].as_array().expect("documents");
+    documents
+        .iter()
+        .flat_map(|d| d["unchecked"].as_array().into_iter().flatten())
+        .chain(report["notices"].as_array().into_iter().flatten())
+        .map(|n| n["level"].as_str().expect("level").to_owned())
+        .collect()
+}
+
+/// A vocabulary rule that is on with no word blocklist adds the info notice
+/// `vocabulary-no-blocklist`. The STE vocabulary rules ship off, so the config turns one on.
+const VOCABULARY_ON: &str =
+    "schema_version = 3\n\n[rules]\n\"ste-verbs.verb-form-not-listed\" = \"suggestion\"\n";
+
+#[rstest::rstest]
+#[case::info_notice_keeps_the_run_complete(CLEAN.as_bytes(), VOCABULARY_ON, "info", 0)]
+#[case::unreadable_input_is_incomplete(&[0xff, 0xfe], "schema_version = 3\n", "warning", 2)]
+fn the_exit_code_follows_the_level_of_the_unchecked_notices(
+    #[case] contents: &[u8],
+    #[case] config: &str,
+    #[case] level: &str,
+    #[case] code: i32,
+) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("doc.md");
+    fs::write(&path, contents).expect("write document");
+    fs::write(dir.path().join("slopvac.toml"), config).expect("write config");
+    let report = json_report(&path, &[]);
+    assert!(
+        notice_levels(&report).iter().any(|l| l == level),
+        "no {level} notice in {report}"
+    );
+    slopvac().arg("lint").arg(&path).assert().code(code);
 }
 
 /// A sentinel directory outside the working directory.
@@ -500,19 +849,6 @@ fn a_python_in_the_linted_repository_is_never_run() {
 }
 
 #[test]
-fn a_file_with_no_engine_parser_is_an_incomplete_run_and_not_skipped() {
-    let (dir, _path) = project("ok.md", CLEAN, None);
-    let page = dir.path().join("page.html");
-    fs::write(&page, "<p>Hello</p>\n").expect("write");
-    slopvac()
-        .arg("lint")
-        .arg(&page)
-        .assert()
-        .code(2)
-        .stderr(predicate::str::contains("error[input-unsupported]"));
-}
-
-#[test]
 fn a_missing_target_is_an_incomplete_run() {
     slopvac()
         .args(["lint", "no-such-file.md"])
@@ -594,7 +930,7 @@ fn a_refused_config_value_that_is_a_path_is_redacted_in_stderr_and_notices() {
 }
 
 #[test]
-fn a_config_with_an_unknown_rule_is_rejected_even_when_no_file_is_left_to_lint() {
+fn a_config_with_an_unknown_rule_is_reported_even_when_no_file_is_left_to_lint() {
     let config = "schema_version = 3\n\n[rules]\n\"core:orwell.nope\" = \"off\"\n";
     let (dir, _) = project("ok.md", CLEAN, Some(config));
     let empty = dir.path().join("empty");
@@ -603,8 +939,8 @@ fn a_config_with_an_unknown_rule_is_rejected_even_when_no_file_is_left_to_lint()
         .arg("lint")
         .arg(&empty)
         .assert()
-        .code(2)
-        .stderr(predicate::str::contains("error[config-unknown-rule]"));
+        .code(0)
+        .stdout(predicate::str::contains("notice[config-unknown-rule]"));
 }
 
 #[test]
@@ -744,8 +1080,8 @@ fn a_config_below_a_directory_target_is_checked_even_when_it_excludes_everything
         .arg("lint")
         .arg(dir.path())
         .assert()
-        .code(2)
-        .stderr(predicate::str::contains("error[config-unknown-rule]"));
+        .code(0)
+        .stdout(predicate::str::contains("notice[config-unknown-rule]"));
 }
 
 #[test]
@@ -791,18 +1127,8 @@ fn a_config_below_a_glob_target_is_checked_even_when_it_excludes_every_match() {
         .current_dir(dir.path())
         .args(["lint", "docs/**/*.md"])
         .assert()
-        .code(2)
-        .stderr(predicate::str::contains("error[config-unknown-rule]"));
-}
-
-#[test]
-fn an_unwired_command_says_so_without_any_internal_id() {
-    let out = slopvac().arg("onboard").output().expect("run");
-    assert_eq!(out.status.code(), Some(2));
-    assert_eq!(
-        String::from_utf8_lossy(&out.stderr),
-        "error[command-not-wired]: `slopvac onboard` is not available in this build yet.\n"
-    );
+        .code(0)
+        .stdout(predicate::str::contains("notice[config-unknown-rule]"));
 }
 
 /// Three dead-opener warnings in a long document: 1.70 severity-weighted findings per 100
@@ -1017,6 +1343,505 @@ fn a_path_through_a_dangling_symlink_hides_the_external_directory() {
                 "{format} {name}: {all}"
             );
             assert!(!all.contains("sentinel-private"), "{format} {name}: {all}");
+        }
+    }
+}
+
+/// A flag the build accepts but cannot honour must refuse before linting, not lint quietly.
+#[rstest::rstest]
+#[case::diff_working_tree("--diff-working-tree")]
+fn an_unwired_lint_flag_refuses_with_exit_2_and_no_report(#[case] flag: &str) {
+    let (dir, _) = project("a.md", "It is important to note that this works.\n", None);
+    let out = slopvac()
+        .current_dir(dir.path())
+        .args(["lint", "a.md", flag])
+        .output()
+        .expect("run");
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        format!(
+            "error[command-not-wired]: `slopvac lint {flag}` is not available in this build yet.\n"
+        )
+    );
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "");
+}
+
+/// A project whose config sets `locale` and overrides it under `docs/`.
+const EXPLAIN_CONFIG: &str = "schema_version = 3\nlocale = \"en-GB\"\n\n[[overrides]]\nfiles = [\"docs/**\"]\nlocale = \"en-US\"\n";
+
+/// A project with `a.md` and `docs/a.md` under [`EXPLAIN_CONFIG`].
+fn explain_project() -> tempfile::TempDir {
+    let (dir, _) = project("a.md", SLOPPY, Some(EXPLAIN_CONFIG));
+    fs::create_dir(dir.path().join("docs")).expect("docs dir");
+    fs::write(dir.path().join("docs/a.md"), SLOPPY).expect("write docs/a.md");
+    dir
+}
+
+#[rstest]
+#[case::bare("ste-practices.latin-abbreviation")]
+#[case::qualified("core:ste-practices.latin-abbreviation")]
+fn explain_config_shows_a_user_override_of_a_preset_rule_as_replacing_the_preset_value(
+    #[case] spelling: &str,
+) {
+    // The `ste` style turns this rule off by its bare name, and the project turns it on.
+    let config =
+        format!("schema_version = 3\nstyles = [\"ste\"]\n\n[rules]\n\"{spelling}\" = \"error\"\n");
+    let config = config.as_str();
+    let (dir, _) = project("a.md", SLOPPY, Some(config));
+    let out = slopvac()
+        .current_dir(dir.path())
+        .args(["lint", "--explain-config", "a.md"])
+        .output()
+        .expect("run");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{stdout}");
+    let entries: Vec<&str> = stdout
+        .lines()
+        .filter(|l| l.contains("ste-practices.latin-abbreviation"))
+        .collect();
+    assert_eq!(
+        entries,
+        [format!(
+            "rules.\"{spelling}\" = \"error\"  [project slopvac.toml:5:1]"
+        )],
+        "{stdout}"
+    );
+    assert!(stdout.contains("    replaced \"off\"  [style"), "{stdout}");
+}
+
+#[test]
+fn explain_config_gives_each_file_its_own_block_in_argument_order() {
+    let dir = explain_project();
+    let out = slopvac()
+        .current_dir(dir.path())
+        .args(["lint", "--explain-config", "a.md", "docs/a.md"])
+        .output()
+        .expect("run");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{stdout}");
+    let (first, second) = stdout
+        .split_once("\ndocs/a.md\n")
+        .unwrap_or_else(|| panic!("no second block: {stdout}"));
+    assert!(first.starts_with("a.md\n"), "{stdout}");
+    // A blank line separates the blocks.
+    assert!(first.contains("locale = \"en-GB\"  [project slopvac.toml:2:1]\n"));
+    assert!(!first.contains("override slopvac.toml"), "{stdout}");
+    assert!(second.contains("locale = \"en-US\"  [override slopvac.toml:6:1]\n"));
+}
+
+#[test]
+fn explain_config_names_standard_input_stdin() {
+    let dir = explain_project();
+    let out = slopvac()
+        .current_dir(dir.path())
+        .args([
+            "lint",
+            "--explain-config",
+            "--stdin",
+            "--language",
+            "markdown",
+        ])
+        .write_stdin(SLOPPY)
+        .output()
+        .expect("run");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{stdout}");
+    assert!(stdout.starts_with("<stdin>\nconfig root: ."), "{stdout}");
+}
+
+#[test]
+fn explain_config_redacts_a_config_root_above_the_working_directory() {
+    let dir = explain_project();
+    fs::create_dir(dir.path().join("sub")).expect("sub dir");
+    fs::write(dir.path().join("sub/b.md"), SLOPPY).expect("write sub/b.md");
+    let out = slopvac()
+        .current_dir(dir.path().join("sub"))
+        .args(["lint", "--explain-config", "b.md"])
+        .output()
+        .expect("run");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let name = dir.path().file_name().expect("name").to_string_lossy();
+    assert_eq!(out.status.code(), Some(0), "{stdout}");
+    assert!(
+        stdout.starts_with(&format!(
+            "b.md\nconfig root: <external>/{name}\nconfig file: slopvac.toml (project)\n"
+        )),
+        "{stdout}"
+    );
+    let parent = dir.path().parent().expect("parent").to_string_lossy();
+    assert!(!stdout.contains(parent.as_ref()), "{stdout}");
+}
+
+#[test]
+fn explain_config_with_a_report_format_refuses_before_reading_any_file() {
+    let format = "sarif";
+    let out = slopvac()
+        .args(["lint", "--explain-config", "--format", format, "missing.md"])
+        .output()
+        .expect("run");
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        format!(
+            "error[explain-config-format-unsupported]: `--explain-config` prints `text` or `json` only; remove `--format {format}`.\n"
+        )
+    );
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "");
+}
+
+/// Options that set a value in a layer `--explain-config` does not show, or that route the
+/// report. It refuses each rather than ignoring it.
+#[rstest::rstest]
+#[case::min_score(&["--min-score", "50"], "--min-score")]
+#[case::max_density(&["--max-per-100-words", "5"], "--max-per-100-words")]
+#[case::locale(&["--locale", "en-GB"], "--locale")]
+#[case::category(&["--category", "prose-craft"], "--category")]
+#[case::disable(&["--disable", "prose-craft"], "--disable")]
+#[case::out(&["--out", "report.txt"], "--out")]
+#[case::open(&["--open"], "--open")]
+#[case::verbose(&["--verbose"], "--verbose")]
+fn explain_config_refuses_an_option_it_would_ignore(#[case] args: &[&str], #[case] option: &str) {
+    let dir = explain_project();
+    let out = slopvac()
+        .current_dir(dir.path())
+        .args(["lint", "--explain-config", "a.md"])
+        .args(args)
+        .output()
+        .expect("run");
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        format!(
+            "error[explain-config-option-unsupported]: `--explain-config` cannot be used with `{option}`; remove it.\n"
+        )
+    );
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "");
+    assert!(!dir.path().join("report.txt").exists());
+}
+
+#[test]
+fn explain_config_refuses_a_format_before_it_reads_slopvac_toml() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::write(dir.path().join("slopvac.toml"), [0xff, 0xfe, 0x00]).expect("write config");
+    let out = slopvac()
+        .current_dir(dir.path())
+        .args(["lint", "--explain-config", "--format", "sarif", "a.md"])
+        .output()
+        .expect("run");
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        "error[explain-config-format-unsupported]: `--explain-config` prints `text` or `json` only; remove `--format sarif`.\n"
+    );
+}
+
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::escape("a\u{1b}[31m.md", "a\\u{1b}[31m.md")]
+#[case::newline("b\nc.md", "b\\u{a}c.md")]
+fn explain_config_escapes_a_file_name_in_the_heading(#[case] name: &str, #[case] shown: &str) {
+    let dir = explain_project();
+    fs::write(dir.path().join(name), SLOPPY).expect("write odd name");
+    let out = slopvac()
+        .current_dir(dir.path())
+        .args(["lint", "--explain-config", "--", name])
+        .output()
+        .expect("run");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{stdout}");
+    assert!(
+        stdout.starts_with(&format!("{shown}\nconfig root: .\n")),
+        "{stdout:?}"
+    );
+    assert!(!stdout.contains('\u{1b}'), "{stdout:?}");
+}
+
+#[test]
+fn explain_config_shows_a_nested_config_root_relative_to_the_working_directory() {
+    let dir = explain_project();
+    fs::write(
+        dir.path().join("docs/slopvac.toml"),
+        "schema_version = 3\nlocale = \"en-US\"\n",
+    )
+    .expect("write nested config");
+    let out = slopvac()
+        .current_dir(dir.path())
+        .args(["lint", "--explain-config", "docs/a.md"])
+        .output()
+        .expect("run");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{stdout}");
+    assert!(
+        stdout.starts_with("docs/a.md\nconfig root: docs\nconfig file: slopvac.toml (project)\n"),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn a_malformed_argument_is_a_usage_error_before_an_unreadable_config_is_read() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::write(dir.path().join("slopvac.toml"), [0xff, 0xfe, 0x00]).expect("write config");
+    let out = slopvac()
+        .current_dir(dir.path())
+        .args([
+            "lint",
+            "--explain-config",
+            "--format",
+            "json",
+            "--min-score",
+            "invalid",
+            "a.md",
+        ])
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(stderr.starts_with("error[usage]: "), "{stderr}");
+    assert!(!stderr.contains("error[config-"), "{stderr}");
+}
+
+#[test]
+fn explain_config_prints_a_url_value_without_its_user_info_and_query() {
+    let (dir, _) = project(
+        "a.md",
+        SLOPPY,
+        Some(
+            "schema_version = 3\n[terms]\nallow = [\"https://user:SECRET@host/x?token=SECRET\"]\n",
+        ),
+    );
+    let out = slopvac()
+        .current_dir(dir.path())
+        .args(["lint", "--explain-config", "a.md"])
+        .output()
+        .expect("run");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{stdout}");
+    assert!(!stdout.contains("SECRET"), "{stdout}");
+    assert!(
+        stdout.contains("terms.allow = [\"https://host/x\"]"),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn explain_config_accepts_the_text_format_given_explicitly() {
+    let dir = explain_project();
+    slopvac()
+        .current_dir(dir.path())
+        .args(["lint", "--explain-config", "--format", "text", "a.md"])
+        .assert()
+        .code(0)
+        .stdout(predicate::str::starts_with("a.md\nconfig root: .\n"));
+}
+
+#[test]
+fn diff_base_refuses_with_exit_2_and_no_report() {
+    let (dir, _) = project("a.md", "It is important to note that this works.\n", None);
+    let out = slopvac()
+        .current_dir(dir.path())
+        .args(["lint", "a.md", "--diff-base", "main"])
+        .output()
+        .expect("run");
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        "error[command-not-wired]: `slopvac lint --diff-base` is not available in this build yet.\n"
+    );
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "");
+}
+
+/// A project whose config starts an `extends` chain of `links` further files, so 33 links put the
+/// chain one level past the 32-level depth limit.
+fn extends_chain_project(links: usize) -> (tempfile::TempDir, PathBuf) {
+    let (dir, path) = project("doc.md", CLEAN, None);
+    let link = |i: usize| format!("link{i}.toml");
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        format!("schema_version = 3\nextends = [\"{}\"]\n", link(1)),
+    )
+    .expect("write config");
+    for i in 1..links {
+        fs::write(
+            dir.path().join(link(i)),
+            format!("schema_version = 3\nextends = [\"{}\"]\n", link(i + 1)),
+        )
+        .expect("write link");
+    }
+    fs::write(dir.path().join(link(links)), "schema_version = 3\n").expect("write last link");
+    (dir, path)
+}
+
+/// A project whose config lists the same leaf file once more than the file limit allows.
+fn extends_fan_project() -> (tempfile::TempDir, PathBuf) {
+    let (dir, path) = project("doc.md", CLEAN, None);
+    fs::write(dir.path().join("leaf.toml"), "schema_version = 3\n").expect("write leaf");
+    let entries = vec!["\"leaf.toml\""; slopvac_config::MAX_EXTENDS_FILES + 1].join(", ");
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        format!("schema_version = 3\nextends = [{entries}]\n"),
+    )
+    .expect("write config");
+    (dir, path)
+}
+
+/// Assert the notice shape of a refused config and that the report validates.
+fn assert_budget_notice(report: &Value, budget: &str, limit: u64, path: &str) {
+    let notice = &report["notices"][0];
+    assert_eq!(notice["code"], "config-budget-exceeded");
+    assert_eq!(notice["data"]["budget"], budget);
+    assert_eq!(notice["data"]["limit"], limit);
+    assert_eq!(notice["data"]["path"], path);
+    let errors: Vec<String> = support::report_validator()
+        .iter_errors(report)
+        .map(|e| format!("{e} at {}", e.instance_path()))
+        .collect();
+    assert!(errors.is_empty(), "{errors:#?}");
+}
+
+// The path is the file whose `extends` entry tripped the limit. In a chain, slopvac.toml is
+// level 0 and link32.toml is level 32: it is the last file accepted, and its own entry would be
+// a 33rd level. In the fan, slopvac.toml holds the entry that is the 257th application.
+#[rstest::rstest]
+#[case::depth(extends_chain_project(33), "extends-depth", 32, "link32.toml")]
+#[case::files(extends_fan_project(), "extends-files", 256, "slopvac.toml")]
+fn a_config_past_a_budget_reports_it_in_the_json_notice(
+    #[case] project: (tempfile::TempDir, PathBuf),
+    #[case] budget: &str,
+    #[case] limit: u64,
+    #[case] path: &str,
+) {
+    let (_dir, doc) = project;
+    assert_budget_notice(&json_report(&doc, &[]), budget, limit, path);
+}
+
+#[test]
+fn a_budget_tripped_outside_the_project_shows_no_path_of_the_outside_directory() {
+    let top = tempfile::tempdir().expect("tempdir");
+    let proj = top.path().join("proj");
+    let outside = top.path().join("zz-outside-dir");
+    fs::create_dir_all(&proj).expect("proj");
+    fs::create_dir_all(&outside).expect("outside");
+    let doc = proj.join("doc.md");
+    fs::write(&doc, CLEAN).expect("doc");
+    fs::write(
+        proj.join("slopvac.toml"),
+        "schema_version = 3\nextends = [\"../zz-outside-dir/link1.toml\"]\n",
+    )
+    .expect("config");
+    for i in 1..33 {
+        fs::write(
+            outside.join(format!("link{i}.toml")),
+            format!("schema_version = 3\nextends = [\"link{}.toml\"]\n", i + 1),
+        )
+        .expect("link");
+    }
+    fs::write(outside.join("link33.toml"), "schema_version = 3\n").expect("last");
+    let out = slopvac()
+        .args(["lint", "--format", "json"])
+        .arg(&doc)
+        .output()
+        .expect("run");
+    let text = String::from_utf8(out.stdout).expect("utf8");
+    let report: Value = serde_json::from_str(&text).expect("a JSON report");
+    assert_budget_notice(&report, "extends-depth", 32, "<external>/link32.toml");
+    assert!(!text.contains("zz-outside-dir"), "{text}");
+    assert!(
+        !text.contains(top.path().to_str().expect("utf8 path")),
+        "{text}"
+    );
+}
+
+/// `condition-after-command` is advisory: the `ste` style reports it as a suggestion in every
+/// profile, so an error-count or warning gate never fails on it. STE ships off, so the config
+/// lists the style.
+#[rstest]
+#[case::normal("normal")]
+#[case::relaxed("relaxed")]
+#[case::strict("strict")]
+fn condition_after_command_is_a_suggestion_in_every_profile(#[case] profile: &str) {
+    let config = format!("schema_version = 3\nprofile = \"{profile}\"\nstyles = [\"core:ste\"]\n");
+    let doc = "# Title\n\nRestart the worker if the queue depth is above one thousand.\n";
+    let (_dir, path) = project("steps.md", doc, Some(&config));
+    let report = json_report(&path, &[]);
+    let severities: Vec<&str> = report["documents"][0]["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .filter(|f| f["rule_id"] == "core:ste-procedural.condition-after-command")
+        .map(|f| f["severity"].as_str().expect("severity"))
+        .collect();
+    assert_eq!(severities, ["suggestion"]);
+}
+
+mod compat {
+    mod preserve {
+        use super::super::*;
+
+        /// Compat: opt:lint:--min-score
+        #[test]
+        fn min_score_alone_fails_the_gate_with_its_own_reason() {
+            let (_dir, path) = project("warn.md", &one_warning_in_a_long_document(), None);
+            let (code, reasons) = gate_with(&path, &["--min-score", "100"]);
+            assert_eq!(code, Some(1));
+            assert_eq!(reasons.len(), 1, "{reasons:?}");
+            assert!(
+                reasons[0].starts_with("score ") && reasons[0].ends_with("minimum 100.0"),
+                "{reasons:?}"
+            );
+        }
+
+        /// Compat: opt:lint:--max-per-100-words
+        #[test]
+        fn max_per_100_words_alone_fails_the_gate_with_its_own_reason() {
+            let (_dir, path) = project("warn.md", &one_warning_in_a_long_document(), None);
+            let (code, reasons) = gate_with(&path, &["--max-per-100-words", "0.1"]);
+            assert_eq!(code, Some(1));
+            // The baseline has no reason at all, so this one comes from the option. A lower density
+            // budget also lowers the score, so the score reason may follow it.
+            assert!(
+                reasons
+                    .iter()
+                    .any(|r| r.contains("severity-weighted findings per 100 words, budget 0.1")),
+                "{reasons:?}"
+            );
+        }
+
+        /// Compat: opt:lint:--explain-config
+        #[test]
+        fn explain_config_prints_each_value_with_its_source_and_what_it_replaced_and_lints_nothing()
+        {
+            let dir = explain_project();
+            let out = slopvac()
+                .current_dir(dir.path())
+                .args(["lint", "--explain-config", "docs/a.md"])
+                .output()
+                .expect("run");
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            // SLOPPY would fail the gate, so exit 0 shows nothing was linted.
+            assert_eq!(out.status.code(), Some(0), "{stdout}");
+            assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+            assert!(
+                stdout.starts_with(
+                    "docs/a.md\nconfig root: .\nconfig file: slopvac.toml (project)\n"
+                ),
+                "{stdout}"
+            );
+            assert!(
+                stdout.contains(
+                    "locale = \"en-US\"  [override slopvac.toml:6:1]\n    replaced \"en-GB\"  [project slopvac.toml:2:1]\n"
+                ),
+                "{stdout}"
+            );
+            // The input has no genre of its own, so the default genre `consumer` is layer 3 of its
+            // stack (docs/contract/config.md, section 1.1) and its file sets the profile.
+            assert!(
+                stdout.contains(
+                    "profile.name = \"normal\"  [genre plugin:core/genres/consumer.yaml:4:1]\n"
+                ),
+                "{stdout}"
+            );
+            assert!(!stdout.contains("FAIL"), "{stdout}");
         }
     }
 }

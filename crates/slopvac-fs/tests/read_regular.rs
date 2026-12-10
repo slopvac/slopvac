@@ -1,4 +1,5 @@
 //! Confined and plain reads of regular files, through the public API.
+#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
@@ -7,8 +8,9 @@ use cap_std::ambient_authority;
 use cap_std::fs::Dir;
 use rstest::rstest;
 use slopvac_fs::{
-    InputKind, ReadOptions, read_capped_regular, read_capped_regular_in,
-    read_capped_regular_to_string, read_capped_regular_to_string_in,
+    InputKind, MAX_DOCUMENT_BYTES, ReadOptions, read_capped_regular, read_capped_regular_in,
+    read_capped_regular_in_with, read_capped_regular_to_string, read_capped_regular_to_string_in,
+    read_regular_prefix,
 };
 
 fn root(dir: &tempfile::TempDir) -> Dir {
@@ -123,6 +125,31 @@ fn a_file_of_exactly_the_cap_is_accepted() {
     );
 }
 
+/// A sparse file of `len` bytes reads as that many NUL bytes, which are valid UTF-8.
+fn sparse_file(dir: &tempfile::TempDir, len: u64) -> std::path::PathBuf {
+    let path = dir.path().join("sparse");
+    std::fs::File::create(&path).unwrap().set_len(len).unwrap();
+    path
+}
+
+#[test]
+fn a_document_of_exactly_the_document_cap_is_read_whole() {
+    let t = tree();
+    let path = sparse_file(&t, MAX_DOCUMENT_BYTES);
+    let text =
+        read_capped_regular_to_string(&path, MAX_DOCUMENT_BYTES, ReadOptions::new()).unwrap();
+    assert_eq!(text.len() as u64, MAX_DOCUMENT_BYTES);
+}
+
+#[test]
+fn a_document_one_byte_over_the_document_cap_is_refused() {
+    let t = tree();
+    let path = sparse_file(&t, MAX_DOCUMENT_BYTES + 1);
+    let err =
+        read_capped_regular_to_string(&path, MAX_DOCUMENT_BYTES, ReadOptions::new()).unwrap_err();
+    assert_eq!(err.input_kind(), Some(InputKind::TooLarge), "{err:?}");
+}
+
 #[test]
 fn to_string_reports_invalid_utf8_and_passes_valid_text() {
     let t = tree();
@@ -148,6 +175,21 @@ fn plain_reader_accepts_hard_links_unless_told_otherwise() {
     );
     let strict = ReadOptions::new().reject_multiply_linked(true);
     let err = read_capped_regular(&hard, 100, strict).unwrap_err();
+    assert_eq!(err.input_kind(), Some(InputKind::MultiplyLinked));
+}
+
+#[test]
+fn confined_reader_with_options_accepts_hard_links_unless_told_otherwise() {
+    let t = tree();
+    let r = root(&t);
+    let hard = Path::new("hard");
+    // No size limit: u64::MAX must not overflow the cap arithmetic.
+    assert_eq!(
+        read_capped_regular_in_with(&r, hard, u64::MAX, ReadOptions::new()).unwrap(),
+        b"hello"
+    );
+    let strict = ReadOptions::new().reject_multiply_linked(true);
+    let err = read_capped_regular_in_with(&r, hard, u64::MAX, strict).unwrap_err();
     assert_eq!(err.input_kind(), Some(InputKind::MultiplyLinked));
 }
 
@@ -177,6 +219,36 @@ fn plain_reader_follows_symlinked_directories_above_the_file() {
         read_capped_regular(&path, 100, ReadOptions::new()).unwrap(),
         b"nested"
     );
+}
+
+#[test]
+fn prefix_reader_stops_at_the_limit_instead_of_refusing() {
+    let t = tree();
+    let big = t.path().join("big");
+    assert_eq!(
+        read_regular_prefix(&big, 4, ReadOptions::new()).unwrap(),
+        b"xxxx"
+    );
+    assert_eq!(
+        read_regular_prefix(&big, 100, ReadOptions::new()).unwrap(),
+        [b'x'; 11]
+    );
+    let over = sparse_file(&t, MAX_DOCUMENT_BYTES + 1);
+    assert_eq!(
+        read_regular_prefix(&over, 3, ReadOptions::new()).unwrap(),
+        [0; 3]
+    );
+}
+
+#[rstest]
+#[case::missing("missing", InputKind::NotFound)]
+#[case::final_symlink("link", InputKind::Symlink)]
+#[case::directory("d", InputKind::NotRegular)]
+#[case::fifo("fifo", InputKind::NotRegular)]
+fn prefix_reader_refuses_what_the_plain_reader_refuses(#[case] rel: &str, #[case] kind: InputKind) {
+    let t = tree();
+    let err = read_regular_prefix(&t.path().join(rel), 10, ReadOptions::new()).unwrap_err();
+    assert_eq!(err.input_kind(), Some(kind), "{err:?}");
 }
 
 #[test]

@@ -9,6 +9,8 @@ use std::fmt;
 use semver::Version;
 use serde::Serialize;
 
+use crate::messages::pyenv::{self as messages, PyenvPhrase, PyenvText};
+
 /// Largest index document the reader accepts, in bytes. Checked before parsing
 /// (threat model N11).
 pub const MAX_INDEX_BYTES: usize = 32 * 1024 * 1024;
@@ -30,7 +32,7 @@ pub const MAX_VERSION_NUMBER: u64 = 999_999_999;
 /// A rejected index document or entry. `pointer` is a JSON Pointer into the
 /// document (for example `/plugins/0/source`); it is empty for the whole document.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("{}: {message}", if pointer.is_empty() { "/" } else { pointer })]
+#[error("{}", messages::index_error(.pointer, .message))]
 pub struct IndexError {
     /// JSON Pointer to the offending value.
     pub pointer: String,
@@ -83,6 +85,7 @@ pub struct PublisherKey {
 
 impl fmt::Display for PublisherKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // ast-grep-ignore: user-text-literal
         write!(f, "{} (fingerprint {})", self.key_id, self.fingerprint)
     }
 }
@@ -166,28 +169,40 @@ fn check_len(value: &str, min: usize, max: usize, at: &str, what: &str) -> Resul
     } else {
         Err(IndexError::new(
             at,
-            format!("{what} must have {min} to {max} characters, not {n}"),
+            PyenvText::LengthBetween {
+                what: what.to_owned(),
+                min,
+                max,
+                n,
+            }
+            .to_string(),
         ))
     }
 }
 
 impl IndexEntry {
-    fn validate(&self, at: &str) -> Result<(), IndexError> {
+    /// Checks one entry. `at` is the JSON Pointer of the entry, for the error.
+    pub(super) fn validate(&self, at: &str) -> Result<(), IndexError> {
         let p = |key: &str| format!("{at}/{key}");
         for (key, value) in [("id", &self.id), ("namespace", &self.namespace)] {
             check_len(value, 1, MAX_ID_CHARS, &p(key), key)?;
             if !is_id(value) {
                 return Err(IndexError::new(
                     p(key),
-                    format!(
-                        "`{value}` is not a valid {key} (lowercase letters, digits and `-`, starting with a letter)"
-                    ),
+                    PyenvText::IdInvalid {
+                        value: value.clone(),
+                        key: key.to_owned(),
+                    }
+                    .to_string(),
                 ));
             }
             if value == crate::sign::RESERVED_ID {
                 return Err(IndexError::new(
                     p(key),
-                    format!("`{value}` is reserved for the built-in plugin and is never listed"),
+                    PyenvText::IdReserved {
+                        value: value.clone(),
+                    }
+                    .to_string(),
                 ));
             }
         }
@@ -202,7 +217,7 @@ impl IndexEntry {
         if !self.version.build.is_empty() {
             return Err(IndexError::new(
                 p("version"),
-                "a version must not carry build metadata",
+                PyenvPhrase::BuildMetadata.as_static(),
             ));
         }
         let v = &self.version;
@@ -212,13 +227,16 @@ impl IndexEntry {
         {
             return Err(IndexError::new(
                 p("version"),
-                format!("major, minor and patch must be at most {MAX_VERSION_NUMBER}"),
+                PyenvText::VersionNumberTooLarge {
+                    max: MAX_VERSION_NUMBER,
+                }
+                .to_string(),
             ));
         }
         if !(1..=MAX_API).contains(&self.slopvac_api) {
             return Err(IndexError::new(
                 p("slopvac_api"),
-                format!("slopvac_api must be 1 to {MAX_API}"),
+                PyenvText::ApiOutOfRange { max: MAX_API }.to_string(),
             ));
         }
         check_len(&self.source, 1, MAX_SOURCE_CHARS, &p("source"), "source")?;
@@ -226,19 +244,19 @@ impl IndexEntry {
         if !is_source(&self.source) {
             return Err(IndexError::new(
                 p("source"),
-                "not an oci://, https:// or pinned git+https:// source without user-info",
+                PyenvPhrase::SourceInvalid.as_static(),
             ));
         }
         if !is_hex(&self.publisher_key.key_id, 16, true) {
             return Err(IndexError::new(
                 p("publisher_key/key_id"),
-                "a key id is 16 uppercase hex digits",
+                PyenvPhrase::KeyIdInvalid.as_static(),
             ));
         }
         if !is_hex(&self.publisher_key.fingerprint, 64, false) {
             return Err(IndexError::new(
                 p("publisher_key/fingerprint"),
-                "a fingerprint is 64 lowercase hex digits",
+                PyenvPhrase::FingerprintInvalid.as_static(),
             ));
         }
         Ok(())
@@ -248,12 +266,18 @@ impl IndexEntry {
 impl Index {
     /// Validates every entry, rejects a repeated namespace and id pair, and
     /// sorts by namespace and then id. Error pointers use the positions in
-    /// `packs` as given.
+    /// `packs` as given. Also fails when the canonical document would exceed
+    /// [`MAX_INDEX_BYTES`], so every index this returns is one that the reader
+    /// accepts again from [`Index::to_json`].
+    ///
+    /// # Errors
+    /// The first invalid entry, a repeated pair, more than [`MAX_ENTRIES`]
+    /// entries, or a canonical document over [`MAX_INDEX_BYTES`].
     pub fn new(mut packs: Vec<IndexEntry>) -> Result<Self, IndexError> {
         if packs.len() > MAX_ENTRIES {
             return Err(IndexError::new(
                 "/plugins",
-                format!("more than {MAX_ENTRIES} entries"),
+                PyenvText::TooManyIndexEntries { max: MAX_ENTRIES }.to_string(),
             ));
         }
         let mut seen = HashSet::with_capacity(packs.len());
@@ -262,12 +286,55 @@ impl Index {
             if !seen.insert((&entry.namespace, &entry.id)) {
                 return Err(IndexError::new(
                     format!("/plugins/{i}/id"),
-                    format!("plugin `{}/{}` is listed twice", entry.namespace, entry.id),
+                    PyenvText::ListedTwice {
+                        namespace: entry.namespace.clone(),
+                        id: entry.id.clone(),
+                    }
+                    .to_string(),
                 ));
             }
         }
         packs.sort_by(|a, b| (&a.namespace, &a.id).cmp(&(&b.namespace, &b.id)));
-        Ok(Self { packs })
+        let index = Self { packs };
+        let size = index.canonical_len();
+        if size > MAX_INDEX_BYTES {
+            return Err(IndexError::new(
+                "",
+                PyenvText::IndexTooBigToBuild {
+                    size,
+                    limit: MAX_INDEX_BYTES,
+                }
+                .to_string(),
+            ));
+        }
+        Ok(index)
+    }
+
+    /// The length in bytes of [`Index::to_json`], counted without building the text.
+    fn canonical_len(&self) -> usize {
+        struct Count(usize);
+        impl std::io::Write for Count {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                self.0 = self.0.saturating_add(buf.len());
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut count = Count(0);
+        // Writing into a counter cannot fail, and the model serialises infallibly.
+        let written = serde_json::to_writer_pretty(&mut count, &self.out());
+        debug_assert!(written.is_ok());
+        // The final newline of `to_json`.
+        count.0.saturating_add(1)
+    }
+
+    fn out(&self) -> IndexOut<'_> {
+        IndexOut {
+            schema_version: 3,
+            plugins: self.packs.iter().map(EntryOut::from).collect(),
+        }
     }
 
     /// The entries, sorted by namespace and id.
@@ -287,11 +354,7 @@ impl Index {
     /// final newline. The same index always gives the same bytes.
     #[must_use]
     pub fn to_json(&self) -> String {
-        let out = IndexOut {
-            schema_version: 3,
-            plugins: self.packs.iter().map(EntryOut::from).collect(),
-        };
-        let mut text = serde_json::to_string_pretty(&out).unwrap_or_default();
+        let mut text = serde_json::to_string_pretty(&self.out()).unwrap_or_default();
         text.push('\n');
         text
     }

@@ -27,13 +27,19 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 similar.workspace = true
 slopvac-comments = { workspace = true }
+slopvac-config = { workspace = true }
 slopvac-context = { workspace = true }
 slopvac-diagrams = { workspace = true }
+slopvac-extract = { workspace = true }
 slopvac-fs = { workspace = true }
+slopvac-messages = { workspace = true }
 slopvac-model = { workspace = true }
+slopvac-office = { workspace = true }
 slopvac-parse = { workspace = true }
 slopvac-pos = { workspace = true }
+slopvac-report = { workspace = true }
 slopvac-rules = { workspace = true }
+slopvac-sanitize = { workspace = true }
 slopvac-terms = { workspace = true }
 slopvac-text = { workspace = true }
 tempfile = { workspace = true }
@@ -45,17 +51,31 @@ thiserror = { workspace = true }
 rustix = { workspace = true, features = ["fs", "process"] }
 
 [dev-dependencies]
+divan.workspace = true
 proptest.workspace = true
 rstest.workspace = true
+# The accuracy ratchet hashes the corpus manifest.
+sha2.workspace = true
 # The lint work test counts the steps the section, heading and sentence taggers take.
 slopvac-context = { workspace = true, features = ["work-counters"] }
+# The prose work test counts the paragraphs the diagram signals analyse.
+slopvac-diagrams = { workspace = true, features = ["test-counters"] }
 # The nearby-prose work test counts block visits.
 slopvac-engine = { path = ".", features = ["test-counters"] }
 # The work-counter tests count the indexes a lint builds.
 slopvac-model = { workspace = true, features = ["test-counters"] }
 # The tagging work test counts the tokens visited to map sentences to source.
 slopvac-parse = { workspace = true, features = ["test-counters"] }
+# The sentence budget test counts the sentence records the splitter builds.
+slopvac-text = { workspace = true, features = ["work-counters"] }
 toml.workspace = true
+# The binary-host tests build ZIP packages with stored entries.
+zip.workspace = true
+
+# Run with `just bench`. Not part of pull request CI.
+[[bench]]
+name = "lint"
+harness = false
 
 [lints]
 workspace = true

@@ -6,6 +6,7 @@
 //! memory of one extraction grows linearly with its input.
 
 use std::borrow::Cow;
+use std::ops::Range;
 
 use crate::{BudgetHit, ExtractionStatus, Fragment};
 
@@ -24,6 +25,18 @@ pub(crate) const CAP_RETAINED_BYTES: &str = "retained-bytes";
 pub(crate) const CAP_INFLATED_BYTES: &str = "inflated-bytes";
 /// Cap name: the XML nodes of one draw.io file.
 pub(crate) const CAP_XML_NODES: &str = "xml-nodes";
+/// Cap name: the attributes of one XML element.
+pub(crate) const CAP_XML_ATTRIBUTES: &str = "xml-attributes";
+/// Cap name: the chunks of one PNG.
+pub(crate) const CAP_PNG_CHUNKS: &str = "png-chunks";
+/// Cap name: the data bytes of one PNG text chunk.
+pub(crate) const CAP_PNG_CHUNK: &str = "png-chunk";
+/// Cap name: the inflated bytes of PNG text chunks.
+pub(crate) const CAP_PNG_INFLATED: &str = "png-inflated";
+
+/// Most bytes one file may inflate, summed over its compressed PNG text chunk and its
+/// compressed draw.io pages.
+pub(crate) const MAX_INFLATED: u64 = 32 * 1024 * 1024;
 
 /// Clip an identifier to [`MAX_IDENT_CHARS`] characters, ending in `…` when it was cut.
 ///
@@ -38,6 +51,15 @@ pub(crate) fn clip(ident: &str) -> Cow<'_, str> {
 /// The status for a sink that did or did not drop fragments.
 pub(crate) fn status(hit: Option<BudgetHit>) -> ExtractionStatus {
     hit.map_or(ExtractionStatus::Ok, ExtractionStatus::BudgetExhausted)
+}
+
+/// Where a parsed source text sits in the host file.
+#[derive(Clone)]
+pub(crate) enum Origin {
+    /// The text is the host text at `base`; spans are exact.
+    Direct(usize),
+    /// The text was decoded from `span`; every fragment reports that range.
+    Whole(Range<usize>),
 }
 
 /// Collects fragments up to the caps. Once a cap is hit it drops every later fragment.

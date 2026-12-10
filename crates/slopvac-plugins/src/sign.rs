@@ -1,11 +1,11 @@
-//! Signed statements for packs and plugins (threat model sections 5.1 to 5.3).
+//! Signed statements for plugins (threat model sections 5.1 to 5.3).
 //!
 //! A layer cannot sign the manifest that holds it, so a minisign signature
 //! covers a canonical JSON *statement* that names the manifest's other content.
 //! The verifier recomputes the match. The statement and the `.minisig` text are
 //! two layers of the artifact, found by media type.
 //!
-//! Key authority never comes from the pack index. A key is accepted only from
+//! Key authority never comes from the plugin index. A key is accepted only from
 //! the keys compiled into the binary (first-party namespaces) or from the keys
 //! the user pinned, which [`KeyPolicy`] carries.
 //!
@@ -13,7 +13,7 @@
 //!
 //! - The artifact id is the pack id from its manifest. The namespace is the owner segment of
 //!   the repository, and it is signed too, so a signed artifact cannot be passed off under
-//!   another owner. Keys are pinned per namespace.
+//!   another owner. Keys are pinned per pair of registry host and namespace.
 //! - The signature layers use the media types [`MEDIA_STATEMENT`] and [`MEDIA_MINISIG`].
 //! - An artifact has exactly one layer of each. They are never listed in the statement.
 //! - The minisign trusted comment is signed but never used to decide anything.
@@ -25,9 +25,9 @@ use std::fmt::Write as _;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use slopvac_sanitize::line as esc;
 use thiserror::Error;
 
+use crate::messages::trust::{self as messages, SignPhrase};
 use crate::oci::{Client, Descriptor, Digest, Manifest, OciError, Reference};
 use crate::strict;
 
@@ -41,53 +41,96 @@ pub const ANNOTATION_ID: &str = "dev.slopvac.id";
 pub const ANNOTATION_VERSION: &str = "dev.slopvac.version";
 /// Largest statement the verifier reads.
 pub const MAX_STATEMENT_BYTES: usize = 64 * 1024;
-const MAX_MINISIG_BYTES: usize = 4 * 1024;
+/// Largest signature that sync, the revocation list and publish accept.
+pub const MAX_MINISIG_BYTES: usize = 4 * 1024;
+
+/// Why the fields of a canonical statement do not form the expected document. It holds
+/// nothing from the document: the decoder's own message can quote a value, so it is dropped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("{}", SignPhrase::Fields.as_static())]
+#[non_exhaustive]
+pub struct StatementFields;
 
 /// Why an artifact failed verification. All of these make `sync` exit 2.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum SignError {
     /// The artifact has no signature layers.
-    #[error("the artifact has no signature")]
+    #[error("{}", SignPhrase::Missing.as_static())]
     MissingSignature,
     /// More than one statement layer or signature layer.
-    #[error("the artifact has more than one signature layer")]
+    #[error("{}", SignPhrase::Duplicate.as_static())]
     DuplicateSignature,
     /// The statement is over 64 KiB.
-    #[error("the signed statement is larger than {MAX_STATEMENT_BYTES} bytes")]
+    #[error("{}", messages::statement_too_large(MAX_STATEMENT_BYTES))]
     StatementTooLarge,
     /// The statement is not the canonical encoding of its own content.
-    #[error("the signed statement is not canonical JSON: {}", esc(.0))]
+    #[error("{}", messages::sign_not_canonical(.0))]
     NotCanonical(String),
-    /// The statement does not parse or has unknown fields.
-    #[error("the signed statement is invalid: {}", esc(.0))]
+    /// The statement does not parse.
+    #[error("{}", messages::sign_invalid_statement(.0))]
     InvalidStatement(String),
+    /// The statement is canonical JSON, but its fields do not form the expected document: a
+    /// field is missing, unknown, or of the wrong type or value. The cause names no value.
+    #[error("{}", messages::sign_invalid_statement(SignPhrase::Fields.as_static()))]
+    StatementFields(#[source] StatementFields),
     /// No pinned key has the statement's key id.
-    #[error(
-        "key {} is not pinned for namespace `{}`; pin it with `slopvac plugins trust --key <fingerprint>`",
-        esc(.key_id),
-        esc(.namespace)
-    )]
+    #[error("{}", messages::key_not_pinned(.key_id, .namespace, .registry))]
     KeyNotPinned {
         /// Key id named by the statement.
         key_id: String,
         /// Namespace of the artifact id.
         namespace: String,
+        /// Registry host of the artifact. The pin command in the text names it when it is not
+        /// [`DEFAULT_REGISTRY`].
+        registry: String,
     },
+    /// The policy pins another key for the registry host and namespace of a lock entry, as
+    /// after a rotation, and not the entry's key id.
+    #[error("{}", messages::key_replaced(.key_id, .namespace))]
+    KeyReplaced {
+        /// Key id the lock entry records.
+        key_id: String,
+        /// Namespace of the artifact.
+        namespace: String,
+    },
+    /// The first-party namespace holds only the compiled key, and the key id named by the lock
+    /// entry or by the statement is not one of them. The text names no namespace and no key id.
+    #[error("{}", SignPhrase::NotFirstPartyKey.as_static())]
+    FirstPartyKeyRefused,
     /// The signature does not verify.
-    #[error("the signature does not verify")]
+    #[error("{}", SignPhrase::BadSignature.as_static())]
     BadSignature,
     /// The statement and the manifest disagree.
-    #[error("the signed statement does not match the manifest: {}", esc(.0))]
+    #[error("{}", messages::sign_mismatch(.0))]
     Mismatch(String),
     /// An older version or an older `notBefore` than the lockfile holds.
-    #[error("rollback refused: {}", esc(.0))]
+    #[error("{}", messages::sign_rollback(.0))]
     Rollback(String),
     /// Fetching a signature blob failed.
     #[error(transparent)]
     Fetch(#[from] OciError),
     /// A public key does not parse.
-    #[error("invalid public key: {}", esc(.0))]
+    #[error("{}", messages::invalid_key(.0))]
     InvalidKey(String),
+}
+
+/// Why a statement cannot be a rotation, kept as a kind only. The parser's text can quote the
+/// statement, so none of it is kept, and each kind shows a fixed text from the catalog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[non_exhaustive]
+pub enum RotationCause {
+    /// The statement is over [`MAX_ROTATION_BYTES`].
+    #[error("{}", messages::statement_too_large(MAX_ROTATION_BYTES))]
+    TooLarge,
+    /// The statement is not the canonical encoding of its own content.
+    #[error("{}", messages::sign_not_canonical(SignPhrase::Reencoding.as_static()))]
+    NotCanonical,
+    /// The statement does not parse as a version 1 rotation statement.
+    #[error("{}", messages::sign_invalid_statement(SignPhrase::NotRotation.as_static()))]
+    NotRotation,
+    /// The statement's `newKey` is not a minisign public key.
+    #[error("{}", messages::sign_invalid_statement(SignPhrase::RotationKeyForm.as_static()))]
+    NewKeyForm,
 }
 
 /// A minisign public key.
@@ -118,7 +161,7 @@ impl PublicKey {
             .map_err(|e| SignError::InvalidKey(e.to_string()))?;
         let id: [u8; 8] = raw[2..10]
             .try_into()
-            .map_err(|_| SignError::InvalidKey("short key".into()))?;
+            .map_err(|_| SignError::InvalidKey(SignPhrase::ShortKey.as_static().into()))?;
         Ok(Self { inner, id, raw })
     }
 
@@ -131,7 +174,7 @@ impl PublicKey {
             .lines()
             .map(str::trim)
             .find(|l| !l.is_empty() && !l.starts_with("untrusted comment:"))
-            .ok_or_else(|| SignError::InvalidKey("no key line".into()))?;
+            .ok_or_else(|| SignError::InvalidKey(SignPhrase::NoKeyLine.as_static().into()))?;
         Self::from_base64(line)
     }
 
@@ -162,59 +205,96 @@ impl PublicKey {
 /// The secret half lives in release CI; see `docs/release/maintainer-setup.md`.
 pub(crate) const RELEASE_KEY_FILE: &str = include_str!("../../../keys/slopvac-release.pub");
 
-/// The only first-party namespace. Only a compiled key verifies an artifact in it.
-pub const FIRST_PARTY_NAMESPACE: &str = "slopvac";
+/// The reserved names live in `slopvac-model`, the one source; these re-exports keep the paths.
+pub use slopvac_model::{
+    FIRST_PARTY_NAMESPACE, RESERVED_ID, RESERVED_NAMESPACES, is_reserved_namespace,
+};
 
 /// Namespaces that only the compiled first-party key may sign.
 pub const FIRST_PARTY_NAMESPACES: &[&str] = &[FIRST_PARTY_NAMESPACE];
 
-/// Every namespace nobody can pin a key for: the first-party and the built-in
-/// one. Search flags them, `pin_key` refuses them and the trust store never
-/// loads a pin for them. This is the one list; do not copy it.
-pub const RESERVED_NAMESPACES: &[&str] = &[RESERVED_ID, FIRST_PARTY_NAMESPACE];
+/// The compiled plugins key file, `keys/slopvac-plugins.pub`. The secret half
+/// lives in a protected release environment. The release key, which is the
+/// revocation root, can revoke this key by listing its ID.
+const PLUGINS_KEY_FILE: &str = include_str!("../../../keys/slopvac-plugins.pub");
 
-/// Whether `namespace` is in [`RESERVED_NAMESPACES`].
-#[must_use]
-pub fn is_reserved_namespace(namespace: &str) -> bool {
-    RESERVED_NAMESPACES.contains(&namespace)
-}
-
-/// The compiled plugins key file. Not yet issued: the maintainer generates the
-/// key pair and keeps the secret half in a protected environment. Until the key
-/// ceremony puts the public half here, the slot is `None` and
-/// [`plugins_key`] returns no key. First-party plugins verify against
-/// [`release_key`] meanwhile.
-const PLUGINS_KEY_FILE: Option<&str> = None;
-
-/// The compiled plugins key, which will verify the first-party namespace after
-/// the key ceremony. Not yet issued, so this returns `Ok(None)`. No caller may
-/// treat a missing key as a match.
+/// The compiled plugins key, separate from [`release_key`]. It verifies plugin
+/// artifacts in the [`FIRST_PARTY_NAMESPACE`] and the first-party plugin index,
+/// and nothing else: not `core`, not a third-party namespace, not the
+/// revocation list and not release archives. [`KeyPolicy::compiled`] lists it
+/// as the only first-party key.
 ///
 /// # Errors
-/// [`SignError::InvalidKey`] when a compiled file is present and is not a minisign key.
-pub fn plugins_key() -> Result<Option<PublicKey>, SignError> {
-    PLUGINS_KEY_FILE.map(PublicKey::from_pub_file).transpose()
+/// [`SignError::InvalidKey`] when the compiled file is not a minisign key.
+pub fn plugins_key() -> Result<PublicKey, SignError> {
+    PublicKey::from_pub_file(PLUGINS_KEY_FILE)
 }
 
-/// The id and namespace of the built-in plugin. It is reserved: the binary
-/// compiles it in and never fetches it, so no lock entry or index entry may use
-/// it, no key, compiled or pinned, verifies a fetched artifact in it, and a
-/// reader refuses one that does.
-pub const RESERVED_ID: &str = "core";
-
-/// The compiled release key, which signs the revocation list. First-party
-/// plugin verification uses it for now, through the temporary fallback in
-/// [`KeyPolicy::compiled`].
+/// The compiled release key. It signs release archives and the revocation list,
+/// and it is the revocation root. It signs no plugin.
 ///
 /// # Errors
-/// [`SignError::InvalidKey`] when the compiled file is not a minisign key. Callers
-/// then have no first-party key, so first-party verification refuses.
+/// [`SignError::InvalidKey`] when the compiled file is not a minisign key. The
+/// revocation root is then missing, so no revocation list verifies.
 pub fn release_key() -> Result<PublicKey, SignError> {
     release_key_from(RELEASE_KEY_FILE)
 }
 
 pub(crate) fn release_key_from(text: &str) -> Result<PublicKey, SignError> {
     PublicKey::from_pub_file(text)
+}
+
+/// The registry host that `plugins pin` and `plugins rotate` use when no `--registry` is given.
+pub const DEFAULT_REGISTRY: &str = "ghcr.io";
+
+/// The pair a key pin binds: one registry host and one namespace on it.
+///
+/// A host name is case-insensitive, so the host is kept in ASCII lowercase and `GHCR.io` names
+/// the same pair as `ghcr.io`. A registry is reached over HTTPS, so the port 443 is the default
+/// and `ghcr.io:443` names the same pair as `ghcr.io`. Any other port is part of the host, written
+/// without leading zeros.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PinScope {
+    registry: String,
+    namespace: String,
+}
+
+impl PinScope {
+    /// The pair of `registry` (a host with an optional port) and `namespace`.
+    #[must_use]
+    pub fn new(registry: &str, namespace: &str) -> Self {
+        Self {
+            registry: normal_host(registry),
+            namespace: namespace.to_owned(),
+        }
+    }
+
+    /// The registry host, in ASCII lowercase.
+    #[must_use]
+    pub fn registry(&self) -> &str {
+        &self.registry
+    }
+
+    /// The namespace.
+    #[must_use]
+    pub fn namespace(&self) -> &str {
+        &self.namespace
+    }
+}
+
+/// `registry` in ASCII lowercase, without the default HTTPS port, and with any other port written
+/// without leading zeros. A port that is not a number is kept as it is, because `valid_registry`
+/// refuses such a port before it reaches a pin.
+fn normal_host(registry: &str) -> String {
+    let lower = registry.to_ascii_lowercase();
+    match lower.rsplit_once(':') {
+        Some((host, port)) => match port.parse::<u16>() {
+            Ok(443) => host.to_owned(),
+            Ok(n) => format!("{host}:{n}"),
+            Err(_) => lower,
+        },
+        None => lower,
+    }
 }
 
 /// Which keys may sign which namespaces.
@@ -224,25 +304,27 @@ pub struct KeyPolicy {
     pub first_party: Vec<PublicKey>,
     /// Namespaces that only first-party keys may sign.
     pub first_party_namespaces: Vec<String>,
-    /// Keys the user pinned, or an earlier verified sync pinned in the lockfile, by namespace.
-    /// A key pinned for one namespace never signs another.
-    pub pinned: BTreeMap<String, Vec<PublicKey>>,
+    /// Keys the user pinned in the trust store, by pair of registry host and namespace. A key
+    /// pinned for one pair never signs another. The lockfile supplies no keys.
+    pub pinned: BTreeMap<PinScope, Vec<PublicKey>>,
 }
 
 impl KeyPolicy {
-    /// The shipped policy: the compiled release key for [`FIRST_PARTY_NAMESPACES`],
-    /// and no pinned keys. Tests build the struct directly to inject other keys.
+    /// The shipped policy: the compiled plugins key for [`FIRST_PARTY_NAMESPACES`],
+    /// and no pinned keys. The release key is not listed. The binary then fills
+    /// [`Self::pinned`] from the trust store, and tests build the struct directly to
+    /// inject other keys.
     ///
     /// # Errors
     /// [`SignError::InvalidKey`] when the compiled key does not parse. There is then
     /// no policy, so nothing verifies as first-party.
     pub fn compiled() -> Result<Self, SignError> {
-        Self::compiled_from(RELEASE_KEY_FILE)
+        Self::compiled_from(PLUGINS_KEY_FILE)
     }
 
     fn compiled_from(key_file: &str) -> Result<Self, SignError> {
         Ok(Self {
-            first_party: vec![release_key_from(key_file)?],
+            first_party: vec![PublicKey::from_pub_file(key_file)?],
             first_party_namespaces: FIRST_PARTY_NAMESPACES
                 .iter()
                 .map(|n| (*n).to_owned())
@@ -251,16 +333,68 @@ impl KeyPolicy {
         })
     }
 
-    fn candidates(&self, namespace: &str) -> &[PublicKey] {
+    /// The key that verification uses for an artifact from `registry` whose statement names
+    /// `namespace` and `key_id`: among the keys trusted for that pair only, never a key with the
+    /// same id from another pair.
+    #[must_use]
+    pub fn signing_key(&self, registry: &str, namespace: &str, key_id: &str) -> Option<&PublicKey> {
+        self.candidates(registry, namespace)
+            .iter()
+            .find(|k| k.key_id() == key_id)
+    }
+
+    /// Whether the policy holds a key that may sign for `(registry, namespace)`: a pinned key, or a
+    /// first-party key for a first-party namespace.
+    #[must_use]
+    pub fn holds_keys_for(&self, registry: &str, namespace: &str) -> bool {
+        !self.candidates(registry, namespace).is_empty()
+    }
+
+    /// The key that signs for `(registry, namespace)` with `key_id`, or why none does.
+    ///
+    /// # Errors
+    /// [`SignError::KeyNotPinned`] when the policy holds no key for the pair, and
+    /// [`SignError::KeyReplaced`] when it holds other keys for it.
+    pub fn pinned_signer(
+        &self,
+        registry: &str,
+        namespace: &str,
+        key_id: &str,
+    ) -> Result<&PublicKey, SignError> {
+        if let Some(key) = self.signing_key(registry, namespace, key_id) {
+            return Ok(key);
+        }
+        let (key_id, namespace) = (key_id.to_owned(), namespace.to_owned());
+        Err(
+            if self.candidates(registry, namespace.as_str()).is_empty() {
+                SignError::KeyNotPinned {
+                    key_id,
+                    namespace,
+                    registry: registry.to_owned(),
+                }
+            } else if self.is_first_party(namespace.as_str()) {
+                SignError::FirstPartyKeyRefused
+            } else {
+                SignError::KeyReplaced { key_id, namespace }
+            },
+        )
+    }
+
+    pub(crate) fn is_first_party(&self, namespace: &str) -> bool {
+        namespace == FIRST_PARTY_NAMESPACE
+            || self.first_party_namespaces.iter().any(|n| n == namespace)
+    }
+
+    fn candidates(&self, registry: &str, namespace: &str) -> &[PublicKey] {
         if namespace == RESERVED_ID {
             // Fails closed: the built-in pack is never fetched.
             &[]
-        } else if namespace == FIRST_PARTY_NAMESPACE
-            || self.first_party_namespaces.iter().any(|n| n == namespace)
-        {
+        } else if self.is_first_party(namespace) {
             &self.first_party
         } else {
-            self.pinned.get(namespace).map_or(&[], Vec::as_slice)
+            self.pinned
+                .get(&PinScope::new(registry, namespace))
+                .map_or(&[], Vec::as_slice)
         }
     }
 }
@@ -287,7 +421,7 @@ pub struct Statement {
     /// The pack id, as in its manifest (`^[a-z][a-z0-9-]*$`).
     pub id: String,
     /// The namespace: the owner segment of the repository the artifact is published under.
-    /// The user pins publisher keys per namespace.
+    /// The user pins publisher keys per pair of registry host and namespace.
     pub namespace: String,
     /// Semantic version.
     pub version: String,
@@ -390,12 +524,14 @@ fn entry_of(d: &Descriptor) -> LayerEntry {
 pub struct Expectation<'a> {
     /// Pack id.
     pub id: &'a str,
+    /// Registry host the artifact is fetched from. A pinned key signs only on its own host.
+    pub registry: &'a str,
     /// Namespace, from the repository the artifact is fetched from.
     pub namespace: &'a str,
     /// Requested version.
     pub version: &'a str,
-    /// Expected `artifactType`.
-    pub artifact_type: &'a str,
+    /// The `artifactType` values the request accepts. The signed type must be one of them.
+    pub artifact_types: &'a [&'a str],
     /// Version and `notBefore` the lockfile already holds, if any.
     pub floor: Option<(&'a str, &'a str)>,
     /// Allow a version or `notBefore` below the floor (an explicit downgrade).
@@ -439,7 +575,11 @@ pub fn signature_layers(manifest: &Manifest) -> Result<(&Descriptor, &Descriptor
     Ok((find(MEDIA_STATEMENT)?, find(MEDIA_MINISIG)?))
 }
 
-fn is_name(s: &str) -> bool {
+/// Whether `s` is a namespace or plugin id that a statement may carry: a lowercase ASCII letter,
+/// then lowercase letters, digits and dashes. [`verify`] refuses a statement whose namespace or
+/// id is not one, so `plugins build` applies the same check to the namespace it writes.
+#[must_use]
+pub fn is_name(s: &str) -> bool {
     let mut c = s.chars();
     c.next().is_some_and(|f| f.is_ascii_lowercase())
         && c.all(|x| x.is_ascii_lowercase() || x.is_ascii_digit() || x == '-')
@@ -459,9 +599,11 @@ pub(crate) fn parse_canonical<T: serde::de::DeserializeOwned>(
     }
     let value = strict::parse(bytes).map_err(SignError::InvalidStatement)?;
     if canonical_json(&value) != bytes {
-        return Err(SignError::NotCanonical("re-encoding differs".into()));
+        return Err(SignError::NotCanonical(
+            SignPhrase::Reencoding.as_static().into(),
+        ));
     }
-    serde_json::from_value(value).map_err(|e| SignError::InvalidStatement(e.to_string()))
+    serde_json::from_value(value).map_err(|_| SignError::StatementFields(StatementFields))
 }
 
 /// Verify a prehashed minisign signature by `key` over exactly `bytes`.
@@ -490,6 +632,29 @@ pub(crate) fn utc_seconds(text: &str) -> Option<i64> {
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146_097 + doe - 719_468;
     Some(days * 86_400 + i64::from(hour) * 3_600 + i64::from(minute) * 60 + i64::from(second))
+}
+
+/// The UTC time `secs` seconds after the epoch as `YYYY-MM-DDTHH:MM:SSZ`, the inverse of
+/// `utc_seconds` for dates from 1970 on. A negative count gives the epoch.
+#[must_use]
+pub fn utc_time(secs: i64) -> String {
+    let secs = secs.max(0);
+    let (days, time) = (secs / 86_400, secs % 86_400);
+    // Days to the civil date (H. Hinnant, "chrono-Compatible Low-Level Date Algorithms").
+    let shifted = days + 719_468;
+    let (era, doe) = (shifted / 146_097, shifted % 146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = era * 400 + yoe + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        time / 3_600,
+        time / 60 % 60,
+        time % 60
+    )
 }
 
 /// A UTC time as `(year, month, day, hour, minute, second)`, which orders chronologically.
@@ -532,7 +697,10 @@ fn parse_time(text: &str) -> Option<Time> {
 /// fields and the config digest, then rollback.
 ///
 /// # Errors
-/// The first failing check, as a [`SignError`].
+/// The first failing check, as a [`SignError`]. When the policy holds no key with the
+/// statement's key id, that is [`SignError::KeyNotPinned`] for a key id of the right form. A key
+/// id of another form gives [`SignError::FirstPartyKeyRefused`] in a first-party namespace and
+/// [`SignError::StatementFields`] elsewhere, neither of which holds the key id.
 pub fn verify(
     manifest: &Manifest,
     statement_bytes: &[u8],
@@ -544,18 +712,27 @@ pub fn verify(
     let namespace = statement.namespace.clone();
     if !is_name(&namespace) || !is_name(&statement.id) {
         return Err(SignError::InvalidStatement(
-            "id or namespace is not a lowercase name".into(),
+            SignPhrase::NotAName.as_static().into(),
         ));
     }
 
-    // The key id only selects among keys the policy already trusts.
+    // The key id only selects among keys the policy already trusts. When it selects none, a key
+    // id of another form gets a refusal without its text, which the statement controls: the
+    // first-party refusal in a first-party namespace, and the fields refusal elsewhere.
     let key = policy
-        .candidates(&namespace)
-        .iter()
-        .find(|k| k.key_id() == statement.key_id)
-        .ok_or_else(|| SignError::KeyNotPinned {
-            key_id: statement.key_id.clone(),
-            namespace: namespace.clone(),
+        .signing_key(expect.registry, &namespace, &statement.key_id)
+        .ok_or_else(|| {
+            if is_key_id(&statement.key_id) {
+                SignError::KeyNotPinned {
+                    key_id: statement.key_id.clone(),
+                    namespace: namespace.clone(),
+                    registry: expect.registry.to_owned(),
+                }
+            } else if policy.is_first_party(&namespace) {
+                SignError::FirstPartyKeyRefused
+            } else {
+                SignError::StatementFields(StatementFields)
+            }
         })?;
     verify_bytes(key, statement_bytes, minisig)?;
 
@@ -574,7 +751,7 @@ fn check_binding(
 ) -> Result<(), SignError> {
     signature_layers(manifest)?;
     if st.schema_version != 1 {
-        return Err(mismatch("unsupported statement schema_version"));
+        return Err(mismatch(SignPhrase::Schema.as_static()));
     }
     let signed: Vec<LayerEntry> = manifest
         .layers
@@ -583,32 +760,28 @@ fn check_binding(
         .map(entry_of)
         .collect();
     if signed != st.layers {
-        return Err(mismatch("the layers differ from the signed list"));
+        return Err(mismatch(SignPhrase::Layers.as_static()));
     }
     if manifest.config.digest != st.config {
-        return Err(mismatch("the config digest differs"));
+        return Err(mismatch(SignPhrase::Config.as_static()));
     }
     if manifest.artifact_type.as_deref() != Some(st.artifact_type.as_str())
-        || st.artifact_type != expect.artifact_type
+        || !expect.artifact_types.contains(&st.artifact_type.as_str())
     {
-        return Err(mismatch("the artifact type differs"));
+        return Err(mismatch(SignPhrase::ArtifactType.as_static()));
     }
     if st.id != expect.id || st.namespace != expect.namespace || st.version != expect.version {
-        return Err(mismatch(
-            "the id, namespace or version is not the one requested",
-        ));
+        return Err(mismatch(SignPhrase::Identity.as_static()));
     }
     let ann = |k: &str| manifest.annotations.get(k).map(String::as_str);
     if ann(ANNOTATION_ID) != Some(st.id.as_str())
         || ann(ANNOTATION_VERSION) != Some(st.version.as_str())
     {
-        return Err(mismatch(
-            "the manifest annotations differ from the statement",
-        ));
+        return Err(mismatch(SignPhrase::Annotations.as_static()));
     }
     if parse_time(&st.not_before).is_none() {
         return Err(SignError::InvalidStatement(
-            "notBefore is not YYYY-MM-DDTHH:MM:SSZ".into(),
+            SignPhrase::NotBeforeForm.as_static().into(),
         ));
     }
     Ok(())
@@ -616,10 +789,10 @@ fn check_binding(
 
 fn check_rollback(st: &Statement, expect: &Expectation<'_>) -> Result<(), SignError> {
     let new = semver::Version::parse(&st.version)
-        .map_err(|e| SignError::InvalidStatement(format!("version: {e}")))?;
+        .map_err(|e| SignError::InvalidStatement(messages::sign_version(&e.to_string())))?;
     if !new.build.is_empty() {
         return Err(SignError::InvalidStatement(
-            "version carries build metadata".into(),
+            SignPhrase::BuildMetadata.as_static().into(),
         ));
     }
     let Some((floor_version, floor_time)) = expect.floor else {
@@ -628,20 +801,23 @@ fn check_rollback(st: &Statement, expect: &Expectation<'_>) -> Result<(), SignEr
     if expect.allow_downgrade {
         return Ok(());
     }
-    let floor = semver::Version::parse(floor_version)
-        .map_err(|e| SignError::InvalidStatement(format!("lockfile version: {e}")))?;
-    if new < floor {
-        return Err(SignError::Rollback(format!("{new} is older than {floor}")));
-    }
-    let floor_at = parse_time(floor_time).ok_or_else(|| {
-        SignError::InvalidStatement("lockfile notBefore is not a valid UTC time".into())
+    let floor = semver::Version::parse(floor_version).map_err(|e| {
+        SignError::InvalidStatement(messages::sign_lockfile_version(&e.to_string()))
     })?;
+    if new < floor {
+        return Err(SignError::Rollback(messages::older_version(
+            &new.to_string(),
+            &floor.to_string(),
+        )));
+    }
+    let floor_at = parse_time(floor_time)
+        .ok_or_else(|| SignError::InvalidStatement(SignPhrase::LockfileTime.as_static().into()))?;
     let new_at = parse_time(&st.not_before)
-        .ok_or_else(|| SignError::InvalidStatement("notBefore is not a valid UTC time".into()))?;
+        .ok_or_else(|| SignError::InvalidStatement(SignPhrase::Time.as_static().into()))?;
     if new_at < floor_at {
-        return Err(SignError::Rollback(format!(
-            "notBefore {} is older than {floor_time}",
-            st.not_before
+        return Err(SignError::Rollback(messages::older_not_before(
+            &st.not_before,
+            floor_time,
         )));
     }
     Ok(())
@@ -715,6 +891,36 @@ pub struct RotationProof<'a> {
     pub new_key: &'a PublicKey,
 }
 
+/// The new key that a rotation statement names in `newKey`, read before any key is checked, so
+/// the caller can compare its fingerprint with the one the user named.
+///
+/// # Errors
+/// A [`RotationCause`] when the statement is not a canonical rotation statement of at most
+/// [`MAX_ROTATION_BYTES`], of version 1 and type [`ROTATION_TYPE`], with a minisign `newKey`.
+/// The cause keeps no text of the statement.
+pub fn rotation_new_key(statement: &[u8]) -> Result<PublicKey, RotationCause> {
+    let st = parse_rotation(statement)?;
+    if st.schema_version != 1 || st.kind != ROTATION_TYPE {
+        return Err(RotationCause::NotRotation);
+    }
+    PublicKey::from_base64(&st.new_key).map_err(|_| RotationCause::NewKeyForm)
+}
+
+/// The `newKey` of a statement that parses, with any failure kept as a [`RotationCause`], so the
+/// parser's text never reaches an error. [`verify_rotation`] checks the version and the type.
+pub(crate) fn rotation_statement_key(statement: &[u8]) -> Result<PublicKey, RotationCause> {
+    let st = parse_rotation(statement)?;
+    PublicKey::from_base64(&st.new_key).map_err(|_| RotationCause::NewKeyForm)
+}
+
+fn parse_rotation(statement: &[u8]) -> Result<RotationStatement, RotationCause> {
+    parse_canonical(statement, MAX_ROTATION_BYTES).map_err(|e| match e {
+        SignError::StatementTooLarge => RotationCause::TooLarge,
+        SignError::NotCanonical(_) => RotationCause::NotCanonical,
+        _ => RotationCause::NotRotation,
+    })
+}
+
 /// Verify a rotation for `namespace` against the key pinned for it.
 ///
 /// The statement must be strict canonical JSON naming `namespace`, the pinned
@@ -731,6 +937,7 @@ pub struct RotationProof<'a> {
 /// parse errors of [`verify`].
 pub fn verify_rotation(
     proof: &RotationProof<'_>,
+    registry: &str,
     namespace: &str,
     pinned: &PublicKey,
     floor: Option<&str>,
@@ -738,47 +945,43 @@ pub fn verify_rotation(
     let st: RotationStatement = parse_canonical(proof.statement, MAX_ROTATION_BYTES)?;
     if st.schema_version != 1 || st.kind != ROTATION_TYPE {
         return Err(SignError::InvalidStatement(
-            "not a version 1 rotation statement".into(),
+            SignPhrase::NotRotation.as_static().into(),
         ));
     }
     if !is_name(&st.namespace) || !is_key_id(&st.old_key_id) || !is_key_id(&st.new_key_id) {
         return Err(SignError::InvalidStatement(
-            "the namespace or a key id is malformed".into(),
+            SignPhrase::RotationIds.as_static().into(),
         ));
     }
     if st.namespace != namespace {
-        return Err(mismatch("the rotation is for another namespace"));
+        return Err(mismatch(SignPhrase::RotationNamespace.as_static()));
     }
     if st.old_key_id != pinned.key_id() {
         return Err(SignError::KeyNotPinned {
             key_id: st.old_key_id,
             namespace: namespace.to_owned(),
+            registry: registry.to_owned(),
         });
     }
     if st.new_key_id != proof.new_key.key_id() || st.new_key_id == st.old_key_id {
-        return Err(mismatch(
-            "the new key is not the one the rotation names, or equals the old key",
-        ));
+        return Err(mismatch(SignPhrase::RotationNewKey.as_static()));
     }
     let bound = PublicKey::from_base64(&st.new_key)
-        .map_err(|_| SignError::InvalidStatement("newKey is not a minisign public key".into()))?;
+        .map_err(|_| SignError::InvalidStatement(SignPhrase::RotationKeyForm.as_static().into()))?;
     if bound.raw != proof.new_key.raw || bound.key_id() != st.new_key_id {
-        return Err(mismatch(
-            "the new key differs from the key the rotation binds",
-        ));
+        return Err(mismatch(SignPhrase::RotationBound.as_static()));
     }
     verify_bytes(pinned, proof.statement, proof.old_signature)?;
     verify_bytes(proof.new_key, proof.statement, proof.new_signature)?;
     let at = utc_seconds(&st.not_before)
-        .ok_or_else(|| SignError::InvalidStatement("notBefore is not a valid UTC time".into()))?;
+        .ok_or_else(|| SignError::InvalidStatement(SignPhrase::Time.as_static().into()))?;
     if let Some(floor) = floor {
-        let floor_at = utc_seconds(floor).ok_or_else(|| {
-            SignError::InvalidStatement("the pin's notBefore is not a valid UTC time".into())
-        })?;
+        let floor_at = utc_seconds(floor)
+            .ok_or_else(|| SignError::InvalidStatement(SignPhrase::PinTime.as_static().into()))?;
         if at <= floor_at {
-            return Err(SignError::Rollback(format!(
-                "rotation notBefore {} is not later than the pin's {floor}",
-                st.not_before
+            return Err(SignError::Rollback(messages::rotation_not_later(
+                &st.not_before,
+                floor,
             )));
         }
     }
@@ -788,6 +991,47 @@ pub fn verify_rotation(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Serde's message for a field of the wrong type quotes the value. The refusal names no
+    /// value: its text and its whole source chain hold only fixed phrases.
+    #[test]
+    fn a_statement_field_of_the_wrong_type_is_refused_without_its_value() {
+        let doc = br#"{"artifactType":"secret-value-1","config":"secret-value-2","id":7}"#;
+
+        let err = parse_canonical::<Statement>(doc, MAX_STATEMENT_BYTES).unwrap_err();
+
+        assert_eq!(err, SignError::StatementFields(StatementFields));
+        let mut chain = vec![err.to_string()];
+        let mut source = std::error::Error::source(&err);
+        while let Some(cause) = source {
+            chain.push(cause.to_string());
+            source = cause.source();
+        }
+        assert_eq!(
+            chain,
+            [
+                messages::sign_invalid_statement(SignPhrase::Fields.as_static()),
+                SignPhrase::Fields.as_static().to_owned(),
+            ]
+        );
+        assert!(
+            chain.iter().all(|text| !text.contains("secret")),
+            "{chain:?}"
+        );
+    }
+
+    #[test]
+    fn utc_time_names_the_calendar_time_of_a_second_count() {
+        // Expected values from `date -u -r <seconds>`.
+        for (secs, text) in [
+            (0, "1970-01-01T00:00:00Z"),
+            (951_782_400, "2000-02-29T00:00:00Z"),
+            (1_700_000_000, "2023-11-14T22:13:20Z"),
+            (4_102_444_800, "2100-01-01T00:00:00Z"),
+        ] {
+            assert_eq!(utc_time(secs), text);
+        }
+    }
 
     const MALFORMED: [&str; 3] = [
         "",

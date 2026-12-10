@@ -5,7 +5,7 @@
 //! This module plans one more change per referenced file and checks the result with the
 //! real `slopvac-terms` loader before the plan is returned.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
@@ -15,9 +15,12 @@ use cap_std::fs::Dir;
 use slopvac_terms::{Blocklist, Pos, TermsError};
 use toml_edit::{DocumentMut, Item, TableLike, Value};
 
-use crate::config::{key_lines, line_of};
+use crate::config::line_of;
 use crate::limits::{Budget, Kind, Refused};
-use crate::{Dropped, Error};
+use crate::messages::{MigratePhrase, MigrateText};
+use crate::nesting::{self, Refusal};
+use crate::provenance::{KeyLines, key_lines};
+use crate::{Dropped, Error, overrides};
 
 /// A `vocabulary.path` in a 2.x config.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,28 +33,16 @@ pub(crate) struct Reference {
 
 /// The blocklist paths a 2.x config names, at the project level and in each override.
 pub(crate) fn references(config: &str) -> Vec<Reference> {
+    if nesting::check(config).is_err() {
+        return Vec::new();
+    }
     let Ok(doc) = config.parse::<DocumentMut>() else {
         return Vec::new();
     };
     let mut out = Vec::new();
     collect(doc.as_table(), "", &mut out);
-    if let Some(overrides) = doc.get("overrides") {
-        let tables: Vec<(usize, &dyn TableLike)> = match overrides {
-            Item::ArrayOfTables(aot) => aot
-                .iter()
-                .enumerate()
-                .map(|(i, t)| (i, t as &dyn TableLike))
-                .collect(),
-            Item::Value(Value::Array(arr)) => arr
-                .iter()
-                .enumerate()
-                .filter_map(|(i, v)| Some((i, v.as_inline_table()? as &dyn TableLike)))
-                .collect(),
-            _ => Vec::new(),
-        };
-        for (i, table) in tables {
-            collect(table, &format!("overrides[{i}]."), &mut out);
-        }
+    for (i, table) in overrides::tables(doc.as_table()).into_iter().enumerate() {
+        collect(table, &format!("overrides[{i}]."), &mut out);
     }
     out
 }
@@ -112,11 +103,14 @@ fn resolve(
     site: &(&str, usize),
 ) -> Result<Resolved, Error> {
     let outside = || {
-        Error::Unsafe(format!(
-            "{}:{}: `{}`: the blocklist is outside the project root, so migrate does not rewrite it. \
-             Move it into the project, or give it `schema_version = 3` by hand",
-            site.0, site.1, reference.key
-        ))
+        Error::Unsafe(
+            MigrateText::BlocklistOutside {
+                file: site.0.to_owned(),
+                line: site.1.to_string(),
+                key: reference.key.clone(),
+            }
+            .to_string(),
+        )
     };
     let given = Path::new(&reference.path);
     let rest: PathBuf = if given.is_absolute() {
@@ -150,11 +144,14 @@ fn resolve(
                 let so_far: PathBuf = stack.iter().map(|(n, _)| n).collect();
                 match base.symlink_metadata(&so_far) {
                     Ok(meta) if meta.is_symlink() => {
-                        return Err(Error::Unsafe(format!(
-                            "{}:{}: `{}`: the blocklist path crosses a symbolic link, so migrate cannot tell which file the project loads. \
-                             Name the file without the link",
-                            site.0, site.1, reference.key
-                        )));
+                        return Err(Error::Unsafe(
+                            MigrateText::BlocklistSymlink {
+                                file: site.0.to_owned(),
+                                line: site.1.to_string(),
+                                key: reference.key.clone(),
+                            }
+                            .to_string(),
+                        ));
                     }
                     Ok(meta) => {
                         if let Some(top) = stack.last_mut() {
@@ -193,17 +190,26 @@ pub(crate) fn plan_reference(
     budget: &mut Budget,
 ) -> Result<Planned, Error> {
     let base = Dir::open_ambient_dir(root, ambient_authority()).map_err(|e| Error::io(root, e))?;
-    let blocked = |label: &str, reason: &str| {
+    let blocked = |label: &str, reason: MigratePhrase| {
         Ok(Planned::Blocked(vec![Dropped::new(
             config,
             reference.key.as_str(),
             line,
-            format!("blocklist `{label}`: {reason}"),
+            MigrateText::BlocklistBlocked {
+                label: label.to_owned(),
+                reason: reason.as_static().to_owned(),
+            }
+            .to_string(),
         )]))
     };
     let rel = match resolve(root, &base, dir, reference, &(config, line))? {
         Resolved::Found(rel) => rel,
-        Resolved::Missing(rest) => return blocked(&rest.display().to_string(), "file not found"),
+        Resolved::Missing(rest) => {
+            return blocked(
+                &rest.display().to_string(),
+                MigratePhrase::BlocklistNotFound,
+            );
+        }
     };
     if !seen.insert(rel.clone()) {
         return Ok(Planned::Skip);
@@ -212,9 +218,9 @@ pub(crate) fn plan_reference(
     let full = root.join(&rel);
     let old = match budget.read_in(&base, &rel, &full, Kind::Terms)? {
         Ok(text) => text,
-        Err(Refused::NotFound) => return blocked(&label, "file not found"),
-        Err(Refused::NotRegular) => return blocked(&label, "not a regular file"),
-        Err(Refused::MultiplyLinked) => return blocked(&label, "has more than one hard link"),
+        Err(Refused::NotFound) => return blocked(&label, MigratePhrase::BlocklistNotFound),
+        Err(Refused::NotRegular) => return blocked(&label, MigratePhrase::BlocklistNotRegular),
+        Err(Refused::MultiplyLinked) => return blocked(&label, MigratePhrase::BlocklistHardLinks),
     };
     let format = full
         .extension()
@@ -308,23 +314,27 @@ fn rewrite(
 ) -> Result<Option<(String, Vec<String>)>, Vec<Dropped>> {
     let blocked =
         |line: usize, key: &str, reason: String| vec![Dropped::new(label, key, line, reason)];
+    if format == "toml"
+        && let Err(refusal) = nesting::check(text)
+    {
+        return Err(match refusal {
+            Refusal::TooDeep(e) => vec![e.dropped(label, "entries")],
+            // A parser's message can quote the file, so no message is repeated.
+            Refusal::Invalid(e) => blocked(
+                e.span().map_or(1, |s| line_of(text, s.start)),
+                "entries",
+                MigratePhrase::BlocklistNotToml.as_static().to_owned(),
+            ),
+        });
+    }
     let Err(refused) = Blocklist::parse(label, format, text) else {
         return Ok(None);
     };
     if format != "toml" {
-        let reason = if matches!(format, "json" | "yml" | "yaml") {
-            format!(
-                "3.0 refuses this .{format} blocklist ({}). migrate rewrites TOML blocklists only. \
-                 Add `schema_version: 3` and long-form `pos` values by hand, or convert it to TOML",
-                describe(&refused)
-            )
-        } else {
-            "the suffix is not .toml, .json, .yml or .yaml, so 3.0 cannot load it".to_owned()
-        };
         return Err(blocked(
-            located(&refused, &HashMap::new()).1,
+            located(&refused, &KeyLines::default()).1,
             "schema_version",
-            reason,
+            format_refusal(format, &refused),
         ));
     }
     // A parser's message can quote the file, so no message is repeated. The position comes
@@ -333,7 +343,7 @@ fn rewrite(
         blocked(
             e.span().map_or(1, |s| line_of(text, s.start)),
             "entries",
-            "the file is not valid TOML".to_owned(),
+            MigratePhrase::BlocklistNotToml.as_static().to_owned(),
         )
     })?;
     let lines = key_lines(text).unwrap_or_default();
@@ -342,57 +352,35 @@ fn rewrite(
         return Err(blocked(
             line,
             &key,
-            format!("the file {}", describe(&refused)),
+            MigrateText::BlocklistFileProblem {
+                what: describe(&refused),
+            }
+            .to_string(),
         ));
     }
-    let line = |key: &str| lines.get(key).copied().unwrap_or(1);
+    let line = |key: &str| lines.line(key).unwrap_or(1);
     let mut problems = Vec::new();
     let mut notes = Vec::new();
     match doc.get("schema_version") {
         None => {
             doc.insert("schema_version", toml_edit::value(3));
-            notes.push(format!("{label}: added schema_version = 3"));
+            notes.push(
+                MigrateText::NoteAddedBlocklistVersion {
+                    label: label.to_owned(),
+                }
+                .to_string(),
+            );
         }
         Some(item) if item.as_integer() == Some(3) => {}
         Some(_) => problems.extend(blocked(
             line("schema_version"),
             "schema_version",
-            "a 2.x blocklist has no `schema_version`; this value is not 3, so migrate leaves it for you to fix"
+            MigratePhrase::BlocklistVersionNotThree
+                .as_static()
                 .to_owned(),
         )),
     }
-    if let Some(entries) = doc.get_mut("entries") {
-        for (index, table) in entry_tables(entries) {
-            let Some(raw) = table.get("pos").and_then(Item::as_str).map(str::to_owned) else {
-                continue;
-            };
-            let key = format!("entries[{index}]");
-            let pos_line = lines
-                .get(&format!("{key}.pos"))
-                .copied()
-                .unwrap_or_else(|| line(&key));
-            match fix_pos(&raw) {
-                PosFix::Keep => {}
-                PosFix::To(long) => {
-                    if let Some(item) = table.get_mut("pos") {
-                        let mut value = Value::from(long);
-                        if let Some(old) = item.as_value() {
-                            *value.decor_mut() = old.decor().clone();
-                        }
-                        *item = Item::Value(value);
-                    }
-                    notes.push(format!("{label}:{pos_line}: pos rewritten to `{long}`"));
-                }
-                PosFix::Unknown => problems.extend(blocked(
-                    pos_line,
-                    &format!("{key}.pos"),
-                    "unrecognized part of speech; use noun, verb, adjective, adverb, \
-                     preposition, conjunction, pronoun or article"
-                        .to_owned(),
-                )),
-            }
-        }
-    }
+    fix_positions(label, &mut doc, &lines, &mut problems, &mut notes);
     if !problems.is_empty() {
         return Err(problems);
     }
@@ -404,56 +392,116 @@ fn rewrite(
     }
 }
 
+/// Rewrite each short `pos` in `entries` to its long form. A note records every rewrite, and a
+/// `pos` with no long form becomes a blocking record.
+fn fix_positions(
+    label: &str,
+    doc: &mut DocumentMut,
+    lines: &KeyLines,
+    problems: &mut Vec<Dropped>,
+    notes: &mut Vec<String>,
+) {
+    let line = |key: &str| lines.line(key).unwrap_or(1);
+    let Some(entries) = doc.get_mut("entries") else {
+        return;
+    };
+    for (index, table) in entry_tables(entries) {
+        let Some(raw) = table.get("pos").and_then(Item::as_str).map(str::to_owned) else {
+            continue;
+        };
+        let key = format!("entries[{index}]");
+        let pos_line = lines
+            .line(&format!("{key}.pos"))
+            .unwrap_or_else(|| line(&key));
+        match fix_pos(&raw) {
+            PosFix::Keep => {}
+            PosFix::To(long) => {
+                if let Some(item) = table.get_mut("pos") {
+                    let mut value = Value::from(long);
+                    if let Some(old) = item.as_value() {
+                        *value.decor_mut() = old.decor().clone();
+                    }
+                    *item = Item::Value(value);
+                }
+                notes.push(
+                    MigrateText::NotePosRewritten {
+                        label: label.to_owned(),
+                        line: pos_line.to_string(),
+                        long: long.to_owned(),
+                    }
+                    .to_string(),
+                );
+            }
+            PosFix::Unknown => problems.push(Dropped::new(
+                label,
+                format!("{key}.pos"),
+                pos_line,
+                MigratePhrase::BlocklistUnknownPos.as_static().to_owned(),
+            )),
+        }
+    }
+}
+
+/// Why a blocklist in a format other than TOML cannot be migrated.
+fn format_refusal(format: &str, refused: &TermsError) -> String {
+    if matches!(format, "json" | "yml" | "yaml") {
+        MigrateText::BlocklistFormatRefused {
+            format: format.to_owned(),
+            what: describe(refused),
+        }
+        .to_string()
+    } else {
+        MigratePhrase::BlocklistSuffix.as_static().to_owned()
+    }
+}
+
 /// The key and one-based line a loader failure points at, in the file on disk. An entry
 /// error names the entry (the loader numbers entries from one). A parse error carries its
 /// position in the parser's message, and that is all this reads from the message.
-fn located(error: &TermsError, lines: &HashMap<String, usize>) -> (String, usize) {
+fn located(error: &TermsError, lines: &KeyLines) -> (String, usize) {
     match error {
         TermsError::Entry {
             number: Some(n), ..
         } => {
             let key = format!("entries[{}]", n.saturating_sub(1));
-            let line = lines.get(&key).copied().unwrap_or(1);
+            let line = lines.line(&key).unwrap_or(1);
             (key, line)
         }
         // The error holds a message and no position. The message can quote the file, so it is
         // never searched for one.
         TermsError::Parse { .. } => ("entries".to_owned(), 1),
-        _ => (
-            "entries".to_owned(),
-            lines.get("entries").copied().unwrap_or(1),
-        ),
+        _ => ("entries".to_owned(), lines.line("entries").unwrap_or(1)),
     }
 }
 
 /// The key and line of the first entry field that is not a string, in a TOML blocklist the
 /// loader refused for its types. Falls back to the `entries` key.
-fn wrong_type_at(doc: &DocumentMut, lines: &HashMap<String, usize>) -> (String, usize) {
+fn wrong_type_at(doc: &DocumentMut, lines: &KeyLines) -> (String, usize) {
     if let Some(Item::ArrayOfTables(entries)) = doc.get("entries") {
         for (index, table) in entries.iter().enumerate() {
             for field in ["word", "pos", "reason", "replacement"] {
                 if table.get(field).is_some_and(|item| item.as_str().is_none()) {
                     let key = format!("entries[{index}].{field}");
-                    let line = lines.get(&key).copied().unwrap_or(1);
+                    let line = lines.line(&key).unwrap_or(1);
                     return (key, line);
                 }
             }
         }
     }
-    (
-        "entries".to_owned(),
-        lines.get("entries").copied().unwrap_or(1),
-    )
+    ("entries".to_owned(), lines.line("entries").unwrap_or(1))
 }
 
 /// A loader failure as a located record.
-fn blocked_by(label: &str, error: &TermsError, lines: &HashMap<String, usize>) -> Vec<Dropped> {
+fn blocked_by(label: &str, error: &TermsError, lines: &KeyLines) -> Vec<Dropped> {
     let (key, line) = located(error, lines);
     vec![Dropped::new(
         label,
         key,
         line,
-        format!("3.0 refuses the migrated blocklist: {}", describe(error)),
+        MigrateText::BlocklistStillRefused {
+            what: describe(error),
+        }
+        .to_string(),
     )]
 }
 
@@ -466,12 +514,23 @@ fn describe(error: &TermsError) -> String {
             problem,
             number: Some(n),
             ..
-        } => format!("entry {n} {}", problem.describe()),
-        TermsError::Entry { problem, .. } => format!("an entry {}", problem.describe()),
-        TermsError::MissingSchemaVersion { .. } => "has no `schema_version`".to_owned(),
-        TermsError::SchemaVersion { .. } => "has an unsupported `schema_version`".to_owned(),
-        TermsError::UnknownKey { .. } => "has an unknown key".to_owned(),
-        TermsError::Parse { .. } => "is not valid for its format".to_owned(),
-        _ => "cannot be read".to_owned(),
+        } => MigrateText::BlocklistEntryNumbered {
+            number: n.to_string(),
+            problem: problem.describe().to_string(),
+        }
+        .to_string(),
+        TermsError::Entry { problem, .. } => MigrateText::BlocklistEntry {
+            problem: problem.describe().to_string(),
+        }
+        .to_string(),
+        TermsError::MissingSchemaVersion { .. } => {
+            MigratePhrase::BlocklistNoVersion.as_static().to_owned()
+        }
+        TermsError::SchemaVersion { .. } => {
+            MigratePhrase::BlocklistBadVersion.as_static().to_owned()
+        }
+        TermsError::UnknownKey { .. } => MigratePhrase::BlocklistUnknownKey.as_static().to_owned(),
+        TermsError::Parse { .. } => MigratePhrase::BlocklistBadFormat.as_static().to_owned(),
+        _ => MigratePhrase::BlocklistUnreadable.as_static().to_owned(),
     }
 }

@@ -23,9 +23,26 @@ A 3.0 binary takes its profile from the config, because `--profile` is removed i
 
 ## Projection
 
-The 2.x reference and a 3.0 binary both reduce their lint JSON to one projection (`project_report` in `scripts/contract/golden.py`). It holds the exit code and, for each document, the counts, score, gate, category scores, unchecked notes and findings. A document exits 2 when a check did not run, and otherwise 0 or 1 by its gate. A finding holds the rule id (`core:<category>.<id>`), category, severity, line, column, end position, byte span, matched text, message, AI signal and the replacement.
+The 2.x reference and a 3.0 binary both reduce their lint JSON to one projection (`project_report` in `scripts/contract/golden.py`). It holds the exit code and, for each document, the counts, score, gate, category scores, unchecked notes and findings. A finding holds the rule id (`core:<category>.<id>`), category, severity, line, column, end position, byte span, matched text, message, AI signal and the replacement.
+
+A document exits 2 when a check did not run, and otherwise 0 or 1 by its gate. The unchecked notes decide whether a check did not run:
+
+- A 2.x note is a plain string. Any 2.x note makes the document exit 2.
+- A 3.x note is a notice with a level. An `info` notice leaves the exit status to the gate (`docs/contract/policies.md`, section 3.5). Examples are `comment-rules-not-run` and `vocabulary-no-blocklist`. Any other notice gives exit 2: a `warning`, a missing or null level, an unknown level, or a level that is not a string.
+
+The projection keeps only the message of each note, so a 3.x notice and a recorded 2.x note compare equal. The runner reads the level from the report before it projects the document.
 
 Keys that only 3.0 produces are outside the projection, because the reference cannot ground them: genre, contexts, config sources, provenance and pack. Their tests belong to the beads that add them.
+
+The categories that only 3.0 reports are outside the projection too: `terms` and `diagram`. The projection drops them from the category scores of each document and of the run summary. `V3_ONLY_CATEGORIES` in `scripts/contract/golden.py` lists them. They need goldens of their own, which this suite does not hold yet.
+
+2.x recorded the replacement of a substitution as the rule gives it, and cased it only when it applied the fix. A 3.0 binary reports the replacement in its final case. When the runner checks a 3.0 binary, it cases each recorded replacement like its matched text before it compares. Only ASCII letters count:
+
+- If the match has upper-case ASCII letters and no lower-case ones, the ASCII letters of the replacement become upper case. The match `START` changes `begin` to `BEGIN`.
+- Otherwise, if the match starts with an ASCII upper-case letter, the first character of the replacement becomes upper case when it is ASCII. The match `Start` changes `begin` to `Begin`.
+- Otherwise the replacement stays as recorded. The match `start` keeps `begin`.
+
+`recase_replacements` in `crates/slopvac-engine/tests/golden.rs` applies the same rule. The rule is ASCII-only because Python and Rust ship different Unicode versions, so Unicode-aware casing would make the two harnesses disagree. The recorded goldens hold no non-ASCII match or replacement. A future golden with one can make the harness differ from the engine's own casing, and the check can then fail. A match like `café` changing to `bistro` is the same under both rules. The golden files stay as recorded, and a check of the 2.x reference compares them uncased.
 
 2.x masks code spans and folds whitespace in `matched_text`. For those findings the end position cannot be proved from the source, so the golden keeps line and column and sets `end_line`, `end_column` and `span` to `null`. The check ignores the end position of such a finding in the candidate.
 
@@ -35,7 +52,7 @@ Each run of a binary has a process exit status and a summary that the document g
 
 ## Pin
 
-`pin.toml` records the reference: the package version, a hash of its source and rule data, and the Vale version. `record` refuses to run when the checkout does not match the pin. The pin test fails when the reference changes. A fix to rule data lands in the Python package first, then `golden.py pin` moves the pin, and then the golden is recorded again. The pin holds no commit, because a branch commit disappears at squash-merge. Every field is a version or a content hash, so the check reads no git state and gives the same result in a shallow clone. The source hash covers the `.py`, `.yml`, `.yaml`, `.toml` and `.json` files under `packages/slopvac-lint/src/slopvac`, outside `__pycache__`, in order of relative path, with POSIX path separators. The inputs, including the corpus subset, are pinned by hash in `inputs.toml` and checked by the inputs test.
+`pin.toml` records the reference: a hash of its source and rule data, a hash of its launcher (`scripts/contract/golden_reference.py`, which sets the native reference switch), and the Vale version. It holds no package version, because a release PR sets that. `record` refuses to run when the checkout does not match the pin. The pin test fails when the reference changes. A fix to rule data lands in the Python package first, then `golden.py pin` moves the pin, and then the golden is recorded again. The pin holds no commit, because a branch commit disappears at squash-merge. Every field is a version or a content hash, so the check reads no git state and gives the same result in a shallow clone. The source hash covers the `.py`, `.yml`, `.yaml`, `.toml` and `.json` files under `packages/slopvac-lint/src/slopvac`, outside `__pycache__`, in order of relative path, with POSIX path separators. The hash leaves out the version on a line marked `x-release-please-version`. The inputs, including the corpus subset, are pinned by hash in `inputs.toml` and checked by the inputs test.
 
 ## Approved changes
 
@@ -43,20 +60,40 @@ A golden file changes only with an approved reason. Record the reason in the pul
 
 Policy deltas are different: each entry in `policy/deltas.toml` needs `reason` and `approved_by`, and a test rejects an entry without them. A delta names its finding by rule id, line and column. A delta that changes a gate also changes the expected exit status, and one that moves a run summary records it in a `run` table.
 
+- A `document` delta names a document and no finding. It records a change that no single finding causes, such as a count, an unchecked note or the exit status. It sets the document values in `document` and, when given, the exit status in `exit_code`.
+- TOML has no null. A `changed` or `added` delta lists the finding keys that hold null in `clear`. A key in both `clear` and `set` (or `finding`) is an error, and so is a key that the projection does not have.
+- In a `document` or run `summary` table, `categories` is either a list, which replaces the recorded one, or a table keyed by category name. A table entry merges into the recorded entry of that name and keeps the keys it leaves out. Its `clear` list sets keys to null, and only `budget` can be cleared. An unknown name or key is an error.
+- A `rule` delta names a profile and no input. It holds exactly one of `rule_id` and `rule_prefix`, and exactly one of `removed = true` and `set = { severity = "..." }`. It applies after the other deltas to every finding of that rule or prefix in the profile. It moves no count, so `golden.py derive --candidate <binary>` rewrites the `document` deltas below the derived marker in `deltas.toml` from the candidate output, and a reviewer checks them.
+- Both harnesses check every delta before they filter by mode. The kind, input and profile must be known. Each kind takes only its own keys: `removed` takes `rule_id`, `line` and `column`, `changed` adds `set` and `clear`, `added` takes `finding` and `clear`, and `document` takes `exit_code`. Every kind takes the identity and review keys, `document` and `run`. A `changed` delta needs a nonempty `set` or `clear`. `clear` must be a list of strings and must not name `span`, `end_line` or `end_column`, because a null range marks an unverifiable 2.x range. The `document` table must not hold `findings`. A refusal names the key and the delta.
+
 ### Delta modes
 
 A delta applies to the `policy` mode unless it lists other modes in `modes`. The list holds any of `parity`, `preserve` and `policy`. Use a wider list for a change that a 3.0 binary makes under every configuration, such as a rule that a context tag gates. The 2.x reference has no context taggers, so it still reports those findings, and the parity golden keeps them.
 
 The runner applies deltas only when it checks a 3.0 binary. A 2.x reference run (`--flavor 2x`) gets none, in every mode, so the Python reference is checked against the parity golden alone.
 
+### Residue
+
+Some `parity` and `preserve` check lines have a diagnosed cause but are not deltas. Examples are Vale cross-line matches and Block.position sentence-start moves. `policy/residue.toml` lists them, one `[[residue]]` entry per check line:
+
+- `line` is the check line without its mode prefix, so one entry can cover several modes.
+- `fingerprint` is the sha256 of the canonical JSON of the expected and actual values behind the line. The line text leaves out most finding attributes, so a new change in a listed document can keep the same text. Its fingerprint differs, and the line fails. `check` prints the fingerprint of each unclassified line.
+- `class` is `vale` or `block-position`, or a list of both for a line that mixes them.
+- `reason` names the cause, and `modes` lists the modes the entry applies to.
+- Any other key, in an entry or at the top level of the file, is an error.
+
+`check` prints each listed line as residue with its class. It exits 0 only when every differing line has an entry and every entry of the mode still matches a line. An unlisted line prints as `unclassified`, and an entry that matches no line prints as a stale entry. Both fail the check. The 2.x reference gets no residue. CI runs `parity` and `preserve` on a release build in the `Golden check` job and in the release gate.
+
 ## Run
 
 ```sh
-python scripts/contract/golden.py record --reference "<2.x slopvac>"   # runs with --flavor 2x
+python scripts/contract/golden.py record   # runs scripts/contract/golden_reference.py with --flavor 2x
 python scripts/contract/golden.py check  --candidate "<3.0 slopvac>" --mode parity
 python scripts/contract/golden.py check  --candidate "<3.0 slopvac>" --mode preserve
 python scripts/contract/golden.py check  --candidate "<3.0 slopvac>" --mode policy
 python scripts/contract/golden.py diff   --a "<binary>" --b "<binary>" --mode parity
 ```
+
+`record` always runs the hybrid golden reference, `scripts/contract/golden_reference.py`: the 2.x CLI with the metric and text-type rules in the native engine. The plain 2.x CLI is not the golden reference, and `record` refuses any other `--reference`.
 
 `diff` compares two binaries with each other, with no golden file. A command is a program prefix. The runner appends `lint <files> --config <config> --profile <profile> --format json`.

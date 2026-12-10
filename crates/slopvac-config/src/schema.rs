@@ -6,9 +6,13 @@
 
 use std::ops::Range;
 
-use crate::diag::{Code, Diagnostic, closest};
+use slopvac_messages::closest;
+
+use crate::diag::{Code, Diagnostic};
 use crate::messages::{ConfigPhrase, ConfigText};
 use crate::tree::{Entry, Node, Value};
+use crate::version::SUPPORTED;
+use slopvac_model::{RESERVED_ID, RESERVED_NAMESPACES, is_reserved_namespace, is_slug};
 
 /// The shape a value must have.
 #[derive(Debug, Clone)]
@@ -24,6 +28,13 @@ pub enum Shape {
     },
     /// A boolean.
     Bool,
+    /// A string that `fault` accepts by returning `None`. Otherwise `fault` returns the reason.
+    /// The diagnostic names the field and the reason and never the value, because the value
+    /// may carry a credential.
+    Source {
+        /// Why a string is refused, or `None` when it is fine.
+        fault: fn(&str) -> Option<&'static str>,
+    },
     /// An integer within optional bounds.
     Int {
         /// Inclusive lower bound.
@@ -49,6 +60,13 @@ pub enum Shape {
     },
     /// The schema version, which must be 3.
     Version,
+    /// A list of at most `max_items` entries, checked as `list`.
+    Capped {
+        /// Most entries the list may hold.
+        max_items: usize,
+        /// The list shape.
+        list: Box<Shape>,
+    },
     /// A list of one item shape.
     List {
         /// Shape of each item.
@@ -97,6 +115,7 @@ const PROJECT_WIDE: &[&str] = &[
     "network",
     "review",
     "plugins",
+    "index",
     "styles",
     "extends",
     "frontmatter",
@@ -144,22 +163,16 @@ fn strings() -> Shape {
     list(Shape::NonEmptyStr)
 }
 
-fn is_pack_id(s: &str) -> bool {
-    let mut chars = s.chars();
-    chars.next().is_some_and(|c| c.is_ascii_lowercase())
-        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-}
-
-fn is_ref(s: &str) -> bool {
+pub(crate) fn is_ref(s: &str) -> bool {
     match s.split_once(':') {
-        Some((pack, name)) => is_pack_id(pack) && is_pack_id(name),
-        None => is_pack_id(s),
+        Some((pack, name)) => is_slug(pack) && is_slug(name),
+        None => is_slug(s),
     }
 }
 
-fn is_rule_key(s: &str) -> bool {
+pub(crate) fn is_rule_key(s: &str) -> bool {
     let name = match s.split_once(':') {
-        Some((pack, name)) if is_pack_id(pack) => name,
+        Some((pack, name)) if is_slug(pack) => name,
         Some(_) => return false,
         None => s,
     };
@@ -171,15 +184,13 @@ fn is_rule_key(s: &str) -> bool {
 fn pack_id() -> Shape {
     Shape::Pattern {
         name: ConfigPhrase::NounPackId.as_static(),
-        check: is_pack_id,
+        check: is_slug,
     }
 }
 
-/// The id of the built-in plugin. It is compiled into the binary, so no config entry may name it.
-const BUILT_IN_PLUGIN: &str = "core";
-
+/// The built-in plugin is compiled into the binary, so no config entry may name it.
 fn is_plugin_id(s: &str) -> bool {
-    is_pack_id(s) && s != BUILT_IN_PLUGIN
+    is_slug(s) && s != RESERVED_ID
 }
 
 fn plugin_id() -> Shape {
@@ -189,6 +200,96 @@ fn plugin_id() -> Shape {
     }
 }
 
+/// No extra index may take a reserved namespace: `slopvac` names the signed first-party index.
+fn is_index_name(s: &str) -> bool {
+    is_slug(s) && !is_reserved_namespace(s)
+}
+
+/// The JSON Schema pattern that [`is_ref`] implements.
+pub(crate) const REF_PATTERN: &str = r"^([a-z][a-z0-9-]*:)?[a-z][a-z0-9-]*(?![\s\S])";
+
+/// The JSON Schema pattern that [`is_rule_key`] implements.
+pub(crate) const RULE_KEY_PATTERN: &str =
+    r"^([a-z][a-z0-9-]*:)?[A-Za-z0-9][A-Za-z0-9._-]*(?![\s\S])";
+
+/// The JSON Schema pattern that [`is_index_name`] implements: a slug that is not a reserved
+/// namespace.
+pub(crate) fn index_name_pattern() -> String {
+    format!(
+        r"^(?!({})(?![\s\S]))[a-z][a-z0-9-]*(?![\s\S])",
+        RESERVED_NAMESPACES.join("|")
+    )
+}
+
+/// The JSON Schema pattern for the scheme, host and user-info checks of [`index_source_fault`].
+/// It keeps `\s`, which the schema engines read a little wider than `char::is_whitespace`.
+pub(crate) const INDEX_SOURCE_PATTERN: &str = r"^(oci|https)://[^\s/?#@]+([/?#]\S*)?(?![\s\S])";
+
+fn index_name() -> Shape {
+    Shape::Pattern {
+        name: ConfigPhrase::NounIndexName.as_static(),
+        check: is_index_name,
+    }
+}
+
+/// The longest `source` of an extra index, in characters.
+pub(crate) const INDEX_SOURCE_MAX: usize = 2048;
+
+/// Why an extra-index source is refused, or `None` for an `oci://` or `https://` source with a
+/// host and no user-info, as in the schema's `IndexExtraSource`. An `@` after the host is
+/// allowed, because a digest reference uses one. The reason never repeats the source.
+fn index_source_fault(s: &str) -> Option<&'static str> {
+    let Some(rest) = s
+        .strip_prefix("oci://")
+        .or_else(|| s.strip_prefix("https://"))
+    else {
+        return Some(ConfigPhrase::ReasonSourceScheme.as_static());
+    };
+    if s.chars().count() > INDEX_SOURCE_MAX {
+        return Some(ConfigPhrase::ReasonSourceTooLong.as_static());
+    }
+    if s.contains(char::is_whitespace) {
+        return Some(ConfigPhrase::ReasonSourceSpace.as_static());
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.contains('@') {
+        return Some(ConfigPhrase::ReasonSourceUserInfo.as_static());
+    }
+    authority
+        .is_empty()
+        .then(|| ConfigPhrase::ReasonSourceHost.as_static())
+}
+
+fn index_source() -> Shape {
+    Shape::Source {
+        fault: index_source_fault,
+    }
+}
+
+fn index() -> Shape {
+    table(
+        vec![
+            ("default", Shape::Bool),
+            (
+                "extra",
+                Shape::Capped {
+                    max_items: crate::MAX_INDEX_EXTRA,
+                    list: Box::new(Shape::List {
+                        item: Box::new(table(
+                            vec![("name", index_name()), ("source", index_source())],
+                            &["name", "source"],
+                        )),
+                        min_items: 0,
+                        unique: false,
+                        unique_key: Some("name"),
+                    }),
+                },
+            ),
+        ],
+        &[],
+    )
+}
+
 fn reference() -> Shape {
     Shape::Pattern {
         name: ConfigPhrase::NounReference.as_static(),
@@ -196,10 +297,28 @@ fn reference() -> Shape {
     }
 }
 
-const LEVELS: &[&str] = &["error", "warning", "suggestion", "off"];
-const PROFILES: &[&str] = &["strict", "normal", "relaxed"];
-const LOCALES: &[&str] = &["en-US", "en-GB", "und"];
-const SETTINGS_KEYS: &[&str] = &[
+/// The levels a rule or category reports at.
+pub(crate) const LEVELS: &[&str] = crate::level::NAMES;
+/// The built-in strictness tiers.
+pub(crate) const PROFILES: &[&str] = &["strict", "normal", "relaxed"];
+/// The spelling targets.
+pub(crate) const LOCALES: &[&str] = &["en-US", "en-GB", "und"];
+/// The spelling target when no layer sets `locale`.
+pub(crate) const DEFAULT_LOCALE: &str = "en-US";
+/// The input surfaces.
+pub(crate) const MODES: &[&str] = &["prose", "code-comments"];
+/// The detail levels of the rendered `prime` topics.
+pub(crate) const GUIDANCE_LEVELS: &[&str] = &["brief", "standard", "full"];
+/// The values of `guidance.write`.
+pub(crate) const GUIDANCE_WRITE: &[&str] = &["auto", "off"];
+/// The values of `guidance.review`.
+pub(crate) const GUIDANCE_REVIEW: &[&str] = &["auto", "ask", "off"];
+/// The values of `guidance.review_depth`.
+pub(crate) const GUIDANCE_DEPTHS: &[&str] = &["self", "subagent", "adversary"];
+/// The values of `guidance.report`.
+pub(crate) const GUIDANCE_REPORT: &[&str] = &["ask", "off"];
+/// The fields of a front-matter block, and the values `[frontmatter] allow` takes.
+pub(crate) const SETTINGS_KEYS: &[&str] = &[
     "genre",
     "profile",
     "locale",
@@ -208,6 +327,44 @@ const SETTINGS_KEYS: &[&str] = &[
     "rules",
     "terms",
 ];
+/// The fields a document may set when its project config says nothing.
+pub(crate) const DEFAULT_ALLOW: &[&str] = &["genre", "locale", "terms"];
+/// Bounds of `profile.severity_shift`, in steps.
+pub(crate) const SHIFT_MIN: i64 = -2;
+/// Bounds of `profile.severity_shift`, in steps.
+pub(crate) const SHIFT_MAX: i64 = 2;
+/// Bounds of `thresholds.min_score`.
+pub(crate) const SCORE_MAX: u32 = 100;
+/// The least value of a count, a weight or a density budget.
+pub(crate) const MINIMUM: u32 = 0;
+/// The fewest entries in a `files` list.
+pub(crate) const MIN_FILES: usize = 1;
+/// The fewest characters in a string that may not be empty.
+pub(crate) const MIN_STRING: usize = 1;
+/// The category budget that clears a budget a lower layer set.
+pub(crate) const BUDGET_NONE: &str = "none";
+/// The default of `mode`.
+pub(crate) const DEFAULT_MODE: &str = "prose";
+/// The default of `guidance.level`.
+pub(crate) const DEFAULT_GUIDANCE_LEVEL: &str = "standard";
+/// The default of `guidance.write`.
+pub(crate) const DEFAULT_GUIDANCE_WRITE: &str = "auto";
+/// The default of `guidance.review`.
+pub(crate) const DEFAULT_GUIDANCE_REVIEW: &str = "auto";
+/// The default of `guidance.review_depth`.
+pub(crate) const DEFAULT_GUIDANCE_DEPTH: &str = "subagent";
+/// The default of `guidance.report`.
+pub(crate) const DEFAULT_GUIDANCE_REPORT: &str = "ask";
+/// The default of `frontmatter.enabled`.
+pub(crate) const DEFAULT_FRONTMATTER_ENABLED: bool = true;
+/// The default of a style's `genre_settings`.
+pub(crate) const DEFAULT_GENRE_SETTINGS: bool = true;
+/// The default of `network.offline`.
+pub(crate) const DEFAULT_OFFLINE: bool = false;
+/// The default of `network.update_check`.
+pub(crate) const DEFAULT_UPDATE_CHECK: bool = true;
+/// The default of `index.default`.
+pub(crate) const DEFAULT_INDEX_DEFAULT: bool = true;
 
 fn level() -> Shape {
     choice(LEVELS)
@@ -229,8 +386,8 @@ fn profile() -> Shape {
                 (
                     "severity_shift",
                     Shape::Int {
-                        min: Some(-2),
-                        max: Some(2),
+                        min: Some(SHIFT_MIN),
+                        max: Some(SHIFT_MAX),
                     },
                 ),
             ],
@@ -241,14 +398,14 @@ fn profile() -> Shape {
 
 fn non_negative() -> Shape {
     Shape::Num {
-        min: Some(0.0),
+        min: Some(f64::from(MINIMUM)),
         max: None,
     }
 }
 
 fn thresholds() -> Shape {
     let count = Shape::Int {
-        min: Some(0),
+        min: Some(i64::from(MINIMUM)),
         max: None,
     };
     table(
@@ -259,8 +416,8 @@ fn thresholds() -> Shape {
             (
                 "min_score",
                 Shape::Num {
-                    min: Some(0.0),
-                    max: Some(100.0),
+                    min: Some(f64::from(MINIMUM)),
+                    max: Some(f64::from(SCORE_MAX)),
                 },
             ),
             ("max_unicode_dashes", count),
@@ -317,7 +474,7 @@ fn settings_fields() -> Vec<(&'static str, Shape)> {
 fn files() -> Shape {
     Shape::List {
         item: Box::new(Shape::NonEmptyStr),
-        min_items: 1,
+        min_items: MIN_FILES,
         unique: false,
         unique_key: None,
     }
@@ -345,7 +502,7 @@ pub fn config_shape() -> Shape {
     table(
         vec![
             ("schema_version", Shape::Version),
-            ("mode", choice(&["prose", "code-comments"])),
+            ("mode", choice(MODES)),
             ("extends", strings()),
             ("styles", list(reference())),
             ("exclude", strings()),
@@ -358,6 +515,7 @@ pub fn config_shape() -> Shape {
                     unique_key: Some("id"),
                 },
             ),
+            ("index", index()),
             (
                 "genres",
                 list(scoped(
@@ -388,11 +546,11 @@ pub fn config_shape() -> Shape {
                 "guidance",
                 table(
                     vec![
-                        ("level", choice(&["brief", "standard", "full"])),
-                        ("write", choice(&["auto", "off"])),
-                        ("review", choice(&["auto", "ask", "off"])),
-                        ("review_depth", choice(&["self", "subagent", "adversary"])),
-                        ("report", choice(&["ask", "off"])),
+                        ("level", choice(GUIDANCE_LEVELS)),
+                        ("write", choice(GUIDANCE_WRITE)),
+                        ("review", choice(GUIDANCE_REVIEW)),
+                        ("review_depth", choice(GUIDANCE_DEPTHS)),
+                        ("report", choice(GUIDANCE_REPORT)),
                     ],
                     &[],
                 ),
@@ -431,17 +589,29 @@ pub fn config_shape() -> Shape {
     )
 }
 
+/// The pattern of a path relative to the file that names it, as the style schema publishes it:
+/// no leading slash or backslash, no drive letter, no backslash and no `..` segment. A property
+/// test in `schema/patterns.rs` holds `is_rel_path` and this pattern to one verdict.
+pub(crate) const REL_PATH_PATTERN: &str =
+    r"^(?![/\\])(?![A-Za-z]:)(?!.*\\)(?!(.*/)?\.\.(/|(?![\s\S])))";
+
+/// Whether `s` has at least [`MIN_STRING`] characters. Only that many are counted, so a long
+/// string costs nothing extra. This is the one length check for a string that may not be empty.
+pub(crate) fn has_min_length(s: &str) -> bool {
+    s.chars().take(MIN_STRING).count() >= MIN_STRING
+}
+
 fn is_rel_path(s: &str) -> bool {
     let drive = s.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
         && s.as_bytes().get(1) == Some(&b':');
-    !s.is_empty()
+    has_min_length(s)
         && !s.starts_with(['/', '\\'])
         && !drive
         && !s.contains('\\')
         && !s.split('/').any(|seg| seg == "..")
 }
 
-/// The shape of a style preset file.
+/// The shape of a style preset file that the core pack ships.
 #[must_use]
 pub fn style_shape() -> Shape {
     table(
@@ -468,6 +638,7 @@ pub fn style_shape() -> Shape {
             ),
             ("categories", keyed(category_settings())),
             ("rules", keyed(rule_level())),
+            ("genre_settings", Shape::Bool),
             (
                 "terms",
                 table(
@@ -487,6 +658,16 @@ pub fn style_shape() -> Shape {
         ],
         &["schema_version"],
     )
+}
+
+/// The shape of a style preset file that a plugin ships: the core shape without the core-only
+/// key `genre_settings`, which the checker then reports as an unknown key.
+fn plugin_style_shape() -> Shape {
+    let mut shape = style_shape();
+    if let Shape::Table(t) = &mut shape {
+        t.fields.retain(|(name, _)| *name != "genre_settings");
+    }
+    shape
 }
 
 /// The shape of the `slopvac:` block of a document's front matter.
@@ -603,7 +784,7 @@ fn child(path: &[String], seg: &str) -> Vec<String> {
 fn check(ctx: &mut Ctx<'_>, node: &Node, shape: &Shape, path: &[String]) {
     match shape {
         Shape::NonEmptyStr => match &node.value {
-            Value::Str(s) if s.is_empty() => {
+            Value::Str(s) if !has_min_length(s) => {
                 ctx.value_error(
                     node,
                     path,
@@ -630,6 +811,7 @@ fn check(ctx: &mut Ctx<'_>, node: &Node, shape: &Shape, path: &[String]) {
             ),
             _ => ctx.type_error(node, path, ConfigPhrase::KindString.as_static(), None),
         },
+        Shape::Source { fault } => check_source(ctx, node, *fault, path),
         Shape::Bool => {
             if !matches!(node.value, Value::Bool(_)) {
                 ctx.type_error(node, path, ConfigPhrase::KindBoolean.as_static(), None);
@@ -637,7 +819,7 @@ fn check(ctx: &mut Ctx<'_>, node: &Node, shape: &Shape, path: &[String]) {
         }
         Shape::Int { min, max } => check_int(ctx, node, *min, *max, path),
         Shape::Budget => match &node.value {
-            Value::Str(s) if s == "none" => {}
+            Value::Str(s) if s == BUDGET_NONE => {}
             Value::Str(s) => ctx.value_error(
                 node,
                 path,
@@ -645,11 +827,12 @@ fn check(ctx: &mut Ctx<'_>, node: &Node, shape: &Shape, path: &[String]) {
                 ConfigPhrase::LabelNotAccepted.text(),
                 Some(ConfigPhrase::HelpBudget.text()),
             ),
-            _ => check_num(ctx, node, Some(0.0), None, path),
+            _ => check_num(ctx, node, Some(f64::from(MINIMUM)), None, path),
         },
         Shape::Num { min, max } => check_num(ctx, node, *min, *max, path),
         Shape::Choice { values, table_help } => check_choice(ctx, node, values, *table_help, path),
         Shape::Version => check_version_value(ctx, node, path),
+        Shape::Capped { max_items, list } => check_capped(ctx, node, *max_items, list, path),
         Shape::List {
             item,
             min_items,
@@ -705,15 +888,18 @@ fn check_map(
 
 fn check_version_value(ctx: &mut Ctx<'_>, node: &Node, path: &[String]) {
     match node.value {
-        Value::Int(3) => {}
-        Value::Int(n) if n > 3 => ctx.value_error(
+        Value::Int(n) if n == SUPPORTED => {}
+        Value::Int(n) if n > SUPPORTED => ctx.value_error(
             node,
             path,
             ConfigText::VersionNewer {
                 version: n.to_string(),
             }
             .to_string(),
-            ConfigPhrase::LabelReadsVersion3.text(),
+            ConfigText::LabelReadsSupportedVersion {
+                supported: SUPPORTED.to_string(),
+            }
+            .to_string(),
             Some(ConfigPhrase::HelpUpgrade.text()),
         ),
         Value::Int(n) => ctx.value_error(
@@ -721,12 +907,24 @@ fn check_version_value(ctx: &mut Ctx<'_>, node: &Node, path: &[String]) {
             path,
             ConfigText::VersionUnsupported {
                 version: n.to_string(),
+                supported: SUPPORTED.to_string(),
             }
             .to_string(),
-            ConfigPhrase::LabelMustBe3.text(),
+            ConfigText::LabelMustBeSupportedVersion {
+                supported: SUPPORTED.to_string(),
+            }
+            .to_string(),
             Some(ConfigPhrase::HelpMigrateVersion.text()),
         ),
-        _ => ctx.type_error(node, path, ConfigPhrase::KindIntegerThree.as_static(), None),
+        _ => ctx.type_error(
+            node,
+            path,
+            &ConfigText::KindSupportedVersion {
+                supported: SUPPORTED.to_string(),
+            }
+            .to_string(),
+            None,
+        ),
     }
 }
 
@@ -960,6 +1158,65 @@ fn check_entry(ctx: &mut Ctx<'_>, e: &Entry, shape: &TableShape, path: &[String]
     );
 }
 
+/// A key path as a person writes it: `index.extra[0].source`.
+fn field_name(path: &[String]) -> String {
+    let mut out = String::new();
+    for seg in path {
+        if seg.bytes().all(|b| b.is_ascii_digit()) {
+            out.push('[');
+            out.push_str(seg);
+            out.push(']');
+        } else {
+            if !out.is_empty() {
+                out.push('.');
+            }
+            out.push_str(seg);
+        }
+    }
+    out
+}
+
+/// A string whose refusal names the field and the reason and never the value.
+fn check_source(
+    ctx: &mut Ctx<'_>,
+    node: &Node,
+    fault: fn(&str) -> Option<&'static str>,
+    path: &[String],
+) {
+    let Value::Str(s) = &node.value else {
+        ctx.type_error(node, path, ConfigPhrase::KindString.as_static(), None);
+        return;
+    };
+    if let Some(reason) = fault(s) {
+        ctx.value_error(
+            node,
+            path,
+            ConfigText::SourceRefused {
+                field: field_name(path),
+                reason: reason.to_owned(),
+            }
+            .to_string(),
+            ConfigPhrase::LabelNotValidHere.text(),
+            None,
+        );
+    }
+}
+
+/// A list that holds at most `max_items` entries, then the checks of `list`.
+fn check_capped(ctx: &mut Ctx<'_>, node: &Node, max_items: usize, list: &Shape, path: &[String]) {
+    if matches!(&node.value, Value::Array(items) if items.len() > max_items) {
+        ctx.value_error(
+            node,
+            path,
+            ConfigText::ListTooLong { max_items }.to_string(),
+            ConfigPhrase::LabelNotValidHere.text(),
+            None,
+        );
+    } else {
+        check(ctx, node, list, path);
+    }
+}
+
 fn join_ticks(values: &[&str]) -> String {
     values
         .iter()
@@ -998,7 +1255,7 @@ pub fn validate_config(root: &Node, text: &str) -> Vec<Diagnostic> {
     ctx.out
 }
 
-/// Check a parsed style preset against the style schema.
+/// Check a parsed style preset that the core pack ships against the style schema.
 #[must_use]
 pub fn validate_style(root: &Node, text: &str) -> Vec<Diagnostic> {
     let mut ctx = Ctx {
@@ -1006,6 +1263,18 @@ pub fn validate_style(root: &Node, text: &str) -> Vec<Diagnostic> {
         out: Vec::new(),
     };
     check(&mut ctx, root, &style_shape(), &[]);
+    ctx.out
+}
+
+/// As [`validate_style`], for a style preset that a plugin ships. `genre_settings` is a
+/// core-only key, so a plugin style that sets it gets the error of an unknown key.
+#[must_use]
+pub fn validate_plugin_style(root: &Node, text: &str) -> Vec<Diagnostic> {
+    let mut ctx = Ctx {
+        text,
+        out: Vec::new(),
+    };
+    check(&mut ctx, root, &plugin_style_shape(), &[]);
     ctx.out
 }
 
@@ -1049,4 +1318,15 @@ pub fn validate_directive(node: &Node, text: &str) -> Vec<Diagnostic> {
         &["directive".to_owned()],
     );
     ctx.out
+}
+
+#[cfg(test)]
+mod patterns;
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_default_locale_is_a_locale() {
+        assert!(super::LOCALES.contains(&super::DEFAULT_LOCALE));
+    }
 }

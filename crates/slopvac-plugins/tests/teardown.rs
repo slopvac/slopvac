@@ -6,11 +6,17 @@
 //! its scratch directory as its first argument and the test process id as its
 //! second. `kill_all_live` kills every plugin of the process, so these tests
 //! run in their own binary and one at a time.
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
 #![cfg(unix)]
 
 mod common;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -45,7 +51,7 @@ fi
 
 /// A scratch directory and a config whose table helper runs `script`, with
 /// `deadline` for each teardown's walk.
-fn seam(name: &str, script: &str, deadline: Duration) -> (PathBuf, HostConfig) {
+fn seam(name: &str, script: &str, deadline: Duration) -> (ScratchDir, HostConfig) {
     seam_capped(name, script, deadline, 1024)
 }
 
@@ -55,7 +61,7 @@ fn seam_capped(
     script: &str,
     deadline: Duration,
     max_held: usize,
-) -> (PathBuf, HostConfig) {
+) -> (ScratchDir, HostConfig) {
     let dir = scratch(name);
     let file = dir.join("table.sh");
     std::fs::write(&file, script).unwrap();
@@ -64,7 +70,7 @@ fn seam_capped(
             program: "/bin/sh".into(),
             args: vec![
                 file.into(),
-                dir.clone().into(),
+                dir.to_path_buf().into(),
                 std::process::id().to_string().into(),
             ],
             deadline,
@@ -111,7 +117,6 @@ fn the_group_is_signalled_before_its_exited_leader_is_reaped() {
         std::thread::sleep(Duration::from_millis(10));
     }
     let states = leader_states(&dir);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "processes {pids:?} survived");
     assert!(!states.is_empty(), "teardown never looked for descendants");
     // A reaped leader no longer shows in `ps`: its ids could name another process.
@@ -119,6 +124,29 @@ fn the_group_is_signalled_before_its_exited_leader_is_reaped() {
         states.iter().all(|s| s != "gone"),
         "a kill ran after the leader was reaped: {states:?}"
     );
+}
+
+/// The walk's outcome does not depend on how long one table read takes.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_slow_table_helper_still_completes_a_deep_chain_outside_the_group() {
+    let _serial = SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (dir, c) = seam("slow-chain", &format!("sleep 0.25\n{PS}"), WALK);
+    let pidfile = dir.join("pids");
+    let p = start_mode("chain:12", &dir, &c);
+    let pids = pids_n(&pidfile, 12);
+    // Generation 12 first: each later one is a child of the one before.
+    let guard = EndBound::fixture(&pidfile, &pids);
+    let out = p.shutdown();
+    let gone = wait_gone(&pids);
+    if !gone {
+        guard.end();
+    }
+    assert!(gone, "generations {pids:?} survived");
+    assert!(out.teardown.is_complete(), "{out:?}");
+    assert!(guard.unexplained().is_empty(), "{guard:?}");
 }
 
 /// Hold the teardown that starts when the leader exits, run `action` on a
@@ -150,7 +178,6 @@ fn waits_for_held_teardown(
     std::fs::write(dir.join("release"), "").unwrap();
     t.join().unwrap();
     let gone = wait_gone(&pids);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(!early, "returned while the teardown was still in flight");
     assert!(gone, "processes {pids:?} survived");
 }
@@ -184,6 +211,8 @@ fn a_hung_table_helper_neither_blocks_the_kill_nor_outlives_it() {
     let p = start_mode("children", &dir, &cfg);
     // pids[0] stays in the plugin's group; pids[1] left it with `setsid`.
     let pids = pids_from(&dir.join("pids"));
+    // The child that left the group is the test's to end, on unwind too.
+    let guard = EndOnPanic(pids[1..].to_vec());
     let started = Instant::now();
     let _ = kill_all_live();
     let took = started.elapsed();
@@ -198,8 +227,8 @@ fn a_hung_table_helper_neither_blocks_the_kill_nor_outlives_it() {
     let _ = std::process::Command::new("kill")
         .args(["-9", &pids[1].to_string()])
         .status();
+    guard.disarm();
     drop(p);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(took < NO_HANG, "the kill waited {took:?} for the helper");
     assert!(group_gone, "the group member {} survived", pids[0]);
     assert!(helper_gone, "the helper {helper} survived its deadline");
@@ -213,7 +242,6 @@ fn a_walk_that_cannot_read_the_process_table_is_reported_incomplete() {
     let (dir, cfg) = seam("failed-walk", "exit 1\n", WALK);
     let p = start_mode("ok", &dir, &cfg);
     let out = p.shutdown();
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(out.left, "{out:?}");
     assert!(out.teardown.incomplete, "{out:?}");
     assert!(!out.clean(), "{out:?}");
@@ -233,7 +261,6 @@ fn repeated_kills_walk_the_process_table_once() {
     // Fails the plugin, kills it again and waits for the reap.
     drop(p);
     let runs = std::fs::read_to_string(dir.join("runs")).unwrap_or_default();
-    std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(runs.lines().count(), 1, "{runs:?}");
 }
 
@@ -257,7 +284,6 @@ echo "$2 $leader $2 T $t"
     let _ = kill_all_live();
     let gone = wait_gone(&leader);
     drop(p);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "the leader {leader:?} survived");
 }
 
@@ -270,33 +296,33 @@ fn a_row_that_lies_about_a_process_parent_does_not_reach_that_process() {
     let _serial = SERIAL
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mut victim = std::process::Command::new("/bin/sleep")
-        .arg("300")
-        .spawn()
-        .unwrap();
+    let mut victim = OwnedChild::new(
+        std::process::Command::new("/bin/sleep")
+            .arg("300")
+            .spawn()
+            .unwrap(),
+    );
+    let vid = victim.get_mut().id();
     let forged = format!(
         r#"leader=$(cat "$1/pids.leader")
 t='Sat Nov 14 23:00:07 2026'
 echo "$leader $2 $leader T $t"
-echo "{v} $leader {v} S $t"
-"#,
-        v = victim.id()
+echo "{vid} $leader {vid} S $t"
+"#
     );
     let (dir, cfg) = seam("forged-parent", &forged, WALK);
     let p = start_mode("hang", &dir, &cfg);
     let leader = pids_n(&dir.join("pids"), 1);
     let _ = kill_all_live();
     let gone = wait_gone(&leader);
-    let untouched = victim.try_wait().unwrap().is_none()
-        && std::fs::read_to_string(format!("/proc/{}/stat", victim.id()))
+    let untouched = victim.get_mut().try_wait().unwrap().is_none()
+        && std::fs::read_to_string(format!("/proc/{vid}/stat"))
             .unwrap()
             .rsplit(')')
             .next()
             .is_some_and(|rest| rest.trim_start().starts_with('S'));
-    let _ = victim.kill();
-    let _ = victim.wait();
+    victim.finish();
     drop(p);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "the leader {leader:?} survived");
     assert!(untouched, "the unrelated process was signalled");
 }
@@ -319,12 +345,11 @@ fn a_launcher_killed_during_the_walk_leaves_the_teardown_incomplete() {
     let left = kill_all_live();
     let ran = dir.join("killed").exists();
     drop(p);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(ran, "the helper never ran");
     assert!(left.incomplete, "{left:?}");
 }
 
-/// Reaching the cap on held descendants ends the walk as incomplete, and the
+/// The cap on held descendants ends the walk as incomplete, and the
 /// descendant it already holds still dies.
 #[cfg(target_os = "linux")]
 #[test]
@@ -336,10 +361,11 @@ fn a_walk_that_reaches_its_cap_is_incomplete_and_kills_what_it_holds() {
     let _p = start_mode("nested", &dir, &cfg);
     // pids[0] left the group with `setsid`; its child pids[1] is past the cap.
     let pids = pids_from(&dir.join("pids"));
+    let guard = EndOnPanic(pids[1..].to_vec());
     let left = kill_all_live();
     let held_gone = wait_gone(&pids[..1]);
     end(&pids[1..]);
-    std::fs::remove_dir_all(&dir).unwrap();
+    guard.disarm();
     assert!(left.incomplete, "{left:?}");
     assert!(held_gone, "the held descendant {} survived", pids[0]);
 }
@@ -352,8 +378,8 @@ const ESRCH: i32 = 3;
 
 /// Run a kill with a hook in place of the pidfd of one forged descendant
 /// outside the leader's group. The hook fails `fail` with `errno` and
-/// succeeds on the other signal. Returns the teardown report and the signals
-/// the hook saw.
+/// succeeds on the other signal. Returns the teardown report and each signal
+/// the hook received.
 fn forged_descendant(
     name: &str,
     fail: HookSignal,
@@ -382,7 +408,6 @@ echo "{FAKE} $leader {FAKE} T $t"
     let left = kill_all_live();
     let gone = wait_gone(&leader);
     drop(p);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "the leader {leader:?} survived");
     let calls = seen.lock().unwrap().clone();
     (left, calls)

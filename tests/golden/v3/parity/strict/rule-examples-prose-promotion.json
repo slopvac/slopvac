@@ -294,12 +294,12 @@
       {
         "budget": 0.5,
         "category": "ste-sentences",
-        "errors": 1,
-        "findings": 1,
-        "gating_per_100_words": 0.633,
-        "over_budget": true,
-        "per_100_words": 0.633,
-        "score": 63.8,
+        "errors": 0,
+        "findings": 0,
+        "gating_per_100_words": 0.0,
+        "over_budget": false,
+        "per_100_words": 0.0,
+        "score": 100.0,
         "suggestions": 0,
         "warnings": 0
       },
@@ -328,7 +328,7 @@
         "warnings": 0
       }
     ],
-    "errors": 16,
+    "errors": 15,
     "findings": [
       {
         "ai_signal": "none",
@@ -498,23 +498,6 @@
         "span": {
           "end": 426,
           "start": 417
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 10,
-        "end_line": 19,
-        "line": 19,
-        "matched_text": "The cache",
-        "message": "Missing article before \"The cache\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 438,
-          "start": 429
         }
       },
       {
@@ -708,30 +691,29 @@
     "gate": {
       "passed": false,
       "reasons": [
-        "16 error(s), limit 0",
-        "11.71 severity-weighted findings per 100 words, budget 1.5",
+        "15 error(s), limit 0",
+        "11.08 severity-weighted findings per 100 words, budget 1.5",
         "score 0.0, minimum 85.0",
         "prose-craft at 1.27 severity-weighted findings per 100 words, budget 0.8",
         "prose-promotion at 6.96 severity-weighted findings per 100 words, budget 0.2",
         "prose-scope at 1.27 severity-weighted findings per 100 words, budget 0.3",
-        "ste-sentences at 0.63 severity-weighted findings per 100 words, budget 0.5",
         "ste-verbs at 1.27 severity-weighted findings per 100 words, budget 0.4"
       ]
     },
     "paragraphs": 22,
     "path": "rule-examples-prose-promotion.md",
-    "per_100_words": 13.924,
+    "per_100_words": 13.291,
     "profile": "strict",
     "prose": {
-      "errors": 16,
-      "findings": 22,
-      "per_100_words": 13.924,
+      "errors": 15,
+      "findings": 21,
+      "per_100_words": 13.291,
       "warnings": 5
     },
     "score": 0.0,
     "sentences": 22,
     "suggestions": 1,
-    "total_findings": 22,
+    "total_findings": 21,
     "unchecked": [],
     "warnings": 5,
     "words": 158

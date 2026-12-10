@@ -1,0 +1,30 @@
+---
+source: crates/slopvac-report/tests/snapshots_all_formats.rs
+expression: "binary_rendered(Format::Junit)"
+---
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="slopvac" tests="13" failures="1">
+  <testsuite name="docs/guide.md" tests="4" failures="1">
+    <testcase classname="docs/guide.md" name="core:ai-residue.chat-leakage 9:1"><system-out>9:1 error core:ai-residue.chat-leakage: Remove the chat reply that leaked into the document.</system-out></testcase>
+    <testcase classname="docs/guide.md" name="core:prose-inflation.slop-lexicon 4:12"><system-out>4:12 warning core:prose-inflation.slop-lexicon: Replace &#39;delve&#39; with a plain verb.</system-out></testcase>
+    <testcase classname="docs/guide.md" name="core:orwell.not-un 12:40"><system-out>12:40 suggestion core:orwell.not-un: Say &#39;unclear&#39; without the &#39;not un&#39; double negative.</system-out></testcase>
+    <testcase classname="docs/guide.md" name="gate"><failure type="gate" message="ai-residue: 0.243 errors and warnings per 100 words exceeds the budget of 0">ai-residue: 0.243 errors and warnings per 100 words exceeds the budget of 0</failure></testcase>
+  </testsuite>
+  <testsuite name="README.md" tests="1" failures="0">
+    <testcase classname="README.md" name="gate"></testcase>
+  </testsuite>
+  <testsuite name="src/app.py" tests="2" failures="0">
+    <testcase classname="src/app.py" name="core:docs-discipline.document-length 1:1"><system-out>1:1 warning core:docs-discipline.document-length: The comment block runs 80 words; keep it under 60.</system-out></testcase>
+    <testcase classname="src/app.py" name="gate"></testcase>
+  </testsuite>
+  <testsuite name="decks/q!1 %.docx" tests="4" failures="0">
+    <testcase classname="decks/q!1 %.docx" name="core:orwell.not-un decks/q%211 %25.docx!word/document.xml#w:p[@w14:paraId=1A2B3C4D]:1:7"><system-out>decks/q%211 %25.docx!word/document.xml#w:p[@w14:paraId=1A2B3C4D]:1:7 warning core:orwell.not-un: Replace it.</system-out></testcase>
+    <testcase classname="decks/q!1 %.docx" name="core:orwell.not-un decks/q%211 %25.docx!word/comments.xml#w:comment[@w:id=7]%21x%2525:1:7"><system-out>decks/q%211 %25.docx!word/comments.xml#w:comment[@w:id=7]%21x%2525:1:7 warning core:orwell.not-un: Replace it.</system-out></testcase>
+    <testcase classname="decks/q!1 %.docx" name="core:prose-inflation.slop-lexicon decks/q%211 %25.docx!word/comments.xml#w:comment[@w:id=7]%21x%2525:2:3"><system-out>decks/q%211 %25.docx!word/comments.xml#w:comment[@w:id=7]%21x%2525:2:3 suggestion core:prose-inflation.slop-lexicon: Consider it.</system-out></testcase>
+    <testcase classname="decks/q!1 %.docx" name="gate"></testcase>
+  </testsuite>
+  <testsuite name="slopvac" tests="2" failures="0">
+    <testcase classname="." name="directory-entries-skipped 1"><system-out>info directory-entries-skipped: Skipped 4 files under node_modules.</system-out></testcase>
+    <testcase classname="decks/q!1 %.docx" name="extract-unsupported 1"><system-out>info extract-unsupported: the part word/embeddings/chart1.xml holds content that no extractor reads, so it was skipped</system-out></testcase>
+  </testsuite>
+</testsuites>

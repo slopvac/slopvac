@@ -5,6 +5,16 @@
 //!
 //! Without the registration in `intercept`, both checks fail with
 //! `launcher-not-installed`.
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+#![allow(
+    clippy::print_stdout,
+    reason = "test code: it prints diagnostics to the test log"
+)]
 #![cfg(unix)]
 
 mod common;
@@ -93,7 +103,9 @@ fn git(dir: &Path, args: &[&str]) -> String {
 }
 
 fn git_source_syncs_through_the_current_executable() {
+    let manifest = common::plugin_manifest("style", "1.0.0", "data");
     let files: &[(&str, &[u8])] = &[
+        ("slopvac-plugin.toml", manifest.as_bytes()),
         ("pack.toml", b"id = \"style\"\n"),
         ("rules/a.yml", b"rule: a\n"),
     ];

@@ -3,8 +3,17 @@ name: Release Please
 # Maintains a release PR from Conventional Commits, updates CHANGELOG.md and every
 # version-carrying file, and tags a release on merge.
 #
-# ONE VERSION, ONE TAG. Everything here releases in lockstep behind a plain
-# `vX.Y.Z`, from a single root package in release-please-config.json.
+# ONE VERSION, ONE TAG. Everything here releases in lockstep behind one tag, from a
+# single root package in release-please-config.json. The plugin packages under
+# packages/ and plugins/ keep their own components and tags.
+#
+# CANDIDATE MODE (docs/release/candidates.md). The root package now cuts release
+# candidates: `versioning: prerelease`, `prerelease: true`, `prerelease-type: rc`,
+# so a merged release PR bumps X.Y.Z-rc.N to X.Y.Z-rc.N+1. Its tag keeps the
+# `rc/` prefix (component `rc`, `tag-separator: /`) that publish-pypi.yml, the
+# candidate-signing environment, the rc/v* ruleset and the provenance gate match.
+# Stable mode sets `prerelease: false` and drops the component keys, so the next
+# release PR cuts plain `vX.Y.Z`.
 #
 # Version fan-out: release-please owns the lint package metadata and pre-commit
 # hook revision declared as extra-files in release-please-config.json.
@@ -30,6 +39,7 @@ concurrency:
 
 jobs:
   release-please:
+    environment: release-app
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

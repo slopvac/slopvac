@@ -1,0 +1,28 @@
+{
+  "schema_version": 3,
+  "id": "words",
+  "title": "Words",
+  "description": "Word choice. Replace this rule with your own.",
+  "rules": [
+    {
+      "id": "utilize",
+      "name": "Use a plain word",
+      "message": "Use \"use\" instead of {match}.",
+      "severity": "warning",
+      "match": {
+        "kind": "tokens",
+        "tokens": ["utilize"]
+      },
+      "citation": {
+        "source": "Name the style guide that this rule follows."
+      },
+      "cases": [
+        { "input": "We utilize the cache.", "want": 1 },
+        { "input": "We use the cache.", "want": 0 }
+      ],
+      "examples": [
+        { "bad": "We utilize the cache.", "good": "We use the cache." }
+      ]
+    }
+  ]
+}

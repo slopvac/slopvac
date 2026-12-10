@@ -4,20 +4,42 @@
 //! fixable. A compressed page, an SVG `content` attribute and a PNG chunk hold
 //! the XML in another encoding. A fragment from them reports the span of the
 //! whole container and carries the converted text, so it is not fixable.
+//!
+//! Every XML parse refuses a DTD, so the parser declares and expands no entity and reads
+//! no external DTD. A DOCTYPE without an internal subset, with an external identifier or
+//! none, declares nothing. The reader blanks it before the parse (`prolog.rs`) and never
+//! fetches it, so it reads an SVG export that starts with the SVG 1.1 DOCTYPE draw.io
+//! writes. A file, page or `content` attribute whose DOCTYPE has an internal subset is
+//! [`ExtractionStatus::Malformed`] (`invalid XML`).
+//!
+//! A `.drawio.png` goes through the PNG chunk walker first (`png.rs`). The walker checks
+//! the whole chunk stream, then the `mxfile` chunk is inflated when it is compressed and
+//! percent-decoded. A valid PNG with no `mxfile` chunk, or with the source of another
+//! format, is [`ExtractionStatus::NoSource`]. A PNG that breaks its format, or a chunk that
+//! does not decode, is [`ExtractionStatus::Malformed`]. A PNG cap or the inflation cap is
+//! [`ExtractionStatus::BudgetExhausted`]. The PNG text chunk and the compressed pages
+//! inside it share one 32 MiB inflation budget.
 
+use std::borrow::Cow;
 use std::io::Read;
-use std::ops::Range;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD_NO_PAD;
 use flate2::read::DeflateDecoder;
 use roxmltree::{Document, Node, ParsingOptions};
 
-use crate::sink::{CAP_INFLATED_BYTES, CAP_XML_NODES, Sink, clip};
-use crate::{BudgetHit, Extraction, ExtractionStatus, Fragment, Role};
+use crate::messages::DiagramPhrase;
+use crate::png;
+use crate::prolog;
+use crate::sink::{
+    CAP_INFLATED_BYTES, CAP_XML_ATTRIBUTES, CAP_XML_NODES, MAX_INFLATED, Origin, Sink, clip,
+};
+use crate::{BudgetHit, Extraction, ExtractionStatus, Format, Fragment, Role};
 
-const MAX_INFLATED: u64 = 32 * 1024 * 1024;
 const MAX_NODES: u32 = 1_000_000;
+/// Most attributes on one XML element. roxmltree checks duplicate attributes in
+/// quadratic time, so a streaming scan counts them before the parse.
+const MAX_ATTRIBUTES: usize = 1_024;
 
 /// Limits shared by every page and every nested document of one file, so a file
 /// of many small pages cannot add up to more than one large page.
@@ -35,15 +57,6 @@ impl Budget {
             nodes: MAX_NODES,
         }
     }
-}
-
-/// Where a parsed XML text sits in the host file.
-#[derive(Clone)]
-enum Origin {
-    /// The XML is the host text at `base`; spans are exact.
-    Direct(usize),
-    /// The XML was decoded from `span`; every fragment reports that range.
-    Whole(Range<usize>),
 }
 
 /// Why a read stopped. The fragments read before it stay in the output.
@@ -64,13 +77,16 @@ pub(crate) fn extract_svg(src: &str, base: usize) -> Extraction {
 }
 
 fn extract_svg_with(src: &str, base: usize, budget: &mut Budget) -> Extraction {
-    let doc = match parse(src, budget) {
+    let xml = Xml::new(src);
+    let doc = match parse(&xml, budget) {
         Ok(doc) => doc,
         Err(status) => return Extraction::failed(status),
     };
     let root = doc.root_element();
     let Some(attr) = root.attribute_node("content") else {
-        return Extraction::failed(ExtractionStatus::Malformed("no diagram source"));
+        return Extraction::failed(ExtractionStatus::Malformed(
+            DiagramPhrase::NoDiagramSource.as_static(),
+        ));
     };
     let range = attr.range_value();
     let whole = Origin::Whole(base + range.start..base + range.end);
@@ -84,13 +100,21 @@ pub(crate) fn extract_png(bytes: &[u8], base: usize) -> Extraction {
 }
 
 fn extract_png_with(bytes: &[u8], base: usize, budget: &mut Budget) -> Extraction {
-    let Some((range, text)) = png_mxfile(bytes) else {
-        return Extraction::failed(ExtractionStatus::Malformed("no diagram source"));
+    let source = match png::walk(bytes) {
+        Ok(Some(source)) if source.format == Format::DrawioPng => source,
+        Ok(_) => return Extraction::failed(ExtractionStatus::NoSource),
+        Err(status) => return Extraction::failed(status),
     };
-    let Some(xml) = percent_decode(&text) else {
-        return Extraction::failed(ExtractionStatus::Malformed("invalid percent encoding"));
+    let text = match source.text(&mut budget.inflated) {
+        Ok(text) => text,
+        Err(error) => return Extraction::failed(error.into()),
     };
-    let whole = Origin::Whole(base + range.start..base + range.end);
+    let Some(xml) = percent_decode(text.as_bytes()) else {
+        return Extraction::failed(ExtractionStatus::Malformed(
+            DiagramPhrase::InvalidPercentEncoding.as_static(),
+        ));
+    };
+    let whole = Origin::Whole(base + source.span.start..base + source.span.end);
     let mut out = Sink::default();
     let result = document(&xml, &whole, budget, &mut out);
     done(out, result)
@@ -106,12 +130,25 @@ fn done(out: Sink, result: Result<(), Failure>) -> Extraction {
     }
 }
 
-/// Parse XML against the shared node budget.
-fn parse<'a>(src: &'a str, budget: &mut Budget) -> Result<Document<'a>, Failure> {
+/// XML text ready to parse: the source with a DOCTYPE that has no internal subset
+/// blanked to spaces, so byte offsets match the source.
+struct Xml<'a>(Cow<'a, str>);
+
+impl<'a> Xml<'a> {
+    fn new(src: &'a str) -> Self {
+        Xml(prolog::blank_doctype(src))
+    }
+}
+
+/// Parse XML against the shared node budget, after the pre-scan.
+fn parse<'a>(xml: &'a Xml<'_>, budget: &mut Budget) -> Result<Document<'a>, Failure> {
+    prescan(&xml.0, budget.nodes)?;
+    #[cfg(test)]
+    limit_tests::DOM_PARSES.with(|n| n.set(n.get() + 1));
     let doc = Document::parse_with_options(
-        src,
+        &xml.0,
         ParsingOptions {
-            allow_dtd: true,
+            allow_dtd: false,
             nodes_limit: budget.nodes,
             ..ParsingOptions::default()
         },
@@ -120,11 +157,49 @@ fn parse<'a>(src: &'a str, budget: &mut Budget) -> Result<Document<'a>, Failure>
         roxmltree::Error::NodesLimitReached => {
             ExtractionStatus::BudgetExhausted(BudgetHit::new(CAP_XML_NODES, u64::from(MAX_NODES)))
         }
-        _ => ExtractionStatus::Malformed("invalid XML"),
+        _ => ExtractionStatus::Malformed(DiagramPhrase::InvalidXml.as_static()),
     })?;
     let used = u32::try_from(doc.descendants().count()).unwrap_or(u32::MAX);
     budget.nodes = budget.nodes.saturating_sub(used);
     Ok(doc)
+}
+
+/// Stream the document before the DOM parse. Refuse an element with more than
+/// [`MAX_ATTRIBUTES`] attributes, more elements than the `nodes` left, or any
+/// syntax error, so roxmltree only ever sees tags the scan read whole. quick-xml
+/// keeps the name of each open tag; the element count bounds that stack.
+fn prescan(xml: &str, nodes: u32) -> Result<(), Failure> {
+    let malformed = || ExtractionStatus::Malformed(DiagramPhrase::InvalidXml.as_static());
+    let mut reader = quick_xml::Reader::from_str(xml);
+    let mut elements: u64 = 0;
+    loop {
+        match reader.read_event() {
+            Ok(quick_xml::events::Event::Start(e) | quick_xml::events::Event::Empty(e)) => {
+                elements += 1;
+                if elements > u64::from(nodes) {
+                    return Err(ExtractionStatus::BudgetExhausted(BudgetHit::new(
+                        CAP_XML_NODES,
+                        u64::from(MAX_NODES),
+                    )));
+                }
+                let mut count = 0;
+                for attribute in e.attributes().with_checks(false) {
+                    attribute.map_err(|_| malformed())?;
+                    count += 1;
+                    if count > MAX_ATTRIBUTES {
+                        return Err(ExtractionStatus::BudgetExhausted(BudgetHit::new(
+                            CAP_XML_ATTRIBUTES,
+                            MAX_ATTRIBUTES as u64,
+                        )));
+                    }
+                }
+            }
+            Ok(quick_xml::events::Event::Eof) => return Ok(()),
+            // A DOCTYPE that blanking left is forbidden: roxmltree refuses it.
+            Err(_) | Ok(quick_xml::events::Event::DocType(_)) => return Err(malformed()),
+            Ok(_) => {}
+        }
+    }
 }
 
 /// Walk one XML document. A page that fails stops the walk, and earlier pages stay in `out`.
@@ -134,7 +209,8 @@ fn document(
     budget: &mut Budget,
     out: &mut Sink,
 ) -> Result<(), Failure> {
-    let doc = parse(src, budget)?;
+    let xml = Xml::new(src);
+    let doc = parse(&xml, budget)?;
     let root = doc.root_element();
     match root.tag_name().name() {
         "mxfile" => {
@@ -142,7 +218,9 @@ fn document(
                 n.is_element() || (n.is_text() && n.text().is_some_and(|t| !t.trim().is_empty()))
             });
             if has_content && !root.children().any(|n| n.has_tag_name("diagram")) {
-                return Err(ExtractionStatus::Malformed("no diagram pages"));
+                return Err(ExtractionStatus::Malformed(
+                    DiagramPhrase::NoDiagramPages.as_static(),
+                ));
             }
             for diagram in root.children().filter(|n| n.has_tag_name("diagram")) {
                 if out.is_full() {
@@ -162,7 +240,9 @@ fn document(
                     let xml = inflate_page(payload, budget)?;
                     inflated_model(&xml, page, &whole, budget, out)?;
                 } else if diagram.children().any(|n| n.is_element()) {
-                    return Err(ExtractionStatus::Malformed("unrecognised page content"));
+                    return Err(ExtractionStatus::Malformed(
+                        DiagramPhrase::UnrecognisedPage.as_static(),
+                    ));
                 }
             }
             Ok(())
@@ -171,7 +251,9 @@ fn document(
             cells(root, "page", origin, out);
             Ok(())
         }
-        _ => Err(ExtractionStatus::Unsupported("not a draw.io document")),
+        _ => Err(ExtractionStatus::Unsupported(
+            DiagramPhrase::NotDrawio.as_static(),
+        )),
     }
 }
 
@@ -183,10 +265,13 @@ fn inflated_model(
     budget: &mut Budget,
     out: &mut Sink,
 ) -> Result<(), Failure> {
-    let doc = parse(xml, budget)?;
+    let xml = Xml::new(xml);
+    let doc = parse(&xml, budget)?;
     let root = doc.root_element();
     if !root.has_tag_name("mxGraphModel") {
-        return Err(ExtractionStatus::Malformed("page is not a graph model"));
+        return Err(ExtractionStatus::Malformed(
+            DiagramPhrase::NotGraphModel.as_static(),
+        ));
     }
     cells(root, page, origin, out);
     Ok(())
@@ -306,8 +391,17 @@ fn html_to_text_counted(html: &str, work: &mut usize) -> String {
     *work += rest.len();
     text.push_str(rest);
     let text = decode_entities(&text, work);
-    let lines: Vec<&str> = text.lines().map(str::trim).collect();
-    lines.join("\n").trim().to_string()
+    // Trim each line and the whole text, building the result in place of a line table. The
+    // result is a fresh copy of exactly the trimmed text, so a fragment keeps no capacity
+    // that the retained-bytes cap does not charge.
+    let mut out = String::with_capacity(text.len());
+    for (i, line) in text.split('\n').enumerate() {
+        if i > 0 {
+            out.push('\n');
+        }
+        out.push_str(line.trim());
+    }
+    out.trim().to_string()
 }
 
 fn decode_entities(s: &str, work: &mut usize) -> String {
@@ -354,12 +448,12 @@ fn inflate_page(payload: &str, budget: &mut Budget) -> Result<String, Failure> {
     let compact: String = payload.chars().filter(|c| !c.is_whitespace()).collect();
     let bytes = STANDARD_NO_PAD
         .decode(compact.trim_end_matches('='))
-        .map_err(|_| ExtractionStatus::Malformed("invalid base64 page"))?;
+        .map_err(|_| ExtractionStatus::Malformed(DiagramPhrase::InvalidBase64.as_static()))?;
     let mut inflated = Vec::new();
     DeflateDecoder::new(bytes.as_slice())
         .take(budget.inflated + 1)
         .read_to_end(&mut inflated)
-        .map_err(|_| ExtractionStatus::Malformed("invalid compressed page"))?;
+        .map_err(|_| ExtractionStatus::Malformed(DiagramPhrase::InvalidCompressed.as_static()))?;
     let size = inflated.len() as u64;
     if size > budget.inflated {
         return Err(ExtractionStatus::BudgetExhausted(BudgetHit::new(
@@ -368,7 +462,9 @@ fn inflate_page(payload: &str, budget: &mut Budget) -> Result<String, Failure> {
         )));
     }
     budget.inflated -= size;
-    percent_decode(&inflated).ok_or(ExtractionStatus::Malformed("invalid percent encoding"))
+    percent_decode(&inflated).ok_or(ExtractionStatus::Malformed(
+        DiagramPhrase::InvalidPercentEncoding.as_static(),
+    ))
 }
 
 fn percent_decode(bytes: &[u8]) -> Option<String> {
@@ -387,42 +483,13 @@ fn percent_decode(bytes: &[u8]) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// Find the `mxfile` text chunk of a PNG. Return its data range and bytes.
-fn png_mxfile(bytes: &[u8]) -> Option<(Range<usize>, Vec<u8>)> {
-    const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
-    if !bytes.starts_with(SIGNATURE) {
-        return None;
-    }
-    let mut at = SIGNATURE.len();
-    while at + 8 <= bytes.len() {
-        let len = u32::from_be_bytes(bytes[at..at + 4].try_into().ok()?) as usize;
-        let kind = &bytes[at + 4..at + 8];
-        let data = at + 8..at.checked_add(8)?.checked_add(len)?;
-        if data.end.checked_add(4)? > bytes.len() {
-            return None;
-        }
-        if kind == b"tEXt" {
-            let chunk = &bytes[data.clone()];
-            if let Some(nul) = chunk.iter().position(|&b| b == 0)
-                && &chunk[..nul] == b"mxfile"
-            {
-                return Some((data, chunk[nul + 1..].to_vec()));
-            }
-        }
-        if kind == b"IEND" {
-            return None;
-        }
-        at = data.end + 4;
-    }
-    None
-}
-
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use crate::{ExtractionStatus, Format, Role, extract, extract_bytes};
 
     const COMPRESSED: &str = "jU9bCgMhDDxN/tXcoPbx1UMIBlqIRqJb7O3r1oWWwkI/ApOZTJgB9KlfNJTbVSIx4AnQq0ibKHVPzODMPQIewTkzBtx5R7Vv1ZSglNs/BjcNj8ALTcZLKkq1Uhx8HpnmRW1P3i5UlhxpfWABD9sD0kZ9N4T9DjHAp+BYfvq/AA==";
-    const PNG_TEXT: &str = "%3Cmxfile%3E%3Cdiagram%20name%3D%22P%22%3E%3CmxGraphModel%3E%3Croot%3E%3CmxCell%20id%3D%222%22%20value%3D%22In%20a%20PNG%22%20vertex%3D%221%22%20parent%3D%221%22%2F%3E%3C%2Froot%3E%3C%2FmxGraphModel%3E%3C%2Fdiagram%3E%3C%2Fmxfile%3E";
 
     const PLAIN: &str = r#"<mxfile><diagram name="Main"><mxGraphModel><root>
 <mxCell id="0"/><mxCell id="1" parent="0"/>
@@ -498,21 +565,6 @@ mod tests {
     }
 
     #[test]
-    fn png_text_chunk_is_decoded() {
-        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
-        let mut data = b"mxfile\0".to_vec();
-        data.extend_from_slice(PNG_TEXT.as_bytes());
-        png.extend_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
-        png.extend_from_slice(b"tEXt");
-        let start = png.len();
-        png.extend_from_slice(&data);
-        png.extend_from_slice(&[0; 4]);
-        let ex = extract_bytes(Format::DrawioPng, &png, 0);
-        assert_eq!(ex.fragments[0].text.as_deref(), Some("In a PNG"));
-        assert_eq!(ex.fragments[0].span, start..start + data.len());
-    }
-
-    #[test]
     fn broken_input_reports_why_it_failed() {
         for (bad, want) in [
             ("<mxfile", ExtractionStatus::Malformed("invalid XML")),
@@ -531,7 +583,7 @@ mod tests {
         }
         assert_eq!(
             extract_bytes(Format::DrawioPng, b"not a png", 0).status,
-            ExtractionStatus::Malformed("no diagram source")
+            ExtractionStatus::Malformed("not a PNG file")
         );
     }
 
@@ -573,6 +625,194 @@ mod tests {
             ExtractionStatus::Malformed("invalid XML")
         );
     }
+
+    /// One page whose only label is the internal entity `&e;`, declared as `Expanded`.
+    const ENTITY_FILE: &str = "<!DOCTYPE mxfile [<!ENTITY e \"Expanded\">]><mxfile><diagram name=\"P\"><mxGraphModel><root><mxCell id=\"2\" value=\"&e;\" vertex=\"1\"/></root></mxGraphModel></diagram></mxfile>";
+    /// The page of `ENTITY_FILE`, with an external identifier before the internal subset.
+    const EXTERNAL_ENTITY_FILE: &str = "<!DOCTYPE mxfile SYSTEM \"mxfile.dtd\" [<!ENTITY e \"Expanded\">]><mxfile><diagram name=\"P\"><mxGraphModel><root><mxCell id=\"2\" value=\"&e;\" vertex=\"1\"/></root></mxGraphModel></diagram></mxfile>";
+    /// A DOCTYPE that declares nothing, before a page whose one label is `Kept`.
+    const DOCTYPE_FILE: &str = "<!DOCTYPE mxfile><mxfile><diagram name=\"P\"><mxGraphModel><root><mxCell id=\"2\" value=\"Kept\" vertex=\"1\"/></root></mxGraphModel></diagram></mxfile>";
+    /// The page of `DOCTYPE_FILE` with no DOCTYPE.
+    const KEPT_PAGE: &str = "<mxfile><diagram name=\"P\"><mxGraphModel><root><mxCell id=\"2\" value=\"Kept\" vertex=\"1\"/></root></mxGraphModel></diagram></mxfile>";
+    /// The DOCTYPE that draw.io writes at the top of every SVG export.
+    const SVG_DOCTYPE: &str = "<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\">";
+    /// The `content` attribute of an SVG export: the escaped page of `KEPT_PAGE`.
+    const EXPORT_CONTENT: &str = "&lt;mxfile&gt;&lt;diagram name=&quot;P&quot;&gt;&lt;mxGraphModel&gt;&lt;root&gt;&lt;mxCell id=&quot;2&quot; value=&quot;Kept&quot; vertex=&quot;1&quot;/&gt;&lt;/root&gt;&lt;/mxGraphModel&gt;&lt;/diagram&gt;&lt;/mxfile&gt;";
+
+    /// Assert that `ex` was refused as invalid XML and kept no fragment.
+    fn refused(ex: &crate::Extraction, name: &str) {
+        assert_eq!(
+            ex.status,
+            ExtractionStatus::Malformed("invalid XML"),
+            "{name}"
+        );
+        assert_eq!(ex.fragments, [], "{name}");
+    }
+
+    /// Assert that `ex` holds the one label `Kept`. `src` is the text that `ex` came from.
+    fn kept(ex: &crate::Extraction, src: &str, name: &str) {
+        assert_eq!(ex.status, ExtractionStatus::Ok, "{name}");
+        let labels: Vec<_> = ex
+            .fragments
+            .iter()
+            .map(|f| {
+                f.text
+                    .clone()
+                    .unwrap_or_else(|| src[f.span.clone()].to_string())
+            })
+            .collect();
+        assert_eq!(labels, ["Kept"], "{name}");
+    }
+
+    /// Escape `inner` into the `content` attribute of an SVG export.
+    fn svg_with_content(inner: &str) -> String {
+        let escaped = inner
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;");
+        format!("<svg xmlns=\"http://www.w3.org/2000/svg\" content=\"{escaped}\"/>")
+    }
+
+    /// An SVG export whose prolog holds `doctype` and whose one label is `label`.
+    fn svg_export(doctype: &str, label: &str) -> String {
+        let content = EXPORT_CONTENT.replace("Kept", label);
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n{doctype}\n<svg xmlns=\"http://www.w3.org/2000/svg\" content=\"{content}\"/>"
+        )
+    }
+
+    #[rstest]
+    #[case::internal_subset(ENTITY_FILE)]
+    #[case::external_id_and_internal_subset(EXTERNAL_ENTITY_FILE)]
+    fn a_plain_file_with_an_internal_subset_is_refused(#[case] src: &str) {
+        refused(&extract(Format::Drawio, src, 0), src);
+    }
+
+    /// The reader blanks the DOCTYPE before the parse, so the label keeps its exact span.
+    #[test]
+    fn a_plain_file_with_a_bare_doctype_is_read_with_exact_spans() {
+        let ex = extract(Format::Drawio, DOCTYPE_FILE, 0);
+        kept(&ex, DOCTYPE_FILE, "bare");
+        let start = DOCTYPE_FILE.find("Kept").unwrap();
+        assert_eq!(ex.fragments[0].span, start..start + "Kept".len());
+        assert!(ex.fragments[0].fixable());
+    }
+
+    #[rstest]
+    #[case::internal_subset(ENTITY_FILE)]
+    #[case::external_id_and_internal_subset(EXTERNAL_ENTITY_FILE)]
+    fn an_svg_content_attribute_with_an_internal_subset_is_refused(#[case] inner: &str) {
+        refused(
+            &extract(Format::DrawioSvg, &svg_with_content(inner), 0),
+            inner,
+        );
+    }
+
+    #[test]
+    fn an_svg_content_attribute_with_a_bare_doctype_is_read() {
+        let svg = svg_with_content(DOCTYPE_FILE);
+        kept(&extract(Format::DrawioSvg, &svg, 0), &svg, "content");
+    }
+
+    /// draw.io writes the SVG 1.1 DOCTYPE at the top of every SVG export. It has only an
+    /// external identifier, so the reader skips it and reads the export.
+    #[test]
+    fn an_svg_export_with_the_svg_doctype_is_read() {
+        let svg = svg_export(SVG_DOCTYPE, "Kept");
+        let ex = extract(Format::DrawioSvg, &svg, 5);
+        kept(&ex, &svg, "export");
+        let start = svg.find(EXPORT_CONTENT).unwrap() + 5;
+        assert_eq!(ex.fragments[0].span, start..start + EXPORT_CONTENT.len());
+    }
+
+    #[rstest]
+    #[case::internal_subset("<!DOCTYPE svg [<!ENTITY e \"Expanded\">]>")]
+    #[case::external_id_and_internal_subset(
+        "<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\" [<!ENTITY e \"Expanded\">]>"
+    )]
+    fn an_svg_export_with_an_internal_subset_is_refused(#[case] doctype: &str) {
+        refused(
+            &extract(Format::DrawioSvg, &svg_export(doctype, "&e;"), 0),
+            doctype,
+        );
+    }
+
+    /// The external DTD exists and declares `e`, but the reader never opens it. It reads a
+    /// literal label, and a reference to `e` stays undefined.
+    #[test]
+    fn an_external_dtd_is_never_read() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let dtd = dir.path().join("mxfile.dtd");
+        std::fs::write(&dtd, "<!ENTITY e \"Expanded\">").unwrap();
+        let file_url = format!("file://{}", dtd.display());
+        for system in [file_url.as_str(), "http://192.0.2.1/mxfile.dtd"] {
+            let doctype = format!("<!DOCTYPE mxfile SYSTEM \"{system}\">");
+            let literal = format!("{doctype}{KEPT_PAGE}");
+            let entity = format!("{doctype}{}", KEPT_PAGE.replace("Kept", "&e;"));
+            kept(&extract(Format::Drawio, &literal, 0), &literal, system);
+            refused(&extract(Format::Drawio, &entity, 0), system);
+        }
+    }
+
+    #[rstest]
+    #[case::brackets_in_a_system_literal("<!DOCTYPE mxfile SYSTEM \"a[b>c]d.dtd\">")]
+    #[case::brackets_in_a_single_quoted_literal(
+        "<!DOCTYPE mxfile PUBLIC '-//X//DTD mxfile//EN' 'y]>[.dtd'>"
+    )]
+    #[case::space_before_the_close("<!DOCTYPE mxfile SYSTEM \"m.dtd\" >")]
+    #[case::a_comment_first("<!-- <!DOCTYPE x [<!ENTITY e \"x\">]> --><!DOCTYPE mxfile>")]
+    #[case::a_declaration_and_an_instruction_first(
+        "<?xml version=\"1.0\"?>\n<?app a=\"[>\"?>\n<!DOCTYPE mxfile>\n"
+    )]
+    #[case::a_bom_first("\u{feff}<!DOCTYPE mxfile SYSTEM \"m.dtd\">")]
+    #[case::a_bom_and_a_declaration_first(
+        "\u{feff}<?xml version=\"1.0\"?>\n<!DOCTYPE mxfile PUBLIC \"-//X//DTD mxfile//EN\" \"m.dtd\">"
+    )]
+    #[case::name_characters_beyond_ascii("<!DOCTYPE _d\u{e9}j\u{e0}:mx-file.1\u{b7}>")]
+    #[case::every_pubid_punctuation_character(
+        "<!DOCTYPE mxfile PUBLIC \"a-'()+,./:=?;!*#@$_%\r\nZ9\" \"m.dtd\">"
+    )]
+    #[case::non_ascii_in_a_system_literal("<!DOCTYPE mxfile SYSTEM \"d\u{e9}j\u{e0}.dtd\">")]
+    fn a_doctype_without_an_internal_subset_is_skipped(#[case] prolog: &str) {
+        let src = format!("{prolog}{KEPT_PAGE}");
+        kept(&extract(Format::Drawio, &src, 0), &src, prolog);
+    }
+
+    #[rstest]
+    #[case::a_second_doctype("<!DOCTYPE mxfile><!DOCTYPE mxfile>", "")]
+    #[case::a_second_doctype_with_a_subset(
+        "<!DOCTYPE mxfile>\n<!DOCTYPE mxfile [<!ENTITY e \"Expanded\">]>",
+        ""
+    )]
+    #[case::a_doctype_after_the_root("", "<!DOCTYPE mxfile>")]
+    #[case::a_subset_after_a_quoted_close(
+        "<!DOCTYPE mxfile SYSTEM \"]>\" [<!ENTITY e \"x\">]>",
+        ""
+    )]
+    #[case::an_unclosed_literal("<!DOCTYPE mxfile SYSTEM \"m.dtd>", "")]
+    #[case::no_space_after_the_keyword("<!DOCTYPEmxfile>", "")]
+    #[case::a_keyword_without_a_literal("<!DOCTYPE mxfile SYSTEM>", "")]
+    #[case::an_unknown_keyword("<!DOCTYPE mxfile LOCAL \"m.dtd\">", "")]
+    #[case::a_name_that_starts_with_a_digit("<!DOCTYPE 1mxfile>", "")]
+    #[case::a_name_that_starts_with_a_hyphen("<!DOCTYPE -mxfile SYSTEM \"m.dtd\">", "")]
+    #[case::a_name_with_a_character_outside_name_chars("<!DOCTYPE mx%file>", "")]
+    #[case::a_bracket_in_a_public_literal("<!DOCTYPE mxfile PUBLIC \"-//X[//EN\" \"m.dtd\">", "")]
+    #[case::a_brace_in_a_public_literal("<!DOCTYPE mxfile PUBLIC '-//X{//EN' 'm.dtd'>", "")]
+    #[case::a_tab_in_a_public_literal("<!DOCTYPE mxfile PUBLIC \"-//X\t//EN\" \"m.dtd\">", "")]
+    #[case::a_non_ascii_public_literal("<!DOCTYPE mxfile PUBLIC \"-//X\u{e9}//EN\" \"m.dtd\">", "")]
+    #[case::a_control_character_in_a_system_literal("<!DOCTYPE mxfile SYSTEM \"m\u{1}.dtd\">", "")]
+    #[case::a_noncharacter_in_a_system_literal("<!DOCTYPE mxfile SYSTEM \"m\u{fffe}.dtd\">", "")]
+    #[case::a_lowercase_doctype_keyword("<!doctype mxfile>", "")]
+    #[case::a_mixed_case_public_keyword("<!DOCTYPE mxfile Public \"-//X//EN\" \"m.dtd\">", "")]
+    #[case::a_lowercase_system_keyword("<!DOCTYPE mxfile system \"m.dtd\">", "")]
+    fn a_doctype_the_prolog_scan_does_not_skip_is_refused(
+        #[case] prolog: &str,
+        #[case] epilogue: &str,
+    ) {
+        let src = format!("{prolog}{KEPT_PAGE}{epilogue}");
+        refused(&extract(Format::Drawio, &src, 0), &src);
+    }
 }
 
 #[cfg(test)]
@@ -583,8 +823,18 @@ mod limit_tests {
     use base64::engine::general_purpose::STANDARD;
     use flate2::Compression;
     use flate2::write::DeflateEncoder;
+    use rstest::rstest;
 
     use super::*;
+
+    thread_local! {
+        /// DOM parses started on this thread, so a test can show the pre-scan stopped first.
+        pub(super) static DOM_PARSES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+
+    fn dom_parses() -> u32 {
+        DOM_PARSES.with(std::cell::Cell::get)
+    }
 
     /// Deflate and base64 `xml` the way draw.io stores a compressed page.
     fn compressed_page(xml: &str) -> String {
@@ -617,6 +867,109 @@ mod limit_tests {
             write!(body, "<diagram name=\"P{i}\">{p}</diagram>").unwrap();
         }
         format!("<mxfile>{body}</mxfile>")
+    }
+
+    /// A graph model whose one cell, labelled `Wide`, carries `attributes` attributes.
+    fn wide_model(attributes: usize) -> String {
+        let mut extra = String::new();
+        for i in 3..attributes {
+            write!(extra, " a{i}=\"\"").unwrap();
+        }
+        format!(
+            "<mxGraphModel><root><mxCell id=\"w\" value=\"Wide\" vertex=\"1\"{extra}/></root></mxGraphModel>"
+        )
+    }
+
+    fn too_many_attributes() -> ExtractionStatus {
+        ExtractionStatus::BudgetExhausted(BudgetHit::new("xml-attributes", 1024))
+    }
+
+    /// A DOCTYPE with an internal subset stays invalid XML, whatever follows it.
+    #[test]
+    fn a_forbidden_doctype_beats_the_attribute_bound() {
+        let src = format!(
+            "<!DOCTYPE mxfile [<!ENTITY e \"x\">]>{}",
+            file(&[wide_model(1025)])
+        );
+        let ex = extract_xml(&src, 0);
+        assert_eq!(ex.status, ExtractionStatus::Malformed("invalid XML"));
+        assert_eq!(ex.fragments, []);
+    }
+
+    #[rstest]
+    #[case::plain(false)]
+    #[case::compressed(true)]
+    fn an_element_with_more_than_1024_attributes_is_refused(#[case] compressed: bool) {
+        let page = |n| {
+            let model = wide_model(n);
+            file(&[if compressed {
+                compressed_page(&model)
+            } else {
+                model
+            }])
+        };
+        let ex = extract_xml(&page(1025), 0);
+        assert_eq!(ex.status, too_many_attributes());
+        assert_eq!(ex.fragments, []);
+        let ex = extract_xml(&page(1024), 0);
+        assert_eq!(ex.status, ExtractionStatus::Ok);
+        assert_eq!(ex.fragments.len(), 1);
+    }
+
+    #[test]
+    fn an_unfinished_start_tag_never_reaches_the_dom_parser() {
+        let mut src = String::from("<mxfile");
+        for i in 0..1_100 {
+            write!(src, " xmlns:n{i}=\"u{i}\"").unwrap();
+        }
+        let before = dom_parses();
+        let ex = extract_xml(&src, 0);
+        assert_eq!(ex.status, ExtractionStatus::Malformed("invalid XML"));
+        assert_eq!(dom_parses(), before);
+    }
+
+    #[test]
+    fn nesting_past_the_node_budget_stops_in_the_scan() {
+        let src = format!("{}{}", "<a>".repeat(100), "</a>".repeat(100));
+        let mut budget = Budget {
+            inflated: MAX_INFLATED,
+            nodes: 50,
+        };
+        let before = dom_parses();
+        let ex = extract_xml_with(&src, 0, &mut budget);
+        assert_eq!(
+            ex.status,
+            ExtractionStatus::BudgetExhausted(BudgetHit::new("xml-nodes", 1_000_000))
+        );
+        assert_eq!(dom_parses(), before);
+    }
+
+    #[test]
+    fn a_malformed_attribute_after_1024_valid_ones_is_malformed() {
+        let model = wide_model(1024).replace("/></root>", " bad/></root>");
+        let ex = extract_xml(&file(&[model]), 0);
+        assert_eq!(ex.status, ExtractionStatus::Malformed("invalid XML"));
+    }
+
+    #[rstest]
+    #[case::internal_subset("<!DOCTYPE m [<!ENTITY e \"Expanded\">]>")]
+    #[case::external_id_and_internal_subset(
+        "<!DOCTYPE m SYSTEM \"m.dtd\" [<!ENTITY e \"Expanded\">]>"
+    )]
+    fn a_compressed_page_with_an_internal_subset_is_refused(#[case] doctype: &str) {
+        let page = format!("{doctype}{}", model(1)).replace("L0", "&e;");
+        let ex = extract_xml(&file(&[compressed_page(&page)]), 0);
+        assert_eq!(ex.status, ExtractionStatus::Malformed("invalid XML"));
+        assert_eq!(ex.fragments, []);
+    }
+
+    #[test]
+    fn a_compressed_page_with_an_external_doctype_is_read() {
+        let page = format!("<!DOCTYPE mxGraphModel SYSTEM \"m.dtd\">{}", model(1));
+        let ex = extract_xml(&file(&[compressed_page(&page)]), 0);
+        assert_eq!(ex.status, ExtractionStatus::Ok);
+        let texts: Vec<_> = ex.fragments.iter().map(|f| f.text.as_deref()).collect();
+        assert_eq!(texts, [Some("L0")]);
     }
 
     #[test]
@@ -715,42 +1068,5 @@ mod limit_tests {
             html_to_text("a &amp; b &#65; &bogus; c"),
             "a & b A &bogus; c"
         );
-    }
-
-    fn png(chunks: &[(&[u8], &[u8])]) -> Vec<u8> {
-        let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
-        for (kind, data) in chunks {
-            out.extend_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
-            out.extend_from_slice(kind);
-            out.extend_from_slice(data);
-            out.extend_from_slice(&[0; 4]);
-        }
-        out
-    }
-
-    #[test]
-    fn malformed_png_chunks_fail_without_panicking() {
-        let mut max_len = png(&[]);
-        max_len.extend_from_slice(&u32::MAX.to_be_bytes());
-        max_len.extend_from_slice(b"tEXt");
-        max_len.extend_from_slice(b"mxfile\0abc");
-        let mut cut_header = png(&[]);
-        cut_header.extend_from_slice(&[0, 0, 0, 5, b't', b'E']);
-        let mut cut_crc = png(&[(b"tEXt", b"mxfile\0abc")]);
-        cut_crc.truncate(cut_crc.len() - 2);
-        let no_nul = png(&[(b"tEXt", b"mxfile")]);
-        let other_key = png(&[(b"tEXt", b"Comment\0hello")]);
-        let bad_percent = png(&[(b"tEXt", b"mxfile\0%zz")]);
-        for (name, bytes) in [
-            ("max length", max_len),
-            ("cut header", cut_header),
-            ("cut crc", cut_crc),
-            ("no nul", no_nul),
-            ("other key", other_key),
-            ("bad percent", bad_percent),
-        ] {
-            assert!(extract_png(&bytes, 0).status.is_failure(), "{name}");
-            assert!(extract_png(&bytes, 0).fragments.is_empty(), "{name}");
-        }
     }
 }

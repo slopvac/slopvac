@@ -1,0 +1,223 @@
+{
+  "info": {
+    "author": "REDACTED",
+    "author_email": null,
+    "bugtrack_url": null,
+    "classifiers": [
+      "Development Status :: 3 - Alpha",
+      "Intended Audience :: Developers",
+      "License :: OSI Approved :: Apache Software License",
+      "Programming Language :: Python :: 3.11",
+      "Programming Language :: Python :: 3.12",
+      "Programming Language :: Python :: 3.13",
+      "Programming Language :: Python :: 3.14",
+      "Topic :: Software Development :: Quality Assurance",
+      "Topic :: Text Processing :: Linguistic"
+    ],
+    "description": "REDACTED",
+    "description_content_type": "text/markdown",
+    "docs_url": null,
+    "download_url": null,
+    "downloads": {
+      "last_day": -1,
+      "last_month": -1,
+      "last_week": -1
+    },
+    "dynamic": null,
+    "home_page": null,
+    "keywords": "ai-slop, documentation, linter, prose, ste, vale",
+    "license": null,
+    "license_expression": "Apache-2.0",
+    "license_files": null,
+    "maintainer": null,
+    "maintainer_email": null,
+    "name": "slopvac",
+    "package_url": "https://pypi.org/project/slopvac/",
+    "platform": null,
+    "project_url": "https://pypi.org/project/slopvac/",
+    "project_urls": {
+      "Homepage": "https://github.com/srobroek/slopvac",
+      "Issues": "https://github.com/srobroek/slopvac/issues",
+      "Repository": "https://github.com/srobroek/slopvac"
+    },
+    "provides_extra": [
+      "dev"
+    ],
+    "release_url": "https://pypi.org/project/slopvac/2.18.1/",
+    "requires_dist": [
+      "click>=8.1",
+      "jsonschema>=4.18",
+      "markdown-it-py>=3.0",
+      "packaging>=24.0",
+      "pathspec>=0.12",
+      "pydantic>=2.7",
+      "pyyaml>=6.0",
+      "regex>=2024.5.15",
+      "rich>=13.7",
+      "pytest-cov>=5.0; extra == \"dev\"",
+      "pytest>=8.2; extra == \"dev\""
+    ],
+    "requires_python": ">=3.11",
+    "summary": "Lint prose and source comments for AI writing patterns, prose quality, documentation discipline, and technical-writing constraints.",
+    "version": "2.18.1",
+    "yanked": false,
+    "yanked_reason": null
+  },
+  "last_serial": 42628441,
+  "ownership": {
+    "organization": null,
+    "roles": [
+      {
+        "role": "Owner",
+        "user": "REDACTED"
+      }
+    ]
+  },
+  "releases": {
+    "2.18.0": [
+      {
+        "comment_text": null,
+        "core-metadata": {
+          "sha256": "653757ad3dd67d50a117a78fdf9ef7d8b202ad2203d92abc62b5799f2140534e"
+        },
+        "digests": {
+          "blake2b_256": "21eaf233a68016e8405e96eccdd738b2a6d77019077a406825005406f125f290",
+          "md5": "53e4f1a5f8fff9ceb306c3faf10e6f6c",
+          "sha256": "52d9b23dbd9d70d0d8e3e9c00e25f54719dcc8f6d1c45c4b430397f11607f5e1"
+        },
+        "downloads": -1,
+        "filename": "slopvac-2.18.0-py3-none-any.whl",
+        "has_sig": false,
+        "md5_digest": "53e4f1a5f8fff9ceb306c3faf10e6f6c",
+        "packagetype": "bdist_wheel",
+        "python_version": "py3",
+        "requires_python": ">=3.11",
+        "size": 359833,
+        "upload_time": "2026-10-22T14:50:10",
+        "upload_time_iso_8601": "2026-10-22T14:50:10.750191Z",
+        "url": "https://files.pythonhosted.org/packages/21/ea/f233a68016e8405e96eccdd738b2a6d77019077a406825005406f125f290/slopvac-2.18.0-py3-none-any.whl",
+        "yanked": false,
+        "yanked_reason": null
+      },
+      {
+        "comment_text": null,
+        "core-metadata": false,
+        "digests": {
+          "blake2b_256": "fece2d1e716d58d58a165576253c2aa30fa5ca632b585253dc7de83c4ffef450",
+          "md5": "1bca24a8a2d6924ec9619318ab9bff7e",
+          "sha256": "575f278fb34d351c6e70f8e3ed2b8b30cf1adcc840bee4e2c9ca45118d4c36fe"
+        },
+        "downloads": -1,
+        "filename": "slopvac-2.18.0.tar.gz",
+        "has_sig": false,
+        "md5_digest": "1bca24a8a2d6924ec9619318ab9bff7e",
+        "packagetype": "sdist",
+        "python_version": "source",
+        "requires_python": ">=3.11",
+        "size": 523242,
+        "upload_time": "2026-10-22T14:50:12",
+        "upload_time_iso_8601": "2026-10-22T14:50:12.453812Z",
+        "url": "https://files.pythonhosted.org/packages/fe/ce/2d1e716d58d58a165576253c2aa30fa5ca632b585253dc7de83c4ffef450/slopvac-2.18.0.tar.gz",
+        "yanked": false,
+        "yanked_reason": null
+      }
+    ],
+    "2.18.1": [
+      {
+        "comment_text": null,
+        "core-metadata": {
+          "sha256": "9abdf8f28e16ed8e6e88b6548c998a1e626c5a7f519261645112c40cd8b46373"
+        },
+        "digests": {
+          "blake2b_256": "40429ff1665bc26b837bbb39cb075cc291ab1211dcb1ddd8555d3f83c37fc16f",
+          "md5": "147ea53fc6c63a8e47922c738070d001",
+          "sha256": "f428182490ffcde4f3bbbf2d1698a7e7cd6e921b4f563b1e1702a4f0f1bcda82"
+        },
+        "downloads": -1,
+        "filename": "slopvac-2.18.1-py3-none-any.whl",
+        "has_sig": false,
+        "md5_digest": "147ea53fc6c63a8e47922c738070d001",
+        "packagetype": "bdist_wheel",
+        "python_version": "py3",
+        "requires_python": ">=3.11",
+        "size": 361283,
+        "upload_time": "2026-10-23T06:32:55",
+        "upload_time_iso_8601": "2026-10-23T06:32:55.005884Z",
+        "url": "https://files.pythonhosted.org/packages/40/42/9ff1665bc26b837bbb39cb075cc291ab1211dcb1ddd8555d3f83c37fc16f/slopvac-2.18.1-py3-none-any.whl",
+        "yanked": false,
+        "yanked_reason": null
+      },
+      {
+        "comment_text": null,
+        "core-metadata": false,
+        "digests": {
+          "blake2b_256": "ba5001b1ccfd2cf1d808ca16e6848e98df1640cb79065cbb864947b9424eb9d4",
+          "md5": "37df25a8ea48b5fb5953f51f87bfb79f",
+          "sha256": "bf7ee6cee9744d1754fac28e42d08a0d09e87a3722d7aba96fd5c3799ce4883f"
+        },
+        "downloads": -1,
+        "filename": "slopvac-2.18.1.tar.gz",
+        "has_sig": false,
+        "md5_digest": "37df25a8ea48b5fb5953f51f87bfb79f",
+        "packagetype": "sdist",
+        "python_version": "source",
+        "requires_python": ">=3.11",
+        "size": 525672,
+        "upload_time": "2026-10-23T06:32:56",
+        "upload_time_iso_8601": "2026-10-23T06:32:56.738394Z",
+        "url": "https://files.pythonhosted.org/packages/ba/50/01b1ccfd2cf1d808ca16e6848e98df1640cb79065cbb864947b9424eb9d4/slopvac-2.18.1.tar.gz",
+        "yanked": false,
+        "yanked_reason": null
+      }
+    ]
+  },
+  "urls": [
+    {
+      "comment_text": null,
+      "core-metadata": {
+        "sha256": "9abdf8f28e16ed8e6e88b6548c998a1e626c5a7f519261645112c40cd8b46373"
+      },
+      "digests": {
+        "blake2b_256": "40429ff1665bc26b837bbb39cb075cc291ab1211dcb1ddd8555d3f83c37fc16f",
+        "md5": "147ea53fc6c63a8e47922c738070d001",
+        "sha256": "f428182490ffcde4f3bbbf2d1698a7e7cd6e921b4f563b1e1702a4f0f1bcda82"
+      },
+      "downloads": -1,
+      "filename": "slopvac-2.18.1-py3-none-any.whl",
+      "has_sig": false,
+      "md5_digest": "147ea53fc6c63a8e47922c738070d001",
+      "packagetype": "bdist_wheel",
+      "python_version": "py3",
+      "requires_python": ">=3.11",
+      "size": 361283,
+      "upload_time": "2026-10-23T06:32:55",
+      "upload_time_iso_8601": "2026-10-23T06:32:55.005884Z",
+      "url": "https://files.pythonhosted.org/packages/40/42/9ff1665bc26b837bbb39cb075cc291ab1211dcb1ddd8555d3f83c37fc16f/slopvac-2.18.1-py3-none-any.whl",
+      "yanked": false,
+      "yanked_reason": null
+    },
+    {
+      "comment_text": null,
+      "core-metadata": false,
+      "digests": {
+        "blake2b_256": "ba5001b1ccfd2cf1d808ca16e6848e98df1640cb79065cbb864947b9424eb9d4",
+        "md5": "37df25a8ea48b5fb5953f51f87bfb79f",
+        "sha256": "bf7ee6cee9744d1754fac28e42d08a0d09e87a3722d7aba96fd5c3799ce4883f"
+      },
+      "downloads": -1,
+      "filename": "slopvac-2.18.1.tar.gz",
+      "has_sig": false,
+      "md5_digest": "37df25a8ea48b5fb5953f51f87bfb79f",
+      "packagetype": "sdist",
+      "python_version": "source",
+      "requires_python": ">=3.11",
+      "size": 525672,
+      "upload_time": "2026-10-23T06:32:56",
+      "upload_time_iso_8601": "2026-10-23T06:32:56.738394Z",
+      "url": "https://files.pythonhosted.org/packages/ba/50/01b1ccfd2cf1d808ca16e6848e98df1640cb79065cbb864947b9424eb9d4/slopvac-2.18.1.tar.gz",
+      "yanked": false,
+      "yanked_reason": null
+    }
+  ],
+  "vulnerabilities": []
+}

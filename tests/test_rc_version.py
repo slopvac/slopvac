@@ -149,3 +149,33 @@ def test_rewrite_changes_every_configured_release_file(tmp_path):
         after = (tmp_path / path.relative_to(root)).read_text(encoding="utf-8")
         assert after != before, path
         assert "9.8.7rc1" in after, path
+
+
+def _write_package(root: Path, version: str) -> Path:
+    pyproject = root / "packages" / "slopvac-lint" / "pyproject.toml"
+    pyproject.parent.mkdir(parents=True)
+    pyproject.write_text(
+        f'[project]\nname = "slopvac"\nversion = "{version}" # x-release-please-version\n',
+        encoding="utf-8",
+    )
+    return pyproject
+
+
+def test_a_prerelease_mode_version_is_pending_its_stable_base(tmp_path):
+    # In prerelease mode release-please writes X.Y.Z-rc.N into the package.
+    _write_package(tmp_path, "3.0.0-rc.4")
+    assert rc_version.pending_version(tmp_path) == "3.0.0"
+
+
+@pytest.mark.parametrize("version", ["3.0.0-rc", "3.0.0-rc.0", "3.0.0-beta.1", "3.0.0rc4"])
+def test_other_suffixed_versions_are_not_pending(tmp_path, version):
+    _write_package(tmp_path, version)
+    with pytest.raises(ValueError, match="pending"):
+        rc_version.pending_version(tmp_path)
+
+
+def test_rewrite_replaces_a_prerelease_mode_version_whole():
+    line = 'version = "3.0.0-rc.4" # x-release-please-version\n'
+    assert rc_version.rewrite_marked_versions(line, "3.0.0rc5") == (
+        'version = "3.0.0rc5" # x-release-please-version\n'
+    )

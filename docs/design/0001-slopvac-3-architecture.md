@@ -225,7 +225,7 @@ Markdown uses `pulldown-cmark` and MDX uses `markdown-rs`. HTML uses `html5ever`
 - Reason: a scanner is hand-written C that keeps its own state in raw memory. Review found hangs and memory corruption in the F#, Kotlin and Swift scanners on hostile input. The Dart scanner also crashed on a multi-byte character at a read edge. Rust safety rules and parse budgets cannot contain C code.
 - Checks: the lexer is linear. The crate has a fuzz target, and a test fails if a linked grammar gains a scanner.
 - Rejected: tree-sitter with every grammar. It added 60 MiB to a release binary and put unaudited C scanners on the path of every source file.
-- Cost: Python, Elixir and Julia docstrings are strings, as in 2.x, so the lexer does not extract them. A scanner-free parser for them can come later.
+- Cost: the lexer reads docstrings lexically, without a parser. It extracts the Python string that opens a module, class or function body, the Elixir `@moduledoc`, `@doc` and `@typedoc` string values, and a Julia string on the line right before a top-level or module-level definition. A docstring form outside these rules stays a string, for example Elixir `@doc("...")` or a Julia docstring separated from its definition by a blank line.
 
 ### 23. Agent review
 
@@ -303,7 +303,7 @@ Decided 2026-11-16. 3.0 lints text inside Office and OpenDocument containers and
 - Fix: `--fix` skips binary hosts with `SkipReason::BinaryHost`.
 - Limits: 256 MiB input, ZIP entry-count, size and ratio caps checked before expensive work, DTD off, and bounded PNG chunks. A breach exits 2.
 - Approved tradeoffs: in-process first-party extractors, PNG discovery only for `.drawio.png`, `.excalidraw.png` and explicit includes, no binary stdin, macro and template variants included, and xlsx and ods kept with a cell-occurrence model.
-- Evidence: a crate survey (`zip` has no read-side bomb guards; `roxmltree` can disable the DTD) and an adversarial review whose revisions are all adopted. No spike measured extraction speed. The PlantUML PNG value encoding is unverified.
+- Evidence: a crate survey (`zip` has no read-side bomb guards; `roxmltree` can disable the DTD) and an adversarial review whose revisions are all adopted. No spike measured extraction speed. Samples of PNG files from PlantUML show that the chunk value is raw source, not PlantUML-encoded text.
 - Rejected: bundled subprocess plugins for first-party formats (a spawn plus base64 per file, in return for crash and memory isolation and host-enforced deadlines that the in-process extractors give up), sniffing every PNG, and a container byte offset as the finding position.
 - Tracking: epic `slopvac-8l4.20`, bead `slopvac-8l4.2.31`. Detail: [Binary container inputs](binary-inputs.md).
 

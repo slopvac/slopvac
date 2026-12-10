@@ -82,7 +82,8 @@ Output formats:
 - `html`
 
 The language server reports the same findings to editors. SARIF and rdjsonl output link each rule
-to its documentation page. The [documentation site](docs/site.md) lists the page layout.
+of the built-in `core` plugin to its documentation page. A rule of another plugin has no
+page and no link. The [documentation site](docs/site.md) lists the page layout.
 
 ## What it checks
 
@@ -91,7 +92,7 @@ to its documentation page. The [documentation site](docs/site.md) lists the page
 | AI writing patterns | Repeated structures, inflated register, formatting tells, and generated residue |
 | General prose | Agency, word choice, scope, consistency, and promotional language |
 | Documentation discipline | Internal references, status language, and project history in user documentation |
-| Simplified Technical English | Sentence length, noun groups, procedural writing, and safety text |
+| Simplified Technical English, off by default; the `core:ste` style turns it on | Sentence length, noun groups, procedural writing, and safety text |
 | Orwell-derived checks | Stale figures of speech, excess words, and unclear agency |
 
 Some rules are judgment rules. They run in review, not in lint. The writing guidance and the semantic
@@ -122,10 +123,10 @@ Run this to see where each value comes from:
 slopvac lint --explain-config README.md
 ```
 
-It prints the layer, the file, and the line for each value, and what the value overrode. An unknown
+It prints the layer, the file, and the line for each value, and what the value overrode. Add `--format json` to print the same data as one JSON document. An unknown
 key in a user file is an error. Keys that start with `x-` are ignored.
 
-Terms live in `.slopvac/terms.toml`. Each term needs only `term`.
+Terms live in `.slopvac/terms.toml`. Each term needs only `term`. A term sets the spelling that the casing rule checks. A term with an uppercase letter or a space, such as `HPE Synergy`, also hides the lexical findings inside it. A product name then raises no jargon finding. A lowercase single word such as `seamless` hides nothing.
 
 ## Network use
 
@@ -164,7 +165,7 @@ slopvac prime review   # at hand-off
 workflow. The agent lints first, answers the judgment checklist for the genre, and checks factual
 claims against the source. The agent's own model runs the review. slopvac prints the workflow and
 does not call a model. Set `[guidance] level` in `slopvac.toml` to change the detail of each topic. A
-`.slopvac/PRIME.md` file overrides a topic.
+`.slopvac/PRIME.md` file adds project notes after a topic, labelled as data.
 
 ## CI integration
 
@@ -182,7 +183,7 @@ repos:
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: slopvac/slopvac@v3.0.0 # x-release-please-version
+- uses: slopvac/slopvac@<full commit SHA of the v3.0.0 tag> # v3.0.0
   with:
     paths: README.md docs/
 ```
@@ -205,14 +206,19 @@ also work. `.slopvac/plugins.lock` records the version, source, and digest of ea
 For a private registry, slopvac takes the first login it finds, in this order: environment
 variables, Docker config logins, then container auth files, then credential helpers.
 
-1. `SLOPVAC_OCI_USER` plus `SLOPVAC_OCI_TOKEN`.
-2. `GITHUB_TOKEN`, for `ghcr.io` only.
-3. A static `auths` entry in `$DOCKER_CONFIG/config.json`, or `~/.docker/config.json` when
+1. `SLOPVAC_OCI_TOKEN_<key>`, for the one registry that `<key>` names. To build `<key>`, lowercase the
+   host and write `.` as `_`, `-` as `__` and the port's `:` as `___`, so `registry.example.com`
+   gives `SLOPVAC_OCI_TOKEN_registry_example_com` and `localhost:5000` gives
+   `SLOPVAC_OCI_TOKEN_localhost___5000`. The token goes with the username `slopvac`, or with
+   `SLOPVAC_OCI_USER_<key>` when you set it.
+2. `SLOPVAC_OCI_USER` plus `SLOPVAC_OCI_TOKEN`.
+3. `GITHUB_TOKEN`, for `ghcr.io` only.
+4. A static `auths` entry in `$DOCKER_CONFIG/config.json`, or `~/.docker/config.json` when
    `DOCKER_CONFIG` is unset.
-4. A static `auths` entry in the first of these files that exists: `$REGISTRY_AUTH_FILE`,
+5. A static `auths` entry in the first of these files that exists: `$REGISTRY_AUTH_FILE`,
    `$XDG_RUNTIME_DIR/containers/auth.json`, `$XDG_CONFIG_HOME/containers/auth.json`
    (`~/.config` when unset).
-5. The credential helper that the Docker config names, through `credHelpers` for the registry or
+6. The credential helper that the Docker config names, through `credHelpers` for the registry or
    else `credsStore`.
 
 go-containerregistry, the library behind crane, reads the container auth files only when no Docker
@@ -229,11 +235,13 @@ is refused, with one exception: the `admin` group, when you belong to it. Slopva
 other group, even when you look like its only member.
 
 If the helper exists only in an unsafe directory, slopvac does not start it. It tries the registry
-without a login and continues when the registry allows that. When the registry demands a login,
+without a login and continues when the registry allows that; `slopvac plugins` then prints one
+notice with the code `credential-helper-anonymous` on stderr for that registry, whether or not
+`SLOPVAC_LOG` is set, and the exit status stays 0. When the registry demands a login,
 the run stops with exit 2 and the code `credential-helper-untrusted`. The message names the
 directory, relative to the project or as `<external>/<name>`. Tighten the permissions of that
-directory, or sign in with a static `auths` login, `SLOPVAC_OCI_USER` plus `SLOPVAC_OCI_TOKEN`,
-or `GITHUB_TOKEN` for `ghcr.io`.
+directory, or sign in with a static `auths` login, `SLOPVAC_OCI_TOKEN_<key>` for that registry,
+`SLOPVAC_OCI_USER` plus `SLOPVAC_OCI_TOKEN`, or `GITHUB_TOKEN` for `ghcr.io`.
 
 #### Docker Desktop on macOS
 

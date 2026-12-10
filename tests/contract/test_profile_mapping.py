@@ -30,10 +30,12 @@ SCHEMAS = ROOT / "schemas" / "v3"
 PROFILES = mapping.PROFILES
 # Categories that the 2.x profile tables name but no 2.x rule belongs to.
 NO_RULE_CATEGORIES = {"meta", "orwell-voice", "prose-density", "ste-vocabulary"}
+# 2.x rules that 3.0 removed: the styles carry no entry, so the 2.x state has no 3.0 twin.
+REMOVED = set(mapping.load_removed_rules())
 
 
-def _style(profile: str) -> dict:
-    path = mapping.OUT / f"{mapping.style_name(profile)}.toml"
+def _style(profile: str, suffix: str = "") -> dict:
+    path = mapping.OUT / f"{mapping.style_name(profile)}{suffix}.toml"
     return tomllib.loads(path.read_text(encoding="utf-8"))
 
 
@@ -50,6 +52,26 @@ def ruleset():
 
 
 # --- generated files -------------------------------------------------------
+
+
+def test_no_shipped_legacy_preset_sets_a_removed_rule():
+    # Read both files directly, not through the generator.
+    removed_file = ROOT / "docs" / "contract" / "compat" / "removed-rules.toml"
+    removed = {
+        entry["id"] for entry in tomllib.loads(removed_file.read_text("utf-8"))["rules"]
+    }
+    assert removed
+    for profile in PROFILES:
+        path = (
+            ROOT
+            / "docs"
+            / "contract"
+            / "compat"
+            / "profiles"
+            / f"legacy-{profile}.toml"
+        )
+        rules = tomllib.loads(path.read_text("utf-8")).get("rules", {})
+        assert removed & set(rules) == set(), profile
 
 
 def test_committed_files_equal_regenerated_output():
@@ -111,6 +133,8 @@ def test_every_rule_resolves_to_its_2x_state(truth):
     layers = [style_layer(profile)]
     wrong = {}
     for rule in ruleset.all_rules:
+        if rule.qualified_id in REMOVED:
+            continue
         got = resolve(
             layers,
             rule.category,
@@ -171,11 +195,27 @@ def test_checklist_selection_matches_2x(truth):
 def test_category_budgets_and_weights_match_2x(truth):
     profile, _, resolved, _ = truth
     dials = _style(profile)["categories"]
-    assert set(dials) == set(resolved.categories) - NO_RULE_CATEGORIES
-    for name in dials:
+    assert (
+        set(dials) - set(mapping.ADDED_IN_3)
+        == set(resolved.categories) - NO_RULE_CATEGORIES
+    )
+    for name in mapping.ADDED_IN_3:
+        # 2.x had no such category: the style sets it off, so it weighs 0.
+        assert dials[name] == {"severity": "off"}, name
+    for name in set(dials) - set(mapping.ADDED_IN_3):
         settings = resolved.categories[name]
         assert dials[name].get("max_per_100_words") == settings.max_per_100_words, name
         assert dials[name].get("weight") == settings.weight, name
+
+
+@pytest.mark.parametrize("category", ["diagram", "terms"])
+@pytest.mark.parametrize("profile", PROFILES)
+def test_a_legacy_style_sets_a_3x_category_off(profile, category):
+    # A literal expectation, independent of the generator's ADDED_IN_3: 2.x had no
+    # `diagram` or `terms` category, so every legacy style must switch each one off.
+    entry = _style(profile).get("categories", {}).get(category)
+    severity = entry.get("severity") if isinstance(entry, dict) else entry
+    assert severity == "off", f"{profile}: categories.{category} is {entry!r}, not off"
 
 
 def test_a_legacy_style_names_exactly_the_2x_rules_and_categories(truth):
@@ -183,13 +223,52 @@ def test_a_legacy_style_names_exactly_the_2x_rules_and_categories(truth):
     style = _style(profile)
     rule_ids = {rule.qualified_id for rule in ruleset.all_rules}
     categories_with_rules = {rule.category for rule in ruleset.all_rules}
-    # No category without rules, and none of the categories with rules left out.
-    assert set(style["categories"]) == categories_with_rules
+    # No category without rules, and none of the categories with rules left out. The
+    # categories that 3.0 added come on top, set off.
+    assert set(style["categories"]) == categories_with_rules | set(mapping.ADDED_IN_3)
     assert NO_RULE_CATEGORIES <= set(resolved.categories) - categories_with_rules
     # A rule entry names a 2.x rule only.
     assert set(style["rules"]) - rule_ids == set()
     # The generated spelling rule is part of the catalogue, resolved like any rule.
     assert "ste-words.spelling" in rule_ids
+
+
+@pytest.mark.parametrize(
+    ("profile", "level"),
+    [("strict", "error"), ("normal", "suggestion"), ("relaxed", "off")],
+)
+def test_the_vocabulary_companion_keeps_the_2x_level_of_each_vocabulary_rule(
+    profile, level
+):
+    # The legacy styles leave the vocabulary rules off. The companion style sets the level
+    # that the 2.x profile gave them, which `migrate --preserve-behavior` lists after the
+    # legacy style when a word blocklist moves. The levels are the category levels that the
+    # styles carried before the rules went off.
+    path = mapping.OUT / f"{mapping.vocabulary_style_name(profile)}.toml"
+    companion = tomllib.loads(path.read_text(encoding="utf-8"))
+    assert companion["rules"] == {
+        "ste-verbs.verb-form-not-listed": level,
+        "ste-words.verb-or-adjective-form-not-permitted": level,
+        "ste-words.word-outside-controlled-vocabulary": level,
+        "ste-words.word-used-in-wrong-part-of-speech": level,
+    }
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_a_legacy_style_turns_every_vocabulary_rule_off(profile):
+    # Vocabulary checking is opt-in: a style cannot set a blocklist, and an
+    # enabled vocabulary rule without one reports a notice on every document.
+    ruleset = mapping.engine_states(profile)[0]
+    vocabulary = {
+        rule.qualified_id
+        for rule in ruleset.all_rules
+        if rule.kind.value == "vocabulary"
+    } - REMOVED
+    assert vocabulary, "the rule data marks no vocabulary rule"
+    entries = _style(profile)["rules"]
+    assert {qid: entries.get(qid) for qid in vocabulary} == dict.fromkeys(
+        vocabulary, "off"
+    )
 
 
 @pytest.mark.parametrize(
@@ -250,7 +329,8 @@ def test_genres_keep_their_2x_profile():
 
 
 @pytest.mark.parametrize("profile", PROFILES)
-def test_generated_style_validates_against_the_style_schema(profile):
+@pytest.mark.parametrize("name", ["", "-vocabulary"])
+def test_generated_style_validates_against_the_style_schema(profile, name):
     resources = [
         (s["$id"], Resource.from_contents(s))
         for s in (
@@ -260,7 +340,9 @@ def test_generated_style_validates_against_the_style_schema(profile):
     registry = Registry().with_resources(resources)
     schema = json.loads((SCHEMAS / "style.schema.json").read_text("utf-8"))
     errors = list(
-        Draft202012Validator(schema, registry=registry).iter_errors(_style(profile))
+        Draft202012Validator(schema, registry=registry).iter_errors(
+            _style(profile, name)
+        )
     )
     assert errors == []
 
@@ -486,6 +568,8 @@ def test_expansion_reproduces_2x_for_each_file(name, ruleset):
         )
         wrong = {}
         for rule in ruleset.all_rules:
+            if rule.qualified_id in REMOVED:
+                continue
             got = resolve(
                 layers,
                 rule.category,

@@ -4,19 +4,25 @@
 //! original document, checks them against the bundled 2.x data, and patches the
 //! migrated document: it keeps every authored entry with its comments, adds the
 //! entries the expansion adds, removes the ones it drops, sets the new level of an
-//! entry whose level changes (comments kept), and puts the profile switch blocks
-//! before and the guard blocks after the original overrides.
+//! entry whose level changes (comments kept), folds each profile switch into the
+//! override block that selects the profile, and puts the guard blocks that no block
+//! can hold after the original overrides.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
+use slopvac_model::RESERVED_ID;
 use toml_edit::{
     Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, TableLike, Value, value,
 };
 
 use crate::capped::Blockers;
 use crate::legacy::{Dials, Layer, Legacy, PROFILES, Scalar, read_dials};
-use crate::preserve::{Block2, Block3, Config2, DropReason, Expanded, expand};
-use crate::{Error, RenameTable};
+use crate::messages::{MigratePhrase, MigrateText};
+use crate::preserve::{
+    Block2, Block3, CategoryUnderSwitch, Config2, DropReason, Expanded, Out, Patched,
+    category_under_switch, expand, top_category_under_switch,
+};
+use crate::{Error, RenameTable, overrides};
 
 /// The pack that ships the legacy styles (docs/contract/profiles.md, E1).
 const STYLE_PREFIX: &str = "core:legacy-";
@@ -33,30 +39,31 @@ const DIAL_ORDER: [&str; 4] = [
 /// What the patch needs besides the documents.
 pub(crate) struct Ctx<'a> {
     pub(crate) file: &'a str,
-    pub(crate) lines: &'a HashMap<String, usize>,
+    pub(crate) lines: crate::config::Lines<'a>,
     pub(crate) renames: &'a RenameTable,
+    pub(crate) checked: overrides::Checked,
     pub(crate) dropped: &'a mut Blockers,
     pub(crate) notes: &'a mut Vec<String>,
 }
 
 impl Ctx<'_> {
     fn drop_key(&mut self, path: &str, reason: &str) {
-        self.dropped.record(
-            self.file,
-            path,
-            self.lines.get(path).copied().unwrap_or(1),
-            reason,
-        );
+        self.dropped
+            .record(self.file, path, self.lines.of(path), reason);
     }
 
     fn rule(&self, qid: &str) -> String {
         self.renames.rule(qid).unwrap_or_else(|| qid.to_owned())
     }
 
+    /// The 3.0 name of category `name`. A category that 3.0 added, such as `terms`, has no
+    /// 2.x name, and only the bundled 2.x data can name one (an authored unknown name is
+    /// dropped), so it is the core category of that id. The name is qualified, because a bare
+    /// one is ambiguous when a plugin ships a category of the same id.
     fn category(&self, name: &str) -> String {
         self.renames
             .category(name)
-            .unwrap_or_else(|| name.to_owned())
+            .unwrap_or_else(|| format!("{RESERVED_ID}:{name}"))
     }
 }
 
@@ -71,34 +78,194 @@ pub(crate) fn apply(
     let Some(config) = read_config(original, &legacy, ctx) else {
         return Ok(());
     };
+    let blocklist = has_blocklist(original.as_table());
+    check_blocklist_layout(original, &config, blocklist, ctx)?;
+    let refuse = |found: CategoryUnderSwitch| {
+        let at = found
+            .block
+            .map_or_else(|| "categories".to_owned(), |b| format!("overrides[{b}]"));
+        Error::CategoryUnderSwitch {
+            file: ctx.file.to_owned(),
+            line: ctx.lines.of(&at),
+            block: found.block,
+            switch: found.switch,
+        }
+    };
+    // The top-level entry reads no glob, so it is refused before `expand` can stop on a
+    // glob outside the grammar (docs/contract/profiles.md, E3, limit).
+    if let Some(found) = top_category_under_switch(&config) {
+        return Err(refuse(found));
+    }
     let expanded = expand(&config, &legacy).map_err(|e| Error::OverrideOverlap {
         file: ctx.file.to_owned(),
-        line: ctx
-            .lines
-            .get(&format!("overrides[{}]", e.block))
-            .copied()
-            .unwrap_or(1),
+        line: ctx.lines.of(&format!("overrides[{}]", e.block)),
         block: e.block,
         reason: e.reason,
     })?;
-    write(doc, &config, &expanded, ctx);
+    if let Some(found) = category_under_switch(&config) {
+        return Err(refuse(found));
+    }
+    write(doc, &config, &expanded, blocklist, ctx);
     Ok(())
 }
 
-fn override_tables(doc: &DocumentMut) -> Vec<&dyn TableLike> {
-    match doc.get("overrides") {
-        Some(Item::ArrayOfTables(aot)) => aot.iter().map(|t| t as &dyn TableLike).collect(),
-        Some(item) => item
-            .as_array()
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(Value::as_inline_table)
-                    .map(|t| t as &dyn TableLike)
-                    .collect()
-            })
-            .unwrap_or_default(),
-        None => Vec::new(),
+/// Whether the 2.x table sets `vocabulary.path`, which the plain migration moves into
+/// `terms.blocklists`.
+fn has_blocklist(t: &dyn TableLike) -> bool {
+    t.get("vocabulary")
+        .and_then(Item::as_table_like)
+        .is_some_and(|v| v.contains_key("path"))
+}
+
+/// Refuse the layouts where the companion style cannot keep the 2.x vocabulary levels. Each of
+/// the five layouts has its own reason:
+///
+/// - Only an override sets the blocklist (`ReasonBlocklistInOverride`).
+/// - The blocklist comes with any profile switch (`ReasonBlocklistUnderSwitch`). A switch block
+///   restates the category levels of the target profile, and those outrank the companion
+///   style's rule levels.
+/// - L1: a later category sets a level other than `off` after an earlier layer set an active
+///   vocabulary rule of that category (`ReasonBlocklistCategoryOverRule`).
+/// - L2: a later category sets no `severity` after an earlier layer turned that category off
+///   (`ReasonBlocklistCategoryOverOff`).
+/// - Widened L2: a later category sets no `severity` after an earlier layer set a rule of that
+///   category at any level, or set the category itself
+///   (`ReasonBlocklistCategoryNoSeverityOverRule`).
+///
+/// The checks run in this order: L1, then L2, then widened L2. The first match decides the
+/// reason. An earlier `off` category therefore gets the L2 reason, even when an earlier
+/// layer also set a rule or the category. L2 names the more specific cause.
+///
+/// The category checks treat every earlier override as one that can merge with the later one.
+/// 2.x merges only the overrides whose `files` match a file. A disjoint pair, such as one
+/// override for `a.md` and a later one for `b.md`, therefore gets refused too. That
+/// over-refusal fails closed. Telling disjoint scopes apart needs glob overlap analysis, so
+/// the check keeps the refusal.
+fn check_blocklist_layout(
+    original: &DocumentMut,
+    config: &Config2,
+    blocklist: bool,
+    ctx: &Ctx<'_>,
+) -> Result<(), Error> {
+    let refuse = |path: String, reason: String| Error::BlocklistLayout {
+        file: ctx.file.to_owned(),
+        line: ctx.lines.of(&path),
+        reason,
+    };
+    let blocks = overrides::tables(original.as_table());
+    if !blocklist && let Some(i) = blocks.iter().position(|t| has_blocklist(*t)) {
+        let at = format!("overrides[{i}].vocabulary.path");
+        let reason = MigrateText::ReasonBlocklistInOverride {
+            at: at.clone(),
+            line: ctx.lines.of(&at).to_string(),
+        }
+        .to_string();
+        return Err(refuse(at, reason));
     }
+    if blocklist {
+        for (i, block) in config.overrides.iter().enumerate() {
+            if block.profile.is_some() {
+                let at = format!("overrides[{i}].profile");
+                let reason = MigrateText::ReasonBlocklistUnderSwitch {
+                    at: at.clone(),
+                    line: ctx.lines.of(&at).to_string(),
+                }
+                .to_string();
+                return Err(refuse(at, reason));
+            }
+        }
+        for (i, block) in config.overrides.iter().enumerate() {
+            let earlier = std::iter::once(&config.layer)
+                .chain(config.overrides[..i].iter().map(|b| &b.layer))
+                .collect::<Vec<_>>();
+            for (category, dials) in &block.layer.categories {
+                let at = format!("overrides[{i}].categories.{category}");
+                let line = ctx.lines.of(&at).to_string();
+                // The layouts conflict only when the later category sets an explicit level other
+                // than `off`. A later `off` is the E4 guard case, and a category with no
+                // `severity` is left to the check below.
+                let later_level = dials
+                    .get("severity")
+                    .and_then(Scalar::as_str)
+                    .is_some_and(|level| level != "off");
+                let reason = if later_level
+                    && earlier
+                        .iter()
+                        .any(|l| sets_active_vocabulary_rule(l, category))
+                {
+                    MigrateText::ReasonBlocklistCategoryOverRule {
+                        at: at.clone(),
+                        line,
+                    }
+                } else if !dials.contains_key("severity")
+                    && earlier.iter().any(|l| turns_off_vocabulary(l, category))
+                {
+                    MigrateText::ReasonBlocklistCategoryOverOff {
+                        at: at.clone(),
+                        line,
+                    }
+                } else if !dials.contains_key("severity")
+                    && earlier.iter().any(|l| sets_vocabulary_entry(l, category))
+                {
+                    MigrateText::ReasonBlocklistCategoryNoSeverityOverRule {
+                        at: at.clone(),
+                        line,
+                    }
+                } else {
+                    continue;
+                };
+                return Err(refuse(at, reason.to_string()));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The rules the vocabulary companion style sets once a word blocklist is configured.
+pub(crate) const VOCABULARY_RULES: [&str; 4] = [
+    "ste-verbs.verb-form-not-listed",
+    "ste-words.verb-or-adjective-form-not-permitted",
+    "ste-words.word-outside-controlled-vocabulary",
+    "ste-words.word-used-in-wrong-part-of-speech",
+];
+
+/// Whether `category` holds a vocabulary rule.
+fn is_vocabulary_category(category: &str) -> bool {
+    VOCABULARY_RULES
+        .iter()
+        .any(|r| r.split_once('.').is_some_and(|(c, _)| c == category))
+}
+
+/// Whether `layer` sets an explicit level other than `off` for a vocabulary rule of
+/// `category`.
+fn sets_active_vocabulary_rule(layer: &Layer, category: &str) -> bool {
+    layer.rules.iter().any(|(qid, level)| {
+        level != "off"
+            && VOCABULARY_RULES.contains(&qid.as_str())
+            && qid.split_once('.').is_some_and(|(c, _)| c == category)
+    })
+}
+
+/// Whether `layer` sets a rule of the vocabulary `category`, at any level, or sets the category
+/// itself.
+fn sets_vocabulary_entry(layer: &Layer, category: &str) -> bool {
+    is_vocabulary_category(category)
+        && (layer.categories.contains_key(category)
+            || layer.rules.keys().any(|qid| {
+                VOCABULARY_RULES.contains(&qid.as_str())
+                    && qid.split_once('.').is_some_and(|(c, _)| c == category)
+            }))
+}
+
+/// Whether `layer` turns `category` off, and `category` holds a vocabulary rule.
+fn turns_off_vocabulary(layer: &Layer, category: &str) -> bool {
+    is_vocabulary_category(category)
+        && layer
+            .categories
+            .get(category)
+            .and_then(|d| d.get("severity"))
+            .and_then(Scalar::as_str)
+            == Some("off")
 }
 
 /// Read the 2.x settings the expansion uses. Returns `None` after recording an
@@ -109,7 +276,7 @@ fn read_config(doc: &DocumentMut, legacy: &Legacy, ctx: &mut Ctx<'_>) -> Option<
         read_profile(doc.as_table(), "profile", ctx).unwrap_or_else(|| DEFAULT_PROFILE.to_owned());
     let layer = read_layer(doc.as_table(), "", legacy, ctx);
     let mut overrides = Vec::new();
-    for (i, t) in override_tables(doc).into_iter().enumerate() {
+    for (i, t) in overrides::tables(doc.as_table()).into_iter().enumerate() {
         let path = format!("overrides[{i}]");
         let files = t
             .get("files")
@@ -130,6 +297,10 @@ fn read_config(doc: &DocumentMut, legacy: &Legacy, ctx: &mut Ctx<'_>) -> Option<
         profile,
         layer,
         overrides,
+        top_names_category: doc
+            .get("categories")
+            .and_then(Item::as_table_like)
+            .is_some_and(|t| !t.is_empty()),
     })
 }
 
@@ -138,10 +309,7 @@ fn read_profile(t: &dyn TableLike, path: &str, ctx: &mut Ctx<'_>) -> Option<Stri
     match item.as_str() {
         Some(p) if PROFILES.contains(&p) => Some(p.to_owned()),
         _ => {
-            ctx.drop_key(
-                path,
-                "unknown 2.x profile; expected strict, normal or relaxed",
-            );
+            ctx.drop_key(path, MigratePhrase::ReasonUnknownProfile.as_static());
             None
         }
     }
@@ -163,7 +331,7 @@ fn read_layer(t: &dyn TableLike, prefix: &str, legacy: &Legacy, ctx: &mut Ctx<'_
             if ctx.renames.is_removed_category(name) {
                 // Dropped with a note by the plain migration; nothing to expand.
             } else if ctx.renames.category(name).is_none() {
-                ctx.drop_key(&path, "unknown 2.x category; 2.x rejected it");
+                ctx.drop_key(&path, MigratePhrase::ReasonRejectedCategory.as_static());
             } else if let Some(d) = read_dials(item) {
                 layer.categories.insert(name.to_owned(), d);
             }
@@ -178,7 +346,7 @@ fn read_layer(t: &dyn TableLike, prefix: &str, legacy: &Legacy, ctx: &mut Ctx<'_
                     .and_then(Item::as_str)
             });
             if !legacy.rules.contains_key(qid) {
-                ctx.drop_key(&path, "unknown 2.x rule; 2.x rejected it");
+                ctx.drop_key(&path, MigratePhrase::ReasonRejectedRule.as_static());
             } else if let Some(level) = level {
                 layer.rules.insert(qid.to_owned(), level.to_owned());
             }
@@ -194,28 +362,52 @@ fn note_dropped(expanded: &Expanded, ctx: &mut Ctx<'_>) {
             None => format!("rules.{}", d.rule),
         };
         ctx.notes.push(match d.reason {
-            DropReason::Judgement => format!(
-                "dropped {path}: a judgement rule takes its review level from the legacy style"
-            ),
-            DropReason::Ignored => {
-                format!("dropped {path}: 2.x ignored it for every file it applies to")
-            }
+            DropReason::Judgement => MigrateText::NoteDroppedJudgement { path }.to_string(),
+            DropReason::Ignored => MigrateText::NoteDroppedIgnored { path }.to_string(),
         });
     }
 }
 
-fn write(doc: &mut DocumentMut, config: &Config2, expanded: &Expanded, ctx: &mut Ctx<'_>) {
+/// Set `profile` and list the legacy style of the profile in `styles`, followed by its
+/// vocabulary companion when the config moved a word blocklist.
+fn add_styles(doc: &mut DocumentMut, config: &Config2, blocklist: bool, ctx: &mut Ctx<'_>) {
     let style = format!("{STYLE_PREFIX}{}", config.profile);
     if !doc.contains_key("profile") {
         doc.insert("profile", value(&config.profile));
     }
     let mut styles = Array::new();
     styles.push(style.as_str());
+    let companion = format!("{style}-vocabulary");
+    if blocklist {
+        styles.push(companion.as_str());
+    }
     doc.insert("styles", value(styles));
-    ctx.notes.push(format!(
-        "added styles = [\"{style}\"] to reproduce the 2.x {} profile",
-        config.profile
-    ));
+    ctx.notes.push(
+        MigrateText::NoteAddedStyle {
+            style,
+            profile: config.profile.clone(),
+        }
+        .to_string(),
+    );
+    if blocklist {
+        ctx.notes.push(
+            MigrateText::NoteAddedVocabularyStyle {
+                style: companion,
+                profile: config.profile.clone(),
+            }
+            .to_string(),
+        );
+    }
+}
+
+fn write(
+    doc: &mut DocumentMut,
+    config: &Config2,
+    expanded: &Expanded,
+    blocklist: bool,
+    ctx: &mut Ctx<'_>,
+) {
+    add_styles(doc, config, blocklist, ctx);
     note_dropped(expanded, ctx);
     let first_override = first_override_position(doc);
     patch_layer(
@@ -225,93 +417,318 @@ fn write(doc: &mut DocumentMut, config: &Config2, expanded: &Expanded, ctx: &mut
         first_override.map(|p| p - 1),
         ctx,
     );
-    let inline = !matches!(doc.get("overrides"), Some(Item::ArrayOfTables(_)) | None);
-    match doc.get_mut("overrides") {
+    note_layout(expanded, ctx);
+    match overrides::item_mut(ctx.checked, doc.as_table_mut()) {
         Some(Item::ArrayOfTables(aot)) => {
-            for (i, (t, layer)) in aot.iter_mut().zip(&expanded.blocks).enumerate() {
-                patch_layer(t, &format!("overrides[{i}]"), layer, None, ctx);
+            let originals: Vec<Table> = aot.iter().cloned().collect();
+            let views: Vec<&dyn TableLike> =
+                originals.iter().map(|t| t as &dyn TableLike).collect();
+            let mut pool = Vec::new();
+            for t in &originals {
+                positions(t, &mut pool);
             }
+            pool.sort_unstable();
+            let mut rebuilt = ArrayOfTables::new();
+            for out in &expanded.overrides {
+                rebuilt.push(match out {
+                    Out::Original(b) => {
+                        let mut t = originals[b.index].clone();
+                        patch_block(&mut t, b, false, &views, ctx);
+                        t
+                    }
+                    Out::Guard(g) => {
+                        block_table(g, MigratePhrase::CommentGuardBlocks.as_static(), ctx)
+                    }
+                });
+            }
+            // Moved blocks take the document positions in their new order, so they
+            // render in it.
+            let mut next = pool.into_iter();
+            for t in rebuilt.iter_mut() {
+                reposition(t, &mut next);
+            }
+            *aot = rebuilt;
         }
         Some(item) => {
-            if let Some(arr) = item.as_array_mut() {
-                let tables = arr.iter_mut().filter_map(Value::as_inline_table_mut);
-                for (i, (t, layer)) in tables.zip(&expanded.blocks).enumerate() {
-                    patch_inline_layer(t, &format!("overrides[{i}]"), layer, ctx);
+            let Some(arr) = item.as_array_mut() else {
+                return;
+            };
+            let originals: Vec<InlineTable> = arr
+                .iter()
+                .filter_map(Value::as_inline_table)
+                .cloned()
+                .collect();
+            let views: Vec<&dyn TableLike> =
+                originals.iter().map(|t| t as &dyn TableLike).collect();
+            let mut values = Vec::new();
+            for out in &expanded.overrides {
+                values.push(match out {
+                    Out::Original(b) => {
+                        let mut t = originals[b.index].clone();
+                        patch_block(&mut t, b, true, &views, ctx);
+                        (Value::InlineTable(t), true)
+                    }
+                    Out::Guard(g) => (
+                        Value::InlineTable(
+                            block_table(g, MigratePhrase::CommentGuardBlocks.as_static(), ctx)
+                                .into_inline_table(),
+                        ),
+                        false,
+                    ),
+                });
+            }
+            arr.clear();
+            for (v, formatted) in values {
+                if formatted {
+                    arr.push_formatted(v);
+                } else {
+                    arr.push(v);
                 }
             }
         }
         None => {}
     }
-    if expanded.switches.is_empty() && expanded.guards.is_empty() {
-        return;
-    }
-    let switches: Vec<Table> = expanded
-        .switches
-        .iter()
-        .map(|b| {
-            block_table(
-                b,
-                "Added by `slopvac migrate --preserve-behavior`: switch these files to the 2.x\n# profile that the block below with the same files selects.",
-                ctx,
-            )
-        })
-        .collect();
-    let guards: Vec<Table> = expanded
-        .guards
-        .iter()
-        .map(|b| {
-            block_table(
-                b,
-                "Added by `slopvac migrate --preserve-behavior`: 2.x ignored these rule entries\n# for these files.",
-                ctx,
-            )
-        })
-        .collect();
-    if !switches.is_empty() {
-        ctx.notes.push(format!(
-            "added {} before the others that switch files to another 2.x profile",
-            override_blocks(switches.len())
-        ));
-    }
-    if !guards.is_empty() {
-        ctx.notes.push(format!(
-            "added {} after the others that turn off rule entries 2.x ignored",
-            override_blocks(guards.len())
-        ));
-    }
-    if inline {
-        if let Some(arr) = doc.get_mut("overrides").and_then(Item::as_array_mut) {
-            for (i, t) in switches.into_iter().enumerate() {
-                arr.insert(i, t.into_inline_table());
+}
+
+/// The notes for the new order of the override blocks: each folded switch, each restated
+/// or moved block, each guard folded into a block, and the guard blocks added at the end.
+fn note_layout(expanded: &Expanded, ctx: &mut Ctx<'_>) {
+    let list = |blocks: &[usize]| {
+        blocks
+            .iter()
+            .map(|j| format!("overrides[{j}]"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let mut guards = 0;
+    for out in &expanded.overrides {
+        let b = match out {
+            Out::Original(b) => b,
+            Out::Guard(_) => {
+                guards += 1;
+                continue;
             }
-            for t in guards {
-                arr.push(t.into_inline_table());
+        };
+        let at = format!("overrides[{}]", b.index);
+        if let Some(profile) = &b.switch {
+            ctx.notes.push(
+                MigrateText::NoteMergedSwitch {
+                    profile: profile.clone(),
+                    at: at.clone(),
+                }
+                .to_string(),
+            );
+            if !b.restated.is_empty() {
+                ctx.notes.push(
+                    MigrateText::NoteRestatedBlocks {
+                        at: at.clone(),
+                        blocks: list(&b.restated),
+                    }
+                    .to_string(),
+                );
             }
         }
-        return;
+        if b.guarded > 0 {
+            let count = b.guarded;
+            let at = at.clone();
+            ctx.notes.push(
+                if count == 1 {
+                    MigrateText::NoteGuardedRuleEntry { count, at }
+                } else {
+                    MigrateText::NoteGuardedRuleEntries { count, at }
+                }
+                .to_string(),
+            );
+        }
+        if let Some(after) = b.moved_after {
+            ctx.notes.push(
+                MigrateText::NoteMovedBlock {
+                    at,
+                    after: format!("overrides[{after}]"),
+                    blocks: list(&b.yields_to),
+                }
+                .to_string(),
+            );
+        }
     }
-    let Some(Item::ArrayOfTables(aot)) = doc.get_mut("overrides") else {
+    if guards > 0 {
+        ctx.notes.push(
+            MigrateText::NoteAddedGuardBlocks {
+                blocks: override_blocks(guards),
+            }
+            .to_string(),
+        );
+    }
+}
+
+/// Collect the document positions of `t` and of the tables inside it.
+fn positions(t: &Table, out: &mut Vec<isize>) {
+    out.extend(t.position());
+    for (_, item) in t {
+        match item {
+            Item::Table(sub) => positions(sub, out),
+            Item::ArrayOfTables(aot) => aot.iter().for_each(|sub| positions(sub, out)),
+            _ => {}
+        }
+    }
+}
+
+/// Give `t` and the tables inside it that have a position the next ones from `next`.
+fn reposition(t: &mut Table, next: &mut impl Iterator<Item = isize>) {
+    if t.position().is_some() {
+        t.set_position(next.next());
+    }
+    for (_, item) in t.iter_mut() {
+        match item {
+            Item::Table(sub) => reposition(sub, next),
+            Item::ArrayOfTables(aot) => aot.iter_mut().for_each(|sub| reposition(sub, next)),
+            _ => {}
+        }
+    }
+}
+
+/// An empty sub-table in the form of its block.
+fn sub_table(inline: bool) -> Item {
+    if inline {
+        Item::Value(Value::InlineTable(InlineTable::new()))
+    } else {
+        Item::Table(Table::new())
+    }
+}
+
+/// Make an original block hold `b.layer`, keeping the comments of the entries that stay,
+/// and drop the other settings that a block it now sits above sets.
+fn patch_block(
+    t: &mut dyn TableLike,
+    b: &Patched,
+    inline: bool,
+    originals: &[&dyn TableLike],
+    ctx: &mut Ctx<'_>,
+) {
+    let prefix = format!("overrides[{}]", b.index);
+    let cats: BTreeMap<String, Dials> = b
+        .layer
+        .categories
+        .iter()
+        .map(|(name, d)| (ctx.category(name), d.clone()))
+        .collect();
+    reconcile_categories(t, &cats, inline);
+    let wanted = wanted_rules(&b.layer, ctx);
+    if !t.contains_key("rules") && !wanted.is_empty() {
+        t.insert("rules", sub_table(inline));
+    }
+    if let Some(rules) = t.get_mut("rules").and_then(Item::as_table_like_mut) {
+        let plain = b.switch.is_none() && b.moved_after.is_none() && b.guarded == 0;
+        reconcile_rules(rules, &wanted, &prefix, plain, ctx);
+        if rules.is_empty() && !plain {
+            t.remove("rules");
+        }
+    }
+    for &k in &b.yields_to {
+        for (key, item) in originals[k].iter() {
+            if !matches!(key, "files" | "categories" | "rules") {
+                remove_leaves(t, key, item);
+            }
+        }
+    }
+}
+
+/// Remove from `t` every leaf of `over` at `key`.
+fn remove_leaves(t: &mut dyn TableLike, key: &str, over: &Item) {
+    let Some(mine) = t.get_mut(key) else {
         return;
     };
-    let mut rebuilt = ArrayOfTables::new();
-    for mut t in switches {
-        // Sort in front of the first original block and after a new top-level table.
-        t.set_position(first_override);
-        rebuilt.push(t);
+    match (mine.as_table_like_mut(), over.as_table_like()) {
+        (Some(mine), Some(theirs)) => {
+            for (k, v) in theirs.iter() {
+                remove_leaves(mine, k, v);
+            }
+            if mine.is_empty() {
+                t.remove(key);
+            }
+        }
+        _ => {
+            t.remove(key);
+        }
     }
-    for t in aot.iter() {
-        rebuilt.push(t.clone());
+}
+
+/// Replace a value, keeping the comments and spacing around it.
+fn set_value(current: &mut Value, new: Value) {
+    let decor = current.decor().clone();
+    *current = new;
+    *current.decor_mut() = decor;
+}
+
+/// Make the `categories` of a block hold exactly `wanted` (3.0 names).
+fn reconcile_categories(t: &mut dyn TableLike, wanted: &BTreeMap<String, Dials>, inline: bool) {
+    if !t.contains_key("categories") {
+        if wanted.is_empty() {
+            return;
+        }
+        t.insert("categories", sub_table(inline));
     }
-    for t in guards {
-        rebuilt.push(t);
+    let Some(cats) = t.get_mut("categories").and_then(Item::as_table_like_mut) else {
+        return;
+    };
+    let existing: Vec<String> = cats.iter().map(|(k, _)| k.to_owned()).collect();
+    for key in &existing {
+        if !wanted.contains_key(key) {
+            cats.remove(key);
+        }
     }
-    *aot = rebuilt;
+    for (name, d) in wanted {
+        match cats.get_mut(name) {
+            None => {
+                cats.insert(name, Item::Value(dials_value(d)));
+            }
+            Some(item) => {
+                if read_dials(item).as_ref() == Some(d) {
+                    continue;
+                }
+                if let Some(table) = item.as_table_like_mut() {
+                    reconcile_dials(table, d);
+                } else if let Some(current) = item.as_value_mut() {
+                    set_value(current, dials_value(d));
+                } else {
+                    *item = Item::Value(dials_value(d));
+                }
+            }
+        }
+    }
+    if cats.is_empty() {
+        t.remove("categories");
+    }
+}
+
+fn reconcile_dials(t: &mut dyn TableLike, d: &Dials) {
+    let existing: Vec<String> = t.iter().map(|(k, _)| k.to_owned()).collect();
+    for key in &existing {
+        if !d.contains_key(key) {
+            t.remove(key);
+        }
+    }
+    for key in DIAL_ORDER {
+        let Some(v) = d.get(key) else {
+            continue;
+        };
+        match t.get_mut(key) {
+            Some(item) if Scalar::from_item(item).as_ref() == Some(v) => {}
+            Some(item) => match item.as_value_mut() {
+                Some(current) => set_value(current, v.to_value()),
+                None => *item = Item::Value(v.to_value()),
+            },
+            None => {
+                t.insert(key, Item::Value(v.to_value()));
+            }
+        }
+    }
 }
 
 /// The document position of the first `[[overrides]]` table. New tables placed
 /// relative to it render in front of the original overrides.
 fn first_override_position(doc: &DocumentMut) -> Option<isize> {
-    match doc.get("overrides") {
+    match overrides::item(doc.as_table()) {
         Some(Item::ArrayOfTables(aot)) => aot.iter().filter_map(Table::position).min(),
         _ => None,
     }
@@ -319,9 +736,9 @@ fn first_override_position(doc: &DocumentMut) -> Option<isize> {
 
 fn override_blocks(n: usize) -> String {
     if n == 1 {
-        "1 override block".to_owned()
+        MigratePhrase::OverrideBlockOne.as_static().to_owned()
     } else {
-        format!("{n} override blocks")
+        MigrateText::OverrideBlocks { count: n }.to_string()
     }
 }
 
@@ -362,21 +779,7 @@ fn patch_layer(
         t.insert("rules", Item::Table(table));
     }
     if let Some(rules) = t.get_mut("rules").and_then(Item::as_table_like_mut) {
-        reconcile_rules(rules, &wanted, prefix, ctx);
-    }
-}
-
-fn patch_inline_layer(t: &mut InlineTable, prefix: &str, layer: &Layer, ctx: &mut Ctx<'_>) {
-    patch_severity(t, layer, ctx);
-    let wanted = wanted_rules(layer, ctx);
-    if !t.contains_key("rules") {
-        if wanted.is_empty() {
-            return;
-        }
-        t.insert("rules", Value::InlineTable(InlineTable::new()));
-    }
-    if let Some(rules) = t.get_mut("rules").and_then(Value::as_inline_table_mut) {
-        reconcile_rules(rules, &wanted, prefix, ctx);
+        reconcile_rules(rules, &wanted, prefix, true, ctx);
     }
 }
 
@@ -411,6 +814,7 @@ fn reconcile_rules(
     rules: &mut dyn TableLike,
     wanted: &BTreeMap<String, String>,
     prefix: &str,
+    plain: bool,
     ctx: &mut Ctx<'_>,
 ) {
     let existing: Vec<String> = rules.iter().map(|(k, _)| k.to_owned()).collect();
@@ -436,23 +840,38 @@ fn reconcile_rules(
                 } else {
                     format!("{prefix}.rules.{key}")
                 };
-                ctx.notes.push(format!(
-                    "set {at} to \"{level}\": the 2.x profile default replaces an entry 2.x ignored"
-                ));
+                ctx.notes.push(
+                    if plain {
+                        MigrateText::NoteSetRuleLevel {
+                            at,
+                            level: level.clone(),
+                        }
+                    } else {
+                        MigrateText::NoteSetRuleLevelApplied {
+                            at,
+                            level: level.clone(),
+                        }
+                    }
+                    .to_string(),
+                );
             }
             Some(_) => {}
         }
     }
-    if added > 0 {
+    if added > 0 && plain {
         let at = if prefix.is_empty() {
-            "the top level".to_owned()
+            MigratePhrase::PlaceTopLevel.as_static().to_owned()
         } else {
             prefix.to_owned()
         };
-        ctx.notes.push(format!(
-            "added {added} rule {} at {at}: 2.x applied these profile defaults over the authored category level",
-            if added == 1 { "entry" } else { "entries" }
-        ));
+        ctx.notes.push(
+            if added == 1 {
+                MigrateText::NoteAddedRuleEntry { count: added, at }
+            } else {
+                MigrateText::NoteAddedRuleEntries { count: added, at }
+            }
+            .to_string(),
+        );
     }
 }
 

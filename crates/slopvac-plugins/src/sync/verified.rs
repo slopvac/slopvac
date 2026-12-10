@@ -1,0 +1,288 @@
+//! The tree hash that a loader may trust.
+//!
+//! The store keeps a record from each locked digest to a tree hash, but the cache is not
+//! trusted (threat model E8): whoever can write it can write a tree and a record that points at
+//! it. A loader that grants trust or loads a plugin therefore derives the hash from the lock:
+//! the locked digest for a git pack, and for an archive the hash of the files that the cached
+//! archive holds, after the archive is checked against the digest the lock pins. Nothing the
+//! store records enters the result.
+
+use std::fs;
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+
+use sha2::{Digest as _, Sha256};
+
+use super::cache::{Store, StoreLock};
+use super::error::{CacheCause, SyncError};
+use super::{Syncer, confined_path, payload_layer};
+use crate::extract::{Limits, Scanned, TreeHash, scan_targz};
+use crate::lock::{LockedPack, SourceKind};
+use crate::messages::sync as messages;
+use crate::oci::{Digest, MAX_MANIFEST_BYTES, Manifest};
+
+/// A tree directory and the hash that the lock and the cached archive give it.
+///
+/// The directory may not hold those files: a caller hashes it and compares the result with
+/// `hash` before it reads anything from it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct VerifiedTree {
+    /// Where the store keeps the tree of `hash`.
+    pub dir: PathBuf,
+    /// The hash derived from the lock.
+    pub hash: TreeHash,
+}
+
+/// A reader that hashes what passes through it, so a file is hashed and used in one read, and
+/// counts the bytes that it passed.
+struct Hashing<R> {
+    inner: R,
+    hasher: Sha256,
+    read: u64,
+}
+
+impl<R: Read> Read for Hashing<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.hasher.update(&buf[..n]);
+        self.read += n as u64;
+        Ok(n)
+    }
+}
+
+/// What the cache holds for a small blob.
+pub(super) enum Cached {
+    /// No file of that name: only `NotFound` means this.
+    Absent,
+    /// The bytes, which hash to the digest they are named by.
+    Bytes(Vec<u8>),
+    /// A file whose bytes hash to something else.
+    Mismatch(Digest),
+}
+
+/// The cause for a failed open or read of a cached file.
+pub(super) fn cause_of(e: &io::Error) -> CacheCause {
+    if e.kind() == io::ErrorKind::InvalidInput {
+        CacheCause::NotRegular
+    } else {
+        CacheCause::io(e)
+    }
+}
+
+impl Store {
+    /// The tree a load reads for `pack` and the hash it must have. A path source that names a
+    /// directory under `project_root` is the tree sync used in place, with the hash the lock pins;
+    /// every other source is the store tree of [`Store::verified_tree`]. A path that does not
+    /// exist, or that names something other than a directory, goes to the store. Any other failure
+    /// to read the path is a refusal, never a missing install.
+    ///
+    /// Returns `None` when the store has no tree for the pack.
+    ///
+    /// # Errors
+    /// [`SyncError::DigestMismatch`] when the lock pins an in-place directory with a digest that
+    /// is not a tree hash, so no tree can match it; [`SyncError::Source`] when the path cannot
+    /// be read, has a link or leaves the root, naming it relative to the root; and the errors
+    /// of [`Store::verified_tree`].
+    pub fn installed_tree(
+        &self,
+        project_root: &Path,
+        pack: &LockedPack,
+        limits: Limits,
+    ) -> Result<Option<VerifiedTree>, SyncError> {
+        if let SourceKind::Path(rel) = pack.source.kind()
+            && match fs::metadata(project_root.join(rel)) {
+                Ok(meta) => meta.is_dir(),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+                Err(e) => {
+                    return Err(SyncError::Source {
+                        id: pack.id.clone(),
+                        why: crate::messages::sync::path_io(rel, &e),
+                    });
+                }
+            }
+        {
+            let dir = confined_path(project_root, &pack.id, rel)?;
+            let hash =
+                TreeHash::parse(pack.digest.as_str()).map_err(|_| SyncError::DigestMismatch {
+                    id: pack.id.clone(),
+                    expected: pack.digest.to_string(),
+                    actual: String::new(),
+                })?;
+            return Ok(Some(VerifiedTree { dir, hash }));
+        }
+        self.verified_tree(pack, limits)
+    }
+
+    /// The tree that the lock pins for `pack`, with the hash derived from the lock alone.
+    ///
+    /// - A git pack's digest is its tree hash.
+    /// - An archive (an `https://` URL or a file in the project) and an OCI pack have a cached
+    ///   archive. It is read once, checked against the digest the lock pins (for OCI, through
+    ///   the manifest the lock pins), and hashed with the rules and limits of extraction, so the
+    ///   result is what extraction would give. Nothing is written and no network is used.
+    ///
+    /// The store's records are not read. The executable set, which the hash covers, derives from
+    /// the manifest in the archive, and that manifest is parsed only after the archive matched
+    /// the digest that the lock pins.
+    ///
+    /// Returns `None` when the cache lacks the archive or the tree. A project directory has no
+    /// tree in the store, so it gives `None` as well; its digest is the hash, and the caller
+    /// reads it from the lock.
+    ///
+    /// # Errors
+    /// [`SyncError::Extract`] when the archive breaks an extraction rule, or the lock digest of a
+    /// git pack is not a tree hash; [`SyncError::Layout`] for a manifest that is not a pack.
+    pub fn verified_tree(
+        &self,
+        pack: &LockedPack,
+        limits: Limits,
+    ) -> Result<Option<VerifiedTree>, SyncError> {
+        let extract = |source| SyncError::Extract {
+            id: pack.id.clone(),
+            source,
+        };
+        let hash = match pack.source.kind() {
+            SourceKind::Git { .. } => TreeHash::parse(pack.digest.as_str()).map_err(extract)?,
+            SourceKind::Path(_) | SourceKind::Archive(_) => {
+                let digest = Syncer::locked_digest(pack)?;
+                let Some(hash) = self.hash_cached_archive(pack, &digest, limits)? else {
+                    return Ok(None);
+                };
+                hash
+            }
+            SourceKind::Oci(_) => {
+                let Some(layer) = self.cached_layer(pack, limits)? else {
+                    return Ok(None);
+                };
+                let Some(hash) = self.hash_cached_archive(pack, &layer, limits)? else {
+                    return Ok(None);
+                };
+                hash
+            }
+        };
+        let dir = self.tree_dir(&hash);
+        match fs::symlink_metadata(&dir) {
+            Ok(_) => Ok(Some(VerifiedTree { dir, hash })),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(Store::unreadable_at(&pack.id, &dir, CacheCause::io(&e))),
+        }
+    }
+
+    /// The digest of the pack layer of the cached manifest that the lock pins. The manifest is
+    /// read once and checked in memory, so what is parsed is what the lock digest names.
+    fn cached_layer(&self, pack: &LockedPack, limits: Limits) -> Result<Option<Digest>, SyncError> {
+        let locked = Syncer::locked_digest(pack)?;
+        let bytes = match self
+            .read_cached(None, &locked, MAX_MANIFEST_BYTES as u64)
+            .map_err(|cause| self.unreadable(&pack.id, &locked, cause))?
+        {
+            Cached::Bytes(bytes) => bytes,
+            Cached::Absent => return Ok(None),
+            Cached::Mismatch(actual) => {
+                return Err(SyncError::DigestMismatch {
+                    id: pack.id.clone(),
+                    expected: locked.to_string(),
+                    actual: actual.to_string(),
+                });
+            }
+        };
+        let layout = |why: &str| SyncError::Layout {
+            id: pack.id.clone(),
+            why: why.to_owned(),
+        };
+        let manifest: Manifest =
+            serde_json::from_slice(&bytes).map_err(|e| layout(&messages::manifest_parse(&e)))?;
+        let layer = payload_layer(&manifest, &limits).map_err(layout)?;
+        Ok(Some(layer.digest.clone()))
+    }
+
+    /// The bytes of a cached small blob, read once and checked against `digest`. Nothing is
+    /// written or removed: sync, which repairs the cache, removes a [`Cached::Mismatch`].
+    ///
+    /// # Errors
+    /// The cause when the file exists and cannot be read, is not a regular file or is over `max`.
+    /// Under `lock` it reads from the locked root.
+    pub(super) fn read_cached(
+        &self,
+        lock: Option<&StoreLock>,
+        digest: &Digest,
+        max: u64,
+    ) -> Result<Cached, CacheCause> {
+        let file = match self.open_blob(lock, digest) {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Cached::Absent),
+            Err(e) => return Err(cause_of(&e)),
+        };
+        let mut bytes = Vec::new();
+        file.take(max.saturating_add(1))
+            .read_to_end(&mut bytes)
+            .map_err(|e| CacheCause::io(&e))?;
+        if bytes.len() as u64 > max {
+            return Err(CacheCause::TooLarge { cap: max });
+        }
+        let actual = Digest::of(&bytes);
+        if actual != *digest {
+            return Ok(Cached::Mismatch(actual));
+        }
+        #[cfg(feature = "test-support")]
+        self.observe(&self.blob_path(digest));
+        Ok(Cached::Bytes(bytes))
+    }
+
+    /// Hash the cached archive `digest` as extraction would, in one read that also checks the
+    /// archive against its name. The read is bounded by the compressed size limit plus one byte,
+    /// the drain included, and nothing is removed: sync repairs the cache. The executable set is
+    /// derived, and the manifest parsed, only once the bytes match `digest`.
+    fn hash_cached_archive(
+        &self,
+        pack: &LockedPack,
+        digest: &Digest,
+        limits: Limits,
+    ) -> Result<Option<TreeHash>, SyncError> {
+        let unreadable = |cause| self.unreadable(&pack.id, digest, cause);
+        let file = match self.open_blob(None, digest) {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(unreadable(cause_of(&e))),
+        };
+        let cap = limits.compressed_bytes;
+        let mut reader = Hashing {
+            inner: file.take(cap.saturating_add(1)),
+            hasher: Sha256::new(),
+            read: 0,
+        };
+        let scanned = scan_targz(&mut reader, limits);
+        // The archive must be read to its end, so a trailing swap cannot go unhashed, but never
+        // past the limit plus one byte.
+        io::copy(&mut reader, &mut io::sink()).map_err(|e| unreadable(CacheCause::io(&e)))?;
+        #[cfg(feature = "test-support")]
+        self.count_archive_bytes(reader.read);
+        if reader.read > cap {
+            return Err(unreadable(CacheCause::TooLarge { cap }));
+        }
+        match Digest::parse_raw(&format!("sha256:{:x}", reader.hasher.finalize())) {
+            Ok(actual) if actual == *digest => {}
+            Ok(actual) => {
+                return Err(SyncError::DigestMismatch {
+                    id: pack.id.clone(),
+                    expected: digest.to_string(),
+                    actual: actual.to_string(),
+                });
+            }
+            Err(_) => {
+                return Err(unreadable(CacheCause::Io {
+                    kind: io::ErrorKind::InvalidData,
+                    os_code: None,
+                }));
+            }
+        }
+        scanned
+            .and_then(Scanned::finish)
+            .map(|done| Some(done.hash))
+            .map_err(|source| SyncError::Extract {
+                id: pack.id.clone(),
+                source,
+            })
+    }
+}

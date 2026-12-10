@@ -1,0 +1,466 @@
+//! The offline accuracy ratchet: per-rule recall, false positives, human-text findings and
+//! precision of the core rules, compared with a committed baseline.
+//!
+//! It ports the semantics of `evals/gate.py` (see `stats.rs`) and reads only committed files:
+//! the eval corpus, `evals/defect-bank.json` and the hand-judged labels. It blocks a rule
+//! getting worse. It is not an absolute accuracy bar.
+//!
+//! Record the baseline with `just accuracy-baseline`.
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+#![allow(
+    clippy::print_stderr,
+    reason = "test code: it prints diagnostics to the test log"
+)]
+#![allow(missing_docs, reason = "test crate: nothing public to document")]
+
+mod common;
+
+mod accuracy {
+    mod stats;
+
+    use std::collections::BTreeMap;
+    use std::path::{Path, PathBuf};
+
+    use serde::{Deserialize, Serialize};
+    use serde_json::Value;
+    use sha2::{Digest, Sha256};
+    use slopvac_engine::{Engine, Input};
+    use slopvac_model::PackId;
+    use slopvac_rules::{CompileOptions, RuleSet};
+    use stats::{
+        Counts, RecordContext, Scorecard, check_baseline, check_gated, check_inputs,
+        check_manifest, check_record_allowed, check_recordable, compare, recording_requested,
+    };
+
+    use crate::common::settings;
+
+    const BASELINE_SCHEMA: u64 = 1;
+    /// A finding counts for a label when it is this close to the labelled line.
+    const LINE_SLACK: usize = 1;
+
+    fn evals() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../evals")
+    }
+
+    const CATEGORY_EXTENSIONS: [&str; 4] = ["json", "yaml", "yml", "toml"];
+
+    fn is_category_file(path: &Path) -> bool {
+        let extension = path.extension().and_then(|e| e.to_str());
+        path.components().count() == 1
+            && extension.is_some_and(|e| CATEGORY_EXTENSIONS.contains(&e))
+    }
+
+    /// The category files git tracks directly inside `dir`, in file-name order. An untracked
+    /// file in the rule directory is never loaded, so a record cannot include a rule that the
+    /// recorded commit lacks.
+    fn tracked_category_files(dir: &Path) -> Vec<PathBuf> {
+        let mut files = tracked_files(dir, ".");
+        files.retain(|p| is_category_file(p));
+        files.sort();
+        files
+    }
+
+    fn core_engine() -> Engine {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../slopvac-plugin-loader/core/categories");
+        let sources: Vec<(PathBuf, String)> = tracked_category_files(&dir)
+            .into_iter()
+            .map(|f| {
+                let path = dir.join(f);
+                let text = read(&path);
+                (path, text)
+            })
+            .collect();
+        assert!(!sources.is_empty(), "no tracked core rule files");
+        let set = RuleSet::from_sources(
+            &PackId::new("core").unwrap(),
+            sources,
+            // The core patterns are trusted, as in the embedded core load.
+            &CompileOptions {
+                trusted_patterns: true,
+                ..CompileOptions::default()
+            },
+        )
+        .unwrap_or_else(|e| panic!("core rules must load:\n{e}"));
+        Engine::new(vec![set], settings()).unwrap()
+    }
+
+    /// A committed baseline: the run it came from and the counts it recorded.
+    #[derive(Debug, Serialize, Deserialize)]
+    struct Baseline {
+        schema: u64,
+        /// The commit the checkout was at when the baseline was recorded.
+        commit: String,
+        /// SHA-256 of `evals/manifest.json` at that commit.
+        manifest_sha256: String,
+        #[serde(flatten)]
+        card: Scorecard,
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct LabelRow {
+        rule: String,
+        document: String,
+        line: usize,
+        verdict: String,
+    }
+
+    /// What one run measured.
+    struct Run {
+        manifest_sha256: String,
+        card: Scorecard,
+        /// Adjudicated true positives for each rule.
+        positives: BTreeMap<String, u64>,
+        /// Committed corpus documents and defect-bank entries read.
+        documents: usize,
+        bank_entries: usize,
+    }
+
+    type Found = Vec<(String, usize)>;
+
+    /// Bank and label rule names may carry no pack; findings do.
+    fn qualified(rule: &str) -> String {
+        if rule.contains(':') {
+            rule.to_owned()
+        } else {
+            format!("core:{rule}")
+        }
+    }
+
+    fn bump(counts: &mut Option<Counts>, hit: bool) {
+        let c = counts.get_or_insert(Counts { hits: 0, n: 0 });
+        c.n += 1;
+        c.hits += u64::from(hit);
+    }
+
+    fn read(path: &Path) -> String {
+        std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    }
+
+    /// Lint each text as Markdown and return the `(rule, line)` pairs of its findings.
+    fn lint_all(engine: &Engine, texts: &[(String, String)]) -> Vec<Found> {
+        let inputs: Vec<Input<'_>> = texts.iter().map(|(p, t)| Input::new(p, t)).collect();
+        engine
+            .lint_all(&inputs)
+            .into_iter()
+            .zip(texts)
+            .map(|(doc, (path, _))| {
+                doc.unwrap_or_else(|e| panic!("{path}: {e}"))
+                    .findings
+                    .iter()
+                    .map(|f| (f.rule_id().to_string(), f.start().line()))
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// The files git tracks under `pathspec`, relative to `cwd`. Untracked files never reach
+    /// the run, so a stray file cannot change a count under an unchanged commit. The record
+    /// path and the compare path read this same set.
+    fn tracked_files(cwd: &Path, pathspec: &str) -> Vec<PathBuf> {
+        let out = std::process::Command::new("git")
+            .args(["ls-files", "-z", "--", pathspec])
+            .current_dir(cwd)
+            .output()
+            .unwrap_or_else(|e| panic!("git ls-files: {e}"));
+        assert!(out.status.success(), "git ls-files {pathspec} failed");
+        String::from_utf8(out.stdout)
+            .unwrap()
+            .split('\0')
+            .filter(|p| !p.is_empty())
+            .map(PathBuf::from)
+            .collect()
+    }
+
+    fn fires(found: &Found, rule: &str, lo: usize, hi: usize) -> bool {
+        found
+            .iter()
+            .any(|(r, line)| r == rule && (lo..=hi).contains(line))
+    }
+
+    /// Hand-judged labels: precision of what the engine reports now, and recall of the true
+    /// positives, which fold into the same recall as the seeded ones. Returns the adjudicated
+    /// true positives for each rule.
+    fn judge_labels(
+        dir: &Path,
+        by_id: &BTreeMap<&str, &Found>,
+        card: &mut Scorecard,
+    ) -> BTreeMap<String, u64> {
+        let mut positives: BTreeMap<String, u64> = BTreeMap::new();
+        let mut label_files = tracked_files(dir, "labels/rule-accuracy");
+        label_files.retain(|p| p.extension().is_some_and(|e| e == "jsonl"));
+        label_files.sort();
+        for file in label_files.iter().map(|f| dir.join(f)) {
+            for line in read(&file).lines().filter(|l| !l.is_empty()) {
+                let mut row: LabelRow = serde_json::from_str(line)
+                    .unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+                row.rule = qualified(&row.rule);
+                let tp = match row.verdict.as_str() {
+                    "tp" => true,
+                    "fp" => false,
+                    _ => continue,
+                };
+                let found = by_id
+                    .get(row.document.as_str())
+                    .unwrap_or_else(|| panic!("label for an unknown document {}", row.document));
+                let rule_card = card.rules.entry(row.rule.clone()).or_default();
+                if tp {
+                    *positives.entry(row.rule.clone()).or_default() += 1;
+                    let hit = fires(
+                        found,
+                        &row.rule,
+                        row.line.saturating_sub(LINE_SLACK),
+                        row.line + LINE_SLACK,
+                    );
+                    bump(&mut rule_card.recall, hit);
+                }
+                let reported = found
+                    .iter()
+                    .filter(|(r, l)| *r == row.rule && *l == row.line)
+                    .count() as u64;
+                rule_card.judge(reported, tp);
+            }
+        }
+        positives
+    }
+
+    fn measure() -> Run {
+        let engine = core_engine();
+        let dir = evals();
+        let manifest_bytes = std::fs::read(dir.join("manifest.json")).unwrap();
+        let manifest_sha256 = format!("{:x}", Sha256::digest(&manifest_bytes));
+        let manifest: Value = serde_json::from_slice(&manifest_bytes).unwrap();
+
+        // Committed documents only: the derived and downloaded ones are not in the checkout.
+        let docs: Vec<&Value> = manifest["documents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|d| d["committed"] == true)
+            .collect();
+        let tracked: std::collections::BTreeSet<PathBuf> =
+            tracked_files(&dir, "corpus").into_iter().collect();
+        for d in &docs {
+            let path = PathBuf::from(d["path"].as_str().unwrap());
+            assert!(
+                tracked.contains(&path),
+                "{} is in the manifest but git does not track it",
+                path.display()
+            );
+        }
+        let texts: Vec<(String, String)> = docs
+            .iter()
+            .map(|d| {
+                let id = d["id"].as_str().unwrap().to_owned();
+                (id, read(&dir.join(d["path"].as_str().unwrap())))
+            })
+            .collect();
+        let findings = lint_all(&engine, &texts);
+        let by_id: BTreeMap<&str, &Found> = texts
+            .iter()
+            .map(|(id, _)| id.as_str())
+            .zip(&findings)
+            .collect();
+
+        let mut card = Scorecard::default();
+        for (doc, found) in docs.iter().zip(&findings) {
+            if doc["origin"] == "human" {
+                card.human_words += doc["words"].as_u64().unwrap();
+                for (rule, _) in found {
+                    card.rules.entry(rule.clone()).or_default().human_findings += 1;
+                }
+            }
+        }
+
+        // Seeded positives and clean controls: each bank entry is one case.
+        let bank: Value = serde_json::from_str(&read(&dir.join("defect-bank.json"))).unwrap();
+        let entries = bank["entries"].as_array().unwrap();
+        let sides: Vec<(String, String)> = entries
+            .iter()
+            .flat_map(|e| {
+                ["bad", "good"].map(|side| {
+                    (
+                        format!("bank:{}:{side}", e["rule"].as_str().unwrap()),
+                        e[side].as_str().unwrap().to_owned(),
+                    )
+                })
+            })
+            .collect();
+        let bank_found = lint_all(&engine, &sides);
+        for (entry, pair) in entries.iter().zip(bank_found.chunks(2)) {
+            let rule = qualified(entry["rule"].as_str().unwrap());
+            let rule_card = card.rules.entry(rule.clone()).or_default();
+            bump(&mut rule_card.recall, fires(&pair[0], &rule, 0, usize::MAX));
+            bump(
+                &mut rule_card.control_fpr,
+                fires(&pair[1], &rule, 0, usize::MAX),
+            );
+        }
+
+        let positives = judge_labels(&dir, &by_id, &mut card);
+        Run {
+            manifest_sha256,
+            card,
+            positives,
+            documents: docs.len(),
+            bank_entries: entries.len(),
+        }
+    }
+
+    fn baseline_path() -> PathBuf {
+        evals().join("baselines/rust.json")
+    }
+
+    fn git(args: &[&str]) -> String {
+        let out = std::process::Command::new("git")
+            .args(args)
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .output()
+            .unwrap_or_else(|e| panic!("git {args:?}: {e}"));
+        assert!(out.status.success(), "git {args:?} failed");
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    fn record(run: &Run) {
+        let commit = std::env::var("ACCURACY_COMMIT").ok();
+        let head = git(&["rev-parse", "HEAD"]);
+        let ctx = RecordContext {
+            ci: std::env::var_os("CI").is_some() || std::env::var_os("GITHUB_ACTIONS").is_some(),
+            tree_clean: git(&["status", "--porcelain", "--untracked-files=no"])
+                .trim()
+                .is_empty(),
+            commit: commit.as_deref(),
+            head: head.trim(),
+        };
+        if let Err(refusal) = check_record_allowed(&ctx) {
+            panic!("refusing to record the baseline: {refusal:?}");
+        }
+        if let Err(why) =
+            check_recordable(run.documents, run.bank_entries, &run.card, &run.positives)
+        {
+            panic!("refusing to record the baseline: {}", why.describe());
+        }
+        let baseline = Baseline {
+            schema: BASELINE_SCHEMA,
+            commit: ctx.head.to_owned(),
+            manifest_sha256: run.manifest_sha256.clone(),
+            card: run.card.clone(),
+        };
+        let text = serde_json::to_string_pretty(&baseline).unwrap() + "\n";
+        std::fs::write(baseline_path(), text).unwrap();
+        eprintln!("recorded {}", baseline_path().display());
+    }
+
+    /// The ratchet: no rule is worse than the committed baseline beyond sampling noise.
+    ///
+    /// With `ACCURACY_RECORD=1` it writes the baseline instead (`just accuracy-baseline`).
+    #[test]
+    fn no_rule_regressed_against_the_baseline() {
+        let started = std::time::Instant::now();
+        let run = measure();
+        eprintln!("measured in {:.1?}", started.elapsed());
+        if recording_requested(std::env::var("ACCURACY_RECORD").ok().as_deref()) {
+            record(&run);
+            return;
+        }
+        let path = baseline_path();
+        let baseline: Baseline = serde_json::from_str(&read(&path))
+            .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert_eq!(
+            baseline.schema, BASELINE_SCHEMA,
+            "unsupported baseline schema"
+        );
+        if let Err(m) = check_manifest(&baseline.manifest_sha256, &run.manifest_sha256) {
+            panic!(
+                "the baseline was recorded from another corpus manifest (baseline {}, current {}); \
+                 record it again with `just accuracy-baseline`",
+                m.baseline, m.current
+            );
+        }
+        if let Err(why) = check_baseline(&baseline.card) {
+            panic!("the baseline is unusable: {}", why.describe());
+        }
+        if let Err(why) = check_inputs(run.documents, run.bank_entries, &run.card) {
+            panic!("the run is unusable: {}", why.describe());
+        }
+        let result = compare(&baseline.card, &run.card, &run.positives);
+        if let Err(why) = check_gated(&result) {
+            panic!("the baseline cannot back the gate: {}", why.describe());
+        }
+        eprintln!(
+            "{} rate(s) rest on too few cases or adjudicated positives and were not gated",
+            result.uncertain.len()
+        );
+        let new_rules = result.new_rules.join(", ");
+        eprintln!(
+            "{} rule(s) are not in the baseline: {new_rules}",
+            result.new_rules.len()
+        );
+        assert!(
+            result.regressions.is_empty(),
+            "{} regression(s) against the baseline recorded at {}:\n{}\n\
+             {} rule(s) are not in the baseline: {new_rules}",
+            result.regressions.len(),
+            baseline.commit,
+            result
+                .regressions
+                .iter()
+                .map(stats::Regression::describe)
+                .collect::<Vec<_>>()
+                .join("\n"),
+            result.new_rules.len(),
+        );
+    }
+
+    #[test]
+    fn only_git_tracked_files_are_listed() {
+        let repo = tempfile::tempdir().unwrap();
+        let run = |args: &[&str]| {
+            let status = std::process::Command::new("git")
+                .args(args)
+                .current_dir(repo.path())
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?}");
+        };
+        run(&["init", "-q"]);
+        std::fs::create_dir(repo.path().join("labels")).unwrap();
+        std::fs::write(repo.path().join("labels/tracked.jsonl"), "{}\n").unwrap();
+        std::fs::write(repo.path().join("labels/stray.jsonl"), "{}\n").unwrap();
+        run(&["add", "labels/tracked.jsonl"]);
+        assert_eq!(
+            tracked_files(repo.path(), "labels"),
+            [PathBuf::from("labels/tracked.jsonl")]
+        );
+    }
+
+    /// A rule file that git does not track is not loaded, so the recorded commit and the
+    /// recorded counts agree. Only category files directly in the directory count.
+    #[test]
+    fn an_untracked_rule_file_is_not_loaded() {
+        let repo = tempfile::tempdir().unwrap();
+        let run = |args: &[&str]| {
+            let status = std::process::Command::new("git")
+                .args(args)
+                .current_dir(repo.path())
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?}");
+        };
+        run(&["init", "-q"]);
+        std::fs::create_dir(repo.path().join("nested")).unwrap();
+        for name in ["a.json", "stray.json", "notes.txt", "nested/inner.json"] {
+            std::fs::write(repo.path().join(name), "{}\n").unwrap();
+        }
+        run(&["add", "a.json", "notes.txt", "nested/inner.json"]);
+        assert_eq!(
+            tracked_category_files(repo.path()),
+            [PathBuf::from("a.json")]
+        );
+    }
+}

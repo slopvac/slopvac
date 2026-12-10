@@ -5,9 +5,11 @@ use std::path::{Path, PathBuf};
 
 use slopvac_engine::discover::{self, FileKind};
 
+use crate::Error;
 use crate::capped::Capped;
 use crate::limits::Budget;
-use crate::{BACKUP_DIR, Error};
+use crate::messages::MigrateText;
+use crate::plan::{BACKUPS_NAME, PROJECT_DIR};
 
 /// A directory the walk entered, with the 2.x config files it holds.
 #[derive(Debug)]
@@ -90,16 +92,20 @@ fn walk(
         let name = name.to_string_lossy();
         let kind = entry.file_type().map_err(|e| Error::io(&path, e))?;
         if kind.is_dir() {
-            if name != BACKUP_DIR && !discover::SKIP_DIRS.contains(&name.as_ref()) {
+            // A backup directory, `.slopvac/migrate-backup`, at any depth.
+            let backups = name == BACKUPS_NAME && dir.file_name().is_some_and(|n| n == PROJECT_DIR);
+            if !backups && !discover::SKIP_DIRS.contains(&name.as_ref()) {
                 subdirs.push(path);
             }
         } else if kind.is_symlink() {
             let to_dir = fs::metadata(&path).is_ok_and(|m| m.is_dir());
             if to_dir || is_candidate(&name) {
-                warnings.push(format!(
-                    "{}: not checked: symbolic link (links are not followed)",
-                    rel(root, &path)
-                ));
+                warnings.push(
+                    MigrateText::NotCheckedSymlink {
+                        path: rel(root, &path),
+                    }
+                    .to_string(),
+                );
             }
         } else if kind.is_file() {
             match name.as_ref() {
@@ -111,18 +117,23 @@ fn walk(
             match FileKind::from_file_name(&name) {
                 Some(kind @ (FileKind::Markdown | FileKind::Mdx)) => docs.push((path, kind)),
                 Some(kind @ (FileKind::Html | FileKind::Rst | FileKind::Text)) => {
-                    warnings.push(format!(
-                        "{}: not checked: migrate reads Markdown and MDX only, not {kind:?} files",
-                        rel(root, &path)
-                    ));
+                    warnings.push(
+                        MigrateText::NotCheckedKind {
+                            path: rel(root, &path),
+                            kind: format!("{kind:?}"),
+                        }
+                        .to_string(),
+                    );
                 }
                 _ => {}
             }
         } else if is_candidate(&name) {
-            warnings.push(format!(
-                "{}: not checked: not a regular file",
-                rel(root, &path)
-            ));
+            warnings.push(
+                MigrateText::NotCheckedIrregular {
+                    path: rel(root, &path),
+                }
+                .to_string(),
+            );
         }
     }
     tree.dirs.push(here);

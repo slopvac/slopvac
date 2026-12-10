@@ -1,4 +1,5 @@
 //! Config errors from `prime` keep their values out of the error chain.
+#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
 use std::fs;
 use std::path::Path;
@@ -10,7 +11,14 @@ use slopvac_agents::prime;
 fn prime_out(root: &Path, args: &[&str]) -> Result<String, AgentsError> {
     let words = std::iter::once("prime").chain(args.iter().copied());
     let m = prime::command().try_get_matches_from(words).unwrap();
-    prime::run(&m, &clap::Command::new("slopvac"), root)
+    prime::run(
+        &m,
+        &clap::Command::new("slopvac"),
+        root,
+        prime::ReportChannel::default(),
+        prime::ReportConsent::default(),
+        prime::PluginLoad::Notes(Vec::new()),
+    )
 }
 
 /// Display and Debug of the error and of every `source()` level.

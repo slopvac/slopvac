@@ -1,8 +1,7 @@
-//! Planning, previewing and applying a migration.
+//! Planning and previewing a migration.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use similar::TextDiff;
@@ -10,14 +9,24 @@ use slopvac_engine::discover::FileKind;
 use toml_edit::{DocumentMut, Item, Value};
 
 use crate::blocklist::{self, Planned};
-use crate::capped::{Blockers, Capped};
-use crate::config::{key_lines, migrate_config_in};
+use crate::capped::{Blockers, Capped, Listed};
+use crate::config::{check_loads, migrate_config_in};
+use crate::directives::before_directives;
 use crate::limits::{Budget, Kind, Limits};
+use crate::messages::{self, MigratePhrase, MigrateText};
+use crate::nesting::Refusal;
+use crate::provenance::{KeyLines, key_lines};
 use crate::walk::{Dir, discover};
 use crate::{Dropped, Error, Options, RenameTable, rewrite_directives, rewrite_steering};
 
-/// Where `apply` keeps the files it replaced, relative to the project root.
-pub const BACKUP_DIR: &str = ".slopvac-migrate-backup";
+/// Where `apply` keeps backups, relative to the project root. Each run writes its own
+/// directory below it, named for its UTC start time, such as `20261120T064000Z`.
+pub const BACKUP_DIR: &str = ".slopvac/migrate-backup";
+/// The project's slopvac directory, the first component of [`BACKUP_DIR`].
+pub(crate) const PROJECT_DIR: &str = ".slopvac";
+/// The directory below [`PROJECT_DIR`] that holds the backups, the last component of
+/// [`BACKUP_DIR`].
+pub(crate) const BACKUPS_NAME: &str = "migrate-backup";
 
 /// What a change does to its file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +59,24 @@ pub struct Plan {
     pub notes: Vec<String>,
     /// Things the user should check, such as a malformed steering block.
     pub warnings: Vec<String>,
+    /// What each 2.x file meant, in 3.0 terms, keyed by its path relative to the project
+    /// root. The before side of the lint reads these in place of the 2.x files. For a config
+    /// it is the `--preserve-behavior` rewrite at `slopvac.toml`. For a Markdown document
+    /// whose `slopvac-allow` directives change, it is the document with only those
+    /// directives rewritten, so a directive 2.x accepts holds on the before side too. A
+    /// directive of a removed rule becomes an empty comment there, which keeps the block
+    /// structure of the document.
+    ///
+    /// The rewrite reproduces the 2.x levels except in the known limit of
+    /// `docs/contract/profiles.md`, section 4: when a block without `profile` that authors a
+    /// category matches a file that a profile override also matches, three rule defaults can
+    /// differ from 2.x. There the before side is approximate.
+    pub before: Vec<(PathBuf, String)>,
+    /// The configs, named as in diagnostics, whose 2.x settings the `--preserve-behavior`
+    /// rewrite could not reproduce, such as one with an override glob outside its grammar.
+    /// The before side takes the plain rewrite for each, so the comparison is incomplete
+    /// there, and [`Plan::warnings`] says why.
+    pub approximate: Vec<String>,
 }
 
 impl Plan {
@@ -67,6 +94,16 @@ impl Plan {
             .filter_map(|c| Some((root.join(&c.path), c.new.clone()?)))
             .collect()
     }
+
+    /// The 3.0 meaning of each 2.x config and directive ([`Plan::before`]), for linting the
+    /// project as it is.
+    #[must_use]
+    pub fn before_overlay(&self, root: &Path) -> Vec<(PathBuf, String)> {
+        self.before
+            .iter()
+            .map(|(path, text)| (root.join(path), text.clone()))
+            .collect()
+    }
 }
 
 /// What planning collects: the edits, and the bounded notes and warnings.
@@ -76,6 +113,10 @@ struct Sink {
     warnings: Capped,
     /// Blocklists already planned, so a file two settings share is planned once.
     blocklists: BTreeSet<PathBuf>,
+    /// The 3.0 meaning of each 2.x config and directive, for the before side of the lint.
+    before: Vec<(PathBuf, String)>,
+    /// The configs whose before side is approximate.
+    approximate: Vec<String>,
 }
 
 /// Plan the migration of the project under `root`.
@@ -85,7 +126,8 @@ struct Sink {
 ///
 /// # Errors
 /// A setting 3.0 cannot represent, or a file that is unreadable, not UTF-8, over its size
-/// cap, a malformed `pyproject.toml`, or over the default per-run [`Limits`].
+/// cap, a malformed `pyproject.toml`, or over the default per-run [`Limits`]. A migrated
+/// config that the 3.0 loader refuses is [`Error::InvalidOutput`].
 pub fn plan(
     root: &Path,
     renames: &RenameTable,
@@ -109,9 +151,11 @@ pub fn plan_with_limits(
     let mut budget = Budget::new(limits);
     let mut sink = Sink {
         changes: Vec::new(),
-        notes: Capped::new("notes"),
-        warnings: Capped::new("warnings"),
+        notes: Capped::new(Listed::Notes),
+        warnings: Capped::new(Listed::Warnings),
         blocklists: BTreeSet::new(),
+        before: Vec::new(),
+        approximate: Vec::new(),
     };
     let mut dropped = Blockers::default();
     let tree = discover(root, &mut budget, &mut sink.warnings)?;
@@ -142,6 +186,8 @@ pub fn plan_with_limits(
         changes: sink.changes,
         notes: sink.notes.finish(),
         warnings: sink.warnings.finish(),
+        before: sink.before,
+        approximate: sink.approximate,
     };
     let dropped = dropped.finish();
     if dropped.is_empty() {
@@ -149,11 +195,6 @@ pub fn plan_with_limits(
     } else {
         Err(Error::Dropped(dropped))
     }
-}
-
-// Used by `restore` for the backup manifest; the restore path owns its own read hardening.
-fn read(path: &Path) -> Result<String, Error> {
-    fs::read_to_string(path).map_err(|e| Error::io(path, e))
 }
 
 fn rel(root: &Path, path: &Path) -> PathBuf {
@@ -185,11 +226,12 @@ fn plan_dir(
     let sources =
         usize::from(found.main) + usize::from(found.dot) + usize::from(py_table.is_some());
     if sources > 1 {
-        return Err(Error::Conflict(format!(
-            "{}: more than one 2.x config source (slopvac.toml, .slopvac.toml, [tool.slopvac]); \
-             2.x read only one of them. Remove the ones that are unused, then rerun",
-            rel(root, dir).display()
-        )));
+        return Err(Error::Conflict(
+            MigrateText::ConfigSources {
+                directory: rel(root, dir).display().to_string(),
+            }
+            .to_string(),
+        ));
     }
     let (source, origin, old) = if found.main {
         (
@@ -211,7 +253,8 @@ fn plan_dir(
     let label = rel(root, &source).display().to_string();
     let py = py_text.as_deref().filter(|_| origin == Origin::Pyproject);
     let outer = py.and_then(|t| key_lines(t).ok());
-    let rewrite = match migrate_config_in(&old, &label, renames, options, outer.as_ref()) {
+    let migrate = |options| migrate_config_in(&old, &label, renames, options, outer.as_ref());
+    let rewrite = match migrate(options) {
         Ok(rw) => rw,
         Err(Error::AlreadyMigrated { .. }) => return Ok(()),
         Err(e) => {
@@ -224,12 +267,19 @@ fn plan_dir(
             };
         }
     };
+    let target = rel(root, &main_cfg);
+    check_loads(&main_cfg, &target.display().to_string(), &rewrite.text)?;
+    plan.record_before(target, &label, options, &rewrite.text, migrate);
     for n in rewrite.notes {
         plan.notes.push(format!("{label}: {n}"));
     }
     for d in rewrite.removed_categories {
         plan.notes
             .push(format!("{label}: {}", d.category_removed_notice()));
+    }
+    for d in rewrite.removed_rules {
+        plan.notes
+            .push(format!("{label}: {}", d.rule_removed_notice()));
     }
     let references = blocklist::references(&old);
     let lines = key_lines(&old).unwrap_or_default();
@@ -261,12 +311,76 @@ fn plan_dir(
     Ok(())
 }
 
+impl Sink {
+    /// Record what the 2.x config `label` meant, in 3.0 terms, for the before side of the
+    /// lint at `path`: the `--preserve-behavior` rewrite from `migrate`, which reproduces
+    /// the 2.x gates. When that rewrite cannot run on the config, such as on an override glob
+    /// outside its grammar, the before side takes `written`, the rewrite the plan writes, and
+    /// the plan warns that the baseline of this config is approximate.
+    fn record_before(
+        &mut self,
+        path: PathBuf,
+        label: &str,
+        options: Options,
+        written: &str,
+        migrate: impl Fn(Options) -> Result<crate::Rewrite, Error>,
+    ) {
+        let meant = if options.preserve_behavior {
+            written.to_owned()
+        } else {
+            match migrate(Options {
+                preserve_behavior: true,
+            }) {
+                Ok(rw) => rw.text,
+                Err(e) => {
+                    let (line, reason) = located(&e);
+                    self.warnings.push(
+                        MigrateText::NoteBeforeApproximate {
+                            file: label.to_owned(),
+                            line: line.to_string(),
+                            reason,
+                        }
+                        .to_string(),
+                    );
+                    self.approximate.push(label.to_owned());
+                    written.to_owned()
+                }
+            }
+        };
+        self.before.push((path, meant));
+    }
+}
+
+/// The line and the reason of a failed `--preserve-behavior` rewrite.
+fn located(e: &Error) -> (usize, String) {
+    match e {
+        Error::OverrideOverlap { line, reason, .. }
+        | Error::BlocklistLayout { line, reason, .. } => (*line, reason.clone()),
+        Error::CategoryUnderSwitch {
+            line,
+            block,
+            switch,
+            ..
+        } => (
+            *line,
+            messages::category_under_switch_reason(*line, *block, *switch),
+        ),
+        Error::OverrideShape { line, at, .. } => {
+            (*line, messages::override_shape_reason(*line, at))
+        }
+        Error::Dropped(records) => records
+            .first()
+            .map_or_else(|| (1, e.to_string()), |r| (r.line, r.reason.clone())),
+        other => (1, other.to_string()),
+    }
+}
+
 /// The blocklist settings of one config, with where to find their lines.
 struct Referrer<'a> {
     label: &'a str,
     references: &'a [blocklist::Reference],
-    lines: &'a std::collections::HashMap<String, usize>,
-    outer: Option<&'a std::collections::HashMap<String, usize>>,
+    lines: &'a KeyLines,
+    outer: Option<&'a KeyLines>,
 }
 
 /// Plan the rewrite of each blocklist the config names.
@@ -281,9 +395,8 @@ fn plan_blocklists(
     for reference in from.references {
         let line = from
             .outer
-            .and_then(|o| o.get(&format!("tool.slopvac.{}", reference.key)))
-            .or_else(|| from.lines.get(&reference.key))
-            .copied()
+            .and_then(|o| o.line(&format!("tool.slopvac.{}", reference.key)))
+            .or_else(|| from.lines.line(&reference.key))
             .unwrap_or(1);
         let planned = blocklist::plan_reference(
             root,
@@ -355,7 +468,12 @@ impl Moved<'_> {
                 new: Some(rewrite_text),
             }),
             Origin::Dotfile => {
-                plan.notes.push(format!("{label}: renamed to slopvac.toml"));
+                plan.notes.push(
+                    MigrateText::NoteRenamedDotfile {
+                        label: label.to_string(),
+                    }
+                    .to_string(),
+                );
                 plan.changes.push(Change {
                     path: target,
                     kind: ChangeKind::Write,
@@ -370,8 +488,12 @@ impl Moved<'_> {
                 });
             }
             Origin::Pyproject => {
-                plan.notes
-                    .push(format!("{label}: moved [tool.slopvac] to slopvac.toml"));
+                plan.notes.push(
+                    MigrateText::NoteMovedPyproject {
+                        label: label.to_string(),
+                    }
+                    .to_string(),
+                );
                 plan.changes.push(Change {
                     path: target,
                     kind: ChangeKind::Write,
@@ -408,7 +530,7 @@ fn pyproject_lines(e: Error, py: Option<&str>) -> Error {
         } => {
             let line_of = py
                 .and_then(|t| key_lines(t).ok())
-                .and_then(|l| l.get(&format!("tool.slopvac.overrides[{block}]")).copied());
+                .and_then(|l| l.line(&format!("tool.slopvac.overrides[{block}]")));
             Error::OverrideOverlap {
                 line: line_of.unwrap_or(line),
                 file,
@@ -423,7 +545,7 @@ fn pyproject_lines(e: Error, py: Option<&str>) -> Error {
         } => {
             let line_of = py
                 .and_then(|t| key_lines(t).ok())
-                .and_then(|l| l.get("tool.slopvac.schema_version").copied());
+                .and_then(|l| l.line("tool.slopvac.schema_version"));
             Error::InvalidType {
                 line: line_of.unwrap_or(line),
                 file,
@@ -441,16 +563,25 @@ fn pyproject_lines(e: Error, py: Option<&str>) -> Error {
 /// # Errors
 /// [`Error::Parse`] naming `file` and the line, when the text is not valid TOML.
 fn extract_tool_table(text: &str, file: &str) -> Result<Option<(String, String)>, Error> {
+    crate::nesting::check(text).map_err(|refusal| match refusal {
+        Refusal::TooDeep(e) => Error::Dropped(vec![e.dropped(file, crate::nesting::TABLES_KEY)]),
+        Refusal::Invalid(e) => Error::Parse {
+            file: file.to_owned(),
+            message: MigrateText::ParseAtLine {
+                line: e
+                    .span()
+                    .map_or(1, |s| crate::config::line_of(text, s.start))
+                    .to_string(),
+                message: e.message().to_owned(),
+            }
+            .to_string(),
+        },
+    })?;
     let mut doc: DocumentMut = text
         .parse()
         .map_err(|e: toml_edit::TomlError| Error::Parse {
             file: file.to_owned(),
-            message: format!(
-                "line {}: {}",
-                e.span()
-                    .map_or(1, |s| crate::config::line_of(text, s.start)),
-                e.message()
-            ),
+            message: e.to_string(),
         })?;
     Ok(split_tool_table(&mut doc))
 }
@@ -499,26 +630,36 @@ fn plan_document(
         return Ok(());
     }
     let (mut text, found) = rewrite_directives(&old, renames);
+    if text != old {
+        plan.before
+            .push((label.clone(), before_directives(&old, renames)));
+    }
     for r in &found.removed {
-        plan.notes.push(format!(
-            "{}:{}: removed slopvac-allow rule={}: the rule no longer exists in 3.0",
-            label.display(),
-            r.line,
-            r.id
-        ));
+        plan.notes.push(
+            Dropped::new(
+                label.display().to_string(),
+                MigrateText::DirectiveKey { id: r.id.clone() }.to_string(),
+                r.line,
+                MigratePhrase::ReasonRuleGone.as_static(),
+            )
+            .rule_removed_notice(),
+        );
     }
     for line in &found.invalid {
-        plan.warnings.push(format!(
-            "{}:{line}: invalid 2.x directive, left as is",
-            label.display()
-        ));
+        plan.warnings.push(
+            MigrateText::DirectiveInvalid {
+                path: label.display().to_string(),
+                line: line.to_string(),
+            }
+            .to_string(),
+        );
     }
     dropped.extend(found.unknown.into_iter().map(|u| {
         Dropped::new(
             label.display().to_string(),
-            format!("slopvac-allow rule={}", u.id),
+            MigrateText::DirectiveKey { id: u.id.clone() }.to_string(),
             u.line,
-            "directive rule id has no 3.0 name; the rename table has no entry",
+            MigratePhrase::ReasonUnknownDirectiveId.as_static(),
         )
     }));
     match rewrite_steering(&text, steering) {
@@ -554,10 +695,13 @@ fn warn_mdx_directives(label: &Path, text: &str, renames: &RenameTable, warnings
     lines.sort_unstable();
     lines.dedup();
     for line in lines {
-        warnings.push(format!(
-            "{}:{line}: MDX is not rewritten; rename or remove this slopvac-allow directive by hand",
-            label.display(),
-        ));
+        warnings.push(
+            MigrateText::DirectiveMdx {
+                path: label.display().to_string(),
+                line: line.to_string(),
+            }
+            .to_string(),
+        );
     }
 }
 
@@ -583,122 +727,4 @@ pub fn render_diff(plan: &Plan) -> String {
         let _ = write!(out, "{}", diff.unified_diff().header(&a, &b));
     }
     out
-}
-
-/// Reject a project-relative path that is not a plain descent into the project:
-/// absolute paths, `..`, and any existing symlink on the way. Nothing is touched.
-pub(crate) fn ensure_inside(root: &Path, name: &Path) -> Result<(), Error> {
-    use std::path::Component;
-    let mut cur = root.to_owned();
-    let mut any = false;
-    for comp in name.components() {
-        let Component::Normal(part) = comp else {
-            return Err(Error::Unsafe(format!(
-                "{}: path leaves the project",
-                name.display()
-            )));
-        };
-        if part.to_string_lossy().contains('\n') {
-            return Err(Error::Unsafe(format!(
-                "{}: newline in path",
-                name.display()
-            )));
-        }
-        any = true;
-        cur.push(part);
-        if fs::symlink_metadata(&cur).is_ok_and(|m| m.file_type().is_symlink()) {
-            return Err(Error::Unsafe(format!(
-                "{}: a path component is a symbolic link",
-                name.display()
-            )));
-        }
-    }
-    if any {
-        Ok(())
-    } else {
-        Err(Error::Unsafe("empty path".into()))
-    }
-}
-
-/// Write the plan to disk. Replaced and deleted files are copied to [`BACKUP_DIR`]
-/// first, with a manifest that [`restore`] reads. A second write is refused while a
-/// backup exists, so the first backup is never overwritten.
-pub fn apply(root: &Path, plan: &Plan) -> Result<(), Error> {
-    for c in &plan.changes {
-        ensure_inside(root, &c.path)?;
-    }
-    let backup = root.join(BACKUP_DIR);
-    if backup.exists() {
-        return Err(Error::Unsafe(format!(
-            "{BACKUP_DIR} exists; run `slopvac migrate --restore` or delete it first"
-        )));
-    }
-    fs::create_dir_all(&backup).map_err(|e| Error::io(&backup, e))?;
-    let mut manifest = String::new();
-    for c in &plan.changes {
-        let full = root.join(&c.path);
-        if full.is_file() {
-            let dest = backup.join(&c.path);
-            if let Some(parent) = dest.parent() {
-                fs::create_dir_all(parent).map_err(|e| Error::io(parent, e))?;
-            }
-            fs::copy(&full, &dest).map_err(|e| Error::io(&full, e))?;
-            let _ = writeln!(manifest, "M {}", c.path.display());
-        } else {
-            let _ = writeln!(manifest, "C {}", c.path.display());
-        }
-    }
-    let mpath = backup.join("manifest.txt");
-    fs::write(&mpath, manifest).map_err(|e| Error::io(&mpath, e))?;
-    for c in &plan.changes {
-        let full = root.join(&c.path);
-        match (&c.kind, &c.new) {
-            (ChangeKind::Write, Some(text)) => {
-                fs::write(&full, text).map_err(|e| Error::io(&full, e))?;
-            }
-            _ => fs::remove_file(&full).map_err(|e| Error::io(&full, e))?,
-        }
-    }
-    Ok(())
-}
-
-/// Undo the last [`apply`]: put backed-up files back and remove files it created.
-/// Returns the number of files touched.
-///
-/// The manifest is data on disk, so every entry is checked before any file changes:
-/// a path must stay inside the project and cross no symbolic link.
-pub fn restore(root: &Path) -> Result<usize, Error> {
-    let backup = root.join(BACKUP_DIR);
-    if fs::symlink_metadata(&backup).is_ok_and(|m| m.file_type().is_symlink()) {
-        return Err(Error::Unsafe(format!("{BACKUP_DIR} is a symbolic link")));
-    }
-    let manifest = read(&backup.join("manifest.txt"))?;
-    let mut steps = Vec::new();
-    for line in manifest.lines() {
-        let Some((kind, name)) = line.split_once(' ') else {
-            return Err(Error::Unsafe(format!("malformed manifest line `{line}`")));
-        };
-        if kind != "M" && kind != "C" {
-            return Err(Error::Unsafe(format!("unknown manifest entry `{line}`")));
-        }
-        let rel = Path::new(name);
-        ensure_inside(root, rel)?;
-        if kind == "M" {
-            ensure_inside(&backup, rel)?;
-            if !backup.join(rel).is_file() {
-                return Err(Error::Unsafe(format!("{name}: missing from the backup")));
-            }
-        }
-        steps.push((kind == "M", rel.to_owned()));
-    }
-    for (is_backup, rel) in &steps {
-        let full = root.join(rel);
-        if *is_backup {
-            fs::copy(backup.join(rel), &full).map_err(|e| Error::io(&full, e))?;
-        } else if full.is_file() {
-            fs::remove_file(&full).map_err(|e| Error::io(&full, e))?;
-        }
-    }
-    fs::remove_dir_all(&backup).map_err(|e| Error::io(&backup, e))?;
-    Ok(steps.len())
 }

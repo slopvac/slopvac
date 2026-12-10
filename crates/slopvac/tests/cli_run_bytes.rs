@@ -1,0 +1,162 @@
+//! The bytes of the CLI's own failures and help: each case pins the whole of stdout and stderr,
+//! with values written out by hand, so a move of the text into the message registry cannot change
+//! what a user reads.
+#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
+
+use std::io::{self, Write};
+use std::path::Path;
+use std::process::ExitCode;
+use std::time::Duration;
+
+use slopvac_cli::env::MapEnv;
+use slopvac_cli::main_with_io;
+use snapbox::cmd::{Command, cargo_bin};
+
+const PROFILE: &str = "error[removed-option]: --profile is removed in 3.0. Set the style preset in slopvac.toml; `slopvac migrate` writes it from the 2.x profile.\n";
+const RULES_DIR: &str = "error[removed-option]: --rules-dir is removed in 3.0. Declare a local plugin in slopvac.toml; `slopvac migrate` writes the entry.\n";
+const NO_VALE: &str = "error[removed-option]: --no-vale is removed in 3.0. Vale is gone.\n";
+const COMMENTS: &str =
+    "error[removed-option]: --comments is removed in 3.0. Use --mode code-comments.\n";
+
+fn slopvac(dir: &Path) -> Command {
+    Command::new(cargo_bin!("slopvac"))
+        .env("NO_COLOR", "1")
+        .env_remove("SLOPVAC_LOG")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .current_dir(dir)
+        .timeout(Duration::from_secs(60))
+}
+
+/// Run `cmd` and return (exit code, stdout, stderr).
+fn run(cmd: Command) -> (Option<i32>, String, String) {
+    let assert = cmd.assert();
+    let out = assert.get_output();
+    (
+        out.status.code(),
+        String::from_utf8(out.stdout.clone()).expect("utf8 stdout"),
+        String::from_utf8(out.stderr.clone()).expect("utf8 stderr"),
+    )
+}
+
+fn project() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("temp dir");
+    std::fs::write(dir.path().join("doc.md"), "x\n").expect("document");
+    dir
+}
+
+#[test]
+fn lint_without_a_path_or_stdin_says_so() {
+    let dir = project();
+    let got = run(slopvac(dir.path()).arg("lint"));
+    assert_eq!(
+        got,
+        (
+            Some(2),
+            String::new(),
+            "error[no-input]: pass paths or use --stdin\n".to_owned()
+        )
+    );
+}
+
+#[rstest::rstest]
+#[case::lint_profile(&["lint", "--profile", "strict", "doc.md"], PROFILE)]
+#[case::lint_rules_dir(&["lint", "--rules-dir", "rules", "doc.md"], RULES_DIR)]
+#[case::lint_no_vale(&["lint", "--no-vale", "doc.md"], NO_VALE)]
+#[case::lint_comments(&["lint", "--comments", "doc.md"], COMMENTS)]
+#[case::init_profile(&["init", "--profile", "strict"], PROFILE)]
+#[case::rules_profile(&["rules", "--profile", "strict"], PROFILE)]
+#[case::rules_rules_dir(&["rules", "--rules-dir", "x"], RULES_DIR)]
+#[case::explain_profile(&["explain", "--profile", "strict", "x:y"], PROFILE)]
+#[case::explain_rules_dir(&["explain", "--rules-dir", "x", "x:y"], RULES_DIR)]
+fn a_removed_option_gets_its_pointer(#[case] args: &[&str], #[case] stderr: &str) {
+    let dir = project();
+    let got = run(slopvac(dir.path()).args(args));
+    assert_eq!(got, (Some(2), String::new(), stderr.to_owned()));
+}
+
+#[rstest::rstest]
+#[case::unknown_argument(&["report", "--bogus"], "UnknownArgument")]
+#[case::missing_value(&["report", "--title"], "InvalidValue")]
+fn report_arguments_that_do_not_parse_name_only_the_kind(
+    #[case] args: &[&str],
+    #[case] kind: &str,
+) {
+    let dir = project();
+    let got = run(slopvac(dir.path()).args(args));
+    let stderr = format!(
+        "error[usage]: invalid arguments for `slopvac report` ({kind}). Run `slopvac report --help`.\n"
+    );
+    assert_eq!(got, (Some(2), String::new(), stderr));
+}
+
+#[test]
+fn man_pages_into_a_path_that_is_a_file_fail_with_the_io_kind() {
+    let dir = project();
+    let got = run(slopvac(dir.path()).args(["man", "--out-dir", "doc.md"]));
+    assert_eq!(
+        got,
+        (
+            Some(2),
+            String::new(),
+            "error[output-failed]: cannot write man pages: entity already exists\n".to_owned()
+        )
+    );
+}
+
+struct ClosedPipe;
+
+impl Write for ClosedPipe {
+    fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+        Err(io::ErrorKind::BrokenPipe.into())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Err(io::ErrorKind::BrokenPipe.into())
+    }
+}
+
+#[test]
+fn output_that_cannot_be_written_to_stdout_fails_with_the_io_kind() {
+    let mut err = Vec::new();
+    let code = main_with_io(
+        ["slopvac", "cli-reference"],
+        &MapEnv::default(),
+        &mut ClosedPipe,
+        &mut err,
+    );
+    assert_eq!(code, ExitCode::from(2));
+    assert_eq!(
+        String::from_utf8(err).expect("utf8 stderr"),
+        "error[output-failed]: cannot write output: broken pipe\n"
+    );
+}
+
+#[test]
+fn a_language_server_that_stops_in_error_reports_its_reason() {
+    let dir = project();
+    // `params` is a number, so the server cannot read the initialize request.
+    let body = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":5}"#;
+    let frame = format!("Content-Length: {}\r\n\r\n{body}", body.len());
+    let got = run(slopvac(dir.path()).arg("lsp").stdin(frame));
+    assert_eq!(
+        got,
+        (
+            Some(2),
+            String::new(),
+            "error[lsp-failed]: invalid initialize parameters: data error at line 0, column 0\n"
+                .to_owned()
+        )
+    );
+}
+
+#[test]
+fn the_hidden_cli_reference_command_keeps_its_help() {
+    let dir = project();
+    let got = run(slopvac(dir.path()).args(["cli-reference", "--help"]));
+    let help = "Print the Markdown CLI reference.\n\
+\n\
+Usage: slopvac cli-reference [OPTIONS]\n\
+\n\
+Options:\n      --offline       Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off.\n      --color <WHEN>  Colour output. NO_COLOR is honoured. [possible values: auto, always, never]\n      --no-color      Alias for --color never.\n  -h, --help          Print help\n";
+    assert_eq!(got, (Some(0), help.to_owned(), String::new()));
+}

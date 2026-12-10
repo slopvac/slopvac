@@ -12,12 +12,16 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
 import yaml
+
+from tests.workflow_expr import evaluate as evaluate_expr
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -33,7 +37,8 @@ def load(name: str) -> dict:
 
 
 def test_every_path_class_is_a_changes_output_and_vice_versa():
-    assert set(JOBS["changes"]["outputs"]) - {"force_all"} == set(CLASSES)
+    scope_outputs = {"force_all", "rust_scope", "rust_modified", "rust_affected"}
+    assert set(JOBS["changes"]["outputs"]) - scope_outputs == set(CLASSES)
 
 
 def test_gate_needs_every_job_except_itself_and_its_compat_shims():
@@ -106,10 +111,30 @@ def test_evals_class_includes(path):
     assert in_class("evals", path)
 
 
+@pytest.mark.parametrize("path", [".yamllint.yml", ".github/ci-paths.yml", ".pre-commit-config.yaml"])
+def test_precommit_class_covers_the_yamllint_hook_inputs(path):
+    # The yamllint hook reads .yamllint.yml and ci-paths.yml, so a change to either must run prek.
+    assert in_class("precommit", path)
+
+
 @pytest.mark.parametrize("path", ["CLA.md", "tests/test_cla_text.py"])
 def test_code_class_runs_the_cla_text_test(path):
     # tests/test_cla_text.py hashes CLA.md, so a change to the agreement text must run the tests.
     assert in_class("code", path)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "tests/test_user_text_literal_files.py",
+        "ast-grep/rules/user-text-literal.yml",
+        "ast-grep/tests/user-text-literal-test.yml",
+    ],
+)
+def test_rust_class_runs_the_user_text_literal_coverage_test(path):
+    # The test needs ast-grep, which only the Rust static job has, so the pytest job skips it.
+    # A change to the test or to the rule must select the job that runs it.
+    assert in_class("rust", path)
 
 
 @pytest.mark.parametrize(
@@ -121,7 +146,6 @@ def test_code_class_runs_the_cla_text_test(path):
         "scripts/docs/build_site.py",
         "tests/docs/test_build.py",
         "schemas/v3/common.schema.json",
-        "packages/slopvac-lint/src/slopvac/rules/ai-residue.yml",
         "crates/slopvac-engine/src/lib.rs",
         "Cargo.lock",
         "rust-toolchain.toml",
@@ -159,13 +183,34 @@ def test_docs_site_class_excludes_unrelated_paths(path):
 TERM = re.compile(r"needs\.changes\.outputs(?:\.(\w+)|\['([\w-]+)'\]) == 'true'")
 
 
-def evaluate(condition: str, true_outputs: set[str]) -> bool:
-    """Evaluate the `||`/`&&`/`==` subset that test.yml job conditions use."""
-    expr = " ".join(condition.split())
-    expr = TERM.sub(lambda m: str((m.group(1) or m.group(2)) in true_outputs), expr)
-    expr = expr.replace("||", " or ").replace("&&", " and ")
-    assert re.fullmatch(r"(?:True|False|or|and|\(|\)|\s)+", expr), expr
-    return eval(expr, {"__builtins__": {}})
+def evaluate(
+    condition: str,
+    true_outputs: set[str],
+    event: str = "pull_request",
+    leg: str | None = None,
+    row: dict | None = None,
+) -> bool:
+    """Evaluate a test.yml job or step `if` with the shared Actions evaluator.
+
+    `needs.changes.outputs.X == 'true'` terms become literal comparisons from
+    `true_outputs`; `github.event_name` and `matrix.name` read `event` and `leg`.
+    A matrix `row` also supplies `matrix.part` and `matrix.parts` when it has them.
+    """
+    expr = TERM.sub(
+        lambda m: (
+            "'true' == 'true'"
+            if (m.group(1) or m.group(2)) in true_outputs
+            else "'false' == 'true'"
+        ),
+        " ".join(condition.split()),
+    )
+    context = {"github.event_name": event}
+    if leg is not None:
+        context["matrix.name"] = leg
+    for key in ("part", "parts"):
+        if row is not None and key in row:
+            context[f"matrix.{key}"] = row[key]
+    return evaluate_expr(expr, context)
 
 
 @pytest.mark.parametrize(
@@ -173,8 +218,9 @@ def evaluate(condition: str, true_outputs: set[str]) -> bool:
     [
         ("evals-ratchet", "evals"),
         ("docs-site", "docs-site"),
-        ("action-v3", "action-v3"),
+        ("action-contract", "action"),
         ("diagram-adapter", "diagram-adapter"),
+        ("plugins", "plugins"),
     ],
 )
 @pytest.mark.parametrize(
@@ -295,6 +341,34 @@ def test_docs_and_python_changes_skip_the_rust_legs(paths, expected):
     assert {job: evaluate(JOBS[job]["if"], outputs) for job in HEAVY} == expected
 
 
+def test_a_starter_config_only_change_reaches_the_prose_gate():
+    # test.yml runs the reusable lint workflow, passes it `docs`, and lint.yml's prose
+    # job runs only when `docs` is set.
+    outputs = classes_of(["crates/slopvac/templates/slopvac.toml"])
+    lint = JOBS["lint"]
+    assert evaluate(lint["if"], outputs) is True
+    docs = evaluate(lint["with"]["docs"], outputs)
+    prose = load("lint.yml")["jobs"]["prose"]
+    assert evaluate_expr(prose["if"], {"inputs.docs": docs}) is True
+
+
+def test_the_generated_error_codes_file_routes_to_rust():
+    # `slopvac-schemas check` regenerates the file from the message registry in the Rust job.
+    assert in_class("rust", "docs/reference/error-codes.json")
+
+
+def test_the_generated_rules_reference_routes_to_rust():
+    # crates/slopvac/tests/reference.rs compares the committed file in the Rust job.
+    assert in_class("rust", "docs/reference/rules.md")
+
+
+def test_the_generated_codes_file_routes_to_rust_and_the_docs_site():
+    # `slopvac-schemas check` regenerates the file in the Rust job, and the site reads it.
+    path = "docs/reference/plugin-protocol-codes.json"
+    assert in_class("rust", path)
+    assert in_class("docs-site", path)
+
+
 @pytest.mark.parametrize(
     "path",
     [
@@ -312,6 +386,7 @@ def test_schema_changes_route_to_rust(path):
     [
         "crates/slopvac-engine/tests/fixtures/x.json",
         "crates/slopvac-rules/tests/fixtures/x.json",
+        "crates/slopvac-plugin-loader/core/categories/x.json",
     ],
 )
 def test_fixtures_read_by_contract_tests_run_the_full_suite(path):
@@ -332,22 +407,22 @@ def test_fixtures_read_by_contract_tests_run_the_full_suite(path):
 )
 def test_a_change_to_the_binary_sources_runs_the_real_binary_suites(path):
     outputs = classes_of([path])
-    assert {"code", "action-v3"} <= outputs
+    assert {"code", "action"} <= outputs
     assert evaluate(JOBS["test"]["if"], outputs) is True
-    assert evaluate(JOBS["action-v3"]["if"], outputs) is True
+    assert evaluate(JOBS["action-contract"]["if"], outputs) is True
 
 
 def test_a_change_to_the_action_alone_runs_its_contract_tests():
-    # tests/test_action_v3.py reads action-v3/action.yml, so the full suite must run.
-    outputs = classes_of(["action-v3/action.yml"])
-    assert {"code", "action-v3"} <= outputs
+    # tests/test_action_v3.py reads action.yml, so the full suite must run.
+    outputs = classes_of(["action.yml"])
+    assert {"code", "action"} <= outputs
     assert evaluate(JOBS["test"]["if"], outputs) is True
-    assert evaluate(JOBS["action-v3"]["if"], outputs) is True
+    assert evaluate(JOBS["action-contract"]["if"], outputs) is True
 
 
 @pytest.mark.parametrize("path", ["README.md", "docs/design/x.md"])
-def test_prose_only_changes_skip_the_action_v3_job(path):
-    assert evaluate(JOBS["action-v3"]["if"], classes_of([path])) is False
+def test_prose_only_changes_skip_the_action_contract_job(path):
+    assert evaluate(JOBS["action-contract"]["if"], classes_of([path])) is False
 
 
 def test_the_pytest_job_builds_the_binary_before_it_runs_the_suites():
@@ -361,12 +436,24 @@ def test_the_pytest_job_builds_the_binary_before_it_runs_the_suites():
     )
 
 
+def test_the_rust_job_allows_user_namespaces_before_the_tests_run():
+    steps = JOBS["rust"]["steps"]
+    names = [s["name"] for s in steps]
+    step = steps[
+        names.index("Allow unprivileged user namespaces for the network-sandbox test")
+    ]
+    assert names.index(step["name"]) < names.index("Test")
+    assert step["if"] == "runner.os == 'Linux'"
+    assert "kernel.apparmor_restrict_unprivileged_userns=0" in step["run"]
+    assert "unshare --user --map-root-user --net true" in step["run"]
+
+
 @pytest.mark.parametrize(
     ("job", "workflow"),
     [
         ("evals-ratchet", "evals-ratchet.yml"),
         ("docs-site", "docs-site.yml"),
-        ("action-v3", "action-v3-test.yml"),
+        ("action-contract", "action-test.yml"),
     ],
 )
 def test_folded_job_calls_its_workflow_with_read_only_token(job, workflow):
@@ -379,7 +466,7 @@ def test_folded_job_calls_its_workflow_with_read_only_token(job, workflow):
 
 
 @pytest.mark.parametrize(
-    "workflow", ["evals-ratchet.yml", "docs-site.yml", "action-v3-test.yml"]
+    "workflow", ["evals-ratchet.yml", "docs-site.yml", "action-test.yml"]
 )
 def test_folded_workflow_has_no_standalone_pr_or_push_trigger(workflow):
     triggers = load(workflow)["on"]
@@ -420,7 +507,6 @@ FLAG_ENV = {
     "PACKAGE": "package",
     "RUST": "rust",
     "ACTION": "action",
-    "ACTION_V3": "action-v3",
     "LINT": "lint",
     "DOCS": "docs",
     "SECRETS": "secrets",
@@ -429,17 +515,25 @@ FLAG_ENV = {
     "EVALS": "evals",
     "DOCS_SITE": "docs-site",
     "DIAGRAM_ADAPTER": "diagram-adapter",
+    "PLUGINS": "plugins",
 }
 ALWAYS = {"changes", "quick-lint"}
 
 
 def run_gate(
-    flags: set[str], results: dict[str, str], *, draft: bool = False
+    flags: set[str],
+    results: dict[str, str],
+    *,
+    draft: bool = False,
+    event: str = "pull_request",
+    scope: tuple[str, str, str] = ("all", "--workspace", "--workspace"),
 ) -> subprocess.CompletedProcess:
     needs = {name: {"result": results.get(name, "skipped")} for name in GATE_NEEDS}
     env = {k: "true" if v in flags else "false" for k, v in FLAG_ENV.items()}
     env["RESULTS"] = json.dumps(needs)
     env["DRAFT"] = "true" if draft else "false"
+    env["EVENT_NAME"] = event
+    env["RUST_SCOPE"], env["RUST_MODIFIED"], env["RUST_AFFECTED"] = scope
     return subprocess.run(
         [sys.executable, "-c", GATE_SCRIPT],
         env={**os.environ, **env},
@@ -454,7 +548,9 @@ def ok(*names: str) -> dict[str, str]:
 
 
 def test_gate_step_declares_an_env_for_every_flag():
-    assert set(GATE_STEP["env"]) >= set(FLAG_ENV) | {"RESULTS", "DRAFT"}
+    declared = set(FLAG_ENV) | {"RESULTS", "DRAFT", "EVENT_NAME"}
+    declared |= {"RUST_SCOPE", "RUST_MODIFIED", "RUST_AFFECTED"}
+    assert set(GATE_STEP["env"]) >= declared
 
 
 def test_gate_needs_include_the_folded_jobs():
@@ -467,9 +563,10 @@ def test_gate_needs_include_the_folded_jobs():
         (set(), ok()),
         ({"evals"}, ok("evals-ratchet")),
         ({"docs-site"}, ok("docs-site")),
-        ({"action-v3"}, ok("action-v3")),
+        ({"action"}, ok("action-contract")),
         ({"evals", "docs-site"}, ok("evals-ratchet", "docs-site")),
         ({"diagram-adapter"}, ok("diagram-adapter")),
+        ({"plugins"}, ok("plugins")),
         ({"force_all"}, ok(*(set(GATE_NEEDS) - ALWAYS))),
     ],
 )
@@ -483,8 +580,12 @@ def test_gate_accepts_runs_and_skips_matching_the_classification(flags, results)
     [
         ({"evals"}, ok(), "evals-ratchet: got skipped, expected success"),
         ({"docs-site"}, ok(), "docs-site: got skipped, expected success"),
-        ({"action-v3"}, ok(), "action-v3: got skipped, expected success"),
-        (set(), ok("action-v3"), "action-v3: got success, expected skipped"),
+        ({"action"}, ok(), "action-contract: got skipped, expected success"),
+        (
+            set(),
+            ok("action-contract"),
+            "action-contract: got success, expected skipped",
+        ),
         ({"diagram-adapter"}, ok(), "diagram-adapter: got skipped, expected success"),
         (
             set(),
@@ -498,6 +599,13 @@ def test_gate_accepts_runs_and_skips_matching_the_classification(flags, results)
         ),
         (set(), ok("evals-ratchet"), "evals-ratchet: got success, expected skipped"),
         (set(), ok("docs-site"), "docs-site: got success, expected skipped"),
+        ({"plugins"}, ok(), "plugins: got skipped, expected success"),
+        (set(), ok("plugins"), "plugins: got success, expected skipped"),
+        (
+            {"plugins"},
+            {**ok(), "plugins": "failure"},
+            "plugins: got failure, expected success",
+        ),
         (
             {"evals"},
             {**ok(), "evals-ratchet": "failure"},
@@ -539,10 +647,11 @@ def test_gate_fails_a_draft(flags, results):
 
 
 # A skipped job reports success to branch protection, so the required checks
-# must run on a draft to fail it.
+# must run on a draft to fail it. Only a push to main skips them: no branch
+# protection applies there, and the queue run already passed the gates.
 @pytest.mark.parametrize("job", ["gate", "lint-gate-compat", "security-gate-compat"])
 def test_required_checks_are_never_skipped(job):
-    assert JOBS[job]["if"] == "always()"
+    assert JOBS[job]["if"] == "always() && github.event_name != 'push'"
 
 
 @pytest.mark.parametrize(
@@ -587,6 +696,8 @@ def test_changes_job_exposes_the_forced_flag_not_the_raw_routing_filter():
     [
         ("merge_group", False, "force_all=true"),
         ("push", False, "force_all=true"),
+        ("schedule", False, "force_all=true"),
+        ("workflow_dispatch", False, "force_all=true"),
         ("pull_request", True, "force_all=true"),
         ("pull_request", False, "force_all=false"),
     ],
@@ -597,17 +708,248 @@ def test_force_all_is_set_for_the_queue_main_and_routing_edits(
     assert force_all_for(event, routing_changed, tmp_path) == expected
 
 
-@pytest.mark.parametrize("event", ["merge_group", "push"])
 @pytest.mark.parametrize("job", ROUTED_JOBS)
-def test_every_routed_job_runs_on_the_queue_and_main_with_no_class_matched(
-    event, job, tmp_path
-):
-    forced = force_all_for(event, False, tmp_path) == "force_all=true"
+def test_every_routed_job_runs_on_the_queue_with_no_class_matched(job, tmp_path):
+    forced = force_all_for("merge_group", False, tmp_path) == "force_all=true"
     outputs = {"force_all"} if forced else set()
-    assert evaluate(JOBS[job]["if"], outputs) is True
+    assert evaluate(JOBS[job]["if"], outputs, "merge_group") is True
 
 
-@pytest.mark.parametrize("event", ["merge_group", "push"])
+# These jobs warm a cache that only main saves; the merge-group run already tested the
+# same tree, and the nightly run scans main, so every other routed job skips on push.
+PUSH_JOBS = {
+    "test",
+    "rust-static",
+    "rust",
+    "rust-msrv",
+    "action-contract",
+    "docs-site",
+}
+
+
+@pytest.mark.parametrize("job", ROUTED_JOBS)
+def test_main_push_runs_only_the_cache_warming_jobs(job, tmp_path):
+    forced = force_all_for("push", False, tmp_path) == "force_all=true"
+    outputs = {"force_all"} if forced else set()
+    assert evaluate(JOBS[job]["if"], outputs, "push") is (job in PUSH_JOBS)
+
+
+SUITE_COMMAND = re.compile(r"\bpytest\b|\bcargo (?:nextest run|test)\b")
+
+
+def matrix_rows(job: str) -> dict[str, list[dict]]:
+    """The rows of each event's `include` list, in the order the expression gives them."""
+    include = JOBS[job]["strategy"]["matrix"]["include"]
+    lists = [
+        json.loads(text) for text in re.findall(r"'(\[.*?\])'", include, re.DOTALL)
+    ]
+    assert len(lists) == 4, include
+    events = ["pull_request", "merge_group", "push", "schedule"]
+    return dict(zip(events, lists, strict=True))
+
+
+RUST_ROWS = matrix_rows("rust")
+# One name per row, so a split leg appears once per partition.
+RUST_LEGS = {event: [row["name"] for row in rows] for event, rows in RUST_ROWS.items()}
+# Distinct leg names, for checks that do not depend on the partition.
+PUSH_LEGS = RUST_LEGS["push"]
+
+
+def test_the_rust_matrix_has_the_legs_each_event_is_meant_to_test():
+    # Listed by hand: a dropped leg must fail here, not silently shrink the matrix.
+    assert RUST_LEGS == {
+        "pull_request": ["linux-x64"],
+        "merge_group": [
+            "linux-x64",
+            "linux-arm64",
+            "linux-x64-musl",
+            "linux-x64-musl",
+            "linux-arm64-musl",
+            "macos-x64",
+            "macos-x64",
+        ],
+        "schedule": [
+            "linux-x64",
+            "linux-arm64",
+            "linux-x64-musl",
+            "linux-x64-musl",
+            "linux-arm64-musl",
+            "macos-arm64",
+            "macos-x64",
+            "macos-x64",
+        ],
+        # A push builds each platform once: no partitions.
+        "push": [
+            "linux-x64",
+            "linux-arm64",
+            "linux-x64-musl",
+            "linux-arm64-musl",
+            "macos-x64",
+        ],
+    }
+    assert all("part" not in row for row in RUST_ROWS["push"])
+    assert all("part" not in row for row in RUST_ROWS["pull_request"])
+    for event in ("merge_group", "schedule"):
+        parts = [
+            (row["name"], row["part"], row["parts"])
+            for row in RUST_ROWS[event]
+            if "part" in row
+        ]
+        assert parts == [
+            ("linux-x64-musl", "1", "2"),
+            ("linux-x64-musl", "2", "2"),
+            ("macos-x64", "1", "2"),
+            ("macos-x64", "2", "2"),
+        ]
+
+
+def steps_of(job: str) -> list[tuple[str, str, dict]]:
+    """(workflow, job id, step) for the job, following a `uses: ./.github/workflows/x.yml` call."""
+    uses = JOBS[job].get("uses", "")
+    if not uses:
+        return [("test.yml", job, step) for step in JOBS[job]["steps"]]
+    name = Path(uses).name
+    return [
+        (name, job_id, step)
+        for job_id, body in load(name)["jobs"].items()
+        for step in body.get("steps", [])
+    ]
+
+
+def step_runs_on(
+    step: dict, event: str, leg: str | None = None, row: dict | None = None
+) -> bool:
+    return evaluate(step["if"], set(), event, leg, row) if "if" in step else True
+
+
+def discovered_suites() -> list[tuple[str, str, dict]]:
+    return [
+        (workflow, job_id, step)
+        for job in sorted(PUSH_JOBS)
+        for workflow, job_id, step in steps_of(job)
+        if SUITE_COMMAND.search(step.get("run", "")) and "--no-run" not in step["run"]
+    ]
+
+
+def rust_rows(event: str, job_id: str) -> list[dict | None]:
+    return list(RUST_ROWS[event]) if job_id == "rust" else [None]
+
+
+def running_suites(event: str) -> list[tuple[str, str, str, str | None, str | None]]:
+    """(workflow, job id, step name, leg, partition) of each suite step that runs.
+
+    Each matrix row is evaluated on its own, with its `part` and `parts`. A list, so a
+    step that appears twice shows up twice.
+    """
+    return [
+        (workflow, job_id, step["name"], row and row["name"], row and row.get("part"))
+        for workflow, job_id, step in discovered_suites()
+        for row in rust_rows(event, job_id)
+        if step_runs_on(step, event, row and row["name"], row)
+    ]
+
+
+# Every suite a pull request and the queue must run, listed by hand. Deleting a suite
+# step, or adding one that is not listed here, fails the inventory test.
+REQUIRED_SUITES = {
+    ("test.yml", "test", "Run every discovered pytest suite"),
+    ("test.yml", "rust", "Test"),
+    ("test.yml", "rust", "Doctests"),
+    ("test.yml", "rust-static", "No-hand-json checker tests"),
+    ("test.yml", "rust-static", "User-text-literal coverage tests"),
+    ("docs-site.yml", "build", "Test the generator"),
+}
+
+
+def test_the_jobs_that_run_on_push_hold_exactly_the_listed_suites():
+    found = [(w, j, step["name"]) for w, j, step in discovered_suites()]
+    assert len(found) == len(REQUIRED_SUITES)
+    assert set(found) == REQUIRED_SUITES
+
+
+@pytest.mark.parametrize("event", ["pull_request", "merge_group", "schedule"])
+def test_every_suite_step_runs_on_a_pull_request_the_queue_and_nightly(event):
+    expected = {
+        (workflow, job_id, name, row and row["name"], row and row.get("part"))
+        for workflow, job_id, name in REQUIRED_SUITES
+        for row in rust_rows(event, job_id)
+        # Doctests are not partitioned, so only the first partition of a split leg runs them.
+        if not (name == "Doctests" and row and row.get("part") not in (None, "1"))
+    }
+    running = running_suites(event)
+    assert len(running) == len(expected)
+    assert set(running) == expected
+
+
+@pytest.mark.parametrize("event", ["merge_group", "schedule"])
+def test_doctests_run_on_partition_one_only_and_tests_on_every_partition(event):
+    running = running_suites(event)
+    for leg in ("linux-x64-musl", "macos-x64"):
+        doctests = [r[4] for r in running if r[2] == "Doctests" and r[3] == leg]
+        tests = [r[4] for r in running if r[2] == "Test" and r[3] == leg]
+        assert doctests == ["1"]
+        assert tests == ["1", "2"]
+    for leg in ("linux-x64", "linux-arm64", "linux-arm64-musl"):
+        assert [r[4] for r in running if r[2] == "Doctests" and r[3] == leg] == [None]
+
+
+def test_a_push_to_main_runs_no_suite():
+    # The merge-group run tested the tree, and the nightly run tests macos-arm64.
+    assert running_suites("push") == []
+
+
+@pytest.mark.parametrize(
+    ("condition", "leg", "runs"),
+    [
+        (
+            "github.event_name != 'push' || matrix.name == 'macos-arm64'",
+            "macos-arm64",
+            True,
+        ),
+        (
+            "github.event_name != 'push' || matrix.name == 'macos-arm64'",
+            "linux-x64",
+            False,
+        ),
+        # Actions compares strings case-insensitively, so this spelling still matches.
+        (
+            "github.event_name != 'push' || matrix.name == 'Linux-X64'",
+            "linux-x64",
+            True,
+        ),
+        (
+            "github.event_name != 'push' || matrix.name == 'MACOS-ARM64'",
+            "macos-arm64",
+            True,
+        ),
+    ],
+)
+def test_a_step_condition_matches_a_leg_name_in_any_case(condition, leg, runs):
+    assert step_runs_on({"if": condition}, "push", leg) is runs
+
+
+def warm_up_step(job: str, name: str) -> dict:
+    (step,) = [step for _, _, step in steps_of(job) if step["name"] == name]
+    return step
+
+
+@pytest.mark.parametrize("leg", PUSH_LEGS)
+def test_a_push_to_main_compiles_the_rust_tests_on_every_leg_that_does_not_run_them(
+    leg,
+):
+    step = warm_up_step("rust", "Build the tests")
+    assert step_runs_on(step, "push", leg) is True
+
+
+@pytest.mark.parametrize(
+    ("job", "step_name"),
+    [("test", "Build the slopvac binary"), ("docs-site", "Build the site")],
+)
+def test_a_push_to_main_keeps_the_other_cache_warming_builds(job, step_name):
+    assert step_runs_on(warm_up_step(job, step_name), "push") is True
+
+
+@pytest.mark.parametrize("event", ["merge_group", "push", "schedule", "workflow_dispatch"])
 def test_gate_expects_every_suite_to_succeed_on_the_queue_and_main(event, tmp_path):
     forced = force_all_for(event, False, tmp_path) == "force_all=true"
     flags = {"force_all"} if forced else set()
@@ -632,3 +974,385 @@ def test_a_change_outside_the_filesystem_class_still_gets_the_secret_scan(path):
     )
     scan_job = load("security.yml")["jobs"]["trivy-secret"]
     assert scan_job["if"] == "${{ inputs.secrets }}"
+
+
+# --- Rust scope in the Tests gate -------------------------------------------
+
+SCOPED = ("scoped", "-p slopvac-fs", "-p slopvac -p slopvac-fs")
+RUST_RUN = ok("rust-static", "rust", "rust-msrv", "rust-supply-chain")
+
+
+@pytest.mark.parametrize(
+    ("flags", "event", "scope"),
+    [
+        ({"rust"}, "pull_request", SCOPED),
+        ({"rust"}, "pull_request", ("all", "--workspace", "--workspace")),
+        ({"rust", "force_all"}, "merge_group", ("all", "--workspace", "--workspace")),
+        ({"rust", "force_all"}, "push", ("all", "--workspace", "--workspace")),
+    ],
+)
+def test_gate_accepts_the_scopes_each_event_may_use(flags, event, scope):
+    results = RUST_RUN if flags == {"rust"} else ok(*(set(GATE_NEEDS) - ALWAYS))
+    proc = run_gate(flags, results, event=event, scope=scope)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+@pytest.mark.parametrize(
+    ("flags", "event", "scope", "message"),
+    [
+        # A queue or main run must never test less than the whole workspace.
+        ({"rust", "force_all"}, "merge_group", SCOPED, "scoped where the whole"),
+        ({"rust", "force_all"}, "push", SCOPED, "scoped where the whole"),
+        ({"rust"}, "push", SCOPED, "scoped where the whole"),
+        # A routing edit forces everything even on a pull request.
+        ({"rust", "force_all"}, "pull_request", SCOPED, "scoped where the whole"),
+        # Scope outputs that are missing or contradict each other fail the gate.
+        ({"rust"}, "pull_request", ("", "", ""), "expected all or scoped"),
+        (
+            {"rust"},
+            "pull_request",
+            ("all", "-p slopvac-fs", "-p slopvac-fs"),
+            "arguments are not --workspace",
+        ),
+        (
+            {"rust"},
+            "pull_request",
+            ("scoped", "--workspace", "-p slopvac-fs"),
+            "scoped where the whole",
+        ),
+    ],
+)
+def test_gate_fails_a_scope_that_narrows_what_must_run_in_full(
+    flags, event, scope, message
+):
+    results = RUST_RUN if flags == {"rust"} else ok(*(set(GATE_NEEDS) - ALWAYS))
+    proc = run_gate(flags, results, event=event, scope=scope)
+    assert proc.returncode == 1
+    assert message in proc.stdout
+
+
+# --- the Rust jobs take their scope from the changes job ---------------------
+
+
+def step_runs(job: str) -> str:
+    return "\n".join(s.get("run", "") for s in JOBS[job]["steps"])
+
+
+@pytest.mark.parametrize(
+    ("job", "variable", "output"),
+    [
+        ("rust-static", "RUST_MODIFIED", "rust_modified"),
+        ("rust", "RUST_AFFECTED", "rust_affected"),
+    ],
+)
+def test_rust_jobs_read_their_scope_from_the_changes_job(job, variable, output):
+    assert JOBS[job]["env"][variable] == f"${{{{ needs.changes.outputs.{output} }}}}"
+    assert f"${variable}" in step_runs(job)
+
+
+# --- inputs the Rust crates embed or read from outside crates/ ----------------
+
+INCLUDE = re.compile(
+    r"include_(?:str|bytes)!\(\s*"
+    r'(?:"(?P<plain>[^"]+)"'
+    r'|concat!\(\s*env!\("CARGO_MANIFEST_DIR"\)\s*,\s*"(?P<tail>[^"]+)"\s*,?\s*\))',
+)
+PARENT_LITERAL = re.compile(r'"(?P<path>(?:\.\./)+[\w./-]+)"')
+
+
+def crate_sources() -> list[Path]:
+    listed = subprocess.run(
+        ["git", "ls-files", "--", "crates/*.rs"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    return [ROOT / name for name in listed]
+
+
+def crate_of(source: Path) -> Path:
+    return ROOT / "crates" / source.relative_to(ROOT / "crates").parts[0]
+
+
+def embedded_inputs() -> set[str]:
+    """Repository paths outside crates/ that a crate source embeds or reads.
+
+    `include_str!`/`include_bytes!` resolve against the including file. Other
+    `../` literals (manifest-dir reads in tests and build scripts) resolve
+    against the crate directory.
+    """
+    found: set[str] = set()
+    for source in crate_sources():
+        text = source.read_text(encoding="utf-8")
+        resolved: list[Path] = []
+        for match in INCLUDE.finditer(text):
+            if match["plain"]:
+                resolved.append(source.parent / match["plain"])
+            else:
+                resolved.append(crate_of(source) / match["tail"].lstrip("/"))
+        resolved += [
+            crate_of(source) / m["path"] for m in PARENT_LITERAL.finditer(text)
+        ]
+        for path in resolved:
+            normal = Path(os.path.normpath(path))
+            if (
+                normal == ROOT
+                or not normal.exists()
+                or normal.is_relative_to(ROOT / "crates")
+            ):
+                continue
+            found.add(normal.relative_to(ROOT).as_posix())
+    return found
+
+
+def covered(patterns: list[str], path: str) -> bool:
+    # A directory is covered when a file inside it is.
+    probe = f"{path}/x" if (ROOT / path).is_dir() else path
+    return any(glob_to_regex(p).match(probe) for p in patterns)
+
+
+def test_the_scan_finds_the_known_embedded_inputs():
+    # Guards the scanner itself: a broken regex would make the routing tests vacuous.
+    assert {
+        "keys/slopvac-release.pub",
+        "docs/contract/compat/profiles/legacy-strict.toml",
+        "packages/slopvac-lint/examples/blocklist.toml",
+        "tests/fixtures/workflow-escape-vectors.json",
+        "docs/site.toml",
+        "docs/reference/error-codes.lock",
+        "Cargo.lock",
+    } <= embedded_inputs()
+
+
+@pytest.mark.parametrize("path", sorted(embedded_inputs()))
+def test_every_input_a_crate_embeds_routes_to_rust(path):
+    assert covered(CLASSES["rust"], path)
+
+
+# The root manifest and lockfile are scoped by cargo-delta itself, by design.
+SCOPED_BY_DELTA = {"Cargo.toml", "Cargo.lock"}
+
+
+@pytest.mark.parametrize("path", sorted(embedded_inputs() - SCOPED_BY_DELTA))
+def test_every_input_a_crate_embeds_trips_a_cargo_delta_wire(path):
+    wires = tomllib.loads((ROOT / ".github" / "cargo-delta.toml").read_text())[
+        "trip_wire_patterns"
+    ]
+    # cargo-delta follows include macros inside crates only, so outside paths need a wire.
+    assert covered(wires, path)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".cargo/config.toml",
+        "docs/contract/compat/dispositions.toml",
+        "docs/contract/compat/removed-rules.toml",
+        "packages/slopvac-lint/src/slopvac/rules/prose-craft.yaml",
+        "packages/slopvac-lint/tests/fixtures/regression/issues/x.md",
+        "docs/reference/cli.md",
+        "docs/migrate-2-to-3.md",
+        "docs/model-recommendations.md",
+        "packages/slopvac-plugin/pyproject.toml",
+        "scripts/revocation_list.py",
+        "tests/golden/v3/inputs.toml",
+        "evals/corpus/x.md",
+        ".github/ISSUE_TEMPLATE/bug.yml",
+    ],
+)
+def test_files_the_crate_tests_read_by_path_route_to_rust(path):
+    # Reads built from CARGO_MANIFEST_DIR or a repository root are not include macros.
+    assert in_class("rust", path)
+
+
+def test_a_change_to_the_generated_rules_reference_alone_runs_its_drift_check():
+    # The Markdown audit no longer runs `slopvac reference --check`, so the 2.x package job
+    # is the only check that the committed reference matches the rules.
+    path = "packages/slopvac-lint/docs/rules.md"
+    outputs = classes_of([path])
+    assert "package" in outputs
+    assert evaluate(JOBS["lint-package"]["if"], outputs) is True
+    commands = [step.get("run", "") for step in JOBS["lint-package"]["steps"]]
+    assert any("slopvac reference --write" in c and "--check" in c for c in commands)
+
+
+# --- the prime prose gate --------------------------------------------------
+
+PRIME_GATE_SCRIPT = "scripts/ci/gate_prime_prose.sh"
+OPERATORS = {"&&", "||", ";", "|", "&"}
+
+
+def commands(run: str) -> list[list[str]]:
+    """The commands of a `run:` block, each as its words.
+
+    Comments are dropped, a trailing backslash joins lines, and `&&`, `||`, `;` and `|`
+    end a command. An `echo` line is a command named `echo`, so its arguments never read
+    as a command of their own.
+    """
+    found: list[list[str]] = []
+    for line in re.sub(r"\\\n", " ", run).splitlines():
+        lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        words: list[str] = []
+        for word in [*lexer, ";"]:
+            if word in OPERATORS:
+                if words:
+                    found.append(words)
+                words = []
+            else:
+                words.append(word)
+    return found
+
+
+def runs_script(step: dict) -> bool:
+    """True when the step runs the gate script: `bash <script>`, `sh <script>` or `<script>`."""
+    for words in commands(step.get("run", "")):
+        if words[:2] in (["bash", PRIME_GATE_SCRIPT], ["sh", PRIME_GATE_SCRIPT]):
+            return True
+        if words[0] == PRIME_GATE_SCRIPT:
+            return True
+    return False
+
+
+def builds_the_binary(step: dict) -> bool:
+    """True when the step runs `cargo build` for the `slopvac` package."""
+    for words in commands(step.get("run", "")):
+        if words[:2] != ["cargo", "build"] or "--release" in words:
+            continue
+        packages = [words[i + 1] for i, w in enumerate(words[:-1]) if w in {"-p", "--package"}]
+        if "slopvac" in packages:
+            return True
+    return False
+
+
+def runs_whole_pytest_suite(step: dict) -> bool:
+    return any(w == ["python3", "-m", "pytest"] for w in commands(step.get("run", "")))
+
+
+def gate_location() -> tuple[str, dict]:
+    """The test.yml job that calls the job whose steps run the gate script, and that job."""
+    for name, job in JOBS.items():
+        uses = job.get("uses", "")
+        if not uses.startswith("./.github/workflows/"):
+            continue
+        for called in load(uses.rsplit("/", 1)[1])["jobs"].values():
+            if any(runs_script(s) for s in called.get("steps", [])):
+                return name, called
+    pytest.fail(f"no workflow called from test.yml runs {PRIME_GATE_SCRIPT}")
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        # The topics and the messages they render.
+        "crates/slopvac-agents/topics/review.md.j2",
+        "crates/slopvac-agents/topics/write.md.j2",
+        "crates/slopvac-agents/src/messages.rs",
+        "crates/slopvac-agents/data/model-evals.json",
+        # The command list of the base topic comes from the CLI crate.
+        "crates/slopvac/src/owners.rs",
+        # The config that `prime` reads, and the schemas that validate it.
+        "crates/slopvac-config/src/schema.rs",
+        "schemas/v3/config.schema.json",
+        "schemas/v3/frontmatter.schema.json",
+        "docs/contract/compat/profiles/legacy-normal.toml",
+        # The ruleset that lints the rendered text.
+        "crates/slopvac-plugin-loader/core/categories/ai-residue.json",
+        "crates/slopvac-styles/presets/ste.toml",
+        "crates/slopvac-engine/src/lib.rs",
+        # The build: PCRE2 linking comes from .cargo/config.toml.
+        ".cargo/config.toml",
+        "docs/site.toml",
+        "Cargo.lock",
+        "rust-toolchain.toml",
+        # The script and the fixture config.
+        PRIME_GATE_SCRIPT,
+        ".github/action-fixtures/slopvac-v3.toml",
+    ],
+)
+def test_every_input_of_the_rendered_prime_text_runs_the_prime_gate(path):
+    name, _ = gate_location()
+    assert evaluate(JOBS[name]["if"], classes_of([path])) is True
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        # Each changes the gate or what it renders, so its coverage tests must run too.
+        PRIME_GATE_SCRIPT,
+        "tests/test_prime_prose_gate.py",
+        "crates/slopvac-agents/topics/review.md.j2",
+        "crates/slopvac/src/owners.rs",
+        ".cargo/config.toml",
+        # build.rs of slopvac-report reads docs/site.toml, so it feeds the built binary.
+        "docs/site.toml",
+        # The `test` job builds the binary with the pinned toolchain this script installs.
+        "scripts/ci/install-rust-toolchain.sh",
+    ],
+)
+def test_every_input_of_the_prime_gate_runs_its_coverage_tests(path):
+    # The `test` job runs the whole root pytest suite, tests/test_prime_prose_gate.py
+    # included, against the built binary.
+    assert any(runs_whole_pytest_suite(s) for s in JOBS["test"]["steps"])
+    assert evaluate(JOBS["test"]["if"], classes_of([path])) is True
+
+
+@pytest.mark.parametrize(
+    ("run", "expected"),
+    [
+        (
+            "cargo build --locked -p slopvac",
+            [["cargo", "build", "--locked", "-p", "slopvac"]],
+        ),
+        ("# cargo build -p slopvac", []),
+        ("echo cargo build -p slopvac", [["echo", "cargo", "build", "-p", "slopvac"]]),
+        (
+            "make && cargo build \\\n  -p slopvac",
+            [["make"], ["cargo", "build", "-p", "slopvac"]],
+        ),
+        ("ls | grep x  # not cargo build", [["ls"], ["grep", "x"]]),
+    ],
+)
+def test_commands_reads_executable_commands_only(run, expected):
+    assert commands(run) == expected
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        "# cargo build -p slopvac",
+        "echo cargo build -p slopvac",
+        "cargo build --release -p slopvac",
+        "cargo build -p other",
+        "cargo check -p slopvac",
+    ],
+)
+def test_only_a_cargo_build_of_the_slopvac_package_builds_the_binary(run):
+    assert builds_the_binary({"run": run}) is False
+    assert builds_the_binary({"run": "cargo build --locked -p slopvac"}) is True
+
+
+@pytest.mark.parametrize(
+    "run",
+    ["# bash scripts/ci/gate_prime_prose.sh", "echo scripts/ci/gate_prime_prose.sh"],
+)
+def test_a_comment_or_an_echo_does_not_run_the_gate_script(run):
+    assert runs_script({"run": run}) is False
+    assert runs_script({"run": f"bash {PRIME_GATE_SCRIPT} a b c"}) is True
+
+
+def test_the_3x_job_runs_the_gate_with_the_binary_it_built():
+    _, job = gate_location()
+    steps = job["steps"]
+    gate = next(i for i, s in enumerate(steps) if runs_script(s))
+    builds = [i for i, s in enumerate(steps) if builds_the_binary(s)]
+    assert builds
+    assert [i for i in builds if i < gate], "no build step runs before the gate"
+    # The gate gets that build's output, and the files it names exist.
+    run = steps[gate]["run"]
+    assert '"$SLOPVAC_BIN"' in run
+    assert job["env"]["SLOPVAC_BIN"].endswith("/target/debug/slopvac")
+    assert (ROOT / PRIME_GATE_SCRIPT).is_file()
+    assert (ROOT / ".github/action-fixtures/slopvac-v3.toml").is_file()
+    assert ".github/action-fixtures/slopvac-v3.toml" in run

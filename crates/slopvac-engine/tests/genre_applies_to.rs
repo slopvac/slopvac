@@ -1,7 +1,12 @@
 //! A rule limited by `applies_to.genres` takes part in a document only when the document's own
 //! genre is listed, in findings, notices and the choice of the vocabulary sweep owner.
-
-#![allow(missing_docs)]
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+#![allow(missing_docs, reason = "test crate: nothing public to document")]
 
 mod common;
 
@@ -9,7 +14,7 @@ use common::{category, rule, ruleset, tokens};
 use serde_json::{Value, json};
 use slopvac_context::GenreAssignment;
 use slopvac_engine::{Engine, Input, Settings, matcher_entries};
-use slopvac_model::{Document, GenreId, GenreResult, GenreSource, NonEmptyString};
+use slopvac_model::{Document, GenreRef, GenreResult, GenreSource, NonEmptyString};
 use slopvac_rules::MatchKind;
 use slopvac_terms::Blocklist;
 
@@ -19,7 +24,7 @@ fn per_document() -> Settings {
     let mut settings = Settings::new(
         NonEmptyString::new("normal").unwrap(),
         GenreResult {
-            id: GenreId::new("informal").unwrap(),
+            id: GenreRef::new("informal").unwrap(),
             source: GenreSource::Default,
             reasons: Vec::new(),
         },
@@ -37,8 +42,8 @@ fn lint_both(engine: &Engine) -> (Document, Document) {
     let (reference, consumer) = (with_genre("reference"), with_genre("consumer"));
     let mut docs = engine
         .lint_all(&[
-            Input::markdown("a.md", &reference),
-            Input::markdown("b.md", &consumer),
+            Input::markdown("a.md", &reference).with_declared_genre("reference"),
+            Input::markdown("b.md", &consumer).with_declared_genre("consumer"),
         ])
         .into_iter()
         .map(Result::unwrap);
@@ -112,7 +117,7 @@ fn the_vocabulary_sweep_is_owned_by_a_rule_that_applies_to_the_document() {
     let owners = |d: &Document| -> Vec<String> {
         d.findings
             .iter()
-            .map(|f| f.rule_id.as_str().to_owned())
+            .map(|f| f.rule_id().as_str().to_owned())
             .collect()
     };
     assert_eq!(
@@ -148,7 +153,9 @@ fn a_rule_the_genre_excludes_does_not_run_on_the_document() {
     let set = ruleset(vec![category("cat", &[bomb])]);
     let engine = Engine::new(vec![set], per_document()).unwrap();
     let source = format!("---\ngenre: consumer\n---\n{}b\n", "a".repeat(64));
-    let doc = engine.lint(&Input::markdown("a.md", &source)).unwrap();
+    let doc = engine
+        .lint(&Input::markdown("a.md", &source).with_declared_genre("consumer"))
+        .unwrap();
     assert_eq!(doc.genre.id.as_str(), "consumer");
     assert_eq!(doc.findings.len(), 0);
 }
@@ -165,7 +172,7 @@ fn a_metric_the_genre_excludes_is_not_measured_on_the_document() {
     let entries = |genre: &str| {
         let before = matcher_entries(MatchKind::Metric);
         let doc = engine
-            .lint(&Input::markdown("a.md", &with_genre(genre)))
+            .lint(&Input::markdown("a.md", &with_genre(genre)).with_declared_genre(genre))
             .unwrap();
         (
             matcher_entries(MatchKind::Metric) - before,
@@ -183,7 +190,9 @@ fn entries_for(engine: &Engine, kind: MatchKind, body: &str) -> [(usize, usize);
     ["reference", "consumer"].map(|genre| {
         let before = matcher_entries(kind);
         let source = format!("---\ngenre: {genre}\n---\n{body}");
-        let doc = engine.lint(&Input::markdown("a.md", &source)).unwrap();
+        let doc = engine
+            .lint(&Input::markdown("a.md", &source).with_declared_genre(genre))
+            .unwrap();
         (matcher_entries(kind) - before, doc.findings.len())
     })
 }

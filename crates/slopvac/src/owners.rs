@@ -10,12 +10,38 @@ use clap::ArgMatches;
 use slopvac_agents::claims;
 use slopvac_agents::review::{self, ReviewEnv};
 use slopvac_agents::{AgentsError, prime, setup};
-use slopvac_config::Discovery;
-use slopvac_styles::{BuiltinSource, StylePresets};
+use slopvac_config::{Discovery, LoadedConfig};
+use slopvac_engine::Input;
+use slopvac_messages::Catalog as _;
 use slopvac_terms::TermsError;
 
+use crate::cli_messages::IoMessage;
 use crate::errors::CliError;
+use crate::lint_settings::{DocumentLayers, Overrides};
+use crate::report::unattended::Channel;
+use crate::rule_catalog::{Catalog, Purpose, RunPlugins};
+use crate::severity::messages::SeverityMessage;
 use crate::{cli, engine, exit, redact};
+
+mod messages;
+use messages::OwnersMessage;
+pub use messages::message_entries;
+
+/// An error with the code and the text of one entry.
+fn owned(message: &OwnersMessage) -> CliError {
+    CliError::new(message.code(), slopvac_messages::render(message))
+}
+
+/// The `output-failed` error of a write that failed, with the sentence that says what.
+fn output_failed(err: &std::io::Error) -> CliError {
+    let sentence = OwnersMessage::OutputFailed {
+        kind: err.kind().to_string(),
+    };
+    let refusal = IoMessage::OutputFailed {
+        detail: slopvac_messages::render(&sentence),
+    };
+    CliError::new(refusal.code(), refusal.text())
+}
 
 fn cwd() -> PathBuf {
     std::env::current_dir().unwrap_or_default()
@@ -24,12 +50,7 @@ fn cwd() -> PathBuf {
 fn write(out: &mut dyn Write, text: &str) -> Result<(), CliError> {
     out.write_all(text.as_bytes())
         .and_then(|()| out.flush())
-        .map_err(|err| {
-            CliError::new(
-                "output-failed",
-                format!("cannot write output: {}", err.kind()),
-            )
-        })
+        .map_err(|err| output_failed(&err))
 }
 
 /// A byte code from an owner crate's exit status.
@@ -41,76 +62,108 @@ fn shown(path: &str) -> String {
     redact::shown_path(Path::new(path), &cwd())
 }
 
+/// [`shown`], escaped once for the terminal, for a message that is not escaped after it is built.
+fn shown_escaped(path: &str) -> String {
+    slopvac_sanitize::line(&shown(path))
+}
+
 fn terms_error(err: &TermsError) -> CliError {
-    let (code, path) = match err {
-        TermsError::Io { path, .. } => ("terms-io", path),
-        TermsError::TooLarge { code, path, .. } => (*code, path),
-        TermsError::Parse { path, .. } => ("terms-parse", path),
-        TermsError::MissingSchemaVersion { path } => ("terms-missing-schema-version", path),
-        TermsError::SchemaVersion { path, .. } => ("terms-schema-version", path),
-        TermsError::UnknownKey { path, .. } => ("terms-unknown-key", path),
-        TermsError::Entry { path, .. } => ("terms-entry", path),
-    };
+    let (TermsError::Io { path, .. }
+    | TermsError::TooLarge { path, .. }
+    | TermsError::Parse { path, .. }
+    | TermsError::MissingSchemaVersion { path }
+    | TermsError::SchemaVersion { path, .. }
+    | TermsError::UnknownKey { path, .. }
+    | TermsError::Entry { path, .. }) = err;
     // The owner's own wording, with its path (carried as data) replaced whole.
-    let message = err.to_string().replace(path.as_str(), &shown(path));
-    CliError::new(code, redact::redact_root(&message, &cwd()))
+    let message = err.to_string().replace(path.as_str(), &shown_escaped(path));
+    let detail = redact::redact_root(&message, &cwd());
+    match err {
+        // The terms crate owns the code of an oversized file.
+        TermsError::TooLarge { code, .. } => CliError::new(code, detail),
+        TermsError::Io { .. } => owned(&OwnersMessage::TermsIo { detail }),
+        TermsError::Parse { .. } => owned(&OwnersMessage::TermsParse { detail }),
+        TermsError::MissingSchemaVersion { .. } => {
+            owned(&OwnersMessage::TermsMissingSchemaVersion { detail })
+        }
+        TermsError::SchemaVersion { .. } => owned(&OwnersMessage::TermsSchemaVersion { detail }),
+        TermsError::UnknownKey { .. } => owned(&OwnersMessage::TermsUnknownKey { detail }),
+        TermsError::Entry { .. } => owned(&OwnersMessage::TermsEntry { detail }),
+    }
 }
 
 /// Name an owner's error from its fields. Every path the owner reports is relative to the
 /// project `root`; it is joined to `root` and shown through `shown_path`, so it reads relative
 /// to the run root or as `<external>/<file name>` outside it (policies.md, 1.7).
 pub(crate) fn agents_error(err: &AgentsError, root: &Path) -> CliError {
-    CliError::new(err.code(), agents_message(err, root))
+    let error = CliError::new(err.code(), agents_message(err, root));
+    // A budget refusal carries its data only with the input it names: the data of
+    // `context-budget-exceeded` is the budget, the limit and the path together, or none.
+    // Without a path the message still names the budget and the limit.
+    match (err.budget(), err.input_path()) {
+        (Some((budget, limit)), Some(path)) => error.with_data(
+            slopvac_model::NoticeData::context_budget_exceeded(budget, limit as u64, path),
+        ),
+        _ => error,
+    }
 }
 
 fn agents_message(err: &AgentsError, root: &Path) -> String {
     let cwd = cwd();
     // Every path in an `AgentsError` is relative to the root the caller passed. An absolute
     // path (a file the user named on the command line) replaces the root in `join`.
-    let path = |p: &Path| redact::shown_path(&root.join(p), &cwd);
+    let path = |p: &Path| slopvac_sanitize::line(&redact::shown_path(&root.join(p), &cwd));
+    let say = |message: OwnersMessage| slopvac_messages::render(&message);
     match err {
-        AgentsError::UnsafeTarget(target) => {
-            format!("unsafe steering target: {}", path(Path::new(target)))
-        }
-        AgentsError::MalformedMarkers(p) => format!(
-            "malformed or ambiguous slopvac markers in {}; repair the begin/end pair first",
-            path(p)
-        ),
-        AgentsError::UnclosedFence(p) => format!(
-            "{} has an unterminated code fence that would hide the slopvac block; close the fence first",
-            path(p)
-        ),
-        AgentsError::Partial { changed, source } => format!(
-            "{}; already changed: {}",
-            agents_message(source, root),
-            changed
+        AgentsError::UnsafeTarget(target) => say(OwnersMessage::UnsafeTarget {
+            path: path(Path::new(target)),
+        }),
+        AgentsError::MalformedMarkers(p) => say(OwnersMessage::MalformedMarkers { path: path(p) }),
+        AgentsError::UnclosedFence(p) => say(OwnersMessage::UnclosedFence { path: path(p) }),
+        AgentsError::Partial { changed, source } => say(OwnersMessage::Partial {
+            message: agents_message(source, root),
+            changed: changed
                 .iter()
                 .map(|c| path(Path::new(c)))
                 .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        AgentsError::Text(e) => format!("text segmentation failed: {e}"),
-        AgentsError::NotUtf8(p) => format!("steering must be UTF-8: {}", path(p)),
-        AgentsError::Conflict(p) => format!("file changed during setup; retry: {}", path(p)),
-        AgentsError::NotManaged(p) => format!(
-            "{} is not a slopvac-managed file; move it aside to install it",
-            path(p)
-        ),
-        AgentsError::Io { path: p, source } => format!("{}: {source}", path(p)),
+                .join(", "),
+        }),
+        AgentsError::Text(e) => say(OwnersMessage::TextFailed {
+            detail: e.to_string(),
+        }),
+        AgentsError::Context(e) => e.to_string(),
+        AgentsError::InputBudget { shown, source } => say(OwnersMessage::InputBudget {
+            shown: slopvac_sanitize::line(shown),
+            detail: source.to_string(),
+        }),
+        AgentsError::NotUtf8(p) => say(OwnersMessage::NotUtf8 { path: path(p) }),
+        AgentsError::Conflict(p) => say(OwnersMessage::Conflict { path: path(p) }),
+        AgentsError::NotManaged(p) => say(OwnersMessage::NotManaged { path: path(p) }),
+        AgentsError::Io { path: p, source } => say(OwnersMessage::Io {
+            path: path(p),
+            detail: source.to_string(),
+        }),
         AgentsError::Usage(m) | AgentsError::Coded { message: m, .. } => m.clone(),
         // The config crate's rendered text, which leads with its own `error[code]:` and names
         // paths as the user typed them.
         AgentsError::Config { code, source } => {
             let rendered = source.diagnostics();
-            let body = rendered
-                .strip_prefix(&format!("error[{code}]: "))
-                .unwrap_or(&rendered);
-            // Replace each path the owner named, whole, before any text inference.
+            // The config crate's text leads with `error[<code>]: `. The same entry gives the
+            // prefix, and the space is layout.
+            let prefix = format!(
+                "{} ",
+                slopvac_messages::render(&SeverityMessage::LaterCode {
+                    code: code.to_string(),
+                })
+            );
+            let body = rendered.strip_prefix(&prefix).unwrap_or(&rendered);
+            // Replace each path the owner named, whole, and redact the raw text, then escape
+            // the rendered diagnostic once, keeping its layout newlines.
             let mut body = body.to_owned();
             for named in source.paths() {
                 body = body.replace(named.as_str(), &shown(&named));
             }
-            redact::redact_absolute(&body, &cwd)
+            slopvac_sanitize::terminal(&redact::redact_absolute(&body, &cwd))
         }
     }
 }
@@ -122,30 +175,308 @@ pub fn terms(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
         .map_err(|e| terms_error(&e))
 }
 
-/// `slopvac genre`.
-pub fn genre(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
-    let text = slopvac_context::run(m).map_err(|e| {
-        // The owner words a read failure as `<path as typed>: <reason>`. Replace each file
-        // argument, exactly as typed, with its shown form.
-        let mut message = e.to_string();
-        for file in m.get_many::<String>("files").into_iter().flatten() {
-            message = message.replace(file.as_str(), &shown(file));
+/// `slopvac genre`: each file's genre as `slopvac lint` chooses it, through the same probe
+/// engine, with the scores of every genre.
+pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Result<u8, CliError> {
+    let root = cwd();
+    let discovery = Discovery::new(crate::lint_settings::presets());
+    let extra: Vec<Assigned> = slopvac_context::assignments(m)
+        .and_then(|blocks| blocks.into_iter().map(Assigned::new).collect())
+        .map_err(|e| genre_error(m, e))?;
+    // One plugin set for the run, from the nearest config of the working directory, as `lint`
+    // takes it.
+    let root_config = discovery
+        .nearest(&root)
+        .map_err(|err| engine::config_error(&err, &root))?;
+    let plugins = RunPlugins::of(root_config.as_deref())?;
+    let rules = Catalog::load_with(
+        &plugins,
+        &crate::lint_settings::declared_contexts(),
+        Purpose::Match,
+    )?;
+    let files: Vec<String> = m
+        .get_many::<String>("files")
+        .into_iter()
+        .flatten()
+        .cloned()
+        .collect();
+    let run = GenreRun {
+        rules: &rules,
+        discovery: &discovery,
+        root: &root,
+        extra: &extra,
+        roots: genre_roots(&root, &files),
+    };
+    let mut text = String::new();
+    let mut failures = Vec::new();
+    for path in &files {
+        let src = slopvac_context::read_document(path).map_err(|e| genre_error(m, e))?;
+        // A refused file has no result; the others are still reported, as `lint` does.
+        if let Some(result) = genre_of(&run, path, &src, &mut failures)? {
+            text.push_str(&slopvac_context::render(path, &result));
         }
-        CliError::new("genre-failed", message)
-    })?;
+    }
     write(out, &text)?;
-    Ok(exit::PASS)
+    // A block that fails validation, or a file that is refused, is an error every time, as in
+    // `lint`.
+    for failure in &failures {
+        let _ = writeln!(err_out, "{failure}");
+    }
+    Ok(if failures.is_empty() {
+        exit::PASS
+    } else {
+        exit::INCOMPLETE
+    })
+}
+
+/// What every file of one `slopvac genre` run shares.
+struct GenreRun<'a> {
+    rules: &'a Catalog,
+    discovery: &'a Discovery<'a>,
+    /// The working directory.
+    root: &'a Path,
+    /// The `--assign` blocks, which follow the config's `[[genres]]` blocks.
+    extra: &'a [Assigned],
+    /// The directories no RST interpreter is taken from, for every input of the run.
+    roots: Vec<PathBuf>,
+}
+
+/// The directories an RST interpreter is never taken from in a run over `files`, computed
+/// before any file is read, as `lint` computes them: `root`, the directory of each resolved
+/// file, and the repository root above each.
+fn genre_roots(root: &Path, files: &[String]) -> Vec<PathBuf> {
+    // An input that does not resolve contributes no start. `lint` instead keeps the original
+    // path of such a file and takes its parent once the read succeeds; here a file that
+    // cannot be resolved is refused when it is read, so no document of it is ever read and
+    // no directory of its path needs excluding.
+    let starts = files.iter().filter_map(|path| {
+        std::fs::canonicalize(root.join(path))
+            .ok()
+            .and_then(|resolved| resolved.parent().map(Path::to_path_buf))
+    });
+    engine::rst_roots(root, starts)
+}
+
+/// One `--assign` block, compiled once for the run.
+struct Assigned {
+    files: slopvac_config::FilesMatcher,
+    genre: String,
+}
+
+impl Assigned {
+    fn new(block: slopvac_context::GenreAssignment) -> Result<Self, slopvac_context::Error> {
+        let files = slopvac_config::FilesMatcher::new(&block.files, Path::new("")).map_err(
+            |e| match e {
+                slopvac_config::FilesError::Pattern { pattern, source } => {
+                    slopvac_context::Error::Glob { pattern, source }
+                }
+                slopvac_config::FilesError::Set(source) => slopvac_context::Error::GlobSet(source),
+            },
+        )?;
+        Ok(Self {
+            files,
+            genre: block.genre,
+        })
+    }
+}
+
+/// The `--assign` blocks for the file at `cli_path` (see [`assign_path`]), as blocks the engine
+/// resolves against the one document. A block that selects the file matches every path; one
+/// that does not has no pattern and matches none, so each block keeps its place and the reason
+/// names the option's own index. The `--assign` patterns match the path that the command line
+/// gives, apart from the path that the config's blocks match.
+fn assigned_for(extra: &[Assigned], cli_path: &str) -> Vec<slopvac_context::GenreAssignment> {
+    extra
+        .iter()
+        .map(|a| slopvac_context::GenreAssignment {
+            files: if a.files.is_match(Path::new(cli_path)) {
+                vec!["**".to_owned()]
+            } else {
+                Vec::new()
+            },
+            genre: a.genre.clone(),
+        })
+        .collect()
+}
+
+/// The path that `--assign` patterns match, as the command line gives the file: relative to the
+/// working directory, else the path as typed when it is relative, else the file name.
+fn assign_path(path: &str, root: &Path) -> String {
+    let path = Path::new(path);
+    let relative = path
+        .strip_prefix(root)
+        .ok()
+        .map(Path::to_path_buf)
+        .or_else(|| path.is_relative().then(|| path.to_path_buf()))
+        .or_else(|| path.file_name().map(PathBuf::from))
+        .unwrap_or_default();
+    engine::rel_text(&relative)
+}
+
+/// The genre of the document `src` at `path`, from the probe engine of its config, as `lint`
+/// chooses it. The front matter is read under the project's policy: the nearest config of the
+/// directory of the resolved file. Its block errors are added to `failures`, and so is the
+/// refusal of a block or a genre that `lint` refuses, which gives `None`.
+fn genre_of(
+    run: &GenreRun<'_>,
+    path: &str,
+    src: &str,
+    failures: &mut Vec<CliError>,
+) -> Result<Option<slopvac_context::GenreResult>, CliError> {
+    let GenreRun {
+        rules,
+        discovery,
+        root,
+        extra,
+        roots,
+    } = run;
+    let (rules, root) = (*rules, *root);
+    let absolute = root.join(path);
+    // The file was read, so it resolves. Should it stop resolving since, the path keeps its
+    // form, as `lint` keeps a path that does not resolve.
+    let resolved = std::fs::canonicalize(&absolute).unwrap_or(absolute);
+    // A path has a parent once joined to the working directory; `root` is lint's fallback too.
+    let dir = resolved.parent().unwrap_or(root);
+    // The config is the one of the resolved file, as `lint` finds it.
+    let config = discovery
+        .nearest(dir)
+        .map_err(|err| engine::config_error(&err, root))?;
+    let shown = shown(path);
+    // The kind comes from the name given, not the file a link resolves to, as in `lint`.
+    let kind = slopvac_lsp::buffer_kind(path);
+    let blocks = engine::read_block_under(src, &shown, kind, config.as_deref());
+    failures.extend(
+        engine::block_errors(&shown, src, &blocks)
+            .iter()
+            .map(|e| CliError::new(e.code, &e.escaped)),
+    );
+    let none = LoadedConfig::without_files(root.to_path_buf());
+    let (loaded, rel) = match &config {
+        Some(config) => (
+            config.as_ref(),
+            resolved
+                .strip_prefix(&config.root)
+                .map_or_else(|_| resolved.clone(), Path::to_path_buf),
+        ),
+        None => (&none, PathBuf::from(&shown)),
+    };
+    // A block that lint refuses is refused first, then a genre that no registry holds, at
+    // its key, with lint's codes and wording and in its order.
+    // Either refuses this file only, and the run goes on.
+    if let Err(refused) = crate::lint_settings::validate_front_matter(&blocks, rules, root) {
+        failures.push(refused);
+        return Ok(None);
+    }
+    let layers = DocumentLayers::from_blocks(&blocks);
+    if let Err(refused) = crate::lint_settings::check_genre(
+        &crate::lint_settings::resolve(loaded, &rel, &layers, rules.presets()),
+        rules,
+    ) {
+        failures.push(refused);
+        return Ok(None);
+    }
+    let declared = engine::declared_genre(&blocks);
+    let mut settings = engine::probe_settings(rules, loaded, &rel, &Overrides::default())?;
+    settings
+        .genre_assignments
+        .get_or_insert_default()
+        .extend(assigned_for(extra, &assign_path(path, root)));
+    let fixed = settings.genre.clone();
+    // The engine refuses a document it cannot take (a table over the tag build budget, say).
+    // That refuses this file only, named by its shown path, and the run goes on, as `lint`
+    // marks one file unchecked and reports the others.
+    let shown_text = slopvac_sanitize::line(&shown);
+    let refuse = |e: &dyn std::fmt::Display| genre_failed(&format!("{shown_text}: {e}"));
+    let probe = match crate::rule_catalog::engine(rules.context(), rules.shared_sets(), settings) {
+        Ok(probe) => probe.with_project_roots(roots.clone()),
+        Err(e) => {
+            failures.push(refuse(&e));
+            return Ok(None);
+        }
+    };
+    // The engine input is the one `lint` builds: the config's blocks match the path relative
+    // to the config root, and without a config the engine reads the shown path.
+    let relative = config.as_ref().map(|_| engine::rel_text(&rel));
+    let mut input = Input::new(&shown, src).with_kind(kind);
+    if let Some(relative) = &relative {
+        input = input.with_relative_path(relative);
+    }
+    if let Some(genre) = &declared {
+        input = input.with_declared_genre(genre);
+    }
+    let chosen = probe
+        .preparse(&input)
+        .and_then(|pre| probe.explain_genre(&input, &pre));
+    match chosen {
+        // An engine that chooses no genre per document lints it with the genre of its settings.
+        Ok(result) => Ok(Some(result.unwrap_or_else(|| unscored(&fixed)))),
+        Err(e) => {
+            failures.push(refuse(&e));
+            Ok(None)
+        }
+    }
+}
+
+/// `genre` as the genre registry reports a choice, without scores.
+fn unscored(genre: &slopvac_model::GenreResult) -> slopvac_context::GenreResult {
+    slopvac_context::GenreResult {
+        id: genre.id.as_str().to_owned(),
+        source: match genre.source {
+            slopvac_model::GenreSource::Explicit => slopvac_context::GenreSource::Explicit,
+            slopvac_model::GenreSource::Detected => slopvac_context::GenreSource::Detected,
+            slopvac_model::GenreSource::Default => slopvac_context::GenreSource::Default,
+        },
+        reasons: genre
+            .reasons
+            .iter()
+            .map(|r| slopvac_context::Reason {
+                signal: r.signal.as_str().to_owned(),
+                detail: r.detail.clone(),
+            })
+            .collect(),
+        scores: Vec::new(),
+        assigned: None,
+    }
+}
+
+/// The `genre-failed` error of an engine failure.
+fn genre_failed(detail: &dyn std::fmt::Display) -> CliError {
+    owned(&OwnersMessage::GenreFailed {
+        detail: detail.to_string(),
+    })
+}
+
+/// The error of a context failure, with each file argument as `lint` shows it.
+fn genre_error(m: &ArgMatches, e: slopvac_context::Error) -> CliError {
+    // The owner words a read failure as `<path as typed>: <reason>`. Replace each file
+    // argument, exactly as typed, with its shown form.
+    let mut message = e.to_string();
+    for file in m.get_many::<String>("files").into_iter().flatten() {
+        message = message.replace(file.as_str(), &shown(file));
+    }
+    match e {
+        // The same code and wording as the lint path's refusal of an oversized document.
+        slopvac_context::Error::TooLarge { path, .. } => {
+            IoMessage::stdin_too_large(&slopvac_sanitize::line(&shown(&path)))
+        }
+        // The lint path's code and wording for a file it refuses to read.
+        slopvac_context::Error::Unreadable { path } => {
+            let refusal = IoMessage::InputUnreadable {
+                detail: IoMessage::StdinNotReadable {
+                    shown: slopvac_sanitize::line(&shown(&path)),
+                }
+                .text(),
+            };
+            CliError::new(refusal.code(), refusal.text())
+        }
+        _ => owned(&OwnersMessage::GenreFailed { detail: message }),
+    }
 }
 
 /// `slopvac validate`.
 pub fn validate(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
-    let presets = StylePresets(BuiltinSource);
-    slopvac_config::validate::run(m, &cwd(), &presets, out).map_err(|err| {
-        CliError::new(
-            "output-failed",
-            format!("cannot write output: {}", err.kind()),
-        )
-    })
+    let presets = crate::lint_settings::presets();
+    slopvac_config::validate::run(m, &cwd(), presets, out).map_err(|err| output_failed(&err))
 }
 
 /// `slopvac setup`.
@@ -156,47 +487,130 @@ pub fn setup(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
         .unwrap_or_else(|| PathBuf::from("."));
     let outcome = setup::run(m).map_err(|e| agents_error(&e, &root))?;
     for line in &outcome.lines {
-        write(out, &format!("{}\n", redact::redact_root(line, &root)))?;
+        let line = slopvac_sanitize::line(&redact::redact_root(line, &root));
+        write(out, &format!("{line}\n"))?;
     }
     Ok(outcome.exit)
 }
 
-/// `slopvac prime`.
-pub fn prime(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
-    let text = prime::run(m, &cli::command(), &cwd()).map_err(|e| agents_error(&e, &cwd()))?;
-    write(out, &text)?;
-    Ok(exit::PASS)
+/// The channel that the `report` topic names for a build of `version`, by the test that
+/// `report --unattended` uses.
+fn report_channel(version: &str) -> prime::ReportChannel {
+    match Channel::of(version) {
+        Channel::Stable => prime::ReportChannel::Stable,
+        Channel::Candidate => prime::ReportChannel::Candidate,
+    }
 }
 
-/// The model that wrote the revision, from `[review] author_model` of the nearest config.
-fn author_model(root: &Path) -> Result<Option<String>, CliError> {
-    let presets = StylePresets(BuiltinSource);
-    let found = Discovery::new(&presets)
-        .nearest(root)
-        .map_err(|e| engine::config_error(&e, root))?;
-    Ok(found
-        .and_then(|config| config.project_value(&["review", "author_model"]))
-        .and_then(|value| value.as_str().map(str::to_owned)))
+/// `slopvac prime`. The `report` topic follows this build's channel, by the test that
+/// `report --unattended` uses, and the consent in the user's record, which prime only reads.
+///
+/// The base topic shows the `prime` snippets of the synced plugins that `config`, the config
+/// the preflight resolved, lists, read by the checked prime load. A named topic shows no
+/// snippet and loads no plugin. A plugin that the load
+/// refuses leaves the built-in guidance alone, with no snippet and no project notes, and then
+/// the refusal stops the command, so it exits 2 under the refusal's code.
+pub(crate) fn prime(
+    m: &ArgMatches,
+    config: Option<&slopvac_config::LoadedConfig>,
+    env: &dyn crate::env::Env,
+    out: &mut dyn Write,
+) -> Result<u8, CliError> {
+    let channel = report_channel(env!("CARGO_PKG_VERSION"));
+    let consent = crate::report::consent::for_prime(env);
+    let (plugins, refusal) = if m.get_one::<String>("topic").is_some() {
+        // A named topic shows no snippet, so it loads no plugin.
+        (prime::PluginLoad::Notes(Vec::new()), None)
+    } else {
+        match RunPlugins::of(config)
+            .and_then(|plugins| plugins.prime_notes(&crate::lint_settings::declared_contexts()))
+        {
+            Ok(notes) => (prime::PluginLoad::Notes(notes), None),
+            Err(err) => (prime::PluginLoad::Refused, Some(err)),
+        }
+    };
+    let text = prime::run(m, &cli::command(), &cwd(), channel, consent, plugins)
+        .map_err(|e| agents_error(&e, &cwd()))?;
+    write(out, &text)?;
+    refusal.map_or(Ok(exit::PASS), Err)
 }
 
 /// `slopvac review`.
 ///
-/// No model provider is installed yet, so a run without `--dry-run` that needs one fails
-/// with `review-provider-missing`; `--dry-run` and the mechanical type call none.
-pub fn review(m: &ArgMatches, offline: bool, out: &mut dyn Write) -> Result<u8, CliError> {
-    let env = ReviewEnv {
-        offline,
-        author_model: author_model(&cwd())?,
-        ..ReviewEnv::default()
+/// `[review] provider`, `model` and `author_model` come from the resolved project config, and
+/// the flags win over them. The provider plugin starts only when the run calls it. A run that
+/// stops prints no plan; the notices known before it stopped go to `err_out`.
+pub fn review(
+    m: &ArgMatches,
+    offline: bool,
+    env: &dyn crate::env::Env,
+    out: &mut dyn Write,
+    err_out: &mut dyn Write,
+) -> Result<u8, CliError> {
+    let root = cwd();
+    let presets = crate::lint_settings::presets();
+    let config = Discovery::new(presets)
+        .nearest(&root)
+        .map_err(|e| engine::config_error(&e, &root))?;
+    let value = |key: &str| {
+        config
+            .as_ref()
+            .and_then(|c| c.project_value(&["review", key]))
+            .and_then(|v| v.as_str().map(str::to_owned))
     };
-    let text = review::run(m, &env).map_err(|e| agents_error(&e, &cwd()))?;
-    write(out, &text)?;
-    Ok(exit::PASS)
+    let provider = value("provider").map(|id| {
+        crate::review_provider::PluginProvider::new(id, offline, env, &root, config.as_deref())
+    });
+    let review_env = ReviewEnv {
+        offline: crate::offline::project(offline, env, config.as_deref()),
+        provider: provider.as_ref().map(|p| p as &dyn review::ModelProvider),
+        author_model: value("author_model"),
+        reviewer_model: value("model"),
+    };
+    match review::run(m, &review_env) {
+        Ok(text) => {
+            write(out, &text)?;
+            Ok(exit::PASS)
+        }
+        Err(stopped) => Err(stopped_error(&stopped, err_out, &root)),
+    }
+}
+
+/// The error of a review that stopped, after its notices went to `err_out`. A notice that
+/// cannot be written must not hide the error: the error is what the run reports. The first
+/// failed write ends the notices, because the stream is broken.
+fn stopped_error(stopped: &review::Stopped, err_out: &mut dyn Write, root: &Path) -> CliError {
+    for notice in &stopped.notices {
+        if writeln!(err_out, "{}", slopvac_report::render_notice(notice)).is_err() {
+            // The stream is broken, so the notices after this one cannot reach it either.
+            break;
+        }
+    }
+    agents_error(&stopped.error, root)
 }
 
 /// `slopvac claims`. Reads the two named files and nothing else, so it needs no network.
 pub fn claims(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
-    let text = claims::run(m).map_err(|e| agents_error(&e, &cwd()))?;
+    let text = match claims::run(m) {
+        Ok(text) => text,
+        Err(e) => {
+            let error = agents_error(&e, &cwd());
+            // The JSON report is the default format. A refused budget reports as a lint run
+            // does, so a program reads the budget and its limit from the notice data. The
+            // text error still goes to stderr, and the exit code is the same.
+            let json = crate::output::format_value(m).is_none_or(|f| f != "text");
+            if json && e.budget().is_some() {
+                let report = slopvac_report::render(
+                    slopvac_report::Format::Json,
+                    &engine::failure_report(&error),
+                    &slopvac_report::NoSources,
+                )
+                .map_err(|err| IoMessage::render_failed(err.to_string()))?;
+                write(out, &report)?;
+            }
+            return Err(error);
+        }
+    };
     write(out, &text)?;
     Ok(exit::PASS)
 }
@@ -205,6 +619,152 @@ pub fn claims(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
 mod tests {
     use super::*;
     use rstest::rstest;
+
+    /// Every probe of a run excludes the directory of every input, as `lint` does, not only
+    /// the directory of the file it reads.
+    #[test]
+    fn the_rst_roots_of_a_run_cover_every_input() {
+        let one = tempfile::tempdir().unwrap();
+        let two = tempfile::tempdir().unwrap();
+        let a = one.path().join("a.rst");
+        let b = two.path().join("b.rst");
+        std::fs::write(&a, "T\n").unwrap();
+        std::fs::write(&b, "T\n").unwrap();
+        let cwd = std::env::temp_dir();
+        let files = [
+            a.to_string_lossy().into_owned(),
+            b.to_string_lossy().into_owned(),
+        ];
+        let roots = genre_roots(&cwd, &files);
+        for dir in [one.path(), two.path()] {
+            let dir = std::fs::canonicalize(dir).unwrap();
+            assert!(roots.contains(&dir), "{dir:?} not in {roots:?}");
+        }
+        assert!(roots.contains(&cwd), "{roots:?}");
+    }
+
+    /// A writer that refuses every write.
+    struct Refusing;
+
+    impl Write for Refusing {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+        }
+    }
+
+    /// A writer that counts its calls and refuses each one.
+    #[derive(Default)]
+    struct Counting(usize);
+
+    impl Write for Counting {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            self.0 += 1;
+            Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn warning(code: &str) -> slopvac_model::Notice {
+        slopvac_model::Notice::from_catalog(
+            slopvac_model::NoticeLevel::Warning,
+            slopvac_model::NoticeMessage::new(
+                slopvac_model::KebabName::new(code).unwrap(),
+                slopvac_model::NonEmptyString::new("a notice").unwrap(),
+            ),
+        )
+    }
+
+    /// The first notice that cannot be written ends the notices: the stream is broken, and the
+    /// review error is still the result.
+    #[test]
+    fn a_failed_notice_write_ends_the_notices_and_keeps_the_error() {
+        let stopped = review::Stopped::new(
+            AgentsError::new_coded("review-provider-missing", "no provider"),
+            vec![
+                warning("review-model-unchecked"),
+                warning("review-model-same"),
+            ],
+        );
+        let mut err_out = Counting::default();
+
+        let error = stopped_error(&stopped, &mut err_out, Path::new("proj"));
+
+        assert_eq!(error.code, "review-provider-missing");
+        assert_eq!(err_out.0, 1, "writes after the first failed one");
+    }
+
+    /// A stopped review whose notices cannot be written still reports its own error.
+    #[test]
+    fn a_notice_that_cannot_be_written_leaves_the_review_error() {
+        let notice = slopvac_model::Notice::from_catalog(
+            slopvac_model::NoticeLevel::Warning,
+            slopvac_model::NoticeMessage::new(
+                slopvac_model::KebabName::new("review-model-unchecked").unwrap(),
+                slopvac_model::NonEmptyString::new("a notice").unwrap(),
+            ),
+        );
+        let stopped = review::Stopped::new(
+            AgentsError::new_coded("review-provider-missing", "no provider"),
+            vec![notice],
+        );
+
+        let error = stopped_error(&stopped, &mut Refusing, Path::new("proj"));
+
+        assert_eq!(error.code, "review-provider-missing");
+    }
+
+    /// `slopvac prime report` for a build of `version` whose user turned consent on shows the
+    /// unattended steps only on a release candidate. The record sits in a state directory of
+    /// its own, read through the same path as the command's.
+    #[rstest]
+    #[case::candidate("3.0.0-rc.1", true)]
+    #[case::stable("3.0.0", false)]
+    #[case::development("0.0.0", false)]
+    #[case::build_metadata("3.0.0+abc", false)]
+    fn prime_report_files_unattended_only_for_a_candidate_version(
+        #[case] version: &str,
+        #[case] unattended: bool,
+    ) {
+        let state = tempfile::tempdir().unwrap();
+        let dir = state.path().join("slopvac");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(
+            dir.join("reporting.json"),
+            br#"{"schema":1,"consent":"on","recorded":1700000000,"unattended":[]}"#,
+        )
+        .unwrap();
+        let env =
+            crate::env::MapEnv::new(&[("XDG_STATE_HOME", state.path().to_str().unwrap())], false);
+        let settings = prime::Settings {
+            report_channel: report_channel(version),
+            report_consent: crate::report::consent::for_prime(&env),
+            ..prime::Settings::default()
+        };
+        let text = prime::render(
+            Some("report"),
+            &settings,
+            &cli::command(),
+            Path::new("/nonexistent"),
+        )
+        .unwrap();
+        assert_eq!(
+            text.contains("--gh --unattended`. It files the issue and prints its URL."),
+            unattended,
+            "{text}"
+        );
+        assert_eq!(
+            text.contains("Unattended filing runs only on a release candidate."),
+            !unattended,
+            "{text}"
+        );
+    }
 
     // Owners report paths relative to the project. With a relative root, each variant shows
     // the root once.
@@ -238,5 +798,81 @@ mod tests {
         assert!(text.starts_with(&format!("error[{code}]: ")), "{text}");
         assert!(text.contains(expected), "{text}");
         assert!(!text.contains("proj/proj"), "{text}");
+    }
+
+    /// The `data` of the notice that a budget refusal reports in the JSON form: exactly the
+    /// budget, its limit and the shown input with an input path, and no `data` key without one.
+    /// Either way the message names the budget and its limit.
+    #[rstest]
+    #[case::with_an_input_path(
+        AgentsError::InputBudget {
+            shown: "new.md".to_owned(),
+            source: Box::new(slopvac_context::Error::SentenceLimit { limit: 4321 }),
+        },
+        Some(serde_json::json!({"budget": "sentences", "limit": 4321, "path": "new.md"}))
+    )]
+    #[case::without_an_input_path(
+        AgentsError::Context(slopvac_context::Error::SentenceLimit { limit: 4321 }),
+        None
+    )]
+    fn a_budget_refusal_carries_the_path_budget_data_or_none(
+        #[case] err: AgentsError,
+        #[case] expected: Option<serde_json::Value>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let error = agents_error(&err, Path::new("proj"));
+        let json = slopvac_report::render(
+            slopvac_report::Format::Json,
+            &engine::failure_report(&error),
+            &slopvac_report::NoSources,
+        )?;
+        let report: serde_json::Value = serde_json::from_str(&json)?;
+        let notice = &report["notices"][0];
+        assert_eq!(notice["code"], "context-budget-exceeded", "{report}");
+        assert_eq!(notice.get("data").cloned(), expected, "{report}");
+        // The catalog text of the sentence budget, with the limit of the case.
+        let names = "the text has more than 4321 sentences";
+        let message = notice["message"].as_str().unwrap_or_default();
+        assert!(message.contains(names), "{report}");
+        assert!(error.to_string().contains(names), "{error}");
+        Ok(())
+    }
+
+    /// The message of the error that `Guidance::load` gives for a refused config at `path`.
+    fn refused_config_message(path: &Path) -> String {
+        let err =
+            slopvac_agents::guidance::Guidance::load(path.parent().expect("a parent"), Some(path))
+                .map(drop)
+                .expect_err("the config is refused");
+        agents_error(&err, Path::new(".")).message
+    }
+
+    /// A refused config that quotes an absolute path shows it redacted first and escaped once
+    /// (a backslash in its name stays one escaped backslash, and the mislabel `<external>` is
+    /// the redaction's own), the file name escaped, and the diagnostic's layout newlines kept.
+    #[test]
+    fn a_refused_config_path_is_redacted_then_escaped_once() {
+        let dir = tempfile::tempdir().expect("dir");
+        let path = dir.path().join("a\\b\u{1b}.toml");
+        let quoted = dir.path().join("x\\y");
+        std::fs::write(
+            &path,
+            format!(
+                "schema_version = 3\n\n[categories]\n'{}' = \"off\"\n",
+                quoted.display()
+            ),
+        )
+        .expect("write");
+        let message = refused_config_message(&path);
+        assert!(
+            message.starts_with("`<external>/x\\\\y` is not a valid rule or category name\n"),
+            "{message}"
+        );
+        assert!(
+            message.contains("\n --> a\\\\b\\u{1b}.toml:4:1\n  |\n"),
+            "{message}"
+        );
+        let tmp = dir.path().to_string_lossy().into_owned();
+        assert!(!message.contains(&tmp), "{message}");
+        assert!(!message.contains('\u{1b}'), "{message:?}");
     }
 }

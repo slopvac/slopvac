@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use toml_edit::{DocumentMut, Item};
 
 use crate::Error;
+use crate::messages::MigrateText;
 
 const BUNDLED: &str = include_str!("../data/renames.toml");
 
@@ -80,27 +81,51 @@ fn read_removed(doc: &DocumentMut, key: &str) -> Result<BTreeSet<String>, Error>
     };
     array
         .as_array()
-        .ok_or_else(|| Error::RenameTable(format!("removed.{key}: expected an array")))?
+        .ok_or_else(|| {
+            Error::RenameTable(
+                MigrateText::RenameRemovedNotArray {
+                    key: key.to_owned(),
+                }
+                .to_string(),
+            )
+        })?
         .iter()
         .map(|v| {
-            v.as_str()
-                .map(str::to_owned)
-                .ok_or_else(|| Error::RenameTable(format!("removed.{key}: expected strings")))
+            v.as_str().map(str::to_owned).ok_or_else(|| {
+                Error::RenameTable(
+                    MigrateText::RenameRemovedNotStrings {
+                        key: key.to_owned(),
+                    }
+                    .to_string(),
+                )
+            })
         })
         .collect()
 }
 
 fn read_map(doc: &DocumentMut, key: &str) -> Result<BTreeMap<String, String>, Error> {
-    let table = doc
-        .get(key)
-        .and_then(Item::as_table_like)
-        .ok_or_else(|| Error::RenameTable(format!("missing [{key}] table")))?;
+    let table = doc.get(key).and_then(Item::as_table_like).ok_or_else(|| {
+        Error::RenameTable(
+            MigrateText::RenameMissingTable {
+                key: key.to_owned(),
+            }
+            .to_string(),
+        )
+    })?;
     table
         .iter()
         .map(|(k, v)| {
             v.as_str()
                 .map(|s| (k.to_owned(), s.to_owned()))
-                .ok_or_else(|| Error::RenameTable(format!("{key}.{k}: expected a string")))
+                .ok_or_else(|| {
+                    Error::RenameTable(
+                        MigrateText::RenameNotString {
+                            key: key.to_owned(),
+                            name: k.to_owned(),
+                        }
+                        .to_string(),
+                    )
+                })
         })
         .collect()
 }
@@ -108,7 +133,7 @@ fn read_map(doc: &DocumentMut, key: &str) -> Result<BTreeMap<String, String>, Er
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::legacy::{Legacy, PROFILES, category_of};
+    use crate::legacy::{Legacy, PROFILES, Scalar, category_of};
 
     #[test]
     fn bundled_table_parses() {
@@ -166,10 +191,22 @@ mod tests {
             assert!(t.rule(qid).is_some() || t.is_removed(qid), "rule {qid}");
             assert!(t.category(category_of(qid)).is_some(), "category of {qid}");
         }
+        let with_rules: BTreeSet<&str> = legacy.rules.keys().map(|q| category_of(q)).collect();
         for p in PROFILES {
             let style = legacy.style(p);
-            for name in style.categories.keys() {
-                assert!(t.category(name).is_some(), "{p}: category {name}");
+            for (name, dials) in &style.categories {
+                if with_rules.contains(name.as_str()) {
+                    assert!(t.category(name).is_some(), "{p}: category {name}");
+                } else {
+                    // No 2.x rule belongs to it, so 3.0 added it (`terms`): it has no 2.x name,
+                    // and the style sets it off as 2.x never reported in it.
+                    assert_eq!(t.category(name), None, "{p}: category {name}");
+                    assert_eq!(
+                        dials.get("severity").and_then(Scalar::as_str),
+                        Some("off"),
+                        "{p}: category {name}"
+                    );
+                }
             }
             for qid in style.rules.keys() {
                 assert!(

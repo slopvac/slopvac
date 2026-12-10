@@ -8,7 +8,7 @@ members = ["crates/*"]
 exclude = ["fuzz"]
 
 [workspace.package]
-version = "0.0.0"
+version = "3.0.0-rc.5"
 edition = "2024"
 # Stable is 1.99; the floor trails it by two minor releases so contributors on a
 # slightly older toolchain still build. rust-toolchain.toml pins the dev toolchain.
@@ -20,14 +20,33 @@ publish = false
 
 [workspace.dependencies]
 annotate-snippets = "0.12.18"
+anstream = "1.0"
+anstyle = "1.0.14"
 base64 = "0.23"
+# Test-only: a counting global allocator for the bounded-memory tests of slopvac-office and
+# slopvac-report.
+cap = { version = "0.1.2", features = ["stats"] }
 cap-fs-ext = "4"
 cap-std = "4"
 caseless = "0.2"
-clap = { version = "4.6", features = ["derive"] }
+clap = "4.6"
+# Marks the inherited descriptors close-on-exec without `unsafe` in this workspace.
+close_fds = "=0.3.2"
+# `custom_styling` measures cells without their ANSI styles. Default features stay off, so
+# comfy-table never detects a terminal or its size itself: the CLI sets both.
+comfy-table = { version = "8.0.1", default-features = false, features = [
+  "custom_styling",
+] }
+# Test-only: the PNG chunk checksums of the CLI binary-routing tests.
+crc32fast = "1.5"
 crossbeam-channel = "0.5"
+# Local benchmarks only (`just bench`); no CI job runs them.
+# `wrap_help` (a default feature) would reach the slopvac help output through feature
+# unification, so it stays off.
+divan = { version = "0.1.21", default-features = false }
 etcetera = "0.11"
 flate2 = "1.1"
+fluent-uri = "0.1.4"
 frontmatter-spans = { path = "crates/frontmatter-spans" }
 getrandom = "0.4"
 globset = "0.4"
@@ -47,9 +66,12 @@ minisign = { version = "0.10", default-features = false }
 minisign-verify = "0.3"
 # Pinned: 0.2.10 vendors PCRE2 10.46; the rules need >= 10.43 (slopvac-8l4.3.20).
 pcre2-sys = "=0.2.10"
+percent-encoding = "2.3"
 proc-macro2 = "1"
 proptest = "1.12.0"
 pulldown-cmark = { version = "0.13", default-features = false }
+# No default features: the XML pre-scan needs only the pull reader.
+quick-xml = { version = "0.42", default-features = false }
 quote = "1"
 rayon = "1.11"
 regex = "1"
@@ -73,20 +95,24 @@ serde-saphyr = "2"
 serde_json = "1"
 sha2 = "0.10"
 similar = "3"
+slopvac = { path = "crates/slopvac" }
 slopvac-agents = { path = "crates/slopvac-agents" }
 slopvac-comments = { path = "crates/slopvac-comments" }
 slopvac-config = { path = "crates/slopvac-config" }
 slopvac-context = { path = "crates/slopvac-context" }
 slopvac-diagrams = { path = "crates/slopvac-diagrams" }
 slopvac-engine = { path = "crates/slopvac-engine" }
+slopvac-extract = { path = "crates/slopvac-extract" }
 slopvac-fs = { path = "crates/slopvac-fs" }
 slopvac-lsp = { path = "crates/slopvac-lsp" }
 slopvac-messages = { path = "crates/slopvac-messages" }
 slopvac-messages-derive = { path = "crates/slopvac-messages-derive" }
 slopvac-migrate = { path = "crates/slopvac-migrate" }
 slopvac-model = { path = "crates/slopvac-model" }
+slopvac-office = { path = "crates/slopvac-office" }
 slopvac-parse = { path = "crates/slopvac-parse" }
 slopvac-pcre2 = { path = "crates/slopvac-pcre2" }
+slopvac-plugin-loader = { path = "crates/slopvac-plugin-loader" }
 slopvac-plugins = { path = "crates/slopvac-plugins" }
 slopvac-pos = { path = "crates/slopvac-pos" }
 slopvac-report = { path = "crates/slopvac-report" }
@@ -98,26 +124,33 @@ slopvac-text = { path = "crates/slopvac-text" }
 slopvac-update = { path = "crates/slopvac-update" }
 snapbox = { version = "1.2", features = ["cmd"] }
 strsim = "0.11.1"
-syn = "2"
+syn = "3"
 tar = { version = "0.4", default-features = false }
 tempfile = "3"
 thiserror = "2"
 toml = "1"
 toml_edit = "0.25"
 tracing = { version = "0.1.44", default-features = false, features = ["std"] }
-tree-sitter = "0.26"
+tree-sitter = "0.27"
 tree-sitter-c = "0.24"
 tree-sitter-go = "0.25"
 tree-sitter-java = "0.23"
 tree-sitter-proto = "0.6"
 trybuild = "1"
 unicode-normalization = "0.1"
+unicode-width = "0.2.3"
 # Pinned exactly: the connector chain in `oci/http.rs` uses ureq's `unversioned`
 # transport API, which has no semver promise.
 ureq = { version = "=3.5.2", default-features = false, features = [
   "rustls",
   "platform-verifier",
 ] }
+# No default features and none added: the Office reader takes only ZIP metadata and header
+# checks from zip, and inflates entries itself with the workspace `flate2` entry and its
+# Rust backend. Office and ODF use only the stored and deflate methods, so no codec, no
+# encryption and no time support is built. The test fixtures add `deflate-flate2` for
+# zip's writer.
+zip = { version = "9.9", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -132,18 +165,59 @@ invalid_html_tags = "deny"
 bare_urls = "deny"
 missing_crate_level_docs = "deny"
 
+# Keep this table in step with `[lints.clippy]` in crates/slopvac-pcre2/Cargo.toml, which
+# cannot inherit it (see docs/engineering.md, approved departures). CI denies warnings.
+# `indexing_slicing` and `string_slice` are not set here: the parser crates opt in from
+# their `lib.rs`, because a crate cannot add lints on top of `workspace = true`.
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
-# Pedantic lints that mostly add noise for a text-processing codebase.
+# Pedantic lints that mostly add noise for a text-processing codebase. Cargo lint tables
+# take no `reason` key, so each allow gives its reason in the comment above it.
 module_name_repetitions = "allow"
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"
+# Restriction and nursery lints from docs/engineering.md, "Panics and lints".
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"
+dbg_macro = "warn"
+allow_attributes_without_reason = "warn"
+undocumented_unsafe_blocks = "warn"
+clone_on_ref_ptr = "warn"
+# Libraries stay silent; the three binaries opt out at crate or file level.
+print_stdout = "warn"
+print_stderr = "warn"
+# Restriction lint, off by default; the allow records the decision. Offsets are bounded by
+# the input caps in policies.md; contract-only subtractions use checked_sub; indexing_slicing
+# and string_slice still warn in span crates.
+arithmetic_side_effects = "allow"
 
+# Release builds optimise for size (opt-level "s", fat LTO) to cut binary size and peak
+# RSS; the five hot crates on the lint path stay at opt-level 3 so lint time holds.
+# Same-job A/B on ubuntu-24.04: GitHub Actions run 47628730561.
 [profile.release]
-lto = "thin"
+opt-level = "s"
+lto = "fat"
 codegen-units = 1
 strip = "symbols"
 panic = "abort"
+
+[profile.release.package.pcre2-sys]
+opt-level = 3
+
+[profile.release.package.slopvac-pcre2]
+opt-level = 3
+
+[profile.release.package.slopvac-text]
+opt-level = 3
+
+[profile.release.package.slopvac-rules]
+opt-level = 3
+
+[profile.release.package.slopvac-engine]
+opt-level = 3
 
 # Profile for cargo-dist release builds.
 [profile.dist]

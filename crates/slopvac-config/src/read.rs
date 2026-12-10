@@ -13,7 +13,8 @@ pub const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
 // Budget names in `docs/contract/policies.md` section 1.9 and their constants:
 // `extends-depth` is `MAX_EXTENDS_DEPTH`, `extends-files` is `MAX_EXTENDS_FILES`,
 // `extends-bytes` is `MAX_EXTENDS_BYTES` and `extends-applied-bytes` is
-// `MAX_EXTENDS_APPLIED_BYTES`. `file-blocks` is `MAX_FILE_BLOCKS`.
+// `MAX_EXTENDS_APPLIED_BYTES`. `file-blocks` is `MAX_FILE_BLOCKS` and `index-extra` is
+// `MAX_INDEX_EXTRA`.
 
 /// The deepest `extends` nesting: the nearest config extends a file that extends a file, and
 /// so on. A real chain is two or three levels, so 32 leaves a wide margin.
@@ -37,6 +38,11 @@ pub const MAX_EXTENDS_APPLIED_BYTES: u64 = 64 * 1024 * 1024;
 /// a glob matcher, so the file byte cap alone would still allow tens of thousands.
 pub const MAX_FILE_BLOCKS: usize = 256;
 
+/// The most `[[index.extra]]` entries one config file may hold. The default index does not
+/// count. Each entry is one more host that `plugins search` contacts, and a real project lists
+/// one or two, so 16 leaves a wide margin.
+pub const MAX_INDEX_EXTRA: usize = 16;
+
 /// The most bytes of one document that the crate reads for front matter and directives.
 pub use slopvac_fs::MAX_DOCUMENT_BYTES;
 
@@ -45,6 +51,8 @@ pub use slopvac_fs::MAX_DOCUMENT_BYTES;
 pub(crate) enum ReadFailure {
     /// The file is larger than the cap, in bytes.
     TooLarge(u64),
+    /// The file, or a directory on its path, does not exist or is not a directory.
+    Missing(io::Error),
     /// The file could not be opened, read or decoded.
     Io(io::Error),
 }
@@ -56,13 +64,24 @@ pub(crate) enum ReadFailure {
 /// symlink, and a symlinked config is supported, so the path is resolved first. A missing file
 /// or a dangling link is a not-found error, as it was before.
 pub(crate) fn read_text(path: &Path, cap: u64) -> Result<String, ReadFailure> {
-    let resolved = std::fs::canonicalize(path).map_err(ReadFailure::Io)?;
+    let resolved = std::fs::canonicalize(path).map_err(|e| {
+        // A regular file in the path (`base/child.toml` where `base` is a file) leaves the
+        // target just as absent as a missing directory does.
+        if matches!(
+            e.kind(),
+            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+        ) {
+            ReadFailure::Missing(e)
+        } else {
+            ReadFailure::Io(e)
+        }
+    })?;
     slopvac_fs::read_capped_regular_to_string(&resolved, cap, slopvac_fs::ReadOptions::new())
         .map_err(|e| match e {
             slopvac_fs::Error::Input { kind, source, .. } => match kind {
                 slopvac_fs::InputKind::TooLarge => ReadFailure::TooLarge(cap),
                 slopvac_fs::InputKind::NotFound => {
-                    ReadFailure::Io(io::Error::from(io::ErrorKind::NotFound))
+                    ReadFailure::Missing(io::Error::from(io::ErrorKind::NotFound))
                 }
                 slopvac_fs::InputKind::NotUtf8 => {
                     ReadFailure::Io(io::Error::from(io::ErrorKind::InvalidData))

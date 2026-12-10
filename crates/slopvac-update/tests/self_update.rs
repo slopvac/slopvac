@@ -1,4 +1,5 @@
 //! `slopvac self update` through the public `Runtime` interface, with an injected fetcher.
+#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -150,12 +151,18 @@ fn verifier_rejection_leaves_the_binary_untouched() {
 
 /// A server whose archive carries `payload`, with `signature` as its `.minisig`.
 fn signed_server(payload: &[u8], signature: &str) -> Arc<Server> {
+    signed_server_bytes(&archive(payload), signature)
+}
+
+/// A server whose archive is `archive_bytes` verbatim (already a finished `.tar.gz`, not a
+/// payload to wrap), with `signature` as its `.minisig`.
+fn signed_server_bytes(archive_bytes: &[u8], signature: &str) -> Arc<Server> {
     let url = format!("{BASE}/v3.1.0/slopvac-{TARGET}.tar.gz");
     Arc::new(Server {
         files: HashMap::from([
             (LATEST.to_owned(), br#"{"tag_name":"v3.1.0"}"#.to_vec()),
             (format!("{url}.minisig"), signature.as_bytes().to_vec()),
-            (url, archive(payload)),
+            (url, archive_bytes.to_vec()),
         ]),
         hits: AtomicUsize::new(0),
     })
@@ -269,6 +276,65 @@ fn release_key_rejects_an_archive_signed_by_another_key() {
     assert_eq!(content(&fx.exe), b"old binary");
 }
 
+/// All entries directly beside `exe`, sorted.
+fn sibling_entries(exe: &Path) -> Vec<std::ffi::OsString> {
+    let mut names: Vec<_> = std::fs::read_dir(exe.parent().unwrap())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    names.sort();
+    names
+}
+
+/// Serves a bad signature that would still pass the release-identity checks (the trusted
+/// comment's name and version), so only the hash check can catch it. Returns the bytes the
+/// server serves as the archive, and the `.minisig` text served beside it.
+type BadSignature = fn(&minisign::KeyPair) -> (Vec<u8>, String);
+
+/// TM-32, case one: a signature the release key made over the honest archive, with a different
+/// archive served under it. The trusted comment is genuine; only the served bytes are not what
+/// it covers.
+fn signature_over_different_bytes(keys: &minisign::KeyPair) -> (Vec<u8>, String) {
+    let sig = sign(keys, &archive(b"new binary"));
+    (archive(b"evil binary"), sig)
+}
+
+/// TM-32, case two: the exact archive the signature covers, with its last byte flipped. The
+/// signature is genuine for the untampered bytes; only the one changed byte is wrong.
+fn right_archive_one_tampered_byte(keys: &minisign::KeyPair) -> (Vec<u8>, String) {
+    let signed = archive(b"new binary");
+    let sig = sign(keys, &signed);
+    let mut served = signed;
+    let last = served.len() - 1;
+    served[last] ^= 0x01;
+    (served, sig)
+}
+
+/// TM-32 (`docs/contract/threat-model.md`): a release archive with a bad signature leaves
+/// `self update` failing closed on the verification code, the installed binary byte for byte as
+/// it was, and no temporary or backup file beside it (only the ever-present update lock, which
+/// every attempt leaves whether it succeeds or fails).
+#[rstest::rstest]
+#[case::signature_over_different_bytes(signature_over_different_bytes)]
+#[case::right_archive_one_tampered_byte(right_archive_one_tampered_byte)]
+fn tm32_bad_signature_leaves_binary_and_its_directory_untouched(#[case] build: BadSignature) {
+    let keys = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+    let fx = installed();
+    let before = sibling_entries(&fx.exe);
+    let (served, sig) = build(&keys);
+    let verifier = MinisignVerifier::from_base64(&keys.pk.to_base64()).unwrap();
+    let rt = runtime(&fx, signed_server_bytes(&served, &sig), Box::new(verifier));
+
+    let err = update(&rt).unwrap_err();
+
+    assert_eq!(err.code, "update-verification-failed");
+    assert_eq!(content(&fx.exe), b"old binary");
+    let mut expected = before;
+    expected.push(std::ffi::OsString::from("slopvac.update.lock"));
+    expected.sort();
+    assert_eq!(sibling_entries(&fx.exe), expected);
+}
+
 #[test]
 fn a_validly_signed_next_minor_candidate_is_refused_before_any_download() {
     const LINUX: &str = "x86_64-unknown-linux-gnu";
@@ -296,7 +362,7 @@ fn a_validly_signed_next_minor_candidate_is_refused_before_any_download() {
         hits: AtomicUsize::new(0),
     });
     let fx = installed();
-    let mut rt = runtime(&fx, srv.clone(), Box::new(verifier));
+    let mut rt = runtime(&fx, Arc::clone(&srv), Box::new(verifier));
     rt.target = Some(LINUX);
     let err = update(&rt).unwrap_err();
     assert_eq!(err.code, "update-prerelease-refused");
@@ -312,7 +378,7 @@ fn a_validly_signed_next_minor_candidate_is_refused_before_any_download() {
 fn already_current_downloads_nothing() {
     let fx = installed();
     let srv = server("3.0.0");
-    let rt = runtime(&fx, srv.clone(), Box::new(Fixed(Ok(()))));
+    let rt = runtime(&fx, Arc::clone(&srv), Box::new(Fixed(Ok(()))));
     assert_eq!(update(&rt).unwrap(), "slopvac 3.0.0 is up to date.\n");
     assert_eq!(
         srv.hits.load(Ordering::SeqCst),
@@ -326,7 +392,7 @@ fn already_current_downloads_nothing() {
 fn offline_makes_no_request() {
     let fx = installed();
     let srv = server("3.1.0");
-    let mut rt = runtime(&fx, srv.clone(), Box::new(Fixed(Ok(()))));
+    let mut rt = runtime(&fx, Arc::clone(&srv), Box::new(Fixed(Ok(()))));
     rt.offline = true;
     let err = update(&rt).unwrap_err();
     assert_eq!(err.code, "offline-network-needed");
@@ -344,7 +410,7 @@ fn other_installs_print_their_upgrade_command_and_change_nothing() {
     std::fs::write(&exe, b"old binary").unwrap();
     let fx = Fixture { dir, exe };
     let srv = server("3.1.0");
-    let rt = runtime(&fx, srv.clone(), Box::new(Fixed(Ok(()))));
+    let rt = runtime(&fx, Arc::clone(&srv), Box::new(Fixed(Ok(()))));
     let err = update(&rt).unwrap_err();
     assert_eq!(err.code, "self-update-unmanaged");
     assert!(err.message.contains("homebrew"), "{}", err.message);
@@ -402,11 +468,64 @@ fn version_json_lists_supported_versions_per_artifact() {
     assert_eq!(doc["slopvac_api"], serde_json::json!([1, 2]));
 }
 
+/// The document with a cached notice, byte for byte: keys in alphabetical order, no spaces, one
+/// trailing newline. The text is worked out from the message catalog, not read back from the
+/// writer: 3.0.0 to 4.0.0 is a new major version on an installer install.
+const WITH_NOTICE: &str = concat!(
+    r#"{"install_method":"installer","name":"slopvac","notices":[{"code":"update-available","#,
+    r#""level":"info","message":"slopvac 4.0.0 is available (you have 3.0.0). Upgrade with "#,
+    r#"`slopvac self update`. This is a new major version. Run `slopvac migrate` to update "#,
+    r#"your configuration.","x-current":"3.0.0","x-latest":"4.0.0","#,
+    r#""x-migrate-hint":"This is a new major version. Run `slopvac migrate` to update your "#,
+    r#"configuration.","x-upgrade-command":"slopvac self update"}],"#,
+    r#""schema_version":3,"schema_versions":{"alpha":[3],"beta":[2,3]},"slopvac_api":[1,2],"#,
+    r#""version":"3.0.0"}"#,
+    "\n"
+);
+
+#[rstest::rstest]
+#[case::online(false)]
+#[case::offline(true)]
+fn version_json_bytes_with_a_cached_notice(#[case] offline: bool) {
+    let fx = installed();
+    let mut rt = runtime(&fx, server("3.1.0"), Box::new(Fixed(Ok(()))));
+    rt.offline = offline;
+    Cache::default_for(&*rt.var)
+        .unwrap()
+        .write(&slopvac_update::notice::Entry {
+            checked_at: 5_000,
+            latest: "4.0.0".into(),
+        })
+        .unwrap();
+    let supported = Supported {
+        schema_versions: BTreeMap::from([("alpha", vec![3]), ("beta", vec![2, 3])]),
+        slopvac_api: vec![1, 2],
+    };
+    assert_eq!(command::version_json(&rt, &supported), WITH_NOTICE);
+}
+
+#[rstest::rstest]
+#[case::online(false)]
+#[case::offline(true)]
+fn version_json_bytes_without_a_notice(#[case] offline: bool) {
+    let fx = installed();
+    let mut rt = runtime(&fx, server("3.1.0"), Box::new(Fixed(Ok(()))));
+    rt.offline = offline;
+    assert_eq!(
+        command::version_json(&rt, &Supported::default()),
+        concat!(
+            r#"{"install_method":"installer","name":"slopvac","notices":[],"#,
+            r#""schema_version":3,"schema_versions":{},"slopvac_api":[],"version":"3.0.0"}"#,
+            "\n"
+        )
+    );
+}
+
 #[test]
 fn version_json_never_starts_a_refresh() {
     let fx = installed();
     let srv = server("3.1.0");
-    let rt = runtime(&fx, srv.clone(), Box::new(Fixed(Ok(()))));
+    let rt = runtime(&fx, Arc::clone(&srv), Box::new(Fixed(Ok(()))));
     let doc: serde_json::Value =
         serde_json::from_str(&command::version_json(&rt, &Supported::default())).unwrap();
     assert_eq!(doc["notices"], serde_json::json!([]));
@@ -421,7 +540,7 @@ fn unknown_installs_point_to_the_slopvac_org_releases() {
     std::fs::write(&exe, b"old binary").unwrap();
     let fx = Fixture { dir, exe };
     let srv = server("3.1.0");
-    let rt = runtime(&fx, srv.clone(), Box::new(Fixed(Ok(()))));
+    let rt = runtime(&fx, Arc::clone(&srv), Box::new(Fixed(Ok(()))));
     let err = update(&rt).unwrap_err();
     assert_eq!(err.code, "self-update-unmanaged");
     assert!(

@@ -1,5 +1,6 @@
 //! No internal tracking ids in anything a user can read: help, errors and the generated
 //! reference.
+#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
 use assert_cmd::Command;
 use std::path::Path;
@@ -10,6 +11,8 @@ fn has_internal_id(text: &str) -> bool {
 
 fn slopvac() -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
+    // Tests stay off the network: the update notice may refresh its cache after lint, doctor and prime.
+    cmd.env("SLOPVAC_NO_UPDATE_CHECK", "1");
     for var in ["SLOPVAC_LOG", "FORCE_COLOR", "CLICOLOR_FORCE"] {
         cmd.env_remove(var);
     }
@@ -40,22 +43,6 @@ fn help_for_every_command_names_no_internal_id() {
             !has_internal_id(&text),
             "{path:?} help names an id:\n{text}"
         );
-    }
-}
-
-#[test]
-fn every_placeholder_error_names_no_internal_id() {
-    for (name, _) in slopvac_cli::cli::PLACEHOLDERS {
-        let out = slopvac().arg(name).output().unwrap();
-        let err = String::from_utf8_lossy(&out.stderr);
-        assert_eq!(out.status.code(), Some(2), "{name}");
-        assert!(
-            err.starts_with(&format!(
-                "error[command-not-wired]: `slopvac {name}` is not available in this build yet."
-            )),
-            "{err}"
-        );
-        assert!(!has_internal_id(&err), "{name}: {err}");
     }
 }
 

@@ -8,6 +8,19 @@
 
 use slopvac_messages::{Catalog, Entry};
 
+/// The document size-cap message, for readers that enforce the same cap.
+#[must_use]
+pub fn document_size_message(path: String, cap: u64) -> impl Catalog + std::fmt::Display {
+    ConfigMessage::DocumentTooLarge { path, cap }
+}
+
+/// The help line of a refused 2.x config: how to convert it. A caller that words the same
+/// refusal in its own output uses this, so the sentence has one source.
+#[must_use]
+pub fn help_migrate() -> String {
+    ConfigPhrase::HelpMigrate.text()
+}
+
 /// The error codes of configuration loading and validation.
 #[derive(Debug, Clone, PartialEq, Eq, Catalog)]
 pub(crate) enum ConfigMessage {
@@ -136,6 +149,11 @@ pub(crate) enum ConfigText {
     #[code("config-help-did-you-mean")]
     #[text("did you mean `{suggestion}`?")]
     DidYouMean { suggestion: String },
+    /// A source URL that is refused. The text names the field and the reason, never the value,
+    /// because the value may carry a credential.
+    #[code("config-source-refused")]
+    #[text("`{field}` is refused: {reason}")]
+    SourceRefused { field: String, reason: String },
     /// A string that fails the pattern for its kind.
     #[code("config-value-not-valid")]
     #[text("`{value}` is not a valid {name}")]
@@ -174,8 +192,8 @@ pub(crate) enum ConfigText {
     VersionNewer { version: String },
     /// A front-matter version below the supported one.
     #[code("config-version-unsupported")]
-    #[text("version {version} is not supported; this build reads version 3")]
-    VersionUnsupported { version: String },
+    #[text("version {version} is not supported; this build reads version {supported}")]
+    VersionUnsupported { version: String, supported: String },
     /// A list with fewer items than its minimum.
     #[code("config-list-too-short")]
     #[text("the list needs at least {min_items} item")]
@@ -215,6 +233,22 @@ pub(crate) enum ConfigText {
     #[code("config-schema-version-newer-label")]
     #[text("this build reads version {supported}")]
     SchemaVersionNewerLabel { supported: String },
+    /// The accepted value of a schema version.
+    #[code("config-kind-integer-three")]
+    #[text("the integer {supported}")]
+    KindSupportedVersion { supported: String },
+    /// Label for a 2.x `schema_version`.
+    #[code("config-label-only-version-3")]
+    #[text("slopvac 3 reads only version {supported} files")]
+    LabelOnlySupportedVersion { supported: String },
+    /// Label for a version above the supported one.
+    #[code("config-label-reads-version-3")]
+    #[text("this build reads version {supported}")]
+    LabelReadsSupportedVersion { supported: String },
+    /// Label for a version below the supported one.
+    #[code("config-label-must-be-3")]
+    #[text("must be {supported}")]
+    LabelMustBeSupportedVersion { supported: String },
     /// A front-matter or directive field that the project does not allow.
     #[code("config-frontmatter-denied")]
     #[text("the project does not let {what} set `{key}`")]
@@ -279,6 +313,21 @@ pub(crate) enum ConfigText {
         #[count]
         limit: u64,
     },
+    /// Too many `[[index.extra]]` entries in one file.
+    #[code("config-budget-index-extra")]
+    #[text("{path} lists more than {limit} `index.extra` entries")]
+    BudgetIndexExtra {
+        path: String,
+        #[count]
+        limit: u64,
+    },
+    /// A list with more entries than its schema allows.
+    #[code("config-list-too-long")]
+    #[text("the list holds more than {max_items} entries")]
+    ListTooLong {
+        #[count]
+        max_items: usize,
+    },
     /// An extended config over the size cap.
     #[code("config-extended-too-large")]
     #[text("the extended config `{name}` is larger than {cap} bytes")]
@@ -292,7 +341,7 @@ pub(crate) enum ConfigText {
     #[text("cannot read the extended config `{path}`: {detail}")]
     ExtendedUnreadable { path: String, detail: String },
     /// A plugin reference that no active plugin provides.
-    #[code("config-extends-no-pack")]
+    #[code("config-extends-no-plugin")]
     #[text("no active plugin provides the config `{name}`")]
     NoPackConfig { name: String },
     /// A value repeated under a key that must differ between list items.
@@ -323,6 +372,10 @@ pub(crate) enum ConfigText {
         #[count]
         column: usize,
     },
+    /// A rule id in a config layer that no loaded rule has. The run goes on without it.
+    #[code("config-unknown-rule")]
+    #[notice("{place}: unknown rule {rule}; use a rule id from `slopvac rules`")]
+    UnknownRule { place: String, rule: String },
     /// The closing line of `validate`.
     #[code("config-validate-summary")]
     #[text("checked {checked} file(s): {problems} problem(s)")]
@@ -393,14 +446,14 @@ pub(crate) enum ConfigPhrase {
     #[code("config-kind-number")]
     #[text("a number")]
     KindNumber,
+    /// The accepted kind of a level: one of the level names.
+    #[code("config-kind-level-name")]
+    #[text("a level name")]
+    KindLevelName,
     /// The accepted kind of a front-matter root.
     #[code("config-kind-mapping")]
     #[text("a mapping")]
     KindMapping,
-    /// The accepted value of a schema version.
-    #[code("config-kind-integer-three")]
-    #[text("the integer 3")]
-    KindIntegerThree,
     /// Why a read failed: the file does not exist.
     #[code("config-reason-not-found")]
     #[text("no such file")]
@@ -437,8 +490,32 @@ pub(crate) enum ConfigPhrase {
     #[code("config-scope-directive")]
     #[text("an inline directive")]
     ScopeDirective,
+    /// Names the name of an extra plugin index in a message.
+    #[code("config-noun-index-name")]
+    #[text("index name (lowercase letters, digits and hyphens; `core` and `slopvac` are reserved)")]
+    NounIndexName,
+    /// The reason an extra-index source has an unsupported scheme.
+    #[code("config-reason-source-scheme")]
+    #[text("its scheme is not `oci://` or `https://`")]
+    ReasonSourceScheme,
+    /// The reason an extra-index source carries user-info.
+    #[code("config-reason-source-user-info")]
+    #[text("it carries user-info")]
+    ReasonSourceUserInfo,
+    /// The reason an extra-index source names no host.
+    #[code("config-reason-source-host")]
+    #[text("it names no host")]
+    ReasonSourceHost,
+    /// The reason an extra-index source is too long.
+    #[code("config-reason-source-too-long")]
+    #[text("it is longer than 2048 characters")]
+    ReasonSourceTooLong,
+    /// The reason an extra-index source holds whitespace.
+    #[code("config-reason-source-space")]
+    #[text("it holds whitespace")]
+    ReasonSourceSpace,
     /// Names a plugin id in a message.
-    #[code("config-noun-pack-id")]
+    #[code("config-noun-any-plugin-id")]
     #[text("plugin id (lowercase letters, digits and hyphens)")]
     NounPackId,
     /// Names a plugin id that may not be `core`, in a message.
@@ -535,6 +612,10 @@ pub(crate) enum ConfigPhrase {
     #[code("config-label-too-many-blocks")]
     #[text("too many blocks")]
     LabelTooManyBlocks,
+    /// Label for a file that lists too many extra indexes.
+    #[code("config-label-too-many-indexes")]
+    #[text("too many indexes")]
+    LabelTooManyIndexes,
     /// Label for an `extends` entry.
     #[code("config-label-extended-here")]
     #[text("extended here")]
@@ -543,18 +624,6 @@ pub(crate) enum ConfigPhrase {
     #[code("config-label-only-toml")]
     #[text("slopvac 3 reads only `slopvac.toml`")]
     LabelOnlyToml,
-    /// Label for a 2.x `schema_version`.
-    #[code("config-label-only-version-3")]
-    #[text("slopvac 3 reads only version 3 files")]
-    LabelOnlyVersion3,
-    /// Label for a version above the supported one.
-    #[code("config-label-reads-version-3")]
-    #[text("this build reads version 3")]
-    LabelReadsVersion3,
-    /// Label for a version below the supported one.
-    #[code("config-label-must-be-3")]
-    #[text("must be 3")]
-    LabelMustBe3,
     /// Label for an empty inline directive.
     #[code("config-label-write-key-value")]
     #[text("write `key=value` after `slopvac:`")]
@@ -607,6 +676,10 @@ pub(crate) enum ConfigPhrase {
     #[code("config-help-merge-or-split-blocks")]
     #[text("merge blocks that share files, or split the config")]
     HelpMergeOrSplitBlocks,
+    /// Help for too many extra indexes.
+    #[code("config-help-remove-indexes")]
+    #[text("remove the indexes that you do not search")]
+    HelpRemoveIndexes,
     /// Help for too many applied bytes.
     #[code("config-help-remove-repeated-large")]
     #[text("remove entries that extend the same large files again")]

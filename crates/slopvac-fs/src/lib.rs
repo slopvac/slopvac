@@ -1,5 +1,5 @@
 //! Filesystem and path primitives that every crate shares: normalise, display, redact, locate,
-//! read within a cap and write atomically.
+//! find a program in trusted `PATH` directories, read within a cap and write atomically.
 //!
 //! The crate is a leaf. It knows no slopvac domain types and depends only on the standard
 //! library, `cap-std`, `cap-fs-ext`, `etcetera`, `rustix` and `thiserror`. It targets Unix; 3.0
@@ -26,16 +26,24 @@ mod error;
 mod io;
 mod path;
 mod read;
+mod trusted_path;
 
 pub use dirs::{
-    CACHE_DIR_VAR, HomeFallback, Lookup, cache_dir, cache_dir_with, config_dir, config_dir_with,
+    CACHE_DIR_VAR, DirKind, HomeFallback, Lookup, ResolvedDir, cache_dir, cache_dir_with,
+    config_dir, config_dir_with, data_dir, data_dir_with, resolve_dir_with, state_dir,
+    state_dir_with,
 };
 pub use error::{Error, InputKind, Op, Reason, Result};
-pub use io::{MAX_DOCUMENT_BYTES, WriteOptions, read_capped, read_text_capped, write_atomic};
+pub use io::{
+    FileIdentity, MAX_DOCUMENT_BYTES, WriteOptions, read_capped, read_text_capped, same_file,
+    write_atomic, write_atomic_if,
+};
 pub use path::{
-    EXTERNAL, display_physical, display_under_root, lexical_normalize, resolve_physical,
+    EXTERNAL, MAX_LINKS, Stepwise, display_external, display_physical, display_under_root,
+    lexical_normalize, resolve_physical, resolve_stepwise, resolve_stepwise_existing,
 };
 pub use read::{
-    ReadOptions, read_capped_regular, read_capped_regular_in, read_capped_regular_to_string,
-    read_capped_regular_to_string_in,
+    ReadOptions, read_capped_regular, read_capped_regular_in, read_capped_regular_in_with,
+    read_capped_regular_to_string, read_capped_regular_to_string_in, read_regular_prefix,
 };
+pub use trusted_path::{find_trusted, find_trusted_outside};

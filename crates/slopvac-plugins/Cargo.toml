@@ -8,6 +8,12 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+# O_NONBLOCK for opens in `apply`, so a swapped-in FIFO cannot block them.
+# `close_fds` marks the launcher's inherited descriptors close-on-exec.
+[target.'cfg(unix)'.dependencies]
+close_fds.workspace = true
+rustix = { workspace = true, features = ["fs"] }
+
 # The plugin launcher as its own program, for this package's tests. The
 # `slopvac` binary runs the same code through `launch::intercept`.
 [[bin]]
@@ -16,14 +22,15 @@ path = "src/bin/slopvac-plugin-launcher.rs"
 test = false
 doc = false
 
+[features]
+# Test seams: hooks that count or observe the reads, requests and source uses of one test. Only
+# the dev-dependency below turns it on, so a release build carries none of them.
+test-support = []
+
 # Polling a pidfd shows whether its process exited. The launcher points its
 # own standard streams at /dev/null once the plugin holds them.
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { workspace = true, features = ["event", "stdio"] }
-
-# O_NONBLOCK for opens in `apply`, so a swapped-in FIFO cannot block them.
-[target.'cfg(unix)'.dependencies]
-rustix = { workspace = true, features = ["fs"] }
 
 # Windows has no stable safe call for a file's hard-link count.
 [target.'cfg(windows)'.dependencies]
@@ -34,33 +41,52 @@ base64.workspace = true
 cap-fs-ext.workspace = true
 cap-std.workspace = true
 caseless.workspace = true
+clap.workspace = true
 crossbeam-channel.workspace = true
 flate2.workspace = true
 getrandom.workspace = true
 hmac.workspace = true
 minisign-verify.workspace = true
+regex.workspace = true
 rustix.workspace = true
+schemars.workspace = true
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+slopvac-extract.workspace = true
 slopvac-fs.workspace = true
+slopvac-messages.workspace = true
+slopvac-model.workspace = true
 slopvac-sanitize.workspace = true
+slopvac-update.workspace = true
 tar.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 toml.workspace = true
+toml_edit.workspace = true
 tracing.workspace = true
 unicode-normalization.workspace = true
 ureq.workspace = true
 
 [dev-dependencies]
 base64.workspace = true
+# The line index of the shared `doc_blocks` scanner, which docs/engineering.md names.
+frontmatter-spans.workspace = true
+jsonschema.workspace = true
 minisign.workspace = true
+# Counts the tables that section 5.1 of plugin-protocol.md renders, in the method-table test.
+pulldown-cmark.workspace = true
 rstest.workspace = true
 rustls.workspace = true
+# The built-in extractors that the wire conformance test runs through the plugin host.
+slopvac-engine.workspace = true
+# Enables `test-support` for this package's own test and doc builds.
+slopvac-plugins = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 toml.workspace = true
+# The conformance test builds Office Open XML and OpenDocument packages.
+zip.workspace = true
 
 # This test binary calls `launch::intercept` itself and runs the launcher
 # through `Launcher::CurrentExe`, so it brings its own `main`.

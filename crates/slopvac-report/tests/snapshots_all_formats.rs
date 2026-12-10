@@ -1,10 +1,17 @@
 //! Every format's full output for one rich report, pinned byte for byte.
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+
+mod common;
 
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
 use slopvac_model::Report;
-use slopvac_report::{Format, RenderOptions, render_with};
+use slopvac_report::{Format, HumanStyle, RenderOptions, render_human, render_with};
 
 const FIXTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -20,7 +27,7 @@ fn report() -> Report {
     extra["path"] = json!("dossiers/ça & <é>.md");
     extra["findings"] = json!([{
         "rule_id": "core:prose-inflation.slop-lexicon",
-        "pack": "core",
+        "plugin": "core",
         "category": "prose-inflation",
         "severity": "warning",
         "message": "Replace \"wörld\" <b>& `x` | y\u{1}",
@@ -82,3 +89,195 @@ snapshot!(junit, Format::Junit);
 snapshot!(checkstyle, Format::Checkstyle);
 snapshot!(markdown, Format::Markdown);
 snapshot!(html, Format::Html);
+
+/// `pretty` for the same report, with the terminal settings of a run.
+fn pretty(color: bool, terminal: bool, width: u16) -> String {
+    let style = HumanStyle::default()
+        .with_color(color)
+        .with_terminal(terminal)
+        .with_width(width);
+    render_human(
+        Format::Pretty,
+        &report(),
+        &sources(),
+        &RenderOptions::default(),
+        style,
+    )
+    .unwrap()
+}
+
+/// Colour on at a terminal 80 columns wide: the escape sequences show in the snapshot.
+#[test]
+fn pretty_color() {
+    insta::assert_snapshot!(pretty(true, true, 80));
+}
+
+/// Colour off at a terminal 80 columns wide: aligned columns and no escape sequence.
+#[test]
+fn pretty_terminal() {
+    insta::assert_snapshot!(pretty(false, true, 80));
+}
+
+/// A terminal 60 columns wide: the message wraps inside its column.
+#[test]
+fn pretty_narrow() {
+    insta::assert_snapshot!(pretty(false, true, 60));
+}
+
+/// Not a terminal and colour off: each row is its cells joined by one space.
+#[test]
+fn pretty_piped() {
+    insta::assert_snapshot!(pretty(false, false, 80));
+}
+
+/// `full` for the same report, with the terminal settings of a run.
+fn full(color: bool, terminal: bool, width: u16) -> String {
+    let style = HumanStyle::default()
+        .with_color(color)
+        .with_terminal(terminal)
+        .with_width(width);
+    render_human(
+        Format::Full,
+        &report(),
+        &sources(),
+        &RenderOptions::default(),
+        style,
+    )
+    .unwrap()
+}
+
+/// Colour on at a terminal 80 columns wide: the escape sequences show in the snapshot.
+#[test]
+fn full_color() {
+    insta::assert_snapshot!(full(true, true, 80));
+}
+
+/// Colour off at a terminal 80 columns wide: the source lines trim to the width.
+#[test]
+fn full_terminal() {
+    insta::assert_snapshot!(full(false, true, 80));
+}
+
+/// Not a terminal and colour off: nothing trims.
+#[test]
+fn full_piped() {
+    insta::assert_snapshot!(full(false, false, 80));
+}
+
+/// On a terminal every line of `pretty` fits the width, for the rich report and the
+/// binary-host report (whose locations and rule IDs leave a row no room at 80 columns),
+/// with colour on and off.
+#[rstest::rstest]
+fn pretty_lines_fit_the_width(
+    #[values(report as fn() -> Report, common::binary_host_report as fn() -> Report)]
+    fixture: fn() -> Report,
+    #[values(false, true)] color: bool,
+    #[values(120, 80, 60, 40, 24, 20)] width: u16,
+) {
+    let style = HumanStyle::default()
+        .with_color(color)
+        .with_terminal(true)
+        .with_width(width);
+
+    let rendered = render_human(
+        Format::Pretty,
+        &fixture(),
+        &sources(),
+        &RenderOptions::default(),
+        style,
+    )
+    .unwrap();
+
+    assert_inside(&rendered, width);
+}
+
+/// Every line of `rendered` fits `width` columns.
+fn assert_inside(rendered: &str, width: u16) {
+    for line in rendered.lines() {
+        assert!(
+            common::display_width(line) <= usize::from(width),
+            "{line:?} is wider than {width} in\n{rendered}"
+        );
+    }
+}
+
+/// On a terminal every line of `pretty` fits the width for each valid lint-report
+/// conformance fixture, whose long locators and labels hold words wider than any line.
+#[rstest::rstest]
+fn every_conformance_fixture_fits_the_width(
+    #[values(false, true)] color: bool,
+    #[values(120, 80, 40, 24, 20)] width: u16,
+) {
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../schemas/v3/conformance/lint-report/valid"
+    );
+    let style = HumanStyle::default()
+        .with_color(color)
+        .with_terminal(true)
+        .with_width(width);
+    let mut seen = 0;
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let report: Report =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+
+        let rendered = render_human(
+            Format::Pretty,
+            &report,
+            &sources(),
+            &RenderOptions::default(),
+            style,
+        )
+        .unwrap();
+
+        assert_inside(&rendered, width);
+        seen += 1;
+    }
+    assert!(seen > 10, "{seen} fixtures");
+}
+
+/// The same report with a binary-host document after the plain ones: a container with two
+/// segments, an equal finding in each, and a root `extract-unsupported` notice for it
+/// (`tests/fixtures/binary-host.json`). No source text exists for the container.
+fn binary_rendered(format: Format) -> String {
+    let options = RenderOptions {
+        docs_base: Some("https://docs.example/slopvac/".to_owned()),
+    };
+    render_with(format, &common::binary_host_report(), &sources(), &options)
+        .unwrap_or_else(|e| panic!("{}: {e}", format.name()))
+}
+
+macro_rules! binary_snapshot {
+    ($name:ident, $format:expr) => {
+        #[test]
+        fn $name() {
+            insta::assert_snapshot!(binary_rendered($format));
+        }
+    };
+}
+
+binary_snapshot!(binary_text, Format::Text);
+binary_snapshot!(binary_json, Format::Json);
+binary_snapshot!(binary_github, Format::Github);
+binary_snapshot!(binary_sarif, Format::Sarif);
+binary_snapshot!(binary_rdjsonl, Format::Rdjsonl);
+binary_snapshot!(binary_codeclimate, Format::CodeClimate);
+binary_snapshot!(binary_junit, Format::Junit);
+binary_snapshot!(binary_checkstyle, Format::Checkstyle);
+binary_snapshot!(binary_markdown, Format::Markdown);
+binary_snapshot!(binary_html, Format::Html);
+
+#[test]
+fn binary_pretty() {
+    let style = HumanStyle::default().with_terminal(true);
+    let rendered = render_human(
+        Format::Pretty,
+        &common::binary_host_report(),
+        &sources(),
+        &RenderOptions::default(),
+        style,
+    )
+    .unwrap();
+    insta::assert_snapshot!(rendered);
+}

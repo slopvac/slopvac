@@ -17,15 +17,26 @@
 //!   [`MAX_VAR_LOOKBEHIND`]. PCRE2's compiler memory is bounded by those caps; there is no
 //!   custom allocator.
 //! * **Every match runs on the interpreter** under [`Limits::MATCH`], [`Limits::DEPTH`] and
-//!   [`Limits::HEAP_KIB`]. The match limit counts each backtracking step, so the work of one
-//!   call is bounded. Hitting a limit is a [`MatchError`], never a panic and never "no
-//!   match".
-//! * The JIT is opt-in ([`Options::jit`]) and for trusted patterns only. Its match limit
-//!   does not count every step of every loop (overlapping greedy repetitions can backtrack
-//!   quadratically without touching it), so it does not bound CPU time. When on, a JIT
-//!   attempt runs under [`Limits::JIT_MATCH`] and a [`Limits::JIT_STACK`] byte stack, uses
-//!   the JIT only if PCRE2 really produced JIT code (`PCRE2_INFO_JITSIZE > 0`), and redoes
-//!   the call on the interpreter when the JIT gives up.
+//!   [`Limits::HEAP_KIB`]. The match limit counts each backtracking step, and every pattern
+//!   compiles with `PCRE2_NO_AUTO_POSSESS` so that PCRE2 does not make a repeat possessive
+//!   on its own. Hitting a limit is a [`MatchError`], never a panic and never "no match".
+//! * The limits do not bound the CPU time of every call. A possessive repeat, an atomic
+//!   group or a lookaround that holds a repeat of one character or class scans its run
+//!   inside one counted step, and PCRE2 resets the count at each start offset. Such a
+//!   pattern can still cost time quadratic in the subject length within the limits.
+//! * The JIT is opt-in ([`Options::jit`]). Its match limit does not count every step of
+//!   every loop (overlapping greedy repetitions can backtrack quadratically without touching
+//!   it), so it does not bound CPU time on its own. When on, a JIT attempt runs under
+//!   [`Limits::JIT_MATCH`] and a [`Limits::JIT_STACK`] byte stack, uses the JIT only if
+//!   PCRE2 really produced JIT code (`PCRE2_INFO_JITSIZE > 0`), and redoes the call on the
+//!   interpreter when the JIT gives up or this thread's JIT stack cannot be built, so a
+//!   give-up ends in the interpreter's result or limit error. A pattern that sets
+//!   `(*LIMIT_DEPTH=…)` or `(*LIMIT_HEAP=…)` in its leading verbs gets no JIT code: the JIT
+//!   ignores both limits. JIT code is not part of [`Regex::compiled_size`];
+//!   a host that bounds it adds up [`Regex::jit_size`]. A pattern with a variable-length
+//!   lookbehind runs on the interpreter even with the JIT on: PCRE2's JIT cuts the subject
+//!   short at the assertion point there and disagrees with the interpreter
+//!   (slopvac-8l4.3.99).
 //! * [`Regex::find_all`] follows Python's `re.finditer`: an empty match may follow a
 //!   non-empty one, but not another empty match at the same position.
 
@@ -41,7 +52,8 @@ use pcre2_sys::{
     PCRE2_CASELESS, PCRE2_ERROR_BACKSLASH_C_CALLER_DISABLED, PCRE2_ERROR_DEPTHLIMIT,
     PCRE2_ERROR_HEAP_FAILED, PCRE2_ERROR_HEAPLIMIT, PCRE2_ERROR_JIT_STACKLIMIT,
     PCRE2_ERROR_MATCHLIMIT, PCRE2_ERROR_NOMATCH, PCRE2_ERROR_NOMEMORY,
-    PCRE2_ERROR_PARENTHESES_NEST_TOO_DEEP, PCRE2_NEVER_BACKSLASH_C, PCRE2_UCP, PCRE2_UTF,
+    PCRE2_ERROR_PARENTHESES_NEST_TOO_DEEP, PCRE2_NEVER_BACKSLASH_C, PCRE2_NO_AUTO_POSSESS,
+    PCRE2_UCP, PCRE2_UTF,
 };
 
 use ffi::{Code, Contexts, Engine, ExecError, MatchData};
@@ -126,8 +138,10 @@ impl Options {
         }
     }
 
-    /// Try to JIT-compile the pattern (off by default). The JIT is faster but does not
-    /// bound CPU time (see the crate docs), so enable it only for patterns you wrote.
+    /// Try to JIT-compile the pattern (off by default). The JIT is faster, and a call it gives
+    /// up on runs again on the interpreter under its limits (see the crate docs). Patterns
+    /// with a variable-length lookbehind, or that set a depth or heap limit in their leading
+    /// verbs, stay on the interpreter.
     #[must_use]
     pub const fn jit(mut self, on: bool) -> Self {
         self.jit = on;
@@ -151,7 +165,15 @@ impl Options {
     fn bits(self) -> u32 {
         // `\C` matches one byte, so in UTF mode a match could start or end inside a
         // character and break every caller that slices a `&str`. Never allow it.
-        let mut bits = PCRE2_UTF | PCRE2_NEVER_BACKSLASH_C;
+        //
+        // The match limit counts backtracking steps (pcre2api, "The match limit"), and a
+        // possessive repeat of one character or class scans its whole run inside one step.
+        // Auto-possessification (pcre2api, `PCRE2_NO_AUTO_POSSESS`) turns a repeat such as
+        // the second `[a-z]*` of `^[a-z]*[a-z]*[!?]` possessive by itself. That pattern then
+        // costs about n steps but n²/2 characters, and on 256 KB it ran 25.7 s without
+        // reaching the limit. With the option off, every character that repeat gives back
+        // is a counted step, on the interpreter and in the JIT code alike.
+        let mut bits = PCRE2_UTF | PCRE2_NEVER_BACKSLASH_C | PCRE2_NO_AUTO_POSSESS;
         if self.caseless {
             bits |= PCRE2_CASELESS;
         }
@@ -283,6 +305,8 @@ impl Captures {
 pub struct Regex {
     code: Arc<Code>,
     limits: Limits,
+    #[cfg(feature = "test-support")]
+    jit_skipped_for_lookbehind: bool,
 }
 
 impl Regex {
@@ -309,18 +333,56 @@ impl Regex {
             parens_nest_limit: PARENS_NEST_LIMIT,
             max_var_lookbehind: MAX_VAR_LOOKBEHIND,
         };
-        let code = Code::compile(pattern, options.bits(), bounds, options.jit)
-            .map_err(|f| compile_error(&f))?;
+        let bits = options.bits();
+        let (code, probe_error) = compile_code(options.jit, bounds, |bounds, jit| {
+            Code::compile(pattern, bits, bounds, jit)
+        })
+        .map_err(|f| compile_error(&f))?;
+        // Only the `test-support` seam reads why the probe failed.
+        #[cfg(not(feature = "test-support"))]
+        let _ = probe_error;
         Ok(Self {
             code: Arc::new(code),
             limits,
+            #[cfg(feature = "test-support")]
+            jit_skipped_for_lookbehind: probe_error.is_some_and(|f| {
+                f.code == pcre2_sys::PCRE2_ERROR_MAX_VAR_LOOKBEHIND_EXCEEDED.cast_signed()
+            }),
         })
+    }
+
+    /// Size in bytes of the compiled pattern, as `PCRE2_INFO_SIZE` reports it. JIT code is not
+    /// counted. A host that bounds the work of loading patterns adds this up.
+    #[must_use]
+    pub fn compiled_size(&self) -> usize {
+        self.code.compiled_size()
     }
 
     /// Whether the pattern has JIT code (false on targets without a JIT).
     #[must_use]
     pub fn is_jit(&self) -> bool {
         self.code.is_jit()
+    }
+
+    /// Size in bytes of the JIT code, as `PCRE2_INFO_JITSIZE` reports it, or zero for a
+    /// pattern that runs on the interpreter. A host that bounds JIT memory adds this up.
+    #[must_use]
+    pub fn jit_size(&self) -> usize {
+        if self.code.is_jit() {
+            self.code.jit_size()
+        } else {
+            0
+        }
+    }
+
+    /// Whether [`Options::jit`] requested the JIT and the pattern runs on the interpreter
+    /// because it has a variable-length lookbehind. False without a JIT request. The answer
+    /// does not depend on whether the target has a JIT. A test seam: it exists only with the
+    /// `test-support` feature.
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub fn jit_skipped_for_lookbehind(&self) -> bool {
+        self.jit_skipped_for_lookbehind
     }
 
     /// Whether the pattern matches anywhere in `subject`.
@@ -404,19 +466,29 @@ impl Regex {
                 contexts,
                 engine,
             )
-            .map_err(|e| match e {
+        };
+        let interpreter = |data: &mut MatchData| {
+            call(data, Engine::Interpreter).map_err(|e| match e {
                 ExecError::BadOffset => MatchError::InvalidOffsets,
-                ExecError::OutOfMemory => MatchError::OutOfMemory,
+                // Only a JIT call builds JIT parts.
+                ExecError::JitUnavailable => MatchError::OutOfMemory,
             })
         };
-        let mut rc = call(data, engine)?;
-        if engine == Engine::Jit
-            && (rc == PCRE2_ERROR_JIT_STACKLIMIT || rc == PCRE2_ERROR_MATCHLIMIT)
-        {
+        let rc = match call(data, engine) {
             // The JIT budget or stack ran out. Redo the call on the interpreter, which
             // has its own CPU, depth and heap bounds; only those can fail from here on.
-            rc = call(data, Engine::Interpreter)?;
-        }
+            Ok(rc)
+                if engine == Engine::Jit
+                    && (rc == PCRE2_ERROR_JIT_STACKLIMIT || rc == PCRE2_ERROR_MATCHLIMIT) =>
+            {
+                interpreter(data)?
+            }
+            Ok(rc) => rc,
+            // This thread has no JIT stack or context (an allocation failed): the
+            // interpreter's context is already built, so the call runs there.
+            Err(ExecError::JitUnavailable) => interpreter(data)?,
+            Err(ExecError::BadOffset) => return Err(MatchError::InvalidOffsets),
+        };
         self.classify(rc)
     }
 
@@ -462,6 +534,42 @@ fn span(
     }
 }
 
+/// Compile through `compile`, which takes the bounds and whether to JIT. Without the JIT this
+/// is one compile under `bounds`. With the JIT, the first compile sets the
+/// variable-lookbehind cap to zero. It succeeds only for a pattern with no variable-length
+/// lookbehind, and that bytecode gets the JIT. If it fails for any reason, such as a
+/// variable-length lookbehind, a syntax error or no memory, a second compile under `bounds`
+/// runs without the JIT and reports the real error, if any.
+///
+/// Patterns with a variable-length lookbehind run on the interpreter (slopvac-8l4.3.99). In
+/// PCRE2 10.46, and on PCRE2's development branch as of 2026-12, the JIT moves the subject
+/// end to the assertion point inside a lookbehind with a variable-length branch
+/// (`end_block_size` and `find_vreverse` in `pcre2_jit_compile.c`). The interpreter keeps
+/// the real end and checks that the branch ends at the assertion point. So `$`, `\z`, `\b`,
+/// lookaheads and possessive or atomic items inside the lookbehind give the JIT a different
+/// answer: `(?<=a?$)` on `" "` matches at offset 0 with the JIT only, although `$` does not
+/// hold there. Fixed-length lookbehinds compile to other code and keep the JIT.
+///
+/// Returns the compiled code and, when the fallback ran, the error of the zero-cap compile.
+fn compile_code<C, E>(
+    jit: bool,
+    bounds: ffi::CompileBounds,
+    mut compile: impl FnMut(ffi::CompileBounds, bool) -> Result<C, E>,
+) -> Result<(C, Option<E>), E> {
+    let mut probe_error = None;
+    if jit {
+        let probe = ffi::CompileBounds {
+            max_var_lookbehind: 0,
+            ..bounds
+        };
+        match compile(probe, true) {
+            Ok(code) => return Ok((code, None)),
+            Err(e) => probe_error = Some(e),
+        }
+    }
+    Ok((compile(bounds, false)?, probe_error))
+}
+
 /// Map a PCRE2 compile failure to a typed error.
 fn compile_error(failure: &ffi::CompileFailure) -> CompileError {
     let code = failure.code;
@@ -487,6 +595,79 @@ fn compile_error(failure: &ffi::CompileFailure) -> CompileError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pcre2_sys::PCRE2_ERROR_MAX_VAR_LOOKBEHIND_EXCEEDED;
+
+    const BOUNDS: ffi::CompileBounds = ffi::CompileBounds {
+        max_pattern_bytes: MAX_PATTERN_BYTES,
+        parens_nest_limit: PARENS_NEST_LIMIT,
+        max_var_lookbehind: MAX_VAR_LOOKBEHIND,
+    };
+
+    /// What the fake compile returned, and the probe error when the fallback ran.
+    type Decision = Result<(&'static str, Option<i32>), i32>;
+
+    /// Run `compile_code` with a fake compiler that answers the zero-cap probe with
+    /// `probe` and the normal compile with `normal`. Returns the result and every call as
+    /// `(max_var_lookbehind, jit)`.
+    fn decide(
+        jit: bool,
+        probe: Result<(), i32>,
+        normal: Result<(), i32>,
+    ) -> (Decision, Vec<(u32, bool)>) {
+        let mut calls = Vec::new();
+        let result = compile_code(jit, BOUNDS, |bounds, jit| {
+            calls.push((bounds.max_var_lookbehind, jit));
+            assert_eq!(bounds.max_pattern_bytes, BOUNDS.max_pattern_bytes);
+            assert_eq!(bounds.parens_nest_limit, BOUNDS.parens_nest_limit);
+            if bounds.max_var_lookbehind == 0 {
+                probe.map(|()| "probe")
+            } else {
+                normal.map(|()| "normal")
+            }
+        });
+        (result, calls)
+    }
+
+    #[test]
+    fn a_successful_probe_is_the_jit_compile_and_the_only_one() {
+        let (result, calls) = decide(true, Ok(()), Ok(()));
+        assert_eq!(result, Ok(("probe", None)));
+        assert_eq!(calls, [(0, true)]);
+    }
+
+    #[test]
+    fn any_probe_failure_falls_back_to_a_normal_compile_without_the_jit() {
+        for code in [
+            PCRE2_ERROR_MAX_VAR_LOOKBEHIND_EXCEEDED.cast_signed(),
+            PCRE2_ERROR_NOMEMORY,
+            PCRE2_ERROR_HEAP_FAILED.cast_signed(),
+            PCRE2_ERROR_PARENTHESES_NEST_TOO_DEEP.cast_signed(),
+        ] {
+            let (result, calls) = decide(true, Err(code), Ok(()));
+            assert_eq!(result, Ok(("normal", Some(code))), "probe error {code}");
+            assert_eq!(
+                calls,
+                [(0, true), (MAX_VAR_LOOKBEHIND, false)],
+                "probe error {code}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_failed_fallback_returns_its_own_error_not_the_probe_error() {
+        let probe = PCRE2_ERROR_MAX_VAR_LOOKBEHIND_EXCEEDED.cast_signed();
+        let normal = PCRE2_ERROR_PARENTHESES_NEST_TOO_DEEP.cast_signed();
+        let (result, calls) = decide(true, Err(probe), Err(normal));
+        assert_eq!(result, Err(normal));
+        assert_eq!(calls, [(0, true), (MAX_VAR_LOOKBEHIND, false)]);
+    }
+
+    #[test]
+    fn without_the_jit_there_is_no_probe() {
+        let (result, calls) = decide(false, Ok(()), Ok(()));
+        assert_eq!(result, Ok(("normal", None)));
+        assert_eq!(calls, [(MAX_VAR_LOOKBEHIND, false)]);
+    }
 
     #[test]
     fn allocation_failures_are_out_of_memory_not_syntax_errors() {

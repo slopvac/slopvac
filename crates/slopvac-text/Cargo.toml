@@ -8,13 +8,22 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Test seams of this crate and of slopvac-pcre2. Only the `test-support` features of the
+# crates above it enable it, so a release build has none.
+test-support = ["slopvac-pcre2/test-support"]
+# Counts the sentence records the splitter builds, for tests that bound allocation.
+work-counters = []
+
 [dependencies]
 serde = { workspace = true }
+slopvac-messages = { workspace = true }
 slopvac-pcre2 = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
+rstest = { workspace = true }
 serde_json = { workspace = true }
 
 [lints]

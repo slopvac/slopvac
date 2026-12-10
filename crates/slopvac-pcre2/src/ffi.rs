@@ -9,22 +9,26 @@
 //!   a character boundary no greater than the length. That justifies `PCRE2_NO_UTF_CHECK`.
 //! * A compiled `Code` is never modified after construction; `Contexts` and `MatchData`
 //!   are used by one thread at a time (see their docs).
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "FFI boundary: the only module in this crate that may use unsafe"
+)]
 
 use std::cell::{OnceCell, RefCell};
 use std::ffi::c_void;
 use std::ptr::{self, NonNull};
 
 use pcre2_sys::{
-    PCRE2_CONFIG_JIT, PCRE2_CONFIG_VERSION, PCRE2_INFO_JITSIZE, PCRE2_JIT_COMPLETE, PCRE2_NO_JIT,
-    PCRE2_NO_UTF_CHECK, PCRE2_NOTEMPTY_ATSTART, PCRE2_UNSET, pcre2_code_8, pcre2_code_free_8,
-    pcre2_compile_8, pcre2_compile_context_8, pcre2_compile_context_create_8,
-    pcre2_compile_context_free_8, pcre2_config_8, pcre2_get_error_message_8,
-    pcre2_get_ovector_count_8, pcre2_get_ovector_pointer_8, pcre2_jit_compile_8, pcre2_jit_stack_8,
-    pcre2_jit_stack_assign_8, pcre2_jit_stack_create_8, pcre2_jit_stack_free_8, pcre2_match_8,
-    pcre2_match_context_8, pcre2_match_context_create_8, pcre2_match_context_free_8,
-    pcre2_match_data_8, pcre2_match_data_create_from_pattern_8, pcre2_match_data_free_8,
-    pcre2_pattern_info_8, pcre2_set_depth_limit_8, pcre2_set_heap_limit_8, pcre2_set_match_limit_8,
+    PCRE2_CONFIG_JIT, PCRE2_CONFIG_VERSION, PCRE2_INFO_DEPTHLIMIT, PCRE2_INFO_HEAPLIMIT,
+    PCRE2_INFO_JITSIZE, PCRE2_INFO_SIZE, PCRE2_JIT_COMPLETE, PCRE2_NO_JIT, PCRE2_NO_UTF_CHECK,
+    PCRE2_NOTEMPTY_ATSTART, PCRE2_UNSET, pcre2_code_8, pcre2_code_free_8, pcre2_compile_8,
+    pcre2_compile_context_8, pcre2_compile_context_create_8, pcre2_compile_context_free_8,
+    pcre2_config_8, pcre2_get_error_message_8, pcre2_get_ovector_count_8,
+    pcre2_get_ovector_pointer_8, pcre2_jit_compile_8, pcre2_jit_stack_8, pcre2_jit_stack_assign_8,
+    pcre2_jit_stack_create_8, pcre2_jit_stack_free_8, pcre2_match_8, pcre2_match_context_8,
+    pcre2_match_context_create_8, pcre2_match_context_free_8, pcre2_match_data_8,
+    pcre2_match_data_create_from_pattern_8, pcre2_match_data_free_8, pcre2_pattern_info_8,
+    pcre2_set_depth_limit_8, pcre2_set_heap_limit_8, pcre2_set_match_limit_8,
     pcre2_set_max_pattern_length_8, pcre2_set_max_varlookbehind_8, pcre2_set_parens_nest_limit_8,
 };
 
@@ -124,7 +128,14 @@ impl Code {
         };
         let ptr = NonNull::new(raw).ok_or(CompileFailure { code, offset })?;
         let mut code = Self { ptr, jit: false };
-        if jit {
+        // PCRE2 10.46's JIT ignores a depth or heap limit that the pattern sets in its leading
+        // option verbs, and a JIT result is never redone on the interpreter, so such a pattern
+        // keeps to the interpreter, which honours both (slopvac-8l4.14.95). PCRE2 parsed the
+        // verbs; `pcre2_pattern_info` reports what it read.
+        if jit
+            && !code.declares_limit(PCRE2_INFO_DEPTHLIMIT)
+            && !code.declares_limit(PCRE2_INFO_HEAPLIMIT)
+        {
             // SAFETY: `code.ptr` is a live compiled pattern that no one else references yet.
             let rc = unsafe { pcre2_jit_compile_8(code.ptr.as_ptr(), PCRE2_JIT_COMPLETE) };
             // A non-zero code means no JIT (unsupported target or out of memory). A zero
@@ -135,8 +146,22 @@ impl Code {
         Ok(code)
     }
 
+    /// Whether the pattern sets the limit that `what` (`PCRE2_INFO_DEPTHLIMIT` or
+    /// `PCRE2_INFO_HEAPLIMIT`) asks for in its leading option verbs. PCRE2 answers
+    /// `PCRE2_ERROR_UNSET` for a pattern that sets none; any other answer counts as set, so
+    /// a doubt keeps the pattern on the interpreter.
+    fn declares_limit(&self, what: u32) -> bool {
+        let mut limit = 0_u32;
+        // SAFETY: `self.ptr` is a live compiled pattern; both limit items write one `u32` to
+        // `where`, which is valid for it.
+        let rc = unsafe {
+            pcre2_pattern_info_8(self.ptr.as_ptr(), what, (&raw mut limit).cast::<c_void>())
+        };
+        rc != pcre2_sys::PCRE2_ERROR_UNSET
+    }
+
     /// Size in bytes of the JIT code, or zero if there is none.
-    fn jit_size(&self) -> usize {
+    pub(crate) fn jit_size(&self) -> usize {
         let mut size = 0_usize;
         // SAFETY: `self.ptr` is a live compiled pattern; `PCRE2_INFO_JITSIZE` writes one
         // `usize` to `where`, which is valid for it.
@@ -144,6 +169,22 @@ impl Code {
             pcre2_pattern_info_8(
                 self.ptr.as_ptr(),
                 PCRE2_INFO_JITSIZE,
+                (&raw mut size).cast::<c_void>(),
+            )
+        };
+        if rc == 0 { size } else { 0 }
+    }
+
+    /// Size in bytes of the compiled pattern, not counting JIT code, or zero if PCRE2 does not
+    /// report it.
+    pub(crate) fn compiled_size(&self) -> usize {
+        let mut size = 0_usize;
+        // SAFETY: `self.ptr` is a live compiled pattern; `PCRE2_INFO_SIZE` writes one `usize`
+        // to `where`, which is valid for it.
+        let rc = unsafe {
+            pcre2_pattern_info_8(
+                self.ptr.as_ptr(),
+                PCRE2_INFO_SIZE,
                 (&raw mut size).cast::<c_void>(),
             )
         };
@@ -225,8 +266,9 @@ pub(crate) enum Engine {
 pub(crate) enum ExecError {
     /// The start offset is not a character boundary of the subject.
     BadOffset,
-    /// PCRE2 could not allocate the JIT context or stack.
-    OutOfMemory,
+    /// PCRE2 could not build this thread's JIT context or stack. The caller redoes the call on
+    /// the interpreter, whose context already exists.
+    JitUnavailable,
 }
 
 /// The JIT match context and its stack: built on first use, because the interpreter is
@@ -382,7 +424,7 @@ pub(crate) fn exec(
         options |= PCRE2_NOTEMPTY_ATSTART;
     }
     let context = match engine {
-        Engine::Jit => contexts.jit_context().ok_or(ExecError::OutOfMemory)?,
+        Engine::Jit => contexts.jit_context().ok_or(ExecError::JitUnavailable)?,
         Engine::Interpreter => {
             options |= PCRE2_NO_JIT;
             contexts.interpreter

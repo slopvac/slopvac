@@ -4,6 +4,7 @@
 //! with their rescans, and the two taggers that call `clean`. Both sides read the same random
 //! text, so the comparison covers the spans, the confidence and the evidence the public
 //! taggers return.
+#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
 use proptest::prelude::*;
 
@@ -94,13 +95,18 @@ mod old {
             if matches!(b.kind, BlockKind::Heading | BlockKind::CodeBlock) {
                 continue;
             }
-            for s in doc.sentences(&b) {
+            let sentences = doc.sentences(&b);
+            assert!(
+                sentences.is_ok(),
+                "the sentence limit ended a corpus document"
+            );
+            for s in sentences.into_iter().flatten() {
                 if let Some(evidence) = test(s.text)? {
                     out.push(Tag {
                         kind: kind.to_string(),
                         span: s.span,
                         confidence,
-                        evidence,
+                        evidence: evidence.into(),
                     });
                 }
             }
@@ -207,7 +213,14 @@ type Observed = Vec<(String, std::ops::Range<usize>, u32, String)>;
 fn observed(tags: Result<Vec<Tag>, Error>) -> Observed {
     tags.unwrap()
         .into_iter()
-        .map(|t| (t.kind, t.span, t.confidence.to_bits(), t.evidence))
+        .map(|t| {
+            (
+                t.kind,
+                t.span,
+                t.confidence.to_bits(),
+                t.evidence.to_string(),
+            )
+        })
         .collect()
 }
 

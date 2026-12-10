@@ -9,7 +9,7 @@ mise install
 uv sync --extra dev
 ```
 
-`mise.toml` pins Python, uv, Vale, and other development tools. The project supports Python 3.11 or later. Vale 3.18 or later enables complete linting. Run `mise install` to install pinned tools.
+`mise.toml` pins Python, uv, Vale, and other development tools. The project supports Python 3.11 or later. Vale 3.18 or later enables complete linting. On Linux, the binary performance harness `scripts/perf/binary_bench.py` and its tests also need a C compiler, `cc`, on `PATH`. Run `mise install` to install pinned tools.
 
 Run the test suite from the repository root:
 
@@ -23,25 +23,27 @@ The root `pyproject.toml` configures pytest to discover `packages/slopvac-lint/t
 
 ## Rust workspace
 
-The 3.0 engine is a Cargo workspace under `crates/`. It sits beside the Python package, which stays the reference implementation. `rust-toolchain.toml` pins the toolchain, and `mise install` adds cargo-nextest. Run these from the repository root:
+The 3.0 engine is a Cargo workspace under `crates/`. It sits beside the Python package, which stays the reference implementation. `rust-toolchain.toml` pins the toolchain, `mise.toml` pins the same version so a global mise `rust` setting does not override it, and `mise install` adds cargo-nextest. Run these from the repository root:
 
 ```sh
 cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo nextest run --workspace --no-tests=pass
 ```
 
 A new crate needs a `Cargo.lock` entry in `extra-files` in `release-please-config.json`, or the release PR does not bump its version. After you add or remove a crate, run `just sync-release-please` (or `python3 scripts/sync_release_please_crates.py`) to rewrite those entries. The quick-lint CI job runs the same script with `--check` and fails on drift.
+
+A first-party plugin under `plugins/<name>/` needs its own release-please package. After you add or remove a plugin directory, run the same command. The [plugin versions](docs/release/distribution.md#plugin-versions) section describes the package it generates.
 
 ## Prose checks
 
 Run Slopvac's repository prose gate on the files you changed:
 
 ```sh
-uvx --from ./packages/slopvac-lint slopvac <files>
+cargo run -p slopvac -- lint <files>
 ```
 
-Exit 2 means the check is incomplete, not clean. If the command exits 2, install Vale 3.18 or later and rerun it. Fix findings before you open a pull request.
+This builds the 3.x binary from your checkout and applies the root `slopvac.toml`. The `prose` job in `lint.yml` runs the same binary. Exit 1 means a finding failed the gate. Exit 2 means the run was incomplete or the invocation was invalid, for example a `slopvac.toml` with no `schema_version`. Exit 2 is not clean, and the `prose` job fails on it. Fix the cause and rerun. Fix findings before you open a pull request.
 
 ### Review comments on pull requests
 
@@ -76,11 +78,16 @@ These tests check that each lexical rule's `bad` example matches its pattern. A 
 ## Stable releases and release candidates
 
 Merge the release PR. Then run `just release X.Y.Z` to start publishing from
-the matching `vX.Y.Z` tag. The workflow waits for approval in the `pypi`
-environment before it publishes to PyPI.
+the matching `vX.Y.Z` tag. For 3.0.0 and later, the recipe starts
+`publish-pypi.yml`, which publishes the binary wheels once a passed candidate
+has tested the same tree. Earlier versions start `publish-lint.yml`. Either
+workflow waits for approval in the `pypi` environment before it publishes to
+PyPI.
 
-Release candidates build from each update to the release PR branch. They also
-wait for `pypi` approval. They get no tag or changelog entry.
+For 2.x, release candidates build from each update to the release PR branch.
+They also wait for `pypi` approval. They get no tag or changelog entry.
+
+For 3.x, you cut a candidate by pushing an `rc/vX.Y.Z-rc.N` tag. See [release candidates](docs/release/candidates.md).
 
 Plain installs and `slopvac@latest` stay on the latest stable release. The package README lists how to opt in to a candidate.
 
@@ -137,8 +144,9 @@ The forms cover these categories:
 - Wrong fix: covers a correct match with a wrong message, replacement, or fix guidance. Use this form if `--fix` changes meaning or produces broken text.
 - New rule: covers a writing pattern that no existing rule detects.
 - Rule improvement: covers whole-rule changes to accuracy, examples, exceptions, judgment, tier, severity, genre advice, wording, or docs.
+- Tool improvement: covers a change to the CLI, output, config, agent setup, or docs that is not about one rule.
 
-Before submitting an agent report, run `slopvac prime report`. Get the user's approval for the exact post.
+Before submitting an agent report, run `slopvac prime report`. On a stable release, get the user's approval for the exact post.
 
 Do not include paths, file names, or private data.
 Do not include user names, host names, repository names, or organisation names.
@@ -148,3 +156,16 @@ Prefer a synthetic sample over text from private or proprietary sources.
 Record the agent product name. Record the active model exactly as the harness reports it in its system prompt, context, or `/model` selection. Do not use model self-description or config defaults. Write N/A when the active model is unavailable.
 Get the harness version from its version command. Write N/A when unavailable.
 Do not infer these fields from environment variables.
+
+### Unattended reports from release candidates
+
+A release candidate may file a report without that approval. The user must first turn issue reporting on with `slopvac report consent on`. The agent files with `slopvac report <category> ... --gh --unattended`. That command files nothing in these cases:
+
+- The build is a stable release.
+- Reporting is off, or the project sets `guidance.report = "off"`.
+- The run is in CI.
+- An open issue has the same title.
+- Three unattended reports went out in the last 24 hours.
+- Some text still looks like a path, a name, a credential or other private data.
+
+The rules above on paths, names, samples and agent fields apply in full. Turn reporting off with `slopvac report consent off`.

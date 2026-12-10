@@ -16,19 +16,25 @@ work-counters = []
 clap = { workspace = true }
 globset = { workspace = true }
 ignore = { workspace = true }
+schemars = { workspace = true }
 serde = { workspace = true }
 serde-saphyr = { workspace = true }
+serde_json = { workspace = true }
+slopvac-config = { workspace = true }
+slopvac-fs = { workspace = true }
+slopvac-messages = { workspace = true }
+slopvac-model = { workspace = true }
 slopvac-pcre2 = { workspace = true }
+slopvac-rules = { workspace = true }
 slopvac-sanitize = { workspace = true }
-thiserror = { workspace = true }
 
 [dev-dependencies]
 jsonschema = { workspace = true }
 proptest = { workspace = true }
 rstest = { workspace = true }
-serde_json = { workspace = true }
 # Turns the counters on for this crate's own tests, so a plain `cargo nextest run` sees them.
 slopvac-context = { workspace = true, features = ["work-counters"] }
+tempfile = { workspace = true }
 toml = { workspace = true }
 
 [lints]

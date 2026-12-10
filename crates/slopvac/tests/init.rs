@@ -3,6 +3,11 @@
 //! `--profile` (removed), `behavior:init-flags`, `behavior:init-idempotence`).
 //!
 //! The written file is checked with `slopvac validate`.
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
 
 use assert_cmd::Command;
 use predicates::prelude::*;
@@ -11,6 +16,8 @@ use std::path::Path;
 
 fn slopvac(dir: &Path) -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
+    // Tests stay off the network: the update notice may refresh its cache after lint, doctor and prime.
+    cmd.env("SLOPVAC_NO_UPDATE_CHECK", "1");
     for var in [
         "SLOPVAC_OFFLINE",
         "SLOPVAC_LOG",
@@ -21,24 +28,6 @@ fn slopvac(dir: &Path) -> Command {
     }
     cmd.env("NO_COLOR", "1").current_dir(dir);
     cmd
-}
-
-#[test]
-fn init_writes_a_config_that_slopvac_validate_accepts() {
-    let dir = tempfile::tempdir().unwrap();
-    slopvac(dir.path())
-        .args(["init", "--skip-agents"])
-        .assert()
-        .code(0)
-        .stdout("wrote slopvac.toml\nnext: slopvac prime\n");
-    slopvac(dir.path())
-        .args(["validate", "--config", "slopvac.toml"])
-        .assert()
-        .code(0)
-        .stdout("checked 1 file(s): 0 problem(s)\n");
-    let text = fs::read_to_string(dir.path().join("slopvac.toml")).unwrap();
-    assert!(text.contains("\nschema_version = 3\n"));
-    assert!(text.contains("\nprofile = \"normal\"\n"));
 }
 
 #[test]
@@ -98,34 +87,6 @@ fn a_second_init_keeps_the_existing_file() {
 }
 
 #[test]
-fn force_overwrites_the_existing_file() {
-    let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("slopvac.toml");
-    fs::write(&file, "old\n").unwrap();
-    slopvac(dir.path())
-        .args(["init", "--skip-agents", "--force"])
-        .assert()
-        .code(0)
-        .stdout(predicate::str::starts_with("wrote slopvac.toml\n"));
-    assert!(
-        fs::read_to_string(&file)
-            .unwrap()
-            .starts_with("# slopvac configuration.")
-    );
-}
-
-#[test]
-fn path_chooses_the_file_and_creates_its_directories() {
-    let dir = tempfile::tempdir().unwrap();
-    slopvac(dir.path())
-        .args(["init", "--skip-agents", "--path", "conf/sub/slopvac.toml"])
-        .assert()
-        .code(0)
-        .stdout(predicate::str::starts_with("wrote conf/sub/slopvac.toml\n"));
-    assert!(dir.path().join("conf/sub/slopvac.toml").is_file());
-}
-
-#[test]
 fn the_default_harness_writes_the_agents_md_steering_block() {
     let dir = tempfile::tempdir().unwrap();
     slopvac(dir.path())
@@ -150,17 +111,6 @@ fn a_named_harness_writes_its_own_steering_file_and_skill() {
 }
 
 #[test]
-fn no_skills_writes_the_steering_but_no_skill() {
-    let dir = tempfile::tempdir().unwrap();
-    slopvac(dir.path())
-        .args(["init", "--harness", "claude", "--no-skills"])
-        .assert()
-        .code(0);
-    assert!(dir.path().join("CLAUDE.md").is_file());
-    assert!(!dir.path().join(".claude/skills").exists());
-}
-
-#[test]
 fn harness_may_repeat_and_a_repeat_is_set_up_once() {
     let dir = tempfile::tempdir().unwrap();
     slopvac(dir.path())
@@ -181,16 +131,6 @@ fn harness_may_repeat_and_a_repeat_is_set_up_once() {
 }
 
 #[test]
-fn skip_agents_writes_no_steering() {
-    let dir = tempfile::tempdir().unwrap();
-    slopvac(dir.path())
-        .args(["init", "--skip-agents"])
-        .assert()
-        .code(0);
-    assert!(!dir.path().join("AGENTS.md").exists());
-}
-
-#[test]
 fn skip_agents_conflicts_with_harness_options() {
     let dir = tempfile::tempdir().unwrap();
     for extra in [&["--harness", "claude"][..], &["--no-skills"][..]] {
@@ -199,27 +139,14 @@ fn skip_agents_conflicts_with_harness_options() {
             .args(extra)
             .assert()
             .code(2)
-            .stderr(predicate::str::starts_with(
-                "error[usage]: --skip-agents writes no steering",
-            ));
+            .stderr(
+                "error[usage]: --skip-agents writes no steering; drop --harness and --no-skills.\n",
+            );
     }
     assert!(
         !dir.path().join("slopvac.toml").exists(),
         "nothing is written on a usage error"
     );
-}
-
-#[test]
-fn profile_is_removed_with_a_pointer_to_migrate() {
-    let dir = tempfile::tempdir().unwrap();
-    slopvac(dir.path())
-        .args(["init", "--profile", "strict"])
-        .assert()
-        .code(2)
-        .stderr(
-            predicate::str::starts_with("error[removed-option]: --profile is removed in 3.0.")
-                .and(predicate::str::contains("slopvac migrate")),
-        );
 }
 
 #[test]
@@ -240,9 +167,7 @@ fn a_directory_as_path_is_a_usage_error() {
         .args(["init", "--skip-agents", "--path", "conf"])
         .assert()
         .code(2)
-        .stderr(predicate::str::starts_with(
-            "error[usage]: --path conf is a directory.",
-        ));
+        .stderr("error[usage]: --path conf is a directory.\n");
 }
 
 #[test]
@@ -281,9 +206,9 @@ fn a_write_failure_is_an_incomplete_run_that_hides_the_path() {
         .expect("run");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(2));
-    assert!(
-        stderr.starts_with("error[output-failed]: <external>/slopvac.toml: cannot write"),
-        "{stderr}"
+    assert_eq!(
+        stderr,
+        "error[output-failed]: <external>/slopvac.toml: cannot write: entity already exists\n"
     );
     assert!(
         !stderr.contains(&target.path().display().to_string()),
@@ -548,4 +473,82 @@ fn init_reports_an_oversized_style_file_as_an_info_notice_and_still_succeeds() {
              next: slopvac prime\n",
         );
     assert!(dir.path().join("slopvac.toml").is_file());
+}
+
+mod compat {
+    mod preserve {
+        use super::super::*;
+
+        /// Compat: cmd:init
+        #[test]
+        fn init_writes_a_config_that_slopvac_validate_accepts() {
+            let dir = tempfile::tempdir().unwrap();
+            slopvac(dir.path())
+                .args(["init", "--skip-agents"])
+                .assert()
+                .code(0)
+                .stdout("wrote slopvac.toml\nnext: slopvac prime\n");
+            slopvac(dir.path())
+                .args(["validate", "--config", "slopvac.toml"])
+                .assert()
+                .code(0)
+                .stdout("checked 1 file(s): 0 problem(s)\n");
+            let text = fs::read_to_string(dir.path().join("slopvac.toml")).unwrap();
+            assert!(text.contains("\nschema_version = 3\n"));
+            assert!(text.contains("\nprofile = \"normal\"\n"));
+        }
+
+        /// Compat: opt:init:--force
+        #[test]
+        fn force_overwrites_the_existing_file() {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join("slopvac.toml");
+            fs::write(&file, "old\n").unwrap();
+            slopvac(dir.path())
+                .args(["init", "--skip-agents", "--force"])
+                .assert()
+                .code(0)
+                .stdout(predicate::str::starts_with("wrote slopvac.toml\n"));
+            assert!(
+                fs::read_to_string(&file)
+                    .unwrap()
+                    .starts_with("# slopvac configuration.")
+            );
+        }
+
+        /// Compat: opt:init:--path
+        #[test]
+        fn path_chooses_the_file_and_creates_its_directories() {
+            let dir = tempfile::tempdir().unwrap();
+            slopvac(dir.path())
+                .args(["init", "--skip-agents", "--path", "conf/sub/slopvac.toml"])
+                .assert()
+                .code(0)
+                .stdout(predicate::str::starts_with("wrote conf/sub/slopvac.toml\n"));
+            assert!(dir.path().join("conf/sub/slopvac.toml").is_file());
+        }
+
+        /// Compat: opt:init:--no-skills
+        #[test]
+        fn no_skills_writes_the_steering_but_no_skill() {
+            let dir = tempfile::tempdir().unwrap();
+            slopvac(dir.path())
+                .args(["init", "--harness", "claude", "--no-skills"])
+                .assert()
+                .code(0);
+            assert!(dir.path().join("CLAUDE.md").is_file());
+            assert!(!dir.path().join(".claude/skills").exists());
+        }
+
+        /// Compat: opt:init:--skip-agents
+        #[test]
+        fn skip_agents_writes_no_steering() {
+            let dir = tempfile::tempdir().unwrap();
+            slopvac(dir.path())
+                .args(["init", "--skip-agents"])
+                .assert()
+                .code(0);
+            assert!(!dir.path().join("AGENTS.md").exists());
+        }
+    }
 }

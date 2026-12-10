@@ -11,20 +11,26 @@ publish.workspace = true
 [dependencies]
 clap.workspace = true
 crossbeam-channel.workspace = true
+fluent-uri.workspace = true
 frontmatter-spans.workspace = true
 lsp-server.workspace = true
 lsp-types.workspace = true
+percent-encoding.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+slopvac-config.workspace = true
 slopvac-engine.workspace = true
+slopvac-extract.workspace = true
 slopvac-messages.workspace = true
 slopvac-model.workspace = true
 slopvac-parse.workspace = true
 slopvac-rules.workspace = true
+slopvac-sanitize.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
 rstest.workspace = true
+slopvac-terms.workspace = true
 
 [lints]
 workspace = true

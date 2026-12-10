@@ -1,4 +1,9 @@
 //! OCI client tests against a scripted loopback registry (threat model section 6.4).
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
 
 mod log_capture;
 mod oci_server;
@@ -18,7 +23,7 @@ fn client_with_basic(user: &str, token: &str) -> Client {
         env: EnvCredentials {
             user: Some(user.into()),
             token: Some(token.into()),
-            github_token: None,
+            ..EnvCredentials::default()
         },
         ..DefaultCredentials::default()
     }))
@@ -31,7 +36,7 @@ fn reference(server: &Server, tail: &str) -> Reference {
 fn manifest_json(config: &Descriptor, layers: &[Descriptor]) -> Vec<u8> {
     serde_json::to_vec(&json!({
         "schemaVersion": 2, "mediaType": MEDIA_MANIFEST,
-        "artifactType": "application/vnd.slopvac.pack.v1",
+        "artifactType": "application/vnd.slopvac.plugin.data.v1",
         "config": config, "layers": layers,
     }))
     .unwrap()
@@ -73,7 +78,7 @@ fn bearer_flow_fetches_a_token_once_and_reuses_it() {
     assert_eq!(first.digest, Digest::of(&body));
     assert_eq!(
         first.manifest().unwrap().artifact_type.as_deref(),
-        Some("application/vnd.slopvac.pack.v1")
+        Some("application/vnd.slopvac.plugin.data.v1")
     );
     client.fetch_manifest(&r).unwrap();
     assert_eq!(server.count("/token"), 1, "the cached token is reused");
@@ -348,7 +353,7 @@ fn push_then_pull_round_trips_blobs_and_a_manifest() {
                     format!("/v2/a/b/blobs/{digest}"),
                     (String::new(), req.body.clone()),
                 );
-                Response::new(201)
+                stored(req)
             }
             ("PUT", p) if p.contains("/manifests/") => {
                 s.insert(
@@ -358,7 +363,7 @@ fn push_then_pull_round_trips_blobs_and_a_manifest() {
                         req.body.clone(),
                     ),
                 );
-                Response::new(201)
+                stored(req)
             }
             ("GET", p) if p.contains("/manifests/") => match s.get(p) {
                 Some((ct, body)) => Response::new(200)
@@ -381,14 +386,14 @@ fn push_then_pull_round_trips_blobs_and_a_manifest() {
     let layer = client
         .push_blob(
             &r,
-            "application/vnd.slopvac.pack.layer.v1.tar+gzip",
+            "application/vnd.slopvac.plugin.layer.v1.tar+gzip",
             b"payload",
         )
         .unwrap();
     let again = client
         .push_blob(
             &r,
-            "application/vnd.slopvac.pack.layer.v1.tar+gzip",
+            "application/vnd.slopvac.plugin.layer.v1.tar+gzip",
             b"payload",
         )
         .unwrap();
@@ -443,6 +448,73 @@ fn publish_without_credentials_is_refused_by_an_authenticating_registry() {
             .iter()
             .all(|q| q.method != "POST" && q.method != "PUT"),
         "nothing was uploaded"
+    );
+}
+
+#[test]
+fn a_per_registry_token_is_sent_to_its_registry_and_never_to_another() {
+    let a = Server::start(with_auth("reg", Some(("slopvac", "fake-token-a")), |_| {
+        Response::new(201)
+    }));
+    let b = Server::start(with_auth("reg", Some(("slopvac", "fake-token-a")), |_| {
+        Response::new(201)
+    }));
+    let key = slopvac_plugins::oci::registry_env_key(&a.registry()).unwrap();
+    let mut env = EnvCredentials::default();
+    env.collect_registry_vars([(
+        format!("SLOPVAC_OCI_TOKEN_{key}").into(),
+        "fake-token-a".into(),
+    )]);
+    let client = Client::with_loopback_http_for_tests(Box::new(DefaultCredentials {
+        env,
+        ..DefaultCredentials::default()
+    }));
+    // The mock answers the upload oddly; only the login matters here.
+    let pushed = client.push_blob(&reference(&a, "a/b:1"), "x", b"data");
+    assert!(!matches!(pushed, Err(OciError::Denied(_))), "{pushed:?}");
+    assert!(
+        a.requests()
+            .iter()
+            .any(|r| r.path.starts_with("/v2/") && r.header("authorization").is_some()),
+        "registry A got no login"
+    );
+    let err = client
+        .push_blob(&reference(&b, "a/b:1"), "x", b"data")
+        .unwrap_err();
+    assert!(matches!(err, OciError::Denied(_)), "{err:?}");
+    for req in b.requests() {
+        assert!(
+            req.header("authorization").is_none(),
+            "registry A's token reached registry B: {req:?}"
+        );
+    }
+}
+
+#[test]
+fn a_per_registry_token_is_not_sent_to_a_realm_on_another_origin() {
+    let realm_host = Server::start(|_| Response::new(200).body(br#"{"token":"t"}"#.to_vec()));
+    let realm = format!("http://{}/token", realm_host.registry());
+    let a = Server::start(move |_| {
+        Response::new(401).header(
+            "WWW-Authenticate",
+            &format!("Bearer realm=\"{realm}\",service=\"reg\""),
+        )
+    });
+    let key = slopvac_plugins::oci::registry_env_key(&a.registry()).unwrap();
+    let mut env = EnvCredentials::default();
+    env.collect_registry_vars([(
+        format!("SLOPVAC_OCI_TOKEN_{key}").into(),
+        "fake-token-a".into(),
+    )]);
+    let client = Client::with_loopback_http_for_tests(Box::new(DefaultCredentials {
+        env,
+        ..DefaultCredentials::default()
+    }));
+    let err = client.fetch_manifest(&reference(&a, "a/b:1")).unwrap_err();
+    assert!(matches!(err, OciError::RealmRejected(_)), "{err:?}");
+    assert!(
+        realm_host.requests().is_empty(),
+        "the realm on another origin was contacted"
     );
 }
 
@@ -604,7 +676,7 @@ fn query_only_link_and_location_references_keep_the_path() {
                 Response::new(202).header("Location", "?_state=s1")
             }
             ("PUT", "/v2/a/b/blobs/uploads/") if query.starts_with("_state=s1&digest=") => {
-                Response::new(201)
+                stored(req)
             }
             _ => Response::new(404),
         }
@@ -878,7 +950,7 @@ fn the_upload_digest_is_not_appended_after_a_location_fragment() {
                 ("PUT", "/v2/a/b/blobs/uploads/u1")
                     if query.starts_with("_state=s&digest=sha256:") =>
                 {
-                    Response::new(201)
+                    stored(req)
                 }
                 _ => Response::new(400),
             }
@@ -980,12 +1052,146 @@ fn push_blob_refuses_one_byte_over_256_mib_before_any_request() {
 
 #[test]
 fn push_manifest_accepts_exactly_four_mib() {
-    let server = Server::start(|_| Response::new(201));
+    let server = Server::start(stored);
     let body = vec![b' '; 4 << 20];
     let digest = anonymous_client()
         .push_manifest(&reference(&server, "a/b:1"), MEDIA_MANIFEST, &body)
         .unwrap();
     assert_eq!(digest, Digest::of(&body));
+}
+
+/// The answer of a registry that stored `req`: 201 with the digest of the bytes it received.
+fn stored(req: &Request) -> Response {
+    Response::new(201).header("Docker-Content-Digest", &Digest::of(&req.body).to_string())
+}
+
+/// What a registry says it stored, in its `Docker-Content-Digest` header.
+fn answer_other() -> Response {
+    Response::new(201).header("Docker-Content-Digest", &Digest::of(b"other").to_string())
+}
+
+/// A header that names other bytes is an error, whatever else the registry holds.
+#[rstest::rstest]
+#[case::blob(false)]
+#[case::manifest(true)]
+fn a_write_whose_digest_header_names_other_bytes_fails(#[case] manifest: bool) {
+    let server = Server::start(move |req| match req.method.as_str() {
+        "HEAD" => Response::new(404),
+        "POST" => Response::new(202).header("Location", "/v2/a/b/blobs/uploads/u1"),
+        _ => answer_other(),
+    });
+    let r = reference(&server, "a/b:1");
+    let client = anonymous_client();
+    let err = if manifest {
+        client.push_manifest(&r, MEDIA_MANIFEST, b"{}").unwrap_err()
+    } else {
+        client.push_blob(&r, "x", b"data").unwrap_err()
+    };
+    assert!(matches!(err, OciError::DigestMismatch { .. }), "{err:?}");
+}
+
+/// A registry that answers a blob write with 201 and no header: `HEAD` of the digest decides.
+/// The registry has the blob after the write, or it does not.
+#[rstest::rstest]
+#[case::stored(true)]
+#[case::not_stored(false)]
+fn a_blob_write_without_a_digest_header_is_read_back_by_digest(#[case] stores: bool) {
+    let put = Arc::new(Mutex::new(false));
+    let seen = Arc::clone(&put);
+    let server = Server::start(move |req| match req.method.as_str() {
+        "HEAD" if *seen.lock().unwrap() && stores => Response::new(200),
+        "HEAD" => Response::new(404),
+        "POST" => Response::new(202).header("Location", "/v2/a/b/blobs/uploads/u1"),
+        _ => {
+            *seen.lock().unwrap() = true;
+            Response::new(201)
+        }
+    });
+    let result = anonymous_client().push_blob(&reference(&server, "a/b:1"), "x", b"data");
+    if stores {
+        assert_eq!(result.unwrap().digest, Digest::of(b"data"));
+    } else {
+        let err = result.unwrap_err();
+        assert!(matches!(err, OciError::NotFound(_)), "{err:?}");
+    }
+    let heads: Vec<_> = server
+        .requests()
+        .into_iter()
+        .filter(|q| q.method == "HEAD")
+        .collect();
+    assert_eq!(heads.len(), 2, "{heads:?}");
+    assert!(heads[1].path.ends_with(&Digest::of(b"data").to_string()));
+}
+
+/// A registry that answers a manifest write with 201 and no header: a `GET` of the tag must
+/// return the bytes that were sent.
+#[rstest::rstest]
+#[case::stored(true)]
+#[case::other_bytes(false)]
+fn a_manifest_write_without_a_digest_header_is_read_back_by_tag(#[case] stores: bool) {
+    let server = Server::start(move |req| match req.method.as_str() {
+        "GET" => Response::new(200)
+            .header("Content-Type", MEDIA_MANIFEST)
+            .body(if stores {
+                b"{\"schemaVersion\":2}".to_vec()
+            } else {
+                b"{\"schemaVersion\":2,\"x\":1}".to_vec()
+            }),
+        _ => Response::new(201),
+    });
+    let body = b"{\"schemaVersion\":2}";
+    let result =
+        anonymous_client().push_manifest(&reference(&server, "a/b:1"), MEDIA_MANIFEST, body);
+    if stores {
+        assert_eq!(result.unwrap(), Digest::of(body));
+    } else {
+        let err = result.unwrap_err();
+        assert!(matches!(err, OciError::DigestMismatch { .. }), "{err:?}");
+    }
+}
+
+/// A read-back that the registry refuses gives the usual refusal.
+#[rstest::rstest]
+#[case::unauthorized(401)]
+#[case::forbidden(403)]
+fn a_read_back_that_is_refused_is_denied(#[case] status: u16) {
+    let server = Server::start(move |req| match req.method.as_str() {
+        "GET" => Response::new(status),
+        _ => Response::new(201),
+    });
+    let err = anonymous_client()
+        .push_manifest(&reference(&server, "a/b:1"), MEDIA_MANIFEST, b"{}")
+        .unwrap_err();
+    assert!(matches!(err, OciError::Denied(_)), "{err:?}");
+}
+
+/// A blob check that the registry refuses or fails stops the push before any upload starts.
+#[rstest::rstest]
+#[case::unauthorized(401)]
+#[case::forbidden(403)]
+#[case::server_error(500)]
+fn a_blob_check_that_does_not_answer_200_or_404_stops_the_push(#[case] status: u16) {
+    let server = Server::start(move |req| match req.method.as_str() {
+        "HEAD" => Response::new(status),
+        "POST" => Response::new(202).header("Location", "/v2/a/b/blobs/uploads/u1"),
+        _ => stored(req),
+    });
+    let err = anonymous_client()
+        .push_blob(&reference(&server, "a/b:1"), "x", b"data")
+        .unwrap_err();
+    if status == 500 {
+        assert!(
+            matches!(err, OciError::Status { status: 500, .. }),
+            "{err:?}"
+        );
+    } else {
+        assert!(matches!(err, OciError::Denied(_)), "{err:?}");
+    }
+    assert!(
+        server.requests().iter().all(|q| q.method == "HEAD"),
+        "no upload started: {:?}",
+        server.requests()
+    );
 }
 
 #[test]
@@ -1194,10 +1400,20 @@ mod helpers {
 
     use super::*;
 
+    /// Timer for tests whose outcome is an event: a reply, an exit, or output
+    /// reaching the cap. It only stops a real hang from outliving the run;
+    /// nextest's slow-timeout guards that too, and the outcome comes from the
+    /// asserted event alone. Never shorten it to race a loaded machine.
+    const HANG_GUARD: Duration = Duration::from_secs(3600);
+
+    /// Timer for tests whose outcome is the deadline itself.
+    const SHORT_DEADLINE: Duration = Duration::from_secs(1);
+
     fn setup(
         name: &str,
         store: &str,
         script: Option<&str>,
+        timeout: Duration,
     ) -> (std::path::PathBuf, DefaultCredentials) {
         let dir =
             std::env::temp_dir().join(format!("slopvac-oci-helper-{name}-{}", std::process::id()));
@@ -1217,7 +1433,7 @@ mod helpers {
             docker_config_dir: Some(dir.clone()),
             helper_search_path: Some(bin.into_os_string()),
             project_root: Some(dir.join("project")),
-            helper_timeout: Some(Duration::from_secs(8)),
+            helper_timeout: Some(timeout),
             ..DefaultCredentials::default()
         };
         (dir, creds)
@@ -1228,8 +1444,17 @@ mod helpers {
         store: &str,
         script: Option<&str>,
     ) -> Result<Option<slopvac_plugins::oci::Credential>, OciError> {
+        lookup_within(name, store, script, HANG_GUARD)
+    }
+
+    fn lookup_within(
+        name: &str,
+        store: &str,
+        script: Option<&str>,
+        timeout: Duration,
+    ) -> Result<Option<slopvac_plugins::oci::Credential>, OciError> {
         use slopvac_plugins::oci::CredentialSource;
-        let (dir, creds) = setup(name, store, script);
+        let (dir, creds) = setup(name, store, script, timeout);
         let r = creds.credential("ghcr.io");
         let _ = Path::new(&dir);
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1275,19 +1500,25 @@ mod helpers {
 
     #[test]
     fn tm38_a_helper_that_hangs_times_out() {
-        let err = lookup("hang", "slow", Some("sleep 120")).unwrap_err();
+        let err = lookup_within("hang", "slow", Some("sleep 120"), SHORT_DEADLINE).unwrap_err();
         assert!(err.to_string().contains("timed out"), "{err}");
     }
 
     #[test]
     fn tm38_a_helper_that_exits_but_leaves_a_descendant_holding_stdout_times_out() {
-        let err = lookup(
-            "orphan",
-            "leaky",
-            Some(r#"cat >/dev/null; echo '{"Username":"u","Secret":"s"}'; sleep 60 &"#),
-        )
-        .unwrap_err();
-        assert!(err.to_string().contains("timed out"), "{err}");
+        // The helper replies, starts its descendant and exits. The lookup
+        // counts only once the descendant has written its pid, so a timeout
+        // that fired during startup cannot satisfy the assertion.
+        let script = format!(
+            "cat >/dev/null\necho '{{\"Username\":\"u\",\"Secret\":\"s\"}}'\n{SPAWN_SLEEPER}"
+        );
+        let (result, pid) = lookup_with_descendant("orphan", &script, SHORT_DEADLINE);
+        let err = result.unwrap_err().to_string();
+        assert!(err.contains("timed out"), "{err}");
+        assert!(
+            process_is_gone(pid),
+            "descendant {pid} survived the timeout"
+        );
     }
 
     /// Run `script` as the helper, with `$MARKER` naming a file. Returns the
@@ -1296,15 +1527,19 @@ mod helpers {
     /// The helper's deadline starts at spawn, so on a loaded machine it can fire before
     /// the background job has written its pid. That attempt proves nothing about the
     /// kill, so retry with a doubled deadline until the pid is on disk.
-    fn lookup_with_descendant(name: &str, script: &str) -> (Result<(), OciError>, u32) {
+    fn lookup_with_descendant(
+        name: &str,
+        script: &str,
+        first: Duration,
+    ) -> (Result<(), OciError>, u32) {
         use slopvac_plugins::oci::CredentialSource;
-        let (dir, mut creds) = setup(name, "tree", None);
+        let (dir, mut creds) = setup(name, "tree", None, first);
         let marker = dir.join("descendant.pid");
         let bin = dir.join("bin").join("docker-credential-tree");
         let body = script.replace("$MARKER", marker.to_str().unwrap());
         std::fs::write(&bin, format!("#!/bin/sh\n{body}\n")).unwrap();
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let mut timeout = Duration::from_secs(8);
+        let mut timeout = first;
         for _ in 0..4 {
             creds.helper_timeout = Some(timeout);
             let result = creds.credential("ghcr.io").map(drop);
@@ -1320,13 +1555,16 @@ mod helpers {
         panic!("the descendant never wrote its pid before any of the deadlines");
     }
 
+    /// Whether `pid` is gone. A killed process whose parent has not reaped it
+    /// yet is a zombie (state `Z`) and counts as gone.
     fn process_is_gone(pid: u32) -> bool {
         let alive = || {
-            std::process::Command::new("kill")
-                .args(["-0", &pid.to_string()])
-                .stderr(std::process::Stdio::null())
-                .status()
-                .is_ok_and(|s| s.success())
+            let out = std::process::Command::new("/bin/ps")
+                .args(["-o", "stat=", "-p", &pid.to_string()])
+                .output()
+                .unwrap();
+            let stat = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+            !(stat.is_empty() || stat.starts_with('Z'))
         };
         // Killing is asynchronous: wait for it, with a generous limit.
         let deadline = Instant::now() + Duration::from_secs(20);
@@ -1339,12 +1577,16 @@ mod helpers {
         true
     }
 
+    /// First deadline for the tests that need the timeout to fire; the retry
+    /// in `lookup_with_descendant` doubles it when the pid is not on disk yet.
+    const DESCENDANT_DEADLINE: Duration = Duration::from_secs(8);
+
     const SPAWN_SLEEPER: &str = "sh -c 'echo $$ >\"$MARKER\"; exec sleep 300' &";
 
     #[test]
     fn tm38_a_timeout_kills_the_helpers_descendants() {
         let script = format!("cat >/dev/null\n{SPAWN_SLEEPER}\nsleep 300");
-        let (result, pid) = lookup_with_descendant("tree-timeout", &script);
+        let (result, pid) = lookup_with_descendant("tree-timeout", &script, DESCENDANT_DEADLINE);
         assert!(result.unwrap_err().to_string().contains("timed out"));
         assert!(
             process_is_gone(pid),
@@ -1355,7 +1597,7 @@ mod helpers {
     #[test]
     fn tm38_a_timeout_after_the_helper_exited_kills_the_descendant_holding_stdout() {
         let script = format!("cat >/dev/null\n{SPAWN_SLEEPER}");
-        let (result, pid) = lookup_with_descendant("tree-orphan", &script);
+        let (result, pid) = lookup_with_descendant("tree-orphan", &script, DESCENDANT_DEADLINE);
         assert!(result.unwrap_err().to_string().contains("timed out"));
         assert!(
             process_is_gone(pid),
@@ -1366,7 +1608,7 @@ mod helpers {
     #[test]
     fn tm38_an_output_flood_kills_the_descendant_that_writes_it() {
         let script = "cat >/dev/null\nsh -c 'echo $$ >\"$MARKER\"; exec yes' &\nsleep 300";
-        let (result, pid) = lookup_with_descendant("tree-flood", script);
+        let (result, pid) = lookup_with_descendant("tree-flood", script, HANG_GUARD);
         assert!(
             result
                 .unwrap_err()
@@ -1431,7 +1673,7 @@ mod helpers {
             docker_config_dir: Some(scratch.to_path_buf()),
             helper_search_path: Some(search.into()),
             project_root: Some(project.to_path_buf()),
-            helper_timeout: Some(Duration::from_secs(8)),
+            helper_timeout: Some(HANG_GUARD),
             ..DefaultCredentials::default()
         }
     }
@@ -1513,8 +1755,9 @@ mod helpers {
                 "credential helper `docker-credential-planted` was not found in a trusted \
                  directory; it exists only in {shown}. Tighten the permissions of that \
                  directory so that only you or root can write it, or sign in with a static \
-                 `auths` login in the Docker config, with SLOPVAC_OCI_USER and \
-                 SLOPVAC_OCI_TOKEN, or with GITHUB_TOKEN for ghcr.io"
+                 `auths` login in the Docker config, with SLOPVAC_OCI_TOKEN_<key> for this \
+                 registry, with SLOPVAC_OCI_USER and SLOPVAC_OCI_TOKEN, or with GITHUB_TOKEN \
+                 for ghcr.io"
             )
         );
     }
@@ -2149,4 +2392,281 @@ mod config_key_case {
         assert!(matches!(err, OciError::Credential(_)), "{err:?}");
         assert!(err.to_string().contains("conflicting"), "{err}");
     }
+}
+// ---- registry parse failures never echo the registry's text ---------------------------
+
+/// A path, URL user-info and a token-like string, as a hostile registry could place them in
+/// a field the parser then quotes back.
+const MARKER: &str = "/home/someone/private-dir ://user:hunter2@host ghp_AbC123Token";
+
+fn chain(err: &OciError) -> String {
+    use std::error::Error as _;
+    let mut text = err.to_string();
+    let mut next = err.source();
+    while let Some(e) = next {
+        text.push('\n');
+        text.push_str(&e.to_string());
+        next = e.source();
+    }
+    text
+}
+
+fn assert_no_marker(text: &str) {
+    for part in ["/home/someone", "private-dir", "hunter2", "ghp_AbC123Token"] {
+        assert!(!text.contains(part), "{part} leaked: {text}");
+    }
+}
+
+const WRONG_SHAPE: &str = "a field is missing or has the wrong type or form";
+
+#[rstest::rstest]
+#[case::wrong_type(json!({ "tags": MARKER }).to_string().into_bytes(), WRONG_SHAPE)]
+#[case::not_json(format!("{MARKER} not json").into_bytes(), "the body is not valid JSON")]
+#[case::truncated(format!("{{\"tags\": [\"{MARKER}").into_bytes(), "the JSON ends early")]
+fn a_malformed_tag_list_reports_a_safe_reason_and_never_the_body(
+    #[case] body: Vec<u8>,
+    #[case] reason: &str,
+) {
+    let server = Server::start(move |_| Response::new(200).body(body.clone()));
+    let err = anonymous_client()
+        .list_tags(&reference(&server, "a/b:1"))
+        .unwrap_err();
+    assert_no_marker(&chain(&err));
+    assert_eq!(
+        err.to_string(),
+        format!("invalid OCI input: tag list: {reason}")
+    );
+}
+
+#[rstest::rstest]
+#[case::manifest(MEDIA_MANIFEST, "manifest")]
+#[case::index(MEDIA_INDEX, "index")]
+fn a_malformed_manifest_or_index_reports_a_safe_reason_and_never_the_body(
+    #[case] media_type: &str,
+    #[case] what: &str,
+) {
+    use slopvac_plugins::oci::Fetched;
+    let body = json!({
+        "schemaVersion": 2,
+        "config": { "mediaType": MARKER, "digest": MARKER, "size": MARKER },
+        "layers": MARKER, "manifests": MARKER,
+    })
+    .to_string();
+    let fetched = Fetched {
+        digest: Digest::of(body.as_bytes()),
+        media_type: media_type.into(),
+        body: body.into_bytes(),
+    };
+    let err = if media_type == MEDIA_MANIFEST {
+        fetched.manifest().unwrap_err()
+    } else {
+        fetched.index().unwrap_err()
+    };
+    assert_no_marker(&chain(&err));
+    assert_eq!(
+        err.to_string(),
+        format!("invalid OCI input: {what}: {WRONG_SHAPE}")
+    );
+}
+
+/// Text a hostile registry places in a field that the client then names in an error.
+const REGISTRY_MARKER: &str = "LEAKME";
+
+/// `err` names nothing the registry chose: not in its text, its debug form or its `source()`
+/// chain (policies section 1.7).
+fn assert_no_registry_text(err: &OciError) {
+    let shown = format!("{}\n{err:?}", chain(err));
+    assert!(
+        !shown.contains(REGISTRY_MARKER),
+        "registry text leaked: {shown}"
+    );
+}
+
+#[test]
+fn a_rejected_token_realm_names_only_its_origin() {
+    let server = Server::start(|_| {
+        Response::new(401).header(
+            "WWW-Authenticate",
+            &format!(
+                "Bearer realm=\"https://evil.example/{REGISTRY_MARKER}/token\",service=\"reg\""
+            ),
+        )
+    });
+    let err = anonymous_client()
+        .fetch_manifest(&reference(&server, "a/b:1"))
+        .unwrap_err();
+    assert!(matches!(err, OciError::RealmRejected(_)), "{err:?}");
+    assert!(
+        err.to_string().contains("https://evil.example/..."),
+        "{err}"
+    );
+    assert_no_registry_text(&err);
+}
+
+#[test]
+fn a_refused_token_request_names_only_the_realm_origin() {
+    let server = Server::start(|req| {
+        if req.path.starts_with(&format!("/{REGISTRY_MARKER}")) {
+            return Response::new(403);
+        }
+        Response::new(401).header(
+            "WWW-Authenticate",
+            &format!(
+                "Bearer realm=\"http://{}/{REGISTRY_MARKER}/token\",service=\"reg\"",
+                host(req)
+            ),
+        )
+    });
+    let err = anonymous_client()
+        .fetch_manifest(&reference(&server, "a/b:1"))
+        .unwrap_err();
+    assert!(matches!(err, OciError::Denied(_)), "{err:?}");
+    assert_no_registry_text(&err);
+}
+
+#[test]
+fn an_unlisted_content_type_is_not_quoted() {
+    let server = Server::start(|_| {
+        Response::new(200)
+            .header("Content-Type", &format!("application/{REGISTRY_MARKER}"))
+            .body("{}")
+    });
+    let err = anonymous_client()
+        .fetch_manifest(&reference(&server, "a/b:1"))
+        .unwrap_err();
+    assert_eq!(err, OciError::UnsupportedMediaType("unknown".into()));
+    assert_eq!(err.to_string(), "unsupported media type `unknown`");
+    assert_no_registry_text(&err);
+}
+
+#[test]
+fn a_refused_redirect_names_only_the_origin_of_a_path_the_registry_chose() {
+    let server = Server::start(|req| {
+        if req.path.starts_with("/v2/a/b/blobs/") {
+            return Response::new(302).header("Location", &format!("/{REGISTRY_MARKER}/hop"));
+        }
+        Response::new(302).header("Location", "http://example.com/blob")
+    });
+    let desc = Descriptor::for_bytes("x", b"x");
+    let err = anonymous_client()
+        .pull_blob(&reference(&server, "a/b:1"), &desc, &mut Vec::new())
+        .unwrap_err();
+    assert!(matches!(err, OciError::BadRedirect { .. }), "{err:?}");
+    assert_no_registry_text(&err);
+}
+
+#[test]
+fn a_failed_next_page_names_only_its_origin() {
+    let server = Server::start(|req| {
+        if req.path.starts_with(&format!("/{REGISTRY_MARKER}")) {
+            return Response::new(500);
+        }
+        tags_page(1).header("Link", &format!("</{REGISTRY_MARKER}/next>; rel=\"next\""))
+    });
+    let err = anonymous_client()
+        .list_tags(&reference(&server, "a/b:1"))
+        .unwrap_err();
+    assert!(
+        matches!(err, OciError::Status { status: 500, .. }),
+        "{err:?}"
+    );
+    assert_no_registry_text(&err);
+}
+
+#[test]
+fn a_failed_upload_names_only_the_origin_of_its_location() {
+    let server = Server::start(|req| match req.method.as_str() {
+        "HEAD" => Response::new(404),
+        "POST" => Response::new(202).header("Location", &format!("/{REGISTRY_MARKER}/upload")),
+        _ => Response::new(500),
+    });
+    let err = anonymous_client()
+        .push_blob(&reference(&server, "a/b:1"), "x", b"x")
+        .unwrap_err();
+    assert!(
+        matches!(err, OciError::Status { status: 500, .. }),
+        "{err:?}"
+    );
+    assert_no_registry_text(&err);
+}
+
+#[test]
+fn a_refused_helper_followed_by_anonymous_success_is_recorded_once_per_registry() {
+    // The second fetch uses the cached anonymous token; it adds no second record.
+    let server = token_then(&[200]);
+    let client = refused_untrusted_client();
+    let r = reference(&server, "a/b:1");
+    assert_eq!(client.helper_fallbacks().len(), 0);
+    client.fetch_manifest(&r).unwrap();
+    client.fetch_manifest(&r).unwrap();
+    let fallbacks = client.helper_fallbacks();
+    assert_eq!(fallbacks.len(), 1, "{fallbacks:?}");
+    assert_eq!(fallbacks[0].registry(), r.registry);
+    assert_eq!(fallbacks[0].code(), "credential-helper-anonymous");
+    let text = fallbacks[0].to_string();
+    assert!(text.contains("docker-credential-x"), "{text}");
+    assert!(text.contains("<external>/bin"), "{text}");
+}
+
+#[rstest::rstest]
+#[case::fresh_token_server_error(&[500], 1)]
+#[case::cached_token_server_error(&[401, 500], 2)]
+#[case::fresh_token_terminal_redirect(&[300], 1)]
+#[case::cached_token_terminal_redirect(&[401, 300], 2)]
+fn a_refused_helper_is_not_recorded_when_the_registry_does_not_serve_the_request(
+    #[case] statuses: &'static [u16],
+    #[case] fetches: usize,
+) {
+    // The transport follows 301, 302, 303, 307 and 308 itself; any other 3xx is an answer
+    // the fetch rejects, like a 500.
+    let server = token_then(statuses);
+    let client = refused_untrusted_client();
+    let r = reference(&server, "a/b:1");
+    let last = statuses[statuses.len() - 1];
+    for n in 1..=fetches {
+        let err = client.fetch_manifest(&r).unwrap_err();
+        if n == fetches {
+            assert!(
+                matches!(err, OciError::Status { status, .. } if status == last),
+                "{err:?}"
+            );
+        }
+    }
+    assert_eq!(client.helper_fallbacks().len(), 0);
+}
+
+#[test]
+fn a_refused_helper_is_not_recorded_when_the_registry_needs_no_token() {
+    // No 401 means no login lookup, so there is no refusal to report.
+    let body = manifest_json(&Descriptor::for_bytes("x", b"{}"), &[]);
+    let server = Server::start(move |_| manifest_response(&body));
+    let client = refused_untrusted_client();
+    client.fetch_manifest(&reference(&server, "a/b:1")).unwrap();
+    assert_eq!(client.helper_fallbacks().len(), 0);
+}
+
+#[rstest::rstest]
+#[case::anonymous_token_then_401(&[401])]
+#[case::anonymous_token_then_403(&[403])]
+fn a_refused_helper_is_not_recorded_when_the_registry_denies_access(
+    #[case] statuses: &'static [u16],
+) {
+    let server = token_then(statuses);
+    let client = refused_untrusted_client();
+    let err = client
+        .fetch_manifest(&reference(&server, "a/b:1"))
+        .unwrap_err();
+    assert_eq!(err, untrusted());
+    assert_eq!(client.helper_fallbacks().len(), 0);
+}
+
+#[test]
+fn a_refused_helper_is_not_recorded_when_a_basic_challenge_needs_a_login() {
+    let server =
+        Server::start(|_| Response::new(401).header("WWW-Authenticate", "Basic realm=\"reg\""));
+    let client = refused_untrusted_client();
+    client
+        .fetch_manifest(&reference(&server, "a/b:1"))
+        .unwrap_err();
+    assert_eq!(client.helper_fallbacks().len(), 0);
 }

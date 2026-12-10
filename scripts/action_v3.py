@@ -1,26 +1,25 @@
 #!/usr/bin/env python3
-"""Entry points for the slopvac 3.0 composite GitHub Action (action-v3/action.yml).
+"""Entry points for the slopvac 3.0 composite GitHub Action (action.yml).
 
+``resolve-targets``  write the files to lint: the ``paths`` input or changed prose.
 ``sync``      run ``slopvac plugins sync`` when the project has a plugin lockfile.
 ``lint``      run the binary once per report format and keep its gate exit code.
 ``report``    post the rdjsonl findings with reviewdog; never gates the job.
 
 The binary renders every format itself; this script never reformats findings.
-Target resolution reuses ``action_entry.py resolve-targets``.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
+import shlex
 import subprocess
 import sys
+import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-from action_entry import ActionError, _read_paths
 
 REVIEW = "github-pr-review"
 PR_ANNOTATIONS = "github-pr-annotations"
@@ -35,6 +34,108 @@ INCOMPLETE = 2
 LOCKFILE = ".slopvac/plugins.lock"
 
 _SUMMARY_KEYS = ("score", "findings", "errors", "warnings", "suggestions", "passed")
+
+
+class ActionError(RuntimeError):
+    """Raised for an action failure that should produce exit code 2."""
+
+
+def _write_paths(paths_file: Path, paths: list[str]) -> None:
+    paths_file.parent.mkdir(parents=True, exist_ok=True)
+    paths_file.write_bytes(b"".join(path.encode() + b"\0" for path in paths))
+
+
+def _read_paths(paths_file: Path) -> list[str]:
+    try:
+        content = paths_file.read_bytes()
+    except OSError as exc:
+        raise ActionError(
+            f"could not read target path list {paths_file}: {exc}"
+        ) from exc
+    if not content:
+        return []
+    if not content.endswith(b"\0"):
+        raise ActionError(f"target path list is not NUL-terminated: {paths_file}")
+    return [path.decode() for path in content.rstrip(b"\0").split(b"\0") if path]
+
+
+def parse_input_paths(value: str) -> list[str]:
+    """Parse the action's space-separated input with shell-style quoting.
+
+    Quoting is required for a path containing spaces (for example,
+    ``"docs/release notes.md"``); shlex keeps that path as one argv item.
+    """
+    try:
+        return shlex.split(value, comments=False, posix=True)
+    except ValueError as exc:
+        raise ActionError(f"invalid paths input: {exc}") from exc
+
+
+def resolve_targets(env: Mapping[str, str] = os.environ) -> int:
+    """Write the files to lint to ``$RUNNER_TEMP/slopvac-paths`` and its path to ``list``."""
+    paths_file = Path(env.get("RUNNER_TEMP", tempfile.gettempdir())) / "slopvac-paths"
+    changed_only = env.get("CHANGED_ONLY") == "true"
+    input_paths = parse_input_paths(env.get("INPUT_PATHS", "."))
+    base_sha = env.get("BASE_SHA", "")
+
+    if not changed_only:
+        paths = input_paths
+    elif not base_sha:
+        emit(
+            "error",
+            "changed-files-only requires github.event.pull_request.base.sha. "
+            "Fetch the pull request base or set changed-files-only: false.",
+        )
+        return 1
+    else:
+        check = subprocess.run(
+            ["git", "cat-file", "-e", f"{base_sha}^{{commit}}"],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        if check.returncode != 0:
+            emit(
+                "error",
+                "the merge base is not in this clone. Set fetch-depth: 0 on "
+                "actions/checkout, or set changed-files-only: false.",
+            )
+            return 1
+        diff = subprocess.run(
+            [
+                "git",
+                "diff",
+                "-z",
+                "--name-only",
+                "--diff-filter=d",
+                f"{base_sha}...HEAD",
+                "--",
+                "*.md",
+                "*.mdx",
+                "*.markdown",
+                "*.txt",
+                "*.rst",
+                "*.html",
+            ],
+            check=False,
+            capture_output=True,
+        )
+        if diff.returncode != 0:
+            emit("error", "could not determine changed prose files")
+            _relay_stderr(diff.stderr)
+            return 1
+        paths = [path.decode() for path in diff.stdout.split(b"\0") if path]
+        if not paths:
+            emit("notice", "no prose files changed")
+
+    _write_paths(paths_file, paths)
+    _write_outputs(env, {"list": paths_file})
+    # The runner acts on a workflow command anywhere in a line, so a prefix is
+    # not enough: escape the whole name. Only the log line is escaped; the path
+    # list written above keeps the real bytes for the linter.
+    for path in paths:
+        print(f"- {escape_workflow_data(path)}")
+    return 0
 
 
 def _write_outputs(env: Mapping[str, str], values: Mapping[str, object]) -> None:
@@ -117,58 +218,28 @@ def _command(
     return [*command, "--", *targets]
 
 
-# Inclusive code point ranges that slopvac-sanitize escapes (`UNSAFE` in
-# crates/slopvac-sanitize/src/tables.rs). tests/fixtures/workflow-escape-vectors.json
-# holds both edges of every range and is checked by the Rust and the Python side.
-_UNSAFE_RANGES = (
-    (0x0, 0x1F), (0x7F, 0x9F), (0xAD, 0xAD), (0x34F, 0x34F), (0x600, 0x605),
-    (0x61C, 0x61C), (0x6DD, 0x6DD), (0x70F, 0x70F), (0x890, 0x891), (0x8E2, 0x8E2),
-    (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180F), (0x200B, 0x200F),
-    (0x2028, 0x202E), (0x2060, 0x206F), (0x3164, 0x3164), (0xE000, 0xF8FF),
-    (0xFDD0, 0xFDEF), (0xFE00, 0xFE0F), (0xFEFF, 0xFEFF), (0xFFA0, 0xFFA0),
-    (0xFFF0, 0xFFFB), (0xFFFE, 0xFFFF), (0x110BD, 0x110BD), (0x110CD, 0x110CD),
-    (0x13430, 0x1343F), (0x1BCA0, 0x1BCA3), (0x1D173, 0x1D17A),
-    *((plane << 16 | 0xFFFE, plane << 16 | 0xFFFF) for plane in range(1, 15)),
-    (0xE0000, 0xE0FFF), (0xEFFFE, 0x10FFFF),
-)  # fmt: skip
+# The escaper lives in a module of its own, shipped next to this script, so the Markdown
+# audit imports the same function. Tests load this file by path, so add its directory.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from workflow_escape import escape_workflow_data  # noqa: E402
 
 
-def _is_unsafe(char: str) -> bool:
-    code = ord(char)
-    return any(low <= code <= high for low, high in _UNSAFE_RANGES)
+def emit(kind: str, message: str) -> None:
+    """Print one workflow command, ``kind`` being ``error``, ``warning`` or ``notice``.
 
-
-def escape_workflow_data(text: str) -> str:
-    r"""Escape untrusted text so the runner reads no workflow command in it.
-
-    The same function as ``workflow_data`` in crates/slopvac-sanitize
-    (TM-13/O4): ``%`` becomes ``%25``, CR ``%0D``, LF ``%0A``, ``::`` becomes
-    ``%3A%3A``, ``##[`` is neutralised, a backslash is doubled, and an unsafe
-    character becomes ``\u{..}``. Tab stays. The shared vectors in
-    tests/fixtures/workflow-escape-vectors.json keep the two in step.
+    The whole message goes through ``escape_workflow_data``, so a value in it
+    (a path, an OS error, a reporter name) cannot end the line or start another
+    command. Every ``::<kind>`` line the script prints comes from here.
     """
-    out = []
-    for char in text:
-        if char == "%":
-            out.append("%25")
-        elif char == "\r":
-            out.append("%0D")
-        elif char == "\n":
-            out.append("%0A")
-        elif char == "\\":
-            out.append("\\\\")
-        elif char != "\t" and _is_unsafe(char):
-            out.append(f"\\u{{{ord(char):x}}}")
-        else:
-            out.append(char)
-    return "".join(out).replace("::", "%3A%3A").replace("##[", "\\u{23}#[")
+    print(f"::{kind} title=slopvac::{escape_workflow_data(message)}")
 
 
 def _relay_stderr(raw: bytes) -> None:
     """Re-emit the binary's stderr line by line through ``escape_workflow_data``.
 
     The binary echoes PR-controlled text (a file name may hold a newline and
-    ``::error::``), so its stderr must never reach the job log raw.
+    ``::error::``), so its stderr must never reach the job log raw. This relay is
+    for a binary that does not escape its own stderr (see ``escapes_stderr``).
     """
     records = raw.decode("utf-8", errors="replace").split("\n")
     if records[-1] == "":  # the final newline ends a record, it does not start one
@@ -179,10 +250,70 @@ def _relay_stderr(raw: bytes) -> None:
         print(escape_workflow_data(text), file=sys.stderr)
 
 
-def _run(command: Sequence[str], env: Mapping[str, str]) -> int:
-    """Run the binary, relay its stderr escaped, and return its exit code."""
+# The first release whose binary escapes its own stderr when GITHUB_ACTIONS is set
+# (slopvac-8l4.12.62), as (major, minor, patch, rc). That release cannot be cut
+# without the change. A final release sorts after each of its release candidates.
+ESCAPING_RELEASE = (3, 0, 0, 3)
+_FINAL = sys.maxsize
+# Only the Rust CLI's own `--version` line, `slopvac X.Y.Z` or `slopvac X.Y.Z-rc.N`.
+# Any other output, another prerelease form included, keeps the Python relay.
+_RUST_VERSION = re.compile(r"slopvac (\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?")
+
+
+def escapes_stderr(binary: str, env: Mapping[str, str]) -> bool:
+    """Whether ``binary`` is a release that escapes its own stderr for the job log.
+
+    The ``version`` and ``binary`` inputs let a workflow run an older or
+    unreleased build, so the Action asks the binary. Every doubt, a failed run,
+    unreadable output or an older version, answers False, and the Action then
+    escapes the stderr itself. Escaping twice only shows `%25` as `%2525`;
+    escaping never would let the pull request write workflow commands.
+    """
+    try:
+        done = subprocess.run(
+            [binary, "--version"],
+            check=False,
+            capture_output=True,
+            env={**os.environ, **env},
+            timeout=60,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    if done.returncode != OK:
+        return False
+    for line in done.stdout.decode("utf-8", errors="replace").splitlines():
+        match = _RUST_VERSION.fullmatch(line.removesuffix("\r"))
+        if match:
+            major, minor, patch, rc = match.groups()
+            found = (int(major), int(minor), int(patch), int(rc) if rc else _FINAL)
+            return found >= ESCAPING_RELEASE
+    return False
+
+
+# Tells the binary that this script escapes its stderr, so it writes the stderr raw
+# and the text is escaped once. Only the stderr escape depends on it.
+RELAYED = "SLOPVAC_STDERR_RELAYED"
+
+
+def _run(command: Sequence[str], env: Mapping[str, str], escapes: bool) -> int:
+    """Run the binary and return its exit code.
+
+    When the binary ``escapes`` its own stderr, the stderr goes straight to the
+    job log, with GITHUB_ACTIONS set and RELAYED unset so the binary does escape
+    it. Otherwise this script relays it escaped, and sets RELAYED so that a
+    binary that escapes anyway, such as a build from a checkout, writes it raw.
+    """
+    if escapes:
+        sys.stderr.flush()
+        child = {**os.environ, **env, "GITHUB_ACTIONS": "true"}
+        child.pop(RELAYED, None)
+        done = subprocess.run(command, check=False, env=child)
+        return done.returncode
     done = subprocess.run(
-        command, check=False, env={**os.environ, **env}, stderr=subprocess.PIPE
+        command,
+        check=False,
+        env={**os.environ, **env, RELAYED: "1"},
+        stderr=subprocess.PIPE,
     )
     _relay_stderr(done.stderr)
     return done.returncode
@@ -191,17 +322,24 @@ def _run(command: Sequence[str], env: Mapping[str, str]) -> int:
 def sync(env: Mapping[str, str] = os.environ) -> int:
     """Run ``plugins sync`` from the lockfile, as its own step before the lint.
 
-    A project with no lockfile needs no plugins, so there is nothing to sync.
-    Any failure (the binary exits 2 on a missing or mismatched digest) fails
-    the action.
+    Without a lockfile the step prints a notice and passes. The notice does not
+    show that the project needs no plugins: a project that depends on plugins
+    must commit ``.slopvac/plugins.lock`` so this step syncs it, because the
+    lint step runs ``--offline`` (policies.md, section 1.4). The binary reads
+    the lockfile under the project root, the directory of the nearest
+    ``slopvac.toml`` or else the working directory, and takes no flags here. It
+    exits 0 or 2 (2 for an unreadable or invalid lockfile, a failed fetch or a
+    digest mismatch, and in CI a config that names plugins the lockfile lacks).
+    Any nonzero exit, and death by signal, fails the action as incomplete.
     """
     lockfile = Path(env.get("LOCKFILE") or LOCKFILE)
     if not lockfile.is_file():
-        print(f"::notice title=slopvac::no {lockfile}; skipping plugins sync")
+        emit("notice", f"no {lockfile}; skipping plugins sync")
         return OK
-    code = _run([_binary(env), "plugins", "sync"], env)
+    escapes = escapes_stderr(_binary(env), env)
+    code = _run([_binary(env), "plugins", "sync"], env, escapes)
     if code != OK:
-        print(f"::error title=slopvac::plugins sync failed (status {code})")
+        emit("error", f"plugins sync failed (status {code})")
         return INCOMPLETE
     return OK
 
@@ -218,7 +356,7 @@ def lint(env: Mapping[str, str] = os.environ) -> int:
     targets = _read_paths(Path(env["PATH_LIST"])) if env.get("PATH_LIST") else []
     if not targets:
         _write_outputs(env, {"passed": "true"})
-        print("::notice title=slopvac::no target paths; nothing to lint")
+        emit("notice", "no target paths; nothing to lint")
         return 0
 
     reports = {
@@ -238,15 +376,16 @@ def lint(env: Mapping[str, str] = os.environ) -> int:
 
     verdict = OK
     incomplete = False
+    escapes = escapes_stderr(_binary(env), env)
     for fmt, out in reports.items():
         out.parent.mkdir(parents=True, exist_ok=True)
-        code = _run(_command(env, fmt, out, targets), env)
+        code = _run(_command(env, fmt, out, targets), env, escapes)
         if fmt == "json":
             verdict = code
         # Renderers may exit 1 for findings; that is not a failure to render.
         if code not in {OK, FINDINGS}:
             incomplete = True
-            print(f"::error title=slopvac::{fmt} run ended abnormally (status {code})")
+            emit("error", f"{fmt} run ended abnormally (status {code})")
 
     outputs: dict[str, object] = {
         f"{fmt}-file": out for fmt, out in reports.items() if out.is_file()
@@ -258,6 +397,9 @@ def lint(env: Mapping[str, str] = os.environ) -> int:
         outputs |= {
             key: str(summary[key]).lower() for key in _SUMMARY_KEYS if key in summary
         }
+    if incomplete:
+        # A step that ends incomplete never reports a pass, whatever the JSON summary says.
+        outputs["passed"] = "false"
     _write_outputs(env, outputs)
 
     if incomplete:
@@ -280,7 +422,7 @@ def report(env: Mapping[str, str] = os.environ) -> int:
         return 0
     source = Path(env.get("RDJSONL") or "")
     if not source.is_file():
-        print("::warning title=slopvac::no rdjsonl report; skipping reviewdog")
+        emit("warning", "no rdjsonl report; skipping reviewdog")
         return 0
     attempts = [reporter, PR_ANNOTATIONS] if reporter == REVIEW else [reporter]
     code = OK
@@ -299,28 +441,33 @@ def report(env: Mapping[str, str] = os.environ) -> int:
                     command, check=False, stdin=stdin, env={**os.environ, **env}
                 ).returncode
         except OSError as err:
-            print(f"::warning title=slopvac::reviewdog is unavailable: {err}")
+            emit("warning", f"reviewdog is unavailable: {err}")
             return 0
         if code == 0:
             return 0
         if index + 1 < len(attempts):
-            print(
-                f"::warning title=slopvac::reviewdog {name} exited {code}; "
-                f"falling back to {attempts[index + 1]}"
+            emit(
+                "warning",
+                f"reviewdog {name} exited {code}; falling back to {attempts[index + 1]}",
             )
-    print(f"::warning title=slopvac::reviewdog could not post findings (status {code})")
+    emit("warning", f"reviewdog could not post findings (status {code})")
     return 0
 
 
 def main(argv: Sequence[str]) -> int:
-    commands = {"sync": sync, "lint": lint, "report": report}
+    commands = {
+        "resolve-targets": resolve_targets,
+        "sync": sync,
+        "lint": lint,
+        "report": report,
+    }
     if len(argv) != 2 or argv[1] not in commands:
-        print("usage: action_v3.py sync|lint|report", file=sys.stderr)
+        print("usage: action_v3.py resolve-targets|sync|lint|report", file=sys.stderr)
         return 2
     try:
         return commands[argv[1]]()
     except ActionError as err:
-        print(f"::error title=slopvac::{err}")
+        emit("error", str(err))
         return 2
 
 

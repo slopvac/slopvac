@@ -1,13 +1,15 @@
 //! Project-level planning, apply, restore and the command.
+#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
 use std::fs;
 use std::path::Path;
 
 use rstest::rstest;
 
+use slopvac_config::Code;
 use slopvac_migrate::{
-    Error, Finding, Linter, NullLinter, Options, Phase, RenameTable, apply, command, plan,
-    render_diff, restore, run,
+    Error, Finding, Linter, LoadRefusal, NullLinter, Options, Phase, RenameTable, apply, command,
+    plan, render_diff, restore, run,
 };
 
 const STEERING: &str = "<!-- slopvac:begin -->\nnew\n<!-- slopvac:end -->\n";
@@ -16,6 +18,11 @@ fn write(root: &Path, name: &str, text: &str) {
     let p = root.join(name);
     fs::create_dir_all(p.parent().unwrap()).unwrap();
     fs::write(p, text).unwrap();
+}
+
+/// A per-user cache directory for the backup record, apart from the project.
+fn cache() -> tempfile::TempDir {
+    tempfile::tempdir().unwrap()
 }
 
 fn plan_of(root: &Path) -> Result<slopvac_migrate::Plan, Error> {
@@ -27,7 +34,7 @@ fn dotfile_becomes_slopvac_toml() {
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), ".slopvac.toml", "profile = \"strict\"\n");
     let p = plan_of(dir.path()).unwrap();
-    apply(dir.path(), &p).unwrap();
+    apply(dir.path(), &p, cache().path()).unwrap();
     assert!(!dir.path().join(".slopvac.toml").exists());
     let new = fs::read_to_string(dir.path().join("slopvac.toml")).unwrap();
     assert_eq!(new, "profile = \"strict\"\nschema_version = 3\n");
@@ -42,7 +49,7 @@ fn pyproject_table_moves_and_other_content_stays() {
         "[project]\nname = \"x\" # keep\n\n[tool.ruff]\nline-length = 88\n\n[tool.slopvac]\nprofile = \"normal\"\n[tool.slopvac.thresholds]\nmax_errors = 1\n",
     );
     let p = plan_of(dir.path()).unwrap();
-    apply(dir.path(), &p).unwrap();
+    apply(dir.path(), &p, cache().path()).unwrap();
     let py = fs::read_to_string(dir.path().join("pyproject.toml")).unwrap();
     assert!(py.contains("name = \"x\" # keep"), "{py}");
     assert!(py.contains("line-length = 88"), "{py}");
@@ -114,9 +121,37 @@ fn pyproject_removed_category_notices_report_the_pyproject_lines(#[case] preserv
     assert_eq!(
         notices,
         [
-            "pyproject.toml: migrate-category-removed: pyproject.toml:7: `categories.orwell-voice`: category no longer exists in 3.0",
-            "pyproject.toml: migrate-category-removed: pyproject.toml:12: `overrides[0].categories.orwell-voice`: category no longer exists in 3.0",
+            "pyproject.toml: migrate-category-removed: pyproject.toml:7: `categories.orwell-voice`: category no longer exists in 3.0; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/main/docs/contract/compat/removed-rules.toml",
+            "pyproject.toml: migrate-category-removed: pyproject.toml:12: `overrides[0].categories.orwell-voice`: category no longer exists in 3.0; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/main/docs/contract/compat/removed-rules.toml",
         ]
+    );
+}
+
+#[test]
+fn pyproject_removed_rule_is_dropped_and_its_notice_reports_the_pyproject_line() {
+    let id = "ste-words.inconsistent-term-for-same-thing";
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "pyproject.toml",
+        &format!(
+            "[project]\nname = \"x\"\n\n[tool.slopvac]\nprofile = \"normal\"\n[tool.slopvac.rules]\n\"{id}\" = \"error\"\n"
+        ),
+    );
+    let p = plan_of(dir.path()).unwrap();
+    apply(dir.path(), &p, cache().path()).unwrap();
+    let new = fs::read_to_string(dir.path().join("slopvac.toml")).unwrap();
+    assert!(!new.contains(id), "{new}");
+    let notices: Vec<&String> = p
+        .notes
+        .iter()
+        .filter(|n| n.contains("migrate-rule-removed"))
+        .collect();
+    assert_eq!(
+        notices,
+        [&format!(
+            "pyproject.toml: migrate-rule-removed: pyproject.toml:7: `rules.{id}`: rule no longer exists in 3.0; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/main/docs/contract/compat/removed-rules.toml"
+        )]
     );
 }
 
@@ -126,6 +161,84 @@ fn two_config_sources_in_one_directory_conflict() {
     write(dir.path(), "slopvac.toml", "profile = \"strict\"\n");
     write(dir.path(), ".slopvac.toml", "profile = \"normal\"\n");
     assert!(matches!(plan_of(dir.path()), Err(Error::Conflict(_))));
+}
+
+#[rstest]
+#[case::plain(false)]
+#[case::preserve_behavior(true)]
+fn a_migrated_config_the_3_0_loader_refuses_stops_the_plan(#[case] preserve_behavior: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    // 2.x read both blocks; 3.0 refuses two override blocks with the same files.
+    write(
+        dir.path(),
+        "slopvac.toml",
+        "[[overrides]]\nfiles = [\"docs/**\"]\nthresholds = { max_errors = 1 }\n\n\
+         [[overrides]]\nfiles = [\"docs/**\"]\nlocale = { default = \"en-GB\" }\n",
+    );
+    let err = plan(
+        dir.path(),
+        &RenameTable::bundled(),
+        Options { preserve_behavior },
+        STEERING,
+    )
+    .unwrap_err();
+    assert_eq!(err.code(), "migrate-output-invalid", "{err}");
+    assert!(err.to_string().contains("config-duplicate-scope"), "{err}");
+}
+
+/// A config whose migrated form the 3.0 loader refuses for its repeated scope. Its comment
+/// and its locale are text that no error may repeat.
+const REPEATED_SCOPE: &str = "# private note 7f3a\n[[overrides]]\nfiles = [\"docs/**\"]\n\
+                              thresholds = { max_errors = 1 }\n\n\
+                              [[overrides]]\nfiles = [\"docs/**\"]\n\
+                              locale = { default = \"en-GB\" }\n";
+
+/// A config whose migrated form the 3.0 loader refuses for a value it does not accept.
+const REJECTED_VALUE: &str = "[locale]\ndefault = \"private-value-7f3a\"\n";
+
+/// Plan a project whose migrated config the 3.0 loader refuses.
+fn refused_plan(root: &Path, config: &str) -> Error {
+    write(root, "slopvac.toml", config);
+    plan(root, &RenameTable::bundled(), Options::default(), STEERING).unwrap_err()
+}
+
+#[test]
+fn a_refused_config_keeps_the_loader_codes_as_a_typed_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let err = refused_plan(dir.path(), REPEATED_SCOPE);
+    let codes: Vec<Code> = std::error::Error::source(&err)
+        .and_then(|s| s.downcast_ref::<LoadRefusal>())
+        .map(|cause| cause.codes().collect())
+        .unwrap_or_default();
+    assert_eq!(codes, [Code::DuplicateScope], "{err:?}");
+}
+
+#[rstest]
+#[case::repeated_scope(REPEATED_SCOPE, &["private note 7f3a", "en-GB"])]
+#[case::rejected_value(REJECTED_VALUE, &["private-value-7f3a"])]
+fn a_refused_config_error_chain_holds_no_config_text_or_absolute_path(
+    #[case] config: &str,
+    #[case] private: &[&str],
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let err = refused_plan(dir.path(), config);
+    assert_eq!(err.code(), "migrate-output-invalid", "{err}");
+    let root = dir.path().canonicalize().unwrap();
+    let mut chain: Vec<String> = Vec::new();
+    let mut next: Option<&dyn std::error::Error> = Some(&err);
+    while let Some(e) = next {
+        chain.push(format!("{e}"));
+        chain.push(format!("{e:?}"));
+        next = e.source();
+    }
+    for text in &chain {
+        for value in private {
+            assert!(!text.contains(value), "{text}");
+        }
+        for path in [dir.path(), root.as_path()] {
+            assert!(!text.contains(&*path.to_string_lossy()), "{text}");
+        }
+    }
 }
 
 #[test]
@@ -151,7 +264,7 @@ fn documents_get_directive_ids_and_steering_rewritten() {
         "<!-- slopvac-allow: rule=prose-format.no-unicode-dash reason=quotation -->\nText\n",
     );
     let p = plan_of(dir.path()).unwrap();
-    apply(dir.path(), &p).unwrap();
+    apply(dir.path(), &p, cache().path()).unwrap();
     let agents = fs::read_to_string(dir.path().join("AGENTS.md")).unwrap();
     assert!(!agents.contains("old text"));
     let a = fs::read_to_string(dir.path().join("docs/a.md")).unwrap();
@@ -159,7 +272,7 @@ fn documents_get_directive_ids_and_steering_rewritten() {
 }
 
 #[test]
-fn directives_for_removed_rules_are_dropped_with_a_note() {
+fn directives_for_removed_rules_leave_an_empty_comment_and_a_note() {
     for id in [
         "ste-practices.inconsistent-wording-for-same-step",
         "ste-safety.safety-block-missing-consequence",
@@ -174,13 +287,13 @@ fn directives_for_removed_rules_are_dropped_with_a_note() {
             &format!("<!-- slopvac-allow: rule={id} reason=x -->\nText\n"),
         );
         let p = plan_of(dir.path()).unwrap_or_else(|e| panic!("{id}: {e:?}"));
-        apply(dir.path(), &p).unwrap();
+        apply(dir.path(), &p, cache().path()).unwrap();
         let a = fs::read_to_string(dir.path().join("docs/a.md")).unwrap();
-        assert_eq!(a, "Text\n", "{id}");
+        assert_eq!(a, "<!-- -->\nText\n", "{id}");
         assert_eq!(
             p.notes,
             vec![format!(
-                "docs/a.md:1: removed slopvac-allow rule={id}: the rule no longer exists in 3.0"
+                "migrate-rule-removed: docs/a.md:1: `slopvac-allow rule={id}`: rule no longer exists in 3.0; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/main/docs/contract/compat/removed-rules.toml"
             )]
         );
     }
@@ -206,7 +319,7 @@ fn second_run_finds_nothing_to_do() {
         "a.md",
         "<!-- slopvac-allow: rule=orwell.not-un reason=x -->\n",
     );
-    apply(dir.path(), &plan_of(dir.path()).unwrap()).unwrap();
+    apply(dir.path(), &plan_of(dir.path()).unwrap(), cache().path()).unwrap();
     assert!(plan_of(dir.path()).unwrap().is_empty());
 }
 
@@ -219,8 +332,10 @@ fn restore_undoes_apply() {
         "a.md",
         "<!-- slopvac-allow: rule=orwell.not-un reason=x -->\n",
     );
-    apply(dir.path(), &plan_of(dir.path()).unwrap()).unwrap();
-    assert_eq!(restore(dir.path()).unwrap(), 3);
+    let cache = cache();
+    apply(dir.path(), &plan_of(dir.path()).unwrap(), cache.path()).unwrap();
+    let done = restore(dir.path(), cache.path(), false).unwrap();
+    assert_eq!((done.restored, done.kept.len()), (3, 0));
     assert_eq!(
         fs::read_to_string(dir.path().join(".slopvac.toml")).unwrap(),
         "profile = \"strict\"\n"
@@ -230,7 +345,7 @@ fn restore_undoes_apply() {
         fs::read_to_string(dir.path().join("a.md")).unwrap(),
         "<!-- slopvac-allow: rule=orwell.not-un reason=x -->\n"
     );
-    assert!(!dir.path().join(slopvac_migrate::BACKUP_DIR).exists());
+    assert!(!dir.path().join(".slopvac").exists());
 }
 
 #[test]
@@ -285,7 +400,8 @@ impl Linter for FakeLinter {
 fn run_cli(args: &[&str], linter: &dyn Linter) -> (i32, String, String) {
     let m = command().get_matches_from(std::iter::once("migrate").chain(args.iter().copied()));
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = run(&m, linter, STEERING, &mut out, &mut err);
+    let cache = cache();
+    let code = run(&m, linter, STEERING, cache.path(), &mut out, &mut err);
     (
         code,
         String::from_utf8(out).unwrap(),
@@ -305,6 +421,21 @@ fn cli_previews_by_default_and_reports_rule_changes() {
     assert_eq!(
         fs::read_to_string(dir.path().join("slopvac.toml")).unwrap(),
         "profile = \"strict\"\n"
+    );
+}
+
+#[test]
+fn cli_labels_the_rule_table_as_the_3_0_engine_on_both_sides() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "slopvac.toml", "profile = \"strict\"\n");
+    let path = dir.path().to_str().unwrap();
+    let (_, out, _) = run_cli(&[path], &FakeLinter);
+    assert!(
+        out.contains(
+            "Findings by rule, from the 3.0 engine on your files before and after migration \
+             (before -> after):\n  core:orwell.not-un: 3 -> 1\n"
+        ),
+        "{out}"
     );
 }
 
@@ -340,35 +471,37 @@ fn cli_exits_2_and_names_each_dropped_setting() {
     assert!(err.contains("slopvac.toml:3: `vale.enabled`"), "{err}");
 }
 
-fn backup_with(dir: &Path, manifest: &str) {
-    let b = dir.join(slopvac_migrate::BACKUP_DIR);
-    fs::create_dir_all(&b).unwrap();
-    fs::write(b.join("manifest.txt"), manifest).unwrap();
-}
-
 #[test]
-fn restore_rejects_paths_that_leave_the_project() {
+fn apply_rejects_paths_that_leave_the_project() {
     let outer = tempfile::tempdir().unwrap();
     let root = outer.path().join("proj");
     fs::create_dir_all(&root).unwrap();
     fs::write(outer.path().join("victim.txt"), "keep").unwrap();
-    let abs = format!("C {}\n", outer.path().join("victim.txt").display());
-    for manifest in [
-        "C ../victim.txt\n",
-        abs.as_str(),
-        "M ../victim.txt\n",
-        "C a/../../victim.txt\n",
+    let abs = outer.path().join("victim.txt");
+    for path in [
+        Path::new("../victim.txt"),
+        abs.as_path(),
+        Path::new("a/../../victim.txt"),
     ] {
-        backup_with(&root, manifest);
+        let p = slopvac_migrate::Plan {
+            changes: vec![slopvac_migrate::Change {
+                path: path.to_owned(),
+                kind: slopvac_migrate::ChangeKind::Write,
+                old: Some("keep".into()),
+                new: Some("gone".into()),
+            }],
+            ..slopvac_migrate::Plan::default()
+        };
         assert!(
-            matches!(restore(&root), Err(Error::Unsafe(_))),
-            "{manifest}"
+            matches!(apply(&root, &p, cache().path()), Err(Error::Unsafe(_))),
+            "{}",
+            path.display()
         );
         assert_eq!(
             fs::read_to_string(outer.path().join("victim.txt")).unwrap(),
             "keep"
         );
-        fs::remove_dir_all(root.join(slopvac_migrate::BACKUP_DIR)).unwrap();
+        assert!(!root.join(".slopvac").exists());
     }
 }
 
@@ -378,32 +511,78 @@ fn restore_rejects_a_symlinked_directory() {
     let outer = tempfile::tempdir().unwrap();
     let root = outer.path().join("proj");
     let elsewhere = outer.path().join("elsewhere");
-    fs::create_dir_all(&root).unwrap();
-    fs::create_dir_all(&elsewhere).unwrap();
-    fs::write(elsewhere.join("victim.txt"), "keep").unwrap();
-    std::os::unix::fs::symlink(&elsewhere, root.join("link")).unwrap();
-    backup_with(&root, "C link/victim.txt\n");
-    assert!(matches!(restore(&root), Err(Error::Unsafe(_))));
-    assert!(elsewhere.join("victim.txt").exists());
+    write(
+        &root,
+        "docs/a.md",
+        "<!-- slopvac-allow: rule=orwell.not-un reason=x -->\n",
+    );
+    let cache = cache();
+    apply(&root, &plan_of(&root).unwrap(), cache.path()).unwrap();
+    // The migrated directory moves out of the project and a link to it takes its place.
+    fs::rename(root.join("docs"), &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, root.join("docs")).unwrap();
+    let migrated = fs::read_to_string(elsewhere.join("a.md")).unwrap();
+    assert!(matches!(
+        restore(&root, cache.path(), true),
+        Err(Error::Unsafe(_))
+    ));
+    assert_eq!(
+        fs::read_to_string(elsewhere.join("a.md")).unwrap(),
+        migrated
+    );
 }
 
-#[test]
-fn restore_checks_every_entry_before_touching_any_file() {
-    let dir = tempfile::tempdir().unwrap();
-    write(dir.path(), "made.toml", "new");
-    backup_with(dir.path(), "C made.toml\nC ../escape\n");
-    assert!(restore(dir.path()).is_err());
-    assert!(dir.path().join("made.toml").exists());
+/// The names in the project's backup directory, sorted. Empty when it does not exist.
+fn backups(root: &Path) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(root.join(".slopvac/migrate-backup")) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
 }
 
 #[test]
 fn apply_refuses_while_a_backup_exists() {
     let dir = tempfile::tempdir().unwrap();
+    let cache = cache();
     write(dir.path(), "slopvac.toml", "profile = \"strict\"\n");
     let p = plan_of(dir.path()).unwrap();
-    apply(dir.path(), &p).unwrap();
+    apply(dir.path(), &p, cache.path()).unwrap();
+    let first = backups(dir.path());
+    assert_eq!(first.len(), 1, "{first:?}");
     write(dir.path(), "slopvac.toml", "profile = \"normal\"\n");
-    assert!(matches!(apply(dir.path(), &p), Err(Error::Unsafe(_))));
+    assert!(matches!(
+        apply(dir.path(), &p, cache.path()),
+        Err(Error::Unsafe(_))
+    ));
+    assert_eq!(backups(dir.path()), first);
+}
+
+#[test]
+fn a_backup_directory_no_record_names_does_not_block_apply_and_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = cache();
+    write(dir.path(), ".slopvac.toml", "profile = \"strict\"\n");
+    apply(dir.path(), &plan_of(dir.path()).unwrap(), cache.path()).unwrap();
+    restore(dir.path(), cache.path(), false).unwrap();
+    // A backup left over from an earlier run that was discarded by hand.
+    let old = ".slopvac/migrate-backup/20200101T000000Z";
+    write(dir.path(), &format!("{old}/0"), "earlier\n");
+
+    apply(dir.path(), &plan_of(dir.path()).unwrap(), cache.path()).unwrap();
+
+    let names = backups(dir.path());
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert_eq!(names[0], "20200101T000000Z");
+    assert_eq!(
+        fs::read_to_string(dir.path().join(old).join("0")).unwrap(),
+        "earlier\n"
+    );
+    restore(dir.path(), cache.path(), false).unwrap();
+    assert_eq!(backups(dir.path()), ["20200101T000000Z"]);
 }
 
 #[test]
@@ -414,7 +593,7 @@ fn inline_tool_slopvac_table_migrates() {
         "pyproject.toml",
         "[project]\nname = \"x\"\n\n[tool]\nruff = { line-length = 88 }\nslopvac = { profile = \"strict\", exclude = [\"a\"] }\n",
     );
-    apply(dir.path(), &plan_of(dir.path()).unwrap()).unwrap();
+    apply(dir.path(), &plan_of(dir.path()).unwrap(), cache().path()).unwrap();
     let py = fs::read_to_string(dir.path().join("pyproject.toml")).unwrap();
     assert!(py.contains("ruff = { line-length = 88 }"), "{py}");
     assert!(!py.contains("slopvac"), "{py}");
@@ -431,7 +610,7 @@ fn dotted_tool_slopvac_keys_migrate() {
         "pyproject.toml",
         "[tool]\nslopvac.profile = \"strict\"\n",
     );
-    apply(dir.path(), &plan_of(dir.path()).unwrap()).unwrap();
+    apply(dir.path(), &plan_of(dir.path()).unwrap(), cache().path()).unwrap();
     let new = fs::read_to_string(dir.path().join("slopvac.toml")).unwrap();
     assert!(new.contains("profile = \"strict\""), "{new}");
     let py = fs::read_to_string(dir.path().join("pyproject.toml")).unwrap();
@@ -465,7 +644,33 @@ fn an_unmapped_directive_id_stops_the_command_and_writes_nothing() {
         fs::read_to_string(dir.path().join("docs/a.md")).unwrap(),
         doc
     );
-    assert!(!dir.path().join(slopvac_migrate::BACKUP_DIR).exists());
+    assert!(!dir.path().join(".slopvac").exists());
+}
+
+#[test]
+fn a_directive_over_more_than_one_line_with_an_unmapped_id_is_a_warning_not_a_stop() {
+    let dir = tempfile::tempdir().unwrap();
+    let doc = "# Title\n\n<!-- slopvac-allow: rule=prose-craft.no-such-rule reason=x\n-->\nText\n";
+    write(dir.path(), "slopvac.toml", "profile = \"strict\"\n");
+    write(dir.path(), "docs/a.md", doc);
+    let (code, out, err) = run_cli(&[dir.path().to_str().unwrap(), "--write"], &NullLinter);
+    assert_eq!(code, 0, "{err}");
+    let shown = Path::new("docs").join("a.md").display().to_string();
+    assert!(
+        out.contains(&format!(
+            "warning: {shown}:3: invalid 2.x directive, left as is\n"
+        )),
+        "{out}"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.path().join("docs/a.md")).unwrap(),
+        doc
+    );
+    assert!(
+        fs::read_to_string(dir.path().join("slopvac.toml"))
+            .unwrap()
+            .contains("schema_version = 3")
+    );
 }
 
 #[test]

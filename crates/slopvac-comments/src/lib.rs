@@ -21,8 +21,14 @@
 //!   `SPDX-` lines, `# type:` or `// eslint-disable` directives. Neither does this
 //!   crate. A fragment records its [`CommentKind`] so a caller can tell a doc comment
 //!   from a plain one.
-//! - Strings are code, as in 2.x. A Python docstring is a string, so it is not
-//!   extracted: Python has a scanner grammar and 2.x blanked docstrings too.
+//! - Strings are code, as in 2.x, with three exceptions, each extracted as a
+//!   [`CommentKind::Doc`] fragment with its prefix and quotes as gaps. 2.x blanked these.
+//!   - Python: the string that is the first statement of a module, class or function
+//!     body. Byte strings and f-strings are not docstrings in Python and stay code.
+//!   - Elixir: the string value of `@moduledoc`, `@doc` or `@typedoc`, plain or as a
+//!     `~s` or `~S` sigil with quote delimiters.
+//!   - Julia: a plain, `raw` or `doc` string at the top level or in a `module`, on the
+//!     line right before what it documents, or right after `@doc`.
 //! - Consecutive own-line comments with the same marker form one fragment per
 //!   paragraph, joined by a synthetic [`TokenKind::Wrap`] space. A blank comment line
 //!   starts a new paragraph. A comment after code on its line stands alone.
@@ -31,7 +37,14 @@
 //!
 //! Extraction is all this crate does. `slopvac-engine` runs the rules over the fragments:
 //! see `Input::comments` there.
+#![warn(clippy::indexing_slicing, clippy::string_slice)]
+#![allow(
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
+)]
 
+mod docstring;
 mod extract;
 mod language;
 mod lexer;

@@ -21,31 +21,45 @@ name = "slopvac"
 path = "src/main.rs"
 
 [target.'cfg(unix)'.dependencies]
-rustix = { workspace = true, features = ["fs", "system"] }
+rustix = { workspace = true, features = ["fs", "system", "termios"] }
 
 [dependencies]
+anstream.workspace = true
+cap-std.workspace = true
+caseless.workspace = true
 clap.workspace = true
 clap_complete = "4"
 clap_mangen = "0.3.3"
+crossbeam-channel.workspace = true
+schemars.workspace = true
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 slopvac-agents.workspace = true
+slopvac-comments.workspace = true
 slopvac-config.workspace = true
 slopvac-context.workspace = true
+slopvac-diagrams.workspace = true
 slopvac-engine.workspace = true
+slopvac-extract.workspace = true
 slopvac-fs.workspace = true
 slopvac-lsp.workspace = true
 slopvac-messages.workspace = true
 slopvac-migrate.workspace = true
 slopvac-model.workspace = true
+slopvac-parse.workspace = true
+slopvac-plugin-loader.workspace = true
 slopvac-plugins.workspace = true
+slopvac-pos.workspace = true
 slopvac-report.workspace = true
 slopvac-rules.workspace = true
+slopvac-sanitize.workspace = true
 slopvac-styles.workspace = true
 slopvac-terms.workspace = true
+slopvac-text.workspace = true
 slopvac-update.workspace = true
 tempfile.workspace = true
+thiserror.workspace = true
 toml.workspace = true
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = [
@@ -55,17 +69,31 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 
 [dev-dependencies]
 assert_cmd = "2.2.2"
+# The binary-routing tests checksum the PNG chunks they build.
+crc32fast.workspace = true
+flate2.workspace = true
+# The line index of the shared `doc_blocks` scanner, which docs/engineering.md names.
+frontmatter-spans.workspace = true
 insta.workspace = true
 jsonschema.workspace = true
 minisign.workspace = true
 predicates = "3.1.4"
 proptest.workspace = true
+# Reads the block structure of policies.md section 3.5 in the shared `doc_blocks` scanner.
+pulldown-cmark.workspace = true
 roxmltree.workspace = true
 rstest.workspace = true
-slopvac-parse.workspace = true
+# The TM-19 test compares the JSON text of each request value as written.
+serde_json = { workspace = true, features = ["raw_value"] }
+# The binary-read test in engine.rs counts the extractor calls of a run.
+slopvac-engine = { workspace = true, features = ["test-counters"] }
 slopvac-pcre2.workspace = true
-slopvac-text.workspace = true
+# The JIT-scope test in rule_catalog.rs reads `LexicalMatcher::jit_skipped_for_lookbehind`.
+slopvac-rules = { workspace = true, features = ["test-support"] }
 snapbox.workspace = true
+tar.workspace = true
+# The binary-routing tests build Office Open XML, OpenDocument and EPUB packages.
+zip = { workspace = true, features = ["deflate-flate2"] }
 
 [lints]
 workspace = true

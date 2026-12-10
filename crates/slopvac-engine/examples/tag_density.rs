@@ -5,19 +5,24 @@
 //! sums the tags the taggers push and the pieces the table-cell split pushes, so it is an
 //! upper bound on the entries the index holds. Measurement tooling for the tag ceiling, not a
 //! public interface.
+#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
+#![allow(
+    clippy::print_stdout,
+    reason = "example binary: it prints its report to the terminal"
+)]
 
 use std::process::ExitCode;
 
 use slopvac_context::take_materialised_tags;
 use slopvac_engine::{Engine, Input, Settings};
-use slopvac_model::{GenreId, GenreResult, GenreSource, NonEmptyString};
+use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString};
 use slopvac_rules::RuleSet;
 
 fn main() -> ExitCode {
     let settings = Settings::new(
         NonEmptyString::new("normal").expect("non-empty"),
         GenreResult {
-            id: GenreId::new("reference").expect("genre id"),
+            id: GenreRef::new("reference").expect("genre id"),
             source: GenreSource::Default,
             reasons: Vec::new(),
         },

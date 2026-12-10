@@ -8,12 +8,16 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 
-use frontmatter_spans::FrontMatter;
+use frontmatter_spans::{FrontMatter, Value};
 use slopvac_context::{
-    BlockKind as ViewKind, BlockView, DocumentView, Error as ContextError, GenreRegistry,
-    GenreResult, ResolveOptions, SentenceView, Tag, TagIndex, TagRegistry, TagSink,
+    BlockKind as ViewKind, BlockView, DeclaredContextTagger, DocumentView, Error as ContextError,
+    GenreRegistry, GenreResult, ResolveOptions, Scalar, SentenceView, Tag, TagIndex, TagRegistry,
+    TagSink, Tagger,
 };
-use slopvac_parse::{BlockKind, ByteMapper, Container, Document};
+use slopvac_parse::{BlockKind, ByteMapper, Container, Document, Projection};
+use slopvac_text::Sentence;
+
+use crate::prepare::{CodeSentence, Prepared, SentenceBalance};
 
 mod entry;
 
@@ -60,6 +64,32 @@ impl Extents {
     }
 }
 
+/// The text of each top-level non-string scalar, rendered by `Scalar::to_text`, the one
+/// formatter that genre signals use for their expected value: `true`, `42`, `1.5`. A datetime
+/// keeps its source text.
+/// The last occurrence of a key decides: a later null, sequence or table removes the text of
+/// an earlier scalar, as `get` returns the last occurrence.
+fn scalar_text<'a>(front: &'a FrontMatter<'a>) -> HashMap<&'a str, String> {
+    let Value::Table(entries) = &front.root.value else {
+        return HashMap::new();
+    };
+    let mut texts = HashMap::new();
+    for e in entries {
+        let scalar = match &e.value.value {
+            Value::Bool(b) => Scalar::Bool(*b),
+            Value::Integer(i) => Scalar::Int(*i),
+            Value::Float(f) => Scalar::Float(*f),
+            Value::Datetime(d) => Scalar::Str(d.clone()),
+            Value::Null | Value::String(_) | Value::Array(_) | Value::Table(_) => {
+                texts.remove(e.key.as_str());
+                continue;
+            }
+        };
+        texts.insert(e.key.as_str(), scalar.to_text());
+    }
+    texts
+}
+
 /// A parsed document as the taggers read it.
 struct View<'a> {
     path: &'a str,
@@ -68,13 +98,26 @@ struct View<'a> {
     source_len: usize,
     title: Option<&'a str>,
     front_matter: Option<&'a FrontMatter<'a>>,
+    /// Top-level front matter keys whose value is not a string, rendered as text.
+    scalars: HashMap<&'a str, String>,
     entries: Vec<Entry<'a>>,
     /// The blocks as taggers read them, built once.
     views: Vec<BlockView<'a>>,
     /// The entry that reads each non-empty text, by the address and length of the text.
     by_text: HashMap<(usize, usize), usize>,
+    /// The sentences the engine split for each projection, by the address of the projection.
+    /// Rules and tags read the same boundaries.
+    prepared: HashMap<usize, &'a [Sentence]>,
     /// Set when a sentence offset did not lie on the text of its block.
     unmapped: Cell<bool>,
+    /// The sentences the document may still hold. The prose, the composite text a document
+    /// rule reads and the code blocks split here all charge it.
+    balance: &'a SentenceBalance,
+}
+
+/// The key of a projection in `View::prepared`.
+fn projection_key(projection: &Projection) -> usize {
+    std::ptr::from_ref(projection).addr()
 }
 
 impl<'a> View<'a> {
@@ -83,6 +126,7 @@ impl<'a> View<'a> {
         source: &'a str,
         doc: &'a Document,
         front_matter: Option<&'a FrontMatter<'a>>,
+        prepared: &'a Prepared<'_>,
     ) -> Self {
         let mut entries: Vec<Entry<'a>> = Vec::new();
         let mut headings: Vec<(u8, &'a str)> = Vec::new();
@@ -155,6 +199,12 @@ impl<'a> View<'a> {
             .enumerate()
             .map(|(i, e)| ((e.span.start, e.span.end), i))
             .collect();
+        let balance = prepared.balance();
+        let prepared = prepared
+            .blocks()
+            .iter()
+            .map(|b| (projection_key(b.projection), b.sentences.as_slice()))
+            .collect();
         Self {
             path,
             owners: RefCell::new(owners),
@@ -162,14 +212,61 @@ impl<'a> View<'a> {
             source_len: source.len(),
             title,
             front_matter,
+            scalars: front_matter.map(scalar_text).unwrap_or_default(),
             entries,
             by_text,
+            prepared,
             unmapped: Cell::new(false),
+            balance,
         }
     }
 }
 
 impl View<'_> {
+    /// The sentences of a code block, charged to the document's sentence budget the first time
+    /// any tagger reads the block.
+    fn code_sentences<'a>(
+        &self,
+        block: &BlockView<'a>,
+    ) -> Result<Vec<SentenceView<'a>>, ContextError> {
+        let key = (block.text.as_ptr().addr(), block.text.len());
+        let cached = self.balance.code_split(key);
+        let ranges = if let Some(ranges) = cached {
+            ranges
+        } else {
+            let refused = || ContextError::SentenceLimit {
+                limit: self.balance.limit(),
+            };
+            let found = slopvac_context::split_sentences_within(block, self.balance.left())
+                .ok_or_else(refused)?;
+            self.balance.spend(found.len()).ok_or_else(refused)?;
+            let base = block.text.as_ptr().addr();
+            let ranges = found
+                .iter()
+                .map(|s| {
+                    let offset = s
+                        .text
+                        .as_ptr()
+                        .addr()
+                        .checked_sub(base)
+                        .ok_or_else(refused)?;
+                    Ok((s.span.clone(), offset, s.text.len()))
+                })
+                .collect::<Result<Vec<CodeSentence>, ContextError>>()?;
+            self.balance.keep_code_split(key, ranges.clone());
+            ranges
+        };
+        Ok(ranges
+            .into_iter()
+            .filter_map(|(span, offset, len)| {
+                block
+                    .text
+                    .get(offset..offset.checked_add(len)?)
+                    .map(|text| SentenceView { span, text })
+            })
+            .collect())
+    }
+
     /// Replace the tags that sit on interleaved text by tags on the text that contributed.
     ///
     /// The cells of a table whose left cell wraps over several lines read cell by cell, so
@@ -279,7 +376,9 @@ impl DocumentView for View<'_> {
     }
 
     fn front_matter(&self, key: &str) -> Option<&str> {
-        self.front_matter?.get(key)?.as_str()
+        let node = self.front_matter?.get(key)?;
+        node.as_str()
+            .or_else(|| self.scalars.get(key).map(String::as_str))
     }
 
     fn source_len(&self) -> usize {
@@ -290,8 +389,7 @@ impl DocumentView for View<'_> {
         self.views.clone()
     }
 
-    fn sentences<'a>(&self, block: &BlockView<'a>) -> Vec<SentenceView<'a>> {
-        let split = slopvac_context::split_sentences(block);
+    fn sentences<'a>(&self, block: &BlockView<'a>) -> Result<Vec<SentenceView<'a>>, ContextError> {
         // The entry is found by the text it reads, not by its span: cells that fell back to
         // line precision share the span of their row.
         let Some((owner, projection)) = self
@@ -299,28 +397,35 @@ impl DocumentView for View<'_> {
             .get(&(block.text.as_ptr().addr(), block.text.len()))
             .and_then(|&i| self.entries[i].projection.map(|p| (i, p)))
         else {
-            return split;
+            // No projection, so the engine split no sentences: a code block. A tagger may
+            // read the sentences of a code block whether or not any matches, so the split
+            // draws on what the document may still hold, once for each block.
+            return self.code_sentences(block);
+        };
+        let Some(sentences) = self.prepared.get(&projection_key(projection)) else {
+            return Ok(Vec::new());
         };
         let mapper = self.entries[owner]
             .mapper
             .get_or_init(|| ByteMapper::new(projection));
         let mut owners = self.owners.borrow_mut();
-        // The splitter assumes the text sits at the block span. Map each sentence through
-        // the projection so its span is a source range.
-        let mut located = Vec::with_capacity(split.len());
-        for s in &split {
-            let from = s.span.start - block.span.start;
-            let Some(span) = mapper.span(from, from + s.text.len()) else {
+        // The engine split the projection text, which is the block text. Map each sentence
+        // through the projection so its span is a source range.
+        let mut located = Vec::with_capacity(sentences.len());
+        for s in *sentences {
+            let (Some(text), Some(span)) =
+                (block.text.get(s.start..s.end), mapper.span(s.start, s.end))
+            else {
                 self.unmapped.set(true);
-                return split;
+                return Ok(Vec::new());
             };
             owners.insert((span.start(), span.end()), owner);
             located.push(SentenceView {
                 span: span.start()..span.end(),
-                text: s.text,
+                text,
             });
         }
-        located
+        Ok(located)
     }
 }
 
@@ -331,13 +436,19 @@ pub(crate) enum TagError {
     #[error(transparent)]
     Tagger(ContextError),
     /// The document has more tags than its size allows, so no index was built.
-    #[error("the document has more than {limit} context tags")]
+    #[error("{}", crate::messages::EngineText::TagLimit { limit: *.limit })]
     Budget {
         /// The most tags, or pieces of tags, the document was allowed.
         limit: usize,
     },
+    /// The document has more sentences than its size allows, so a block was not split.
+    #[error("{}", crate::messages::EngineText::SentenceBudget { limit: *.limit })]
+    SentenceBudget {
+        /// The most sentences the document was allowed.
+        limit: usize,
+    },
     /// The sentences of a block do not lie on the text the block was projected from.
-    #[error("the sentences of a block do not map onto its projected text")]
+    #[error("{}", crate::messages::EngineText::SentenceMapping)]
     Unmapped,
 }
 
@@ -345,6 +456,7 @@ impl From<ContextError> for TagError {
     fn from(e: ContextError) -> Self {
         match e {
             ContextError::TagLimit { limit } => Self::Budget { limit },
+            ContextError::SentenceLimit { limit } => Self::SentenceBudget { limit },
             other => Self::Tagger(other),
         }
     }
@@ -386,17 +498,24 @@ pub(crate) fn tag_budget(source_len: usize) -> usize {
     (source_len / BYTES_PER_TAG).saturating_add(TAG_HEADROOM)
 }
 
-/// Run every tagger over `doc`.
+/// Run every tagger over `doc`, then add the contexts its genre declares.
 pub(crate) fn tag(
     registry: &TagRegistry,
     path: &str,
     source: &str,
     doc: &Document,
+    prepared: &Prepared<'_>,
     front_matter: Option<&FrontMatter<'_>>,
+    declared: Option<&DeclaredContextTagger>,
 ) -> Result<TagIndex, TagError> {
-    let view = View::new(path, source, doc, front_matter);
+    let view = View::new(path, source, doc, front_matter, prepared);
     let max_tags = tag_budget(source.len());
-    let tags = registry.collect_tags(&view, max_tags)?;
+    // The declared contexts count against the ceiling like any other emission, before
+    // duplicates go, so the ceiling does not depend on how the tags overlap.
+    let extra: Vec<&dyn Tagger> = declared.iter().map(|d| *d as &dyn Tagger).collect();
+    // A split that hits the budget ends the run at once, with the budget error, so a later
+    // tagger never runs on the sentences it left out.
+    let tags = registry.collect_tags_with(&view, max_tags, &extra)?;
     if view.unmapped.get() {
         return Err(TagError::Unmapped);
     }
@@ -412,9 +531,10 @@ pub(crate) fn genre(
     path: &str,
     source: &str,
     doc: &Document,
+    prepared: &Prepared<'_>,
     front_matter: Option<&FrontMatter<'_>>,
 ) -> Result<GenreResult, ContextError> {
-    registry.resolve(&View::new(path, source, doc, front_matter), opts)
+    registry.resolve(&View::new(path, source, doc, front_matter, prepared), opts)
 }
 
 /// Steps `split_interleaved` takes on this thread, for the tests that bound its work.
@@ -480,23 +600,26 @@ mod tests {
         let doc = row_of_fallback_cells(count);
         let registry = slopvac_context::builtin_registry().unwrap();
         let _ = entry::counted::take_built();
-        tag(&registry, "t.rst", "", &doc, None).unwrap();
+        let prepared = Prepared::new("", &doc).unwrap();
+        tag(&registry, "t.rst", "", &doc, &prepared, None, None).unwrap();
         // The built-in taggers each ask for the blocks. A rebuild per tagger would multiply
         // the count by the number of taggers.
         assert_eq!(entry::counted::take_built(), count);
     }
 
-    /// Spans of the sentences of `block`, each mapped by the old per-sentence scan.
+    /// Spans of the sentences of `block` as the engine splits them, each mapped by the old
+    /// per-sentence scan.
     fn oracle_sentence_spans(view: &View<'_>, block: &BlockView<'_>) -> Vec<Range<usize>> {
         let projection = view.entries
             [view.by_text[&(block.text.as_ptr().addr(), block.text.len())]]
             .projection
             .unwrap();
-        slopvac_context::split_sentences(block)
+        // The blocks of this test are table cells, which the engine reads as one sentence.
+        slopvac_text::cell_sentence(block.text)
+            .unwrap()
             .into_iter()
             .map(|s| {
-                let from = s.span.start - block.span.start;
-                let span = projection.span_for_bytes(from, from + s.text.len());
+                let span = projection.span_for_bytes(s.start, s.end);
                 span.start()..span.end()
             })
             .collect()
@@ -571,9 +694,10 @@ mod tests {
             spans in prop::collection::vec((0usize..40, 100usize..200), 1..4),
         ) {
             let doc = cells(projections, &spans);
-            let view = View::new("t.rst", "", &doc, None);
+            let prepared = Prepared::new("", &doc).unwrap();
+            let view = View::new("t.rst", "", &doc, None, &prepared);
             for block in view.blocks() {
-                let got: Vec<_> = view.sentences(&block).into_iter().map(|s| s.span).collect();
+                let got: Vec<_> = view.sentences(&block).unwrap().into_iter().map(|s| s.span).collect();
                 prop_assert_eq!(got, oracle_sentence_spans(&view, &block));
             }
         }

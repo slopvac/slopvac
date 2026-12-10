@@ -1,6 +1,6 @@
 //! Safe fixes: apply the single-replacement substitutions a lint run found.
 //!
-//! [`fix_document`] turns the [`Fix`](slopvac_model::Fix) edits on a document's findings
+//! [`fix_document`] turns the [`Fix`] edits on a document's findings
 //! into one atomic edit set ([`slopvac_model::apply_edits`]) and returns the fixed text. It
 //! never writes. [`unified_diff`] renders a dry run. The file-level entry point,
 //! [`fix_file`](crate::fix_file), lives in `file.rs`.
@@ -13,17 +13,43 @@
 //! - No fix accepted earlier in the document overlaps it. Findings run in report order, so
 //!   the first one wins and the others stay for the next run.
 //! - With a changed-line filter, every line the edit touches is in a changed range.
+//! - The text of every edit is safe to write: it holds no character that `slopvac-sanitize`
+//!   treats as unsafe, other than a newline or a tab. The lint run already drops the fix of a
+//!   finding whose replacement is not, so this refuses only a fix that a caller built itself.
 //!
-//! The replacement keeps the case of the text it replaces, as 2.x did: an upper-case match
-//! gives an upper-case replacement and a capitalised match gives a capitalised one.
+//! The text of an edit is the reported replacement, already in the case of the text it
+//! replaces (the engine does that when it generates the edit), so a client that applies the
+//! reported edits gets the same text as [`fix_document`].
 //!
 //! The text of an edit is written verbatim, so CRLF line endings and every byte outside the
 //! edits stay as they were.
 //!
+//! # Standalone HTML
+//!
+//! A standalone HTML file gets no fix. The lint run drops the fix of every
+//! finding in one (see `withhold_fixes` in `lint.rs`), and [`fix_document`] refuses as
+//! [`SkipReason::Protected`] any fix a caller built itself, so the file is returned as it is.
+//! A fix run that dropped a fix reports one `fix-html-unavailable` notice for the file, through
+//! [`FileResult::notices`](crate::FileResult::notices).
+//!
 //! # Source code
 //!
-//! The comments of a source file are linted but not fixed. Every finding in one is refused as
-//! [`SkipReason::Protected`], and the file is returned as it is.
+//! A fix in a source file edits comment text only, and only in a language whose reader knows
+//! every literal form ([`slopvac_comments::Language::fix_safe`]); elsewhere every fix is
+//! refused as [`SkipReason::Protected`], because a string the reader misses can read as a
+//! comment. The edit must lie inside one run of comment text in the current source (an
+//! insertion strictly inside), so it never touches code, a string, a comment delimiter, the
+//! decoration of a block comment or a `<!-- ... -->` directive, and a finding from an older
+//! version of the file cannot rewrite code that was a comment. The fixed file is read again:
+//! a fix is kept only when every comment keeps its kinds and decoration at its moved place,
+//! so a replacement cannot end the comment it sits in or open another. Every byte outside
+//! the edits stays, so the decoration, the line endings and a BOM are kept.
+//!
+//! Links and addresses in a comment are protected as in Markdown. Each comment is read as
+//! Markdown on its own, without its decoration, so a code fence in one never reaches the
+//! next, and the protected spans map back to the source. The reference definitions of all the
+//! comments are shared: a reference in one comment resolves against a definition in another,
+//! with labels matched as `CommonMark` matches them.
 //!
 //! # RST
 //!
@@ -43,15 +69,17 @@ use std::ops::RangeInclusive;
 use frontmatter_spans::detect;
 use similar::TextDiff;
 use slopvac_model::{
-    Document, Edit, EditError, Finding, LineCol, RuleId, SourceIndex, Span, apply_edits,
+    Document, Edit, EditError, Finding, Fix, LineCol, RuleId, SourceIndex, Span, apply_edits,
 };
 use slopvac_parse::{
-    BlockKind, Document as Parsed, ParseError, mdx_syntax_spans, parse_markdown, parse_mdx,
+    BlockKind, Document as Parsed, ParseError, Projection, mdx_syntax_spans, parse_markdown,
+    parse_mdx,
 };
 
+use crate::comments;
 use crate::lint::{Engine, EngineError, Input, Kind};
 use crate::prepare::with_html_prose;
-use crate::protect::destinations;
+use crate::protect::{destinations, destinations_with, with_definitions};
 use crate::rst::RstError;
 
 /// Why a finding that carries a fix was left alone.
@@ -62,13 +90,21 @@ pub enum SkipReason {
     /// since the lint run.
     Stale,
     /// The edit touches front matter, inline code, a code block or, in RST, anything but
-    /// plain prose words, it changes the width of text in an RST table, or it sits in the
-    /// comments of a source file, which are never edited.
+    /// plain prose words, it changes the width of text in an RST table, or, in a source file,
+    /// it leaves the comment text it started in.
     Protected,
     /// A fix accepted earlier overlaps the edit.
     Overlap,
     /// The edit touches a line outside the changed lines.
     OutsideChangedLines,
+    /// The text of an edit holds a character that `slopvac-sanitize` treats as unsafe,
+    /// other than a newline or a tab. A lint run drops such a fix, so this refuses only a
+    /// fix that a caller built itself.
+    UnsafeReplacement,
+    /// The finding is in a segment of a binary host (it has an `origin`). A binary host takes
+    /// no edit (positions.md section Binary hosts), and a lint run drops such a fix, so this
+    /// refuses only a fix that a caller built itself.
+    BinaryHost,
 }
 
 /// A finding with a fix that was not applied.
@@ -104,13 +140,13 @@ pub enum FixError {
     #[error(transparent)]
     Parse(#[from] ParseError),
     /// An RST file could not be read, so its code and link targets are unknown.
-    #[error("cannot tell the code and links of an RST file apart: {0}")]
+    #[error("{}", crate::messages::fix_rst(.0))]
     Rst(#[from] RstError),
     /// The accepted edits did not apply. This is a bug: they were checked first.
     #[error(transparent)]
     Edit(#[from] EditError),
     /// A file could not be read or written.
-    #[error("{path}: {source}")]
+    #[error("{}", crate::messages::path_error(.path, .source))]
     Io {
         /// The file.
         path: String,
@@ -118,7 +154,7 @@ pub enum FixError {
         source: std::io::Error,
     },
     /// The file is not UTF-8.
-    #[error("{0}: not valid UTF-8")]
+    #[error("{}", crate::messages::not_utf8(.0))]
     NotUtf8(String),
 }
 
@@ -135,13 +171,25 @@ pub fn fix_document(
     changed_lines: Option<&[RangeInclusive<usize>]>,
 ) -> Result<FixReport, FixError> {
     let mut tables = Vec::new();
-    // Comment text is not edited: every fix in a source file is refused.
-    let comments = matches!(input.kind, Kind::Comments(_));
-    let protected = if comments {
+    // A standalone HTML file is not edited. Its findings carry no fix (the lint run drops
+    // them), so this refuses only a fix that a caller built itself. The comments of a source
+    // file are edited only where the reader knows every literal form of the language.
+    let language = match input.kind {
+        Kind::Comments(language) => Some(language),
+        _ => None,
+    };
+    let refuse = input.kind == Kind::Html || language.is_some_and(|l| !l.fix_safe());
+    // In a source file, the runs of comment text that an edit must stay inside.
+    let mut runs = Vec::new();
+    let protected = if refuse {
         Vec::new()
+    } else if let Some(language) = language {
+        let text = comments::read(input.source, language)?;
+        runs = text.text;
+        comment_destinations(&text.parsed)
     } else if input.kind != Kind::Rst {
         protected_spans(input)?
-    } else if doc.findings.iter().any(|f| f.fix.is_some()) {
+    } else if doc.findings.iter().any(|f| f.fix().is_some()) {
         let parsed = engine.rst_adapter().parse(input.source)?;
         tables = parsed
             .document
@@ -156,35 +204,23 @@ pub fn fix_document(
     };
     let index = SourceIndex::new(input.source, input.bom);
     let mut edits: Vec<Edit> = Vec::new();
-    let mut applied = 0;
-    let mut skipped = Vec::new();
-    for finding in &doc.findings {
-        let Some(fix) = &finding.fix else { continue };
-        if comments {
-            skipped.push(Skipped {
-                rule_id: finding.rule_id.clone(),
-                start: finding.start,
-                reason: SkipReason::Protected,
-            });
+    let mut accepted: Vec<Taken<'_>> = Vec::new();
+    let mut skipped: Vec<(usize, Skipped)> = Vec::new();
+    let skip = |finding: &Finding, reason| Skipped {
+        rule_id: finding.rule_id().clone(),
+        start: finding.start(),
+        reason,
+    };
+    for (at, finding) in doc.findings.iter().enumerate() {
+        let Some(fix) = &finding.fix() else { continue };
+        if refuse {
+            skipped.push((at, skip(finding, SkipReason::Protected)));
             continue;
         }
-        // A canonical term spelling is the fix itself: it keeps the case it declares.
-        let exact = engine.is_term_casing(&finding.rule_id);
-        let cased: Vec<Edit> = fix
-            .edits()
-            .iter()
-            .map(|e| Edit {
-                span: e.span,
-                text: if exact {
-                    e.text.clone()
-                } else {
-                    preserve_case(
-                        input.source.get(e.span.start()..e.span.end()).unwrap_or(""),
-                        &e.text,
-                    )
-                },
-            })
-            .collect();
+        if !writes_safe_text(fix) {
+            skipped.push((at, skip(finding, SkipReason::UnsafeReplacement)));
+            continue;
+        }
         let mut reason = refusal(
             finding,
             fix.edits(),
@@ -196,29 +232,148 @@ pub fn fix_document(
         );
         // A table cell keeps the width of its text, or the borders no longer line up.
         if reason.is_none()
-            && cased.iter().any(|e| {
+            && fix.edits().iter().any(|e| {
                 overlaps_any(e.span, &tables)
                     && !same_width(&input.source[e.span.start()..e.span.end()], &e.text)
             })
         {
             reason = Some(SkipReason::Protected);
         }
+        if reason.is_none()
+            && language.is_some()
+            && !fix.edits().iter().all(|e| inside_a_run(e.span, &runs))
+        {
+            reason = Some(SkipReason::Protected);
+        }
         if let Some(reason) = reason {
-            skipped.push(Skipped {
-                rule_id: finding.rule_id.clone(),
-                start: finding.start,
-                reason,
-            });
+            skipped.push((at, skip(finding, reason)));
             continue;
         }
-        edits.extend(cased);
-        applied += 1;
+        edits.extend(fix.edits().iter().cloned());
+        accepted.push((at, finding, fix));
     }
+    // A fix in a comment must leave every comment where it was, with its delimiters: a
+    // replacement must not end the comment or docstring it sits in, or open another.
+    if let Some(language) = language {
+        let refused;
+        (accepted, refused, edits) = fit_comments(input.source, language, accepted, edits)?;
+        skipped.extend(
+            refused
+                .into_iter()
+                .map(|(at, finding, _)| (at, skip(finding, SkipReason::Protected))),
+        );
+    }
+    skipped.sort_by_key(|(at, _)| *at);
     let text = apply_edits(input.source, &edits)?;
     Ok(FixReport {
         text,
-        applied,
-        skipped,
+        applied: accepted.len(),
+        skipped: skipped.into_iter().map(|(_, s)| s).collect(),
+    })
+}
+
+/// A fix taken in a source file: the index of its finding, the finding and its fix.
+type Taken<'a> = (usize, &'a Finding, &'a Fix);
+
+/// The fixes that fit, those that do not, and the edits of the first.
+type Fitted<'a> = (Vec<Taken<'a>>, Vec<Taken<'a>>, Vec<Edit>);
+
+/// The fixes of `accepted` that keep every comment of `source` as it was, those that do not,
+/// and the edits of the first. `edits` are the edits of all of `accepted`.
+fn fit_comments<'a>(
+    source: &str,
+    language: slopvac_comments::Language,
+    accepted: Vec<Taken<'a>>,
+    edits: Vec<Edit>,
+) -> Result<Fitted<'a>, FixError> {
+    if accepted.is_empty() {
+        return Ok((accepted, Vec::new(), edits));
+    }
+    let before = comments::shapes(source, language)?;
+    if keeps_shapes(source, language, &before, &edits) {
+        return Ok((accepted, Vec::new(), edits));
+    }
+    let (kept, refused) = largest_fit(source, language, &before, accepted);
+    let edits = kept
+        .iter()
+        .flat_map(|(_, _, fix)| fix.edits().iter().cloned())
+        .collect();
+    Ok((kept, refused, edits))
+}
+
+/// Split `accepted` into the fixes that keep the comments `before` and those that do not,
+/// taking them in order: each one is kept when it fits together with those kept before it.
+fn largest_fit<'a>(
+    source: &str,
+    language: slopvac_comments::Language,
+    before: &[comments::Shape],
+    accepted: Vec<Taken<'a>>,
+) -> (Vec<Taken<'a>>, Vec<Taken<'a>>) {
+    let mut edits: Vec<Edit> = Vec::new();
+    let (mut kept, mut refused) = (Vec::new(), Vec::new());
+    for taken in accepted {
+        let mut trial = edits.clone();
+        trial.extend(taken.2.edits().iter().cloned());
+        if keeps_shapes(source, language, before, &trial) {
+            edits = trial;
+            kept.push(taken);
+        } else {
+            refused.push(taken);
+        }
+    }
+    (kept, refused)
+}
+
+/// Whether `span` lies inside one of the sorted, disjoint `runs`. An empty span must lie
+/// strictly inside: an insertion at the edge of a run may land on a delimiter.
+fn inside_a_run(span: Span, runs: &[std::ops::Range<usize>]) -> bool {
+    let (start, end) = (span.start(), span.end());
+    let next = runs.partition_point(|r| r.end < end);
+    runs.get(next).is_some_and(|r| {
+        if start == end {
+            r.start < start && end < r.end
+        } else {
+            r.start <= start && end <= r.end
+        }
+    })
+}
+
+/// Whether `source` with `edits` applied has the comments `before`, each moved by the edits
+/// in front of it: the same number, kinds and decoration.
+fn keeps_shapes(
+    source: &str,
+    language: slopvac_comments::Language,
+    before: &[comments::Shape],
+    edits: &[Edit],
+) -> bool {
+    let Ok(text) = apply_edits(source, edits) else {
+        return false;
+    };
+    let Ok(after) = comments::shapes(&text, language) else {
+        return false;
+    };
+    // Where `at` moves to: every edit that ends at or before it shifts it by its change.
+    let moved = |at: usize| {
+        edits
+            .iter()
+            .filter(|e| e.span.end() <= at)
+            .fold(at, |at, e| (at + e.text.len()).saturating_sub(e.span.len()))
+    };
+    before.len() == after.len()
+        && before.iter().zip(&after).all(|(old, new)| {
+            new.span == (moved(old.span.start)..moved(old.span.end)) && old.same_but_span(new)
+        })
+}
+
+/// Whether `fix` writes only text that is safe in a user's file: no edit holds a character
+/// that [`slopvac_sanitize::is_unsafe`] flags, other than a newline or a tab. A replacement
+/// may span lines, so those two stay, and a carriage return does not.
+pub(crate) fn writes_safe_text(fix: &Fix) -> bool {
+    fix.edits().iter().all(|edit| {
+        !edit
+            .text
+            .chars()
+            .any(|c| slopvac_sanitize::is_unsafe(c) && c != '\n' && c != '\t')
     })
 }
 
@@ -246,8 +401,8 @@ fn refusal(
         return Some(SkipReason::Stale);
     }
     if let [edit] = fix
-        && finding.extent.map(|e| e.span) == Some(edit.span)
-        && source[edit.span.start()..edit.span.end()] != finding.matched_text
+        && finding.extent().map(|e| e.span) == Some(edit.span)
+        && source[edit.span.start()..edit.span.end()] != *finding.matched_text()
     {
         return Some(SkipReason::Stale);
     }
@@ -298,8 +453,8 @@ fn protected_spans(input: &Input<'_>) -> Result<Vec<Span>, FixError> {
     let parsed: Parsed = match input.kind {
         Kind::Markdown => parse_markdown(input.source, body)?,
         Kind::Mdx => parse_mdx(input.source, body)?,
-        // Source files never get here: `fix_document` refuses their findings first.
-        Kind::Diagram(_) | Kind::Rst | Kind::Comments(_) => Parsed::default(),
+        // Source and HTML files never get here: `fix_document` reads their spans itself.
+        Kind::Diagram(_) | Kind::Rst | Kind::Html | Kind::Comments(_) => Parsed::default(),
     };
     let parsed = with_html_prose(
         input.source,
@@ -321,20 +476,30 @@ fn protected_spans(input: &Input<'_>) -> Result<Vec<Span>, FixError> {
     Ok(spans)
 }
 
-/// `replacement` in the case of `original`: upper case after an upper-case match, a
-/// capital first letter after a capitalised one.
-fn preserve_case(original: &str, replacement: &str) -> String {
-    let cased = original.chars().any(char::is_uppercase);
-    if cased && !original.chars().any(char::is_lowercase) {
-        return replacement.to_uppercase();
-    }
-    if original.chars().next().is_some_and(char::is_uppercase) {
-        let mut chars = replacement.chars();
-        if let Some(first) = chars.next() {
-            return first.to_uppercase().chain(chars).collect();
-        }
-    }
-    replacement.to_owned()
+/// The protected spans of the comments of a file, in source bytes: the links and addresses
+/// in them.
+///
+/// Each comment is read as Markdown on its own, in its text without the decoration, so a code
+/// fence in one never reaches the next and indentation from the decoration is not read as an
+/// indented code block. The reference definitions of all the comments are shared: a reference
+/// in one comment is protected when a definition in any comment resolves it.
+fn comment_destinations(comments: &Parsed) -> Vec<Span> {
+    let projections: Vec<&Projection> = comments
+        .blocks
+        .iter()
+        .filter_map(|b| b.projection.as_ref())
+        .collect();
+    let texts: Vec<&str> = projections.iter().map(|p| p.text()).collect();
+    with_definitions(&texts, |shared| {
+        projections
+            .iter()
+            .flat_map(|p| {
+                destinations_with(p.text(), 0, shared)
+                    .into_iter()
+                    .map(|found| p.span_for_bytes(found.start(), found.end()))
+            })
+            .collect()
+    })
 }
 
 /// A unified diff of `before` to `after`, headed `a/<path>` and `b/<path>`, with three

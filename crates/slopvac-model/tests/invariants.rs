@@ -1,6 +1,10 @@
 //! Report types must not hold, accept or emit a state the lint-report contract forbids.
-
-#![allow(missing_docs)]
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+#![allow(missing_docs, reason = "test crate: nothing public to document")]
 
 mod common;
 
@@ -111,7 +115,7 @@ fn finding_with_the_whole_range_absent_round_trips_without_it() {
         object.remove(key);
     }
     let parsed: Finding = serde_json::from_value(finding.clone()).unwrap();
-    assert!(parsed.extent.is_none());
+    assert!(parsed.extent().is_none());
     assert_eq!(serde_json::to_value(&parsed).unwrap(), finding);
 }
 
@@ -119,7 +123,7 @@ fn finding_with_the_whole_range_absent_round_trips_without_it() {
 fn finding_with_the_whole_range_present_round_trips() {
     let finding = spanned_finding();
     let parsed: Finding = serde_json::from_value(finding.clone()).unwrap();
-    assert!(parsed.extent.is_some());
+    assert!(parsed.extent().is_some());
     assert_eq!(serde_json::to_value(&parsed).unwrap(), finding);
 }
 
@@ -204,7 +208,8 @@ fn optional_members_reject_null_elsewhere() {
         serde_json::from_value::<ConfigSource>(json!({"layer": "core", "line": null})).is_err()
     );
     assert!(
-        serde_json::from_value::<RuleProvenance>(json!({"pack": "core", "version": null})).is_err()
+        serde_json::from_value::<RuleProvenance>(json!({"plugin": "core", "version": null}))
+            .is_err()
     );
 }
 

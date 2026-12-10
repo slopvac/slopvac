@@ -3,36 +3,59 @@
 //! Matching is case-insensitive on every platform, so the list fails closed on
 //! case-insensitive file systems. Paths are root-relative with `/` separators.
 
-/// The path components, lowercased.
-fn parts(path: &str) -> Vec<String> {
-    path.split('/').map(str::to_lowercase).collect()
+use crate::extract::collision_keys;
+use crate::messages::transport::TransportPhrase;
+
+/// The path components of each equivalence key of `path`, from the one shared
+/// fold in `extract.rs`. A key is the canonical caseless match or the NTFS
+/// uppercase form; each is ASCII-lowercased to meet the deny list constants.
+fn key_parts(path: &str) -> Vec<Vec<String>> {
+    collision_keys(path)
+        .iter()
+        .map(|key| {
+            let body = key.split_once(':').map_or(key.as_str(), |(_, rest)| rest);
+            body.split('/').map(str::to_ascii_lowercase).collect()
+        })
+        .collect()
 }
 
 /// Why `path` is on the deny list, or `None`.
 ///
-/// The list is the one in threat O7: `.git/` at any depth (hooks included),
-/// `.slopvac/`, `.github/workflows/`, anything named `.env*`, `.gitmodules`,
-/// `.gitattributes`, `slopvac.toml`, `.mise.toml`, `.envrc` and
-/// `.vscode/tasks.json`. `mise.toml` is also listed, because mise reads it like
-/// `.mise.toml`.
+/// The list is the one in threat O7: `.git/` and `.slopvac/` at any depth
+/// (hooks included), `.github/workflows/` at the root only, anything named
+/// `.env*`, `.gitmodules`, `.gitattributes`, `slopvac.toml` and `.slopvac.toml`
+/// at any depth, `.mise.toml`, `.envrc` and `.vscode/tasks.json`. `mise.toml` is
+/// also listed, because mise reads it like `.mise.toml`.
+///
+/// Names match by case-fold equivalence, so `.ſlopvac` and `.SlopVac` are
+/// `.slopvac`. A name is denied when either the canonical fold or the NTFS
+/// comparison puts it on the list. The match is the same on every platform, so
+/// the list fails closed on case-insensitive file systems.
 #[must_use]
 pub fn deny_reason(path: &str) -> Option<&'static str> {
-    let p = parts(path);
+    key_parts(path).iter().find_map(|parts| classify(parts))
+}
+
+/// The deny list over components already folded to lowercase.
+fn classify(p: &[String]) -> Option<&'static str> {
     let name = p.last().map_or("", String::as_str);
     if p.iter().any(|c| c == ".git") {
-        Some("git directory")
-    } else if p.first().is_some_and(|c| c == ".slopvac") {
-        Some("slopvac state")
+        Some(TransportPhrase::ApplyGitDirectory.as_static())
+    } else if p.iter().any(|c| c == ".slopvac") {
+        Some(TransportPhrase::ApplyState.as_static())
     } else if p.len() > 2 && p[0] == ".github" && p[1] == "workflows" {
-        Some("CI workflow")
+        Some(TransportPhrase::ApplyCiWorkflow.as_static())
     } else if p.iter().any(|c| c.starts_with(".env")) {
-        Some("environment file")
+        Some(TransportPhrase::ApplyEnvironment.as_static())
     } else if matches!(name, ".gitmodules" | ".gitattributes") {
-        Some("git configuration")
-    } else if matches!(name, "slopvac.toml" | ".mise.toml" | "mise.toml") {
-        Some("tool configuration")
+        Some(TransportPhrase::ApplyGitConfig.as_static())
+    } else if matches!(
+        name,
+        "slopvac.toml" | ".slopvac.toml" | ".mise.toml" | "mise.toml"
+    ) {
+        Some(TransportPhrase::ApplyToolConfig.as_static())
     } else if p.len() >= 2 && p[p.len() - 2] == ".vscode" && name == "tasks.json" {
-        Some("editor task file")
+        Some(TransportPhrase::ApplyEditorTask.as_static())
     } else {
         None
     }
@@ -120,6 +143,10 @@ mod tests {
             ".GIT/hooks/pre-commit",
             "sub/.git/HEAD",
             ".slopvac/plugins.lock",
+            "a/.\u{17f}lopvac/x",
+            ".g\u{131}t/config",
+            ".slopvac.toml",
+            "a/.SLOPVAC.TOML",
             ".github/workflows/ci.yml",
             ".GitHub/Workflows/ci.yml",
             ".env",

@@ -1,14 +1,21 @@
 //! Structure rules: `heading-hierarchy` runs as the 2.x script ran it, and the five checks
 //! that 2.x never implemented stay silent.
-
-#![allow(missing_docs)]
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+#![allow(missing_docs, reason = "test crate: nothing public to document")]
 
 mod common;
 
 use common::{category, engine, id, places, rule, ruleset, settings};
 use serde_json::{Value, json};
 use slopvac_engine::cases::run_cases;
-use slopvac_engine::{Detector, Detectors, Engine, Input, Level, MatchSite, Mode};
+use slopvac_engine::{
+    Detector, Detectors, Engine, Input, Level, MatchSite, Mode, heading_type_visits,
+};
 use slopvac_model::{Document, NoticeLevel};
 
 fn hierarchy(extra: &Value) -> Value {
@@ -45,12 +52,12 @@ fn a_skipped_heading_level_is_reported_on_the_heading_line() {
     );
     assert_eq!(doc.findings.len(), 1);
     let f = &doc.findings[0];
-    assert_eq!(f.rule_id.as_str(), "core:cat.heading-hierarchy");
-    assert_eq!((f.start.line(), f.start.column()), (5, 1));
-    assert_eq!(f.matched_text, "#### Four");
+    assert_eq!(f.rule_id().as_str(), "core:cat.heading-hierarchy");
+    assert_eq!((f.start().line(), f.start().column()), (5, 1));
+    assert_eq!(f.matched_text(), "#### Four");
     // {match} is empty and the whitespace around it folds.
-    assert_eq!(f.message.as_str(), "heading hierarchy: -- fix the level");
-    let extent = f.extent.as_ref().unwrap();
+    assert_eq!(f.message().as_str(), "heading hierarchy: -- fix the level");
+    let extent = f.extent().unwrap();
     assert_eq!((extent.span.start(), extent.span.end()), (19, 28));
     assert_eq!((extent.end.line(), extent.end.column()), (5, 10));
     assert!(doc.unchecked.is_empty(), "{:?}", doc.unchecked);
@@ -123,7 +130,7 @@ fn mdx_and_crlf_files_are_read_the_same_way() {
         places(&doc),
         [("core:cat.heading-hierarchy".to_owned(), 5, 1)]
     );
-    assert_eq!(doc.findings[0].matched_text, "### Three");
+    assert_eq!(doc.findings[0].matched_text(), "### Three");
 }
 
 #[test]
@@ -195,11 +202,15 @@ fn a_check_the_engine_does_not_know_is_still_reported_as_not_run() {
     assert_eq!(doc.unchecked.len(), 1);
     let n = &doc.unchecked[0];
     assert_eq!(n.code.as_str(), "rule-kind-not-implemented");
-    assert_eq!(n.level, NoticeLevel::Info);
+    assert_eq!(n.level, NoticeLevel::Warning);
     assert!(
         n.message
             .as_str()
             .starts_with("1 active structure rule(s) did not run")
+    );
+    assert!(
+        !doc.gate.is_passed(),
+        "a warning notice makes the run incomplete"
     );
 }
 
@@ -257,7 +268,7 @@ fn a_lone_cr_heading_finding_covers_the_heading_text_only() {
         &engine(&[hierarchy(&json!({}))]),
         "# One\rBody.\r#### Four\rMore.\r",
     );
-    assert_eq!(doc.findings[0].matched_text, "#### Four");
+    assert_eq!(doc.findings[0].matched_text(), "#### Four");
 }
 
 #[test]
@@ -408,4 +419,60 @@ fn explicit_exclusions_still_hide_raw_scoped_findings() {
     )]);
     assert_eq!(lint(&e, "---\n# c\n### d\n---\n# One\n").findings.len(), 0);
     assert_eq!(lint(&e, "# One\n\n<!--\n#### x\n-->\n").findings.len(), 1);
+}
+
+#[test]
+fn a_rule_limited_to_a_text_type_reports_only_headings_of_that_type() {
+    // `### Open the file` is an imperative, so procedural; `### The file` is descriptive.
+    let text = "# One\n\nBody.\n\n### Open the file\n\nBody.\n\n# Two\n\n### The file\n";
+    let only = |text_type: &str| {
+        let doc = lint(
+            &engine(&[hierarchy(&json!({"text_type": text_type}))]),
+            text,
+        );
+        doc.findings
+            .iter()
+            .map(|f| f.matched_text().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(only("procedural"), ["### Open the file"]);
+    assert_eq!(only("descriptive"), ["### The file"]);
+    assert_eq!(only("any").len(), 2);
+}
+
+#[test]
+fn a_raw_rule_limited_to_a_text_type_reports_no_heading() {
+    // Raw units carry no sentences, so a typed raw lexical rule cannot match; a typed raw
+    // structure rule must not report either. `any` limits nothing.
+    let text = "# One\n\nBody.\n\n### Open the file\n\nBody.\n\n# Two\n\n### The file\n";
+    let found = |text_type: &str| {
+        let e = engine(&[hierarchy(&json!({"scope": "raw", "text_type": text_type}))]);
+        lint(&e, text)
+            .findings
+            .iter()
+            .map(|f| f.matched_text().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(found("procedural"), Vec::<String>::new());
+    assert_eq!(found("descriptive"), Vec::<String>::new());
+    assert_eq!(found("any"), ["### Open the file", "### The file"]);
+}
+
+#[test]
+fn the_text_type_of_flagged_headings_is_found_in_linear_work() {
+    // Every `###` after a `#` skips a level, so half the headings are flagged. A lookup that
+    // rescans the blocks for each flagged heading reads about n * n / 4 heading blocks; a
+    // linear one reads each heading once to index it and passes it once per rule.
+    let pairs = 1000;
+    let text = "# Part\n\n### Open the file\n\n".repeat(pairs);
+    let e = engine(&[hierarchy(&json!({"text_type": "procedural"}))]);
+    let before = heading_type_visits();
+    let doc = lint(&e, &text);
+    let visits = heading_type_visits() - before;
+    assert_eq!(doc.findings.len(), pairs);
+    let headings = 2 * pairs;
+    assert!(
+        visits <= 3 * headings,
+        "{visits} heading visits for {headings} headings"
+    );
 }

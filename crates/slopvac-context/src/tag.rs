@@ -1,8 +1,9 @@
 //! Tags, the tagger trait, the registry and the context gate.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use crate::{DocumentView, Error, work};
 
@@ -15,14 +16,20 @@ pub struct Tag {
     pub span: Range<usize>,
     /// Confidence in 0..=1.
     pub confidence: f32,
-    /// Why the tagger fired.
-    pub evidence: String,
+    /// Why the tagger fired. Pieces that a tag is split into share one allocation.
+    pub evidence: Arc<str>,
 }
 
 /// A deterministic tagger.
 pub trait Tagger: Send + Sync {
     /// Stable tagger id.
     fn id(&self) -> &str;
+    /// The tag kinds this tagger can emit. A tagger id and a tag kind are separate names: a
+    /// tagger may emit a kind that is not its id. The default is none, for a tagger that is not
+    /// part of a registry whose tags are reserved.
+    fn emitted_tags(&self) -> Vec<&str> {
+        Vec::new()
+    }
     /// Tags for one document.
     fn tag(&self, doc: &dyn DocumentView) -> Result<Vec<Tag>, Error>;
     /// Tags for one document, pushed into `sink`, which charges its ceiling before each tag
@@ -43,6 +50,9 @@ pub trait Tagger: Send + Sync {
 pub struct TagSink {
     tags: Vec<Tag>,
     limit: usize,
+    /// Address of the evidence of the last tag pushed, so that the work counter can tell a
+    /// piece that shares it from a tag that holds text of its own.
+    last_evidence: usize,
 }
 
 impl TagSink {
@@ -52,6 +62,7 @@ impl TagSink {
         Self {
             tags: Vec::new(),
             limit,
+            last_evidence: 0,
         }
     }
 
@@ -68,7 +79,13 @@ impl TagSink {
             return Err(Error::TagLimit { limit: self.limit });
         }
         work::materialised(1);
-        self.tags.push(make());
+        let tag = make();
+        let address = tag.evidence.as_ptr().addr();
+        if address != self.last_evidence {
+            work::evidence(tag.evidence.len());
+            self.last_evidence = address;
+        }
+        self.tags.push(tag);
         Ok(())
     }
 
@@ -119,6 +136,12 @@ impl TagRegistry {
         self.taggers.iter().map(|t| t.id()).collect()
     }
 
+    /// The tag kinds that the registered taggers can emit, in tagger order, with repeats.
+    #[must_use]
+    pub fn emitted_tags(&self) -> Vec<&str> {
+        self.taggers.iter().flat_map(|t| t.emitted_tags()).collect()
+    }
+
     /// Run every tagger and index the result. The first tagger error stops the run.
     pub fn tag_document(&self, doc: &dyn DocumentView) -> Result<TagIndex, Error> {
         Ok(TagIndex::from_tags(self.collect_tags(doc, usize::MAX)?))
@@ -129,8 +152,22 @@ impl TagRegistry {
     /// [`Error::TagLimit`] once the taggers so far hold more than `max_tags` tags, so a
     /// document cannot make the caller build an index of unbounded size.
     pub fn collect_tags(&self, doc: &dyn DocumentView, max_tags: usize) -> Result<Vec<Tag>, Error> {
+        self.collect_tags_with(doc, max_tags, &[])
+    }
+
+    /// Like [`Self::collect_tags`], with `extra` taggers run after the registered ones. Their
+    /// emissions count against `max_tags` the same way, before duplicates go.
+    pub fn collect_tags_with(
+        &self,
+        doc: &dyn DocumentView,
+        max_tags: usize,
+        extra: &[&dyn Tagger],
+    ) -> Result<Vec<Tag>, Error> {
         let mut sink = TagSink::new(max_tags);
         for t in &self.taggers {
+            t.tag_into(doc, &mut sink)?;
+        }
+        for t in extra {
             t.tag_into(doc, &mut sink)?;
         }
         let mut tags = sink.into_tags();
@@ -156,6 +193,9 @@ pub struct TagIndex {
     groups: Vec<usize>,
     /// For a group of several pieces, its pieces.
     members: HashMap<usize, Pieces>,
+    /// The groups that repeat an earlier group of the same kind and pieces, left out of the
+    /// stabbing structures because the earlier group answers for them.
+    repeated: HashSet<usize>,
     /// Per kind, over every tag: answers [`Self::kinds_at`].
     all: Spatial,
     /// Per kind, over the tags of a single piece: answers the single-piece part of
@@ -164,8 +204,21 @@ pub struct TagIndex {
     single: Option<Spatial>,
     /// The tags of several pieces, for the part of [`Self::kinds_covering`] that needs them.
     multi: Stab,
+    /// The same structures kept apart per kind, built on the first lookup that names kinds.
+    by_kind: OnceLock<HashMap<String, PerKind>>,
     /// Caps the candidates [`Self::kinds_covering`] visits.
     budget: Budget,
+}
+
+/// The structures of the tags of one kind, so that asking whether that kind holds costs
+/// `O(log n)` however many other kinds the document has.
+#[derive(Debug, Default, Clone)]
+struct PerKind {
+    all: Spatial,
+    /// The tags of a single piece, when some tags of this kind have several.
+    single: Option<Spatial>,
+    /// The tags of several pieces.
+    multi: Stab,
 }
 
 /// A cap on the tags that [`TagIndex::kinds_covering`] looks at, shared by all its lookups.
@@ -446,9 +499,27 @@ impl TagIndex {
         for (i, &g) in groups.iter().enumerate() {
             by_group.entry(g).or_default().push(i);
         }
-        let members: HashMap<usize, Pieces> = by_group
+        // A group with the same pieces, kinds included, as an earlier group answers every
+        // lookup the same way, so only the first of them goes into the stabbing structures.
+        // Many taggers or matches that tag one cell then cost a lookup one visit, not one each.
+        let mut seen: HashSet<Vec<(&str, usize, usize)>> = HashSet::new();
+        let mut repeated: HashSet<usize> = HashSet::new();
+        let mut multi_groups: Vec<(usize, Vec<usize>)> =
+            by_group.into_iter().filter(|(_, m)| m.len() > 1).collect();
+        multi_groups.sort_unstable_by_key(|(g, _)| *g);
+        for (g, m) in &multi_groups {
+            // Every piece counts with its own kind, since a query can start in any piece.
+            let key = m
+                .iter()
+                .filter_map(|&i| tags.get(i))
+                .map(|t| (t.kind.as_str(), t.span.start, t.span.end))
+                .collect();
+            if !seen.insert(key) {
+                repeated.insert(*g);
+            }
+        }
+        let members: HashMap<usize, Pieces> = multi_groups
             .into_iter()
-            .filter(|(_, m)| m.len() > 1)
             .map(|(g, m)| (g, Pieces::build(&tags, &m)))
             .collect();
         let all = Spatial::build(tags.iter());
@@ -460,10 +531,13 @@ impl TagIndex {
                     .map(|(_, t)| t),
             )
         });
-        let multi_ids = (0..tags.len())
-            .filter(|&i| members.contains_key(&groups[i]))
+        let multi_ids: Vec<usize> = groups
+            .iter()
+            .enumerate()
+            .filter(|(_, g)| members.contains_key(g) && !repeated.contains(g))
+            .map(|(i, _)| i)
             .collect();
-        let multi = if members.is_empty() {
+        let multi = if multi_ids.is_empty() {
             Stab::default()
         } else {
             Stab::build(&tags, multi_ids)
@@ -472,11 +546,118 @@ impl TagIndex {
             tags,
             groups,
             members,
+            repeated,
             all,
             single,
             multi,
+            by_kind: OnceLock::new(),
             budget: Budget::default(),
         }
+    }
+
+    /// The per-kind structures, built once for all lookups that name kinds.
+    fn per_kind(&self) -> &HashMap<String, PerKind> {
+        self.by_kind.get_or_init(|| {
+            // Each tag with its index and group, kept by kind in span order.
+            let mut by_kind: HashMap<&str, Vec<(usize, &Tag, usize)>> = HashMap::new();
+            for (i, (t, &g)) in self.tags.iter().zip(&self.groups).enumerate() {
+                by_kind.entry(t.kind.as_str()).or_default().push((i, t, g));
+            }
+            by_kind
+                .into_iter()
+                .map(|(kind, items)| {
+                    let all = Spatial::build(items.iter().map(|&(_, t, _)| t));
+                    let multi_ids: Vec<usize> = items
+                        .iter()
+                        .filter(|(_, _, g)| {
+                            self.members.contains_key(g) && !self.repeated.contains(g)
+                        })
+                        .map(|&(i, _, _)| i)
+                        .collect();
+                    let (single, multi) = if multi_ids.is_empty() {
+                        (None, Stab::default())
+                    } else {
+                        let single = Spatial::build(
+                            items
+                                .iter()
+                                .filter(|(_, _, g)| !self.members.contains_key(g))
+                                .map(|&(_, t, _)| t),
+                        );
+                        (Some(single), Stab::build(&self.tags, multi_ids))
+                    };
+                    (kind.to_string(), PerKind { all, single, multi })
+                })
+                .collect()
+        })
+    }
+
+    /// The kinds among `wanted` that hold for `span`: [`Self::kinds_at`] restricted to
+    /// `wanted`, sorted and unique. A lookup costs `O(w log n)` for `w` wanted kinds,
+    /// whatever other kinds the document has.
+    #[must_use]
+    pub fn kinds_at_among<'k>(&self, span: &Range<usize>, wanted: &[&'k str]) -> Vec<&'k str> {
+        let per = self.per_kind();
+        let mut out: Vec<&'k str> = wanted
+            .iter()
+            .copied()
+            .filter(|k| {
+                per.get(*k)
+                    .is_some_and(|p| !p.all.kinds_containing(span.start, span.end).is_empty())
+            })
+            .collect();
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// The kinds among `wanted` that [`Self::kinds_covering`] would answer, sorted and
+    /// unique. A lookup costs `O(w log n)` for `w` wanted kinds plus the visits of the
+    /// several-piece tags of those kinds, whatever other kinds the document has.
+    #[must_use]
+    pub fn kinds_covering_among<'k>(
+        &self,
+        ranges: &[Range<usize>],
+        wanted: &[&'k str],
+    ) -> Vec<&'k str> {
+        let Some(first) = ranges.first() else {
+            return Vec::new();
+        };
+        if self.budget.exceeded() {
+            return Vec::new();
+        }
+        let from = ranges.iter().map(|r| r.start).min().unwrap_or(first.start);
+        let to = ranges.iter().map(|r| r.end).max().unwrap_or(first.end);
+        let per = self.per_kind();
+        let mut out: Vec<&'k str> = Vec::new();
+        for &kind in wanted {
+            let Some(p) = per.get(kind) else {
+                continue;
+            };
+            let single = p.single.as_ref().unwrap_or(&p.all);
+            let mut hit = !single.kinds_containing(from, to).is_empty();
+            if !hit && !p.multi.ids.is_empty() {
+                p.multi.containing(first.start, first.end, &mut |i| {
+                    if !self.budget.charge() {
+                        return false;
+                    }
+                    hit = self
+                        .groups
+                        .get(i)
+                        .and_then(|g| self.members.get(g))
+                        .is_some_and(|m| ranges.iter().all(|r| m.covers(r)));
+                    !hit
+                });
+            }
+            if hit {
+                out.push(kind);
+            }
+        }
+        if self.budget.exceeded() {
+            return Vec::new();
+        }
+        out.sort_unstable();
+        out.dedup();
+        out
     }
 
     /// Cap the tags that [`Self::kinds_covering`] looks at, over all its lookups on this index.
@@ -561,14 +742,12 @@ impl TagIndex {
 }
 
 /// A rule's `contexts` field.
-#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ContextGate {
-    /// The rule runs only where one of these tags is present.
-    #[serde(default)]
-    pub only: Vec<String>,
+    /// The rule runs only where one of these tags is present. `None` (absent) puts no
+    /// restriction on the rule; `Some` of an empty list allows no text at all.
+    pub only: Option<Vec<String>>,
     /// The rule is silent where any of these tags is present.
-    #[serde(default)]
     pub skip: Vec<String>,
 }
 
@@ -579,6 +758,8 @@ impl ContextGate {
         if self.skip.iter().any(|s| kinds.contains(&s.as_str())) {
             return false;
         }
-        self.only.is_empty() || self.only.iter().any(|o| kinds.contains(&o.as_str()))
+        self.only
+            .as_ref()
+            .is_none_or(|only| only.iter().any(|o| kinds.contains(&o.as_str())))
     }
 }

@@ -105,8 +105,9 @@ _RELEASE_NEW = """\
         env:
           GH_TOKEN: ${{ steps.release-token.outputs.token }}
           RELEASE_TAG: ${{ needs.plan.outputs.tag }}
+          UPLOAD_LIST: ${{ runner.temp }}/upload-list
         run: |
-          gh release upload "$RELEASE_TAG" artifacts/*
+          xargs -0 -a "$UPLOAD_LIST" gh release upload "$RELEASE_TAG"
 {verify}\
       - name: Publish the release
         env:
@@ -156,7 +157,7 @@ _SIGN_JOB = """\
         run: |
           # Remove the granular manifests
           rm -f artifacts/*-dist-manifest.json
-          # The host job writes this one itself; it is not a signed release asset
+          # The plan job uploads this one itself; it is not a signed release asset
           rm -f artifacts/dist-manifest.json
       - name: Install minisign
         run: bash scripts/install_minisign.sh
@@ -184,8 +185,10 @@ _HOST_SIGNATURE_STEPS = """\
         run: bash scripts/install_minisign.sh
       - name: Verify the signatures against the committed key
         shell: bash
+        env:
+          UPLOAD_LIST: ${{ runner.temp }}/upload-list
         run: |
-          find artifacts -type f ! -name '*.minisig' -print0 | xargs -0 python3 scripts/release_signing.py verify
+          python3 scripts/release_signing.py verify-dir artifacts --list "$UPLOAD_LIST"
 """
 _HOST_CLEANUP_OLD = """\
           rm -f artifacts/*-dist-manifest.json
@@ -202,7 +205,9 @@ _USES = {
     "download": re.compile(r"uses: (actions/download-artifact@\S+ # \S+)\n"),
     "upload": re.compile(r"uses: (actions/upload-artifact@\S+ # \S+)\n"),
 }
-_HOST_IF = re.compile(r"^    if: \$\{\{ always\(\) && needs\.plan\.result .* \}\}\n", re.M)
+_HOST_IF = re.compile(
+    r"^    if: \$\{\{ always\(\) && needs\.plan\.result .* \}\}\n", re.M
+)
 _HOST_ENV = (
     "    env:\n"
     + _JOB_ENV
@@ -253,7 +258,6 @@ def _install_toolchain(text: str) -> str:
     if len(done) != len(_TOOLCHAIN_AT):
         raise ValueError("expected the local and global artifact jobs in the workflow")
     return "".join(out)
-
 
 
 def _replace_once(text: str, old: str, new: str, what: str) -> str:
@@ -310,10 +314,12 @@ def harden(text: str) -> str:
         text = _replace_once(text, run, first + _ZIZMOR_WHY + rest, what)
     text = _replace_once(text, _SBOM_OLD, _SBOM_NEW, "SBOM output reference")
     text = _verify_tag_before_publishing(text)
-    text = _mint_release_token(text)
+    text = _publish_without_dist(text)
     text = _mint_tap_token(text)
     text = _isolate_tap_push(text)
     text = _route_by_major_version(text)
+    text = _add_release_gate(text)
+    text = _use_release_app_environment(text)
     text = _install_toolchain(text)
     _assert_clean(text)
     _assert_no_download_to_shell(text)
@@ -332,13 +338,15 @@ _CUSTOM_NEW = """\
     permissions:
       "actions": "read"
       "contents": "read"
-    secrets:
-      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+    with:
+      # The plan also runs on pull requests, which cannot publish.
+      require-candidate: ${{ !github.event.pull_request }}
+      # A gate that fails in the PyPI workflow stops this release too.
+      peer-workflow: publish-pypi.yml
+      own-workflow: release.yml
 """
 _HOST_NEEDS_OLD = "  host:\n    needs:\n      - plan\n"
-_HOST_NEEDS_NEW = (
-    "  host:\n    needs:\n      - plan\n      - custom-release-provenance\n      - sign\n"
-)
+_HOST_NEEDS_NEW = "  host:\n    needs:\n      - plan\n      - custom-release-provenance\n      - sign\n"
 _HOST_IF_OLD = "if: ${{ always() && needs.plan.result == 'success' && needs.plan.outputs.publishing == 'true' &&"
 _HOST_IF_NEW = (
     "if: ${{ always() && needs.plan.result == 'success' && needs.custom-release-provenance.result == 'success'"
@@ -431,15 +439,60 @@ _TAP_CHECKOUT = re.compile(
 )
 
 
-def _mint_release_token(text: str) -> str:
-    """Make `host` write its release with a minted App token instead of GITHUB_TOKEN.
+_HOST_DIST_SETUP = re.compile(
+    r"      - name: Install cached dist\n.*?(?=" + re.escape(_VERIFY_STEP) + r")", re.S
+)
+_HOST_DIST_RUN = re.compile(
+    r"      - id: host\n.*?(?=      # Create a GitHub Release)", re.S
+)
+_HOST_DIST_ENV = "    env:\n      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n      TAG_FLAG: ${{ needs.plan.outputs.tag-flag }}\n"
+_HOST_DIST_OUTPUT = "    outputs:\n      val: ${{ steps.host.outputs.manifest }}\n"
+_HOST_OWN_MANIFEST = (
+    "          # This job's own dist run writes this one; the sign job never sees it\n"
+    "          rm -f artifacts/dist-manifest.json\n"
+)
+_HOST_PRERELEASE_OLD = (
+    "fromJson(steps.host.outputs.manifest).announcement_is_prerelease"
+)
+_HOST_PRERELEASE_NEW = "fromJson(needs.plan.outputs.val).announcement_is_prerelease"
+_HOST_UPLOAD_STEP = "      - name: Upload the artifacts to the draft release\n"
 
-    The mint step sits right before the dist step that creates the release. The three
-    steps that write carry the token in their own env, so GITHUB_TOKEN only reads.
+
+def _publish_without_dist(text: str) -> str:
+    """Make `host` publish with a minted App token and without running any dist.
+
+    `host` used to run a cached dist binary while it held the write token, before any
+    signature was checked. It now installs and runs no dist and executes no downloaded
+    file: it fetches the artifacts and signatures, verifies each signature against the
+    committed key, and only then mints the contents-write token (the mint sits right
+    before the upload). The token goes only to the `gh` steps that write.
     """
-    return _replace_once(
-        text, _HOST_STEP_OLD, _RELEASE_TOKEN_STEP + _HOST_STEP_NEW, "host dist step"
-    )
+    chunks = _split_jobs(text)
+    hosts = [i for i, c in enumerate(chunks) if c.startswith("  host:\n")]
+    if len(hosts) != 1:
+        raise ValueError(f"expected exactly one host job, found {len(hosts)}")
+    host = chunks[hosts[0]]
+    for old, new, what in (
+        (_HOST_DIST_ENV, "", "host job env"),
+        (_HOST_DIST_OUTPUT, "", "host job outputs"),
+        (_HOST_OWN_MANIFEST, "", "host manifest cleanup"),
+        (_HOST_PRERELEASE_OLD, _HOST_PRERELEASE_NEW, "host prerelease flag"),
+        (
+            _HOST_UPLOAD_STEP,
+            _RELEASE_TOKEN_STEP + _HOST_UPLOAD_STEP,
+            "host upload step",
+        ),
+    ):
+        host = _replace_once(host, old, new, what)
+    for pattern, what in (
+        (_HOST_DIST_SETUP, "dist setup"),
+        (_HOST_DIST_RUN, "dist run"),
+    ):
+        host, count = pattern.subn("", host)
+        if count != 1:
+            raise ValueError(f"expected exactly one host {what} block, found {count}")
+    chunks[hosts[0]] = host
+    return "".join(chunks)
 
 
 def _mint_tap_token(text: str) -> str:
@@ -474,12 +527,8 @@ def _mint_tap_token(text: str) -> str:
 # style pass only reformats a formula that dist generated, so it goes. The job now
 # validates the file names, commits without credentials and hands the token to the push
 # step alone.
-_TAP_PERSIST_OLD = (
-    '          persist-credentials: true\n          repository: "slopvac/homebrew-tap"\n'
-)
-_TAP_PERSIST_NEW = (
-    '          persist-credentials: false\n          repository: "slopvac/homebrew-tap"\n'
-)
+_TAP_PERSIST_OLD = '          persist-credentials: true\n          repository: "slopvac/homebrew-tap"\n'
+_TAP_PERSIST_NEW = '          persist-credentials: false\n          repository: "slopvac/homebrew-tap"\n'
 _TAP_COMMIT_OLD = """\
           for release in $(echo "$PLAN" | jq --compact-output '.releases[] | select([.artifacts[] | endswith(".rb")] | any)'); do
             filename=$(echo "$release" | jq '.artifacts[] | select(endswith(".rb"))' --raw-output)
@@ -535,7 +584,9 @@ def _isolate_tap_push(text: str) -> str:
             f"expected exactly one Homebrew publish job, found {len(jobs)}"
         )
     job = chunks[jobs[0]]
-    job = _replace_once(job, _TAP_PERSIST_OLD, _TAP_PERSIST_NEW, "tap credential persistence")
+    job = _replace_once(
+        job, _TAP_PERSIST_OLD, _TAP_PERSIST_NEW, "tap credential persistence"
+    )
     job = _replace_once(job, _TAP_COMMIT_OLD, _TAP_COMMIT_NEW, "formula commit script")
     chunks[jobs[0]] = job
     return "".join(chunks)
@@ -566,7 +617,9 @@ def _writes(block: list[str], where: str) -> bool:
             continue
         found = _PERMISSION_LINE.match(line)
         if found is None:
-            raise ValueError(f"unsupported permissions syntax in {where}: {line.strip()}")
+            raise ValueError(
+                f"unsupported permissions syntax in {where}: {line.strip()}"
+            )
         wrote = wrote or found[1] == "write"
     return wrote
 
@@ -577,7 +630,9 @@ def _permissions_block(chunk: str, indent: int, where: str) -> list[str] | None:
     pad = " " * indent
     if any(re.match(rf"{pad}[\"']permissions[\"']\s*:", line) for line in lines):
         raise ValueError(f"unsupported permissions syntax in {where}: quoted key")
-    starts = [i for i, line in enumerate(lines) if line.startswith(pad + "permissions:")]
+    starts = [
+        i for i, line in enumerate(lines) if line.startswith(pad + "permissions:")
+    ]
     if len(starts) > 1:
         raise ValueError(f"unsupported permissions syntax in {where}: repeated key")
     if not starts:
@@ -873,6 +928,64 @@ def _route_by_major_version(text: str) -> str:
     return text.rstrip("\n") + "\n" + legacy
 
 
+# The release gate's command items run on Linux before anything is built, signed,
+# hosted or announced, so a gate that fails or cannot run publishes nothing. The
+# `release-gate` job calls the reusable release-gate.yml and holds only `contents: read`.
+# A pull request runs the plan but never publishes, so it skips the gate; the plan and
+# provenance jobs then accept a skipped gate on a pull request and nowhere else. `sign`,
+# `host` and `announce` use `always()`, so each names the gate result itself.
+_GATE_JOB = """\
+  # Runs the release gate's command items. Read-only: no secrets, no environment.
+  # Tag runs only: a pull request never publishes. Exit 1 (an item failed) and exit 2
+  # (an item could not run) both fail the job.
+  release-gate:
+    needs: route
+    if: ${{ needs.route.outputs.gated == 'true' && !github.event.pull_request }}
+    permissions:
+      "contents": "read"
+    uses: ./.github/workflows/release-gate.yml
+    with:
+      tag: ${{ github.ref_name }}
+
+"""
+_GATE_ROUTED_IF = "    if: ${{ needs.route.outputs.gated == 'true' }}\n"
+_GATE_NEEDS = "    needs:\n      - route\n      - release-gate\n"
+_GATE_IF = (
+    "    if: ${{ always() && needs.route.result == 'success'"
+    " && needs.route.outputs.gated == 'true'"
+    " && (needs.release-gate.result == 'success'"
+    " || (github.event.pull_request != null && needs.release-gate.result == 'skipped')) }}\n"
+)
+_GATE_AFTER = ("  sign:\n", "  host:\n", "  announce:\n")
+_ALWAYS_OLD = "    if: ${{ always() && "
+_ALWAYS_NEW = "    if: ${{ always() && needs.release-gate.result == 'success' && "
+
+
+def _add_release_gate(text: str) -> str:
+    """Add the `release-gate` job, and make every publishing job wait for it."""
+    anchor = (
+        "  # Run 'dist plan' (or host) to determine what tasks we need to do\n  plan:\n"
+    )
+    text = _replace_once(text, anchor, _GATE_JOB + anchor, "plan job header")
+    for name in ("plan", "custom-release-provenance"):
+        old = f"  {name}:\n    needs: route\n{_GATE_ROUTED_IF}"
+        text = _replace_once(
+            text, old, f"  {name}:\n{_GATE_NEEDS}{_GATE_IF}", f"routed {name} job"
+        )
+    out: list[str] = []
+    for chunk in _split_jobs(text):
+        if chunk.startswith(_GATE_AFTER):
+            chunk = _replace_once(
+                chunk,
+                "    needs:\n      - plan\n",
+                "    needs:\n      - release-gate\n      - plan\n",
+                "job needs",
+            )
+            chunk = _replace_once(chunk, _ALWAYS_OLD, _ALWAYS_NEW, "job condition")
+        out.append(chunk)
+    return "".join(out)
+
+
 # The plan job installs dist with the generated curl-to-sh line, and the build jobs run
 # whatever `matrix.install_dist.run` holds, which is the same line. Both become the
 # pinned, digest-checked script.
@@ -894,9 +1007,7 @@ _DIST_INSTALL_OLD = (
 def _pin_dist(text: str) -> str:
     """Install dist from a release archive whose sha256 is committed."""
     for old, what in zip(_DIST_INSTALL_OLD, ("plan", "build"), strict=True):
-        text = _replace_once(
-            text, old, _DIST_INSTALL_STEP, f"{what} dist install step"
-        )
+        text = _replace_once(text, old, _DIST_INSTALL_STEP, f"{what} dist install step")
     return text
 
 
@@ -1028,6 +1139,25 @@ def _add_tag_flag_env(text: str) -> str:
             )
         out.append(chunk)
     return "".join(out)
+
+
+# The release App key is an environment secret, so each job that mints a token from it
+# runs in `release-app`. The provenance job's own environment is conditional and lives
+# in release-provenance.yml, since a `uses:` job cannot declare one.
+_RELEASE_APP_JOBS = ("host", "publish-homebrew-formula", "publish-legacy-release")
+
+
+def _use_release_app_environment(text: str) -> str:
+    chunks = _split_jobs(text)
+    for job in _RELEASE_APP_JOBS:
+        found = [i for i, chunk in enumerate(chunks) if chunk.startswith(f"  {job}:\n")]
+        if len(found) != 1 or chunks[found[0]].count("\n    runs-on: ") != 1:
+            raise ValueError(f"expected one {job} job with one runs-on line")
+        chunk = chunks[found[0]]
+        chunks[found[0]] = chunk.replace(
+            "\n    runs-on: ", "\n    environment: release-app\n    runs-on: "
+        )
+    return "".join(chunks)
 
 
 def _split_jobs(text: str) -> list[str]:

@@ -4,8 +4,13 @@
 //! `fixtures` and `next` are exhaustive `match`es on `MatchKind`: a new kind does not compile
 //! until it has a fixture and a place in the chain of kinds. A kind whose rules run a matcher
 //! before checking the genre fails the test below, named by its kind.
-
-#![allow(missing_docs)]
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+#![allow(missing_docs, reason = "test crate: nothing public to document")]
 
 mod common;
 
@@ -13,7 +18,7 @@ use common::{category, rule, ruleset};
 use serde_json::{Value, json};
 use slopvac_context::GenreAssignment;
 use slopvac_engine::{Engine, Input, Settings, matcher_entries};
-use slopvac_model::{GenreId, GenreResult, GenreSource, NonEmptyString};
+use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString};
 use slopvac_rules::MatchKind;
 use slopvac_terms::Blocklist;
 
@@ -121,15 +126,42 @@ const fn next(kind: Option<MatchKind>) -> Option<MatchKind> {
     }
 }
 
+/// The position of `kind` in enum order. No wildcard arm, so a new kind does not compile
+/// until it has an ordinal.
+const fn ordinal(kind: MatchKind) -> usize {
+    match kind {
+        MatchKind::Tokens => 0,
+        MatchKind::Pattern => 1,
+        MatchKind::Substitution => 2,
+        MatchKind::Metric => 3,
+        MatchKind::Structure => 4,
+        MatchKind::Capitalization => 5,
+        MatchKind::Vocabulary => 6,
+        MatchKind::Judgement => 7,
+    }
+}
+
+/// How many kinds there are: one past the last ordinal.
+const KIND_COUNT: usize = ordinal(MatchKind::Judgement) + 1;
+
+/// The walk is bounded, so a cycle in `next` ends the walk and fails the coverage test
+/// instead of hanging.
 fn all_kinds() -> impl Iterator<Item = MatchKind> {
-    std::iter::successors(next(None), |k| next(Some(*k)))
+    std::iter::successors(next(None), |k| next(Some(*k))).take(KIND_COUNT + 1)
+}
+
+#[test]
+fn the_chain_reaches_every_kind_exactly_once() {
+    let mut ordinals: Vec<usize> = all_kinds().map(ordinal).collect();
+    ordinals.sort_unstable();
+    assert_eq!(ordinals, (0..KIND_COUNT).collect::<Vec<_>>());
 }
 
 fn per_document() -> Settings {
     let mut settings = Settings::new(
         NonEmptyString::new("normal").unwrap(),
         GenreResult {
-            id: GenreId::new("informal").unwrap(),
+            id: GenreRef::new("informal").unwrap(),
             source: GenreSource::Default,
             reasons: Vec::new(),
         },
@@ -142,7 +174,9 @@ fn per_document() -> Settings {
 fn entries(engine: &Engine, kind: MatchKind, genre: &str, body: &str) -> usize {
     let before = matcher_entries(kind);
     let source = format!("---\ngenre: {genre}\n---\n{body}");
-    engine.lint(&Input::markdown("a.md", &source)).unwrap();
+    engine
+        .lint(&Input::markdown("a.md", &source).with_declared_genre(genre))
+        .unwrap();
     matcher_entries(kind) - before
 }
 

@@ -253,7 +253,7 @@ def test_the_committed_public_key_satisfies_the_release_gate():
     assert signing.PUBKEY == ROOT / "keys" / "slopvac-release.pub"
     signing.require_key(signing.PUBKEY)
     first = signing.PUBKEY.read_text(encoding="utf-8").splitlines()[0]
-    assert first == "untrusted comment: minisign public key D9914BDB4570AC6D"
+    assert first == "untrusted comment: minisign public key 781110D6C6884D0E"
 
 
 def read_signature(artifact: Path) -> list[str]:
@@ -298,6 +298,30 @@ def test_a_trusted_comment_edited_after_signing_fails_verification(
     )
     with pytest.raises(signing.SigningError, match=artifact.name):
         signing.verify([artifact], pub)
+
+
+def test_verify_trusted_reads_the_comment_in_quiet_mode(real, tmp_path, release):
+    directory, _ = release
+    pub, sec = generate_key(tmp_path)
+    signing.sign(directory, pub, {"MINISIGN_SECRET_KEY": sec.read_text()}, "3.1.0")
+    artifact = directory / "slopvac-x86_64.tar.gz"
+    wanted = signing.trusted_comment(artifact.name, "3.1.0")
+    signing.verify_trusted(artifact, pub, wanted)
+    with pytest.raises(signing.SigningError, match="trusted comment"):
+        signing.verify_trusted(artifact, pub, signing.trusted_comment(artifact.name, "3.0.0"))
+    artifact.write_bytes(b"tampered")
+    with pytest.raises(signing.SigningError, match="signature check failed"):
+        signing.verify_trusted(artifact, pub, wanted)
+
+
+@POSIX_ONLY
+def test_verify_trusted_runs_minisign_in_pretty_quiet_mode(fake, release):
+    directory, pub = release
+    artifact = directory / "slopvac-x86_64.tar.gz"
+    (directory / "slopvac-x86_64.tar.gz.minisig").write_text("sig")
+    with pytest.raises(signing.SigningError):
+        signing.verify_trusted(artifact, pub, "slopvac-release file:x version:3.1.0")
+    assert calls(fake)[-1]["args"][:2] == ["-V", "-Q"]
 
 
 @pytest.mark.parametrize(
@@ -346,3 +370,84 @@ def test_a_file_name_that_cannot_go_in_a_trusted_comment_stops_signing_first(
     assert list(directory.glob("*.minisig")) == []
     # The fake minisign logs every call; no log means it never ran.
     assert not fake.exists()
+
+
+# --- verify-dir: the upload list is exactly the verified payloads and their sidecars ---
+
+
+@pytest.fixture
+def signed(fake, release):
+    directory, pub = release
+    for payload in list(directory.iterdir()):
+        (directory / (payload.name + ".minisig")).write_text("sig")
+    return directory, pub
+
+
+@POSIX_ONLY
+def test_the_upload_list_holds_each_verified_payload_and_its_sidecar(signed):
+    directory, pub = signed
+    listed = signing.verify_directory(directory, pub)
+    assert [p.name for p in listed] == [
+        "sha256.sum",
+        "sha256.sum.minisig",
+        "slopvac-x86_64.tar.gz",
+        "slopvac-x86_64.tar.gz.minisig",
+    ]
+
+
+@POSIX_ONLY
+def test_an_orphan_signature_fails_and_lists_nothing(signed, tmp_path):
+    directory, pub = signed
+    (directory / "extra.minisig").write_text("sig")
+    out = tmp_path / "upload-list"
+    code = signing.main(
+        ["--pubkey", str(pub), "verify-dir", str(directory), "--list", str(out)]
+    )
+    assert code == 1
+    assert not out.exists()
+
+
+@POSIX_ONLY
+def test_a_payload_without_a_signature_fails(signed):
+    directory, pub = signed
+    (directory / "slopvac-x86_64.tar.gz.minisig").unlink()
+    with pytest.raises(signing.SigningError, match="slopvac-x86_64.tar.gz"):
+        signing.verify_directory(directory, pub)
+
+
+@POSIX_ONLY
+def test_an_entry_that_is_not_a_regular_file_fails(signed):
+    directory, pub = signed
+    (directory / "nested").mkdir()
+    with pytest.raises(signing.SigningError, match="nested"):
+        signing.verify_directory(directory, pub)
+
+
+@POSIX_ONLY
+def test_the_list_file_is_nul_separated_for_xargs(signed, tmp_path):
+    directory, pub = signed
+    out = tmp_path / "upload-list"
+    code = signing.main(
+        ["--pubkey", str(pub), "verify-dir", str(directory), "--list", str(out)]
+    )
+    assert code == 0
+    names = out.read_bytes().split(b"\0")
+    assert names[-1] == b""
+    assert len(names) == 5
+    assert all(n.startswith(str(directory).encode()) for n in names[:-1])
+
+
+@POSIX_ONLY
+@pytest.mark.parametrize("link", ["slopvac-x86_64.tar.gz", "sha256.sum.minisig"])
+def test_a_symlinked_payload_or_sidecar_fails_and_lists_nothing(signed, tmp_path, link):
+    directory, pub = signed
+    target = tmp_path / "elsewhere"
+    target.write_bytes(b"outside")
+    (directory / link).unlink()
+    (directory / link).symlink_to(target)
+    out = tmp_path / "upload-list"
+    code = signing.main(
+        ["--pubkey", str(pub), "verify-dir", str(directory), "--list", str(out)]
+    )
+    assert code == 1
+    assert not out.exists()

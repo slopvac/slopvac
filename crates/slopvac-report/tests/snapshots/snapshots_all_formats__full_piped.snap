@@ -1,0 +1,38 @@
+---
+source: crates/slopvac-report/tests/snapshots_all_formats.rs
+assertion_line: 164
+expression: "full(false, false, 80)"
+---
+docs/guide.md  3 findings: FAIL, score 88.5
+error[core:ai-residue.chat-leakage]: Remove the chat reply that leaked into the document.
+ --> docs/guide.md:9:1
+  |
+9 | bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[core:prose-inflation.slop-lexicon]: Replace 'delve' with a plain verb.
+ --> docs/guide.md:4:12
+  |
+4 | aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  |                                                                                                                                              ^^^^^
+
+suggestion[core:orwell.not-un]: Say 'unclear' without the 'not un' double negative.
+  --> docs/guide.md:12:40
+   |
+12 | bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+   |                                                                                                                                                                                                          ^^^^^^^^^^^^^^
+
+docs/guide.md: ai-residue: 0.243 errors and warnings per 100 words exceeds the budget of 0
+README.md  0 findings: PASS, score 100.0
+src/app.py  1 finding: PASS, score 94.0
+1:1 warning The comment block runs 80 words; keep it under 60. core:docs-discipline.document-length
+src/app.py: UNCHECKED [vale-not-found] Vale is not installed, so the Vale-backed rules did not run.
+dossiers/ça & <é>.md  1 finding: PASS, score 88.5
+warning[core:prose-inflation.slop-lexicon]: Replace "wörld" <b>& `x` | y\u{1}
+ --> dossiers/ça & <é>.md:2:7
+  |
+2 | wörld
+  | ^^^^^
+
+notice[directory-entries-skipped]: Skipped 4 files under node_modules.
+3 documents, 4 findings (1 error, 2 warnings, 1 suggestion), score 93.0: FAIL

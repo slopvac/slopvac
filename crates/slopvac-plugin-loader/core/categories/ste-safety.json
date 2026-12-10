@@ -1,0 +1,89 @@
+{
+  "schema_version": 3,
+  "id": "ste-safety",
+  "title": "STE Safety Instructions",
+  "description": "Governs how a document marks a risk and orders the command.",
+  "weight": 1.5,
+  "max_per_100_words": {
+    "strict": 0.5,
+    "normal": 0.5
+  },
+  "recommended_for": [
+    "consumer",
+    "reference",
+    "internal",
+    "change-comms"
+  ],
+  "rules": [
+    {
+      "id": "risk-level-word-missing-or-wrong",
+      "name": "Mark the risk level with the right word",
+      "message": "Check that this block uses the risk word that matches its actual risk level.",
+      "severity": "suggestion",
+      "scope": "paragraph",
+      "text_type": "safety",
+      "match": {
+        "kind": "judgement",
+        "question": "Does this block describe a risk of harm to a person, or only a risk of damage to data, systems, or equipment? Harm to a person takes the higher marker; damage alone takes the lower one; when both apply, use the higher marker."
+      },
+      "examples": [
+        {
+          "bad": "CAUTION: This command deletes every snapshot and cannot be undone.",
+          "good": "WARNING: This command deletes every snapshot. You cannot recover the data."
+        },
+        {
+          "bad": "This command deletes every snapshot and cannot be undone.",
+          "good": "WARNING: This command deletes every snapshot. You cannot recover the data."
+        }
+      ],
+      "fix": "Add the correct risk marker, or raise the existing marker to match the consequence.",
+      "ai_signal": "none",
+      "ai_signal_source": "unmeasured",
+      "citation": {
+        "source": "ASD-STE100",
+        "ste_ref": "9:7.1",
+        "note": "Two halves. Whether a marker is present is mechanizable (a destructive-command detector can require one) but classifying the severity requires knowing the real consequence, so the rule stays judgement. In software documentation the higher marker maps to unrecoverable data loss or a security exposure and the lower one to a recoverable failure; that mapping is our adaptation, since the specification's own split is injury against equipment damage. Enforced at every tier, and the category weight is raised, because a missing warning is the highest-cost defect in a runbook."
+      }
+    },
+    {
+      "id": "safety-block-does-not-start-with-command",
+      "name": "Start a safety block with the command or the condition",
+      "message": "This safety block does not open with a command or condition (\"{match}\").",
+      "severity": "warning",
+      "scope": "paragraph",
+      "text_type": "safety",
+      "match": {
+        "kind": "pattern",
+        "pattern": "^\\s*(?:>\\s*)?(?:\\*\\*)?(?:WARNING|CAUTION|DANGER|Warning|Caution|Danger)(?:\\*\\*)?\\s*[:.]?\\s*(?:(?:This|That|The|A|An|It|There)\\b|(?:[A-Z][a-z]+\\s+)?(?:is|are|was|were|can|could|may|might)\\b)",
+        "ignore_case": false
+      },
+      "exceptions": [
+        {
+          "name": "quotation",
+          "detector": "quotation"
+        },
+        {
+          "name": "code-span"
+        }
+      ],
+      "examples": [
+        {
+          "bad": "WARNING: There is a risk of data loss when you run this command with the force flag.",
+          "good": "WARNING: Do not use the force flag on a production database. The force flag deletes every row."
+        },
+        {
+          "bad": "CAUTION: The cache can serve stale reads for one hour after you change the config.",
+          "good": "CAUTION: Wait one hour after you change the config. The cache serves stale reads until then."
+        }
+      ],
+      "fix": "Move the command or the condition to the first sentence of the block.",
+      "ai_signal": "none",
+      "ai_signal_source": "unmeasured",
+      "citation": {
+        "source": "ASD-STE100",
+        "ste_ref": "9:7.2",
+        "note": "The rule wants the actionable part first, because a reader who stops after one line must still know what to do. The pattern matches the failure (a marker followed by a descriptive opener) rather than trying to recognize every valid imperative. Tested: both bad examples match; both good examples do not; and \"WARNING: Rotate the key before the audit\" does not match. Issue 9 changed one adjective in this rule's wording relative to Issue 7 without changing its substance."
+      }
+    }
+  ]
+}

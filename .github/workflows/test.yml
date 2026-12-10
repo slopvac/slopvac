@@ -3,6 +3,16 @@ name: CI
 # One always-triggered workflow owns pull-request CI. Individual jobs are skipped
 # with job-level conditions so required checks never disappear because an entire
 # workflow was path-filtered.
+# Pushes to main run only what warms the caches that pull requests and the merge
+# queue restore: rust-cache and the docs-site build save on main only. Each of
+# those jobs builds and skips its checks, because the commit already passed the
+# full suite in its merge-group run. Every other job and the gates skip on push.
+# A nightly schedule, and a manual dispatch, run every suite on main, including
+# the full Rust matrix with macos-arm64 and the security scans of main itself.
+# Jobs that need no x64-only tool, image or target run on ubuntu-24.04-arm, which
+# keeps the x64 runner pool for the x64 Rust legs and x64-only tools. rust-cache
+# keys include the runner architecture. Each cache is saved on push by the same
+# job that restores it, so the save and the restore always run on the same arch.
 on:
   # Draft pull requests do no work: the root jobs below skip, and the gate fails
   # so no required check turns green. Marking the PR ready starts the real run.
@@ -17,6 +27,9 @@ on:
   # github.event.merge_group.base_sha, which dorny/paths-filter reads natively.
   merge_group:
     types: [checks_requested]
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -25,7 +38,8 @@ permissions:
 # Pull requests key on their number, and a newer push cancels the older run.
 # Pushes to main key on the commit and queue entries on their ref, which embeds
 # the PR number and head SHA. Those runs therefore never share a group, and they
-# are never cancelled: a shared group would still drop a pending run.
+# are never cancelled: a shared group would still drop a pending run. Scheduled
+# and dispatched runs key on their ref, so two full runs on main never overlap.
 concurrency:
   group: >-
     ci-${{ github.event.pull_request.number ||
@@ -36,8 +50,8 @@ jobs:
   changes:
     name: Classify changes
     if: github.event.pull_request.draft != true
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
     outputs:
       code: ${{ steps.filter.outputs.code }}
       package: ${{ steps.filter.outputs.package }}
@@ -46,7 +60,6 @@ jobs:
       diagram-adapter: ${{ steps.filter.outputs.diagram-adapter }}
       docs-site: ${{ steps.filter.outputs.docs-site }}
       action: ${{ steps.filter.outputs.action }}
-      action-v3: ${{ steps.filter.outputs.action-v3 }}
       docs: ${{ steps.filter.outputs.docs }}
       ci: ${{ steps.filter.outputs.ci }}
       config: ${{ steps.filter.outputs.config }}
@@ -57,7 +70,13 @@ jobs:
       dependencies: ${{ steps.filter.outputs.dependencies }}
       filesystem: ${{ steps.filter.outputs.filesystem }}
       secrets: ${{ steps.filter.outputs.secrets }}
+      plugins: ${{ steps.filter.outputs.plugins }}
       force_all: ${{ steps.force.outputs.force_all }}
+      # How far the Rust jobs reach. `all` or `scoped`, and the cargo arguments for the
+      # lint tier (fmt, clippy) and the build tier (build, test): `--workspace` or `-p NAME ...`.
+      rust_scope: ${{ steps.scope.outputs.rust_scope }}
+      rust_modified: ${{ steps.scope.outputs.rust_modified }}
+      rust_affected: ${{ steps.scope.outputs.rust_affected }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -65,10 +84,17 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      # cargo-delta runs cargo metadata, so the job needs the pinned toolchain.
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
       # This routing guard is intentionally outside .github/ci-paths.yml. A broken
       # edit to the central map therefore cannot make its own validation disappear.
+      # A scheduled or dispatched run has no diff to classify, so both filters skip
+      # and the step below forces every suite.
       - name: Protect CI routing changes
         id: bootstrap
+        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: |
@@ -76,8 +102,9 @@ jobs:
               - '.github/ci-paths.yml'
               - '.github/workflows/test.yml'
 
-      # The merge queue and pushes to main are the authoritative backstop, so they
-      # run every suite whatever the diff touched. Only pull requests route by diff.
+      # Every event but a pull request is an authoritative backstop: the merge queue,
+      # pushes to main, and the nightly or manual full run select every suite whatever
+      # the diff touched. Only pull requests route by diff.
       - name: Run every suite on the queue and main
         id: force
         env:
@@ -86,16 +113,35 @@ jobs:
         run: |
           set -euo pipefail
           force_all=false
-          if [ "$ROUTING_CHANGED" = "true" ] || [ "$EVENT_NAME" = "merge_group" ] || [ "$EVENT_NAME" = "push" ]; then
+          if [ "$ROUTING_CHANGED" = "true" ] || [ "$EVENT_NAME" != "pull_request" ]; then
             force_all=true
           fi
           echo "force_all=$force_all" >> "$GITHUB_OUTPUT"
 
       - name: Classify changed files
         id: filter
+        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: .github/ci-paths.yml
+
+      # Pull requests that touch Rust check only the changed crates and their dependents.
+      # cargo-delta needs the full history (above) and the pinned toolchain for cargo
+      # metadata. The queue and main skip these steps and run the whole workspace.
+      - name: Install cargo-delta
+        if: steps.force.outputs.force_all != 'true' && steps.filter.outputs.rust == 'true'
+        run: bash scripts/install_cargo_delta.sh
+
+      # Fails closed: any error, timeout or empty answer from cargo-delta, and any path
+      # that .github/cargo-delta.toml lists as a trip wire, selects the whole workspace.
+      - name: Scope the Rust jobs
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          # Anything but `false` selects the whole workspace, including a Rust-free run.
+          FORCE_ALL: ${{ steps.force.outputs.force_all == 'true' || steps.filter.outputs.rust != 'true' }}
+        run: python3 scripts/ci/rust_scope.py
 
       - name: Report classification
         env:
@@ -115,8 +161,8 @@ jobs:
   # malformed hook manifests even for docs/config-only changes.
   quick-lint:
     name: Quick lint
-    if: github.event.pull_request.draft != true
-    runs-on: ubuntu-latest
+    if: github.event_name != 'push' && github.event.pull_request.draft != true
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -146,6 +192,9 @@ jobs:
             echo "ok $f"
           done
 
+      - name: Rust pins agree
+        run: python3 scripts/ci/check_rust_pins.py
+
       # These tests inspect repository-wide documentation, configuration, and the
       # public command surface. Keep them in the small always-on job so those
       # invariants cannot be bypassed without making every docs-only change pay for
@@ -169,10 +218,11 @@ jobs:
     if: >-
       needs.changes.outputs.force_all == 'true' ||
       needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     env:
       RUSTDOCFLAGS: -D warnings
+      RUST_MODIFIED: ${{ needs.changes.outputs.rust_modified }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -188,11 +238,53 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      # RUST_MODIFIED is `--workspace` or a list of `-p NAME` pairs that rust_scope.py checked
+      # against a plain-name pattern, so the unquoted word splitting below is intended.
+      # A push to main runs only the steps that compile into the saved cache: clippy, the
+      # schema generator and rustdoc. The merge-group run already ran the checks on this tree.
       - name: Check formatting
-        run: cargo fmt --all --check
+        if: github.event_name != 'push'
+        run: |
+          set -euo pipefail
+          if [ "$RUST_MODIFIED" = "--workspace" ]; then
+            cargo fmt --all --check
+          else
+            # shellcheck disable=SC2086
+            cargo fmt $RUST_MODIFIED --check
+          fi
 
       - name: Clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: |
+          # shellcheck disable=SC2086
+          cargo clippy $RUST_MODIFIED --all-targets --all-features --locked -- -D warnings
+
+      # `--all-features` turns the `test-support` seams on, so production code that only
+      # compiles without them (an unused `self`, an unused import) escapes the step above.
+      # Lint each crate that declares a feature named `test-support` on its own, with default
+      # features and no target flag, so only the lib and bin targets build and no
+      # dev-dependency turns the feature back on. Test targets always need the seam and the
+      # step above lints them. A test seam must be named `test-support`, or this step does not
+      # see it. Clippy also lints workspace path dependencies, so dependents add nothing.
+      - name: Clippy without test-support
+        run: |
+          set -euo pipefail
+          crates=$(cargo metadata --format-version 1 --no-deps --locked \
+            | jq -r '.packages[] | select(.features | has("test-support")) | .name')
+          if [ -z "$crates" ]; then
+            echo "::error::No crate declares a test-support feature. Rename the seam or remove this step."
+            exit 1
+          fi
+          for crate in $crates; do
+            echo "::group::clippy -p $crate"
+            cargo clippy -p "$crate" --locked -- -D warnings
+            echo "::endgroup::"
+          done
+
+      - name: No normal edge enables test-support
+        run: python3 scripts/ci/check_test_support_edges.py
+
+      - name: Generated schemas
+        run: cargo run -p slopvac-schemas --locked -- check
 
       - name: Rustdoc
         run: cargo doc --workspace --no-deps --document-private-items --locked
@@ -204,7 +296,11 @@ jobs:
         uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
         with:
           version: 2026.11.9
-          sha256: f13f3e5ec88807e0161669b3aa07a91d84478cdf1e95b5b92b63f85a25d42395
+          # The mise binary for the runner: SHA256SUMS of mise v2026.11.9, linux-arm64 and linux-x64.
+          sha256: >-
+            ${{ runner.arch == 'ARM64'
+            && 'b8dd05af6447cee933928664982a8cb2fa646e6951cfc8539db23ce2554a7b04'
+            || 'f13f3e5ec88807e0161669b3aa07a91d84478cdf1e95b5b92b63f85a25d42395' }}
           install_args: ast-grep
           cache: false
           env: false
@@ -226,33 +322,103 @@ jobs:
           echo "$bin" >> "$GITHUB_PATH"
 
       - name: Message registry checks
+        if: github.event_name != 'push'
         run: |
           ast-grep test
           ast-grep scan
 
+      # The checker reads the rule file with PyYAML, which uv.lock pins, so it runs under uv.
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+
+      # The no-hand-json allow list is closed and can only shrink. Every event runs the file
+      # checks (annotations, totals, counts against the scan). A pull request also compares
+      # the list with its base and fails on any growth. A permanent growth passes only while
+      # the PR carries the label `no-hand-json-growth`. A maintainer applies it and then
+      # re-runs this job, because the step reads the PR's current labels through the read-only
+      # token when it runs. Nothing here writes labels. TEMPORARY growth never passes.
+      # A merge_group event has no labels and no PR payload, so the queue skips only the
+      # growth comparison: the PR run enforced it at the reviewed head, and the queue requires
+      # that run. Event data reaches the script through env vars, never inline.
+      - name: No-hand-json allow list
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ "$EVENT" = pull_request ]; then
+            # The checkout is shallow, so fetch the base commit the comparison reads.
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+            # A failed read leaves no label, so growth fails closed.
+            # The pulls endpoint needs `pull-requests: read`, which the workflow grants.
+            labels="$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '[.labels[].name]' || echo '[]')"
+            args=(--base "$BASE_SHA" --labels "$labels")
+          fi
+          uv run --locked --extra dev python scripts/ci/check_no_hand_json.py "${args[@]}"
+
+      # The checker's own tests, including the ones that run the rule. The pytest job has no
+      # ast-grep, so they run here, and REQUIRE_AST_GREP makes a missing binary a failure.
+      # pytest comes from the locked environment, so uv.lock pins it with hashes.
+      # A push to main skips them: the merge-queue run already ran them on the same tree.
+      - name: No-hand-json checker tests
+        if: github.event_name != 'push'
+        env:
+          REQUIRE_AST_GREP: "1"
+        run: uv run --locked --extra dev python -m pytest -q tests/test_no_hand_json_allow_list.py
+
+      # The user-text-literal rule's file globs: `ast-grep test` cannot check them. Same
+      # reason as above: this job has ast-grep, so a missing binary is a failure here.
+      - name: User-text-literal coverage tests
+        if: github.event_name != 'push'
+        env:
+          REQUIRE_AST_GREP: "1"
+        run: uv run --locked --extra dev python -m pytest -q tests/test_user_text_literal_files.py
+
       # The fuzz crate is outside the workspace (cargo-fuzz needs nightly), so build it
-      # here to keep the target compiling.
+      # here to keep the target compiling. Its target directory is outside the cache.
       - name: Check the fuzz targets
+        if: github.event_name != 'push'
         run: cargo check --manifest-path crates/slopvac-comments/fuzz/Cargo.toml --locked
 
   rust:
-    name: Rust (${{ matrix.name }})
+    name: Rust (${{ matrix.name }}${{ matrix.parts && format(' {0}/{1}', matrix.part, matrix.parts) || '' }})
     needs: changes
     if: >-
       needs.changes.outputs.force_all == 'true' ||
       needs.changes.outputs.rust == 'true'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # The limit is per leg: 45 minutes, and 75 for macos-x64. linux-x64-musl builds and
+    # runs the whole suite in up to about 32 minutes. macos-x64 runs slower: merge-group run
+    # 47102483563 was killed at 46 minutes with nextest at 10,221 of 10,657 tests and
+    # nothing hung. The limit only catches a stuck build or runner. nextest's ci profile
+    # ends a hung test on its own (slow-timeout 60s, terminate-after 5, so 5 minutes per
+    # test), so the higher limit does not hide a hang.
+    timeout-minutes: ${{ matrix.timeout || 45 }}
+    env:
+      RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
     strategy:
       fail-fast: false
       matrix:
-        # Pull requests test linux-x64 only. Pushes to main run every leg, so a
-        # platform break cannot go unseen. The merge queue runs every leg except
+        # Pull requests test linux-x64 only. The merge queue runs every leg except
         # macos-arm64: GitHub often cannot acquire a hosted arm64 macOS runner, which
         # ejects the merge group. See bead slopvac-8l4.14.36; revisit once arm64
-        # not-acquired cancellations on main are zero for 7 days. Each event gets a
+        # not-acquired cancellations on the nightly run are zero for 7 days. A push to
+        # main runs the queue's legs and only builds the tests, so each leg saves the
+        # cache the queue restores. The nightly schedule and a manual dispatch test
+        # every leg, so a platform break, Apple Silicon included, shows up within a
+        # day. Each event gets a
         # complete list: GitHub turns an `include` entry that matches no
         # combination into a new one, so legs cannot be filtered out of one list.
+        # linux-x64-musl and macos-x64 are the slowest legs, so each is split across two
+        # runners with nextest's hash partitions (`part` of `parts`) in the queue and the
+        # nightly run. Each partition builds the test binaries itself. Legs without `part`
+        # run the whole suite, and a push to main never splits a leg.
         # Native Windows CI returns with 3.x epic slopvac-8l4.18.8 (3.0 supports Windows via WSL).
         include: >-
           ${{ fromJSON(github.event_name == 'pull_request'
@@ -261,18 +427,36 @@ jobs:
           && '[{"name": "linux-x64", "os": "ubuntu-latest"},
           {"name": "linux-arm64", "os": "ubuntu-24.04-arm"},
           {"name": "linux-x64-musl", "os": "ubuntu-latest",
-          "target": "x86_64-unknown-linux-musl", "musl": true},
+          "target": "x86_64-unknown-linux-musl", "musl": true, "part": "1", "parts": "2"},
+          {"name": "linux-x64-musl", "os": "ubuntu-latest",
+          "target": "x86_64-unknown-linux-musl", "musl": true, "part": "2", "parts": "2"},
           {"name": "linux-arm64-musl", "os": "ubuntu-24.04-arm",
           "target": "aarch64-unknown-linux-musl", "musl": true},
-          {"name": "macos-x64", "os": "macos-15-intel"}]'
-          || '[{"name": "linux-x64", "os": "ubuntu-latest"},
+          {"name": "macos-x64", "os": "macos-15-intel", "timeout": 75,
+          "part": "1", "parts": "2"},
+          {"name": "macos-x64", "os": "macos-15-intel", "timeout": 75,
+          "part": "2", "parts": "2"}]'
+          || github.event_name == 'push'
+          && '[{"name": "linux-x64", "os": "ubuntu-latest"},
           {"name": "linux-arm64", "os": "ubuntu-24.04-arm"},
           {"name": "linux-x64-musl", "os": "ubuntu-latest",
           "target": "x86_64-unknown-linux-musl", "musl": true},
           {"name": "linux-arm64-musl", "os": "ubuntu-24.04-arm",
           "target": "aarch64-unknown-linux-musl", "musl": true},
+          {"name": "macos-x64", "os": "macos-15-intel", "timeout": 75}]'
+          || '[{"name": "linux-x64", "os": "ubuntu-latest"},
+          {"name": "linux-arm64", "os": "ubuntu-24.04-arm"},
+          {"name": "linux-x64-musl", "os": "ubuntu-latest",
+          "target": "x86_64-unknown-linux-musl", "musl": true, "part": "1", "parts": "2"},
+          {"name": "linux-x64-musl", "os": "ubuntu-latest",
+          "target": "x86_64-unknown-linux-musl", "musl": true, "part": "2", "parts": "2"},
+          {"name": "linux-arm64-musl", "os": "ubuntu-24.04-arm",
+          "target": "aarch64-unknown-linux-musl", "musl": true},
           {"name": "macos-arm64", "os": "macos-latest"},
-          {"name": "macos-x64", "os": "macos-15-intel"}]') }}
+          {"name": "macos-x64", "os": "macos-15-intel", "timeout": 75,
+          "part": "1", "parts": "2"},
+          {"name": "macos-x64", "os": "macos-15-intel", "timeout": 75,
+          "part": "2", "parts": "2"}]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -297,7 +481,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.name }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && (!matrix.parts || matrix.part == '1') }}
 
       - name: Install cargo-nextest
         uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
@@ -334,17 +518,46 @@ jobs:
         if: matrix.name == 'linux-x64'
         run: echo "SLOPVAC_PYENV_LIVE=1" >> "$GITHUB_ENV"
 
-      - name: Test
-        run: cargo nextest run --workspace --locked --profile ci --no-tests=pass
+      # The N1 network-sandbox test (crates/slopvac/tests/network_sandbox.rs) runs the
+      # offline commands under an unprivileged user and network namespace. Ubuntu 24.04
+      # runners restrict unprivileged user namespaces through AppArmor, so the test could
+      # not build its sandbox and would fail in CI. Lift the restriction for this job only,
+      # and prove a namespace can be created before the tests run.
+      - name: Allow unprivileged user namespaces for the network-sandbox test
+        if: runner.os == 'Linux'
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          unshare --user --map-root-user --net true
 
+      # RUST_AFFECTED is `--workspace` or a checked list of `-p NAME` pairs; see rust-static.
+      # A push to main builds the test binaries to warm this leg's cache and to catch a
+      # platform build break, but does not run them: the merge-group run already did.
+      - name: Build the tests
+        if: github.event_name == 'push'
+        run: |
+          # shellcheck disable=SC2086
+          cargo nextest run $RUST_AFFECTED --locked --profile ci --no-run
+
+      - name: Test
+        if: github.event_name != 'push'
+        env:
+          PARTITION: ${{ matrix.parts && format('--partition hash:{0}/{1}', matrix.part, matrix.parts) || '' }}
+        run: |
+          # shellcheck disable=SC2086
+          cargo nextest run $RUST_AFFECTED --locked --profile ci --no-tests=pass $PARTITION
+
+      # Doctests are not partitioned; the first partition of a split leg runs them.
       - name: Doctests
-        run: cargo test --workspace --doc --locked
+        if: github.event_name != 'push' && (!matrix.parts || matrix.part == '1')
+        run: |
+          # shellcheck disable=SC2086
+          cargo test $RUST_AFFECTED --doc --locked
 
       - name: Upload JUnit report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: junit-${{ matrix.name }}
+          name: junit-${{ matrix.name }}${{ matrix.parts && format('-{0}of{1}', matrix.part, matrix.parts) || '' }}
           path: target/nextest/ci/junit.xml
           if-no-files-found: ignore
 
@@ -355,7 +568,7 @@ jobs:
     if: >-
       needs.changes.outputs.force_all == 'true' ||
       needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -386,16 +599,23 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Check
-        run: cargo "+$MSRV" check --workspace --all-targets --locked
+        # RUST_AFFECTED is `--workspace` or a checked list of `-p NAME` pairs; see rust-static.
+        run: |
+          # shellcheck disable=SC2086
+          cargo "+$MSRV" check $RUST_AFFECTED --all-targets --locked
         env:
           MSRV: ${{ steps.msrv.outputs.version }}
+          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
 
   rust-supply-chain:
     name: Rust supply chain
     needs: changes
     if: >-
-      needs.changes.outputs.force_all == 'true' ||
-      needs.changes.outputs.rust == 'true'
+      github.event_name != 'push' &&
+      (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.rust == 'true'
+      )
     uses: ./.github/workflows/rust-supply-chain.yml
     permissions:
       contents: read
@@ -409,12 +629,23 @@ jobs:
     if: >-
       needs.changes.outputs.force_all == 'true' ||
       needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     env:
       # The Action and fork-review tests run this binary. They fail in CI when it is missing.
       SLOPVAC_BIN: ${{ github.workspace }}/target/debug/slopvac
       SLOPVAC_REQUIRE_BIN: "1"
+      # tests/test_rust_scope.py runs the pinned cargo-delta on a throwaway workspace.
+      SLOPVAC_REQUIRE_CARGO_DELTA: "1"
+      # tests/contract/test_release_gate_refuses_a_failing_row.py runs the gate's nextest command.
+      # tests/contract/test_policies_section4_rows.py runs `cargo nextest list` and checks each
+      # marked test against it.
+      SLOPVAC_REQUIRE_NEXTEST: "1"
+      # tests/contract/test_pattern_unicode_mode.py compiles every published schema pattern in
+      # Node. It fails here instead of skipping when node is missing.
+      SLOPVAC_REQUIRE_NODE: "1"
+      # packages/slopvac-plugin/tests/test_wheel_schemas.py builds the SDK wheel with uv.
+      SLOPVAC_REQUIRE_UV: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -424,20 +655,42 @@ jobs:
       - name: Install the pinned toolchain
         run: bash scripts/ci/install-rust-toolchain.sh
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+
+      - name: Install cargo-nextest
+        if: github.event_name != 'push'
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with:
+          tool: nextest@0.9.152
+
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: pytest
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      # A push to main only saves the `pytest` and Vale caches for pull requests to restore.
+      # The merge-group run already ran the suite on this tree, so the other steps skip.
       - name: Build the slopvac binary
         run: cargo build --locked -p slopvac
 
       - name: Set up Python
+        if: github.event_name != 'push'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
 
+      # Keep the version in step with mise.toml; tests/contract/test_pattern_unicode_mode.py
+      # checks that it is.
+      - name: Install Node
+        if: github.event_name != 'push'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.22.3"
+
+      # A push to main still downloads Vale: this job runs on ubuntu-24.04-arm, so the push
+      # saves the vale-Linux-ARM64 cache that this job, lint-package and evals-ratchet restore.
       - name: Cache Vale download
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -446,21 +699,33 @@ jobs:
       - name: Install Vale
         run: python3 scripts/install_vale.py --prefix "$HOME/.local/bin" --cache-dir "$RUNNER_TEMP/vale-cache"
       - name: Add Vale to PATH
+        if: github.event_name != 'push'
         run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      - name: Install cargo-delta
+        if: github.event_name != 'push'
+        run: bash scripts/install_cargo_delta.sh
+
       - name: Install minisign
+        if: github.event_name != 'push'
         # The release signing tests run the real binary; the script checks its sha256.
         run: bash scripts/install_minisign.sh
 
       - name: Install package and test dependencies
-        # docutils is pinned for the RST sample of the golden suite (tests/golden/v3).
-        run: python3 -m pip install --quiet -e "./packages/slopvac-lint[dev]" "docutils==0.23"
+        if: github.event_name != 'push'
+        # docutils is pinned for the RST sample of the golden suite (tests/golden/v3). The
+        # generator pin matches the root dev extra: the SDK models drift test runs it.
+        run: >-
+          python3 -m pip install --quiet -e "./packages/slopvac-lint[dev]" "docutils==0.23"
+          "datamodel-code-generator==0.106.0"
 
       - name: Install the hook runners
+        if: github.event_name != 'push'
         # tests/test_pre_commit_hooks.py runs the published hook through both.
         run: python3 -m pip install --quiet pre-commit==4.7.0 prek==0.5.11
 
       - name: Run every discovered pytest suite
+        if: github.event_name != 'push'
         run: python3 -m pytest
 
       # Needs history for the baseline, so this step alone fetches in full. A pull
@@ -489,8 +754,11 @@ jobs:
     name: Live diagram adapter
     needs: changes
     if: >-
-      needs.changes.outputs.force_all == 'true' ||
-      needs.changes.outputs['diagram-adapter'] == 'true'
+      github.event_name != 'push' &&
+      (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs['diagram-adapter'] == 'true'
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -520,18 +788,23 @@ jobs:
     name: slopvac (py${{ matrix.python }})
     needs: changes
     if: >-
-      needs.changes.outputs.force_all == 'true' ||
-      needs.changes.outputs.package == 'true'
-    runs-on: ubuntu-latest
+      github.event_name != 'push' &&
+      (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.package == 'true'
+      )
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         # Pull requests test the oldest and newest supported Python; the merge
-        # queue and pushes to main test every version.
+        # queue tests the newest only, and the nightly run tests every version.
         python: >-
           ${{ fromJSON(github.event_name == 'pull_request'
           && '["3.11", "3.14"]'
+          || github.event_name == 'merge_group'
+          && '["3.14"]'
           || '["3.11", "3.12", "3.13", "3.14"]') }}
     steps:
       - name: Checkout
@@ -570,8 +843,11 @@ jobs:
         working-directory: packages/slopvac-lint
         run: python3 -m pytest tests -q
 
+      # The 2.x CLI looks for slopvac.toml from the working directory upward, and the
+      # repository's own slopvac.toml is a 3.x file that it rejects (exit 2). The three
+      # steps below run from the runner's temp directory, so they never read it.
       - name: Ruleset loads for every locale
-        working-directory: packages/slopvac-lint
+        working-directory: ${{ runner.temp }}
         run: |
           set -euo pipefail
           for locale in en-US en-GB und; do
@@ -587,11 +863,11 @@ jobs:
 
       - name: The rules reference is current
         if: matrix.python == '3.14'
-        working-directory: packages/slopvac-lint
-        run: slopvac reference --write docs/rules.md --check
+        working-directory: ${{ runner.temp }}
+        run: slopvac reference --write "$GITHUB_WORKSPACE/packages/slopvac-lint/docs/rules.md" --check
 
       - name: The README's own commands work
-        working-directory: packages/slopvac-lint
+        working-directory: ${{ runner.temp }}
         run: |
           set -euo pipefail
           slopvac --version
@@ -600,8 +876,9 @@ jobs:
           import json
           payload = json.load(open("/tmp/rules.json"))
           kinds = [rule["kind"] for rule in payload["rules"]]
-          assert len(kinds) == 238
-          assert kinds.count("judgement") == 68
+          ids = [f"{rule['category']}.{rule['id']}" for rule in payload["rules"]]
+          assert len(ids) == len(set(ids)), "duplicate rule ids"
+          assert kinds[ids.index("prose-scope.mixed-content-types")] == "judgement"
           assert all(
               rule["judgement_question"]
               for rule in payload["rules"]
@@ -619,9 +896,12 @@ jobs:
     name: CLI contract
     needs: changes
     if: >-
-      needs.changes.outputs.force_all == 'true' ||
-      needs.changes.outputs.package == 'true' ||
-      needs.changes.outputs.docs == 'true'
+      github.event_name != 'push' &&
+      (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.package == 'true' ||
+        needs.changes.outputs.docs == 'true'
+      )
     uses: ./.github/workflows/cli-e2e.yml
     permissions:
       contents: read
@@ -639,26 +919,18 @@ jobs:
     permissions:
       contents: read
 
-  action-v3:
-    name: Action 3.0 contract
-    needs: changes
-    if: >-
-      needs.changes.outputs.force_all == 'true' ||
-      needs.changes.outputs['action-v3'] == 'true'
-    uses: ./.github/workflows/action-v3-test.yml
-    permissions:
-      contents: read
-
   lint:
     name: Relevant lint suites
     needs: changes
     if: >-
-      needs.changes.outputs.force_all == 'true' ||
-      needs.changes.outputs.lint == 'true'
+      github.event_name != 'push' &&
+      (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.lint == 'true'
+      )
     uses: ./.github/workflows/lint.yml
     permissions:
       contents: read
-      security-events: write
     with:
       code: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.code == 'true' }}
       docs: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.docs == 'true' }}
@@ -673,21 +945,30 @@ jobs:
     name: Markdown audit
     needs: changes
     if: >-
-      needs.changes.outputs.force_all == 'true' ||
-      needs.changes.outputs.docs == 'true'
+      github.event_name != 'push' &&
+      (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.docs == 'true'
+      )
     uses: ./.github/workflows/markdown-audit.yml
     permissions:
       contents: read
 
+  # A push to main skips the scans: the merge-group run scanned the same tree, and
+  # the nightly run scans main itself, which uploads the default-branch CodeQL and
+  # SARIF results that code scanning compares pull requests against.
   security:
     name: Relevant security suites
     needs: changes
     if: >-
-      needs.changes.outputs.force_all == 'true' ||
-      needs.changes.outputs.secrets == 'true' ||
-      needs.changes.outputs.code == 'true' ||
-      needs.changes.outputs.dependencies == 'true' ||
-      needs.changes.outputs.filesystem == 'true'
+      github.event_name != 'push' &&
+      (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.secrets == 'true' ||
+        needs.changes.outputs.code == 'true' ||
+        needs.changes.outputs.dependencies == 'true' ||
+        needs.changes.outputs.filesystem == 'true'
+      )
     uses: ./.github/workflows/security.yml
     permissions:
       contents: read
@@ -702,8 +983,11 @@ jobs:
     name: Eval ratchet
     needs: changes
     if: >-
-      needs.changes.outputs.force_all == 'true' ||
-      needs.changes.outputs.evals == 'true'
+      github.event_name != 'push' &&
+      (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.evals == 'true'
+      )
     uses: ./.github/workflows/evals-ratchet.yml
     permissions:
       contents: read
@@ -718,12 +1002,167 @@ jobs:
     permissions:
       contents: read
 
+  # First-party plugins under plugins/<name>/. scripts/ci/plugins_check.py picks the plugins
+  # that the change touches (every plugin on a scheduled or dispatched run) and does the
+  # checks; this job only wires its steps. Without a changed plugin the job builds nothing.
+  # Each plugin is validated and tested with the binary built from this checkout and with
+  # the latest signed v3 release. Event text reaches the helper only through env vars.
+  plugins:
+    name: Plugins
+    needs: changes
+    if: >-
+      github.event_name != 'push' &&
+      github.event.pull_request.draft != true &&
+      (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.plugins == 'true'
+      )
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      # The full history holds the base commit that the plugin diff reads.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # The toolchain guard (tests/test_rust_toolchain_helper.py) wants the pinned toolchain
+      # right after checkout, so this runs before the helper knows whether a plugin changed.
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      # A releasing PR that adds or removes a plugin directory would bump the binary
+      # (docs/release/distribution.md). The title is untrusted, so it only enters through env.
+      # On a PR the script reads the current title through gh, so a re-run after a retitle
+      # sees it. In the merge queue it reads the squash commit's subject, the title that lands.
+      - name: Refuse a releasing title on a plugin directory change
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/ci/check_plugin_title.py
+
+      - name: Select the changed plugins
+        id: select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: python3 scripts/ci/plugins_check.py select
+
+      # The helper reads the PR title through the read-only token, so a re-run sees the
+      # current title.
+      - name: Check versions and the slopvac_api rule
+        if: steps.select.outputs.changed == 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DIRS: ${{ steps.select.outputs.dirs }}
+          BASE_SHA: ${{ steps.select.outputs.base }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/plugins_check.py metadata
+
+      # The cache key includes the job, so this job keeps its own cache. Only a run on main
+      # (the nightly one, as this job skips pushes) saves it.
+      - name: Cache cargo artifacts
+        if: steps.select.outputs.changed == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: plugins
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Build the slopvac binary
+        if: steps.select.outputs.changed == 'true'
+        run: cargo build --release --locked -p slopvac
+
+      - name: Validate, test and double-build with the HEAD binary
+        if: steps.select.outputs.changed == 'true'
+        env:
+          DIRS: ${{ steps.select.outputs.dirs }}
+        run: >-
+          python3 scripts/ci/plugins_check.py run
+          --slopvac "$GITHUB_WORKSPACE/target/release/slopvac" --label HEAD
+
+      - name: Install minisign
+        if: steps.select.outputs.changed == 'true'
+        run: bash scripts/install_minisign.sh
+
+      # With no published v3 release the helper prints a notice and the next step skips.
+      - name: Download and verify the latest v3 release
+        id: release
+        if: steps.select.outputs.changed == 'true'
+        env:
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/plugins_check.py release --dest "$RUNNER_TEMP/slopvac-release"
+
+      - name: Validate, test and double-build with the release binary
+        if: steps.release.outputs.found == 'true'
+        env:
+          DIRS: ${{ steps.select.outputs.dirs }}
+          RELEASE_BIN: ${{ steps.release.outputs.bin }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: python3 scripts/ci/plugins_check.py run --slopvac "$RELEASE_BIN" --label "$RELEASE_TAG" --release
+
+  # The golden suite run against the release binary: the Rust `golden::` tests check the
+  # engine only. Parity and preserve must equal the recorded goldens, apart from the
+  # classified residue in tests/golden/v3/policy/residue.toml. Its own job, because the
+  # Full test suite is near its time limit. Policy mode joins with slopvac-8l4.2.21.
+  golden:
+    name: Golden check
+    needs: changes
+    if: >-
+      github.event_name != 'push' &&
+      (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.code == 'true'
+      )
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Build the release binary
+        run: cargo build --release --locked -p slopvac
+
+      # The RST sample runs rst2html. Same pinned install as the Rust job.
+      - name: Install the pinned docutils
+        run: |
+          python3 -m venv "$RUNNER_TEMP/rst-venv"
+          "$RUNNER_TEMP/rst-venv/bin/python" -m pip install --quiet --require-hashes \
+            -r crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip
+          echo "$RUNNER_TEMP/rst-venv/bin" >> "$GITHUB_PATH"
+
+      - name: Golden check (parity)
+        run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode parity
+
+      - name: Golden check (preserve)
+        run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode preserve
+
+      - name: Golden check (policy)
+        run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode policy
+
   # Keep the established required-check name, but make it the single source of
   # truth for the whole CI graph. It enforces exact skip semantics: a suite must
   # succeed when its path class matched and must be skipped when it did not.
   gate:
     name: Tests gate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     needs:
       - changes
@@ -737,24 +1176,28 @@ jobs:
       - lint-package
       - cli-e2e
       - action-contract
-      - action-v3
       - lint
       - markdown-audit
       - security
       - evals-ratchet
       - docs-site
-    if: always()
+      - plugins
+      - golden
+    if: always() && github.event_name != 'push'
     steps:
       - name: Verify required runs and valid skips
         env:
           RESULTS: ${{ toJSON(needs) }}
           DRAFT: ${{ github.event.pull_request.draft == true }}
           FORCE_ALL: ${{ needs.changes.outputs.force_all }}
+          EVENT_NAME: ${{ github.event_name }}
+          RUST_SCOPE: ${{ needs.changes.outputs.rust_scope }}
+          RUST_MODIFIED: ${{ needs.changes.outputs.rust_modified }}
+          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
           CODE: ${{ needs.changes.outputs.code }}
           PACKAGE: ${{ needs.changes.outputs.package }}
           RUST: ${{ needs.changes.outputs.rust }}
           ACTION: ${{ needs.changes.outputs.action }}
-          ACTION_V3: ${{ needs.changes.outputs['action-v3'] }}
           LINT: ${{ needs.changes.outputs.lint }}
           DOCS: ${{ needs.changes.outputs.docs }}
           SECRETS: ${{ needs.changes.outputs.secrets }}
@@ -763,6 +1206,7 @@ jobs:
           EVALS: ${{ needs.changes.outputs.evals }}
           DIAGRAM_ADAPTER: ${{ needs.changes.outputs['diagram-adapter'] }}
           DOCS_SITE: ${{ needs.changes.outputs['docs-site'] }}
+          PLUGINS: ${{ needs.changes.outputs.plugins }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -789,7 +1233,6 @@ jobs:
           package = os.environ["PACKAGE"] == "true"
           rust = os.environ["RUST"] == "true"
           action = os.environ["ACTION"] == "true"
-          action_v3 = os.environ["ACTION_V3"] == "true"
           lint = os.environ["LINT"] == "true"
           docs = os.environ["DOCS"] == "true"
           secrets = os.environ["SECRETS"] == "true"
@@ -798,6 +1241,7 @@ jobs:
           evals = os.environ["EVALS"] == "true"
           diagram_adapter = os.environ["DIAGRAM_ADAPTER"] == "true"
           docs_site = os.environ["DOCS_SITE"] == "true"
+          plugins = os.environ["PLUGINS"] == "true"
 
           expected = {
               "quick-lint": True,
@@ -810,13 +1254,33 @@ jobs:
               "lint-package": force_all or package,
               "cli-e2e": force_all or package or docs,
               "action-contract": force_all or action,
-              "action-v3": force_all or action_v3,
               "lint": force_all or lint,
               "markdown-audit": force_all or docs,
               "security": force_all or secrets or code or dependencies or filesystem,
               "evals-ratchet": force_all or evals,
               "docs-site": force_all or docs_site,
+              "plugins": force_all or plugins,
+              "golden": force_all or code,
           }
+
+          # The Rust scope only narrows a pull request. The queue and main, and any run
+          # whose routing was edited, must cover the whole workspace.
+          scope = os.environ["RUST_SCOPE"]
+          if rust or force_all:
+              modified = os.environ["RUST_MODIFIED"]
+              affected = os.environ["RUST_AFFECTED"]
+              if scope not in ("all", "scoped"):
+                  problems.append(f"rust scope was {scope!r}, expected all or scoped")
+              elif scope == "all" and (modified != "--workspace" or affected != "--workspace"):
+                  problems.append("rust scope is all but the cargo arguments are not --workspace")
+              elif scope == "scoped" and (
+                  force_all
+                  or os.environ["EVENT_NAME"] != "pull_request"
+                  or "--workspace" in (modified, affected)
+                  or not modified.startswith("-p ")
+                  or not affected.startswith("-p ")
+              ):
+                  problems.append("rust scope is scoped where the whole workspace must run")
 
           for name, should_run in expected.items():
               actual = needs[name]["result"]
@@ -839,8 +1303,8 @@ jobs:
   lint-gate-compat:
     name: gate
     needs: gate
-    if: always()
-    runs-on: ubuntu-latest
+    if: always() && github.event_name != 'push'
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 2
     permissions: {}
     steps:
@@ -852,8 +1316,8 @@ jobs:
   security-gate-compat:
     name: security-gate
     needs: gate
-    if: always()
-    runs-on: ubuntu-latest
+    if: always() && github.event_name != 'push'
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 2
     permissions: {}
     steps:

@@ -5,6 +5,7 @@
 
 use std::fs;
 use std::io::Write;
+use std::num::NonZeroUsize;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -98,7 +99,7 @@ pub fn validate(
     let files = collect(paths, cwd, &mut report);
     for file in files {
         let config = match (&config, explicit) {
-            (Some(c), Some(_)) => Some(c.clone()),
+            (Some(c), Some(_)) => Some(Arc::clone(c)),
             _ => match file.parent().map(|d| discovery.nearest(d)) {
                 Some(Ok(c)) => c,
                 Some(Err(e)) => {
@@ -244,7 +245,7 @@ fn check_document(file: &Path, cwd: &Path, config: Option<&LoadedConfig>, report
             unreadable_with(report, &shown, Code::DocumentTooLarge, &message);
             return;
         }
-        Err(ReadFailure::Io(e)) => {
+        Err(ReadFailure::Io(e) | ReadFailure::Missing(e)) => {
             let message = ConfigMessage::Io {
                 path: shown.clone(),
                 reason: crate::error::reason(&e).to_owned(),
@@ -295,8 +296,8 @@ fn missing_term_files(config: &LoadedConfig) -> Vec<Problem> {
                         key: key.to_owned(),
                         name: name.to_owned(),
                         file: file.display.clone(),
-                        line: s.source.line.unwrap_or(1),
-                        column: s.source.column.unwrap_or(1),
+                        line: s.source.line.map_or(1, NonZeroUsize::get),
+                        column: s.source.column.map_or(1, NonZeroUsize::get),
                     };
                     out.push(Problem {
                         file: file.display.clone(),

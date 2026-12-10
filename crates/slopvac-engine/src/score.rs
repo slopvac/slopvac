@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 
 use slopvac_model::{
-    AiRegister, AiRegisterSummary, AiSignal, CategoryId, CategoryScore, Density, Finding, Gate,
+    AiRegister, AiRegisterSummary, AiSignal, CategoryName, CategoryScore, Density, Finding, Gate,
     Notice, NoticeLevel, Score, Severity,
 };
 
@@ -70,7 +70,7 @@ fn weight_of(severity: Severity) -> f64 {
 }
 
 fn count(findings: &[&Finding], severity: Severity) -> usize {
-    findings.iter().filter(|f| f.severity == severity).count()
+    findings.iter().filter(|f| f.severity() == severity).count()
 }
 
 /// Round to `places` decimals the way Python's `round` does: to the nearest decimal, ties
@@ -129,14 +129,14 @@ fn score_from_counts(weighted: f64) -> f64 {
 fn gating_weight(findings: &[&Finding]) -> f64 {
     findings
         .iter()
-        .filter(|f| f.severity != Severity::Suggestion)
-        .map(|f| weight_of(f.severity))
+        .filter(|f| f.severity() != Severity::Suggestion)
+        .map(|f| weight_of(f.severity()))
         .sum()
 }
 
 /// A category's score and the weight it carries.
 fn category_result(
-    category: &CategoryId,
+    category: &CategoryName,
     items: &[&Finding],
     words: usize,
     info: CategoryInfo,
@@ -246,21 +246,26 @@ fn failure_reasons(
         .map(|n| n.message.as_str())
         .collect();
     if !incomplete.is_empty() {
-        reasons.push(format!("incomplete check: {}", incomplete.join("; ")));
+        reasons.push(
+            crate::messages::EngineText::GateIncomplete {
+                reasons: incomplete.join("; "),
+            }
+            .to_string(),
+        );
     }
     if let Some(limit) = thresholds.max_errors.filter(|l| errors > *l) {
-        reasons.push(format!("{errors} error(s), limit {limit}"));
+        reasons.push(crate::messages::EngineText::GateErrors { errors, limit }.to_string());
     }
     if let Some(limit) = thresholds.max_warnings.filter(|l| warnings > *l) {
-        reasons.push(format!("{warnings} warning(s), limit {limit}"));
+        reasons.push(crate::messages::EngineText::GateWarnings { warnings, limit }.to_string());
     }
     if let Some(limit) = thresholds.max_unicode_dashes {
         let dashes = findings
             .iter()
-            .filter(|f| f.rule_id.local() == UNICODE_DASH_RULE)
+            .filter(|f| f.rule_id().local() == UNICODE_DASH_RULE)
             .count();
         if dashes > limit {
-            reasons.push(format!("{dashes} Unicode dash(es), limit {limit}"));
+            reasons.push(crate::messages::EngineText::GateDashes { dashes, limit }.to_string());
         }
     }
     let blocking = blocking_density(gated, words);
@@ -268,25 +273,35 @@ fn failure_reasons(
         && measurable(words)
         && blocking > budget
     {
-        reasons.push(format!(
-            "{blocking:.2} severity-weighted findings per 100 words, budget {}",
-            py_float(budget)
-        ));
+        reasons.push(
+            crate::messages::EngineText::GateDensity {
+                density: format!("{blocking:.2}"),
+                budget: py_float(budget),
+            }
+            .to_string(),
+        );
     }
     if let Some(minimum) = thresholds.min_score
         && (errors > 0 || warnings > 0)
         && overall < minimum
     {
-        reasons.push(format!("score {overall:.1}, minimum {}", py_float(minimum)));
+        reasons.push(
+            crate::messages::EngineText::GateScore {
+                score: format!("{overall:.1}"),
+                minimum: py_float(minimum),
+            }
+            .to_string(),
+        );
     }
     reasons.extend(categories.iter().filter(|c| c.over_budget).map(|c| {
-        format!(
-            "{} at {:.2} severity-weighted findings per 100 words, budget {}",
-            c.category,
-            c.gating_per_100_words.get(),
-            c.budget
-                .map_or_else(|| "None".to_owned(), |b| py_float(b.get()))
-        )
+        crate::messages::EngineText::GateCategory {
+            category: c.category.to_string(),
+            density: format!("{:.2}", c.gating_per_100_words.get()),
+            budget: c
+                .budget
+                .map_or_else(|| "None".to_owned(), |b| py_float(b.get())),
+        }
+        .to_string()
     }));
     reasons
 }
@@ -302,7 +317,10 @@ fn py_float(value: f64) -> String {
 }
 
 fn ai_summary(findings: &[Finding], words: usize, signal: AiSignal) -> AiRegisterSummary {
-    let selected: Vec<&Finding> = findings.iter().filter(|f| f.ai_signal == signal).collect();
+    let selected: Vec<&Finding> = findings
+        .iter()
+        .filter(|f| f.ai_signal() == signal)
+        .collect();
     let value = if measurable(words) {
         per_100(selected.len(), words)
     } else {
@@ -324,15 +342,15 @@ fn ai_summary(findings: &[Finding], words: usize, signal: AiSignal) -> AiRegiste
 pub fn score_document(
     findings: &[Finding],
     words: usize,
-    categories: &BTreeMap<CategoryId, CategoryInfo>,
+    categories: &BTreeMap<CategoryName, CategoryInfo>,
     thresholds: &Thresholds,
     unchecked: &[Notice],
 ) -> Scoring {
-    let mut by_category: BTreeMap<&CategoryId, Vec<&Finding>> =
+    let mut by_category: BTreeMap<&CategoryName, Vec<&Finding>> =
         categories.keys().map(|k| (k, Vec::new())).collect();
     for finding in findings {
         by_category
-            .entry(&finding.category)
+            .entry(finding.category())
             .or_default()
             .push(finding);
     }
@@ -346,7 +364,7 @@ pub fn score_document(
             category_result(name, items, words, info)
         })
         .collect();
-    let active: Vec<&CategoryId> = entries
+    let active: Vec<&CategoryName> = entries
         .iter()
         .filter(|(_, w)| *w > 0.0)
         .map(|(c, _)| &c.category)
@@ -357,7 +375,7 @@ pub fn score_document(
     } else {
         findings
             .iter()
-            .filter(|f| active.contains(&&f.category))
+            .filter(|f| active.contains(&f.category()))
             .collect()
     };
     let overall = weighted_category_score(&entries).min(whole_document_score(
