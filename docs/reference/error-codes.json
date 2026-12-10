@@ -34,6 +34,14 @@
     },
     {
       "catalog": "slopvac-engine-notices",
+      "code": "binary-format-ambiguous",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "Two or more enabled hooks claim the format of a binary file, and the config maps it to none of them."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
       "code": "binary-format-mismatch",
       "kind": "notice",
       "retired": false,

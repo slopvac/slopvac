@@ -61,3 +61,30 @@ pub(crate) enum RuleCatalogNotice {
 pub fn notice_entries() -> &'static [Entry] {
     <RuleCatalogNotice as Catalog>::entries()
 }
+
+/// How the notice names a claimant of a binary format.
+#[derive(Debug, Clone, PartialEq, Eq, Catalog)]
+pub(crate) enum ClaimantLabel {
+    /// The built-in extractor, by its hook id.
+    #[code("binary-claimant-built-in")]
+    #[text("built-in:{hook}")]
+    BuiltIn {
+        /// The hook id of the built-in extractor.
+        hook: String,
+    },
+    /// A `binary-extractor` hook of a plugin.
+    #[code("binary-claimant-plugin")]
+    #[text("plugin {name}:{hook}")]
+    Plugin {
+        /// The plugin name.
+        name: String,
+        /// The hook id.
+        hook: String,
+    },
+}
+
+/// The entries of `ClaimantLabel`, for the registry.
+#[must_use]
+pub fn claimant_entries() -> &'static [Entry] {
+    <ClaimantLabel as Catalog>::entries()
+}

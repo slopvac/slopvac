@@ -3,6 +3,7 @@
 //! from the lock and the store (config.md, section 1.3.1; plugins.md, section 2).
 #![allow(
     clippy::expect_used,
+    clippy::panic,
     clippy::unwrap_used,
     reason = "test code: a panic is a failed test"
 )]
@@ -16,6 +17,7 @@ use assert_cmd::Command;
 use rstest::rstest;
 use serde_json::{Value, json};
 
+mod binary_run;
 mod support;
 
 /// A word no core rule matches, so a finding on it comes from the plugin.
@@ -1043,10 +1045,10 @@ fn docx(text: &str) -> Vec<u8> {
 }
 
 /// TM-66 and C1: a lint of a docx does not start a trusted code plugin whose
-/// `binary-extractor` hook declares docx. The built-in extractor reads it in-process, so its findings
-/// carry the built-in locator and the run exits 1, while the plugin's command, which records
-/// each start in a file, leaves no record: no `binary-extractor/extract` request, and no
-/// byte of the container, reaches the plugin.
+/// `binary-extractor` hook declares docx. The plugin and the built-in both claim docx and no
+/// `[formats]` mapping picks one, so the file stays unchecked with `binary-format-ambiguous` and
+/// the run exits 2, while the plugin's command, which records each start in a file, leaves no
+/// record: no `binary-extractor/extract` request, and no byte of the container, reaches the plugin.
 #[cfg(unix)]
 #[test]
 fn a_built_in_docx_extraction_starts_no_binary_extractor_plugin() {
@@ -1085,17 +1087,13 @@ fn a_built_in_docx_extraction_starts_no_binary_extractor_plugin() {
 
     let report: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(1), "{report}\n{stderr}");
-    let mut locators: Vec<&str> = report["documents"][0]["findings"]
-        .as_array()
-        .map(|f| {
-            f.iter()
-                .filter_map(|f| f["origin"]["locator"].as_str())
-                .collect()
-        })
-        .unwrap_or_default();
-    locators.dedup();
-    assert_eq!(locators, ["word/document.xml#w:p[1]"], "{report}");
+    assert_eq!(out.status.code(), Some(2), "{report}\n{stderr}");
+    let document = &report["documents"][0];
+    assert_eq!(document["findings"], serde_json::json!([]), "{report}");
+    assert_eq!(
+        document["unchecked"][0]["code"], "binary-format-ambiguous",
+        "{report}"
+    );
     assert!(!record.exists(), "the plugin was started");
 }
 
@@ -3780,4 +3778,186 @@ fn a_plugin_style_that_conflicts_with_an_active_legacy_style_gives_the_notice() 
         .filter(|n| n["code"] == "style-conflict")
         .collect();
     assert_eq!(found.len(), 1, "{report}\n{stderr}");
+}
+
+/// A PNG whose `mxfile` text chunk holds a draw.io page with one cell whose value is `label`.
+fn drawio_png(label: &str) -> Vec<u8> {
+    let source = format!(
+        "<mxfile><diagram name=\"Page-1\"><mxGraphModel><root><mxCell id=\"c1\" value=\"{label}\" vertex=\"1\"/></root></mxGraphModel></diagram></mxfile>"
+    );
+    binary_run::png(Some(("tEXt", "mxfile", source.as_bytes())))
+}
+
+impl Sandbox {
+    /// Install the code plugin `id` 1.0.0 with one `binary-extractor` hook `hook` that reads
+    /// `formats`. It provides no file, so the run asks no trust for it, and its program is
+    /// empty, so a run that started it would fail.
+    fn install_extractor(&self, id: &str, hook: &str, formats: &[&str]) {
+        let formats: Vec<String> = formats.iter().map(|f| format!("\"{f}\"")).collect();
+        let hooks = format!(
+            "[{{ kind = \"binary-extractor\", id = \"{hook}\", formats = [{}] }}]",
+            formats.join(", ")
+        );
+        let program = format!("bin/{id}");
+        let digest = self.archive(
+            id,
+            "code",
+            "1.0.0",
+            "",
+            &hooks,
+            &[(program.as_str(), String::new())],
+        );
+        self.lock_and_sync(&[(id, "code", "1.0.0", digest)]);
+    }
+
+    /// The exit code, the report and stderr of `slopvac lint --format json <name>` on a file
+    /// `name` that holds `bytes`.
+    fn lint_binary(&self, name: &str, bytes: &[u8]) -> (Option<i32>, Value, String) {
+        let path = self.project().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, bytes).unwrap();
+        let out = self
+            .slopvac()
+            .args(["lint", "--format", "json", name])
+            .output()
+            .expect("run");
+        let report = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+        (
+            out.status.code(),
+            report,
+            String::from_utf8(out.stderr).unwrap(),
+        )
+    }
+}
+
+/// The report document at `path`.
+fn document_at<'a>(report: &'a Value, path: &str) -> &'a Value {
+    report["documents"]
+        .as_array()
+        .and_then(|docs| docs.iter().find(|d| d["path"] == path))
+        .unwrap_or_else(|| panic!("no document {path}: {report}"))
+}
+
+/// A format that an enabled plugin hook and a built-in extractor both claim goes to no
+/// extractor while the config maps it to neither: the document's one `unchecked` entry is
+/// `binary-format-ambiguous`, which names both hooks and the config key, and the run exits 2.
+/// The run reads the claim from the manifest alone (plugin-protocol.md section 5.5.1, host
+/// row H43).
+#[rstest]
+#[case::a_word_document(
+    "acme",
+    "guide.docx",
+    docx("We leverage synergy."),
+    "docx",
+    "`built-in:office`"
+)]
+#[case::a_plugin_named_built_in(
+    "built-in",
+    "guide.docx",
+    docx("We leverage synergy."),
+    "docx",
+    "`built-in:office`"
+)]
+#[case::a_drawio_png(
+    "acme",
+    "chart.drawio.png",
+    drawio_png("We leverage synergy."),
+    "drawio-png",
+    "`built-in:diagrams`"
+)]
+fn a_format_a_plugin_and_a_built_in_claim_is_unchecked_as_binary_format_ambiguous(
+    #[case] plugin: &str,
+    #[case] name: &str,
+    #[case] bytes: Vec<u8>,
+    #[case] format: &str,
+    #[case] built_in: &str,
+) {
+    let sandbox = Sandbox::new();
+    sandbox.install_extractor(plugin, "office", &[format]);
+
+    let (code, report, stderr) = sandbox.lint_binary(name, &bytes);
+
+    assert_eq!(code, Some(2), "{report}\n{stderr}");
+    let document = document_at(&report, name);
+    assert_eq!(document["findings"], json!([]), "{report}");
+    let unchecked = document["unchecked"].as_array().expect("unchecked");
+    assert_eq!(unchecked.len(), 1, "{report}");
+    assert_eq!(unchecked[0]["code"], "binary-format-ambiguous", "{report}");
+    let message = unchecked[0]["message"].as_str().expect("message");
+    for named in [
+        &format!("`plugin {plugin}:office`"),
+        built_in,
+        &format!("formats.{format}"),
+    ] {
+        assert!(message.contains(named), "{named} not in {message}");
+    }
+    assert!(!stderr.contains("plugin-"), "{stderr}");
+}
+
+/// A plugin hook that claims another format leaves the built-in extractor reading this one, so
+/// the run is as without the plugin.
+#[test]
+fn a_plugin_claim_on_another_format_leaves_the_built_in_reading_the_file() {
+    let sandbox = Sandbox::new();
+    sandbox.install_extractor("acme", "slides", &["pptx"]);
+
+    let (code, report, stderr) = sandbox.lint_binary("guide.docx", &docx("We leverage synergy."));
+
+    let document = document_at(&report, "guide.docx");
+    assert_eq!(document["unchecked"], json!([]), "{report}\n{stderr}");
+    assert!(
+        rule_ids(&report).iter().any(|id| id == binary_run::RULE),
+        "{report}"
+    );
+    assert_ne!(code, Some(2), "{stderr}");
+}
+
+/// The unmapped plugin and built-in case of `binary-format-routing.json`, run through the
+/// binary: no extractor gets the file, the entry names every hook and the config key, and the
+/// exit is the vector's. Its mapped cases need the `[formats]` key, which the config does not
+/// have yet, and its two-plugin cases name no built-in hook although the built-in extractor
+/// claims every 3.0 format, so neither runs here.
+#[test]
+fn the_unmapped_plugin_and_built_in_routing_vector_holds() {
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../../../schemas/v3/conformance/plugin-protocol/binary-format-routing.json"
+    ))
+    .unwrap();
+    let case = vectors["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "plugin-and-built-in-unmapped")
+        .expect("the vector case");
+    let plugin_hook = case["hooks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .find(|h| !h.starts_with("built-in:"))
+        .expect("a plugin hook");
+    let (plugin, hook) = plugin_hook.split_once(':').unwrap();
+    let format = case["format"].as_str().unwrap();
+    let path = case["path"].as_str().unwrap();
+    let sandbox = Sandbox::new();
+    sandbox.install_extractor(plugin, hook, &[format]);
+
+    let (code, report, stderr) = sandbox.lint_binary(path, &docx("We leverage synergy."));
+
+    assert_eq!(code.map(i64::from), case["exit"].as_i64(), "{stderr}");
+    let document = document_at(&report, path);
+    let codes: Vec<&Value> = document["unchecked"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|u| &u["code"])
+        .collect();
+    let expected: Vec<&Value> = case["unchecked"].as_array().unwrap().iter().collect();
+    assert_eq!(codes, expected, "{report}");
+    let message = document["unchecked"][0]["message"].as_str().unwrap();
+    let key = case["config_key"].as_str().unwrap();
+    for named in case["named_hooks"].as_array().unwrap() {
+        assert!(message.contains(named.as_str().unwrap()), "{message}");
+    }
+    assert!(message.contains(key), "{message}");
 }

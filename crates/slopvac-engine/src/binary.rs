@@ -237,10 +237,12 @@ pub fn builtin_binary_extractor(format: BinaryFormat) -> Option<&'static dyn Bin
     }
 }
 
-/// The binary extractors of one engine, at most one per format.
-#[derive(Clone)]
+/// The binary extractors of one engine, at most one per format, and the formats that the
+/// host found ambiguous, each with the hooks that claim it.
+#[derive(Clone, Default)]
 pub(crate) struct Extractors {
     list: Vec<Arc<dyn BinaryExtractor>>,
+    ambiguous: HashMap<BinaryFormat, Vec<String>>,
 }
 
 impl Extractors {
@@ -248,6 +250,7 @@ impl Extractors {
     pub(crate) fn builtin() -> Self {
         Self {
             list: vec![Arc::new(DiagramPng), Arc::new(Office)],
+            ambiguous: HashMap::new(),
         }
     }
 
@@ -714,6 +717,19 @@ fn detection_effects(detection: Detection) -> Effects {
     }
 }
 
+/// The `unchecked` entry `binary-format-ambiguous` of a file of `format` that `hooks` all
+/// claim: it names each hook and the config key that would pick one.
+fn ambiguous_entry(format: BinaryFormat, hooks: &[String]) -> Notice {
+    let hooks: Vec<String> = hooks.iter().map(|hook| format!("`{hook}`")).collect();
+    notice(
+        NoticeLevel::Warning,
+        &EngineNotice::BinaryFormatAmbiguous {
+            hooks: hooks.join(", "),
+            key: format!("formats.{}", format.as_str()),
+        },
+    )
+}
+
 /// The report effect of a plain `.png` whose chunk stream failed the check.
 fn png_effects(status: ExtractionStatus) -> Result<Effects, EngineError> {
     let entry = match status {
@@ -893,6 +909,22 @@ impl Engine {
         Ok(self)
     }
 
+    /// Record that the hooks `hooks` all claim `format` and the config maps it to none of
+    /// them (plugin-protocol.md section 5.5.1, check H43). Each hook is a label:
+    /// `<plugin>:<hook>` for a plugin hook and `built-in:<hook>` for a built-in extractor. A
+    /// file of `format` then goes to no extractor, and its one `unchecked` entry is
+    /// `binary-format-ambiguous`, which names each hook and the config key
+    /// `formats.<format>`. A second call for the same format replaces the hooks.
+    #[must_use]
+    pub fn with_ambiguous_binary_format(
+        mut self,
+        format: BinaryFormat,
+        hooks: Vec<String>,
+    ) -> Self {
+        self.binary.ambiguous.insert(format, hooks);
+        self
+    }
+
     /// Lint one binary file and return its document and run-level notices.
     ///
     /// Each segment the extractor returns is linted as its own text run: directives,
@@ -1007,6 +1039,11 @@ impl Engine {
                 }
             },
         };
+        if let Some(hooks) = self.binary.ambiguous.get(&format) {
+            return Ok(Read::Ended(Effects::unchecked(ambiguous_entry(
+                format, hooks,
+            ))));
+        }
         let Some(extractor) = self.binary.find(format) else {
             return Err(EngineError::Unsupported {
                 format: Some(format.as_str()),
@@ -1432,7 +1469,7 @@ mod tests {
 
     #[test]
     fn a_second_extractor_for_one_format_is_refused_after_the_first_registers() {
-        let mut extractors = Extractors { list: Vec::new() };
+        let mut extractors = Extractors::default();
         extractors.add(Arc::new(DocxStub)).unwrap();
         assert!(extractors.find(BinaryFormat::Docx).is_some());
         let err = extractors.add(Arc::new(DocxStub)).unwrap_err();
@@ -1459,7 +1496,7 @@ mod tests {
             },
         );
         let mut engine = Engine::new(Vec::new(), settings).unwrap();
-        engine.binary = Extractors { list: Vec::new() };
+        engine.binary = Extractors::default();
         let input = BinaryInput::new("guide.docx", b"").with_format(BinaryFormat::Docx);
         let err = engine.lint_binary(&input).unwrap_err();
         assert_eq!(
@@ -1489,6 +1526,7 @@ mod tests {
         let mut engine = Engine::new(Vec::new(), settings).unwrap();
         engine.binary = Extractors {
             list: vec![Arc::new(DocxStub)],
+            ambiguous: HashMap::new(),
         };
         engine
     }
@@ -1503,6 +1541,26 @@ mod tests {
         let (document, _) = engine.lint_binary_read(&input, &read).unwrap();
         assert_eq!(work::binary_extractions() - before, 1);
         assert_eq!(document.genre, genre);
+    }
+
+    #[test]
+    fn an_ambiguous_format_goes_to_no_extractor_and_names_its_hooks_and_key() {
+        let engine = docx_stub_engine().with_ambiguous_binary_format(
+            BinaryFormat::Docx,
+            vec!["acme:office".to_owned(), "built-in:office".to_owned()],
+        );
+        let input = BinaryInput::new("guide.docx", b"PK").with_format(BinaryFormat::Docx);
+        let before = work::binary_extractions();
+        let (document, notices) = engine.lint_binary(&input).unwrap();
+        assert_eq!(work::binary_extractions() - before, 0);
+        assert!(notices.is_empty(), "{notices:?}");
+        assert_eq!(document.unchecked.len(), 1);
+        let entry = &document.unchecked[0];
+        assert_eq!(entry.code.as_str(), "binary-format-ambiguous");
+        let text = entry.message.as_str();
+        for named in ["`acme:office`", "`built-in:office`", "`formats.docx`"] {
+            assert!(text.contains(named), "{named} not in {text}");
+        }
     }
 
     #[test]

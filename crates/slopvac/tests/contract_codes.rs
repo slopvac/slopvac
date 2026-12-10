@@ -67,6 +67,10 @@ const LINT_NOTICE_EXCLUDED: &[(&str, &str)] = &[
         "defined in plugin-protocol.md section 10",
     ),
     (
+        "binary-format-ambiguous",
+        "defined in plugin-protocol.md section 10",
+    ),
+    (
         "binary-encrypted",
         "defined in plugin-protocol.md section 10",
     ),
