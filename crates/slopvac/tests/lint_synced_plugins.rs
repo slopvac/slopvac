@@ -18,6 +18,10 @@ use rstest::rstest;
 use serde_json::{Value, json};
 
 mod binary_run;
+// The guard that deletes the sealed trees the plugin store installs (testing-rust.md,
+// Temporary directories).
+#[path = "../../slopvac-plugins/tests/support/mod.rs"]
+mod scratch;
 mod support;
 
 /// A word no core rule matches, so a finding on it comes from the plugin.
@@ -44,12 +48,12 @@ fn push_fmt(out: &mut String, args: std::fmt::Arguments<'_>) {
 
 /// A project directory and per-user directories that belong to one test.
 struct Sandbox {
-    dir: tempfile::TempDir,
+    dir: scratch::Scratch,
 }
 
 impl Sandbox {
     fn new() -> Self {
-        let dir = tempfile::tempdir().expect("tempdir");
+        let dir = scratch::scratch();
         fs::create_dir_all(dir.path().join("project/.slopvac")).unwrap();
         fs::create_dir_all(dir.path().join("project/dist")).unwrap();
         Self { dir }
@@ -3984,16 +3988,21 @@ fn budget_notices(report: &Value) -> Vec<Value> {
         .collect()
 }
 
-/// Lint `doc.md` holding `source` and assert that the run is refused for the sentences budget
-/// with `context-budget-exceeded` and exit 2 exactly when `refused`.
-fn assert_sentence_budget(sandbox: &Sandbox, source: &str, refused: bool) {
+/// Lint `doc.md` holding `source` and assert that the run exits with `exit` and prints a valid
+/// report. Exit 2 is the refusal for the sentences budget: one `context-budget-exceeded`
+/// notice for `doc.md` at the limit of `source`. Any other exit reports `doc.md` and no such
+/// notice.
+fn assert_sentence_budget(sandbox: &Sandbox, source: &str, exit: i32) {
     fs::write(sandbox.project().join("doc.md"), source).unwrap();
     let (code, report, stderr) = sandbox.lint();
+    assert_eq!(code, Some(exit), "{stderr}");
+    let errors = schema_errors(&support::report_validator(), &report);
+    assert!(errors.is_empty(), "{errors:?}\n{report}\n{stderr}");
     let notices = budget_notices(&report);
-    if refused {
-        assert_eq!(code, Some(2), "{stderr}");
+    if exit == 2 {
         assert_eq!(notices.len(), 1, "{report}");
         assert_eq!(notices[0]["data"]["budget"], "sentences", "{report}");
+        assert_eq!(notices[0]["data"]["path"], "doc.md", "{report}");
         assert_eq!(
             notices[0]["data"]["limit"],
             sentence_limit(source.len()),
@@ -4005,7 +4014,13 @@ fn assert_sentence_budget(sandbox: &Sandbox, source: &str, refused: bool) {
         );
     } else {
         assert_eq!(notices, Vec::<Value>::new(), "{report}");
-        assert_ne!(code, Some(2), "{stderr}");
+        let paths: Vec<&Value> = report["documents"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|d| &d["path"])
+            .collect();
+        assert_eq!(paths, [&json!("doc.md")], "{report}");
     }
 }
 
@@ -4015,13 +4030,13 @@ fn assert_sentence_budget(sandbox: &Sandbox, source: &str, refused: bool) {
 /// paragraph fits it, and so does the block, which the tagger alone reads without the
 /// paragraph. Together they are 140000 and are refused.
 #[rstest]
-#[case::prose_and_a_tagged_code_block(true, true, true)]
-#[case::prose_and_an_untagged_code_block(false, true, false)]
-#[case::a_tagged_code_block_alone(true, false, false)]
+#[case::prose_and_a_tagged_code_block(true, true, 2)]
+#[case::prose_and_an_untagged_code_block(false, true, 0)]
+#[case::a_tagged_code_block_alone(true, false, 0)]
 fn a_code_block_a_plugin_tagger_reads_draws_on_the_count_of_the_prose(
     #[case] with_tagger: bool,
     #[case] with_prose: bool,
-    #[case] refused: bool,
+    #[case] exit: i32,
 ) {
     const COUNT: usize = 70_000;
     let sandbox = Sandbox::new();
@@ -4050,20 +4065,25 @@ fn a_code_block_a_plugin_tagger_reads_draws_on_the_count_of_the_prose(
         "each split fits alone, not both"
     );
 
-    assert_sentence_budget(&sandbox, &source, refused);
+    assert_sentence_budget(&sandbox, &source, exit);
 }
 
 /// The prose split and the split of the composite text that a plugin lexical rule of document
 /// scope reads draw on one sentence count (policies.md, the sentences row). A paragraph of
-/// 60000 sentences makes a document of about 240,000 bytes, whose limit is about 95,500. The
-/// prose split and the composite text hold 60000 each and fit alone: the same rule at sentence
-/// scope builds no composite text, and the run passes. Together they are 120000 and are
-/// refused.
+/// 60000 sentences makes a document of about 240,000 bytes, whose limit is about 95,500: the
+/// prose split and the composite text hold 60000 each, 120000 together, and are refused. A
+/// fenced code block that no tagger reads adds 200,000 bytes and no sentence to either split,
+/// which lifts the limit to about 120,500, just above the 120000, and the run passes. A
+/// composite that went uncharged, or was charged twice, fails one of the two cases. The same
+/// rule at sentence scope builds no composite text and passes without the padding.
 #[rstest]
-#[case::a_document_rule(true)]
-#[case::a_sentence_rule(false)]
+#[case::a_document_rule(true, false, 2)]
+#[case::a_document_rule_with_padding(true, true, 0)]
+#[case::a_sentence_rule(false, false, 0)]
 fn the_composite_text_a_plugin_document_rule_reads_draws_on_the_count_of_the_prose(
     #[case] document_scope: bool,
+    #[case] padded: bool,
+    #[case] exit: i32,
 ) {
     const COUNT: usize = 60_000;
     let scope = if document_scope {
@@ -4080,12 +4100,19 @@ fn the_composite_text_a_plugin_document_rule_reads_draws_on_the_count_of_the_pro
         "categories = [\"categories/c.json\"]",
         &[("categories/c.json", category_with_rules("c", &rule))],
     );
-    let source = format!("{}\n", sentences(COUNT));
-    let limit = sentence_limit(source.len());
+    let prose = format!("{}\n", sentences(COUNT));
+    let padding = format!("\n```\n{}```\n", "abcdefg\n".repeat(25_000));
+    let limit = sentence_limit(prose.len());
     assert!(
         (COUNT..2 * COUNT).contains(&limit),
         "each split fits alone, not both"
     );
+    let padded_limit = sentence_limit(prose.len() + padding.len());
+    assert!(
+        (2 * COUNT..2 * COUNT + 1_000).contains(&padded_limit),
+        "the padding lifts the limit just above both"
+    );
+    let source = if padded { prose + &padding } else { prose };
 
-    assert_sentence_budget(&sandbox, &source, document_scope);
+    assert_sentence_budget(&sandbox, &source, exit);
 }
