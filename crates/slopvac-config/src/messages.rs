@@ -528,6 +528,10 @@ pub(crate) enum ConfigPhrase {
     #[code("config-noun-reference")]
     #[text("name, bare or as `<plugin>:<name>`")]
     NounReference,
+    /// Names the hook of a `[formats]` mapping in a message.
+    #[code("config-noun-hook-ref")]
+    #[text("hook, as `<plugin>:<hook>` (`core:<hook>` for a built-in extractor)")]
+    NounHookRef,
     /// Names a rule or category key in a message.
     #[code("config-noun-rule-key")]
     #[text("rule or category name")]

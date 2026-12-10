@@ -161,6 +161,14 @@
       "summary": "An `extends` entry that names no readable config."
     },
     {
+      "catalog": "rule catalog",
+      "code": "config-format-unclaimed",
+      "kind": "error",
+      "retired": false,
+      "source": "RuleCatalogError",
+      "summary": "A `[formats]` mapping names a hook that does not list the format."
+    },
+    {
       "catalog": "slopvac-config",
       "code": "config-frontmatter-field-denied",
       "kind": "error",

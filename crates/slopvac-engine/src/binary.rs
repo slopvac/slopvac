@@ -185,6 +185,13 @@ impl Read {
 }
 
 impl BinaryRead {
+    /// Whether the read ended the file without segments, as a failure of its extractor does.
+    /// Such a read holds no extracted text.
+    #[must_use]
+    pub const fn ended(&self) -> bool {
+        matches!(self.read, Ok(Read::Ended(_)))
+    }
+
     /// Refuse the read for another input.
     fn check(&self, input: &BinaryInput<'_>) -> Result<(), EngineError> {
         if self.origin == Origin::of(input) {
@@ -238,6 +245,45 @@ pub trait BinaryExtractor: Send + Sync {
     /// first-party extractor keeps the default.
     fn source(&self) -> Extractor {
         Extractor::BuiltIn
+    }
+
+    /// Read one file of `format` through a host that can fail the request before the
+    /// extractor answers, such as the plugin host of a `binary-extractor` hook. The engine
+    /// calls this method, never [`BinaryExtractor::extract`] directly. An in-process extractor
+    /// keeps the default, which never fails and reads as [`BinaryExtractor::extract_until`].
+    ///
+    /// # Errors
+    /// [`HookFailure`] with the host's code, such as `plugin-timeout`: the document gets one
+    /// `unchecked` entry with that code, and the run exits 2.
+    fn try_extract(
+        &self,
+        format: BinaryFormat,
+        bytes: &[u8],
+        deadline: Deadline,
+    ) -> Result<Reply, HookFailure> {
+        Ok(self.extract_until(format, bytes, deadline))
+    }
+}
+
+/// A host failure of one extraction request: no extractor answer reached the engine. The code
+/// is a stable code that another catalog registers, such as `message-too-large`,
+/// `plugin-timeout`, `plugin-output-invalid` or a transport code of the plugin host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HookFailure {
+    code: &'static str,
+}
+
+impl HookFailure {
+    /// A failure under `code`.
+    #[must_use]
+    pub const fn new(code: &'static str) -> Self {
+        Self { code }
+    }
+
+    /// The stable code.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        self.code
     }
 }
 
@@ -356,6 +402,15 @@ impl BinaryExtractor for OnlyFormat {
 
     fn source(&self) -> Extractor {
         self.inner.source()
+    }
+
+    fn try_extract(
+        &self,
+        format: BinaryFormat,
+        bytes: &[u8],
+        deadline: Deadline,
+    ) -> Result<Reply, HookFailure> {
+        self.inner.try_extract(format, bytes, deadline)
     }
 }
 
@@ -944,7 +999,7 @@ impl Engine {
 
     /// Record that the hooks `hooks` all claim `format` and the config maps it to none of
     /// them (plugin-protocol.md section 5.5.1, check H43). Each hook is a label:
-    /// `<plugin>:<hook>` for a plugin hook and `built-in:<hook>` for a built-in extractor. A
+    /// `plugin <plugin>:<hook>` for a plugin hook and `core:<hook>` for a built-in extractor. A
     /// file of `format` then goes to no extractor, and its one `unchecked` entry is
     /// `binary-format-ambiguous`, which names each hook and the config key
     /// `formats.<format>`. A second call for the same format replaces the hooks.
@@ -1086,7 +1141,16 @@ impl Engine {
             });
         };
         work::extracted();
-        let reply = extractor.extract_until(format, input.bytes, deadline);
+        let reply = match extractor.try_extract(format, input.bytes, deadline) {
+            Ok(reply) => reply,
+            Err(failure) => {
+                return Ok(Read::Ended(Effects::unchecked(coded(
+                    NoticeLevel::Warning,
+                    failure.code(),
+                    &EngineText::BinaryHookFailed,
+                )?)));
+            }
+        };
         let byte_length = u64::try_from(input.bytes.len()).unwrap_or(u64::MAX);
         Ok(match validate(byte_length, reply, extractor.source()) {
             Ok(Outcome::Read(validated)) => Read::Validated(validated),
@@ -1579,11 +1643,58 @@ mod tests {
         assert_eq!(document.genre, genre);
     }
 
+    /// A resolved extractor whose host fails every request with `code`.
+    struct FailingHost(&'static str);
+
+    impl BinaryExtractor for FailingHost {
+        fn formats(&self) -> &[BinaryFormat] {
+            &[BinaryFormat::Docx]
+        }
+
+        fn extract(&self, _format: BinaryFormat, _bytes: &[u8]) -> Reply {
+            Reply::Failed(Failure::Malformed)
+        }
+
+        fn source(&self) -> Extractor {
+            Extractor::Plugin
+        }
+
+        fn try_extract(
+            &self,
+            _format: BinaryFormat,
+            _bytes: &[u8],
+            _deadline: Deadline,
+        ) -> Result<Reply, HookFailure> {
+            Err(HookFailure::new(self.0))
+        }
+    }
+
+    #[rstest::rstest]
+    #[case::too_large("message-too-large")]
+    #[case::timeout("plugin-timeout")]
+    #[case::invalid("plugin-output-invalid")]
+    #[case::exited("plugin-exited")]
+    fn a_host_failure_of_a_resolved_extractor_is_the_documents_one_unchecked_entry(
+        #[case] code: &'static str,
+    ) {
+        let engine = docx_stub_engine()
+            .with_resolved_binary_extractor(BinaryFormat::Docx, Box::new(FailingHost(code)))
+            .unwrap();
+        let input = BinaryInput::new("guide.docx", b"PK").with_format(BinaryFormat::Docx);
+        let (document, _) = engine.lint_binary(&input).unwrap();
+        let codes: Vec<&str> = document.unchecked.iter().map(|n| n.code.as_str()).collect();
+        assert_eq!(codes, [code]);
+        assert!(
+            !document.unchecked[0].message.as_str().contains(code),
+            "the code is the entry's code, not repeated in its text"
+        );
+    }
+
     #[test]
     fn an_ambiguous_format_goes_to_no_extractor_and_names_its_hooks_and_key() {
         let engine = docx_stub_engine().with_ambiguous_binary_format(
             BinaryFormat::Docx,
-            vec!["acme:office".to_owned(), "built-in:office".to_owned()],
+            vec!["acme:office".to_owned(), "core:office".to_owned()],
         );
         let input = BinaryInput::new("guide.docx", b"PK").with_format(BinaryFormat::Docx);
         let before = work::binary_extractions();
@@ -1594,7 +1705,7 @@ mod tests {
         let entry = &document.unchecked[0];
         assert_eq!(entry.code.as_str(), "binary-format-ambiguous");
         let text = entry.message.as_str();
-        for named in ["`acme:office`", "`built-in:office`", "`formats.docx`"] {
+        for named in ["`acme:office`", "`core:office`", "`formats.docx`"] {
             assert!(text.contains(named), "{named} not in {text}");
         }
     }

@@ -1454,6 +1454,30 @@
       "input": "/bin/run",
       "python": false,
       "rust": false
+    },
+    {
+      "pattern": "^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*(?![\\s\\S])",
+      "input": "p:h",
+      "python": true,
+      "rust": true
+    },
+    {
+      "pattern": "^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*(?![\\s\\S])",
+      "input": "p:h\n",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*(?![\\s\\S])",
+      "input": "p:h\nx",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*(?![\\s\\S])",
+      "input": "P:h",
+      "python": false,
+      "rust": false
     }
   ]
 }

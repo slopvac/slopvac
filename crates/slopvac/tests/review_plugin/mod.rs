@@ -31,11 +31,11 @@ use std::path::{Path, PathBuf};
 const FAKE: &str = include_str!("../fixtures/review_provider.py");
 
 /// The manifest of the provider plugin, which runs `bin/provider` with the log directory.
-fn manifest(log_dir: &Path, hooks: &str) -> String {
+fn manifest(log_dir: &Path, hooks: &str, network: bool) -> String {
     format!(
         "schema_version = 3\nid = \"provider\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
          kind = \"code\"\n[provides]\n[plugin]\ncommand = \"bin/provider\"\n\
-         args = ['{}']\nnetwork = false\nhooks = {hooks}\n\
+         args = ['{}']\nnetwork = {network}\nhooks = {hooks}\n\
          features = {{ required = [], optional = [] }}\n",
         log_dir.display()
     )
@@ -77,6 +77,15 @@ impl World {
 
     /// A world whose plugin manifest declares `hooks`.
     pub(crate) fn with_hooks(docs: (&str, &str), config: &str, hooks: &str) -> Self {
+        Self::with_plugin(docs, config, hooks, false)
+    }
+
+    /// As [`World::with_hooks`], with a manifest that declares `network = true`.
+    pub(crate) fn with_network_hooks(docs: (&str, &str), config: &str, hooks: &str) -> Self {
+        Self::with_plugin(docs, config, hooks, true)
+    }
+
+    fn with_plugin(docs: (&str, &str), config: &str, hooks: &str, network: bool) -> Self {
         use std::os::unix::fs::PermissionsExt;
         let world = Self {
             dir: tempfile::tempdir().expect("tempdir"),
@@ -91,7 +100,7 @@ impl World {
         fs::write(project.join("slopvac.toml"), config).unwrap();
         fs::write(
             plugin.join("slopvac-plugin.toml"),
-            manifest(&world.logs(), hooks),
+            manifest(&world.logs(), hooks, network),
         )
         .unwrap();
         let script = plugin.join("bin/provider");

@@ -1,0 +1,7 @@
+schema_version = 3
+
+[[overrides]]
+files = ["*.docx"]
+
+[overrides.formats]
+docx = "acme:office"

@@ -250,6 +250,11 @@ pub(crate) enum EngineText {
     #[code("engine-binary-output-invalid")]
     #[text("the extractor returned invalid output ({reason}); the file was not checked")]
     BinaryOutputInvalid { reason: String },
+    /// The host of a binary extractor failed the request before the extractor answered, such
+    /// as a plugin hook that timed out or a request too large for the plugin.
+    #[code("engine-binary-hook-failed")]
+    #[text("the extractor's host failed the request, so the file was not checked")]
+    BinaryHookFailed,
     /// A binary extractor skipped a part of the file.
     #[code("engine-binary-part-skipped")]
     #[text("the part {part} holds content that no extractor reads, so it was skipped")]
@@ -1067,7 +1072,7 @@ pub(crate) enum EngineNotice {
     /// Two or more enabled hooks claim the format of a binary file, and the config maps it to
     /// none of them.
     #[code("binary-format-ambiguous")]
-    #[notice("the hooks {hooks} all read this format, so the file was not checked. The config key `{key}` is not supported yet, so nothing can pick one hook")]
+    #[notice("the hooks {hooks} all read this format, so the file was not checked. Set the config key `{key}` to one of them to pick it")]
     BinaryFormatAmbiguous { hooks: String, key: String },
     /// A binary container is encrypted or protected by a password.
     #[code("binary-encrypted")]

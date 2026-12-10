@@ -1220,6 +1220,7 @@ fn lint(
     }
     lint_with(
         m,
+        globals.offline,
         &mut std::io::stdin().lock(),
         &EngineLinter,
         console,
@@ -1341,6 +1342,7 @@ fn out_refused(
 
 fn lint_with(
     m: &ArgMatches,
+    offline: bool,
     stdin_source: &mut dyn std::io::Read,
     linter: &dyn Linter,
     console: output::Console<'_>,
@@ -1383,6 +1385,7 @@ fn lint_with(
         code_comments: m.get_one::<String>("mode").map(String::as_str) == Some("code-comments"),
         fix: m.get_flag("fix"),
         out: m.get_one::<PathBuf>("out").cloned(),
+        offline,
         overrides: lint_settings::Overrides {
             min_score: m.get_one::<f64>("min-score").copied(),
             max_per_100_words: m.get_one::<f64>("max-per-100-words").copied(),
@@ -1465,19 +1468,24 @@ mod tests {
     }
 
     fn requests_for(args: &[&str], input: &[u8]) -> Vec<LintRequest> {
+        requests_with_env(args, input, &crate::env::MapEnv::default())
+    }
+
+    fn requests_with_env(
+        args: &[&str],
+        input: &[u8],
+        env: &crate::env::MapEnv,
+    ) -> Vec<LintRequest> {
         let tree = cli::command();
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
         let matches = tree.try_get_matches_from(args).expect("parses");
         let (_, m) = matches.subcommand().expect("lint");
         let recorder = Recorder::default();
         let mut err = Vec::new();
-        let env = crate::env::MapEnv::default();
-        let console = output::Console {
-            env: &env,
-            color: false,
-        };
+        let console = output::Console { env, color: false };
         lint_with(
             m,
+            crate::resolve_globals(m, env).offline,
             &mut &*input,
             &recorder,
             console,
@@ -1486,6 +1494,15 @@ mod tests {
         )
         .expect("lint runs");
         recorder.0.into_inner()
+    }
+
+    /// The offline state that preflight resolves from the injected environment, not only the
+    /// `--offline` flag, reaches the lint request.
+    #[test]
+    fn the_resolved_offline_state_reaches_the_lint_request() {
+        let env = crate::env::MapEnv::new(&[("SLOPVAC_OFFLINE", "1")], false);
+        let requests = requests_with_env(&["slopvac", "lint", "--stdin"], b"", &env);
+        assert!(requests[0].offline, "the injected SLOPVAC_OFFLINE is lost");
     }
 
     #[test]

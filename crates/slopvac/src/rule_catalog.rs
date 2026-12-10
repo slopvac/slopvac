@@ -1,24 +1,24 @@
 //! The rule catalogue: the core rules from the plugin loader, with the term-casing, diagram,
 //! spelling and synced-plugin rules that a run adds beside them.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use slopvac_config::Presets;
 use slopvac_context::{GenreRegistry, TagRegistry};
 use slopvac_engine::locale::spelling_rules;
 use slopvac_engine::{Engine, EngineError, Settings, diagram_rule_set};
-use slopvac_extract::{BinaryFormat, Family};
 use slopvac_model::PluginContentNotAppliedNoticeData;
 use slopvac_model::RuleId;
 use slopvac_model::{CategoryName, PackId};
-use slopvac_plugin_loader::{BINARY_EXTRACTOR_KIND, Limits, Packs, Registry};
+use slopvac_plugin_loader::{Limits, Packs, Registry};
 use slopvac_rules::{CompileOptions, LoadedCategory, LoadedRule, RuleSet};
 
 use crate::errors::CliError;
 use crate::lint_settings::ShippedPresets;
 use crate::spelling::Spelling;
 
+mod formats;
 mod messages;
 mod not_applied;
 mod synced;
@@ -167,9 +167,9 @@ pub(crate) struct RunContext {
     names: Arc<Registry<()>>,
     /// The styles, genre chains and configs of the run's packs, the core's included.
     presets: Arc<ShippedPresets>,
-    /// Each binary format that a plugin hook and a built-in extractor both claim, with the
-    /// label of every hook that claims it.
-    binary_claims: Arc<[(BinaryFormat, Vec<Claimant>)]>,
+    /// The routes of the run's binary formats: the ambiguous ones and the ones mapped to a
+    /// plugin hook.
+    binary: Arc<formats::Routing>,
 }
 
 impl std::fmt::Debug for RunContext {
@@ -190,7 +190,11 @@ impl RunContext {
     ///
     /// # Errors
     /// `engine-unavailable` when a registry refuses what the load accepted.
-    pub(crate) fn of(packs: Arc<Packs>, listed: &[PackId]) -> Result<Self, CliError> {
+    pub(crate) fn of(
+        packs: Arc<Packs>,
+        listed: &[PackId],
+        formats: &formats::FormatMap,
+    ) -> Result<Self, CliError> {
         let unavailable = |e: slopvac_context::Error| {
             crate::lint_terms::engine_unavailable(slopvac_sanitize::line(&e.to_string()))
         };
@@ -198,7 +202,7 @@ impl RunContext {
             genres: Arc::new(packs.genre_registry(listed).map_err(unavailable)?),
             tagger: Arc::new(packs.tag_registry().map_err(unavailable)?),
             names: Arc::new(packs.genre_names()),
-            binary_claims: binary_claims(&packs).into(),
+            binary: Arc::new(formats::Routing::new(Some(&packs), formats)?),
             presets: Arc::new(ShippedPresets::new(packs)),
         })
     }
@@ -233,80 +237,9 @@ impl RunContext {
     }
 }
 
-/// Who claims a binary format. The two kinds stay distinct until [`Claimant::label`], so a
-/// plugin named `built-in` never merges with the built-in extractor.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Claimant {
-    /// The built-in extractor, by its hook id.
-    BuiltIn(&'static str),
-    /// A `binary-extractor` hook of a plugin.
-    Plugin { name: String, hook: String },
-}
-
-impl Claimant {
-    /// The text that names this claimant in the notice: `plugin <name>:<hook>` or
-    /// `built-in:<hook>`.
-    fn label(&self) -> String {
-        match self {
-            Self::BuiltIn(hook) => slopvac_messages::render(&messages::ClaimantLabel::BuiltIn {
-                hook: (*hook).to_owned(),
-            }),
-            Self::Plugin { name, hook } => {
-                slopvac_messages::render(&messages::ClaimantLabel::Plugin {
-                    name: name.clone(),
-                    hook: hook.clone(),
-                })
-            }
-        }
-    }
-}
-
-/// Each binary format that a `binary-extractor` hook of `packs` claims and a built-in
-/// extractor reads too, with every claimant, sorted. No
-/// hook wins by order, and the config has no mapping that picks one yet, so each such format
-/// is ambiguous (plugin-protocol.md section 5.5.1). The claims come from the manifests the
-/// load read, so no plugin starts.
-fn binary_claims(packs: &Packs) -> Vec<(BinaryFormat, Vec<Claimant>)> {
-    let mut claims: BTreeMap<&'static str, (BinaryFormat, BTreeSet<Claimant>)> = BTreeMap::new();
-    for pack in packs.packs() {
-        let manifest = pack.manifest();
-        let hooks = manifest.plugin.iter().flat_map(|p| &p.hooks);
-        for hook in hooks.filter(|h| h.kind == BINARY_EXTRACTOR_KIND) {
-            let claimant = Claimant::Plugin {
-                name: slopvac_sanitize::line(&manifest.id.to_string()),
-                hook: slopvac_sanitize::line(&hook.id),
-            };
-            for format in hook.formats.iter().filter_map(|f| BinaryFormat::from_id(f)) {
-                claims
-                    .entry(format.as_str())
-                    .or_insert_with(|| (format, BTreeSet::new()))
-                    .1
-                    .insert(claimant.clone());
-            }
-        }
-    }
-    claims
-        .into_values()
-        .filter_map(|(format, mut hooks)| {
-            slopvac_engine::builtin_binary_extractor(format)?;
-            hooks.insert(Claimant::BuiltIn(built_in_hook(format)));
-            Some((format, hooks.into_iter().collect()))
-        })
-        .collect()
-}
-
-/// The hook id of the built-in extractor for `format`: `diagrams` for the PNG formats and
-/// `office` for the Office Open XML and `OpenDocument` ones.
-fn built_in_hook(format: BinaryFormat) -> &'static str {
-    match format.family() {
-        Family::Png => "diagrams",
-        _ => "office",
-    }
-}
-
 /// An engine over `sets` and `settings` with the genres and taggers of `context`, or with the
-/// engine's built-in ones when no plugin loaded. A binary format that a plugin and a built-in
-/// extractor both claim goes to no extractor.
+/// engine's built-in ones when no plugin loaded. The binary formats take the run's routes
+/// (`formats::Routing`).
 ///
 /// # Errors
 /// As [`Engine::new_shared`] and [`Engine::with_context`].
@@ -319,12 +252,7 @@ pub(crate) fn engine(
         Some(c) => {
             let engine =
                 Engine::with_context(sets, settings, Arc::clone(&c.genres), Arc::clone(&c.tagger))?;
-            Ok(c.binary_claims
-                .iter()
-                .fold(engine, |engine, (format, hooks)| {
-                    let labels = hooks.iter().map(Claimant::label).collect();
-                    engine.with_ambiguous_binary_format(*format, labels)
-                }))
+            c.binary.apply(engine)
         }
         None => Engine::new_shared(sets, settings),
     }
