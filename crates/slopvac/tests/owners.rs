@@ -419,10 +419,19 @@ fn genre_assign_reason_keeps_the_option_index() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("a.md"), "# Title\n").unwrap();
     slopvac(dir.path())
-        .args(["genre", "--assign", "b.md=internal", "--assign", "a.md=informal", "a.md"])
+        .args([
+            "genre",
+            "--assign",
+            "b.md=internal",
+            "--assign",
+            "a.md=informal",
+            "a.md",
+        ])
         .assert()
         .code(0)
-        .stdout(predicate::str::contains("`[[genres]]` block 1 matches `a.md`"));
+        .stdout(predicate::str::contains(
+            "`[[genres]]` block 1 matches `a.md`",
+        ));
 }
 
 /// A file the engine refuses is reported and exits 2, while the files around it are still
