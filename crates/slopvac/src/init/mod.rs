@@ -44,9 +44,13 @@ pub fn harness_names() -> Vec<&'static str> {
     harness::names()
 }
 
-/// How a path appears in a message: as given when relative, redacted when absolute.
+/// How a path appears in a message: as given when relative, redacted when absolute, and
+/// escaped for the terminal.
 fn shown(path: &Path) -> String {
-    redact::shown_path(path, &std::env::current_dir().unwrap_or_default())
+    slopvac_sanitize::line(&redact::shown_path(
+        path,
+        &std::env::current_dir().unwrap_or_default(),
+    ))
 }
 
 /// A temporary sibling that gets the mode a new file gets: `0666` less the umask.
@@ -228,7 +232,10 @@ pub fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
             })
             .map_err(|err| crate::owners::agents_error(&err, &root))?;
             for line in outcome.lines {
-                say(out, &redact::redact_root(&line, &root))?;
+                say(
+                    out,
+                    &slopvac_sanitize::line(&redact::redact_root(&line, &root)),
+                )?;
             }
         }
     }

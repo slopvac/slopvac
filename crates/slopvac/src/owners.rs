@@ -60,6 +60,11 @@ fn shown(path: &str) -> String {
     redact::shown_path(Path::new(path), &cwd())
 }
 
+/// [`shown`], escaped once for the terminal, for a message that is not escaped after it is built.
+fn shown_escaped(path: &str) -> String {
+    slopvac_sanitize::line(&shown(path))
+}
+
 fn terms_error(err: &TermsError) -> CliError {
     let (TermsError::Io { path, .. }
     | TermsError::TooLarge { path, .. }
@@ -69,7 +74,7 @@ fn terms_error(err: &TermsError) -> CliError {
     | TermsError::UnknownKey { path, .. }
     | TermsError::Entry { path, .. }) = err;
     // The owner's own wording, with its path (carried as data) replaced whole.
-    let message = err.to_string().replace(path.as_str(), &shown(path));
+    let message = err.to_string().replace(path.as_str(), &shown_escaped(path));
     let detail = redact::redact_root(&message, &cwd());
     match err {
         // The terms crate owns the code of an oversized file.
@@ -105,7 +110,7 @@ fn agents_message(err: &AgentsError, root: &Path) -> String {
     let cwd = cwd();
     // Every path in an `AgentsError` is relative to the root the caller passed. An absolute
     // path (a file the user named on the command line) replaces the root in `join`.
-    let path = |p: &Path| redact::shown_path(&root.join(p), &cwd);
+    let path = |p: &Path| slopvac_sanitize::line(&redact::shown_path(&root.join(p), &cwd));
     let say = |message: OwnersMessage| slopvac_messages::render(&message);
     match err {
         AgentsError::UnsafeTarget(target) => say(OwnersMessage::UnsafeTarget {
@@ -150,12 +155,13 @@ fn agents_message(err: &AgentsError, root: &Path) -> String {
                 })
             );
             let body = rendered.strip_prefix(&prefix).unwrap_or(&rendered);
-            // Replace each path the owner named, whole, before any text inference.
+            // Replace each path the owner named, whole, and redact the raw text, then escape
+            // the rendered diagnostic once, keeping its layout newlines.
             let mut body = body.to_owned();
             for named in source.paths() {
                 body = body.replace(named.as_str(), &shown(&named));
             }
-            redact::redact_absolute(&body, &cwd)
+            slopvac_sanitize::terminal(&redact::redact_absolute(&body, &cwd))
         }
     }
 }
@@ -255,7 +261,8 @@ pub fn setup(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
         .unwrap_or_else(|| PathBuf::from("."));
     let outcome = setup::run(m).map_err(|e| agents_error(&e, &root))?;
     for line in &outcome.lines {
-        write(out, &format!("{}\n", redact::redact_root(line, &root)))?;
+        let line = slopvac_sanitize::line(&redact::redact_root(line, &root));
+        write(out, &format!("{line}\n"))?;
     }
     Ok(outcome.exit)
 }
@@ -579,5 +586,44 @@ mod tests {
         assert!(message.contains(names), "{report}");
         assert!(error.to_string().contains(names), "{error}");
         Ok(())
+    }
+
+    /// The message of the error that `Guidance::load` gives for a refused config at `path`.
+    fn refused_config_message(path: &Path) -> String {
+        let err =
+            slopvac_agents::guidance::Guidance::load(path.parent().expect("a parent"), Some(path))
+                .map(drop)
+                .expect_err("the config is refused");
+        agents_error(&err, Path::new(".")).message
+    }
+
+    /// A refused config that quotes an absolute path shows it redacted first and escaped once
+    /// (a backslash in its name stays one escaped backslash, and the mislabel `<external>` is
+    /// the redaction's own), the file name escaped, and the diagnostic's layout newlines kept.
+    #[test]
+    fn a_refused_config_path_is_redacted_then_escaped_once() {
+        let dir = tempfile::tempdir().expect("dir");
+        let path = dir.path().join("a\\b\u{1b}.toml");
+        let quoted = dir.path().join("x\\y");
+        std::fs::write(
+            &path,
+            format!(
+                "schema_version = 3\n\n[categories]\n'{}' = \"off\"\n",
+                quoted.display()
+            ),
+        )
+        .expect("write");
+        let message = refused_config_message(&path);
+        assert!(
+            message.starts_with("`<external>/x\\\\y` is not a valid rule or category name\n"),
+            "{message}"
+        );
+        assert!(
+            message.contains("\n --> a\\\\b\\u{1b}.toml:4:1\n  |\n"),
+            "{message}"
+        );
+        let tmp = dir.path().to_string_lossy().into_owned();
+        assert!(!message.contains(&tmp), "{message}");
+        assert!(!message.contains('\u{1b}'), "{message:?}");
     }
 }

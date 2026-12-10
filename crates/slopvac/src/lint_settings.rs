@@ -1035,7 +1035,7 @@ fn internal(what: &str, err: impl std::fmt::Display) -> CliError {
         what: what.to_owned(),
         detail: err.to_string(),
     };
-    CliError::new(text.code(), slopvac_messages::render(&text))
+    CliError::escaping(text.code(), &slopvac_messages::render(&text))
 }
 
 /// What a `--category` or `--disable` name selects, with the plugin resolved.
@@ -1575,6 +1575,12 @@ pub fn config_sources(files: &[(String, bool)]) -> Vec<ConfigSource> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+
+    #[test]
+    fn an_internal_error_is_shown_escaped() {
+        let err = internal("genre", "a\u{1b}b\\c");
+        assert_eq!(err.message, "genre: a\\u{1b}b\\\\c");
+    }
     use super::*;
     use crate::rule_catalog::{catalog_of, catalog_with_rules};
     use rstest::rstest;
@@ -2503,7 +2509,7 @@ pub(crate) mod tests {
             .expect_err("an empty profile name is refused");
         assert_eq!(
             error,
-            CliError::new("settings-invalid", "profile: invalid text: empty string")
+            CliError::escaping("settings-invalid", "profile: invalid text: empty string")
         );
     }
 }

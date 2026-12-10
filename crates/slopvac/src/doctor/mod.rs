@@ -841,7 +841,7 @@ impl Report {
                 .ok()
                 .and_then(|v| v.as_str().map(str::to_owned))
                 .unwrap_or_default();
-            let (layer, path) = (s.layer.to_owned(), s.file.clone());
+            let (layer, path) = (s.layer.to_owned(), slopvac_sanitize::line(&s.file));
             let source = match &s.error {
                 Some(error) => Doctor::LineConfigSourceError {
                     layer,
@@ -862,7 +862,7 @@ impl Report {
     /// The lockfile line and one indented line for each locked plugin.
     fn text_plugins(&self, out: &mut String) {
         let lock = &self.plugins.lockfile;
-        let (path, status) = (lock.file.clone(), lock.status.to_owned());
+        let (path, status) = (slopvac_sanitize::line(&lock.file), lock.status.to_owned());
         let line = match &lock.error {
             Some(error) => Doctor::LinePluginsError {
                 path,
@@ -926,7 +926,7 @@ impl Report {
             ("data", &self.directories.data),
             ("state", &self.directories.state),
         ] {
-            let (name, path) = (name.to_owned(), d.path.clone());
+            let (name, path) = (name.to_owned(), slopvac_sanitize::line(&d.path));
             let line = match (d.exists, d.bytes) {
                 (false, _) => Doctor::DirAbsent { name, path },
                 (true, None) => Doctor::DirPresent { name, path },
@@ -1039,6 +1039,23 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("  acme 1.0.0 (code) tampered\n"), "{text}");
+    }
+
+    /// The text report escapes the lockfile and directory paths once; the JSON keeps them raw.
+    #[test]
+    fn the_text_report_escapes_the_lockfile_and_directory_paths_and_the_json_keeps_them() {
+        let mut r = report("3.0.0", None);
+        r.plugins.lockfile.file = "lock\u{1b}[31m.toml".to_owned();
+        r.directories.cache.path = "cache\u{1b}dir".to_owned();
+        r.directories.cache.exists = true;
+        let text = r.to_text();
+        assert!(!text.contains('\u{1b}'), "{text:?}");
+        assert!(text.contains("lock\\u{1b}[31m.toml"), "{text}");
+        assert!(text.contains("cache\\u{1b}dir"), "{text}");
+        assert!(!text.contains("\\\\u{1b}"), "{text}");
+        let json: serde_json::Value = serde_json::from_str(&r.to_json()).unwrap();
+        assert_eq!(json["plugins"]["lockfile"]["file"], "lock\u{1b}[31m.toml");
+        assert_eq!(json["directories"]["cache"]["path"], "cache\u{1b}dir");
     }
 
     #[test]

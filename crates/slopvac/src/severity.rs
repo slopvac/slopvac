@@ -9,10 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use clap::ArgMatches;
-use slopvac_config::{
-    ConfigError, Discovery, Inputs, LoadedConfig, Presets, Rejected, Resolved, describe,
-    load_labeled,
-};
+use slopvac_config::{Discovery, Inputs, LoadedConfig, Presets, Resolved, describe, load_labeled};
 use slopvac_messages::Catalog as _;
 use slopvac_model::CategoryName;
 use slopvac_rules::LoadedRule;
@@ -56,87 +53,6 @@ pub struct Severities {
     off_by_default: BTreeSet<CategoryName>,
 }
 
-/// Redact every backtick-quoted absolute path in `text`.
-///
-/// The config diagnostics quote the user's own value in backticks, such as the value of a
-/// bad `locale` or an unknown key. When the quoted text is an absolute path, it can hold
-/// spaces and the directories above the project, so the whole quoted text is replaced with
-/// `redact::shown_path` (policies.md, 1.7).
-fn redact_quoted(text: &str, cwd: &Path) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(open) = rest.find('`') {
-        let (head, tail) = rest.split_at(open);
-        out.push_str(head);
-        let tail = &tail[1..];
-        let Some(close) = tail.find('`') else {
-            out.push('`');
-            rest = tail;
-            continue;
-        };
-        let quoted = &tail[..close];
-        out.push('`');
-        if Path::new(quoted).is_absolute() {
-            out.push_str(&redact::shown_path(Path::new(quoted), cwd));
-        } else {
-            out.push_str(quoted);
-        }
-        out.push('`');
-        rest = &tail[close + 1..];
-    }
-    out.push_str(rest);
-    out
-}
-
-/// Describe a refused config from its structured fields: each diagnostic's message, its
-/// `file:line:column` pointer and its help. The source excerpt is left out because it
-/// quotes the user's own text, paths included. The first diagnostic's code leads the error;
-/// each later one starts with its own `error[code]:` so no code is lost.
-fn describe_rejected(rejected: &Rejected, cwd: &Path) -> String {
-    rejected
-        .diagnostics
-        .iter()
-        .enumerate()
-        .map(|(i, d)| {
-            let (line, column) = d.location(&rejected.text);
-            // The templates hold no edge spaces: the separator and the indent are layout, set
-            // here, so the printed text keeps its bytes.
-            let mut text = if i == 0 {
-                String::new()
-            } else {
-                let mut lead = slopvac_messages::render(&SeverityMessage::LaterCode {
-                    code: d.code.as_str().to_owned(),
-                });
-                lead.push(' ');
-                lead
-            };
-            text.push_str(&redact_quoted(&d.message, cwd));
-            text.push_str("\n ");
-            text.push_str(&slopvac_messages::render(&SeverityMessage::Location {
-                file: rejected.file.clone(),
-                line,
-                column,
-            }));
-            if let Some(help) = &d.help {
-                text.push('\n');
-                text.push_str(&slopvac_messages::render(&SeverityMessage::Help));
-                text.push(' ');
-                text.push_str(&redact_quoted(help, cwd));
-            }
-            text
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-fn config_error(err: &ConfigError, cwd: &Path) -> CliError {
-    let message = match err {
-        ConfigError::Rejected(rejected) => describe_rejected(rejected, cwd),
-        other @ (ConfigError::Io { .. } | ConfigError::TooLarge { .. }) => other.to_string(),
-    };
-    CliError::new(err.code().as_str(), message)
-}
-
 impl Severities {
     /// Read the config the command names, or the nearest one, load the rules of the synced
     /// plugins that it lists, and resolve it with their presets, as `slopvac lint` does.
@@ -163,12 +79,12 @@ impl Severities {
             Some(
                 load_labeled(path, &shown, presets)
                     .map(Arc::new)
-                    .map_err(|e| config_error(&e, &cwd))?,
+                    .map_err(|e| crate::engine::config_error(&e, &cwd))?,
             )
         } else {
             Discovery::new(presets)
                 .nearest(&cwd)
-                .map_err(|e| config_error(&e, &cwd))?
+                .map_err(|e| crate::engine::config_error(&e, &cwd))?
         };
         let plugins = RunPlugins::of(config.as_deref())?;
         let catalog = Catalog::load_with(
@@ -355,6 +271,42 @@ mod tests {
     use super::*;
     use crate::rule_catalog::catalog_of;
     use rstest::rstest;
+
+    /// `Severities::load` over a refused config shows its file name and quoted values escaped,
+    /// keeps the real newlines between the diagnostic's lines, and gives the report the raw text.
+    #[test]
+    fn a_refused_config_is_shown_escaped_with_a_raw_report_message() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a\u{1b}b.toml");
+        std::fs::write(
+            &path,
+            "schema_version = 3\n\n[categories]\n\"no\\u001bpe\" = \"off\"\n",
+        )
+        .expect("write");
+        let words = [
+            "slopvac".as_ref(),
+            "rules".as_ref(),
+            "--config".as_ref(),
+            path.as_os_str(),
+        ];
+        let matches = crate::cli::command()
+            .try_get_matches_from(words)
+            .expect("the arguments parse");
+        let (_, m) = matches.subcommand().expect("a subcommand");
+        let Err(shown) = Severities::load(m, &mut Vec::new()) else {
+            panic!("the config is refused");
+        };
+        assert_eq!(shown.code, "config-invalid-value");
+        assert!(!shown.message.contains('\u{1b}'), "{:?}", shown.message);
+        assert!(
+            shown.message.contains("a\\u{1b}b.toml:"),
+            "{}",
+            shown.message
+        );
+        assert!(shown.message.contains("\n "), "{}", shown.message);
+        let raw = shown.report_message.expect("a report message");
+        assert!(raw.contains('\u{1b}'), "{raw:?}");
+    }
 
     /// The severities that the config text `body` gives, over `rules`.
     fn severities(rules: &Catalog, body: &str) -> Severities {
