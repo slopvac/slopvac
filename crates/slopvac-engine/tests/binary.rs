@@ -12,6 +12,9 @@ mod common;
 
 use std::fmt::Write as _;
 use std::io::{Cursor, Write};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 
 use common::{category, engine, rule, ruleset, settings, tokens};
 use rstest::rstest;
@@ -21,8 +24,8 @@ use slopvac_engine::{
     binary_offset_steps,
 };
 use slopvac_extract::{
-    BinaryFormat, BudgetName, ByteSpan, Extraction, Failure, ReadOutcome, Reply, Segment,
-    Unsupported,
+    BinaryFormat, BudgetName, ByteSpan, Clock, Deadline, Extraction, Failure, ReadOutcome, Reply,
+    Segment, Unsupported,
 };
 use slopvac_model::{Document, Edit, FindingError, Fix, Notice, NoticeLevel, Span};
 use zip::CompressionMethod;
@@ -651,6 +654,76 @@ fn an_extractor_budget_failure_names_the_budget_and_limit() {
     );
     assert_eq!(doc.unchecked[0].data["budget"], json!("segments"));
     assert_eq!(doc.unchecked[0].data["limit"], json!(1_000_000));
+}
+
+/// A clock that stands still for its first `still` readings, then jumps one hour ahead.
+#[derive(Debug)]
+struct Jumping {
+    still: u32,
+    reads: AtomicU32,
+    base: OnceLock<Instant>,
+}
+
+impl Clock for Jumping {
+    fn now(&self) -> Instant {
+        let base = *self.base.get_or_init(Instant::now);
+        if self.reads.fetch_add(1, Ordering::Relaxed) < self.still {
+            base
+        } else {
+            base + Duration::from_secs(3600)
+        }
+    }
+}
+
+/// An extractor that fails with the `deadline` budget when the deadline it gets has passed,
+/// and otherwise reads one segment.
+struct DeadlineCheck;
+
+impl BinaryExtractor for DeadlineCheck {
+    fn formats(&self) -> &[BinaryFormat] {
+        &[BinaryFormat::Docx]
+    }
+
+    fn extract(&self, _format: BinaryFormat, _bytes: &[u8]) -> Reply {
+        extracted(Vec::new())
+    }
+
+    fn extract_until(&self, _format: BinaryFormat, _bytes: &[u8], deadline: Deadline) -> Reply {
+        if deadline.passed() {
+            Reply::Failed(Failure::Budget {
+                budget: BudgetName::parse("deadline"),
+                limit: deadline.limit_ms(),
+            })
+        } else {
+            extracted(vec![segment("p[1]", "Body.")])
+        }
+    }
+}
+
+/// Detection and extraction share one deadline (threat model C9, TM-74). The clock is read
+/// once to start the deadline and once before detection reads `[Content_Types].xml`; the
+/// extractor's check is the next reading. With `still` at 2 the clock jumps after
+/// detection, so the extractor gets a deadline that detection spent.
+#[rstest]
+#[case::detection_spent_the_deadline(2, &[("extract-budget", NoticeLevel::Warning)])]
+#[case::detection_left_time(3, &[])]
+fn detection_and_extraction_share_one_deadline(
+    #[case] still: u32,
+    #[case] unchecked: &[(&str, NoticeLevel)],
+) {
+    let clock: &'static Jumping = Box::leak(Box::new(Jumping {
+        still,
+        reads: AtomicU32::new(0),
+        base: OnceLock::new(),
+    }));
+    let bytes = ooxml(DOCX_MAIN);
+    let (doc, _) = engine(&[dull()])
+        .with_resolved_binary_extractor(BinaryFormat::Docx, Box::new(DeadlineCheck))
+        .unwrap()
+        .lint_binary(&BinaryInput::new("docs/guide.docx", &bytes).with_clock(clock))
+        .unwrap();
+    assert_eq!(codes(&doc.unchecked), unchecked);
+    assert_eq!(clock.reads.load(Ordering::Relaxed), 3);
 }
 
 #[test]

@@ -38,6 +38,8 @@ pub enum Budget {
     XmlDepth,
     /// An XML part has too many nodes.
     XmlNodes,
+    /// The deadline passed between two entries. Its limit is in milliseconds.
+    Deadline,
 }
 
 impl Budget {
@@ -56,6 +58,7 @@ impl Budget {
             Self::XmlNamespaces => "xml-namespaces",
             Self::XmlDepth => "xml-depth",
             Self::XmlNodes => "xml-nodes",
+            Self::Deadline => slopvac_extract::DEADLINE_BUDGET,
         }
     }
 }

@@ -19,10 +19,10 @@ use std::sync::Arc;
 
 use slopvac_diagrams::{ExtractionStatus, Format as DiagramFormat, Fragment};
 use slopvac_extract::{
-    BinaryFormat, BudgetName, ByteSpan, DeclineReason, Detection, Evidence, Extraction, Extractor,
-    Failure, Family, MAX_LOCATOR_CHARS, MainContentType, NameClass, Outcome, ReadOutcome, Reply,
-    Segment, Signature, ValidSegment, Validated, ValidationError, ZipProbe, classify_name, resolve,
-    validate,
+    BinaryFormat, BudgetName, ByteSpan, Clock, Deadline, DeclineReason, Detection,
+    EXTRACT_DEADLINE, Evidence, Extraction, Extractor, Failure, Family, MAX_LOCATOR_CHARS,
+    MainContentType, NameClass, Outcome, ReadOutcome, Reply, Segment, Signature, SystemClock,
+    ValidSegment, Validated, ValidationError, ZipProbe, classify_name, resolve, validate,
 };
 use slopvac_model::{
     BomMode, ContextTag, Contexts, Finding, GenreResult, KebabName, NonEmptyString, Notice,
@@ -56,6 +56,8 @@ pub struct BinaryInput<'a> {
     pub relative_path: Option<&'a str>,
     /// The genre the document declares, as for [`Input::declared_genre`].
     pub declared_genre: Option<&'a str>,
+    /// The clock the extraction deadline reads: the system clock unless a test sets one.
+    pub clock: &'static dyn Clock,
 }
 
 impl<'a> BinaryInput<'a> {
@@ -69,6 +71,7 @@ impl<'a> BinaryInput<'a> {
             name: None,
             relative_path: None,
             declared_genre: None,
+            clock: &SystemClock,
         }
     }
 
@@ -99,6 +102,14 @@ impl<'a> BinaryInput<'a> {
     #[must_use]
     pub const fn with_declared_genre(mut self, genre: &'a str) -> Self {
         self.declared_genre = Some(genre);
+        self
+    }
+
+    /// The same input with the clock that its extraction deadline reads, so a test can pass
+    /// the deadline without waiting.
+    #[must_use]
+    pub const fn with_clock(mut self, clock: &'static dyn Clock) -> Self {
+        self.clock = clock;
         self
     }
 }
@@ -221,6 +232,15 @@ pub trait BinaryExtractor: Send + Sync {
     /// Read one file of `format`. A failure returns no segments.
     fn extract(&self, format: BinaryFormat, bytes: &[u8]) -> Reply;
 
+    /// Read one file of `format` like [`BinaryExtractor::extract`], stopping when `deadline`
+    /// passes. A first-party extractor runs in the host and cannot be killed, so it checks
+    /// the deadline between the parts it reads (plugin-protocol.md section 5.5.5). The
+    /// default ignores the deadline.
+    fn extract_until(&self, format: BinaryFormat, bytes: &[u8], deadline: Deadline) -> Reply {
+        let _ = deadline;
+        self.extract(format, bytes)
+    }
+
     /// Who produced the output, which decides the code of a validation failure. A
     /// first-party extractor keeps the default.
     fn source(&self) -> Extractor {
@@ -230,13 +250,18 @@ pub trait BinaryExtractor: Send + Sync {
     /// Read one file of `format` through a host that can fail the request before the
     /// extractor answers, such as the plugin host of a `binary-extractor` hook. The engine
     /// calls this method, never [`BinaryExtractor::extract`] directly. An in-process extractor
-    /// keeps the default, which never fails.
+    /// keeps the default, which never fails and reads as [`BinaryExtractor::extract_until`].
     ///
     /// # Errors
     /// [`HookFailure`] with the host's code, such as `plugin-timeout`: the document gets one
     /// `unchecked` entry with that code, and the run exits 2.
-    fn try_extract(&self, format: BinaryFormat, bytes: &[u8]) -> Result<Reply, HookFailure> {
-        Ok(self.extract(format, bytes))
+    fn try_extract(
+        &self,
+        format: BinaryFormat,
+        bytes: &[u8],
+        deadline: Deadline,
+    ) -> Result<Reply, HookFailure> {
+        Ok(self.extract_until(format, bytes, deadline))
     }
 }
 
@@ -371,12 +396,21 @@ impl BinaryExtractor for OnlyFormat {
         self.inner.extract(format, bytes)
     }
 
+    fn extract_until(&self, format: BinaryFormat, bytes: &[u8], deadline: Deadline) -> Reply {
+        self.inner.extract_until(format, bytes, deadline)
+    }
+
     fn source(&self) -> Extractor {
         self.inner.source()
     }
 
-    fn try_extract(&self, format: BinaryFormat, bytes: &[u8]) -> Result<Reply, HookFailure> {
-        self.inner.try_extract(format, bytes)
+    fn try_extract(
+        &self,
+        format: BinaryFormat,
+        bytes: &[u8],
+        deadline: Deadline,
+    ) -> Result<Reply, HookFailure> {
+        self.inner.try_extract(format, bytes, deadline)
     }
 }
 
@@ -511,6 +545,10 @@ impl BinaryExtractor for Office {
     fn extract(&self, format: BinaryFormat, bytes: &[u8]) -> Reply {
         slopvac_office::extract(format, bytes)
     }
+
+    fn extract_until(&self, format: BinaryFormat, bytes: &[u8], deadline: Deadline) -> Reply {
+        slopvac_office::extract_until(format, bytes, deadline)
+    }
 }
 
 /// The most characters in a locator (plugin-protocol.md section 5.5.5).
@@ -605,8 +643,9 @@ enum Detected {
 
 /// Detect the format of `bytes` named `path` (plugin-protocol.md section 5.5.1). It reads
 /// only the signature, the two markers of a ZIP package and the text-chunk keywords of a
-/// plain `.png`.
-fn detect(path: &str, bytes: &[u8]) -> Detected {
+/// plain `.png`. The ZIP markers are read under `deadline`, the one deadline of the whole
+/// document, so detection and extraction share its time.
+fn detect(path: &str, bytes: &[u8], deadline: Deadline) -> Detected {
     let class = classify_name(path);
     if class == NameClass::Other {
         return Detected::Resolved(Detection::NotBinary);
@@ -626,7 +665,7 @@ fn detect(path: &str, bytes: &[u8]) -> Detected {
             };
         }
         Signature::Png => Evidence::Png(slopvac_extract::PngProbe::default()),
-        Signature::Zip => match zip_probe(bytes) {
+        Signature::Zip => match zip_probe(bytes, deadline) {
             Ok(probe) => Evidence::Zip(probe),
             // Only a name that says ZIP can call a refused package broken. Under any other
             // name the bytes and the name still disagree across families.
@@ -654,15 +693,19 @@ const PNG_FORMAT_OF: &[(DiagramFormat, BinaryFormat)] = &[
 ];
 
 /// The markers of a ZIP package, read through the hardened reader of `slopvac-office`
-/// under its contract limits.
+/// under its contract limits and `deadline`.
 ///
 /// # Errors
 /// The failure the reader's refusal maps to: `extract-malformed` for a package that fails a
-/// structural check, `extract-budget` for a spent limit. An encrypted entry gives an
-/// unfinished probe instead: the host did not read `[Content_Types].xml`, which never
-/// selects a format.
-fn zip_probe(bytes: &[u8]) -> Result<ZipProbe, Failure> {
-    let markers = match slopvac_office::probe_markers(bytes, &slopvac_office::Limits::default()) {
+/// structural check, `extract-budget` for a spent limit, the passed `deadline` included. An
+/// encrypted entry gives an unfinished probe instead: the host did not read
+/// `[Content_Types].xml`, which never selects a format.
+fn zip_probe(bytes: &[u8], deadline: Deadline) -> Result<ZipProbe, Failure> {
+    let limits = slopvac_office::Limits {
+        deadline: Some(deadline),
+        ..slopvac_office::Limits::default()
+    };
+    let markers = match slopvac_office::probe_markers(bytes, &limits) {
         Ok(markers) => markers,
         Err(slopvac_office::ReadError::Encrypted) => {
             return Ok(ZipProbe::new().with_content_types(MainContentType::Unread));
@@ -1063,9 +1106,12 @@ impl Engine {
 
     /// Detect the format of `input`, then extract and validate its segments.
     fn read(&self, input: &BinaryInput<'_>) -> Result<Read, EngineError> {
+        // One deadline for the document: it starts before detection reads the ZIP markers,
+        // and extraction gets what remains of it.
+        let deadline = Deadline::start(input.clock, EXTRACT_DEADLINE);
         let format = match input.format {
             Some(format) => format,
-            None => match detect(input.name.unwrap_or(input.path), input.bytes) {
+            None => match detect(input.name.unwrap_or(input.path), input.bytes, deadline) {
                 Detected::Resolved(Detection::Format(format)) => format,
                 Detected::Resolved(Detection::NotBinary) => {
                     return Err(EngineError::Unsupported { format: None });
@@ -1095,7 +1141,7 @@ impl Engine {
             });
         };
         work::extracted();
-        let reply = match extractor.try_extract(format, input.bytes) {
+        let reply = match extractor.try_extract(format, input.bytes, deadline) {
             Ok(reply) => reply,
             Err(failure) => {
                 return Ok(Read::Ended(Effects::unchecked(coded(
@@ -1613,7 +1659,12 @@ mod tests {
             Extractor::Plugin
         }
 
-        fn try_extract(&self, _format: BinaryFormat, _bytes: &[u8]) -> Result<Reply, HookFailure> {
+        fn try_extract(
+            &self,
+            _format: BinaryFormat,
+            _bytes: &[u8],
+            _deadline: Deadline,
+        ) -> Result<Reply, HookFailure> {
             Err(HookFailure::new(self.0))
         }
     }

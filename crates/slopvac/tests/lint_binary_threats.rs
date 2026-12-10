@@ -17,12 +17,19 @@ mod fixture;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::process::ExitCode;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 
 use fixture::docx::{DOCX_MAIN, Docx, NS, REL, p};
+use fixture::odf::{self, Odf};
 use fixture::{Item, build, local_record};
 use rstest::rstest;
 use serde_json::Value;
+use slopvac_cli::env::MapEnv;
+use slopvac_cli::main_with_io;
+use slopvac_extract::Clock;
 use snapbox::cmd::{Command, cargo_bin};
 
 /// The result of one `slopvac lint` run.
@@ -1149,4 +1156,140 @@ fn an_unread_part_is_named_in_each_machine_format(#[case] format: &str) {
         "{format}: {}",
         run.stdout
     );
+}
+
+// --- C9: the cooperative deadline of a first-party extractor (TM-74) ---
+
+/// A clock that stands still for its first `still` readings, then jumps one hour ahead on
+/// each reading after them.
+#[derive(Debug)]
+struct Jumping {
+    still: u32,
+    reads: AtomicU32,
+    base: OnceLock<Instant>,
+}
+
+impl Jumping {
+    /// A clock for one run. It is leaked, because the extraction deadline holds a
+    /// `'static` clock.
+    fn leak(still: u32) -> &'static Self {
+        Box::leak(Box::new(Self {
+            still,
+            reads: AtomicU32::new(0),
+            base: OnceLock::new(),
+        }))
+    }
+}
+
+impl Clock for Jumping {
+    fn now(&self) -> Instant {
+        let base = *self.base.get_or_init(Instant::now);
+        let read = self.reads.fetch_add(1, Ordering::Relaxed);
+        // Each read past `still` jumps one more hour, so a deadline that starts after the
+        // jump passes too.
+        let hours = if read < self.still {
+            0
+        } else {
+            read - self.still + 1
+        };
+        base + Duration::from_secs(3600) * hours
+    }
+}
+
+/// Run `slopvac lint --format json` in process on `bytes` written to a file named `name`,
+/// with `clock` as the clock of the extraction deadline, and return the exit code, the
+/// report and stderr.
+fn lint_in_process(name: &str, bytes: &[u8], clock: &'static Jumping) -> (ExitCode, Value, String) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let config = dir.path().join("slopvac.toml");
+    fs::write(&config, "schema_version = 3\n").expect("write config");
+    let target = dir.path().join(name);
+    fs::write(&target, bytes).expect("write fixture");
+    let home = dir.path().to_str().expect("UTF-8 temp dir");
+    let env = MapEnv::new(
+        &[
+            ("NO_COLOR", "1"),
+            ("SLOPVAC_NO_UPDATE_CHECK", "1"),
+            ("HOME", home),
+        ],
+        false,
+    )
+    .with_clock(clock);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let args = [
+        "slopvac".as_ref(),
+        "lint".as_ref(),
+        "--format".as_ref(),
+        "json".as_ref(),
+        "--config".as_ref(),
+        config.as_os_str(),
+        target.as_os_str(),
+    ];
+    let code = main_with_io(args, &env, &mut out, &mut err);
+    let report: Value = serde_json::from_slice(&out).expect("a JSON report");
+    assert_valid(&report);
+    (code, report, String::from_utf8(err).expect("UTF-8 stderr"))
+}
+
+/// A docx with eight header parts besides its body.
+fn many_part_docx() -> Vec<u8> {
+    (1..=8)
+        .fold(Docx::new(&p("Body.")), |docx, n| {
+            docx.part(
+                "header",
+                &format!("header{n}.xml"),
+                "hdr",
+                &p(&format!("Header {n}.")),
+            )
+        })
+        .build()
+}
+
+/// An odt with a body and a styles part.
+fn odt() -> Vec<u8> {
+    Odf::text(&odf::p("Body.")).build()
+}
+
+/// TM-74, the first-party half: an Office file and a test clock that passes the deadline
+/// stops while detection reads its markers or between two parts, with `extract-budget` for
+/// the `deadline` budget of 30 s and exit 2. The probe read reads the clock once to start
+/// its deadline and once before each part that detection or extraction reads, and not again
+/// after the check that failed; the lint read starts a deadline of its own. The
+/// plugin half, a hanging `binary-extractor/extract` killed at the hook timeout, is
+/// `a_plugin_that_does_not_answer_in_time_is_a_timeout` in
+/// `crates/slopvac-plugins/tests/binary_extract.rs`.
+#[rstest]
+#[case::docx_during_detection("report.docx", many_part_docx(), 1)]
+#[case::docx_between_parts("report.docx", many_part_docx(), 6)]
+#[case::odt_during_detection("report.odt", odt(), 1)]
+#[case::odt_between_parts("report.odt", odt(), 3)]
+fn an_office_file_past_its_deadline_stops_between_parts_and_exits_2(
+    #[case] name: &str,
+    #[case] bytes: Vec<u8>,
+    #[case] still: u32,
+) {
+    let clock = Jumping::leak(still);
+    let (code, report, stderr) = lint_in_process(name, &bytes, clock);
+    assert_eq!(code, ExitCode::from(2), "{report}\n{stderr}");
+    let [document] = report["documents"]
+        .as_array()
+        .cloned()
+        .expect("documents")
+        .try_into()
+        .expect("one document");
+    let [entry] = document["unchecked"]
+        .as_array()
+        .cloned()
+        .expect("unchecked")
+        .try_into()
+        .expect("one entry");
+    assert_eq!(entry["code"], "extract-budget", "{entry}");
+    assert_eq!(
+        entry["data"],
+        serde_json::json!({"budget": "deadline", "limit": 30_000})
+    );
+    assert!(stderr.contains("deadline"), "{stderr}");
+    // The probe read and the lint read each start their own deadline: the probe reads the
+    // clock `still + 1` times, and the lint read twice, to start and at its first check.
+    assert_eq!(clock.reads.load(Ordering::Relaxed), still + 3);
 }

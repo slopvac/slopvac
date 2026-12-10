@@ -180,10 +180,11 @@ An `items` entry has the `role` of the payload item (`changed`, `added`, `droppe
 | `png-chunks` | Count of chunks in one PNG. |
 | `png-chunk` | Data bytes of one PNG text chunk. |
 | `png-inflated` | Bytes inflated from the compressed PNG text chunks of one file, including an Excalidraw scene compressed inside a chunk. |
+| `deadline` | A cooperative budget, in milliseconds, for one document of a first-party extractor. The extractor checks it before each part of an OOXML or ODF container that detection or extraction reads, and stops at the first check after it passes. One part can run past it, so it is not a wall-clock cap. |
 
-The names from `fragments` to `png-inflated` come from the native extractors, and [threat-model.md, section 5.6](threat-model.md#56-limits-for-binary-containers) lists the limits.
+The names from `fragments` to `deadline` come from the native extractors, and [threat-model.md, section 5.6](threat-model.md#56-limits-for-binary-containers) lists the limits.
 
-The binary extraction budgets are `segments`, `part`, `locator`, `text` and `in-flight`; the [`BinaryBudget`](../../schemas/v3/plugin-protocol.schema.json#/$defs/BinaryBudget) enum in the plugin protocol schema lists them. A frame overflow is not a budget breach: it is the protocol error `message-too-large`.
+The plugin wire budgets of binary extraction are `segments`, `part`, `locator`, `text` and `in-flight`; the [`BinaryBudget`](../../schemas/v3/plugin-protocol.schema.json#/$defs/BinaryBudget) enum in the plugin protocol schema lists them. A frame overflow is not a budget breach: it is the protocol error `message-too-large`.
 
 The list of budget names can grow in a later 3.x release, so a consumer must handle a
 name it does not know. The plugin protocol's error `data` for the same code uses the

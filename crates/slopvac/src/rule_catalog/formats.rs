@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use slopvac_config::LoadedConfig;
 use slopvac_engine::{BinaryExtractor, Engine, EngineError, HookFailure};
-use slopvac_extract::{BinaryFormat, Extractor, Failure, Family, Reply};
+use slopvac_extract::{BinaryFormat, Deadline, Extractor, Failure, Family, Reply};
 use slopvac_plugin_loader::{BINARY_EXTRACTOR_KIND, Packs};
 use slopvac_plugins::{HostConfig, Plugin, StderrLog};
 
@@ -399,7 +399,8 @@ impl BinaryExtractor for PluginHook {
     /// The engine calls [`BinaryExtractor::try_extract`]. A host failure here leaves the file
     /// unread.
     fn extract(&self, format: BinaryFormat, bytes: &[u8]) -> Reply {
-        self.try_extract(format, bytes)
+        self.host
+            .extract(&self.hook, format, bytes)
             .unwrap_or(Reply::Failed(Failure::Malformed))
     }
 
@@ -407,7 +408,14 @@ impl BinaryExtractor for PluginHook {
         Extractor::Plugin
     }
 
-    fn try_extract(&self, format: BinaryFormat, bytes: &[u8]) -> Result<Reply, HookFailure> {
+    /// The plugin host times the request itself, so the in-process `deadline` is unused.
+    fn try_extract(
+        &self,
+        format: BinaryFormat,
+        bytes: &[u8],
+        deadline: Deadline,
+    ) -> Result<Reply, HookFailure> {
+        let _ = deadline;
         self.host.extract(&self.hook, format, bytes)
     }
 }

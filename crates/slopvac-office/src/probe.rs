@@ -76,6 +76,8 @@ impl ZipMarkers {
 /// parse is refused.
 /// A stored `mimetype` of `application/epub+zip` ends the probe before that part is read,
 /// so a broken part never hides the EPUB marker.
+/// Each part read checks [`Limits::deadline`] first, as [`Package::read`] does, so a
+/// passed deadline refuses the probe with the `deadline` budget.
 pub fn probe_markers(bytes: &[u8], limits: &Limits) -> Result<ZipMarkers> {
     let mut package = Package::open(bytes, limits)?;
     let mimetype = match package.shape(MIMETYPE) {

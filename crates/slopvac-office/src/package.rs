@@ -3,6 +3,7 @@
 use std::ops::Range;
 
 use flate2::{Crc, Decompress, FlushDecompress, Status};
+use slopvac_extract::Deadline;
 use zip::ZipArchive;
 
 use crate::central::{self, Entry, STORED};
@@ -184,7 +185,8 @@ impl<'a> Package<'a> {
 
     /// Read the entry whose raw name is `name`. `None` when no entry has that name.
     ///
-    /// The read stops with a budget refusal as soon as the entry passes
+    /// The read is refused with the `deadline` budget, before any byte is read, when
+    /// [`Limits::deadline`] has passed. It stops with a budget refusal as soon as the entry passes
     /// [`Limits::entry_bytes`], all reads together pass [`Limits::container_bytes`], or the
     /// entry passes [`Limits::zip_ratio`] times the compressed bytes the decoder has
     /// consumed, after [`Limits::zip_ratio_grace_bytes`]. The bytes read before a refusal
@@ -204,8 +206,13 @@ impl<'a> Package<'a> {
     /// Read the entry at `index` in central directory order, under the limits and checks
     /// of [`Package::read`]. An index past the last entry is a broken structure.
     pub(crate) fn read_at(&mut self, index: usize) -> Result<Vec<u8>> {
-        let entry = self.entries.get(index).cloned().ok_or_else(broken)?;
         let limits = self.limits;
+        // The cooperative deadline: checked before each entry, so a read stops between
+        // entries and never in the middle of one.
+        if let Some(deadline) = limits.deadline.filter(Deadline::passed) {
+            return Err(ReadError::budget(Budget::Deadline, deadline.limit_ms()));
+        }
+        let entry = self.entries.get(index).cloned().ok_or_else(broken)?;
         if entry.declared > limits.entry_bytes {
             return Err(ReadError::budget(Budget::Entry, limits.entry_bytes));
         }

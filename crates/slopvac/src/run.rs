@@ -1397,6 +1397,7 @@ fn lint_with(
                 .unwrap_or_default(),
             locale: m.get_one::<String>("locale").cloned(),
         },
+        binary_clock: Some(console.env.clock()),
     };
     if m.get_flag("explain-config") {
         let explained = linter.explain_config(&request);
