@@ -40,7 +40,8 @@ hook in "offer_hooks", each `binary-extractor/extract` request appends one JSON 
 LOG_DIR/extracts with the hook, the format and the byte length of each document, never its
 bytes. The answer is one extracted segment that reads "extract_text" (default "We leverage
 synergy."). "extract": "exit" writes PLUGIN-SECRET-MESSAGE to standard error and leaves, and
-"extract": "invalid" answers with a `segments` value that is not a list.
+"extract": "invalid" answers with a `segments` value that is not a list. "extract":
+"invalid_first" answers the first request that way and every later one as usual.
 """
 
 import json
@@ -224,6 +225,11 @@ while True:
     elif method == "binary-extractor/extract":
         params = msg["params"]
         docs = params["documents"]
+        try:
+            with open(os.path.join(log_dir, "extracts")) as f:
+                first = not f.read()
+        except FileNotFoundError:
+            first = True
         with open(os.path.join(log_dir, "extracts"), "a") as f:
             for d in docs:
                 f.write(json.dumps({
@@ -237,7 +243,7 @@ while True:
             leave_with_secret()
         results = []
         for d in docs:
-            if how == "invalid":
+            if how == "invalid" or (how == "invalid_first" and first):
                 results.append({"document": d["id"], "outcome": "extracted", "segments": "PLUGIN-SECRET-MESSAGE"})
                 continue
             results.append({

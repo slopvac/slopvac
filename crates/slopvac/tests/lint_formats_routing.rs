@@ -90,10 +90,22 @@ fn extracts(world: &World) -> Vec<(String, String)> {
 
 /// `slopvac lint --format json` on the files `names`: the exit code, the report and stderr.
 fn lint(world: &World, files: &[(&str, Vec<u8>)]) -> (Option<i32>, Value, String) {
+    lint_with(world, &[], files)
+}
+
+/// As [`lint`], with the global options `global` before `lint`.
+fn lint_with(
+    world: &World,
+    global: &[&str],
+    files: &[(&str, Vec<u8>)],
+) -> (Option<i32>, Value, String) {
     for (name, bytes) in files {
         fs::write(world.project().join(name), bytes).unwrap();
     }
-    let mut cmd = world.slopvac().args(["lint", "--format", "json"]);
+    let mut cmd = world
+        .slopvac()
+        .args(global)
+        .args(["lint", "--format", "json"]);
     for (name, _) in files {
         cmd = cmd.arg(name);
     }
@@ -257,6 +269,81 @@ fn an_untrusted_mapped_plugin_leaves_its_document_unchecked_and_never_starts() {
     );
     assert_eq!(code, Some(2), "{err}");
     assert_eq!(world.spawns(), 0, "an untrusted plugin started");
+}
+
+/// A mapped plugin that declares `network = true` never starts under `--offline`: its
+/// document is unchecked under `offline-network-needed`, and the run exits 2.
+#[test]
+fn a_mapped_network_plugin_never_starts_offline() {
+    let world = World::with_network_hooks(("", ""), &config("docx = \"provider:office\"\n"), HOOKS);
+    world.trust();
+    world.script(&json!({
+        "offer_hooks": [{"kind": "binary-extractor", "id": "office", "formats": ["docx", "pptx"]}],
+    }));
+
+    let (code, report, err) = lint_with(
+        &world,
+        &["--offline"],
+        &[("guide.docx", docx("Plain words."))],
+    );
+
+    assert_eq!(
+        unchecked(&report, "guide.docx"),
+        ["offline-network-needed"],
+        "{report}\n{err}"
+    );
+    assert_eq!(code, Some(2), "{err}");
+    assert_eq!(world.spawns(), 0, "a network plugin started offline");
+}
+
+/// Invalid output on the probe's request is the document's failure even when the plugin
+/// answers a later request: the run reports `plugin-output-invalid` and exits 2.
+#[test]
+fn a_failure_on_the_first_request_is_not_lost_to_a_later_success() {
+    let world = world("docx = \"provider:office\"\n");
+    world.script(&json!({
+        "offer_hooks": [{"kind": "binary-extractor", "id": "office", "formats": ["docx", "pptx"]}],
+        "extract": "invalid_first",
+    }));
+
+    let (code, report, err) = lint(&world, &[("guide.docx", docx("Plain words."))]);
+
+    assert_eq!(
+        unchecked(&report, "guide.docx"),
+        ["plugin-output-invalid"],
+        "{report}\n{err}"
+    );
+    assert_eq!(code, Some(2), "{err}");
+}
+
+/// The config location in `config-format-unclaimed` is escaped: a control character in the
+/// name of an extended file never reaches stderr raw.
+#[test]
+fn an_unclaimed_mapping_escapes_the_config_file_name() {
+    let world = world("");
+    let base = "base\u{1b}[31m.toml";
+    fs::write(
+        world.project().join(base),
+        "schema_version = 3\n\n[formats]\ndocx = \"acme:office\"\n",
+    )
+    .unwrap();
+    world.write_config(&format!(
+        "schema_version = 3\nextends = [\"base\\u001b[31m.toml\"]\n\n[[plugins]]\n\
+         id = \"provider\"\nsource = \"plugins/provider\"\n"
+    ));
+
+    let (code, _, err) = lint(&world, &[("guide.docx", docx("Plain words."))]);
+
+    assert_eq!(code, Some(2), "{err}");
+    let line = err
+        .lines()
+        .find(|l| l.starts_with("error[config-format-unclaimed]: "))
+        .unwrap_or_else(|| panic!("no config-format-unclaimed error:\n{err}"));
+    assert!(line.contains("base"), "{line}");
+    assert!(
+        !err.contains('\u{1b}'),
+        "a raw control character reached stderr: {err:?}"
+    );
 }
 
 /// A mapping that names no hook of the format stops the run with `config-format-unclaimed`,

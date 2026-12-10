@@ -75,6 +75,13 @@ impl RunPlugins {
         }
     }
 
+    /// These plugins for a run whose `--offline` flag is `offline`.
+    #[must_use]
+    pub(crate) fn offline(mut self, offline: bool) -> Self {
+        self.formats = self.formats.offline(offline);
+        self
+    }
+
     /// Whether the run lists no plugin.
     pub(crate) const fn is_empty(&self) -> bool {
         self.ids.is_empty()

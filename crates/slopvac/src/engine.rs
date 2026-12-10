@@ -63,6 +63,8 @@ pub struct LintRequest {
     pub fix: bool,
     /// `--out`: the file the report goes to. It must not be an input.
     pub out: Option<PathBuf>,
+    /// `--offline`: a mapped plugin that declares network use does not start.
+    pub offline: bool,
 }
 
 /// The result of one run.
@@ -779,7 +781,7 @@ fn prepare(
     let root_config = configs
         .of(&request.root)
         .map_err(|err| config_error(&err, &request.root))?;
-    let plugins = RunPlugins::of(root_config.as_deref())?;
+    let plugins = RunPlugins::of(root_config.as_deref())?.offline(request.offline);
     let rules = Catalog::load_with(&plugins, &lint_settings::declared_contexts(), purpose)?;
     let targets = discover_targets(request);
     if purpose == Purpose::Match {
@@ -1649,6 +1651,10 @@ enum Probed {
     Read(usize, Fingerprint),
     /// The probe failed with this error. The lint reports it without extracting again.
     Failed(EngineError, Fingerprint),
+    /// The probe's read ended the container without segments, as a failure of its extractor
+    /// does. The lint reports this read without extracting again, so a later request cannot
+    /// replace the failure.
+    Ended(Extraction, Fingerprint),
     /// The probe could not read the file, which the run skips without linting it. The flag
     /// says whether the file is over the size cap.
     Unreadable { too_large: bool },
@@ -1803,10 +1809,18 @@ fn read_containers(probe: &Engine, items: &[Item], containers: &[usize], reads: 
         reads.binary[i] = Some(Probed::Read(index, fingerprint));
         let rel = item.config.as_ref().map(|(_, rel)| rel_text(rel));
         let input = binary_input(item, container, &held.0, rel.as_deref());
-        let extraction = Held::new(probe.read_binary(&input));
-        match &extraction.0 {
-            Ok(read) => reads.detected[i] = probe.detect_binary_genre(&input, read).ok(),
-            Err(err) => reads.binary[i] = Some(Probed::Failed(err.clone(), fingerprint)),
+        let extraction = probe.read_binary(&input);
+        if let Ok(read) = &extraction {
+            reads.detected[i] = probe.detect_binary_genre(&input, read).ok();
+        }
+        // A read without segments holds no extraction, so the probe keeps it for the lint.
+        if extraction.as_ref().is_ok_and(BinaryRead::ended) {
+            reads.binary[i] = Some(Probed::Ended(extraction, fingerprint));
+            continue;
+        }
+        let extraction = Held::new(extraction);
+        if let Err(err) = &extraction.0 {
+            reads.binary[i] = Some(Probed::Failed(err.clone(), fingerprint));
         }
     }
 }
@@ -2231,7 +2245,8 @@ fn lint_container(
     let container = item.container.as_ref()?;
     let held = Held::new(read_document(item.path.as_deref()?, &item.shown, run)?);
     // The settings follow what the probe read, so a file that changed since then is skipped.
-    if let Some(Probed::Read(_, probed) | Probed::Failed(_, probed)) = &parsed.binary[i]
+    if let Some(Probed::Read(_, probed) | Probed::Failed(_, probed) | Probed::Ended(_, probed)) =
+        &parsed.binary[i]
         && *probed != Fingerprint::of(&held.0)
     {
         let changed = IoMessage::InputChanged {
@@ -2246,9 +2261,12 @@ fn lint_container(
             Some(Held::new(parsed.probes[*probe].read_binary(&input)))
         }
         Some(Probed::Failed(err, _)) => Some(Held::new(Err(err.clone()))),
-        Some(Probed::Unreadable { .. }) | None => None,
+        Some(Probed::Ended(..) | Probed::Unreadable { .. }) | None => None,
     };
-    let read = extraction.as_ref().map(|held| &held.0);
+    let read = match &parsed.binary[i] {
+        Some(Probed::Ended(read, _)) => Some(read),
+        _ => extraction.as_ref().map(|held| &held.0),
+    };
     lint_binary_item(engine, item, (container, &held.0), rel, read, run)
 }
 
@@ -2850,6 +2868,7 @@ mod read_tests {
             overrides: Overrides::default(),
             fix: false,
             out: None,
+            offline: false,
         }
     }
 
@@ -3271,6 +3290,7 @@ mod fix_tests {
             overrides: crate::lint_settings::Overrides::default(),
             fix: true,
             out: None,
+            offline: false,
         };
         let engine = Engine::new(
             Vec::new(),

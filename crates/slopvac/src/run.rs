@@ -1383,6 +1383,7 @@ fn lint_with(
         code_comments: m.get_one::<String>("mode").map(String::as_str) == Some("code-comments"),
         fix: m.get_flag("fix"),
         out: m.get_one::<PathBuf>("out").cloned(),
+        offline: m.get_flag("offline"),
         overrides: lint_settings::Overrides {
             min_score: m.get_one::<f64>("min-score").copied(),
             max_per_100_words: m.get_one::<f64>("max-per-100-words").copied(),

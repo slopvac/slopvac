@@ -20,7 +20,7 @@ pub(crate) enum RuleCatalogError {
         "{place}: `formats.{format}` names `{hook}`, which does not read {format}; the hooks that read it are {claimants}"
     )]
     FormatUnclaimed {
-        /// Where the config sets the key, as `<file>:<line>:<column>`.
+        /// Where the config sets the key, as `<file>:<line>:<column>`, escaped for one line.
         place: String,
         /// The format id.
         format: String,

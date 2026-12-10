@@ -174,6 +174,13 @@ impl Read {
 }
 
 impl BinaryRead {
+    /// Whether the read ended the file without segments, as a failure of its extractor does.
+    /// Such a read holds no extracted text.
+    #[must_use]
+    pub const fn ended(&self) -> bool {
+        matches!(self.read, Ok(Read::Ended(_)))
+    }
+
     /// Refuse the read for another input.
     fn check(&self, input: &BinaryInput<'_>) -> Result<(), EngineError> {
         if self.origin == Origin::of(input) {

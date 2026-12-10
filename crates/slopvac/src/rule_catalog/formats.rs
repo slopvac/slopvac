@@ -83,6 +83,8 @@ struct Mapped {
 pub(crate) struct FormatMap {
     entries: Vec<Mapped>,
     config: Option<Arc<LoadedConfig>>,
+    /// The run's `--offline` flag.
+    offline: bool,
 }
 
 impl FormatMap {
@@ -98,11 +100,13 @@ impl FormatMap {
                 let setting = config.project_setting(&["formats", format.as_str()])?;
                 let (plugin, hook) = setting.value.as_str()?.split_once(':')?;
                 let source = &setting.source;
+                // A config file name can hold control characters, and the place reaches stderr.
                 let place = match (source.file.as_deref(), source.line, source.column) {
                     (Some(file), Some(line), Some(column)) => format!("{file}:{line}:{column}"),
                     (Some(file), _, _) => file.to_owned(),
                     _ => String::new(),
                 };
+                let place = slopvac_sanitize::line(&place);
                 Some(Mapped {
                     format,
                     plugin: plugin.to_owned(),
@@ -112,7 +116,17 @@ impl FormatMap {
             })
             .collect();
         let config = (!entries.is_empty()).then(|| Arc::new(config.clone()));
-        Self { entries, config }
+        Self {
+            entries,
+            config,
+            offline: false,
+        }
+    }
+
+    /// This table for a run whose `--offline` flag is `offline`.
+    pub(crate) const fn offline(mut self, offline: bool) -> Self {
+        self.offline = offline;
+        self
     }
 
     fn get(&self, format: BinaryFormat) -> Option<&Mapped> {
@@ -194,7 +208,11 @@ impl Routing {
             };
             if matches!(target, Claimant::Plugin { .. }) {
                 let host = hosts.entry(mapped.plugin.clone()).or_insert_with(|| {
-                    Arc::new(PluginHost::new(mapped.plugin.clone(), map.config.clone()))
+                    Arc::new(PluginHost::new(
+                        mapped.plugin.clone(),
+                        map.config.clone(),
+                        map.offline,
+                    ))
                 });
                 routing
                     .plugins
@@ -266,14 +284,17 @@ enum State {
 pub(crate) struct PluginHost {
     id: String,
     config: Option<Arc<LoadedConfig>>,
+    /// The run's `--offline` flag, which the environment and the config can only turn on.
+    offline: bool,
     state: Mutex<State>,
 }
 
 impl PluginHost {
-    const fn new(id: String, config: Option<Arc<LoadedConfig>>) -> Self {
+    const fn new(id: String, config: Option<Arc<LoadedConfig>>, offline: bool) -> Self {
         Self {
             id,
             config,
+            offline,
             state: Mutex::new(State::Idle),
         }
     }
@@ -286,12 +307,14 @@ impl PluginHost {
     }
 
     /// Start the plugin, or the code of the refusal. The runner starts offline, so it
-    /// fetches nothing.
+    /// fetches nothing. In offline mode a plugin that declares network use does not start.
     fn start(&self) -> Result<Plugin, &'static str> {
         let root = self.root();
+        let env = crate::env::SystemEnv;
+        let offline = crate::offline::project(self.offline, &env, self.config.as_deref());
         crate::run::with_plugin_runner(
             true,
-            &crate::env::SystemEnv,
+            &env,
             &root,
             self.config.as_deref(),
             |runner, loader| {
@@ -302,7 +325,7 @@ impl PluginHost {
                     .and_then(|locked| loader.try_load(&locked).map_err(|e| e.code()))
                     .and_then(|(plugin, spec)| {
                         runner
-                            .start(&plugin, spec, &host_config())
+                            .start(&plugin, spec, &host_config(offline))
                             .map_err(|e| e.code())
                     });
                 Ok(started)
@@ -352,9 +375,11 @@ impl Drop for PluginHost {
 
 /// The host settings for a binary extractor: its standard error reaches the debug log by
 /// length only, because the plugin receives the whole file and can echo it (threat model C1).
-fn host_config() -> HostConfig {
+/// `offline` is the run's resolved offline mode.
+fn host_config(offline: bool) -> HostConfig {
     HostConfig {
         stderr_log: StderrLog::Lengths,
+        offline,
         ..HostConfig::default()
     }
 }
