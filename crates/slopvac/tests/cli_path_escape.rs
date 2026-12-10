@@ -49,7 +49,6 @@ fn slopvac(dir: &Path, args: &[&str]) -> (String, String) {
 }
 
 #[test]
-#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
 fn init_writes_an_escaped_name_on_stdout() {
     let dir = tempfile::tempdir().expect("dir");
     let file = format!("{ESC_RAW}.toml");
@@ -61,7 +60,6 @@ fn init_writes_an_escaped_name_on_stdout() {
 }
 
 #[test]
-#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
 fn init_refuses_a_directory_with_an_escaped_name() {
     let dir = tempfile::tempdir().expect("dir");
     fs::create_dir(dir.path().join(ESC_RAW)).expect("mkdir");
@@ -73,7 +71,6 @@ fn init_refuses_a_directory_with_an_escaped_name() {
 }
 
 #[test]
-#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
 fn init_names_an_unwritable_file_escaped() {
     let dir = tempfile::tempdir().expect("dir");
     fs::write(dir.path().join("blocker"), "x").expect("write");
@@ -83,7 +80,6 @@ fn init_names_an_unwritable_file_escaped() {
 }
 
 #[test]
-#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
 fn terms_names_a_bad_file_escaped() {
     let dir = tempfile::tempdir().expect("dir");
     let file = format!("{ESC_RAW}.toml");
@@ -96,7 +92,6 @@ fn terms_names_a_bad_file_escaped() {
 }
 
 #[test]
-#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
 fn setup_names_a_malformed_steering_file_escaped() {
     let dir = tempfile::tempdir().expect("dir");
     fs::create_dir(dir.path().join(ESC_RAW)).expect("mkdir");
@@ -115,7 +110,6 @@ fn setup_names_a_malformed_steering_file_escaped() {
 }
 
 #[test]
-#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
 fn prime_names_a_missing_config_escaped() {
     let dir = tempfile::tempdir().expect("dir");
     let file = format!("{ESC_RAW}.toml");
@@ -127,7 +121,6 @@ fn prime_names_a_missing_config_escaped() {
 }
 
 #[test]
-#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
 fn a_backslash_in_a_name_is_escaped_once() {
     let dir = tempfile::tempdir().expect("dir");
     let (_, err) = slopvac(dir.path(), &["prime", "--config", "a\\b.toml"]);
@@ -138,7 +131,6 @@ fn a_backslash_in_a_name_is_escaped_once() {
 }
 
 #[test]
-#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
 fn plugins_new_names_an_existing_directory_escaped() {
     let dir = tempfile::tempdir().expect("dir");
     let target = format!("d{ESC_RAW}");
@@ -152,7 +144,6 @@ fn plugins_new_names_an_existing_directory_escaped() {
 }
 
 #[test]
-#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
 fn doctor_names_a_config_file_escaped() {
     let dir = tempfile::tempdir().expect("dir");
     let file = format!("{ESC_RAW}.toml");
@@ -171,7 +162,6 @@ fn plugins_validate_escapes_a_backslash_once() {
 }
 
 #[test]
-#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
 fn setup_status_lines_escape_the_root() {
     let dir = tempfile::tempdir().expect("dir");
     fs::create_dir(dir.path().join(ESC_RAW)).expect("mkdir");
