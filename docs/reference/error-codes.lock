@@ -1088,6 +1088,8 @@ parse-error error
 parse-mdx-syntax text
 parse-segments-disordered text
 plugin-api-unsupported error
+plugin-artifact-schema text
+plugin-artifact-schema-at text
 plugin-build-epoch-required error
 plugin-category-id-collision error
 plugin-content-not-applied notice

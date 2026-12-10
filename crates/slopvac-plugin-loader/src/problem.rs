@@ -190,9 +190,13 @@ pub enum ArtifactFault {
         /// One-based column.
         column: usize,
     },
-    /// The YAML does not fit the schema.
-    #[error("the file does not match its schema")]
-    Schema,
+    /// The YAML does not fit the schema. The reader's own reason is dropped, because it can
+    /// quote file text; its position stays.
+    #[error("{}", schema_text(*.at))]
+    Schema {
+        /// The one-based line and column that the reader points at, when it has them.
+        at: Option<(u64, u64)>,
+    },
     /// A pattern does not compile or is over the size limit.
     #[error("a pattern is not valid")]
     Pattern,
@@ -202,4 +206,13 @@ pub enum ArtifactFault {
     /// The file breaks a rule that the schema states beyond field types.
     #[error("the file breaks a schema rule")]
     Invalid,
+}
+
+/// The sentence of a schema refusal, from the catalog.
+fn schema_text(at: Option<(u64, u64)>) -> String {
+    match at {
+        Some((line, column)) => crate::messages::PackMessage::ArtifactSchemaAt { line, column },
+        None => crate::messages::PackMessage::ArtifactSchema,
+    }
+    .to_string()
 }
