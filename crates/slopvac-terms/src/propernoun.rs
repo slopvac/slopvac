@@ -335,6 +335,9 @@ pub(crate) fn other_shaped_words(text: &str) -> Vec<Range<usize>> {
 pub struct CapitalisedRun {
     /// Byte range of the run, from the start of its first word to the end of its last.
     pub range: Range<usize>,
+    /// Byte range of each word of the run, in order. A hyphenated word such as
+    /// `Well-Architected` is two words here.
+    pub words: Vec<Range<usize>>,
     /// Whether the first word of the run opens a sentence, list item, quote or paragraph,
     /// where a capital says nothing about a name.
     pub starts_sentence: bool,
@@ -374,6 +377,7 @@ pub fn capitalised_runs(text: &str) -> Vec<CapitalisedRun> {
         if j > i {
             out.push(CapitalisedRun {
                 range: toks[i].range.start..toks[j].range.end,
+                words: toks[i..=j].iter().map(|t| t.range.clone()).collect(),
                 starts_sentence: toks[i].starts,
             });
         }

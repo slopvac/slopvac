@@ -321,6 +321,16 @@ fn a_capitalised_run_breaks_at_two_spaces_punctuation_or_code() {
 }
 
 #[test]
+fn a_capitalised_run_lists_its_words() {
+    let text = "the AWS Well-Architected Framework";
+    let words: Vec<Vec<&str>> = capitalised_runs(text)
+        .into_iter()
+        .map(|r| r.words.into_iter().map(|w| &text[w]).collect())
+        .collect();
+    assert_eq!(words, [["AWS", "Well", "Architected", "Framework"]]);
+}
+
+#[test]
 fn a_capitalised_run_records_whether_it_opens_a_sentence() {
     assert_eq!(
         runs("Leverage Cloud Shell here. Then open Cloud Shell."),
