@@ -780,12 +780,49 @@ mod tests {
         );
     }
 
-    /// Pieces biased toward what the code-span opener reads, without quote characters. `. \0`
-    /// is a piece of its own, so a cut before a code span is common.
+    #[test]
+    fn a_quote_the_word_count_pairs_differently_across_a_cut_is_a_known_mismatch() {
+        // Opener on, the last two quotes pair (3 words); off, the first two pair (4 words)
+        // (slopvac-8l4.5.62).
+        assert_eq!(
+            (
+                words("'a. \0'a1 a a'", true),
+                words("'a. \0'a1 a a'", false)
+            ),
+            (3, 4)
+        );
+    }
+
+    #[test]
+    fn a_literal_control_character_after_a_cut_is_a_known_word_total_mismatch() {
+        // A literal U+001F between a terminal mark and a span: on, 2 words; off, 3
+        // (slopvac-8l4.5.63). The quote-free pieces leave U+001C to U+001F out for that reason.
+        assert_eq!(
+            (words("a.\u{1f}\0a", true), words("a.\u{1f}\0a", false)),
+            (2, 3)
+        );
+    }
+
+    /// The retained masked spans plus word-like characters over all sentences of a split.
+    fn kept(text: &str, code_span_opens: bool) -> usize {
+        let mut total = 0;
+        each_sentence_with(text, &mut Work::default(), code_span_opens, |found| {
+            for c in found.part.chars() {
+                total +=
+                    usize::from(c == SENTINEL || WORDLIKE.is_match(c.encode_utf8(&mut [0; 4]))?);
+            }
+            Ok(true)
+        })
+        .unwrap();
+        total
+    }
+
+    /// Pieces biased toward what the code-span opener reads, without quote characters or the
+    /// control characters U+001C to U+001F. `. \0` is a piece of its own, so a cut before a
+    /// code span is common.
     const PIECES: &[&str] = &[
-        "\0", "\0", "\0", "\0", ".", ".", ".", "!", "?", " ", " ", " ", "  ", "\u{1f}", "\n",
-        "e.g.", ")", "(", "]", "a", "run", "Z", "7", "\u{e9}", ",", "a1", "x/y", "-", ". \0",
-        ". \0",
+        "\0", "\0", "\0", "\0", ".", ".", ".", "!", "?", " ", " ", " ", "  ", "\n", "e.g.", ")",
+        "(", "]", "a", "run", "Z", "7", "\u{e9}", ",", "a1", "x/y", "-", ". \0", ". \0",
     ];
 
     proptest::proptest! {
@@ -798,17 +835,19 @@ mod tests {
             proptest::prop_assert_eq!(words(&text, true), words(&text, false), "{:?}", text);
         }
 
-        /// A quote can reach across a cut in the word count, which adds a word, but the
-        /// opener never drops one.
+        /// Quotes can shift which words the count reaches, but never which retained masked
+        /// spans and word-like characters the sentences hold.
         #[test]
-        fn the_code_span_opener_never_lowers_the_document_word_total(
+        fn the_code_span_opener_keeps_every_retained_span_and_word_character(
             pieces in proptest::collection::vec(
-                proptest::sample::select([PIECES, &["'", "\""]].concat()),
+                proptest::sample::select(
+                    [PIECES, &["'", "\"", "\u{1c}", "\u{1d}", "\u{1e}", "\u{1f}"]].concat()
+                ),
                 0..12,
             )
         ) {
             let text = pieces.concat();
-            proptest::prop_assert!(words(&text, true) >= words(&text, false), "{:?}", text);
+            proptest::prop_assert_eq!(kept(&text, true), kept(&text, false), "{:?}", text);
         }
     }
 
