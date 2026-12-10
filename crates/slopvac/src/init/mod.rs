@@ -232,7 +232,10 @@ pub fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
             })
             .map_err(|err| crate::owners::agents_error(&err, &root))?;
             for line in outcome.lines {
-                say(out, &redact::redact_root(&line, &root))?;
+                say(
+                    out,
+                    &slopvac_sanitize::line(&redact::redact_root(&line, &root)),
+                )?;
             }
         }
     }

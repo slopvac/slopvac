@@ -272,6 +272,33 @@ mod tests {
     use crate::rule_catalog::catalog_of;
     use rstest::rstest;
 
+    /// A refused config shows its file name and quoted values escaped, keeps the real newlines
+    /// between its lines, and gives the report the raw text.
+    #[test]
+    fn a_refused_config_is_shown_escaped_with_a_raw_report_message() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a\u{1b}b.toml");
+        std::fs::write(
+            &path,
+            "schema_version = 3\n\n[categories]\n\"no\\u001bpe\" = \"off\"\n",
+        )
+        .expect("write");
+        let err = load_labeled(&path, "a\u{1b}b.toml", lint_settings::presets())
+            .map(drop)
+            .expect_err("the config is refused");
+        let shown = crate::engine::config_error(&err, dir.path());
+        assert_eq!(shown.code, "config-invalid-value");
+        assert!(!shown.message.contains('\u{1b}'), "{:?}", shown.message);
+        assert!(
+            shown.message.contains("a\\u{1b}b.toml:"),
+            "{}",
+            shown.message
+        );
+        assert!(shown.message.contains("\n "), "{}", shown.message);
+        let raw = shown.report_message.expect("a report message");
+        assert!(raw.contains('\u{1b}'), "{raw:?}");
+    }
+
     /// The severities that the config text `body` gives, over `rules`.
     fn severities(rules: &Catalog, body: &str) -> Severities {
         let dir = tempfile::tempdir().expect("tempdir");

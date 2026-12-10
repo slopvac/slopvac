@@ -105,8 +105,14 @@ fn plugin_dir(m: &ArgMatches) -> PathBuf {
         .map_or_else(|| PathBuf::from("."), PathBuf::from)
 }
 
+/// A path as a message shows it, raw: for a message that is escaped whole after it is built.
 fn shown(path: &Path, cwd: &Path) -> String {
-    slopvac_sanitize::line(&crate::redact::shown_path(path, cwd))
+    crate::redact::shown_path(path, cwd)
+}
+
+/// [`shown`], escaped once, for a message that is not escaped after it is built.
+fn shown_escaped(path: &Path, cwd: &Path) -> String {
+    slopvac_sanitize::line(&shown(path, cwd))
 }
 
 fn refusal(message: &AuthorText) -> CliError {
@@ -149,7 +155,7 @@ fn new(m: &ArgMatches, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> 
     let (base, leaf) = split_destination(&dir);
     if occupied(base, &leaf) {
         return Err(refusal(&AuthorText::DirExists {
-            path: shown(&dir, cwd),
+            path: shown_escaped(&dir, cwd),
         }));
     }
     let api = format!("slopvac_api = {}\n", ApiVersion::highest_supported().get());
@@ -168,7 +174,7 @@ fn new(m: &ArgMatches, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> 
     ];
     let write_failed = |path: &Path, kind: String| {
         refusal(&AuthorText::WriteFailed {
-            path: shown(path, cwd),
+            path: shown_escaped(path, cwd),
             kind,
         })
     };
@@ -186,7 +192,7 @@ fn new(m: &ArgMatches, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> 
             Ok(()) => {}
             Err(slopvac_fs::Error::Precondition { .. }) => {
                 return Err(refusal(&AuthorText::DirExists {
-                    path: shown(&dir, cwd),
+                    path: shown_escaped(&dir, cwd),
                 }));
             }
             // The text of the error names the step that failed and never the path.
@@ -195,14 +201,14 @@ fn new(m: &ArgMatches, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> 
         say(
             out,
             &AuthorText::Wrote {
-                path: shown(&path, cwd),
+                path: shown_escaped(&path, cwd),
             },
         )?;
     }
     say(
         out,
         &AuthorText::NewNext {
-            path: shown(&dir, cwd),
+            path: shown_escaped(&dir, cwd),
         },
     )?;
     Ok(exit::PASS)
@@ -259,7 +265,7 @@ enum Loaded {
 fn load(dir: &Path, cwd: &Path) -> Result<Loaded, CliError> {
     let unreadable = |kind: String| {
         refusal(&AuthorText::DirUnreadable {
-            path: shown(dir, cwd),
+            path: shown_escaped(dir, cwd),
             kind,
         })
     };
@@ -323,7 +329,7 @@ fn settle(
 ) -> Result<Loaded, CliError> {
     let unreadable = |kind: String| {
         refusal(&AuthorText::DirUnreadable {
-            path: shown(dir, cwd),
+            path: shown_escaped(dir, cwd),
             kind,
         })
     };
@@ -515,4 +521,28 @@ fn test(dir: &Path, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> {
         writeln!(out, "{}", slopvac_report::render_notice(&notice)).map_err(write_failed)?;
     }
     Ok(u8::try_from(report.exit_code()).unwrap_or(exit::INCOMPLETE))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An invalid plugin in a directory with a backslash in its name shows the path escaped
+    /// once on the terminal, and raw in the report message.
+    #[test]
+    fn an_invalid_plugin_path_is_escaped_once() {
+        let cwd = tempfile::tempdir().expect("cwd");
+        let dir = cwd.path().join("a\\b");
+        std::fs::create_dir(&dir).expect("mkdir");
+        let Ok(Loaded::Invalid(err)) = load(&dir, cwd.path()) else {
+            panic!("the empty directory is an invalid plugin");
+        };
+        assert!(err.message.contains("a\\\\b"), "{}", err.message);
+        assert!(!err.message.contains("a\\\\\\\\b"), "{}", err.message);
+        let report = err.report_message.expect("a report message");
+        assert!(
+            report.contains("a\\b") && !report.contains("a\\\\b"),
+            "{report}"
+        );
+    }
 }

@@ -155,13 +155,13 @@ fn agents_message(err: &AgentsError, root: &Path) -> String {
                 })
             );
             let body = rendered.strip_prefix(&prefix).unwrap_or(&rendered);
-            // Escape the text, keeping its layout newlines, then replace each path the owner
-            // named, whole, before any text inference. `shown_escaped` escapes its path once.
-            let mut body = slopvac_sanitize::terminal(body);
+            // Replace each path the owner named, whole, and redact the raw text, then escape
+            // the rendered diagnostic once, keeping its layout newlines.
+            let mut body = body.to_owned();
             for named in source.paths() {
-                body = body.replace(&slopvac_sanitize::terminal(&named), &shown_escaped(&named));
+                body = body.replace(named.as_str(), &shown(&named));
             }
-            redact::redact_absolute(&body, &cwd)
+            slopvac_sanitize::terminal(&redact::redact_absolute(&body, &cwd))
         }
     }
 }
@@ -261,7 +261,8 @@ pub fn setup(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
         .unwrap_or_else(|| PathBuf::from("."));
     let outcome = setup::run(m).map_err(|e| agents_error(&e, &root))?;
     for line in &outcome.lines {
-        write(out, &format!("{}\n", redact::redact_root(line, &root)))?;
+        let line = slopvac_sanitize::line(&redact::redact_root(line, &root));
+        write(out, &format!("{line}\n"))?;
     }
     Ok(outcome.exit)
 }
