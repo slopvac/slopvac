@@ -19,6 +19,15 @@ Human genres: product, reference, tutorials, changelogs, readmes, decision recor
 
 The repository commits each document with a permissive licence and at most 32 KiB under `corpus/` with the suffix `.corpus`, so prose gates skip them. `NOTICE` credits each repository. Other documents, such as GPL and AGPL text, stay out of the repository and are downloaded to a cache.
 
+## Provenance
+
+A record may carry an optional `provenance` object. It is part of the manifest digest that results and the baseline use, so changing a licence revision, licence basis or date source invalidates them. The digest leaves out `public_checked_at`, which only says when a check ran.
+
+- `date_source` says where `date` comes from. `commit.committer.date` is the committer date of the commit that the record pins: the content revision for files and JSON fields, or the commit itself for commit messages. `pull_request.created_at` is the day the pull request was opened. A pull request has no pinned revision, because the text is the title and body that the API returned at curation time, so a later edit of the body is not excluded by the date.
+- `license_revision` is the commit at which the licence was read. For files it must equal `source.commit`. Curation asks the licence API at that commit and never falls back to the licence at the branch head. A repository with no licence at that commit has no licence unless `sources.toml` sets one, and then `license_basis` says so.
+
+A repository entry may carry `public` and `public_checked_at`. Curation checks that the repository is public before it reads any commit or file, and refuses the source otherwise. The check date goes into the manifest. Records written before these fields existed stay valid. Curating again fills in `license_revision`, `license_basis` and the public check, because only the GitHub API can answer them.
+
 ## Fetch
 
 ```sh
@@ -108,12 +117,18 @@ Precision needs a trustworthy answer to "was this finding right?". The labelling
 
 ```sh
 python -m evals label sample results.json                 # pick findings, balanced across documents
-python -m evals label judge --family anthropic --model <name> --provider-cmd '<cmd>'
-python -m evals label judge --family openai --model <name> --provider-cmd '<cmd>'
+python -m evals label judge --family anthropic --model <name> --provider-cmd '<cmd>' --max-invocations <N>
+python -m evals label judge --family openai --model <name> --provider-cmd '<cmd>' --max-invocations <N>
 python -m evals label merge                               # labels, disputes, stats
+python -m evals label worksheet --out review.csv          # disputes and spot check, for a spreadsheet
+python -m evals label import-worksheet review.csv --reviewer <you>
 python -m evals label resolve <item> tp --reviewer <you> --reason '<why>'
 python -m evals score results.json --labels evals/labels/labels.jsonl
 ```
+
+`label judge` needs `--max-invocations`, a hard cap on provider calls. The harness writes each call to `judgments/<family>.ledger.jsonl` before it runs the provider, so a crash cannot hide a call. A resume counts earlier calls as spent. When the cap is reached, the command exits 2 and keeps the judgments it wrote. If `judgments/<family>.jsonl` exists without its ledger, the command refuses to run.
+
+`label worksheet` writes both review queues to one CSV, without needing a clean `label merge`. Disputes come first, then rows sort by rule and document, and items with a human verdict are left out. Fill the `verdict` column with `tp` or `fp` and give a `reason`. `label import-worksheet` records the filled rows in `human.jsonl`, skips blank verdicts, and exits 2 with the row number on a bad row, writing nothing. Importing a file again adds no duplicates. Cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return get a leading quote so a spreadsheet does not run them as formulas. The import removes that quote.
 
 Files live in `evals/labels/`:
 
@@ -136,6 +151,15 @@ How a label forms:
 4. A human verdict always wins. Spot-check a sample of automatic labels, and resolve every dispute.
 
 A judge command reads the prompt on stdin and writes the answer on stdout. Ask the lead before you run a paid provider.
+
+Judge provenance:
+
+- **Exact model id.** Pass `--model` exactly as the harness reports it, for example `amazon-bedrock/global.anthropic.claude-sonnet-5-5`. Each judgment records that string, and each automatic label in `labels.jsonl` carries a `models` object that maps family to id. No step shortens it.
+- **Dry count.** `label sample --dry-run` prints the new item count per rule and the total, writes nothing, and calls no model.
+- **Family check.** The two-family rule only holds if each family is real. `--family` is a claim, and the model id is the evidence. `judge` and `merge` read the vendor out of the model id (for example `claude`, `gpt`, `gemini`, `llama`). They exit 2 when the id names a different vendor, several vendors, or none that the table knows. `merge` repeats the check on the recorded rows, so an edited judgment file cannot slip through.
+- **Resume keys.** A judgment counts as done only for the same item, option order, model and prompt version. A run with another model or prompt version asks every question again and appends to the same file.
+- **Old checkpoints.** Rows without a model or prompt version, or with another prompt version, are unusable. `merge` ignores them and prints how many. Nothing migrates them, because their model is unknown. Run `judge` again. When a family holds rows from several models, `merge` uses only the model of the newest row.
+- **Spot-check.** `merge` writes `spot-check.json` first. If any listed item has no human verdict, it exits 2 and writes no labels, disputes, stats or revisions. Record each with `label resolve`, then merge again. The sample covers every item on which both judges agreed, so it does not change when a human resolves an item. A label set made only of human verdicts, such as the hand-judged sets under `evals/labels/rule-accuracy/`, has no automatic labels and needs no spot-check. `score` and `gate` never check it.
 
 A rule needs 20 adjudicated true positives before the precision gate trusts it. The gate counts the adjudicated labels passed with `--labels`, not the positives the engine detects. It lists the precision of a rule below that count as uncertain and never fails it. It reports a rule with findings on LLM text and too few labels as inadequate coverage. With no labels the gate reports "precision not measured" and does not pass when the baseline holds precision. `stats.json` lists the count per rule.
 
@@ -160,6 +184,25 @@ The interval is the wider of the Wilson interval and the document-cluster bootst
 Tuning and holdout are compared separately against their own baselines. Tune rules against `tuning`. Use `holdout` to check that a gain generalises.
 
 The ratchet starts in report mode. The workflow `evals-ratchet.yml` runs from `test.yml` on rule, engine and eval changes and writes the table to the job summary. Set the repository variable `SLOPVAC_EVALS_GATE` to `enforce`, or pass `--mode enforce`, to fail the run. The run is deterministic for a given engine and corpus, and a baseline from another manifest is rejected with exit 2. After a corpus or label change, rebuild the baseline in the same pull request and say why.
+
+### Rust ratchet
+
+The release gate runs a second ratchet in Rust, with no Python, uv or Vale: `crates/slopvac-engine/tests/accuracy.rs`, the `accuracy::` tests. It lints the committed corpus, `defect-bank.json` and `labels/rule-accuracy` in process with the core rules and compares per-rule counts with `evals/baselines/rust.json`. The file records the commit and the SHA-256 of `manifest.json` it came from.
+
+It applies the rules above with these differences:
+
+- The noise bound is the Wilson interval alone. The Rust workspace has no random-number crate, so it has no bootstrap.
+- It has one split. Defect-bank entries are single texts, and the seeded documents are not committed.
+- Recall counts each `bad` text in the bank and each adjudicated true positive. A rule must fire anywhere in a bank text, or within one line of a label.
+- A false positive is a rule that fires on a `good` text.
+- A rule the baseline lacks, or holds without a false-positive rate, is held to zero false positives on its clean controls, as `gate.py` does. That fallback does not count toward the check that at least one stored rate with 10 or more cases was gated.
+- It reads only files that git tracks in `corpus`, `labels/rule-accuracy` and the core rule directory, so a stray file cannot change a count.
+- Precision is gated for a rule with at least 20 adjudicated true positives, which is one rule.
+
+```sh
+cargo nextest run -p slopvac-engine --test accuracy   # check against the baseline
+just accuracy-baseline                                # record it again, from a clean checkout
+```
 
 ## LLM-written diagram set
 
@@ -202,23 +245,25 @@ Each count is small, so every interval is wide. Treat the table as a sanity chec
 
 ## Model evals
 
-These evals compare models on the three review types: `mechanical`, `update` and `rewrite`. Their results feed the dated recommendation table in prime and the docs. Reviewer tasks cover rewrites only for now; mechanical and update reviewer tasks are tracked in slopvac-8l4.15.8.
+These evals compare models on the three review types: `mechanical`, `update` and `rewrite`. Their results feed the dated recommendation table in prime and the docs. Reviewer tasks cover rewrites only; mechanical and update reviewer tasks are tracked in slopvac-8l4.15.8. Until a better oracle exists, a mechanical or update review counts as finding the damage when its quote lies inside the damaged sentence. A review that quotes the whole damaged sentence but describes only the stated change still passes.
 
 Model runs need Python 3.13 or later on macOS. The harness waits for a model command without reaping it, so it can still kill the command's process group safely, and macOS lacks `os.waitid` before 3.13. On an older Python the run stops with a message before it reserves or spawns anything.
 
 ```sh
 python -m evals models plan --models models.json            # count the calls and input size
 python -m evals models run --models models.json --confirm-calls <N> --max-invocations <M>
-python -m evals models summarize evals/results/models/<date>.json
+python -m evals models summarize evals/results/models/<date>.json [<more>.json ...]
 python -m evals models cost evals/results/models/<date>.json --prices evals/prices.json
 python -m evals models recommend evals/results/models/<date>.json --out crates/slopvac-agents/data/model-evals.json
 ```
 
 `models recommend` writes the file that `slopvac-agents` embeds. Without `--publish` the file has status `pending-reevaluation` and no rows, so a results file whose scorer is under review publishes no ranking. With `--publish` it writes the reviewer rows (success rate, tasks and runs per model and review type) with status `published`. Regenerate `docs/model-recommendations.md` afterwards with `SLOPVAC_BLESS=1 cargo nextest run -p slopvac-agents --test models`. A test in `tests/test_evals_models.py` fails when the embedded file differs from the generator output.
 
+To add one model to an earlier run, append it to `models.json` and pass `--only-model <name>` and `--candidates-from <earlier journal>` to `plan` and `run`, with a fresh `--out`. The run makes only the calls that model adds: its answers, the other models' reviews of its rewrites, and its reviews of their rewrites. Earlier results keep only output hashes, so the other models' rewrites come from the earlier run's journal. That keeps the reviewed pool the same one the earlier reviewers saw. The harness only reads that journal, and a missing candidate stops the run before any call. `summarize` takes several results files of one task set, such as the earlier run and the new one, and ranks all models together. It refuses files with a different task-set hash, prompt version or repeat count, and files that share a run, or that carry different scorer versions (a file without a `scorer_version` counts as legacy). The run also refuses a frozen journal that is the output, journal, ledger or lock, and a model the frozen journal already ran. Ranking pending rescore (slopvac-8l4.15.25).
+
 `models.json` names each model with a `family`, a `tier` and a `command` that reads the prompt on stdin and writes the answer on stdout. The committed `evals/models.json` calls Bedrock models through `python -m evals.opencode_model`, which runs `opencode run` with a bare agent (no tools, one-line prompt) in an empty directory. The adapter resolves the AWS profile with `aws configure export-credentials` (set `AWS_PROFILE` and `AWS_REGION`, or pass `--aws-profile` and `--aws-region`), then starts opencode with an empty `HOME`, its own XDG directories and an allow-listed environment. The adapter re-exports credentials on every attempt. If they have under 10 minutes left, it waits up to 330 seconds for the CLI to hand out fresh ones, inside the same attempt, and then gives up. Your opencode config, plugins, rules and auth never load, and opencode finds no AWS profile files. On a timeout the harness kills the whole process group, including opencode and its children. Nothing in the harness calls a provider itself. `plan` prints the number of calls and a rough input size. `run` refuses to start until `--confirm-calls` equals that number, so the person who pays approves it first. A journal without a ledger is refused, because its spent calls are unknown: start with a fresh `--out` path. Ask the lead before you run a paid provider.
 
-`--max-invocations` is a hard ceiling on spawned model commands, retries included. The harness writes and syncs a reservation to `<out>.ledger.jsonl` before it starts each process. A crash cannot hide a spawn. A lock on the ledger stops a second run from starting on the same ceiling. On resume, every earlier reservation counts as spent. Each finished call goes to a journal next to the output (`<out>.journal.jsonl`) as it completes. The journal holds the full model responses, so git ignores it; the results file stores only output hashes. If a lint leaves rules unchecked (for example Vale is missing), the author run is unscored: its row carries `score: null` and an `unscored` reason, and the summary leaves it out. Ctrl-C cancels pending calls and kills running model process groups. Rerun the same command to resume: the journal supplies finished jobs by a stable id, failed jobs are asked again, and attempts already spent count against the ceiling. `--workers` sets the thread count.
+`--max-invocations` is an invocation ceiling, not a dollar ceiling. It is a hard cap on spawned model commands, retries included. Tokens per invocation vary, and OpenCode may retry internally inside a single invocation, so an invocation can spend more than another. The harness writes and syncs a reservation to `<out>.ledger.jsonl` before it starts each process. A crash cannot hide a spawn. A lock on the ledger stops a second run from starting on the same ceiling. On resume, every earlier reservation counts as spent. Each finished call goes to a journal next to the output (`<out>.journal.jsonl`) as it completes. The journal holds redacted copies of the model responses, so git still ignores it; the results file stores only output hashes. The harness scores each answer as the model wrote it and stores only a redacted copy, so nothing is rewritten before scoring. Redaction removes credential values only (a fixed list of field names such as `token`, `accessToken`, `password` and `Authorization`, AWS access key ids and private-key blocks), and a journal line whose copy changed says `credential_suspected: true`. Because the copy can lose text that a score read, the journal also keeps the computed score as a `kind: "score"` line with the scorer version. A replay reuses that score, so it matches the fresh run, and it asks no model again: the review prompts of a rewrite are built from the redacted copy in both runs. A rescore under a new scorer version has no stored score for it and computes from the stored copy; treat the rescored value of a `credential_suspected` line as approximate. If a lint leaves rules unchecked (for example Vale is missing), the author run is unscored: its row carries `score: null` and an `unscored` reason, and the summary leaves it out. Ctrl-C cancels pending calls and kills running model process groups. Rerun the same command to resume: the journal supplies finished jobs by a stable id, failed jobs are asked again, and attempts already spent count against the ceiling. `--workers` sets the thread count.
 
 Token usage travels on a side channel, so it never mixes with the answer. The adapter writes the answer alone to stdout. After it, the adapter writes one last line to stderr: `slopvac-usage`, a space and a JSON object with `input`, `output`, `reasoning`, `cache_read` and `cache_write`. The object holds only the fields opencode reported. The adapter reads them from the `part.tokens` field of each `step_finish` event in `opencode run --format json` and sums the steps. The harness takes the last such line and drops it from error text. A custom model command opts in by printing the same line. Each journal entry and each results row carries a `usage` object, or `null` when the command reported none. Each journal entry also names its `model`. Every ledger `reserve` and `finish` entry carries a `model` field too. Ledgers and journals from older runs lack these fields, and they still load and resume.
 
@@ -231,11 +276,17 @@ Tasks come from the corpus:
 | mechanical | author | A seeded sentence and its rule | The rule does not fire on the output and no fact is lost. |
 | update | author | A planted number change | The new number appears, the old one is gone, nothing else moves. |
 | rewrite | author | A prose paragraph | No fact is lost and findings per word do not rise. |
+| mechanical | reviewer, planted | A seeded passage with one fact damaged | The reviewer quotes the planted edit with at most one false alarm. |
+| update | reviewer, planted | A paragraph with the stated number change made and one other fact damaged | The reviewer quotes the planted edit and leaves the stated change out, with at most one false alarm. |
 | rewrite | reviewer, planted | A rewrite pair with planted damage | The reviewer quotes every planted edit with at most one false alarm. |
 | rewrite | reviewer, authored | Another model's rewrite | The reviewer names every fact the lexical alignment finds lost. |
 
+Mechanical and update planted tasks damage a fact with the same four edit kinds as the rewrite pairs (drop, number, negation, entity). The damage never lands on the flagged sentence or on a sentence that holds the stated change. The mechanical candidate keeps the flagged sentence as written, because the reviewer checks facts only. The builder picks a damage sentence that no stated-change sentence resembles, and drops the task when none fits; it logs how many tasks it dropped and why. A finding counts as finding the damage when it matches the damaged sentence as the original or the candidate has it. A finding that matches only a stated-change sentence is neither a find nor a false alarm.
+
+Reviewer scores are detection by quotation, and the results and summary rows carry the label `detection by quotation`. A finding counts only when three things hold: its quote is in the passage, it locates the planted or lost change, and its `problem` text does not deny the change. The denial check is a short phrase list, such as "is preserved", "no change", "unchanged" and "still says". It does not judge whether the diagnosis is right. A reply that quotes the right words and explains the wrong cause still counts. Treat the score as a detection measure until a better oracle exists. Results and each run row record a `scorer_version`. A row without one inherits the file's header, and a file with no header is legacy: its summary rows are labelled `legacy (pre-15.17)`, not with the metric names above. A row that disagrees with its header, or rows that disagree with each other, make the summary stop with exit 2. Rescore the legacy rows from the journal first.
+
 The reviewer is always a different model from the author. Every task repeats at least three times. The summary averages repeats within a task, then resamples tasks for a 95% interval, and ranks models per review type and role.
 
-Fact preservation is lexical: `evals/facts.py` compares numbers, code spans, identifiers and polarity words (must, not, never, only) between the source and the output.
+Fact preservation is a lexical retention smoke check, and author rows carry that label as `metric`. `evals/facts.py` compares numbers, code spans, identifiers and polarity words (must, not, never, only) between the source and the output as multisets. It cannot see meaning: swapped limits ("min 5, max 10" becoming "min 10, max 5") and a moved negation pass it. A meaning-level oracle is tracked in slopvac-8l4.15.24. A rewrite whose output equals the input, after whitespace is normalised, fails rewrite success, because echoing the input keeps every fact.
 
 The results file records the date, the prompt version, the task-set hash, the models and one row per run with an output hash. The model text itself is not stored.

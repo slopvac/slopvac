@@ -8,17 +8,31 @@
 //!
 //! The types in [`Rule`] and [`Category`] reject what the schemas reject. The JSON Schemas
 //! the types generate come from [`rule_schema`], [`rule_file_schema`] and [`category_schema`].
+#![allow(
+    clippy::allow_attributes_without_reason,
+    clippy::expect_used,
+    reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
+)]
 
 mod error;
 mod ext;
 mod matcher;
+mod messages;
 mod model;
+mod parse_error;
 mod ruleset;
+mod scan_cost;
 mod schema;
 
-pub use error::{LoadError, LoadErrorKind, LoadErrors};
+pub use error::{LoadError, LoadErrorKind, LoadErrors, PackBudget};
 pub use ext::{UniqueVec, ValueError};
 pub use matcher::{CompileError, CompileOptions, LexicalMatcher};
+pub use messages::message_entries;
 pub use model::*;
-pub use ruleset::{LoadedCategory, LoadedRule, MAX_RULE_FILE_BYTES, RuleSet};
-pub use schema::{category_schema, rule_file_schema, rule_schema};
+pub use ruleset::{
+    BudgetHit, CompileBudget, LoadedCategory, LoadedRule, MAX_AUTHORED_PATTERN_BYTES,
+    MAX_PACK_BYTES, MAX_PACK_ENTRIES, MAX_PACK_FILES, MAX_RULE_ENTRIES, MAX_RULE_FILE_BYTES,
+    RuleSet, count_rules,
+};
+pub use scan_cost::{ScanConstruct, UncheckedSyntax};
+pub use schema::{category_schema, rule_file_schema, rule_schema, schema_generator};

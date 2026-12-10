@@ -6,6 +6,7 @@
 # Judgement rules always get an entry: their level is the review level of the tier.
 schema_version = 3
 description = "Category and rule levels that the 2.x normal profile set. `slopvac migrate` selects it."
+genre_settings = false
 
 [categories.ai-residue]
 severity = "error"
@@ -42,25 +43,18 @@ severity = "error"
 max_per_100_words = 0.6
 weight = 1.5
 
+[categories.diagram]
+severity = "off"
+
 [categories.docs-discipline]
 severity = "warning"
 max_per_100_words = 0.5
-weight = 1.0
-
-[categories.meta]
-severity = "error"
-max_per_100_words = 0.0
 weight = 1.0
 
 [categories.orwell]
 severity = "error"
 max_per_100_words = 0.8
 weight = 1.5
-
-[categories.orwell-voice]
-severity = "error"
-max_per_100_words = 0.5
-weight = 1.0
 
 [categories.prose-agency]
 severity = "warning"
@@ -71,11 +65,6 @@ weight = 1.0
 severity = "warning"
 max_per_100_words = 1.5
 weight = 0.8
-
-[categories.prose-density]
-severity = "suggestion"
-max_per_100_words = 1.0
-weight = 0.5
 
 [categories.prose-discipline]
 severity = "error"
@@ -147,13 +136,13 @@ severity = "warning"
 max_per_100_words = 1.0
 weight = 0.8
 
-[categories.ste-vocabulary]
-severity = "off"
-
 [categories.ste-words]
 severity = "warning"
 max_per_100_words = 1.5
 weight = 0.8
+
+[categories.terms]
+severity = "off"
 
 [rules]
 "ai-tells-structure.contrastive-appositive" = "suggestion"
@@ -238,6 +227,7 @@ weight = 0.8
 "prose-inflation.borderline-hype" = "suggestion"
 "prose-scope.code-change-prose-scope" = "error"
 "prose-scope.epigram" = "suggestion"
+"prose-scope.mixed-content-types" = "suggestion"
 "ste-descriptive.information-not-gradual" = "suggestion"
 "ste-descriptive.missing-key-word-structure" = "suggestion"
 "ste-descriptive.paragraph-without-related-information" = "suggestion"
@@ -256,21 +246,20 @@ weight = 0.8
 "ste-safety.risk-level-word-missing-or-wrong" = "error"
 "ste-sentences.omitted-subject" = "suggestion"
 "ste-sentences.sentence-not-short-or-clear" = "error"
-"ste-sentences.vertical-list-item-punctuation" = "suggestion"
 "ste-sentences.missing-connector-between-related-sentences" = "suggestion"
 "ste-sentences.missing-article-or-determiner" = "suggestion"
-"ste-verbs.verb-form-not-listed" = "suggestion"
+"ste-verbs.verb-form-not-listed" = "off"
 "ste-verbs.complex-tense" = "suggestion"
 "ste-verbs.past-participle-not-adjectival" = "suggestion"
 "ste-verbs.auxiliary-stacking" = "suggestion"
 "ste-verbs.gerund-outside-noun-use" = "suggestion"
 "ste-verbs.passive-voice" = "suggestion"
 "ste-verbs.nominalized-action" = "suggestion"
-"ste-words.word-outside-controlled-vocabulary" = "suggestion"
+"ste-words.word-outside-controlled-vocabulary" = "off"
 "ste-words.obligation-word-substitution" = "suggestion"
-"ste-words.word-used-in-wrong-part-of-speech" = "suggestion"
+"ste-words.word-used-in-wrong-part-of-speech" = "off"
 "ste-words.word-used-outside-permitted-sense" = "suggestion"
-"ste-words.verb-or-adjective-form-not-permitted" = "suggestion"
+"ste-words.verb-or-adjective-form-not-permitted" = "off"
 "ste-words.domain-noun-category-membership" = "suggestion"
 "ste-words.unapproved-word-not-a-domain-noun" = "suggestion"
 "ste-words.domain-noun-not-organization-approved" = "suggestion"

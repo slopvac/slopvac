@@ -6,13 +6,57 @@ note: >-
   Add a variant with `#[derive(Catalog)]` in the crate's `messages.rs` and render it. Tests,
   benches, examples, `cfg(test)` modules, `tracing` events and `panic!` are exempt. For a
   machine-format writer, add `// ast-grep-ignore: user-text-literal` above the call.
-# The rule applies only to crates that adopted the registry. Add a crate's glob here when
-# it migrates; the last step widens this to every crate.
+# The rule covers the sources of every crate. A file that cannot migrate yet sits in `ignores`
+# under a TEMPORARY comment that names its bead; delete the entry when the bead lands.
 files:
-  - crates/slopvac-messages/src/**
+  - "crates/*/src/**"
 ignores:
+  # The form field labels go to GitHub issue forms, and open PR #798 edits the file.
+  - crates/slopvac/src/report/fields.rs
   # Audit output is for contributors reading a failing test, not for users.
   - crates/slopvac-messages/src/audit.rs
+  # A generated reference page: its prose is exempt because the prose gate covers it.
+  - crates/slopvac-terms/src/reference.rs
+  # A generated reference page: its prose is exempt because the prose gate covers it.
+  - crates/slopvac-styles/src/reference.rs
+  # A generated reference page: its prose is exempt because the prose gate covers it.
+  - crates/slopvac/src/reference.rs
+  # The `frontmatter-spans` exemption in docs/engineering.md: its callers wrap its errors.
+  - crates/frontmatter-spans/**
+  # Text that only contributors see: the compile errors of the derive macro.
+  - crates/slopvac-messages-derive/**
+  # Text that only contributors see: the lock audit that the registry tests run.
+  - crates/slopvac/src/messages.rs
+  # Text that only contributors see: the output of the schema generator.
+  - crates/slopvac-schemas/src/main.rs
+  # Generated reference prose: the code that writes the genre pages is exempt with them.
+  - crates/slopvac-context/src/reference.rs
+  # TEMPORARY: slopvac-8l4.21.37. The file builds the `evidence` of context tags, so the whole
+  # file is exempt. Gap: until that bead lands, nothing stops new user text from entering this
+  # file. The bead scopes the exemption to the evidence value and removes this entry.
+  - crates/slopvac-context/src/declared.rs
+  # TEMPORARY: slopvac-8l4.21.37. The file builds the `evidence` of context tags, so the whole
+  # file is exempt. Gap: until that bead lands, nothing stops new user text from entering this
+  # file. The bead scopes the exemption to the evidence value and removes this entry.
+  - crates/slopvac-context/src/builtin/sentence.rs
+  # TEMPORARY: slopvac-8l4.21.37
+  - crates/slopvac-context/src/genre.rs
+  # TEMPORARY: slopvac-8l4.21.37
+  - crates/slopvac-context/src/cli.rs
+  # TEMPORARY: slopvac-8l4.21.37
+  - crates/slopvac-context/src/schema.rs
+  # TEMPORARY: slopvac-8l4.21.38
+  - crates/slopvac-rules/src/ext.rs
+  # TEMPORARY: slopvac-8l4.21.38
+  - crates/slopvac-rules/src/model.rs
+  # TEMPORARY: slopvac-8l4.21.38
+  - crates/slopvac-pcre2/src/ffi.rs
+  # TEMPORARY: slopvac-8l4.9.75
+  - crates/slopvac-plugin-loader/src/manifest.rs
+  # TEMPORARY: slopvac-8l4.9.75
+  - crates/slopvac-plugin-loader/src/error.rs
+  # TEMPORARY: slopvac-8l4.9.75
+  - crates/slopvac-plugin-loader/src/messages.rs
   - "**/tests/**"
   - "**/benches/**"
   - "**/examples/**"
@@ -40,6 +84,50 @@ rule:
             has:
               kind: string_literal
               regex: '[A-Za-z]{2,}[:,.]? +[A-Za-z{]'
+    # The message argument (the second one, not counting comments) of
+    # `CliError::new(code, message)` and `CliError::escaping(code, raw)`. The code argument
+    # is not checked, and a message from a catalog render is not a literal. `Self::new` and
+    # `Self::escaping` count only inside `impl CliError`.
+    - all:
+        - kind: call_expression
+        - has:
+            field: function
+            kind: scoped_identifier
+            all:
+              - has:
+                  field: name
+                  regex: ^(new|escaping)$
+              - has:
+                  field: path
+                  any:
+                    - kind: identifier
+                      regex: ^CliError$
+                    - kind: scoped_identifier
+                      has:
+                        field: name
+                        regex: ^CliError$
+                    - all:
+                        - kind: identifier
+                          regex: ^Self$
+                        - inside:
+                            kind: impl_item
+                            has:
+                              field: type
+                              matches: cli-type
+                            stopBy:
+                              kind: impl_item
+        - has:
+            field: arguments
+            has:
+              all:
+                - nthChild:
+                    position: 2
+                    ofRule:
+                      not:
+                        any:
+                          - kind: line_comment
+                          - kind: block_comment
+                - matches: cli-message
   not:
     inside:
       kind: mod_item
@@ -48,3 +136,96 @@ rule:
         regex: cfg\(test\)
         stopBy: neighbor
       stopBy: end
+# A literal message: a string, `concat!` or `format!`, alone or wrapped in a reference, a
+# pair of parentheses, `.to_string()`, `.to_owned()`, `.into()` or `String::from`.
+utils:
+  # The type `CliError`, with or without a path before it.
+  cli-type:
+    any:
+      - kind: type_identifier
+        regex: ^CliError$
+      - kind: scoped_type_identifier
+        has:
+          field: name
+          regex: ^CliError$
+  cli-message:
+    any:
+      - kind: string_literal
+      - kind: raw_string_literal
+      - kind: macro_invocation
+        has:
+          field: macro
+          any:
+            - kind: identifier
+              regex: ^(format|concat)$
+            - kind: scoped_identifier
+              all:
+                - has:
+                    field: name
+                    regex: ^format$
+                - has:
+                    field: path
+                    kind: identifier
+                    regex: ^(std|alloc)$
+            - kind: scoped_identifier
+              all:
+                - has:
+                    field: name
+                    regex: ^concat$
+                - has:
+                    field: path
+                    kind: identifier
+                    regex: ^(std|alloc|core)$
+      - kind: parenthesized_expression
+        has:
+          matches: cli-message
+      - kind: reference_expression
+        has:
+          field: value
+          matches: cli-message
+      - kind: call_expression
+        all:
+          - has:
+              field: function
+              kind: field_expression
+              all:
+                - has:
+                    field: field
+                    regex: ^(to_string|to_owned|into)$
+                - has:
+                    field: value
+                    matches: cli-message
+      - kind: call_expression
+        all:
+          - has:
+              field: function
+              kind: scoped_identifier
+              all:
+                - has:
+                    field: name
+                    regex: ^from$
+                - has:
+                    field: path
+                    any:
+                      - kind: identifier
+                        regex: ^String$
+                      - kind: scoped_identifier
+                        all:
+                          - has:
+                              field: name
+                              regex: ^String$
+                          - has:
+                              field: path
+                              kind: scoped_identifier
+                              all:
+                                - has:
+                                    field: name
+                                    regex: ^string$
+                                - has:
+                                    field: path
+                                    kind: identifier
+                                    regex: ^(std|alloc)$
+          - has:
+              field: arguments
+              has:
+                matches: cli-message

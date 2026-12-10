@@ -1,0 +1,29 @@
+core:ai-tells-register.false-agency-remainder -- Judge whether an abstraction occupies the subject slot
+kind: judgement   severity: suggestion   scope: sentence
+
+false agency: name the human, or use "you" and put the reader in the seat
+
+Fix: Name the human. Where no specific person fits, use "you" and put the reader in the seat.
+
+Decide by asking: Is the subject performing deliberate intent or choice, or is it a checkable technical actor under a specification? If it is a MUST/MUST NOT/DEFAULT line, imperative steering, quoted text, or a component causally operating, PRESERVE; flag only unowned intent, merit, or self-causation.
+Lint never reports this rule; `slopvac prime review` applies it.
+
+Examples
+  - The complaint becomes a fix.
+  + The team fixed it that week.
+  - A bet lives or dies in days.
+  + You learn within a week whether the bet paid.
+  - The parser rejects malformed JSON.
+    preserve: technical actor performing a checkable operation
+  - The cache evicts entries.
+    preserve: component performing a checkable operation
+  - MUST reject invalid input.
+    preserve: normative specification line
+  - Run the migration.
+    preserve: imperative steering
+  - The cache wants to protect you.
+  + The cache evicts entries.
+
+Source: AI tells catalog — register.md ("False agency")
+  Judgement remainder of prose-agency.false-agency, which mechanises the seven named subject-verb bands. This rule carries the open case, because the catalog's own definition -- "an abstraction promoted to actor" -- is productive: any abstract noun can occupy the subject slot, so no closed list finishes the job. The catalog distinguishes it from the two entries around it: those grant a component desert ("earns its keep", ai-tells-register.anthropomorphised-justification-core) or self-causation ("falls out naturally", ai-tells-register.organic-consequence-core). An artifact that disclaims a claim ("this change makes no claim about...") is ai-tells-register.disclaimed-claim-core, not this rule.
+Page: https://slopvac.github.io/slopvac/v3/rules/ai-tells-register/false-agency-remainder/

@@ -4,21 +4,27 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::schema;
+
 /// A malformed identifier.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
-#[error("invalid {kind} {value:?}")]
+#[error("{}", crate::messages::invalid_id(.kind, .value))]
 pub struct IdError {
     kind: &'static str,
     value: String,
 }
 
-pub(crate) fn is_pack(s: &str) -> bool {
+/// Whether `s` is a slug, the name form of a plugin, category, genre or context tag. This is the
+/// one check for such a name in `slopvac-config` and `slopvac-context`, and the property tests in
+/// both crates hold it to the pattern [`SLUG`](crate::SLUG).
+#[must_use]
+pub fn is_slug(s: &str) -> bool {
     let mut chars = s.chars();
     chars.next().is_some_and(|c| c.is_ascii_lowercase())
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
-/// `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`.
+/// `^[a-z][a-z0-9]*(-[a-z0-9]+)*(?![\s\S])`.
 pub(crate) fn is_kebab(s: &str) -> bool {
     let mut parts = s.split('-');
     let first_ok = parts.next().is_some_and(|p| {
@@ -46,23 +52,24 @@ impl IdError {
     }
 }
 
-/// Pack identifier: `^[a-z][a-z0-9-]*$`.
+/// Identifier of a plugin: the namespace of its rules. `core` names the built-in plugin that is
+/// compiled into the binary. An installed or published plugin has an `ExternalPluginId`.
 #[derive(
     Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
 )]
 #[serde(try_from = "String", into = "String")]
-#[schemars(with = "String", extend("pattern" = "^[a-z][a-z0-9-]*$"))]
+#[schemars(rename = "PluginId", with = "String", extend("pattern" = schema::SLUG))]
 pub struct PackId(String);
 
 impl PackId {
     /// Validate and wrap a pack id.
     pub fn new(value: impl Into<String>) -> Result<Self, IdError> {
         let value = value.into();
-        if is_pack(&value) {
+        if is_slug(&value) {
             Ok(Self(value))
         } else {
             Err(IdError {
-                kind: "pack id",
+                kind: crate::messages::ModelPhrase::PluginId.as_static(),
                 value,
             })
         }
@@ -94,12 +101,97 @@ impl fmt::Display for PackId {
     }
 }
 
-/// Qualified rule identifier `<pack>:<id>`.
+/// How a report names a category: the bare id for a category of the built-in plugin `core`,
+/// and `<plugin>:<category>` for a category of any other plugin. Two plugins may ship the same
+/// bare category id, and the qualified form keeps them apart. A `core:` prefix is refused, so
+/// one category has one spelling.
+#[derive(
+    Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
+#[non_exhaustive]
+#[serde(try_from = "String", into = "String")]
+#[schemars(with = "String", extend("pattern" = schema::CATEGORY_NAME))]
+pub struct CategoryName(String);
+
+impl CategoryName {
+    /// Validate and wrap a category name: `<category>` or `<plugin>:<category>`, where
+    /// `<plugin>` is not `core`.
+    pub fn new(value: impl Into<String>) -> Result<Self, IdError> {
+        let value = value.into();
+        let valid = match value.split_once(':') {
+            None => is_slug(&value),
+            Some((plugin, category)) => {
+                plugin != crate::reserved::RESERVED_ID && is_slug(plugin) && is_slug(category)
+            }
+        };
+        if valid {
+            Ok(Self(value))
+        } else {
+            Err(IdError::new(
+                crate::messages::ModelPhrase::CategoryId.as_static(),
+                value,
+            ))
+        }
+    }
+
+    /// The name of `category` in `plugin`: bare for `core`, qualified for any other plugin.
+    #[must_use]
+    pub fn of(plugin: &PackId, category: &crate::values::CategoryId) -> Self {
+        if plugin.as_str() == crate::reserved::RESERVED_ID {
+            Self(category.as_str().to_owned())
+        } else {
+            Self(format!("{plugin}:{category}"))
+        }
+    }
+
+    /// The name as text.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// The plugin of a qualified name. `None` for a bare name, which belongs to `core`.
+    #[must_use]
+    pub fn plugin(&self) -> Option<&str> {
+        self.0.split_once(':').map(|(plugin, _)| plugin)
+    }
+}
+
+impl From<crate::values::CategoryId> for CategoryName {
+    /// The bare name, which is how a report names a category of the `core` plugin.
+    fn from(category: crate::values::CategoryId) -> Self {
+        Self(category.into())
+    }
+}
+
+impl TryFrom<String> for CategoryName {
+    type Error = IdError;
+    fn try_from(value: String) -> Result<Self, IdError> {
+        Self::new(value)
+    }
+}
+
+impl From<CategoryName> for String {
+    fn from(name: CategoryName) -> Self {
+        name.0
+    }
+}
+
+impl fmt::Display for CategoryName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Qualified rule identifier `<plugin>:<id>`. A rule from a category file has the id
+/// `<category>.<rule>`, for example `core:prose-craft.acronym-periods`; a rule a plugin reports
+/// may use a bare id such as `core:passive-voice`. Short names resolve in configuration only
+/// where they are unambiguous; every output carries the qualified form.
 #[derive(
     Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
 )]
 #[serde(try_from = "String", into = "String")]
-#[schemars(with = "String", extend("pattern" = "^[a-z][a-z0-9-]*:[A-Za-z0-9][A-Za-z0-9._-]*$"))]
+#[schemars(with = "String", extend("pattern" = schema::RULE_ID))]
 pub struct RuleId(String);
 
 impl RuleId {
@@ -107,15 +199,15 @@ impl RuleId {
     pub fn new(value: impl Into<String>) -> Result<Self, IdError> {
         let value = value.into();
         match value.split_once(':') {
-            Some((pack, local)) if is_pack(pack) && is_local(local) => Ok(Self(value)),
+            Some((pack, local)) if is_slug(pack) && is_local(local) => Ok(Self(value)),
             _ => Err(IdError {
-                kind: "rule id",
+                kind: crate::messages::ModelPhrase::RuleId.as_static(),
                 value,
             }),
         }
     }
 
-    /// The full `<pack>:<id>` text.
+    /// The full `<plugin>:<id>` text.
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
@@ -131,6 +223,13 @@ impl RuleId {
     #[must_use]
     pub fn local(&self) -> &str {
         self.0.split_once(':').map_or("", |(_, l)| l)
+    }
+
+    /// The pack part as a [`PackId`]. `RuleId::new` checks the part with the same rule
+    /// as `PackId::new`, so this cannot fail.
+    #[must_use]
+    pub fn pack_id(&self) -> PackId {
+        PackId(self.pack().to_owned())
     }
 }
 
@@ -153,7 +252,8 @@ impl fmt::Display for RuleId {
     }
 }
 
-/// Finding severity. `off` belongs to config, not to findings.
+/// Finding severity. Excludes off: 2.x config accepts off to disable a rule, so off belongs
+/// to config, not to findings.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
 )]
@@ -167,23 +267,23 @@ pub enum Severity {
     Error,
 }
 
-/// Text-context label such as `prose` or `code-fence`: `^[a-z][a-z0-9-]*$`.
+/// Text-context label such as prose or code.
 #[derive(
     Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
 )]
 #[serde(try_from = "String", into = "String")]
-#[schemars(with = "String", extend("pattern" = "^[a-z][a-z0-9-]*$"))]
+#[schemars(with = "String", extend("pattern" = schema::SLUG))]
 pub struct ContextTag(String);
 
 impl ContextTag {
     /// Validate and wrap a context tag.
     pub fn new(value: impl Into<String>) -> Result<Self, IdError> {
         let value = value.into();
-        if is_pack(&value) {
+        if is_slug(&value) {
             Ok(Self(value))
         } else {
             Err(IdError {
-                kind: "context tag",
+                kind: crate::messages::ModelPhrase::ContextTag.as_static(),
                 value,
             })
         }
@@ -213,21 +313,29 @@ impl From<ContextTag> for String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SchemaVersion;
 
+impl SchemaVersion {
+    /// The one `schema_version` this build reads and writes.
+    pub const VALUE: u8 = 3;
+}
+
 impl Serialize for SchemaVersion {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_u8(3)
+        serializer.serialize_u8(Self::VALUE)
     }
 }
 
 impl<'de> Deserialize<'de> for SchemaVersion {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let n = u64::deserialize(deserializer)?;
-        if n == 3 {
+        let n: u64 = crate::whole::whole(deserializer)?;
+        if n == u64::from(Self::VALUE) {
             Ok(Self)
         } else {
-            Err(serde::de::Error::custom(format!(
-                "schema_version must be 3, got {n}"
-            )))
+            Err(serde::de::Error::custom(
+                crate::messages::ModelText::SchemaVersion {
+                    expected: Self::VALUE.to_string(),
+                    actual: n.to_string(),
+                },
+            ))
         }
     }
 }
@@ -238,26 +346,36 @@ impl JsonSchema for SchemaVersion {
     }
 
     fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        schemars::json_schema!({ "const": 3 })
+        schemars::json_schema!({
+            "description": crate::messages::ModelPhrase::SchemaVersionDescription.as_static(),
+            "const": SchemaVersion::VALUE,
+        })
     }
 }
 
-/// Plugin API version: an integer of at least 1, separate from `schema_version`.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
-)]
-#[serde(try_from = "u32", into = "u32")]
+/// Plugin API version, separate from `schema_version`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, JsonSchema)]
+#[serde(into = "u32")]
 #[schemars(with = "u32", extend("minimum" = 1))]
 pub struct ApiVersion(u32);
 
+impl<'de> Deserialize<'de> for ApiVersion {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Self::new(crate::whole::whole(deserializer)?).map_err(serde::de::Error::custom)
+    }
+}
+
 impl ApiVersion {
+    /// The `slopvac_api` values this build supports.
+    pub const SUPPORTED: [u32; 1] = [1];
+
     /// Wrap a version, rejecting zero.
     pub fn new(value: u32) -> Result<Self, IdError> {
         if value >= 1 {
             Ok(Self(value))
         } else {
             Err(IdError {
-                kind: "api version",
+                kind: crate::messages::ModelPhrase::ApiVersion.as_static(),
                 value: value.to_string(),
             })
         }
@@ -267,6 +385,13 @@ impl ApiVersion {
     #[must_use]
     pub const fn get(self) -> u32 {
         self.0
+    }
+
+    /// The highest of the [`SUPPORTED`](Self::SUPPORTED) versions: the extension API this build
+    /// implements. A plugin or lock entry that targets a higher one is refused.
+    #[must_use]
+    pub fn highest_supported() -> Self {
+        Self(Self::SUPPORTED.into_iter().fold(1, u32::max))
     }
 }
 
@@ -289,7 +414,7 @@ pub struct Contexts(Vec<ContextTag>);
 
 /// A context tag listed twice.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
-#[error("context tag {0:?} is listed twice")]
+#[error("{}", crate::messages::duplicate_context(.0))]
 pub struct DuplicateContext(String);
 
 impl Contexts {
@@ -335,8 +460,25 @@ impl JsonSchema for Contexts {
         "Contexts".into()
     }
 
+    fn inline_schema() -> bool {
+        true
+    }
+
     fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
         let item = generator.subschema_for::<ContextTag>();
         schemars::json_schema!({ "type": "array", "items": item, "uniqueItems": true })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ApiVersion;
+
+    #[test]
+    fn the_highest_supported_api_is_supported_and_no_supported_api_is_higher() {
+        let host = ApiVersion::highest_supported().get();
+
+        assert!(ApiVersion::SUPPORTED.contains(&host), "{host}");
+        assert!(ApiVersion::SUPPORTED.iter().all(|v| *v <= host), "{host}");
     }
 }

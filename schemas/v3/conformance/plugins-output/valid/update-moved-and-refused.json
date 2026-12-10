@@ -1,0 +1,29 @@
+{
+  "schema_version": 3,
+  "slopvac_version": "3.0.0",
+  "command": "update",
+  "result": {
+    "declaration_changes": [
+      {
+        "id": "style",
+        "version": "1.1.0",
+        "change": "network: false -> true"
+      }
+    ],
+    "updates": [
+      {
+        "id": "style",
+        "locked": "1.0.0",
+        "outcome": "updated",
+        "to": "1.1.0"
+      },
+      {
+        "id": "terms",
+        "locked": "2.0.0",
+        "outcome": "refused",
+        "refused": "plugin-signature-invalid"
+      }
+    ]
+  },
+  "notices": []
+}

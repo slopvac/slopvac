@@ -28,7 +28,7 @@ permissions: {}
 jobs:
   dependency-review:
     if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && inputs.dependencies }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     permissions:
       contents: read
@@ -44,8 +44,10 @@ jobs:
           base-ref: ${{ github.event.merge_group.base_sha }}
           head-ref: ${{ github.event.merge_group.head_sha }}
 
+  # Secret scanning of the history runs nightly and on demand only. Pull requests, the
+  # queue rely on the Trivy secret scan. A push to main skips this workflow entirely.
   trufflehog:
-    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || inputs.secrets }}
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -54,26 +56,119 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
+      # fetch-depth: 0 pulled every head and tag (hundreds of MiB) and stalled
+      # past the job timeout before any scan began. Fetch only the history of the
+      # commits under test, deepening until their merge base is in, and fail
+      # unless every commit in the scanned range is present. Scheduled and manual
+      # runs still scan the full history.
+      - name: Fetch the commits under test
+        id: range
+        timeout-minutes: 11
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          MG_BASE: ${{ github.event.merge_group.base_sha }}
+          MG_HEAD: ${{ github.event.merge_group.head_sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.event.after }}
+        run: |
+          set -euo pipefail
+          BASE=""
+          HEAD=""
+          case "$EVENT_NAME" in
+            pull_request) BASE="$PR_BASE"; HEAD="$PR_HEAD" ;;
+            merge_group) BASE="$MG_BASE"; HEAD="$MG_HEAD" ;;
+            push)
+              if [[ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]]; then
+                BASE="$PUSH_BEFORE"; HEAD="$PUSH_AFTER"
+              fi
+              ;;
+          esac
+          emit() { printf 'base=%s\nhead=%s\n' "$1" "$2" >> "$GITHUB_OUTPUT"; }
+          unshallow() { timeout 600 git fetch --no-tags --no-recurse-submodules --unshallow origin; }
+          if [[ -z "$BASE" ]]; then
+            # schedule, workflow_dispatch, or a push that creates a branch.
+            unshallow
+            emit "" ""
+            exit 0
+          fi
+          for sha in "$BASE" "$HEAD"; do
+            if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::not a 40-hex commit id: $sha"
+              exit 1
+            fi
+          done
+          # The base of a pull request is the tip of its target branch, which the
+          # head often does not contain; scan from the merge base. For a push or a
+          # queue entry the base is an ancestor, so the merge base is the base.
+          # A merge base alone is not enough: a merge of the target branch into the
+          # head exposes it at a shallow depth while older commits stay cut off.
+          # check_range succeeds only when every commit in MB..HEAD is present.
+          MB=""
+          REASON=""
+          KIND=missing
+          check_range() {
+            KIND=missing
+            REASON="no merge base between $BASE and $HEAD"
+            MB="$(git merge-base "$BASE" "$HEAD")" || return 1
+            git cat-file -e "$MB^{commit}" || return 1
+            git cat-file -e "$HEAD^{commit}" || return 1
+            RANGE="$(git rev-list "$MB..$HEAD")" || return 1
+            SHALLOW="$(git rev-parse --git-path shallow)"
+            if [[ -n "$RANGE" && -f "$SHALLOW" ]] \
+              && grep -Fxqf <(printf '%s\n' "$RANGE") "$SHALLOW"; then
+              KIND=incomplete
+              REASON="history of $MB..$HEAD is incomplete (shallow boundary inside the range)"
+              return 1
+            fi
+          }
+          found=""
+          for depth in 50 200 1000; do
+            if timeout 300 git fetch --no-tags --no-recurse-submodules --depth="$depth" origin "$BASE" "$HEAD" \
+              && check_range; then
+              found=1
+              break
+            fi
+            echo "::warning::$REASON at depth $depth; deepening"
+          done
+          if [[ -z "$found" ]]; then
+            unshallow
+            KIND=missing
+            REASON="cannot fetch $BASE and $HEAD"
+            if timeout 300 git fetch --no-tags --no-recurse-submodules origin "$BASE" "$HEAD" \
+              && check_range; then
+              :
+            elif [[ "$EVENT_NAME" == "push" && "$KIND" == "missing" ]]; then
+              # A force push can leave the old tip unreachable; scan all history.
+              echo "::warning::previous tip is unavailable; scanning all history"
+              emit "" ""
+              exit 0
+            else
+              echo "::error::$REASON"
+              exit 1
+            fi
+          fi
+          emit "$MB" "$HEAD"
       - name: Scan pull request diff
         if: github.event_name == 'pull_request'
-        uses: trufflesecurity/trufflehog@ea68ca03c865c5f324e86e849ced20ed3cf9dbbb # v3.99.8
+        uses: trufflesecurity/trufflehog@3bd2b5887eb0efb8fa18bfd1d296032924e4ffdc # v3.99.9
         with:
           path: ./
-          base: ${{ github.event.pull_request.base.sha }}
-          head: ${{ github.event.pull_request.head.sha }}
+          base: ${{ steps.range.outputs.base }}
+          head: ${{ steps.range.outputs.head }}
           version: 3.99.8
           extra_args: --results=verified
       # A queue entry has no pull_request payload; without an explicit range the
       # action would scan the whole history.
       - name: Scan merge queue entry
         if: github.event_name == 'merge_group'
-        uses: trufflesecurity/trufflehog@ea68ca03c865c5f324e86e849ced20ed3cf9dbbb # v3.99.8
+        uses: trufflesecurity/trufflehog@3bd2b5887eb0efb8fa18bfd1d296032924e4ffdc # v3.99.9
         with:
           path: ./
-          base: ${{ github.event.merge_group.base_sha }}
-          head: ${{ github.event.merge_group.head_sha }}
+          base: ${{ steps.range.outputs.base }}
+          head: ${{ steps.range.outputs.head }}
           version: 3.99.8
           extra_args: --results=verified
       - name: Scan pushed commits
@@ -82,21 +177,26 @@ jobs:
           github.event_name != 'merge_group' &&
           github.event_name != 'schedule' &&
           github.event_name != 'workflow_dispatch'
-        uses: trufflesecurity/trufflehog@ea68ca03c865c5f324e86e849ced20ed3cf9dbbb # v3.99.8
+        uses: trufflesecurity/trufflehog@3bd2b5887eb0efb8fa18bfd1d296032924e4ffdc # v3.99.9
         with:
           path: ./
+          base: ${{ steps.range.outputs.base }}
+          head: ${{ steps.range.outputs.head }}
           version: 3.99.8
           extra_args: --results=verified
       - name: Scan full tree
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        uses: trufflesecurity/trufflehog@ea68ca03c865c5f324e86e849ced20ed3cf9dbbb # v3.99.8
+        uses: trufflesecurity/trufflehog@3bd2b5887eb0efb8fa18bfd1d296032924e4ffdc # v3.99.9
         with:
           path: ./
           version: 3.99.8
           extra_args: --results=verified
 
+  # The merge queue skips CodeQL: the pull request already ran it on the same code.
   codeql:
-    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || inputs.code }}
+    if: >-
+      ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+      || (inputs.code && github.event_name != 'merge_group') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -158,47 +258,140 @@ jobs:
 
   trivy:
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || inputs.filesystem }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     permissions:
       contents: read
       security-events: write
     steps:
+      # Trivy runs here and not through trivy-action, so its output goes to files
+      # and never raw to the job log. The step downloads the release asset directly
+      # and checks it against a committed sha256, so the install does not depend on
+      # a version-resolution page or a helper script. It runs before the repository
+      # checkout, so files in the checkout cannot influence the install, and it
+      # writes only under the runner temp directory, never to ./trivy. A change can
+      # still edit this workflow, which runs from the same commit.
+      # To upgrade: change VERSION and both digests together. The digests come from
+      # trivy_<VERSION>_checksums.txt in the release. Keep VERSION equal in both jobs.
+      - name: Install Trivy
+        env:
+          VERSION: 0.76.0
+          SHA256_X64: e24b1c51293c1b15e4ba8d45bbc7891ba053f90278ec2698f3562c993e145fe7
+          SHA256_ARM64: aab21e677a7b7071fc79f1711480840754c18a1b9d9cefa7ccd06af63a0e8f4c
+        run: |
+          set -euo pipefail
+          case "$RUNNER_ARCH" in
+            X64) asset=Linux-64bit; sha256=$SHA256_X64 ;;
+            ARM64) asset=Linux-ARM64; sha256=$SHA256_ARM64 ;;
+            *) echo "unsupported runner architecture: $RUNNER_ARCH" >&2; exit 1 ;;
+          esac
+          name="trivy_${VERSION}_${asset}.tar.gz"
+          dest="$RUNNER_TEMP/trivy-${VERSION}"
+          mkdir -p "$dest/bin"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$dest/$name" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${VERSION}/${name}"
+          echo "${sha256}  ${dest}/${name}" | sha256sum --check --strict -
+          tar -xzf "$dest/$name" -C "$dest/bin" trivy
+          echo "$dest/bin" >> "$GITHUB_PATH"
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Scan filesystem
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          version: v0.76.0
-          scan-type: fs
-          scan-ref: .
-          scanners: vuln,misconfig,secret
-          severity: HIGH,CRITICAL
-          format: sarif
-          output: trivy-results.sarif
-          exit-code: "1"
-          trivyignores: .trivyignore.yaml
-      - name: Print Trivy findings
-        if: failure()
+      # Trivy reads ./trivy.yaml and ./trivy-secret.yaml from the checkout unless
+      # told otherwise, so a change under review could plant either file.
+      # This step writes both from fixed text to a path outside the checkout.
+      - name: Write trusted Trivy config
         run: |
-          jq -r '
-            .runs[].results[]?
-            | "\(.ruleId) [\(.level)] \(.message.text | split("\n")[0])"
-              + " @ \(.locations[0].physicalLocation.artifactLocation.uri // "?")"
-          ' trivy-results.sarif
+          bash scripts/ci/trivy_trusted_config.sh UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+      - name: Get current date
+        id: date
+        run: echo "date=$(date +'%Y-%m-%d')" >> "$GITHUB_OUTPUT"
+      # The database cache sits outside the checkout, where a change under review
+      # cannot plant a database that hides findings.
+      - name: Restore Trivy database
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/trivy-cache
+          key: cache-trivy-${{ steps.date.outputs.date }}
+          restore-keys: cache-trivy-
+      - name: Scan filesystem
+        run: |
+          bash scripts/ci/run_trivy.sh vuln,misconfig,secret UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL trivy-results.sarif
       - name: Upload Trivy SARIF
         if: always()
         uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:
           sarif_file: trivy-results.sarif
 
+  # Secrets can sit in any file, so this scan follows the `secrets` class, which
+  # matches every path. The full scan below is gated on the narrower `filesystem`
+  # class and would skip a change to crates/, docs/ or other paths outside it.
+  trivy-secret:
+    if: ${{ inputs.secrets }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      # Trivy runs here and not through trivy-action, so its output goes to files
+      # and never raw to the job log. The step downloads the release asset directly
+      # and checks it against a committed sha256, so the install does not depend on
+      # a version-resolution page or a helper script. It runs before the repository
+      # checkout, so files in the checkout cannot influence the install, and it
+      # writes only under the runner temp directory, never to ./trivy. A change can
+      # still edit this workflow, which runs from the same commit.
+      # To upgrade: change VERSION and both digests together. The digests come from
+      # trivy_<VERSION>_checksums.txt in the release. Keep VERSION equal in both jobs.
+      - name: Install Trivy
+        env:
+          VERSION: 0.76.0
+          SHA256_X64: e24b1c51293c1b15e4ba8d45bbc7891ba053f90278ec2698f3562c993e145fe7
+          SHA256_ARM64: aab21e677a7b7071fc79f1711480840754c18a1b9d9cefa7ccd06af63a0e8f4c
+        run: |
+          set -euo pipefail
+          case "$RUNNER_ARCH" in
+            X64) asset=Linux-64bit; sha256=$SHA256_X64 ;;
+            ARM64) asset=Linux-ARM64; sha256=$SHA256_ARM64 ;;
+            *) echo "unsupported runner architecture: $RUNNER_ARCH" >&2; exit 1 ;;
+          esac
+          name="trivy_${VERSION}_${asset}.tar.gz"
+          dest="$RUNNER_TEMP/trivy-${VERSION}"
+          mkdir -p "$dest/bin"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$dest/$name" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${VERSION}/${name}"
+          echo "${sha256}  ${dest}/${name}" | sha256sum --check --strict -
+          tar -xzf "$dest/$name" -C "$dest/bin" trivy
+          echo "$dest/bin" >> "$GITHUB_PATH"
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Trivy reads ./trivy.yaml and ./trivy-secret.yaml from the checkout unless
+      # told otherwise, so a change under review could plant either file.
+      # This step writes both from fixed text to a path outside the checkout.
+      - name: Write trusted Trivy config
+        run: |
+          bash scripts/ci/trivy_trusted_config.sh HIGH,CRITICAL
+      - name: Get current date
+        id: date
+        run: echo "date=$(date +'%Y-%m-%d')" >> "$GITHUB_OUTPUT"
+      # The database cache sits outside the checkout, where a change under review
+      # cannot plant a database that hides findings.
+      - name: Restore Trivy database
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/trivy-cache
+          key: cache-trivy-${{ steps.date.outputs.date }}
+          restore-keys: cache-trivy-
+      - name: Scan filesystem for secrets
+        run: |
+          bash scripts/ci/run_trivy.sh secret HIGH,CRITICAL "$RUNNER_TEMP/trivy-secret-results.sarif"
+
   security-gate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     permissions: {}
-    needs: [dependency-review, trufflehog, codeql, osv, trivy]
+    needs: [dependency-review, trufflehog, codeql, osv, trivy, trivy-secret]
     if: always()
     steps:
       - name: Verify required scanners and valid skips
@@ -224,10 +417,11 @@ jobs:
 
           expected = {
               "dependency-review": os.environ["EVENT_NAME"] in {"pull_request", "merge_group"} and flag("DEPENDENCIES"),
-              "trufflehog": full or flag("SECRETS"),
-              "codeql": full or flag("CODE"),
+              "trufflehog": full,
+              "codeql": full or (flag("CODE") and os.environ["EVENT_NAME"] != "merge_group"),
               "osv": full or flag("DEPENDENCIES"),
               "trivy": full or flag("FILESYSTEM"),
+              "trivy-secret": flag("SECRETS"),
           }
 
           problems = []

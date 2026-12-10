@@ -17,13 +17,15 @@ use ureq::unversioned::transport::{
 };
 use ureq::{Agent, Body, Proxy};
 
-use super::{MAX_REDIRECTS, OciError, redact_url};
+use super::{MAX_REDIRECTS, OciError, shown_url};
 
 /// Time limits for one exchange.
 #[derive(Clone, Copy)]
 pub(crate) struct Timeouts {
     /// Longest the request body may take to send.
     pub send_body: Duration,
+    /// Longest the response body may take to arrive.
+    pub recv_body: Duration,
     /// Longest a whole exchange may take, from connect to the last body byte.
     pub global: Duration,
 }
@@ -32,6 +34,7 @@ impl Default for Timeouts {
     fn default() -> Self {
         Self {
             send_body: Duration::from_mins(30),
+            recv_body: Duration::from_mins(10),
             global: Duration::from_hours(1),
         }
     }
@@ -116,7 +119,10 @@ struct WireLimit {
 
 impl fmt::Display for WireLimit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "response exceeds {} bytes on the wire", self.limit)
+        f.write_str(
+            &crate::messages::transport::TransportText::OciWireLimit { limit: self.limit }
+                .to_string(),
+        )
     }
 }
 
@@ -127,7 +133,9 @@ impl std::error::Error for WireLimit {}
 pub(crate) fn read_error(url: &str, e: &io::Error) -> OciError {
     if let Some(WireLimit { limit }) = e.get_ref().and_then(|i| i.downcast_ref::<WireLimit>()) {
         return OciError::TooLarge {
-            what: "response".into(),
+            what: crate::messages::transport::TransportPhrase::OciResponse
+                .as_static()
+                .into(),
             limit: *limit,
         };
     }
@@ -239,6 +247,8 @@ pub(crate) struct TestNet {
 pub(crate) struct Transport {
     config: Config,
     allow_loopback_http: bool,
+    #[cfg(feature = "test-support")]
+    attempts: Option<Arc<std::sync::atomic::AtomicUsize>>,
 }
 
 #[derive(Clone)]
@@ -252,6 +262,24 @@ pub(crate) struct Req<'a> {
     /// Full `Authorization` header value, sent only to the first host.
     pub authorization: Option<String>,
     pub body: Option<&'a [u8]>,
+    /// A registry response chose the URL's path (a token realm, an upload location or the
+    /// next page of a list), so messages show only its origin ([`super::shown_url`]).
+    pub from_registry: bool,
+    /// The answer must come from `url` itself: a redirect is refused, whatever the method.
+    pub direct: bool,
+}
+
+/// Why a redirect answer to `req` is not followed, if it is not: a request that must reach its
+/// URL itself, or one that is not GET or HEAD.
+fn redirect_refusal(req: &Req<'_>) -> Option<&'static str> {
+    use crate::messages::transport::TransportPhrase;
+    if req.direct {
+        Some(TransportPhrase::OciRedirectRefused.as_static())
+    } else if !matches!(req.method, "GET" | "HEAD") {
+        Some(TransportPhrase::OciRedirectMethod.as_static())
+    } else {
+        None
+    }
 }
 
 pub(crate) fn host_of(url: &str) -> Option<(String, String)> {
@@ -410,7 +438,7 @@ impl Transport {
             .tls_config(tls)
             .timeout_connect(Some(Duration::from_secs(15)))
             .timeout_recv_response(Some(Duration::from_secs(60)))
-            .timeout_recv_body(Some(Duration::from_secs(600)))
+            .timeout_recv_body(Some(timeouts.recv_body))
             .timeout_send_body(Some(timeouts.send_body))
             .timeout_global(Some(timeouts.global))
             .user_agent(concat!("slopvac/", env!("CARGO_PKG_VERSION")))
@@ -418,22 +446,36 @@ impl Transport {
         Self {
             config,
             allow_loopback_http,
+            #[cfg(feature = "test-support")]
+            attempts: None,
         }
+    }
+
+    /// Count each request this transport is asked to send, before it checks the URL.
+    #[cfg(feature = "test-support")]
+    pub(crate) fn counting(mut self, attempts: Arc<std::sync::atomic::AtomicUsize>) -> Self {
+        self.attempts = Some(attempts);
+        self
     }
 
     /// Where a redirect from `url` to `location` may go. This is the only check a
     /// redirect target passes before the next request, so production transports
     /// stop here at any `http://` target, loopback included.
     fn redirect_target(&self, url: &str, location: &str) -> Result<String, &'static str> {
-        let next = resolve(url, location).ok_or("unusable Location")?;
+        let next = resolve(url, location)
+            .ok_or(crate::messages::transport::TransportPhrase::OciLocationUnusable.as_static())?;
         if url_allowed(&next, self.allow_loopback_http) {
             Ok(next)
         } else {
-            Err("target is not HTTPS")
+            Err(crate::messages::transport::TransportPhrase::OciTargetInsecure.as_static())
         }
     }
 
     pub(crate) fn send(&self, req: &Req<'_>) -> Result<Response<Body>, OciError> {
+        #[cfg(feature = "test-support")]
+        if let Some(attempts) = &self.attempts {
+            attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
         let mut url = req.url.clone();
         let mut auth = req.authorization.clone();
         let mut hops = 0;
@@ -454,8 +496,10 @@ impl Transport {
             DefaultResolver::default(),
         );
         loop {
+            // After a redirect the registry chose the path, so messages show only the origin.
+            let shown = shown_url(&url, req.from_registry || hops > 0);
             if !url_allowed(&url, self.allow_loopback_http) {
-                return Err(OciError::InsecureUrl(redact_url(&url)));
+                return Err(OciError::InsecureUrl(shown));
             }
             let mut b = Request::builder().method(req.method).uri(&url);
             for (k, v) in &req.headers {
@@ -466,11 +510,26 @@ impl Transport {
             }
             let request = b
                 .body(req.body.map(<[u8]>::to_vec).unwrap_or_default())
-                .map_err(|e| OciError::Invalid(format!("request for {}: {e}", redact_url(&url))))?;
+                .map_err(|e| {
+                    OciError::Invalid(
+                        crate::messages::transport::TransportText::OciRequest {
+                            url: shown.clone(),
+                            detail: e.to_string(),
+                        }
+                        .to_string(),
+                    )
+                })?;
             let mut resp = agent.run(request).map_err(|e| match e {
-                ureq::Error::Io(e) => read_error(&redact_url(&url), &e),
+                ureq::Error::Io(e) => read_error(&shown, &e),
+                // `BadUri` quotes the URL, path included.
+                ureq::Error::BadUri(_) => OciError::Network {
+                    url: shown.clone(),
+                    message: crate::messages::transport::TransportPhrase::OciUrlWithheld
+                        .as_static()
+                        .into(),
+                },
                 e => OciError::Network {
-                    url: redact_url(&url),
+                    url: shown.clone(),
                     message: e.to_string(),
                 },
             })?;
@@ -480,23 +539,27 @@ impl Transport {
                 return Ok(resp);
             }
             let bad = |why: &str| OciError::BadRedirect {
-                url: redact_url(&url),
+                url: shown.clone(),
                 why: why.to_owned(),
                 wire_bytes: meter.used(),
             };
-            if !matches!(req.method, "GET" | "HEAD") {
-                return Err(bad("redirect on a request that is not GET or HEAD"));
+            if let Some(why) = redirect_refusal(req) {
+                return Err(bad(why));
             }
             hops += 1;
             meter.allow_hop();
             if hops > MAX_REDIRECTS {
-                return Err(bad("more than 5 redirects"));
+                return Err(bad(
+                    crate::messages::transport::TransportPhrase::OciRedirectCount.as_static(),
+                ));
             }
             let loc = resp
                 .headers()
                 .get("location")
                 .and_then(|v| v.to_str().ok())
-                .ok_or_else(|| bad("no Location header"))?;
+                .ok_or_else(|| {
+                    bad(crate::messages::transport::TransportPhrase::OciLocationMissing.as_static())
+                })?;
             let next = self.redirect_target(&url, loc).map_err(bad)?;
             if host_of(&next).map(|h| h.1) != host_of(&url).map(|h| h.1) {
                 auth = None;

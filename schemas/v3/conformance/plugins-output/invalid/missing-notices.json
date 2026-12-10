@@ -1,0 +1,15 @@
+{
+  "schema_version": 3,
+  "slopvac_version": "3.0.0",
+  "command": "sync",
+  "result": {
+    "plugins": [
+      {
+        "id": "style",
+        "version": "1.0.0",
+        "change": "installed",
+        "repaired": false
+      }
+    ]
+  }
+}

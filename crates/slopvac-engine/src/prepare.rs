@@ -1,18 +1,21 @@
 //! The text units a rule reads, cut from a parsed document by the rule's `scope`.
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::HashMap;
 use std::ops::Range;
 
 use slopvac_model::SourceIndex;
 use slopvac_model::Span;
 use slopvac_parse::{
-    Block, BlockKind, Document, ParseError, Projection, TokenKind, parse_html_segments,
+    Block, BlockKind, Document, ParseError, Projection, Token, TokenKind, parse_html,
+    parse_html_segments,
 };
 use slopvac_rules::Scope;
-use slopvac_text::{Sentence, TextError, cell_sentence, split_sentences};
+use slopvac_text::{Sentence, cell_sentence, split_sentences_within};
 
 use crate::directives::Lines;
 use crate::exceptions::TextOrigin;
+use crate::lint::EngineError;
 
 /// `doc` with its raw HTML blocks (`<td>`, `<em>`, `<p>`) read as 2.x reads them: the prose
 /// of one block is one paragraph of the kind `Paragraph`, in source order. Every consumer of
@@ -81,6 +84,295 @@ pub(crate) fn with_html_prose(
         .sort_by_key(|b| (b.span.start(), std::cmp::Reverse(b.span.end())));
     doc.code_spans.sort_by_key(Span::start);
     Ok(doc)
+}
+
+/// A standalone HTML file read as 2.x reads it (`_parse_html`).
+///
+/// The visible text of each source line is one paragraph of the kind `Paragraph`, whatever
+/// elements it came from, so a heading, list item or table cell is a paragraph too, and a
+/// sentence never runs over a line end. The text of all the elements on one line joins into
+/// that line's paragraph. Inline code (`<code>`, `<kbd>`, `<samp>`) joins the code spans and is
+/// left out of the prose, `<pre>` stays a code block, and the hidden elements of
+/// [`parse_html`] give nothing. A Markdown fence in the file is plain text. A line ends at LF,
+/// CRLF or a lone CR, as everywhere else in the engine.
+///
+/// # Errors
+/// Returns a [`ParseError`] when the file is too large or needs more work than the parse
+/// budget allows.
+pub(crate) fn html_file(source: &str, body: Span) -> Result<Document, ParseError> {
+    let mut doc = parse_html(source, body)?;
+    let lines = Lines::new(source);
+    let mut cursor = LineCursor::new(&lines);
+    let openers = TagOpeners::new(source);
+    let mut pieces = Vec::new();
+    let mut blocks = Vec::new();
+    for mut block in std::mem::take(&mut doc.blocks) {
+        match &block.projection {
+            Some(projection) if !projection.text().is_empty() => {
+                line_pieces(source, &openers, &mut cursor, projection, &mut pieces);
+            }
+            _ => {
+                block.containers.clear();
+                blocks.push(block);
+            }
+        }
+    }
+    // The blocks come in source order, so the lines of their pieces ascend. Only text that
+    // the tree builder moves, such as text fostered out of a table, needs the sort, and a line
+    // with such text has its tokens merged back into source order.
+    if !pieces.is_sorted_by_key(|(line, _)| *line) {
+        pieces.sort_by_key(|(line, _)| *line);
+    }
+    for group in pieces.chunk_by(|(a, _), (b, _)| a == b) {
+        let projection = if in_source_order(group) {
+            join(group.iter().map(|(_, piece)| piece))
+        } else {
+            merge_in_source_order(&openers, group)
+        };
+        let extents = projection.extents();
+        let (Some(first), Some(last)) = (
+            extents.iter().map(Span::start).min(),
+            extents.iter().map(Span::end).max(),
+        ) else {
+            continue;
+        };
+        let Ok(span) = Span::new(first, last) else {
+            continue;
+        };
+        blocks.push(Block {
+            kind: BlockKind::Paragraph,
+            span,
+            projection: Some(projection),
+            containers: Vec::new(),
+        });
+    }
+    blocks.sort_by_key(|b| (b.span.start(), std::cmp::Reverse(b.span.end())));
+    doc.blocks = blocks;
+    Ok(doc)
+}
+
+/// The line of each offset, found by stepping on from the line of the offset before.
+///
+/// An offset on the current line or the next one costs one step. Any other offset, such as
+/// one that text the tree builder moves gives, is found by a search of the line table, so
+/// offsets out of order never make the cursor walk over many lines.
+struct LineCursor<'l, 'a> {
+    lines: &'l Lines<'a>,
+    /// The one-based line of the last offset.
+    line: usize,
+}
+
+impl<'l, 'a> LineCursor<'l, 'a> {
+    const fn new(lines: &'l Lines<'a>) -> Self {
+        Self { lines, line: 1 }
+    }
+
+    /// The one-based line that holds `offset`.
+    fn line_of(&mut self, offset: usize) -> usize {
+        let count = self.lines.len();
+        if count == 0 {
+            return 1;
+        }
+        let far = self.line + 2 <= count && self.lines.start(self.line + 2) <= offset;
+        if offset < self.lines.start(self.line) || far {
+            self.line = self.lines.line_of(offset);
+        } else if self.line < count && self.lines.start(self.line + 1) <= offset {
+            self.line += 1;
+        }
+        self.line
+    }
+}
+
+/// Whether the real tokens of a line's pieces, read piece by piece, ascend in the source.
+fn in_source_order(group: &[(usize, Projection)]) -> bool {
+    let mut end = 0;
+    for token in group
+        .iter()
+        .flat_map(|(_, piece)| piece.tokens())
+        .filter(|t| t.kind.is_real())
+    {
+        if token.src.start() < end {
+            return false;
+        }
+        end = token.src.end();
+    }
+    true
+}
+
+/// The pieces of one line merged into one projection in source order, as 2.x reads the line.
+///
+/// The tree builder can move text out of a table to the front of it, so a line's pieces can
+/// overlap in the source. The merge drops the synthetic spaces, sorts the tokens by source
+/// offset and adds a space again wherever a tag or comment sits between two words. A space
+/// between tokens of two different pieces bridges the source between them.
+fn merge_in_source_order(openers: &TagOpeners, group: &[(usize, Projection)]) -> Projection {
+    let mut tokens: Vec<(usize, &Token)> = group
+        .iter()
+        .enumerate()
+        .flat_map(|(at, (_, piece))| piece.tokens().iter().map(move |t| (at, t)))
+        .filter(|(_, t)| !(t.kind == TokenKind::Wrap && t.src.is_empty()))
+        .collect();
+    tokens.sort_by_key(|(_, t)| (t.src.start(), t.src.end()));
+    let mut merged = Projection::new();
+    let mut last: Option<(usize, &Token)> = None;
+    for (piece, token) in tokens {
+        if let Some((before, previous)) = last
+            && tag_between(openers, previous, token)
+        {
+            let at = Span::empty(previous.src.end());
+            if before == piece {
+                merged.push_unordered(TokenKind::Wrap, " ", at);
+            } else {
+                merged.push_bridge(TokenKind::Wrap, " ", at);
+            }
+        }
+        merged.push_unordered(token.kind, &token.text, token.src);
+        last = Some((piece, token));
+    }
+    merged
+}
+
+/// Append to `out` the pieces of `projection` that sit on one source line each, with the
+/// line number.
+///
+/// A whitespace run that holds a line end cuts the text, and so does a token that starts on a
+/// later line than the piece. Masked code is left out, as 2.x skips `<code>`, `<kbd>` and
+/// `<samp>`: it adds no word and no placeholder, and a line with nothing else is no paragraph.
+fn line_pieces(
+    source: &str,
+    openers: &TagOpeners,
+    cursor: &mut LineCursor<'_, '_>,
+    projection: &Projection,
+    out: &mut Vec<(usize, Projection)>,
+) {
+    fn finish(out: &mut Vec<(usize, Projection)>, line: usize, mut tokens: Vec<Token>) {
+        while tokens
+            .last()
+            .is_some_and(|t| matches!(t.kind, TokenKind::Collapse | TokenKind::Wrap))
+        {
+            tokens.pop();
+        }
+        let mut piece = Projection::new();
+        for t in &tokens {
+            piece.push_unordered(t.kind, &t.text, t.src);
+        }
+        out.push((line, piece));
+    }
+
+    let mut current: Option<(usize, Vec<Token>)> = None;
+    for token in projection.tokens() {
+        if token.kind == TokenKind::Masked {
+            continue;
+        }
+        let ends_line = token.kind == TokenKind::Collapse
+            && source
+                .get(token.src.start()..token.src.end())
+                .is_some_and(|run| run.contains(['\n', '\r']));
+        if ends_line {
+            if let Some((line, tokens)) = current.take() {
+                finish(out, line, tokens);
+            }
+            continue;
+        }
+        let line = cursor.line_of(token.src.start());
+        let spills = token.kind != TokenKind::Wrap
+            && current.as_ref().is_some_and(|(open, _)| *open != line);
+        if spills && let Some((open, tokens)) = current.take() {
+            finish(out, open, tokens);
+        }
+        match &mut current {
+            Some((_, tokens)) => {
+                if let Some(last) = tokens.last()
+                    && tag_between(openers, last, token)
+                {
+                    // The space 2.x puts at a tag or comment: no source text of its own, empty
+                    // at the end of the word before it, as every synthetic space is.
+                    let at = last.src.end();
+                    tokens.push(Token {
+                        kind: TokenKind::Wrap,
+                        text: " ".to_owned(),
+                        src: Span::empty(at),
+                    });
+                }
+                tokens.push(token.clone());
+            }
+            // A piece starts at a word.
+            None if matches!(token.kind, TokenKind::Collapse | TokenKind::Wrap) => {}
+            None => current = Some((line, vec![token.clone()])),
+        }
+    }
+    if let Some((line, tokens)) = current {
+        finish(out, line, tokens);
+    }
+}
+
+/// The byte offsets of the tag openers of a source, in ascending order: each `<` followed by
+/// an ASCII letter, `/` or `!`.
+///
+/// One pass over the source builds them, so a question about a gap costs a binary search and
+/// never a scan of the gap, whatever order the tokens come in.
+struct TagOpeners {
+    at: Vec<usize>,
+    /// The length of the source.
+    len: usize,
+}
+
+impl TagOpeners {
+    fn new(source: &str) -> Self {
+        let at = source
+            .as_bytes()
+            .windows(2)
+            .enumerate()
+            .filter(|(_, w)| matches!(w, [b'<', b'a'..=b'z' | b'A'..=b'Z' | b'/' | b'!']))
+            .map(|(at, _)| at)
+            .collect();
+        Self {
+            at,
+            len: source.len(),
+        }
+    }
+
+    /// Whether a tag opener lies wholly inside `end..start`, with `start` no later than
+    /// the end of the source. A descending, empty or one-byte gap holds none, and costs no probe.
+    ///
+    /// `on_probe` runs once per step of the binary search, so a test can count the work.
+    fn within(&self, end: usize, start: usize, mut on_probe: impl FnMut()) -> bool {
+        // An opener is two bytes: `<` and the byte after it.
+        if start > self.len || start.checked_sub(end).is_none_or(|gap| gap < 2) {
+            return false;
+        }
+        let first = self.at.partition_point(|&at| {
+            on_probe();
+            at < end
+        });
+        self.at.get(first).is_some_and(|&at| at + 2 <= start)
+    }
+}
+
+/// Whether 2.x puts a space between the adjacent tokens `before` and `after` of one line.
+///
+/// `_HtmlTextExtractor` flags a boundary at every start tag, end tag and comment, and adds a
+/// space at the next character when neither side is white space. An entity is no boundary.
+///
+/// The gap between the tokens is asked of the precomputed [`TagOpeners`], so a pair costs
+/// O(log n) and a line O(n log n) in all, whatever order the tokens come in: a gap is never
+/// scanned, so a line of tokens that alternate between ascending and descending cannot make
+/// the work grow with the length of the gaps.
+fn tag_between(openers: &TagOpeners, before: &Token, after: &Token) -> bool {
+    tag_between_probing(openers, before, after, || {})
+}
+
+fn tag_between_probing(
+    openers: &TagOpeners,
+    before: &Token,
+    after: &Token,
+    on_probe: impl FnMut(),
+) -> bool {
+    let spaced = |c: Option<char>| c.is_none_or(char::is_whitespace);
+    if spaced(before.text.chars().next_back()) || spaced(after.text.chars().next()) {
+        return false;
+    }
+    openers.within(before.src.end(), after.src.start(), on_probe)
 }
 
 /// The fence character and marker length when `line` opens or closes a Markdown fence:
@@ -221,6 +513,17 @@ enum Map<'p> {
     Source,
 }
 
+/// The text a unit is cut from, in whose offsets the unit's `base` counts.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Frame {
+    /// The source, for a `raw` line.
+    Source,
+    /// The joined text of the document scope.
+    Document,
+    /// The projection of the prose block at this index.
+    Block(usize),
+}
+
 /// One text a lexical rule matches in.
 pub(crate) struct Unit<'p> {
     /// The text to match.
@@ -228,6 +531,7 @@ pub(crate) struct Unit<'p> {
     /// Where `text` starts: in the projection, or in the source for a `raw` unit.
     base: usize,
     map: Map<'p>,
+    frame: Frame,
     /// The sentences of the projection that holds `text`, in the projection's offsets.
     pub(crate) sentences: Option<&'p [Sentence]>,
 }
@@ -236,6 +540,11 @@ impl<'p> Unit<'p> {
     /// Where `text` starts in the projection `sentences` was cut from.
     pub(crate) const fn base(&self) -> usize {
         self.base
+    }
+
+    /// The text this unit is cut from.
+    pub(crate) const fn frame(&self) -> Frame {
+        self.frame
     }
 
     /// Where `text` sits in the projection it was cut from, for a detector that reads the
@@ -284,6 +593,8 @@ pub(crate) struct ProseBlock<'a> {
     pub(crate) kind: &'a BlockKind,
     /// Whether a list item or a block quote holds the block.
     pub(crate) contained: bool,
+    /// The source extent of the block.
+    span: Span,
     pub(crate) projection: &'a Projection,
     pub(crate) sentences: Vec<Sentence>,
 }
@@ -293,15 +604,103 @@ struct Composite {
     sentences: Vec<Sentence>,
 }
 
+/// The sentences that a document of `source_len` bytes may hold: the budget that
+/// `slopvac-context` gives every document view.
+pub(crate) fn sentence_budget(source_len: usize) -> usize {
+    slopvac_context::sentence_budget(source_len)
+}
+
+/// Bytes of the document for each table cell it may hold.
+///
+/// A cell is one sentence and costs no split, so it gets a looser divisor than prose. A
+/// table of cells of one character, `|a|a|a|`, has one for every 2 bytes and is no real
+/// table: a table in the repository's own docs holds one for every 30 bytes. One for every
+/// 4 bytes leaves that table a margin of 7 times.
+const BYTES_PER_CELL: usize = 4;
+
+/// Cells allowed whatever the size of the document.
+const CELL_HEADROOM: usize = 65_536;
+
+/// The table cells that a document of `source_len` bytes may hold.
+pub(crate) fn cell_budget(source_len: usize) -> usize {
+    (source_len / BYTES_PER_CELL).saturating_add(CELL_HEADROOM)
+}
+
+/// The sentences a document may still hold, shared by every phase that keeps a split: the
+/// prose blocks, the composite text a document rule reads, and the code blocks a tagger reads.
+pub(crate) struct SentenceBalance {
+    left: Cell<usize>,
+    limit: usize,
+    /// The sentences of each code block a tagger read, by the address and length of its text.
+    /// A block is split and charged once, however many taggers or views read it.
+    code_splits: RefCell<HashMap<(usize, usize), Vec<CodeSentence>>>,
+}
+
+/// One sentence of a code block: its span, and the offset and length of its text inside the
+/// block.
+pub(crate) type CodeSentence = (Range<usize>, usize, usize);
+
+impl SentenceBalance {
+    fn new(limit: usize) -> Self {
+        Self {
+            left: Cell::new(limit),
+            limit,
+            code_splits: RefCell::new(HashMap::new()),
+        }
+    }
+
+    /// The sentences the document may still hold. A split may build this many and no more.
+    pub(crate) fn left(&self) -> usize {
+        self.left.get()
+    }
+
+    /// The whole budget the document had.
+    pub(crate) const fn limit(&self) -> usize {
+        self.limit
+    }
+
+    /// The sentences of the code block whose text is at `key`, when a split already built them.
+    pub(crate) fn code_split(&self, key: (usize, usize)) -> Option<Vec<CodeSentence>> {
+        self.code_splits.borrow().get(&key).cloned()
+    }
+
+    /// Keep the sentences a split built for the code block whose text is at `key`.
+    pub(crate) fn keep_code_split(&self, key: (usize, usize), sentences: Vec<CodeSentence>) {
+        self.code_splits.borrow_mut().insert(key, sentences);
+    }
+
+    /// Charge `count` sentences that a split built. `None` when fewer are left, and then
+    /// nothing is charged.
+    pub(crate) fn spend(&self, count: usize) -> Option<()> {
+        let rest = self.left.get().checked_sub(count)?;
+        self.left.set(rest);
+        Some(())
+    }
+}
+
 /// A parsed document with its sentences split.
 pub(crate) struct Prepared<'a> {
     source: &'a str,
     blocks: Vec<ProseBlock<'a>>,
-    composite: OnceCell<Result<Composite, TextError>>,
+    composite: OnceCell<Result<Composite, EngineError>>,
+    /// The sentences the document may still hold, after those of the blocks, of the composite
+    /// text and of the code blocks a tagger read.
+    balance: SentenceBalance,
 }
 
 impl<'a> Prepared<'a> {
-    pub(crate) fn new(source: &'a str, doc: &'a Document) -> Result<Self, TextError> {
+    /// Split the sentences of every prose block, holding at most [`sentence_budget`] of them
+    /// for the whole document, and at most [`cell_budget`] table cells.
+    ///
+    /// # Errors
+    /// Returns [`EngineError::SentenceBudget`] or [`EngineError::CellBudget`] when the document
+    /// has more sentences or table cells than its size allows, before the rest are built, and a
+    /// text error when a split fails.
+    pub(crate) fn new(source: &'a str, doc: &'a Document) -> Result<Self, EngineError> {
+        let balance = SentenceBalance::new(sentence_budget(source.len()));
+        let limit = balance.limit();
+        let cell_limit = cell_budget(source.len());
+        let mut cells_left = cell_limit;
         let mut blocks = Vec::new();
         for block in &doc.blocks {
             let Some(projection) = &block.projection else {
@@ -312,13 +711,23 @@ impl<'a> Prepared<'a> {
             }
             // The reference counts a table cell as one sentence, whatever it contains.
             let sentences = if matches!(block.kind, BlockKind::TableCell { .. }) {
+                // A cell is charged on its own budget, before its record is built.
+                cells_left = cells_left
+                    .checked_sub(1)
+                    .ok_or(EngineError::CellBudget { limit: cell_limit })?;
                 cell_sentence(projection.text())?.into_iter().collect()
             } else {
-                split_sentences(projection.text())?
+                let found = split_sentences_within(projection.text(), balance.left())?
+                    .ok_or(EngineError::SentenceBudget { limit })?;
+                balance
+                    .spend(found.len())
+                    .ok_or(EngineError::SentenceBudget { limit })?;
+                found
             };
             blocks.push(ProseBlock {
                 kind: &block.kind,
                 contained: !block.containers.is_empty(),
+                span: block.span,
                 projection,
                 sentences,
             });
@@ -327,7 +736,14 @@ impl<'a> Prepared<'a> {
             source,
             blocks,
             composite: OnceCell::new(),
+            balance,
         })
+    }
+
+    /// The sentence balance of the document. Every phase that keeps a split charges it, so the
+    /// phases together stay within the budget.
+    pub(crate) const fn balance(&self) -> &SentenceBalance {
+        &self.balance
     }
 
     /// The blocks with prose, in document order.
@@ -362,11 +778,17 @@ impl<'a> Prepared<'a> {
     /// a block still joins the one text, so a document rule sees every block, anchors and
     /// sentence splits work over all of it, and a match that crosses blocks maps to the hull
     /// of the source spans of its tokens.
-    fn composite(&self) -> Result<&Composite, TextError> {
+    fn composite(&self) -> Result<&Composite, EngineError> {
         self.composite
             .get_or_init(|| {
                 let projection = join(self.blocks.iter().map(|b| b.projection));
-                let sentences = split_sentences(projection.text())?;
+                // The composite is kept, so its sentences are charged to the document.
+                let limit = self.balance.limit();
+                let sentences = split_sentences_within(projection.text(), self.balance.left())?
+                    .ok_or(EngineError::SentenceBudget { limit })?;
+                self.balance
+                    .spend(sentences.len())
+                    .ok_or(EngineError::SentenceBudget { limit })?;
                 Ok(Composite {
                     projection,
                     sentences,
@@ -376,8 +798,58 @@ impl<'a> Prepared<'a> {
             .map_err(Clone::clone)
     }
 
+    /// The ranges that `find` gives in the text of `frame`, in its offsets, each found in the
+    /// text of one block: a block's projection, its place in the joined document text, or its
+    /// source extent for `raw` lines. So a range never crosses from one block into the next,
+    /// and a sentence of a block gets the ranges of the whole block, even one that crosses a
+    /// sentence split. A block whose text is not where the join puts it gives no range.
+    pub(crate) fn block_ranges(
+        &self,
+        frame: Frame,
+        find: impl Fn(&str) -> Vec<Range<usize>>,
+    ) -> Vec<Range<usize>> {
+        let shifted = |at: usize, text: &str| {
+            find(text)
+                .into_iter()
+                .map(move |r| r.start + at..r.end + at)
+        };
+        match frame {
+            Frame::Block(index) => find(self.blocks[index].projection.text()),
+            Frame::Source => self
+                .blocks
+                .iter()
+                .filter_map(|b| {
+                    let (start, end) = (b.span.start(), b.span.end());
+                    self.source.get(start..end).map(|text| shifted(start, text))
+                })
+                .flatten()
+                .collect(),
+            Frame::Document => {
+                let Ok(composite) = self.composite() else {
+                    return Vec::new();
+                };
+                let joined = composite.projection.text();
+                let mut out = Vec::new();
+                let mut at = 0;
+                // The same blocks and separators as `join`.
+                for block in self
+                    .blocks
+                    .iter()
+                    .filter(|b| !b.projection.tokens().is_empty())
+                {
+                    let text = block.projection.text();
+                    if joined.get(at..at + text.len()) == Some(text) {
+                        out.extend(shifted(at, text));
+                    }
+                    at += text.len() + 1;
+                }
+                out
+            }
+        }
+    }
+
     /// The units a rule of `scope` matches in.
-    pub(crate) fn units(&self, scope: Scope) -> Result<Vec<Unit<'_>>, TextError> {
+    pub(crate) fn units(&self, scope: Scope) -> Result<Vec<Unit<'_>>, EngineError> {
         let mut units = Vec::new();
         match scope {
             Scope::Raw => {
@@ -387,6 +859,7 @@ impl<'a> Prepared<'a> {
                         text,
                         base: lines.start(number),
                         map: Map::Source,
+                        frame: Frame::Source,
                         sentences: None,
                     });
                 }
@@ -398,25 +871,27 @@ impl<'a> Prepared<'a> {
                         text: composite.projection.text(),
                         base: 0,
                         map: Map::Projected(&composite.projection),
+                        frame: Frame::Document,
                         sentences: Some(&composite.sentences),
                     });
                 }
             }
             Scope::Prose | Scope::Paragraph | Scope::Heading => {
-                for block in &self.blocks {
-                    if scope == Scope::Heading && !matches!(block.kind, BlockKind::Heading { .. }) {
+                for (index, block) in self.blocks.iter().enumerate() {
+                    if !block_scoped(scope, block.kind) {
                         continue;
                     }
                     units.push(Unit {
                         text: block.projection.text(),
                         base: 0,
                         map: Map::Projected(block.projection),
+                        frame: Frame::Block(index),
                         sentences: Some(&block.sentences),
                     });
                 }
             }
             Scope::Sentence | Scope::BodySentence => {
-                for block in &self.blocks {
+                for (index, block) in self.blocks.iter().enumerate() {
                     if scope == Scope::BodySentence
                         && matches!(
                             block.kind,
@@ -430,6 +905,7 @@ impl<'a> Prepared<'a> {
                             text: &block.projection.text()[s.start..s.end],
                             base: s.start,
                             map: Map::Projected(block.projection),
+                            frame: Frame::Block(index),
                             sentences: Some(&block.sentences),
                         });
                     }
@@ -437,6 +913,16 @@ impl<'a> Prepared<'a> {
             }
         }
         Ok(units)
+    }
+}
+
+/// Whether a rule of the block-level `scope` (prose, paragraph or heading) reads a block of
+/// `kind`. A heading rule reads only headings, and a table cell is not a paragraph.
+fn block_scoped(scope: Scope, kind: &BlockKind) -> bool {
+    match scope {
+        Scope::Heading => matches!(kind, BlockKind::Heading { .. }),
+        Scope::Paragraph => !matches!(kind, BlockKind::TableCell { .. }),
+        _ => true,
     }
 }
 
@@ -503,5 +989,140 @@ mod tests {
         let at = units[0].text.find("Right").unwrap();
         let exact = units[0].span(&(at..at + 5));
         assert_eq!((exact.start(), exact.end()), (20, 25));
+    }
+
+    proptest::proptest! {
+        /// Text the tree builder moves gives offsets out of source order, so the cursor must
+        /// find the right line after a step back or a jump forward.
+        #[test]
+        fn the_line_cursor_finds_the_line_of_offsets_in_any_order(
+            lines in proptest::collection::vec("[a-z]{0,3}(\n|\r\n|\r)?", 0..20),
+            picks in proptest::collection::vec(proptest::arbitrary::any::<proptest::sample::Index>(), 0..40),
+        ) {
+            let source = lines.concat();
+            let table = Lines::new(&source);
+            let mut cursor = LineCursor::new(&table);
+            for pick in picks {
+                let offset = pick.index(source.len() + 1);
+                proptest::prop_assert_eq!(cursor.line_of(offset), table.line_of(offset));
+            }
+        }
+    }
+
+    /// The scan `tag_between` used before `TagOpeners`: every window of the gap.
+    fn scanned(source: &str, end: usize, start: usize) -> bool {
+        source.as_bytes().get(end..start).is_some_and(|between| {
+            between
+                .windows(2)
+                .any(|w| matches!(w, [b'<', b'a'..=b'z' | b'A'..=b'Z' | b'/' | b'!']))
+        })
+    }
+
+    fn indexed(source: &str, end: usize, start: usize) -> bool {
+        TagOpeners::new(source).within(end, start, || {})
+    }
+
+    #[test]
+    fn the_opener_index_answers_as_the_scan_did() {
+        let cases = [
+            "a<b>c",
+            "a</b>c",
+            "a<!--x-->c",
+            "a< b",
+            "a<1b",
+            "ab<",
+            "a<",
+            "a<<b",
+            "<",
+            "",
+            "a<B",
+            "x<y<",
+        ];
+        for source in cases {
+            for end in 0..=source.len() + 1 {
+                for start in 0..=source.len() + 2 {
+                    assert_eq!(
+                        indexed(source, end, start),
+                        scanned(source, end, start),
+                        "{source:?} gap {end}..{start}"
+                    );
+                }
+            }
+        }
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn the_opener_index_answers_as_the_scan_did_on_any_bytes(
+            source in "[a-c<>/! 1]{0,24}",
+            end in 0usize..28,
+            start in 0usize..28,
+        ) {
+            proptest::prop_assert_eq!(indexed(&source, end, start), scanned(&source, end, start));
+        }
+
+        /// Multibyte text before and around openers: the gap endpoints are byte offsets and
+        /// often fall inside a code point.
+        #[test]
+        fn the_opener_index_answers_as_the_scan_did_on_multibyte_text(
+            source in "(<|</|<!|a|é|日|😀| |<日|<é){0,16}",
+            end in 0usize..70,
+            start in 0usize..70,
+        ) {
+            proptest::prop_assert_eq!(indexed(&source, end, start), scanned(&source, end, start));
+        }
+    }
+
+    #[test]
+    fn a_gap_too_small_to_hold_an_opener_costs_no_probe() {
+        let index = TagOpeners::new("a<b<b<b<b");
+        let mut probes = 0_usize;
+        // Empty, one-byte and descending gaps, touching and apart.
+        for (end, start) in [(2, 2), (2, 3), (3, 2), (6, 1), (0, 0), (0, 1), (4, 3)] {
+            let found =
+                tag_between_probing(&index, &word((0, end)), &word((start, start + 1)), || {
+                    probes += 1;
+                });
+            assert!(!found, "gap {end}..{start}");
+        }
+        assert_eq!(probes, 0);
+    }
+
+    fn word(src: (usize, usize)) -> Token {
+        Token {
+            kind: TokenKind::Identity,
+            text: "a".to_owned(),
+            src: Span::new(src.0, src.1).unwrap(),
+        }
+    }
+
+    /// One line of `n` pairs that alternate ascending and descending, each ascending pair
+    /// with a gap of `n - 1` bytes that holds no opener. The work is counted in search steps.
+    #[test]
+    fn alternating_tokens_cost_a_search_each_and_no_scan() {
+        let n = 10_000_usize;
+        let openers_after = 1_000;
+        let source = format!("{}{}", "a".repeat(2 * n), "<b".repeat(openers_after));
+        let index = TagOpeners::new(&source);
+        let tokens: Vec<Token> = (0..n)
+            .flat_map(|i| [word((i, i + 1)), word((n + i, n + i + 1))])
+            .collect();
+        let (mut probes, mut scan_bytes) = (0_usize, 0_usize);
+        for pair in tokens.windows(2) {
+            let (before, after) = (&pair[0], &pair[1]);
+            let found = tag_between_probing(&index, before, after, || probes += 1);
+            assert!(!found);
+            if before.src.end() <= after.src.start() {
+                scan_bytes += after.src.start() - before.src.end();
+            }
+        }
+        let pairs = tokens.len();
+        let log = usize::try_from((pairs.ilog2() + 1).max(1)).unwrap();
+        assert!(
+            probes <= 2 * pairs * log,
+            "{probes} probes for {pairs} pairs"
+        );
+        // The old scan read about n * n bytes on this input: the bound is not a given.
+        assert!(scan_bytes >= n * (n - 2), "{scan_bytes} bytes");
     }
 }

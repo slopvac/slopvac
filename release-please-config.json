@@ -1,6 +1,8 @@
 {
   "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
-  "separate-pull-requests": false,
+  "separate-pull-requests": true,
+  "commit-search-depth": 1500,
+  "bootstrap-sha": "166ed2af955db6c202e6f00d743d32b3a7ce6153",
   "include-component-in-tag": false,
   "draft": true,
   "force-tag-creation": true,
@@ -47,11 +49,16 @@
   "packages": {
     ".": {
       "release-type": "simple",
+      "versioning": "prerelease",
+      "prerelease": true,
+      "prerelease-type": "rc",
+      "component": "rc",
+      "include-component-in-tag": true,
+      "tag-separator": "/",
       "changelog-path": "CHANGELOG.md",
       "extra-files": [
         "packages/slopvac-lint/pyproject.toml",
         "packages/slopvac-lint/src/slopvac/__init__.py",
-        "README.md",
         {
           "type": "toml",
           "path": "Cargo.toml",
@@ -100,6 +107,11 @@
         {
           "type": "toml",
           "path": "Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='slopvac-extract')].version"
+        },
+        {
+          "type": "toml",
+          "path": "Cargo.lock",
           "jsonpath": "$.package[?(@.name.value=='slopvac-fs')].version"
         },
         {
@@ -130,12 +142,22 @@
         {
           "type": "toml",
           "path": "Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='slopvac-office')].version"
+        },
+        {
+          "type": "toml",
+          "path": "Cargo.lock",
           "jsonpath": "$.package[?(@.name.value=='slopvac-parse')].version"
         },
         {
           "type": "toml",
           "path": "Cargo.lock",
           "jsonpath": "$.package[?(@.name.value=='slopvac-pcre2')].version"
+        },
+        {
+          "type": "toml",
+          "path": "Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='slopvac-plugin-loader')].version"
         },
         {
           "type": "toml",
@@ -165,6 +187,11 @@
         {
           "type": "toml",
           "path": "Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='slopvac-schemas')].version"
+        },
+        {
+          "type": "toml",
+          "path": "Cargo.lock",
           "jsonpath": "$.package[?(@.name.value=='slopvac-styles')].version"
         },
         {
@@ -181,8 +208,76 @@
           "type": "toml",
           "path": "Cargo.lock",
           "jsonpath": "$.package[?(@.name.value=='slopvac-update')].version"
+        },
+        {
+          "type": "toml",
+          "path": "fuzz/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='frontmatter-spans')].version"
+        },
+        {
+          "type": "toml",
+          "path": "fuzz/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='slopvac-config')].version"
+        },
+        {
+          "type": "toml",
+          "path": "fuzz/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='slopvac-model')].version"
+        },
+        {
+          "type": "toml",
+          "path": "fuzz/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='slopvac-parse')].version"
+        },
+        {
+          "type": "toml",
+          "path": "crates/slopvac-comments/fuzz/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='slopvac-comments')].version"
+        },
+        {
+          "type": "toml",
+          "path": "uv.lock",
+          "jsonpath": "$.package[?(@.name.value=='slopvac')].version"
+        }
+      ],
+      "exclude-paths": [
+        "packages/slopvac-plugin",
+        "plugins/terms"
+      ]
+    },
+    "packages/slopvac-plugin": {
+      "release-type": "python",
+      "package-name": "slopvac-plugin",
+      "component": "slopvac-plugin",
+      "include-component-in-tag": true,
+      "changelog-path": "CHANGELOG.md",
+      "draft": true,
+      "force-tag-creation": true,
+      "pull-request-title-pattern": "chore: release ${component} ${version}",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "/uv.lock",
+          "jsonpath": "$.package[?(@.name.value=='slopvac-plugin')].version"
         }
       ]
+    },
+    "plugins/terms": {
+      "release-type": "simple",
+      "component": "plugin-terms",
+      "include-component-in-tag": true,
+      "changelog-path": "CHANGELOG.md",
+      "draft": true,
+      "force-tag-creation": true,
+      "pull-request-title-pattern": "chore: release ${component} ${version}",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "slopvac-plugin.toml",
+          "jsonpath": "$.version"
+        }
+      ],
+      "initial-version": "0.1.0"
     }
   }
 }

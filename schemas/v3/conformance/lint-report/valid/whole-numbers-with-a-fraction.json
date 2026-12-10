@@ -1,0 +1,590 @@
+{
+  "schema_version": 3.0,
+  "slopvac_version": "3.0.0",
+  "x-run-id": "ignored-by-consumers",
+  "summary": {
+    "documents": 3.0,
+    "words": 742.0,
+    "findings": 4.0,
+    "errors": 1.0,
+    "warnings": 2.0,
+    "suggestions": 1.0,
+    "per_100_words": 0.539,
+    "score": 93.0,
+    "passed": false,
+    "categories": [
+      {
+        "category": "ai-residue",
+        "findings": 1.0,
+        "errors": 1.0,
+        "warnings": 0.0,
+        "suggestions": 0.0,
+        "per_100_words": 0.135,
+        "score": 90.0
+      },
+      {
+        "category": "docs-discipline",
+        "findings": 1.0,
+        "errors": 0.0,
+        "warnings": 1.0,
+        "suggestions": 0.0,
+        "per_100_words": 0.135,
+        "score": 94.0
+      },
+      {
+        "category": "orwell",
+        "findings": 1.0,
+        "errors": 0.0,
+        "warnings": 0.0,
+        "suggestions": 1.0,
+        "per_100_words": 0.135,
+        "score": 98.0
+      },
+      {
+        "category": "prose-inflation",
+        "findings": 1.0,
+        "errors": 0.0,
+        "warnings": 1.0,
+        "suggestions": 0.0,
+        "per_100_words": 0.135,
+        "score": 96.0
+      }
+    ],
+    "ai_register": {
+      "strong": {
+        "findings": 1.0,
+        "errors": 0.0,
+        "warnings": 1.0,
+        "per_100_words": 0.135
+      },
+      "weak": {
+        "findings": 1.0,
+        "errors": 0.0,
+        "warnings": 0.0,
+        "per_100_words": 0.135
+      }
+    },
+    "prose": {
+      "findings": 2.0,
+      "errors": 1.0,
+      "warnings": 1.0,
+      "per_100_words": 0.27
+    }
+  },
+  "documents": [
+    {
+      "path": "docs/guide.md",
+      "profile": "strict",
+      "genre": {
+        "id": "reference",
+        "source": "detected",
+        "reasons": [
+          {
+            "signal": "path-glob",
+            "detail": "docs/**/*.md matches the reference genre"
+          },
+          {
+            "signal": "heading-shape",
+            "detail": "7 of 9 headings are noun phrases"
+          }
+        ]
+      },
+      "contexts_seen": [
+        "prose",
+        "code-block",
+        "front-matter"
+      ],
+      "config_sources": [
+        {
+          "layer": "core"
+        },
+        {
+          "layer": "project",
+          "file": ".slopvac.toml",
+          "line": 3.0,
+          "column": 1.0
+        },
+        {
+          "layer": "front-matter",
+          "file": "docs/guide.md",
+          "line": 2.0,
+          "column": 1.0
+        }
+      ],
+      "words": 412.0,
+      "sentences": 31.0,
+      "paragraphs": 14.0,
+      "findings": [
+        {
+          "rule_id": "core:ai-residue.chat-leakage",
+          "plugin": "core",
+          "category": "ai-residue",
+          "severity": "error",
+          "message": "Remove the chat reply that leaked into the document.",
+          "span": {
+            "start": 388.0,
+            "end": 411.0
+          },
+          "line": 9.0,
+          "column": 1.0,
+          "end_line": 9.0,
+          "end_column": 24.0,
+          "contexts": [
+            "prose"
+          ],
+          "ai_signal": "none",
+          "matched_text": "Certainly! Here is the",
+          "provenance": {
+            "plugin": "core",
+            "version": "3.0.0",
+            "source": "slopvac"
+          }
+        },
+        {
+          "rule_id": "core:prose-inflation.slop-lexicon",
+          "plugin": "core",
+          "category": "prose-inflation",
+          "severity": "warning",
+          "message": "Replace 'delve' with a plain verb.",
+          "span": {
+            "start": 141.0,
+            "end": 146.0
+          },
+          "line": 4.0,
+          "column": 12.0,
+          "end_line": 4.0,
+          "end_column": 17.0,
+          "contexts": [
+            "prose"
+          ],
+          "ai_signal": "strong",
+          "matched_text": "delve",
+          "provenance": {
+            "plugin": "core",
+            "version": "3.0.0"
+          },
+          "origin": {
+            "locator": "word/document.xml#w:p[@w14:paraId=1A2B3C4D]",
+            "label": "Paragraph 4",
+            "segment": "s0004",
+            "range": {
+              "start": 6.0,
+              "end": 11.0
+            }
+          }
+        },
+        {
+          "rule_id": "core:orwell.not-un",
+          "plugin": "core",
+          "category": "orwell",
+          "severity": "suggestion",
+          "message": "Say 'unclear' without the 'not un' double negative.",
+          "span": {
+            "start": 502.0,
+            "end": 516.0
+          },
+          "line": 12.0,
+          "column": 40.0,
+          "end_line": 12.0,
+          "end_column": 54.0,
+          "contexts": [
+            "prose",
+            "table-cell"
+          ],
+          "ai_signal": "weak",
+          "matched_text": "not unclear",
+          "provenance": {
+            "plugin": "core"
+          }
+        }
+      ],
+      "categories": [
+        {
+          "category": "ai-residue",
+          "findings": 1.0,
+          "errors": 1.0,
+          "warnings": 0.0,
+          "suggestions": 0.0,
+          "per_100_words": 0.243,
+          "gating_per_100_words": 0.243,
+          "budget": 0.0,
+          "score": 80.0,
+          "over_budget": true
+        },
+        {
+          "category": "orwell",
+          "findings": 1.0,
+          "errors": 0.0,
+          "warnings": 0.0,
+          "suggestions": 1.0,
+          "per_100_words": 0.243,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 98.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-inflation",
+          "findings": 1.0,
+          "errors": 0.0,
+          "warnings": 1.0,
+          "suggestions": 0.0,
+          "per_100_words": 0.243,
+          "gating_per_100_words": 0.243,
+          "budget": 1.0,
+          "score": 96.0,
+          "over_budget": false
+        }
+      ],
+      "total_findings": 3.0,
+      "errors": 1.0,
+      "warnings": 1.0,
+      "suggestions": 1.0,
+      "per_100_words": 0.728,
+      "score": 88.5,
+      "gate": {
+        "passed": false,
+        "reasons": [
+          "ai-residue: 0.243 errors and warnings per 100 words exceeds the budget of 0"
+        ]
+      },
+      "unchecked": [],
+      "ai_register": {
+        "strong": {
+          "findings": 1.0,
+          "errors": 0.0,
+          "warnings": 1.0,
+          "per_100_words": 0.243
+        },
+        "weak": {
+          "findings": 1.0,
+          "errors": 0.0,
+          "warnings": 0.0,
+          "per_100_words": 0.243
+        }
+      },
+      "prose": {
+        "findings": 1.0,
+        "errors": 1.0,
+        "warnings": 0.0,
+        "per_100_words": 0.243
+      }
+    },
+    {
+      "path": "README.md",
+      "profile": "strict",
+      "genre": {
+        "id": "consumer",
+        "source": "explicit",
+        "reasons": [
+          {
+            "signal": "cli-flag",
+            "detail": "--genre consumer"
+          }
+        ]
+      },
+      "contexts_seen": [
+        "prose",
+        "html-comment"
+      ],
+      "config_sources": [
+        {
+          "layer": "core"
+        },
+        {
+          "layer": "cli"
+        }
+      ],
+      "words": 250.0,
+      "sentences": 18.0,
+      "paragraphs": 8.0,
+      "findings": [],
+      "categories": [],
+      "total_findings": 0.0,
+      "errors": 0.0,
+      "warnings": 0.0,
+      "suggestions": 0.0,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "gate": {
+        "passed": true,
+        "reasons": []
+      },
+      "unchecked": [],
+      "ai_register": {
+        "strong": {
+          "findings": 0.0,
+          "errors": 0.0,
+          "warnings": 0.0,
+          "per_100_words": 0.0
+        },
+        "weak": {
+          "findings": 0.0,
+          "errors": 0.0,
+          "warnings": 0.0,
+          "per_100_words": 0.0
+        }
+      },
+      "prose": {
+        "findings": 0.0,
+        "errors": 0.0,
+        "warnings": 0.0,
+        "per_100_words": 0.0
+      }
+    },
+    {
+      "path": "src/app.py",
+      "profile": "strict",
+      "genre": {
+        "id": "internal",
+        "source": "default",
+        "reasons": []
+      },
+      "contexts_seen": [
+        "code-comment"
+      ],
+      "config_sources": [
+        {
+          "layer": "core"
+        }
+      ],
+      "words": 80.0,
+      "sentences": 6.0,
+      "paragraphs": 3.0,
+      "findings": [
+        {
+          "rule_id": "core:docs-discipline.document-length",
+          "plugin": "core",
+          "category": "docs-discipline",
+          "severity": "warning",
+          "message": "The comment block runs 80 words; keep it under 60.",
+          "line": 1.0,
+          "column": 1.0,
+          "contexts": [
+            "code-comment"
+          ],
+          "ai_signal": "none",
+          "matched_text": ""
+        }
+      ],
+      "categories": [
+        {
+          "category": "docs-discipline",
+          "findings": 1.0,
+          "errors": 0.0,
+          "warnings": 1.0,
+          "suggestions": 0.0,
+          "per_100_words": 1.25,
+          "gating_per_100_words": 1.25,
+          "budget": 2.0,
+          "score": 94.0,
+          "over_budget": false
+        }
+      ],
+      "total_findings": 1.0,
+      "errors": 0.0,
+      "warnings": 1.0,
+      "suggestions": 0.0,
+      "per_100_words": 1.25,
+      "score": 94.0,
+      "gate": {
+        "passed": true,
+        "reasons": []
+      },
+      "unchecked": [
+        {
+          "code": "vale-not-found",
+          "level": "warning",
+          "message": "Vale is not installed, so the Vale-backed rules did not run.",
+          "path": "src/app.py"
+        }
+      ],
+      "ai_register": {
+        "strong": {
+          "findings": 0.0,
+          "errors": 0.0,
+          "warnings": 0.0,
+          "per_100_words": 0.0
+        },
+        "weak": {
+          "findings": 0.0,
+          "errors": 0.0,
+          "warnings": 0.0,
+          "per_100_words": 0.0
+        }
+      },
+      "prose": {
+        "findings": 1.0,
+        "errors": 0.0,
+        "warnings": 1.0,
+        "per_100_words": 1.25
+      }
+    }
+  ],
+  "notices": [
+    {
+      "code": "rule-kind-not-implemented",
+      "level": "warning",
+      "message": "Notice for rule-kind-not-implemented.",
+      "data": {
+        "rules": [
+          "core:a.b",
+          "core:c.d"
+        ]
+      }
+    },
+    {
+      "code": "rule-style-not-implemented",
+      "level": "warning",
+      "message": "Notice for rule-style-not-implemented.",
+      "data": {
+        "rules": [
+          "core:a.b"
+        ]
+      }
+    },
+    {
+      "code": "comment-rules-not-run",
+      "level": "info",
+      "message": "Notice for comment-rules-not-run.",
+      "data": {
+        "rules": [
+          "core:a.b"
+        ]
+      }
+    },
+    {
+      "code": "comment-rule-named-not-run",
+      "level": "warning",
+      "message": "Notice for comment-rule-named-not-run.",
+      "data": {
+        "rules": [
+          "core:a.b"
+        ]
+      }
+    },
+    {
+      "code": "cases-rule-unchecked",
+      "level": "warning",
+      "message": "Notice for cases-rule-unchecked.",
+      "data": {
+        "rules": [
+          "core:a.b"
+        ]
+      }
+    },
+    {
+      "code": "extract-unsupported",
+      "level": "info",
+      "message": "Notice for extract-unsupported.",
+      "data": {
+        "document": "docs/a.md",
+        "kind": "mermaid"
+      }
+    },
+    {
+      "code": "extract-budget",
+      "level": "warning",
+      "message": "Notice for extract-budget.",
+      "data": {
+        "budget": "fragments",
+        "limit": 1000.0
+      }
+    },
+    {
+      "code": "context-budget-exceeded",
+      "level": "warning",
+      "message": "Notice for context-budget-exceeded.",
+      "data": {
+        "budget": "tags",
+        "limit": 70000.0,
+        "path": "docs/a.md"
+      }
+    },
+    {
+      "code": "config-budget-exceeded",
+      "level": "warning",
+      "message": "Notice for config-budget-exceeded.",
+      "data": {
+        "budget": "extends-depth",
+        "limit": 32.0,
+        "path": "<external>/b.toml"
+      }
+    },
+    {
+      "code": "config-unknown-rule",
+      "level": "warning",
+      "message": "Notice for config-unknown-rule.",
+      "data": {
+        "rule": "core:a.b",
+        "line": 4.0,
+        "column": 2.0
+      }
+    },
+    {
+      "code": "config-unknown-rule",
+      "level": "warning",
+      "message": "Notice for config-unknown-rule.",
+      "data": {
+        "rule": "a.b"
+      }
+    },
+    {
+      "code": "review-model-same",
+      "level": "warning",
+      "message": "Notice for review-model-same.",
+      "data": {
+        "author": "a-model",
+        "author_source": "flag",
+        "reviewer": "a-model",
+        "reviewer_source": "provider"
+      }
+    },
+    {
+      "code": "review-model-same",
+      "level": "warning",
+      "message": "Notice for review-model-same.",
+      "data": {
+        "author": "a-model",
+        "author_source": "none",
+        "reviewer": "a-model",
+        "reviewer_source": "reported",
+        "items": [
+          {
+            "role": "original_document",
+            "line": 1.0
+          },
+          {
+            "role": "revised_document",
+            "line": 1.0
+          }
+        ]
+      }
+    },
+    {
+      "code": "review-model-reported-mismatch",
+      "level": "info",
+      "message": "Notice for review-model-reported-mismatch.",
+      "data": {
+        "requested": "a-model",
+        "requested_source": "config",
+        "reported": "b-model",
+        "items": [
+          {
+            "role": "changed",
+            "line": 3.0
+          }
+        ]
+      }
+    },
+    {
+      "code": "diagram-unchecked",
+      "level": "info",
+      "message": "Notice for diagram-unchecked.",
+      "data": {
+        "kind": "mermaid",
+        "line": 2.0
+      }
+    }
+  ]
+}

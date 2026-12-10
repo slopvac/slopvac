@@ -4,6 +4,24 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
 
+use slopvac_fs::{ReadOptions, read_capped_regular_to_string};
+
+/// The text of a regular file of at most `cap` bytes, else `None`: a missing, special, oversized
+/// or non-UTF-8 file all read as absent.
+fn read_text(path: &Path, cap: u64) -> Option<String> {
+    read_capped_regular_to_string(path, cap, ReadOptions::new()).ok()
+}
+
+/// Largest install receipt read; a real one is a few hundred bytes.
+const MAX_RECEIPT_BYTES: u64 = 64 * 1024;
+/// Largest wheel `RECORD` read; it lists the files of one wheel.
+const MAX_RECORD_BYTES: u64 = 1024 * 1024;
+/// Largest wheel `INSTALLER` read; it names one program.
+const MAX_INSTALLER_BYTES: u64 = 4 * 1024;
+
+/// Where to get a release when no upgrade command applies.
+pub const RELEASES_URL: &str = "https://github.com/slopvac/slopvac/releases";
+
 /// The Python tool that put a wheel install in place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WheelTool {
@@ -51,7 +69,8 @@ impl InstallMethod {
         }
     }
 
-    /// The command that upgrades this install, or `None` when the channel is unknown.
+    /// The command that upgrades this install, or `None` when no safe command exists (an unknown
+    /// channel, or a cargo-style install).
     #[must_use]
     pub fn upgrade_command(self) -> Option<&'static str> {
         Some(match self {
@@ -62,8 +81,10 @@ impl InstallMethod {
             Self::Wheel(WheelTool::UvPip) => "uv pip install --upgrade slopvac",
             Self::Homebrew => "brew upgrade slopvac/tap/slopvac",
             Self::Mise => "mise upgrade slopvac",
-            Self::Cargo => "cargo install --locked --force slopvac",
-            Self::Unknown => return None,
+            // No crate is published, so `cargo install slopvac` would fetch whoever registers the
+            // name. Archive installs without a readable receipt land here too, and a `--git`
+            // install builds unreleased code. Callers fall back to the signed releases page.
+            Self::Cargo | Self::Unknown => return None,
         })
     }
 
@@ -108,7 +129,7 @@ fn receipt_owns(exe: &Path, var: &dyn Fn(&str) -> Option<String>) -> bool {
     let Some(dir) = receipt_dir(var) else {
         return false;
     };
-    let Ok(text) = std::fs::read_to_string(dir.join("slopvac-receipt.json")) else {
+    let Some(text) = read_text(&dir.join("slopvac-receipt.json"), MAX_RECEIPT_BYTES) else {
         return false;
     };
     let Ok(receipt) = serde_json::from_str::<Receipt>(&text) else {
@@ -178,7 +199,7 @@ fn dist_info_tool(exe: &Path) -> Option<WheelTool> {
                     continue;
                 }
                 let record =
-                    std::fs::read_to_string(entry.path().join("RECORD")).unwrap_or_default();
+                    read_text(&entry.path().join("RECORD"), MAX_RECORD_BYTES).unwrap_or_default();
                 let lists_exe = record.lines().any(|line| {
                     let first = line.split(',').next().unwrap_or_default();
                     lexical_normalize(&site.join(first)) == exe
@@ -186,8 +207,8 @@ fn dist_info_tool(exe: &Path) -> Option<WheelTool> {
                 if !lists_exe {
                     continue;
                 }
-                let installer =
-                    std::fs::read_to_string(entry.path().join("INSTALLER")).unwrap_or_default();
+                let installer = read_text(&entry.path().join("INSTALLER"), MAX_INSTALLER_BYTES)
+                    .unwrap_or_default();
                 // `INSTALLER` names the program that wrote the files, not how the user installed
                 // the tool. Only uv's receipt at the environment root marks a `uv tool` install.
                 return Some(if installer.trim() != "uv" {
@@ -465,6 +486,211 @@ mod tests {
         }
     }
 
+    /// A pip-style install under `root` whose RECORD lists the binary, with `record` and
+    /// `installer` as the file contents (`None` leaves the name for the test to create).
+    fn pip_layout(root: &Path, record: Option<&str>, installer: Option<&str>) -> PathBuf {
+        let info = root.join("lib/python3.13/site-packages/slopvac-3.0.0.dist-info");
+        std::fs::create_dir_all(&info).unwrap();
+        if let Some(r) = record {
+            std::fs::write(info.join("RECORD"), r).unwrap();
+        }
+        if let Some(i) = installer {
+            std::fs::write(info.join("INSTALLER"), i).unwrap();
+        }
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        root.join("bin/slopvac")
+    }
+
+    const LISTS_EXE: &str = "../../../bin/slopvac,sha256=y,99\n";
+
+    #[test]
+    fn an_oversize_record_is_not_read_so_the_install_stays_unknown() {
+        let tmp = tempfile::tempdir().unwrap();
+        let padding = "x,y,1\n".repeat(400_000);
+        let exe = pip_layout(
+            &tmp.path().join(".local"),
+            Some(&format!("{padding}{LISTS_EXE}")),
+            Some("pip\n"),
+        );
+        assert_eq!(detect(&exe, &|_: &str| None), InstallMethod::Unknown);
+    }
+
+    #[test]
+    fn an_oversize_installer_file_is_not_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let exe = pip_layout(
+            &tmp.path().join(".venv"),
+            Some(LISTS_EXE),
+            Some(&format!("uv{}\n", " ".repeat(20_000))),
+        );
+        // Unread, INSTALLER is empty text, which is not `uv`, so the wheel is a pip install.
+        assert_eq!(
+            detect(&exe, &|_: &str| None),
+            InstallMethod::Wheel(WheelTool::Pip)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fifo_metadata_files_do_not_block_detection() {
+        let mkfifo = |path: &Path| {
+            assert!(
+                std::process::Command::new("mkfifo")
+                    .arg(path)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join(".local");
+        let exe = pip_layout(&root, None, None);
+        let info = root.join("lib/python3.13/site-packages/slopvac-3.0.0.dist-info");
+        mkfifo(&info.join("RECORD"));
+        mkfifo(&info.join("INSTALLER"));
+        assert_eq!(detect(&exe, &|_: &str| None), InstallMethod::Unknown);
+
+        let receipts = tmp.path().join("receipts");
+        std::fs::create_dir_all(&receipts).unwrap();
+        mkfifo(&receipts.join("slopvac-receipt.json"));
+        let dir = receipts.display().to_string();
+        let var = move |k: &str| (k == "AXOUPDATER_CONFIG_PATH").then(|| dir.clone());
+        assert_eq!(
+            detect(&root.join("bin/slopvac"), &var),
+            InstallMethod::Unknown
+        );
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    enum Special {
+        Fifo,
+        Directory,
+        Oversized,
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    enum Target {
+        Record,
+        Installer,
+    }
+
+    /// Run `f` on a thread and wait for its result.
+    ///
+    /// - A panic in `f` is resumed here, and the FIFO is not touched.
+    /// - A hang fails the test. The FIFO is opened read-write first, so a worker stuck opening it
+    ///   can end: an `O_RDWR` open of a FIFO never blocks on Linux or macOS, which a write-only
+    ///   open does when no reader exists. Then the worker is given a bounded time to finish.
+    #[cfg(unix)]
+    fn run_bounded<T: Send + 'static>(
+        fifo: &Path,
+        hung: &str,
+        f: impl FnOnce() -> T + Send + 'static,
+    ) -> T {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            let _ = tx.send(f());
+        });
+        match rx.recv_timeout(std::time::Duration::from_secs(5)) {
+            Ok(value) => {
+                handle.join().expect("the worker finished after sending");
+                value
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => match handle.join() {
+                Err(panic) => std::panic::resume_unwind(panic),
+                Ok(()) => panic!("the worker ended without a result"),
+            },
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                let _ = std::fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(fifo);
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                while !handle.is_finished() && std::time::Instant::now() < deadline {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                panic!("{hung}");
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    fn detect_within_timeout(exe: PathBuf, fifo: &Path) -> InstallMethod {
+        run_bounded(fifo, "detection hung on a metadata file", move || {
+            detect(&exe, &|_: &str| None)
+        })
+    }
+
+    #[cfg(unix)]
+    #[test]
+    #[should_panic(expected = "worker boom")]
+    fn a_worker_that_panics_before_opening_the_fifo_is_reported_without_waiting() {
+        let tmp = tempfile::tempdir().unwrap();
+        let fifo = tmp.path().join("fifo");
+        assert!(
+            std::process::Command::new("mkfifo")
+                .arg(&fifo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        run_bounded(&fifo, "hung", || -> () { panic!("worker boom") });
+    }
+
+    // One metadata file is special, the other is valid. A special `RECORD` hides the binary, so
+    // the install is unknown. A special `INSTALLER` reads as absent, so the wheel is a pip
+    // install: the oversized `INSTALLER` says `uv` once trimmed, which an unbounded read would
+    // take at its word.
+    #[cfg(unix)]
+    #[rstest::rstest]
+    #[case::record_fifo(Target::Record, Special::Fifo, InstallMethod::Unknown)]
+    #[case::record_directory(Target::Record, Special::Directory, InstallMethod::Unknown)]
+    #[case::record_oversized(Target::Record, Special::Oversized, InstallMethod::Unknown)]
+    #[case::installer_fifo(Target::Installer, Special::Fifo, InstallMethod::Wheel(WheelTool::Pip))]
+    #[case::installer_directory(
+        Target::Installer,
+        Special::Directory,
+        InstallMethod::Wheel(WheelTool::Pip)
+    )]
+    #[case::installer_oversized(
+        Target::Installer,
+        Special::Oversized,
+        InstallMethod::Wheel(WheelTool::Pip)
+    )]
+    fn a_special_metadata_file_is_refused_without_hanging(
+        #[case] target: Target,
+        #[case] special: Special,
+        #[case] want: InstallMethod,
+    ) {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join(".local");
+        let record = "../../../bin/slopvac,sha256=y,99\n";
+        let (exe, bad) = match target {
+            Target::Record => (pip_layout(&root, None, Some("pip\n")), "RECORD"),
+            Target::Installer => (pip_layout(&root, Some(record), None), "INSTALLER"),
+        };
+        let path = root
+            .join("lib/python3.13/site-packages/slopvac-3.0.0.dist-info")
+            .join(bad);
+        match special {
+            Special::Fifo => assert!(
+                std::process::Command::new("mkfifo")
+                    .arg(&path)
+                    .status()
+                    .unwrap()
+                    .success()
+            ),
+            Special::Directory => std::fs::create_dir(&path).unwrap(),
+            Special::Oversized => {
+                let body = match target {
+                    Target::Record => format!("{record}{}", "x".repeat(2 << 20)),
+                    Target::Installer => format!("uv{}", " ".repeat(8 * 1024)),
+                };
+                std::fs::write(&path, body).unwrap();
+            }
+        }
+        assert_eq!(detect_within_timeout(exe, &path), want);
+    }
+
     #[test]
     fn dist_info_that_does_not_list_the_binary_does_not_claim_it() {
         let tmp = tempfile::tempdir().unwrap();
@@ -574,10 +800,7 @@ mod tests {
                 Some("brew upgrade slopvac/tap/slopvac"),
             ),
             (InstallMethod::Mise, Some("mise upgrade slopvac")),
-            (
-                InstallMethod::Cargo,
-                Some("cargo install --locked --force slopvac"),
-            ),
+            (InstallMethod::Cargo, None),
             (InstallMethod::Unknown, None),
         ];
         for (method, want) in cases {

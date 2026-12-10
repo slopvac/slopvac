@@ -1,12 +1,22 @@
 //! Layer order, merge rules, provenance and discovery, through the public interface.
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+
+mod common;
 
 use std::fs;
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
+use common::NoPresets;
 use serde_json::{Value as Json, json};
 use slopvac_config::{
-    Code, ConfigError, Discovery, Inputs, Layer, LoadedConfig, NoPresets, PackFile, Presets,
-    Setting, Source, load,
+    BudgetData, Code, ConfigBudget, ConfigError, ConfigLayer, ConfigSource, Discovery, Inputs,
+    LoadedConfig, PackFile, Presets, Setting, bare_source, load,
 };
 use tempfile::TempDir;
 
@@ -54,12 +64,12 @@ fn rejected(err: ConfigError) -> slopvac_config::Rejected {
     }
 }
 
-fn src(layer: Layer, file: &str, line: usize, column: usize) -> Source {
-    Source {
+fn src(layer: ConfigLayer, file: &str, line: usize, column: usize) -> ConfigSource {
+    ConfigSource {
         layer,
         file: Some(file.into()),
-        line: Some(line),
-        column: Some(column),
+        line: NonZeroUsize::new(line),
+        column: NonZeroUsize::new(column),
     }
 }
 
@@ -74,9 +84,9 @@ fn each_layer_wins_over_the_one_below_and_names_its_origin() {
     let front = [Setting {
         path: vec!["locale".into()],
         value: json!("und"),
-        source: src(Layer::FrontMatter, "docs/a.md", 3, 3),
+        source: src(ConfigLayer::FrontMatter, "docs/a.md", 3, 3),
     }];
-    let cli = [Setting::bare(Layer::Cli, &["locale"], json!("en-GB"))];
+    let cli = [Setting::bare(ConfigLayer::Cli, &["locale"], json!("en-GB"))];
 
     let at = |rel: &str, i: &Inputs<'_>| cfg.resolve(Path::new(rel), i);
 
@@ -84,14 +94,14 @@ fn each_layer_wins_over_the_one_below_and_names_its_origin() {
     assert_eq!(plain.get(&["locale"]), Some(&json!("en-GB")));
     assert_eq!(
         plain.source(&["locale"]),
-        Some(&src(Layer::Project, "slopvac.toml", 2, 1))
+        Some(&src(ConfigLayer::Project, "slopvac.toml", 2, 1))
     );
 
     let scoped = at("docs/a.md", &inputs(&NoPresets));
     assert_eq!(scoped.get(&["locale"]), Some(&json!("en-US")));
     assert_eq!(
         scoped.source(&["locale"]),
-        Some(&src(Layer::Override, "slopvac.toml", 6, 1))
+        Some(&src(ConfigLayer::Override, "slopvac.toml", 6, 1))
     );
 
     let with_front = at(
@@ -114,7 +124,7 @@ fn each_layer_wins_over_the_one_below_and_names_its_origin() {
     assert_eq!(with_cli.get(&["locale"]), Some(&json!("en-GB")));
     assert_eq!(
         with_cli.source(&["locale"]),
-        Some(&Source::bare(Layer::Cli))
+        Some(&bare_source(ConfigLayer::Cli))
     );
 }
 
@@ -126,7 +136,7 @@ fn core_defaults_apply_when_no_layer_sets_a_key() {
     assert_eq!(r.get(&["profile", "name"]), Some(&json!("normal")));
     assert_eq!(
         r.source(&["profile", "name"]),
-        Some(&Source::bare(Layer::Core))
+        Some(&bare_source(ConfigLayer::Core))
     );
     assert_eq!(
         r.get(&["frontmatter", "allow"]),
@@ -155,7 +165,7 @@ fn maps_merge_by_key_and_lists_replace() {
     assert_eq!(r.get(&["exclude"]), Some(&json!(["a/**"])));
     assert_eq!(
         r.to_json()["rules"],
-        json!({"core:one": "off", "core:two": "error"})
+        json!({"core:one": "off", "core:ste-words.spelling": "warning", "core:two": "error"})
     );
 }
 
@@ -197,8 +207,8 @@ fn overrides_apply_in_file_order_and_the_last_writer_wins() {
     assert_eq!(both.get(&["locale"]), Some(&json!("en-US")));
     let history = both.history(&["locale"]);
     assert_eq!(history.len(), 2);
-    assert_eq!(history[0].source.line, Some(5));
-    assert_eq!(history[1].source.line, Some(9));
+    assert_eq!(history[0].source.line, NonZeroUsize::new(5));
+    assert_eq!(history[1].source.line, NonZeroUsize::new(9));
 }
 
 #[test]
@@ -251,7 +261,7 @@ fn extends_apply_in_list_order_and_the_extender_wins() {
     assert_eq!(r.get(&["thresholds", "max_warnings"]), Some(&json!(9)));
     assert_eq!(
         r.source(&["thresholds", "max_errors"]),
-        Some(&src(Layer::Extends, "../shared/b.toml", 3, 1))
+        Some(&src(ConfigLayer::Extends, "../shared/b.toml", 3, 1))
     );
     assert_eq!(r.get(&["locale"]), Some(&json!("en-US")));
 }
@@ -348,7 +358,7 @@ fn offline_is_sticky_across_every_layer() {
     );
     let cfg = load_at(&fx, "slopvac.toml");
     let cli = [Setting::bare(
-        Layer::Cli,
+        ConfigLayer::Cli,
         &["network", "offline"],
         json!(false),
     )];
@@ -362,7 +372,7 @@ fn offline_is_sticky_across_every_layer() {
     assert!(r.is_offline());
     assert_eq!(
         r.source(&["network", "offline"]),
-        Some(&src(Layer::Project, "slopvac.toml", 4, 1))
+        Some(&src(ConfigLayer::Project, "slopvac.toml", 4, 1))
     );
     assert_eq!(r.to_json()["network"]["offline"], json!(true));
 }
@@ -376,7 +386,7 @@ fn an_environment_switch_turns_offline_on_over_a_file_that_says_false() {
     );
     let cfg = load_at(&fx, "slopvac.toml");
     let env = [Setting::bare(
-        Layer::Env,
+        ConfigLayer::Env,
         &["network", "offline"],
         json!(true),
     )];
@@ -390,7 +400,7 @@ fn an_environment_switch_turns_offline_on_over_a_file_that_says_false() {
     assert!(r.is_offline());
     assert_eq!(
         r.source(&["network", "offline"]),
-        Some(&Source::bare(Layer::Env))
+        Some(&bare_source(ConfigLayer::Env))
     );
     assert!(
         !cfg.resolve(Path::new("a.md"), &inputs(&NoPresets))
@@ -431,12 +441,15 @@ fn explain_lists_the_values_a_key_replaced() {
         .find(|e| e.path == "locale")
         .unwrap();
     assert_eq!(locale.value, json!("en-US"));
-    assert_eq!(locale.source, src(Layer::Override, "slopvac.toml", 6, 1));
+    assert_eq!(
+        locale.source,
+        src(ConfigLayer::Override, "slopvac.toml", 6, 1)
+    );
     assert_eq!(locale.overridden.len(), 1);
     assert_eq!(locale.overridden[0].value, json!("en-GB"));
     assert_eq!(
         locale.overridden[0].source,
-        src(Layer::Project, "slopvac.toml", 2, 1)
+        src(ConfigLayer::Project, "slopvac.toml", 2, 1)
     );
 }
 
@@ -446,8 +459,12 @@ impl Presets for Packs {
     fn style(&self, name: &str) -> Option<Vec<Setting>> {
         (name == "acme:house").then(|| {
             vec![
-                Setting::bare(Layer::Style, &["locale"], json!("en-US")),
-                Setting::bare(Layer::Style, &["rules", "core:one"], json!("suggestion")),
+                Setting::bare(ConfigLayer::Style, &["locale"], json!("en-US")),
+                Setting::bare(
+                    ConfigLayer::Style,
+                    &["rules", "core:one"],
+                    json!("suggestion"),
+                ),
             ]
         })
     }
@@ -455,9 +472,13 @@ impl Presets for Packs {
     fn genre_chain(&self, name: &str) -> Vec<Vec<Setting>> {
         if name == "reference" {
             vec![
-                vec![Setting::bare(Layer::Genre, &["locale"], json!("en-GB"))],
                 vec![Setting::bare(
-                    Layer::Genre,
+                    ConfigLayer::Genre,
+                    &["locale"],
+                    json!("en-GB"),
+                )],
+                vec![Setting::bare(
+                    ConfigLayer::Genre,
                     &["rules", "core:one"],
                     json!("error"),
                 )],
@@ -469,7 +490,7 @@ impl Presets for Packs {
 
     fn pack_config(&self, name: &str) -> Option<PackFile> {
         (name == "acme:base").then(|| PackFile {
-            display: "pack:acme/base.toml".into(),
+            display: "plugin:acme/base.toml".into(),
             text: "schema_version = 3\n[thresholds]\nmax_errors = 7\n".into(),
         })
     }
@@ -487,7 +508,7 @@ fn styles_then_genre_sit_below_extends_and_the_project() {
     assert_eq!(plain.get(&["locale"]), Some(&json!("en-US")));
     assert_eq!(
         plain.source(&["locale"]).map(|s| s.layer),
-        Some(Layer::Style)
+        Some(ConfigLayer::Style)
     );
     assert_eq!(
         plain.get(&["rules", "core:one"]),
@@ -501,6 +522,44 @@ fn styles_then_genre_sit_below_extends_and_the_project() {
     assert_eq!(genre.get(&["genre"]), Some(&json!("reference")));
 }
 
+/// [`Packs`] with a `styles` list that turns the genre layer off.
+struct GenreLayerOff;
+
+impl Presets for GenreLayerOff {
+    fn style(&self, name: &str) -> Option<Vec<Setting>> {
+        Packs.style(name)
+    }
+
+    fn genre_settings(&self, _listed: &[String]) -> bool {
+        false
+    }
+
+    fn genre_chain(&self, name: &str) -> Vec<Vec<Setting>> {
+        Packs.genre_chain(name)
+    }
+
+    fn pack_config(&self, name: &str) -> Option<PackFile> {
+        Packs.pack_config(name)
+    }
+}
+
+/// With the genre layer off, the genre's own settings drop out, while a matching `[[genres]]`
+/// block, which is layer 6, still names the genre and sets its fields (config.md, section 1.1).
+#[test]
+fn a_style_list_that_turns_the_genre_layer_off_keeps_the_genres_blocks() {
+    let fx = Fixture::new();
+    fx.write(
+        "slopvac.toml",
+        "schema_version = 3\nstyles = [\"acme:house\"]\n\n[[genres]]\ngenre = \"reference\"\nfiles = [\"ref/**\"]\n\n[genres.rules]\n\"core:other\" = \"warning\"\n",
+    );
+    let cfg = load(&fx.root().join("slopvac.toml"), &GenreLayerOff).unwrap();
+    let r = cfg.resolve(Path::new("ref/a.md"), &inputs(&GenreLayerOff));
+    assert_eq!(r.get(&["locale"]), Some(&json!("en-US")));
+    assert_eq!(r.get(&["rules", "core:one"]), Some(&json!("suggestion")));
+    assert_eq!(r.get(&["rules", "core:other"]), Some(&json!("warning")));
+    assert_eq!(r.get(&["genre"]), Some(&json!("reference")));
+}
+
 #[test]
 fn a_front_matter_genre_picks_the_genre_chain() {
     let fx = Fixture::new();
@@ -509,7 +568,7 @@ fn a_front_matter_genre_picks_the_genre_chain() {
     let front = [Setting {
         path: vec!["genre".into()],
         value: json!("reference"),
-        source: Source::bare(Layer::FrontMatter),
+        source: bare_source(ConfigLayer::FrontMatter),
     }];
     let r = cfg.resolve(
         Path::new("a.md"),
@@ -534,7 +593,7 @@ fn a_pack_config_can_be_extended() {
     assert_eq!(
         r.source(&["thresholds", "max_errors"])
             .and_then(|s| s.file.clone()),
-        Some("pack:acme/base.toml".to_string())
+        Some("plugin:acme/base.toml".to_string())
     );
 }
 
@@ -682,12 +741,9 @@ fn explain_text_names_the_root_the_files_and_each_replaced_value() {
     );
     let cfg = load_at(&fx, "slopvac.toml");
     let r = cfg.resolve(Path::new("docs/a.md"), &inputs(&NoPresets));
-    let text = slopvac_config::render_explain(&cfg, &r.explain());
-    let head = format!(
-        "config root: {}\nconfig file: slopvac.toml (project)\n",
-        fx.root().display()
-    );
-    assert!(text.starts_with(&head), "{text}");
+    let text = slopvac_config::render_explain(&cfg, &r.explain(), ".");
+    let head = "config root: .\nconfig file: slopvac.toml (project)\n";
+    assert!(text.starts_with(head), "{text}");
     assert!(
         text.contains("locale = \"en-US\"  [override slopvac.toml:6:1]\n    replaced \"en-GB\"  [project slopvac.toml:2:1]\n"),
         "{text}"
@@ -695,6 +751,24 @@ fn explain_text_names_the_root_the_files_and_each_replaced_value() {
     assert!(
         text.contains("profile.name = \"normal\"  [core]\n"),
         "{text}"
+    );
+}
+
+#[test]
+fn explain_text_escapes_a_file_name_that_carries_a_control_character() {
+    let fx = Fixture::new();
+    fx.write("esc\u{1b}.toml", "schema_version = 3\nlocale = \"en-GB\"\n");
+    let cfg = load_at(&fx, "esc\u{1b}.toml");
+    let r = cfg.resolve(Path::new("a.md"), &inputs(&NoPresets));
+    let text = slopvac_config::render_explain(&cfg, &r.explain(), ".");
+    assert!(!text.contains('\u{1b}'), "{text:?}");
+    assert!(
+        text.contains("config file: esc\\u{1b}.toml (project)\n"),
+        "{text:?}"
+    );
+    assert!(
+        text.contains("locale = \"en-GB\"  [project esc\\u{1b}.toml:2:1]\n"),
+        "{text:?}"
     );
 }
 
@@ -721,7 +795,11 @@ fn a_flag_can_pick_the_genre_before_its_chain_loads() {
     let fx = Fixture::new();
     fx.write("slopvac.toml", "schema_version = 3\n");
     let cfg = load(&fx.root().join("slopvac.toml"), &Packs).unwrap();
-    let cli = [Setting::bare(Layer::Cli, &["genre"], json!("reference"))];
+    let cli = [Setting::bare(
+        ConfigLayer::Cli,
+        &["genre"],
+        json!("reference"),
+    )];
     let r = cfg.resolve(
         Path::new("a.md"),
         &Inputs {
@@ -772,7 +850,7 @@ fn a_budget_of_none_clears_the_budget_of_a_lower_layer() {
     );
     let history = cleared.history(&["categories", "prose", "max_per_100_words"]);
     assert_eq!(history[0].value, json!(2.5));
-    assert_eq!(history[1].source.layer, Layer::Override);
+    assert_eq!(history[1].source.layer, ConfigLayer::Override);
 }
 
 struct Styled(Vec<Setting>);
@@ -792,7 +870,7 @@ impl Presets for Styled {
 }
 
 fn style_rule(path: &[&str], level: &str) -> Setting {
-    Setting::bare(Layer::Style, path, json!(level))
+    Setting::bare(ConfigLayer::Style, path, json!(level))
 }
 
 /// A name, the style settings, the config body, and the expected level with its entry kind.
@@ -871,7 +949,7 @@ fn level_precedence_follows_the_profile_contract() {
         let cfg = load(&fx.root().join("slopvac.toml"), &presets).unwrap();
         let r = cfg.resolve(Path::new("a.md"), &inputs(&presets));
         let got = r.level("core:r", Some("cat")).map(|l| (l.level, l.from));
-        assert_eq!(got, want.map(|(l, f)| (l.to_owned(), f)), "{name}");
+        assert_eq!(got, want.map(|(l, f)| (named_level(l), f)), "{name}");
     }
 }
 
@@ -931,7 +1009,7 @@ fn level_by_any_key_follows_layers_not_spelling() {
         let got = r
             .level_by_any(&["core:r", "r"], &["core:cat", "cat"])
             .map(|l| (l.level, l.from));
-        assert_eq!(got, want.map(|(l, f)| (l.to_owned(), f)), "{name}");
+        assert_eq!(got, want.map(|(l, f)| (named_level(l), f)), "{name}");
     }
 }
 
@@ -1006,7 +1084,7 @@ fn level_by_any_breaks_ties_and_merges_floors_across_spellings() {
         let cfg = load(&fx.root().join("slopvac.toml"), &NoPresets).unwrap();
         let r = cfg.resolve(Path::new("a.md"), &inputs(&NoPresets));
         let got = r.level_by_any(rules, categories).map(|l| (l.level, l.from));
-        assert_eq!(got, want.map(|(l, f)| (l.to_owned(), f)), "{name}");
+        assert_eq!(got, want.map(|(l, f)| (named_level(l), f)), "{name}");
     }
 }
 
@@ -1084,7 +1162,7 @@ fn an_extends_path_in_plain_drive_form_shows_relative_to_a_verbatim_root() {
     let r = cfg.resolve(Path::new("a.md"), &inputs(&NoPresets));
     assert_eq!(
         r.source(&["locale"]),
-        Some(&src(Layer::Extends, "../shared/base.toml", 2, 1))
+        Some(&src(ConfigLayer::Extends, "../shared/base.toml", 2, 1))
     );
 }
 
@@ -1148,4 +1226,593 @@ fn a_legacy_config_file_over_the_cap_is_refused_during_discovery() {
             .unwrap_err();
         assert_eq!(err.code(), Code::TooLarge, "{name}");
     }
+}
+
+/// Write `levels + 1` files where `d<i>.toml` extends `d<i+1>.toml` twice, so the graph has
+/// `levels + 1` files and expands to `2^(levels + 1) - 2` applications below the root.
+fn diamond_chain(fx: &Fixture, levels: usize) {
+    for i in 0..levels {
+        let next = format!("d{}.toml", i + 1);
+        fx.write(
+            &format!("d{i}.toml"),
+            &format!("schema_version = 3\nextends = [\"{next}\", \"{next}\"]\n"),
+        );
+    }
+    fx.write(
+        &format!("d{levels}.toml"),
+        "schema_version = 3\n[thresholds]\nmax_warnings = 7\n",
+    );
+}
+
+#[test]
+fn a_diamond_chain_expands_in_full_and_keeps_every_application_in_order() {
+    let fx = Fixture::new();
+    diamond_chain(&fx, 5);
+    let cfg = load_at(&fx, "d0.toml");
+    // 2 + 4 + 8 + 16 + 32 applications below the root, the leaf twice per parent, plus the root.
+    assert_eq!(cfg.files.len(), 2 + 4 + 8 + 16 + 32 + 1);
+    let shown: Vec<&str> = cfg.files.iter().map(|f| f.display.as_str()).collect();
+    assert_eq!(&shown[..3], ["d5.toml", "d5.toml", "d4.toml"]);
+    assert_eq!(shown.last(), Some(&"d0.toml"));
+    assert_eq!(
+        cfg.project_value(&["thresholds", "max_warnings"]),
+        Some(json!(7))
+    );
+}
+
+/// The budget data of a refused load.
+fn budget_data(err: ConfigError) -> BudgetData {
+    assert_eq!(err.code(), Code::BudgetExceeded);
+    assert_eq!(err.exit_code(), 2);
+    let r = rejected(err);
+    *r.diagnostics
+        .into_iter()
+        .next()
+        .and_then(|d| d.data)
+        .expect("a budget diagnostic carries data")
+}
+
+/// Text of exactly `len` bytes that is a valid config: the version line, then a comment.
+fn padded(len: usize) -> String {
+    let head = "schema_version = 3\n";
+    format!("{head}#{}\n", "x".repeat(len - head.len() - 2))
+}
+
+/// A flat project config that extends `count` files named `f<i>.toml`, written with `size(i)` bytes.
+fn flat_graph(fx: &Fixture, count: usize, size: impl Fn(usize) -> usize) -> PathBuf {
+    let names: Vec<String> = (0..count).map(|i| format!("\"f{i}.toml\"")).collect();
+    for i in 0..count {
+        fx.write(&format!("f{i}.toml"), &padded(size(i)));
+    }
+    fx.write(
+        "slopvac.toml",
+        &format!("schema_version = 3\nextends = [{}]\n", names.join(", ")),
+    )
+}
+
+#[test]
+fn an_extends_graph_applying_exactly_the_file_limit_loads() {
+    let fx = Fixture::new();
+    let root = flat_graph(&fx, slopvac_config::MAX_EXTENDS_FILES, |_| 64);
+    let cfg = load(&root, &NoPresets).unwrap();
+    assert_eq!(cfg.files.len(), slopvac_config::MAX_EXTENDS_FILES + 1);
+}
+
+#[test]
+fn an_extends_graph_applying_one_file_past_the_limit_is_refused() {
+    let fx = Fixture::new();
+    let root = flat_graph(&fx, slopvac_config::MAX_EXTENDS_FILES + 1, |_| 64);
+    let data = budget_data(load(&root, &NoPresets).unwrap_err());
+    assert_eq!(data.budget, ConfigBudget::ExtendsFiles);
+    assert_eq!(data.budget.as_str(), "extends-files");
+    assert_eq!(data.limit, slopvac_config::MAX_EXTENDS_FILES as u64);
+    assert_eq!(data.path, "slopvac.toml");
+}
+
+#[test]
+fn a_diamond_chain_past_the_file_limit_is_refused_by_expansion_not_by_distinct_files() {
+    let fx = Fixture::new();
+    diamond_chain(&fx, 9);
+    let data = budget_data(load(&fx.root().join("d0.toml"), &NoPresets).unwrap_err());
+    assert_eq!(data.budget, ConfigBudget::ExtendsFiles);
+}
+
+/// A graph whose files add up to `MAX_EXTENDS_BYTES + extra` bytes, each file within the per-file cap.
+fn byte_graph(fx: &Fixture, extra: usize) -> PathBuf {
+    let cap = usize::try_from(slopvac_config::MAX_CONFIG_BYTES).unwrap();
+    let files = usize::try_from(slopvac_config::MAX_EXTENDS_BYTES).unwrap() / cap;
+    // The project config counts too, so the last file takes what is left of the total.
+    let root_len = format!(
+        "schema_version = 3\nextends = [{}]\n",
+        (0..files)
+            .map(|i| format!("\"f{i}.toml\""))
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
+    .len();
+    flat_graph(fx, files, |i| {
+        if i + 1 == files {
+            cap - root_len + extra
+        } else {
+            cap
+        }
+    })
+}
+
+#[test]
+fn an_extends_graph_reading_exactly_the_byte_limit_loads() {
+    let fx = Fixture::new();
+    let root = byte_graph(&fx, 0);
+    assert!(load(&root, &NoPresets).is_ok());
+}
+
+#[test]
+fn an_extends_graph_reading_one_byte_past_the_limit_is_refused() {
+    let fx = Fixture::new();
+    let root = byte_graph(&fx, 1);
+    let data = budget_data(load(&root, &NoPresets).unwrap_err());
+    assert_eq!(data.budget, ConfigBudget::ExtendsBytes);
+    assert_eq!(data.budget.as_str(), "extends-bytes");
+    assert_eq!(data.limit, slopvac_config::MAX_EXTENDS_BYTES);
+}
+
+#[test]
+fn a_file_extended_from_many_places_counts_once_in_bytes() {
+    let fx = Fixture::new();
+    // Nine applications of one 1 MiB file would be 9 MiB if each counted, past the 8 MiB limit.
+    fx.write(
+        "big.toml",
+        &padded(usize::try_from(slopvac_config::MAX_CONFIG_BYTES).unwrap()),
+    );
+    let root = fx.write(
+        "slopvac.toml",
+        &format!(
+            "schema_version = 3\nextends = [{}]\n",
+            ["\"big.toml\""; 9].join(", ")
+        ),
+    );
+    let cfg = load(&root, &NoPresets).unwrap();
+    assert_eq!(cfg.files.len(), 10);
+}
+
+/// A chain `c0 -> c1 -> ... -> c<levels>`: `levels` extended levels below the project config.
+fn chain(fx: &Fixture, levels: usize) {
+    for i in 0..levels {
+        fx.write(
+            &format!("c{i}.toml"),
+            &format!("schema_version = 3\nextends = [\"c{}.toml\"]\n", i + 1),
+        );
+    }
+    fx.write(&format!("c{levels}.toml"), "schema_version = 3\n");
+}
+
+#[test]
+fn an_extends_chain_at_the_depth_limit_loads() {
+    let fx = Fixture::new();
+    let depth = slopvac_config::MAX_EXTENDS_DEPTH;
+    chain(&fx, depth);
+    assert_eq!(load_at(&fx, "c0.toml").files.len(), depth + 1);
+}
+
+#[test]
+fn an_extends_chain_one_level_past_the_depth_limit_is_refused() {
+    let fx = Fixture::new();
+    let depth = slopvac_config::MAX_EXTENDS_DEPTH;
+    chain(&fx, depth + 1);
+    let data = budget_data(load(&fx.root().join("c0.toml"), &NoPresets).unwrap_err());
+    assert_eq!(data.budget, ConfigBudget::ExtendsDepth);
+    assert_eq!(data.budget.as_str(), "extends-depth");
+    assert_eq!(data.limit, depth as u64);
+    assert_eq!(data.path, format!("c{depth}.toml"));
+}
+
+#[test]
+fn a_budget_message_names_the_relative_path_and_the_limit_only() {
+    let fx = Fixture::new();
+    chain(&fx, slopvac_config::MAX_EXTENDS_DEPTH + 1);
+    let err = load(&fx.root().join("c0.toml"), &NoPresets).unwrap_err();
+    let shown = err.render();
+    assert!(shown.contains("32 levels"), "{shown}");
+    assert!(
+        !shown.contains(fx.root().to_str().unwrap()),
+        "an absolute path leaked: {shown}"
+    );
+}
+
+#[test]
+fn a_two_file_cycle_reports_the_cycle_and_not_a_budget() {
+    let fx = Fixture::new();
+    fx.write("a.toml", "schema_version = 3\nextends = [\"b.toml\"]\n");
+    fx.write("b.toml", "schema_version = 3\nextends = [\"a.toml\"]\n");
+    let err = load(&fx.root().join("a.toml"), &NoPresets).unwrap_err();
+    assert_eq!(err.code(), Code::ExtendsCycle);
+    assert_eq!(err.exit_code(), 2);
+}
+
+fn extends_line(names: &[String]) -> String {
+    let quoted: Vec<String> = names.iter().map(|n| format!("\"{n}\"")).collect();
+    format!("schema_version = 3\nextends = [{}]\n", quoted.join(", "))
+}
+
+#[test]
+fn applications_waiting_on_an_ancestor_count_against_the_file_limit() {
+    let max = slopvac_config::MAX_EXTENDS_FILES;
+    // Project config -> one intermediate -> leaves: the intermediate is one more application.
+    for (leaves, ok) in [(max - 1, true), (max, false)] {
+        let fx = Fixture::new();
+        let names: Vec<String> = (0..leaves).map(|i| format!("l{i}.toml")).collect();
+        for n in &names {
+            fx.write(n, "schema_version = 3\n");
+        }
+        fx.write("mid.toml", &extends_line(&names));
+        let root = fx.write("slopvac.toml", &extends_line(&["mid.toml".to_owned()]));
+        let result = load(&root, &NoPresets);
+        if ok {
+            assert_eq!(result.unwrap().files.len(), max + 1);
+        } else {
+            let data = budget_data(result.unwrap_err());
+            assert_eq!(data.budget, ConfigBudget::ExtendsFiles);
+        }
+    }
+}
+
+/// `slopvac.toml` extends `s.toml` (which extends `t.toml`) first, then a chain of `chain`
+/// files whose last one extends `s.toml` again.
+fn shared_subtree_below_a_chain(fx: &Fixture, chain: usize) -> PathBuf {
+    fx.write("t.toml", "schema_version = 3\n");
+    fx.write("s.toml", &extends_line(&["t.toml".to_owned()]));
+    for i in 0..chain {
+        let next = if i + 1 == chain {
+            "s.toml".to_owned()
+        } else {
+            format!("c{}.toml", i + 1)
+        };
+        fx.write(&format!("c{i}.toml"), &extends_line(&[next]));
+    }
+    fx.write(
+        "slopvac.toml",
+        &extends_line(&["s.toml".to_owned(), "c0.toml".to_owned()]),
+    )
+}
+
+#[test]
+fn a_cached_subtree_is_checked_against_the_depth_limit_where_it_applies_again() {
+    let depth = slopvac_config::MAX_EXTENDS_DEPTH;
+    // The chain of `n` files puts `s.toml` at level n + 1 and `t.toml` at level n + 2.
+    let fx = Fixture::new();
+    let root = shared_subtree_below_a_chain(&fx, depth - 2);
+    assert!(load(&root, &NoPresets).is_ok());
+    let fx = Fixture::new();
+    let root = shared_subtree_below_a_chain(&fx, depth - 1);
+    let data = budget_data(load(&root, &NoPresets).unwrap_err());
+    assert_eq!(data.budget, ConfigBudget::ExtendsDepth);
+    assert_eq!(data.limit, depth as u64);
+}
+
+/// Text of exactly `len` bytes that starts with `head` and ends in a comment.
+fn exact(head: &str, len: usize) -> String {
+    format!("{head}#{}\n", "x".repeat(len - head.len() - 2))
+}
+
+/// Project config -> `c1` -> `c2` -> `big_user.toml`, which extends the 1 MiB file `big.toml`
+/// `times` times. `big_user.toml` is sized so that the applied text of the three extended files
+/// besides `big.toml` is exactly 1 MiB plus `extra` bytes.
+fn amplification(fx: &Fixture, times: usize, extra: usize) -> PathBuf {
+    let cap = usize::try_from(slopvac_config::MAX_CONFIG_BYTES).unwrap();
+    fx.write("big.toml", &exact("schema_version = 3\n", cap));
+    let c2 = extends_line(&["big_user.toml".to_owned()]);
+    let c1 = extends_line(&["c2.toml".to_owned()]);
+    fx.write("c2.toml", &c2);
+    fx.write("c1.toml", &c1);
+    let names = vec!["big.toml".to_owned(); times];
+    let user_len = cap - c1.len() - c2.len() + extra;
+    fx.write("big_user.toml", &exact(&extends_line(&names), user_len));
+    fx.write("slopvac.toml", &extends_line(&["c1.toml".to_owned()]))
+}
+
+#[test]
+fn applied_text_exactly_at_the_limit_loads_and_shares_one_parse() {
+    let fx = Fixture::new();
+    // 63 MiB of `big.toml` plus exactly 1 MiB of the other three files is the 64 MiB limit.
+    let root = amplification(&fx, 63, 0);
+    let cfg = load(&root, &NoPresets).unwrap();
+    let bigs: Vec<_> = cfg
+        .files
+        .iter()
+        .filter(|f| f.display == "big.toml")
+        .collect();
+    assert_eq!(bigs.len(), 63);
+    assert!(bigs.windows(2).all(|w| std::sync::Arc::ptr_eq(w[0], w[1])));
+}
+
+#[test]
+fn applied_text_one_byte_past_the_limit_is_refused() {
+    let fx = Fixture::new();
+    let root = amplification(&fx, 63, 1);
+    let data = budget_data(load(&root, &NoPresets).unwrap_err());
+    assert_eq!(data.budget, ConfigBudget::ExtendsAppliedBytes);
+    assert_eq!(data.budget.as_str(), "extends-applied-bytes");
+    assert_eq!(data.limit, slopvac_config::MAX_EXTENDS_APPLIED_BYTES);
+}
+
+#[test]
+fn repeating_a_large_file_two_hundred_times_is_refused_without_applying_it() {
+    let fx = Fixture::new();
+    // 224 applications of a 1 MiB file pass the file and read budgets but would apply 224 MiB.
+    let root = amplification(&fx, 224, 0);
+    let data = budget_data(load(&root, &NoPresets).unwrap_err());
+    assert_eq!(data.budget, ConfigBudget::ExtendsAppliedBytes);
+}
+
+fn mkfifo(path: &Path) {
+    let made = std::process::Command::new("mkfifo")
+        .arg(path)
+        .status()
+        .unwrap();
+    assert!(made.success());
+}
+
+#[test]
+fn a_fifo_config_is_refused_with_config_io() {
+    let fx = Fixture::new();
+    let fifo = fx.root().join("slopvac.toml");
+    mkfifo(&fifo);
+    let path = fifo.clone();
+    let err = common::within_timeout(&fifo, move || load(&path, &NoPresets).unwrap_err());
+    assert_eq!(err.code(), Code::Io);
+    assert!(
+        err.render().starts_with("error[config-io]"),
+        "{}",
+        err.render()
+    );
+}
+
+#[test]
+fn a_fifo_extends_target_is_refused_at_the_entry() {
+    let fx = Fixture::new();
+    let fifo = fx.root().join("pipe.toml");
+    mkfifo(&fifo);
+    let p = fx.write(
+        "slopvac.toml",
+        "schema_version = 3\nextends = [\"pipe.toml\"]\n",
+    );
+    let err = common::within_timeout(&fifo, move || load(&p, &NoPresets).unwrap_err());
+    let r = rejected(err);
+    assert_eq!(r.diagnostics[0].code, Code::Io);
+    assert!(
+        r.diagnostics[0]
+            .message
+            .ends_with(": the file cannot be read"),
+        "{}",
+        r.diagnostics[0].message
+    );
+}
+
+#[test]
+fn symlinked_configs_still_load() {
+    let fx = Fixture::new();
+    fx.write(
+        "real/base.toml",
+        "schema_version = 3\n[thresholds]\nmax_warnings = 9\n",
+    );
+    let root = fx.root();
+    std::os::unix::fs::symlink(root.join("real/base.toml"), root.join("link-base.toml")).unwrap();
+    let p = fx.write(
+        "slopvac.toml",
+        "schema_version = 3\nextends = [\"link-base.toml\"]\n",
+    );
+    std::os::unix::fs::symlink(&p, root.join("link.toml")).unwrap();
+    let probe = root.join("link.toml");
+    let loaded = common::within_timeout(&probe.clone(), move || load(&probe, &NoPresets));
+    assert!(loaded.is_ok(), "{:?}", loaded.err().map(|e| e.render()));
+}
+
+#[test]
+fn a_dangling_extends_link_is_missing_as_before() {
+    let fx = Fixture::new();
+    let root = fx.root();
+    std::os::unix::fs::symlink(root.join("gone.toml"), root.join("dead.toml")).unwrap();
+    let p = fx.write(
+        "slopvac.toml",
+        "schema_version = 3\nextends = [\"dead.toml\"]\n",
+    );
+    let r = rejected(load(&p, &NoPresets).unwrap_err());
+    assert_eq!(r.diagnostics[0].code, Code::ExtendsMissing);
+}
+
+/// `count` distinct blocks of `table`, each scoping `<prefix><i>/*.md`.
+fn blocks_text(table: &str, prefix: &str, extra: &str, count: usize) -> String {
+    (0..count)
+        .map(|i| {
+            [
+                "\n[[",
+                table,
+                "]]\nfiles = [\"",
+                prefix,
+                &i.to_string(),
+                "/*.md\"]\n",
+                extra,
+            ]
+            .concat()
+        })
+        .collect()
+}
+
+/// A config with `count` distinct `[[overrides]]` blocks.
+fn block_config(count: usize) -> String {
+    format!(
+        "schema_version = 3\n{}",
+        blocks_text("overrides", "dir", "", count)
+    )
+}
+
+#[test]
+fn a_file_with_exactly_the_block_limit_loads() {
+    let fx = Fixture::new();
+    let p = fx.write(
+        "slopvac.toml",
+        &block_config(slopvac_config::MAX_FILE_BLOCKS),
+    );
+    let cfg = load(&p, &NoPresets).unwrap();
+    assert_eq!(cfg.files[0].blocks.len(), slopvac_config::MAX_FILE_BLOCKS);
+}
+
+#[test]
+fn a_file_one_block_past_the_limit_is_refused_with_its_budget() {
+    let fx = Fixture::new();
+    let p = fx.write(
+        "slopvac.toml",
+        &block_config(slopvac_config::MAX_FILE_BLOCKS + 1),
+    );
+    let data = budget_data(load(&p, &NoPresets).unwrap_err());
+    assert_eq!(data.budget, ConfigBudget::FileBlocks);
+    assert_eq!(data.budget.as_str(), "file-blocks");
+    assert_eq!(data.limit, slopvac_config::MAX_FILE_BLOCKS as u64);
+    assert_eq!(data.path, "slopvac.toml");
+}
+
+#[test]
+fn blocks_split_across_both_tables_count_together() {
+    let fx = Fixture::new();
+    let half = slopvac_config::MAX_FILE_BLOCKS / 2 + 1;
+    let mut text = block_config(half);
+    text.push_str(&blocks_text("genres", "g", "genre = \"docs\"\n", half));
+    let p = fx.write("slopvac.toml", &text);
+    let data = budget_data(load(&p, &NoPresets).unwrap_err());
+    assert_eq!(data.budget, ConfigBudget::FileBlocks);
+}
+
+/// The resolved level that a case table spells as `error`, `warning`, `suggestion` or `off`.
+fn named_level(name: &str) -> slopvac_config::ConfigLevel {
+    use slopvac_config::{ConfigLevel, Severity};
+    match name {
+        "off" => ConfigLevel::Off,
+        "suggestion" => ConfigLevel::On(Severity::Suggestion),
+        "warning" => ConfigLevel::On(Severity::Warning),
+        "error" => ConfigLevel::On(Severity::Error),
+        other => panic!("unknown level {other}"),
+    }
+}
+
+#[test]
+fn a_loaded_config_lists_every_file_it_read_as_a_normalised_absolute_path() {
+    let fx = Fixture::new();
+    let base = fx.write("shared/base.toml", "schema_version = 3\n");
+    let project = fx.write(
+        "proj/slopvac.toml",
+        "schema_version = 3\nextends = [\"../shared/base.toml\"]\n",
+    );
+    let cfg = load(&project, &NoPresets).unwrap();
+    // No `..` survives: a watcher and a change notice compare these paths by equality.
+    assert_eq!(cfg.dependencies(), [project, base]);
+}
+
+#[test]
+fn a_refused_config_still_lists_its_files_and_the_extended_file_that_is_missing() {
+    let fx = Fixture::new();
+    let project = fx.write(
+        "proj/slopvac.toml",
+        "schema_version = 3\nextends = [\"../shared/gone.toml\"]\n",
+    );
+    let gone = fx.root().join("shared/gone.toml");
+    let err = load(&project, &NoPresets).unwrap_err();
+    assert_eq!(err.dependencies(), [project.clone(), gone]);
+    assert_eq!(err.source_file(), Some(project.as_path()));
+}
+
+#[test]
+fn an_extends_path_that_climbs_past_the_root_is_normalised_as_slopvac_fs_does() {
+    let fx = Fixture::new();
+    let climb = "../".repeat(64);
+    let project = fx.write(
+        "slopvac.toml",
+        &format!("schema_version = 3\nextends = [\"{climb}gone.toml\"]\n"),
+    );
+    let err = load(&project, &NoPresets).unwrap_err();
+    // `/..` is `/`, so the target is `/gone.toml`, the form the watcher compares with.
+    assert_eq!(err.dependencies(), [project, PathBuf::from("/gone.toml")]);
+}
+
+#[test]
+fn a_refused_extended_file_is_the_source_file_and_a_dependency() {
+    let fx = Fixture::new();
+    let base = fx.write("shared/base.toml", "schema_version = 3\nlocale = [\n");
+    let project = fx.write(
+        "proj/slopvac.toml",
+        "schema_version = 3\nextends = [\"../shared/base.toml\"]\n",
+    );
+    let err = load(&project, &NoPresets).unwrap_err();
+    assert_eq!(err.source_file(), Some(base.as_path()));
+    assert_eq!(err.dependencies(), [project, base]);
+}
+
+/// STE stays out of the default behavior: the core layer sets each STE category off and keeps
+/// the spelling rule, which sits in `ste-words`, on.
+#[test]
+fn core_defaults_turn_the_ste_categories_off_and_keep_spelling_on() {
+    let fx = Fixture::new();
+    fx.write("slopvac.toml", "schema_version = 3\n");
+    let r = load_at(&fx, "slopvac.toml").resolve(Path::new("a.md"), &inputs(&NoPresets));
+    for category in ["core:ste-words", "core:ste-verbs", "core:ste-safety"] {
+        assert_eq!(
+            r.get(&["categories", category, "severity"]),
+            Some(&json!("off")),
+            "{category}"
+        );
+    }
+    assert_eq!(
+        r.get(&["rules", "core:ste-words.spelling"]),
+        Some(&json!("warning"))
+    );
+}
+
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::directory("dir.toml")]
+#[case::not_utf8("bin.toml")]
+fn an_unreadable_extends_target_is_config_io_without_os_text(#[case] target: &str) {
+    let fx = Fixture::new();
+    fs::create_dir(fx.root().join("dir.toml")).unwrap();
+    fs::write(fx.root().join("bin.toml"), [0xff, 0xfe, 0x00]).unwrap();
+    fx.write(
+        "slopvac.toml",
+        &format!("schema_version = 3\nextends = [{target:?}]\n"),
+    );
+    let err = load(&fx.root().join("slopvac.toml"), &NoPresets).unwrap_err();
+    let diagnostic = &rejected(err).diagnostics[0];
+    assert_eq!(diagnostic.code, Code::Io, "{target}");
+    assert!(
+        diagnostic
+            .message
+            .starts_with(&format!("cannot read {target}: ")),
+        "{}",
+        diagnostic.message
+    );
+    assert!(
+        !diagnostic.message.contains("os error"),
+        "{}",
+        diagnostic.message
+    );
+    assert_eq!(diagnostic.path, ["extends"]);
+}
+
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::missing("gone.toml")]
+#[case::file_ancestor("base/child.toml")]
+fn an_absent_extends_target_is_extends_missing_without_os_text(#[case] target: &str) {
+    let fx = Fixture::new();
+    fs::write(fx.root().join("base"), "x").unwrap();
+    fx.write(
+        "slopvac.toml",
+        &format!("schema_version = 3\nextends = [{target:?}]\n"),
+    );
+    let err = load(&fx.root().join("slopvac.toml"), &NoPresets).unwrap_err();
+    let diagnostic = &rejected(err).diagnostics[0];
+    assert_eq!(diagnostic.code, Code::ExtendsMissing, "{target}");
+    assert!(
+        !diagnostic.message.contains("os error"),
+        "{}",
+        diagnostic.message
+    );
 }

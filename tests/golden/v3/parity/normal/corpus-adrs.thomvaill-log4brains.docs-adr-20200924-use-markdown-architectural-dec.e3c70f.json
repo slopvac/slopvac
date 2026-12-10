@@ -103,13 +103,13 @@
         "budget": 0.5,
         "category": "docs-discipline",
         "errors": 0,
-        "findings": 2,
-        "gating_per_100_words": 0.552,
-        "over_budget": true,
-        "per_100_words": 1.105,
-        "score": 67.6,
+        "findings": 1,
+        "gating_per_100_words": 0.276,
+        "over_budget": false,
+        "per_100_words": 0.552,
+        "score": 83.4,
         "suggestions": 0,
-        "warnings": 2
+        "warnings": 1
       },
       {
         "budget": 0.8,
@@ -618,23 +618,6 @@
           "end": 1543,
           "start": 1521
         }
-      },
-      {
-        "ai_signal": "none",
-        "category": "docs-discipline",
-        "column": 14,
-        "end_column": 17,
-        "end_line": 35,
-        "line": 35,
-        "matched_text": "ADR",
-        "message": "internal reference: ADR -- consumer docs describe the released artifact only",
-        "replacement": null,
-        "rule_id": "core:docs-discipline.internal-refs",
-        "severity": "warning",
-        "span": {
-          "end": 1601,
-          "start": 1598
-        }
       }
     ],
     "gate": {
@@ -642,28 +625,26 @@
       "reasons": [
         "4 error(s), limit 0",
         "4 Unicode dash(es), limit 0",
-        "3.04 severity-weighted findings per 100 words, budget 3.0",
-        "score 54.7, minimum 70.0",
-        "docs-discipline at 0.55 severity-weighted findings per 100 words, budget 0.5",
+        "score 57.4, minimum 70.0",
         "prose-format at 2.21 severity-weighted findings per 100 words, budget 0.4"
       ]
     },
     "paragraphs": 3,
     "path": "corpus-adrs.thomvaill-log4brains.docs-adr-20200924-use-markdown-architectural-dec.e3c70f.md",
-    "per_100_words": 9.945,
+    "per_100_words": 9.392,
     "profile": "normal",
     "prose": {
       "errors": 4,
-      "findings": 14,
-      "per_100_words": 7.735,
-      "warnings": 3
+      "findings": 13,
+      "per_100_words": 7.182,
+      "warnings": 2
     },
-    "score": 54.7,
+    "score": 57.4,
     "sentences": 27,
     "suggestions": 11,
-    "total_findings": 18,
+    "total_findings": 17,
     "unchecked": [],
-    "warnings": 3,
+    "warnings": 2,
     "words": 181
   },
   "exit_code": 1

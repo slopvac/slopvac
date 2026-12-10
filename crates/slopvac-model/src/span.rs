@@ -2,6 +2,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::schema::x_extensions;
+use crate::whole::whole;
+
 /// Half-open range `[start, end)` of byte offsets into the original file bytes.
 ///
 /// A span is never reversed: every constructor and `Deserialize` reject `start > end`.
@@ -11,7 +14,10 @@ use thiserror::Error;
     Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
 )]
 #[serde(try_from = "SpanRepr")]
-#[schemars(with = "SpanRepr")]
+#[schemars(
+    with = "SpanRepr",
+    transform = crate::messages::span_description
+)]
 pub struct Span {
     start: usize,
     end: usize,
@@ -19,18 +25,17 @@ pub struct Span {
 
 /// Wire shape of [`Span`].
 #[derive(Serialize, Deserialize, JsonSchema)]
-#[schemars(
-    rename = "Span",
-    extend("additionalProperties" = false, "patternProperties" = {"^x-": {}})
-)]
+#[schemars(rename = "Span", transform = x_extensions)]
 struct SpanRepr {
+    #[serde(deserialize_with = "whole")]
     start: usize,
+    #[serde(deserialize_with = "whole")]
     end: usize,
 }
 
 /// A span whose start is after its end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-#[error("span start {start} is after end {end}")]
+#[error("{}", crate::messages::ModelText::SpanReversed { start: *.start, end: *.end })]
 pub struct SpanError {
     /// Start offset.
     pub start: usize,
@@ -95,7 +100,10 @@ impl Span {
     Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
 )]
 #[serde(try_from = "LineColRepr")]
-#[schemars(with = "LineColRepr")]
+#[schemars(
+    with = "LineColRepr",
+    transform = crate::messages::position_description
+)]
 pub struct LineCol {
     line: usize,
     column: usize,
@@ -105,15 +113,17 @@ pub struct LineCol {
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "LineCol", extend("additionalProperties" = false))]
 struct LineColRepr {
+    #[serde(deserialize_with = "whole")]
     #[schemars(range(min = 1))]
     line: usize,
+    #[serde(deserialize_with = "whole")]
     #[schemars(range(min = 1))]
     column: usize,
 }
 
 /// A line or column of zero.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-#[error("line and column are one-based, got {line}:{column}")]
+#[error("{}", crate::messages::ModelText::LineColumn { line: *.line, column: *.column })]
 pub struct LineColError {
     /// Line given.
     pub line: usize,
@@ -155,15 +165,15 @@ impl LineCol {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum PositionError {
     /// The offset is past the end of the file.
-    #[error("offset {0} is past the end of the file")]
+    #[error("{}", crate::messages::ModelText::OffsetPastEnd { offset: *.0 })]
     PastEnd(usize),
     /// The offset is inside the byte order mark.
-    #[error("offset {0} is inside the byte order mark")]
+    #[error("{}", crate::messages::ModelText::OffsetBom { offset: *.0 })]
     InsideBom(usize),
     /// The offset is not on a code point boundary.
-    #[error("offset {0} is inside a code point")]
+    #[error("{}", crate::messages::ModelText::OffsetCodePoint { offset: *.0 })]
     InsideCodePoint(usize),
     /// The offset is between the CR and LF of one CRLF.
-    #[error("offset {0} is between the CR and LF of one CRLF")]
+    #[error("{}", crate::messages::ModelText::OffsetCrlf { offset: *.0 })]
     InsideCrlf(usize),
 }

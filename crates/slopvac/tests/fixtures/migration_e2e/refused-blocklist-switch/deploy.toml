@@ -1,0 +1,5 @@
+# Words this project refuses.
+[[entries]]
+word = "deploy"
+pos = "Noun"
+reason = "Say release."

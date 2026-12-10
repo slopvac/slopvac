@@ -1,20 +1,24 @@
 //! The cached update notice (`docs/contract/policies.md`, sections 1.2 and 1.3).
 //!
 //! Reading the notice never touches the network. A refresh runs only for the commands in
-//! [`REFRESH_COMMANDS`], only when the cache is older than 24 hours, never in offline mode, and
-//! never under `CI` or an opt-out. It also runs when stderr is not a terminal, because agents
+//! [`REFRESH_COMMANDS`], only when the cache is older than 24 hours, and never under `CI` or an
+//! opt-out. Offline mode gives a command no refresh and no notice. It also runs when stderr is not a terminal, because agents
 //! read notices from machine output. A failed refresh is silent and leaves the cache alone.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use schemars::JsonSchema;
 use semver::Version;
 use serde::{Deserialize, Serialize};
+use slopvac_messages::Catalog;
+use slopvac_model::{absent_not_null, x_extensions};
 use thiserror::Error;
 
 use crate::fetch::{FetchError, Fetcher};
 use crate::install::InstallMethod;
+use crate::messages::{UpdateMessage, UpdatePhrase, UpdateText};
 
 /// Commands that may start a refresh.
 pub const REFRESH_COMMANDS: [&str; 4] = ["lint", "doctor", "prime", "self update"];
@@ -31,13 +35,17 @@ pub type VarFn<'a> = &'a dyn Fn(&str) -> Option<String>;
 
 /// A machine-readable fact in the shape of `Notice` in `schemas/v3/lint-report.schema.json`.
 ///
-/// The schema allows only `x-` keys beyond `code`, `level` and `message`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// The schema allows only `x-` keys beyond `code`, `level` and `message`. The fields are in
+/// alphabetical order of their keys, the order the document has always printed them in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "UpdateNotice", transform = x_extensions)]
 pub struct Notice {
     /// Always `update-available`.
-    pub code: &'static str,
+    #[schemars(extend("const" = "update-available"))]
+    pub code: String,
     /// Always `info`.
-    pub level: &'static str,
+    #[schemars(extend("const" = "info"))]
+    pub level: String,
     /// Human message. Not an interface.
     pub message: String,
     /// The running version.
@@ -46,12 +54,22 @@ pub struct Notice {
     /// The newest release.
     #[serde(rename = "x-latest")]
     pub latest: String,
-    /// The command that upgrades this install, when the channel is known.
-    #[serde(rename = "x-upgrade-command", skip_serializing_if = "Option::is_none")]
-    pub upgrade_command: Option<String>,
     /// Set when the release is a new major version.
-    #[serde(rename = "x-migrate-hint", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "x-migrate-hint",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(transform = absent_not_null)]
     pub migrate_hint: Option<String>,
+    /// The command that upgrades this install, when the channel is known.
+    #[serde(
+        rename = "x-upgrade-command",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(transform = absent_not_null)]
+    pub upgrade_command: Option<String>,
 }
 
 impl Notice {
@@ -71,27 +89,31 @@ pub fn notice_for(current: &str, latest: &str, method: InstallMethod) -> Option<
         return None;
     }
     let upgrade_command = method.upgrade_command().map(str::to_owned);
-    let migrate_hint = (new.major > cur.major).then(|| {
-        "This is a new major version. Run `slopvac migrate` to update your configuration."
-            .to_owned()
-    });
-    let mut message = format!("slopvac {latest} is available (you have {current}).");
-    match &upgrade_command {
-        Some(cmd) => {
-            message.push_str(" Upgrade with `");
-            message.push_str(cmd);
-            message.push_str("`.");
+    let migrate_hint =
+        (new.major > cur.major).then(|| UpdatePhrase::MigrateHint.as_static().to_owned());
+    let mut advice = match &upgrade_command {
+        Some(command) => UpdateText::UpgradeWith {
+            command: command.clone(),
         }
-        None => message.push_str(" See https://github.com/slopvac/slopvac/releases."),
-    }
+        .to_string(),
+        None => UpdatePhrase::SeeReleases.as_static().to_owned(),
+    };
     if let Some(hint) = &migrate_hint {
-        message.push(' ');
-        message.push_str(hint);
+        advice = UpdateText::AdviceAndHint {
+            advice,
+            hint: hint.clone(),
+        }
+        .to_string();
     }
+    let message = UpdateMessage::UpdateAvailable {
+        latest: latest.to_owned(),
+        current: current.to_owned(),
+        advice,
+    };
     Some(Notice {
-        code: "update-available",
-        level: "info",
-        message,
+        code: message.code().to_owned(),
+        level: "info".to_owned(),
+        message: message.to_string(),
         current: current.to_owned(),
         latest: latest.to_owned(),
         upgrade_command,
@@ -140,38 +162,33 @@ impl Cache {
     /// The cached entry, or `None` when missing or unreadable.
     #[must_use]
     pub fn read(&self) -> Option<Entry> {
-        serde_json::from_slice(&std::fs::read(&self.path).ok()?).ok()
+        let bytes = slopvac_fs::read_capped_regular(
+            &self.path,
+            MAX_CACHE_BYTES,
+            slopvac_fs::ReadOptions::new(),
+        )
+        .ok()?;
+        serde_json::from_slice(&bytes).ok()
     }
 
-    /// Store an entry. The caller may ignore the error.
+    /// Store an entry, durably: the bytes are synced before the rename and the directory after
+    /// it. The caller may ignore the error.
     pub fn write(&self, entry: &Entry) -> std::io::Result<()> {
-        self.write_with(entry, |tmp| {
-            tmp.persist(&self.path)
-                .map(|_| ())
-                .map_err(|e| (e.error, e.file))
-        })
-    }
-
-    /// [`Cache::write`] with the rename step supplied, so a test can make it fail.
-    ///
-    /// This is the only place that retries the rename: `write` calls it, so a test that
-    /// injects a failing step here fails when the retry is removed.
-    fn write_with<F>(&self, entry: &Entry, persist: F) -> std::io::Result<()>
-    where
-        F: FnMut(tempfile::NamedTempFile) -> Result<(), (std::io::Error, tempfile::NamedTempFile)>,
-    {
         let dir = self.path.parent().unwrap_or_else(|| Path::new("."));
+        let name = self
+            .path
+            .file_name()
+            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
         std::fs::create_dir_all(dir)?;
-        // A unique temp file per writer, renamed over the target: readers see the old or the new
-        // entry, never a mix, and writers never share a file.
-        let mut tmp = tempfile::Builder::new()
-            .prefix(".update-check-")
-            .tempfile_in(dir)?;
-        std::io::Write::write_all(
-            &mut tmp,
-            &serde_json::to_vec(entry).map_err(std::io::Error::other)?,
-        )?;
-        persist_retrying(tmp, persist, PERSIST_RETRIES, PERSIST_PAUSE)
+        let root = cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority())?;
+        let bytes = serde_json::to_vec(entry).map_err(std::io::Error::other)?;
+        slopvac_fs::write_atomic(
+            &root,
+            Path::new(name),
+            &bytes,
+            slopvac_fs::WriteOptions::new(),
+        )
+        .map_err(std::io::Error::other)
     }
 
     /// Path of the cache file.
@@ -181,40 +198,8 @@ impl Cache {
     }
 }
 
-/// How often a rename that Windows refuses for a moment is retried.
-const PERSIST_RETRIES: u32 = 20;
-const PERSIST_PAUSE: Duration = Duration::from_millis(10);
-
-/// Run `persist` until it succeeds.
-///
-/// On Windows a rename over a file that another writer is replacing can fail with
-/// `PermissionDenied` for a moment, so that error is retried up to `retries` times, with `pause`
-/// between tries. Any other error, or the last `PermissionDenied`, is returned at once. The temp file
-/// is deleted whenever this returns an error.
-fn persist_retrying<F>(
-    mut tmp: tempfile::NamedTempFile,
-    mut persist: F,
-    retries: u32,
-    pause: Duration,
-) -> std::io::Result<()>
-where
-    F: FnMut(tempfile::NamedTempFile) -> Result<(), (std::io::Error, tempfile::NamedTempFile)>,
-{
-    let mut attempt = 0;
-    loop {
-        match persist(tmp) {
-            Ok(()) => return Ok(()),
-            Err((e, file))
-                if e.kind() == std::io::ErrorKind::PermissionDenied && attempt < retries =>
-            {
-                attempt += 1;
-                std::thread::sleep(pause);
-                tmp = file;
-            }
-            Err((e, _file)) => return Err(e),
-        }
-    }
-}
+/// Largest cache file read. A real entry is a few dozen bytes.
+const MAX_CACHE_BYTES: u64 = 64 * 1024;
 
 fn set(var: VarFn<'_>, name: &str) -> bool {
     var(name).is_some_and(|v| !v.is_empty())
@@ -243,7 +228,7 @@ pub enum RegistryError {
     #[error(transparent)]
     Fetch(#[from] FetchError),
     /// The answer is not what the registry documents.
-    #[error("unexpected registry response")]
+    #[error("{}", UpdatePhrase::RegistryUnexpected.as_static())]
     Shape,
 }
 
@@ -251,6 +236,9 @@ pub enum RegistryError {
 ///
 /// `PyPI` answers for wheel installs. GitHub's latest release answers for every other channel; it
 /// skips drafts and pre-releases.
+///
+/// Unknown fields: ignored. The reply decodes to a `serde_json::Value`, and only `tag_name`
+/// (GitHub) or `info.version` (`PyPI`) is read, so the registries may add or drop any other field.
 pub fn latest_version(fetcher: &dyn Fetcher, pypi: bool) -> Result<String, RegistryError> {
     let url = if pypi { PYPI_JSON } else { GITHUB_LATEST };
     let body = fetcher.get(url, MAX_REGISTRY_BYTES)?;
@@ -299,7 +287,12 @@ pub fn notice(
     if silenced(ctx.var, ctx.config_update_check) {
         return None;
     }
-    let may_refresh = !ctx.offline && ctx.command.is_some_and(|c| REFRESH_COMMANDS.contains(&c));
+    // Offline mode silences the check and its notice for every command. Only `--version --json`
+    // (no command) still reads the cache, because its document lists the known state.
+    if ctx.offline && ctx.command.is_some() {
+        return None;
+    }
+    let may_refresh = ctx.command.is_some_and(|c| REFRESH_COMMANDS.contains(&c));
     let mut entry = cache.read();
     let stale = entry
         .as_ref()
@@ -394,7 +387,12 @@ mod tests {
     }
 
     fn run(ctx: &Context<'_>, cache: &Cache, f: &Arc<Canned>) -> Option<Notice> {
-        notice(ctx, cache, Some(f.clone()), Duration::from_secs(5))
+        notice(
+            ctx,
+            cache,
+            Some(Arc::<Canned>::clone(f)),
+            Duration::from_secs(5),
+        )
     }
 
     #[test]
@@ -432,13 +430,26 @@ mod tests {
     }
 
     #[test]
-    fn offline_never_fetches_but_shows_the_cached_notice() {
+    fn offline_commands_get_no_notice_and_no_refresh_even_from_a_cache() {
         let (_d, cache) = cache();
-        let f = Canned::new(GH);
-        let mut c = ctx(Some("lint"), NO_ENV, T0);
-        c.offline = true;
-        assert_eq!(run(&c, &cache, &f), None);
         cache.write(&entry(1, "3.5.0")).unwrap();
+        let f = Canned::new(GH);
+        for command in ["lint", "doctor", "prime", "self update"] {
+            let mut c = ctx(Some(command), NO_ENV, T0);
+            c.offline = true;
+            assert_eq!(run(&c, &cache, &f), None, "{command}");
+        }
+        assert_eq!(f.calls(), 0);
+        assert_eq!(cache.read().unwrap(), entry(1, "3.5.0"));
+    }
+
+    #[test]
+    fn offline_version_json_still_reads_the_cached_notice() {
+        let (_d, cache) = cache();
+        cache.write(&entry(1, "3.5.0")).unwrap();
+        let f = Canned::new(GH);
+        let mut c = ctx(None, NO_ENV, T0);
+        c.offline = true;
         assert_eq!(run(&c, &cache, &f).unwrap().latest, "3.5.0");
         assert_eq!(f.calls(), 0);
     }
@@ -511,6 +522,25 @@ mod tests {
             f.urls.lock().unwrap()[0],
             "https://pypi.org/pypi/slopvac/json"
         );
+    }
+
+    // Recorded 2026-12-01 from GITHUB_LATEST and PYPI_JSON. Personal names, the release notes and
+    // the long description are redacted, and the PyPI release list is cut to two versions.
+    const RECORDED_GH: &str = include_str!("../tests/fixtures/recorded/github-release-latest.json");
+    const RECORDED_PYPI: &str = include_str!("../tests/fixtures/recorded/pypi-project.json");
+
+    #[test]
+    fn a_recorded_github_latest_release_gives_its_tag_without_the_v() {
+        let f = Canned::new(RECORDED_GH);
+        assert_eq!(latest_version(&*f, false).unwrap(), "2.18.1");
+        assert_eq!(f.urls.lock().unwrap()[0], GITHUB_LATEST);
+    }
+
+    #[test]
+    fn a_recorded_pypi_project_reply_gives_the_info_version() {
+        let f = Canned::new(RECORDED_PYPI);
+        assert_eq!(latest_version(&*f, true).unwrap(), "2.18.1");
+        assert_eq!(f.urls.lock().unwrap()[0], PYPI_JSON);
     }
 
     #[test]
@@ -597,128 +627,38 @@ mod tests {
         assert_eq!(v["level"], "info");
     }
 
-    fn temp_in(dir: &Path) -> tempfile::NamedTempFile {
-        tempfile::Builder::new()
-            .prefix(".update-check-")
-            .tempfile_in(dir)
-            .unwrap()
-    }
-
-    fn denied() -> std::io::Error {
-        std::io::Error::from(std::io::ErrorKind::PermissionDenied)
-    }
-
-    fn dir_is_empty(dir: &Path) -> bool {
-        std::fs::read_dir(dir).unwrap().next().is_none()
-    }
-
+    #[cfg(unix)]
     #[test]
-    fn a_transient_permission_denied_is_retried_until_it_succeeds() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut calls = 0;
-        let result = persist_retrying(
-            temp_in(dir.path()),
-            |tmp| {
-                calls += 1;
-                if calls < 4 {
-                    Err((denied(), tmp))
-                } else {
-                    Ok(())
-                }
-            },
-            20,
-            Duration::ZERO,
-        );
-        assert!(result.is_ok());
-        assert_eq!(calls, 4);
-    }
-
-    #[test]
-    fn persistent_permission_denied_returns_the_last_error_after_the_retry_budget() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut calls = 0;
-        let err = persist_retrying(
-            temp_in(dir.path()),
-            |tmp| {
-                calls += 1;
-                Err((denied(), tmp))
-            },
-            3,
-            Duration::ZERO,
-        )
-        .unwrap_err();
-        assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
-        assert_eq!(calls, 4, "one try plus three retries");
-        assert!(dir_is_empty(dir.path()), "the temp file is cleaned up");
-    }
-
-    #[test]
-    fn other_errors_are_not_retried() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut calls = 0;
-        let err = persist_retrying(
-            temp_in(dir.path()),
-            |tmp| {
-                calls += 1;
-                Err((std::io::Error::from(std::io::ErrorKind::NotFound), tmp))
-            },
-            20,
-            Duration::ZERO,
-        )
-        .unwrap_err();
-        assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
-        assert_eq!(calls, 1);
-        assert!(dir_is_empty(dir.path()), "the temp file is cleaned up");
-    }
-
-    /// Fail the rename `failures` times with `PermissionDenied`, then do the real rename.
-    fn flaky_persist(
-        target: &Path,
-        failures: u32,
-        calls: &std::cell::Cell<u32>,
-    ) -> impl FnMut(tempfile::NamedTempFile) -> Result<(), (std::io::Error, tempfile::NamedTempFile)>
-    {
-        let target = target.to_path_buf();
-        move |tmp| {
-            calls.set(calls.get() + 1);
-            if calls.get() <= failures {
-                Err((denied(), tmp))
-            } else {
-                tmp.persist(&target)
-                    .map(|_| ())
-                    .map_err(|e| (e.error, e.file))
-            }
-        }
-    }
-
-    #[test]
-    fn cache_write_retries_a_transient_permission_denied_and_stores_the_entry() {
-        let (_dir, cache) = cache();
-        let calls = std::cell::Cell::new(0);
-        cache
-            .write_with(&entry(7, "9.9.9"), flaky_persist(cache.path(), 3, &calls))
-            .expect("the write succeeds after the retries");
-        assert_eq!(calls.get(), 4, "three refusals and one success");
-        assert_eq!(cache.read().expect("stored").latest, "9.9.9");
-    }
-
-    #[test]
-    fn cache_write_gives_up_after_its_retry_budget_and_leaves_no_temp_file() {
+    fn a_fifo_cache_reads_as_missing_without_blocking() {
         let (dir, cache) = cache();
-        let calls = std::cell::Cell::new(0);
-        let err = cache
-            .write_with(
-                &entry(7, "9.9.9"),
-                flaky_persist(cache.path(), u32::MAX, &calls),
-            )
-            .unwrap_err();
-        assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
-        assert_eq!(calls.get(), PERSIST_RETRIES + 1, "one try plus the retries");
+        std::fs::create_dir_all(dir.path().join("c")).unwrap();
+        let status = std::process::Command::new("mkfifo")
+            .arg(cache.path())
+            .status()
+            .unwrap();
+        assert!(status.success());
         assert!(cache.read().is_none());
-        assert!(
-            dir_is_empty(&dir.path().join("c")),
-            "the temp file is cleaned up"
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_cache_that_links_to_an_endless_device_reads_as_missing() {
+        let (dir, cache) = cache();
+        std::fs::create_dir_all(dir.path().join("c")).unwrap();
+        std::os::unix::fs::symlink("/dev/zero", cache.path()).unwrap();
+        assert!(cache.read().is_none());
+    }
+
+    #[test]
+    fn an_oversize_cache_reads_as_missing() {
+        let (dir, cache) = cache();
+        std::fs::create_dir_all(dir.path().join("c")).unwrap();
+        let big = format!(
+            "{{\"checked_at\":1,\"latest\":\"9.9.9\",\"pad\":\"{}\"}}",
+            "x".repeat(usize::try_from(MAX_CACHE_BYTES).unwrap())
         );
+        std::fs::write(cache.path(), big).unwrap();
+        assert!(cache.read().is_none());
     }
 
     #[test]
@@ -727,7 +667,7 @@ mod tests {
         let cache = Arc::new(cache);
         let handles: Vec<_> = (0..8)
             .map(|i| {
-                let cache = cache.clone();
+                let cache = Arc::clone(&cache);
                 std::thread::spawn(move || {
                     for round in 0..10 {
                         cache

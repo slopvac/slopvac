@@ -8,9 +8,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path};
 
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
-use cap_std::fs::{Dir, File, OpenOptions, OpenOptionsExt, Permissions};
+use cap_std::fs::{Dir, File, MetadataExt, OpenOptions, OpenOptionsExt, Permissions};
 
-use crate::{Error, Result};
+use crate::{Error, Op, Reason, Result};
 
 /// The most bytes of one document that any slopvac entry point reads: 64 MiB.
 ///
@@ -21,7 +21,13 @@ pub const MAX_DOCUMENT_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Read all of `reader`, failing when it holds more than `cap` bytes.
 ///
-/// Memory stays bounded by `cap + 1` bytes, so an endless reader cannot exhaust it.
+/// Memory stays bounded by `cap + 1` bytes, so an endless reader cannot exhaust it. The read
+/// blocks for as long as the reader does, though: a FIFO or a device with no writer never
+/// ends, and this function sets no timeout. It also takes whatever the reader gives, so it
+/// does not check what kind of file backs it. To read a file safely, use
+/// [`read_capped_regular`](crate::read_capped_regular) or
+/// [`read_capped_regular_in`](crate::read_capped_regular_in), which refuse anything but a
+/// regular file.
 pub fn read_capped(reader: impl Read, cap: u64) -> Result<Vec<u8>> {
     let mut buf = Vec::new();
     reader
@@ -43,9 +49,9 @@ pub fn read_capped(reader: impl Read, cap: u64) -> Result<Vec<u8>> {
 /// [`Error::CapExceeded`] when the file is larger than `cap`, [`Error::NotUtf8`] when the bytes
 /// are not UTF-8, and [`Error::Io`] when opening or reading fails.
 pub fn read_text_capped(path: &Path, cap: u64) -> Result<String> {
-    let file = std::fs::File::open(path).map_err(|e| Error::io("open", path, &e))?;
+    let file = std::fs::File::open(path).map_err(|e| Error::io(Op::Open, path, &e))?;
     let bytes = read_capped(file, cap).map_err(|e| match e {
-        Error::Read(source) => Error::io("read", path, &source),
+        Error::Read { source } => Error::io(Op::ReadFile, path, &source),
         other => other,
     })?;
     String::from_utf8(bytes).map_err(|_| Error::NotUtf8 {
@@ -54,89 +60,238 @@ pub fn read_text_capped(path: &Path, cap: u64) -> Result<String> {
 }
 
 /// Options for [`write_atomic`].
+///
+/// Build one with [`WriteOptions::new`] and the chained setters, so a field added later does
+/// not break callers.
 #[derive(Debug, Clone, Copy, Default)]
+#[non_exhaustive]
 pub struct WriteOptions {
     /// Permission bits for a file that does not exist yet. `None` keeps the owner-only `0o600`
     /// of the temporary file. An existing file keeps its own permissions either way.
     pub new_file_mode: Option<u32>,
+    /// Permission bits for the written file, whatever mode the file it replaces has. `None`
+    /// leaves the rule of `new_file_mode` and the existing file in place. The mode is set on
+    /// the staged file before the rename, so the file being replaced is never touched.
+    pub forced_mode: Option<u32>,
     /// Create missing parent directories first.
     pub create_parents: bool,
+}
+
+impl WriteOptions {
+    /// The defaults: a new file is owner-only and missing parent directories are an error.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            new_file_mode: None,
+            forced_mode: None,
+            create_parents: false,
+        }
+    }
+
+    /// Set the permission bits of a file that does not exist yet.
+    #[must_use]
+    pub const fn new_file_mode(mut self, mode: u32) -> Self {
+        self.new_file_mode = Some(mode);
+        self
+    }
+
+    /// Force the permission bits of the written file, even when the file it replaces has other
+    /// bits. The mode applies to the staged file only, before the rename.
+    #[must_use]
+    pub const fn forced_mode(mut self, mode: u32) -> Self {
+        self.forced_mode = Some(mode);
+        self
+    }
+
+    /// Create missing parent directories first, or not.
+    #[must_use]
+    pub const fn create_parents(mut self, create: bool) -> Self {
+        self.create_parents = create;
+        self
+    }
 }
 
 /// How many random temporary names to try before giving up.
 const TEMP_ATTEMPTS: usize = 16;
 
-/// Replace the file at `rel` below `root` with `bytes`, so a reader sees the old content or
-/// the new, never a mix.
+/// Split a plain relative path into its file name and the directories above it.
 ///
-/// Every step goes through a directory handle and never follows a symlink:
-///
-/// - `rel` must be a plain relative path: normal components and `.`, no `..`, no root. Each
-///   parent directory is opened without following links, so a symlinked ancestor fails the
-///   write and nothing lands outside `root`. (`root` itself is whatever the caller opened.)
-/// - A destination that is a symlink, a directory or another non-regular file is refused with
-///   [`Error::UnsafeTarget`]; the link is neither followed nor replaced. This matches the
-///   engine's commit path, which also refuses links.
-/// - The bytes go to a new file in the destination's directory, with a random name and
-///   exclusive creation. The file is synced and renamed over the destination within that
-///   directory, and then the directory is synced so the rename survives a crash.
-/// - An existing destination keeps its permission bits, read without following links. The
-///   temporary file is removed on failure.
-pub fn write_atomic(root: &Dir, rel: &Path, bytes: &[u8], opts: WriteOptions) -> Result<()> {
-    let io = |op, source: std::io::Error| Error::io(op, rel, &source);
-    let unsafe_target = |reason| Error::UnsafeTarget {
-        reason,
-        path: rel.to_path_buf(),
-    };
+/// Accepts normal components and `.`. Rejects `..`, a root and an empty path.
+pub(crate) fn split_plain(rel: &Path) -> Result<(&OsStr, Vec<&OsStr>)> {
     let mut names: Vec<&OsStr> = Vec::new();
     for component in rel.components() {
         match component {
             Component::Normal(name) => names.push(name),
             Component::CurDir => {}
             Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                return Err(unsafe_target(
-                    "path must be relative and stay below the root",
-                ));
+                return Err(Error::unsafe_target(Reason::NotRelative, rel));
             }
         }
     }
     let Some((name, ancestors)) = names.split_last() else {
-        return Err(unsafe_target("path names no file"));
+        return Err(Error::unsafe_target(Reason::NoFileName, rel));
     };
-    let parent = open_parent(root, ancestors, opts.create_parents)
-        .map_err(|e| io("open directory of", e))?;
+    Ok((name, ancestors.to_vec()))
+}
+
+/// Replace the file at `rel` below `root` with `bytes`, so a reader sees the old content or
+/// the new, never a mix.
+///
+/// Every step goes through a directory handle and does not follow a symlink:
+///
+/// - `rel` must be a plain relative path: normal components and `.`, no `..`, no root. Each
+///   parent directory is opened without following links, so a symlinked ancestor fails the
+///   write and nothing lands outside `root`. (`root` itself is whatever the caller opened.)
+/// - A destination that is a symlink, a directory or another non-regular file when the write
+///   starts is refused with [`Error::UnsafeTarget`]. This check and the rename that follows
+///   are two steps, not one: the guarantee assumes no other process can write to the
+///   destination's directory meanwhile. A process that can, and swaps the destination in
+///   between, gets the swapped entry replaced (the link itself, never its target). Such a
+///   process is a same-user writer, residual risk R6; see the crate docs.
+/// - The bytes go to a new file in the destination's directory, with a random name and
+///   exclusive creation. The file is synced, then compared with its name (device and inode,
+///   and that the name is a regular file), and renamed over the destination within that
+///   directory. A temporary name that no longer matches fails the write and is left alone.
+///   Then the directory is synced so the rename survives a crash.
+/// - An existing destination keeps its permission bits, read without following links, unless
+///   [`WriteOptions::forced_mode`] sets them. The forced mode goes on the staged file only. The
+///   temporary file is removed on failure.
+///
+/// For a check right before the rename, use [`write_atomic_if`].
+pub fn write_atomic(root: &Dir, rel: &Path, bytes: &[u8], opts: WriteOptions) -> Result<()> {
+    write_atomic_if(root, rel, bytes, opts, |_, _| Ok(true))
+}
+
+/// [`write_atomic`] with a last check before the rename.
+///
+/// `guard` runs once the staged file holds `bytes`, is synced and is verified, and right before
+/// it would replace the destination. It gets the directory handle that holds the destination
+/// and the destination's file name, so it can look at the destination through the same handle.
+/// Return `Ok(true)` to let the replace go on. Return `Ok(false)` to refuse: the staged file is
+/// removed, the destination stays as it was, and the write fails with [`Error::Precondition`].
+/// A guard error removes the staged file too, and fails with [`Error::Io`] and
+/// [`Op::Precondition`].
+///
+/// This lets a caller that read the destination earlier compare it again after the slow steps,
+/// so a change made while the file was staged is kept. It narrows the lost-update window to the
+/// gap between the guard and the rename. It is not a lock, and it assumes that no process that
+/// tries to attack the destination's directory can write to it, like [`write_atomic`].
+///
+/// # Errors
+/// Those of [`write_atomic`], and [`Error::Precondition`] when the guard refuses.
+pub fn write_atomic_if(
+    root: &Dir,
+    rel: &Path,
+    bytes: &[u8],
+    opts: WriteOptions,
+    guard: impl FnOnce(&Dir, &OsStr) -> std::io::Result<bool>,
+) -> Result<()> {
+    let io = |op, source: std::io::Error| Error::io(op, rel, &source);
+    let (name, ancestors) = split_plain(rel)?;
+    let parent =
+        open_parent(root, &ancestors, opts.create_parents).map_err(|e| io(Op::OpenDirectory, e))?;
 
     let existing = match parent.symlink_metadata(name) {
-        Ok(meta) if meta.is_symlink() => return Err(unsafe_target("destination is a symlink")),
+        Ok(meta) if meta.is_symlink() => {
+            return Err(Error::unsafe_target(Reason::DestinationSymlink, rel));
+        }
         Ok(meta) if !meta.is_file() => {
-            return Err(unsafe_target("destination is not a regular file"));
+            return Err(Error::unsafe_target(Reason::DestinationNotRegular, rel));
         }
         Ok(meta) => Some(meta.permissions()),
         Err(e) if e.kind() == ErrorKind::NotFound => None,
-        Err(e) => return Err(io("stat", e)),
+        Err(e) => return Err(io(Op::Stat, e)),
     };
-    let perms = existing.or_else(|| {
-        opts.new_file_mode
-            .map(|mode| Permissions::from_std(std::fs::Permissions::from_mode(mode)))
-    });
+    let perms = opts
+        .forced_mode
+        .map(|mode| Permissions::from_std(std::fs::Permissions::from_mode(mode)))
+        .or(existing)
+        .or_else(|| {
+            opts.new_file_mode
+                .map(|mode| Permissions::from_std(std::fs::Permissions::from_mode(mode)))
+        });
 
-    let (mut file, temp) =
-        create_temp(&parent, name).map_err(|e| io("create temporary file for", e))?;
+    let (mut file, temp) = create_temp(&parent, name).map_err(|e| io(Op::CreateTemp, e))?;
     let staged = write_to(&mut file, bytes)
         .and_then(|()| perms.map_or(Ok(()), |p| file.set_permissions(p)))
         .and_then(|()| file.sync_all())
-        .map_err(|e| io("write", e));
-    let finished = staged.and_then(|()| {
-        parent
-            .rename(&temp, &parent, name)
-            .map_err(|e| io("replace", e))
-    });
-    if let Err(e) = finished {
+        .map_err(|e| io(Op::Write, e));
+    if let Err(e) = staged {
         // Best effort: the original error is the one to report.
         let _ = parent.remove_file(&temp);
         return Err(e);
     }
-    sync_dir(&parent).map_err(|e| io("sync directory of", e))
+    match still_staged(&parent, &temp, &file) {
+        Ok(true) => {}
+        // The name no longer leads to our file, so it is not ours to remove.
+        Ok(false) => {
+            return Err(io(
+                Op::VerifyStaged,
+                std::io::Error::other("staged file was replaced"),
+            ));
+        }
+        Err(e) => {
+            // Best effort: the verification error is the one to report.
+            let _ = parent.remove_file(&temp);
+            return Err(io(Op::VerifyStaged, e));
+        }
+    }
+    match guard(&parent, name) {
+        Ok(true) => {}
+        Ok(false) => {
+            // Best effort: the refusal is the error to report.
+            let _ = parent.remove_file(&temp);
+            return Err(Error::precondition(rel));
+        }
+        Err(e) => {
+            // Best effort: the guard's error is the one to report.
+            let _ = parent.remove_file(&temp);
+            return Err(io(Op::Precondition, e));
+        }
+    }
+    if let Err(e) = parent.rename(&temp, &parent, name) {
+        // Best effort: the rename error is the one to report.
+        let _ = parent.remove_file(&temp);
+        return Err(io(Op::Replace, e));
+    }
+    sync_dir(&parent).map_err(|e| io(Op::SyncDirectory, e))
+}
+
+/// Whether `temp` in `parent` still names the open `file`: a regular file that is the same
+/// file (see [`same_file`]).
+fn still_staged(parent: &Dir, temp: &OsStr, file: &File) -> std::io::Result<bool> {
+    #[cfg(test)]
+    tests::before_verify(temp);
+    let opened = file.metadata()?;
+    let named = parent.symlink_metadata(temp)?;
+    Ok(named.is_file() && same_file(&named, &opened))
+}
+
+/// A file's identity on disk: its device and inode. Implemented for the standard library's
+/// metadata and for the sandboxed directory handle's, so one comparison serves both.
+pub trait FileIdentity {
+    /// The device and inode of the file.
+    fn identity(&self) -> (u64, u64);
+}
+
+impl FileIdentity for std::fs::Metadata {
+    fn identity(&self) -> (u64, u64) {
+        use std::os::unix::fs::MetadataExt as _;
+        (self.dev(), self.ino())
+    }
+}
+
+impl FileIdentity for cap_std::fs::Metadata {
+    fn identity(&self) -> (u64, u64) {
+        (MetadataExt::dev(self), MetadataExt::ino(self))
+    }
+}
+
+/// Whether `a` and `b` describe one file: the same device and inode. A link, `..` or a hard
+/// link to the file all give the same pair.
+#[must_use]
+pub fn same_file(a: &impl FileIdentity, b: &impl FileIdentity) -> bool {
+    a.identity() == b.identity()
 }
 
 /// Flush the directory `dir` itself, so its entries survive a crash.
@@ -238,6 +393,21 @@ mod tests {
             .map_or(Ok(()), |code| Err(std::io::Error::from_raw_os_error(code)))
     }
 
+    type BeforeVerify = Box<dyn FnOnce(&OsStr)>;
+
+    thread_local! {
+        /// Runs once between staging a file and checking its name, with the temporary name.
+        static BEFORE_VERIFY: std::cell::RefCell<Option<BeforeVerify>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    /// Called by `still_staged`: run the planned hook, if any.
+    pub(super) fn before_verify(temp: &OsStr) {
+        if let Some(hook) = BEFORE_VERIFY.take() {
+            hook(temp);
+        }
+    }
+
     /// Called by `sync_dir`: fail with the planned OS code once the countdown reaches zero.
     pub(super) fn inject_sync_failure() -> std::io::Result<()> {
         SYNC_FAILURE.with(|plan| match plan.get() {
@@ -308,7 +478,7 @@ mod tests {
     fn read_text_capped_reports_a_missing_file_with_its_path() {
         let path = PathBuf::from("/nonexistent-slopvac-dir/a.txt");
         let err = read_text_capped(&path, 10).unwrap_err();
-        assert!(matches!(&err, Error::Io { op: "open", .. }));
+        assert!(matches!(&err, Error::Io { op: Op::Open, .. }));
         assert_eq!(err.path(), Some(path.as_path()));
     }
 
@@ -338,7 +508,7 @@ mod tests {
         );
         let err = read_capped(Failing(Some(cause)), 8).unwrap_err();
         assert!(!chain(&err).contains("/secret"), "{}", chain(&err));
-        let Error::Read(source) = err else {
+        let Error::Read { source } = err else {
             panic!("expected Error::Read")
         };
         assert_eq!(source.kind(), std::io::ErrorKind::PermissionDenied);
@@ -349,7 +519,7 @@ mod tests {
     fn read_error_from_an_os_code_keeps_the_code() {
         // 2 is ENOENT on every Unix.
         let err = read_capped(Failing(Some(std::io::Error::from_raw_os_error(2))), 8).unwrap_err();
-        let Error::Read(source) = err else {
+        let Error::Read { source } = err else {
             panic!("expected Error::Read")
         };
         assert_eq!(source.raw_os_error(), Some(2));
@@ -409,21 +579,6 @@ mod tests {
         let text = format!("{err:?}{}", chain(&err));
         assert!(!text.contains(&secret), "{text}");
         assert!(!text.contains("missing"), "{text}");
-    }
-
-    #[test]
-    fn debug_display_and_chain_are_path_free() {
-        let cause = std::io::Error::other("boom at /secret/dir/f");
-        let err = Error::io("write", Path::new("/secret/dir/f"), &cause);
-        let text = format!("{err:?} | {err} | {}", chain(&err));
-        assert!(!text.contains("/secret"), "{text}");
-        assert!(!text.contains("boom"), "{text}");
-        let err = Error::UnsafeTarget {
-            reason: "destination is a symlink",
-            path: PathBuf::from("/secret/dir/f"),
-        };
-        assert!(!format!("{err:?} {err}").contains("/secret"));
-        assert_eq!(err.path(), Some(Path::new("/secret/dir/f")));
     }
 
     #[test]
@@ -602,5 +757,238 @@ mod tests {
         };
         assert_eq!(source.raw_os_error(), Some(28));
         assert_eq!(source.kind(), std::io::ErrorKind::StorageFull);
+    }
+
+    #[test]
+    fn a_staged_file_replaced_before_the_rename_fails_closed() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("f"), b"old").unwrap();
+        std::fs::write(tmp.path().join("other"), b"planted").unwrap();
+        let base = tmp.path().to_path_buf();
+        // Another file takes the temporary name, as a local attacker might.
+        BEFORE_VERIFY.set(Some(Box::new(move |temp| {
+            std::fs::rename(base.join("other"), base.join(temp)).unwrap();
+        })));
+        let result = write(&tmp, "f", b"new", WriteOptions::default());
+        BEFORE_VERIFY.set(None);
+        assert_eq!(std::fs::read(tmp.path().join("f")).unwrap(), b"old");
+        let planted: Vec<_> = std::fs::read_dir(tmp.path())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.file_name().is_some_and(|n| n != "f"))
+            .collect();
+        assert_eq!(planted.len(), 1, "the replacing file is left alone");
+        assert_eq!(std::fs::read(&planted[0]).unwrap(), b"planted");
+        let Err(Error::Io { op, .. }) = result else {
+            panic!("expected Error::Io, got {result:?}");
+        };
+        assert_eq!(op, Op::VerifyStaged);
+    }
+
+    /// The names in `dir`, sorted, so a leftover temporary file shows up.
+    fn names(dir: &Path) -> Vec<OsString> {
+        let mut out: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn a_refusing_guard_keeps_the_destination_and_leaves_no_temporary_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("f"), b"old").unwrap();
+        let handle = root(tmp.path());
+
+        let result = write_atomic_if(
+            &handle,
+            Path::new("f"),
+            b"new",
+            WriteOptions::new(),
+            |_, _| Ok(false),
+        );
+
+        assert!(
+            matches!(result, Err(Error::Precondition { .. })),
+            "{result:?}"
+        );
+        assert_eq!(result.unwrap_err().path(), Some(Path::new("f")));
+        assert_eq!(std::fs::read(tmp.path().join("f")).unwrap(), b"old");
+        assert_eq!(names(tmp.path()), [OsString::from("f")]);
+    }
+
+    #[test]
+    fn a_guard_reads_the_destination_by_name_through_the_handle_it_is_given() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(tmp.path().join("sub")).unwrap();
+        std::fs::write(tmp.path().join("sub/f"), b"old").unwrap();
+        let handle = root(tmp.path());
+        let mut seen = None;
+
+        write_atomic_if(
+            &handle,
+            Path::new("sub/f"),
+            b"new",
+            WriteOptions::new(),
+            |dir, name| {
+                seen = Some((name.to_owned(), dir.read(name)?));
+                Ok(true)
+            },
+        )
+        .unwrap();
+
+        assert_eq!(seen, Some((OsString::from("f"), b"old".to_vec())));
+        assert_eq!(std::fs::read(tmp.path().join("sub/f")).unwrap(), b"new");
+    }
+
+    /// The staged file for destination `f` in `dir`, if there is exactly one.
+    fn staged_for_f(dir: &Path) -> PathBuf {
+        let mut found: Vec<_> = names(dir)
+            .into_iter()
+            .filter(|n| n.to_string_lossy().starts_with(".f.slopvac-"))
+            .collect();
+        assert_eq!(found.len(), 1, "{found:?}");
+        dir.join(found.remove(0))
+    }
+
+    #[test]
+    fn the_staged_file_is_complete_when_the_guard_runs() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("f"), b"old").unwrap();
+        let handle = root(tmp.path());
+        let mut staged = None;
+
+        write_atomic_if(
+            &handle,
+            Path::new("f"),
+            b"the full new bytes",
+            WriteOptions::new(),
+            |_, _| {
+                staged = Some(std::fs::read(staged_for_f(tmp.path()))?);
+                Ok(true)
+            },
+        )
+        .unwrap();
+
+        assert_eq!(staged.as_deref(), Some(&b"the full new bytes"[..]));
+    }
+
+    #[test]
+    fn a_change_made_while_the_file_is_staged_is_seen_by_the_guard_and_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("f"), b"old").unwrap();
+        let handle = root(tmp.path());
+        let base = tmp.path().to_path_buf();
+        // Another writer lands between staging and the guard.
+        BEFORE_VERIFY.set(Some(Box::new(move |_| {
+            std::fs::write(base.join("f"), b"newer").unwrap();
+        })));
+
+        let result = write_atomic_if(
+            &handle,
+            Path::new("f"),
+            b"ours",
+            WriteOptions::new(),
+            |dir, name| Ok(dir.read(name)? == b"old"),
+        );
+        BEFORE_VERIFY.set(None);
+
+        assert!(
+            matches!(result, Err(Error::Precondition { .. })),
+            "{result:?}"
+        );
+        assert_eq!(std::fs::read(tmp.path().join("f")).unwrap(), b"newer");
+        assert_eq!(names(tmp.path()), [OsString::from("f")]);
+    }
+
+    #[test]
+    fn the_staged_file_is_private_and_a_new_file_ends_private() {
+        let tmp = tempfile::tempdir().unwrap();
+        let handle = root(tmp.path());
+        let mut staged_mode = None;
+
+        write_atomic_if(
+            &handle,
+            Path::new("f"),
+            b"x",
+            WriteOptions::new(),
+            |_, _| {
+                staged_mode = Some(mode(&staged_for_f(tmp.path())));
+                Ok(true)
+            },
+        )
+        .unwrap();
+
+        assert_eq!(staged_mode, Some(0o600));
+        assert_eq!(mode(&tmp.path().join("f")), 0o600);
+    }
+
+    #[test]
+    fn an_existing_file_keeps_its_mode_through_a_guarded_write() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("f");
+        std::fs::write(&target, b"old").unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let handle = root(tmp.path());
+
+        write_atomic_if(
+            &handle,
+            Path::new("f"),
+            b"new",
+            WriteOptions::new(),
+            |_, _| Ok(true),
+        )
+        .unwrap();
+
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
+        assert_eq!(mode(&target), 0o644);
+    }
+
+    #[test]
+    fn a_failing_guard_keeps_the_destination_and_reports_its_io_error() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("f"), b"old").unwrap();
+        let handle = root(tmp.path());
+
+        let result = write_atomic_if(
+            &handle,
+            Path::new("f"),
+            b"new",
+            WriteOptions::new(),
+            |_, _| Err(std::io::Error::from_raw_os_error(5)),
+        );
+
+        let Err(Error::Io { op, source, .. }) = result else {
+            panic!("expected Error::Io, got {result:?}");
+        };
+        assert_eq!(op, Op::Precondition);
+        assert_eq!(source.raw_os_error(), Some(5));
+        assert_eq!(std::fs::read(tmp.path().join("f")).unwrap(), b"old");
+        assert_eq!(names(tmp.path()), [OsString::from("f")]);
+    }
+
+    #[test]
+    fn each_write_stages_under_a_distinct_name_of_sixteen_hex_digits() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("f"), b"x").unwrap();
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        for _ in 0..8 {
+            let sink = std::rc::Rc::clone(&seen);
+            BEFORE_VERIFY.set(Some(Box::new(move |temp| {
+                sink.borrow_mut().push(temp.to_string_lossy().into_owned());
+            })));
+            write(&tmp, "f", b"y", WriteOptions::default()).unwrap();
+        }
+        let seen = seen.borrow();
+        let unique: std::collections::HashSet<_> = seen.iter().collect();
+        assert_eq!(unique.len(), 8, "{seen:?}");
+        for name in seen.iter() {
+            let random = name
+                .strip_prefix(".f.slopvac-")
+                .unwrap_or_else(|| panic!("{name}"));
+            assert_eq!(random.len(), 16, "{name}");
+            assert!(random.bytes().all(|b| b.is_ascii_hexdigit()), "{name}");
+        }
     }
 }

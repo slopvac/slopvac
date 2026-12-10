@@ -126,7 +126,8 @@ def test_invalid_edit_set_is_rejected(case: dict) -> None:
 @pytest.mark.parametrize("case", VECTORS["projections"], ids=_ids("projections"))
 def test_projection_tokens_are_consistent_with_the_source(case: dict) -> None:
     doc = Doc.from_text(case["source"])
-    assert check_tokens(doc, case["tokens"]) == case["projected"]
+    ordered = not case.get("unordered", False)
+    assert check_tokens(doc, case["tokens"], ordered) == case["projected"]
 
 
 @pytest.mark.parametrize("case", VECTORS["projections"], ids=_ids("projections"))
@@ -179,6 +180,30 @@ def test_malformed_projection_tokens_are_rejected(tokens: list[dict]) -> None:
         check_tokens(Doc.from_text("xa"), tokens)
 
 
+@pytest.mark.parametrize(
+    ("tokens", "ordered"),
+    [
+        (
+            [
+                {"kind": "identity", "text": "a", "src": [2, 3]},
+                {"kind": "identity", "text": "a", "src": [2, 3]},
+            ],
+            False,
+        ),
+        (
+            [{"kind": "collapse", "text": " ", "src": [0, 1], "bridge": True}],
+            True,
+        ),
+    ],
+    ids=["unordered-text-tokens-overlap", "bridge-in-ordered-projection"],
+)
+def test_the_table_cell_exception_is_no_wider_than_stated(
+    tokens: list[dict], ordered: bool
+) -> None:
+    with pytest.raises(PositionError):
+        check_tokens(Doc.from_text("xxaxx"), tokens, ordered)
+
+
 def test_invalid_utf8_source_is_rejected() -> None:
     with pytest.raises(PositionError):
         Doc.from_bytes(b"ok \xff\n")
@@ -218,17 +243,6 @@ def test_binary_host_location_is_segment_local(case: dict) -> None:
         "message": {"text": case["text"]},
     }
     assert "region" not in got["sarif"]["physicalLocation"]
-
-
-def test_binary_host_local_position_ignores_the_container_range() -> None:
-    near, far = (
-        binary_host_location(
-            "a\U0001f600b", 5, 6, path="d.pptx", locator="s", container_range=rng
-        )
-        for rng in ((100, 106), (90000, 90010))
-    )
-    assert near["local"] == far["local"]
-    assert near["provenance"] != far["provenance"]
 
 
 @pytest.mark.parametrize(

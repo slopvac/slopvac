@@ -258,13 +258,13 @@
       {
         "budget": 0.4,
         "category": "ste-procedural",
-        "errors": 1,
+        "errors": 0,
         "findings": 1,
-        "gating_per_100_words": 0.98,
-        "over_budget": true,
+        "gating_per_100_words": 0.0,
+        "over_budget": false,
         "per_100_words": 0.98,
-        "score": 36.1,
-        "suggestions": 0,
+        "score": 97.5,
+        "suggestions": 1,
         "warnings": 0
       },
       {
@@ -294,12 +294,12 @@
       {
         "budget": 0.5,
         "category": "ste-sentences",
-        "errors": 2,
-        "findings": 2,
-        "gating_per_100_words": 1.961,
-        "over_budget": true,
-        "per_100_words": 1.961,
-        "score": 1.8,
+        "errors": 0,
+        "findings": 0,
+        "gating_per_100_words": 0.0,
+        "over_budget": false,
+        "per_100_words": 0.0,
+        "score": 100.0,
         "suggestions": 0,
         "warnings": 0
       },
@@ -328,25 +328,8 @@
         "warnings": 0
       }
     ],
-    "errors": 3,
+    "errors": 0,
     "findings": [
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 1,
-        "line": 1,
-        "matched_text": "The worker",
-        "message": "Missing article before \"The worker\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 10,
-          "start": 0
-        }
-      },
       {
         "ai_signal": "none",
         "category": "ste-punctuation",
@@ -362,23 +345,6 @@
         "span": {
           "end": 28,
           "start": 27
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 3,
-        "line": 3,
-        "matched_text": "The worker",
-        "message": "Missing article before \"The worker\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 72,
-          "start": 62
         }
       },
       {
@@ -460,7 +426,7 @@
         "message": "The condition follows the command (\"Check these preconditions before you promote the release candidate:\"). Put the condition first.",
         "replacement": null,
         "rule_id": "core:ste-procedural.condition-after-command",
-        "severity": "error",
+        "severity": "suggestion",
         "span": {
           "end": 683,
           "start": 616
@@ -470,28 +436,25 @@
     "gate": {
       "passed": false,
       "reasons": [
-        "3 error(s), limit 0",
-        "5.39 severity-weighted findings per 100 words, budget 1.5",
-        "score 9.5, minimum 85.0",
-        "ste-procedural at 0.98 severity-weighted findings per 100 words, budget 0.4",
-        "ste-punctuation at 2.45 severity-weighted findings per 100 words, budget 0.5",
-        "ste-sentences at 1.96 severity-weighted findings per 100 words, budget 0.5"
+        "2.45 severity-weighted findings per 100 words, budget 1.5",
+        "score 52.8, minimum 85.0",
+        "ste-punctuation at 2.45 severity-weighted findings per 100 words, budget 0.5"
       ]
     },
     "paragraphs": 10,
     "path": "rule-examples-ste-punctuation.md",
-    "per_100_words": 7.843,
+    "per_100_words": 5.882,
     "profile": "strict",
     "prose": {
-      "errors": 3,
-      "findings": 8,
-      "per_100_words": 7.843,
+      "errors": 0,
+      "findings": 6,
+      "per_100_words": 5.882,
       "warnings": 5
     },
-    "score": 9.5,
+    "score": 52.8,
     "sentences": 11,
-    "suggestions": 0,
-    "total_findings": 8,
+    "suggestions": 1,
+    "total_findings": 6,
     "unchecked": [],
     "warnings": 5,
     "words": 102

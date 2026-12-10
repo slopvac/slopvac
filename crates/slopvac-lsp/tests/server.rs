@@ -1,25 +1,45 @@
 //! Drives the server over an in-memory connection, as an editor would.
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
 
 use std::collections::VecDeque;
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use lsp_server::{Connection, Message, Notification, Request, RequestId};
 use serde_json::{Value, json};
-use slopvac_engine::Settings;
+use slopvac_config::frontmatter::Policy;
+use slopvac_engine::{CORE_PACK, Settings, diagram_rule_set, terms_rule_set};
 use slopvac_lsp::{
-    Check, EngineLinter, Exit, LintError, Linted, Linter, Problem, Server, ServerError,
+    Check, ConfigFailure, EngineLinter, Exit, FrontMatterCheck, LintError, Linted, Linter, Problem,
+    Reloaded, Server, ServerError,
 };
 use slopvac_model::{
-    GenreId, GenreResult, GenreSource, KebabName, NonEmptyString, Notice, NoticeLevel, PackId,
-    RuleId, Severity, Span,
+    GenreRef, GenreResult, GenreSource, KebabName, NonEmptyString, Notice, NoticeLevel,
+    NoticeMessage, PackId, RuleId, Severity, Span,
 };
 use slopvac_rules::{CompileOptions, RuleSet};
 
 const URI: &str = "file:///work/doc.md";
 const WAIT: Duration = Duration::from_secs(20);
+
+/// A notice with a raw `code` and `message`, and no path or data.
+fn notice(code: &str, level: NoticeLevel, message: &str) -> Notice {
+    Notice::from_catalog(
+        level,
+        NoticeMessage::new(
+            KebabName::new(code).unwrap(),
+            NonEmptyString::new(message).unwrap(),
+        ),
+    )
+}
 
 /// `utilize` becomes `use`; the rule lists one exception.
 fn engine_linter() -> EngineLinter {
@@ -28,6 +48,22 @@ fn engine_linter() -> EngineLinter {
 
 /// [`engine_linter`] plus `extra` rules in the same category.
 fn engine_linter_with(extra: Vec<Value>) -> EngineLinter {
+    EngineLinter::new(vec![core_rule_set(extra)], engine_settings()).unwrap()
+}
+
+fn engine_settings() -> Settings {
+    Settings::new(
+        NonEmptyString::new("normal").unwrap(),
+        GenreResult {
+            id: GenreRef::new("reference").unwrap(),
+            source: GenreSource::Default,
+            reasons: Vec::new(),
+        },
+    )
+}
+
+/// The `swap` rule plus `extra` rules, in one category.
+fn core_rule_set(extra: Vec<Value>) -> RuleSet {
     let rule = json!({
         "id": "swap", "name": "n", "message": "Found {match}.", "severity": "warning",
         "match": {"kind": "substitution", "substitutions": {"utilize": "use"}},
@@ -38,21 +74,12 @@ fn engine_linter_with(extra: Vec<Value>) -> EngineLinter {
     let category = json!({
         "schema_version": 3, "id": "cat", "title": "t", "description": "d", "rules": rules
     });
-    let set = RuleSet::from_sources(
+    RuleSet::from_sources(
         &PackId::new("core").unwrap(),
         vec![("cat.json".into(), category.to_string())],
         &CompileOptions::default(),
     )
-    .unwrap_or_else(|e| panic!("{e}"));
-    let settings = Settings::new(
-        NonEmptyString::new("normal").unwrap(),
-        GenreResult {
-            id: GenreId::new("reference").unwrap(),
-            source: GenreSource::Default,
-            reasons: Vec::new(),
-        },
-    );
-    EngineLinter::new(vec![set], settings).unwrap()
+    .unwrap_or_else(|e| panic!("{e}"))
 }
 
 struct Client {
@@ -115,6 +142,22 @@ impl Client {
                 Message::Notification(n) => self.queued.push_back(n),
                 other => panic!("unexpected message {other:?}"),
             }
+        }
+    }
+
+    /// The next notification of any kind.
+    fn next_notification(&mut self) -> Notification {
+        if let Some(n) = self.queued.pop_front() {
+            return n;
+        }
+        match self
+            .conn
+            .receiver
+            .recv_timeout(WAIT)
+            .expect("a notification")
+        {
+            Message::Notification(n) => n,
+            other => panic!("unexpected message {other:?}"),
         }
     }
 
@@ -183,6 +226,30 @@ fn range_of(diagnostic: &Value) -> [u64; 4] {
 }
 
 #[test]
+fn a_startup_notice_reaches_the_client_as_one_warning_message_and_linting_goes_on() {
+    let notice = notice(
+        "config-unknown-rule",
+        NoticeLevel::Warning,
+        "project slopvac.toml:4:1: unknown rule a.b",
+    )
+    .with_path("slopvac.toml");
+    let server = Server::new(Arc::new(engine_linter())).with_startup_notices(vec![notice]);
+    let mut client = Client::start(server, None);
+    let shown = client.next_notification();
+    assert_eq!(shown.method, "window/showMessage");
+    // LSP message type 2 is Warning.
+    assert_eq!(
+        shown.params,
+        json!({"type": 2, "message": "project slopvac.toml:4:1: unknown rule a.b"})
+    );
+    let published = client.open("We utilize it.\n");
+    assert_eq!(published["diagnostics"].as_array().map(Vec::len), Some(1));
+    client.barrier();
+    assert!(client.queued.is_empty(), "{:?}", client.queued);
+    client.finish().unwrap();
+}
+
+#[test]
 fn initialize_answers_the_negotiated_position_encoding() {
     let cases: [(Option<&[&str]>, &str); 4] = [
         (None, "utf-16"),
@@ -198,6 +265,33 @@ fn initialize_answers_the_negotiated_position_encoding() {
         );
         client.finish().unwrap();
     }
+}
+
+#[rstest::rstest]
+#[case::default_encoding(None, "utf-16")]
+#[case::offered_utf8(Some(&["utf-8", "utf-16"][..]), "utf-8")]
+fn initialize_answers_the_whole_result_the_protocol_defines(
+    #[case] offered: Option<&[&str]>,
+    #[case] encoding: &str,
+) {
+    // Worked out from the protocol: full sync is kind 1, and hover and code actions are
+    // plain booleans. `serverInfo` has no `version`, so the key is absent, not null.
+    let expected = json!({
+        "capabilities": {
+            "positionEncoding": encoding,
+            "textDocumentSync": {
+                "openClose": true,
+                "change": 1,
+                "save": {"includeText": false},
+            },
+            "hoverProvider": true,
+            "codeActionProvider": true,
+        },
+        "serverInfo": {"name": "slopvac"},
+    });
+    let client = Client::engine(offered);
+    assert_eq!(client.initialize, expected);
+    client.finish().unwrap();
 }
 
 #[test]
@@ -225,8 +319,13 @@ fn diagnostic_columns_use_the_negotiated_unit_after_an_astral_character() {
 
 #[test]
 fn a_byte_order_mark_in_the_buffer_counts_as_a_character_of_line_one() {
-    // positions.md: the BOM is one column in utf-16 and three in utf-8.
-    for (offered, start) in [(&["utf-16"], 1), (&["utf-8"], 3)] {
+    // positions.md: the BOM is one column in utf-16 and utf-32 and three in utf-8.
+    let cases: [(&[&str], u64); 3] = [
+        (&["utf-16"], 1),
+        (&["utf-8"], 3),
+        (&["utf-32", "utf-16"], 1),
+    ];
+    for (offered, start) in cases {
         let mut client = Client::engine(Some(offered));
         let published = client.open("\u{feff}utilize it\n");
         let d = &published["diagnostics"][0];
@@ -396,9 +495,124 @@ fn hover_explains_the_finding_under_the_cursor() {
     let over = hover(&mut client, 5);
     let value = over["contents"]["value"].as_str().unwrap();
     assert!(value.contains("core:cat.swap"), "{value}");
-    assert!(value.contains("Found utilize."), "{value}");
-    assert!(value.contains("`use`"), "{value}");
+    assert!(value.contains("Found utilize\\."), "{value}");
+    assert!(value.contains(r#"Fix: replace with "use""#), "{value}");
     assert_eq!(hover(&mut client, 0), Value::Null);
+    client.finish().unwrap();
+}
+
+/// A term whose canonical spelling holds `*`, `_`, a link and a backtick, as a plugin's terms
+/// file can supply.
+const MARKUP_TERM: &str = "*Giz*_[x](y)`";
+
+/// A client over an engine with the term-casing rule and one term, [`MARKUP_TERM`], whose
+/// variant `gizmo` matches `GIZMO` in any casing.
+fn client_with_markup_term() -> Client {
+    client_with_term(MARKUP_TERM)
+}
+
+/// A client over an engine with the term-casing rule and one term, `term`, whose variant
+/// `gizmo` matches `GIZMO` in any casing.
+fn client_with_term(term: &str) -> Client {
+    let terms = terms_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
+    let engine = slopvac_engine::Engine::new(vec![terms], engine_settings())
+        .unwrap()
+        .with_term_entries(vec![slopvac_terms::TermEntry {
+            term: term.to_owned(),
+            variants: vec!["gizmo".to_owned()],
+            kind: None,
+            ignore_case: false,
+            case_sensitive: false,
+        }]);
+    let linter = EngineLinter::from_engine(engine, std::collections::HashMap::new());
+    Client::start(Server::new(Arc::new(linter)), None)
+}
+
+/// The hover escapes the finding message, so a term's Markdown shows as the literal spelling
+/// and forms no emphasis, link or code span. The diagnostic message and the fix's edit keep
+/// the term as it is.
+#[test]
+fn the_hover_escapes_markdown_in_a_term_and_the_fix_keeps_it() {
+    let mut client = client_with_markup_term();
+    let published = client.open("We use GIZMO here.\n");
+    let message = format!("\"GIZMO\" is not the canonical spelling: write \"{MARKUP_TERM}\".");
+    assert_eq!(
+        published["diagnostics"][0]["message"], message,
+        "{published}"
+    );
+
+    let over = client.request(
+        "textDocument/hover",
+        &json!({"textDocument": {"uri": URI}, "position": {"line": 0, "character": 8}}),
+    );
+    let value = over["contents"]["value"].as_str().unwrap();
+    assert!(
+        value.contains(
+            r#"\"GIZMO\" is not the canonical spelling: write \"\*Giz\*\_\[x\]\(y\)\`\"\."#
+        ),
+        "{value}"
+    );
+    assert!(!value.contains(&message), "{value}");
+
+    let at = json!({"start": {"line": 0, "character": 8}, "end": {"line": 0, "character": 8}});
+    let found = actions(&mut client, &at);
+    let fix = found
+        .iter()
+        .find(|a| {
+            a["title"]
+                .as_str()
+                .unwrap()
+                .starts_with("Apply slopvac fix")
+        })
+        .expect("a fix action");
+    assert_eq!(
+        fix["edit"]["changes"][URI],
+        json!([{"range": {"start": {"line": 0, "character": 7},
+                          "end": {"line": 0, "character": 12}}, "newText": MARKUP_TERM}])
+    );
+    client.finish().unwrap();
+}
+
+/// A term with blank lines and Markdown in it, as a plugin's terms file can supply.
+const MULTILINE_TERM: &str = "*Giz*\n\n# [x](y)\n`z`";
+
+/// The hover previews a multiline replacement as one escaped line: each line break shows as
+/// `\u{a}`, so no blank line ends the paragraph and no heading, emphasis, link or code span
+/// forms. The fix's edit keeps the term byte for byte.
+#[test]
+fn the_hover_previews_a_multiline_fix_on_one_escaped_line() {
+    let mut client = client_with_term(MULTILINE_TERM);
+    client.open("We use GIZMO here.\n");
+
+    let over = client.request(
+        "textDocument/hover",
+        &json!({"textDocument": {"uri": URI}, "position": {"line": 0, "character": 8}}),
+    );
+    let value = over["contents"]["value"].as_str().unwrap();
+    assert!(
+        value.ends_with(
+            r#"
+
+Fix: replace with "\*Giz\*\\u\{a\}\\u\{a\}\# \[x\]\(y\)\\u\{a\}\`z\`""#
+        ),
+        "{value}"
+    );
+
+    let at = json!({"start": {"line": 0, "character": 8}, "end": {"line": 0, "character": 8}});
+    let found = actions(&mut client, &at);
+    let fix = found
+        .iter()
+        .find(|a| {
+            a["title"]
+                .as_str()
+                .unwrap()
+                .starts_with("Apply slopvac fix")
+        })
+        .expect("a fix action");
+    assert_eq!(
+        fix["edit"]["changes"][URI][0]["newText"].as_str(),
+        Some(MULTILINE_TERM)
+    );
     client.finish().unwrap();
 }
 
@@ -433,6 +647,95 @@ fn a_registered_check_adds_diagnostics_next_to_the_findings() {
     client.finish().unwrap();
 }
 
+/// A client with front-matter validation, over an engine with the built-in term casing rules.
+fn client_with_real_checks() -> Client {
+    let terms = terms_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
+    let linter =
+        EngineLinter::new(vec![core_rule_set(Vec::new()), terms], engine_settings()).unwrap();
+    let server =
+        Server::new(Arc::new(linter)).with_check(Arc::new(FrontMatterCheck::new(Policy::core())));
+    Client::start(server, None)
+}
+
+fn codes_and_ranges(published: &Value) -> Vec<(String, [u64; 4])> {
+    published["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| (d["code"].as_str().unwrap().to_owned(), range_of(d)))
+        .collect()
+}
+
+#[test]
+fn a_bad_front_matter_key_shows_with_its_validate_code_at_the_key() {
+    let mut client = client_with_real_checks();
+    // Line 3 is `  bogus: 1`: the key spans characters 2 to 7.
+    let published = client.open("---\nslopvac:\n  v: 3\n  bogus: 1\n---\nBody.\n");
+    assert_eq!(
+        codes_and_ranges(&published),
+        [("config-unknown-key".to_owned(), [3, 2, 3, 7])]
+    );
+    client.finish().unwrap();
+}
+
+/// A diagnostic of the `slopvac:` block carries fixed text, never a value of the document
+/// (policies.md, section 1.7), as a directive diagnostic does.
+#[test]
+fn a_bad_front_matter_value_is_not_quoted_in_its_diagnostic() {
+    let mut client = client_with_real_checks();
+    let published = client.open("---\nslopvac:\n  v: 3\n  locale: SECRET-VALUE-42\n---\nBody.\n");
+    let diagnostics = published["diagnostics"].as_array().unwrap();
+    assert_eq!(diagnostics.len(), 1, "{published}");
+    let message = diagnostics[0]["message"].as_str().unwrap();
+    assert!(!message.contains("SECRET-VALUE-42"), "{message}");
+    client.finish().unwrap();
+}
+
+#[test]
+fn the_engine_reports_a_misspelled_term_once_with_its_terms_code_at_the_term() {
+    let mut client = client_with_real_checks();
+    // `github` starts at character 7 of line 0.
+    let published = client.open("We use github daily.\n");
+    assert_eq!(
+        codes_and_ranges(&published),
+        [("core:terms.casing".to_owned(), [0, 7, 0, 13])]
+    );
+    client.finish().unwrap();
+}
+
+/// An HTML buffer has no front matter, as the engine reads it, so a `slopvac:` block at its top
+/// is prose: the block check publishes nothing for it, though the block lacks `v`. The engine's
+/// findings still publish. `<p>We use ` is 10 characters, so `github` runs from 10 to 16.
+#[test]
+fn an_html_buffer_publishes_no_front_matter_diagnostic_and_keeps_its_findings() {
+    let mut client = client_with_real_checks();
+    client.open_at(
+        "file:///work/page.html",
+        "---\nslopvac:\n  genre: reference\n---\n<p>We use github daily.</p>\n",
+    );
+    let published = codes_and_ranges(&client.diagnostics());
+    let checks: Vec<&str> = published
+        .iter()
+        .map(|(code, _)| code.as_str())
+        .filter(|code| !code.starts_with("core:"))
+        .collect();
+    assert_eq!(checks, Vec::<&str>::new(), "{published:?}");
+    assert!(
+        published.contains(&("core:terms.casing".to_owned(), [4, 10, 4, 16])),
+        "{published:?}"
+    );
+    client.finish().unwrap();
+}
+
+#[test]
+fn a_clean_document_publishes_neither_check() {
+    let mut client = client_with_real_checks();
+    let published =
+        client.open("---\nslopvac:\n  v: 3\n  genre: reference\n---\nWe use GitHub daily.\n");
+    assert_eq!(codes_and_ranges(&published), []);
+    client.finish().unwrap();
+}
+
 struct Failing;
 
 impl Linter for Failing {
@@ -450,7 +753,7 @@ fn a_document_that_cannot_be_linted_is_not_reported_clean() {
     let mut client = Client::start(Server::new(Arc::new(Failing)), None);
     let published = client.open("Anything.\n");
     let d = &published["diagnostics"][0];
-    assert_eq!(d["code"], "lint-incomplete");
+    assert_eq!(d["code"], "lsp-lint-incomplete");
     assert!(d["message"].as_str().unwrap().contains("the engine broke"));
     client.finish().unwrap();
 }
@@ -547,19 +850,68 @@ fn a_lint_of_a_closed_document_does_not_leak_into_its_reopened_version() {
     client.finish().unwrap();
 }
 
+/// Reports the start of every lint on `started`, then waits on `release`, which the test
+/// never sends. Its sender lives as long as the test, so every lint stays held.
+struct HeldForever {
+    started: crossbeam_channel::Sender<()>,
+    release: crossbeam_channel::Receiver<()>,
+}
+
+impl Linter for HeldForever {
+    fn lint(&self, _path: &str, _text: &str) -> Result<Linted, LintError> {
+        self.started.send(()).unwrap();
+        // It fails only when the test ends and drops the sender, so the lint just returns.
+        let _ = self.release.recv();
+        Ok(Linted::default())
+    }
+
+    fn allow_reasons(&self, _path: &str, _text: &str, _site: usize, _rule: &RuleId) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// A lint that never ends does not keep the server alive after `shutdown` and `exit`.
+#[test]
+fn serve_returns_after_exit_while_a_lint_never_ends() {
+    // The server waits up to 5 s for the worker and then up to 5 s for the writer, so it
+    // returns within 10 s. The bound is three times that, for a loaded machine.
+    const BOUND: Duration = Duration::from_secs(30);
+    let (started_tx, started) = crossbeam_channel::unbounded();
+    let (release, release_rx) = crossbeam_channel::unbounded::<()>();
+    let linter = HeldForever {
+        started: started_tx,
+        release: release_rx,
+    };
+    let mut client = Client::start(Server::new(Arc::new(linter)), None);
+    client.open_at(URI, "held");
+    started.recv_timeout(WAIT).unwrap();
+    client.request("shutdown", &Value::Null);
+    client.notify("exit", &Value::Null);
+    let server = client.server.take().unwrap();
+    let (done_tx, done) = crossbeam_channel::bounded(1);
+    std::thread::spawn(move || {
+        // It fails only when the test stopped waiting, and the test then fails on its own.
+        let _ = done_tx.send(server.join().unwrap());
+    });
+    let exit = done
+        .recv_timeout(BOUND)
+        .expect("serve returns within the bound");
+    assert_eq!(exit.unwrap(), Exit::AfterShutdown);
+    drop(release);
+}
+
 struct Unchecked;
 
 impl Linter for Unchecked {
     fn lint(&self, _path: &str, _text: &str) -> Result<Linted, LintError> {
         Ok(Linted {
             findings: Vec::new(),
-            unchecked: vec![Notice {
-                code: KebabName::new("rst-unchecked").unwrap(),
-                level: NoticeLevel::Warning,
-                message: NonEmptyString::new("no RST converter found").unwrap(),
-                path: None,
-                data: serde_json::Map::new(),
-            }],
+            unchecked: vec![notice(
+                "rst-unchecked",
+                NoticeLevel::Warning,
+                "no RST converter found",
+            )],
+            notices: Vec::new(),
         })
     }
 
@@ -581,6 +933,67 @@ fn what_the_engine_did_not_check_shows_as_a_diagnostic() {
             .unwrap()
             .contains("no RST converter found")
     );
+    client.finish().unwrap();
+}
+
+/// The engine with the built-in diagram checkers next to the `swap` rule.
+fn diagram_engine_linter() -> EngineLinter {
+    let pack = diagram_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
+    EngineLinter::new(vec![core_rule_set(Vec::new()), pack], engine_settings()).unwrap()
+}
+
+const UNSUPPORTED_DIAGRAM: &str = "Intro.\n\n```mermaid\ngitGraph\n  commit\n```\n";
+
+#[test]
+fn an_unsupported_diagram_shows_as_an_information_diagnostic_without_actions() {
+    let mut client = Client::start(Server::new(Arc::new(diagram_engine_linter())), None);
+    let published = client.open(UNSUPPORTED_DIAGRAM);
+    let d = only_diagnostic(&published);
+    assert_eq!(d["code"], "extract-unsupported");
+    assert_eq!(d["severity"], 3);
+    assert_eq!(
+        d["message"],
+        "unsupported Mermaid diagram type; the diagram was not checked"
+    );
+    assert_eq!(d["range"]["start"], json!({"line": 0, "character": 0}));
+    assert_eq!(d["range"]["end"], json!({"line": 0, "character": 0}));
+    assert_eq!(actions(&mut client, &d["range"]), Vec::<Value>::new());
+    client.finish().unwrap();
+}
+
+#[test]
+fn a_document_without_unsupported_content_has_no_information_diagnostic() {
+    let mut client = Client::start(Server::new(Arc::new(diagram_engine_linter())), None);
+    let published = client.open("Intro.\n\n```mermaid\nflowchart TD\n  A --> B\n```\n");
+    assert_eq!(published["diagnostics"], json!([]));
+    client.finish().unwrap();
+}
+
+struct OtherRootNotice;
+
+impl Linter for OtherRootNotice {
+    fn lint(&self, _path: &str, _text: &str) -> Result<Linted, LintError> {
+        Ok(Linted {
+            findings: Vec::new(),
+            unchecked: Vec::new(),
+            notices: vec![notice(
+                "some-other-notice",
+                NoticeLevel::Info,
+                "something else",
+            )],
+        })
+    }
+
+    fn allow_reasons(&self, _path: &str, _text: &str, _site: usize, _rule: &RuleId) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+#[test]
+fn a_root_notice_with_another_code_is_not_published() {
+    let mut client = Client::start(Server::new(Arc::new(OtherRootNotice)), None);
+    let published = client.open("Clean prose.\n");
+    assert_eq!(published["diagnostics"], json!([]));
     client.finish().unwrap();
 }
 
@@ -651,6 +1064,97 @@ fn no_allow_action_is_offered_for_mdx_which_rejects_html_comments() {
 }
 
 #[test]
+fn an_html_finding_is_shown_and_offers_no_fix_action() {
+    let html = "file:///work/page.html";
+    let mut client = Client::engine(None);
+    client.open_at(html, "<p>We utilize it.</p>\n");
+    let diagnostics = client.diagnostics()["diagnostics"].clone();
+    // `<p>We ` is 6 characters, so `utilize` runs from 6 to 13.
+    assert_eq!(
+        diagnostics
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(range_of)
+            .collect::<Vec<_>>(),
+        [[0, 6, 0, 13]],
+        "{diagnostics}"
+    );
+    let found = client.request(
+        "textDocument/codeAction",
+        &json!({"textDocument": {"uri": html},
+                "range": {"start": {"line": 0, "character": 7}, "end": {"line": 0, "character": 7}},
+                "context": {"diagnostics": []}}),
+    );
+    let titles: Vec<&str> = found
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["title"].as_str().unwrap())
+        .collect();
+    assert!(
+        !titles.iter().any(|t| t.starts_with("Apply slopvac fix")),
+        "{titles:?}"
+    );
+    client.finish().unwrap();
+}
+
+/// A plugin rule, loaded as the plugin loader loads one, whose replacement holds a character
+/// that `slopvac-sanitize` treats as unsafe. The finding shows, and no action
+/// writes that text into the document.
+#[rstest::rstest]
+#[case::a_bidi_override("u\u{202e}se")]
+#[case::an_escape("u\u{1b}[2Jse")]
+fn a_finding_whose_replacement_is_unsafe_offers_no_fix_action(#[case] to: &str) {
+    let rule = json!({
+        "id": "swap", "name": "n", "message": "Found {match}.", "severity": "warning",
+        "match": {"kind": "substitution", "substitutions": {"utilize": to}},
+        "citation": {"source": "s"}
+    });
+    let category = json!({
+        "schema_version": 3, "id": "style", "title": "t", "description": "d", "rules": [rule]
+    });
+    let set = RuleSet::from_sources(
+        &PackId::new("acme").unwrap(),
+        vec![("style.json".into(), category.to_string())],
+        &CompileOptions::default(),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let linter = EngineLinter::new(vec![set], engine_settings()).unwrap();
+    let mut client = Client::start(Server::new(Arc::new(linter)), None);
+    let published = client.open(FLAGGED);
+    assert_eq!(only_diagnostic(&published)["code"], "acme:style.swap");
+    let found = actions_at(&mut client, URI);
+    // Each string the reply holds, decoded: serialized JSON writes an escape as `\u001b`.
+    let texts = strings(&found);
+    assert!(!texts.iter().any(|t| t.contains(to)), "{texts:?}");
+    let titles: Vec<&str> = found
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["title"].as_str().unwrap())
+        .collect();
+    assert!(
+        !titles.iter().any(|t| t.starts_with("Apply slopvac fix")),
+        "{titles:?}"
+    );
+    client.finish().unwrap();
+}
+
+/// Every string in `value`, keys and nested values included.
+fn strings(value: &Value) -> Vec<&str> {
+    match value {
+        Value::String(s) => vec![s.as_str()],
+        Value::Array(items) => items.iter().flat_map(strings).collect(),
+        Value::Object(map) => map
+            .iter()
+            .flat_map(|(k, v)| std::iter::once(k.as_str()).chain(strings(v)))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+#[test]
 fn only_markdown_files_get_allow_reasons() {
     let linter = engine_linter();
     let rule = RuleId::new("core:cat.swap").unwrap();
@@ -697,13 +1201,13 @@ fn metric_rule() -> Value {
 
 #[test]
 fn a_skipped_rule_kind_of_the_real_engine_shows_as_a_diagnostic() {
-    // The engine does not run metric rules yet and says so in `Document.unchecked`.
+    // The engine does not run metric rules yet and says so in a warning in `Document.unchecked`.
     let linter = engine_linter_with(vec![metric_rule()]);
     let mut client = Client::start(Server::new(Arc::new(linter)), None);
     let published = client.open("Clean prose.\n");
     let d = &published["diagnostics"][0];
     assert_eq!(d["code"], "rule-kind-not-implemented");
-    assert_eq!(d["severity"], 3);
+    assert_eq!(d["severity"], 2);
     assert!(
         d["message"]
             .as_str()
@@ -943,10 +1447,11 @@ fn a_fatal_error_returns_at_once_although_the_transport_is_blocked() {
         .done
         .recv_timeout(Duration::from_secs(4))
         .expect("serve returns although the transport is blocked");
-    assert!(
-        matches!(result, Err(ServerError::Protocol(_))),
-        "{result:?}"
-    );
+    let Err(error @ ServerError::Protocol) = result else {
+        panic!("expected a protocol error, got {result:?}");
+    };
+    // The message is fixed: the protocol error's text can quote a client message.
+    assert_eq!(error.to_string(), "language server protocol error");
 }
 
 /// Prose the swap rule would flag, so a document that is linted anyway shows a finding.
@@ -973,7 +1478,7 @@ fn only_diagnostic(published: &Value) -> &Value {
 
 fn assert_binary_host_diagnostic(published: &Value) {
     let d = only_diagnostic(published);
-    assert_eq!(d["code"], "binary-host-unchecked");
+    assert_eq!(d["code"], "lsp-binary-unchecked");
     assert_eq!(d["severity"], 2);
     assert_eq!(d["source"], "slopvac");
     assert!(
@@ -1068,5 +1573,802 @@ fn a_registered_check_adds_nothing_to_a_binary_container() {
         &json!({"textDocument": {"uri": uri}}),
     );
     assert_binary_host_diagnostic(&client.diagnostics());
+    client.finish().unwrap();
+}
+
+const CONFIG_URI: &str = "file:///work/slopvac.toml";
+
+/// Which settings a [`Reloadable`] lints with after its next reload.
+#[derive(Clone)]
+enum Config {
+    /// The `swap` rule is on.
+    Strict,
+    /// No rule is on.
+    Lax,
+    Broken(ConfigFailure),
+}
+
+/// A linter whose settings change when the server asks it to reload.
+struct Reloadable {
+    /// What "the file on disk" says. A reload copies it to `active`.
+    on_disk: Arc<Mutex<Config>>,
+    active: Mutex<Config>,
+    strict: EngineLinter,
+    lax: EngineLinter,
+    notices: Vec<Notice>,
+}
+
+impl Reloadable {
+    fn new(notices: Vec<Notice>) -> (Self, Arc<Mutex<Config>>) {
+        let on_disk = Arc::new(Mutex::new(Config::Strict));
+        let linter = Self {
+            on_disk: Arc::clone(&on_disk),
+            active: Mutex::new(Config::Strict),
+            strict: engine_linter(),
+            lax: EngineLinter::new(Vec::new(), engine_settings()).unwrap(),
+            notices,
+        };
+        (linter, on_disk)
+    }
+}
+
+impl Linter for Reloadable {
+    fn lint(&self, path: &str, text: &str) -> Result<Linted, LintError> {
+        match &*self.active.lock().unwrap() {
+            Config::Strict => self.strict.lint(path, text),
+            Config::Lax => self.lax.lint(path, text),
+            Config::Broken(failure) => Err(LintError(failure.message.clone())),
+        }
+    }
+
+    fn allow_reasons(&self, _path: &str, _text: &str, _site: usize, _rule: &RuleId) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn reload(&self, _open: &[String]) -> Reloaded {
+        let config = self.on_disk.lock().unwrap().clone();
+        *self.active.lock().unwrap() = config.clone();
+        Reloaded::new(
+            self.notices.clone(),
+            match config {
+                Config::Broken(failure) => Some(failure),
+                _ => None,
+            },
+        )
+    }
+
+    fn watched(&self) -> Vec<String> {
+        vec![
+            "/work/slopvac.toml".to_owned(),
+            "/shared/base.toml".to_owned(),
+        ]
+    }
+}
+
+fn reloadable_client() -> (Client, Arc<Mutex<Config>>) {
+    let (linter, on_disk) = Reloadable::new(Vec::new());
+    (Client::start(Server::new(Arc::new(linter)), None), on_disk)
+}
+
+fn count(published: &Value) -> usize {
+    published["diagnostics"].as_array().map_or(0, Vec::len)
+}
+
+fn save(client: &Client, uri: &str) {
+    client.notify(
+        "textDocument/didSave",
+        &json!({"textDocument": {"uri": uri}}),
+    );
+}
+
+#[test]
+fn saving_the_config_lints_an_open_document_under_the_new_settings() {
+    let (mut client, on_disk) = reloadable_client();
+    assert_eq!(count(&client.open("We utilize it.\n")), 1);
+    *on_disk.lock().unwrap() = Config::Lax;
+    save(&client, CONFIG_URI);
+    let republished = client.diagnostics();
+    assert_eq!(republished["uri"], URI);
+    assert_eq!(count(&republished), 0);
+    client.finish().unwrap();
+}
+
+#[test]
+fn a_change_of_a_watched_config_file_lints_an_open_document_under_the_new_settings() {
+    let (mut client, on_disk) = reloadable_client();
+    assert_eq!(count(&client.open("We utilize it.\n")), 1);
+    *on_disk.lock().unwrap() = Config::Lax;
+    // An extended file is not named slopvac.toml, so only the watch list tells it apart.
+    client.notify(
+        "workspace/didChangeWatchedFiles",
+        &json!({"changes": [{"uri": "file:///shared/base.toml", "type": 2}]}),
+    );
+    let republished = client.diagnostics();
+    assert_eq!(republished["uri"], URI);
+    assert_eq!(count(&republished), 0);
+    client.finish().unwrap();
+}
+
+#[test]
+fn a_change_to_an_unrelated_file_does_not_reload() {
+    let (mut client, on_disk) = reloadable_client();
+    assert_eq!(count(&client.open("We utilize it.\n")), 1);
+    *on_disk.lock().unwrap() = Config::Lax;
+    client.notify(
+        "workspace/didChangeWatchedFiles",
+        &json!({"changes": [{"uri": "file:///work/notes.txt", "type": 2}]}),
+    );
+    client.barrier();
+    assert!(client.queued.is_empty(), "{:?}", client.queued);
+    client.finish().unwrap();
+}
+
+#[test]
+fn a_reload_shows_the_config_notices_again() {
+    let notice = notice(
+        "config-unknown-rule",
+        NoticeLevel::Warning,
+        "slopvac.toml:4:1: unknown rule a.b",
+    )
+    .with_path("slopvac.toml");
+    let (linter, _) = Reloadable::new(vec![notice]);
+    let mut client = Client::start(Server::new(Arc::new(linter)), None);
+    save(&client, CONFIG_URI);
+    let shown = client.next_notification();
+    assert_eq!(shown.method, "window/showMessage");
+    assert_eq!(
+        shown.params,
+        json!({"type": 2, "message": "slopvac.toml:4:1: unknown rule a.b"})
+    );
+    client.finish().unwrap();
+}
+
+fn broken() -> Config {
+    Config::Broken(
+        ConfigFailure::new(
+            "config-invalid",
+            "bad value for `profile`",
+            "/work/slopvac.toml",
+        )
+        .at_offset("a\nb\nxxxxy", 8),
+    )
+}
+
+#[test]
+fn a_config_that_fails_to_load_is_shown_and_leaves_no_document_clean() {
+    let (mut client, on_disk) = reloadable_client();
+    let second = "file:///work/two.md";
+    assert_eq!(count(&client.open("We utilize it.\n")), 1);
+    client.open_at(second, "Plain.\n");
+    assert_eq!(count(&client.diagnostics()), 0);
+    *on_disk.lock().unwrap() = broken();
+    save(&client, CONFIG_URI);
+    // The config error, and one incomplete item for each open document, in any order.
+    let mut seen = std::collections::HashMap::new();
+    for _ in 0..3 {
+        let published = client.diagnostics();
+        seen.insert(published["uri"].as_str().unwrap().to_owned(), published);
+    }
+    let config = &seen[CONFIG_URI]["diagnostics"];
+    assert_eq!(config.as_array().unwrap().len(), 1, "{config}");
+    assert_eq!(config[0]["code"], "config-invalid");
+    assert_eq!(config[0]["severity"], 1);
+    assert_eq!(config[0]["message"], "bad value for `profile`");
+    assert_eq!(range_of(&config[0]), [2, 4, 2, 4]);
+    for uri in [URI, second] {
+        let items = seen[uri]["diagnostics"].as_array().unwrap();
+        assert_eq!(items.len(), 1, "no rule finding survives: {items:?}");
+        assert_eq!(items[0]["code"], "lsp-lint-incomplete");
+        assert_eq!(items[0]["severity"], 2);
+        assert!(
+            items[0]["message"]
+                .as_str()
+                .unwrap()
+                .contains("bad value for `profile`")
+        );
+    }
+    client.finish().unwrap();
+}
+
+#[test]
+fn a_later_good_reload_restores_the_findings_and_clears_the_config_error() {
+    let (mut client, on_disk) = reloadable_client();
+    client.open("We utilize it.\n");
+    *on_disk.lock().unwrap() = broken();
+    save(&client, CONFIG_URI);
+    client.diagnostics();
+    client.diagnostics();
+    *on_disk.lock().unwrap() = Config::Strict;
+    save(&client, CONFIG_URI);
+    let mut seen = std::collections::HashMap::new();
+    for _ in 0..2 {
+        let published = client.diagnostics();
+        seen.insert(published["uri"].as_str().unwrap().to_owned(), published);
+    }
+    assert_eq!(count(&seen[CONFIG_URI]), 0);
+    let doc = &seen[URI]["diagnostics"];
+    assert_eq!(doc.as_array().unwrap().len(), 1);
+    assert_eq!(doc[0]["code"], "core:cat.swap");
+    client.finish().unwrap();
+}
+
+/// A client that can register file watchers, past the handshake. The first message the
+/// server sends is the watcher registration, which the caller reads.
+fn watching_session(
+    linter: impl Linter + 'static,
+) -> (Connection, JoinHandle<Result<Exit, ServerError>>) {
+    let (server_side, conn) = Connection::memory();
+    let handle = std::thread::spawn(move || Server::new(Arc::new(linter)).serve(&server_side));
+    let init = Request::new(
+        RequestId::from(1),
+        "initialize".to_owned(),
+        json!({"processId": null, "rootUri": null, "capabilities": {
+            "workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}}}),
+    );
+    conn.sender.send(Message::Request(init)).unwrap();
+    assert!(matches!(
+        conn.receiver.recv_timeout(WAIT).unwrap(),
+        Message::Response(_)
+    ));
+    conn.sender
+        .send(Message::Notification(Notification::new(
+            "initialized".to_owned(),
+            json!({}),
+        )))
+        .unwrap();
+    (conn, handle)
+}
+
+/// The next request from the server, past any notification.
+fn next_request(conn: &Connection) -> Request {
+    loop {
+        match conn.receiver.recv_timeout(WAIT).unwrap() {
+            Message::Request(request) => return request,
+            Message::Notification(_) => {}
+            Message::Response(other) => panic!("unexpected {other:?}"),
+        }
+    }
+}
+
+fn globs_of(register: &Request) -> Vec<String> {
+    let watchers = &register.params["registrations"][0]["registerOptions"]["watchers"];
+    watchers
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w["globPattern"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn end_session(conn: &Connection, handle: JoinHandle<Result<Exit, ServerError>>) {
+    conn.sender
+        .send(Message::Request(Request::new(
+            RequestId::from(900),
+            "shutdown".to_owned(),
+            &Value::Null,
+        )))
+        .unwrap();
+    conn.sender
+        .send(Message::Notification(Notification::new(
+            "exit".to_owned(),
+            &Value::Null,
+        )))
+        .unwrap();
+    handle.join().unwrap().unwrap();
+}
+
+#[test]
+fn a_client_that_can_watch_files_is_asked_to_watch_the_config() {
+    let (linter, _) = Reloadable::new(Vec::new());
+    let (conn, handle) = watching_session(linter);
+    let register = next_request(&conn);
+    assert_eq!(register.method, "client/registerCapability");
+    assert_eq!(
+        globs_of(&register),
+        ["**/slopvac.toml", "/work/slopvac.toml", "/shared/base.toml"]
+    );
+    end_session(&conn, handle);
+}
+
+/// A linter whose list of watched files grows: after a reload, and whenever it lints.
+struct Growing {
+    watched: Mutex<Vec<String>>,
+    on_reload: Option<String>,
+    on_lint: Option<String>,
+}
+
+impl Growing {
+    fn add(&self, path: Option<&String>) {
+        if let Some(path) = path {
+            self.watched.lock().unwrap().push(path.clone());
+        }
+    }
+}
+
+impl Linter for Growing {
+    fn lint(&self, _path: &str, _text: &str) -> Result<Linted, LintError> {
+        self.add(self.on_lint.as_ref());
+        Ok(Linted::default())
+    }
+
+    fn allow_reasons(&self, _path: &str, _text: &str, _site: usize, _rule: &RuleId) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn reload(&self, _open: &[String]) -> Reloaded {
+        self.add(self.on_reload.as_ref());
+        Reloaded::default()
+    }
+
+    fn watched(&self) -> Vec<String> {
+        self.watched.lock().unwrap().clone()
+    }
+}
+
+fn growing(on_reload: Option<&str>, on_lint: Option<&str>) -> Growing {
+    Growing {
+        watched: Mutex::new(vec!["/work/slopvac.toml".to_owned()]),
+        on_reload: on_reload.map(str::to_owned),
+        on_lint: on_lint.map(str::to_owned),
+    }
+}
+
+fn expect_new_registration(conn: &Connection, first: &Request, extra: &str) {
+    let unregister = next_request(conn);
+    assert_eq!(unregister.method, "client/unregisterCapability");
+    assert_eq!(
+        unregister.params["unregisterations"][0]["id"],
+        first.params["registrations"][0]["id"]
+    );
+    let register = next_request(conn);
+    assert_eq!(register.method, "client/registerCapability");
+    assert_ne!(
+        register.params["registrations"][0]["id"],
+        first.params["registrations"][0]["id"]
+    );
+    assert_eq!(
+        globs_of(&register),
+        ["**/slopvac.toml", "/work/slopvac.toml", extra]
+    );
+}
+
+#[test]
+fn a_reload_that_adds_an_extended_file_registers_the_new_watch_list() {
+    let (conn, handle) = watching_session(growing(Some("/shared/new-base.toml"), None));
+    let first = next_request(&conn);
+    conn.sender
+        .send(Message::Notification(Notification::new(
+            "textDocument/didSave".to_owned(),
+            json!({"textDocument": {"uri": CONFIG_URI}}),
+        )))
+        .unwrap();
+    expect_new_registration(&conn, &first, "/shared/new-base.toml");
+    end_session(&conn, handle);
+}
+
+#[test]
+fn linting_a_buffer_that_finds_a_nested_config_registers_its_files() {
+    let (conn, handle) = watching_session(growing(None, Some("/work/sub/base.toml")));
+    let first = next_request(&conn);
+    conn.sender
+        .send(Message::Notification(Notification::new(
+            "textDocument/didOpen".to_owned(),
+            json!({"textDocument": {"uri": URI, "languageId": "markdown", "version": 1, "text": "x"}}),
+        )))
+        .unwrap();
+    expect_new_registration(&conn, &first, "/work/sub/base.toml");
+    end_session(&conn, handle);
+}
+
+#[test]
+fn the_watcher_registration_message_is_the_whole_register_request() {
+    let (linter, _) = Reloadable::new(Vec::new());
+    let (conn, handle) = watching_session(linter);
+    let register = next_request(&conn);
+    assert_eq!(
+        register.id,
+        RequestId::from("slopvac-watch-config-1".to_owned())
+    );
+    assert_eq!(register.method, "client/registerCapability");
+    assert_eq!(
+        register.params,
+        json!({"registrations": [{
+            "id": "slopvac-watch-config-1",
+            "method": "workspace/didChangeWatchedFiles",
+            "registerOptions": {"watchers": [
+                {"globPattern": "**/slopvac.toml"},
+                {"globPattern": "/work/slopvac.toml"},
+                {"globPattern": "/shared/base.toml"},
+            ]},
+        }]})
+    );
+    end_session(&conn, handle);
+}
+
+#[test]
+fn replacing_the_watch_list_sends_the_whole_unregister_then_register_request() {
+    let (conn, handle) = watching_session(growing(Some("/shared/new-base.toml"), None));
+    let _first = next_request(&conn);
+    conn.sender
+        .send(Message::Notification(Notification::new(
+            "textDocument/didSave".to_owned(),
+            json!({"textDocument": {"uri": CONFIG_URI}}),
+        )))
+        .unwrap();
+    let unregister = next_request(&conn);
+    assert_eq!(
+        unregister.id,
+        RequestId::from("slopvac-unwatch-config-1".to_owned())
+    );
+    assert_eq!(unregister.method, "client/unregisterCapability");
+    // `unregisterations` is the spelling the protocol itself uses.
+    assert_eq!(
+        unregister.params,
+        json!({"unregisterations": [{
+            "id": "slopvac-watch-config-1",
+            "method": "workspace/didChangeWatchedFiles",
+        }]})
+    );
+    let register = next_request(&conn);
+    assert_eq!(
+        register.id,
+        RequestId::from("slopvac-watch-config-2".to_owned())
+    );
+    assert_eq!(
+        register.params,
+        json!({"registrations": [{
+            "id": "slopvac-watch-config-2",
+            "method": "workspace/didChangeWatchedFiles",
+            "registerOptions": {"watchers": [
+                {"globPattern": "**/slopvac.toml"},
+                {"globPattern": "/work/slopvac.toml"},
+                {"globPattern": "/shared/new-base.toml"},
+            ]},
+        }]})
+    );
+    end_session(&conn, handle);
+}
+
+fn config_failure_published(path: &str, offered: &str, text: &str, offset: usize) -> Value {
+    let (linter, on_disk) = Reloadable::new(Vec::new());
+    let mut client = Client::start(Server::new(Arc::new(linter)), Some(&[offered]));
+    *on_disk.lock().unwrap() = Config::Broken(
+        ConfigFailure::new("config-invalid", "bad value", path).at_offset(text, offset),
+    );
+    save(&client, CONFIG_URI);
+    let published = client.diagnostics();
+    client.finish().unwrap();
+    published
+}
+
+#[test]
+fn a_config_error_on_a_path_with_a_space_is_published_on_a_valid_file_uri() {
+    let published = config_failure_published("/work dir/100%/slopvac.toml", "utf-8", "x", 0);
+    assert_eq!(published["uri"], "file:///work%20dir/100%25/slopvac.toml");
+}
+
+#[rstest::rstest]
+#[case::utf8("utf-8", 7)]
+#[case::utf16("utf-16", 5)]
+#[case::utf32("utf-32", 4)]
+fn a_config_error_column_is_counted_in_the_negotiated_unit(
+    #[case] encoding: &str,
+    #[case] column: u64,
+) {
+    // U+1D4B3 is 4 bytes, two UTF-16 units and one scalar. The error is at `bad`, after
+    // `X = `.
+    let text = "\u{1D4B3} = bad\n";
+    let published = config_failure_published("/work/slopvac.toml", encoding, text, 7);
+    assert_eq!(
+        range_of(&published["diagnostics"][0]),
+        [0, column, 0, column]
+    );
+}
+
+#[test]
+fn a_change_notice_for_an_encoded_path_of_a_watched_file_reloads() {
+    let (mut client, on_disk) = reloadable_client();
+    assert_eq!(count(&client.open("We utilize it.\n")), 1);
+    *on_disk.lock().unwrap() = Config::Lax;
+    // `%73` is `s`: the client may encode any character.
+    client.notify(
+        "workspace/didChangeWatchedFiles",
+        &json!({"changes": [{"uri": "file:///shared/ba%73e.toml", "type": 2}]}),
+    );
+    assert_eq!(count(&client.diagnostics()), 0);
+    client.finish().unwrap();
+}
+
+/// Lints text that contains "gate" only after the test lets it. Every lint reports its text
+/// on `starts`, and fails with the state it read when it began, so a published result shows
+/// which config produced it. A reload swaps the state, then tells the test and waits.
+struct Swapping {
+    state: Mutex<&'static str>,
+    starts: crossbeam_channel::Sender<String>,
+    release: crossbeam_channel::Receiver<()>,
+    swapped: crossbeam_channel::Sender<()>,
+    proceed: crossbeam_channel::Receiver<()>,
+}
+
+impl Linter for Swapping {
+    fn lint(&self, _path: &str, text: &str) -> Result<Linted, LintError> {
+        let state = *self.state.lock().unwrap();
+        self.starts.send(text.to_owned()).unwrap();
+        if text.contains("gate") {
+            self.release.recv_timeout(WAIT).unwrap();
+        }
+        Err(LintError(format!("state={state}")))
+    }
+
+    fn allow_reasons(&self, _path: &str, _text: &str, _site: usize, _rule: &RuleId) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn reload(&self, _open: &[String]) -> Reloaded {
+        *self.state.lock().unwrap() = "new";
+        self.swapped.send(()).unwrap();
+        self.proceed.recv_timeout(WAIT).unwrap();
+        Reloaded::default()
+    }
+}
+
+#[test]
+fn a_lint_that_began_before_a_reload_swapped_the_config_is_never_published() {
+    let (starts_tx, starts) = crossbeam_channel::unbounded();
+    let (release, release_rx) = crossbeam_channel::unbounded();
+    let (swapped_tx, swapped) = crossbeam_channel::unbounded();
+    let (proceed, proceed_rx) = crossbeam_channel::unbounded();
+    let linter = Swapping {
+        state: Mutex::new("old"),
+        starts: starts_tx,
+        release: release_rx,
+        swapped: swapped_tx,
+        proceed: proceed_rx,
+    };
+    let mut client = Client::start(Server::new(Arc::new(linter)), None);
+    let other = "file:///work/other.md";
+    client.open_at(URI, "gate-a");
+    assert_eq!(starts.recv_timeout(WAIT).unwrap(), "gate-a");
+    client.open_at(other, "plain");
+    // The reload swaps the config while the lint of the first document is still running.
+    save(&client, CONFIG_URI);
+    swapped.recv_timeout(WAIT).unwrap();
+    // One release for the lint that runs now, one for the lint after the reload.
+    release.send(()).unwrap();
+    release.send(()).unwrap();
+    // The worker handles one document at a time: it starts this lint only after it dropped
+    // or published the result of the first.
+    assert_eq!(starts.recv_timeout(WAIT).unwrap(), "plain");
+    proceed.send(()).unwrap();
+    let mut fresh = std::collections::HashSet::new();
+    while fresh.len() < 2 {
+        let published = client.diagnostics();
+        let uri = published["uri"].as_str().unwrap().to_owned();
+        let shown = message(&published);
+        assert!(
+            shown.ends_with("state=new"),
+            "{uri} shows a result of the old config: {shown}"
+        );
+        fresh.insert(uri);
+    }
+    client.finish().unwrap();
+}
+
+/// Finds a warning about a config while it lints, and hands it over once.
+struct Warns(Mutex<Vec<Notice>>);
+
+impl Linter for Warns {
+    fn lint(&self, _path: &str, _text: &str) -> Result<Linted, LintError> {
+        Ok(Linted::default())
+    }
+
+    fn allow_reasons(&self, _path: &str, _text: &str, _site: usize, _rule: &RuleId) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn take_notices(&self) -> Vec<Notice> {
+        std::mem::take(&mut *self.0.lock().unwrap())
+    }
+}
+
+#[test]
+fn a_warning_found_while_linting_reaches_the_client_once() {
+    let notice = notice(
+        "config-unknown-rule",
+        NoticeLevel::Warning,
+        "sub/slopvac.toml:2:1: unknown rule a.b",
+    )
+    .with_path("sub/slopvac.toml");
+    let mut client = Client::start(Server::new(Arc::new(Warns(Mutex::new(vec![notice])))), None);
+    client.open("Plain.\n");
+    let shown = client.next_notification();
+    assert_eq!(shown.method, "window/showMessage");
+    assert_eq!(
+        shown.params,
+        json!({"type": 2, "message": "sub/slopvac.toml:2:1: unknown rule a.b"})
+    );
+    client.finish().unwrap();
+}
+
+/// Counts the lints it is asked for, and reports the path of the last one.
+struct Counting {
+    calls: AtomicUsize,
+    last: Mutex<String>,
+}
+
+impl Linter for Counting {
+    fn lint(&self, path: &str, _text: &str) -> Result<Linted, LintError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        path.clone_into(&mut self.last.lock().unwrap());
+        Ok(Linted::default())
+    }
+
+    fn allow_reasons(&self, _path: &str, _text: &str, _site: usize, _rule: &RuleId) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+#[test]
+fn a_document_whose_path_is_not_utf8_is_reported_incomplete_and_not_linted_under_another_path() {
+    let linter = Arc::new(Counting {
+        calls: AtomicUsize::new(0),
+        last: Mutex::new(String::new()),
+    });
+    let mut client = Client::start(Server::new(Arc::clone(&linter) as Arc<dyn Linter>), None);
+    client.open_at("file:///work/a%FF.md", "Plain.\n");
+    let published = client.diagnostics();
+    let items = published["diagnostics"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{published}");
+    assert_eq!(items[0]["code"], "lsp-lint-incomplete");
+    assert_eq!(
+        linter.calls.load(Ordering::SeqCst),
+        0,
+        "linted as {}",
+        linter.last.lock().unwrap()
+    );
+    client.finish().unwrap();
+}
+
+#[test]
+fn a_document_path_with_an_encoded_slash_is_the_path_with_a_slash() {
+    let linter = Arc::new(Counting {
+        calls: AtomicUsize::new(0),
+        last: Mutex::new(String::new()),
+    });
+    let mut client = Client::start(Server::new(Arc::clone(&linter) as Arc<dyn Linter>), None);
+    client.open_at("file:///work%2Fsub/a%20b.md", "Plain.\n");
+    client.diagnostics();
+    assert_eq!(*linter.last.lock().unwrap(), "/work/sub/a b.md");
+    client.finish().unwrap();
+}
+
+#[test]
+fn a_config_error_on_a_path_that_is_not_utf8_is_published_on_that_path() {
+    use std::os::unix::ffi::OsStringExt;
+    let (linter, on_disk) = Reloadable::new(Vec::new());
+    let mut client = Client::start(Server::new(Arc::new(linter)), None);
+    let path = std::path::PathBuf::from(std::ffi::OsString::from_vec(
+        b"/work/a\xFF/slopvac.toml".to_vec(),
+    ));
+    *on_disk.lock().unwrap() = Config::Broken(ConfigFailure::new("config-invalid", "bad", path));
+    save(&client, CONFIG_URI);
+    let published = client.diagnostics();
+    assert_eq!(published["uri"], "file:///work/a%FF/slopvac.toml");
+    client.finish().unwrap();
+}
+
+/// Whether `glob` matches the whole of `path`, with the glob syntax of VS Code: `*` and `?`
+/// stay inside a path segment, `[...]` is a class whose first `]` is a member when it comes
+/// right after the opening bracket, and a `]` outside a class reads as an empty class, which
+/// matches nothing. `{` and `}` open and close alternatives, so a bare one is never literal.
+fn glob_matches(glob: &[char], path: &[char]) -> bool {
+    let Some((&first, rest)) = glob.split_first() else {
+        return path.is_empty();
+    };
+    match first {
+        '*' => (0..=path.len())
+            .take_while(|&n| path[..n].iter().all(|&c| c != '/'))
+            .any(|n| glob_matches(rest, &path[n..])),
+        '?' => path.first().is_some_and(|&c| c != '/') && glob_matches(rest, &path[1..]),
+        '{' | '}' | ']' => false,
+        '[' => {
+            let members = usize::from(rest.first() == Some(&']'));
+            let Some(close) = rest[members..].iter().position(|&c| c == ']') else {
+                return false;
+            };
+            let class = &rest[..members + close];
+            path.first().is_some_and(|c| class.contains(c))
+                && glob_matches(&rest[members + close + 1..], &path[1..])
+        }
+        literal => path.first() == Some(&literal) && glob_matches(rest, &path[1..]),
+    }
+}
+
+fn matches(glob: &str, path: &str) -> bool {
+    let glob: Vec<char> = glob.chars().collect();
+    let path: Vec<char> = path.chars().collect();
+    glob_matches(&glob, &path)
+}
+
+#[rstest::rstest]
+#[case::brackets_and_wildcards("/work/[a]/{b}/c*d?.toml")]
+#[case::closing_bracket_alone("/work/a]b/c.toml")]
+#[case::plain("/work/plain/base.toml")]
+fn a_watched_path_is_registered_as_a_glob_that_matches_that_path_only(#[case] path: &str) {
+    let linter = Growing {
+        watched: Mutex::new(vec![path.to_owned()]),
+        on_reload: None,
+        on_lint: None,
+    };
+    let (conn, handle) = watching_session(linter);
+    let registered = globs_of(&next_request(&conn));
+    let glob = &registered[1];
+    assert!(matches(glob, path), "{glob} does not match {path}");
+    // A neighbour that the unescaped characters would also match stays out.
+    for other in [
+        "/work/a/b/cXdY.toml",
+        // Each differs from the registered path at one wildcard only.
+        "/work/[a]/{b}/cXd?.toml",
+        "/work/[a]/{b}/c*dY.toml",
+        "/work/a/b/c.toml",
+        "/work/a/bb/c.toml",
+    ] {
+        assert!(!matches(glob, other), "{glob} matches {other}");
+    }
+    end_session(&conn, handle);
+}
+
+/// Like [`Swapping`], with a reload that does not wait, and a notice so that the test can
+/// tell when the reload is over. Only the first lint of a gate text waits for the test.
+struct Overtaken {
+    state: Mutex<&'static str>,
+    started: crossbeam_channel::Sender<()>,
+    release: crossbeam_channel::Receiver<()>,
+    gated: std::sync::atomic::AtomicBool,
+}
+
+impl Linter for Overtaken {
+    fn lint(&self, _path: &str, _text: &str) -> Result<Linted, LintError> {
+        let state = *self.state.lock().unwrap();
+        if self.gated.swap(false, Ordering::SeqCst) {
+            self.started.send(()).unwrap();
+            self.release.recv_timeout(WAIT).unwrap();
+        }
+        Err(LintError(format!("state={state}")))
+    }
+
+    fn allow_reasons(&self, _path: &str, _text: &str, _site: usize, _rule: &RuleId) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn reload(&self, _open: &[String]) -> Reloaded {
+        *self.state.lock().unwrap() = "new";
+        let notice = notice("config-unknown-rule", NoticeLevel::Warning, "reloaded");
+        Reloaded::new(vec![notice], None)
+    }
+}
+
+#[test]
+fn a_lint_released_after_the_reload_finished_is_never_published() {
+    let (started_tx, started) = crossbeam_channel::unbounded();
+    let (release, release_rx) = crossbeam_channel::unbounded();
+    let linter = Overtaken {
+        state: Mutex::new("old"),
+        started: started_tx,
+        release: release_rx,
+        gated: std::sync::atomic::AtomicBool::new(true),
+    };
+    let mut client = Client::start(Server::new(Arc::new(linter)), None);
+    client.open_at(URI, "text");
+    started.recv_timeout(WAIT).unwrap();
+    save(&client, CONFIG_URI);
+    // The reload has finished when its notice reaches the client. The lint began before it
+    // and is still waiting.
+    let shown = client.next_notification();
+    assert_eq!(shown.method, "window/showMessage");
+    release.send(()).unwrap();
+    // The first diagnostics for the document come from the lint that the reload queued.
+    let published = client.diagnostics();
+    assert!(message(&published).ends_with("state=new"), "{published}");
     client.finish().unwrap();
 }

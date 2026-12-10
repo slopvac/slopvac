@@ -1,0 +1,966 @@
+//! `slopvac lsp` with a real project config: per-document `[[overrides]]` and `[[genres]]`
+//! settings, and a reload when a config file is saved or changes on disk.
+
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::Path;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+const SLOPPY: &str = "# Title\n\nWe leverage a robust, seamless solution to delve into the data.\n";
+const HISTORY: &str = "# Notes\n\nWe refactored the parser.\n";
+const LEXICON: &str = "core:prose-inflation.slop-lexicon";
+const HISTORY_RULE: &str = "core:docs-discipline.history-internal-reference";
+const WAIT: Duration = Duration::from_secs(20);
+
+const OVERRIDE_OFF: &str = "schema_version = 3\n\n[[overrides]]\nfiles = [\"docs/**\"]\n\n[overrides.rules]\n\"prose-inflation.slop-lexicon\" = \"off\"\n";
+
+/// What a test body and its helpers return, so a failure is an `Err` and not a panic.
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+/// A running `slopvac lsp` in a project directory.
+struct Session {
+    child: Child,
+    stdin: ChildStdin,
+    frames: Receiver<Value>,
+    next_id: u64,
+}
+
+impl Session {
+    fn start(dir: &Path) -> TestResult<Self> {
+        Self::start_with(dir, &[])
+    }
+
+    /// A session whose server runs with `envs` set.
+    fn start_with(dir: &Path, envs: &[(&str, &str)]) -> TestResult<Self> {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_slopvac"))
+            .arg("lsp")
+            .current_dir(dir)
+            .envs(envs.iter().copied())
+            .env_remove("SLOPVAC_LOG")
+            .env_remove("SLOPVAC_RST_CONVERTER")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let stdin = child.stdin.take().ok_or("the child has no stdin")?;
+        let stdout = child.stdout.take().ok_or("the child has no stdout")?;
+        let (tx, frames) = channel();
+        // A frame that cannot be read ends the thread, which closes the channel, and the
+        // waiting test then fails with "the server closed its output".
+        std::thread::spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            loop {
+                let mut length = None;
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                        return;
+                    }
+                    let line = line.trim_end();
+                    if line.is_empty() {
+                        break;
+                    }
+                    if let Some(n) = line.strip_prefix("Content-Length: ") {
+                        length = n.parse::<usize>().ok();
+                    }
+                }
+                let Some(length) = length else {
+                    return;
+                };
+                let mut body = vec![0; length];
+                if reader.read_exact(&mut body).is_err() {
+                    return;
+                }
+                let Ok(value) = serde_json::from_slice(&body) else {
+                    return;
+                };
+                if tx.send(value).is_err() {
+                    return;
+                }
+            }
+        });
+        let mut session = Self {
+            child,
+            stdin,
+            frames,
+            next_id: 0,
+        };
+        session.request(
+            "initialize",
+            &json!({"processId": null, "rootUri": null, "capabilities": {}}),
+        )?;
+        session.notify("initialized", &json!({}))?;
+        Ok(session)
+    }
+
+    fn send(&mut self, body: &Value) -> TestResult {
+        let text = body.to_string();
+        write!(self.stdin, "Content-Length: {}\r\n\r\n{text}", text.len())?;
+        self.stdin.flush()?;
+        Ok(())
+    }
+
+    fn notify(&mut self, method: &str, params: &Value) -> TestResult {
+        self.send(&json!({"jsonrpc": "2.0", "method": method, "params": params}))
+    }
+
+    fn request(&mut self, method: &str, params: &Value) -> TestResult {
+        self.next_id += 1;
+        let id = self.next_id;
+        self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))?;
+        self.wait_for(|m| m["id"] == id)?;
+        Ok(())
+    }
+
+    /// The next frame that satisfies `pred`; earlier frames are dropped.
+    fn wait_for(&self, pred: impl Fn(&Value) -> bool) -> TestResult<Value> {
+        loop {
+            match self.frames.recv_timeout(WAIT) {
+                Ok(frame) if pred(&frame) => return Ok(frame),
+                Ok(_) => {}
+                Err(RecvTimeoutError::Timeout) => {
+                    return Err(format!("no matching message in {WAIT:?}").into());
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err("the server closed its output".into());
+                }
+            }
+        }
+    }
+
+    fn open(&mut self, dir: &Path, rel: &str, text: &str) -> TestResult {
+        let uri = uri_of(dir, rel);
+        self.notify(
+            "textDocument/didOpen",
+            &json!({"textDocument": {"uri": uri, "languageId": "markdown", "version": 1, "text": text}}),
+        )
+    }
+
+    /// Diagnostic codes of the next `publishDiagnostics` for the document at `rel`.
+    fn codes(&self, dir: &Path, rel: &str) -> TestResult<Vec<String>> {
+        let uri = uri_of(dir, rel);
+        let published = self.wait_for(|m| {
+            m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == uri
+        })?;
+        codes_of(&published["params"]["diagnostics"])
+    }
+
+    fn finish(mut self) -> TestResult {
+        self.request("shutdown", &Value::Null)?;
+        self.notify("exit", &Value::Null)?;
+        if !self.child.wait()?.success() {
+            return Err("the server exited with a failure".into());
+        }
+        Ok(())
+    }
+}
+
+/// The codes of a `diagnostics` array.
+fn codes_of(diagnostics: &Value) -> TestResult<Vec<String>> {
+    diagnostics
+        .as_array()
+        .ok_or("diagnostics is not an array")?
+        .iter()
+        .map(|d| {
+            d["code"]
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| "a diagnostic has no code".into())
+        })
+        .collect()
+}
+
+fn uri_of(dir: &Path, rel: &str) -> String {
+    format!("file://{}", dir.join(rel).display())
+}
+
+/// A canonical project directory, so the document paths match what the server resolves.
+fn project(config: &str, files: &[(&str, &str)]) -> TestResult<tempfile::TempDir> {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("slopvac.toml"), config)?;
+    for (rel, text) in files {
+        let path = dir.path().join(rel);
+        fs::create_dir_all(path.parent().ok_or("a path with no parent")?)?;
+        fs::write(path, text)?;
+    }
+    Ok(dir)
+}
+
+#[test]
+fn an_override_block_turns_a_rule_off_only_for_the_documents_it_matches() -> TestResult {
+    let dir = project(OVERRIDE_OFF, &[])?;
+    let root = dir.path().canonicalize().expect("canonical");
+    let mut session = Session::start(&root)?;
+    session.open(&root, "docs/a.md", SLOPPY)?;
+    session.open(&root, "top.md", SLOPPY)?;
+    let inside = session.codes(&root, "docs/a.md")?;
+    let outside = session.codes(&root, "top.md")?;
+    assert!(!inside.iter().any(|c| c == LEXICON), "{inside:?}");
+    assert!(outside.iter().any(|c| c == LEXICON), "{outside:?}");
+    session.finish()?;
+    Ok(())
+}
+
+#[test]
+fn a_genres_block_gives_the_documents_it_matches_the_genre_level() -> TestResult {
+    let config =
+        "schema_version = 3\n\n[[genres]]\nfiles = [\"log/**\"]\ngenre = \"change-comms\"\n";
+    let dir = project(config, &[])?;
+    let root = dir.path().canonicalize().expect("canonical");
+    let mut session = Session::start(&root)?;
+    session.open(&root, "log/c.md", HISTORY)?;
+    session.open(&root, "reference/e.md", HISTORY)?;
+    let assigned = session.codes(&root, "log/c.md")?;
+    let unassigned = session.codes(&root, "reference/e.md")?;
+    assert!(!assigned.iter().any(|c| c == HISTORY_RULE), "{assigned:?}");
+    assert!(
+        unassigned.iter().any(|c| c == HISTORY_RULE),
+        "{unassigned:?}"
+    );
+    session.finish()?;
+    Ok(())
+}
+
+#[test]
+fn saving_the_edited_config_lints_an_open_document_under_the_new_settings() -> TestResult {
+    let dir = project("schema_version = 3\n", &[])?;
+    let root = dir.path().canonicalize().expect("canonical");
+    let mut session = Session::start(&root)?;
+    session.open(&root, "docs/a.md", SLOPPY)?;
+    assert!(
+        session
+            .codes(&root, "docs/a.md")?
+            .iter()
+            .any(|c| c == LEXICON)
+    );
+    fs::write(root.join("slopvac.toml"), OVERRIDE_OFF).expect("edit config");
+    session.notify(
+        "textDocument/didSave",
+        &json!({"textDocument": {"uri": uri_of(&root, "slopvac.toml")}}),
+    )?;
+    let after = session.codes(&root, "docs/a.md")?;
+    assert!(!after.iter().any(|c| c == LEXICON), "{after:?}");
+    session.finish()?;
+    Ok(())
+}
+
+#[test]
+fn a_watched_change_of_an_extended_file_lints_an_open_document_under_the_new_settings() -> TestResult
+{
+    let dir = project("schema_version = 3\nextends = [\"base.toml\"]\n", &[])?;
+    let root = dir.path().canonicalize().expect("canonical");
+    fs::write(root.join("base.toml"), "schema_version = 3\n").expect("base");
+    let mut session = Session::start(&root)?;
+    session.open(&root, "a.md", SLOPPY)?;
+    assert!(session.codes(&root, "a.md")?.iter().any(|c| c == LEXICON));
+    fs::write(
+        root.join("base.toml"),
+        "schema_version = 3\n\n[rules]\n\"prose-inflation.slop-lexicon\" = \"off\"\n",
+    )
+    .expect("edit base");
+    session.notify(
+        "workspace/didChangeWatchedFiles",
+        &json!({"changes": [{"uri": uri_of(&root, "base.toml"), "type": 2}]}),
+    )?;
+    let after = session.codes(&root, "a.md")?;
+    assert!(!after.iter().any(|c| c == LEXICON), "{after:?}");
+    session.finish()?;
+    Ok(())
+}
+
+#[test]
+fn a_reload_shows_an_unknown_rule_in_the_new_config() -> TestResult {
+    let dir = project("schema_version = 3\n", &[])?;
+    let root = dir.path().canonicalize().expect("canonical");
+    let mut session = Session::start(&root)?;
+    fs::write(
+        root.join("slopvac.toml"),
+        "schema_version = 3\n\n[rules]\n\"core:orwell.no-such-rule\" = \"off\"\n",
+    )
+    .expect("edit config");
+    session.notify(
+        "textDocument/didSave",
+        &json!({"textDocument": {"uri": uri_of(&root, "slopvac.toml")}}),
+    )?;
+    let shown = session.wait_for(|m| m["method"] == "window/showMessage")?;
+    let message = shown["params"]["message"].as_str().expect("message");
+    assert!(
+        message.contains("unknown rule core:orwell.no-such-rule"),
+        "{message}"
+    );
+    session.finish()?;
+    Ok(())
+}
+
+#[test]
+fn a_config_that_breaks_is_shown_on_the_file_and_a_fixed_one_restores_the_findings() -> TestResult {
+    let dir = project(OVERRIDE_OFF, &[])?;
+    let root = dir.path().canonicalize().expect("canonical");
+    let mut session = Session::start(&root)?;
+    session.open(&root, "top.md", SLOPPY)?;
+    assert!(session.codes(&root, "top.md")?.iter().any(|c| c == LEXICON));
+    fs::write(
+        root.join("slopvac.toml"),
+        "schema_version = 3\nprofile = [\n",
+    )
+    .expect("break");
+    let save = json!({"textDocument": {"uri": uri_of(&root, "slopvac.toml")}});
+    session.notify("textDocument/didSave", &save)?;
+    let config_uri = uri_of(&root, "slopvac.toml");
+    let on_config = session.wait_for(|m| {
+        m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == config_uri
+    })?;
+    let shown = &on_config["params"]["diagnostics"];
+    assert_eq!(shown.as_array().map(Vec::len), Some(1), "{shown}");
+    assert_eq!(shown[0]["severity"], 1);
+    assert!(
+        shown[0]["code"]
+            .as_str()
+            .is_some_and(|c| c.starts_with("config-")),
+        "{shown}"
+    );
+    let incomplete = session.codes(&root, "top.md")?;
+    assert_eq!(incomplete, ["lsp-lint-incomplete"]);
+    fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("fix");
+    session.notify("textDocument/didSave", &save)?;
+    let cleared = session.wait_for(|m| {
+        m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == config_uri
+    })?;
+    assert_eq!(cleared["params"]["diagnostics"], json!([]));
+    assert!(session.codes(&root, "top.md")?.iter().any(|c| c == LEXICON));
+    session.finish()?;
+    Ok(())
+}
+
+const LEXICON_OFF: &str =
+    "schema_version = 3\n\n[rules]\n\"prose-inflation.slop-lexicon\" = \"off\"\n";
+
+/// Tell the server that the file at `path` changed on disk.
+fn changed(session: &mut Session, uri: &str) -> TestResult {
+    session.notify(
+        "workspace/didChangeWatchedFiles",
+        &json!({"changes": [{"uri": uri, "type": 2}]}),
+    )
+}
+
+fn diagnostics_on(session: &Session, uri: &str) -> TestResult<Value> {
+    let frame = session.wait_for(|m| {
+        m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == uri
+    })?;
+    Ok(frame["params"]["diagnostics"].clone())
+}
+
+#[test]
+fn a_buffer_outside_the_project_with_no_config_on_its_path_gets_the_core_defaults() -> TestResult {
+    let dir = project(LEXICON_OFF, &[])?;
+    let root = dir.path().canonicalize().expect("canonical");
+    let elsewhere = tempfile::tempdir().expect("tempdir");
+    let other = elsewhere.path().canonicalize().expect("canonical");
+    let mut session = Session::start(&root)?;
+    session.open(&other, "a.md", SLOPPY)?;
+    let codes = session.codes(&other, "a.md")?;
+    assert!(codes.iter().any(|c| c == LEXICON), "{codes:?}");
+    session.finish()?;
+    Ok(())
+}
+
+#[test]
+fn a_config_that_fails_in_an_extended_file_recovers_when_only_that_file_is_fixed() -> TestResult {
+    let dir = project("schema_version = 3\nextends = [\"base.toml\"]\n", &[])?;
+    let root = dir.path().canonicalize().expect("canonical");
+    fs::write(root.join("base.toml"), LEXICON_OFF).expect("base");
+    let mut session = Session::start(&root)?;
+    session.open(&root, "a.md", SLOPPY)?;
+    assert!(!session.codes(&root, "a.md")?.iter().any(|c| c == LEXICON));
+    let base = uri_of(&root, "base.toml");
+    fs::write(root.join("base.toml"), "schema_version = 3\nprofile = [\n").expect("break");
+    changed(&mut session, &base)?;
+    let shown = diagnostics_on(&session, &base)?;
+    assert_eq!(shown.as_array().map(Vec::len), Some(1), "{shown}");
+    assert_eq!(session.codes(&root, "a.md")?, ["lsp-lint-incomplete"]);
+    fs::write(root.join("base.toml"), "schema_version = 3\n").expect("fix");
+    changed(&mut session, &base)?;
+    assert_eq!(diagnostics_on(&session, &base)?, json!([]));
+    assert!(session.codes(&root, "a.md")?.iter().any(|c| c == LEXICON));
+    session.finish()?;
+    Ok(())
+}
+
+#[test]
+fn an_extended_file_outside_the_project_is_watched_and_shows_its_own_error() -> TestResult {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let top = dir.path().canonicalize().expect("canonical");
+    fs::create_dir_all(top.join("shared")).expect("mkdir");
+    fs::create_dir_all(top.join("proj")).expect("mkdir");
+    fs::write(top.join("shared/base.toml"), LEXICON_OFF).expect("base");
+    fs::write(
+        top.join("proj/slopvac.toml"),
+        "schema_version = 3\nextends = [\"../shared/base.toml\"]\n",
+    )
+    .expect("config");
+    let root = top.join("proj");
+    let mut session = Session::start(&root)?;
+    session.open(&root, "a.md", SLOPPY)?;
+    assert!(!session.codes(&root, "a.md")?.iter().any(|c| c == LEXICON));
+    let base = uri_of(&top, "shared/base.toml");
+    fs::write(
+        top.join("shared/base.toml"),
+        "schema_version = 3\nprofile = [\n",
+    )
+    .expect("break");
+    // The client may name the file with a `..` in it.
+    changed(&mut session, &uri_of(&root, "../shared/base.toml"))?;
+    let shown = diagnostics_on(&session, &base)?;
+    assert_eq!(shown.as_array().map(Vec::len), Some(1), "{shown}");
+    fs::write(top.join("shared/base.toml"), "schema_version = 3\n").expect("fix");
+    changed(&mut session, &base)?;
+    assert_eq!(diagnostics_on(&session, &base)?, json!([]));
+    session.finish()?;
+    Ok(())
+}
+
+#[test]
+fn a_change_to_a_file_that_a_nested_config_extends_lints_the_open_document_again() -> TestResult {
+    let dir = project("schema_version = 3\n", &[])?;
+    let root = dir.path().canonicalize().expect("canonical");
+    fs::create_dir_all(root.join("shared")).expect("mkdir");
+    fs::create_dir_all(root.join("sub")).expect("mkdir");
+    fs::write(root.join("shared/nested.toml"), LEXICON_OFF).expect("base");
+    fs::write(
+        root.join("sub/slopvac.toml"),
+        "schema_version = 3\nextends = [\"../shared/nested.toml\"]\n",
+    )
+    .expect("nested config");
+    let mut session = Session::start(&root)?;
+    session.open(&root, "sub/a.md", SLOPPY)?;
+    assert!(
+        !session
+            .codes(&root, "sub/a.md")?
+            .iter()
+            .any(|c| c == LEXICON)
+    );
+    fs::write(root.join("shared/nested.toml"), "schema_version = 3\n").expect("edit");
+    changed(&mut session, &uri_of(&root, "shared/nested.toml"))?;
+    assert!(
+        session
+            .codes(&root, "sub/a.md")?
+            .iter()
+            .any(|c| c == LEXICON)
+    );
+    session.finish()?;
+    Ok(())
+}
+
+#[test]
+fn a_nested_config_is_checked_as_lint_checks_it() -> TestResult {
+    let dir = project("schema_version = 3\n", &[])?;
+    let root = dir.path().canonicalize().expect("canonical");
+    fs::create_dir_all(root.join("bad")).expect("mkdir");
+    fs::create_dir_all(root.join("warn")).expect("mkdir");
+    fs::write(
+        root.join("bad/slopvac.toml"),
+        "schema_version = 3\n\n[categories]\nno-such-category = \"off\"\n",
+    )
+    .expect("config");
+    fs::write(
+        root.join("warn/slopvac.toml"),
+        "schema_version = 3\n\n[rules]\n\"core:orwell.no-such-rule\" = \"off\"\n",
+    )
+    .expect("config");
+    let mut session = Session::start(&root)?;
+    session.open(&root, "bad/a.md", SLOPPY)?;
+    let published = diagnostics_on(&session, &uri_of(&root, "bad/a.md"))?;
+    assert_eq!(published[0]["code"], "lsp-lint-incomplete");
+    let message = published[0]["message"].as_str().expect("message");
+    assert!(message.contains("no-such-category"), "{message}");
+    session.open(&root, "warn/a.md", SLOPPY)?;
+    let shown = session.wait_for(|m| m["method"] == "window/showMessage")?;
+    let message = shown["params"]["message"].as_str().expect("message");
+    assert!(
+        message.contains("unknown rule core:orwell.no-such-rule"),
+        "{message}"
+    );
+    session.finish()?;
+    Ok(())
+}
+
+#[test]
+fn a_symlinked_document_gets_the_settings_of_the_file_it_links_to() -> TestResult {
+    let dir = project(OVERRIDE_OFF, &[("docs/real.md", SLOPPY)])?;
+    let root = dir.path().canonicalize().expect("canonical");
+    std::os::unix::fs::symlink(root.join("docs/real.md"), root.join("alias.md")).expect("link");
+    let mut session = Session::start(&root)?;
+    session.open(&root, "alias.md", SLOPPY)?;
+    // `slopvac lint alias.md` resolves the link first, so the `docs/**` block applies.
+    let codes = session.codes(&root, "alias.md")?;
+    assert!(!codes.iter().any(|c| c == LEXICON), "{codes:?}");
+    session.finish()?;
+    Ok(())
+}
+
+#[test]
+fn a_change_to_the_target_of_a_symlinked_extended_file_lints_the_open_document_again() -> TestResult
+{
+    let dir = project(
+        "schema_version = 3\nextends = [\"link.toml\"]\n",
+        &[("real/base.toml", LEXICON_OFF)],
+    )?;
+    let root = dir.path().canonicalize().expect("canonical");
+    std::os::unix::fs::symlink(root.join("real/base.toml"), root.join("link.toml")).expect("link");
+    let mut session = Session::start(&root)?;
+    session.open(&root, "a.md", SLOPPY)?;
+    assert!(!session.codes(&root, "a.md")?.iter().any(|c| c == LEXICON));
+    fs::write(root.join("real/base.toml"), "schema_version = 3\n").expect("edit");
+    // An editor that resolves links reports the file the link points to.
+    changed(&mut session, &uri_of(&root, "real/base.toml"))?;
+    assert!(session.codes(&root, "a.md")?.iter().any(|c| c == LEXICON));
+    session.finish()?;
+    Ok(())
+}
+
+#[test]
+fn a_category_error_in_an_external_extended_file_is_shown_on_that_file_at_the_key() -> TestResult {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let top = dir.path().canonicalize().expect("canonical");
+    fs::create_dir_all(top.join("shared")).expect("mkdir");
+    fs::create_dir_all(top.join("proj")).expect("mkdir");
+    fs::write(top.join("shared/base.toml"), "schema_version = 3\n").expect("base");
+    fs::write(
+        top.join("proj/slopvac.toml"),
+        "schema_version = 3\nextends = [\"../shared/base.toml\"]\n",
+    )
+    .expect("config");
+    let root = top.join("proj");
+    let mut session = Session::start(&root)?;
+    fs::write(
+        top.join("shared/base.toml"),
+        "schema_version = 3\n\n[categories]\nno-such-category = \"off\"\n",
+    )
+    .expect("break");
+    let base = uri_of(&top, "shared/base.toml");
+    changed(&mut session, &base)?;
+    let shown = diagnostics_on(&session, &base)?;
+    assert_eq!(shown[0]["code"], "config-unknown-category", "{shown}");
+    assert_eq!(
+        shown[0]["range"]["start"],
+        json!({"line": 3, "character": 0})
+    );
+    let message = shown[0]["message"].as_str().expect("message");
+    assert!(
+        !message.contains(top.to_str().expect("utf-8")),
+        "an absolute path in {message}"
+    );
+    session.finish()?;
+    Ok(())
+}
+
+#[test]
+fn a_nested_config_that_breaks_fails_the_reload_and_a_fix_restores_every_document() -> TestResult {
+    let dir = project("schema_version = 3\n", &[])?;
+    let root = dir.path().canonicalize().expect("canonical");
+    fs::create_dir_all(root.join("sub")).expect("mkdir");
+    fs::write(root.join("sub/slopvac.toml"), "schema_version = 3\n").expect("nested");
+    let mut session = Session::start(&root)?;
+    session.open(&root, "top.md", SLOPPY)?;
+    session.open(&root, "sub/a.md", SLOPPY)?;
+    assert!(session.codes(&root, "top.md")?.iter().any(|c| c == LEXICON));
+    assert!(
+        session
+            .codes(&root, "sub/a.md")?
+            .iter()
+            .any(|c| c == LEXICON)
+    );
+    let nested = uri_of(&root, "sub/slopvac.toml");
+    fs::write(
+        root.join("sub/slopvac.toml"),
+        "schema_version = 3\n\n[categories]\nno-such-category = \"off\"\n",
+    )
+    .expect("break");
+    changed(&mut session, &nested)?;
+    let shown = diagnostics_on(&session, &nested)?;
+    assert_eq!(shown[0]["code"], "config-unknown-category", "{shown}");
+    // The document outside the nested folder is not left looking checked.
+    assert_eq!(session.codes(&root, "top.md")?, ["lsp-lint-incomplete"]);
+    fs::write(root.join("sub/slopvac.toml"), "schema_version = 3\n").expect("fix");
+    changed(&mut session, &nested)?;
+    assert_eq!(diagnostics_on(&session, &nested)?, json!([]));
+    assert!(session.codes(&root, "top.md")?.iter().any(|c| c == LEXICON));
+    session.finish()?;
+    Ok(())
+}
+
+/// The diagnostic codes of the next publication for each of `files`, in whatever order they come.
+fn after_reload(
+    session: &Session,
+    root: &Path,
+    files: &[&str],
+) -> TestResult<std::collections::HashMap<String, Vec<String>>> {
+    let uris: Vec<String> = files.iter().map(|f| uri_of(root, f)).collect();
+    let mut seen = std::collections::HashMap::new();
+    while seen.len() < files.len() {
+        let frame = session.wait_for(|m| {
+            m["method"] == "textDocument/publishDiagnostics"
+                && uris.iter().any(|u| m["params"]["uri"] == *u)
+        })?;
+        let uri = frame["params"]["uri"]
+            .as_str()
+            .ok_or("a publication has no uri")?;
+        let at = uris.iter().position(|u| u == uri).ok_or("an unknown uri")?;
+        let codes = codes_of(&frame["params"]["diagnostics"])?;
+        seen.insert(files[at].to_owned(), codes);
+    }
+    Ok(seen)
+}
+
+#[test]
+fn a_second_reload_of_a_still_broken_nested_config_keeps_the_error_and_every_document_incomplete()
+-> TestResult {
+    let dir = project("schema_version = 3\n", &[])?;
+    let root = dir.path().canonicalize().expect("canonical");
+    fs::create_dir_all(root.join("sub")).expect("mkdir");
+    fs::write(root.join("sub/slopvac.toml"), "schema_version = 3\n").expect("nested");
+    let mut session = Session::start(&root)?;
+    session.open(&root, "top.md", SLOPPY)?;
+    session.open(&root, "sub/a.md", SLOPPY)?;
+    session.codes(&root, "top.md")?;
+    session.codes(&root, "sub/a.md")?;
+    let nested = uri_of(&root, "sub/slopvac.toml");
+    fs::write(
+        root.join("sub/slopvac.toml"),
+        "schema_version = 3\n\n[categories]\nno-such-category = \"off\"\n",
+    )
+    .expect("break");
+    changed(&mut session, &nested)?;
+    let files = ["sub/slopvac.toml", "top.md", "sub/a.md"];
+    let first = after_reload(&session, &root, &files)?;
+    assert_eq!(first["sub/slopvac.toml"], ["config-unknown-category"]);
+    assert_eq!(first["top.md"], ["lsp-lint-incomplete"]);
+    assert_eq!(first["sub/a.md"], ["lsp-lint-incomplete"]);
+    // The file is still broken: a second notification must not forget that.
+    changed(&mut session, &nested)?;
+    let again = after_reload(&session, &root, &files)?;
+    assert_eq!(again["sub/slopvac.toml"], ["config-unknown-category"]);
+    assert_eq!(again["top.md"], ["lsp-lint-incomplete"]);
+    assert_eq!(again["sub/a.md"], ["lsp-lint-incomplete"]);
+    session.finish()?;
+    Ok(())
+}
+#[test]
+fn an_unknown_style_in_an_extended_file_is_shown_on_its_styles_key() -> TestResult {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let top = dir.path().canonicalize().expect("canonical");
+    fs::create_dir_all(top.join("shared")).expect("mkdir");
+    fs::create_dir_all(top.join("proj")).expect("mkdir");
+    fs::write(top.join("shared/base.toml"), "schema_version = 3\n").expect("base");
+    fs::write(
+        top.join("proj/slopvac.toml"),
+        "schema_version = 3\nextends = [\"../shared/base.toml\"]\n",
+    )
+    .expect("config");
+    let mut session = Session::start(&top.join("proj"))?;
+    fs::write(
+        top.join("shared/base.toml"),
+        "schema_version = 3\nstyles = [\"no-such-style\"]\n",
+    )
+    .expect("break");
+    let base = uri_of(&top, "shared/base.toml");
+    changed(&mut session, &base)?;
+    let shown = diagnostics_on(&session, &base)?;
+    assert_eq!(shown[0]["code"], "unknown-style", "{shown}");
+    assert_eq!(
+        shown[0]["range"]["start"],
+        json!({"line": 1, "character": 0})
+    );
+    session.finish()?;
+    Ok(())
+}
+
+#[test]
+fn a_broken_config_in_a_folder_with_no_open_document_does_not_fail_the_reload() -> TestResult {
+    let dir = project("schema_version = 3\n", &[])?;
+    let root = dir.path().canonicalize().expect("canonical");
+    fs::create_dir_all(root.join("sub")).expect("mkdir");
+    fs::write(root.join("sub/slopvac.toml"), "schema_version = 3\n").expect("nested");
+    let mut session = Session::start(&root)?;
+    session.open(&root, "top.md", SLOPPY)?;
+    session.open(&root, "sub/a.md", SLOPPY)?;
+    session.codes(&root, "top.md")?;
+    session.codes(&root, "sub/a.md")?;
+    session.notify(
+        "textDocument/didClose",
+        &json!({"textDocument": {"uri": uri_of(&root, "sub/a.md")}}),
+    )?;
+    // The close is done once the server clears the document's diagnostics.
+    assert_eq!(session.codes(&root, "sub/a.md")?, Vec::<String>::new());
+    fs::write(
+        root.join("sub/slopvac.toml"),
+        "schema_version = 3\n\n[categories]\nno-such-category = \"off\"\n",
+    )
+    .expect("break");
+    changed(&mut session, &uri_of(&root, "slopvac.toml"))?;
+    // Nothing is open under `sub`, so its config is not part of this reload.
+    assert!(session.codes(&root, "top.md")?.iter().any(|c| c == LEXICON));
+    session.finish()?;
+    Ok(())
+}
+
+/// An inline directive that `slopvac validate` reports is a diagnostic of the open buffer too.
+/// `<!-- slopvac: ` is 14 bytes, so the key starts at byte 14.
+#[test]
+fn a_bad_inline_directive_is_a_diagnostic_of_the_buffer() -> TestResult {
+    let dir = project("schema_version = 3\n", &[])?;
+    let root = dir.path().canonicalize()?;
+    let mut session = Session::start(&root)?;
+    session.open(
+        &root,
+        "a.md",
+        "<!-- slopvac: network.offline=true -->\n# T\n",
+    )?;
+    let codes = session.codes(&root, "a.md")?;
+    assert!(codes.iter().any(|c| c == "config-unknown-key"), "{codes:?}");
+    session.finish()?;
+    Ok(())
+}
+
+/// A front matter category that no plugin defines is refused in the editor as lint refuses it.
+#[test]
+fn an_unknown_front_matter_category_is_a_diagnostic_of_the_buffer() -> TestResult {
+    let dir = project(
+        "schema_version = 3\n\n[frontmatter]\nallow = [\"categories\"]\n",
+        &[],
+    )?;
+    let root = dir.path().canonicalize()?;
+    let mut session = Session::start(&root)?;
+    session.open(
+        &root,
+        "a.md",
+        "---\nslopvac:\n  v: 3\n  categories:\n    no-such-category:\n      severity: error\n---\n# T\n",
+    )?;
+    let diagnostics = diagnostics_on(&session, &uri_of(&root, "a.md"))?.to_string();
+    session.finish()?;
+    assert!(
+        diagnostics.contains("unknown category \\\"no-such-category\\\""),
+        "{diagnostics}"
+    );
+    Ok(())
+}
+
+/// What a fake docutils driver prints for one RST document: a title and a paragraph, as the
+/// real driver reports them, with 1-based lines.
+fn rst_driver_output(title: &str, paragraph: &str) -> String {
+    json!({
+        "docutils": "0.21.2",
+        "nodes": [
+            {"tag": "title", "start": 1, "end": 1, "level": 1, "containers": [],
+             "pieces": [{"k": "t", "t": title}]},
+            {"tag": "paragraph", "start": 4, "end": 4, "containers": [],
+             "pieces": [{"k": "t", "t": paragraph}]},
+        ],
+    })
+    .to_string()
+}
+
+/// The genre of an RST buffer follows its content, as the genre of a Markdown buffer does. The
+/// interpreter is the first `python3` on `PATH`, outside the project, so the server finds it
+/// only when it knows the project roots.
+///
+/// The fake driver answers by the text it reads. `Release notes` is a heading signal of
+/// `change-comms` (weight 3, its minimum), which turns the history rule off. `Overview` is no
+/// signal, so the buffer stays `consumer`, where the rule is a warning. The two buffers have
+/// no path signal.
+#[cfg(unix)]
+#[test]
+fn an_rst_buffer_gets_the_genre_its_content_signals() -> TestResult {
+    use std::os::unix::fs::PermissionsExt;
+    const SENTENCE: &str = "The retry loop landed in commit 3f9a2c1 after the outage.";
+    let tools = tempfile::tempdir()?;
+    let notes = tools.path().join("notes.json");
+    let overview = tools.path().join("overview.json");
+    fs::write(&notes, rst_driver_output("Release notes", SENTENCE))?;
+    fs::write(&overview, rst_driver_output("Overview", SENTENCE))?;
+    let driver = tools.path().join("python3");
+    fs::write(
+        &driver,
+        format!(
+            "#!/bin/sh\ninput=$(cat)\ncase \"$input\" in\n*'Release notes'*) cat '{}' ;;\n*) cat '{}' ;;\nesac\n",
+            notes.display(),
+            overview.display()
+        ),
+    )?;
+    fs::set_permissions(&driver, fs::Permissions::from_mode(0o755))?;
+    let path = format!("{}:/usr/bin:/bin", tools.path().canonicalize()?.display());
+    let dir = project("schema_version = 3\n", &[])?;
+    let root = dir.path().canonicalize()?;
+    let mut session = Session::start_with(&root, &[("PATH", &path)])?;
+    session.open(
+        &root,
+        "notes.rst",
+        &format!("Release notes\n=============\n\n{SENTENCE}\n"),
+    )?;
+    session.open(
+        &root,
+        "overview.rst",
+        &format!("Overview\n========\n\n{SENTENCE}\n"),
+    )?;
+    let signalled = session.codes(&root, "notes.rst")?;
+    let plain = session.codes(&root, "overview.rst")?;
+    session.finish()?;
+    // The plain buffer reports the rule, which shows the adapter ran; the other does not.
+    assert!(plain.iter().any(|c| c == HISTORY_RULE), "{plain:?}");
+    assert!(
+        !signalled.iter().any(|c| c == HISTORY_RULE),
+        "{signalled:?}"
+    );
+    Ok(())
+}
+
+/// A buffer from a repository outside the directory the server runs in is untrusted code, as
+/// a file of that repository is for `slopvac lint`: a `python3` the repository ships on `PATH`
+/// never runs, and the buffer reports `rst-converter-missing`. The fake `python3` leaves a
+/// marker file if it runs.
+#[cfg(unix)]
+#[test]
+fn an_rst_buffer_never_runs_a_python_from_its_own_repository() -> TestResult {
+    use std::os::unix::fs::PermissionsExt;
+    let repo = tempfile::tempdir()?;
+    let repo_root = repo.path().canonicalize()?;
+    fs::create_dir(repo_root.join(".git"))?;
+    let bin = repo_root.join("bin");
+    fs::create_dir(&bin)?;
+    let marker = repo_root.join("executed");
+    // The search path is only the repository's `bin`, so no other interpreter is found, and
+    // the script names `touch` by its full path.
+    let script = format!("#!/bin/sh\n/usr/bin/touch '{}'\nexit 0\n", marker.display());
+    for name in ["python3", "python"] {
+        let tool = bin.join(name);
+        fs::write(&tool, &script)?;
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o755))?;
+    }
+    let text = "Title\n=====\n\nText.\n";
+    fs::create_dir(repo_root.join("docs"))?;
+    fs::write(repo_root.join("docs/a.rst"), text)?;
+    let path = bin.display().to_string();
+    let dir = project("schema_version = 3\n", &[])?;
+    let root = dir.path().canonicalize()?;
+    let mut session = Session::start_with(&root, &[("PATH", &path)])?;
+    session.open(&repo_root, "docs/a.rst", text)?;
+    let codes = session.codes(&repo_root, "docs/a.rst")?;
+    session.finish()?;
+    assert!(!marker.exists(), "the repository's python3 was run");
+    assert!(
+        codes.iter().any(|c| c == "rst-converter-missing"),
+        "{codes:?}"
+    );
+    Ok(())
+}
+
+/// A buffer opened through a symlink has two repositories: the link's and the target's. Both
+/// are untrusted when they sit outside the server's directory, so a `python3` that the link's
+/// repository ships on `PATH` never runs, even though the config lookup follows the link to
+/// the target. The fake `python3` leaves a marker file if it runs.
+///
+/// The link is the file itself, or a directory of the link repository that points at the
+/// target repository's root, so the nearest `.git` above the opened path is the target's.
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::file_link("docs/a.rst")]
+#[case::directory_link_to_the_target_repository("sub/docs/a.rst")]
+fn an_rst_buffer_through_a_symlink_never_runs_a_python_from_the_link_repository(
+    #[case] opened: &str,
+) -> TestResult {
+    use std::os::unix::fs::PermissionsExt;
+    let link_repo = tempfile::tempdir()?;
+    let link_root = link_repo.path().canonicalize()?;
+    fs::create_dir(link_root.join(".git"))?;
+    let bin = link_root.join("bin");
+    fs::create_dir(&bin)?;
+    let marker = link_root.join("executed");
+    // The search path is only the link repository's `bin`, so no other interpreter is found,
+    // and the script names `touch` by its full path.
+    let script = format!("#!/bin/sh\n/usr/bin/touch '{}'\nexit 0\n", marker.display());
+    for name in ["python3", "python"] {
+        let tool = bin.join(name);
+        fs::write(&tool, &script)?;
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o755))?;
+    }
+    let target_repo = tempfile::tempdir()?;
+    let target_root = target_repo.path().canonicalize()?;
+    fs::create_dir(target_root.join(".git"))?;
+    let text = "Title\n=====\n\nText.\n";
+    fs::create_dir(target_root.join("docs"))?;
+    fs::write(target_root.join("docs/a.rst"), text)?;
+    if opened == "docs/a.rst" {
+        fs::create_dir(link_root.join("docs"))?;
+        std::os::unix::fs::symlink(target_root.join("docs/a.rst"), link_root.join(opened))?;
+    } else {
+        std::os::unix::fs::symlink(&target_root, link_root.join("sub"))?;
+    }
+    let path = bin.display().to_string();
+    let dir = project("schema_version = 3\n", &[])?;
+    let root = dir.path().canonicalize()?;
+    let mut session = Session::start_with(&root, &[("PATH", &path)])?;
+    session.open(&link_root, opened, text)?;
+    let codes = session.codes(&link_root, opened)?;
+    session.finish()?;
+    assert!(!marker.exists(), "the link repository's python3 was run");
+    assert!(
+        codes.iter().any(|c| c == "rst-converter-missing"),
+        "{codes:?}"
+    );
+    Ok(())
+}
+
+/// A directive diagnostic carries the code and a fixed text, never the value of the document
+/// (policies, logging and redaction). `zz-ZZ` is no locale, so the check refuses it.
+#[test]
+fn a_directive_diagnostic_does_not_quote_the_value_it_refused() -> TestResult {
+    const VALUE: &str = "zz-ZZ-secretvalue";
+    let dir = project("schema_version = 3\n", &[])?;
+    let root = dir.path().canonicalize()?;
+    let mut session = Session::start(&root)?;
+    session.open(
+        &root,
+        "a.md",
+        &format!("<!-- slopvac: locale={VALUE} -->\n# T\n"),
+    )?;
+    let uri = uri_of(&root, "a.md");
+    let published = session.wait_for(|m| {
+        m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == uri
+    })?;
+    session.finish()?;
+    let diagnostics = published["params"]["diagnostics"].to_string();
+    assert!(
+        diagnostics.contains("config-invalid-value"),
+        "{diagnostics}"
+    );
+    assert!(!diagnostics.contains(VALUE), "{diagnostics}");
+    Ok(())
+}
+
+/// A buffer that names an unregistered genre is refused with the location of its `genre` key,
+/// shown relative to the project root and never as the absolute path the client sent
+/// (policies, logging and redaction). The key follows the 14 characters of `<!-- slopvac: `,
+/// at column 15.
+#[test]
+fn an_unregistered_genre_refusal_names_the_buffer_relative_to_the_root() -> TestResult {
+    let dir = project("schema_version = 3\n", &[])?;
+    let root = dir.path().canonicalize()?;
+    fs::create_dir(root.join("docs"))?;
+    let mut session = Session::start(&root)?;
+    session.open(
+        &root,
+        "docs/a.md",
+        "<!-- slopvac: genre=zzsecretgenre -->\n# T\n",
+    )?;
+    let diagnostics = diagnostics_on(&session, &uri_of(&root, "docs/a.md"))?.to_string();
+    session.finish()?;
+    assert!(diagnostics.contains("docs/a.md:1:15"), "{diagnostics}");
+    let absolute = root.display().to_string();
+    assert!(!diagnostics.contains(&absolute), "{diagnostics}");
+    assert!(!diagnostics.contains("zzsecretgenre"), "{diagnostics}");
+    Ok(())
+}

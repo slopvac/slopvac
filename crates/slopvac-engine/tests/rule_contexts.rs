@@ -4,7 +4,7 @@
 //! rule with `contexts` add a file, or cases, here instead of writing a Rust test. The
 //! format is Markdown with directives in single-line HTML comments:
 //!
-//! - `<!-- rule: <pack>:<category>.<rule> -->` (once, first): the rule under test.
+//! - `<!-- rule: <plugin>:<category>.<rule> -->` (once, first): the rule under test.
 //! - `<!-- synthetic: {json} -->` (optional): the rule is a test-only rule. The object holds
 //!   a `match` and any other rule keys (`contexts`, `scope`, ...). It becomes the rule `<rule>`
 //!   in an engine of its own. Without it, the rule comes from the shipped core rules.
@@ -13,8 +13,13 @@
 //!   on a `fires` document and none on a `silent` document.
 //!
 //! The harness checks the rule's own findings only; other rules may fire on the document.
-
-#![allow(missing_docs)]
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+#![allow(missing_docs, reason = "test crate: nothing public to document")]
 
 mod common;
 
@@ -96,11 +101,15 @@ fn fixtures() -> Vec<Fixture> {
 
 fn core_engine() -> Engine {
     let core =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../slopvac-rules/tests/fixtures/core-v3");
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../slopvac-plugin-loader/core/categories");
     let set = RuleSet::load_dir(
         &PackId::new("core").unwrap(),
         &core,
-        &CompileOptions::default(),
+        // The core patterns are trusted, as in the embedded core load (`CompileOptions`).
+        &CompileOptions {
+            trusted_patterns: true,
+            ..CompileOptions::default()
+        },
     )
     .unwrap_or_else(|e| panic!("{e}"));
     Engine::new(vec![set], settings()).unwrap()
@@ -111,7 +120,7 @@ fn engine_for(fixture: &Fixture) -> Engine {
     let Some(synthetic) = &fixture.synthetic else {
         return core_engine();
     };
-    // The shared builder puts the rule in category `cat`, so the fixture names it `<pack>:cat.<id>`.
+    // The shared builder puts the rule in category `cat`, so the fixture names it `<plugin>:cat.<id>`.
     let local = fixture
         .rule
         .strip_prefix("core:cat.")
@@ -138,7 +147,7 @@ fn every_context_fixture_case_holds() {
             let count = doc
                 .findings
                 .iter()
-                .filter(|f| f.rule_id.as_str() == fixture.rule)
+                .filter(|f| f.rule_id().as_str() == fixture.rule)
                 .count();
             if (count > 0) != case.fires {
                 failures.push(format!(

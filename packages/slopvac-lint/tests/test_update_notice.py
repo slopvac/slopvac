@@ -47,6 +47,10 @@ def test_version_comparison_handles_release_boundaries():
     assert update_notice.is_newer_release("2.12.1", "2.12")
     assert not update_notice.is_newer_release("2.12.0", "2.12")
     assert not update_notice.is_newer_release("2.12.0rc1", "2.12.0")
+    assert update_notice.is_newer_release("9999.0", "3.0.0-rc.4")
+    assert update_notice.is_newer_release("3.0.0", "3.0.0-rc.4")
+    assert update_notice.is_newer_release("3.0.0-rc.5", "3.0.0rc4")
+    assert not update_notice.is_newer_release("3.0.0rc4", "3.0.0-rc.4")
     assert not update_notice.is_newer_release("2.13", "not-a-version")
     assert not update_notice.is_newer_release("2.12+local", "2.11")
 

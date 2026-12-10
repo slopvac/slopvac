@@ -1,11 +1,11 @@
-"""Plugin protocol, pack manifest and per-pack reference pages.
+"""Plugin protocol, plugin manifest and per-plugin reference pages.
 
 The protocol and manifest pages come from the JSON Schemas in ``schemas/<api>/``,
 plus the error-code tables of the protocol contract, which the schema cannot
-express. A pack page comes from one ``slopvac-pack.toml`` manifest, checked
+express. A plugin page comes from one ``slopvac-plugin.toml`` manifest, checked
 against the manifest schema first.
 
-STUB(slopvac-8l4.9.1): no pack loader exists yet, so pack pages list the files
+STUB(slopvac-8l4.9.1): no plugin loader exists yet, so plugin pages list the files
 a manifest declares under ``provides``. They do not open those files to list
 the rules, styles, genres and terms inside. Swap this for the loader's registry
 when it lands.
@@ -25,9 +25,12 @@ from mdtext import cell, code, text, untrusted, untrusted_cell
 Pages = dict[str, str]
 
 PROTOCOL_SCHEMA = "plugin-protocol.schema.json"
-MANIFEST_SCHEMA = "pack-manifest.schema.json"
-MANIFEST_FILE = "slopvac-pack.toml"
-CONTRACT_FILE = "plugin-protocol.md"
+MANIFEST_SCHEMA = "plugin-manifest.schema.json"
+MANIFEST_FILE = "slopvac-plugin.toml"
+# The tables of the error-code section, generated from the host code table by
+# `slopvac-schemas write`, with the schema that describes them.
+CODES_FILE = "plugin-protocol-codes.json"
+CODES_SCHEMA = "plugin-protocol-codes.schema.json"
 
 
 # ---------------------------------------------------------------------------
@@ -254,49 +257,50 @@ def _def_link(name: str | None) -> str:
     return f"[`{name}`](#{name.lower()})" if name else "none"
 
 
-_TABLE_HEADERS = (
-    ["Code", "`slopvac_code`", "Meaning"],
-    ["`slopvac_code`", "Cause"],
-)
-
-
 def _error_tables(
-    contract: Path,
+    reference: Path, schemas: SchemaSet
 ) -> tuple[list[tuple[str, str, str]], list[tuple[str, str]]]:
-    """Numeric error codes and host-only diagnostics, from the contract's tables."""
-    if not contract.is_file():
-        raise SystemExit(f"{contract}: protocol contract not found")
-    body = contract.read_text()
-    match = re.search(
-        r"^## \d+\. Error codes\n(.*?)(?=^## |\Z)", body, re.MULTILINE | re.DOTALL
-    )
-    if not match:
-        raise SystemExit(f"{contract}: no 'Error codes' section")
-    codes, diagnostics = [], []
-    for line in match[1].splitlines():
-        if not line.startswith("|"):
-            continue
-        if not line.rstrip().endswith("|"):
-            raise SystemExit(f"{contract}: malformed error table row: {line}")
-        # A pipe escaped as \| belongs to its cell. A split on bare pipes keeps it there.
-        cells = [
-            c.strip().replace("\\|", "|")
-            for c in re.split(r"(?<!\\)\|", line.strip()[1:-1])
-        ]
-        if all(re.fullmatch(r":?-+:?", c) for c in cells) or cells in _TABLE_HEADERS:
-            continue
-        if len(cells) == 3 and re.fullmatch(r"-\d+", cells[0]):
-            codes.append((cells[0], cells[1].strip("`"), cells[2]))
-        elif len(cells) == 2 and re.fullmatch(r"`[a-z][a-z0-9-]*`", cells[0]):
-            diagnostics.append((cells[0].strip("`"), cells[1]))
-        else:
-            raise SystemExit(f"{contract}: malformed error table row: {line}")
+    """Numeric error codes and host-only diagnostics, from the generated data file.
+
+    `slopvac-schemas` writes the file from the host's code table, so the site reads data
+    and parses no Markdown. The file must match its generated schema.
+    """
+    path = reference / CODES_FILE
+    if not path.is_file():
+        raise SystemExit(f"{path}: plugin-protocol-codes data file not found")
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError) as err:
+        raise SystemExit(f"{path}: plugin-protocol-codes data file is not JSON: {err}")
+    _check_codes(path, data, schemas)
+    codes = [(str(r["code"]), r["slopvac_code"], r["meaning"]) for r in data["rpc"]]
+    diagnostics = [(r["slopvac_code"], r["cause"]) for r in data["host"]]
     if not codes or not diagnostics:
-        raise SystemExit(f"{contract}: error tables not found in 'Error codes'")
+        raise SystemExit(f"{path}: plugin-protocol-codes data file has an empty table")
     return codes, diagnostics
 
 
-def generate_protocol(schemas: SchemaSet, contract_dir: Path) -> Pages:
+def _check_codes(path: Path, data: object, schemas: SchemaSet) -> None:
+    from jsonschema import Draft202012Validator
+
+    schema = schemas.raw.get(CODES_SCHEMA)
+    if schema is None:
+        raise SystemExit(f"schema {CODES_SCHEMA} is missing")
+    errors = sorted(
+        Draft202012Validator(schema).iter_errors(data),
+        key=lambda e: list(e.absolute_path),
+    )
+    if errors:
+        detail = "; ".join(
+            f"{'/'.join(map(str, e.absolute_path)) or '(root)'}: {e.message}"
+            for e in errors
+        )
+        raise SystemExit(
+            f"{path}: plugin-protocol-codes data file does not match {CODES_SCHEMA}: {detail}"
+        )
+
+
+def generate_protocol(schemas: SchemaSet, reference_dir: Path) -> Pages:
     root = schemas.doc(PROTOCOL_SCHEMA)
     defs = schemas.defs(PROTOCOL_SCHEMA)
     renderer = Renderer(schemas, link_defs_of=PROTOCOL_SCHEMA)
@@ -362,7 +366,7 @@ def generate_protocol(schemas: SchemaSet, contract_dir: Path) -> Pages:
         *_table(renderer.rows(defs["InitializeResult"])),
     ]
 
-    codes, diagnostics = _error_tables(contract_dir / CONTRACT_FILE)
+    codes, diagnostics = _error_tables(reference_dir, schemas)
     lines += [
         "",
         "## Errors",
@@ -438,7 +442,7 @@ def generate_manifest(schemas: SchemaSet) -> Pages:
     root = schemas.doc(MANIFEST_SCHEMA)
     renderer = Renderer(schemas)
     lines = [
-        "# Pack manifest",
+        "# Plugin manifest",
         "",
         text(root["description"]),
         "",
@@ -472,11 +476,11 @@ def generate_manifest(schemas: SchemaSet) -> Pages:
 
 
 # ---------------------------------------------------------------------------
-# Pack pages
+# Plugin pages
 
 
 def load_manifests(packs_dir: Path) -> dict[str, tuple[Path, dict]]:
-    """Every ``<packs_dir>/*/slopvac-pack.toml``, keyed by pack id."""
+    """Every ``<packs_dir>/*/slopvac-plugin.toml``, keyed by pack id."""
     manifests: dict[str, tuple[Path, dict]] = {}
     for path in sorted(packs_dir.glob(f"*/{MANIFEST_FILE}")):
         data = tomllib.loads(path.read_text())
@@ -485,7 +489,7 @@ def load_manifests(packs_dir: Path) -> dict[str, tuple[Path, dict]]:
             raise SystemExit(f"{path}: manifest has no string id")
         if pack_id in manifests:
             raise SystemExit(
-                f"{path}: pack id {pack_id} also appears in {manifests[pack_id][0]}"
+                f"{path}: plugin id {pack_id} also appears in {manifests[pack_id][0]}"
             )
         manifests[pack_id] = (path, data)
     return manifests
@@ -562,7 +566,7 @@ def _pack_page(manifest: dict, known: set[str], artifact_keys: list[str]) -> str
         for kind, paths in declared:
             lines.append(f"- {kind}: " + ", ".join(code(p) for p in paths))
     else:
-        lines.append("This pack declares no data files.")
+        lines.append("This plugin declares no data files.")
 
     requires = manifest.get("requires", [])
     if requires:
@@ -622,20 +626,20 @@ def generate_packs(schemas: SchemaSet, packs_dir: Path) -> Pages:
     artifact_keys = list(schemas.properties(provides_schema)[0])
     pages: Pages = {}
     known = set(manifests)
-    index = ["# Packs", ""]
+    index = ["# Bundled plugins", ""]
     if manifests:
         index += [
-            "One page per pack, generated from its manifest.",
+            "One page per bundled plugin, generated from its manifest.",
             "",
-            "| Pack | Version | Kind | Description |",
+            "| Plugin | Version | Kind | Description |",
             "| --- | --- | --- | --- |",
         ]
     else:
-        index.append("No packs are bundled with this build.")
+        index.append("No plugins are bundled with this build.")
     for pack_id, (_, data) in sorted(manifests.items()):
-        # A folder per pack keeps the page clear of packs/index.md, whatever the
-        # id, and the public route stays /plugins/packs/<id>/.
-        pages[f"plugins/packs/{pack_id}/index.md"] = _pack_page(
+        # A folder per plugin keeps the page clear of bundled/index.md, whatever the
+        # id, and the public route stays /plugins/bundled/<id>/.
+        pages[f"plugins/bundled/{pack_id}/index.md"] = _pack_page(
             data, known, artifact_keys
         )
         index.append(
@@ -643,5 +647,5 @@ def generate_packs(schemas: SchemaSet, packs_dir: Path) -> Pages:
             f"| {cell(data['kind'])} "
             f"| {untrusted_cell(data.get('description', ''))} |"
         )
-    pages["plugins/packs/index.md"] = "\n".join(index) + "\n"
+    pages["plugins/bundled/index.md"] = "\n".join(index) + "\n"
     return pages

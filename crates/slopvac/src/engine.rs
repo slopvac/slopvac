@@ -6,24 +6,41 @@
 //!
 //! Rules come from [`crate::rule_catalog`]; see that module for what is still a stub.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, hash_map};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::lint_messages::{LintFixMessage, LintFixReason};
+use slopvac_comments::Language;
 use slopvac_config::{ConfigError, Discovery, LoadedConfig};
-use slopvac_engine::discover::{DiscoverError, FileKind, Options, Selection, discover};
-use slopvac_engine::{Engine, Input, Kind};
-use slopvac_model::{
-    Document, KebabName, NonEmptyString, Notice, NoticeLevel, Report, SchemaVersion,
+use slopvac_engine::discover::{
+    DiscoverError, DiscoveredFile, FileKind, Options, Selection, Skipped, discover, resolve_target,
 };
-use slopvac_styles::{BuiltinSource, StylePresets};
+use slopvac_engine::{
+    AclCheckFailed, BinaryInput, BinaryRead, Engine, EngineError, FileContext, FileFix, FixError,
+    Input, Kind, Preparsed, Root, RootChanged, fix_file_in,
+};
+use slopvac_messages::Catalog as _;
+use slopvac_model::{
+    ConfigSource, Document, InputFormat, KebabName, NonEmptyString, Notice, NoticeData,
+    NoticeLevel, NoticeMessage, Report, SchemaVersion,
+};
+use slopvac_sanitize::line;
 
+use crate::cli_messages::IoMessage;
 use crate::errors::CliError;
-use crate::lint_settings::{self, Overrides};
+use crate::lint_settings::{self, DocumentBlocks, DocumentLayers, Overrides};
+use crate::lint_terms::{self, TermInputs};
 use crate::redact;
-use crate::rule_catalog;
+use crate::rule_catalog::{Catalog, Purpose, RunPlugins};
+use crate::severity::messages::SeverityMessage;
+use crate::spelling::{self, Spelling};
 use crate::stdin::StdinPlan;
 use crate::summary::summarize;
+
+mod messages;
+use messages::{EngineMessage, InputPhrase};
+pub use messages::{message_entries, phrase_entries};
 
 /// What the CLI asks the engine to lint.
 #[derive(Debug, Clone, Default)]
@@ -42,6 +59,13 @@ pub struct LintRequest {
     pub code_comments: bool,
     /// Settings from the command line.
     pub overrides: Overrides,
+    /// `--fix`: write the safe replacements back to each file before it is reported.
+    pub fix: bool,
+    /// `--out`: the file the report goes to. It must not be an input.
+    pub out: Option<PathBuf>,
+    /// The clock that the extraction deadline of each binary container reads, from
+    /// [`crate::Env::clock`]. `None` is the system clock.
+    pub binary_clock: Option<&'static dyn slopvac_extract::Clock>,
 }
 
 /// The result of one run.
@@ -57,6 +81,9 @@ pub struct RunOutcome {
     pub report: Report,
     /// Text of each checked document by report path, for formats that need columns.
     pub sources: HashMap<String, String>,
+    /// A refusal that stopped the run before anything was written, as when `--out` names an
+    /// input. The CLI reports it and writes no report.
+    pub refusal: Option<CliError>,
 }
 
 impl Default for RunOutcome {
@@ -65,19 +92,23 @@ impl Default for RunOutcome {
             documents: 0,
             gate_failed: false,
             incomplete: Vec::new(),
-            report: assemble(&[], Vec::new()),
+            report: assemble(&[], Vec::new(), true),
             sources: HashMap::new(),
+            refusal: None,
         }
     }
 }
 
-/// The report of `documents`, with run-level `notices`.
-fn assemble(documents: &[Document], notices: Vec<Notice>) -> Report {
+/// The report of `documents`, with run-level `notices`. The run passes only when it is
+/// `complete` and every document passed its gate, so an incomplete run never reports a pass.
+fn assemble(documents: &[Document], notices: Vec<Notice>, complete: bool) -> Report {
+    let mut summary = summarize(documents);
+    summary.passed &= complete;
     Report {
         schema_version: SchemaVersion,
         slopvac_version: NonEmptyString::new(env!("CARGO_PKG_VERSION"))
             .expect("the package version is not empty"),
-        summary: summarize(documents),
+        summary,
         documents: documents.to_vec(),
         notices,
     }
@@ -87,6 +118,26 @@ fn assemble(documents: &[Document], notices: Vec<Notice>) -> Report {
 pub trait Linter {
     /// Lint the request.
     fn lint(&self, request: &LintRequest) -> RunOutcome;
+
+    /// Explain the settings of each input of the request, without linting it.
+    fn explain_config(&self, request: &LintRequest) -> ExplainOutcome;
+}
+
+/// The result of `--explain-config`.
+#[derive(Debug, Default)]
+pub struct ExplainOutcome {
+    /// One block per input, each headed by its redacted path.
+    pub text: String,
+    /// The records of the inputs that resolved, for `--format json`.
+    pub inputs: Vec<crate::explain_config::ExplainInput>,
+    /// Inputs that could not be read, or a failure that stopped the run.
+    pub incomplete: Vec<CliError>,
+    /// The listed synced plugins whose files of some kinds the run does not apply, in the
+    /// order the root config lists them. They leave the explanation complete.
+    pub content_not_applied: Vec<slopvac_model::PluginContentNotAppliedNoticeData>,
+    /// What `lint` would report when the run could not start, as when a config cannot be
+    /// read. `--format json` prints it as `lint --format json` does.
+    pub refusal: Option<RunOutcome>,
 }
 
 /// The linter backed by `slopvac-engine`.
@@ -102,6 +153,44 @@ struct Item {
     config: Option<(Arc<LoadedConfig>, PathBuf)>,
     /// The directory that holds the file, canonical. Not set for standard input.
     dir: Option<PathBuf>,
+    /// The file, canonical. Not set for standard input. `--fix` writes here.
+    path: Option<PathBuf>,
+    /// A binary container, which `Engine::lint_binary` reads. `text` is then empty: the
+    /// container has no text of its own to read, fix or show.
+    container: Option<Container>,
+}
+
+/// A binary container to lint, as discovery found it.
+struct Container {
+    /// The file name discovery selected it by, which picks the candidate format. For a
+    /// named symlink it is the link's name, not the name of the file it resolves to.
+    name: String,
+    /// Whether the user named the file, rather than a directory walk finding it.
+    named: bool,
+    /// Where in the run a skip of the file goes, so that a read failure that the probe finds
+    /// keeps its place in discovery order.
+    slot: Slot,
+}
+
+/// The counts of a run's notices and errors when discovery reached an input.
+#[derive(Clone, Copy)]
+struct Slot {
+    notices: usize,
+    incomplete: usize,
+}
+
+/// The length and a hash of a file's bytes, to tell that two reads of the file saw the same
+/// bytes. It is not a security boundary.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Fingerprint(usize, u64);
+
+impl Fingerprint {
+    fn of(bytes: &[u8]) -> Self {
+        use std::hash::{Hash as _, Hasher as _};
+        let mut hasher = std::hash::DefaultHasher::new();
+        bytes.hash(&mut hasher);
+        Self(bytes.len(), hasher.finish())
+    }
 }
 
 /// The run so far.
@@ -109,46 +198,186 @@ struct Item {
 struct Run {
     incomplete: Vec<CliError>,
     notices: Vec<Notice>,
+    /// What stops a lint run before it writes a fix or a report.
+    refusal: Option<CliError>,
 }
 
 impl Run {
     /// Record an input that was not checked: an exit-2 error and a report notice.
+    ///
+    /// `message` is raw text that may hold a hostile file name. The report formats escape it
+    /// for their own output, so the notice keeps it raw. The error goes to stderr as it is,
+    /// so it carries the message escaped once.
     fn skip(&mut self, code: &'static str, shown: &str, message: String) {
-        let error = CliError::new(code, message);
-        self.notices.push(Notice {
-            code: KebabName::new(code).expect("skip codes are kebab-case"),
-            level: NoticeLevel::Warning,
-            message: NonEmptyString::new(error.message.clone()).expect("messages are not empty"),
-            path: Some(shown.to_owned()),
-            data: serde_json::Map::new(),
-        });
+        let error = CliError::new(code, line(&message));
+        self.notices.push(Self::skip_notice(code, shown, message));
         self.incomplete.push(error);
     }
-}
 
-/// The engine kind for a discovered file, or why there is none.
-fn kind_of_file(kind: &FileKind) -> Result<Kind, &'static str> {
-    match kind {
-        FileKind::Markdown => Ok(Kind::Markdown),
-        FileKind::Mdx => Ok(Kind::Mdx),
-        FileKind::Rst => Ok(Kind::Rst),
-        // STUB(slopvac-8l4.12.28): HTML and plain text have no engine parser yet, and
-        // comment-mode rules run once slopvac-8l4.3.26 lands.
-        FileKind::Html | FileKind::Text | FileKind::Toml | FileKind::Source(_) => {
-            Err("this file type has no engine parser yet")
+    /// `skip` with the typed detail of the refusal in the notice and the error. The code is
+    /// the code of `data`.
+    fn skip_with_data(&mut self, shown: &str, message: String, data: NoticeData) {
+        let code = data.code();
+        let error = CliError::new(code, line(&message)).with_data(data);
+        self.notices
+            .push(error.notice_with_data(Self::skip_notice(code, shown, message)));
+        self.incomplete.push(error);
+    }
+
+    /// The warning notice of a skipped input, with no data.
+    fn skip_notice(code: &'static str, shown: &str, message: String) -> Notice {
+        let message = NoticeMessage::new(
+            KebabName::new(code).expect("skip codes are kebab-case"),
+            NonEmptyString::new(message).expect("messages are not empty"),
+        );
+        Notice::from_catalog(NoticeLevel::Warning, message).with_path(shown)
+    }
+
+    /// Record a document whose settings were refused: an exit-2 error and a report notice
+    /// with the error's own code. The document is not linted.
+    fn refuse(&mut self, shown: &str, error: CliError) {
+        let raw = error
+            .report_message
+            .clone()
+            .unwrap_or_else(|| error.message.clone());
+        let message = NoticeMessage::new(
+            KebabName::new(error.code).expect("error codes are kebab-case"),
+            NonEmptyString::new(raw).expect("messages are not empty"),
+        );
+        let notice = Notice::from_catalog(NoticeLevel::Warning, message).with_path(shown);
+        self.notices.push(error.notice_with_data(notice));
+        self.incomplete.push(error);
+    }
+
+    /// Record what is wrong with a document's `slopvac:` block: an exit-2 error and a report
+    /// notice for each diagnostic. The block then contributes nothing and the document is
+    /// still linted. The error text is escaped for a terminal; the notice keeps the raw
+    /// text, which each report format escapes for itself.
+    fn front_matter_errors(&mut self, item: &Item, blocks: &DocumentBlocks) {
+        for e in block_errors(&item.shown, &item.text, blocks) {
+            let message = NoticeMessage::new(
+                KebabName::new(e.code).expect("diagnostic codes are kebab-case"),
+                NonEmptyString::new(e.raw).expect("messages are not empty"),
+            );
+            self.notices.push(
+                Notice::from_catalog(NoticeLevel::Warning, message).with_path(item.shown.clone()),
+            );
+            self.incomplete.push(CliError::new(e.code, e.escaped));
+        }
+    }
+
+    /// Report each listed synced plugin whose files of some kinds the run does not apply: a
+    /// warning notice at the root of the report, and an exit-2 error while such content makes
+    /// the run incomplete.
+    fn content_not_applied(&mut self, rules: &Catalog) {
+        for data in rules.content_not_applied() {
+            if crate::rule_catalog::MAKES_RUN_INCOMPLETE {
+                self.incomplete
+                    .push(crate::rule_catalog::content_error(data));
+            }
+            self.notices.push(crate::rule_catalog::content_notice(data));
+        }
+        self.notices.extend(rules.settings_ignored());
+    }
+
+    /// Record an input that no reader handles.
+    fn skip_unsupported(&mut self, shown: &str, reason: &str) {
+        let unsupported = EngineMessage::InputUnsupported {
+            shown: shown.to_owned(),
+            reason: reason.to_owned(),
+        };
+        self.skip(
+            unsupported.code(),
+            shown,
+            slopvac_messages::render(&unsupported),
+        );
+    }
+
+    /// Record an input that is not UTF-8.
+    fn skip_not_utf8(&mut self, shown: &str) {
+        let sentence = EngineMessage::InputNotUtf8 {
+            shown: shown.to_owned(),
+        };
+        let refusal = IoMessage::InputNotUtf8 {
+            detail: slopvac_messages::render(&sentence),
+        };
+        self.skip(refusal.code(), shown, refusal.text());
+    }
+
+    /// Record an input that cannot be read, with the sentence that says why.
+    fn skip_unreadable(&mut self, shown: &str, sentence: String) {
+        let refusal = IoMessage::InputUnreadable { detail: sentence };
+        self.skip(refusal.code(), shown, refusal.text());
+    }
+
+    /// Record a file the engine could not lint: not checked, so the run exits 2.
+    fn skip_engine_error(&mut self, shown: &str, err: &EngineError) {
+        // `EngineError` is `#[non_exhaustive]`, so a new variant lands in `lint-failed` until
+        // it gets a code of its own.
+        // Every refused budget has this code. The `budget` and `limit` keys say which one.
+        let failed = EngineMessage::LintFailed {
+            shown: shown.to_owned(),
+            detail: err.raw_message(),
+        };
+        let message = slopvac_messages::render(&failed);
+        match err.budget() {
+            Some((budget, limit)) => self.skip_with_data(
+                shown,
+                message,
+                NoticeData::context_budget_exceeded(budget, limit as u64, shown),
+            ),
+            None => self.skip(failed.code(), shown, message),
         }
     }
 }
 
+/// The engine kind for a discovered file, or why there is none.
+///
+/// A source file or a TOML file is read as comments. `file_name` picks the dialect, such as
+/// `.tsx`.
+fn kind_of_file(kind: &FileKind, file_name: &str) -> Result<Kind, &'static str> {
+    match kind {
+        // Plain text is read as Markdown, as 2.x reads it.
+        FileKind::Markdown | FileKind::Text => Ok(Kind::Markdown),
+        FileKind::Mdx => Ok(Kind::Mdx),
+        FileKind::Rst => Ok(Kind::Rst),
+        FileKind::Html => Ok(Kind::Html),
+        FileKind::Toml => Ok(Kind::Comments(Language::Toml)),
+        FileKind::Source(name) => Language::from_name(name)
+            .map(|language| Kind::Comments(language.refine(file_name)))
+            .ok_or(InputPhrase::NoParser.as_static()),
+        // A container is read as bytes by `Engine::lint_binary`, never by a text parser.
+        FileKind::Binary => Err(InputPhrase::NoParser.as_static()),
+    }
+}
+
+/// [`kind_of_file`] for the file at `path`, which names the dialect.
+fn kind_of_path(kind: &FileKind, path: &Path) -> Result<Kind, &'static str> {
+    kind_of_file(kind, &file_name(path))
+}
+
+/// The file name of `path`, with the same lossy conversion as discovery
+/// (`discover::file_name`): invalid bytes become U+FFFD and the extension survives.
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
 fn kind_of_language(plan: &StdinPlan) -> Result<Kind, &'static str> {
     if plan.mode != "prose" {
-        return Err("comment mode has no engine parser yet");
+        // Stdin has no file name, so no dialect is refined.
+        return Language::from_name(&plan.language)
+            .map(Kind::Comments)
+            .ok_or(InputPhrase::NoParser.as_static());
     }
     match plan.language.as_str() {
-        "markdown" => Ok(Kind::Markdown),
+        // Plain text is read as Markdown, as 2.x reads it.
+        "markdown" | "text" => Ok(Kind::Markdown),
         "mdx" => Ok(Kind::Mdx),
         "rst" => Ok(Kind::Rst),
-        _ => Err("this language has no engine parser yet"),
+        "html" => Ok(Kind::Html),
+        _ => Err(InputPhrase::NoParser.as_static()),
     }
 }
 
@@ -186,8 +415,15 @@ fn redact_quoted(text: &str, root: &Path) -> String {
 /// A refused config from its structured fields: each diagnostic's message, its
 /// `file:line:column` pointer and its help. The source excerpt is left out because it quotes
 /// the user's own text, paths included.
-fn describe_rejected(rejected: &slopvac_config::Rejected, root: &Path) -> String {
-    use std::fmt::Write as _;
+///
+/// `esc` escapes the untrusted parts: the message and help quote the user's own values, and
+/// the pointer holds the file's name. The layout newlines and the `error[..]` prefixes are
+/// ours and stay.
+fn describe_rejected(
+    rejected: &slopvac_config::Rejected,
+    root: &Path,
+    esc: &dyn Fn(&str) -> String,
+) -> String {
     rejected
         .diagnostics
         .iter()
@@ -197,13 +433,25 @@ fn describe_rejected(rejected: &slopvac_config::Rejected, root: &Path) -> String
             let mut text = if i == 0 {
                 String::new()
             } else {
-                format!("error[{}]: ", d.code.as_str())
+                // The separator is layout: the template holds no edge space.
+                let mut lead = slopvac_messages::render(&SeverityMessage::LaterCode {
+                    code: d.code.as_str().to_owned(),
+                });
+                lead.push(' ');
+                lead
             };
-            text.push_str(&redact_quoted(&d.message, root));
-            let _ = write!(text, "\n --> {}:{line}:{column}", rejected.file);
+            text.push_str(&esc(&redact_quoted(&d.message, root)));
+            text.push_str("\n ");
+            text.push_str(&slopvac_messages::render(&SeverityMessage::Location {
+                file: esc(&rejected.file),
+                line,
+                column,
+            }));
             if let Some(help) = &d.help {
-                text.push_str("\nhelp: ");
-                text.push_str(&redact_quoted(help, root));
+                text.push('\n');
+                text.push_str(&slopvac_messages::render(&SeverityMessage::Help));
+                text.push(' ');
+                text.push_str(&esc(&redact_quoted(help, root)));
             }
             text
         })
@@ -211,19 +459,100 @@ fn describe_rejected(rejected: &slopvac_config::Rejected, root: &Path) -> String
         .join("\n")
 }
 
-fn config_error(err: &ConfigError, root: &Path) -> CliError {
+/// The text of a refused config, with `esc` applied to every untrusted part.
+fn config_message(err: &ConfigError, root: &Path, esc: &dyn Fn(&str) -> String) -> String {
     let mut message = match err {
-        ConfigError::Rejected(rejected) => describe_rejected(rejected, root),
+        ConfigError::Rejected(rejected) => describe_rejected(rejected, root, esc),
         ConfigError::Io { path, .. } | ConfigError::TooLarge { path, .. } => {
-            // The path is the label the caller gave, which may be absolute.
-            err.to_string()
-                .replace(path.as_str(), &redact::shown_path(Path::new(path), root))
+            // The path is the label the caller gave, which may be absolute. Discovery labels
+            // the nearest config with its file name alone, which would show a config above the
+            // root as one inside it, so such a label shows the file it names. The rest of the
+            // message is fixed wording, so escaping the whole line escapes the path.
+            let label = Path::new(path.as_str());
+            let file = err
+                .source_file()
+                .filter(|_| label.parent() == Some(Path::new("")));
+            esc(&err.to_string().replace(
+                path.as_str(),
+                &redact::shown_path(file.unwrap_or(label), root),
+            ))
         }
     };
     if err.is_legacy() {
-        message.push_str("\nhelp: run `slopvac migrate` to convert it");
+        message.push('\n');
+        message.push_str(&slopvac_messages::render(&SeverityMessage::Help));
+        message.push(' ');
+        message.push_str(&slopvac_config::help_migrate());
     }
-    CliError::new(err.code().as_str(), message)
+    message
+}
+
+pub(crate) fn config_error(err: &ConfigError, root: &Path) -> CliError {
+    let message = config_message(err, root, &|text| line(text));
+    let raw = config_message(err, root, &str::to_owned);
+    let error = CliError::new(err.code().as_str(), message).with_report_message(&raw);
+    match budget_data(err) {
+        Some(data) => error.with_data(data),
+        None => error,
+    }
+}
+
+/// The `data.budget`, `data.limit` and `data.path` of a synced plugin load that passed a rules
+/// budget (`rules-budget-exceeded`), the same way [`budget_data`] reports them for a config
+/// budget. `None` for any other [`slopvac_plugin_loader::SyncedError`].
+///
+/// `data.path` is the plugin tree the load read, shown through [`redact::shown_path`]: relative
+/// to `root` when the tree sits under it, as a directory that sync used in place does, or as a
+/// plugin store under `XDG_DATA_HOME` does when that points inside the project; otherwise
+/// `<external>/<directory name>`, as for a store tree in the default data directory. A refusal
+/// with no tree, which only a pack no directory holds can give, writes none.
+pub(crate) fn synced_budget_data(
+    err: &slopvac_plugin_loader::SyncedError,
+    root: &Path,
+) -> Option<NoticeData> {
+    let (budget, limit) = err.budget()?;
+    let path = err.budget_tree().map(|tree| redact::shown_path(tree, root));
+    Some(NoticeData::rules_budget_exceeded(
+        budget.as_str(),
+        limit,
+        path,
+    ))
+}
+
+/// The `budget`, `limit` and `path` keys of a refused config's budget diagnostic.
+///
+/// Only `ConfigError::Rejected` carries budget data, and the loader builds it with exactly one
+/// diagnostic per refusal, so the first diagnostic with data is the only one. The path needs no
+/// further redaction: `slopvac-config` already shows it root-relative, or `<external>/<name>`
+/// outside the root, and a test pins that for an `extends` target outside the project.
+fn budget_data(err: &ConfigError) -> Option<NoticeData> {
+    let ConfigError::Rejected(rejected) = err else {
+        return None;
+    };
+    let budget = rejected
+        .diagnostics
+        .iter()
+        .find_map(|d| d.data.as_deref())?;
+    Some(NoticeData::config_budget_exceeded(
+        budget.budget.as_str(),
+        budget.limit,
+        budget.path.as_str(),
+    ))
+}
+
+/// The refusal of a `--config` file that does not exist, with the path as given, relative to
+/// `root` when it is absolute.
+pub(crate) fn config_not_found(given: &Path, root: &Path) -> CliError {
+    let refusal = SeverityMessage::ConfigNotFound {
+        shown: redact::shown_path(given, root),
+    };
+    CliError::escaping(refusal.code(), &slopvac_messages::render(&refusal))
+}
+
+/// The outcome of a run that could not start because of `error`: no documents, and a notice
+/// that marks the report unsuccessful.
+pub(crate) fn refused(request: &LintRequest, error: &CliError) -> RunOutcome {
+    failed(request, Run::default(), error)
 }
 
 /// Finds the config of each directory once.
@@ -244,70 +573,367 @@ impl Configs<'_> {
 impl Linter for EngineLinter {
     fn lint(&self, request: &LintRequest) -> RunOutcome {
         let mut run = Run::default();
-        let presets = StylePresets(BuiltinSource);
-        let mut configs = Configs {
-            discovery: Discovery::new(&presets),
-            explicit: None,
-        };
-        if let Some(given) = &request.config {
-            let shown = redact::shown_path(given, &request.root);
-            if !request.root.join(given).is_file() {
-                let error = CliError::new(
-                    "config-not-found",
-                    format!("--config {shown}: no such file"),
-                );
-                return failed(request, run, &error);
+        // Open the root once, before any file is collected, so a later swap of its path for
+        // a link cannot move a fix elsewhere.
+        let root = request.fix.then(|| Root::open(&request.root));
+        match prepare(request, &mut run, Purpose::Match) {
+            Ok((rules, items)) => {
+                if let Some(refusal) = run.refusal {
+                    return RunOutcome {
+                        refusal: Some(refusal),
+                        ..RunOutcome::default()
+                    };
+                }
+                run.content_not_applied(&rules);
+                lint_items(request, root.as_ref(), items, &rules, run)
             }
-            match configs.discovery.explicit_in(&request.root, given) {
-                Ok(config) => configs.explicit = Some(config),
-                Err(err) => {
-                    // A config that cannot be read lints nothing (policies V7).
-                    return failed(request, run, &config_error(&err, &request.root));
+            Err(err) => failed(request, run, &err),
+        }
+    }
+
+    fn explain_config(&self, request: &LintRequest) -> ExplainOutcome {
+        let mut run = Run::default();
+        // The explanation resolves settings and matches no rule against the text, so its
+        // rules skip the JIT.
+        let (catalog, items) = match prepare(request, &mut run, Purpose::Describe) {
+            Ok(prepared) => prepared,
+            Err(err) => {
+                let refusal = failed(request, run, &err);
+                return ExplainOutcome {
+                    incomplete: refusal.incomplete.clone(),
+                    refusal: Some(refusal),
+                    ..ExplainOutcome::default()
+                };
+            }
+        };
+        let none = LoadedConfig::without_files(request.root.clone());
+        let reads = preparse(request, &items, &catalog);
+        reads.skip_unreadable(&items, &mut run);
+        let mut text = String::new();
+        let mut inputs = Vec::new();
+        for (index, item) in items.iter().enumerate() {
+            if reads.unreadable(index) {
+                continue;
+            }
+            let (config, rel) = match &item.config {
+                Some((config, rel)) => (config.as_ref(), rel.clone()),
+                None => (&none, PathBuf::from(&item.shown)),
+            };
+            // The same document inputs as the lint of the file takes, and the same errors in
+            // them: a block that a lint run refuses makes the explanation incomplete.
+            let mut blocks = read_block(item);
+            for e in block_errors(&item.shown, &item.text, &blocks) {
+                run.incomplete.push(CliError::new(e.code, e.escaped));
+            }
+            // A front matter block that names a category or rule that lint refuses is refused
+            // here too, and contributes nothing; the input keeps its record. The unknown-rule
+            // notices have no place in the explanation.
+            if let Err(err) = lint_settings::validate_front_matter(&blocks, &catalog, &request.root)
+            {
+                run.incomplete.push(err);
+                blocks.front_matter = slopvac_config::frontmatter::Read::default();
+            }
+            let layers = DocumentLayers::from_blocks(&blocks)
+                .with_detected_genre(reads.detected[index].clone());
+            let resolved = lint_settings::resolve(config, &rel, &layers, catalog.presets());
+            // A genre that lint refuses gets the same refusal here, and no record.
+            if let Err(err) = lint_settings::check_genre(&resolved, &catalog) {
+                run.incomplete.push(err);
+                continue;
+            }
+            let mut explained = lint_settings::explain(&resolved, &catalog);
+            for entry in &mut explained {
+                let is_path = PATH_SETTINGS.contains(&entry.path.as_str());
+                redact_value(&mut entry.value, is_path.then_some((&entry.source, config)));
+                for replaced in &mut entry.overridden {
+                    redact_value(
+                        &mut replaced.value,
+                        is_path.then_some((&replaced.source, config)),
+                    );
                 }
             }
+            let root = redact::shown_path(&config.root, &request.root);
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(&slopvac_sanitize::line(&item.shown));
+            text.push('\n');
+            text.push_str(&slopvac_config::render_explain(config, &explained, &root));
+            // The levels come from the function lint builds its settings with.
+            match lint_settings::build_with_origins(
+                &catalog,
+                &resolved,
+                layers.detected_genre(),
+                lint_settings::config_sources(&config_files(config)),
+                &Overrides::default(),
+            ) {
+                Ok((settings, origins)) => inputs.push(
+                    crate::explain_config::ExplainInput::new(
+                        &item.shown,
+                        &root,
+                        &config.root,
+                        &settings,
+                        &explained,
+                        &origins,
+                        &catalog,
+                    )
+                    .with_front_matter_resolved(front_matter_resolved(
+                        item.config.as_ref().map(|(c, _)| &**c),
+                    )),
+                ),
+                Err(err) => run.incomplete.push(err),
+            }
         }
-        let rules = match rule_catalog::core() {
-            Ok(rules) => rules,
-            Err(err) => return failed(request, run, &err),
-        };
-        if let Err(err) = validate_configs(request, &configs, &rules) {
-            return failed(request, run, &err);
+        // One line per plugin, after the inputs, with the text of the lint notice.
+        for data in catalog.content_not_applied() {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(&crate::rule_catalog::content_message(data));
+            text.push('\n');
         }
-        let items = match collect(request, &configs, &mut run) {
-            Ok(items) => items,
-            Err(err) => return failed(request, run, &err),
-        };
-        lint_items(request, items, rules, run)
+        ExplainOutcome {
+            text,
+            inputs,
+            incomplete: run.incomplete,
+            content_not_applied: catalog.content_not_applied().to_vec(),
+            refusal: None,
+        }
     }
+}
+
+/// Whether the front matter and inline directives of an input under `config` take part in
+/// resolution: the policy of `config`, or the core policy when no config applies.
+fn front_matter_resolved(config: Option<&LoadedConfig>) -> bool {
+    config
+        .map_or_else(
+            slopvac_config::frontmatter::Policy::core,
+            slopvac_config::frontmatter::Policy::from_config,
+        )
+        .enabled
+}
+
+/// The settings whose values are file paths (`schemas/v3/config.schema.json`).
+const PATH_SETTINGS: [&str; 2] = ["terms.files", "terms.blocklists"];
+
+/// Redact a config value before it is printed (config.md, section 1.4.1). A string that starts
+/// with a scheme is one URL and loses its user-info, query and fragment; a URL inside a longer
+/// string keeps only its scheme, host and port. With `path`, the value of a path setting and
+/// its origin, each string is a path relative to the origin's file and shows relative to the
+/// config root, or as `<external>/<file name>` outside it.
+fn redact_value(value: &mut serde_json::Value, path: Option<(&ConfigSource, &LoadedConfig)>) {
+    match value {
+        serde_json::Value::String(text) => {
+            // A value that starts with a scheme is one URL, whatever it holds after the scheme,
+            // so its query and fragment always go. A value with whitespace is also a longer
+            // value, so a URL inside it is shortened as well.
+            let one_url = redact::leading_scheme_len(text).is_some();
+            if one_url {
+                // A URL left in the path loses its user-info too.
+                *text = redact::strip_url_userinfo(&redact::redact_url_value(text));
+            }
+            if !one_url || text.contains(char::is_whitespace) {
+                *text = redact::redact_embedded_urls(text);
+            }
+            if let Some((source, config)) = path {
+                let base = source.file.as_deref().map_or_else(
+                    || config.root.clone(),
+                    |file| {
+                        config
+                            .root
+                            .join(file)
+                            .parent()
+                            .map_or_else(|| config.root.clone(), Path::to_path_buf)
+                    },
+                );
+                *text = redact::shown_path(&base.join(&*text), &config.root);
+            }
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(|v| redact_value(v, path)),
+        serde_json::Value::Object(map) => map.values_mut().for_each(|v| redact_value(v, path)),
+        _ => {}
+    }
+}
+
+/// Load the configs, the rules for `purpose` and the inputs of a run, or say why it cannot
+/// start.
+fn prepare(
+    request: &LintRequest,
+    run: &mut Run,
+    purpose: Purpose,
+) -> Result<(Catalog, Vec<Item>), CliError> {
+    let mut configs = Configs {
+        discovery: Discovery::new(lint_settings::presets()),
+        explicit: None,
+    };
+    if let Some(given) = &request.config {
+        if !request.root.join(given).is_file() {
+            return Err(config_not_found(given, &request.root));
+        }
+        // A config that cannot be read lints nothing (policies V7).
+        let config = configs
+            .discovery
+            .explicit_in(&request.root, given)
+            .map_err(|err| config_error(&err, &request.root))?;
+        configs.explicit = Some(config);
+    }
+    // One plugin set per run, from the root config: the `--config` file, or the nearest config
+    // of the project root (config.md, section 1.3.1).
+    let root_config = configs
+        .of(&request.root)
+        .map_err(|err| config_error(&err, &request.root))?;
+    let plugins = RunPlugins::of(root_config.as_deref())?;
+    let rules = Catalog::load_with(&plugins, &lint_settings::declared_contexts(), purpose)?;
+    let targets = discover_targets(request);
+    if purpose == Purpose::Match {
+        run.refusal = out_names_input(request, &targets);
+        if run.refusal.is_some() {
+            return Ok((rules, Vec::new()));
+        }
+    }
+    run.notices
+        .extend(validate_configs(request, &targets, &configs, &rules)?);
+    let items = collect(request, &targets, &configs, run)?;
+    Ok((rules, items))
+}
+
+/// The metadata of `path`, or `None` when no file is there. Only a missing path counts as
+/// absence: a path under a regular file or a directory that the user cannot search could
+/// still be written or read through another route, so the run cannot tell whether `path`
+/// names an input. Each caller maps any other failure to the error of its own code.
+pub(crate) fn probe(path: &Path) -> std::io::Result<Option<std::fs::Metadata>> {
+    match std::fs::metadata(path) {
+        Ok(meta) => Ok(Some(meta)),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err),
+    }
+}
+
+/// The `input-unreadable` error of an input that a probe could not examine.
+pub(crate) fn unreadable_probe(shown: &str) -> CliError {
+    IoMessage::input_unreadable(&IoMessage::StdinNotReadable { shown: line(shown) })
+}
+
+/// The `output-failed` error of an `--out` destination that a probe could not examine.
+pub(crate) fn destination_probe(err: &std::io::Error) -> CliError {
+    IoMessage::output_failed(&IoMessage::RunOutputFailed {
+        kind: err.kind().to_string(),
+    })
+}
+
+/// `out-names-input` when `--out` names a file that a target reaches, so the report would
+/// replace an input. Files compare by device and inode, so every path to the input counts:
+/// `./a.md`, a symlink and a hard link. An `--out` that does not exist yet names no input. A
+/// probe that fails otherwise refuses the run: `output-failed` for `--out`, `input-unreadable`
+/// for a discovered input.
+fn out_names_input(
+    request: &LintRequest,
+    targets: &[Result<TargetFiles, DiscoverError>],
+) -> Option<CliError> {
+    let out = request.out.as_deref()?;
+    let shown = redact::shown_path(out, &request.root);
+    names_input(request, out, &shown, targets).err()
+}
+
+/// `Err` with the refusal when `out` names a file that `targets` reach.
+fn names_input(
+    request: &LintRequest,
+    out: &Path,
+    shown: &str,
+    targets: &[Result<TargetFiles, DiscoverError>],
+) -> Result<(), CliError> {
+    // The file that delivery would replace, read as discovery reads a path.
+    let Some(report) =
+        probe(&request.root.join(resolve_target(out))).map_err(|err| destination_probe(&err))?
+    else {
+        return Ok(());
+    };
+    let is_report = |path: &Path| -> Result<bool, CliError> {
+        let meta = probe(&request.root.join(path))
+            .map_err(|_| unreadable_probe(&redact::shown_path(path, &request.root)))?;
+        Ok(meta.is_some_and(|m| slopvac_fs::same_file(&m, &report)))
+    };
+    for found in targets.iter().flatten() {
+        let paths = found
+            .files
+            .iter()
+            .map(|(_, resolved)| &resolved.path)
+            .chain(found.skipped.iter().map(|skipped| &skipped.path));
+        for path in paths {
+            if is_report(path)? {
+                return Err(IoMessage::out_names_input(shown.to_owned()));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// What discovery listed for one target, with each file resolved once. Config validation and
+/// collection both read this, so lint uses only a config that validation checked, even when a
+/// link changes between the two phases.
+struct TargetFiles {
+    /// Each file to lint, with its one resolution.
+    files: Vec<(DiscoveredFile, Resolved)>,
+    /// Explicit files that no selected kind covers.
+    skipped: Vec<Skipped>,
+}
+
+/// For each target of `request`, in order: one discovery, and one resolution of each file.
+fn discover_targets(request: &LintRequest) -> Vec<Result<TargetFiles, DiscoverError>> {
+    let selection = if request.code_comments {
+        Selection::CodeComments
+    } else {
+        Selection::Prose
+    };
+    request
+        .targets
+        .iter()
+        .map(|target| {
+            let found = discover(
+                &[target.to_string_lossy().into_owned()],
+                Options::default()
+                    .with_selection(selection)
+                    .with_binary(true),
+            )?;
+            Ok(TargetFiles {
+                files: found
+                    .files
+                    .into_iter()
+                    .map(|file| {
+                        let resolved = resolve(&file.path);
+                        (file, resolved)
+                    })
+                    .collect(),
+                skipped: found.skipped,
+            })
+        })
+        .collect()
 }
 
 /// Check every config the run reaches against the catalogue, even when no input is left to
 /// lint: the config of each target, of standard input and the one named with `--config`.
+/// Returns the warning notice of each unknown rule id.
 fn validate_configs(
     request: &LintRequest,
+    targets: &[Result<TargetFiles, DiscoverError>],
     configs: &Configs<'_>,
-    rules: &slopvac_rules::RuleSet,
-) -> Result<(), CliError> {
+    rules: &Catalog,
+) -> Result<Vec<Notice>, CliError> {
     let mut dirs: Vec<PathBuf> = Vec::new();
     if request.stdin.is_some() {
         dirs.push(request.root.clone());
     }
-    for target in &request.targets {
+    for (target, found) in request.targets.iter().zip(targets) {
         let path = request.root.join(target);
         // Every file a target reaches, whether it names a file, a directory or a glob, has
         // its own nearest config. All of them are checked, before any exclusion drops a file.
-        if let Ok(found) = discover(
-            &[target.to_string_lossy().into_owned()],
-            Options::default().with_selection(if request.code_comments {
-                Selection::CodeComments
-            } else {
-                Selection::Prose
-            }),
-        ) {
-            dirs.extend(found.files.iter().filter_map(|f| {
-                let parent = f.path.parent()?;
-                Some(request.root.join(parent))
-            }));
+        if let Ok(found) = found {
+            dirs.extend(
+                found
+                    .files
+                    .iter()
+                    .map(|(_, resolved)| config_dir(&request.root, &resolved.path)),
+            );
         }
         if path.is_dir() {
             dirs.push(path);
@@ -321,6 +947,8 @@ fn validate_configs(
         dirs.push(request.root.clone());
     }
     let mut seen = HashSet::new();
+    let mut pairs = HashSet::new();
+    let mut notices = Vec::new();
     for dir in dirs {
         let found = configs
             .of(&dir)
@@ -328,34 +956,81 @@ fn validate_configs(
         if let Some(config) = found
             && seen.insert(config.root.clone())
         {
-            lint_settings::validate(&config, rules)?;
+            notices.extend(
+                lint_settings::validate(&config, rules)?
+                    .into_iter()
+                    .filter(|notice| notice.code.as_str() != "style-conflict"),
+            );
+            // Configs that list one ordered pair of styles report it once, whatever the
+            // spelling of the names.
+            for conflict in lint_settings::style_conflicts(&config, rules) {
+                if pairs.insert(conflict.ids.clone()) {
+                    notices.push(conflict.notice());
+                }
+            }
         }
     }
-    Ok(())
+    Ok(notices)
+}
+
+/// The notice that marks a refused run: the error's code, text and data. The text quotes no
+/// absolute path, a URL in it keeps only its scheme, host and port, and a URL with no
+/// authority keeps only its scheme (config.md, 1.4.1).
+fn failure_notice(error: &CliError, root: &Path) -> Notice {
+    // The notice keeps the raw text when the error text was escaped for stderr.
+    let raw = error.report_message.as_deref().unwrap_or(&error.message);
+    let urls = redact::redact_authorityless_urls(&redact::redact_embedded_urls(raw));
+    let notice_message = redact::redact_absolute(&urls, root);
+    // The fallbacks are out of reach for an error from `CliError::new`, but the constructor
+    // accepts an empty message, so they stay. The code is the registered `lint-failed` code.
+    let fallback_code = EngineMessage::LintFailed {
+        shown: String::new(),
+        detail: String::new(),
+    }
+    .code();
+    let code = KebabName::new(error.code).unwrap_or_else(|_| {
+        #[expect(
+            clippy::expect_used,
+            reason = "the registry rejects a code that is not kebab-case, so `lint-failed` is"
+        )]
+        let code = KebabName::new(fallback_code).expect("lint-failed is kebab-case");
+        code
+    });
+    let text = NonEmptyString::new(notice_message).unwrap_or_else(|_| {
+        #[expect(
+            clippy::expect_used,
+            reason = "a registered text template is never empty, so its text is not"
+        )]
+        let text = NonEmptyString::new(InputPhrase::FailureNoticeFallback.as_static())
+            .expect("the fallback phrase is not empty");
+        text
+    });
+    let notice = Notice::from_catalog(NoticeLevel::Warning, NoticeMessage::new(code, text));
+    error.notice_with_data(notice)
+}
+
+/// The report of a command that was refused before it produced one: no documents, and a
+/// notice that carries the error, as a refused lint run reports it.
+pub(crate) fn failure_report(error: &CliError) -> Report {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    assemble(&[], vec![failure_notice(error, &cwd)], false)
 }
 
 /// An outcome for a run that could not start.
-fn failed(_request: &LintRequest, mut run: Run, error: &CliError) -> RunOutcome {
+fn failed(request: &LintRequest, mut run: Run, error: &CliError) -> RunOutcome {
     // The report must not read as a clean run: a notice marks it unsuccessful.
-    run.notices.push(Notice {
-        code: KebabName::new(error.code)
-            .unwrap_or_else(|_| KebabName::new("lint-failed").expect("lint-failed is kebab-case")),
-        level: NoticeLevel::Warning,
-        message: NonEmptyString::new(error.message.clone())
-            .unwrap_or_else(|_| NonEmptyString::new("lint failed").expect("not empty")),
-        path: None,
-        data: serde_json::Map::new(),
-    });
+    run.notices.push(failure_notice(error, &request.root));
     run.incomplete.push(error.clone());
     RunOutcome {
         incomplete: run.incomplete,
-        report: assemble(&[], run.notices),
+        report: assemble(&[], run.notices, false),
         ..RunOutcome::default()
     }
 }
 
 fn collect(
     request: &LintRequest,
+    targets: &[Result<TargetFiles, DiscoverError>],
     configs: &Configs<'_>,
     run: &mut Run,
 ) -> Result<Vec<Item>, CliError> {
@@ -363,7 +1038,7 @@ fn collect(
     if let Some(bytes) = &request.stdin {
         collect_stdin(request, bytes, configs, run, &mut items)?;
     }
-    collect_targets(request, configs, run, &mut items)?;
+    collect_targets(request, targets, configs, run, &mut items)?;
     unique_identities(&mut items);
     Ok(items)
 }
@@ -399,26 +1074,28 @@ fn unique_identities(items: &mut [Item]) {
 /// A discovery failure as one line, with paths in the form every other message uses.
 fn discover_message(err: &DiscoverError, root: &Path) -> String {
     let shown = |path: &Path| redact::shown_path(path, root);
-    match err {
-        DiscoverError::NoSuchTarget(target) => {
-            format!("{}: not found", shown(Path::new(target)))
-        }
+    let message = match err {
+        DiscoverError::NoSuchTarget(target) => EngineMessage::DiscoverNotFound {
+            path: shown(Path::new(target)),
+        },
         DiscoverError::UnsupportedSource { path, message } => {
-            format!("{}: {message}", shown(path))
+            EngineMessage::DiscoverSourceUnsupported {
+                path: shown(path),
+                reason: message.clone(),
+            }
         }
         DiscoverError::TooManyAlternatives { pattern, limit } => {
-            format!(
-                "glob {} expands to more than {limit} alternatives",
-                shown(Path::new(pattern))
-            )
+            EngineMessage::DiscoverGlobTooMany {
+                pattern: shown(Path::new(pattern)),
+                limit: *limit,
+            }
         }
-        DiscoverError::InvalidGlob { pattern, .. } => {
-            format!("invalid glob {}", shown(Path::new(pattern)))
-        }
-        DiscoverError::Walk { path, .. } => {
-            format!("{}: cannot walk the directory", shown(path))
-        }
-    }
+        DiscoverError::InvalidGlob { pattern, .. } => EngineMessage::DiscoverGlobInvalid {
+            pattern: shown(Path::new(pattern)),
+        },
+        DiscoverError::Walk { path, .. } => EngineMessage::DiscoverWalkFailed { path: shown(path) },
+    };
+    slopvac_messages::render(&message)
 }
 
 fn collect_stdin(
@@ -440,55 +1117,184 @@ fn collect_stdin(
             kind,
             config: config_for(configs, &request.root, Path::new(shown))?,
             dir: None,
+            path: None,
+            container: None,
         }),
-        (Err(why), _) => run.skip("input-unsupported", shown, format!("{shown}: {why}")),
-        (_, Err(_)) => run.skip("input-not-utf8", shown, format!("{shown}: not valid UTF-8")),
+        (Err(why), _) => run.skip_unsupported(shown, why),
+        (_, Err(_)) => run.skip_not_utf8(shown),
     }
     Ok(())
 }
 
+/// Read a document found on disk. A symlink was resolved by the caller, so `path` names the
+/// target. The read refuses a FIFO or device there instead of blocking on it. On a failure the
+/// run records a skip and the result is `None`.
+fn read_document(path: &Path, shown: &str, run: &mut Run) -> Option<Vec<u8>> {
+    read_regular(path)
+        .map_err(|e| skip_read_failure(&e, shown, run))
+        .ok()
+}
+
+/// Check that a binary document found on disk passes the checks of [`read_document`], without
+/// holding its bytes, so that a failure records its skip in discovery order. Returns whether
+/// the document passed.
+fn check_document(path: &Path, shown: &str, run: &mut Run) -> bool {
+    // A read of no bytes opens the file and checks it as a full read does, except for size.
+    if let Err(e) = slopvac_fs::read_regular_prefix(path, 0, slopvac_fs::ReadOptions::new()) {
+        skip_read_failure(&e, shown, run);
+        return false;
+    }
+    let too_large = path
+        .metadata()
+        .is_ok_and(|meta| meta.len() > slopvac_fs::MAX_DOCUMENT_BYTES);
+    if too_large {
+        skip_too_large(shown, run);
+    }
+    !too_large
+}
+
+/// Record in `run` the skip of the document `shown` that the read refused with `e`.
+fn skip_read_failure(e: &slopvac_fs::Error, shown: &str, run: &mut Run) {
+    skip_unread(is_too_large(e), shown, run);
+}
+
+fn is_too_large(e: &slopvac_fs::Error) -> bool {
+    e.input_kind() == Some(slopvac_fs::InputKind::TooLarge)
+}
+
+/// Record in `run` the skip of the document `shown` that a read refused, because the document
+/// is over the size cap or for another reason.
+fn skip_unread(too_large: bool, shown: &str, run: &mut Run) {
+    if too_large {
+        skip_too_large(shown, run);
+    } else {
+        run.skip_unreadable(
+            shown,
+            IoMessage::StdinNotReadable {
+                shown: shown.to_owned(),
+            }
+            .text(),
+        );
+    }
+}
+
+fn skip_too_large(shown: &str, run: &mut Run) {
+    // The sentence is the one of standard input, which has the same wording.
+    run.skip(
+        slopvac_config::Code::DocumentTooLarge.as_str(),
+        shown,
+        IoMessage::StdinDocumentTooLarge {
+            shown: shown.to_owned(),
+        }
+        .text(),
+    );
+}
+
+fn read_regular(path: &Path) -> slopvac_fs::Result<Vec<u8>> {
+    slopvac_fs::read_capped_regular(
+        path,
+        slopvac_fs::MAX_DOCUMENT_BYTES,
+        slopvac_fs::ReadOptions::new(),
+    )
+}
+
+/// A binary container's bytes or extraction while one step uses it. The step drops it when
+/// it is done, which frees that container's memory before the next container's step begins.
+struct Held<T: 'static>(T);
+
+impl<T: 'static> Held<T> {
+    fn new(value: T) -> Self {
+        #[cfg(test)]
+        live_held::acquire::<T>();
+        Self(value)
+    }
+}
+
+#[cfg(test)]
+impl<T: 'static> Drop for Held<T> {
+    fn drop(&mut self) {
+        live_held::release::<T>();
+    }
+}
+
+/// A test counter, per held type, of the values alive at once on this thread.
+#[cfg(test)]
+mod live_held {
+    use std::any::TypeId;
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+
+    thread_local! {
+        /// The live and the peak count of each type.
+        static COUNTS: RefCell<HashMap<TypeId, (usize, usize)>> = RefCell::new(HashMap::new());
+    }
+
+    pub(super) fn acquire<T: 'static>() {
+        COUNTS.with_borrow_mut(|counts| {
+            let (live, peak) = counts.entry(TypeId::of::<T>()).or_default();
+            *live += 1;
+            *peak = (*peak).max(*live);
+        });
+    }
+
+    pub(super) fn release<T: 'static>() {
+        COUNTS.with_borrow_mut(|counts| {
+            if let Some((live, _)) = counts.get_mut(&TypeId::of::<T>()) {
+                *live -= 1;
+            }
+        });
+    }
+
+    /// The most values of `T` alive at once since the last call.
+    pub(super) fn take_peak<T: 'static>() -> usize {
+        COUNTS.with_borrow_mut(|counts| {
+            let (live, peak) = counts.entry(TypeId::of::<T>()).or_default();
+            std::mem::replace(peak, *live)
+        })
+    }
+}
+
 fn collect_targets(
     request: &LintRequest,
+    targets: &[Result<TargetFiles, DiscoverError>],
     configs: &Configs<'_>,
     run: &mut Run,
     items: &mut Vec<Item>,
 ) -> Result<(), CliError> {
-    let selection = if request.code_comments {
-        Selection::CodeComments
-    } else {
-        Selection::Prose
-    };
-    let mut seen = HashSet::new();
-    for target in &request.targets {
+    let shower = redact::PathShower::new(&request.root);
+    // Every listing of one file merges before any file is read, so the kind and the name that
+    // format detection reads do not depend on which target listed the file first.
+    let mut merged: HashMap<PathBuf, DiscoveredFile> = HashMap::new();
+    for (file, resolved) in targets.iter().flatten().flat_map(|found| &found.files) {
+        match merged.entry(resolved.path.clone()) {
+            hash_map::Entry::Occupied(mut at) => at.get_mut().merge(file.clone()),
+            hash_map::Entry::Vacant(slot) => {
+                slot.insert(file.clone());
+            }
+        }
+    }
+    for (target, found) in request.targets.iter().zip(targets) {
         let shown_target = redact::shown_path(target, &request.root);
-        let found = match discover(
-            &[target.to_string_lossy().into_owned()],
-            Options::default().with_selection(selection),
-        ) {
+        let found = match found {
             Ok(found) => found,
             Err(err) => {
-                run.skip(
-                    "input-unreadable",
-                    &shown_target,
-                    discover_message(&err, &request.root),
-                );
+                run.skip_unreadable(&shown_target, discover_message(err, &request.root));
                 continue;
             }
         };
-        for skipped in found.skipped {
+        #[cfg(test)]
+        after_discovery::run();
+        for skipped in &found.skipped {
             let shown = redact::shown_path(&skipped.path, &request.root);
-            run.skip(
-                "input-unsupported",
-                &shown,
-                format!("{shown}: {}", skipped.reason),
-            );
+            run.skip_unsupported(&shown, &skipped.reason);
         }
-        for file in found.files {
-            let canonical = std::fs::canonicalize(&file.path).unwrap_or_else(|_| file.path.clone());
-            if !seen.insert(canonical.clone()) {
+        for (_, resolved) in &found.files {
+            let canonical = resolved.path.clone();
+            // The first listing of a file reads the merged one; a later listing finds it taken.
+            let Some(file) = merged.remove(&canonical) else {
                 continue;
-            }
-            let shown = redact::shown_path(&file.path, &request.root);
+            };
+            let shown = shower.shown(&file.path, resolved.canonical.as_deref());
             let config = config_for(configs, &request.root, &canonical)?;
             // Exclusions apply first, whether the config was found or named with `--config`,
             // so an excluded file is never read, parsed or reported.
@@ -497,37 +1303,43 @@ fn collect_targets(
             {
                 continue;
             }
-            let kind = match kind_of_file(&file.kind) {
+            if file.kind == FileKind::Binary {
+                // The probe and the lint each read the file again when they need it. This
+                // check records a read failure here, in discovery order.
+                if !check_document(&canonical, &shown, run) {
+                    continue;
+                }
+                items.push(Item {
+                    shown,
+                    text: String::new(),
+                    // Unused: `Engine::lint_binary` detects the format from the name and bytes.
+                    kind: Kind::Markdown,
+                    config,
+                    dir: canonical.parent().map(Path::to_path_buf),
+                    path: Some(canonical),
+                    container: Some(Container {
+                        name: file_name(&file.path),
+                        named: file.named,
+                        slot: Slot {
+                            notices: run.notices.len(),
+                            incomplete: run.incomplete.len(),
+                        },
+                    }),
+                });
+                continue;
+            }
+            let kind = match kind_of_path(&file.kind, &file.path) {
                 Ok(kind) => kind,
                 Err(why) => {
-                    run.skip("input-unsupported", &shown, format!("{shown}: {why}"));
+                    run.skip_unsupported(&shown, why);
                     continue;
                 }
             };
-            let read = std::fs::File::open(&file.path)
-                .map_err(slopvac_fs::Error::Read)
-                .and_then(|f| slopvac_fs::read_capped(f, slopvac_fs::MAX_DOCUMENT_BYTES));
-            let bytes = match read {
-                Ok(bytes) => bytes,
-                Err(slopvac_fs::Error::CapExceeded { .. }) => {
-                    run.skip(
-                        "document-too-large",
-                        &shown,
-                        format!("{shown}: larger than the 64 MiB document limit"),
-                    );
-                    continue;
-                }
-                Err(_) => {
-                    run.skip("input-unreadable", &shown, format!("{shown}: cannot read"));
-                    continue;
-                }
+            let Some(bytes) = read_document(&canonical, &shown, run) else {
+                continue;
             };
             let Ok(text) = String::from_utf8(bytes) else {
-                run.skip(
-                    "input-not-utf8",
-                    &shown,
-                    format!("{shown}: not valid UTF-8"),
-                );
+                run.skip_not_utf8(&shown);
                 continue;
             };
             items.push(Item {
@@ -536,13 +1348,51 @@ fn collect_targets(
                 kind,
                 config,
                 dir: canonical.parent().map(Path::to_path_buf),
+                path: Some(canonical),
+                container: None,
             });
         }
     }
     Ok(())
 }
 
-/// The config that applies to `file` and its path relative to the config root.
+/// The file a document resolves to. The shown path, the config and the read all take it
+/// from one canonicalization, so a link that changes during the run cannot make them name
+/// different files.
+struct Resolved {
+    /// The canonical path, when canonicalization succeeds.
+    canonical: Option<PathBuf>,
+    /// The canonical path, or else the path as found.
+    path: PathBuf,
+}
+
+/// Resolve `path`. Each discovered file resolves once, and validation and lint share it.
+fn resolve(path: &Path) -> Resolved {
+    resolve_with(path, |p| std::fs::canonicalize(p))
+}
+
+/// Resolve `path` with `canonicalize`, which a test can replace.
+fn resolve_with(
+    path: &Path,
+    mut canonicalize: impl FnMut(&Path) -> std::io::Result<PathBuf>,
+) -> Resolved {
+    let canonical = canonicalize(path).ok();
+    let path = canonical.clone().unwrap_or_else(|| path.to_path_buf());
+    Resolved { canonical, path }
+}
+
+/// The directory whose nearest config governs `file`.
+fn config_dir(root: &Path, file: &Path) -> PathBuf {
+    let absolute = root.join(file);
+    match absolute.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir.to_path_buf(),
+        _ => root.to_path_buf(),
+    }
+}
+
+/// The config that applies to `file` and its path relative to the config root. A file outside
+/// that root comes back absolute, so the config's root-relative matching rejects it. The path
+/// is for matching only; reports show the separate `shown` path.
 fn config_for(
     configs: &Configs<'_>,
     root: &Path,
@@ -553,52 +1403,522 @@ fn config_for(
     } else {
         root.join(file)
     };
-    let dir = absolute.parent().unwrap_or(root);
-    let dir = if dir.as_os_str().is_empty() {
-        root
-    } else {
-        dir
-    };
-    let found = configs.of(dir).map_err(|e| config_error(&e, root))?;
+    let dir = config_dir(root, file);
+    let found = configs.of(&dir).map_err(|e| config_error(&e, root))?;
     Ok(found.map(|config| {
         let rel = absolute
             .strip_prefix(&config.root)
-            .map_or_else(|_| file.to_path_buf(), Path::to_path_buf);
+            .map_or_else(|_| absolute.clone(), Path::to_path_buf);
         (config, rel)
     }))
 }
 
-/// Settings and the indexes of the items that share them.
-type Groups = BTreeMap<String, (slopvac_engine::Settings, Vec<usize>)>;
+/// One problem in a document's `slopvac:` block, worded without the document's values.
+pub(crate) struct BlockError {
+    /// The diagnostic's stable code.
+    pub(crate) code: &'static str,
+    /// `<shown>:<line>:<column>: <key pointer>`, as the document gave the names.
+    pub(crate) raw: String,
+    /// The same with the file name and the key names escaped for a terminal.
+    pub(crate) escaped: String,
+}
 
-/// Group the items by their settings: one engine per distinct settings.
+/// Key paths of the `slopvac:` block that the schema itself names. A key under a map
+/// (`rules`, `categories`), an unknown key and an array index come from the document, so a
+/// path is shown only up to the last prefix listed here.
+const SCHEMA_PATHS: &[&[&str]] = &[
+    &["slopvac"],
+    &["slopvac", "v"],
+    &["slopvac", "genre"],
+    &["slopvac", "profile"],
+    &["slopvac", "profile", "name"],
+    &["slopvac", "profile", "severity_shift"],
+    &["slopvac", "locale"],
+    &["slopvac", "thresholds"],
+    &["slopvac", "thresholds", "max_total_per_100_words"],
+    &["slopvac", "thresholds", "max_errors"],
+    &["slopvac", "thresholds", "max_warnings"],
+    &["slopvac", "thresholds", "min_score"],
+    &["slopvac", "thresholds", "max_unicode_dashes"],
+    &["slopvac", "categories"],
+    &["slopvac", "rules"],
+    &["slopvac", "terms"],
+    &["slopvac", "terms", "allow"],
+];
+
+/// The JSON pointer of `path` cut at the first segment the schema does not own, `/` when no
+/// segment is owned.
+fn schema_pointer(path: &[String]) -> String {
+    let owned = (1..=path.len())
+        .take_while(|&n| {
+            SCHEMA_PATHS.iter().any(|known| {
+                // A directive names the same fields as the block, under its own root.
+                let root = if path[0] == "directive" {
+                    "directive"
+                } else {
+                    known[0]
+                };
+                std::iter::once(root)
+                    .chain(known[1..].iter().copied())
+                    .eq(path[..n].iter().map(String::as_str))
+            })
+        })
+        .count();
+    if owned == 0 {
+        return "/".to_owned();
+    }
+    path[..owned].iter().fold(String::new(), |mut acc, seg| {
+        acc.push('/');
+        acc.push_str(seg);
+        acc
+    })
+}
+
+/// The problems that `read` found in the block of the document `text`, shown as `shown`. Only
+/// the code, the position and the key path are reported: a diagnostic's own message quotes
+/// the offending value, and front matter values stay out of error output (policies 1.7).
+pub(crate) fn block_errors(shown: &str, text: &str, blocks: &DocumentBlocks) -> Vec<BlockError> {
+    let lines = slopvac_config::tree::LineIndex::new(text);
+    [&blocks.front_matter, &blocks.directives]
+        .into_iter()
+        .flat_map(|read| &read.diagnostics)
+        .map(|d| {
+            let (line, column) = d.location_in(&lines);
+            let pointer = schema_pointer(&d.path);
+            // The limit refusal says only how many entries fit, so its message is safe to
+            // show. Every other message may quote a value of the document.
+            let limit = slopvac_config::directives::is_over_cap(d).then_some(&d.message);
+            BlockError {
+                code: d.code.as_str(),
+                raw: block_message(shown, line, column, &pointer, limit.map(String::as_str)),
+                escaped: block_message(
+                    &slopvac_sanitize::line(shown),
+                    line,
+                    column,
+                    &slopvac_sanitize::line(&pointer),
+                    limit.map(|m| slopvac_sanitize::line(m)).as_deref(),
+                ),
+            }
+        })
+        .collect()
+}
+
+/// The text of one problem in a `slopvac:` block. `limit` is the message of a cap refusal.
+fn block_message(
+    shown: &str,
+    line: usize,
+    column: usize,
+    pointer: &str,
+    limit: Option<&str>,
+) -> String {
+    let (shown, pointer) = (shown.to_owned(), pointer.to_owned());
+    match limit {
+        Some(limit) => slopvac_messages::render(&EngineMessage::BlockErrorLimit {
+            shown,
+            line,
+            column,
+            pointer,
+            limit: limit.to_owned(),
+        }),
+        None => slopvac_messages::render(&EngineMessage::BlockError {
+            shown,
+            line,
+            column,
+            pointer,
+        }),
+    }
+}
+
+/// The `slopvac:` block and the inline directives of the item, read under the project's front
+/// matter policy. A top-level `genre` key is ordinary data and never counts.
+fn read_block(item: &Item) -> DocumentBlocks {
+    let config = item.config.as_ref().map(|(config, _)| &**config);
+    read_block_under(&item.text, &item.shown, item.kind, config)
+}
+
+/// Read the `slopvac:` block and the inline directives of `text`, a document of the engine
+/// kind `kind`, under the policy of `config`, or the core defaults when `config` is `None`.
+pub(crate) fn read_block_under(
+    text: &str,
+    shown: &str,
+    kind: Kind,
+    config: Option<&LoadedConfig>,
+) -> DocumentBlocks {
+    DocumentBlocks::read(text, shown, kind, config)
+}
+
+/// The genre that a document sets, when the policy allows it and the block is valid.
+pub(crate) fn declared_genre(blocks: &DocumentBlocks) -> Option<String> {
+    blocks.declared_genre()
+}
+
+/// A config-relative path as the forward-slash text that `files` patterns match against.
+pub(crate) fn rel_text(rel: &Path) -> String {
+    rel.components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// Settings, term inputs and spelling choice, and the indexes of the items that share them.
+type Groups = BTreeMap<String, (slopvac_engine::Settings, TermInputs, Spelling, Vec<usize>)>;
+
+/// The engine settings of the file at `rel`, relative to the root of `config`, and the
+/// resolved config they came from. `slopvac lint` and the before and after sides of
+/// `slopvac migrate` share it.
+///
+/// # Errors
+/// As [`lint_settings::build`].
+pub(crate) fn file_settings(
+    rules: &Catalog,
+    config: &LoadedConfig,
+    rel: &Path,
+    overrides: &Overrides,
+    layers: &DocumentLayers,
+) -> Result<(slopvac_engine::Settings, slopvac_config::Resolved), CliError> {
+    let resolved = lint_settings::resolve(config, rel, layers, rules.presets());
+    settings_of(rules, config, resolved, overrides, layers)
+}
+
+/// [`file_settings`] from the config that `config` and `layers` already resolved to.
+fn settings_of(
+    rules: &Catalog,
+    config: &LoadedConfig,
+    resolved: slopvac_config::Resolved,
+    overrides: &Overrides,
+    layers: &DocumentLayers,
+) -> Result<(slopvac_engine::Settings, slopvac_config::Resolved), CliError> {
+    let files = config_files(config);
+    let (mut settings, _) = lint_settings::build_with_origins(
+        rules,
+        &resolved,
+        layers.detected_genre(),
+        lint_settings::config_sources(&files),
+        overrides,
+    )?;
+    settings.genre_assignments = Some(lint_settings::genre_assignments(config));
+    // `und` turns the spelling check off, whatever level a layer gives the rule.
+    if Spelling::of(&resolved, overrides.locale.as_deref()).is_off() {
+        settings
+            .rule_levels
+            .insert(spelling::rule_id(), slopvac_engine::Level::Off);
+    }
+    Ok((settings, resolved))
+}
+
+/// The settings of the probe engine for the documents of `config`, from the config that `rel`
+/// resolves to without document layers. The genre that a layer names for `rel` is left out,
+/// so a file whose genre is refused does not take the probe from the files beside it.
+///
+/// # Errors
+/// As [`lint_settings::build`].
+pub(crate) fn probe_settings(
+    rules: &Catalog,
+    config: &LoadedConfig,
+    rel: &Path,
+    overrides: &Overrides,
+) -> Result<slopvac_engine::Settings, CliError> {
+    let resolved = lint_settings::resolve(config, rel, &DocumentLayers::default(), rules.presets());
+    let files = config_files(config);
+    let mut settings = lint_settings::build_probe(
+        rules,
+        &resolved,
+        lint_settings::config_sources(&files),
+        overrides,
+    )?;
+    settings.genre_assignments = Some(lint_settings::genre_assignments(config));
+    Ok(settings)
+}
+
+/// The engine input of `item`, as the lint of the item builds it.
+fn input_of<'a>(item: &'a Item, rel: Option<&'a str>, declared: Option<&'a str>) -> Input<'a> {
+    let mut input = Input::new(&item.shown, &item.text).with_kind(item.kind);
+    if let Some(rel) = rel {
+        input = input.with_relative_path(rel);
+    }
+    if let Some(genre) = declared {
+        input = input.with_declared_genre(genre);
+    }
+    input
+}
+
+/// What a probe extracts from a binary container, or the error of that probe.
+type Extraction = Result<BinaryRead, EngineError>;
+
+/// What the probe of a binary container's config gave for it.
+enum Probed {
+    /// The probe at this index of [`Reads::probes`] read the container and chose its genre.
+    /// The lint asks that probe to read the container again.
+    Read(usize, Fingerprint),
+    /// The probe failed with this error. The lint reports it without extracting again.
+    Failed(EngineError, Fingerprint),
+    /// The probe could not read the file, which the run skips without linting it. The flag
+    /// says whether the file is over the size cap.
+    Unreadable { too_large: bool },
+}
+
+/// What reading the items once gives, for each item: its read, and the genre the engine
+/// chooses for it. Both are `None` for a document that cannot be read. A binary container
+/// has what its probe gave instead of a text read. The probe keeps no extraction: each one
+/// would hold up to the extractor's output cap until the lint of its group.
+struct Reads {
+    preparsed: Vec<Option<Preparsed>>,
+    binary: Vec<Option<Probed>>,
+    detected: Vec<Option<slopvac_model::GenreResult>>,
+    /// The probe engine of each config that has a binary container.
+    probes: Vec<Engine>,
+}
+
+impl Reads {
+    /// Whether the probe could not read item `i`.
+    fn unreadable(&self, i: usize) -> bool {
+        matches!(self.binary[i], Some(Probed::Unreadable { .. }))
+    }
+
+    /// Record the skip of each container that the probe could not read, at the place where
+    /// discovery reached it, so that the notices keep discovery order.
+    fn skip_unreadable(&self, items: &[Item], run: &mut Run) {
+        // From the last item back, so that each insertion leaves the earlier places valid.
+        for (item, probed) in items.iter().zip(&self.binary).rev() {
+            let (Some(Probed::Unreadable { too_large }), Some(container)) =
+                (probed, &item.container)
+            else {
+                continue;
+            };
+            let mut skipped = Run::default();
+            skip_unread(*too_large, &item.shown, &mut skipped);
+            let Slot {
+                notices,
+                incomplete,
+            } = container.slot;
+            run.notices.splice(notices..notices, skipped.notices);
+            run.incomplete
+                .splice(incomplete..incomplete, skipped.incomplete);
+        }
+    }
+}
+
+/// Read each item, and ask the engine of its config for the genre of each.
+///
+/// The settings of an item follow its genre, and the engine needs the settings, so a probe
+/// engine per config reads and detects first. It is built from the settings of the config
+/// before any genre layer, which decide neither the genres nor the parse. The run parses each
+/// text document once, here, and the engines of the groups take these reads. The lint reads
+/// each binary container from disk again and asks its probe to extract it again.
+fn preparse(request: &LintRequest, items: &[Item], rules: &Catalog) -> Reads {
+    #[cfg(test)]
+    around_probe::run(around_probe::Point::Before);
+    let none = LoadedConfig::without_files(request.root.clone());
+    let roots = project_roots(request, items);
+    let mut reads = Reads {
+        preparsed: items.iter().map(|_| None).collect(),
+        binary: items.iter().map(|_| None).collect(),
+        detected: vec![None; items.len()],
+        probes: Vec::new(),
+    };
+    let mut by_config: BTreeMap<Option<usize>, Vec<usize>> = BTreeMap::new();
+    for (index, item) in items.iter().enumerate() {
+        let key = item.config.as_ref().map(|(c, _)| Arc::as_ptr(c) as usize);
+        by_config.entry(key).or_default().push(index);
+    }
+    for indexes in by_config.into_values() {
+        let first = &items[indexes[0]];
+        let (config, rel) = match &first.config {
+            Some((config, rel)) => (config.as_ref(), rel.clone()),
+            None => (&none, PathBuf::from(&first.shown)),
+        };
+        // The probe shares the run's one catalogue, as the engines of the groups do.
+        let probe = probe_settings(rules, config, &rel, &request.overrides)
+            .ok()
+            .and_then(|settings| {
+                crate::rule_catalog::engine(rules.context(), rules.shared_sets(), settings)
+                    .ok()
+                    .map(|engine| engine.with_project_roots(roots.clone()))
+            });
+        let Some(probe) = probe else {
+            continue;
+        };
+        // A binary container has no text to read: the probe extracts its segments and
+        // chooses its genre from them, and the lint of its group asks the probe again.
+        let (containers, indexes): (Vec<usize>, Vec<usize>) = indexes
+            .into_iter()
+            .partition(|&i| items[i].container.is_some());
+        read_containers(&probe, items, &containers, request.binary_clock, &mut reads);
+        let relatives: Vec<Option<String>> = indexes
+            .iter()
+            .map(|&i| items[i].config.as_ref().map(|(_, rel)| rel_text(rel)))
+            .collect();
+        let declared: Vec<Option<String>> = indexes
+            .iter()
+            .map(|&i| {
+                let blocks = read_block(&items[i]);
+                // A block that the run refuses declares no genre.
+                lint_settings::validate_front_matter(&blocks, rules, &request.root)
+                    .ok()
+                    .and_then(|_| declared_genre(&blocks))
+            })
+            .collect();
+        let inputs: Vec<Input<'_>> = indexes
+            .iter()
+            .zip(relatives.iter().zip(&declared))
+            .map(|(&i, (rel, genre))| input_of(&items[i], rel.as_deref(), genre.as_deref()))
+            .collect();
+        for ((&i, input), read) in indexes.iter().zip(&inputs).zip(probe.preparse_all(&inputs)) {
+            if let Ok(pre) = read {
+                reads.detected[i] = probe.detect_genre(input, &pre).ok().flatten();
+                reads.preparsed[i] = Some(pre);
+            }
+        }
+        if !containers.is_empty() {
+            reads.probes.push(probe);
+        }
+    }
+    #[cfg(test)]
+    around_probe::run(around_probe::Point::After);
+    reads
+}
+
+/// Extract the segments of each binary container of `containers` with `probe`, and ask it for
+/// the genre of the container. A format no extractor reads gets a genre too, that of a
+/// container without segments. When the probe fails to choose a genre, the container keeps
+/// that error, and its lint reports it without reading the container again. The loop drops
+/// each extraction and file before it reads the next container. `clock`, when given, replaces
+/// the system clock of each extraction deadline.
+fn read_containers(
+    probe: &Engine,
+    items: &[Item],
+    containers: &[usize],
+    clock: Option<&'static dyn slopvac_extract::Clock>,
+    reads: &mut Reads,
+) {
+    let index = reads.probes.len();
+    for &i in containers {
+        let item = &items[i];
+        let Some(container) = &item.container else {
+            continue;
+        };
+        let Some(path) = item.path.as_deref() else {
+            continue;
+        };
+        let held = match read_regular(path) {
+            Ok(bytes) => Held::new(bytes),
+            Err(e) => {
+                reads.binary[i] = Some(Probed::Unreadable {
+                    too_large: is_too_large(&e),
+                });
+                continue;
+            }
+        };
+        let fingerprint = Fingerprint::of(&held.0);
+        reads.binary[i] = Some(Probed::Read(index, fingerprint));
+        let rel = item.config.as_ref().map(|(_, rel)| rel_text(rel));
+        let input = binary_input(item, container, &held.0, rel.as_deref(), clock);
+        let extraction = Held::new(probe.read_binary(&input));
+        match &extraction.0 {
+            Ok(read) => reads.detected[i] = probe.detect_binary_genre(&input, read).ok(),
+            Err(err) => reads.binary[i] = Some(Probed::Failed(err.clone(), fingerprint)),
+        }
+    }
+}
+
+/// The engine input of the binary container `item`, whose file is `container`. `clock`,
+/// when given, replaces the system clock of its extraction deadline.
+fn binary_input<'a>(
+    item: &'a Item,
+    container: &'a Container,
+    bytes: &'a [u8],
+    rel: Option<&'a str>,
+    clock: Option<&'static dyn slopvac_extract::Clock>,
+) -> BinaryInput<'a> {
+    let mut input = BinaryInput::new(&item.shown, bytes).with_name(&container.name);
+    if let Some(rel) = rel {
+        input = input.with_relative_path(rel);
+    }
+    if let Some(clock) = clock {
+        input = input.with_clock(clock);
+    }
+    input
+}
+
+/// Group the items by their settings: one engine per distinct settings. The probe reads each
+/// item to choose the genre its settings follow, and the reads come back for the engines.
 fn group_by_settings(
     request: &LintRequest,
     items: &[Item],
-    rules: &slopvac_rules::RuleSet,
-) -> Result<Groups, CliError> {
+    rules: &Catalog,
+    run: &mut Run,
+) -> Result<(Groups, Reads), CliError> {
     let mut groups = Groups::new();
     let none = LoadedConfig::without_files(request.root.clone());
+    let reads = preparse(request, items, rules);
+    reads.skip_unreadable(items, run);
     for (index, item) in items.iter().enumerate() {
+        if reads.unreadable(index) {
+            continue;
+        }
         let (config, rel) = match &item.config {
             Some((config, rel)) => (config.as_ref(), rel.clone()),
             None => (&none, PathBuf::from(&item.shown)),
         };
-        let resolved = lint_settings::resolve(config, &rel);
-        let files = config_files(config);
-        let settings = lint_settings::build(
-            rules,
-            &resolved,
-            lint_settings::config_sources(&files),
-            &request.overrides,
-        )?;
+        let blocks = read_block(item);
+        match lint_settings::validate_front_matter(&blocks, rules, &request.root) {
+            Ok(notices) => run.notices.extend(notices),
+            Err(err) => {
+                // The other block errors are still reported, as the genre refusal does.
+                run.front_matter_errors(item, &blocks);
+                run.refuse(&item.shown, err);
+                continue;
+            }
+        }
+        let layers =
+            DocumentLayers::from_blocks(&blocks).with_detected_genre(reads.detected[index].clone());
+        let resolved = lint_settings::resolve(config, &rel, &layers, rules.presets());
+        // A document whose genre no registry holds is not linted, and the run goes on. Its
+        // other block errors are still reported, as a linted document's are.
+        if let Err(err) = lint_settings::check_genre(&resolved, rules) {
+            run.front_matter_errors(item, &blocks);
+            run.refuse(&item.shown, err);
+            continue;
+        }
+        let (settings, terms, spelling, key) =
+            settings_for_resolved(rules, config, resolved, &request.overrides, &layers)?;
         groups
-            .entry(format!("{settings:?}"))
-            .or_insert_with(|| (settings, Vec::new()))
-            .1
+            .entry(key)
+            .or_insert_with(|| (settings, terms, spelling, Vec::new()))
+            .3
             .push(index);
     }
-    Ok(groups)
+    Ok((groups, reads))
+}
+
+/// The engine settings, term inputs and spelling choice for the file at `rel` under `config`,
+/// and the key that two files share exactly when one engine serves both. `slopvac lint` and
+/// the language server both resolve a file's settings here.
+pub(crate) fn settings_for(
+    rules: &Catalog,
+    config: &LoadedConfig,
+    rel: &Path,
+    cli: &Overrides,
+    layers: &DocumentLayers,
+) -> Result<(slopvac_engine::Settings, TermInputs, Spelling, String), CliError> {
+    let resolved = lint_settings::resolve(config, rel, layers, rules.presets());
+    settings_for_resolved(rules, config, resolved, cli, layers)
+}
+
+/// [`settings_for`] from the config that `config` and `layers` already resolved to.
+fn settings_for_resolved(
+    rules: &Catalog,
+    config: &LoadedConfig,
+    resolved: slopvac_config::Resolved,
+    cli: &Overrides,
+    layers: &DocumentLayers,
+) -> Result<(slopvac_engine::Settings, TermInputs, Spelling, String), CliError> {
+    let (settings, resolved) = settings_of(rules, config, resolved, cli, layers)?;
+    let terms =
+        lint_terms::inputs(&resolved, &config.root).with_plugins(rules.plugin_terms().clone());
+    let spelling = Spelling::of(&resolved, cli.locale.as_deref());
+    let key = format!("{settings:?}{terms:?}{spelling:?}");
+    Ok((settings, terms, spelling, key))
 }
 
 /// The directories an RST interpreter is never taken from: the working directory, the
@@ -606,7 +1926,6 @@ fn group_by_settings(
 /// A repository outside the working directory is untrusted code, and a `python` it ships on
 /// `PATH` must not run.
 fn project_roots(request: &LintRequest, items: &[Item]) -> Vec<PathBuf> {
-    let mut roots: Vec<PathBuf> = vec![request.root.clone()];
     let mut starts: Vec<PathBuf> = items.iter().filter_map(|i| i.dir.clone()).collect();
     for target in &request.targets {
         let absolute = request.root.join(target);
@@ -616,6 +1935,14 @@ fn project_roots(request: &LintRequest, items: &[Item]) -> Vec<PathBuf> {
             starts.push(dir);
         }
     }
+    rst_roots(&request.root, starts)
+}
+
+/// The directories an RST interpreter is never taken from, for a run in `cwd` that reads files
+/// in the directories `starts`: `cwd`, each start, and the repository root above each start,
+/// sorted and without duplicates.
+pub(crate) fn rst_roots(cwd: &Path, starts: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = vec![cwd.to_path_buf()];
     for start in starts {
         if let Some(repo) = start.ancestors().find(|d| d.join(".git").exists()) {
             roots.push(repo.to_path_buf());
@@ -627,114 +1954,1481 @@ fn project_roots(request: &LintRequest, items: &[Item]) -> Vec<PathBuf> {
     roots
 }
 
+/// What a fix run needs besides the items: the engine of the group and, for each input of
+/// the group, the lint context `lint_items` gives the engine.
+struct FixContext<'a> {
+    /// The root handle opened before the files were collected.
+    root: &'a std::io::Result<Root>,
+    engine: &'a Engine,
+    relatives: &'a [Option<String>],
+    declared: &'a [Option<String>],
+}
+
+/// The entries of `values` whose flag in `keep` is set.
+fn retain<T: Clone>(values: &[T], keep: &[bool]) -> Vec<T> {
+    values
+        .iter()
+        .zip(keep)
+        .filter(|(_, keep)| **keep)
+        .map(|(value, _)| value.clone())
+        .collect()
+}
+
+/// The reason for an I/O error: the typed causes the engine raises get their catalog text,
+/// anything else the system's own wording.
+fn io_reason(source: &std::io::Error) -> LintFixReason {
+    let cause = source.get_ref();
+    if cause.is_some_and(<dyn std::error::Error + Send + Sync>::is::<AclCheckFailed>) {
+        LintFixReason::AclCheck
+    } else if cause.is_some_and(<dyn std::error::Error + Send + Sync>::is::<RootChanged>) {
+        LintFixReason::RootChanged
+    } else {
+        LintFixReason::Io {
+            detail: source.to_string(),
+        }
+    }
+}
+
+/// The reason text for a fix that failed for a cause other than a refusal or a lint error.
+fn fix_failure_reason(err: FixError) -> String {
+    let reason = match err {
+        FixError::NotUtf8(_) => LintFixReason::NotUtf8,
+        FixError::Io { source, .. } => io_reason(&source),
+        other => LintFixReason::Io {
+            detail: other.to_string(),
+        },
+    };
+    slopvac_messages::render(&reason)
+}
+
+/// Write the safe replacements of each file in `indexes` and swap the text of the item for
+/// the fixed text, so the report that follows describes the file as it is now.
+///
+/// Returns, for each index, whether the file is still to be reported: a file the engine
+/// refused to write is recorded as not checked (exit 2) and left out. Standard input has no
+/// file and is never written.
+fn fix_group(
+    context: &FixContext<'_>,
+    indexes: &[usize],
+    items: &mut [Item],
+    run: &mut Run,
+) -> Vec<bool> {
+    let mut keep = Vec::with_capacity(indexes.len());
+    for (position, &index) in indexes.iter().enumerate() {
+        let item = &mut items[index];
+        // `--fix` leaves a binary container as it is (`SkipReason::BinaryHost`).
+        let (Some(path), None) = (item.path.clone(), &item.container) else {
+            keep.push(true);
+            continue;
+        };
+        let file_context = FileContext::new(item.kind)
+            .with_shown(&item.shown)
+            .with_relative_path(context.relatives[position].as_deref())
+            .with_declared_genre(context.declared[position].as_deref());
+        let root = match context.root {
+            Ok(root) => root,
+            Err(err) => {
+                let shown = item.shown.clone();
+                let failed = LintFixMessage::Failed {
+                    shown: shown.clone(),
+                    reason: slopvac_messages::render(&io_reason(err)),
+                };
+                run.skip(failed.code(), &shown, slopvac_messages::render(&failed));
+                keep.push(false);
+                continue;
+            }
+        };
+        let fixed = fix_file_in(
+            context.engine,
+            root,
+            &path,
+            &file_context,
+            false,
+            None,
+            &mut |_| Ok(()),
+        );
+        match fixed {
+            Ok(FileFix::Done(result)) => {
+                // The fix read the file again, so its text is the one to report even when
+                // nothing was written.
+                let result = *result;
+                item.text = result.report.text;
+                // Notices of the fix run, such as a fix that a standalone HTML file does not
+                // get: shown, never a failure.
+                run.notices.extend(result.notices);
+                keep.push(true);
+            }
+            Ok(FileFix::Refused(refusal)) => {
+                let shown = item.shown.clone();
+                let message = slopvac_messages::render(&LintFixMessage::Refused {
+                    shown: shown.clone(),
+                    reason: refusal.code().to_owned(),
+                });
+                run.skip(refusal.code(), &shown, message);
+                keep.push(false);
+            }
+            Err(FixError::Engine(err)) => {
+                run.skip_engine_error(&item.shown, &err);
+                keep.push(false);
+            }
+            Err(err) => {
+                let shown = item.shown.clone();
+                let failed = LintFixMessage::Failed {
+                    shown: shown.clone(),
+                    reason: fix_failure_reason(err),
+                };
+                run.skip(failed.code(), &shown, slopvac_messages::render(&failed));
+                keep.push(false);
+            }
+        }
+    }
+    keep
+}
+
 fn lint_items(
     request: &LintRequest,
-    items: Vec<Item>,
-    rules: slopvac_rules::RuleSet,
+    root: Option<&std::io::Result<Root>>,
+    mut items: Vec<Item>,
+    rules: &Catalog,
     mut run: Run,
 ) -> RunOutcome {
-    let groups = match group_by_settings(request, &items, &rules) {
-        Ok(groups) => groups,
+    let (groups, mut parsed) = match group_by_settings(request, &items, rules, &mut run) {
+        Ok(found) => found,
         Err(err) => return failed(request, run, &err),
     };
 
+    // A fix changes the text, so what was read of it no longer holds. A fix leaves a binary
+    // container as it is, so what its probe chose still holds.
+    if root.is_some() {
+        parsed.preparsed.fill_with(|| None);
+    }
     let mut documents: Vec<Option<Document>> = vec![None; items.len()];
-    let mut spare = Some(rules);
-    for (settings, indexes) in groups.into_values() {
-        // The engine owns its rule set, and a set does not clone: reload it for later groups.
-        let set = match spare.take().map_or_else(rule_catalog::core, Ok) {
-            Ok(set) => set,
+    // The term spellings that exempt nothing, joined over the groups for one run notice.
+    let mut refused_terms = std::collections::BTreeSet::new();
+    for (settings, terms, spelling, indexes) in groups.into_values() {
+        // Every group's engine shares the run's one catalogue, with the spelling rule of the
+        // group's locale and `terms.allow` words, and the genres and taggers of its plugins.
+        let engine = match rules.engine_for(&spelling, settings, &terms, &request.root) {
+            Ok(engine) => engine.with_project_roots(project_roots(request, &items)),
             Err(err) => return failed(request, run, &err),
         };
-        let engine = match Engine::new(vec![set], settings) {
-            Ok(engine) => engine.with_project_roots(project_roots(request, &items)),
-            Err(err) => {
-                return failed(
-                    request,
-                    run,
-                    &CliError::new("engine-unavailable", err.to_string()),
-                );
-            }
-        };
-        let inputs: Vec<Input<'_>> = indexes
+        refused_terms.extend(engine.refused_terms().iter().cloned());
+        let relatives: Vec<Option<String>> = indexes
             .iter()
-            .map(|&i| Input::new(&items[i].shown, &items[i].text).with_kind(items[i].kind))
+            .map(|&i| items[i].config.as_ref().map(|(_, rel)| rel_text(rel)))
             .collect();
-        for (&index, result) in indexes.iter().zip(engine.lint_all(&inputs)) {
+        let (indexes, relatives) = if let Some(root) = root {
+            // The fix needs the genre each file declares before it is fixed. The report
+            // below reads the front matter again from the text that is left.
+            let declared: Vec<Option<String>> = indexes
+                .iter()
+                .map(|&i| declared_genre(&read_block(&items[i])))
+                .collect();
+            let context = FixContext {
+                root,
+                engine: &engine,
+                relatives: &relatives,
+                declared: &declared,
+            };
+            let keep = fix_group(&context, &indexes, &mut items, &mut run);
+            (retain(&indexes, &keep), retain(&relatives, &keep))
+        } else {
+            (indexes, relatives)
+        };
+        let reads: Vec<DocumentBlocks> = indexes.iter().map(|&i| read_block(&items[i])).collect();
+        for (&i, read) in indexes.iter().zip(&reads) {
+            run.front_matter_errors(&items[i], read);
+        }
+        let declared: Vec<Option<String>> =
+            reads.iter().map(DocumentBlocks::declared_genre).collect();
+        let mut texts = Vec::with_capacity(indexes.len());
+        let mut inputs: Vec<Input<'_>> = Vec::with_capacity(indexes.len());
+        for (&i, (rel, genre)) in indexes.iter().zip(relatives.iter().zip(&declared)) {
+            let item = &items[i];
+            if item.container.is_some() {
+                let clock = request.binary_clock;
+                documents[i] = lint_container(
+                    &engine,
+                    (&items, i),
+                    &parsed,
+                    rel.as_deref(),
+                    clock,
+                    &mut run,
+                );
+                continue;
+            }
+            let input = input_of(item, rel.as_deref(), genre.as_deref());
+            inputs.push(match &parsed.preparsed[i] {
+                Some(pre) => input.with_preparsed(pre),
+                None => input,
+            });
+            texts.push(i);
+        }
+        for (&index, result) in texts.iter().zip(engine.lint_all_with_notices(&inputs)) {
             match result {
-                Ok(document) => documents[index] = Some(document),
+                Ok((document, notices)) => {
+                    // Extraction notices of unsupported content: shown, never a failure.
+                    run.notices.extend(notices);
+                    documents[index] = Some(document);
+                }
                 Err(err) => {
-                    let shown = items[index].shown.clone();
-                    run.skip("lint-failed", &shown, format!("{shown}: {err}"));
+                    run.skip_engine_error(&items[index].shown, &err);
+                }
+            }
+        }
+    }
+    run.notices
+        .extend(slopvac_engine::Engine::term_exemption_notice(
+            &refused_terms,
+        ));
+
+    outcome_of(documents, items, request, run)
+}
+
+/// The outcome of a run that linted `items` into `documents`, one slot per item.
+fn outcome_of(
+    documents: Vec<Option<Document>>,
+    items: Vec<Item>,
+    request: &LintRequest,
+    mut run: Run,
+) -> RunOutcome {
+    let documents: Vec<Document> = documents.into_iter().flatten().collect();
+    push_incomplete(&documents, request, &mut run);
+    // A binary container has no text for the column-aware formats: its findings carry the
+    // segment-local positions of their origin.
+    let sources = items
+        .into_iter()
+        .filter(|item| item.container.is_none())
+        .map(|item| (item.shown, item.text))
+        .collect();
+    let complete = run.incomplete.is_empty();
+    RunOutcome {
+        documents: documents.len(),
+        gate_failed: documents.iter().any(|d| !d.gate.is_passed()),
+        incomplete: run.incomplete,
+        report: assemble(&documents, run.notices, complete),
+        sources,
+        refusal: None,
+    }
+}
+
+/// Record a `check-incomplete` error in `run` for each warning in the `unchecked` list of
+/// `documents`.
+fn push_incomplete(documents: &[Document], request: &LintRequest, run: &mut Run) {
+    for document in documents {
+        for notice in &document.unchecked {
+            if notice.level == NoticeLevel::Warning {
+                // Part of the check did not run, so the result cannot establish a pass.
+                // The notice keeps raw text for the report formats. The error reaches stderr, so
+                // it gets the project root redacted and the whole text escaped once.
+                let heading = EngineMessage::CheckIncomplete {
+                    path: document.path.to_string(),
+                    notice: notice.code.as_str().to_owned(),
+                };
+                // The notice message follows the heading, after a space, and is never an
+                // argument: it can quote the document.
+                let mut raw = slopvac_messages::render(&heading);
+                raw.push(' ');
+                raw.push_str(&notice.message.to_string());
+                run.incomplete.push(CliError::new(
+                    heading.code(),
+                    line(&redact::redact_root(&raw, &request.root)),
+                ));
+            }
+        }
+    }
+}
+
+/// Read the binary container `items[i]` again and lint it with `engine`, and return its
+/// document. Its probe extracts it again when the probe read it before, and the lint drops
+/// the bytes and the extraction before it returns.
+fn lint_container(
+    engine: &Engine,
+    (items, i): (&[Item], usize),
+    parsed: &Reads,
+    rel: Option<&str>,
+    clock: Option<&'static dyn slopvac_extract::Clock>,
+    run: &mut Run,
+) -> Option<Document> {
+    let item = &items[i];
+    let container = item.container.as_ref()?;
+    let held = Held::new(read_document(item.path.as_deref()?, &item.shown, run)?);
+    // The settings follow what the probe read, so a file that changed since then is skipped.
+    if let Some(Probed::Read(_, probed) | Probed::Failed(_, probed)) = &parsed.binary[i]
+        && *probed != Fingerprint::of(&held.0)
+    {
+        let changed = IoMessage::InputChanged {
+            shown: item.shown.clone(),
+        };
+        run.skip_unreadable(&item.shown, changed.text());
+        return None;
+    }
+    let extraction: Option<Held<Extraction>> = match &parsed.binary[i] {
+        Some(Probed::Read(probe, _)) => {
+            let input = binary_input(item, container, &held.0, rel, clock);
+            Some(Held::new(parsed.probes[*probe].read_binary(&input)))
+        }
+        Some(Probed::Failed(err, _)) => Some(Held::new(Err(err.clone()))),
+        Some(Probed::Unreadable { .. }) | None => None,
+    };
+    let read = extraction.as_ref().map(|held| &held.0);
+    lint_binary_item(engine, item, (container, &held.0), rel, read, clock, run)
+}
+
+/// Lint the binary container `item`, whose file is `container`, and return its document.
+/// `read` is what the probe of its config extracted from it, which the lint reuses, or the
+/// error of that probe, which the lint reports. The lint reads the container itself only when
+/// no probe tried.
+///
+/// A named file in a format that no extractor of `engine` reads, or that slopvac does not
+/// read, such as EPUB or PDF, is a document whose one `unchecked` entry is
+/// `input-unsupported` with `data.format`. A walked file in such a format is passed over as
+/// discovery passes over an EPUB, so it leaves the run complete (plugin-protocol.md section
+/// 5.5.1). Any other failure leaves the file out of the report and the run incomplete, as
+/// for a text document.
+fn lint_binary_item(
+    engine: &Engine,
+    item: &Item,
+    (container, bytes): (&Container, &[u8]),
+    rel: Option<&str>,
+    read: Option<&Result<BinaryRead, EngineError>>,
+    clock: Option<&'static dyn slopvac_extract::Clock>,
+    run: &mut Run,
+) -> Option<Document> {
+    let input = binary_input(item, container, bytes, rel, clock);
+    let linted = match read {
+        Some(Ok(read)) => engine.lint_binary_read(&input, read),
+        Some(Err(err)) => Err(err.clone()),
+        None => engine.lint_binary(&input),
+    };
+    let read = read.and_then(|read| read.as_ref().ok());
+    let outcome = match linted {
+        Err(EngineError::Unsupported { format: Some(_) }) if !container.named => return None,
+        Err(err @ EngineError::Unsupported { format: Some(id) }) => {
+            match InputFormat::from_id(id) {
+                Some(format) => match unsupported_entry(item, &err, format) {
+                    Some(entry) => engine.binary_unchecked(&input, read, entry),
+                    None => Err(err),
+                },
+                None => Err(err),
+            }
+        }
+        other => other,
+    };
+    match outcome {
+        Ok((document, notices)) => {
+            run.notices.extend(notices);
+            Some(document)
+        }
+        Err(err) => {
+            run.skip_engine_error(&item.shown, &err);
+            None
+        }
+    }
+}
+
+/// The `unchecked` entry `input-unsupported` of a binary container in `format`, whose text
+/// is the engine's reason after the shown path. `None` when the catalog entry does not
+/// yield a valid notice message.
+fn unsupported_entry(item: &Item, err: &EngineError, format: InputFormat) -> Option<Notice> {
+    let unsupported = EngineMessage::InputUnsupported {
+        shown: item.shown.clone(),
+        reason: err.raw_message(),
+    };
+    let Ok(message) = NoticeMessage::try_from_catalog(&unsupported) else {
+        return None;
+    };
+    Some(Notice::from_catalog_data(
+        NoticeLevel::Warning,
+        message,
+        NoticeData::input_unsupported(format),
+    ))
+}
+
+/// The display name of each config file and whether it was pulled in by `extends`.
+pub(crate) fn config_files(config: &LoadedConfig) -> Vec<(String, bool)> {
+    config
+        .files
+        .iter()
+        .map(|f| {
+            (
+                f.display.clone(),
+                f.layer == slopvac_model::ConfigLayer::Extends,
+            )
+        })
+        .collect()
+}
+
+/// A test seam: code that runs after discovery lists and resolves the files and validation
+/// checks their configs, before collection reads them, so a test can change a file in that
+/// window deterministically.
+#[cfg(test)]
+mod after_discovery {
+    use std::cell::RefCell;
+
+    type Hook = Box<dyn FnOnce()>;
+
+    thread_local! {
+        static HOOK: RefCell<Option<Hook>> = const { RefCell::new(None) };
+    }
+
+    pub(super) fn set(hook: Hook) {
+        HOOK.with(|h| *h.borrow_mut() = Some(hook));
+    }
+
+    pub(super) fn run() {
+        if let Some(hook) = HOOK.with(|h| h.borrow_mut().take()) {
+            hook();
+        }
+    }
+}
+
+/// A test hook that runs on this thread before or after the probe reads the items.
+#[cfg(test)]
+mod around_probe {
+    use std::cell::RefCell;
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub(super) enum Point {
+        Before,
+        After,
+    }
+
+    type Hook = Box<dyn FnOnce()>;
+
+    thread_local! {
+        static HOOK: RefCell<Option<(Point, Hook)>> = const { RefCell::new(None) };
+    }
+
+    pub(super) fn set(point: Point, hook: Hook) {
+        HOOK.with(|h| *h.borrow_mut() = Some((point, hook)));
+    }
+
+    pub(super) fn run(point: Point) {
+        let hook = HOOK.with(|h| {
+            let mut h = h.borrow_mut();
+            if h.as_ref().is_some_and(|(at, _)| *at == point) {
+                h.take()
+            } else {
+                None
+            }
+        });
+        if let Some((_, hook)) = hook {
+            hook();
+        }
+    }
+}
+
+#[cfg(test)]
+mod resolve_tests {
+    use super::*;
+
+    /// A link that changes between two canonicalization passes would make the shown path name one
+    /// file while the config and the read use another. The stand-in canonicalizer names a
+    /// different file on each call, as such a link would, so the two paths agree only when
+    /// they come from one call.
+    #[test]
+    fn the_shown_and_the_linted_path_come_from_one_canonicalization() {
+        let mut answers = ["/r/a.md", "/r/b.md"].into_iter().map(PathBuf::from);
+        let resolved = resolve_with(Path::new("link.md"), |_| {
+            answers
+                .next()
+                .ok_or_else(|| std::io::Error::other("no more answers"))
+        });
+        assert_eq!(resolved.canonical.as_deref(), Some(Path::new("/r/a.md")));
+        assert_eq!(resolved.path, Path::new("/r/a.md"));
+    }
+
+    /// A path without a canonical form keeps the form that discovery found.
+    #[test]
+    fn a_path_that_does_not_resolve_is_kept_as_found() {
+        let resolved = resolve_with(Path::new("gone.md"), |_| {
+            Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+        });
+        assert_eq!(resolved.canonical, None);
+        assert_eq!(resolved.path, Path::new("gone.md"));
+    }
+}
+
+#[cfg(test)]
+mod catalogue_tests {
+    use super::*;
+
+    #[test]
+    fn one_catalogue_serves_every_settings_group() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        let write = |rel: &str, text: &str| std::fs::write(root.join(rel), text).expect("write");
+        // Both documents miscase the built-in term GitHub. The root config leaves the casing
+        // rule on, and the config of `sub` turns it off, so the two land in different groups.
+        let doc = "# Title\n\nThe team uses Github for the code.\n";
+        write("slopvac.toml", "schema_version = 3\n");
+        write("a.md", doc);
+        std::fs::create_dir(root.join("sub")).expect("sub");
+        write(
+            "sub/slopvac.toml",
+            "schema_version = 3\n\n[rules]\n\"core:terms.casing\" = \"off\"\n",
+        );
+        write("sub/b.md", doc);
+        let request = LintRequest {
+            root: root.clone(),
+            targets: vec![root.join("a.md"), root.join("sub/b.md")],
+            ..LintRequest::default()
+        };
+        crate::rule_catalog::loads::take();
+
+        let outcome = EngineLinter.lint(&request);
+
+        assert_eq!(
+            crate::rule_catalog::loads::take(),
+            1,
+            "the run loads the catalogue once"
+        );
+        let mut casing: Vec<(String, usize)> = outcome
+            .report
+            .documents
+            .iter()
+            .map(|d| {
+                let hits = d
+                    .findings
+                    .iter()
+                    .filter(|f| f.rule_id().as_str() == "core:terms.casing")
+                    .count();
+                (d.path.as_str().to_owned(), hits)
+            })
+            .collect();
+        casing.sort();
+        assert_eq!(
+            casing,
+            [("a.md".to_owned(), 1), ("sub/b.md".to_owned(), 0)],
+            "each group applies its own config: {:?}",
+            outcome.incomplete
+        );
+    }
+}
+
+#[cfg(test)]
+mod binary_read_tests {
+    use super::*;
+
+    /// An Excalidraw PNG with one embedded text element.
+    const EXCALIDRAW: &[u8] = include_bytes!(
+        "../../slopvac-diagrams/tests/fixtures/png/excalidraw-smiley_embedded_v2.png"
+    );
+
+    /// A container under `reference/` gets the `strict` profile of that genre. The run
+    /// extracts its segments twice: once for its probe to choose the genre, and once for its
+    /// lint, so that no extraction waits in memory for the lint of its group.
+    #[test]
+    fn a_container_is_extracted_to_probe_and_to_lint_and_gets_its_genre_settings() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("config");
+        std::fs::create_dir(root.join("reference")).expect("reference");
+        let file = root.join("reference/smiley.excalidraw.png");
+        std::fs::write(&file, EXCALIDRAW).expect("fixture");
+        let request = LintRequest {
+            root: root.clone(),
+            targets: vec![file],
+            ..LintRequest::default()
+        };
+        let before = slopvac_engine::binary_extractions();
+
+        let outcome = EngineLinter.lint(&request);
+
+        assert_eq!(slopvac_engine::binary_extractions() - before, 2);
+        let [document] = outcome.report.documents.as_slice() else {
+            panic!("one document: {:?}", outcome.incomplete);
+        };
+        assert_eq!(document.genre.id.as_str(), "reference");
+        assert_eq!(document.profile.as_str(), "strict");
+    }
+
+    /// Linting many containers holds one file's bytes and one extraction at a time, whether
+    /// the targets name each file or the directory that holds them: the probe and the lint
+    /// each read and extract a container when they need it and drop it after.
+    #[rstest::rstest]
+    #[case::named_files(false, 1, 1)]
+    #[case::directory(true, 1, 1)]
+    fn containers_are_held_one_at_a_time(
+        #[case] directory: bool,
+        #[case] peak_bytes: usize,
+        #[case] peak_extractions: usize,
+    ) {
+        const INPUTS: usize = 6;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("config");
+        let files: Vec<PathBuf> = (0..INPUTS)
+            .map(|n| {
+                let file = root.join(format!("smiley-{n}.excalidraw.png"));
+                std::fs::write(&file, EXCALIDRAW).expect("fixture");
+                file
+            })
+            .collect();
+        let targets = if directory { vec![root.clone()] } else { files };
+        let request = LintRequest {
+            root,
+            targets,
+            ..LintRequest::default()
+        };
+        live_held::take_peak::<Vec<u8>>();
+        live_held::take_peak::<Extraction>();
+
+        let outcome = EngineLinter.lint(&request);
+
+        assert_eq!(outcome.report.documents.len(), INPUTS);
+        assert_eq!(live_held::take_peak::<Vec<u8>>(), peak_bytes);
+        assert_eq!(live_held::take_peak::<Extraction>(), peak_extractions);
+    }
+
+    /// A named file slopvac does not read, under `reference/`, still gets that genre's
+    /// `strict` profile with its `input-unsupported` entry.
+    #[test]
+    fn an_unsupported_container_gets_its_genre_settings() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("config");
+        std::fs::create_dir(root.join("reference")).expect("reference");
+        let file = root.join("reference/report.pdf");
+        std::fs::write(&file, b"%PDF-1.7\n").expect("fixture");
+        let request = LintRequest {
+            root: root.clone(),
+            targets: vec![file],
+            ..LintRequest::default()
+        };
+
+        let outcome = EngineLinter.lint(&request);
+
+        let [document] = outcome.report.documents.as_slice() else {
+            panic!("one document: {:?}", outcome.incomplete);
+        };
+        assert_eq!(document.unchecked.len(), 1, "{:?}", document.unchecked);
+        assert_eq!(document.genre.id.as_str(), "reference");
+        assert_eq!(document.profile.as_str(), "strict");
+    }
+
+    /// A container that changes after the probe chose its settings is skipped, so the lint
+    /// never applies one read's settings to another read's text.
+    #[test]
+    fn a_container_that_changes_after_its_probe_is_skipped() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("config");
+        let file = root.join("a.docx");
+        std::fs::write(&file, docx("Hello there.")).expect("fixture");
+        let edit = file.clone();
+        around_probe::set(
+            around_probe::Point::After,
+            Box::new(move || std::fs::write(&edit, docx("Hello where.")).expect("edit")),
+        );
+        let request = LintRequest {
+            root,
+            targets: vec![file],
+            ..LintRequest::default()
+        };
+
+        let outcome = EngineLinter.lint(&request);
+
+        let errors: Vec<(&str, &str)> = outcome
+            .incomplete
+            .iter()
+            .map(|e| (e.code, e.message.as_str()))
+            .collect();
+        assert_eq!(
+            errors,
+            [(
+                "input-unreadable",
+                "a.docx: the file changed during the run"
+            )]
+        );
+        assert_eq!(outcome.documents, 0);
+    }
+
+    /// Make `file` grow past the document cap when the probe is about to read it, after
+    /// discovery opened it and checked its size.
+    fn grow_before_probe(file: &Path) {
+        let file = file.to_path_buf();
+        around_probe::set(
+            around_probe::Point::Before,
+            Box::new(move || {
+                std::fs::File::options()
+                    .write(true)
+                    .open(&file)
+                    .and_then(|f| f.set_len(slopvac_fs::MAX_DOCUMENT_BYTES + 1))
+                    .expect("grow");
+            }),
+        );
+    }
+
+    /// A container that discovery checked but the probe cannot read leaves the explanation
+    /// out and the run incomplete.
+    #[test]
+    fn explain_reports_a_container_the_probe_cannot_read() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("config");
+        let file = root.join("a.docx");
+        std::fs::write(&file, docx("Hello there.")).expect("fixture");
+        grow_before_probe(&file);
+        let request = LintRequest {
+            root,
+            targets: vec![file],
+            ..LintRequest::default()
+        };
+
+        let outcome = EngineLinter.explain_config(&request);
+
+        let codes: Vec<&str> = outcome.incomplete.iter().map(|e| e.code).collect();
+        assert_eq!(codes, ["document-too-large"]);
+        assert!(outcome.inputs.is_empty(), "explained an unread input");
+    }
+
+    /// The skip of a container that the probe cannot read keeps its place in discovery
+    /// order, ahead of the skip of a later target, and the run still lints the good file.
+    #[test]
+    fn a_container_the_probe_cannot_read_is_reported_in_discovery_order() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("config");
+        let file = root.join("a.docx");
+        std::fs::write(&file, docx("Hello there.")).expect("fixture");
+        std::fs::write(root.join("good.md"), "Hello there.\n").expect("good");
+        grow_before_probe(&file);
+        let request = LintRequest {
+            root: root.clone(),
+            targets: vec![file, root.join("missing.md"), root.join("good.md")],
+            ..LintRequest::default()
+        };
+
+        let outcome = EngineLinter.lint(&request);
+
+        let codes: Vec<&str> = outcome.incomplete.iter().map(|e| e.code).collect();
+        assert_eq!(codes, ["document-too-large", "input-unreadable"]);
+        let paths: Vec<Option<&str>> = outcome
+            .report
+            .notices
+            .iter()
+            .map(|n| n.path.as_deref())
+            .collect();
+        assert_eq!(paths, [Some("a.docx"), Some("missing.md")]);
+        assert_eq!(outcome.documents, 1);
+    }
+
+    /// A Word document whose one paragraph says `text`.
+    fn docx(text: &str) -> Vec<u8> {
+        use std::io::Write as _;
+        let types = "<?xml version=\"1.0\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>";
+        let rels = "<?xml version=\"1.0\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>";
+        let document = format!(
+            "<?xml version=\"1.0\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>"
+        );
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, body) in [
+            ("[Content_Types].xml", types.as_bytes()),
+            ("_rels/.rels", rels.as_bytes()),
+            ("word/document.xml", document.as_bytes()),
+        ] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default())
+                .expect("zip entry");
+            zip.write_all(body).expect("zip write");
+        }
+        zip.finish().expect("zip").into_inner()
+    }
+
+    /// Put data plugin `acme` in `root`, locked by its tree hash and listed in the config.
+    /// Its one genre has a text signal that backtracks past the PCRE2 match limit on a run of
+    /// `a`s followed by another character.
+    fn install_backtracking_genre(root: &Path) {
+        let dir = root.join("plugins/acme");
+        std::fs::create_dir_all(dir.join("genres")).expect("plugin dir");
+        std::fs::write(
+            dir.join("slopvac-plugin.toml"),
+            "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             kind = \"data\"\n\n[provides]\ngenres = [\"genres/g.yaml\"]\n",
+        )
+        .expect("manifest");
+        std::fs::write(
+            dir.join("genres/g.yaml"),
+            "schema_version: 3\nid: slow\ndetect:\n  min_score: 1\n  signals:\n    - {kind: text, pattern: '^(a|aa)+$', weight: 5}\n",
+        )
+        .expect("genre");
+        let digest = slopvac_plugins::extract::tree_hash(&dir).expect("digest");
+        std::fs::write(
+            root.join("slopvac.toml"),
+            "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"plugins/acme\"\n",
+        )
+        .expect("config");
+        std::fs::create_dir_all(root.join(".slopvac")).expect("state dir");
+        std::fs::write(
+            root.join(".slopvac/plugins.lock"),
+            format!(
+                "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"data\"\n\
+                 version = \"1.0.0\"\nslopvac_api = 1\nsource = \"plugins/acme\"\n\
+                 digest = \"{digest}\"\n"
+            ),
+        )
+        .expect("lock");
+    }
+
+    /// When genre detection fails after extraction, the run reports the probe's error once
+    /// and does not extract the container again to retry.
+    #[test]
+    fn a_failed_genre_is_reported_without_a_second_extraction() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        install_backtracking_genre(&root);
+        let file = root.join("notes.docx");
+        std::fs::write(&file, docx(&format!("{}b", "a".repeat(64)))).expect("fixture");
+        let request = LintRequest {
+            root: root.clone(),
+            targets: vec![file],
+            ..LintRequest::default()
+        };
+        let before = slopvac_engine::binary_extractions();
+
+        let outcome = EngineLinter.lint(&request);
+
+        assert_eq!(slopvac_engine::binary_extractions() - before, 1);
+        assert!(outcome.report.documents.is_empty(), "{:?}", outcome.report);
+        let limit = format!("match limit of {} exceeded", slopvac_pcre2::Limits::MATCH);
+        let failed: Vec<String> = outcome
+            .incomplete
+            .iter()
+            .map(ToString::to_string)
+            .filter(|e| e.contains("notes.docx"))
+            .collect();
+        assert_eq!(failed.len(), 1, "{:?}", outcome.incomplete);
+        assert!(failed[0].contains(&limit), "{failed:?}");
+    }
+}
+
+#[cfg(test)]
+mod jit_parity_tests {
+    use super::*;
+
+    // Prose that trips several rules, repeated so the document is long enough to
+    // exercise many patterns.
+    const SECTION: &str = "## Section\n\nIn order to utilize the tool, we leverage Github. It is very easy and \
+simply works. The flag was added by the team \u{2014} it is newly-added.\n\n- First item\n- Second item\n\n\
+```sh\n$ npm install\n```\n\nSee [here](https://example.com) for more.\n\n";
+
+    /// One lint of `request` over the core rules built for `purpose`.
+    fn outcome(request: &LintRequest, purpose: Purpose) -> RunOutcome {
+        let mut run = Run::default();
+        let (rules, items) = prepare(request, &mut run, purpose).expect("the run prepares");
+        lint_items(request, None, items, &rules, run)
+    }
+
+    #[test]
+    fn a_lint_on_the_jit_and_one_on_the_interpreter_give_the_same_outcome() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        let readme = format!("# Guide\n\n{}", SECTION.repeat(20));
+        std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("config");
+        std::fs::write(root.join("readme.md"), readme).expect("readme");
+        std::fs::write(
+            root.join("doc.md"),
+            "# Title\n\nWe leverage Github to utilize a newly-added flag \u{2014} fast.\n\nIt is done by us.\n",
+        )
+        .expect("doc");
+        let request = LintRequest {
+            root: root.clone(),
+            targets: vec![root.join("readme.md"), root.join("doc.md")],
+            ..LintRequest::default()
+        };
+
+        // `Match` compiles the core patterns for the JIT and `Describe` does not.
+        let jit = outcome(&request, Purpose::Match);
+        let interpreted = outcome(&request, Purpose::Describe);
+
+        let findings: usize = jit.report.documents.iter().map(|d| d.findings.len()).sum();
+        assert!(findings > 0, "the fixtures must produce findings");
+        assert_eq!(jit.documents, interpreted.documents);
+        assert_eq!(jit.gate_failed, interpreted.gate_failed, "the exit code");
+        assert_eq!(
+            format!("{:?}", jit.incomplete),
+            format!("{:?}", interpreted.incomplete)
+        );
+        // Debug output holds every finding in report order, so equal text is equal bytes.
+        assert_eq!(
+            format!("{:?}", jit.report),
+            format!("{:?}", interpreted.report)
+        );
+    }
+}
+
+#[cfg(test)]
+mod read_tests {
+    use super::*;
+    use crate::lint_settings::Overrides;
+
+    fn request(root: &Path, target: &Path) -> LintRequest {
+        LintRequest {
+            root: root.to_path_buf(),
+            targets: vec![target.to_path_buf()],
+            stdin: None,
+            stdin_plan: None,
+            config: None,
+            code_comments: false,
+            overrides: Overrides::default(),
+            fix: false,
+            out: None,
+            binary_clock: None,
+        }
+    }
+
+    /// Run the public linter on a worker thread, with `hook` installed on that thread. When it
+    /// blocks, the FIFO at `fifo` is opened without blocking to wake it, and the test fails.
+    fn lint_within_timeout(
+        fifo: &Path,
+        request: LintRequest,
+        hook: Option<Box<dyn FnOnce() + Send>>,
+    ) -> RunOutcome {
+        let probe = fifo.to_path_buf();
+        within_timeout(&probe, move || {
+            if let Some(hook) = hook {
+                after_discovery::set(hook);
+            }
+            EngineLinter.lint(&request)
+        })
+    }
+
+    /// Run `f` on a worker thread and return its result. A panic re-raises at once; a worker
+    /// that has not finished after five seconds gets the FIFO's write end opened without
+    /// blocking, so a reader stuck in `open` wakes, and the test then fails.
+    fn within_timeout<T: Send + 'static>(fifo: &Path, f: impl FnOnce() -> T + Send + 'static) -> T {
+        use std::os::unix::fs::OpenOptionsExt;
+        use std::sync::mpsc::{self, RecvTimeoutError};
+        use std::time::Duration;
+
+        const O_NONBLOCK: i32 = if cfg!(target_os = "linux") {
+            0o4000
+        } else {
+            0x4
+        };
+        const LIMIT: Duration = Duration::from_secs(5);
+
+        let (tx, rx) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let _ = tx.send(f());
+        });
+        match rx.recv_timeout(LIMIT) {
+            Ok(value) => {
+                worker.join().expect("the worker finished");
+                value
+            }
+            Err(RecvTimeoutError::Disconnected) => match worker.join() {
+                Err(panic) => std::panic::resume_unwind(panic),
+                Ok(()) => panic!("the worker ended without a result"),
+            },
+            Err(RecvTimeoutError::Timeout) => {
+                // ENXIO means no reader is waiting, so there is nothing to wake.
+                let _writer = std::fs::OpenOptions::new()
+                    .write(true)
+                    .custom_flags(O_NONBLOCK)
+                    .open(fifo);
+                match rx.recv_timeout(LIMIT) {
+                    Ok(_) | Err(RecvTimeoutError::Disconnected) => {
+                        let _ = worker.join();
+                        panic!("the read blocked on a FIFO until it was woken");
+                    }
+                    Err(RecvTimeoutError::Timeout) => panic!("the read blocked on a FIFO"),
                 }
             }
         }
     }
 
-    let documents: Vec<Document> = documents.into_iter().flatten().collect();
-    for document in &documents {
-        for notice in &document.unchecked {
-            if notice.level == NoticeLevel::Warning {
-                // Part of the check did not run, so the result cannot establish a pass.
-                run.incomplete.push(CliError::new(
-                    "check-incomplete",
-                    format!(
-                        "{}: {}: {}",
-                        document.path,
-                        notice.code.as_str(),
-                        notice.message
-                    ),
-                ));
-            }
+    /// The read refusal escapes the file name: the name shows as `\u{..}` text, never raw.
+    #[rstest::rstest]
+    #[case::esc("a\u{1b}]0;x\u{7}b.md", "a\\u{1b}]0;x\\u{7}b.md")]
+    #[case::newline("a\nb.md", "a\\u{a}b.md")]
+    #[case::bidi("a\u{202e}b.md", "a\\u{202e}b.md")]
+    fn an_unreadable_file_is_reported_with_an_escaped_name(
+        #[case] name: &str,
+        #[case] escaped: &str,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let doc = root.join(name);
+        std::fs::write(&doc, "Hello there.\n").unwrap();
+        let swap = doc.clone();
+        let outcome = lint_within_timeout(
+            &doc,
+            request(&root, &doc),
+            Some(Box::new(move || {
+                std::fs::remove_file(&swap).unwrap();
+                assert!(
+                    std::process::Command::new("mkfifo")
+                        .arg(&swap)
+                        .status()
+                        .unwrap()
+                        .success()
+                );
+            })),
+        );
+        let messages: Vec<&str> = outcome
+            .incomplete
+            .iter()
+            .map(|e| e.message.as_str())
+            .collect();
+        assert_eq!(messages, [format!("{escaped}: cannot read")]);
+    }
+
+    /// Discovery lists a regular file; the file becomes a FIFO before the read. The run must
+    /// report it as unreadable and finish.
+    #[test]
+    fn a_file_that_becomes_a_fifo_after_discovery_is_unreadable() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let doc = root.join("a.md");
+        std::fs::write(&doc, "Hello there.\n").unwrap();
+        let swap = doc.clone();
+        let outcome = lint_within_timeout(
+            &doc,
+            request(&root, &doc),
+            Some(Box::new(move || {
+                std::fs::remove_file(&swap).unwrap();
+                assert!(
+                    std::process::Command::new("mkfifo")
+                        .arg(&swap)
+                        .status()
+                        .unwrap()
+                        .success()
+                );
+            })),
+        );
+        let codes: Vec<&str> = outcome.incomplete.iter().map(|e| e.code).collect();
+        assert_eq!(codes, ["input-unreadable"]);
+        assert_eq!(outcome.documents, 0);
+    }
+
+    #[test]
+    fn a_regular_file_is_linted() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let doc = root.join("a.md");
+        std::fs::write(&doc, "Hello there.\n").unwrap();
+        let outcome = lint_within_timeout(&doc, request(&root, &doc), None);
+        assert_eq!(outcome.incomplete.len(), 0);
+        assert_eq!(outcome.documents, 1);
+    }
+
+    /// A target that is a symlink to a regular file is still linted.
+    #[test]
+    fn a_symlink_to_a_regular_file_is_linted() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let real = root.join("real.md");
+        std::fs::write(&real, "Hello there.\n").unwrap();
+        let link = root.join("link.md");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let outcome = lint_within_timeout(&link, request(&root, &link), None);
+        assert_eq!(outcome.incomplete.len(), 0);
+        assert_eq!(outcome.documents, 1);
+    }
+
+    /// Validation and collection share one resolution of each file. The `after_discovery`
+    /// seam runs after validation and before collection reads the files, so a link retargeted
+    /// there stands in for one that changes between the two phases. Lint must keep the config
+    /// that validation checked, not load the new target's config that it never checked.
+    #[test]
+    fn lint_uses_the_config_that_validation_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let checked = root.join("checked");
+        let unchecked = root.join("unchecked");
+        for (dir, config) in [
+            (&checked, "schema_version = 3\n"),
+            (
+                &unchecked,
+                "schema_version = 3\n\n[categories]\nno-such-category = \"off\"\n",
+            ),
+        ] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join("a.md"), "Hello there.\n").unwrap();
+            std::fs::write(dir.join("slopvac.toml"), config).unwrap();
+        }
+        let link = root.join("link.md");
+        std::os::unix::fs::symlink(checked.join("a.md"), &link).unwrap();
+        let retarget = link.clone();
+        let elsewhere = unchecked.join("a.md");
+        after_discovery::set(Box::new(move || {
+            std::fs::remove_file(&retarget).unwrap();
+            std::os::unix::fs::symlink(&elsewhere, &retarget).unwrap();
+        }));
+        let mut run = Run::default();
+        let (_, items) = prepare(&request(&root, &link), &mut run, Purpose::Match)
+            .unwrap_or_else(|e| panic!("the run was refused: {}", e.message));
+        let roots: Vec<&Path> = items
+            .iter()
+            .filter_map(|i| i.config.as_ref().map(|(c, _)| c.root.as_path()))
+            .collect();
+        assert_eq!(roots, [checked.as_path()]);
+    }
+
+    /// A target reached through a symlink to an external directory, which vanishes after
+    /// discovery, cannot be canonicalized. Its notice must not show the external directory.
+    #[test]
+    fn a_vanished_file_behind_an_external_symlink_hides_the_external_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let top = std::fs::canonicalize(dir.path()).unwrap();
+        let root = top.join("proj");
+        let external = top.join("elsewhere").join("sentinel-private");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&external).unwrap();
+        std::fs::write(external.join("a.md"), "Hello there.\n").unwrap();
+        std::os::unix::fs::symlink(top.join("elsewhere"), root.join("link")).unwrap();
+        let target = root.join("link").join("sentinel-private").join("a.md");
+        let gone = external.join("a.md");
+        let outcome = lint_within_timeout(
+            &root.join("probe-fifo"),
+            request(&root, &target),
+            Some(Box::new(move || std::fs::remove_file(&gone).unwrap())),
+        );
+        let text = format!("{:?}", outcome.incomplete);
+        assert!(text.contains("<external>/a.md"), "{text}");
+        assert!(!text.contains("sentinel-private"), "{text}");
+    }
+}
+
+#[cfg(test)]
+mod kind_tests {
+    use super::*;
+    use rstest::rstest;
+
+    #[rstest]
+    #[case::rust(FileKind::Source("rust"), "a.rs", Some(Language::Rust))]
+    #[case::python(FileKind::Source("python"), "a.py", Some(Language::Python))]
+    #[case::typescript(FileKind::Source("typescript"), "a.ts", Some(Language::TypeScript))]
+    #[case::tsx(FileKind::Source("typescript"), "a.tsx", Some(Language::Tsx))]
+    #[case::toml(FileKind::Toml, "a.toml", Some(Language::Toml))]
+    #[case::unknown(FileKind::Source("no-such-language"), "a.xyz", None)]
+    fn a_file_reads_as_comments_in_its_language(
+        #[case] kind: FileKind,
+        #[case] file_name: &str,
+        #[case] language: Option<Language>,
+    ) {
+        let got = kind_of_file(&kind, file_name);
+        match language {
+            Some(language) => assert_eq!(got, Ok(Kind::Comments(language))),
+            None => assert!(got.is_err()),
         }
     }
-    let sources = items
-        .into_iter()
-        .map(|item| (item.shown, item.text))
-        .collect();
-    RunOutcome {
-        documents: documents.len(),
-        gate_failed: documents.iter().any(|d| !d.gate.is_passed()),
-        incomplete: run.incomplete,
-        report: assemble(&documents, run.notices),
-        sources,
+
+    #[cfg(unix)]
+    #[test]
+    fn a_tsx_file_with_a_non_utf8_stem_is_still_tsx() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let path = Path::new(std::ffi::OsStr::from_bytes(b"src/\xff.tsx"));
+        assert_eq!(
+            kind_of_path(&FileKind::Source("typescript"), path),
+            Ok(Kind::Comments(Language::Tsx))
+        );
+    }
+
+    #[rstest]
+    #[case::html(FileKind::Html, Kind::Html)]
+    #[case::text(FileKind::Text, Kind::Markdown)]
+    fn html_reads_as_html_and_text_as_markdown(#[case] kind: FileKind, #[case] want: Kind) {
+        assert_eq!(kind_of_file(&kind, "a"), Ok(want));
+    }
+
+    #[rstest]
+    #[case::python("code-comments", "python", Some(Kind::Comments(Language::Python)))]
+    #[case::typescript(
+        "code-comments",
+        "typescript",
+        Some(Kind::Comments(Language::TypeScript))
+    )]
+    #[case::unknown("code-comments", "no-such-language", None)]
+    #[case::markdown("prose", "markdown", Some(Kind::Markdown))]
+    #[case::html("prose", "html", Some(Kind::Html))]
+    #[case::text("prose", "text", Some(Kind::Markdown))]
+    #[case::prose_python("prose", "python", None)]
+    fn stdin_kind_follows_mode_and_language(
+        #[case] mode: &'static str,
+        #[case] language: &str,
+        #[case] want: Option<Kind>,
+    ) {
+        let plan = StdinPlan {
+            mode,
+            language: language.to_owned(),
+        };
+        assert_eq!(kind_of_language(&plan).ok(), want);
+    }
+}
+#[cfg(test)]
+mod skip_tests {
+    use super::*;
+    use rstest::rstest;
+    use slopvac_model::PositionError;
+    use slopvac_parse::ParseError;
+    use slopvac_pcre2::MatchError;
+    use slopvac_text::TextError;
+
+    /// Every `EngineError` variant. The enum is `#[non_exhaustive]` across crates, so the
+    /// compiler cannot force this list to grow: add a case when the engine adds a variant.
+    #[rstest]
+    #[case::parse(EngineError::from(ParseError::Mdx("x".into())), "lint-failed")]
+    #[case::text(
+        EngineError::from(TextError::from(MatchError::MatchLimit { limit: 1 })),
+        "lint-failed"
+    )]
+    #[case::rule_match(
+        EngineError::RuleMatch {
+            rule: slopvac_model::RuleId::new("core:cat.bomb").expect("a valid rule id"),
+            source: TextError::from(MatchError::MatchLimit { limit: 1 }),
+        },
+        "lint-failed"
+    )]
+    #[case::context(EngineError::Context("x".into()), "lint-failed")]
+    #[case::position(EngineError::from(PositionError::PastEnd(9)), "lint-failed")]
+    #[case::bad_range(EngineError::BadRange("x".into()), "lint-failed")]
+    #[case::tag_lookup_budget(
+        EngineError::TagLookupBudget { limit: 16_384 },
+        "context-budget-exceeded"
+    )]
+    #[case::tag_build_budget(
+        EngineError::TagBuildBudget { limit: 65_536 },
+        "context-budget-exceeded"
+    )]
+    #[case::sentence_budget(
+        EngineError::SentenceBudget { limit: 65_536 },
+        "context-budget-exceeded"
+    )]
+    #[case::cell_budget(
+        EngineError::CellBudget { limit: 65_536 },
+        "context-budget-exceeded"
+    )]
+    #[case::terms(EngineError::Terms("x".into()), "lint-failed")]
+    #[case::internal(EngineError::Internal("x".into()), "lint-failed")]
+    fn an_engine_error_leaves_the_file_unchecked_and_the_run_incomplete(
+        #[case] err: EngineError,
+        #[case] code: &str,
+    ) {
+        let mut run = Run::default();
+        run.skip_engine_error("docs/a.md", &err);
+
+        let codes: Vec<&str> = run.incomplete.iter().map(|e| e.code).collect();
+        assert_eq!(codes, [code]);
+        assert_eq!(run.notices.len(), 1);
+        assert_eq!(run.notices[0].code.as_str(), code);
+        assert_eq!(run.notices[0].level, NoticeLevel::Warning);
+        assert_eq!(run.notices[0].path.as_deref(), Some("docs/a.md"));
+    }
+
+    #[rstest]
+    #[case::tags(EngineError::TagBuildBudget { limit: 70_000 }, "tags", 70_000)]
+    #[case::sentences(EngineError::SentenceBudget { limit: 71_000 }, "sentences", 71_000)]
+    #[case::table_cells(EngineError::CellBudget { limit: 72_000 }, "table-cells", 72_000)]
+    #[case::tag_lookups(EngineError::TagLookupBudget { limit: 17_000 }, "tag-lookups", 17_000)]
+    fn a_budget_refusal_names_its_budget_limit_and_file_in_the_notice_data(
+        #[case] err: EngineError,
+        #[case] budget: &str,
+        #[case] limit: u64,
+    ) {
+        let mut run = Run::default();
+        run.skip_engine_error("docs/a.md", &err);
+
+        let data = &run.notices[0].data;
+        assert_eq!(data["budget"], budget);
+        assert_eq!(data["limit"], limit);
+        assert_eq!(data["path"], "docs/a.md");
+        // The error the run returns carries the same detail as the notice.
+        let bare = run.notices[0].clone().with_data(serde_json::Map::new());
+        let carried = run.incomplete[0].notice_with_data(bare).data;
+        assert_eq!(
+            serde_json::Value::Object(carried),
+            serde_json::json!({"budget": budget, "limit": limit, "path": "docs/a.md"})
+        );
+    }
+
+    /// A context failure holds a pattern with a backslash and a newline. The engine error keeps
+    /// the raw text: the notice carries it as it is, and stderr gets it escaped once.
+    #[test]
+    fn a_context_failure_is_raw_in_the_notice_and_escaped_once_on_stderr() {
+        let err = EngineError::Context("pattern `\\d+\n` failed while matching".into());
+        let mut run = Run::default();
+        run.skip_engine_error("docs/a.md", &err);
+
+        assert_eq!(
+            run.notices[0].message.as_str(),
+            "docs/a.md: context tagger failed: pattern `\\d+\n` failed while matching"
+        );
+        assert_eq!(
+            run.incomplete[0].message,
+            "docs/a.md: context tagger failed: pattern `\\\\d+\\u{a}` failed while matching"
+        );
     }
 }
 
-/// The rules and the settings of the project config found from `root`, for a long-running
-/// consumer such as the language server that lints one buffer at a time.
-///
-/// # Errors
-/// The config error, or `rules-unavailable`.
-pub fn project_settings(
-    root: &Path,
-) -> Result<(slopvac_rules::RuleSet, slopvac_engine::Settings), CliError> {
-    let rules = rule_catalog::core()?;
-    let presets = StylePresets(BuiltinSource);
-    let discovery = Discovery::new(&presets);
-    let found = discovery
-        .nearest(root)
-        .map_err(|e| config_error(&e, root))?;
-    let (config, files) = match &found {
-        Some(config) => (config.as_ref().clone(), config_files(config)),
-        None => (LoadedConfig::without_files(root.to_path_buf()), Vec::new()),
-    };
-    lint_settings::validate(&config, &rules)?;
-    let resolved = lint_settings::resolve(&config, Path::new(""));
-    let settings = lint_settings::build(
-        &rules,
-        &resolved,
-        lint_settings::config_sources(&files),
-        &Overrides::default(),
-    )?;
-    Ok((rules, settings))
+#[cfg(test)]
+mod fix_tests {
+    use super::*;
+    use slopvac_engine::Settings;
+    use slopvac_model::{GenreRef, GenreResult, GenreSource};
+
+    #[test]
+    fn the_report_uses_the_text_the_fix_read_even_when_it_wrote_nothing() {
+        // The file changed after the run read it. The fix read the new text and found
+        // nothing to write, so the report must still describe the new text.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        let path = root.join("a.md");
+        std::fs::write(&path, "# New\n").expect("write");
+        let mut items = vec![Item {
+            shown: "a.md".to_owned(),
+            text: "# Old\n".to_owned(),
+            kind: Kind::Markdown,
+            config: None,
+            dir: Some(root.clone()),
+            path: Some(path),
+            container: None,
+        }];
+        let request = LintRequest {
+            root,
+            targets: Vec::new(),
+            stdin: None,
+            stdin_plan: None,
+            config: None,
+            code_comments: false,
+            overrides: crate::lint_settings::Overrides::default(),
+            fix: true,
+            out: None,
+            binary_clock: None,
+        };
+        let engine = Engine::new(
+            Vec::new(),
+            Settings::new(
+                NonEmptyString::new("normal").expect("profile"),
+                GenreResult {
+                    id: GenreRef::new("reference").expect("genre"),
+                    source: GenreSource::Default,
+                    reasons: Vec::new(),
+                },
+            ),
+        )
+        .expect("engine");
+        let held = Root::open(&request.root);
+        let context = FixContext {
+            root: &held,
+            engine: &engine,
+            relatives: &[None],
+            declared: &[None],
+        };
+        let mut run = Run::default();
+
+        let keep = fix_group(&context, &[0], &mut items, &mut run);
+
+        assert_eq!(keep, [true]);
+        assert_eq!(items[0].text, "# New\n");
+    }
+    #[test]
+    fn a_fix_that_failed_gives_a_reason_for_each_kind_of_failure() {
+        let io = |source| FixError::Io {
+            path: "a.md".to_owned(),
+            source,
+        };
+        assert_eq!(
+            fix_failure_reason(FixError::NotUtf8("a.md".to_owned())),
+            "not valid UTF-8"
+        );
+        assert_eq!(
+            fix_failure_reason(io(std::io::Error::other(AclCheckFailed))),
+            "the access control list check failed"
+        );
+        assert_eq!(
+            fix_failure_reason(io(std::io::Error::from(
+                std::io::ErrorKind::PermissionDenied
+            ))),
+            "permission denied"
+        );
+    }
+
+    /// An engine with no rules, for tests that never lint.
+    fn bare_engine() -> Engine {
+        Engine::new(
+            Vec::new(),
+            Settings::new(
+                NonEmptyString::new("normal").expect("profile"),
+                GenreResult {
+                    id: GenreRef::new("reference").expect("genre"),
+                    source: GenreSource::Default,
+                    reasons: Vec::new(),
+                },
+            ),
+        )
+        .expect("engine")
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_root_replaced_while_it_was_opened_is_reported_with_the_registry_reason() {
+        let parent = tempfile::tempdir().expect("tempdir");
+        let root = parent.path().join("root");
+        std::fs::create_dir(&root).expect("root");
+        let elsewhere = tempfile::tempdir().expect("tempdir");
+        let held = Root::open_hooked(&root, &mut || {
+            std::fs::rename(&root, parent.path().join("moved")).expect("move the root");
+            std::os::unix::fs::symlink(elsewhere.path(), &root).expect("link in its place");
+        });
+        let mut items = vec![Item {
+            shown: "a.md".to_owned(),
+            text: "# Old\n".to_owned(),
+            kind: Kind::Markdown,
+            config: None,
+            dir: Some(root.clone()),
+            path: Some(root.join("a.md")),
+            container: None,
+        }];
+        let engine = bare_engine();
+        let context = FixContext {
+            root: &held,
+            engine: &engine,
+            relatives: &[None],
+            declared: &[None],
+        };
+        let mut run = Run::default();
+
+        let keep = fix_group(&context, &[0], &mut items, &mut run);
+
+        assert_eq!(keep, [false]);
+        let notice = run.notices.first().expect("a notice");
+        assert_eq!(notice.code.as_str(), "fix-failed");
+        assert_eq!(
+            notice.message.as_str(),
+            "a.md: not fixed: the project root was replaced while it was opened"
+        );
+    }
 }
 
-/// The display name of each config file and whether it was pulled in by `extends`.
-fn config_files(config: &LoadedConfig) -> Vec<(String, bool)> {
-    config
-        .files
-        .iter()
-        .map(|f| (f.display.clone(), f.layer == slopvac_config::Layer::Extends))
-        .collect()
+#[cfg(test)]
+mod input_phrase_tests {
+    use super::*;
+
+    /// A discovered source language with no engine parser is not reachable from the command
+    /// line, because discovery and the engine share one list. The sentence is the one main
+    /// holds at `kind_of_file`.
+    #[test]
+    fn a_language_without_a_parser_is_refused_with_its_sentence() {
+        assert_eq!(
+            kind_of_file(&FileKind::Source("nonesuch"), "a.nonesuch").err(),
+            Some("this language has no engine parser yet")
+        );
+    }
+
+    #[test]
+    fn a_failure_notice_with_an_empty_message_reads_lint_failed() {
+        let notice = failure_notice(&CliError::new("input-unreadable", ""), Path::new("."));
+        assert_eq!(notice.message.to_string(), "lint failed");
+        assert_eq!(notice.code.to_string(), "input-unreadable");
+    }
+
+    #[test]
+    fn a_failure_notice_with_a_code_that_is_not_kebab_case_takes_the_lint_failed_code() {
+        let notice = failure_notice(&CliError::new("Not Kebab", "refused"), Path::new("."));
+        assert_eq!(notice.code.to_string(), "lint-failed");
+        assert_eq!(notice.message.to_string(), "refused");
+    }
 }

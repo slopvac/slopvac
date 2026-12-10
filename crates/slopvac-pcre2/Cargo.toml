@@ -8,6 +8,11 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Test seams of this crate. Only the dev-dependency below and the `test-support` features of
+# the crates above it enable it, so a release build has none.
+test-support = []
+
 [dependencies]
 # Pinned: 0.2.10 vendors PCRE2 10.46; the rules need >= 10.43 (slopvac-8l4.3.20).
 pcre2-sys = { workspace = true }
@@ -16,6 +21,8 @@ thiserror = { workspace = true }
 [dev-dependencies]
 proptest = { workspace = true }
 rstest = { workspace = true }
+# Enables `test-support` for this package's own test and doc builds.
+slopvac-pcre2 = { workspace = true, features = ["test-support"] }
 
 # The workspace sets `unsafe_code = "forbid"`, which no `allow` can override, so this
 # crate cannot inherit the table. It repeats the workspace lints with one change:
@@ -40,5 +47,20 @@ pedantic = { level = "warn", priority = -1 }
 module_name_repetitions = "allow"
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"
+dbg_macro = "warn"
+allow_attributes_without_reason = "warn"
+clone_on_ref_ptr = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+# Restriction lint, off by default; the allow records the decision. Offsets are bounded by
+# the input caps in policies.md; contract-only subtractions use checked_sub; indexing_slicing
+# and string_slice still warn in span crates.
+arithmetic_side_effects = "allow"
+# Stricter than the workspace "warn".
 undocumented_unsafe_blocks = "deny"
 multiple_unsafe_ops_per_block = "deny"

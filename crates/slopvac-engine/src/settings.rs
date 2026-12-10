@@ -6,11 +6,11 @@
 //! logic (advisory demotion, authored floors) live in the config layer; this crate applies
 //! the final answer.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use slopvac_context::{GenreRegistry, RuleLevel};
+use slopvac_context::{GenreAssignment, GenreRegistry, RuleLevel};
 use slopvac_model::{
-    CategoryId, ConfigSource, GenreResult, IdError, NonEmptyString, RuleId, Severity,
+    CategoryName, ConfigSource, GenreResult, IdError, NonEmptyString, RuleId, Severity,
 };
 use slopvac_rules::ApplyMode;
 
@@ -150,19 +150,40 @@ pub struct Settings {
     pub profile: NonEmptyString,
     /// The genre, with the evidence that chose it.
     pub genre: GenreResult,
+    /// `[[genres]]` assignments, in file order. `Some` makes the engine choose a genre for
+    /// each document (front matter, then the last matching assignment, then detection) and
+    /// apply that genre's levels to its findings; [`Settings::genre`] then only describes
+    /// documents that have no prose to inspect, such as diagrams. `None` applies
+    /// [`Settings::genre`] to every document.
+    pub genre_assignments: Option<Vec<GenreAssignment>>,
     /// How the input is read.
     pub mode: Mode,
     /// Levels set for single rules. These win over a category level.
     pub rule_levels: BTreeMap<RuleId, Level>,
+    /// Rules the user turned on by name: a config `rules` entry or an id given to `--category`, not a category,
+    /// preset, style or genre. In code-comment mode, one of these that cannot read comments
+    /// makes the run incomplete instead of joining the info notice.
+    pub named_rules: BTreeSet<RuleId>,
     /// Levels the genre chain gives single rules. They sit below `rule_levels` and the
-    /// `categories` levels: explicit configuration beats a genre default.
+    /// `categories` levels: explicit configuration beats a genre default. A caller that fills
+    /// this map directly bypasses [`Settings::genre_settings`]: its levels apply either way.
     pub genre_levels: BTreeMap<RuleId, Level>,
+    /// Whether the genre chain gives rule levels: [`Settings::apply_genre_levels`] and the
+    /// levels of the genre each document gets under [`Settings::genre_assignments`]. `false`
+    /// when a listed style sets `genre_settings = false` (`docs/contract/config.md`, section
+    /// 1.1). A rule's `applies_to` and the contexts that a genre declares still apply.
+    pub genre_settings: bool,
     /// The profile's `severity_shift`. It moves the levels that come from the genre chain and
     /// from rule definitions along suggestion, warning, error. A level in `rule_levels` or in
     /// a category is final, and `off` stays off.
     pub severity_shift: i64,
-    /// Dials per category.
-    pub categories: BTreeMap<CategoryId, CategoryDials>,
+    /// Dials per category, keyed as a report names the category: the bare id for a `core`
+    /// category and `<plugin>:<category>` for another plugin's.
+    pub categories: BTreeMap<CategoryName, CategoryDials>,
+    /// Categories whose rules ship off, such as the experimental diagram rules. A rule of one
+    /// of them that no rule level, category level or genre level names does not run: the
+    /// level of its definition is `off`.
+    pub off_by_default: BTreeSet<CategoryName>,
     /// The gate limits.
     pub thresholds: Thresholds,
     /// Where the settings came from, copied to each document.
@@ -194,11 +215,15 @@ impl Settings {
         Self {
             profile,
             genre,
+            genre_assignments: None,
             mode: Mode::Prose,
             rule_levels: BTreeMap::new(),
+            named_rules: BTreeSet::new(),
             genre_levels: BTreeMap::new(),
+            genre_settings: true,
             severity_shift: 0,
             categories: BTreeMap::new(),
+            off_by_default: BTreeSet::new(),
             thresholds: Thresholds::default(),
             config_sources: Vec::new(),
             allowed_words: Vec::new(),
@@ -208,25 +233,42 @@ impl Settings {
     /// Fill [`Settings::genre_levels`] from the levels that the settings' genre carries in
     /// `registry`. A level already there stays. Keys without a pack belong to the `core`
     /// pack. A genre the registry does not know adds nothing. A key that is no rule id is
-    /// an error.
+    /// an error. With [`Settings::genre_settings`] `false` it adds nothing.
     pub fn apply_genre_levels(&mut self, registry: &GenreRegistry) -> Result<(), IdError> {
-        let Ok(levels) = registry.rules(self.genre.id.as_str()) else {
+        if !self.genre_settings {
             return Ok(());
-        };
-        for (key, level) in levels {
+        }
+        for (id, level) in genre_levels(registry, self.genre.id.as_str())? {
+            self.genre_levels.entry(id).or_insert(level);
+        }
+        Ok(())
+    }
+}
+
+/// The levels the genre chain of `genre` gives single rules. A genre the registry does not
+/// know gives none.
+pub(crate) fn genre_levels(
+    registry: &GenreRegistry,
+    genre: &str,
+) -> Result<BTreeMap<RuleId, Level>, IdError> {
+    let Ok(levels) = registry.rules(genre) else {
+        return Ok(BTreeMap::new());
+    };
+    levels
+        .into_iter()
+        .map(|(key, level)| {
             let qualified = if key.contains(':') {
                 key
             } else {
                 format!("core:{key}")
             };
-            let id = RuleId::new(qualified)?;
-            self.genre_levels.entry(id).or_insert(match level {
+            let level = match level {
                 RuleLevel::Off => Level::Off,
                 RuleLevel::Suggestion => Level::On(Severity::Suggestion),
                 RuleLevel::Warning => Level::On(Severity::Warning),
                 RuleLevel::Error => Level::On(Severity::Error),
-            });
-        }
-        Ok(())
-    }
+            };
+            Ok((RuleId::new(qualified)?, level))
+        })
+        .collect()
 }

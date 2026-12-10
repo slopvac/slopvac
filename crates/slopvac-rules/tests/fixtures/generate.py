@@ -7,15 +7,21 @@ Run from the repository root:
 It writes two things, and the Rust tests read both, so the expected values come from the
 Python implementation and never from the Rust code:
 
-* ``core-v3/<category>.json``: the shipped 2.x rules converted to v3 category files. The
+* ``crates/slopvac-plugin-loader/core/categories/<category>.json``: the shipped 2.x rules converted to
+  v3 category files. The
   converter is ``scripts/contract/convert_rules_v2_to_v3.py``.
 * ``pattern-parity.json``: a frozen corpus of texts and, for every lexical rule, the spans
   Python's ``regex`` module finds in each text (``engine.rule_pattern``). Spans are code
   point offsets; the Rust test converts them to bytes.
 
 ``--check`` recomputes both and fails when a file differs. The corpus texts are frozen: it
-only recomputes the spans for the stored texts. Without ``--check`` the corpus is rebuilt
-from the rule examples, the repository's own prose and the Unicode probes below.
+only recomputes the spans for the stored texts. Without a flag the corpus is rebuilt from
+the rule examples, the repository's own prose and the Unicode probes below, which drops
+every stored text that no source produces any more. ``--refresh`` keeps every stored text
+and appends the texts of the current rule examples and probes that are not stored yet,
+so a rule change adds its cases and takes none away. ``--out DIR`` writes ``categories/`` and
+``pattern-parity.json`` under ``DIR`` instead of their usual places, and ``--refresh`` then reads
+the stored corpus from there.
 """
 
 from __future__ import annotations
@@ -37,7 +43,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 RULES_DIR = ROOT / "packages/slopvac-lint/src/slopvac/rules"
 CONVERTER = ROOT / "scripts/contract/convert_rules_v2_to_v3.py"
-CORE = HERE / "core-v3"
+CORE = ROOT / "crates/slopvac-plugin-loader/core/categories"
 PARITY = HERE / "pattern-parity.json"
 
 PROSE_SOURCES = [
@@ -140,7 +146,7 @@ def paragraphs(path: Path) -> list[str]:
     return out
 
 
-def build_corpus(rules) -> list[str]:
+def build_corpus(rules, prose: bool = True) -> list[str]:
     seen: set[str] = set()
     texts: list[str] = []
 
@@ -158,12 +164,21 @@ def build_corpus(rules) -> list[str]:
         for example in rule.examples[:2]:
             for transform in TRANSFORMS.values():
                 add(transform(example.bad))
-    for name in PROSE_SOURCES:
+    for name in PROSE_SOURCES if prose else []:
         for block in paragraphs(ROOT / name):
             add(block)
     for probe in PROBES:
         add(probe)
     return texts
+
+
+def merge_corpus(stored: list[str], built: list[str]) -> list[str]:
+    """The stored texts in their order, then each built text that is not stored yet.
+
+    A text never leaves the corpus, so a rule change cannot drop the cases of other rules.
+    """
+    seen = set(stored)
+    return stored + [t for t in dict.fromkeys(built) if t not in seen]
 
 
 # PCRE2 does not fold U+0130 (dotted capital I) and U+0131 (dotless i) onto `i` and `I` when it
@@ -224,6 +239,14 @@ def parity_text(texts: list[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def output_paths(argv: list[str]) -> tuple[Path, Path]:
+    """Where a write goes: the shipped files by default, or under ``--out DIR``."""
+    if "--out" not in argv:
+        return CORE, PARITY
+    out = Path(argv[argv.index("--out") + 1])
+    return out / "categories", out / "pattern-parity.json"
+
+
 def main() -> None:
     check = "--check" in sys.argv
     core = core_files()
@@ -232,10 +255,11 @@ def main() -> None:
         for name, text in core.items():
             path = CORE / name
             if not path.exists() or path.read_text(encoding="utf-8") != text:
-                problems.append(f"core-v3/{name} is stale")
+                problems.append(f"categories/{name} is stale")
         on_disk = {p.name for p in CORE.glob("*.json")}
         problems += [
-            f"core-v3/{n} has no source rule file" for n in sorted(on_disk - set(core))
+            f"categories/{n} has no source rule file"
+            for n in sorted(on_disk - set(core))
         ]
         stored = json.loads(PARITY.read_text(encoding="utf-8"))
         # The Unicode data and the regex release are recorded for the divergences file;
@@ -250,14 +274,19 @@ def main() -> None:
                 + "; regenerate with generate.py and commit the result"
             )
         return
-    CORE.mkdir(exist_ok=True)
-    for stale in CORE.glob("*.json"):
+    core_out, parity_out = output_paths(sys.argv)
+    core_out.mkdir(parents=True, exist_ok=True)
+    for stale in core_out.glob("*.json"):
         stale.unlink()
     for name, text in core.items():
-        (CORE / name).write_text(text, encoding="utf-8")
+        (core_out / name).write_text(text, encoding="utf-8")
     rules = lexical_rules()
-    texts = build_corpus(rules)
-    PARITY.write_text(parity_text(texts), encoding="utf-8")
+    if "--refresh" in sys.argv:
+        stored = json.loads(parity_out.read_text(encoding="utf-8"))["texts"]
+        texts = merge_corpus(stored, build_corpus(rules, prose=False))
+    else:
+        texts = build_corpus(rules)
+    parity_out.write_text(parity_text(texts), encoding="utf-8")
     print(f"{len(core)} categories, {len(rules)} lexical rules, {len(texts)} texts")
 
 

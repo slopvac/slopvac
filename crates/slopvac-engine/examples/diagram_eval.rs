@@ -4,19 +4,25 @@
 //! (`.md`) and diagram files (`.mmd`, `.puml`, `.drawio`, ...) and prints one JSON object
 //! per file: `{"file", "findings": [{"rule", "line", "matched"}]}`. `evals/diagrams.py`
 //! scores that output against the hand labels. This is eval tooling, not a public interface.
+#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
+#![allow(
+    clippy::print_stderr,
+    clippy::print_stdout,
+    reason = "example binary: it prints its report to the terminal"
+)]
 
 use std::process::ExitCode;
 
 use serde_json::json;
 use slopvac_diagrams::Format;
-use slopvac_engine::{DIAGRAM_PACK, Engine, Input, Settings, diagram_rule_set};
-use slopvac_model::{GenreId, GenreResult, GenreSource, NonEmptyString, PackId};
+use slopvac_engine::{CORE_PACK, Engine, Input, Settings, diagram_rule_set};
+use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PackId};
 
 fn settings() -> Settings {
     Settings::new(
         NonEmptyString::new("normal").expect("non-empty"),
         GenreResult {
-            id: GenreId::new("reference").expect("genre id"),
+            id: GenreRef::new("reference").expect("genre id"),
             source: GenreSource::Default,
             reasons: Vec::new(),
         },
@@ -24,7 +30,7 @@ fn settings() -> Settings {
 }
 
 fn main() -> ExitCode {
-    let pack = PackId::new(DIAGRAM_PACK).expect("pack id");
+    let pack = PackId::new(CORE_PACK).expect("pack id");
     let set = match diagram_rule_set(&pack) {
         Ok(set) => set,
         Err(e) => {
@@ -70,9 +76,9 @@ fn main() -> ExitCode {
             .findings
             .iter()
             .map(|f| {
-                let id = f.rule_id.as_str();
+                let id = f.rule_id().as_str();
                 let rule = id.split_once(':').map_or(id, |(_, local)| local);
-                json!({"rule": rule, "line": f.start.line(), "matched": f.matched_text})
+                json!({"rule": rule, "line": f.start().line(), "matched": f.matched_text()})
             })
             .collect();
         out.push(json!({"file": path, "findings": findings}));

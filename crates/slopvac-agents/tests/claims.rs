@@ -223,7 +223,7 @@ fn run_writes_json_for_a_reviewer_and_text_on_request() {
     };
     let json: serde_json::Value =
         serde_json::from_str(&claims::run(&args("json")).unwrap()).unwrap();
-    assert_eq!(json["schema_version"], 1);
+    assert_eq!(json["schema_version"], 3);
     assert_eq!(json["summary"]["dropped"], 3);
     assert_eq!(json["claims"][0]["change"], "changed");
     let text = claims::run(&args("text")).unwrap();
@@ -341,6 +341,21 @@ fn a_repeated_collapsed_phrase_does_not_count_as_covered() {
 }
 
 #[test]
+fn hyphenated_compounds_in_a_quoted_span_count_as_retained() {
+    // The quoted span collapses to a placeholder, so its words are recovered from the text.
+    // The revision keeps both compounds whole, so five of the six content words (all but
+    // "check") are covered.
+    let r = compare(
+        "Keep alpha beta gamma. Check 'well-known cache-line' alpha beta gamma.",
+        "Keep alpha beta gamma with well-known cache-line.",
+    )
+    .unwrap();
+    assert_eq!(r.summary.dropped, 1, "{r:?}");
+    assert_eq!(r.dropped[0].token_coverage, 0.833, "{:?}", r.dropped[0]);
+    assert!(!r.dropped[0].fact_candidate, "{:?}", r.dropped[0]);
+}
+
+#[test]
 fn stopwords_inside_a_collapsed_span_do_not_count_as_content() {
     // The quoted span holds six "this", all stopwords. Coverage counts only the three
     // content words, which the revision keeps, so the sentence is covered.
@@ -351,4 +366,122 @@ fn stopwords_inside_a_collapsed_span_do_not_count_as_content() {
     .unwrap();
     assert_eq!(r.summary.dropped, 1, "{r:?}");
     assert!(!r.dropped[0].fact_candidate, "{:?}", r.dropped[0]);
+}
+
+#[test]
+fn doubled_hyphens_in_a_quoted_span_split_like_ordinary_tokens() {
+    // The tokenizer keeps a hyphen only with a word character on both sides, so `alpha--beta`
+    // is the two words `alpha` and `beta`. The revision keeps both words, so only "check"
+    // of the five content words is missing: coverage 4/5 = 0.8.
+    let r = compare(
+        "Keep gamma delta. Check 'alpha--beta' gamma delta.",
+        "Keep gamma delta with alpha beta.",
+    )
+    .unwrap();
+    assert_eq!(r.summary.dropped, 1, "{r:?}");
+    assert_eq!(r.dropped[0].token_coverage, 0.8, "{:?}", r.dropped[0]);
+}
+
+#[test]
+fn a_paragraph_of_very_short_sentences_is_refused_with_the_budget_code() {
+    // 300000 sentences of 4 bytes. One sentence for every 8 bytes, plus 65,536, allows
+    // 150,000 + 65,536 = 215,536 of them, so the paragraph is not segmented.
+    let paragraph = format!("{}\n", "Go. ".repeat(300_000));
+    let result = compare("The pack is signed.\n", &paragraph);
+    assert!(
+        matches!(&result, Err(e) if e.code() == "context-budget-exceeded"),
+        "{:?}",
+        result.map(|r| r.summary)
+    );
+}
+
+#[test]
+fn many_paragraphs_that_together_pass_the_budget_are_refused_with_the_budget_code() {
+    // 30 paragraphs of 10000 sentences of 4 bytes, about 1.2 MB. Each paragraph fits the
+    // budget of its own length, 5,000 + 65,536, but the 300000 sentences of all of them pass
+    // the budget of the whole text, about 150,000 + 65,536.
+    let paragraph = "Go. ".repeat(10_000);
+    let revised = vec![paragraph; 30].join("\n\n");
+    let result = compare("The pack is signed.\n", &revised);
+    assert!(
+        matches!(&result, Err(slopvac_agents::AgentsError::Context(_))),
+        "{:?}",
+        result.map(|r| r.summary)
+    );
+    assert!(matches!(&result, Err(e) if e.code() == "context-budget-exceeded"));
+}
+
+#[test]
+fn a_refused_paragraph_names_the_sentence_budget_and_none_of_the_text() {
+    // 300000 sentences of 4 bytes, "Go. ": 1,200,000 bytes plus the newline. One sentence
+    // for every 8 bytes, plus 65,536, is 150,000 + 65,536 = 215,536.
+    let paragraph = format!("{}\n", "Go. ".repeat(300_000));
+    let limit = paragraph.len() / 8 + 65_536;
+    let error = compare("The pack is signed.\n", &paragraph)
+        .map(|r| r.summary)
+        .expect_err("the text passes the sentence budget");
+    let message = error.to_string();
+    assert_eq!(message, format!("the text has more than {limit} sentences"));
+}
+
+/// Timing budgets. Wall-clock ratios are noisy when other tests share the machine, so the
+/// `perf_budget::` prefix keeps these tests out of the parallel `ci` nextest profile. The serial
+/// `perf` profile runs them, one at a time, as it runs `crates/slopvac/tests/perf_budget.rs`.
+mod perf_budget {
+    use std::time::{Duration, Instant};
+
+    use rstest::rstest;
+    use slopvac_agents::claims::compare;
+
+    /// Repeats of the unit in the small input, about 16 KB; the large input has four times as
+    /// many.
+    const SMALL_REPEATS: usize = 8_000;
+    /// Timed runs per input, after one warm-up run of each. The runs alternate between the
+    /// small and the large input, and the test keeps the fastest of each, so a slow spell on
+    /// the machine slows both inputs or neither.
+    const RUNS: usize = 3;
+    /// Bound on time(large) / time(small). A linear cost gives about 4, a quadratic one about 16.
+    const MAX_TIME_RATIO: u32 = 8;
+    /// Added to the bound, so start-up noise on a small input cannot fail the test.
+    const TIME_FLOOR: Duration = Duration::from_millis(250);
+
+    fn timed(f: &mut impl FnMut(&str), text: &str) -> Duration {
+        let start = Instant::now();
+        f(text);
+        start.elapsed()
+    }
+
+    /// Whether `cost`, timed on `unit` repeated [`SMALL_REPEATS`] times and four times as
+    /// often, stays within the linear bound. Returns the two times for the failure message.
+    fn grows_linearly(unit: &str, mut cost: impl FnMut(&str)) -> (bool, Duration, Duration) {
+        let small = unit.repeat(SMALL_REPEATS);
+        let large = unit.repeat(4 * SMALL_REPEATS);
+        timed(&mut cost, &small);
+        timed(&mut cost, &large);
+        let (mut small_time, mut large_time) = (Duration::MAX, Duration::MAX);
+        for _ in 0..RUNS {
+            small_time = small_time.min(timed(&mut cost, &small));
+            large_time = large_time.min(timed(&mut cost, &large));
+        }
+        let within = large_time < small_time * MAX_TIME_RATIO + TIME_FLOOR;
+        (within, small_time, large_time)
+    }
+
+    /// A long run of one short word or number was quadratic: about 6 minutes for 1 MB of
+    /// `"A "` before the sentence splitter (#467) and the tokenizer's PCRE2 wrapper behind
+    /// `slopvac_text::tokens` (#434) became linear. The text is one sentence, so this guards
+    /// the text helpers, not the pairwise alignment of sentences.
+    #[rstest]
+    #[case::letter("A ")]
+    #[case::number("1 ")]
+    fn comparing_a_long_repetitive_text_takes_linear_time(#[case] unit: &str) {
+        let (within, small, large) = grows_linearly(unit, |text| {
+            compare(text, text).unwrap();
+        });
+        eprintln!("{unit:?}: small {small:?}, large {large:?}");
+        assert!(
+            within,
+            "{unit:?}: {small:?} for {SMALL_REPEATS} repeats, {large:?} for four times as many"
+        );
+    }
 }

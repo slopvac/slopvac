@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location(
     "schema_compat", ROOT / "scripts" / "contract" / "schema_compat.py"
 )
+assert _spec is not None and _spec.loader is not None
 compat = importlib.util.module_from_spec(_spec)
 sys.modules[_spec.name] = compat
 _spec.loader.exec_module(compat)
@@ -30,12 +32,23 @@ def schema(**body: object) -> dict:
     }
 
 
+def write_directions(directory: Path, names, direction: str = "input") -> None:
+    lines = ["[directions]"] + [f'"{name}" = "{direction}"' for name in names]
+    (directory / compat.DIRECTIONS_FILE).write_text(
+        "\n".join(lines) + "\n", encoding="utf-8"
+    )
+
+
 def write_dir(
-    directory: Path, schemas: dict[str, dict], corpus: dict[str, str] | None = None
+    directory: Path,
+    schemas: dict[str, dict],
+    corpus: dict[str, str] | None = None,
+    direction: str = "input",
 ) -> Path:
     directory.mkdir(parents=True, exist_ok=True)
     for name, body in schemas.items():
         (directory / name).write_text(json.dumps(body), encoding="utf-8")
+    write_directions(directory, schemas, direction)
     for rel, text in (corpus or {}).items():
         target = directory / "conformance" / rel
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -43,9 +56,12 @@ def write_dir(
     return directory
 
 
-def run(tmp_path: Path, old: dict, new: dict, allow=(), corpus=None) -> list:
+def run(
+    tmp_path: Path, old: dict, new: dict, allow=(), corpus=None, direction="input"
+) -> list:
     base = compat.snapshot_from_dir(write_dir(tmp_path / "old", {FILE: old}, corpus))
-    return compat.check(base, write_dir(tmp_path / "new", {FILE: new}), list(allow))
+    new_dir = write_dir(tmp_path / "new", {FILE: new}, direction=direction)
+    return compat.check(base, new_dir, list(allow))
 
 
 def kinds(findings: list) -> list[tuple[str, str]]:
@@ -391,6 +407,128 @@ def test_header_only_allow_file_has_no_entries(tmp_path):
     assert compat.load_allow(path) == []
 
 
+ALLOW_A = (
+    '[[allow]]\nfile = "thing.schema.json"\npointer = "/properties/a"\n'
+    'kind = "property-removed"\nreason = "reviewed"\napproved_by = "tester"\n'
+)
+NEVER_MATCHES = (
+    '[[allow]]\nfile = "thing.schema.json"\npointer = "/properties/zzz"\n'
+    'kind = "property-removed"\nreason = "typo"\napproved_by = "tester"\n'
+)
+
+
+def git_repo(tmp_path: Path) -> tuple[Path, Callable[..., None]]:
+    import subprocess
+
+    repo = tmp_path / "repo"
+    (repo / "schemas" / "v3").mkdir(parents=True)
+
+    def git(*args: str) -> None:
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                str(repo),
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                *args,
+            ],
+            check=True,
+            capture_output=True,
+        )
+
+    git("init", "-q")
+    return repo, git
+
+
+def commit(repo: Path, git: Callable[..., None], body: dict, allow: str) -> None:
+    write_dir(repo / "schemas" / "v3", {FILE: body})
+    (repo / "schemas" / "v3" / compat.ALLOW_FILE).write_text(allow, encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-q", "-m", "step")
+
+
+def test_allow_entry_still_passes_once_its_change_is_on_the_base(tmp_path):
+    repo, git = git_repo(tmp_path)
+    commit(repo, git, OLD_WITH_A, "")
+    commit(repo, git, schema(properties={}), ALLOW_A)
+    assert compat.main(["--repo", str(repo), "--base", "HEAD~1"]) == 0
+    # The change has landed: the base now holds the removal and its entry.
+    assert compat.main(["--repo", str(repo), "--base", "HEAD"]) == 0
+
+
+@pytest.mark.parametrize("base", ["HEAD~1", "HEAD"], ids=["before", "after-landing"])
+def test_an_added_entry_that_matches_nothing_is_stale_on_either_base(tmp_path, base):
+    repo, git = git_repo(tmp_path)
+    commit(repo, git, OLD_WITH_A, "")
+    commit(repo, git, schema(properties={}), ALLOW_A)
+    (repo / "schemas" / "v3" / compat.ALLOW_FILE).write_text(
+        ALLOW_A + NEVER_MATCHES, encoding="utf-8"
+    )
+    findings = compat.check(
+        compat.snapshot_from_ref(repo, base),
+        repo / "schemas" / "v3",
+        compat.load_allow(repo / "schemas" / "v3" / compat.ALLOW_FILE),
+    )
+    assert kinds(findings) == [("/properties/zzz", "allow-entry-stale")]
+
+
+def test_a_landed_entry_does_not_suppress_a_new_finding_at_its_pointer(tmp_path):
+    # The base already holds this entry, so it approved an earlier, landed change.
+    # Removing `a` now is a new break and needs a new review.
+    base = write_dir(tmp_path / "old", {FILE: OLD_WITH_A})
+    (base / compat.ALLOW_FILE).write_text(ALLOW_A, encoding="utf-8")
+    new = write_dir(tmp_path / "new", {FILE: schema(properties={})})
+    findings = compat.check(
+        compat.snapshot_from_dir(base), new, compat.load_allow(base / compat.ALLOW_FILE)
+    )
+    assert kinds(findings) == [("/properties/a", "property-removed")]
+
+
+UNRESOLVED = "https://elsewhere.test/x.schema.json"
+RESOLVED = "#/$defs/D"
+ALLOW_REF = (
+    '[[allow]]\nfile = "thing.schema.json"\npointer = "/properties/p/$ref"\n'
+    'kind = "unverified"\nreason = "external"\napproved_by = "tester"\n'
+)
+
+
+def with_ref(ref: str) -> dict:
+    return schema(
+        properties={"p": {"$ref": ref}}, **{"$defs": {"D": {"type": "string"}}}
+    )
+
+
+def test_an_approved_unresolved_ref_still_passes_once_landed(tmp_path):
+    repo, git = git_repo(tmp_path)
+    commit(repo, git, with_ref(RESOLVED), "")
+    commit(repo, git, with_ref(UNRESOLVED), ALLOW_REF)
+    assert compat.main(["--repo", str(repo), "--base", "HEAD~1"]) == 0
+    # On the landed base the reference is unchanged but still unresolvable.
+    assert compat.main(["--repo", str(repo), "--base", "HEAD"]) == 0
+
+
+def test_a_landed_entry_does_not_cover_a_changed_unresolved_ref(tmp_path, capsys):
+    repo, git = git_repo(tmp_path)
+    commit(repo, git, with_ref(RESOLVED), "")
+    commit(repo, git, with_ref(UNRESOLVED), ALLOW_REF)
+    write_dir(repo / "schemas" / "v3", {FILE: with_ref(UNRESOLVED + "?v=2")})
+    assert compat.main(["--repo", str(repo), "--base", "HEAD"]) == 1
+    assert "/properties/p/$ref: unverified" in capsys.readouterr().out
+
+
+def test_an_allow_file_override_ignores_the_default_one(tmp_path):
+    old = write_dir(tmp_path / "old", {FILE: OLD_WITH_A})
+    new = write_dir(tmp_path / "new", {FILE: schema(properties={})})
+    (new / compat.ALLOW_FILE).write_text("not = [toml", encoding="utf-8")
+    chosen = tmp_path / "chosen.toml"
+    chosen.write_text(ALLOW_A, encoding="utf-8")
+    args = ["--baseline-dir", str(old), "--schemas-dir", str(new)]
+    assert compat.main([*args, "--allow-file", str(chosen)]) == 0
+
+
 def test_missing_allow_file_has_no_entries(tmp_path):
     assert compat.load_allow(tmp_path / "absent.toml") == []
 
@@ -542,7 +680,11 @@ def test_tightening_keyword_is_reported(tmp_path, old, new, pointer, kind):
     findings = run(
         tmp_path, schema(properties={"x": old}), schema(properties={"x": new})
     )
-    assert kinds(findings) == [(pointer, kind)]
+    # A change to the contains group is also reported, in every direction.
+    expected = [(pointer, kind)]
+    if "Contains" in pointer:
+        expected.insert(0, ("/properties/x/contains", "constraint-changed"))
+    assert kinds(findings) == expected
 
 
 LOOSENING = {
@@ -553,10 +695,6 @@ LOOSENING = {
     "dependent-required-shrunk": (
         {"dependentRequired": {"a": ["b", "c"]}},
         {"dependentRequired": {"a": ["b"]}},
-    ),
-    "max-contains-raised": (
-        {"contains": {}, "maxContains": 3},
-        {"contains": {}, "maxContains": 5},
     ),
 }
 
@@ -735,6 +873,84 @@ def test_ref_added_to_a_narrower_def_is_reported(tmp_path):
         "/properties/p/$ref(common.schema.json#/$defs/D)/minLength",
         "bound-tightened",
     ) in found
+
+
+def test_inline_def_replaced_by_a_ref_to_an_equal_def_passes(tmp_path):
+    inline = {"type": "string", "pattern": "^a"}
+    defs = common(D=inline)
+    old = {"common.schema.json": defs, FILE: schema(properties={"p": inline})}
+    new = {
+        "common.schema.json": defs,
+        FILE: schema(properties={"p": {"$ref": "common.schema.json#/$defs/D"}}),
+    }
+    assert run_files(tmp_path, old, new) == []
+
+
+def test_inline_def_replaced_by_a_ref_to_a_looser_def_is_reported(tmp_path):
+    inline = {"type": "string", "pattern": "^a"}
+    defs = common(D={"type": "string"})
+    old = {"common.schema.json": defs, FILE: schema(properties={"p": inline})}
+    new = {
+        "common.schema.json": defs,
+        FILE: schema(properties={"p": {"$ref": "common.schema.json#/$defs/D"}}),
+    }
+    found = [(f.pointer, f.kind) for f in run_files(tmp_path, old, new)]
+    assert (
+        "/properties/p/$ref(common.schema.json#/$defs/D)/pattern",
+        "pattern-changed",
+    ) in found
+
+
+def test_properties_moved_behind_a_ref_beside_additional_properties_is_reported(
+    tmp_path,
+):
+    # additionalProperties does not see properties behind a $ref, so {"a": 1}
+    # stops validating.
+    props = {"a": {"type": "integer"}}
+    defs = common(D={"type": "object", "properties": props})
+    inline = {"type": "object", "properties": props, "additionalProperties": False}
+    moved = {"$ref": "common.schema.json#/$defs/D", "additionalProperties": False}
+    old = {"common.schema.json": defs, FILE: schema(properties={"p": inline})}
+    new = {"common.schema.json": defs, FILE: schema(properties={"p": moved})}
+    found = [(f.pointer, f.kind) for f in run_files(tmp_path, old, new)]
+    assert ("/properties/p/properties/a", "property-removed") in found
+
+
+def test_nested_def_moved_behind_a_ref_is_reported(tmp_path):
+    nested = {"X": {"type": "string"}}
+    defs = common(D={"type": "object", "$defs": nested})
+    inline = {"type": "object", "$defs": nested}
+    old = {"common.schema.json": defs, FILE: schema(properties={"p": inline})}
+    new = {
+        "common.schema.json": defs,
+        FILE: schema(properties={"p": {"$ref": "common.schema.json#/$defs/D"}}),
+    }
+    found = [(f.pointer, f.kind) for f in run_files(tmp_path, old, new)]
+    assert ("/properties/p/$defs/X", "def-removed") in found
+
+
+def test_ref_added_inside_a_nested_resource_is_reported(tmp_path):
+    # Under Draft 2020-12 the nested $id rescopes "#/$defs/Id" to the nested
+    # resource's ^b$, so "a" stops validating; the root's ^a$ must not exempt it.
+    def nested(p: dict) -> dict:
+        return {
+            "$id": "https://example.test/nested.json",
+            "$defs": {"Id": {"type": "string", "pattern": "^b$"}},
+            "type": "object",
+            "properties": {"p": p},
+        }
+
+    root_defs = {"Id": {"type": "string", "pattern": "^a$"}}
+    inline = {"type": "string", "pattern": "^a$"}
+    old = {FILE: schema(**{"$defs": root_defs}, properties={"n": nested(inline)})}
+    new = {
+        FILE: schema(
+            **{"$defs": root_defs},
+            properties={"n": nested({"$ref": "#/$defs/Id"})},
+        )
+    }
+    found = [(f.pointer, f.kind) for f in run_files(tmp_path, old, new)]
+    assert ("/properties/n/properties/p/pattern", "pattern-changed") in found
 
 
 def tree(min_length: int) -> dict:
@@ -1016,6 +1232,902 @@ def test_narrowing_possible_is_suppressed_by_an_allow_entry(tmp_path):
     assert findings == []
 
 
+EXT = {"x-slopvac-extensible": True}
+ENUM_A = schema(properties={"e": {"enum": ["a"]}})
+ENUM_AB = schema(properties={"e": {"enum": ["a", "b"]}})
+ENUM_AB_OPEN = schema(properties={"e": {"enum": ["a", "b"], **EXT}})
+ANY_A = schema(anyOf=[{"type": "string"}])
+ANY_AB = schema(anyOf=[{"type": "string"}, {"type": "null"}])
+ANY_AB_OPEN = schema(anyOf=[{"type": "string"}, {"type": "null"}], **EXT)
+ONE_A = schema(oneOf=[{"required": ["a"]}])
+ONE_AB = schema(oneOf=[{"required": ["a"]}, {"required": ["b"]}])
+ONE_AB_OPEN = schema(oneOf=[{"required": ["a"]}, {"required": ["b"]}], **EXT)
+
+OUTPUT_GROWTH = {
+    "enum-value": (ENUM_A, ENUM_AB, "/properties/e/enum", "enum-widened"),
+    "anyOf-branch": (ANY_A, ANY_AB, "/anyOf/1", "alternative-added"),
+    "oneOf-branch": (ONE_A, ONE_AB, "/oneOf/1", "alternative-added"),
+}
+
+
+@pytest.mark.parametrize("direction", ["output", "both"])
+@pytest.mark.parametrize(
+    ("old", "new", "pointer", "kind"), OUTPUT_GROWTH.values(), ids=OUTPUT_GROWTH.keys()
+)
+def test_growth_in_an_output_schema_is_breaking_unless_marked(
+    tmp_path, direction, old, new, pointer, kind
+):
+    findings = run(tmp_path, old, new, direction=direction)
+    expected = [(pointer, kind)]
+    if kind == "alternative-added" and "oneOf" in pointer:
+        expected.append((pointer, "narrowing-possible"))
+    assert sorted(kinds(findings)) == sorted(expected)
+
+
+@pytest.mark.parametrize("direction", ["output", "both"])
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [(ENUM_A, ENUM_AB_OPEN), (ANY_A, ANY_AB_OPEN), (ONE_A, ONE_AB_OPEN)],
+    ids=["enum", "anyOf", "oneOf"],
+)
+def test_marked_growth_in_an_output_schema_is_allowed(tmp_path, direction, old, new):
+    assert run(tmp_path, old, new, direction=direction) == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [(ENUM_A, ENUM_AB), (ANY_A, ANY_AB)],
+    ids=["enum", "anyOf"],
+)
+def test_unmarked_growth_in_an_input_schema_is_allowed(tmp_path, old, new):
+    assert run(tmp_path, old, new, direction="input") == []
+
+
+def test_marker_on_another_position_does_not_cover_the_growth(tmp_path):
+    new = schema(properties={"e": {"enum": ["a", "b"]}, "f": {**EXT}})
+    old = schema(properties={"e": {"enum": ["a"]}, "f": {}})
+    findings = run(tmp_path, old, new, direction="output")
+    assert kinds(findings) == [("/properties/e/enum", "enum-widened")]
+
+
+def test_marker_value_other_than_true_does_not_cover_the_growth(tmp_path):
+    new = schema(properties={"e": {"enum": ["a", "b"], "x-slopvac-extensible": False}})
+    findings = run(tmp_path, ENUM_A, new, direction="output")
+    assert kinds(findings) == [("/properties/e/enum", "enum-widened")]
+
+
+def test_adding_the_marker_alone_is_allowed(tmp_path):
+    new = schema(properties={"e": {"enum": ["a"], **EXT}})
+    assert run(tmp_path, ENUM_A, new, direction="output") == []
+
+
+def test_removing_the_marker_from_an_output_schema_is_breaking(tmp_path):
+    old = schema(properties={"e": {"enum": ["a"], **EXT}})
+    findings = run(tmp_path, old, ENUM_A, direction="output")
+    assert kinds(findings) == [("/properties/e", "extensible-removed")]
+
+
+def test_removing_the_marker_from_an_input_schema_is_allowed(tmp_path):
+    old = schema(properties={"e": {"enum": ["a"], **EXT}})
+    assert run(tmp_path, old, ENUM_A, direction="input") == []
+
+
+def test_growth_reached_through_a_ref_follows_the_referrer_direction(tmp_path):
+    def referrer(defn: dict) -> dict:
+        return schema(properties={"e": {"$ref": "#/$defs/E"}}, **{"$defs": {"E": defn}})
+
+    old = referrer({"enum": ["a"]})
+    assert run(tmp_path / "in", old, referrer({"enum": ["a", "b"]})) == []
+    out = run(tmp_path / "out", old, referrer({"enum": ["a", "b"]}), direction="output")
+    # Reported once, at the definition, and not again at the referrer.
+    assert kinds(out) == [("/$defs/E/enum", "enum-widened")]
+    marked = referrer({"enum": ["a", "b"], **EXT})
+    assert run(tmp_path / "ok", old, marked, direction="output") == []
+
+
+def _ref_schema(target: str, **defs: dict) -> dict:
+    return schema(properties={"e": {"$ref": f"#/$defs/{target}"}}, **{"$defs": defs})
+
+
+ENUM_DEF_A = {"enum": ["a"]}
+ENUM_DEF_AB = {"enum": ["a", "b"]}
+
+REF_TRANSITIONS = {
+    "retarget": (
+        _ref_schema("A", A=ENUM_DEF_A, B=ENUM_DEF_AB),
+        _ref_schema("B", A=ENUM_DEF_A, B=ENUM_DEF_AB),
+    ),
+    "inline-to-ref": (
+        schema(properties={"e": ENUM_DEF_A}, **{"$defs": {"B": ENUM_DEF_AB}}),
+        _ref_schema("B", B=ENUM_DEF_AB),
+    ),
+    "ref-to-inline": (
+        _ref_schema("A", A=ENUM_DEF_A),
+        schema(properties={"e": ENUM_DEF_AB}, **{"$defs": {"A": ENUM_DEF_A}}),
+    ),
+}
+
+
+@pytest.mark.parametrize(("old", "new"), REF_TRANSITIONS.values(), ids=REF_TRANSITIONS)
+def test_a_ref_transition_that_widens_an_output_is_reported(tmp_path, old, new):
+    findings = run(tmp_path, old, new, direction="output")
+    assert "enum-widened" in [f.kind for f in findings]
+
+
+@pytest.mark.parametrize(("old", "new"), REF_TRANSITIONS.values(), ids=REF_TRANSITIONS)
+def test_a_ref_transition_that_widens_an_input_is_allowed(tmp_path, old, new):
+    assert run(tmp_path, old, new, direction="input") == []
+
+
+STR, NUL = {"type": "string"}, {"type": "null"}
+KIND_A = {"properties": {"kind": {"const": "a"}}, "required": ["kind"]}
+KIND_B = {"properties": {"kind": {"const": "b"}}, "required": ["kind"]}
+KIND_AB = {"properties": {"kind": {"enum": ["a", "b"]}}, "required": ["kind"]}
+KIND_A_OPTIONAL = {"properties": {"kind": {"const": "b"}}}
+
+DISJOINT_APPENDS = {
+    "types": ([STR], [STR, NUL]),
+    "const-discriminator": ([KIND_A], [KIND_A, KIND_B]),
+}
+OVERLAPPING_APPENDS = {
+    "same-type": ([STR], [STR, {"type": "string", "minLength": 1}]),
+    "integer-in-number": (
+        [{"type": "number"}],
+        [{"type": "number"}, {"type": "integer"}],
+    ),
+    "enum-shares-a-value": ([KIND_A], [KIND_A, KIND_AB]),
+    "discriminator-not-required": ([KIND_A], [KIND_A, KIND_A_OPTIONAL]),
+    "ref-member": ([STR], [STR, {"$ref": "#/$defs/X"}]),
+}
+
+
+@pytest.mark.parametrize(
+    ("old", "new"), DISJOINT_APPENDS.values(), ids=DISJOINT_APPENDS.keys()
+)
+def test_disjoint_oneOf_append_is_allowed_in_an_input_schema(tmp_path, old, new):
+    assert run(tmp_path, schema(oneOf=old), schema(oneOf=new)) == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new"), OVERLAPPING_APPENDS.values(), ids=OVERLAPPING_APPENDS.keys()
+)
+def test_overlapping_oneOf_append_is_flagged_in_an_input_schema(tmp_path, old, new):
+    findings = run(tmp_path, schema(oneOf=old), schema(oneOf=new))
+    assert kinds(findings) == [("/oneOf/1", "narrowing-possible")]
+
+
+def test_disjoint_oneOf_append_in_an_output_schema_is_only_an_added_alternative(
+    tmp_path,
+):
+    findings = run(
+        tmp_path, schema(oneOf=[STR]), schema(oneOf=[STR, NUL]), direction="output"
+    )
+    assert kinds(findings) == [("/oneOf/1", "alternative-added")]
+
+
+@pytest.mark.parametrize("direction", ["input", "output", "both"])
+@pytest.mark.parametrize("key", ["anyOf", "oneOf"])
+def test_a_new_marked_alternative_list_is_still_a_constraint(tmp_path, direction, key):
+    new = schema(**{key: [{"required": ["a"]}]}, **EXT)
+    findings = run(tmp_path, schema(), new, direction=direction)
+    assert kinds(findings) == [(f"/{key}", "narrowing-possible")]
+
+
+WIDENINGS = {
+    "type-gains-null": (
+        {"type": "string"},
+        {"type": ["string", "null"]},
+        "/properties/e/type",
+        "type-widened",
+    ),
+    "integer-to-number": (
+        {"type": "integer"},
+        {"type": "number"},
+        "/properties/e/type",
+        "type-widened",
+    ),
+    "type-removed": (
+        {"type": "string"},
+        {},
+        "/properties/e/type",
+        "type-widened",
+    ),
+    "enum-removed": (
+        {"type": "string", "enum": ["a"]},
+        {"type": "string"},
+        "/properties/e/enum",
+        "enum-widened",
+    ),
+    "const-removed": (
+        {"type": "string", "const": "a"},
+        {"type": "string"},
+        "/properties/e/const",
+        "enum-widened",
+    ),
+}
+
+
+@pytest.mark.parametrize("direction", ["output", "both"])
+@pytest.mark.parametrize(
+    ("old", "new", "pointer", "kind"), WIDENINGS.values(), ids=WIDENINGS.keys()
+)
+def test_other_widenings_of_an_output_schema_are_breaking(
+    tmp_path, direction, old, new, pointer, kind
+):
+    old_s, new_s = (schema(properties={"e": b}) for b in (old, new))
+    findings = run(tmp_path, old_s, new_s, direction=direction)
+    assert kinds(findings) == [(pointer, kind)]
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "pointer", "kind"), WIDENINGS.values(), ids=WIDENINGS.keys()
+)
+def test_other_widenings_are_allowed_in_an_input_schema(
+    tmp_path, old, new, pointer, kind
+):
+    old_s, new_s = (schema(properties={"e": b}) for b in (old, new))
+    assert run(tmp_path, old_s, new_s, direction="input") == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [(w[0], {**w[1], **EXT}) for w in WIDENINGS.values()],
+    ids=WIDENINGS.keys(),
+)
+def test_a_marked_position_may_widen_in_an_output_schema(tmp_path, old, new):
+    old_s, new_s = (schema(properties={"e": b}) for b in (old, new))
+    assert run(tmp_path, old_s, new_s, direction="output") == []
+
+
+def test_moving_an_enum_into_a_ref_is_not_a_removal(tmp_path):
+    defs = {"E": {"type": "string", "enum": ["a"]}}
+    old = schema(properties={"e": {"type": "string", "enum": ["a"]}}, **{"$defs": defs})
+    new = schema(properties={"e": {"$ref": "#/$defs/E"}}, **{"$defs": defs})
+    assert run(tmp_path, old, new, direction="output") == []
+
+
+@pytest.mark.parametrize("direction", ["output", "both"])
+def test_a_reference_into_an_input_file_is_reported_from_output_and_both(
+    tmp_path, direction
+):
+    other = "other.schema.json"
+    other_body = {**schema(), "$id": "https://example.test/schemas/v3/" + other}
+    referrer = schema(properties={"v": {"$ref": f"{other}#/$defs/V"}})
+    base = compat.snapshot_from_dir(write_dir(tmp_path / "old", {FILE: schema()}))
+    new_dir = tmp_path / "new"
+    write_dir(new_dir, {FILE: referrer, other: other_body})
+    (new_dir / compat.DIRECTIONS_FILE).write_text(
+        f'[directions]\n"{FILE}" = "{direction}"\n"{other}" = "input"\n',
+        encoding="utf-8",
+    )
+    findings = compat.check(base, new_dir, [])
+    assert kinds(findings) == [("/properties/v/$ref", "input-definition-referenced")]
+
+
+def test_a_reference_into_an_input_file_is_fine_from_an_input_file(tmp_path):
+    other = "other.schema.json"
+    other_body = {**schema(), "$id": "https://example.test/schemas/v3/" + other}
+    referrer = schema(properties={"v": {"$ref": f"{other}#/$defs/V"}})
+    base = compat.snapshot_from_dir(write_dir(tmp_path / "old", {FILE: schema()}))
+    new_dir = write_dir(tmp_path / "new", {FILE: referrer, other: other_body})
+    assert compat.check(base, new_dir, []) == []
+
+
+def test_committed_output_schemas_reference_no_input_file():
+    schemas_dir = ROOT / "schemas" / "v3"
+    directions = compat.load_directions(schemas_dir / compat.DIRECTIONS_FILE)
+    schemas = compat.snapshot_from_dir(schemas_dir).schemas
+    assert compat.input_references(schemas, directions) == []
+
+
+def _prop_schema(prop: dict, **defs: dict) -> dict:
+    return schema(properties={"e": prop}, **({"$defs": defs} if defs else {}))
+
+
+REF_A = {"$ref": "#/$defs/A"}
+REF_B = {"$ref": "#/$defs/B"}
+STRING_DEF = {"type": "string"}
+
+SIBLING_WIDENINGS = {
+    "sibling-enum-dropped": (
+        _prop_schema({**REF_A, "enum": ["a"]}, A=STRING_DEF),
+        _prop_schema(REF_A, A=STRING_DEF),
+        "enum-widened",
+    ),
+    "sibling-type-widened": (
+        _prop_schema({**REF_A, "type": "string"}, A={"minLength": 1}),
+        _prop_schema({**REF_A, "type": ["string", "null"]}, A={"minLength": 1}),
+        "type-widened",
+    ),
+    "retarget-with-sibling": (
+        _prop_schema(
+            {**REF_A, "type": "string"}, A={"enum": ["a"]}, B={"enum": ["a", "b"]}
+        ),
+        _prop_schema(
+            {**REF_B, "type": "string"}, A={"enum": ["a"]}, B={"enum": ["a", "b"]}
+        ),
+        "enum-widened",
+    ),
+}
+
+
+@pytest.mark.parametrize("direction", ["output", "both"])
+@pytest.mark.parametrize(
+    ("old", "new", "kind"), SIBLING_WIDENINGS.values(), ids=SIBLING_WIDENINGS
+)
+def test_siblings_of_a_ref_are_part_of_the_effective_restriction(
+    tmp_path, direction, old, new, kind
+):
+    findings = run(tmp_path, old, new, direction=direction)
+    assert kind in [f.kind for f in findings]
+    assert run(tmp_path / "in", old, new, direction="input") == []
+
+
+RELOCATIONS = {
+    "type-moves-into-the-ref": (
+        _prop_schema({"type": "string", "enum": ["a"]}),
+        _prop_schema({**REF_A, "enum": ["a"]}, A=STRING_DEF),
+    ),
+    "enum-moves-into-the-ref": (
+        _prop_schema({"type": "string", "enum": ["a"]}),
+        _prop_schema({**REF_A, "type": "string"}, A={"enum": ["a"]}),
+    ),
+}
+
+
+@pytest.mark.parametrize("direction", ["output", "both"])
+@pytest.mark.parametrize(("old", "new"), RELOCATIONS.values(), ids=RELOCATIONS)
+def test_relocating_a_restriction_without_loosening_it_is_allowed(
+    tmp_path, direction, old, new
+):
+    assert run(tmp_path, old, new, direction=direction) == []
+
+
+LOOSENED = {
+    "minLength-lowered": ({"minLength": 5}, {"minLength": 2}, "/minLength"),
+    "minLength-removed": ({"minLength": 5}, {}, "/minLength"),
+    "maxLength-raised": ({"maxLength": 5}, {"maxLength": 9}, "/maxLength"),
+    "maximum-removed": ({"maximum": 5}, {}, "/maximum"),
+    "minItems-lowered": ({"minItems": 2}, {"minItems": 1}, "/minItems"),
+    "required-dropped": ({"required": ["a"]}, {}, "/required/a"),
+    "uniqueItems-dropped": ({"uniqueItems": True}, {}, "/uniqueItems"),
+    "format-removed": ({"format": "date"}, {}, "/format"),
+    "multipleOf-removed": ({"multipleOf": 2}, {}, "/multipleOf"),
+    "not-removed": ({"not": {"type": "null"}}, {}, "/not"),
+    "dependentRequired-dropped": (
+        {"dependentRequired": {"a": ["b"]}},
+        {},
+        "/dependentRequired",
+    ),
+}
+
+# Keywords that the effective restriction does not model are caught by the catch-all.
+CATCH_ALL_KEYWORDS = {"format", "multipleOf", "not", "dependentRequired"}
+
+
+def _loosened_kind(pointer: str) -> str:
+    changed = pointer.lstrip("/") in CATCH_ALL_KEYWORDS
+    return "constraint-changed" if changed else "constraint-loosened"
+
+
+@pytest.mark.parametrize("direction", ["output", "both"])
+@pytest.mark.parametrize(("old", "new", "pointer"), LOOSENED.values(), ids=LOOSENED)
+def test_loosening_a_constraint_of_an_output_schema_is_breaking(
+    tmp_path, direction, old, new, pointer
+):
+    old_s, new_s = (_prop_schema(b) for b in (old, new))
+    findings = run(tmp_path, old_s, new_s, direction=direction)
+    assert kinds(findings) == [(f"/properties/e{pointer}", _loosened_kind(pointer))]
+
+
+@pytest.mark.parametrize(("old", "new", "pointer"), LOOSENED.values(), ids=LOOSENED)
+def test_loosening_a_constraint_of_an_input_schema_is_allowed(
+    tmp_path, old, new, pointer
+):
+    old_s, new_s = (_prop_schema(b) for b in (old, new))
+    assert run(tmp_path, old_s, new_s, direction="input") == []
+
+
+def test_a_marker_does_not_excuse_a_loosened_bound(tmp_path):
+    old_s, new_s = _prop_schema({"minLength": 5}), _prop_schema({"minLength": 2, **EXT})
+    findings = run(tmp_path, old_s, new_s, direction="output")
+    assert kinds(findings) == [("/properties/e/minLength", "constraint-loosened")]
+
+
+def test_a_discriminator_proves_disjointness_only_for_objects(tmp_path):
+    """Without an object type, a non-object instance matches both required-based branches."""
+    old = schema(properties={"e": {"oneOf": [KIND_A]}})
+    new = schema(properties={"e": {"oneOf": [KIND_A, KIND_B]}})
+    findings = run(tmp_path, old, new)
+    assert kinds(findings) == [("/properties/e/oneOf/1", "narrowing-possible")]
+
+
+OBJECT_PROOFS = {
+    "both-branches-typed": (
+        {"oneOf": [{**KIND_A, "type": "object"}, {**KIND_B, "type": "object"}]},
+        {"oneOf": [{**KIND_A, "type": "object"}]},
+    ),
+    "one-branch-typed": (
+        {"oneOf": [{**KIND_A, "type": "object"}, KIND_B]},
+        {"oneOf": [{**KIND_A, "type": "object"}]},
+    ),
+    "parent-typed": (
+        {"type": "object", "oneOf": [KIND_A, KIND_B]},
+        {"type": "object", "oneOf": [KIND_A]},
+    ),
+}
+
+
+@pytest.mark.parametrize(("new", "old"), OBJECT_PROOFS.values(), ids=OBJECT_PROOFS)
+def test_a_discriminator_with_an_object_type_proves_disjointness(tmp_path, new, old):
+    findings = run(
+        tmp_path, schema(properties={"e": old}), schema(properties={"e": new})
+    )
+    assert findings == []
+
+
+CHILD_KEYS = {
+    "additionalProperties-enum-to-true": (
+        {"additionalProperties": {"enum": ["a"]}},
+        {"additionalProperties": True},
+        "/additionalProperties/enum",
+        "enum-widened",
+    ),
+    "additionalProperties-enum-removed": (
+        {"additionalProperties": {"enum": ["a"]}},
+        {},
+        "/additionalProperties/enum",
+        "enum-widened",
+    ),
+    "additionalProperties-const-removed": (
+        {"additionalProperties": {"const": "a"}},
+        {},
+        "/additionalProperties/const",
+        "enum-widened",
+    ),
+    "additionalProperties-type-removed": (
+        {"additionalProperties": {"type": "string"}},
+        {},
+        "/additionalProperties/type",
+        "type-widened",
+    ),
+    "additionalProperties-closed-then-opened": (
+        {"additionalProperties": False},
+        {"additionalProperties": True},
+        "/additionalProperties",
+        "constraint-loosened",
+    ),
+    "additionalProperties-closed-then-removed": (
+        {"additionalProperties": False},
+        {},
+        "/additionalProperties",
+        "constraint-loosened",
+    ),
+    "additionalProperties-closed-then-schema": (
+        {"additionalProperties": False},
+        {"additionalProperties": {"type": "string"}},
+        "/additionalProperties",
+        "constraint-loosened",
+    ),
+    "items-enum-removed": (
+        {"items": {"enum": ["a"]}},
+        {},
+        "/items/enum",
+        "enum-widened",
+    ),
+    "items-type-removed": (
+        {"items": {"type": "string"}},
+        {},
+        "/items/type",
+        "type-widened",
+    ),
+    "patternProperties-enum-dropped": (
+        {"patternProperties": {"^x": {"enum": ["a"]}}},
+        {"patternProperties": {"^x": {}}},
+        "/patternProperties/^x/enum",
+        "enum-widened",
+    ),
+    "propertyNames-enum-removed": (
+        {"propertyNames": {"enum": ["a"]}},
+        {},
+        "/propertyNames/enum",
+        "enum-widened",
+    ),
+    "contains-type-removed": (
+        {"contains": {"type": "string"}},
+        {},
+        "/contains/type",
+        "type-widened",
+    ),
+}
+
+
+@pytest.mark.parametrize("direction", ["output", "both"])
+@pytest.mark.parametrize(
+    ("old", "new", "pointer", "kind"), CHILD_KEYS.values(), ids=CHILD_KEYS
+)
+def test_dropping_a_child_schema_restriction_of_an_output_is_breaking(
+    tmp_path, direction, old, new, pointer, kind
+):
+    old_s, new_s = (_prop_schema(b) for b in (old, new))
+    findings = run(tmp_path, old_s, new_s, direction=direction)
+    assert (f"/properties/e{pointer}", kind) in kinds(findings)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "pointer", "kind"), CHILD_KEYS.values(), ids=CHILD_KEYS
+)
+def test_dropping_a_child_schema_restriction_of_an_input_is_allowed(
+    tmp_path, old, new, pointer, kind
+):
+    old_s, new_s = (_prop_schema(b) for b in (old, new))
+    found = run(tmp_path, old_s, new_s, direction="input")
+    if pointer.startswith("/contains"):
+        # The contains group is reported in every direction.
+        assert kinds(found) == [("/properties/e/contains", "constraint-changed")]
+    else:
+        assert found == []
+
+
+KEYWORD_BODIES = {
+    "multipleOf": {"multipleOf": 2},
+    "not": {"not": {"type": "null"}},
+    "dependentRequired": {"dependentRequired": {"a": ["b"]}},
+    "format": {"format": "date"},
+}
+
+
+def _hop_pair(kind: str, body: dict) -> tuple[dict, dict]:
+    if kind == "retarget":
+        defs = {"A": body, "B": {}}
+        return _prop_schema(REF_A, **defs), _prop_schema(REF_B, **defs)
+    return _prop_schema(REF_A, A=body), _prop_schema({}, A=body)
+
+
+@pytest.mark.parametrize("direction", ["output", "both"])
+@pytest.mark.parametrize("transition", ["retarget", "ref-to-inline"])
+@pytest.mark.parametrize("keyword", KEYWORD_BODIES)
+def test_a_keyword_dropped_across_a_ref_hop_is_reported(
+    tmp_path, direction, transition, keyword
+):
+    old, new = _hop_pair(transition, KEYWORD_BODIES[keyword])
+    findings = run(tmp_path, old, new, direction=direction)
+    assert ("/properties/e/" + keyword, "constraint-changed") in kinds(findings)
+
+
+@pytest.mark.parametrize("transition", ["retarget", "ref-to-inline"])
+@pytest.mark.parametrize("keyword", KEYWORD_BODIES)
+def test_a_keyword_dropped_across_a_ref_hop_is_allowed_in_an_input(
+    tmp_path, transition, keyword
+):
+    old, new = _hop_pair(transition, KEYWORD_BODIES[keyword])
+    assert run(tmp_path, old, new, direction="input") == []
+
+
+def test_an_unknown_keyword_changed_in_an_output_is_reported_once_modelled(tmp_path):
+    old = _prop_schema({"contentEncoding": "base64"})
+    new = _prop_schema({"contentEncoding": "base32"})
+    findings = run(tmp_path, old, new, direction="output")
+    assert ("/properties/e/contentEncoding", "constraint-changed") in kinds(findings)
+
+
+def test_annotation_changes_are_not_constraint_changes(tmp_path):
+    old = _prop_schema({"title": "a", "default": 1, "examples": [1]})
+    new = _prop_schema(
+        {"title": "b", "default": 2, "examples": [2], "deprecated": True}
+    )
+    findings = run(tmp_path, old, new, direction="output")
+    assert "constraint-changed" not in [f.kind for f in findings]
+
+
+FALSE_BODIES = {
+    "items": ({"items": False}, {}),
+    "unevaluatedProperties": ({"unevaluatedProperties": False}, {}),
+    "prefixItems": ({"prefixItems": [False]}, {"prefixItems": [True]}),
+    "allOf-member": ({"allOf": [False]}, {}),
+    "property": ({"properties": {"x": False}}, {"properties": {"x": {}}}),
+}
+
+
+@pytest.mark.parametrize("direction", ["output", "both"])
+@pytest.mark.parametrize(("old", "new"), FALSE_BODIES.values(), ids=FALSE_BODIES)
+def test_opening_a_false_schema_in_an_output_is_a_loosening(
+    tmp_path, direction, old, new
+):
+    old_s, new_s = (_prop_schema(b) for b in (old, new))
+    findings = run(tmp_path, old_s, new_s, direction=direction)
+    assert "constraint-loosened" in [f.kind for f in findings]
+
+
+@pytest.mark.parametrize(("old", "new"), FALSE_BODIES.values(), ids=FALSE_BODIES)
+def test_opening_a_false_schema_in_an_input_is_allowed(tmp_path, old, new):
+    old_s, new_s = (_prop_schema(b) for b in (old, new))
+    assert run(tmp_path, old_s, new_s, direction="input") == []
+
+
+@pytest.mark.parametrize("direction", ["output", "both"])
+def test_a_false_ref_target_replaced_by_an_open_one_is_a_loosening(tmp_path, direction):
+    defs = {"A": False, "B": {}}
+    old, new = _prop_schema(REF_A, **defs), _prop_schema(REF_B, **defs)
+    findings = run(tmp_path, old, new, direction=direction)
+    assert "constraint-loosened" in [f.kind for f in findings]
+
+
+CONDITIONAL = {"if": {"type": "string"}, "then": {"minLength": 5}}
+IF_CHANGES = {
+    "if-removed": (CONDITIONAL, {"then": {"minLength": 5}}),
+    "if-added": ({"then": {"minLength": 5}}, CONDITIONAL),
+    "else-only-if-removed": (
+        {"if": {"type": "string"}, "else": {"minimum": 1}},
+        {"else": {"minimum": 1}},
+    ),
+}
+
+
+@pytest.mark.parametrize("direction", ["input", "output", "both"])
+@pytest.mark.parametrize(("old", "new"), IF_CHANGES.values(), ids=IF_CHANGES)
+def test_adding_or_removing_an_if_changes_the_branches_in_every_direction(
+    tmp_path, direction, old, new
+):
+    old_s, new_s = (_prop_schema(b) for b in (old, new))
+    findings = run(tmp_path, old_s, new_s, direction=direction)
+    assert ("/properties/e/if", "if-changed") in kinds(findings)
+
+
+@pytest.mark.parametrize("direction", ["input", "output"])
+def test_an_if_removed_through_a_ref_transition_is_reported(tmp_path, direction):
+    old = _prop_schema(REF_A, A=CONDITIONAL)
+    new = _prop_schema({"then": {"minLength": 5}}, A=CONDITIONAL)
+    findings = run(tmp_path, old, new, direction=direction)
+    assert ("/properties/e/if", "if-changed") in kinds(findings)
+
+
+def test_an_if_without_branches_does_nothing_so_removing_it_is_silent(tmp_path):
+    old_s, new_s = _prop_schema({"if": {"type": "string"}}), _prop_schema({})
+    assert run(tmp_path, old_s, new_s, direction="output") == []
+
+
+CONTAINS_AND_UNEVALUATED = {
+    "bounds-and-contains-removed": (
+        _prop_schema({"contains": {}, "minContains": 0, "maxContains": 0}),
+        _prop_schema({}),
+        "/properties/e/contains",
+    ),
+    "sibling-bound-does-not-cancel-a-target-contains": (
+        _prop_schema({**REF_A, "minContains": 0}, A={"contains": {}}, B={}),
+        _prop_schema({**REF_B, "minContains": 0}, A={"contains": {}}, B={}),
+        "/properties/e/contains",
+    ),
+    "contains-added": (
+        _prop_schema({}),
+        _prop_schema({"contains": {}}),
+        "/properties/e/contains",
+    ),
+    "contains-true-added": (
+        _prop_schema({}),
+        _prop_schema({"contains": True}),
+        "/properties/e/contains",
+    ),
+    "min-contains-zero-dropped": (
+        _prop_schema({"contains": {}, "minContains": 0}),
+        _prop_schema({"contains": {}}),
+        "/properties/e/contains",
+    ),
+    "max-contains-raised": (
+        _prop_schema({"contains": {}, "maxContains": 3}),
+        _prop_schema({"contains": {}, "maxContains": 5}),
+        "/properties/e/contains",
+    ),
+    "contains-removed-through-a-ref": (
+        _prop_schema(REF_A, A={"contains": {}}),
+        _prop_schema({}, A={"contains": {}}),
+        "/properties/e/contains",
+    ),
+    "items-added-beside-unevaluatedItems": (
+        _prop_schema({"unevaluatedItems": False}),
+        _prop_schema({"unevaluatedItems": False, "items": {}}),
+        "/properties/e/items",
+    ),
+    "if-removed-beside-unevaluatedItems": (
+        _prop_schema({"if": {"items": True}, "unevaluatedItems": False}),
+        _prop_schema({"unevaluatedItems": False}),
+        "/properties/e/if",
+    ),
+    "additionalProperties-removed-beside-unevaluatedProperties": (
+        _prop_schema({"additionalProperties": True, "unevaluatedProperties": False}),
+        _prop_schema({"unevaluatedProperties": False}),
+        "/properties/e/additionalProperties",
+    ),
+    "property-added-beside-unevaluatedProperties-in-a-ref-target": (
+        _prop_schema(REF_A, A={"unevaluatedProperties": False}),
+        _prop_schema(
+            {**REF_A, "properties": {"x": {}}}, A={"unevaluatedProperties": False}
+        ),
+        "/properties/e/properties",
+    ),
+}
+
+
+@pytest.mark.parametrize("direction", ["input", "output", "both"])
+@pytest.mark.parametrize(
+    ("old", "new", "pointer"),
+    CONTAINS_AND_UNEVALUATED.values(),
+    ids=CONTAINS_AND_UNEVALUATED,
+)
+def test_contains_group_and_unevaluated_changes_are_reported_in_every_direction(
+    tmp_path, direction, old, new, pointer
+):
+    findings = run(tmp_path, old, new, direction=direction)
+    assert (pointer, "constraint-changed") in kinds(findings)
+
+
+def test_unchanged_contains_and_unevaluated_report_nothing(tmp_path):
+    body = {
+        "contains": {"type": "string"},
+        "minContains": 1,
+        "unevaluatedProperties": False,
+        "properties": {"a": {}},
+    }
+    for direction in ("input", "output", "both"):
+        found = run(
+            tmp_path / direction,
+            _prop_schema(body),
+            _prop_schema(body),
+            direction=direction,
+        )
+        assert found == []
+
+
+def test_unchanged_ref_beside_unevaluated_reports_nothing(tmp_path):
+    body = {**REF_A, "unevaluatedProperties": False}
+    old = _prop_schema(body, A={"properties": {"a": {}}})
+    for direction in ("input", "output", "both"):
+        found = run(tmp_path / direction, old, old, direction=direction)
+        assert found == []
+
+
+TARGET_ONLY_UNEVALUATED = {
+    "target-gains-items": (
+        _prop_schema({**REF_A, "unevaluatedItems": False}, A={}),
+        _prop_schema({**REF_A, "unevaluatedItems": False}, A={"items": {}}),
+        "/properties/e/items",
+    ),
+    "target-loses-additionalProperties": (
+        _prop_schema(
+            {**REF_A, "unevaluatedProperties": False},
+            A={"additionalProperties": True},
+        ),
+        _prop_schema({**REF_A, "unevaluatedProperties": False}, A={}),
+        "/properties/e/additionalProperties",
+    ),
+}
+
+
+@pytest.mark.parametrize("direction", ["input", "output", "both"])
+@pytest.mark.parametrize(
+    ("old", "new", "pointer"),
+    TARGET_ONLY_UNEVALUATED.values(),
+    ids=TARGET_ONLY_UNEVALUATED,
+)
+def test_a_change_only_in_the_target_is_reported_when_the_referrer_is_closed(
+    tmp_path, direction, old, new, pointer
+):
+    findings = run(tmp_path, old, new, direction=direction)
+    assert (pointer, "constraint-changed") in kinds(findings)
+
+
+CLOSED = {"unevaluatedProperties": False}
+FLAT = {"properties": {"a": {"type": "string"}}, **CLOSED}
+ADDED_B = {"properties": {"a": {"type": "string"}, "b": {"type": "integer"}}, **CLOSED}
+CARVE_OUT_POINTER = "/properties/e/properties"
+
+
+A_DEF = {"additionalProperties": True}
+DYNAMIC_OLD = {
+    "$id": "https://example.test/thing",
+    "$defs": {
+        "A": {
+            "$id": "https://example.test/A",
+            "$dynamicAnchor": "x",
+            "type": "number",
+        }
+    },
+    "properties": {
+        "e": {
+            "properties": {"a": {"$dynamicRef": "https://example.test/A#x"}},
+            "unevaluatedProperties": False,
+        }
+    },
+}
+DYNAMIC_NEW = {
+    **DYNAMIC_OLD,
+    "properties": {
+        "e": {
+            "properties": {
+                "a": {"$dynamicRef": "https://example.test/A#x"},
+                "b": {"$dynamicAnchor": "x", "type": "string"},
+            },
+            "unevaluatedProperties": False,
+        }
+    },
+}
+
+# Adding a property to a closed object reports in every direction, whatever else the
+# object holds, because a new name can retarget a reference or an anchor.
+CLOSED_ADDITIONS = {
+    "flat-optional-property": (_prop_schema(FLAT), _prop_schema(ADDED_B)),
+    "dynamicRef-in-the-object": (
+        _prop_schema({**FLAT, "$dynamicRef": "#/$defs/A"}, A=A_DEF),
+        _prop_schema({**ADDED_B, "$dynamicRef": "#/$defs/A"}, A=A_DEF),
+    ),
+    "unlisted-minProperties": (
+        _prop_schema({**FLAT, "minProperties": 1}),
+        _prop_schema({**ADDED_B, "minProperties": 1}),
+    ),
+    "new-property-retargets-a-dynamicRef": (
+        schema(**DYNAMIC_OLD),
+        schema(**DYNAMIC_NEW),
+    ),
+}
+
+
+@pytest.mark.parametrize("direction", ["input", "output", "both"])
+@pytest.mark.parametrize(
+    ("old", "new"), CLOSED_ADDITIONS.values(), ids=CLOSED_ADDITIONS
+)
+def test_adding_a_property_to_a_closed_object_reports_in_every_direction(
+    tmp_path, direction, old, new
+):
+    found = run(tmp_path, old, new, direction=direction)
+    assert (CARVE_OUT_POINTER, "constraint-changed") in kinds(found)
+
+
+def test_an_added_property_of_an_open_object_is_not_a_closed_object_change(tmp_path):
+    old = _prop_schema({"properties": {"a": {"type": "string"}}})
+    new = _prop_schema(
+        {"properties": {"a": {"type": "string"}, "b": {"type": "integer"}}}
+    )
+    assert run(tmp_path, old, new) == []
+
+
+def test_registry_must_list_every_schema_file(tmp_path):
+    base = compat.snapshot_from_dir(write_dir(tmp_path / "old", {FILE: schema()}))
+    new_dir = write_dir(tmp_path / "new", {FILE: schema()})
+    write_directions(new_dir, [])
+    with pytest.raises(compat.CompatError, match="not in directions"):
+        compat.check(base, new_dir, [])
+
+
+def test_registry_must_not_list_a_missing_file(tmp_path):
+    base = compat.snapshot_from_dir(write_dir(tmp_path / "old", {FILE: schema()}))
+    new_dir = write_dir(tmp_path / "new", {FILE: schema()})
+    write_directions(new_dir, [FILE, "gone.schema.json"])
+    with pytest.raises(compat.CompatError, match="gone.schema.json"):
+        compat.check(base, new_dir, [])
+
+
+def test_registry_rejects_an_unknown_direction(tmp_path):
+    base = compat.snapshot_from_dir(write_dir(tmp_path / "old", {FILE: schema()}))
+    new_dir = write_dir(tmp_path / "new", {FILE: schema()}, direction="sideways")
+    with pytest.raises(compat.CompatError, match="sideways"):
+        compat.check(base, new_dir, [])
+
+
+def test_registry_is_required_in_the_checked_tree(tmp_path):
+    base = compat.snapshot_from_dir(write_dir(tmp_path / "old", {FILE: schema()}))
+    new_dir = write_dir(tmp_path / "new", {FILE: schema()})
+    (new_dir / compat.DIRECTIONS_FILE).unlink()
+    with pytest.raises(compat.CompatError, match=compat.DIRECTIONS_FILE):
+        compat.check(base, new_dir, [])
+
+
+def test_committed_registry_covers_exactly_the_committed_schemas():
+    schemas_dir = ROOT / "schemas" / "v3"
+    registry = compat.load_directions(schemas_dir / compat.DIRECTIONS_FILE)
+    committed = {p.name for p in schemas_dir.glob(f"*{compat.SCHEMA_SUFFIX}")}
+    assert set(registry) == committed
+
+
 def test_each_added_required_field_has_its_own_finding(tmp_path):
     findings = run(tmp_path, schema(), schema(required=["a", "b"]))
     assert kinds(findings) == [
@@ -1254,9 +2366,91 @@ def test_unverified_recursion_stop_is_suppressed_by_an_allow_entry(tmp_path):
     assert run(tmp_path, old, new, allow=[allow]) == []
 
 
+@pytest.mark.parametrize(
+    ("keyword", "kind"),
+    [
+        ("enum", "enum-narrowed"),
+        ("const", "const-narrowed"),
+        ("default", "unverified"),
+    ],
+)
+def test_portable_end_anchor_equivalence_is_limited_to_pattern(tmp_path, keyword, kind):
+    """A rule regex held in another keyword compiles with PCRE2, where `$` differs."""
+
+    def body(regex: str) -> dict:
+        value = [regex] if keyword == "enum" else regex
+        return schema(properties={"s": {"type": "string", keyword: value}})
+
+    findings = run(tmp_path, body("^a$"), body(f"^a{PORTABLE}"))
+    assert kinds(findings) == [(f"/properties/s/{keyword}", kind)]
+
+
 def test_unchanged_recursive_ref_still_passes(tmp_path):
     both = schema(properties={"p": {"$ref": "#/$defs/Node"}}, **{"$defs": node_defs()})
     assert run(tmp_path, both, both) == []
+
+
+PORTABLE = r"(?![\s\S])"
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "flagged"),
+    [
+        pytest.param("^[a-z]+$", f"^[a-z]+{PORTABLE}", False, id="trailing-dollar"),
+        pytest.param(
+            r"^(?!(.*/)?\.\.(/|$))",
+            rf"^(?!(.*/)?\.\.(/|{PORTABLE}))",
+            False,
+            id="inner",
+        ),
+        pytest.param("^a$|^b$", f"^a{PORTABLE}|^b{PORTABLE}", False, id="alternation"),
+        pytest.param(f"^[a-z]+{PORTABLE}", "^[a-z]+$", False, id="reverse"),
+        pytest.param("^[a-z]+$", f"^[a-z0-9]+{PORTABLE}", True, id="anchor-and-class"),
+        pytest.param("^[a-z]+$", "^[a-z]+", True, id="anchor-dropped"),
+        pytest.param(
+            "^([$(]x)$",
+            f"^([{PORTABLE}(]x){PORTABLE}",
+            True,
+            id="token-inside-class-is-not-an-anchor",
+        ),
+        pytest.param(r"^\$$", rf"^\${PORTABLE}", False, id="escaped-dollar-kept"),
+        pytest.param("^[$]$", f"^[$]{PORTABLE}", False, id="dollar-in-class-kept"),
+        pytest.param(
+            "(?m)^a$", f"(?m)^a{PORTABLE}", True, id="inline-flag-keeps-the-finding"
+        ),
+        pytest.param(
+            r"^[^](?m:[$]a$)",
+            rf"^[^](?m:[$]a{PORTABLE})",
+            True,
+            id="empty-negated-class-then-flag-group",
+        ),
+        pytest.param("^[]$", f"^[]{PORTABLE}", False, id="empty-class-closes"),
+        pytest.param(
+            "^[^]$", f"^[^]{PORTABLE}", False, id="negated-empty-class-closes"
+        ),
+        pytest.param(
+            "^(?-m:a)$", f"^(?-m:a){PORTABLE}", True, id="modifier-group-keeps-finding"
+        ),
+        pytest.param(
+            "a$\\", f"a{PORTABLE}\\", True, id="trailing-backslash-keeps-finding"
+        ),
+        pytest.param(
+            "^(?<n>a)$", f"^(?<n>a){PORTABLE}", False, id="named-group-is-not-a-flag"
+        ),
+        pytest.param(
+            "^(?<=a)b$", f"^(?<=a)b{PORTABLE}", False, id="lookbehind-is-not-a-flag"
+        ),
+    ],
+)
+def test_portable_end_anchor_equals_dollar(tmp_path, old, new, flagged):
+    findings = run(
+        tmp_path,
+        schema(properties={"s": {"pattern": old}}),
+        schema(properties={"s": {"pattern": new}}),
+    )
+    assert kinds(findings) == (
+        [("/properties/s/pattern", "pattern-changed")] if flagged else []
+    )
 
 
 @pytest.mark.parametrize("side", ["new", "baseline"])

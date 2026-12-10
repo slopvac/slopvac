@@ -1,6 +1,15 @@
 //! `CategoryDials::budget_cleared`: a `"none"` budget removes the budget that the rule data
 //! gives for the profile, from the report and from the gate.
-
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+#![allow(
+    clippy::allow_attributes_without_reason,
+    reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
+)]
 #![allow(missing_docs, clippy::assert_is_empty)]
 
 mod common;
@@ -8,7 +17,7 @@ mod common;
 use common::{engine_with, settings, tokens};
 use serde_json::json;
 use slopvac_engine::{CategoryDials, Input};
-use slopvac_model::{CategoryId, Document};
+use slopvac_model::{CategoryName, Document};
 
 /// A category whose rule data sets a budget of 0.1 findings per 100 words for `normal`, over
 /// a document of 100 words with one finding: 1.0 per 100 words, over budget.
@@ -21,7 +30,7 @@ fn lint(clear: bool) -> Document {
     let mut s = settings();
     if clear {
         s.categories.insert(
-            CategoryId::new("cat").unwrap(),
+            CategoryName::new("cat").unwrap(),
             CategoryDials::default().with_budget_cleared(true),
         );
     }

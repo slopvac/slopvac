@@ -258,12 +258,12 @@
       {
         "budget": 0.4,
         "category": "ste-procedural",
-        "errors": 1,
-        "findings": 1,
-        "gating_per_100_words": 0.794,
-        "over_budget": true,
-        "per_100_words": 0.794,
-        "score": 47.0,
+        "errors": 0,
+        "findings": 0,
+        "gating_per_100_words": 0.0,
+        "over_budget": false,
+        "per_100_words": 0.0,
+        "score": 100.0,
         "suggestions": 0,
         "warnings": 0
       },
@@ -328,7 +328,7 @@
         "warnings": 0
       }
     ],
-    "errors": 8,
+    "errors": 7,
     "findings": [
       {
         "ai_signal": "none",
@@ -383,23 +383,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 100,
-        "end_column": 107,
-        "end_line": 3,
-        "line": 3,
-        "matched_text": "It then",
-        "message": "This step carries more than one instruction (\"It then\").",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-        "severity": "error",
-        "span": {
-          "end": 290,
-          "start": 283
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "ste-words",
         "column": 108,
         "end_column": 116,
@@ -418,18 +401,18 @@
       {
         "ai_signal": "none",
         "category": "ste-descriptive",
-        "column": 27,
-        "end_column": 29,
+        "column": 1,
+        "end_column": 1,
         "end_line": 5,
         "line": 5,
-        "matched_text": ". ",
+        "matched_text": "",
         "message": "This paragraph has 7 sentences. Use six or fewer.",
         "replacement": null,
         "rule_id": "core:ste-descriptive.paragraph-too-many-sentences",
         "severity": "error",
         "span": {
-          "end": 406,
-          "start": 404
+          "end": 378,
+          "start": 378
         }
       },
       {
@@ -470,29 +453,28 @@
     "gate": {
       "passed": false,
       "reasons": [
-        "8 error(s), limit 0",
-        "6.35 severity-weighted findings per 100 words, budget 1.5",
-        "score 0.0, minimum 85.0",
+        "7 error(s), limit 0",
+        "5.56 severity-weighted findings per 100 words, budget 1.5",
+        "score 6.9, minimum 85.0",
         "ste-descriptive at 1.59 severity-weighted findings per 100 words, budget 0.4",
-        "ste-procedural at 0.79 severity-weighted findings per 100 words, budget 0.4",
         "ste-sentences at 0.79 severity-weighted findings per 100 words, budget 0.5",
         "ste-words at 3.17 severity-weighted findings per 100 words, budget 0.5"
       ]
     },
     "paragraphs": 4,
     "path": "rule-examples-ste-descriptive.md",
-    "per_100_words": 6.349,
+    "per_100_words": 5.556,
     "profile": "strict",
     "prose": {
-      "errors": 8,
-      "findings": 8,
-      "per_100_words": 6.349,
+      "errors": 7,
+      "findings": 7,
+      "per_100_words": 5.556,
       "warnings": 0
     },
-    "score": 0.0,
+    "score": 6.9,
     "sentences": 16,
     "suggestions": 0,
-    "total_findings": 8,
+    "total_findings": 7,
     "unchecked": [],
     "warnings": 0,
     "words": 126

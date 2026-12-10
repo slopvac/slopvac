@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 2,
+  "mediaType": "application/vnd.oci.image.manifest.v1+json",
+  "artifactType": "application/vnd.slopvac.plugin-index.v1",
+  "config": {
+    "mediaType": "application/vnd.oci.empty.v1+json",
+    "digest": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "size": 2
+  },
+  "layers": [
+    {
+      "mediaType": "application/vnd.slopvac.plugin-index.v1+json",
+      "digest": "sha256:258e074974161079baa5cb9c15c77a1bcb36238602f0bee5e4167800799e3466",
+      "size": 921
+    },
+    {
+      "mediaType": "application/vnd.slopvac.signature.statement.v1+json",
+      "digest": "sha256:48def3fb3883ea11d8642bba55dd11e727654be32403a14c1c782ee39b25f630",
+      "size": 448
+    },
+    {
+      "mediaType": "application/vnd.slopvac.signature.minisig.v1",
+      "digest": "sha256:5ca711595fc195e054b6ad0e804d5888ccb89f2075b1e73c9a07b67cc125b9eb",
+      "size": 22
+    }
+  ],
+  "annotations": {
+    "dev.slopvac.id": "plugin-index",
+    "dev.slopvac.version": "1.0.7"
+  }
+}

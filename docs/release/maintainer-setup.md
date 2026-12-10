@@ -2,62 +2,102 @@
 
 The stable release prerequisites live in [distribution](distribution.md#maintainer-setup): the Homebrew tap and App access, the minisign secret and public key, the release-please App with Administration: Read-only, the `v*` tag ruleset and immutable releases. Candidates also need the signing key. This page lists only what [release candidates](candidates.md) add. A maintainer does these by hand, because no workflow or script in this repository changes repository, PyPI or GitHub settings.
 
-## PyPI Trusted Publishing for candidates
+## PyPI Trusted Publishing
 
-PyPI matches the publishing workflow by file name and environment. Candidates upload from a new workflow, so register it for the `slopvac` project at <https://pypi.org/manage/project/slopvac/settings/publishing/> before the first candidate:
+PyPI matches the publishing workflow by file name and environment. Candidates and stable 3.x releases both upload from `publish-pypi.yml`, so register it for the `slopvac` project at <https://pypi.org/manage/project/slopvac/settings/publishing/> before the first candidate:
 
 | Field | Value |
 | --- | --- |
 | Owner | `slopvac` |
 | Repository name | `slopvac` |
-| Workflow name | `candidate.yml` |
+| Workflow name | `publish-pypi.yml` |
 | Environment name | `pypi` |
 
 The PyPI trusted publisher owner is the `slopvac` GitHub organisation. The release GitHub App is installed on the `slopvac` organisation.
 
-Stable releases keep the registration of `publish-lint.yml` that already exists. If a later change publishes stable wheels from another workflow, register that file the same way.
+The 2.x registration of `publish-lint.yml` stays while 2.x releases remain.
+
+The plugin SDK is a separate PyPI project, `slopvac-plugin`, and `publish-plugin-sdk.yml` uploads it. The project does not exist yet. Before the first SDK release, add a pending publisher at <https://pypi.org/manage/account/publishing/>. Use project name `slopvac-plugin`, workflow name `publish-plugin-sdk.yml`, and the same owner, repository and environment as above. Release-please tags the SDK `slopvac-plugin-vX.Y.Z`, and that tag starts the workflow. No other workflow uploads to PyPI.
 
 ## The `pypi` environment
 
 In Settings, Environments, `pypi`:
 
 - Add required reviewers (at least one maintainer who did not cut the tag).
-- Under deployment branches and tags, allow the `rc/v*` and `v*` tag patterns.
+- Under deployment branches and tags, allow the `rc/v*`, `v*` and `slopvac-plugin-v*` tag patterns.
 - Add no secrets. Trusted Publishing needs none.
+
+## The `candidate-signing` environment
+
+The `sign` job of `publish-pypi.yml` runs in the `candidate-signing` environment and is the only candidate job that reads `MINISIGN_SECRET_KEY`. The job runs only for a publishing run: a push of an `rc/v*` tag, or a manual run on that tag with `dry-run` off. A dry run never signs. In Settings, Environments, `candidate-signing`:
+
+- Under deployment branches and tags, allow only the `rc/v*` tag pattern. Allow no branch and no `v*` tag.
+- Add the `MINISIGN_SECRET_KEY` environment secret.
+- Add required reviewers only if you want a second approval before signing. The `pypi` environment already gates the upload.
+
+The environment is separate from `release` so that adding `rc/v*` never lets a candidate tag reach the environment that signs stable releases.
+
+## The `release-app` environment
+
+Every job that mints a token from the release GitHub App runs in the `release-app` environment, which holds the App's private key. Those jobs are `release-please` in `release-please.yml`, `pin-check` in `pin-check.yml`, `comment` and `comment-v3` in `reviewdog.yml`, `ruleset` in `plugin-release.yml`, `prerelease` in `publish-pypi.yml`, `host`, `publish-homebrew-formula` and `publish-legacy-release` in `release.yml`, and `provenance` in `release-provenance.yml`. The `provenance` job joins the environment only on a tag or a manual run, because a pull request runs it without minting a token. In Settings, Environments, `release-app`:
+
+- Under deployment branches and tags, select the selected-refs option and allow the branch `main` and the tags `v*` and `rc/v*`. A tag push runs the workflow file at that tag with the key, so the environment admits a tag pattern only while a creation ruleset covers it. Create these two before you allow the patterns, and make the shared `tags: release tags immutable` ruleset active first: it has the update, deletion and non-fast-forward rules, no bypass, and covers `v*`, `rc/v*` and `plugin-*`. A creation rule alone leaves an existing tag movable, and a moved tag would run another commit's workflow with the key:
+  - `tags: v* created by the release app only`: the `creation` rule on `refs/tags/v*`, with the release App as its only bypass actor.
+  - `tags: rc/v* created by admins or the release app`: the `creation` rule on `refs/tags/rc/v*`, with the repository admin role and the release App as bypass actors (see [protect candidate tags](#protect-candidate-tags)).
+
+  The [protect version tags](distribution.md#protect-version-tags) setup covers only updates and deletion, so it does not replace the `v*` creation ruleset. The immutable ruleset already covers `plugin-*`. Add `plugin-*` only in this order:
+  1. Create the plugin tag creation ruleset from [protect plugin tags](distribution.md#protect-plugin-tags): the `creation` rule, with the release App as its bypass actor.
+  2. Pin the rulesets (see [pin the tag rulesets](#pin-the-tag-rulesets)).
+  3. Add `plugin-*` to the environment.
+
+  Until then a plugin release fails at the `ruleset` job, and the plugin ruleset check fails closed without the pin anyway.
+- Add no required reviewers. Release-please, the pin check and the reviewdog comment jobs run unattended, and a reviewer would stop them.
+- Leave admin bypass as the other environments have it.
+- Add the `RELEASE_APP_PRIVATE_KEY` environment secret: the private key of the release App. `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_SLUG` stay repository variables.
+
+A reusable workflow cannot receive an environment secret from its caller, so `release-provenance.yml` declares the environment itself and no caller passes the key. A repository-level copy of `RELEASE_APP_PRIVATE_KEY` remains only until one release-please run succeeds with the environment. Then delete it with `gh secret delete RELEASE_APP_PRIVATE_KEY -R slopvac/slopvac`, and the environment is the key's only home. Never keep a repository-level copy: a job in an environment without the secret would read it.
 
 ## Protect candidate tags
 
-Create a second ruleset that targets `refs/tags/rc/v*` with the same settings as the `v*` ruleset in [distribution](distribution.md#protect-version-tags): active, with the update, deletion and non-fast-forward rules, and a bypass list that is empty or admin-only.
+Two rulesets cover `refs/tags/rc/v*`. The first is a creation-only ruleset named `tags: rc/v* created by admins or the release app`: active, with the `creation` rule, and the repository admin role and the release App as bypass actors, so only they can create a candidate tag. Immutability comes from the `tags: release tags immutable` ruleset, which has the update, deletion and non-fast-forward rules, no bypass, and also covers `v*` and `plugin-*`. Give the creation ruleset no update rule: a bypass on update would let the App move a tag. Release-please creates the tag with the App token when the candidate release PR merges, and an admin can push one by hand as a fallback.
 
-No workflow checks this ruleset. `scripts/release_ruleset.py` accepts only plain `vX.Y.Z` tags. The stable gate does not rely on it: it needs a passed `candidate.yml` push run for the candidate tag at its current commit, so a moved tag has no passed run until its run passes. The ruleset keeps the tag that testers installed from fixed.
+No workflow checks the `rc/v*` creation ruleset, its name or its bypass list. The shared `tags: release tags immutable` ruleset is different: it is pinned, so any edit to it, even one made for candidate tags, needs a re-pin (see [pin the tag rulesets](#pin-the-tag-rulesets)), or the next stable release fails its ruleset check. `scripts/release_ruleset.py` accepts release `vX.Y.Z` tags and plugin tags, and it does not accept `rc/v*` candidate tags. The stable gate does not rely on it: it needs a passed `publish-pypi.yml` push run for the candidate tag at its current commit, so a moved tag has no passed run until its run passes. The immutability ruleset keeps the tag that testers installed from fixed.
 
 ## Pin the tag rulesets
 
-`scripts/release_ruleset.py check` trusts a tag ruleset only while its ID and `updated_at` match `scripts/release_ruleset_pins.json`. After you create or edit a tag ruleset, review it, then run this as a repository admin and commit the result:
+`scripts/release_ruleset.py check` trusts a tag ruleset only while its ID and `updated_at` match `scripts/release_ruleset_pins.json`. The pins cover two tag families: the `v*` release tags and the `plugin-*` plugin tags, each with its own ruleset (see [protect version tags](distribution.md#protect-version-tags) and [protect plugin tags](distribution.md#protect-plugin-tags)). After you create or edit a tag ruleset, review it, then run this as a repository admin and commit the result:
 
 ```sh
-python3 scripts/release_ruleset.py update-pins --repo slopvac/slopvac
+python3 scripts/release_ruleset.py update-pins --repo slopvac/slopvac --release-app <slug>
 ```
 
-`update-pins` is the only writer of the pin file. It reads the rulesets with your token and refuses to write unless it can see each ruleset's `bypass_actors` and they are empty or admin-only. A token without admin rights therefore cannot update the pins. Review the pin file change like a change to the ruleset itself.
+`<slug>` is the release App slug, the value of the `RELEASE_APP_SLUG` repository variable. `update-pins` looks up its numeric ID, which bypass lists use.
+
+Without `--spec`, `update-pins` pins both families and refuses to write unless each has a covering ruleset with all three rules. The plugin family also needs the creation-only ruleset from [protect plugin tags](distribution.md#protect-plugin-tags) and `--release-app`. To pin one family, pass `--spec release` or `--spec plugin`. The file then holds only that family's rulesets, so pin both families together unless you mean to drop the other's pins.
+
+`update-pins` is the only writer of the pin file. It reads the rulesets with your token and refuses to write unless it can see each ruleset's `bypass_actors`. They must be empty or admin-only, except on the plugin creation ruleset, which lists the release App. A token without admin rights therefore cannot update the pins. Review the pin file change like a change to the ruleset itself.
 
 ## Check the setup
 
-Run the `Release candidate` workflow by hand (`workflow_dispatch`) on a branch with `dry-run` on. It exercises the build and tests and publishes nothing. The first real upload happens only when someone pushes an `rc/vX.Y.Z-rc.N` tag and approves the `pypi` environment.
+Run the `Publish to PyPI` workflow by hand (`workflow_dispatch`) on a branch with `dry-run` on. It exercises the build and tests and publishes nothing. The first real upload happens only when someone pushes an `rc/vX.Y.Z-rc.N` or `vX.Y.Z` tag and approves the `pypi` environment.
 
 ## Release signing key
 
 Release artifacts are signed with minisign. The public key is committed at `keys/slopvac-release.pub`.
 
-- Key id: `D9914BDB4570AC6D`
+- Key id: `781110D6C6884D0E`
 - Public key:
 
   ```text
-  untrusted comment: minisign public key D9914BDB4570AC6D
-  RWRtrHBF20uR2Ul9P3Ppdw/e62xuebTxakJxrRL1eyclNXsCQvwoCqzN
+  untrusted comment: minisign public key 781110D6C6884D0E
+  RWQOTYjG1hAReJUv0SdwuogOrqvWC4JyAes6svSHCS4tZG2NMELV8bIL
   ```
 
-- The secret key lives in the GitHub Actions secret `MINISIGN_SECRET_KEY`. A backup is in the 1Password vault `proj-slopvac`, item `slopvac release minisign key`.
+- The secret key lives in the GitHub Actions secret `MINISIGN_SECRET_KEY`, stored on the `release`, `candidate-signing` and `revocations` environments. A repository-level copy remains only until the first candidate signs in `candidate-signing`. Then delete it with `gh secret delete MINISIGN_SECRET_KEY -R slopvac/slopvac`, and the environments are its only home. A backup is in the 1Password vault `proj-slopvac`, items `slopvac release minisign key 2026-12` (secret) and `slopvac release minisign public key 2026-12` (public).
+
+  Replaced on 2026-12-05 because the old secret key (`D9914BDB4570AC6D`) was unreadable. No published release pinned the old key: releases before 3.0.0 ship no pinned key, and the `rc/v3.0.0-rc.1` and `rc/v3.0.0-rc.2` tags have no GitHub release or PyPI version. A binary built from either tag still embeds the old key, so it rejects the new revocation list and cannot self-update; reinstall it from `rc/v3.0.0-rc.3` or later.
+
+  The old key signed the published revocation list, so a build with the new key rejects that list. Online `slopvac plugins sync` fails until a new list replaces it. A normal run of the `Revocation list` workflow does not replace a list that fails verification. So after this change merges, and before the first candidate with the new key publishes, run the workflow by hand on `main` with `first_publication` set to true, as [the signed revocation list](#the-signed-revocation-list) describes.
 
 To verify a release file against the committed key:
 
@@ -69,21 +109,151 @@ The release and candidate workflows sign with this key and check each signature 
 
 ### Where the binary uses the key
 
-The `slopvac-plugins` crate compiles `keys/slopvac-release.pub` in with `include_str!`. `KeyPolicy::compiled()` in `sign.rs` makes it the only key for the first-party namespace `slopvac`. `Revocations::with_compiled_root` in `revoke.rs` makes it the root key that verifies the revocation list. Both return an error if the compiled key does not parse, and first-party verification then refuses.
+The release key signs release archives and the revocation list. It signs no plugin. The `slopvac-plugins` crate compiles `keys/slopvac-release.pub` in with `include_str!`, and `Revocations::with_compiled_root` in `revoke.rs` makes it the only root key that verifies the revocation list. That function returns an error if the compiled key does not parse, and then no revocation list verifies.
 
-The `slopvac-update` crate includes the same file in `verify.rs`. `ReleaseVerifier` checks the `.minisig` of the archive that `slopvac self update` downloads. It accepts prehashed signatures only. It refuses a missing, tampered, legacy or foreign-key signature before it replaces the binary. It also requires the signed trusted comment to name the requested archive and version, so an older or foreign-target archive that the key signed does not install. `scripts/release_signing.py` writes that comment.
+The `slopvac-update` crate includes the same file in `verify.rs`, plus the optional `NEXT_RELEASE_KEY_FILE` constant in `verify.rs`. `ReleaseVerifier` checks the `.minisig` of the archive that `slopvac self update` downloads against both keys. It accepts prehashed signatures only. It refuses a missing, tampered, legacy or foreign-key signature before it replaces the binary. It also requires the signed trusted comment to name the requested archive and version, so an older or foreign-target archive that the key signed does not install. `scripts/release_signing.py` writes that comment.
 
 Tests inject other keys through the public fields of `KeyPolicy`, through `Revocations::new` and through `Runtime::verifier`, so no test needs the secret key.
 
-### How first-party packs are signed
+### How the release key signs
 
-Release CI signs release artifacts with `MINISIGN_SECRET_KEY` in minisign's default prehashed mode. Signing first-party packs and the revocation list is not wired into a workflow yet, so no first-party pack or revocation list is signed. A signed empty revocation list must be published before the CLI ships. A first-party pack carries a signed statement and its `.minisig` as the two signature layers described in [the threat model](../contract/threat-model.md#53-rotation-and-revocation). The statement names the namespace `slopvac` and the key id `D9914BDB4570AC6D`. The revocation list will be signed with the same key. No one signs by hand and no one reads the secret key.
+Release CI signs release artifacts with `MINISIGN_SECRET_KEY` in minisign's default prehashed mode. The `Revocation list` workflow signs the revocation list the same way, as [the last section](#the-signed-revocation-list) describes. No one signs by hand and no one reads the secret key.
 
 ### Rotate the key
 
-The first-party key set is compiled in, so it changes only with a slopvac release. A publisher-key rotation statement (signed by the old and new key) applies to pinned user keys, not to this key.
+The trusted release keys are compiled in, so they change only with a slopvac release. `slopvac self update` trusts a list of up to two keys: the current key in `keys/slopvac-release.pub` and an optional next key in the `NEXT_RELEASE_KEY_FILE` constant in `crates/slopvac-update/src/verify.rs`. A signature from either key verifies, and the trusted comment must still match. The constant is `None` when no rotation is under way.
 
-1. Generate the new minisign key pair. Store the secret key in the Actions secret `MINISIGN_SECRET_KEY` and a backup in 1Password, without printing it.
-2. Replace `keys/slopvac-release.pub` with the new public key, update the key id on this page, and release a binary that embeds it. The embedded-key tests in `crates/slopvac-plugins/tests/sign.rs` and `crates/slopvac-update/src/verify.rs` must change in the same pull request.
-3. Re-sign the first-party packs and publish a new revocation list with the new key.
-4. If the old key leaked, publish a list that names its key id, signed while the old key is still a root. Binaries that embed the old key keep trusting it until the user upgrades, which is residual risk R8 in the threat model.
+A binary trusts only the keys it was built with. If a rotation skipped the next-key step, a client could never verify a release signed with the new key, and it would need a manual reinstall. The next key therefore ships in a release before anything is signed with it.
+
+A publisher-key rotation statement (signed by the old and new key) applies to pinned user keys, not to this key.
+
+1. Generate the next minisign key pair with `minisign -G -W`. Keep the secret key out of the repository and the transcript. Store a backup in 1Password. Do not touch the `MINISIGN_SECRET_KEY` environment secrets yet.
+2. Set `NEXT_RELEASE_KEY_FILE` to the text of the new public key, in a pull request that updates the key ids on this page and in [distribution](distribution.md#signatures).
+3. Release. This rotation release is signed with the current key, still in the `MINISIGN_SECRET_KEY` secret of each of the three signing environments, and embeds both public keys. Clients that update to it now trust the next key.
+4. Wait until enough clients have updated to the rotation release. Clients that skip it cannot verify a release signed with the next key.
+5. Promote the next key in one pull request: move the key text from `NEXT_RELEASE_KEY_FILE` into `keys/slopvac-release.pub` and set the constant back to `None`. After it merges and before the release workflow runs, replace `MINISIGN_SECRET_KEY` with the new secret in each of the three signing environments. The release workflow checks each signature against `keys/slopvac-release.pub`, so the secret and that file must change together. The release is signed with the new key. Clients on the rotation release accept it through their next key, and it embeds only the new key.
+6. Publish a new revocation list with the new key.
+
+A release-key rotation changes trust for binaries and the revocation list, not plugins. The plugins key, described in [the next section](#plugins-signing-key), is separate and stays in place.
+
+#### After a key compromise
+
+If the signing key leaked, rotation does not repair existing installs. Anyone with the old secret can sign an update that a client with the old key accepts, so a client that updates through `self update` cannot recover. Users must reinstall from a source they verify themselves: a release checked against the key id published in this repository, or a package manager. Publish the new key id and the reinstall instruction, then publish a revocation list that names the old key id, signed while the old key is still a root. Binaries that embed the old key keep trusting it until the user reinstalls, which is residual risk R8 in the threat model.
+
+## Plugins signing key
+
+The plugins key is a separate minisign key. Its public half is committed at `keys/slopvac-plugins.pub`.
+
+- Key id: `089DF22CF142CD2B`
+- It signs first-party plugins and the first-party plugin index and nothing else.
+
+The secret half is held in a protected release environment, and the release key and its secret never sign a plugin. Because the release key is the revocation root, a revocation list that names `089DF22CF142CD2B` stops every plugin the plugins key signed.
+
+The `slopvac-plugins` crate compiles `keys/slopvac-plugins.pub` in with `include_str!`. `KeyPolicy::compiled()` in `sign.rs` makes it the only key for the first-party namespace `slopvac`, and the release key does not verify that namespace. It returns an error if the compiled key does not parse, so first-party verification refuses. The `sign-data` and `sign-code` jobs of `plugin-release.yml` sign first-party plugins, as [plugin releases](#plugin-releases) describes. A first-party plugin carries a signed statement and its `.minisig` as the two signature layers described in [the threat model](../contract/threat-model.md#53-rotation-and-revocation). The statement names the namespace `slopvac` and the key id `089DF22CF142CD2B`.
+
+Replacing the compiled plugins key requires a slopvac release.
+
+## Plugin releases
+
+`plugin-release.yml` releases a first-party plugin from `plugins/<name>/` when release-please creates its `plugin-<name>-vX.Y.Z` tag. [The plugins contract](../contract/plugins.md#11-first-party-plugins) describes the jobs. Set up the following before the first release.
+
+### The `plugins-signing` environment
+
+The `sign-data` job signs data plugins in this environment, and the `index-sign` job signs the first-party plugin index in it, so a release asks for two approvals. They are the only jobs that read the plugins key outside `plugins-signing-code`. In Settings, Environments, `plugins-signing`:
+
+- Add the maintainer as the required reviewer. Leave `prevent_self_review` and admin bypass off, as the approved departure in [engineering standards](../engineering.md#approved-departures) records.
+- Under deployment branches and tags, allow only the `plugin-*` tag pattern.
+- Add the `MINISIGN_PLUGINS_SECRET_KEY` environment secret: the secret key file of `089DF22CF142CD2B`, without a password.
+
+### The `plugins-signing-code` environment
+
+The `sign-code` job signs code plugins in this environment. In Settings, Environments, `plugins-signing-code`:
+
+- Add the maintainer as the one required reviewer.
+- Under deployment branches and tags, allow only the `plugin-*` tag pattern. The workflow starts on `plugin-*-v*` tags, and the plugin tag rulesets restrict who can create them.
+- Leave admin bypass off.
+- Add the `MINISIGN_PLUGINS_SECRET_KEY` environment secret: the secret key file of `089DF22CF142CD2B`, without a password.
+
+Never add `MINISIGN_PLUGINS_SECRET_KEY` as a repository secret: a job in an environment without the secret would read the repository copy instead. GitHub creates a missing environment without protection rules the first time a job names it, so provision this one before the first code plugin tag.
+
+### Before you approve a signing deployment
+
+The workflow checks that the tagged commit is on `main`, but that check runs inside the tagged commit's own workflow file. A forged tag whose commit also edits the workflow skips it. So the reviewer checks this independently of the workflow log: open the tag's commit in the GitHub UI and confirm that it appears on `main`, or run `git merge-base --is-ancestor <sha> origin/main` locally after a fetch. Reject the deployment if the commit is not on `main`. The reviewer is the gate.
+
+`prevent_self_review` and a second reviewer on `plugins-signing` and `plugins-signing-code` are environment settings too, so turning them on when a second maintainer joins needs no workflow change.
+
+### Tag rulesets and the release App
+
+The `ruleset` job fails closed until the `plugin-*` rulesets exist and are pinned. Create the immutability ruleset and the creation-only ruleset from [protect plugin tags](distribution.md#protect-plugin-tags), then pin them as [pin the tag rulesets](#pin-the-tag-rulesets) describes. The job reads them with the release App, which needs Administration: Read-only on the `slopvac/slopvac` installation, as for `release.yml`.
+
+### The GHCR package of each plugin
+
+The `push` job publishes to `ghcr.io/slopvac/plugins/<name>` with the workflow's `GITHUB_TOKEN`, because GHCR does not accept App installation tokens. The first push of a plugin creates its package as private, and the `smoke` job pulls without credentials, so it fails on that first release. Open the new package under the `slopvac` organisation's packages, set its visibility to public and check under "Manage Actions access" that `slopvac/slopvac` has write access. Then rerun the failed `smoke` job. The push itself does not need a rerun, because the version is already published.
+
+### The first plugin index
+
+The index jobs read the index under `ghcr.io/slopvac/plugin-index:latest` first, and stop when there is none. So the first release that reaches them fails in `index-build`, once. Publish the first index by hand on that release's tag:
+
+```sh
+gh workflow run plugin-release.yml --ref plugin-<name>-vX.Y.Z \
+  -f tag=plugin-<name>-vX.Y.Z -f dry-run=false -f first_index_publication=true
+```
+
+Set `first_index_publication` for this one run only. On any later run, a missing index means a registry, token or visibility problem, and an index built from nothing would drop every other plugin. The first push creates the `plugin-index` package as private. Set it to public and give `slopvac/slopvac` write access, as for a plugin package.
+
+When `index-push` stops because another run published the index first, or because its version tag names another index, rerun all jobs of the stopped run. Do not rerun only the failed job: `index-build` must read the registry again and pick a new version.
+
+The `plugin-index` group holds one running and one pending `index-push`. When a third run reaches the group, GitHub cancels the pending job with the message "Canceling since a higher priority waiting request for 'plugin-index' exists". The run of that job has published its plugin, and the Actions list shows that run and its `index-push` as canceled. To add the plugin to the index, open that run once the group is free, choose "Re-run all jobs" and approve `plugins-signing` again. The push job exits 0 for a version that it already published. Do not re-run `index-push` alone, because its compare and swap refuses the old snapshot once another run has published the index.
+
+`index-build` lists every tag of `ghcr.io/slopvac/plugin-index` to pick the index version. The listing stops at 10,000 tags or after 120 seconds. When the registry holds more tags, or the listing does not finish in time, the job publishes nothing. An incomplete listing could miss a version tag.
+
+GHCR can answer `DENIED` instead of `name unknown` for a `plugin-index` package that does not exist yet. The first publication then refuses, because only `name unknown` counts as an empty repository. To recover, push any artifact to `ghcr.io/slopvac/plugin-index` once by hand, under a tag that is not `latest` and not of the form `1.0.<n>`. That push creates the package. Then run the first publication again, or ask the release lead.
+
+Prune old index versions before the package nears 10,000 tags. On GHCR, deleting a package version deletes every tag on it. Delete only versions whose `1.0.<n>` tag is below the one that `latest` names, because readers fetch only `latest`. Never delete `latest` or the version that carries it. Keep any `1.0.<n>` tag above it too: a stopped run pushed it, and a later index version must pass it.
+
+### Engineering standards follow-up
+
+The approved departure for job-scoped `packages: write` in [engineering standards](../engineering.md#approved-departures) names the push job of `revocations.yml` only. A maintainer extends its scope to the `push` and `index-push` jobs of `plugin-release.yml`, which `tests/test_workflow_write_permissions.py` already allows. The `plugins-signing` row also still says that the workflow is not on `main`.
+
+## The signed revocation list
+
+Every online `slopvac plugins sync` fetches a signed revocation list from `ghcr.io/slopvac/slopvac-revocations:latest`. The list names publisher keys and artifact digests that must not run. The list this workflow publishes is empty, because nothing is revoked yet. Its signature must verify with `keys/slopvac-release.pub`.
+
+A list is valid for 30 days. The `Revocation list` workflow (`revocations.yml`) signs a new one every Monday and pushes it, so one is always in force. If the weekly runs stop and the list lapses, every online sync fails with exit 2 until someone pushes a new list (K6 in [the threat model](../contract/threat-model.md)). Offline runs keep using the cached list and print a notice.
+
+The workflow has two jobs:
+
+- `build-sign` runs in the `revocations` environment with `contents: read`. It is the only job that reads `MINISIGN_SECRET_KEY`. It runs `scripts/revocation_list.py build`, which writes the canonical list, signs it in prehashed mode and checks the result against the committed public key.
+- `push` has `packages: write` and no secret. It checks the signature again, pushes the two files with a pinned `oras` and then pulls the result back to check it.
+
+The `revocations` environment is separate from `release` on purpose. This scheduled job only ever needs `main`, so the environment deploys from `main` alone, with no admin bypass. The `release` environment allows `main` and `v*` tags, and `candidate-signing` allows `rc/v*` tags only. With a separate environment, a tag can never reach the key through this workflow. The job also has an `if` guard for `main`, as an extra layer, and so does `push`. The workflow has no `pull_request` trigger. Before `push` replaces the list, it resolves the published manifest and pulls the list. It refuses to continue unless the new `issued` time is strictly later, so a retried older run cannot roll clients back. Only a clear "manifest not found" counts as nothing published, and a scheduled run treats even that as a failure. Any other error, such as an authentication or network error, a server error or a layer that cannot be fetched, also fails the run.
+
+### First run
+
+1. Run the `Revocation list` workflow by hand on `main` (`workflow_dispatch`) with `first_publication` set to true, and approve the `revocations` environment if it asks. This is the only kind of run that may find nothing published, and the only one that may replace a published list that fails verification (see below). It fails if the published list verifies. Leave the option off for every later manual run.
+2. Open the new `slopvac-revocations` package under the `slopvac` organisation's packages. Packages in an organisation start private. Change its visibility to public, and link it to the `slopvac/slopvac` repository so the workflow keeps write access. While it is private, users cannot pull the list anonymously and every online sync fails.
+3. Check the result without a login: `oras manifest fetch ghcr.io/slopvac/slopvac-revocations:latest` must show the artifact type `application/vnd.slopvac.revocations.v1` and two layers, the list and then its signature.
+
+Rerun the workflow, without `first_publication`, whenever the list has lapsed. A rerun issues a newer list, which replaces the old one. The CLI rejects a list with an older `issued` time than the one it cached.
+
+## The OCI client test package
+
+The `OCI client live test` workflow (`oci-live.yml`) checks the OCI client against a real registry. It pushes scratch artifacts to `ghcr.io/slopvac/oci-client-ci`, pulls them back by tag and by digest, reads the referrers through the tag-schema fallback that GHCR needs, lists the tags and pulls once without credentials. The package holds test artifacts only. It serves no user, and nothing trusts it.
+
+- **Who pushes:** only this workflow, from a nightly run on `main` and from a manual run. A push to `main`, a pull request, a fork or a tag never pushes. The workflow has no `push` or `pull_request` trigger and each job checks for `main`.
+- **Tags:** each run pushes under `ci-<run id>-<attempt>-<name>`, plus the `sha256-<hex>` tag that the referrers fallback reads. Nothing uses `latest`, so runs never share a tag.
+- **Token:** the `live` and `cleanup` jobs use the workflow's `GITHUB_TOKEN` with `packages: write`, because GHCR does not accept App installation tokens. The departure is recorded in [engineering standards](../engineering.md#approved-departures).
+- **Cleanup:** each scheduled run deletes every version older than 14 days, through the Packages REST API and `scripts/ci/oci_live_cleanup.py`. It skips any version tagged by its own run. Deleting a version from a workflow is a public preview at GitHub, and it needs the repository to hold the admin role on the package. A package that this workflow published gives the repository that role.
+- **Visibility:** the first push creates the package as private. Only an organisation owner can make it public, and the anonymous pull test needs that.
+
+### First run of the live test
+
+1. Run the `OCI client live test` workflow by hand on `main` (`workflow_dispatch`) with `first_publication` set to true. The run skips only the anonymous pull and says so in its log.
+2. After the first run, open the new `oci-client-ci` package under the `slopvac` organisation's packages and set its visibility to public. Check under "Manage Actions access" that `slopvac/slopvac` has the admin role.
+3. Run the workflow again without `first_publication`. Every scheduled run and every run on `main` fails when the anonymous pull fails.
+
+### Recovery and key rotation
+
+The candidate list is always signed with the current key, `keys/slopvac-release.pub`. The published list must verify before a run replaces it. It may verify with the current key or with a key kept in `keys/` as `slopvac-release-<KEYID>.pub` (the previous or next key of a rotation, see [Rotate the key](#rotate-the-key)). Delete that file to stop trusting the key. Clients verify only against the key compiled into the binary, so a list from another key cannot be used and the next run replaces it.
+
+If the published list fails verification (a bad signature, an unlisted key, or a malformed or non-canonical list), a normal run stops and leaves it in place. To replace it, run the workflow by hand on `main` with `first_publication` set to true. That run logs a `::warning::` that names the reason, and then replaces the list. The same option refuses to replace a list that verifies.

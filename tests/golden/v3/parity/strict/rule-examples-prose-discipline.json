@@ -258,13 +258,13 @@
       {
         "budget": 0.4,
         "category": "ste-procedural",
-        "errors": 4,
-        "findings": 4,
-        "gating_per_100_words": 1.487,
-        "over_budget": true,
-        "per_100_words": 1.487,
-        "score": 6.6,
-        "suggestions": 0,
+        "errors": 0,
+        "findings": 1,
+        "gating_per_100_words": 0.0,
+        "over_budget": false,
+        "per_100_words": 0.372,
+        "score": 99.1,
+        "suggestions": 1,
         "warnings": 0
       },
       {
@@ -294,12 +294,12 @@
       {
         "budget": 0.5,
         "category": "ste-sentences",
-        "errors": 4,
-        "findings": 4,
-        "gating_per_100_words": 1.487,
-        "over_budget": true,
-        "per_100_words": 1.487,
-        "score": 23.9,
+        "errors": 0,
+        "findings": 0,
+        "gating_per_100_words": 0.0,
+        "over_budget": false,
+        "per_100_words": 0.0,
+        "score": 100.0,
         "suggestions": 0,
         "warnings": 0
       },
@@ -328,25 +328,8 @@
         "warnings": 0
       }
     ],
-    "errors": 36,
+    "errors": 28,
     "findings": [
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 1,
-        "line": 1,
-        "matched_text": "The runner",
-        "message": "Missing article before \"The runner\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 10,
-          "start": 0
-        }
-      },
       {
         "ai_signal": "none",
         "category": "prose-discipline",
@@ -379,23 +362,6 @@
         "span": {
           "end": 31,
           "start": 11
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 3,
-        "line": 3,
-        "matched_text": "The runner",
-        "message": "Missing article before \"The runner\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 67,
-          "start": 57
         }
       },
       {
@@ -536,23 +502,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 1,
-        "end_column": 38,
-        "end_line": 17,
-        "line": 17,
-        "matched_text": "Reviewers make a recommendation, then",
-        "message": "This step carries more than one instruction (\"Reviewers make a recommendation, then\").",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-        "severity": "error",
-        "span": {
-          "end": 421,
-          "start": 384
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "prose-discipline",
         "column": 11,
         "end_column": 32,
@@ -604,23 +553,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 1,
-        "end_column": 35,
-        "end_line": 19,
-        "line": 19,
-        "matched_text": "Reviewers recommend a change, then",
-        "message": "This step carries more than one instruction (\"Reviewers recommend a change, then\").",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-        "severity": "error",
-        "span": {
-          "end": 486,
-          "start": 452
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "ste-verbs",
         "column": 36,
         "end_column": 52,
@@ -638,6 +570,23 @@
       },
       {
         "ai_signal": "none",
+        "category": "prose-discipline",
+        "column": 1,
+        "end_column": 1,
+        "end_line": 21,
+        "line": 21,
+        "matched_text": "",
+        "message": "This sentence stitches 5 independent ideas together; the limit is 4. Split it.",
+        "replacement": null,
+        "rule_id": "core:prose-discipline.run-on",
+        "severity": "error",
+        "span": {
+          "end": 517,
+          "start": 517
+        }
+      },
+      {
+        "ai_signal": "none",
         "category": "ste-descriptive",
         "column": 1,
         "end_column": 1,
@@ -651,40 +600,6 @@
         "span": {
           "end": 517,
           "start": 517
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 1,
-        "end_column": 61,
-        "end_line": 21,
-        "line": 21,
-        "matched_text": "The parser reads the file, and it normalizes the paths; then",
-        "message": "This step carries more than one instruction (\"The parser reads the file, and it normalizes the paths; then\").",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-        "severity": "error",
-        "span": {
-          "end": 577,
-          "start": 517
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "prose-discipline",
-        "column": 26,
-        "end_column": 32,
-        "end_line": 21,
-        "line": 21,
-        "matched_text": ", and ",
-        "message": "This sentence stitches 4 independent ideas together; the limit is 3. Split it.",
-        "replacement": null,
-        "rule_id": "core:prose-discipline.run-on",
-        "severity": "error",
-        "span": {
-          "end": 548,
-          "start": 542
         }
       },
       {
@@ -749,7 +664,7 @@
         "message": "The condition follows the command (\"Start a replica before you migrate.\"). Put the condition first.",
         "replacement": null,
         "rule_id": "core:ste-procedural.condition-after-command",
-        "severity": "error",
+        "severity": "suggestion",
         "span": {
           "end": 914,
           "start": 879
@@ -910,23 +825,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 10,
-        "end_line": 41,
-        "line": 41,
-        "matched_text": "The cache",
-        "message": "Missing article before \"The cache\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 1177,
-          "start": 1168
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "prose-discipline",
         "column": 11,
         "end_column": 53,
@@ -940,23 +838,6 @@
         "span": {
           "end": 1220,
           "start": 1178
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 10,
-        "end_line": 43,
-        "line": 43,
-        "matched_text": "The cache",
-        "message": "Missing article before \"The cache\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "error",
-        "span": {
-          "end": 1257,
-          "start": 1248
         }
       },
       {
@@ -1082,31 +963,29 @@
     "gate": {
       "passed": false,
       "reasons": [
-        "36 error(s), limit 0",
-        "14.68 severity-weighted findings per 100 words, budget 1.5",
+        "28 error(s), limit 0",
+        "11.71 severity-weighted findings per 100 words, budget 1.5",
         "score 0.0, minimum 85.0",
         "prose-discipline at 5.95 severity-weighted findings per 100 words, budget 0.4",
         "prose-inflation at 1.11 severity-weighted findings per 100 words, budget 0.3",
         "prose-scope at 0.37 severity-weighted findings per 100 words, budget 0.3",
-        "ste-procedural at 1.49 severity-weighted findings per 100 words, budget 0.4",
-        "ste-sentences at 1.49 severity-weighted findings per 100 words, budget 0.5",
         "ste-verbs at 2.60 severity-weighted findings per 100 words, budget 0.4"
       ]
     },
     "paragraphs": 28,
     "path": "rule-examples-prose-discipline.md",
-    "per_100_words": 16.357,
+    "per_100_words": 13.755,
     "profile": "strict",
     "prose": {
-      "errors": 36,
-      "findings": 44,
-      "per_100_words": 16.357,
+      "errors": 28,
+      "findings": 37,
+      "per_100_words": 13.755,
       "warnings": 7
     },
     "score": 0.0,
     "sentences": 30,
-    "suggestions": 1,
-    "total_findings": 44,
+    "suggestions": 2,
+    "total_findings": 37,
     "unchecked": [],
     "warnings": 7,
     "words": 269

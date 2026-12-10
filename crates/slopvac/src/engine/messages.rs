@@ -1,0 +1,149 @@
+//! The messages of the lint backend: the codes of an input that was not checked, the sentences
+//! that fill their text, and the pieces of a refused config and of a bad `slopvac:` block.
+//!
+//! A path, a glob or a name in an argument is already shown as policies section 1.7 says:
+//! root-relative, or `<external>/<file name>`. The error text is escaped once for the terminal
+//! by the caller (`slopvac-8l4.21.27` tracks escaping in the other commands), and a report
+//! notice keeps the raw text. A payload that can quote the document, such as the message of a
+//! notice, is never an argument: it follows its heading and the call site writes the space.
+
+use slopvac_messages::{Catalog, Entry};
+
+/// The codes of an input that was not checked, and the text behind their details.
+#[derive(Debug, Clone, PartialEq, Eq, Catalog)]
+pub(crate) enum EngineMessage {
+    /// The engine failed on a file. A refused budget has the same text under the code of its
+    /// data.
+    #[code("lint-failed")]
+    #[message("{shown}: {detail}")]
+    LintFailed {
+        /// The input, as shown in the report.
+        shown: String,
+        /// The engine's own text for the failure.
+        detail: String,
+    },
+    /// No reader handles the input.
+    #[code("input-unsupported")]
+    #[message("{shown}: {reason}")]
+    InputUnsupported {
+        /// The input, as shown in the report.
+        shown: String,
+        /// Why no reader takes it: the discovery's reason or [`InputPhrase::NoParser`].
+        reason: String,
+    },
+    /// Part of the check of a document did not run. The heading of the error. The notice message
+    /// follows it, after a space the call site writes.
+    #[code("check-incomplete")]
+    #[message("{path}: {notice}:")]
+    CheckIncomplete {
+        /// The document, as shown in the report.
+        path: String,
+        /// The code of the notice that says what did not run.
+        notice: String,
+    },
+    /// The input is not UTF-8.
+    #[code("cli-input-not-utf8")]
+    #[text("{shown}: not valid UTF-8")]
+    InputNotUtf8 {
+        /// The input, as shown in the report.
+        shown: String,
+    },
+    /// The target is not found.
+    #[code("cli-discover-not-found")]
+    #[text("{path}: not found")]
+    DiscoverNotFound {
+        /// The target, as shown.
+        path: String,
+    },
+    /// A source file that discovery cannot take.
+    #[code("cli-discover-source-unsupported")]
+    #[text("{path}: {reason}")]
+    DiscoverSourceUnsupported {
+        /// The file, as shown.
+        path: String,
+        /// Discovery's own reason.
+        reason: String,
+    },
+    /// A glob expands to more alternatives than the cap.
+    #[code("cli-discover-glob-too-many")]
+    #[text("glob {pattern} expands to more than {limit} alternatives")]
+    DiscoverGlobTooMany {
+        /// The glob, as shown.
+        pattern: String,
+        /// The expansion cap.
+        #[count]
+        limit: usize,
+    },
+    /// A glob does not parse.
+    #[code("cli-discover-glob-invalid")]
+    #[text("invalid glob {pattern}")]
+    DiscoverGlobInvalid {
+        /// The glob, as shown.
+        pattern: String,
+    },
+    /// A directory cannot be walked.
+    #[code("cli-discover-walk-failed")]
+    #[text("{path}: cannot walk the directory")]
+    DiscoverWalkFailed {
+        /// The directory, as shown.
+        path: String,
+    },
+    /// What is wrong with the `slopvac:` block of a document: the place and the key path.
+    #[code("cli-block-error")]
+    #[text("{shown}:{line}:{column}: {pointer}")]
+    BlockError {
+        /// The document, as shown.
+        shown: String,
+        /// The line of the diagnostic.
+        #[count]
+        line: usize,
+        /// The column of the diagnostic.
+        #[count]
+        column: usize,
+        /// The key path, cut at the first segment the schema does not own.
+        pointer: String,
+    },
+    /// [`EngineMessage::BlockError`] for a block over its cap, which also says how many entries
+    /// fit.
+    #[code("cli-block-error-limit")]
+    #[text("{shown}:{line}:{column}: {pointer}: {limit}")]
+    BlockErrorLimit {
+        /// The document, as shown.
+        shown: String,
+        /// The line of the diagnostic.
+        #[count]
+        line: usize,
+        /// The column of the diagnostic.
+        #[count]
+        column: usize,
+        /// The key path, cut at the first segment the schema does not own.
+        pointer: String,
+        /// The cap refusal's own message, which holds no value of the document.
+        limit: String,
+    },
+}
+
+/// Fixed phrases of the lint backend, read as `&'static str`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Catalog)]
+pub(crate) enum InputPhrase {
+    /// A source language that has no parser in the engine.
+    #[code("cli-input-no-parser")]
+    #[text("this language has no engine parser yet")]
+    NoParser,
+    /// The text of a failure notice whose own message is empty.
+    #[code("cli-failure-notice-fallback")]
+    #[text("lint failed")]
+    FailureNoticeFallback,
+}
+
+/// Entries of `EngineMessage`, for the registry.
+#[must_use]
+pub fn message_entries() -> &'static [Entry] {
+    <EngineMessage as Catalog>::entries()
+}
+
+/// Entries of `InputPhrase`, for the registry.
+#[must_use]
+pub fn phrase_entries() -> &'static [Entry] {
+    <InputPhrase as Catalog>::entries()
+}

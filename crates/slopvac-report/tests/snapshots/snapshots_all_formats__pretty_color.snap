@@ -1,0 +1,27 @@
+---
+source: crates/slopvac-report/tests/snapshots_all_formats.rs
+expression: "pretty(true, true, 80)"
+---
+[1mdocs/guide.md[0m  3 findings: [1m[31mFAIL[0m, score 88.5
+  [90m9:1[0m    [1m[31merror[0m       Remove the chat reply   [90mcore:ai-residue.chat-leakage[0m
+                     that leaked into the
+                     document.
+  [90m4:12[0m   [33mwarning[0m     Replace 'delve' with a  [90mcore:prose-inflation.slop-lexicon[0m
+                     plain verb.
+  [90m12:40[0m  [36msuggestion[0m  Say 'unclear' without   [90mcore:orwell.not-un[0m
+                     the 'not un' double
+                     negative.
+docs/guide.md: ai-residue: 0.243 errors and warnings per 100 words exceeds the
+budget of 0
+[1mREADME.md[0m  0 findings: [32mPASS[0m, score 100.0
+[1msrc/app.py[0m  1 finding: [32mPASS[0m, score 94.0
+  [90m1:1[0m  [33mwarning[0m  The comment block runs    [90mcore:docs-discipline.document-length[0m
+                80 words; keep it under
+                60.
+[33msrc/app.py: UNCHECKED [vale-not-found] Vale is not installed, so the Vale-backed[0m
+[33mrules did not run.[0m
+[1mdossiers/ça & <é>.md[0m  1 finding: [32mPASS[0m, score 88.5
+  [90m2:7[0m  [33mwarning[0m  Replace "wörld" <b>& `x` |   [90mcore:prose-inflation.slop-lexicon[0m
+                y\u{1}
+[36mnotice[directory-entries-skipped]: Skipped 4 files under node_modules.[0m
+[1m3 documents, 4 findings (1 error, 2 warnings, 1 suggestion), score 93.0: [1m[31mFAIL[0m[0m

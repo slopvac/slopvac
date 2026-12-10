@@ -7,12 +7,12 @@
 //! that climb out of the root fail with [`AgentsError::UnsafeTarget`].
 
 use std::collections::VecDeque;
-use std::ffi::OsString;
-use std::io::{ErrorKind, Write};
+use std::ffi::{OsStr, OsString};
+use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
 use cap_std::ambient_authority;
-use cap_std::fs::{Dir, OpenOptions};
+use cap_std::fs::Dir;
 
 use crate::error::AgentsError;
 
@@ -23,6 +23,30 @@ const MAX_LINKS: usize = 8;
 pub struct Project {
     dir: Dir,
     root: PathBuf,
+}
+
+/// A point inside a read, write or delete where a test can change the target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    /// The final look at the target comes next, and its open follows.
+    FinalOpen,
+    /// The path is resolved, and the open comes next.
+    Open,
+    /// The new state is ready, and the final check against the expected bytes
+    /// comes next.
+    Commit,
+}
+
+/// The I/O cause of a failed confined read, or a plain error when it carries none. Only the
+/// kind and the OS code are kept, so the error chain holds no path.
+pub(crate) fn read_failure(e: &slopvac_fs::Error) -> std::io::Error {
+    match std::error::Error::source(e).and_then(|s| s.downcast_ref::<std::io::Error>()) {
+        Some(io) => io.raw_os_error().map_or_else(
+            || std::io::Error::from(io.kind()),
+            std::io::Error::from_raw_os_error,
+        ),
+        None => std::io::Error::other(e.to_string()),
+    }
 }
 
 /// One step of a path being resolved.
@@ -71,7 +95,7 @@ impl Project {
     /// Open the project root.
     pub fn open(root: &Path) -> Result<Self, AgentsError> {
         let dir = Dir::open_ambient_dir(root, ambient_authority())
-            .map_err(|e| AgentsError::io(root, e))?;
+            .map_err(|e| AgentsError::io(".", e))?;
         Ok(Self {
             dir,
             root: root.to_owned(),
@@ -84,11 +108,11 @@ impl Project {
         self.root.join(rel).display().to_string()
     }
 
-    fn map(&self, rel: &Path, e: std::io::Error) -> AgentsError {
+    fn map(rel: &Path, e: std::io::Error) -> AgentsError {
         if e.kind() == ErrorKind::PermissionDenied && e.to_string().contains("outside") {
-            AgentsError::UnsafeTarget(self.display(rel))
+            AgentsError::UnsafeTarget(rel.display().to_string())
         } else {
-            AgentsError::io(self.root.join(rel), e)
+            AgentsError::io(rel, e)
         }
     }
 
@@ -104,7 +128,7 @@ impl Project {
     /// can do that can write `.git` directly, so for a same-user CLI the check is a
     /// guard against mistakes, not a sandbox.
     fn resolve(&self, rel: &Path) -> Result<PathBuf, AgentsError> {
-        let bad = || AgentsError::UnsafeTarget(self.display(rel));
+        let bad = || AgentsError::UnsafeTarget(rel.display().to_string());
         let mut pending: VecDeque<Step> = steps(rel).ok_or_else(bad)?;
         let mut done = PathBuf::new();
         let mut hops = 0;
@@ -125,7 +149,7 @@ impl Project {
             let is_link = match self.dir.symlink_metadata(&candidate) {
                 Ok(m) => m.file_type().is_symlink(),
                 Err(e) if e.kind() == ErrorKind::NotFound => false,
-                Err(e) => return Err(self.map(&candidate, e)),
+                Err(e) => return Err(Self::map(&candidate, e)),
             };
             if !is_link {
                 done = candidate;
@@ -138,7 +162,7 @@ impl Project {
             let link = self
                 .dir
                 .read_link_contents(&candidate)
-                .map_err(|e| self.map(&candidate, e))?;
+                .map_err(|e| Self::map(&candidate, e))?;
             for step in steps(&link).ok_or_else(bad)?.into_iter().rev() {
                 pending.push_front(step);
             }
@@ -150,15 +174,42 @@ impl Project {
     }
 
     /// The bytes of the file at `rel`, or `None` if it does not exist.
+    ///
+    /// The file opens once, without following links and without blocking, and the
+    /// handle is checked to be a regular file. A FIFO or other special file, also one
+    /// that replaces the file after the path is resolved, fails with `UnsafeTarget`
+    /// instead of blocking the read. A file with several hard links is accepted, and
+    /// there is no size limit.
     pub fn read(&self, rel: &Path) -> Result<Option<Vec<u8>>, AgentsError> {
+        self.read_staged(rel, &mut |_| {})
+    }
+
+    /// [`Project::read`], calling `hook` at each [`Stage`], so a test can change the
+    /// target there.
+    fn read_staged(
+        &self,
+        rel: &Path,
+        hook: &mut dyn FnMut(Stage),
+    ) -> Result<Option<Vec<u8>>, AgentsError> {
         let rel = self.resolve(rel)?;
-        match self.dir.metadata(&rel) {
-            Ok(m) if !m.is_file() => return Err(AgentsError::UnsafeTarget(self.display(&rel))),
-            Ok(_) => {}
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(self.map(&rel, e)),
+        hook(Stage::Open);
+        match slopvac_fs::read_capped_regular_in_with(
+            &self.dir,
+            &rel,
+            u64::MAX,
+            slopvac_fs::ReadOptions::new(),
+        ) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(e) => match e.input_kind() {
+                Some(slopvac_fs::InputKind::NotFound) => Ok(None),
+                Some(
+                    slopvac_fs::InputKind::NotRegular
+                    | slopvac_fs::InputKind::Symlink
+                    | slopvac_fs::InputKind::UnsafePath,
+                ) => Err(AgentsError::UnsafeTarget(rel.display().to_string())),
+                _ => Err(AgentsError::io(&rel, read_failure(&e))),
+            },
         }
-        self.dir.read(&rel).map(Some).map_err(|e| self.map(&rel, e))
     }
 
     /// Whether a file exists at `rel`.
@@ -166,80 +217,371 @@ impl Project {
         Ok(self.read(rel)?.is_some())
     }
 
-    fn parent_dir(&self, rel: &Path, create: bool) -> Result<Dir, AgentsError> {
+    fn parent_dir(&self, rel: &Path) -> Result<Dir, AgentsError> {
         let parent = rel.parent().filter(|p| !p.as_os_str().is_empty());
         let Some(parent) = parent else {
-            return self.dir.try_clone().map_err(|e| self.map(rel, e));
+            return self.dir.try_clone().map_err(|e| Self::map(rel, e));
         };
-        if create {
-            self.dir
-                .create_dir_all(parent)
-                .map_err(|e| self.map(parent, e))?;
+        self.dir.open_dir(parent).map_err(|e| Self::map(parent, e))
+    }
+
+    /// The bytes now at `name` in `parent`, or `None` when no entry has the name.
+    ///
+    /// This is the last look before a commit, so it does not resolve links
+    /// again: a name that has turned into a symlink, a directory or another
+    /// special file since the first check counts as changed. The file opens once,
+    /// through the shared confined reader, without following links and without
+    /// blocking, so a FIFO swapped in before the open is refused and never waited
+    /// on. A file with several hard links is accepted, and there is no size limit.
+    fn current(
+        parent: &Dir,
+        name: &OsStr,
+        rel: &Path,
+        hook: &mut dyn FnMut(Stage),
+    ) -> Result<Option<Vec<u8>>, AgentsError> {
+        hook(Stage::FinalOpen);
+        match slopvac_fs::read_capped_regular_in_with(
+            parent,
+            Path::new(name),
+            u64::MAX,
+            slopvac_fs::ReadOptions::new(),
+        ) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(e) => match e.input_kind() {
+                Some(slopvac_fs::InputKind::NotFound) => Ok(None),
+                Some(
+                    slopvac_fs::InputKind::NotRegular
+                    | slopvac_fs::InputKind::Symlink
+                    | slopvac_fs::InputKind::UnsafePath,
+                ) => Err(AgentsError::Conflict(rel.to_path_buf())),
+                _ => Err(AgentsError::io(rel, read_failure(&e))),
+            },
         }
-        self.dir.open_dir(parent).map_err(|e| self.map(parent, e))
     }
 
     /// Replace the file at `rel` with `after`, but only if it still holds
     /// `before`. Returns whether the file changed.
+    ///
+    /// The new bytes go through [`slopvac_fs::write_atomic_if`]: a randomly named
+    /// temporary file in the target's directory, which is synced and then renamed
+    /// over the name. The target is compared with `before` once at the start and
+    /// again, as the commit guard, right before the rename, so a change
+    /// that another writer, such as an editor or a pre-commit hook, makes while
+    /// the temporary file is written ends in [`AgentsError::Conflict`] and keeps
+    /// that writer's bytes.
+    ///
+    /// Guarantee: this narrows the lost-update window to the gap between the
+    /// last read and the rename. It is not a lock. A write that lands in that
+    /// gap is still replaced. It assumes that no attacker can write to the
+    /// target's directory. Such a process could swap the name in that gap, and
+    /// the check only guards cooperating writers against a lost update.
     pub fn write_atomic(
         &self,
         rel: &Path,
         before: Option<&[u8]>,
         after: &[u8],
     ) -> Result<bool, AgentsError> {
+        self.write_atomic_staged(rel, before, after, &mut |_| {})
+    }
+
+    /// [`Project::write_atomic`], calling `hook` at each [`Stage`], so a test can
+    /// observe or change the target there.
+    fn write_atomic_staged(
+        &self,
+        rel: &Path,
+        before: Option<&[u8]>,
+        after: &[u8],
+        hook: &mut dyn FnMut(Stage),
+    ) -> Result<bool, AgentsError> {
         if before == Some(after) {
             return Ok(false);
         }
         let rel = self.resolve(rel)?;
         if self.read(&rel)?.as_deref() != before {
-            return Err(AgentsError::Conflict(self.root.join(&rel)));
+            return Err(AgentsError::Conflict(rel.clone()));
         }
-        let parent = self.parent_dir(&rel, true)?;
-        let name = rel
-            .file_name()
-            .ok_or_else(|| AgentsError::UnsafeTarget(self.display(&rel)))?;
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.subsec_nanos());
-        let mut attempt = 0_u32;
-        let (tmp_name, mut file) = loop {
-            let tmp_name = format!(".slopvac-{}-{stamp}-{attempt}", std::process::id());
-            match parent.open_with(&tmp_name, &options) {
-                Ok(f) => break (tmp_name, f),
-                Err(e) if e.kind() == ErrorKind::AlreadyExists && attempt < 100 => attempt += 1,
-                Err(e) => return Err(self.map(&rel, e)),
+        // Set by the guard when its own read failed, so the caller sees that error and not a
+        // plain refusal.
+        let mut guard_failure: Option<AgentsError> = None;
+        let written = slopvac_fs::write_atomic_if(
+            &self.dir,
+            &rel,
+            after,
+            slopvac_fs::WriteOptions::new().create_parents(true),
+            |parent, name| {
+                hook(Stage::Commit);
+                match Self::current(parent, name, &rel, hook) {
+                    Ok(now) => Ok(now.as_deref() == before),
+                    Err(AgentsError::Conflict(_)) => Ok(false),
+                    Err(other) => {
+                        guard_failure = Some(other);
+                        Err(std::io::Error::other("the final check failed"))
+                    }
+                }
+            },
+        );
+        if let Some(failure) = guard_failure {
+            return Err(failure);
+        }
+        match written {
+            Ok(()) => Ok(true),
+            Err(slopvac_fs::Error::Precondition { .. }) => Err(AgentsError::Conflict(rel)),
+            Err(slopvac_fs::Error::UnsafeTarget { .. }) => {
+                Err(AgentsError::UnsafeTarget(rel.display().to_string()))
             }
-        };
-        let mut finish = || -> std::io::Result<()> {
-            file.write_all(after)?;
-            if let Ok(meta) = parent.metadata(name) {
-                file.set_permissions(meta.permissions())?;
-            }
-            file.sync_all()?;
-            parent.rename(&tmp_name, &parent, name)
-        };
-        finish().map_err(|e| {
-            let _ = parent.remove_file(&tmp_name);
-            self.map(&rel, e)
-        })?;
-        Ok(true)
+            Err(e) => Err(AgentsError::io(&rel, read_failure(&e))),
+        }
     }
 
-    /// Delete the file at `rel` and its parent directory if that is now empty.
-    pub fn remove_file(&self, rel: &Path) -> Result<(), AgentsError> {
+    /// Delete the file at `rel`, but only if it still holds `expected`, and its
+    /// parent directory if that is now empty.
+    ///
+    /// The comparison runs right before the delete, so a file that changed
+    /// since the caller read it stays and the call fails with
+    /// [`AgentsError::Conflict`]. The guarantee and its limits are those of
+    /// [`Project::write_atomic`].
+    pub fn remove_file(&self, rel: &Path, expected: &[u8]) -> Result<(), AgentsError> {
+        self.remove_file_staged(rel, expected, &mut |_| {})
+    }
+
+    /// [`Project::remove_file`], calling `hook` at each [`Stage`], so a test can
+    /// change the target there.
+    fn remove_file_staged(
+        &self,
+        rel: &Path,
+        expected: &[u8],
+        hook: &mut dyn FnMut(Stage),
+    ) -> Result<(), AgentsError> {
         let rel = self.resolve(rel)?;
-        let parent = self.parent_dir(&rel, false)?;
+        let parent = self.parent_dir(&rel)?;
         let name = rel
             .file_name()
-            .ok_or_else(|| AgentsError::UnsafeTarget(self.display(&rel)))?;
-        parent.remove_file(name).map_err(|e| self.map(&rel, e))?;
+            .ok_or_else(|| AgentsError::UnsafeTarget(rel.display().to_string()))?;
+        hook(Stage::Commit);
+        if Self::current(&parent, name, &rel, hook)?.as_deref() != Some(expected) {
+            return Err(AgentsError::Conflict(rel));
+        }
+        parent.remove_file(name).map_err(|e| Self::map(&rel, e))?;
         // Windows cannot delete a directory while a handle to it is open.
         drop(parent);
         if let Some(dir) = rel.parent().filter(|p| !p.as_os_str().is_empty()) {
             let _ = self.dir.remove_dir(dir);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+
+    use super::*;
+
+    /// The names in `dir`, sorted, so a leftover temporary file shows up.
+    fn names(dir: &Path) -> Vec<String> {
+        let mut out: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        out.sort();
+        out
+    }
+
+    #[rstest]
+    #[case::replaced(Some("checked"))]
+    #[case::created(None)]
+    fn a_write_keeps_a_change_made_after_the_check(#[case] before: Option<&str>) {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("a.md");
+        if let Some(text) = before {
+            std::fs::write(&target, text).unwrap();
+        }
+        let project = Project::open(tmp.path()).unwrap();
+
+        let got = project.write_atomic_staged(
+            Path::new("a.md"),
+            before.map(str::as_bytes),
+            b"ours",
+            &mut |stage| {
+                if stage == Stage::Commit {
+                    std::fs::write(&target, "theirs").unwrap();
+                }
+            },
+        );
+
+        assert!(matches!(got, Err(AgentsError::Conflict(p)) if p == Path::new("a.md")));
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "theirs");
+        assert_eq!(names(tmp.path()), ["a.md"]);
+    }
+
+    #[test]
+    fn a_delete_keeps_a_change_made_after_the_check() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("a.md");
+        std::fs::write(&target, "checked").unwrap();
+        let project = Project::open(tmp.path()).unwrap();
+
+        let got = project.remove_file_staged(Path::new("a.md"), b"checked", &mut |stage| {
+            if stage == Stage::Commit {
+                std::fs::write(&target, "theirs").unwrap();
+            }
+        });
+
+        assert!(matches!(got, Err(AgentsError::Conflict(p)) if p == Path::new("a.md")));
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "theirs");
+    }
+
+    #[cfg(unix)]
+    fn mkfifo(path: &Path) {
+        let made = std::process::Command::new("mkfifo")
+            .arg(path)
+            .status()
+            .unwrap();
+        assert!(made.success(), "mkfifo failed");
+    }
+
+    #[test]
+    fn a_missing_file_reads_as_none() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project = Project::open(tmp.path()).unwrap();
+        assert_eq!(project.read(Path::new("a.md")).unwrap(), None);
+    }
+
+    #[test]
+    fn a_regular_file_reads_whole_whatever_its_size() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bytes = vec![b'x'; 2 * 1024 * 1024];
+        std::fs::write(tmp.path().join("a.md"), &bytes).unwrap();
+        let project = Project::open(tmp.path()).unwrap();
+        assert_eq!(project.read(Path::new("a.md")).unwrap(), Some(bytes));
+    }
+
+    #[test]
+    fn a_hard_linked_file_is_still_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("a.md"), "steering").unwrap();
+        std::fs::hard_link(tmp.path().join("a.md"), tmp.path().join("b.md")).unwrap();
+        let project = Project::open(tmp.path()).unwrap();
+        assert_eq!(
+            project.read(Path::new("b.md")).unwrap().as_deref(),
+            Some(&b"steering"[..])
+        );
+    }
+
+    #[test]
+    fn a_directory_is_an_unsafe_target() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(tmp.path().join("a.md")).unwrap();
+        let project = Project::open(tmp.path()).unwrap();
+        assert!(matches!(
+            project.read(Path::new("a.md")),
+            Err(AgentsError::UnsafeTarget(_))
+        ));
+    }
+
+    /// The path resolves to a regular file, and a FIFO takes its place before the open. A
+    /// blocking open on it would wait for a writer that never comes, so the read must refuse
+    /// it at once. The read runs on its own thread, so a regression fails by timeout.
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_swapped_in_after_the_path_is_resolved_is_refused_promptly() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        const LIMIT: Duration = Duration::from_secs(10);
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("a.md");
+        std::fs::write(&file, "steering").unwrap();
+        let project = Project::open(tmp.path()).unwrap();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let got = project.read_staged(Path::new("a.md"), &mut |stage| {
+                if stage == Stage::Open {
+                    std::fs::remove_file(&file).unwrap();
+                    mkfifo(&file);
+                }
+            });
+            let _ = tx.send(got.map(|_| ()).map_err(|e| e.code()));
+        });
+        let got = rx
+            .recv_timeout(LIMIT)
+            .expect("the read blocked on a FIFO swapped in before the open");
+        assert_eq!(got, Err("steering-unsafe-target"));
+    }
+
+    /// Run `op` on a project whose `a.md` holds `old`. Once the final look at the target has
+    /// found that regular file, and before the open, a FIFO takes its place. A blocking open
+    /// on it would wait for a writer that never comes, so `op` must come back at once. It
+    /// runs on its own thread, so a regression fails by timeout instead of hanging the test.
+    #[cfg(unix)]
+    fn with_fifo_swapped_in_before_the_final_open<T: Send + 'static>(
+        op: impl FnOnce(&Project, &mut dyn FnMut(Stage)) -> T + Send + 'static,
+    ) -> (T, tempfile::TempDir) {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        const LIMIT: Duration = Duration::from_secs(10);
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("a.md");
+        std::fs::write(&file, "old").unwrap();
+        let project = Project::open(tmp.path()).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let swap = file.clone();
+        std::thread::spawn(move || {
+            let got = op(&project, &mut |stage| {
+                if stage == Stage::FinalOpen {
+                    std::fs::remove_file(&swap).unwrap();
+                    mkfifo(&swap);
+                }
+            });
+            // The receiver is gone only when the test already failed by timeout.
+            let _ = tx.send(got);
+        });
+        let Ok(got) = rx.recv_timeout(LIMIT) else {
+            // Release the blocked open, so the thread ends, then fail.
+            let _ = std::fs::OpenOptions::new().write(true).open(&file);
+            panic!("the final check blocked on a FIFO swapped in before its open");
+        };
+        (got, tmp)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_write_refuses_a_fifo_swapped_in_before_the_final_check_opens() {
+        let (got, tmp) = with_fifo_swapped_in_before_the_final_open(|project, hook| {
+            project.write_atomic_staged(Path::new("a.md"), Some(b"old"), b"new", hook)
+        });
+
+        assert!(matches!(got, Err(AgentsError::Conflict(p)) if p == Path::new("a.md")));
+        assert_eq!(names(tmp.path()), ["a.md"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_delete_refuses_a_fifo_swapped_in_before_the_final_check_opens() {
+        let (got, tmp) = with_fifo_swapped_in_before_the_final_open(|project, hook| {
+            project.remove_file_staged(Path::new("a.md"), b"old", hook)
+        });
+
+        assert!(matches!(got, Err(AgentsError::Conflict(p)) if p == Path::new("a.md")));
+        assert_eq!(names(tmp.path()), ["a.md"]);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod mode_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn mode_of(path: &Path) -> u32 {
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    #[test]
+    fn a_new_file_ends_private() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = Project::open(dir.path()).unwrap();
+        project.write_atomic(Path::new("n.md"), None, b"x").unwrap();
+        assert_eq!(mode_of(&dir.path().join("n.md")), 0o600);
     }
 }

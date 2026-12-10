@@ -259,12 +259,12 @@
         "budget": 1.0,
         "category": "ste-procedural",
         "errors": 0,
-        "findings": 7,
+        "findings": 3,
         "gating_per_100_words": 0.602,
         "over_budget": false,
-        "per_100_words": 2.811,
-        "score": 77.9,
-        "suggestions": 4,
+        "per_100_words": 1.205,
+        "score": 81.9,
+        "suggestions": 0,
         "warnings": 3
       },
       {
@@ -295,12 +295,12 @@
         "budget": 1.5,
         "category": "ste-sentences",
         "errors": 0,
-        "findings": 3,
+        "findings": 0,
         "gating_per_100_words": 0.0,
         "over_budget": false,
-        "per_100_words": 1.205,
-        "score": 97.0,
-        "suggestions": 3,
+        "per_100_words": 0.0,
+        "score": 100.0,
+        "suggestions": 0,
         "warnings": 0
       },
       {
@@ -332,23 +332,6 @@
     "findings": [
       {
         "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 1,
-        "line": 1,
-        "matched_text": "The runner",
-        "message": "Missing article before \"The runner\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "suggestion",
-        "span": {
-          "end": 10,
-          "start": 0
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "ste-verbs",
         "column": 12,
         "end_column": 20,
@@ -362,23 +345,6 @@
         "span": {
           "end": 19,
           "start": 11
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 3,
-        "line": 3,
-        "matched_text": "The runner",
-        "message": "Missing article before \"The runner\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "suggestion",
-        "span": {
-          "end": 69,
-          "start": 59
         }
       },
       {
@@ -447,23 +413,6 @@
         "span": {
           "end": 278,
           "start": 265
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 14,
-        "end_line": 11,
-        "line": 11,
-        "matched_text": "The scheduler",
-        "message": "Missing article before \"The scheduler\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "suggestion",
-        "span": {
-          "end": 294,
-          "start": 281
         }
       },
       {
@@ -638,23 +587,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 1,
-        "end_column": 35,
-        "end_line": 19,
-        "line": 19,
-        "matched_text": "Rotate the token before the audit.",
-        "message": "The condition follows the command (\"Rotate the token before the audit.\"). Put the condition first.",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.condition-after-command",
-        "severity": "suggestion",
-        "span": {
-          "end": 515,
-          "start": 481
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "ste-verbs",
         "column": 11,
         "end_column": 27,
@@ -685,23 +617,6 @@
         "span": {
           "end": 543,
           "start": 533
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 1,
-        "end_column": 36,
-        "end_line": 23,
-        "line": 23,
-        "matched_text": "Rebuild the index after the import.",
-        "message": "The condition follows the command (\"Rebuild the index after the import.\"). Put the condition first.",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.condition-after-command",
-        "severity": "suggestion",
-        "span": {
-          "end": 598,
-          "start": 563
         }
       },
       {
@@ -1012,40 +927,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 1,
-        "end_column": 54,
-        "end_line": 53,
-        "line": 53,
-        "matched_text": "Do a verification of the checksum after the download.",
-        "message": "The condition follows the command (\"Do a verification of the checksum after the download.\"). Put the condition first.",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.condition-after-command",
-        "severity": "suggestion",
-        "span": {
-          "end": 1375,
-          "start": 1322
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 1,
-        "end_column": 40,
-        "end_line": 55,
-        "line": 55,
-        "matched_text": "Verify the checksum after the download.",
-        "message": "The condition follows the command (\"Verify the checksum after the download.\"). Put the condition first.",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.condition-after-command",
-        "severity": "suggestion",
-        "span": {
-          "end": 1416,
-          "start": 1377
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "prose-discipline",
         "column": 10,
         "end_column": 29,
@@ -1089,18 +970,18 @@
     },
     "paragraphs": 30,
     "path": "rule-examples-ste-verbs.md",
-    "per_100_words": 17.671,
+    "per_100_words": 14.859,
     "profile": "normal",
     "prose": {
       "errors": 4,
-      "findings": 44,
-      "per_100_words": 17.671,
+      "findings": 37,
+      "per_100_words": 14.859,
       "warnings": 5
     },
     "score": 58.9,
     "sentences": 30,
-    "suggestions": 35,
-    "total_findings": 44,
+    "suggestions": 28,
+    "total_findings": 37,
     "unchecked": [],
     "warnings": 5,
     "words": 249

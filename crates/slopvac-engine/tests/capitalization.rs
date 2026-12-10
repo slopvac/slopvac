@@ -1,6 +1,15 @@
 //! The `capitalization` rule kind, in the sentence-case style: the 2.x `title-case-heading`
 //! logic. Expected results come from the 2.x pattern rule run on the same headings.
-
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+#![allow(
+    clippy::allow_attributes_without_reason,
+    reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
+)]
 #![allow(
     missing_docs,
     clippy::assert_is_empty,
@@ -34,7 +43,7 @@ fn flagged(engine: &Engine, source: &str) -> Vec<String> {
         .unwrap()
         .findings
         .into_iter()
-        .map(|f| f.matched_text)
+        .map(|f| f.matched_text().to_owned())
         .collect()
 }
 
@@ -107,12 +116,12 @@ fn a_finding_reports_the_heading_text_and_its_position() {
         .unwrap();
     assert_eq!(places(&doc), [("core:cat.title-case".to_owned(), 3, 4)]);
     let f = &doc.findings[0];
-    assert_eq!(f.rule_id, id("core:cat.title-case"));
+    assert_eq!(*f.rule_id(), id("core:cat.title-case"));
     assert_eq!(
-        f.message.as_str(),
+        f.message().as_str(),
         "title-case heading: Configure The Server"
     );
-    let span = f.extent.unwrap().span;
+    let span = f.extent().unwrap().span;
     assert_eq!((span.start(), span.end()), (11, 31));
 }
 
@@ -208,7 +217,7 @@ fn capitalization_matches_the_2x_regex_on_generated_headings() {
     let source = cases.iter().map(|(t, _)| *t).collect::<Vec<_>>().join("\n") + "\n";
     let doc = e.lint(&Input::markdown("a.md", &source)).unwrap();
     let got: std::collections::BTreeSet<usize> =
-        doc.findings.iter().map(|f| f.start.line() - 1).collect();
+        doc.findings.iter().map(|f| f.start().line() - 1).collect();
     let wrong: Vec<String> = cases
         .iter()
         .enumerate()
@@ -243,6 +252,7 @@ fn styles_other_than_sentence_leave_the_check_incomplete() {
             .as_str()
             .starts_with("1 active capitalization rule(s) did not run")
     );
+    assert_eq!(n.data["rules"], json!(["core:cat.title"]));
     assert!(!doc.gate.is_passed());
     assert_eq!(doc.gate.reasons().len(), 1);
     assert!(doc.gate.reasons()[0].starts_with("incomplete check:"));
@@ -258,7 +268,31 @@ fn escaped_backticks_in_a_markdown_heading_are_literal_text() {
     let got: Vec<(usize, &str)> = doc
         .findings
         .iter()
-        .map(|f| (f.start.line(), f.matched_text.as_str()))
+        .map(|f| (f.start().line(), f.matched_text()))
         .collect();
     assert_eq!(got, [(1, "`Alpha Beta` Gamma"), (3, "`Alpha` Beta Gamma")]);
+}
+
+#[test]
+fn the_unrun_style_notice_lists_its_rule_ids_in_sorted_order() {
+    let styled = |id: &str| {
+        rule(
+            id,
+            &json!({"kind": "capitalization", "style": "title"}),
+            &json!({"scope": "heading"}),
+        )
+    };
+    let e = Engine::new(
+        vec![ruleset(vec![category(
+            "cat",
+            &[styled("zeta"), styled("alpha")],
+        )])],
+        settings(),
+    )
+    .unwrap();
+    let doc = e.lint(&Input::markdown("a.md", "# Heading\n")).unwrap();
+    let [n] = doc.unchecked.as_slice() else {
+        panic!("{:?}", doc.unchecked)
+    };
+    assert_eq!(n.data["rules"], json!(["core:cat.alpha", "core:cat.zeta"]));
 }

@@ -1,5 +1,9 @@
 //! Scores and gates, with expectations worked out by hand from the 2.x formulas.
-
+#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+#![allow(
+    clippy::allow_attributes_without_reason,
+    reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
+)]
 #![allow(
     missing_docs,
     clippy::assert_is_empty,
@@ -10,31 +14,34 @@ use std::collections::BTreeMap;
 
 use slopvac_engine::{CategoryInfo, Thresholds, score_document};
 use slopvac_model::{
-    AiSignal, CategoryId, Contexts, Finding, LineCol, NonEmptyString, Notice, NoticeLevel, PackId,
-    RuleId, Severity,
+    AiSignal, CategoryName, Finding, LineCol, NonEmptyString, Notice, NoticeLevel, PackId, RuleId,
+    Severity,
 };
 
 fn finding(category: &str, severity: Severity) -> Finding {
-    Finding {
-        rule_id: RuleId::new(format!("core:{category}.r")).unwrap(),
-        pack: PackId::new("core").unwrap(),
-        category: CategoryId::new(category).unwrap(),
+    finding_of(
+        &format!("core:{category}.r"),
+        category,
         severity,
-        message: NonEmptyString::new("m").unwrap(),
-        start: LineCol::new(1, 1).unwrap(),
-        extent: None,
-        contexts: Contexts::default(),
-        ai_signal: AiSignal::None,
-        matched_text: String::new(),
-        fix: None,
-        provenance: None,
-        origin: None,
-    }
+        AiSignal::None,
+    )
 }
 
-fn categories(budget: Option<f64>) -> BTreeMap<CategoryId, CategoryInfo> {
+fn finding_of(rule_id: &str, category: &str, severity: Severity, ai_signal: AiSignal) -> Finding {
+    Finding::new(
+        RuleId::new(rule_id).unwrap(),
+        PackId::new("core").unwrap(),
+        CategoryName::new(category).unwrap(),
+        severity,
+        NonEmptyString::new("m").unwrap(),
+        LineCol::new(1, 1).unwrap(),
+        ai_signal,
+    )
+}
+
+fn categories(budget: Option<f64>) -> BTreeMap<CategoryName, CategoryInfo> {
     BTreeMap::from([(
-        CategoryId::new("a").unwrap(),
+        CategoryName::new("a").unwrap(),
         CategoryInfo {
             weight: 1.0,
             budget,
@@ -136,10 +143,12 @@ fn a_category_with_no_budget_loses_ten_points_per_weighted_finding_per_100_words
 #[test]
 fn a_zero_weight_category_gates_nothing() {
     let mut cats = categories(Some(0.0));
-    cats.get_mut(&CategoryId::new("a").unwrap()).unwrap().weight = 0.0;
+    cats.get_mut(&CategoryName::new("a").unwrap())
+        .unwrap()
+        .weight = 0.0;
     // With no weighted category left, every finding gates again, as in 2.x.
     cats.insert(
-        CategoryId::new("b").unwrap(),
+        CategoryName::new("b").unwrap(),
         CategoryInfo {
             weight: 1.0,
             budget: None,
@@ -189,12 +198,14 @@ fn thresholds_fail_the_gate_with_the_2x_reasons() {
 
 #[test]
 fn a_warning_notice_makes_the_check_incomplete_and_an_info_notice_does_not() {
-    let notice = |level, message: &str| Notice {
-        code: slopvac_model::KebabName::new("some-code").unwrap(),
-        level,
-        message: NonEmptyString::new(message).unwrap(),
-        path: None,
-        data: serde_json::Map::new(),
+    let notice = |level, message: &str| {
+        Notice::from_catalog(
+            level,
+            slopvac_model::NoticeMessage::new(
+                slopvac_model::KebabName::new("some-code").unwrap(),
+                NonEmptyString::new(message).unwrap(),
+            ),
+        )
     };
     let unchecked = [
         notice(NoticeLevel::Warning, "metric did not run"),
@@ -220,8 +231,12 @@ fn a_warning_notice_makes_the_check_incomplete_and_an_info_notice_does_not() {
 
 #[test]
 fn the_unicode_dash_limit_counts_that_rule_at_any_severity() {
-    let mut dash = finding("prose-format", Severity::Suggestion);
-    dash.rule_id = RuleId::new("core:prose-format.no-unicode-dash").unwrap();
+    let dash = finding_of(
+        "core:prose-format.no-unicode-dash",
+        "prose-format",
+        Severity::Suggestion,
+        AiSignal::None,
+    );
     let s = one_category(
         &[dash.clone(), dash],
         100,
@@ -233,8 +248,7 @@ fn the_unicode_dash_limit_counts_that_rule_at_any_severity() {
 
 #[test]
 fn findings_are_counted_by_ai_signal() {
-    let mut strong = finding("a", Severity::Error);
-    strong.ai_signal = AiSignal::Strong;
+    let strong = finding_of("core:a.r", "a", Severity::Error, AiSignal::Strong);
     let plain = finding("a", Severity::Warning);
     let s = one_category(&[strong, plain], 100, None, &Thresholds::default());
     assert_eq!(s.ai_register.strong.findings, 1);

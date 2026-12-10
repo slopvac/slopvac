@@ -1,7 +1,12 @@
 //! Shared fixtures. Every expected value below was worked out by hand from the source
 //! text, not by running the extractor.
 
-#![allow(dead_code, unreachable_pub, missing_docs)]
+#![allow(
+    dead_code,
+    unreachable_pub,
+    missing_docs,
+    reason = "test support: each test binary uses a subset of the helpers; test support: items are shared across test binaries; test crate: nothing public to document"
+)]
 
 use slopvac_comments::CommentKind::{Block, Doc, Line};
 use slopvac_comments::{CommentKind, Fragment, Language, Limits, extract, extract_lexical};
@@ -68,10 +73,15 @@ pub const FIXTURES: &[Fixture] = &[
         ],
     },
     Fixture {
-        name: "python docstrings are strings, not comments",
+        name: "python docstrings are documentation and comments stay comments",
         language: Language::Python,
         source: "\"\"\"Module doc.\n\nSecond para.\n\"\"\"\n\n\ndef f():\n    \"\"\"Doc f.\"\"\"\n    # real comment\n    return 1\n",
-        expected: &[(Line, "real comment")],
+        expected: &[
+            (Doc, "Module doc."),
+            (Doc, "Second para."),
+            (Doc, "Doc f."),
+            (Line, "real comment"),
+        ],
     },
     Fixture {
         name: "python string that is not the first statement is code",
@@ -212,7 +222,7 @@ pub const FIXTURES: &[Fixture] = &[
         name: "elixir comments and doc attributes",
         language: Language::Elixir,
         source: "# a\ndefmodule A do\n  @moduledoc \"\"\"\n  Mod doc.\n  \"\"\"\n  @doc \"one line\"\n  def f, do: 1\nend\n",
-        expected: &[(Line, "a")],
+        expected: &[(Line, "a"), (Doc, "Mod doc."), (Doc, "one line")],
     },
     Fixture {
         name: "haskell haddock and block",
@@ -230,7 +240,7 @@ pub const FIXTURES: &[Fixture] = &[
         name: "julia comments and docstring",
         language: Language::Julia,
         source: "# a\n#= block\nmore =#\n\"\"\"\nDoc f\n\"\"\"\nfunction f() end\n",
-        expected: &[(Line, "a"), (Block, "block more")],
+        expected: &[(Line, "a"), (Block, "block more"), (Doc, "Doc f")],
     },
     Fixture {
         name: "powershell",

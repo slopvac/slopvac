@@ -1,0 +1,142 @@
+---
+source: crates/slopvac-report/tests/snapshots_all_formats.rs
+expression: "binary_rendered(Format::CodeClimate)"
+---
+[
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "core:ai-residue.chat-leakage",
+    "description": "Remove the chat reply that leaked into the document.",
+    "fingerprint": "0665824b3c5aa246",
+    "location": {
+      "lines": {
+        "begin": 2,
+        "end": 2
+      },
+      "path": "docs/guide.md"
+    },
+    "severity": "major",
+    "type": "issue"
+  },
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "core:prose-inflation.slop-lexicon",
+    "description": "Replace 'delve' with a plain verb.",
+    "fingerprint": "ddcb14ae29097f5a",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "docs/guide.md"
+    },
+    "severity": "minor",
+    "type": "issue"
+  },
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "core:orwell.not-un",
+    "description": "Say 'unclear' without the 'not un' double negative.",
+    "fingerprint": "76707c62d9c575fd",
+    "location": {
+      "lines": {
+        "begin": 2,
+        "end": 2
+      },
+      "path": "docs/guide.md"
+    },
+    "severity": "info",
+    "type": "issue"
+  },
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "core:docs-discipline.document-length",
+    "description": "The comment block runs 80 words; keep it under 60.",
+    "fingerprint": "bbfa5e1866db7590",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "src/app.py"
+    },
+    "severity": "minor",
+    "type": "issue"
+  },
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "core:orwell.not-un",
+    "description": "Replace it. decks/q%211 %25.docx!word/document.xml#w:p[@w14:paraId=1A2B3C4D]:1:7",
+    "fingerprint": "90386150ffdce4bd",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "decks/q!1 %.docx"
+    },
+    "severity": "minor",
+    "type": "issue"
+  },
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "core:orwell.not-un",
+    "description": "Replace it. decks/q%211 %25.docx!word/comments.xml#w:comment[@w:id=7]%21x%2525:1:7",
+    "fingerprint": "880523c4abc4edfa",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "decks/q!1 %.docx"
+    },
+    "severity": "minor",
+    "type": "issue"
+  },
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "core:prose-inflation.slop-lexicon",
+    "description": "Consider it. decks/q%211 %25.docx!word/comments.xml#w:comment[@w:id=7]%21x%2525:2:3",
+    "fingerprint": "6de2d6a433f4b5e1",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "decks/q!1 %.docx"
+    },
+    "severity": "info",
+    "type": "issue"
+  },
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "extract-unsupported",
+    "description": "the part word/embeddings/chart1.xml holds content that no extractor reads, so it was skipped",
+    "fingerprint": "b0cec3deb9339fbb",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "decks/q!1 %.docx"
+    },
+    "severity": "info",
+    "type": "issue"
+  }
+]

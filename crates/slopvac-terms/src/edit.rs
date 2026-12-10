@@ -10,7 +10,9 @@ use std::path::Path;
 
 use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, Value, value};
 
-use crate::{TermEntry, TermsError};
+use crate::messages::TermsText;
+use crate::shape::TERMS_SCHEMA_VERSION;
+use crate::{EntryProblem, TermEntry, TermsError};
 
 /// A terms file open for editing. Comments and layout survive an edit.
 #[derive(Debug)]
@@ -22,13 +24,15 @@ fn err(path: &str, message: impl Into<String>) -> TermsError {
     TermsError::Entry {
         path: path.to_owned(),
         message: message.into(),
+        number: None,
+        problem: EntryProblem::Duplicate,
     }
 }
 
 impl Default for TermsDoc {
     fn default() -> Self {
         let mut doc = DocumentMut::new();
-        doc["schema_version"] = value(3);
+        doc["schema_version"] = value(i64::from(TERMS_SCHEMA_VERSION));
         Self { doc }
     }
 }
@@ -209,7 +213,10 @@ impl TermsDoc {
         if self.contains(&entry.term) {
             return Err(err(
                 "terms",
-                format!("term `{}` already exists", entry.term),
+                TermsText::TermExists {
+                    term: entry.term.clone(),
+                }
+                .to_string(),
             ));
         }
         match self.doc.get_mut("terms") {

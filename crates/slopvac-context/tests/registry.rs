@@ -1,4 +1,9 @@
 //! Registry, declarative tagger and gate behaviour through the public API.
+#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+#![allow(
+    clippy::allow_attributes_without_reason,
+    reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
+)]
 #![allow(clippy::assert_is_empty)]
 
 use slopvac_context::{
@@ -227,10 +232,15 @@ fn pcre2_execution_errors_surface_instead_of_missing_tags() {
 #[test]
 fn context_gate_semantics() {
     let gate = |only: &[&str], skip: &[&str]| ContextGate {
-        only: only.iter().map(|s| (*s).into()).collect(),
+        only: (!only.is_empty()).then(|| only.iter().map(|s| (*s).into()).collect()),
         skip: skip.iter().map(|s| (*s).into()).collect(),
     };
-    let cases: [(ContextGate, &[&str], bool); 6] = [
+    let empty_only = ContextGate {
+        only: Some(Vec::new()),
+        skip: Vec::new(),
+    };
+    let cases: [(ContextGate, &[&str], bool); 7] = [
+        (empty_only, &["procedure"], false),
         (gate(&[], &[]), &[], true),
         (gate(&[], &["change-note"]), &["change-note"], false),
         (gate(&[], &["change-note"]), &["requirement"], true),
@@ -253,7 +263,7 @@ fn piece(kind: &str, span: std::ops::Range<usize>, group: usize) -> (slopvac_con
             kind: kind.to_owned(),
             span,
             confidence: 1.0,
-            evidence: String::new(),
+            evidence: "".into(),
         },
         group,
     )
@@ -363,7 +373,7 @@ fn a_structural_tagger_reports_the_evidence_it_was_given() {
         DOC,
     );
     assert_eq!(idx.tags().len(), 1);
-    assert_eq!(idx.tags()[0].evidence, "Says flag.");
+    assert_eq!(idx.tags()[0].evidence.as_ref(), "Says flag.");
 }
 
 #[test]
@@ -373,5 +383,32 @@ fn a_structural_tagger_without_evidence_names_itself_and_its_scope() {
         "a.md",
         DOC,
     );
-    assert_eq!(idx.tags()[0].evidence, "t: sentence");
+    assert_eq!(idx.tags()[0].evidence.as_ref(), "t: sentence");
+}
+
+#[rstest::rstest]
+#[case::block_condition_only("heading_path: '^notes$'", &["Notes", "First one.", "Second one."])]
+#[case::sentence_condition("heading_path: '^notes$'\n  sentence: first", &["First one."])]
+fn sentence_scope_tags_each_sentence_not_the_whole_block(
+    #[case] when: &str,
+    #[case] expected: &[&str],
+) {
+    let src = "# T\n\n## Notes\n\nFirst one. Second one.\n";
+    let yaml = format!("schema_version: 3\nid: t\ntag: k\nscope: sentence\nwhen:\n  {when}\n");
+    let idx = run(&yaml, "a.md", src);
+    let spans: Vec<&str> = idx.tags().iter().map(|t| &src[t.span.clone()]).collect();
+    assert_eq!(spans, expected);
+}
+
+// The registry reports what its taggers emit through `emitted_tags`; a plugin check relies on it
+// to know that `change-note` is taken. The lead-in tagger emits it under another id, so only its
+// own accessor can report it.
+#[test]
+fn a_registry_with_only_the_lead_in_tagger_reports_change_note_as_emitted() {
+    let mut reg = TagRegistry::new();
+    reg.register(Box::new(slopvac_context::ListLeadInTagger::new().unwrap()))
+        .unwrap();
+
+    assert_eq!(reg.ids(), ["change-note-list-lead-in"]);
+    assert_eq!(reg.emitted_tags(), ["change-note"]);
 }

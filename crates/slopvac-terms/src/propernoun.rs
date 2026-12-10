@@ -249,6 +249,26 @@ impl Inferred {
     #[must_use]
     pub fn mask(&self, text: &str) -> Vec<Range<usize>> {
         let toks = scan(text, false);
+        self.chains(&toks)
+            .into_iter()
+            .flat_map(|(i, j)| toks[i..=j].iter().map(|t| t.range.clone()))
+            .collect()
+    }
+
+    /// Byte ranges of the names this inference finds in `text`, one per
+    /// phrase or single word. A phrase spans all its words, so `Acme Platform`
+    /// is one range. Uses the same matching as [`Inferred::mask`].
+    #[must_use]
+    pub(crate) fn names(&self, text: &str) -> Vec<Range<usize>> {
+        let toks = scan(text, false);
+        self.chains(&toks)
+            .into_iter()
+            .map(|(i, j)| toks[i].range.start..toks[j].range.end)
+            .collect()
+    }
+
+    /// Inclusive token index ranges of each named word or phrase chain.
+    fn chains(&self, toks: &[Token]) -> Vec<(usize, usize)> {
         let mut out = Vec::new();
         let mut buf = String::new();
         let mut i = 0;
@@ -266,7 +286,7 @@ impl Inferred {
                 j += 1;
             }
             if j > i || self.words.contains_key(&toks[i].key) {
-                out.extend(toks[i..=j].iter().map(|t| t.range.clone()));
+                out.push((i, j));
             }
             i = j + 1;
         }
@@ -296,6 +316,18 @@ impl Inferred {
             .filter(|t| t.shape == Shape::Cap && !named.contains(&t.range))
             .count()
     }
+}
+
+/// Byte ranges of the words in `text` that are not plain `Xxxx` or lower-case
+/// words: acronyms, mixed case, digits and non-ASCII letters. These are the
+/// shapes that need no inference.
+#[must_use]
+pub(crate) fn other_shaped_words(text: &str) -> Vec<Range<usize>> {
+    scan_with(text, false, true)
+        .into_iter()
+        .filter(|t| t.shape == Shape::Other)
+        .map(|t| t.range)
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -353,6 +385,13 @@ fn code_span_len(rest: &str) -> Option<usize> {
 /// Replace code spans, link destinations, URLs and tags with a filler that
 /// keeps byte offsets and separates tokens.
 fn blank_spans(line: &str) -> String {
+    blank_spans_with(line, true)
+}
+
+/// [`blank_spans`], with the `<...>` tag heuristic optional. The suggest shape
+/// scan turns it off: a comparison such as `x<y, eWidget >` is not a tag, and
+/// real HTML is already in its skip ranges.
+fn blank_spans_with(line: &str, tags: bool) -> String {
     let mut out = String::with_capacity(line.len());
     let mut i = 0;
     while i < line.len() {
@@ -363,7 +402,8 @@ fn blank_spans(line: &str) -> String {
             rest.find(')').map(|j| j + 1)
         } else if rest.starts_with("http://") || rest.starts_with("https://") {
             Some(rest.find(char::is_whitespace).unwrap_or(rest.len()))
-        } else if rest.starts_with('<')
+        } else if tags
+            && rest.starts_with('<')
             && rest[1..].starts_with(|c: char| c.is_ascii_alphabetic() || c == '/')
         {
             rest.find('>').map(|j| j + 1)
@@ -469,6 +509,13 @@ fn is_atx_heading(rest: &str) -> bool {
 }
 
 fn scan(text: &str, body: bool) -> Vec<Token> {
+    scan_with(text, body, false)
+}
+
+/// Tokenise `text`. A table of contents echoes the headings, so anchor-link
+/// labels are blanked unless `labels` keeps them visible, as the suggest
+/// shape scan does.
+fn scan_with(text: &str, body: bool, labels: bool) -> Vec<Token> {
     let mut out = Vec::new();
     let mut start = true;
     let mut fence: Option<(char, usize)> = None;
@@ -524,7 +571,11 @@ fn scan(text: &str, body: bool) -> Vec<Token> {
                 continue;
             }
         }
-        let cleaned = blank_spans(&blank_anchor_links(line));
+        let cleaned = if labels {
+            blank_spans_with(line, false)
+        } else {
+            blank_spans(&blank_anchor_links(line))
+        };
         if body && is_bold_only(&cleaned[skip..]) {
             start = true;
             continue;

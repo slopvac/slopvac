@@ -1,4 +1,4 @@
-//! `packs search`: match and rank index entries, and render hits for a terminal.
+//! `plugins search`: match and rank index entries, and render hits for a terminal.
 //!
 //! Ranking. The query is lowercased and split into tokens at every character
 //! that is not alphanumeric. An entry matches when every token is a substring
@@ -16,10 +16,10 @@
 //! 50. Hits sort by score, highest first, then by namespace and id. A query
 //! with no tokens matches nothing.
 
-use std::fmt::Write as _;
-
 use super::Index;
 use super::model::IndexEntry;
+use crate::messages::pyenv::{PyenvPhrase, PyenvText};
+use crate::sign::is_reserved_namespace;
 
 /// An entry that matched, with its score.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,7 +30,7 @@ pub struct SearchHit<'a> {
     pub score: u32,
 }
 
-fn tokens(query: &str) -> Vec<String> {
+pub(super) fn tokens(query: &str) -> Vec<String> {
     query
         .to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
@@ -55,7 +55,7 @@ fn score_token(token: &str, id: &str, name: &str, description: &str) -> Option<u
     }
 }
 
-fn score(entry: &IndexEntry, tokens: &[String]) -> Option<u32> {
+pub(super) fn score(entry: &IndexEntry, tokens: &[String]) -> Option<u32> {
     let name = entry.name.to_lowercase();
     let description = entry.description.to_lowercase();
     let mut total = 0;
@@ -89,8 +89,6 @@ pub fn search<'a>(index: &'a Index, query: &str, limit: usize) -> Vec<SearchHit<
 /// Namespaces that belong to first-party packs. An index entry can claim one,
 /// and nothing in the index proves it: the key behind a first-party pack is
 /// compiled into the binary (threat model section 5.2).
-const RESERVED_NAMESPACES: [&str; 2] = ["core", "slopvac"];
-
 impl SearchHit<'_> {
     /// Renders the hit for a terminal. Every value from the index is escaped.
     /// The namespace, source and key are claims by the index, and the output
@@ -101,35 +99,52 @@ impl SearchHit<'_> {
         let e = self.entry;
         let s = slopvac_sanitize::line;
         let mut out = String::new();
-        let _ = writeln!(
-            out,
-            "{}/{} {} ({}, needs slopvac API {})",
-            s(&e.namespace),
-            s(&e.id),
-            e.version,
-            e.kind.as_str(),
-            e.slopvac_api
+        let mut line = |text: String| {
+            out.push_str(&text);
+            out.push('\n');
+        };
+        let indent = |text: String| format!("  {text}");
+        line(
+            PyenvText::SearchHead {
+                namespace: s(&e.namespace),
+                id: s(&e.id),
+                version: e.version.to_string(),
+                kind: e.kind.as_str().to_owned(),
+                api: e.slopvac_api,
+            }
+            .to_string(),
         );
-        let _ = writeln!(out, "  {}", s(&e.name));
-        let _ = writeln!(out, "  {}", s(&e.description));
-        let _ = writeln!(out, "  source: {}", s(&e.source));
-        let _ = writeln!(
-            out,
-            "  publisher key: {} (fingerprint {})",
-            s(&e.publisher_key.key_id),
-            s(&e.publisher_key.fingerprint)
-        );
-        if RESERVED_NAMESPACES.contains(&e.namespace.as_str()) {
-            let _ = writeln!(
-                out,
-                "  warning: claims first-party namespace `{}`; not verified",
-                s(&e.namespace)
-            );
+        line(indent(
+            PyenvText::SearchIndented { text: s(&e.name) }.to_string(),
+        ));
+        line(indent(
+            PyenvText::SearchIndented {
+                text: s(&e.description),
+            }
+            .to_string(),
+        ));
+        line(indent(
+            PyenvText::SearchSource {
+                origin: s(&e.source),
+            }
+            .to_string(),
+        ));
+        line(indent(
+            PyenvText::SearchKey {
+                key_id: s(&e.publisher_key.key_id),
+                fingerprint: s(&e.publisher_key.fingerprint),
+            }
+            .to_string(),
+        ));
+        if is_reserved_namespace(&e.namespace) {
+            line(indent(
+                PyenvText::SearchReserved {
+                    namespace: s(&e.namespace),
+                }
+                .to_string(),
+            ));
         }
-        let _ = writeln!(
-            out,
-            "  unverified: the namespace, source and key come from the index; pin a key with `slopvac plugins trust --key <fingerprint>`"
-        );
+        line(indent(PyenvPhrase::SearchUnverified.as_static().to_owned()));
         out
     }
 }

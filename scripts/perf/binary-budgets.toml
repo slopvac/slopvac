@@ -1,63 +1,67 @@
 # Numeric budgets for scripts/perf/binary_bench.py (slopvac-8l4.14.6).
 # Upper bounds, checked by `binary_bench.py run --budgets FILE [--enforce]`.
-# This file only records them; no workflow enforces them yet (slopvac-8l4.14.5
-# gates releases on them).
+# The release gate's perf-installed-binary item enforces them.
 #
-# Measured: release build (`cargo build --release -p slopvac`, version 0.0.0,
-# 3.0 work in progress), Apple M4 Pro, 14 cores, macOS arm64, 30 runs after
-# 5 warm-up runs, on a busy developer machine, 2026-11-16.
-# Headroom rule, so shared CI runners (slower, noisier) pass:
-#   median_ms     = max(100, 5 x measured median), rounded up to 25
-#   p95_ms        = max(250, 5 x measured p95), rounded up to 50
-#   peak_rss_kb   = max(16384, 4 x measured peak), rounded up to 1024
-#   binary_size_bytes = 2 x measured size, rounded up to 1 MiB
-# Re-derive them from fresh measurements when the engine lands real work
-# (measured lint peak RSS is near the --version baseline) and tighten.
+# Reference: GitHub runner ubuntu-24.04, linux-x86_64, 4 CPUs. Release build
+# of aee8595828 (main), 20 runs after 3 warm-ups, rust-perf.yml runs
+# 47688060627 and 47688809584, 2026-12-06. Each base is the worse of the two
+# runs; each `# measured` comment gives that base.
+# Budget = max(floor, factor x base), rounded up:
+#   peak_rss_kb       = 1.25 x base, rounded up to 1024
+#   binary_size_bytes = 1.25 x base, rounded up to 1048576
+#   median_ms         = max(50, 1.5 x base), rounded up to 25
+#   p95_ms            = max(100, 2 x base), rounded up to 50
+# The rules are in "Installed binary budgets" in docs/release/readiness-gate.md.
 # Every scenario in binary-scenarios.toml needs an entry (tests enforce it).
 
-binary_size_bytes = 18874368
+binary_size_bytes = 30408704 # measured 24053800
 
 [scenario."startup --version"]
-median_ms = 275     # measured 51.986
-p95_ms = 650        # measured 124.145
-peak_rss_kb = 16384 # measured 2928
+median_ms = 50      # measured 1.324
+p95_ms = 100        # measured 1.37
+peak_rss_kb = 12288 # measured 9708
 
 [scenario."startup rules json"]
-median_ms = 400     # measured 78.435
-p95_ms = 750        # measured 147.191
-peak_rss_kb = 59392 # measured 14736
+median_ms = 75      # measured 39.589
+p95_ms = 100        # measured 39.748
+peak_rss_kb = 27648 # measured 21916
 
 [scenario."startup rules judgement json"]
-median_ms = 400     # measured 76.22
-p95_ms = 500        # measured 99.916
-peak_rss_kb = 47104 # measured 11568
+median_ms = 75      # measured 37.086
+p95_ms = 100        # measured 37.6
+peak_rss_kb = 25600 # measured 20080
 
 [scenario."startup explain"]
-median_ms = 400     # measured 77.442
-p95_ms = 450        # measured 87.661
-peak_rss_kb = 41984 # measured 10432
+median_ms = 75      # measured 36.595
+p95_ms = 100        # measured 36.807
+peak_rss_kb = 24576 # measured 19360
 
 [scenario."lint fixture warm"]
-median_ms = 275     # measured 51.361
-p95_ms = 400        # measured 71.431
-peak_rss_kb = 16384 # measured 3040
+median_ms = 100     # measured 66.207
+p95_ms = 150        # measured 67.118
+peak_rss_kb = 31744 # measured 24776
 
 [scenario."lint fixture cold"]
-median_ms = 225     # measured 41.919
-p95_ms = 400        # measured 70.05
-peak_rss_kb = 16384 # measured 3024
+median_ms = 100     # measured 65.891
+p95_ms = 150        # measured 66.338
+peak_rss_kb = 31744 # measured 24684
 
 [scenario."lint README warm"]
-median_ms = 200     # measured 37.952
-p95_ms = 250        # measured 44.568
-peak_rss_kb = 16384 # measured 3088
+median_ms = 425     # measured 279.456
+p95_ms = 600        # measured 280.125
+peak_rss_kb = 31744 # measured 24816
 
 [scenario."lint README cold"]
-median_ms = 175     # measured 33.473
-p95_ms = 250        # measured 48.659
-peak_rss_kb = 16384 # measured 3072
+median_ms = 425     # measured 279.873
+p95_ms = 600        # measured 282.563
+peak_rss_kb = 31744 # measured 24828
 
 [scenario."lint comments source"]
-median_ms = 225     # measured 41.665
-p95_ms = 350        # measured 62.255
-peak_rss_kb = 16384 # measured 3024
+median_ms = 100     # measured 64.24
+p95_ms = 150        # measured 65.006
+peak_rss_kb = 31744 # measured 24616
+
+[scenario."startup review plugin"]
+median_ms = 100     # measured 50.668
+p95_ms = 150        # measured 51.423
+peak_rss_kb = 24576 # measured 18992

@@ -6,7 +6,7 @@ rules include constraints derived from Simplified Technical English and Orwell.
 
 The linter ships 169 checked rules across 26 categories. The CLI reports
 findings, scores, and incomplete coverage when selected checks cannot run. The
-catalog also carries 68 judgment rules that lint never reports. Agents apply
+catalog also carries 69 judgment rules that lint never reports. Agents apply
 them through [writing guidance and semantic review](docs/semantic-guidance.md).
 
 See the [project overview](../../README.md) for agent setup and CI integration.
@@ -210,6 +210,16 @@ and `.html` files. An explicitly named TOML file is accepted only in
 code-comments mode, where Slopvac checks its comments. Comment-mode directory
 scans also include TOML files.
 
+Prose targets also select binary containers by name, matched ASCII
+case-insensitively. A directory walk reads `.drawio.png` and `.excalidraw.png`
+diagrams, and Office Open XML and OpenDocument files when an extractor reads
+their format; it passes over an office file that no extractor reads. A file
+named on the command line or matched by a glob may also be a bare `.png`, read
+for its embedded diagram source. A named EPUB or PDF file, or a named office
+file that no extractor reads, reports `input-unsupported` and exits 2. The
+[format table](../../docs/contract/plugin-protocol.md#format-ids) lists every
+suffix. Standard input is always read as text.
+
 RST processing needs Docutils's `rst2html` or `rst2html.py` command on `PATH`.
 Install it with `pip install docutils`. A selected RST target without the
 converter reports an incomplete check and exits 2.
@@ -233,6 +243,19 @@ unsupported file is an error. Configured exclusions still apply.
 `--mode` applies to the whole invocation and cannot appear in `[[overrides]]`.
 Comment mode uses the Vale configuration and styles that Slopvac compiles.
 `vale.config` and `vale.styles` settings do not change that configuration.
+
+In slopvac 3.0, `--fix` edits comment text only in Proto files. In other
+languages, comment findings report but get no fix. Their comment reader can
+mistake code for a comment, or their toolchain reads some comments as code:
+
+- Rust: `#! [` reads as a shebang.
+- Java: a `\u000a` escape ends a line comment.
+- C and C++: a backslash-newline splice joins lines.
+- Go: `//go:` directives and the cgo preamble are comments that the toolchain
+  reads.
+- Python, shell, JavaScript and TypeScript: the comment reader misses a string
+  form, such as nested f-string quotes, here-documents or template literals.
+- Other languages: not yet checked form by form.
 
 ## Profiles
 
@@ -316,7 +339,7 @@ profile = "strict"
 | `[[overrides]]` | Path-specific configuration patches |
 | `[locale]` | Spelling target and allowed spellings |
 | `[vocabulary]` | Path to a project word blocklist |
-| `[vale]` | Vale enablement and binary. `config` and `styles` are accepted but currently have no effect |
+| `[vale]` | Vale enablement and binary. `config` and `styles` are accepted and have no effect |
 | `[guidance]` | Whether `slopvac prime` points agents at writing, semantic review, and problem reporting |
 
 ### Agent guidance
@@ -535,7 +558,7 @@ See [metrics](docs/metrics.md) for counting and text-type classification details
 ## Rules
 
 The [rule reference](docs/rules.md) lists 26 categories.
-It describes 169 checked rules and 68 judgment rules.
+It describes 169 checked rules and 69 judgment rules.
 Each judgment rule includes review questions and examples.
 
 | Family | Categories |

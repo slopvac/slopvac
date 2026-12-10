@@ -65,7 +65,6 @@
 //! The caller compares the resulting tree hash with the lock before anything
 //! reaches the store.
 
-use std::ffi::OsStr;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
@@ -74,8 +73,11 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use slopvac_fs::find_trusted;
+
 use crate::extract::{ExtractError, Limits, StagedTree};
-use crate::oci::{Contained, find_in_path};
+use crate::messages::sync as messages;
+use crate::oci::Contained;
 
 /// Longest `git` error text kept for a message.
 const MAX_STDERR_BYTES: u64 = 4 * 1024;
@@ -126,7 +128,7 @@ fn limit(msg: impl Into<String>) -> GitError {
 }
 
 fn download_limit(max: u64) -> GitError {
-    limit(format!("the repository download exceeds {max} bytes"))
+    limit(messages::git_download_limit(max))
 }
 
 /// What to fetch and how far to trust the transport.
@@ -146,64 +148,7 @@ pub(super) struct Request<'a> {
 /// The `git` program: the first in a trusted `PATH` directory (see the module
 /// documentation). `project_root` anchors the check that it is not in the project.
 pub(super) fn find_git(project_root: &Path) -> Option<PathBuf> {
-    let project = std::fs::canonicalize(project_root).unwrap_or_else(|_| project_root.to_owned());
-    find_git_in(&std::env::var_os("PATH")?, &project)
-}
-
-fn find_git_in(path: &OsStr, project: &Path) -> Option<PathBuf> {
-    find_git_as(path, project, current_uid())
-}
-
-/// [`find_git_in`] for a given user id, so tests can stand in for another user.
-fn find_git_as(path: &OsStr, project: &Path, me: u32) -> Option<PathBuf> {
-    let trusted: Vec<PathBuf> = std::env::split_paths(path)
-        .filter(|dir| dir.is_absolute())
-        .filter_map(|dir| std::fs::canonicalize(dir).ok())
-        .filter(|dir| !dir.starts_with(project) && trusted_path(dir, me))
-        .collect();
-    let found = find_in_path("git", Some(&std::env::join_paths(trusted).ok()?))?;
-    // Run the program the checks saw, not a link that could be repointed.
-    let real = std::fs::canonicalize(&found).ok()?;
-    let regular = std::fs::metadata(&real).is_ok_and(|m| m.is_file());
-    (regular && !real.starts_with(project) && trusted_path(&real, me)).then_some(real)
-}
-
-#[cfg(unix)]
-fn current_uid() -> u32 {
-    rustix::process::getuid().as_raw()
-}
-
-#[cfg(not(unix))]
-fn current_uid() -> u32 {
-    0
-}
-
-/// Whether nobody but root or `me` can change what `path` names: `path` and
-/// every ancestor belong to root or `me`. `path` itself is not writable by
-/// group or others. An ancestor may be, only when it is sticky and owned by
-/// root (`/tmp`), since then others cannot replace what they do not own.
-/// `path` is canonical, so no link is left to repoint.
-///
-/// Windows has no such mode bits and is not a supported platform for 3.0.
-fn trusted_path(path: &Path, me: u32) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        path.ancestors().all(|step| {
-            let Ok(meta) = std::fs::metadata(step) else {
-                return false;
-            };
-            let owner_ok = meta.uid() == 0 || meta.uid() == me;
-            let open = meta.mode() & 0o022 != 0;
-            let sticky_root = meta.mode() & 0o1000 != 0 && meta.uid() == 0;
-            owner_ok && (!open || (step != path && sticky_root))
-        })
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (path, me);
-        true
-    }
+    find_trusted("git", None, project_root)
 }
 
 /// Most data memory a `git` process may use (CWE-409, threat model E4).
@@ -289,10 +234,10 @@ pub(super) fn export_commit(
             .iter()
             .any(|p| request.url.starts_with(p));
     if !(https || local) || request.url.starts_with('-') {
-        return Err(failed("only https:// repositories are fetched"));
+        return Err(failed(messages::SyncPhrase::GitHttpsOnly.as_static()));
     }
     if request.commit.len() != 40 || !request.commit.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(failed("the commit is not a full 40-digit hash"));
+        return Err(failed(messages::SyncPhrase::GitCommitShort.as_static()));
     }
     let git = Git::prepare(request, scratch)?;
     git.fetch()?;
@@ -312,8 +257,7 @@ impl<'a> Git<'a> {
     fn prepare(request: &'a Request<'a>, scratch: &Path) -> Result<Self, GitError> {
         let work = scratch.to_path_buf();
         for dir in ["home", "nohooks"] {
-            std::fs::create_dir(work.join(dir))
-                .map_err(|e| failed(format!("creating a scratch directory: {e}")))?;
+            std::fs::create_dir(work.join(dir)).map_err(|e| failed(messages::scratch_dir(&e)))?;
         }
         let git = Self {
             request,
@@ -410,12 +354,10 @@ impl<'a> Git<'a> {
             stdout
                 .take(stdout_cap as u64 + 1)
                 .read_to_end(&mut out)
-                .map_err(|e| failed(format!("reading `git {what}`: {e}")))?;
+                .map_err(|e| failed(messages::git_reading(what, &e)))?;
         }
         if out.len() > stdout_cap {
-            return Err(failed(format!(
-                "`git {what}` printed more than {stdout_cap} bytes"
-            )));
+            return Err(failed(messages::git_output_cap(what, stdout_cap)));
         }
         job.finish(what)?;
         Ok(out)
@@ -452,7 +394,7 @@ impl<'a> Git<'a> {
             .arg(format!("{}^{{commit}}", self.request.commit));
         let out = self.run(cmd, "rev-parse", None, 256)?;
         if String::from_utf8_lossy(&out).trim() != self.request.commit {
-            return Err(failed("the fetched commit is not the pinned commit"));
+            return Err(failed(messages::SyncPhrase::GitCommitDiffers.as_static()));
         }
         Ok(())
     }
@@ -492,9 +434,9 @@ impl<'a> Git<'a> {
         let stdout = job
             .stdout
             .take()
-            .ok_or_else(|| failed("no output from `git cat-file`"))?;
+            .ok_or_else(|| failed(messages::SyncPhrase::GitNoOutput.as_static()))?;
         let mut reader = BufReader::new(stdout);
-        let mut remaining = self.request.limits.expanded_bytes;
+        let mut remaining = self.request.limits.expanded_limit();
         let mut result = Ok(());
         for entry in entries {
             result = copy_blob(&mut reader, entry, &mut remaining, staged);
@@ -521,22 +463,21 @@ struct Entry {
 /// refused for expanding past the limit before a single blob is read.
 fn parse_tree(out: &[u8], limits: Limits) -> Result<Vec<Entry>, GitError> {
     let max_entries = limits.entries;
+    let max_bytes = limits.expanded_limit();
     let mut total = 0u64;
     let mut entries = Vec::new();
     for record in out.split(|&b| b == 0).filter(|r| !r.is_empty()) {
         if entries.len() >= max_entries {
-            return Err(limit(format!(
-                "the commit has more than {max_entries} files"
-            )));
+            return Err(limit(messages::git_too_many_files(max_entries)));
         }
         let tab = record
             .iter()
             .position(|&b| b == b'\t')
-            .ok_or_else(|| failed("`git ls-tree` printed an unexpected line"))?;
+            .ok_or_else(|| failed(messages::SyncPhrase::GitLsTreeLine.as_static()))?;
         let path = String::from_utf8(record[tab + 1..].to_vec())
-            .map_err(|_| failed("a path in the commit is not UTF-8"))?;
+            .map_err(|_| failed(messages::SyncPhrase::GitPathNotUtf8.as_static()))?;
         let meta = std::str::from_utf8(&record[..tab])
-            .map_err(|_| failed("`git ls-tree` printed an unexpected line"))?;
+            .map_err(|_| failed(messages::SyncPhrase::GitLsTreeLine.as_static()))?;
         // The size column is padded with spaces; a submodule shows `-`.
         let mut fields = meta.split_whitespace();
         let (Some(mode), Some(kind), Some(oid), Some(size), None) = (
@@ -546,28 +487,25 @@ fn parse_tree(out: &[u8], limits: Limits) -> Result<Vec<Entry>, GitError> {
             fields.next(),
             fields.next(),
         ) else {
-            return Err(failed("`git ls-tree` printed an unexpected line"));
+            return Err(failed(messages::SyncPhrase::GitLsTreeLine.as_static()));
         };
         let shown = &path;
         let executable = match (mode, kind) {
             ("100644", "blob") => false,
             ("100755", "blob") => true,
-            ("120000", _) => return Err(failed(format!("`{shown}` is a symbolic link"))),
-            ("160000", _) => return Err(failed(format!("`{shown}` is a submodule"))),
-            _ => return Err(failed(format!("`{shown}` has the unsupported mode {mode}"))),
+            ("120000", _) => return Err(failed(messages::git_symlink(shown))),
+            ("160000", _) => return Err(failed(messages::git_submodule(shown))),
+            _ => return Err(failed(messages::git_mode(shown, mode))),
         };
         if oid.len() != 40 || !oid.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-            return Err(failed("`git ls-tree` printed an unexpected object id"));
+            return Err(failed(messages::SyncPhrase::GitLsTreeOid.as_static()));
         }
         let size: u64 = size
             .parse()
-            .map_err(|_| failed("`git ls-tree` printed an unexpected size"))?;
+            .map_err(|_| failed(messages::SyncPhrase::GitLsTreeSize.as_static()))?;
         total = total.saturating_add(size);
-        if total > limits.expanded_bytes {
-            return Err(limit(format!(
-                "the commit expands past the size limit of {} bytes",
-                limits.expanded_bytes
-            )));
+        if total > max_bytes {
+            return Err(limit(messages::git_expands(max_bytes)));
         }
         entries.push(Entry {
             path,
@@ -591,37 +529,32 @@ fn copy_blob(
         .by_ref()
         .take(MAX_HEADER_BYTES)
         .read_until(b'\n', &mut header)
-        .map_err(|e| failed(format!("reading `git cat-file`: {e}")))?;
+        .map_err(|e| failed(messages::git_cat_file_read(&e)))?;
     let header = header
         .strip_suffix(b"\n")
         .and_then(|h| std::str::from_utf8(h).ok())
-        .ok_or_else(|| failed("`git cat-file` printed an unexpected header"))?;
+        .ok_or_else(|| failed(messages::SyncPhrase::GitCatFileHeader.as_static()))?;
     let mut fields = header.split(' ');
     let (Some(oid), Some("blob"), Some(size), None) =
         (fields.next(), fields.next(), fields.next(), fields.next())
     else {
-        return Err(failed(format!(
-            "object {} is missing or is not a file",
-            entry.oid
-        )));
+        return Err(failed(messages::git_object_missing(&entry.oid)));
     };
     let size: u64 = size
         .parse()
-        .map_err(|_| failed("`git cat-file` printed an unexpected size"))?;
+        .map_err(|_| failed(messages::SyncPhrase::GitCatFileSize.as_static()))?;
     if oid != entry.oid {
-        return Err(failed("`git cat-file` answered for another object"));
+        return Err(failed(messages::SyncPhrase::GitCatFileObject.as_static()));
     }
     if size != entry.size || size > *remaining {
-        return Err(failed(
-            "`git cat-file` printed another size than `git ls-tree`",
-        ));
+        return Err(failed(messages::SyncPhrase::GitSizeDiffers.as_static()));
     }
     *remaining -= size;
     let mut body = reader.by_ref().take(size);
     staged.write_file(&entry.path, &mut body, entry.executable)?;
     let mut newline = [0u8; 1];
     if body.limit() != 0 || reader.read_exact(&mut newline).is_err() || newline != *b"\n" {
-        return Err(failed("`git cat-file` ended early"));
+        return Err(failed(messages::SyncPhrase::GitEndedEarly.as_static()));
     }
     Ok(())
 }
@@ -680,8 +613,7 @@ impl Supervised {
         cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut child =
-            Contained::spawn(&mut cmd).map_err(|e| failed(format!("cannot start git: {e}")))?;
+        let mut child = Contained::spawn(&mut cmd).map_err(|e| failed(messages::git_spawn(&e)))?;
         let watched_max = watch.as_ref().map_or(0, |w| w.max);
         let stdin = child.child_mut().stdin.take();
         let stdout = child.child_mut().stdout.take();
@@ -746,29 +678,29 @@ impl Supervised {
         drop(self.stdout.take());
         let child = self.stop_watchdog();
         let why = match self.killed.load(Ordering::SeqCst) {
-            KILLED_TIME => Some(format!("`git {what}` timed out")),
+            KILLED_TIME => Some(messages::git_timed_out(what)),
             KILLED_SIZE => return Err(download_limit(self.watched_max)),
             _ => None,
         };
         if let Some(why) = why {
             return Err(failed(why));
         }
-        let mut child = child.ok_or_else(|| failed(format!("`git {what}` was stopped")))?;
+        let mut child = child.ok_or_else(|| failed(messages::git_stopped(what)))?;
         let status = loop {
             match child.has_exited() {
                 Ok(true) => {
                     break child
                         .reap()
-                        .map_err(|e| failed(format!("waiting for `git {what}`: {e}")))?;
+                        .map_err(|e| failed(messages::git_waiting(what, &e)))?;
                 }
                 Ok(false) if Instant::now() < self.deadline => thread::sleep(POLL),
                 Ok(false) => {
                     child.kill_tree();
-                    return Err(failed(format!("`git {what}` timed out")));
+                    return Err(failed(messages::git_timed_out(what)));
                 }
                 Err(e) => {
                     child.kill_tree();
-                    return Err(failed(format!("waiting for `git {what}`: {e}")));
+                    return Err(failed(messages::git_waiting(what, &e)));
                 }
             }
         };
@@ -796,160 +728,39 @@ fn check_status(what: &str, status: ExitStatus, stderr: &[u8]) -> Result<(), Git
         return Ok(());
     }
     let text = String::from_utf8_lossy(stderr).trim().to_owned();
-    let detail = if text.is_empty() {
-        String::new()
-    } else {
-        format!(": {text}")
-    };
-    Err(failed(format!("`git {what}` failed ({status}){detail}")))
+    Err(failed(messages::git_exit(what, &status, &text)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// A scratch tree: `project/bin`, a private `trusted` directory and an
-    /// `open` directory that anyone can write to, each holding a `git` file.
+    /// Removes the file it names when dropped, even if the test panics.
     #[cfg(unix)]
-    struct Layout {
-        _dir: tempfile::TempDir,
-        project: PathBuf,
-        local: PathBuf,
-        trusted: PathBuf,
-        open: PathBuf,
-    }
+    struct RemoveOnDrop(PathBuf);
 
     #[cfg(unix)]
-    fn layout() -> Layout {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let base = std::fs::canonicalize(dir.path()).unwrap();
-        let make = |rel: &str, mode: u32| {
-            let path = base.join(rel);
-            std::fs::create_dir_all(&path).unwrap();
-            std::fs::write(path.join("git"), b"").unwrap();
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
-            path
-        };
-        let project = base.join("project");
-        let local = make("project/bin", 0o755);
-        let trusted = make("trusted", 0o755);
-        let open = make("open", 0o777);
-        Layout {
-            _dir: dir,
-            project,
-            local,
-            trusted,
-            open,
+    impl Drop for RemoveOnDrop {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
         }
     }
 
     #[cfg(unix)]
-    fn path_of(dirs: &[&Path]) -> std::ffi::OsString {
-        std::env::join_paths(dirs).unwrap()
-    }
-
-    #[cfg(unix)]
     #[test]
-    fn relative_path_entries_never_find_git() {
-        let l = layout();
-        // `trusted` is reachable only through a relative entry.
-        let relative = path_of(&[Path::new("."), Path::new("sub/bin")]);
-        assert_eq!(find_git_in(&relative, &l.project), None);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn an_absolute_entry_after_a_relative_one_still_finds_git() {
-        let l = layout();
-        let path = path_of(&[Path::new("."), &l.trusted]);
-        assert_eq!(find_git_in(&path, &l.project), Some(l.trusted.join("git")));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_git_inside_the_project_is_ignored_even_first_on_the_path() {
-        let l = layout();
-        let path = path_of(&[&l.local, &l.trusted]);
-        assert_eq!(find_git_in(&path, &l.project), Some(l.trusted.join("git")));
-        assert_eq!(find_git_in(&path_of(&[&l.local]), &l.project), None);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_link_into_the_project_does_not_hide_a_planted_git() {
-        let l = layout();
-        // `/usr/bin`-like directory whose `git` is a link to the project's file.
-        let linked = l.trusted.parent().unwrap().join("linked");
-        std::fs::create_dir(&linked).unwrap();
-        std::os::unix::fs::symlink(l.local.join("git"), linked.join("git")).unwrap();
-        let path = path_of(&[&linked]);
-        assert_eq!(find_git_in(&path, &l.project), None);
-        // A link to the project directory itself is resolved before the check.
-        let alias = l.trusted.parent().unwrap().join("alias");
-        std::os::unix::fs::symlink(&l.local, &alias).unwrap();
-        assert_eq!(find_git_in(&path_of(&[&alias]), &l.project), None);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_link_to_a_file_in_a_writable_directory_is_refused() {
-        let l = layout();
-        // The link sits in a protected directory; the file it names does not.
-        let linked = l.trusted.parent().unwrap().join("linked-open");
-        std::fs::create_dir(&linked).unwrap();
-        std::os::unix::fs::symlink(l.open.join("git"), linked.join("git")).unwrap();
-        assert_eq!(find_git_in(&path_of(&[&linked]), &l.project), None);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_protected_directory_under_a_writable_ancestor_is_refused() {
+    fn when_every_path_entry_is_rejected_git_is_not_taken_from_the_working_directory() {
         use std::os::unix::fs::PermissionsExt;
-        let l = layout();
-        let inner = l.open.join("inner");
-        std::fs::create_dir(&inner).unwrap();
-        std::fs::write(inner.join("git"), b"").unwrap();
-        std::fs::set_permissions(&inner, std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert_eq!(find_git_in(&path_of(&[&inner]), &l.project), None);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_program_owned_by_another_user_is_refused() {
-        // The tests run as the owner of every file here. Standing in for a
-        // different user makes the same files belong to someone else.
-        let l = layout();
-        let path = path_of(&[&l.trusted]);
-        let me = current_uid();
-        assert_eq!(
-            find_git_as(&path, &l.project, me),
-            Some(l.trusted.join("git"))
-        );
-        assert_eq!(find_git_as(&path, &l.project, me + 1), None);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn the_resolved_path_is_what_the_lookup_returns() {
-        let l = layout();
-        let real_dir = l.trusted.parent().unwrap().join("real");
-        std::fs::create_dir(&real_dir).unwrap();
-        std::fs::write(real_dir.join("git-2.99"), b"").unwrap();
-        let bin = l.trusted.parent().unwrap().join("bin");
-        std::fs::create_dir(&bin).unwrap();
-        std::os::unix::fs::symlink(real_dir.join("git-2.99"), bin.join("git")).unwrap();
-        assert_eq!(
-            find_git_in(&path_of(&[&bin]), &l.project),
-            Some(real_dir.join("git-2.99"))
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_directory_others_can_write_is_not_trusted() {
-        let l = layout();
-        assert_eq!(find_git_in(&path_of(&[&l.open]), &l.project), None);
+        // The working directory is outside the project. `.` and a missing
+        // directory are both rejected, which leaves nothing to search.
+        let cwd = std::env::current_dir().unwrap();
+        let planted = cwd.join("git");
+        assert!(!planted.exists(), "a file named git is already here");
+        std::fs::write(&planted, b"#!/bin/sh\n").unwrap();
+        let _cleanup = RemoveOnDrop(planted.clone());
+        std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let path = std::env::join_paths([Path::new("."), Path::new("/no/such/dir")]).unwrap();
+        assert_eq!(find_trusted("git", Some(&path), project.path()), None);
     }
 
     #[test]
@@ -1001,6 +812,22 @@ mod tests {
             parse_tree(two.as_bytes(), limits),
             Err(GitError::Limit(_))
         ));
+    }
+
+    #[test]
+    fn a_raised_expanded_limit_stops_at_the_verification_ceiling() {
+        // Two blobs of 200 MiB: within a raised limit, past the 256 MiB a stored tree may hold.
+        let oid = "d".repeat(40);
+        let two = format!("100644 blob {oid} 209715200\ta\0100644 blob {oid} 209715200\tb\0");
+        let raised = Limits {
+            expanded_bytes: 1 << 30,
+            ..Limits::default()
+        };
+        let err = parse_tree(two.as_bytes(), raised).err();
+        assert!(
+            matches!(&err, Some(GitError::Limit(m)) if *m == messages::git_expands(256 << 20)),
+            "{err:?}"
+        );
     }
 
     /// What a stand-in `git` sees: its environment lines, then its arguments.

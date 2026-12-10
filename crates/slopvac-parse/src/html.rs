@@ -14,6 +14,7 @@
 
 mod dom;
 mod scan;
+mod view;
 
 use std::rc::Rc;
 
@@ -23,6 +24,7 @@ use slopvac_model::{SourceIndex, Span};
 use crate::{Block, BlockKind, Container, Document, ParseError, Projection, TokenKind};
 pub use dom::Stats;
 use dom::{Dom, Kind, PieceKind, Seg, TagKind};
+pub use view::{HtmlView, TextPiece};
 
 const BOM: &str = "\u{feff}";
 

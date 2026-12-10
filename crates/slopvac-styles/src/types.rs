@@ -4,20 +4,11 @@
 //! replace.
 
 use serde::Deserialize;
+use slopvac_config::{BUDGET_MINIMUM, BUDGET_NONE};
 
-/// The level a rule or category reports at.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Level {
-    /// Fails the run.
-    Error,
-    /// Reported, does not fail on its own.
-    Warning,
-    /// Informational.
-    Suggestion,
-    /// Disabled.
-    Off,
-}
+use crate::messages::StyleMessage;
+
+pub use slopvac_config::Level;
 
 /// Per-category dials. A bare level stands for `{ severity = <level> }`.
 #[derive(Debug, Clone, PartialEq)]
@@ -93,14 +84,12 @@ impl<'de> Deserialize<'de> for Budget {
             Text(String),
         }
         match Raw::deserialize(d)? {
-            Raw::Number(n) if n >= 0.0 => Ok(Self::Limit(n)),
-            Raw::Number(n) => Err(D::Error::custom(format!(
-                "max_per_100_words must be at least 0, found {n}"
-            ))),
-            Raw::Text(t) if t == "none" => Ok(Self::None),
-            Raw::Text(t) => Err(D::Error::custom(format!(
-                "max_per_100_words must be a number or \"none\", found \"{t}\""
-            ))),
+            Raw::Number(n) if n >= f64::from(BUDGET_MINIMUM) => Ok(Self::Limit(n)),
+            Raw::Number(n) => Err(D::Error::custom(StyleMessage::BudgetNegative {
+                found: n.to_string(),
+            })),
+            Raw::Text(t) if t == BUDGET_NONE => Ok(Self::None),
+            Raw::Text(t) => Err(D::Error::custom(StyleMessage::BudgetInvalid { found: t })),
         }
     }
 }

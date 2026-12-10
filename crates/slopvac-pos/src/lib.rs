@@ -27,8 +27,14 @@
 //! - The emoticon shortcut (`:)` tagged `SYM`) is not ported.
 //! - Only the English rune-template Penn model is supported; other models are
 //!   rejected by [`Tagger::from_model_bytes`].
+#![allow(
+    clippy::allow_attributes_without_reason,
+    clippy::expect_used,
+    reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
+)]
 
 mod go_unicode;
+mod messages;
 mod model;
 mod tokenize;
 mod unicode_tables;
@@ -38,6 +44,7 @@ use tokenize::work;
 use std::ops::Range;
 use std::sync::OnceLock;
 
+pub use messages::message_entries;
 pub use model::ModelError;
 
 /// The embedded English model (CC BY-SA 4.0, see `model/LICENSE-MODEL.md`).

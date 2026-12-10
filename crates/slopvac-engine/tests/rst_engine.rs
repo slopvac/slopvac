@@ -2,6 +2,16 @@
 //!
 //! The interpreter is a shell script that prints the driver output that real docutils wrote
 //! for `tests/fixtures/rst/sections.rst.in`, so the test runs without Python.
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+#![allow(
+    clippy::allow_attributes_without_reason,
+    reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
+)]
 #![cfg(unix)]
 #![allow(
     missing_docs,
@@ -213,7 +223,7 @@ fn a_match_across_interleaved_cells_maps_to_the_hull_of_its_tokens() {
         .lint(&Input::rst("t.rst", &source))
         .unwrap();
     assert_eq!(doc.findings.len(), 1);
-    let span = doc.findings[0].extent.unwrap().span;
+    let span = doc.findings[0].extent().unwrap().span;
     // "Rightonly" comes first in the file, "here" ends the match in reading order but sits on
     // the last line: the span runs from the smallest start to the largest end.
     let start = source.find("Rightonly").unwrap();
@@ -295,11 +305,11 @@ fn a_match_across_the_line_break_of_a_wrapped_requirement_keeps_its_context() {
     assert_eq!(doc.findings.len(), 1);
     assert!(
         doc.findings[0]
-            .contexts
+            .contexts()
             .iter()
             .any(|c| c.as_str() == "requirement"),
         "{:?}",
-        doc.findings[0].contexts
+        doc.findings[0].contexts()
     );
 }
 
@@ -320,11 +330,11 @@ fn a_document_scope_match_across_a_wrapped_cell_break_keeps_its_requirement_cont
     assert_eq!(doc.findings.len(), 1);
     assert!(
         doc.findings[0]
-            .contexts
+            .contexts()
             .iter()
             .any(|c| c.as_str() == "requirement"),
         "{:?}",
-        doc.findings[0].contexts
+        doc.findings[0].contexts()
     );
 }
 
@@ -364,7 +374,7 @@ fn an_rst_fix_edits_prose_through_the_engine_adapter() {
     let input = Input::rst("notes.rst", &source);
     let doc = e.lint(&input).unwrap();
     assert_eq!(doc.findings.len(), 1);
-    assert!(doc.findings[0].fix.is_some());
+    assert!(doc.findings[0].fix().is_some());
     let report = slopvac_engine::fix_document(&e, &input, &doc, None).unwrap();
     assert_eq!(report.applied, 1);
     assert_eq!(report.text, source.replacen("installer", "tool", 1));

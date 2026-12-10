@@ -12,24 +12,26 @@
 //! Each rule runs in an engine of its own with every other rule switched off
 //! ([`Engine::isolate`]), so an unrelated rule cannot change or abort a case.
 //!
-//! A check passes only after the engine executed the rule. A rule the engine cannot run
-//! (switched off, limited by `applies_to` to another genre or mode, or of a kind or style
-//! the engine does not implement), a rule that is testable but has no cases or checkable
-//! examples, and a selected judgement rule all report [`Outcome::Incomplete`], never
-//! [`Outcome::Passed`]. An id that names no rule is a [`CasesError`].
-//! A mechanical rule is a lexical one: `tokens`, `pattern` or `substitution`.
-//! An example of a heading-scoped rule holds the heading text, so the runner lints it as a
+//! A check passes only after the engine executed the rule. An inactive rule (switched off,
+//! or limited by `applies_to` to another genre or mode) is skipped and reports nothing.
+//! An active rule of a kind or style the engine does not implement, and one that has no
+//! cases or checkable examples, report [`Outcome::Incomplete`], never [`Outcome::Passed`]. A
+//! judgement rule is documentation only: it never runs and never reports. An id that
+//! names no rule is a [`CasesError`].
+//! A mechanically checkable rule is any rule that is not a judgement rule. An example of a
+//! heading-scoped rule holds the heading text, so the runner lints it as a
 //! Markdown heading (`# text`), as the Python reference does. Case inputs run as written.
+//! [`CaseReport::unchecked_notice`] names the incomplete rules in a warning notice.
 //!
-//! [`coverage`] lints a corpus once and lists the mechanical rules that matched nothing in
-//! it. [`cli`] wraps both as the `cases` command that the CLI mounts.
+//! [`coverage`] lints a corpus once and lists the mechanically checkable rules that matched
+//! nothing in it. [`cli`] wraps both as the `cases` command that the CLI mounts.
 
 pub mod cli;
 
 use std::collections::BTreeMap;
 use std::fmt;
 
-use slopvac_model::RuleId;
+use slopvac_model::{Notice, NoticeData, NoticeLevel, RuleId};
 use slopvac_rules::{Case, LoadedRule, MatchKind, Scope, Want};
 
 use crate::{Engine, EngineError, Input, Level};
@@ -129,8 +131,24 @@ impl CaseReport {
         self.failures().next().is_none() && self.incomplete().next().is_none()
     }
 
-    /// The exit code: 1 when a case failed, 2 when nothing failed but a check was
-    /// incomplete (`docs/contract/policies.md` section 3.5), else 0.
+    /// The warning notice for the rules the runner could not check, or `None` when it
+    /// checked them all. `data.rules` lists their ids. Judgement rules never appear in it.
+    #[must_use]
+    pub fn unchecked_notice(&self) -> Option<Notice> {
+        let rules = self.incomplete_rules();
+        if rules.is_empty() {
+            return None;
+        }
+        Some(crate::lint::notice_with_data(
+            NoticeLevel::Warning,
+            &crate::messages::EngineNotice::CasesRuleUnchecked { count: rules.len() },
+            NoticeData::cases_rule_unchecked(rules.iter().map(ToString::to_string)),
+        ))
+    }
+
+    /// The exit code, by the contract ruling in `docs/contract/rules.md`: 1 when a case or
+    /// example failed, else 2 when a rule went unchecked, else 0. Judgement rules never
+    /// reach a result, so they never change it.
     #[must_use]
     pub fn exit_code(&self) -> i32 {
         if self.failures().next().is_some() {
@@ -169,21 +187,39 @@ impl fmt::Display for CaseReport {
             match &r.outcome {
                 Outcome::Failed(reasons) => {
                     for reason in reasons {
-                        writeln!(f, "{} {}: {reason}", r.rule, r.origin)?;
+                        writeln!(
+                            f,
+                            "{}",
+                            crate::messages::EngineDetails::CaseFailedLine {
+                                rule: r.rule.to_string(),
+                                origin: r.origin.to_string(),
+                                reason: reason.clone()
+                            }
+                        )?;
                     }
                 }
                 Outcome::Incomplete(reason) => {
-                    writeln!(f, "{} {}: incomplete: {reason}", r.rule, r.origin)?;
+                    writeln!(
+                        f,
+                        "{}",
+                        crate::messages::EngineDetails::CaseIncompleteLine {
+                            rule: r.rule.to_string(),
+                            origin: r.origin.to_string(),
+                            reason: reason.clone()
+                        }
+                    )?;
                 }
                 Outcome::Passed => {}
             }
         }
         write!(
             f,
-            "{} passed, {} failed, {} incomplete",
-            self.passed(),
-            self.failures().count(),
-            self.incomplete().count()
+            "{}",
+            crate::messages::EngineDetails::CaseSummary {
+                passed: self.passed(),
+                failed: self.failures().count(),
+                incomplete: self.incomplete().count()
+            }
         )
     }
 }
@@ -193,11 +229,8 @@ impl fmt::Display for CaseReport {
 #[non_exhaustive]
 pub enum CasesError {
     /// The selected id names no rule of the engine.
-    #[error("no rule {0}")]
+    #[error("{}", crate::messages::no_rule(.0))]
     UnknownRule(RuleId),
-    /// The engine holds no rule with cases or checkable examples, so nothing would run.
-    #[error("no rule has cases or checkable examples to run")]
-    NothingToRun,
     /// The engine failed.
     #[error(transparent)]
     Engine(#[from] EngineError),
@@ -237,10 +270,10 @@ impl Seen {
 fn findings_of(engine: &Engine, rule: &RuleId, text: &str) -> Result<Seen, EngineError> {
     let doc = engine.lint(&Input::markdown("case.md", text))?;
     let mut seen = Seen::default();
-    for f in doc.findings.iter().filter(|f| &f.rule_id == rule) {
+    for f in doc.findings.iter().filter(|f| f.rule_id() == rule) {
         seen.count += 1;
-        seen.texts.push(f.matched_text.clone());
-        seen.texts.push(f.message.as_str().to_owned());
+        seen.texts.push(f.matched_text().to_owned());
+        seen.texts.push(f.message().as_str().to_owned());
     }
     Ok(seen)
 }
@@ -249,30 +282,48 @@ fn check_case(case: &Case, seen: &Seen) -> Vec<String> {
     let mut why = Vec::new();
     match &case.want {
         Some(Want::Count(n)) if seen.count != *n as usize => {
-            why.push(format!("want {n} finding(s), got {}", seen.count));
+            why.push(
+                crate::messages::EngineDetails::CaseCount {
+                    want: *n,
+                    got: seen.count,
+                }
+                .to_string(),
+            );
         }
         Some(Want::Range(r))
             if r.min.is_some_and(|min| seen.count < min as usize)
                 || r.max.is_some_and(|max| seen.count > max as usize) =>
         {
             let bound = |b: Option<u32>| b.map_or_else(|| "-".into(), |v| v.to_string());
-            why.push(format!(
-                "want {}..={} finding(s), got {}",
-                bound(r.min),
-                bound(r.max),
-                seen.count
-            ));
+            why.push(
+                crate::messages::EngineDetails::CaseRange {
+                    min: bound(r.min),
+                    max: bound(r.max),
+                    got: seen.count,
+                }
+                .to_string(),
+            );
         }
         _ => {}
     }
     for needle in case.contains.iter().flatten() {
         if !seen.has(needle.as_str()) {
-            why.push(format!("no finding contains {:?}", needle.as_str()));
+            why.push(
+                crate::messages::EngineDetails::CaseContains {
+                    needle: format!("{:?}", needle.as_str()),
+                }
+                .to_string(),
+            );
         }
     }
     for needle in case.absent.iter().flatten() {
         if seen.has(needle.as_str()) {
-            why.push(format!("a finding contains {:?}", needle.as_str()));
+            why.push(
+                crate::messages::EngineDetails::CaseAbsent {
+                    needle: format!("{:?}", needle.as_str()),
+                }
+                .to_string(),
+            );
         }
     }
     why
@@ -313,14 +364,14 @@ fn checks_of(rule: &LoadedRule) -> Vec<Check<'_>> {
             judge: Box::new(move |s| check_case(case, s)),
         });
     }
-    if rule.matcher().is_some() {
+    if rule.kind() != MatchKind::Judgement {
         for (i, example) in spec.examples().iter().enumerate() {
             checks.push(Check {
                 origin: Origin::ExampleBad(i),
                 text: as_example(&example.bad),
                 judge: Box::new(|s| {
                     if s.count == 0 {
-                        vec!["the bad text has no finding".to_owned()]
+                        vec![crate::messages::EnginePhrase::CaseBadEmpty.text()]
                     } else {
                         Vec::new()
                     }
@@ -334,7 +385,10 @@ fn checks_of(rule: &LoadedRule) -> Vec<Check<'_>> {
                         if s.count == 0 {
                             Vec::new()
                         } else {
-                            vec![format!("the good text has {} finding(s)", s.count)]
+                            vec![
+                                crate::messages::EngineDetails::CaseGoodCount { count: s.count }
+                                    .to_string(),
+                            ]
                         }
                     }),
                 });
@@ -347,7 +401,6 @@ fn checks_of(rule: &LoadedRule) -> Vec<Check<'_>> {
 fn run_rule(
     engine: &Engine,
     rule: &LoadedRule,
-    selected: bool,
     out: &mut Vec<CaseResult>,
 ) -> Result<(), EngineError> {
     let mut push = |origin, outcome| {
@@ -358,17 +411,17 @@ fn run_rule(
         });
     };
     let checks = checks_of(rule);
+    if !engine.running.contains(rule.id().as_str()) {
+        // A switched-off rule, or one limited to another genre or mode, is not active:
+        // nothing is expected of it, so it neither runs nor counts as unchecked.
+        return Ok(());
+    }
     if checks.is_empty() {
-        // A judgement rule has no mechanical check, so only a selection asks for one.
+        // A judgement rule is documentation only: it never runs and never reports.
         if rule.kind() != MatchKind::Judgement {
             push(
                 Origin::Missing,
-                Outcome::Incomplete("the rule has no cases or checkable examples".to_owned()),
-            );
-        } else if selected {
-            push(
-                Origin::Missing,
-                Outcome::Incomplete("a judgement rule has nothing to execute".to_owned()),
+                Outcome::Incomplete(crate::messages::EnginePhrase::CaseNoExamples.text()),
             );
         }
         return Ok(());
@@ -381,7 +434,12 @@ fn run_rule(
         } else {
             match findings_of(&isolated, rule.id(), &check.text) {
                 Ok(seen) => verdict((check.judge)(&seen)),
-                Err(e) => Outcome::Failed(vec![format!("the engine failed: {e}")]),
+                Err(e) => Outcome::Failed(vec![
+                    crate::messages::EngineDetails::CaseEngineFailed {
+                        reason: e.to_string(),
+                    }
+                    .to_string(),
+                ]),
             }
         };
         push(check.origin, outcome);
@@ -389,21 +447,22 @@ fn run_rule(
     Ok(())
 }
 
-/// Run the cases and mechanical examples of every rule `engine` holds, or of `only`.
+/// Run the cases and examples of every mechanically checkable rule `engine` holds, or of
+/// `only`.
 ///
-/// A testable rule that has no cases and no checkable example reports
+/// A checkable rule that has no cases and no example reports
 /// [`Outcome::Incomplete`], as does every check of a rule the engine does not execute.
-/// A judgement rule reports nothing unless `only` selects it.
+/// A judgement rule reports nothing, even when `only` selects it. A run whose rules are all
+/// judgement or inactive is an empty report that exits 0. An id that names no rule is an error.
 pub fn run_cases(engine: &Engine, only: Option<&RuleId>) -> Result<CaseReport, CasesError> {
     let mut report = CaseReport::default();
     let mut found = false;
     for rule in effective_rules(engine).filter(|r| only.is_none_or(|o| o == r.id())) {
         found = true;
-        run_rule(engine, rule, only.is_some(), &mut report.results)?;
+        run_rule(engine, rule, &mut report.results)?;
     }
     match only {
         Some(id) if !found => Err(CasesError::UnknownRule(id.clone())),
-        _ if report.results.is_empty() => Err(CasesError::NothingToRun),
         _ => Ok(report),
     }
 }
@@ -447,13 +506,23 @@ impl fmt::Display for Coverage {
         let total = self.findings.len();
         let unmatched = self.unmatched().count();
         for rule in self.unmatched() {
-            writeln!(f, "{rule}: matched nothing")?;
+            writeln!(
+                f,
+                "{}",
+                crate::messages::EngineDetails::CoverageUnmatched {
+                    rule: rule.to_string()
+                }
+            )?;
         }
         write!(
             f,
-            "{} of {total} rules matched in {} document(s); {unmatched} matched nothing",
-            total - unmatched,
-            self.documents,
+            "{}",
+            crate::messages::EngineDetails::CoverageSummary {
+                matched: total - unmatched,
+                total,
+                documents: self.documents,
+                unmatched
+            },
         )
     }
 }
@@ -461,12 +530,12 @@ impl fmt::Display for Coverage {
 /// Lint `corpus` and count the findings of each mechanical rule the engine runs.
 pub fn coverage(engine: &Engine, corpus: &[Input<'_>]) -> Result<Coverage, EngineError> {
     let mut findings: BTreeMap<RuleId, usize> = effective_rules(engine)
-        .filter(|r| r.matcher().is_some() && engine.running.contains(r.id().as_str()))
+        .filter(|r| r.kind() != MatchKind::Judgement && engine.running.contains(r.id().as_str()))
         .map(|r| (r.id().clone(), 0))
         .collect();
     for doc in engine.lint_all(corpus) {
         for f in doc?.findings {
-            if let Some(n) = findings.get_mut(&f.rule_id) {
+            if let Some(n) = findings.get_mut(f.rule_id()) {
                 *n += 1;
             }
         }

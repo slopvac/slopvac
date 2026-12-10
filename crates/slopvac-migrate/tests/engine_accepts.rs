@@ -1,13 +1,17 @@
 //! The 3.0 engine against what `migrate` writes for directives.
-
-#![allow(missing_docs)]
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+#![allow(missing_docs, reason = "test crate: nothing public to document")]
 
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
 use slopvac_engine::{Engine, Input, Settings};
 use slopvac_migrate::{RenameTable, rewrite_directives};
-use slopvac_model::{GenreId, GenreResult, GenreSource, NonEmptyString, PackId};
+use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PackId};
 use slopvac_rules::{CompileOptions, RuleSet};
 
 fn rule(id: &str, token: &str) -> Value {
@@ -33,7 +37,7 @@ fn engine() -> Engine {
     let settings = Settings::new(
         NonEmptyString::new("normal").unwrap(),
         GenreResult {
-            id: GenreId::new("reference").unwrap(),
+            id: GenreRef::new("reference").unwrap(),
             source: GenreSource::Default,
             reasons: Vec::new(),
         },
@@ -51,7 +55,10 @@ fn table() -> RenameTable {
 
 fn rules_found(source: &str) -> Vec<String> {
     let doc = engine().lint(&Input::markdown("a.md", source)).unwrap();
-    doc.findings.iter().map(|f| f.rule_id.to_string()).collect()
+    doc.findings
+        .iter()
+        .map(|f| f.rule_id().to_string())
+        .collect()
 }
 
 #[test]

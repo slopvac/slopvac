@@ -1,7 +1,16 @@
 //! Metric rules: a counted measurement compared with a threshold.
 //!
 //! Expected counts are worked out by hand from the metric definitions in the 2.x reference.
-
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+#![allow(
+    clippy::allow_attributes_without_reason,
+    reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
+)]
 #![allow(
     missing_docs,
     clippy::assert_is_empty,
@@ -36,7 +45,7 @@ fn lint(rule: &Value, text: &str) -> Document {
 fn hits(doc: &Document) -> Vec<(usize, String)> {
     doc.findings
         .iter()
-        .map(|f| (f.start.line(), f.message.as_str().to_owned()))
+        .map(|f| (f.start().line(), f.message().as_str().to_owned()))
         .collect()
 }
 
@@ -53,10 +62,10 @@ fn a_sentence_over_the_word_limit_is_reported_on_its_line_with_no_range() {
     assert_eq!(hits(&doc), [(2, "Got 6 over 5.".to_owned())]);
     let f = &doc.findings[0];
     assert_eq!(
-        (f.start.column(), f.extent, f.matched_text.as_str()),
+        (f.start().column(), f.extent(), f.matched_text()),
         (1, None, "")
     );
-    assert_eq!(f.severity, Severity::Warning);
+    assert_eq!(f.severity(), Severity::Warning);
     assert_eq!(doc.warnings, 1);
 }
 

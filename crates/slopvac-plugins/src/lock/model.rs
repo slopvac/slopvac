@@ -4,6 +4,8 @@ use std::str::FromStr;
 
 use semver::Version;
 
+use crate::messages::sync::{self as messages, SyncPhrase};
+
 /// Largest lock file the reader accepts, in bytes. Checked before parsing.
 pub const MAX_LOCK_BYTES: usize = 1024 * 1024;
 /// Most packs in one lock file.
@@ -22,6 +24,11 @@ pub const MAX_STRING_BYTES: usize = 4096;
 pub struct ValueError(String);
 
 impl ValueError {
+    /// A rejection with `message`, which must not repeat the rejected value.
+    pub(super) fn new(message: &str) -> Self {
+        Self(message.to_owned())
+    }
+
     /// The reason as built, for a caller that escapes it itself.
     pub(super) fn raw(&self) -> &str {
         &self.0
@@ -46,9 +53,9 @@ fn bad<T>(message: impl AsRef<str>) -> Result<T, ValueError> {
 }
 
 /// A lock file error. `pointer` is a JSON Pointer into the file
-/// (for example `/packs/0/digest`); it is empty for a whole-file error.
+/// (for example `/plugins/0/digest`); it is empty for a whole-file error.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("{}: {message}", if pointer.is_empty() { "/" } else { pointer })]
+#[error("{}", messages::lock_error(pointer, message))]
 pub struct LockError {
     /// JSON Pointer to the offending value.
     pub pointer: String,
@@ -57,6 +64,52 @@ pub struct LockError {
 }
 
 impl LockError {
+    /// Keys a lock file may hold. A pointer segment outside this set came from the file.
+    const KEYS: [&'static str; 12] = [
+        "schema_version",
+        "plugins",
+        "id",
+        "kind",
+        "version",
+        "slopvac_api",
+        "source",
+        "digest",
+        "signature",
+        "key_id",
+        "not_before",
+        "requires",
+    ];
+
+    /// Where the lock file is wrong, with nothing the file said. The parser message can echo
+    /// the rejected value, so only the location survives, and only the segments that are lock
+    /// keys or array indexes: any other segment shows as `*`.
+    #[must_use]
+    pub fn diagnostic(&self) -> String {
+        use crate::messages::cli::CliText;
+        if self.pointer.is_empty() {
+            return slopvac_messages::render(&CliText::LockDiagnosticWhole);
+        }
+        let shown: Vec<&str> = self
+            .pointer
+            .split('/')
+            .skip(1)
+            .map(|seg| {
+                if Self::KEYS.contains(&seg)
+                    || (!seg.is_empty()
+                        && seg.len() <= 6
+                        && seg.bytes().all(|b| b.is_ascii_digit()))
+                {
+                    seg
+                } else {
+                    "*"
+                }
+            })
+            .collect();
+        slopvac_messages::render(&CliText::LockDiagnosticAt {
+            pointer: format!("/{}", shown.join("/")),
+        })
+    }
+
     pub(super) fn new(pointer: impl Into<String>, message: impl AsRef<str>) -> Self {
         Self {
             pointer: pointer.into(),
@@ -110,7 +163,7 @@ impl FromStr for PackId {
 
     fn from_str(s: &str) -> Result<Self, ValueError> {
         if s.len() > MAX_STRING_BYTES {
-            return bad(format!("a pack id is longer than {MAX_STRING_BYTES} bytes"));
+            return bad(messages::id_too_long(MAX_STRING_BYTES));
         }
         let mut chars = s.chars();
         let ok = chars.next().is_some_and(|c| c.is_ascii_lowercase())
@@ -118,9 +171,7 @@ impl FromStr for PackId {
         if ok {
             Ok(Self(s.to_owned()))
         } else {
-            bad(format!(
-                "`{s}` is not a pack id (lowercase letters, digits and `-`, starting with a letter)"
-            ))
+            bad(messages::id_invalid(s))
         }
     }
 }
@@ -135,9 +186,7 @@ impl FromStr for Digest {
         if ok {
             Ok(Self(s.to_owned()))
         } else {
-            bad(format!(
-                "`{s}` is not a digest (`sha256:` and 64 lowercase hex digits)"
-            ))
+            bad(messages::digest_invalid(s))
         }
     }
 }
@@ -149,7 +198,7 @@ impl FromStr for KeyId {
         if s.len() == 16 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'A'..=b'F')) {
             Ok(Self(s.to_owned()))
         } else {
-            bad(format!("`{s}` is not a key id (16 uppercase hex digits)"))
+            bad(messages::key_id_invalid(s))
         }
     }
 }
@@ -158,11 +207,7 @@ impl FromStr for NotBefore {
     type Err = ValueError;
 
     fn from_str(s: &str) -> Result<Self, ValueError> {
-        let format_error = || {
-            ValueError(format!(
-                "`{s}` is not a UTC time (`YYYY-MM-DDTHH:MM:SSZ`, calendar-valid)"
-            ))
-        };
+        let format_error = || ValueError(messages::time_invalid(s));
         let b = s.as_bytes();
         if b.len() != 20 {
             return Err(format_error());
@@ -202,13 +247,13 @@ impl FromStr for NotBefore {
     }
 }
 
-/// What a pack is: data only, or data plus a plugin command.
+/// What a plugin is: a data plugin, or a code plugin that also runs a command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PackKind {
-    /// Rules, styles, genres, terms and taggers. No code.
+    /// A data plugin: rules, styles, genres, terms and taggers. No code.
     Data,
-    /// Adds a command for the host to run.
-    Plugin,
+    /// A code plugin: adds a command for the host to run as a subprocess.
+    Code,
 }
 
 impl PackKind {
@@ -217,7 +262,7 @@ impl PackKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Data => "data",
-            Self::Plugin => "plugin",
+            Self::Code => "code",
         }
     }
 }
@@ -228,8 +273,8 @@ impl FromStr for PackKind {
     fn from_str(s: &str) -> Result<Self, ValueError> {
         match s {
             "data" => Ok(Self::Data),
-            "plugin" => Ok(Self::Plugin),
-            _ => bad(format!("`{s}` is not a pack kind (`data` or `plugin`)")),
+            "code" => Ok(Self::Code),
+            _ => bad(messages::kind_invalid(s)),
         }
     }
 }
@@ -258,6 +303,19 @@ pub enum SourceKind {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Source {
     kind: SourceKind,
+}
+
+impl SourceKind {
+    /// A stable name for the kind: `oci`, `archive`, `git` or `path`.
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Oci(_) => "oci",
+            Self::Archive(_) => "archive",
+            Self::Git { .. } => "git",
+            Self::Path(_) => "path",
+        }
+    }
 }
 
 impl Source {
@@ -304,23 +362,23 @@ impl FromStr for Source {
 
 fn parse_kind(s: &str) -> Result<SourceKind, ValueError> {
     if s.len() > MAX_STRING_BYTES {
-        return bad(format!("a source is longer than {MAX_STRING_BYTES} bytes"));
+        return bad(messages::source_too_long(MAX_STRING_BYTES));
     }
     if s.chars().any(slopvac_sanitize::is_unsafe) {
-        return bad("a source must not contain control, bidirectional or zero-width characters");
+        return bad(SyncPhrase::SourceUnsafe.as_static());
     }
     let no_space = |rest: &str| !rest.is_empty() && !rest.chars().any(char::is_whitespace);
-    let no_credentials = || bad("a source URL must not carry user-info (credentials)");
+    let no_credentials = || bad(SyncPhrase::SourceCredentials.as_static());
     if let Some(rest) = s.strip_prefix("oci://") {
         return match (no_space(rest), has_user_info(rest)) {
-            (false, _) => bad("an oci:// source needs a reference without whitespace"),
+            (false, _) => bad(SyncPhrase::OciWhitespace.as_static()),
             (_, true) => no_credentials(),
             _ => Ok(SourceKind::Oci(s.to_owned())),
         };
     }
     if let Some(rest) = s.strip_prefix("https://") {
         return match (no_space(rest), has_user_info(rest)) {
-            (false, _) => bad("an https:// source needs a URL without whitespace"),
+            (false, _) => bad(SyncPhrase::HttpsWhitespace.as_static()),
             (_, true) => no_credentials(),
             _ => Ok(SourceKind::Archive(s.to_owned())),
         };
@@ -334,9 +392,7 @@ fn parse_kind(s: &str) -> Result<SourceKind, ValueError> {
                     .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
         });
         return match pinned {
-            None => bad(
-                "a git+https:// source must end in `@` and a full 40-digit lowercase commit hash",
-            ),
+            None => bad(SyncPhrase::GitPin.as_static()),
             Some((url, _)) if has_user_info(url) => no_credentials(),
             Some((url, commit)) => Ok(SourceKind::Git {
                 url: format!("https://{url}"),
@@ -345,23 +401,23 @@ fn parse_kind(s: &str) -> Result<SourceKind, ValueError> {
         };
     }
     if s.starts_with("http://") {
-        return bad("http:// sources are not allowed; use https://");
+        return bad(SyncPhrase::HttpRefused.as_static());
     }
     if has_scheme_prefix(s) {
-        return bad("the source scheme is not oci, https or git+https");
+        return bad(SyncPhrase::SchemeUnknown.as_static());
     }
     if s.starts_with('/') || s.contains('\\') {
-        return bad("a path source must be relative and use forward slashes");
+        return bad(SyncPhrase::PathAbsolute.as_static());
     }
     if s.contains(':') {
         // `Path::push` treats `C:x` as a drive on Windows, and `a:b` names a stream.
-        return bad("a path source must not contain `:`");
+        return bad(SyncPhrase::PathColon.as_static());
     }
     if s.split('/').any(|segment| segment == "..") {
-        return bad("a path source must not contain a `..` segment");
+        return bad(SyncPhrase::PathDotDot.as_static());
     }
     if s.chars().next().is_none_or(char::is_whitespace) || s.contains(['\n', '\r']) {
-        return bad("a path source must start with a non-space character and fit on one line");
+        return bad(SyncPhrase::PathStart.as_static());
     }
     Ok(SourceKind::Path(s.to_owned()))
 }
@@ -396,7 +452,7 @@ pub struct LockedPack {
     pub requires: Vec<PackId>,
 }
 
-/// A parsed `.slopvac/packs.lock`.
+/// A parsed `.slopvac/plugins.lock`.
 ///
 /// `packs` is sorted by id and ids are unique, so the model is already in
 /// canonical form: `Lockfile::parse(&lock.to_toml()) == Ok(lock)`.
@@ -411,53 +467,54 @@ impl Lockfile {
     /// [`Lockfile::parse`] accepts. Sorts the entries by id and each `requires`.
     /// Error pointers use the positions in `packs` as given.
     ///
-    /// `requires` may name any valid pack id, locked or not: `core` is the
-    /// built-in pack and has no entry (`packs.md`, section 2).
+    /// No entry may have the id `core`: that is the built-in plugin, which the
+    /// binary compiles in and never locks (`plugins.md`, section 9). `requires`
+    /// may name any valid id, locked or not, including `core`.
     pub fn new(mut packs: Vec<LockedPack>) -> Result<Self, LockError> {
         if packs.len() > MAX_PACKS {
             return Err(LockError::new(
-                "/packs",
-                format!("more than {MAX_PACKS} packs"),
+                "/plugins",
+                messages::too_many_plugins(MAX_PACKS),
             ));
         }
         let mut seen = HashSet::with_capacity(packs.len());
         for (i, pack) in packs.iter().enumerate() {
-            let at = |key: &str| format!("/packs/{i}/{key}");
+            let at = |key: &str| format!("/plugins/{i}/{key}");
+            if pack.id.as_str() == crate::sign::RESERVED_ID {
+                return Err(LockError::new(at("id"), messages::reserved(&pack.id)));
+            }
             if !seen.insert(&pack.id) {
-                return Err(LockError::new(
-                    at("id"),
-                    format!("pack id `{}` is locked twice", pack.id),
-                ));
+                return Err(LockError::new(at("id"), messages::locked_twice(&pack.id)));
             }
             if !pack.version.build.is_empty() {
                 return Err(LockError::new(
                     at("version"),
-                    format!("`{}` has build metadata", pack.version),
+                    messages::build_metadata(&pack.version),
                 ));
             }
             if pack.version.to_string().len() > MAX_STRING_BYTES {
                 return Err(LockError::new(
                     at("version"),
-                    format!("longer than {MAX_STRING_BYTES} bytes"),
+                    messages::version_too_long(MAX_STRING_BYTES),
                 ));
             }
             if !(1..=MAX_API_VERSION).contains(&pack.slopvac_api) {
                 return Err(LockError::new(
                     at("slopvac_api"),
-                    format!("must be between 1 and {MAX_API_VERSION}"),
+                    messages::api_range(MAX_API_VERSION),
                 ));
             }
             if pack.requires.len() > MAX_REQUIRES {
                 return Err(LockError::new(
                     at("requires"),
-                    format!("more than {MAX_REQUIRES} entries"),
+                    messages::too_many_requires(MAX_REQUIRES),
                 ));
             }
             let mut ids = HashSet::with_capacity(pack.requires.len());
             if let Some(j) = pack.requires.iter().position(|r| !ids.insert(r)) {
                 return Err(LockError::new(
                     format!("{}/{j}", at("requires")),
-                    format!("`{}` is listed twice", pack.requires[j]),
+                    messages::listed_twice(&pack.requires[j]),
                 ));
             }
         }
@@ -470,7 +527,7 @@ impl Lockfile {
         if lock.to_toml().len() > MAX_LOCK_BYTES {
             return Err(LockError::new(
                 "",
-                format!("the canonical text is larger than {MAX_LOCK_BYTES} bytes"),
+                messages::canonical_too_large(MAX_LOCK_BYTES),
             ));
         }
         Ok(lock)
@@ -491,7 +548,7 @@ impl Lockfile {
             .map(|i| &self.packs[i])
     }
 
-    /// Reads `.slopvac/packs.lock` text. Unknown keys are errors and `x-` keys
+    /// Reads `.slopvac/plugins.lock` text. Unknown keys are errors and `x-` keys
     /// are ignored.
     pub fn parse(text: &str) -> Result<Self, LockError> {
         super::parse::parse(text)

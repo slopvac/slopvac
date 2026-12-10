@@ -100,10 +100,13 @@ covers [linting and fixes](packages/slopvac-lint/README.md#lint-documents),
 [profiles](packages/slopvac-lint/README.md#profiles), and
 [scoring](packages/slopvac-lint/README.md#scoring).
 
+For Word, PowerPoint, Excel and OpenDocument files and for PNG diagrams with an
+embedded source, read [Linting binary files](docs/guides/binary-inputs.md).
+
 ## What it checks
 
 The linter ships 169 checked rules across 26 categories. The catalog also
-carries 68 judgment rules that lint never reports. The
+carries 69 judgment rules that lint never reports. The
 [writing guidance](#writing-guidance) and [semantic review](#semantic-review)
 apply them.
 
@@ -149,8 +152,8 @@ Two commands write these files:
   writes steering without skills. `--skip-agents` writes only the config and
   rejects `--harness` and `--no-skills`.
 - `slopvac setup <harness>` writes, checks, or removes one harness's steering
-  and its skill when available. It writes only those files: it reads
-  `[guidance]` from `slopvac.toml`, or uses the defaults when no config exists.
+  and its skill when available. It writes only those files. It reads
+  `[guidance]` from `slopvac.toml` and falls back to the defaults if `slopvac.toml` is absent.
   Run it with or without `init`.
 
 `slopvac setup --list` prints each harness with its steering and skill paths.
@@ -225,11 +228,13 @@ Add these steps to a workflow job:
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: slopvac/slopvac@v2.18.1 # x-release-please-version
+- uses: slopvac/slopvac@<full commit SHA of the v3.0.0 tag> # v3.0.0
   with:
     paths: README.md docs/
-    profile: normal
+    version: 3.0.0
 ```
+
+Pin the action to a full commit SHA and keep the version as a trailing comment.
 
 The action supports annotations and SARIF output, plus configuration and
 changed-file selection. See [action.yml](action.yml) for its inputs and outputs.
@@ -239,6 +244,8 @@ changed-file selection. See [action.yml](action.yml) for its inputs and outputs.
 ```sh
 slopvac lint --explain-config README.md
 ```
+
+Add `--format json` to print the same data as one JSON document.
 
 The default profile is `normal`. Use `strict` for reference material or
 `relaxed` for informal text. Configure thresholds and rule severities in

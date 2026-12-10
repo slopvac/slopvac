@@ -11,13 +11,33 @@ use std::ops::Range;
 use slopvac_model::NonEmptyString;
 use slopvac_text::{Pattern, TextError};
 
-use crate::model::{Match, MatchKind, PatternMatch, SubstitutionMatch, TokensMatch};
+use crate::model::{
+    Match, MatchKind, PatternMatch, PlaceholderSource, SubstitutionMatch, TokensMatch,
+};
 
-/// Values the loader substitutes into patterns.
+/// Values the loader substitutes into patterns, and how it compiles them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CompileOptions {
     /// The locale allow list behind the `allowed-words` placeholder source.
     pub allowed_words: Vec<String>,
+    /// Compile the patterns for the PCRE2 JIT, where the target has one and the load's
+    /// [`crate::CompileBudget::admit_jit`] takes the JIT code. A command that matches text sets
+    /// it; a command that only lists or describes rules leaves it off, because JIT code raises
+    /// peak memory.
+    pub jit: bool,
+    /// Skip the load-time check that each rule's `bad` examples match and its `good` ones do
+    /// not. Only the load of the core pack built into the binary sets it: a load cannot change
+    /// that pack, and its tests run the same check. Every other load, including a caller's
+    /// files under the `core` id, leaves it off and checks the examples. Even with it set, a rule
+    /// whose pattern takes values from these options (an `allowed-words` placeholder) is still
+    /// checked, because the caller's words can change what it matches.
+    pub skip_example_check: bool,
+    /// Skip the refusal of patterns that scan a long run inside one counted step
+    /// ([`crate::LoadErrorKind::UnboundedScan`]) and of syntax that check does not model
+    /// ([`crate::LoadErrorKind::UncheckedSyntax`]). Only the load of the core pack built into
+    /// the binary sets it: its patterns are trusted. Every other load, including a caller's
+    /// files under the `core` id, leaves it off (threat-model.md, X1).
+    pub trusted_patterns: bool,
 }
 
 /// A lexical rule's pattern did not compile.
@@ -51,6 +71,46 @@ impl LexicalMatcher {
         &self.source
     }
 
+    /// Size in bytes of the compiled pattern, as PCRE2 reports it.
+    #[must_use]
+    pub fn compiled_size(&self) -> usize {
+        self.pattern.compiled_size()
+    }
+
+    /// Whether the pattern runs on the PCRE2 JIT: it was compiled with
+    /// [`CompileOptions::jit`], the target has a JIT, and the load's
+    /// [`crate::CompileBudget::admit_jit`] took its JIT code.
+    #[must_use]
+    pub fn is_jit(&self) -> bool {
+        self.pattern.is_jit()
+    }
+
+    /// Size in bytes of the JIT code, or zero for a pattern that runs on the interpreter.
+    #[must_use]
+    pub fn jit_size(&self) -> usize {
+        self.pattern.jit_size()
+    }
+
+    /// The same matcher compiled again for the interpreter, with no JIT code.
+    pub(crate) fn without_jit(&self) -> Result<Self, CompileError> {
+        Planned {
+            kind: self.kind,
+            source: self.source.clone(),
+            ignore_case: self.ignore_case,
+            match_all_caps: self.match_all_caps,
+        }
+        .compile(false)
+    }
+
+    /// Whether this is a core pattern that runs on the interpreter despite a JIT request,
+    /// because it has a variable-length lookbehind (see `slopvac_pcre2::Options::jit`). A test
+    /// seam: it exists only with the `test-support` feature.
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub fn jit_skipped_for_lookbehind(&self) -> bool {
+        self.pattern.jit_skipped_for_lookbehind()
+    }
+
     /// Whether matching ignores case.
     #[must_use]
     pub const fn ignore_case(&self) -> bool {
@@ -80,11 +140,60 @@ impl LexicalMatcher {
     }
 }
 
+/// A lexical match with its pattern text built and nothing compiled yet.
+pub(crate) struct Planned {
+    kind: MatchKind,
+    source: String,
+    ignore_case: bool,
+    match_all_caps: bool,
+}
+
+impl Planned {
+    /// Bytes of the pattern that [`Planned::compile`] will compile.
+    pub(crate) fn source_len(&self) -> usize {
+        self.source.len()
+    }
+
+    /// Compile the pattern, for the PCRE2 JIT when `jit` is set and the target has one.
+    pub(crate) fn compile(&self, jit: bool) -> Result<LexicalMatcher, CompileError> {
+        let pattern =
+            Pattern::with_jit(&self.source, self.ignore_case, jit).map_err(|e| CompileError {
+                message: e.to_string(),
+                source_text: self.source.clone(),
+            })?;
+        Ok(LexicalMatcher {
+            kind: self.kind,
+            source: self.source.clone(),
+            pattern,
+            ignore_case: self.ignore_case,
+            match_all_caps: self.match_all_caps,
+        })
+    }
+}
+
 /// Compile the lexical kinds; every other kind has nothing to compile.
+#[cfg(test)]
 pub(crate) fn compile(
     m: &Match,
     options: &CompileOptions,
 ) -> Result<Option<LexicalMatcher>, CompileError> {
+    plan(m, options).map(|p| p.compile(false)).transpose()
+}
+
+/// Whether the compiled pattern of `m` takes values from [`CompileOptions`]: a `pattern` with
+/// a placeholder whose source is the caller's `allowed_words`.
+pub(crate) fn depends_on_options(m: &Match) -> bool {
+    let Match::Pattern(p) = m else { return false };
+    p.placeholders
+        .iter()
+        .flat_map(|ps| ps.values())
+        .any(|source| match source {
+            PlaceholderSource::AllowedWords => true,
+        })
+}
+
+/// Build the pattern text of the lexical kinds; every other kind has nothing to compile.
+pub(crate) fn plan(m: &Match, options: &CompileOptions) -> Option<Planned> {
     let (kind, source, ignore_case, match_all_caps) = match m {
         Match::Tokens(t) => (
             MatchKind::Tokens,
@@ -104,19 +213,14 @@ pub(crate) fn compile(
             s.ignore_case,
             s.match_all_caps,
         ),
-        _ => return Ok(None),
+        _ => return None,
     };
-    let pattern = Pattern::new(&source, ignore_case).map_err(|e| CompileError {
-        message: e.to_string(),
-        source_text: source.clone(),
-    })?;
-    Ok(Some(LexicalMatcher {
+    Some(Planned {
         kind,
         source,
-        pattern,
         ignore_case,
         match_all_caps,
-    }))
+    })
 }
 
 /// Escape every ASCII character that is not a letter, digit or underscore.
@@ -314,6 +418,7 @@ mod tests {
         let words = ["Zeta", "Alpha", "not a word", "Beta1", "beta"];
         let options = CompileOptions {
             allowed_words: words.map(String::from).to_vec(),
+            ..CompileOptions::default()
         };
         let c = compile(&m, &options).unwrap().unwrap();
         assert!(

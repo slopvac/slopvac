@@ -1,82 +1,79 @@
 //! Where a setting came from, and the settings a layer contributes.
 
-use serde::Serialize;
+use std::num::NonZeroUsize;
+
 use serde_json::Value as Json;
+use slopvac_model::{ConfigLayer, ConfigSource};
 
-// STUB(slopvac-8l4.4.9): `Layer` and `Source` stand in for the `ConfigSource` model type
-// (`common.schema.json#/$defs/ConfigSource`) until `slopvac-model` ships its own.
-
-/// A configuration layer, lowest priority first except `Env`, which holds sticky switches only.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Layer {
-    /// Built-in defaults.
-    Core,
-    /// A style preset.
-    Style,
-    /// A genre definition.
-    Genre,
-    /// An extended config file.
-    Extends,
-    /// The nearest `slopvac.toml`.
-    Project,
-    /// A `[[genres]]` or `[[overrides]]` block.
-    Override,
-    /// The `slopvac:` block of a document.
-    FrontMatter,
-    /// An inline directive in a document.
-    Directive,
-    /// A command-line flag.
-    Cli,
-    /// An environment switch.
-    Env,
-}
-
-impl Layer {
-    /// The name used in reports, such as `front-matter`.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Layer::Core => "core",
-            Layer::Style => "style",
-            Layer::Genre => "genre",
-            Layer::Extends => "extends",
-            Layer::Project => "project",
-            Layer::Override => "override",
-            Layer::FrontMatter => "front-matter",
-            Layer::Directive => "directive",
-            Layer::Cli => "cli",
-            Layer::Env => "env",
-        }
+/// A source with no file, such as `core`, `cli` or `env`.
+#[must_use]
+pub fn bare_source(layer: ConfigLayer) -> ConfigSource {
+    ConfigSource {
+        layer,
+        file: None,
+        line: None,
+        column: None,
     }
 }
 
-/// The layer and location that set a value.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
-pub struct Source {
-    /// The layer.
-    pub layer: Layer,
-    /// Path of the file, relative to the project root. Absent for core, cli and env values.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub file: Option<String>,
-    /// One-based line of the key that set the value.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub line: Option<usize>,
-    /// One-based column of the key that set the value.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub column: Option<usize>,
+/// Qualify a bare `categories` or `rules` key in a setting `path` to `plugin`; see
+/// [`Setting::qualify_to`].
+pub fn qualify_path(path: &mut [String], plugin: &str) {
+    if let [head, key, ..] = path
+        && (head == "categories" || head == "rules")
+        && !key.contains(':')
+    {
+        *key = format!("{plugin}:{key}");
+    }
 }
 
-impl Source {
-    /// A source with no file, such as `core`, `cli` or `env`.
-    #[must_use]
-    pub fn bare(layer: Layer) -> Self {
-        Self {
-            layer,
-            file: None,
-            line: None,
-            column: None,
+/// The `categories` or `rules` key in a setting `path` when it is qualified to a plugin other
+/// than `plugin`; see [`Setting::foreign_key`].
+#[must_use]
+pub fn foreign_path_key<'a>(path: &'a [String], plugin: &str) -> Option<&'a str> {
+    match path {
+        [head, key, ..]
+            if (head == "categories" || head == "rules")
+                && key
+                    .split_once(':')
+                    .is_some_and(|(owner, _)| owner != plugin) =>
+        {
+            Some(key)
         }
+        _ => None,
+    }
+}
+
+/// A source at a file position. `line` and `column` are one-based; a zero leaves that part out.
+#[must_use]
+pub fn located_source(
+    layer: ConfigLayer,
+    file: Option<String>,
+    line: usize,
+    column: usize,
+) -> ConfigSource {
+    ConfigSource {
+        layer,
+        file,
+        line: NonZeroUsize::new(line),
+        column: NonZeroUsize::new(column),
+    }
+}
+
+/// The name used in reports and `--explain` output, such as `front-matter`.
+#[must_use]
+pub fn layer_name(layer: ConfigLayer) -> &'static str {
+    match layer {
+        ConfigLayer::Core => "core",
+        ConfigLayer::Style => "style",
+        ConfigLayer::Genre => "genre",
+        ConfigLayer::Extends => "extends",
+        ConfigLayer::Project => "project",
+        ConfigLayer::Override => "override",
+        ConfigLayer::FrontMatter => "front-matter",
+        ConfigLayer::Directive => "directive",
+        ConfigLayer::Cli => "cli",
+        ConfigLayer::Env => "env",
     }
 }
 
@@ -88,17 +85,43 @@ pub struct Setting {
     /// The value.
     pub value: Json,
     /// Where it came from.
-    pub source: Source,
+    pub source: ConfigSource,
 }
 
 impl Setting {
     /// A setting with no file, for core defaults, flags and environment switches.
     #[must_use]
-    pub fn bare(layer: Layer, path: &[&str], value: Json) -> Self {
+    pub fn bare(layer: ConfigLayer, path: &[&str], value: Json) -> Self {
         Self {
             path: path.iter().map(|s| (*s).to_owned()).collect(),
             value,
-            source: Source::bare(layer),
+            source: bare_source(layer),
+        }
+    }
+
+    /// Qualify a bare `categories` or `rules` key of this setting to `plugin`, the plugin that
+    /// supplies the preset layer it belongs to. A key written `<plugin>:<key>` keeps its plugin,
+    /// and a setting under any other table is unchanged.
+    pub fn qualify_to(&mut self, plugin: &str) {
+        qualify_path(&mut self.path, plugin);
+    }
+
+    /// The `categories` or `rules` key of this setting when it is qualified to a plugin other
+    /// than `plugin`, core included. A plugin's preset layer may set only its own plugin's keys
+    /// (threat-model.md, X6).
+    #[must_use]
+    pub fn foreign_key(&self, plugin: &str) -> Option<&str> {
+        foreign_path_key(&self.path, plugin)
+    }
+
+    /// The dotted key of this setting when it sits under `terms`, such as `terms.allow`. Terms
+    /// settings reach the whole run, core rules included, so a plugin's preset layer may not set
+    /// them (threat-model.md, X6).
+    #[must_use]
+    pub fn global_key(&self) -> Option<String> {
+        match self.path.as_slice() {
+            [head, ..] if head == "terms" => Some(display_path(&self.path)),
+            _ => None,
         }
     }
 }

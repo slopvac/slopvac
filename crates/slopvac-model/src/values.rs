@@ -7,11 +7,20 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
 
-use crate::ids::{IdError, is_kebab, is_pack};
+use crate::ids::{IdError, is_kebab, is_slug};
+use crate::schema;
+
+/// Whether `s` is a slug, or two slugs joined by one `:`, as [`schema::GENRE_REF`] states.
+fn is_genre_ref(s: &str) -> bool {
+    match s.split_once(':') {
+        Some((plugin, genre)) => is_slug(plugin) && is_slug(genre),
+        None => is_slug(s),
+    }
+}
 
 /// A number or text that breaks its constraint.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
-#[error("invalid {kind}: {value}")]
+#[error("{}", crate::messages::invalid_value(.kind, .value))]
 pub struct ValueError {
     kind: &'static str,
     value: String,
@@ -32,7 +41,7 @@ impl Density {
             Ok(Self(value))
         } else {
             Err(ValueError {
-                kind: "density",
+                kind: crate::messages::ModelPhrase::Density.as_static(),
                 value: value.to_string(),
             })
         }
@@ -64,7 +73,11 @@ impl JsonSchema for Density {
     }
 
     fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        schemars::json_schema!({ "type": "number", "minimum": 0 })
+        schemars::json_schema!({
+            "description": crate::messages::ModelPhrase::DensityDescription.as_static(),
+            "type": "number",
+            "minimum": 0,
+        })
     }
 }
 
@@ -83,7 +96,7 @@ impl Score {
             Ok(Self(value))
         } else {
             Err(ValueError {
-                kind: "score",
+                kind: crate::messages::ModelPhrase::Score.as_static(),
                 value: value.to_string(),
             })
         }
@@ -115,7 +128,12 @@ impl JsonSchema for Score {
     }
 
     fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        schemars::json_schema!({ "type": "number", "minimum": 0, "maximum": 100 })
+        schemars::json_schema!({
+            "description": crate::messages::ModelPhrase::ScoreDescription.as_static(),
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+        })
     }
 }
 
@@ -130,8 +148,8 @@ impl NonEmptyString {
         let value = value.into();
         if value.is_empty() {
             Err(ValueError {
-                kind: "text",
-                value: "empty string".into(),
+                kind: crate::messages::ModelPhrase::Text.as_static(),
+                value: crate::messages::ModelPhrase::EmptyString.as_static().into(),
             })
         } else {
             Ok(Self(value))
@@ -169,13 +187,17 @@ impl JsonSchema for NonEmptyString {
         "NonEmptyString".into()
     }
 
+    fn inline_schema() -> bool {
+        true
+    }
+
     fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
         schemars::json_schema!({ "type": "string", "minLength": 1 })
     }
 }
 
 macro_rules! id_newtype {
-    ($(#[$meta:meta])* $name:ident, $kind:literal, $check:path, $pattern:literal) => {
+    ($(#[$meta:meta])* $name:ident, $schema_name:literal, $inline:literal, $description:expr, $kind:expr, $check:path, $pattern:expr) => {
         $(#[$meta])*
         #[derive(
             Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
@@ -222,28 +244,40 @@ macro_rules! id_newtype {
 
         impl JsonSchema for $name {
             fn schema_name() -> std::borrow::Cow<'static, str> {
-                stringify!($name).into()
+                $schema_name.into()
+            }
+
+            fn inline_schema() -> bool {
+                $inline
             }
 
             fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
-                schemars::json_schema!({ "type": "string", "pattern": $pattern })
+                let mut schema = schemars::json_schema!({ "type": "string", "pattern": $pattern });
+                if !$description.is_empty() {
+                    schema.insert("description".into(), $description.into());
+                }
+                schema
             }
         }
     };
 }
 
 id_newtype!(
-    /// Category identifier: `^[a-z][a-z0-9-]*$`.
-    CategoryId, "category id", is_pack, "^[a-z][a-z0-9-]*$"
+    /// Category identifier: a lower-case letter, then lower-case letters, digits and hyphens.
+    CategoryId, "CategoryId", false, "", crate::messages::ModelPhrase::CategoryId.as_static(), is_slug, schema::SLUG
 );
 id_newtype!(
-    /// Genre identifier: `^[a-z][a-z0-9-]*$`.
-    GenreId, "genre id", is_pack, "^[a-z][a-z0-9-]*$"
+    /// Genre identifier: a lower-case letter, then lower-case letters, digits and hyphens.
+    GenreId, "Genre", false, crate::messages::ModelPhrase::GenreDescription.as_static(), crate::messages::ModelPhrase::GenreId.as_static(), is_slug, schema::SLUG
 );
 id_newtype!(
-    /// Stable kebab-case name, such as a notice code or genre signal:
-    /// `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`.
-    KebabName, "kebab-case name", is_kebab, "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+    /// The genre a document takes, as a report names it: the bare id of a core genre, such as
+    /// `reference`, or `<plugin>:<genre>` for a genre that a plugin supplies.
+    GenreRef, "GenreRef", true, "", crate::messages::ModelPhrase::GenreRef.as_static(), is_genre_ref, schema::GENRE_REF
+);
+id_newtype!(
+    /// Stable kebab-case name, such as a notice code or genre signal.
+    KebabName, "KebabName", true, "", crate::messages::ModelPhrase::KebabName.as_static(), is_kebab, schema::KEBAB
 );
 
 /// Read an optional member that is either absent or a real value, never `null`.

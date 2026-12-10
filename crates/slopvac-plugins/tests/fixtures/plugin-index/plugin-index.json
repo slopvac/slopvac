@@ -1,0 +1,33 @@
+{
+  "schema_version": 3,
+  "plugins": [
+    {
+      "id": "alpha",
+      "namespace": "slopvac",
+      "name": "alpha",
+      "description": "Terms for the alpha \"vendor\": one line.",
+      "version": "1.2.0",
+      "kind": "data",
+      "slopvac_api": 1,
+      "source": "oci://ghcr.io/slopvac/plugins/alpha",
+      "publisher_key": {
+        "key_id": "089DF22CF142CD2B",
+        "fingerprint": "569637989589b3ac7d6f5694d780aa0ac457aea967f3ac5b4bed207b7725263c"
+      }
+    },
+    {
+      "id": "beta",
+      "namespace": "slopvac",
+      "name": "beta",
+      "description": "Beta checks, with a non-ASCII é.",
+      "version": "0.3.1-rc.1",
+      "kind": "code",
+      "slopvac_api": 2,
+      "source": "oci://ghcr.io/slopvac/plugins/beta",
+      "publisher_key": {
+        "key_id": "089DF22CF142CD2B",
+        "fingerprint": "569637989589b3ac7d6f5694d780aa0ac457aea967f3ac5b4bed207b7725263c"
+      }
+    }
+  ]
+}

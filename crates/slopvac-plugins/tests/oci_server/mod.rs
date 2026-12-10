@@ -1,5 +1,10 @@
 //! A scripted HTTP/1.1 server for the OCI client tests.
-#![allow(dead_code, unreachable_pub, missing_docs)]
+#![allow(
+    dead_code,
+    unreachable_pub,
+    missing_docs,
+    reason = "test support: each test binary uses a subset of the helpers; test support: items are shared across test binaries; test crate: nothing public to document"
+)]
 
 use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -154,6 +159,21 @@ pub fn with_auth(
             return Response::new(401).header("WWW-Authenticate", &challenge);
         }
         inner(req)
+    }
+}
+
+/// A credential source whose helper is refused as untrusted, found only in its directory.
+pub struct RefusedHelper(pub &'static str);
+
+impl slopvac_plugins::oci::CredentialSource for RefusedHelper {
+    fn credential(
+        &self,
+        _: &str,
+    ) -> Result<Option<slopvac_plugins::oci::Credential>, slopvac_plugins::oci::OciError> {
+        Err(slopvac_plugins::oci::OciError::HelperUntrusted {
+            program: "docker-credential-x".into(),
+            dir: self.0.into(),
+        })
     }
 }
 

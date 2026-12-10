@@ -348,3 +348,85 @@ def test_tiers_are_extracted_for_the_profile_mapping() -> None:
     assert convert.extract_tiers(category) == {
         "c.r": {"strict": "enforced", "normal": "advisory"}
     }
+
+
+SHIPPED_CATEGORIES = ROOT / "crates" / "slopvac-plugin-loader" / "core" / "categories"
+
+
+def _shipped_text() -> str:
+    return "\n".join(
+        p.read_text(encoding="utf-8") for p in sorted(SHIPPED_CATEGORIES.glob("*.json"))
+    )
+
+
+def test_no_shipped_category_names_a_removed_rule() -> None:
+    text = _shipped_text()
+    assert [
+        r for r in sorted(convert.REMOVED_RULES) if r.split(".", 1)[1] in text
+    ] == []
+
+
+def test_no_shipped_category_describes_a_removed_check() -> None:
+    # Written out here, not read from the converter, so the test fails if the list is lost.
+    described = [
+        "separate mechanizable rules",
+        "explains the consequence",
+        "phrasal verbs, consistency",
+    ]
+    text = _shipped_text()
+    assert [p for p in described if p in text] == []
+
+
+def test_shipped_core_categories_are_exactly_the_converter_output() -> None:
+    converted = {
+        c["id"]: c
+        for c in map(
+            convert.convert_category, convert.load_categories(convert.DEFAULT_RULES_DIR)
+        )
+    }
+    shipped = {
+        p.stem: json.loads(p.read_text(encoding="utf-8"))
+        for p in SHIPPED_CATEGORIES.glob("*.json")
+    }
+    assert shipped == converted
+
+
+@pytest.mark.parametrize("category_id", sorted(convert.CATEGORY_DESCRIPTION_OVERRIDES))
+def test_a_custom_description_survives_conversion(category_id: str) -> None:
+    category = {
+        "id": category_id,
+        "title": "T",
+        "description": "A description the user wrote.",
+        "rules": [],
+    }
+    assert convert.convert_category(category)["description"] == category["description"]
+
+
+def test_a_sentence_that_names_a_removed_rule_is_dropped() -> None:
+    removed = min(convert.REMOVED_RULES).replace(".", "/")
+    note = f"The half overlaps {removed}, which is mechanical. What is unique here is the key word."
+    assert convert.scrub_removed_rules(note) == "What is unique here is the key word."
+
+
+def test_text_that_names_only_a_removed_rule_fails_conversion() -> None:
+    removed = min(convert.REMOVED_RULES).split(".", 1)[1]
+    with pytest.raises(convert.ConversionError):
+        convert.scrub_removed_rules(f"See {removed}.")
+
+
+def test_an_unrelated_custom_citation_with_the_same_words_survives() -> None:
+    text = (
+        "Our product groups independent requirements into separate mechanizable rules."
+    )
+    rule = {
+        "id": "custom.rule",
+        "citation": text,
+        "note": text,
+    }
+    assert convert.scrub_removed_rules(text) == text
+    assert convert._scrub_rule(rule) == rule
+
+
+def test_the_exact_stale_sentence_is_still_dropped() -> None:
+    (stale,) = convert.REMOVED_RULE_SENTENCES
+    assert convert.scrub_removed_rules(f"Keep this. {stale}") == "Keep this."

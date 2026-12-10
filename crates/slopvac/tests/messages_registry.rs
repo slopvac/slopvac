@@ -10,6 +10,82 @@ const fn entry(code: &'static str, kind: Kind) -> Entry {
     Entry::new(code, kind, "E::V", "text", &[], "Summary.")
 }
 
+#[rstest::rstest]
+#[case::in_progress("update-in-progress")]
+#[case::lock_unsafe("update-lock-unsafe")]
+#[case::interrupted("update-interrupted")]
+#[case::version_unknown("update-version-unknown")]
+fn a_self_update_refusal_code_is_registered_as_an_error(#[case] code: &str) {
+    let entry = catalogs()
+        .into_iter()
+        .flat_map(|(_, entries)| entries.iter())
+        .find(|e| e.code == code)
+        .unwrap_or_else(|| panic!("`{code}` is not in the registry"));
+    assert_eq!(entry.kind, Kind::Error);
+}
+
+/// Every code that a typed notice `data` names reaches users, so the registry lists it with the
+/// kind its sites report it as. A budget refusal is an error, as `config-budget-exceeded` is.
+#[rstest::rstest]
+#[case::rule_kind("rule-kind-not-implemented", Kind::Notice)]
+#[case::rule_style("rule-style-not-implemented", Kind::Notice)]
+#[case::comment_rules("comment-rules-not-run", Kind::Notice)]
+#[case::comment_rule_named("comment-rule-named-not-run", Kind::Notice)]
+#[case::cases_rule("cases-rule-unchecked", Kind::Notice)]
+#[case::extract_unsupported("extract-unsupported", Kind::Notice)]
+#[case::extract_budget("extract-budget", Kind::Notice)]
+#[case::context_budget("context-budget-exceeded", Kind::Error)]
+#[case::config_budget("config-budget-exceeded", Kind::Error)]
+#[case::unknown_rule("config-unknown-rule", Kind::Notice)]
+#[case::model_same("review-model-same", Kind::Notice)]
+#[case::model_mismatch("review-model-reported-mismatch", Kind::Notice)]
+fn a_notice_data_code_is_registered_with_its_kind(#[case] code: &str, #[case] kind: Kind) {
+    let found = catalogs()
+        .into_iter()
+        .flat_map(|(_, entries)| entries.iter())
+        .find(|e| e.code == code)
+        .map(|e| e.kind);
+    assert_eq!(found, Some(kind), "`{code}`");
+}
+
+/// The codes and text ids that said `pack` say `plugin`. The old ids stay retired, never
+/// registered again.
+#[rstest::rstest]
+#[case::name_ambiguous("pack-name-ambiguous", "plugin-name-ambiguous", Kind::Error)]
+#[case::extends_no_plugin("config-extends-no-pack", "config-extends-no-plugin", Kind::Text)]
+#[case::noun_any_plugin_id("config-noun-pack-id", "config-noun-any-plugin-id", Kind::Text)]
+#[case::sync_plugin_env("plugins-sync-pack-env", "plugins-sync-plugin-env", Kind::Text)]
+#[case::update_unknown_plugin(
+    "plugins-update-unknown-pack",
+    "plugins-update-unknown-plugin",
+    Kind::Text
+)]
+fn a_pack_code_is_renamed_to_plugin_and_the_old_code_retired(
+    #[case] old: &str,
+    #[case] new: &str,
+    #[case] kind: Kind,
+) {
+    let registered = |code: &str| {
+        catalogs()
+            .into_iter()
+            .flat_map(|(_, entries)| entries.iter())
+            .find(|e| e.code == code)
+            .map(|e| e.kind)
+    };
+    assert_eq!(registered(new), Some(kind), "`{new}`");
+    assert_eq!(registered(old), None, "`{old}`");
+    let retired = RETIRED.iter().find(|r| r.code == old);
+    assert_eq!(
+        retired.map(|r| r.kind),
+        Some(kind),
+        "`{old}` is not retired"
+    );
+    assert!(
+        retired.is_some_and(|r| r.note.contains(new)),
+        "the note of `{old}` names `{new}`"
+    );
+}
+
 #[test]
 fn the_registry_passes_the_audit() {
     let problems: Vec<String> = audit(&catalogs()).iter().map(ToString::to_string).collect();
@@ -79,6 +155,7 @@ mod lock_rules {
     fn a_retired_code_is_accepted_while_it_stays_locked() {
         let retired = [Retired {
             code: "gamma",
+            kind: Kind::Error,
             note: "Gone.",
         }];
         assert_eq!(
@@ -91,6 +168,7 @@ mod lock_rules {
     fn a_retired_code_missing_from_the_lock_is_reported() {
         let retired = [Retired {
             code: "gamma",
+            kind: Kind::Error,
             note: "Gone.",
         }];
         assert_eq!(
@@ -99,15 +177,87 @@ mod lock_rules {
         );
     }
 
-    #[test]
-    fn a_retired_code_that_is_registered_again_is_reported() {
+    #[rstest::rstest]
+    #[case::error_listed_as_notice("error", Kind::Notice)]
+    #[case::text_listed_as_error("text", Kind::Error)]
+    fn a_retired_code_listed_with_another_kind_than_its_lock_line_is_reported(
+        #[case] locked: &str,
+        #[case] listed: Kind,
+    ) {
         let retired = [Retired {
-            code: "beta",
+            code: "gamma",
+            kind: listed,
             note: "Gone.",
         }];
         assert_eq!(
-            check("alpha error\nbeta notice\n", &retired),
+            check(
+                &format!("alpha error\nbeta notice\ngamma {locked}\n"),
+                &retired
+            ),
+            [format!(
+                "retired `gamma` is locked as {locked} but listed as {} in RETIRED",
+                listed.name()
+            )]
+        );
+    }
+
+    #[rstest::rstest]
+    #[case::notice(Kind::Notice)]
+    #[case::text(Kind::Text)]
+    fn a_retired_code_that_is_registered_again_is_reported(#[case] kind: Kind) {
+        let entries = [entry("alpha", Kind::Error), entry("beta", kind)];
+        let retired = [Retired {
+            code: "beta",
+            kind,
+            note: "Gone.",
+        }];
+        let lock = format!("alpha error\nbeta {}\n", kind.name());
+        assert_eq!(
+            check_lock(&lock, &[("cat", &entries)], &retired),
             ["retired `beta` is registered again; never reuse a code"]
+        );
+    }
+
+    #[rstest::rstest]
+    #[case::error("error", Kind::Error)]
+    #[case::notice("notice", Kind::Notice)]
+    fn a_retired_code_reused_as_a_text_id_is_reported_twice(
+        #[case] locked_kind: &str,
+        #[case] retired_kind: Kind,
+    ) {
+        let entries = [entry("alpha", Kind::Error), entry("beta", Kind::Text)];
+        let retired = [Retired {
+            code: "beta",
+            kind: retired_kind,
+            note: "Gone.",
+        }];
+        let lock = format!("alpha error\nbeta {locked_kind}\n");
+        assert_eq!(
+            check_lock(&lock, &[("cat", &entries)], &retired),
+            [
+                format!(
+                    "`beta` is locked as {locked_kind} but registered as text; a code never changes kind"
+                ),
+                "retired `beta` is registered again; never reuse a code".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_text_id_that_is_not_retired_is_clean() {
+        let entries = [entry("alpha", Kind::Error), entry("label", Kind::Text)];
+        let retired = [Retired {
+            code: "gamma",
+            kind: Kind::Error,
+            note: "Gone.",
+        }];
+        assert_eq!(
+            check_lock(
+                "alpha error\ngamma error\nlabel text\n",
+                &[("cat", &entries)],
+                &retired
+            ),
+            Vec::<String>::new()
         );
     }
 

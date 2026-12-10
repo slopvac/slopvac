@@ -24,13 +24,20 @@
 //!    outside the group whose parent is stopped and is the leader, a member
 //!    of the group or a descendant already held. On Linux the walk opens a
 //!    pidfd for it, checks its parent through `/proc`, stops it and looks
-//!    again, until a round finds nothing new. A process whose parent `/proc`
+//!    again, until a round finds nothing new. Once a held process shows as
+//!    stopped in `/proc` and its pidfd shows no exit, the walk binds its
+//!    children from the same table without another read, since a stopped
+//!    process cannot fork. A tree that was static when the table was read
+//!    thus costs two reads at any depth, and the deadline stays the bound.
+//!    A process whose parent `/proc`
 //!    does not confirm counts as gone only if its pidfd shows an exit, and
 //!    one that a pidfd call fails on only if the call fails with `ESRCH`.
 //!    The walk records every other one as escaped. Elsewhere it records
 //!    every such descendant as escaped. The table comes from `/bin/ps`,
 //!    never from `PATH`, run with a scrubbed environment, a deadline and an
-//!    output limit, and parsed strictly. A helper that fails, hangs or
+//!    output limit, and parsed strictly. A well-formed row for a process
+//!    that the kernel is releasing (state `X`) is left out: it can no longer
+//!    fork or be signalled. A helper that fails, hangs or
 //!    prints anything unexpected ends the walk, as do the deadline and a
 //!    cap on held descendants, and the walk is then reported incomplete.
 //! 3. Kill the held descendants, deepest first, then the group and the
@@ -53,6 +60,8 @@ use std::path::PathBuf;
 use std::process::{Child, ExitStatus};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
+
+use crate::messages::host::HostText;
 
 static LIVE: Mutex<Vec<Arc<Group>>> = Mutex::new(Vec::new());
 
@@ -291,7 +300,7 @@ impl Group {
     pub(crate) fn status(&self) -> Option<String> {
         lock(&self.state).reaped.as_ref().map(|r| match r {
             Ok(s) => s.to_string(),
-            Err(e) => format!("wait failed: {e}"),
+            Err(e) => HostText::WaitFailed { error: e.clone() }.to_string(),
         })
     }
 
@@ -310,12 +319,13 @@ impl Group {
     }
 
     /// End the group after its leader exited: kill everything still in it
-    /// while the leader holds its ids, reap the leader, then unregister.
+    /// while the leader holds its ids, reap the leader, run `after_reap`, then
+    /// unregister. A [`Self::wait_done`] that returns `true` has seen `after_reap` finish.
     ///
     /// Called by the waiter only. A leader that has not exited yet is
     /// killed and then reaped. On Windows a graceful exit, an answered
     /// `shutdown` and then status 0 without a kill, skips the tree kill.
-    pub(crate) fn finish(&self, leader: Leader) {
+    pub(crate) fn finish(&self, leader: Leader, after_reap: impl FnOnce()) {
         {
             let mut st = lock(&self.state);
             #[cfg(unix)]
@@ -329,6 +339,7 @@ impl Group {
             }
             st.reaped = Some(leader.reap());
         }
+        after_reap();
         lock(&LIVE).retain(|g| !std::ptr::eq(Arc::as_ptr(g), self));
         lock(&self.state).done = true;
         self.done.notify_all();
@@ -857,40 +868,40 @@ mod unix {
             let settling = table
                 .values()
                 .any(|e| ours(e) && !e.stopped() && !e.zombie());
-            let mut found: Vec<&Entry> = table
-                .values()
-                .filter(|e| {
-                    e.pgid != leader
-                        && e.pid != leader
-                        && stopped.contains(&e.ppid)
-                        && e.pid > 1
-                        && e.pid != me
-                        && !held.iter().any(|s| s.pid == e.pid)
-                        && !left.escaped.contains(&e.pid)
-                })
-                .collect();
-            found.sort_by_key(|e| e.pid);
             let mut grew = false;
-            for e in found {
-                match Stray::reach(e, source.and_then(|s| s.signals.as_ref())) {
-                    Reach::Held(s) if held.len() < cap => match s.signal(Signal::STOP) {
-                        Ok(()) => {
-                            held.push(s);
-                            grew = true;
-                        }
-                        Err(err) if gone(err) => {}
-                        // For example `EPERM`: it runs as another user.
-                        Err(_) => left.escaped.push(e.pid),
-                    },
-                    Reach::Held(_) => {
-                        left.incomplete = true;
-                        break 'rounds;
-                    }
-                    Reach::Skip => {}
-                    Reach::Escaped => left.escaped.push(e.pid),
+            let mut parents = stopped;
+            // Descendants of a process held in this round that the same table
+            // already shows are bound at once, once the parent is confirmed
+            // stopped, so a static tree costs two reads at any depth.
+            loop {
+                let first = held.len();
+                let Some(added) = bind_children(
+                    &table,
+                    &parents,
+                    leader,
+                    me,
+                    cap,
+                    source.and_then(|s| s.signals.as_ref()),
+                    deadline,
+                    &mut held,
+                    &mut left,
+                ) else {
+                    left.incomplete = true;
+                    break 'rounds;
+                };
+                grew |= added;
+                parents = confirmed_stopped(&held[first..], deadline);
+                // Past the deadline no stop counts, so nothing widens the
+                // walk: it ends incomplete and kills what it holds.
+                if Instant::now() >= deadline {
+                    left.incomplete = true;
+                    break 'rounds;
+                }
+                if parents.is_empty() {
+                    break;
                 }
             }
-            // A process held in this round has children only the next one sees.
+            // Children forked before the stop landed show only in the next table.
             if !grew && !settling {
                 break;
             }
@@ -899,6 +910,116 @@ mod unix {
             }
         }
         Walk { held, left }
+    }
+
+    /// Hold and stop each row of `table` outside the group whose parent is in
+    /// `parents` and not held yet. Returns whether it held any, or `None` when
+    /// the cap on held descendants is reached or `deadline` has passed, before
+    /// the first row or between two.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one walk step, split out of `walk`"
+    )]
+    pub(super) fn bind_children(
+        table: &HashMap<u32, Entry>,
+        parents: &HashSet<u32>,
+        leader: u32,
+        me: u32,
+        cap: usize,
+        hook: Option<&SignalHook>,
+        deadline: Instant,
+        held: &mut Vec<Stray>,
+        left: &mut Teardown,
+    ) -> Option<bool> {
+        // The deadline bounds the scan of a large table too, not only the binding.
+        if Instant::now() >= deadline {
+            return None;
+        }
+        let mut found: Vec<&Entry> = Vec::new();
+        for e in table.values() {
+            if Instant::now() >= deadline {
+                return None;
+            }
+            if e.pgid != leader
+                && e.pid != leader
+                && parents.contains(&e.ppid)
+                && e.pid > 1
+                && e.pid != me
+                && !held.iter().any(|s| s.pid == e.pid)
+                && !left.escaped.contains(&e.pid)
+            {
+                found.push(e);
+            }
+        }
+        found.sort_by_key(|e| e.pid);
+        let mut grew = false;
+        for e in found {
+            if Instant::now() >= deadline {
+                return None;
+            }
+            match Stray::reach(e, hook) {
+                Reach::Held(s) if held.len() < cap => match s.signal(Signal::STOP) {
+                    Ok(()) => {
+                        held.push(s);
+                        grew = true;
+                    }
+                    Err(err) if gone(err) => {}
+                    // For example `EPERM`: it runs as another user.
+                    Err(_) => left.escaped.push(e.pid),
+                },
+                Reach::Held(_) => return None,
+                Reach::Skip => {}
+                Reach::Escaped => left.escaped.push(e.pid),
+            }
+        }
+        Some(grew)
+    }
+
+    /// The strays among `strays` that are stopped now and have not exited.
+    ///
+    /// A stray was just sent `SIGSTOP`, which lands asynchronously. This waits
+    /// for each one to show as stopped in `/proc`. Once `deadline` has passed
+    /// it confirms nothing, so a late stop cannot widen the walk. A stopped
+    /// parent cannot fork, so confirming it allows binding the children the
+    /// table already shows. A fork between the table read and the stop is
+    /// possible, and the next snapshot finds that child. Without a pidfd (the
+    /// test hook, or off Linux) nothing is confirmed and the next table read
+    /// does the work.
+    #[cfg(target_os = "linux")]
+    pub(super) fn confirmed_stopped(strays: &[Stray], deadline: Instant) -> HashSet<u32> {
+        let mut out = HashSet::new();
+        for s in strays {
+            let Link::Fd(fd) = &s.link else { continue };
+            loop {
+                if Instant::now() >= deadline {
+                    return HashSet::new();
+                }
+                match proc_state(s.pid) {
+                    Some(b'T' | b't') if !exited(fd) => {
+                        out.insert(s.pid);
+                        break;
+                    }
+                    Some(b'R' | b'S' | b'D' | b'I' | b'W' | b'P') if !exited(fd) => {
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                    _ => break,
+                }
+            }
+        }
+        out
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn confirmed_stopped(_strays: &[Stray], _deadline: Instant) -> HashSet<u32> {
+        HashSet::new()
+    }
+
+    /// The state letter of `pid` from `/proc/<pid>/stat`.
+    #[cfg(target_os = "linux")]
+    fn proc_state(pid: u32) -> Option<u8> {
+        let stat = std::fs::read(format!("/proc/{pid}/stat")).ok()?;
+        let end = stat.iter().rposition(|&b| b == b')')?;
+        stat.get(end + 2).copied()
     }
 
     fn snapshot(source: Option<&TableSource>, deadline: Instant) -> Option<HashMap<u32, Entry>> {
@@ -920,8 +1041,13 @@ mod unix {
         args: &[S],
         deadline: Instant,
     ) -> Option<Vec<u8>> {
+        drain_bounded(spawn_bounded(program, args)?, deadline)
+    }
+
+    /// Start the helper as [`run_bounded`] describes, without a deadline.
+    pub(super) fn spawn_bounded<S: AsRef<OsStr>>(program: &Path, args: &[S]) -> Option<Child> {
         use std::os::unix::process::CommandExt;
-        let mut child = Command::new(program)
+        Command::new(program)
             .args(args)
             .env_clear()
             .env("LC_ALL", "C")
@@ -931,7 +1057,12 @@ mod unix {
             .stderr(Stdio::null())
             .process_group(0)
             .spawn()
-            .ok()?;
+            .ok()
+    }
+
+    /// Collect the output of a helper from [`spawn_bounded`] by `deadline`,
+    /// then kill its group and reap it.
+    pub(super) fn drain_bounded(mut child: Child, deadline: Instant) -> Option<Vec<u8>> {
         let out = read_bounded(child.stdout.take(), deadline);
         let exited = out.is_some() && exited_by(&child, deadline);
         // Still unreaped, so the helper's ids are its own. The helper itself
@@ -981,11 +1112,14 @@ mod unix {
     }
 
     /// Parse `ps -A -o pid=,ppid=,pgid=,stat=,lstart=` output, all or nothing.
+    /// A well-formed row for a process that is being released is left out.
     pub(super) fn parse_table(out: &[u8]) -> Option<HashMap<u32, Entry>> {
         let text = std::str::from_utf8(out).ok()?;
         let mut table = HashMap::new();
         for line in text.lines() {
-            let entry = parse_row(line)?;
+            let Row::Live(entry) = parse_row(line)? else {
+                continue;
+            };
             if table.insert(entry.pid, entry).is_some() {
                 return None;
             }
@@ -993,8 +1127,19 @@ mod unix {
         (!table.is_empty()).then_some(table)
     }
 
+    /// What one well-formed row shows.
+    enum Row {
+        Live(Entry),
+        /// State `X`: the process has exited and the kernel is releasing it,
+        /// so it can no longer fork, reap or be signalled. procps shows its
+        /// parent as 0 and its group as -1, printed as 4294967295. procps
+        /// reads the state before the ids, so a zombie that its parent reaps
+        /// in between shows state `Z` with exactly those released ids.
+        Exiting,
+    }
+
     /// One row: three ids, a state and a C-locale `lstart` such as `Sat Nov 14 23:00:07 2026`.
-    fn parse_row(line: &str) -> Option<Entry> {
+    fn parse_row(line: &str) -> Option<Row> {
         let fields: Vec<&str> = line.split_ascii_whitespace().collect();
         let [own, parent, group, state, lstart @ ..] = &fields[..] else {
             return None;
@@ -1021,13 +1166,41 @@ mod unix {
         if !(state_ok && when_ok) {
             return None;
         }
-        Some(Entry {
-            pid: id(own).filter(|&p| p > 0)?,
+        let pid = id(own).filter(|&p| p > 0)?;
+        if let Some(gone) = released(state, parent, group) {
+            return gone.then_some(Row::Exiting);
+        }
+        Some(Row::Live(Entry {
+            pid,
             ppid: id(parent)?,
             pgid: id(group)?,
             stat: (*state).to_owned(),
             start: lstart.join(" "),
-        })
+        }))
+    }
+
+    /// For a state `X` row, or a state `Z` row with the released ids, whether
+    /// its ids are well formed for a process that the kernel releases. `None`
+    /// for any other row.
+    fn released(state: &str, parent: &str, group: &str) -> Option<bool> {
+        const GONE: &str = "4294967295";
+        // procps appends the BSD modifiers `<`, `N`, `L`, `s`, `l` and `+`
+        // to the state letter; anything else is malformed.
+        let letter = state.chars().next()?;
+        if !state[letter.len_utf8()..]
+            .chars()
+            .all(|c| "<NLsl+".contains(c))
+        {
+            return None;
+        }
+        if letter == 'X' {
+            let ok = |s: &str| id(s).is_some() || s == GONE;
+            Some(ok(parent) && ok(group))
+        } else if letter == 'Z' && parent == "0" && group == GONE {
+            Some(true)
+        } else {
+            None
+        }
     }
 
     /// A process id in decimal digits only, within the range of `pid_t`.
@@ -1111,6 +1284,130 @@ mod tests {
         assert!(after, "an exited process showed no exit");
     }
 
+    /// A stop confirmed after the deadline must not widen the walk, so the
+    /// confirmation yields nothing once the deadline has passed. The deadline
+    /// is already past, so no timing decides the outcome.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_stop_is_not_confirmed_after_the_deadline() {
+        use super::unix::{Entry, Reach, Stray, confirmed_stopped};
+        use rustix::process::Signal;
+        use std::collections::HashSet;
+        let mut child = std::process::Command::new("/bin/sleep")
+            .arg("300")
+            .spawn()
+            .unwrap();
+        let e = Entry {
+            pid: child.id(),
+            ppid: std::process::id(),
+            pgid: 0,
+            stat: "S".into(),
+            start: String::new(),
+        };
+        let Reach::Held(s) = Stray::reach(&e, None) else {
+            panic!("a live child of this process is not held");
+        };
+        s.signal(Signal::STOP).unwrap();
+        let live = Instant::now() + Duration::from_secs(30);
+        let confirmed = confirmed_stopped(std::slice::from_ref(&s), live);
+        let late = confirmed_stopped(std::slice::from_ref(&s), Instant::now());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(
+            confirmed,
+            HashSet::from([e.pid]),
+            "control: a live deadline"
+        );
+        assert!(late.is_empty(), "confirmed after the deadline: {late:?}");
+    }
+
+    /// Signals a hook recorded, in order.
+    #[cfg(unix)]
+    type Sent = Vec<(u32, HookSignal)>;
+
+    /// Two children of one stopped parent, bound through a recording hook.
+    /// `stall` makes each stop outlast the deadline, which `bind_children`
+    /// then meets between two rows. Returns the result, the recorded
+    /// signals and what teardown signals afterwards.
+    #[cfg(unix)]
+    fn bind_two(deadline: Instant, stall: bool) -> (Option<bool>, Sent, Sent) {
+        use super::unix::{Entry, Walk, bind_children};
+        use std::collections::{HashMap, HashSet};
+        use std::sync::{Arc, Mutex};
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&sent);
+        let hook = SignalHook(Arc::new(move |pid, sig| {
+            log.lock().unwrap().push((pid, sig));
+            if stall && sig == HookSignal::Stop {
+                while Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            }
+            Ok(())
+        }));
+        let row = |pid| Entry {
+            pid,
+            ppid: 4_000_000,
+            pgid: 4_000_100,
+            stat: "S".into(),
+            start: String::new(),
+        };
+        let table = HashMap::from([(4_000_001, row(4_000_001)), (4_000_002, row(4_000_002))]);
+        let parents = HashSet::from([4_000_000]);
+        let (mut held, mut left) = (Vec::new(), Teardown::default());
+        let bound = bind_children(
+            &table,
+            &parents,
+            1,
+            2,
+            8,
+            Some(&hook),
+            deadline,
+            &mut held,
+            &mut left,
+        );
+        let binding = sent.lock().unwrap().clone();
+        sent.lock().unwrap().clear();
+        Walk { held, left }.kill();
+        let killing = sent.lock().unwrap().clone();
+        (bound, binding, killing)
+    }
+
+    /// Control for the deadline tests: with a live deadline both children are
+    /// bound, and teardown kills both, deepest first.
+    #[cfg(unix)]
+    #[test]
+    fn children_are_bound_and_killed_while_the_deadline_is_live() {
+        let (bound, binding, killing) = bind_two(Instant::now() + Duration::from_secs(60), false);
+        assert_eq!(bound, Some(true));
+        assert_eq!(
+            binding,
+            [(4_000_001, HookSignal::Stop), (4_000_002, HookSignal::Stop)]
+        );
+        assert_eq!(
+            killing,
+            [(4_000_002, HookSignal::Kill), (4_000_001, HookSignal::Kill)]
+        );
+    }
+
+    /// The deadline passes while the first child is stopped: the second is
+    /// never bound, the walk reports no further growth, and teardown still
+    /// kills the first.
+    #[cfg(unix)]
+    #[test]
+    fn expiry_during_expansion_stops_the_next_binding_and_still_kills_what_is_held() {
+        let (bound, binding, killing) = bind_two(Instant::now() + Duration::from_millis(100), true);
+        assert_eq!(bound, None);
+        // Under load the deadline may pass before even the first row, so the
+        // first child may be unbound. The second never is.
+        assert!(
+            binding.iter().all(|&(pid, _)| pid == 4_000_001),
+            "{binding:?}"
+        );
+        assert_eq!(killing.len(), binding.len(), "{killing:?}");
+        assert!(killing.iter().all(|&(_, sig)| sig == HookSignal::Kill));
+    }
+
     /// Off the graceful path `taskkill` runs, and it exits 128 when the
     /// leader is already gone; it then finds no tree, so the leader's
     /// descendants are out of its reach.
@@ -1156,10 +1453,15 @@ mod tests {
 
     #[cfg(unix)]
     mod helper {
+        use std::io::Read;
         use std::path::Path;
         use std::time::{Duration, Instant};
 
-        use super::super::unix::{Entry, TABLE_MAX_BYTES, parse_table, run_bounded};
+        use rustix::process::Signal;
+
+        use super::super::unix::{
+            Entry, TABLE_MAX_BYTES, drain_bounded, parse_table, pid, run_bounded, spawn_bounded,
+        };
 
         fn sh(script: &str, within: Duration) -> Option<Vec<u8>> {
             run_bounded(
@@ -1233,30 +1535,165 @@ mod tests {
             }
         }
 
-        /// Run `script` with a 500 ms deadline; it writes a pid to the file
-        /// named by `$0`. Returns the output, the time taken and that pid.
-        fn hung(script: &str) -> (Option<Vec<u8>>, Duration, String) {
-            let dir = std::env::temp_dir().join(format!(
-                "slopvac-hung-{}-{}",
-                std::process::id(),
-                script.len()
-            ));
-            std::fs::create_dir_all(&dir).unwrap();
-            let pidfile = dir.join("pid");
-            let started = Instant::now();
-            let got = run_bounded(
+        /// How long a script gets to report its pid. It bounds a broken
+        /// script only; no result depends on it.
+        const READY_LIMIT: Duration = Duration::from_secs(60);
+
+        /// Wait for the script to write a pid and a newline to the FIFO at
+        /// `fifo`, without blocking on it. On any failure, kill the helper's
+        /// group, reap it and return the reason. This is the only exit that
+        /// leaves a failure, so no failure can leave the helper running.
+        fn await_pid(
+            child: &mut std::process::Child,
+            fifo: &Path,
+            limit: Duration,
+        ) -> Result<String, String> {
+            read_pid(child, fifo, limit).inspect_err(|_| {
+                if let Some(g) = pid(child.id()) {
+                    let _ = rustix::process::kill_process_group(g, Signal::KILL);
+                }
+                let _ = child.kill();
+                let _ = child.wait();
+            })
+        }
+
+        /// Poll the FIFO for the pid; the caller cleans up after a failure.
+        fn read_pid(
+            child: &mut std::process::Child,
+            fifo: &Path,
+            limit: Duration,
+        ) -> Result<String, String> {
+            use rustix::fs::{Mode, OFlags, open};
+            // Read and write, so the open never blocks and a writer that
+            // closes cannot end the stream under the reader.
+            let fd = open(fifo, OFlags::RDWR | OFlags::NONBLOCK, Mode::empty())
+                .map_err(|e| format!("cannot open the pid FIFO: {e}"))?;
+            let mut reader = std::fs::File::from(fd);
+            let end = Instant::now() + limit;
+            let mut got = Vec::new();
+            loop {
+                let mut chunk = [0_u8; 64];
+                match reader.read(&mut chunk) {
+                    Ok(n) => got.extend_from_slice(&chunk[..n]),
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                    Err(e) => return Err(format!("cannot read the pid FIFO: {e}")),
+                }
+                if got.contains(&b'\n') {
+                    let text = String::from_utf8_lossy(&got).trim().to_owned();
+                    return text
+                        .parse::<u32>()
+                        .map(|_| text.clone())
+                        .map_err(|_| format!("the helper wrote {text:?}, not a pid"));
+                }
+                match child.try_wait() {
+                    Ok(Some(status)) => {
+                        return Err(format!(
+                            "the helper exited ({status}) before it wrote a pid"
+                        ));
+                    }
+                    Ok(None) if Instant::now() < end => {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Ok(None) => return Err(format!("the helper wrote no pid within {limit:?}")),
+                    Err(e) => return Err(format!("cannot poll the helper: {e}")),
+                }
+            }
+        }
+
+        /// Spawn `script` under `/bin/sh -c`, with the FIFO path as `$0`.
+        fn spawn_reporting(script: &str, fifo: &Path) -> std::process::Child {
+            spawn_bounded(
                 Path::new("/bin/sh"),
                 &[
                     std::ffi::OsStr::new("-c"),
                     script.as_ref(),
-                    pidfile.as_os_str(),
+                    fifo.as_os_str(),
                 ],
-                started + Duration::from_millis(500),
-            );
+            )
+            .expect("spawn the helper")
+        }
+
+        fn make_fifo(dir: &Path) -> std::path::PathBuf {
+            let fifo = dir.join("pid");
+            let made = std::process::Command::new("/usr/bin/mkfifo")
+                .arg(&fifo)
+                .status()
+                .unwrap();
+            assert!(made.success(), "mkfifo failed");
+            fifo
+        }
+
+        /// Run `script` with a 500 ms deadline; it writes a pid and a newline
+        /// to the FIFO named by `$0`. Returns the output, the time taken and
+        /// that pid.
+        ///
+        /// The deadline starts once the script has reported its pid, so a
+        /// slow shell start cannot leave the pid missing or half written.
+        fn hung(script: &str) -> (Option<Vec<u8>>, Duration, String) {
+            let dir = tempfile::tempdir().unwrap();
+            let fifo = make_fifo(dir.path());
+            let mut child = spawn_reporting(script, &fifo);
+            let pid =
+                await_pid(&mut child, &fifo, READY_LIMIT).unwrap_or_else(|why| panic!("{why}"));
+            let started = Instant::now();
+            let got = drain_bounded(child, started + Duration::from_millis(500));
             let took = started.elapsed();
-            let pid = std::fs::read_to_string(&pidfile).unwrap().trim().to_owned();
-            std::fs::remove_dir_all(&dir).unwrap();
             (got, took, pid)
+        }
+
+        #[test]
+        fn a_script_that_exits_before_reporting_a_pid_fails_the_wait_at_once() {
+            let dir = tempfile::tempdir().unwrap();
+            let fifo = make_fifo(dir.path());
+            let mut child = spawn_reporting("exit 3", &fifo);
+            let started = Instant::now();
+            let got = await_pid(&mut child, &fifo, READY_LIMIT);
+            let took = started.elapsed();
+            let why = got.unwrap_err();
+            assert!(why.contains("exited"), "{why}");
+            assert!(took < Duration::from_secs(10), "{took:?}");
+        }
+
+        #[test]
+        fn a_script_that_reports_nothing_fails_the_wait_at_the_limit_and_is_reaped() {
+            let dir = tempfile::tempdir().unwrap();
+            let fifo = make_fifo(dir.path());
+            let mut child = spawn_reporting("sleep 60", &fifo);
+            let got = await_pid(&mut child, &fifo, Duration::from_millis(200));
+            assert!(got.unwrap_err().contains("no pid"));
+            assert_killed_and_reaped(&mut child);
+        }
+
+        /// A failed wait leaves the helper dead and reaped, killed by a signal
+        /// rather than exited on its own.
+        fn assert_killed_and_reaped(child: &mut std::process::Child) {
+            use std::os::unix::process::ExitStatusExt;
+            let status = child
+                .try_wait()
+                .unwrap()
+                .expect("the helper was not reaped");
+            assert_eq!(status.signal(), Some(9), "{status:?}");
+        }
+
+        #[rstest::rstest]
+        #[case::fifo_cannot_be_opened("sleep 60", false, "cannot open")]
+        #[case::pid_is_malformed("echo not-a-pid > \"$0\"; sleep 60", true, "not a pid")]
+        fn a_failed_readiness_wait_kills_and_reaps_a_running_helper(
+            #[case] script: &str,
+            #[case] fifo_exists: bool,
+            #[case] reason: &str,
+        ) {
+            let dir = tempfile::tempdir().unwrap();
+            let fifo = if fifo_exists {
+                make_fifo(dir.path())
+            } else {
+                dir.path().join("missing")
+            };
+            let mut child = spawn_reporting(script, &fifo);
+            let got = await_pid(&mut child, &fifo, READY_LIMIT);
+            let why = got.unwrap_err();
+            assert!(why.contains(reason), "{why}");
+            assert_killed_and_reaped(&mut child);
         }
 
         #[test]
@@ -1273,7 +1710,8 @@ mod tests {
         #[test]
         fn a_hung_helper_that_left_its_group_is_killed_at_the_deadline() {
             // The helper leads its own group, so it moves into the host's.
-            let script = r#"echo $$ > "$0"; exec /usr/bin/perl -e 'setpgrp(0, getpgrp(getppid())) or die; sleep 60'"#;
+            // Perl reports its pid only after the move.
+            let script = r#"exec /usr/bin/perl -e 'setpgrp(0, getpgrp(getppid())) or die; open(F, ">", $ARGV[0]) or die; print F "$$\n"; close F; sleep 60' "$0""#;
             let (got, took, helper) = hung(script);
             assert_eq!(got, None);
             assert!(took < Duration::from_secs(30), "{took:?}");
@@ -1321,6 +1759,71 @@ mod tests {
             }
             assert!(parse_table(b"").is_none());
             assert!(parse_table(b"1 0 1 S Sat Nov 14 23:00:07 2026\n\xff\n").is_none());
+        }
+
+        /// procps shows a process that is being released (state `X`) with
+        /// parent 0 and group -1 printed unsigned, as seen under load on
+        /// Linux: `1661612 0 4294967295 XN+ ...`. It can no longer fork or be
+        /// signalled, so the table leaves it out instead of failing.
+        #[test]
+        fn a_process_mid_exit_is_left_out_of_the_table() {
+            let text = format!("1 0 1 Ss {ROW}\n1661612       0 4294967295 XN+  {ROW}\n");
+            let t = parse_table(text.as_bytes()).unwrap();
+            assert_eq!(t.keys().copied().collect::<Vec<_>>(), [1]);
+        }
+
+        /// procps reads a row's state before its ids, so a zombie that its
+        /// parent reaps in between shows state `Z` with the released ids,
+        /// parent 0 and group -1, as seen under load on Linux arm64:
+        /// `61993 0 4294967295 Z+ ...`. The table leaves it out too.
+        #[test]
+        fn a_zombie_reaped_while_its_row_is_read_is_left_out_of_the_table() {
+            for state in ["Z+", "Z", "Zs", "Z<", "ZNLsl+", "X+"] {
+                let text = format!("1 0 1 Ss {ROW}\n61993       0 4294967295 {state}  {ROW}\n");
+                let t = parse_table(text.as_bytes()).unwrap_or_else(|| panic!("{state}"));
+                assert_eq!(t.keys().copied().collect::<Vec<_>>(), [1], "{state}");
+            }
+        }
+
+        /// A zombie counts as reaped only with the exact released pair, and
+        /// a live state never does.
+        #[test]
+        fn a_released_group_outside_a_reaped_zombie_is_still_refused() {
+            let good = format!("1 0 1 Ss {ROW}");
+            for bad in [
+                format!("5 1 4294967295 Z+ {ROW}"),
+                format!("5 4294967295 4294967295 Z {ROW}"),
+                format!("5 0 4294967294 Z {ROW}"),
+                format!("0 0 4294967295 Z {ROW}"),
+                format!("5 0 4294967295 S {ROW}"),
+                format!("5 0 4294967295 R+ {ROW}"),
+                format!("5 0 4294967295 Z? {ROW}"),
+                format!("5 0 4294967295 Zx {ROW}"),
+                format!("5 0 4294967295 Z+x {ROW}"),
+                format!("5 0 4294967295 X? {ROW}"),
+                "5 0 4294967295 Z+ Sat Nov 14 23:00:07".to_owned(),
+            ] {
+                let text = format!("{good}\n{bad}\n");
+                assert!(parse_table(text.as_bytes()).is_none(), "{bad:?}");
+            }
+        }
+
+        #[test]
+        fn a_malformed_row_mid_exit_is_still_refused() {
+            let good = format!("1 0 1 Ss {ROW}");
+            for bad in [
+                format!("4294967295 0 4294967295 X {ROW}"),
+                format!("0 0 4294967295 X {ROW}"),
+                format!("5 0 -1 X {ROW}"),
+                format!("5 0 4294967296 X {ROW}"),
+                format!("5 4294967294 1 X {ROW}"),
+                "5 0 4294967295 X Sat Nov 14 23:00:07".to_owned(),
+            ] {
+                let text = format!("{good}\n{bad}\n");
+                assert!(parse_table(text.as_bytes()).is_none(), "{bad:?}");
+            }
+            // Left out, the rows leave an empty table, which is refused.
+            assert!(parse_table(format!("5 0 4294967295 X {ROW}\n").as_bytes()).is_none());
         }
     }
 }

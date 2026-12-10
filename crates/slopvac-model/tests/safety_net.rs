@@ -6,23 +6,27 @@
 //! 3. a report built through public constructors serializes schema-valid.
 //!
 //! Set `PROPTEST_CASES` to change the case count (default 256).
-
-#![allow(missing_docs)]
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+#![allow(missing_docs, reason = "test crate: nothing public to document")]
 
 mod common;
 
 use std::num::NonZeroUsize;
 
-use common::{corpus, instances, load, patch_layer, published_lint_report};
+use common::{corpus, instances, integers, load, patch_layer, published_lint_report, schemas};
 use proptest::prelude::*;
 use proptest::sample::Index;
 use serde_json::{Value, json};
 use slopvac_model::{
-    AiRegister, AiRegisterSummary, AiSignal, ApiVersion, CategoryId, CategoryScore,
+    AiRegister, AiRegisterSummary, AiSignal, ApiVersion, CategoryId, CategoryName, CategoryScore,
     CategorySummary, ConfigLayer, ConfigSource, ContextTag, Contexts, Density, Document, Edit,
-    Extent, Finding, Fix, Gate, GenreId, GenreResult, GenreSource, KebabName, LineCol,
-    NonEmptyString, Notice, NoticeLevel, PackId, Report, RuleId, RuleProvenance, RunSummary,
-    SchemaVersion, Score, Severity, Span,
+    Extent, Finding, Fix, Gate, GenreId, GenreRef, GenreResult, GenreSource, KebabName, LineCol,
+    NonEmptyString, Notice, NoticeLevel, NoticeMessage, PackId, Report, RuleId, RuleProvenance,
+    RunSummary, SchemaVersion, Score, Severity, Span,
 };
 
 /// Invalid report fixtures whose only defect is an unknown member. Consumers ignore unknown
@@ -34,6 +38,21 @@ const IGNORED_MEMBER_ONLY: &[&str] = &[
     "finding-origin-range-extension-key.json",
 ];
 
+/// The common fixtures that have a Rust type. `ExternalPluginId` has none in this crate: the
+/// plugin lock and index readers and the config validator enforce it, and their own tests
+/// cover it.
+fn typed_common_instances(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    instances(dir)
+        .into_iter()
+        .filter(|p| {
+            !p.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("ExternalPluginId--")
+        })
+        .collect()
+}
+
 fn decodes_as(name: &str, value: &Value) -> bool {
     let prefix = name.split("--").next().unwrap();
     let v = value.clone();
@@ -41,7 +60,7 @@ fn decodes_as(name: &str, value: &Value) -> bool {
         "Span" => serde_json::from_value::<Span>(v).is_ok(),
         "LineCol" => serde_json::from_value::<LineCol>(v).is_ok(),
         "Edit" => serde_json::from_value::<Edit>(v).is_ok(),
-        "PackId" => serde_json::from_value::<PackId>(v).is_ok(),
+        "PluginId" => serde_json::from_value::<PackId>(v).is_ok(),
         "RuleId" => serde_json::from_value::<RuleId>(v).is_ok(),
         "Severity" => serde_json::from_value::<Severity>(v).is_ok(),
         "RuleProvenance" => serde_json::from_value::<RuleProvenance>(v).is_ok(),
@@ -56,7 +75,7 @@ fn decodes_as(name: &str, value: &Value) -> bool {
 #[test]
 fn every_invalid_common_fixture_is_rejected_by_deserialize() {
     let dir = corpus().join("common/invalid");
-    let files = instances(&dir);
+    let files = typed_common_instances(&dir);
     assert!(files.len() >= 12, "only {} fixtures found", files.len());
     for path in files {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -69,7 +88,7 @@ fn every_invalid_common_fixture_is_rejected_by_deserialize() {
 
 #[test]
 fn every_valid_common_fixture_is_accepted_by_deserialize() {
-    for path in instances(&corpus().join("common/valid")) {
+    for path in typed_common_instances(&corpus().join("common/valid")) {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         assert!(
             decodes_as(&name, &load(&path)),
@@ -127,9 +146,10 @@ fn every_valid_report_fixture_decodes_and_reserializes_schema_valid() {
             "{} re-serialized invalid",
             path.display()
         );
-        // `origin` must survive the round trip exactly, not just stay schema-valid.
+        // `origin` must survive the round trip exactly, not just stay schema-valid. A whole
+        // number the fixture writes as `6.0` comes back as `6`, the same number.
         assert_eq!(
-            origins(&value),
+            origins(&integers(&value)),
             origins(&out),
             "{} lost or changed an origin",
             path.display()
@@ -333,30 +353,29 @@ struct Params {
 }
 
 fn built_finding(with_extent: bool) -> Finding {
-    Finding {
-        rule_id: RuleId::new("core:x.y").unwrap(),
-        pack: PackId::new("core").unwrap(),
-        category: CategoryId::new("orwell").unwrap(),
-        severity: Severity::Warning,
-        message: NonEmptyString::new("m").unwrap(),
-        start: LineCol::new(1, 1).unwrap(),
-        extent: with_extent.then(|| Extent {
+    Finding::new(
+        RuleId::new("core:x.y").unwrap(),
+        PackId::new("core").unwrap(),
+        CategoryName::new("orwell").unwrap(),
+        Severity::Warning,
+        NonEmptyString::new("m").unwrap(),
+        LineCol::new(1, 1).unwrap(),
+        AiSignal::Weak,
+    )
+    .with_extent(with_extent.then(|| Extent {
+        span: Span::new(0, 4).unwrap(),
+        end: LineCol::new(1, 5).unwrap(),
+    }))
+    .with_contexts(Contexts::new(vec![ContextTag::new("prose").unwrap()]).unwrap())
+    .with_matched_text("text")
+    .with_fix(Some(
+        Fix::new(vec![Edit {
             span: Span::new(0, 4).unwrap(),
-            end: LineCol::new(1, 5).unwrap(),
-        }),
-        contexts: Contexts::new(vec![ContextTag::new("prose").unwrap()]).unwrap(),
-        ai_signal: AiSignal::Weak,
-        matched_text: "text".into(),
-        fix: Some(
-            Fix::new(vec![Edit {
-                span: Span::new(0, 4).unwrap(),
-                text: "t".into(),
-            }])
-            .unwrap(),
-        ),
-        provenance: None,
-        origin: None,
-    }
+            text: "t".into(),
+        }])
+        .unwrap(),
+    ))
+    .unwrap()
 }
 
 fn built_report(p: &Params) -> Report {
@@ -394,7 +413,7 @@ fn built_report(p: &Params) -> Report {
             score,
             passed: !failed,
             categories: vec![CategorySummary {
-                category: CategoryId::new("orwell").unwrap(),
+                category: CategoryName::new("orwell").unwrap(),
                 findings: count,
                 errors: 0,
                 warnings: count,
@@ -409,7 +428,7 @@ fn built_report(p: &Params) -> Report {
             path: NonEmptyString::new("a.md").unwrap(),
             profile: NonEmptyString::new("strict").unwrap(),
             genre: GenreResult {
-                id: GenreId::new("internal").unwrap(),
+                id: GenreRef::new("internal").unwrap(),
                 source: GenreSource::Detected,
                 reasons: vec![slopvac_model::GenreReason {
                     signal: KebabName::new("path-glob").unwrap(),
@@ -428,7 +447,7 @@ fn built_report(p: &Params) -> Report {
             paragraphs: 2,
             findings: vec![finding],
             categories: vec![CategoryScore {
-                category: CategoryId::new("orwell").unwrap(),
+                category: CategoryName::new("orwell").unwrap(),
                 findings: count,
                 errors: 0,
                 warnings: count,
@@ -446,13 +465,13 @@ fn built_report(p: &Params) -> Report {
             per_100_words: density,
             score,
             gate,
-            unchecked: vec![Notice {
-                code: KebabName::new("vale-not-found").unwrap(),
-                level: NoticeLevel::Info,
-                message: NonEmptyString::new("n").unwrap(),
-                path: None,
-                data: serde_json::Map::new(),
-            }],
+            unchecked: vec![Notice::from_catalog(
+                NoticeLevel::Info,
+                NoticeMessage::new(
+                    KebabName::new("vale-not-found").unwrap(),
+                    NonEmptyString::new("n").unwrap(),
+                ),
+            )],
             ai_register: register,
             prose: summary(density, count),
         }],
@@ -511,4 +530,63 @@ fn scalar_constructors_reject_what_the_schema_rejects() {
         assert!(KebabName::new(bad).is_err(), "kebab {bad:?}");
     }
     assert!(KebabName::new("vale-not-found").is_ok());
+}
+
+#[rstest::rstest]
+#[case::core_is_bare("core", "style")]
+#[case::another_plugin_is_qualified("alpha", "alpha:style")]
+fn a_category_name_is_bare_for_core_and_qualified_for_another_plugin(
+    #[case] plugin: &str,
+    #[case] expected: &str,
+) {
+    let category = CategoryId::new("style").unwrap();
+    let name = CategoryName::of(&PackId::new(plugin).unwrap(), &category);
+    assert_eq!(name.as_str(), expected);
+}
+
+#[rstest::rstest]
+#[case::bare("style", None)]
+#[case::qualified("alpha:style", Some("alpha"))]
+fn a_category_name_reports_its_plugin(#[case] name: &str, #[case] plugin: Option<&str>) {
+    assert_eq!(CategoryName::new(name).unwrap().plugin(), plugin);
+}
+
+/// A validator for the published `CategoryName` definition.
+fn published_category_name() -> jsonschema::Validator {
+    let report: Value = load(&schemas().join("lint-report.schema.json"));
+    let schema = report["$defs"]["CategoryName"].clone();
+    jsonschema::options().build(&schema).unwrap()
+}
+
+/// The type, its `Deserialize` and the published schema judge a name the same way.
+#[rstest::rstest]
+#[case::bare("style", true)]
+#[case::hyphenated("ai-residue", true)]
+#[case::qualified("acme:style", true)]
+#[case::empty("", false)]
+#[case::uppercase_category("Style", false)]
+#[case::uppercase_plugin("Acme:style", false)]
+#[case::uppercase_qualified_category("acme:Style", false)]
+#[case::core_prefix("core:style", false)]
+#[case::empty_category("acme:", false)]
+#[case::empty_plugin(":style", false)]
+#[case::two_colons("a:b:c", false)]
+#[case::leading_digit("1a", false)]
+#[case::trailing_newline("style\n", false)]
+#[case::qualified_trailing_newline("acme:style\n", false)]
+fn a_category_name_is_accepted_or_refused_alike_by_the_type_and_the_schema(
+    #[case] name: &str,
+    #[case] accepted: bool,
+) {
+    assert_eq!(CategoryName::new(name).is_ok(), accepted, "new");
+    assert_eq!(
+        serde_json::from_value::<CategoryName>(json!(name)).is_ok(),
+        accepted,
+        "deserialize"
+    );
+    assert_eq!(
+        published_category_name().is_valid(&json!(name)),
+        accepted,
+        "schema"
+    );
 }

@@ -259,12 +259,12 @@
         "budget": 1.0,
         "category": "ste-procedural",
         "errors": 0,
-        "findings": 8,
+        "findings": 7,
         "gating_per_100_words": 0.142,
         "over_budget": false,
-        "per_100_words": 2.273,
-        "score": 90.8,
-        "suggestions": 7,
+        "per_100_words": 1.989,
+        "score": 91.5,
+        "suggestions": 6,
         "warnings": 1
       },
       {
@@ -295,12 +295,12 @@
         "budget": 1.5,
         "category": "ste-sentences",
         "errors": 0,
-        "findings": 4,
+        "findings": 0,
         "gating_per_100_words": 0.0,
         "over_budget": false,
-        "per_100_words": 1.136,
-        "score": 97.2,
-        "suggestions": 4,
+        "per_100_words": 0.0,
+        "score": 100.0,
+        "suggestions": 0,
         "warnings": 0
       },
       {
@@ -485,23 +485,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 14,
-        "end_line": 19,
-        "line": 19,
-        "matched_text": "The dashboard",
-        "message": "Missing article before \"The dashboard\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "suggestion",
-        "span": {
-          "end": 528,
-          "start": 515
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "ste-practices",
         "column": 15,
         "end_column": 24,
@@ -515,23 +498,6 @@
         "span": {
           "end": 538,
           "start": 529
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 14,
-        "end_line": 21,
-        "line": 21,
-        "matched_text": "The dashboard",
-        "message": "Missing article before \"The dashboard\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "suggestion",
-        "span": {
-          "end": 569,
-          "start": 556
         }
       },
       {
@@ -638,40 +604,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 43,
-        "line": 43,
-        "matched_text": "The worker",
-        "message": "Missing article before \"The worker\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "suggestion",
-        "span": {
-          "end": 1112,
-          "start": 1102
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-sentences",
-        "column": 1,
-        "end_column": 11,
-        "end_line": 45,
-        "line": 45,
-        "matched_text": "The worker",
-        "message": "Missing article before \"The worker\".",
-        "replacement": null,
-        "rule_id": "core:ste-sentences.missing-article-or-determiner",
-        "severity": "suggestion",
-        "span": {
-          "end": 1193,
-          "start": 1183
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "ste-practices",
         "column": 23,
         "end_column": 31,
@@ -702,23 +634,6 @@
         "span": {
           "end": 1521,
           "start": 1515
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 1,
-        "end_column": 44,
-        "end_line": 61,
-        "line": 61,
-        "matched_text": "Discard the temporary files after each run.",
-        "message": "The condition follows the command (\"Discard the temporary files after each run.\"). Put the condition first.",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.condition-after-command",
-        "severity": "suggestion",
-        "span": {
-          "end": 1718,
-          "start": 1675
         }
       },
       {
@@ -798,18 +713,18 @@
     },
     "paragraphs": 36,
     "path": "rule-examples-ste-practices.md",
-    "per_100_words": 7.67,
+    "per_100_words": 6.25,
     "profile": "normal",
     "prose": {
       "errors": 1,
-      "findings": 27,
-      "per_100_words": 7.67,
+      "findings": 22,
+      "per_100_words": 6.25,
       "warnings": 2
     },
-    "score": 79.3,
+    "score": 80.8,
     "sentences": 46,
-    "suggestions": 24,
-    "total_findings": 27,
+    "suggestions": 19,
+    "total_findings": 22,
     "unchecked": [],
     "warnings": 2,
     "words": 352

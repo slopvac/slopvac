@@ -6,10 +6,14 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::error::{PluginError, RpcError};
+use crate::error::{CompleteError, PluginError, RpcError};
+use crate::messages::host::{HostPhrase, HostText};
+use crate::protocol::schema::{bare_entry, bare_fields};
+use crate::protocol::text;
 
 /// Most edits a fixer may return for one document (threat model section 5.5).
 pub const MAX_EDITS_PER_DOCUMENT: usize = 1000;
@@ -17,12 +21,14 @@ pub const MAX_EDITS_PER_DOCUMENT: usize = 1000;
 pub const MAX_INSERTED_BYTES: usize = 1 << 20;
 
 /// A half-open byte range into a document's text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// Fields sit in alphabetical order, the order of the wire bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Span {
-    /// First byte.
-    pub start: u64,
     /// One past the last byte.
     pub end: u64,
+    /// First byte.
+    pub start: u64,
 }
 
 /// Whether `offset` is a valid position in `text` (positions.md, "Valid
@@ -54,66 +60,109 @@ impl Span {
     }
 }
 
+/// The pattern that the schema publishes for the `path` of a document and of a recipe file:
+/// relative, with no drive letter, no backslash and no `..` segment. The text is the published
+/// string, byte for byte, so a reader of the schema sees no change. It uses `.`, which the schema
+/// pattern subset forbids, so `patterns.rs` lists it as pending. The checks of
+/// [`check_relative_path`] are stricter, and the host applies them to every path. The host does not
+/// compile this pattern.
+pub(crate) const RELATIVE_PATH_PATTERN: &str =
+    r"^(?!/)(?![A-Za-z]:)(?!.*\\)(?!(.*/)?\.\.(/|(?![\s\S]))).+(?![\s\S])";
+
 /// One document sent to a hook.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+///
+/// Fields sit in alphabetical order, the order of the wire bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[schemars(
+    rename = "PluginDocument",
+    description = text::PLUGIN_DOCUMENT,
+    transform = bare_fields
+)]
 pub struct Document {
     /// Id unique inside the request.
+    #[schemars(length(min = 1))]
     pub id: String,
-    /// UTF-8 text.
-    pub text: String,
     /// Media type, when known.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(transform = slopvac_model::absent_not_null)]
     pub media_type: Option<String>,
     /// Relative path. Sent only when `document-path` is granted.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        transform = slopvac_model::absent_not_null,
+        extend("pattern" = RELATIVE_PATH_PATTERN)
+    )]
     pub path: Option<String>,
+    /// UTF-8 text.
+    pub text: String,
 }
 
 /// A finding sent to a fixer or scorer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// Fields sit in alphabetical order, the order of the wire bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(
+    rename = "PluginFinding",
+    description = text::PLUGIN_FINDING,
+    transform = bare_fields
+)]
 pub struct Finding {
-    /// Qualified rule id.
-    pub rule: String,
-    /// `error`, `warning` or `suggestion`.
-    pub severity: String,
-    /// Where the finding sits.
-    pub span: Span,
     /// Message text.
     pub message: String,
+    /// Qualified rule id.
+    #[schemars(with = "slopvac_model::RuleId")]
+    pub rule: String,
+    /// `error`, `warning` or `suggestion`.
+    #[schemars(with = "slopvac_model::Severity")]
+    pub severity: String,
+    /// Where the finding sits.
+    #[schemars(with = "slopvac_model::Span")]
+    pub span: Span,
 }
 
 /// A document with the findings a fixer or scorer sees.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+///
+/// `findings` is declared first so that, with the flattened document, the keys keep
+/// alphabetical order, the order of the wire bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct FindingsDocument {
+    /// The selected findings.
+    pub findings: Vec<Finding>,
     /// The document.
     #[serde(flatten)]
     pub document: Document,
-    /// The selected findings.
-    pub findings: Vec<Finding>,
 }
 
 /// A context tag from a tagger.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
+#[schemars(description = text::TAG, transform = bare_fields)]
 pub struct Tag {
     /// Context tag name.
+    #[schemars(with = "slopvac_model::ContextTag")]
     pub kind: String,
     /// Where it applies.
+    #[schemars(with = "slopvac_model::Span")]
     pub span: Span,
     /// 0 to 1.
+    #[schemars(extend("minimum" = 0, "maximum" = 1))]
     pub confidence: f64,
     /// Why the tagger thinks so.
     pub evidence: String,
 }
 
 /// A prose segment from an extractor.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
+#[schemars(description = text::SEGMENT, transform = bare_fields)]
 pub struct Segment {
     /// Source span.
+    #[schemars(with = "slopvac_model::Span")]
     pub span: Span,
     /// Context of the segment.
+    #[schemars(with = "slopvac_model::ContextTag")]
     pub context: String,
     /// Converted text when it differs from the source.
     #[serde(default, deserialize_with = "present_string")]
+    #[schemars(transform = slopvac_model::absent_not_null)]
     pub text: Option<String>,
 }
 
@@ -123,19 +172,22 @@ fn present_string<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Strin
 }
 
 /// An edit from a fixer.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[schemars(description = text::FIX_EDIT, transform = bare_fields)]
 pub struct FixEdit {
     /// Index into the findings sent for the document.
     pub finding: u64,
     /// Replaced range.
+    #[schemars(with = "slopvac_model::Span")]
     pub span: Span,
     /// Replacement text.
     pub text: String,
 }
 
 /// What a recipe wants done to a file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
+#[schemars(inline, transform = bare_entry)]
 pub enum RecipeAction {
     /// Create or replace.
     Write,
@@ -146,19 +198,34 @@ pub enum RecipeAction {
 }
 
 /// One file in a recipe plan.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[schemars(
+    description = text::RECIPE_FILE,
+    transform = bare_fields,
+    extend(
+        "if" = {"properties": {"action": {"enum": ["write", "merge"]}}},
+        "then" = {"required": ["content"]}
+    )
+)]
 pub struct RecipeFile {
     /// Path relative to the project root.
+    #[schemars(extend("pattern" = RELATIVE_PATH_PATTERN))]
     pub path: String,
     /// What to do.
     pub action: RecipeAction,
     /// New content for write and merge.
     #[serde(default, deserialize_with = "present_string")]
+    #[schemars(transform = slopvac_model::absent_not_null)]
     pub content: Option<String>,
 }
 
 /// A rendered report.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[schemars(
+    rename = "RenderResult",
+    description = text::RENDER_RESULT,
+    transform = bare_fields
+)]
 pub struct Rendered {
     /// The text. Callers sanitise it before a terminal write.
     pub output: String,
@@ -177,16 +244,75 @@ pub struct Completion {
     pub model: String,
 }
 
+/// The review task of `provider/complete`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+#[schemars(inline, rename_all = "kebab-case")]
+#[non_exhaustive]
+pub enum ProviderTask {
+    /// Check the changed claims.
+    FactCheck,
+    /// Review the changed passages.
+    Update,
+    /// Review the whole document.
+    Rewrite,
+}
+
+impl ProviderTask {
+    /// The task as the protocol names it.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::FactCheck => "fact-check",
+            Self::Update => "update",
+            Self::Rewrite => "rewrite",
+        }
+    }
+}
+
+/// What a `provider/complete` call sends, apart from the hook id that the handshake picks: the
+/// `task`, the `model` when one is set, and the `items`.
+///
+/// `slopvac review` prints this value in its plan and sends the same value, so the dry run
+/// and the call cannot drift apart.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[schemars(inline, deny_unknown_fields, transform = bare_fields)]
+#[non_exhaustive]
+pub struct CompleteRequest {
+    /// The review task.
+    pub task: ProviderTask,
+    /// The reviewer model. A call needs one; a dry run without one leaves it out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1), transform = slopvac_model::absent_not_null)]
+    pub model: Option<String>,
+    /// The items, at least one.
+    #[schemars(length(min = 1))]
+    pub items: Vec<CompleteItem>,
+}
+
+impl CompleteRequest {
+    /// A request for `task` on `model` with `items`.
+    #[must_use]
+    pub fn new(task: ProviderTask, model: Option<String>, items: Vec<CompleteItem>) -> Self {
+        Self { task, model, items }
+    }
+}
+
 /// An item sent to a provider.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+///
+/// Fields sit in alphabetical order, the order of the wire bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[schemars(inline, transform = bare_entry)]
 pub struct CompleteItem {
     /// Id unique inside the request.
+    #[schemars(length(min = 1))]
     pub id: String,
-    /// Text to review.
-    pub text: String,
     /// Extra instruction.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(transform = slopvac_model::absent_not_null)]
     pub instruction: Option<String>,
+    /// Text to review.
+    pub text: String,
 }
 
 fn invalid(msg: impl Into<String>) -> PluginError {
@@ -209,20 +335,20 @@ pub fn parse_error_object(v: &Value) -> Result<RpcError, PluginError> {
     let code = v
         .get("code")
         .and_then(Value::as_i64)
-        .ok_or_else(|| invalid("error.code is missing or not an integer"))?;
+        .ok_or_else(|| invalid(HostPhrase::ErrorCodeMissing.as_static()))?;
     let message = v
         .get("message")
         .and_then(Value::as_str)
-        .ok_or_else(|| invalid("error.message is missing"))?;
+        .ok_or_else(|| invalid(HostPhrase::ErrorMessageMissing.as_static()))?;
     let slopvac_code = v
         .pointer("/data/slopvac_code")
         .and_then(Value::as_str)
         .filter(|s| is_slopvac_code(s))
-        .ok_or_else(|| invalid("error.data.slopvac_code is missing or not kebab-case"))?;
+        .ok_or_else(|| invalid(HostPhrase::ErrorPluginCode.as_static()))?;
     Ok(RpcError {
         code,
         message: message.to_owned(),
-        slopvac_code: slopvac_code.to_owned(),
+        plugin_code: slopvac_code.to_owned(),
         data: v.get("data").cloned().unwrap_or(Value::Null),
     })
 }
@@ -255,28 +381,38 @@ pub fn match_entries<'a>(
     let entries = result
         .get("results")
         .and_then(Value::as_array)
-        .ok_or_else(|| invalid("`results` is missing or not an array"))?;
+        .ok_or_else(|| invalid(HostPhrase::ResultsMissing.as_static()))?;
     let mut by_id: HashMap<&str, &Value> = HashMap::new();
     for e in entries {
-        let id = e
-            .get(key)
-            .and_then(Value::as_str)
-            .ok_or_else(|| invalid(format!("a result entry has no string `{key}`")))?;
+        let id = e.get(key).and_then(Value::as_str).ok_or_else(|| {
+            invalid(
+                HostText::EntryKeyMissing {
+                    key: key.to_owned(),
+                }
+                .to_string(),
+            )
+        })?;
         if !sent.contains(&id) {
-            return Err(invalid(format!(
-                "result for `{id}`, which was not requested"
-            )));
+            return Err(invalid(
+                HostText::ResultNotRequested { id: id.to_owned() }.to_string(),
+            ));
         }
         if by_id.insert(id, e).is_some() {
-            return Err(invalid(format!("duplicate result for `{id}`")));
+            return Err(invalid(
+                HostText::ResultDuplicate { id: id.to_owned() }.to_string(),
+            ));
         }
     }
     sent.iter()
         .map(|id| {
-            by_id
-                .get(id)
-                .copied()
-                .ok_or_else(|| invalid(format!("no result for `{id}`")))
+            by_id.get(id).copied().ok_or_else(|| {
+                invalid(
+                    HostText::ResultMissing {
+                        id: (*id).to_owned(),
+                    }
+                    .to_string(),
+                )
+            })
         })
         .collect()
 }
@@ -285,12 +421,25 @@ fn array_of<'a>(entry: &'a Value, field: &str) -> Result<&'a [Value], PluginErro
     match entry.get(field) {
         None => Ok(&[]),
         Some(Value::Array(a)) => Ok(a),
-        Some(_) => Err(invalid(format!("`{field}` is not an array"))),
+        Some(_) => Err(invalid(
+            HostText::FieldNotArray {
+                field: field.to_owned(),
+            }
+            .to_string(),
+        )),
     }
 }
 
-fn from<T: for<'de> Deserialize<'de>>(v: &Value, what: &str) -> Result<T, PluginError> {
-    T::deserialize(v).map_err(|e| invalid(format!("{what}: {e}")))
+pub(crate) fn from<T: for<'de> Deserialize<'de>>(v: &Value, what: &str) -> Result<T, PluginError> {
+    T::deserialize(v).map_err(|e| {
+        invalid(
+            HostText::ParseFailed {
+                what: what.to_owned(),
+                error: e.to_string(),
+            }
+            .to_string(),
+        )
+    })
 }
 
 /// Parse and check the tags of one document entry.
@@ -303,18 +452,18 @@ pub fn parse_tags(entry: &Value, text: &str) -> Result<Vec<Tag>, PluginError> {
         .map(|v| {
             let tag: Tag = from(v, "tag")?;
             if !is_kebab(&tag.kind) {
-                return Err(invalid(format!(
-                    "tag kind `{}` is not kebab-case",
-                    tag.kind
-                )));
-            }
-            if !tag.span.fits(text) {
                 return Err(invalid(
-                    "tag span is outside the text or inside a character",
+                    HostText::TagKind {
+                        kind: tag.kind.clone(),
+                    }
+                    .to_string(),
                 ));
             }
+            if !tag.span.fits(text) {
+                return Err(invalid(HostPhrase::TagSpan.as_static()));
+            }
             if !(0.0..=1.0).contains(&tag.confidence) {
-                return Err(invalid("tag confidence is outside 0..=1"));
+                return Err(invalid(HostPhrase::TagConfidence.as_static()));
             }
             Ok(tag)
         })
@@ -331,12 +480,10 @@ pub fn parse_segments(entry: &Value, text: &str) -> Result<Vec<Segment>, PluginE
         .map(|v| {
             let seg: Segment = from(v, "segment")?;
             if !is_kebab(&seg.context) {
-                return Err(invalid("segment context is not kebab-case"));
+                return Err(invalid(HostPhrase::SegmentContext.as_static()));
             }
             if !seg.span.fits(text) {
-                return Err(invalid(
-                    "segment span is outside the text or inside a character",
-                ));
+                return Err(invalid(HostPhrase::SegmentSpan.as_static()));
             }
             Ok(seg)
         })
@@ -351,11 +498,13 @@ pub fn parse_score(entry: &Value) -> Result<Option<f64>, PluginError> {
     match entry.get("score") {
         None => Ok(None),
         Some(v) => {
-            let s = v.as_f64().ok_or_else(|| invalid("score is not a number"))?;
+            let s = v
+                .as_f64()
+                .ok_or_else(|| invalid(HostPhrase::ScoreNotNumber.as_static()))?;
             if s.is_finite() && s >= 0.0 {
                 Ok(Some(s))
             } else {
-                Err(invalid("score is negative"))
+                Err(invalid(HostPhrase::ScoreNegative.as_static()))
             }
         }
     }
@@ -377,10 +526,13 @@ pub fn parse_edits(
 ) -> Result<Vec<FixEdit>, PluginError> {
     let raw = array_of(entry, "edits")?;
     if raw.len() > MAX_EDITS_PER_DOCUMENT {
-        return Err(invalid(format!(
-            "{} edits exceed the limit of {MAX_EDITS_PER_DOCUMENT}",
-            raw.len()
-        )));
+        return Err(invalid(
+            HostText::EditsExceed {
+                count: raw.len(),
+                max: MAX_EDITS_PER_DOCUMENT,
+            }
+            .to_string(),
+        ));
     }
     let edits: Vec<FixEdit> = raw
         .iter()
@@ -391,15 +543,17 @@ pub fn parse_edits(
             .ok()
             .filter(|&i| i < findings.len());
         let Some(idx) = idx else {
-            return Err(invalid(format!("edit names missing finding {}", e.finding)));
+            return Err(invalid(
+                HostText::EditMissingFinding { finding: e.finding }.to_string(),
+            ));
         };
         if !e.span.fits(text) {
-            return Err(invalid(
-                "edit span is outside the text or inside a character",
-            ));
+            return Err(invalid(HostPhrase::EditSpan.as_static()));
         }
         if !findings[idx].span.contains(&e.span) {
-            return Err(invalid(format!("edit lies outside finding {idx}")));
+            return Err(invalid(
+                HostText::EditOutsideFinding { index: idx }.to_string(),
+            ));
         }
     }
     let mut order: Vec<&FixEdit> = edits.iter().collect();
@@ -407,7 +561,7 @@ pub fn parse_edits(
     for pair in order.windows(2) {
         let (a, b) = (pair[0].span, pair[1].span);
         if a.end > b.start {
-            return Err(invalid("edits overlap"));
+            return Err(invalid(HostPhrase::EditsOverlap.as_static()));
         }
     }
     let span_bytes: u64 = findings
@@ -421,9 +575,9 @@ pub fn parse_edits(
         .min(MAX_INSERTED_BYTES);
     let inserted: usize = edits.iter().map(|e| e.text.len()).sum();
     if inserted > cap {
-        return Err(invalid(format!(
-            "{inserted} inserted bytes exceed the cap of {cap}"
-        )));
+        return Err(invalid(
+            HostText::InsertedExceed { inserted, cap }.to_string(),
+        ));
     }
     Ok(edits)
 }
@@ -444,12 +598,28 @@ pub fn parse_completions(
     result: &Value,
     sent: &[&str],
 ) -> Result<Vec<Result<Completion, RpcError>>, PluginError> {
-    let entries = match_entries(result, "item", sent)?;
+    check_completions(result, sent).map_err(PluginError::from)
+}
+
+/// Check the result of a provider against the sent item ids, and say which stage refused it.
+///
+/// The entries come back in the order of `sent`, whatever order the plugin used.
+///
+/// # Errors
+/// [`CompleteError::Refused`] when the result breaks plugin-protocol.md section 5.3: no
+/// `results` list, an entry without an `item` string, an item that is missing, not requested or
+/// repeated, or an entry without `error` that lacks `text` or a non-empty `model`.
+/// [`CompleteError::Host`] for an entry whose error object is itself malformed.
+pub fn check_completions(
+    result: &Value,
+    sent: &[&str],
+) -> Result<Vec<Result<Completion, RpcError>>, CompleteError> {
+    let entries = match_entries(result, "item", sent).map_err(CompleteError::Refused)?;
     entries
         .into_iter()
         .map(|e| {
             if let Some(err) = e.get("error") {
-                return Ok(Err(parse_error_object(err)?));
+                return Ok(Err(parse_error_object(err).map_err(CompleteError::Host)?));
             }
             let text = e.get("text").and_then(Value::as_str);
             let model = e
@@ -457,9 +627,9 @@ pub fn parse_completions(
                 .and_then(Value::as_str)
                 .filter(|m| !m.is_empty());
             let (Some(text), Some(model)) = (text, model) else {
-                return Err(invalid(
-                    "a provider entry without `error` needs `text` and `model`",
-                ));
+                return Err(CompleteError::Refused(invalid(
+                    HostPhrase::ProviderEntry.as_static(),
+                )));
             };
             let item = e.get("item").and_then(Value::as_str).unwrap_or_default();
             Ok(Ok(Completion {
@@ -509,41 +679,50 @@ const WINDOWS_RESERVED: [&str; 28] = [
 /// The reason the path is refused.
 pub fn check_relative_path(p: &str) -> Result<(), String> {
     if p.is_empty() {
-        return Err("empty path".into());
+        return Err(HostPhrase::PathEmpty.as_static().into());
     }
     if p.len() > 1024 {
-        return Err("path longer than 1024 bytes".into());
+        return Err(HostPhrase::PathTooLong.as_static().into());
     }
     if p.starts_with('/') || p.contains('\\') {
-        return Err("absolute path or backslash".into());
+        return Err(HostPhrase::PathAbsolute.as_static().into());
     }
     if p.chars().any(char::is_control) {
-        return Err("control character in path".into());
+        return Err(HostPhrase::PathControl.as_static().into());
     }
     let bytes = p.as_bytes();
     if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
-        return Err("drive letter".into());
+        return Err(HostPhrase::PathDrive.as_static().into());
     }
     if let Some(c) = p
         .chars()
         .find(|c| matches!(c, ':' | '<' | '>' | '"' | '|' | '?' | '*'))
     {
-        return Err(format!("character `{c}` is reserved on Windows"));
+        return Err(HostText::PathReservedChar {
+            character: c.to_string(),
+        }
+        .to_string());
     }
     let segments: Vec<&str> = p.split('/').collect();
     if segments.len() > 32 {
-        return Err("more than 32 path segments".into());
+        return Err(HostPhrase::PathSegments.as_static().into());
     }
     for seg in segments {
         if seg.is_empty() || seg == "." || seg == ".." {
-            return Err(format!("segment `{seg}` is not a normal name"));
+            return Err(HostText::SegmentNotNormal {
+                segment: seg.to_owned(),
+            }
+            .to_string());
         }
         if seg.ends_with('.') || seg.ends_with(' ') {
-            return Err("segment ends in a dot or space".into());
+            return Err(HostPhrase::SegmentDotSpace.as_static().into());
         }
         let stem = seg.split('.').next().unwrap_or(seg).to_ascii_lowercase();
         if WINDOWS_RESERVED.contains(&stem.as_str()) {
-            return Err(format!("reserved name `{seg}`"));
+            return Err(HostText::ReservedName {
+                segment: seg.to_owned(),
+            }
+            .to_string());
         }
     }
     Ok(())
@@ -557,20 +736,37 @@ pub fn parse_recipe(result: &Value) -> Result<Vec<RecipeFile>, PluginError> {
     let files = result
         .get("files")
         .and_then(Value::as_array)
-        .ok_or_else(|| invalid("`files` is missing or not an array"))?;
+        .ok_or_else(|| invalid(HostPhrase::FilesMissing.as_static()))?;
     let mut seen = HashSet::new();
     files
         .iter()
         .map(|v| {
             let f: RecipeFile = from(v, "recipe file")?;
-            check_relative_path(&f.path)
-                .map_err(|e| invalid(format!("recipe path `{}`: {e}", f.path)))?;
+            check_relative_path(&f.path).map_err(|e| {
+                invalid(
+                    HostText::RecipePath {
+                        path: f.path.clone(),
+                        reason: e,
+                    }
+                    .to_string(),
+                )
+            })?;
             if matches!(f.action, RecipeAction::Write | RecipeAction::Merge) && f.content.is_none()
             {
-                return Err(invalid(format!("recipe file `{}` has no content", f.path)));
+                return Err(invalid(
+                    HostText::RecipeNoContent {
+                        path: f.path.clone(),
+                    }
+                    .to_string(),
+                ));
             }
             if !seen.insert(f.path.to_lowercase()) {
-                return Err(invalid(format!("recipe path `{}` appears twice", f.path)));
+                return Err(invalid(
+                    HostText::RecipePathTwice {
+                        path: f.path.clone(),
+                    }
+                    .to_string(),
+                ));
             }
             Ok(f)
         })
@@ -587,20 +783,30 @@ pub fn parse_recipe(result: &Value) -> Result<Vec<RecipeFile>, PluginError> {
 /// The reason the target is refused.
 pub fn resolve_in_root(root: &Path, rel: &str) -> Result<PathBuf, String> {
     check_relative_path(rel)?;
-    let root = root
-        .canonicalize()
-        .map_err(|e| format!("project root: {e}"))?;
+    let root = root.canonicalize().map_err(|e| {
+        HostText::ProjectRoot {
+            error: e.to_string(),
+        }
+        .to_string()
+    })?;
     let mut cur = root.clone();
     let mut rest = rel.split('/');
     for seg in rest.by_ref() {
         cur.push(seg);
         match std::fs::symlink_metadata(&cur) {
             Ok(m) if m.file_type().is_symlink() => {
-                let resolved = cur
-                    .canonicalize()
-                    .map_err(|e| format!("symlink `{}`: {e}", cur.display()))?;
+                let resolved = cur.canonicalize().map_err(|e| {
+                    HostText::Symlink {
+                        path: cur.display().to_string(),
+                        error: e.to_string(),
+                    }
+                    .to_string()
+                })?;
                 if !resolved.starts_with(&root) {
-                    return Err(format!("`{rel}` leaves the project root through a symlink"));
+                    return Err(HostText::LeavesRoot {
+                        path: rel.to_owned(),
+                    }
+                    .to_string());
                 }
                 cur = resolved;
             }
@@ -609,7 +815,13 @@ pub fn resolve_in_root(root: &Path, rel: &str) -> Result<PathBuf, String> {
                 cur.extend(rest);
                 break;
             }
-            Err(e) => return Err(format!("`{}`: {e}", cur.display())),
+            Err(e) => {
+                return Err(HostText::PathError {
+                    path: cur.display().to_string(),
+                    error: e.to_string(),
+                }
+                .to_string());
+            }
         }
     }
     Ok(cur)
@@ -653,7 +865,7 @@ mod tests {
         Finding {
             rule: "core:x".into(),
             severity: "warning".into(),
-            span: Span { start, end },
+            span: Span { end, start },
             message: "m".into(),
         }
     }
@@ -832,6 +1044,41 @@ mod tests {
         ] {
             assert!(parse_completions(&bad, &sent).is_err(), "{bad}");
         }
+    }
+
+    /// The result check is the one stage that `review` reports under its own code, so each
+    /// refusal must say which stage it came from.
+    #[test]
+    fn a_completion_refusal_names_the_stage_that_refused_it() {
+        let sent = ["i1", "i2"];
+        let ok = |i: &str| json!({"item": i, "text": "t", "model": "m"});
+        for refused in [
+            json!({"results": "none"}),
+            json!({"results": [ok("i1")]}),
+            json!({"results": [ok("i1"), ok("i2"), ok("i3")]}),
+            json!({"results": [ok("i1"), ok("i1"), ok("i2")]}),
+            json!({"results": [ok("i1"), {"item": "i2", "model": "m"}]}),
+            json!({"results": [ok("i1"), {"item": "i2", "text": "t", "model": ""}]}),
+        ] {
+            let err = check_completions(&refused, &sent).unwrap_err();
+            assert!(
+                matches!(err, CompleteError::Refused(_)),
+                "{refused}: {err:?}"
+            );
+            assert_eq!(
+                PluginError::from(err).slopvac_code(),
+                "plugin-output-invalid"
+            );
+        }
+        let malformed_error =
+            json!({"results": [ok("i1"), {"item": "i2", "error": {"message": "m"}}]});
+        let err = check_completions(&malformed_error, &sent).unwrap_err();
+        assert!(matches!(err, CompleteError::Host(_)), "{err:?}");
+        // An error entry needs no model, and the entries follow the sent order.
+        let error_entry = json!({"item": "i1", "error": {"code": -32603, "message": "m", "data": {"slopvac_code": "internal-error"}}});
+        let out = check_completions(&json!({"results": [ok("i2"), error_entry]}), &sent).unwrap();
+        assert_eq!(out[0].as_ref().unwrap_err().code_name(), "internal-error");
+        assert_eq!(out[1].as_ref().unwrap().item, "i2");
     }
 
     #[test]

@@ -1,16 +1,40 @@
 use slopvac_pcre2::{CompileError, MatchError, Options, Regex};
 
-use crate::rewrite::compat;
+use crate::messages::TextMessage;
+use crate::rewrite::compat_shared;
 
 /// A pattern failed at match time, for example by exhausting a PCRE2 match, depth or
 /// heap limit. The text is then not fully analysed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("pattern match failed: {0}")]
+#[error("{}", match_text(.0))]
 pub struct TextError(String);
+
+fn match_text(reason: &str) -> String {
+    TextMessage::MatchFailed {
+        reason: reason.to_owned(),
+    }
+    .to_string()
+}
+
+fn invalid_text(reason: &str) -> String {
+    TextMessage::PatternInvalid {
+        reason: reason.to_owned(),
+    }
+    .to_string()
+}
 
 impl From<MatchError> for TextError {
     fn from(e: MatchError) -> Self {
         Self(e.to_string())
+    }
+}
+
+impl TextError {
+    /// Why the match failed: the `slopvac-pcre2` text of the limit or fault, such as `match
+    /// limit of 10000000 exceeded`. It holds no document text and no pattern.
+    #[must_use]
+    pub fn reason(&self) -> &str {
+        &self.0
     }
 }
 
@@ -27,7 +51,7 @@ pub(crate) fn re_i(pattern: &str) -> Regex {
 
 fn try_build(pattern: &str, caseless: bool, jit: bool) -> Result<Regex, CompileError> {
     Regex::new(
-        &compat(pattern),
+        &compat_shared(pattern),
         Options::new().caseless(caseless).ucp(true).jit(jit),
     )
 }
@@ -39,7 +63,7 @@ fn build(pattern: &str, caseless: bool) -> Regex {
 
 /// A pattern did not compile.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("pattern does not compile: {0}")]
+#[error("{}", invalid_text(.0))]
 pub struct PatternError(String);
 
 /// A PCRE2 pattern compiled in UTF and Unicode-property mode, for rule data.
@@ -57,12 +81,41 @@ impl Pattern {
         Self::with_jit(source, caseless, false)
     }
 
-    /// Like [`Pattern::new`], with the PCRE2 JIT switched on or off. The JIT is faster but
-    /// does not bound CPU time on hostile input, so use it only for patterns you trust.
+    /// Like [`Pattern::new`], with the PCRE2 JIT switched on or off. The JIT is faster, and a
+    /// call it gives up on runs again on the interpreter under its limits.
     pub fn with_jit(source: &str, caseless: bool, jit: bool) -> Result<Self, PatternError> {
         try_build(source, caseless, jit)
             .map(Self)
             .map_err(|e| PatternError(e.to_string()))
+    }
+
+    /// Size in bytes of the compiled pattern (`PCRE2_INFO_SIZE`).
+    #[must_use]
+    pub fn compiled_size(&self) -> usize {
+        self.0.compiled_size()
+    }
+
+    /// Whether the pattern has JIT code. False when it was compiled for the interpreter, and
+    /// on a target without a JIT.
+    #[must_use]
+    pub fn is_jit(&self) -> bool {
+        self.0.is_jit()
+    }
+
+    /// Size in bytes of the JIT code (`PCRE2_INFO_JITSIZE`), or zero without JIT code.
+    #[must_use]
+    pub fn jit_size(&self) -> usize {
+        self.0.jit_size()
+    }
+
+    /// Whether [`Pattern::with_jit`] requested the JIT but the pattern runs on the interpreter
+    /// because it has a variable-length lookbehind, where PCRE2's JIT and interpreter
+    /// disagree. False without a JIT request. A test seam: it exists only with the
+    /// `test-support` feature.
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub fn jit_skipped_for_lookbehind(&self) -> bool {
+        self.0.jit_skipped_for_lookbehind()
     }
 
     /// Byte ranges of every non-overlapping match, left to right.

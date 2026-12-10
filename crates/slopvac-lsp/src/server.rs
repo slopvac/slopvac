@@ -10,6 +10,7 @@
 //! are needed and are never stored across versions (`docs/contract/positions.md`).
 
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsStr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -19,37 +20,32 @@ use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestI
 use lsp_types::{
     CodeAction, CodeActionKind, CodeActionOrCommand, CodeActionParams,
     CodeActionProviderCapability, Diagnostic, DiagnosticSeverity, DidChangeTextDocumentParams,
-    DidCloseTextDocumentParams, DidOpenTextDocumentParams, DidSaveTextDocumentParams, Hover,
-    HoverContents, HoverParams, HoverProviderCapability, InitializeParams, MarkupContent,
-    MarkupKind, NumberOrString, Position, PositionEncodingKind, PublishDiagnosticsParams, Range,
-    SaveOptions, ServerCapabilities, ServerInfo, TextDocumentSyncCapability, TextDocumentSyncKind,
-    TextDocumentSyncOptions, TextDocumentSyncSaveOptions, TextEdit, Uri, WorkspaceEdit,
+    DidChangeWatchedFilesParams, DidChangeWatchedFilesRegistrationOptions,
+    DidCloseTextDocumentParams, DidOpenTextDocumentParams, DidSaveTextDocumentParams,
+    FileSystemWatcher, GlobPattern, Hover, HoverContents, HoverParams, HoverProviderCapability,
+    InitializeParams, InitializeResult, MarkupContent, MarkupKind, MessageType, NumberOrString,
+    Position, PositionEncodingKind, PublishDiagnosticsParams, Range, Registration,
+    RegistrationParams, SaveOptions, ServerCapabilities, ServerInfo, ShowMessageParams,
+    TextDocumentSyncCapability, TextDocumentSyncKind, TextDocumentSyncOptions,
+    TextDocumentSyncSaveOptions, TextEdit, Unregistration, UnregistrationParams, Uri,
+    WorkspaceEdit,
 };
-use slopvac_model::{PositionEncoding, Severity, SourceIndex};
+use slopvac_engine::allow_directive;
+use slopvac_model::{Notice, PositionEncoding, Severity, SourceIndex};
 
-use crate::analysis::{Analysis, Item, analyze};
+use slopvac_messages::render;
+
+use crate::analysis::{Analysis, Item, analyze, unreadable_path};
 use crate::convert::{item_range, span_range, touches};
-use crate::linter::{Check, Linter};
-
-/// A failure that ends the server.
-#[derive(Debug, thiserror::Error)]
-pub enum ServerError {
-    /// The connection broke or the client broke the protocol.
-    #[error("protocol error: {0}")]
-    Protocol(#[from] lsp_server::ProtocolError),
-    /// The client sent `initialize` parameters this server cannot read.
-    #[error("invalid initialize parameters: {0}")]
-    Initialize(#[from] serde_json::Error),
-    /// The connection closed while the server was still sending.
-    #[error("the client connection closed")]
-    Closed,
-    /// The lint worker thread panicked.
-    #[error("the lint worker panicked")]
-    WorkerPanicked,
-}
+use crate::linter::{Check, ConfigFailure, Linter};
+use crate::messages::{LspMessage, ServerError};
+use crate::uri::{file_path, file_uri};
 
 /// How long a clean exit waits for queued diagnostics to reach the client.
 const FLUSH_WAIT: Duration = Duration::from_secs(5);
+
+/// How long the end of a session waits for the lint worker to finish what is queued.
+const WORKER_WAIT: Duration = Duration::from_secs(5);
 
 /// How a served session ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +62,8 @@ pub struct Server {
     linter: Arc<dyn Linter>,
     checks: Vec<Arc<dyn Check>>,
     hook: Option<PublishHook>,
+    startup: Vec<Notice>,
+    startup_failure: Option<ConfigFailure>,
 }
 
 /// Called with the document uri while the document lock is held, after a diagnostics
@@ -80,7 +78,27 @@ impl Server {
             linter,
             checks: Vec::new(),
             hook: None,
+            startup: Vec::new(),
+            startup_failure: None,
         }
+    }
+
+    /// Show `failure` right after the handshake, the way a reload that fails shows it: on the
+    /// file that failed, until a later reload succeeds. It is the failure of the config the
+    /// linter was built from.
+    #[must_use]
+    pub fn with_startup_failure(mut self, failure: ConfigFailure) -> Self {
+        self.startup_failure = Some(failure);
+        self
+    }
+
+    /// Show `notices` to the client once, as `window/showMessage` warnings, right after the
+    /// handshake. They are the facts about the config the linter was built from, such as
+    /// a rule id that no rule has. Linting goes on.
+    #[must_use]
+    pub fn with_startup_notices(mut self, notices: Vec<Notice>) -> Self {
+        self.startup = notices;
+        self
     }
 
     /// Run `hook` with the document uri between the freshness check and queueing a
@@ -103,15 +121,32 @@ impl Server {
 
     /// Serve one client until it sends `shutdown` and `exit`.
     pub fn serve(self, connection: &Connection) -> Result<Exit, ServerError> {
-        let (id, params) = connection.initialize_start()?;
-        let params: InitializeParams = serde_json::from_value(params)?;
+        let (id, params) = connection
+            .initialize_start()
+            .map_err(ServerError::protocol)?;
+        let params: InitializeParams =
+            serde_json::from_value(params).map_err(|e| ServerError::initialize(&e))?;
         let encoding = negotiate(&params);
-        let capabilities = capabilities(encoding);
-        let init = serde_json::json!({
-            "capabilities": capabilities,
-            "serverInfo": ServerInfo { name: "slopvac".to_owned(), version: None },
-        });
-        connection.initialize_finish(id, init)?;
+        let can_watch = params
+            .capabilities
+            .workspace
+            .as_ref()
+            .and_then(|w| w.did_change_watched_files.as_ref())
+            .and_then(|w| w.dynamic_registration)
+            .unwrap_or(false);
+        let init = serde_json::to_value(InitializeResult {
+            capabilities: capabilities(encoding),
+            server_info: Some(ServerInfo {
+                name: "slopvac".to_owned(),
+                version: None,
+            }),
+        })
+        // The result holds only strings, booleans and numbers, so this does not fail. The
+        // protocol error is the nearest honest answer if it ever does.
+        .map_err(|_| ServerError::Protocol)?;
+        connection
+            .initialize_finish(id, init)
+            .map_err(ServerError::protocol)?;
 
         let shared = Arc::new(Shared {
             linter: self.linter,
@@ -120,6 +155,10 @@ impl Server {
             docs: Mutex::new(HashMap::new()),
             next_generation: AtomicU64::new(1),
             hook: self.hook,
+            config_shown: Mutex::new(None),
+            epoch: AtomicU64::new(0),
+            can_watch,
+            watch: Mutex::new(Watch::default()),
         });
         // Diagnostics are queued here under the document lock, in the order the lock
         // decided, and a writer thread sends them. The transport may block when the client
@@ -140,17 +179,37 @@ impl Server {
             })
             .map_err(|_| ServerError::WorkerPanicked)?;
         let (jobs_tx, jobs_rx) = crossbeam_channel::unbounded::<String>();
+        let (worker_done_tx, worker_done) = crossbeam_channel::bounded::<()>(1);
+        // Joined only when it ends within `WORKER_WAIT`: a lint that does not end keeps it
+        // running until the process exits.
         let worker = {
             let shared = Arc::clone(&shared);
             let out = queue_tx.clone();
             std::thread::Builder::new()
                 .name("slopvac-lsp-lint".to_owned())
-                .spawn(move || worker(&shared, &jobs_rx, &out))
+                .spawn(move || {
+                    worker(&shared, &jobs_rx, &out);
+                    // The send fails only when `serve` stopped waiting, so no one needs it.
+                    let _ = worker_done_tx.send(());
+                })
                 .map_err(|_| ServerError::WorkerPanicked)?
         };
+        // `initialize_finish` has taken the client's `initialized`, so the client is ready.
+        for notice in &self.startup {
+            show_warning(&queue_tx, notice);
+        }
+        show_config_failure(&shared, self.startup_failure.as_ref(), &queue_tx);
+        sync_watch(&shared, &queue_tx);
         let result = main_loop(&shared, connection, &jobs_tx, &queue_tx);
         drop(jobs_tx);
-        worker.join().map_err(|_| ServerError::WorkerPanicked)?;
+        // A worker that panicked drops its sender without sending, so the wait ends at once
+        // and the join reports the panic.
+        if !matches!(
+            worker_done.recv_timeout(WORKER_WAIT),
+            Err(crossbeam_channel::RecvTimeoutError::Timeout)
+        ) {
+            worker.join().map_err(|_| ServerError::WorkerPanicked)?;
+        }
         drop(queue_tx);
         if result.is_ok() {
             // Give the writer time to flush what is queued. A client that stopped reading
@@ -211,6 +270,26 @@ struct Shared {
     docs: Mutex<HashMap<String, Doc>>,
     next_generation: AtomicU64,
     hook: Option<PublishHook>,
+    /// The uri that carries the config failure diagnostic, while one is shown.
+    config_shown: Mutex<Option<String>>,
+    /// Counts config reloads. It is odd while a reload runs and even otherwise. An analysis
+    /// is kept and published only when the epoch it began under is even and still current,
+    /// so a lint never straddles a reload: one that began before the reload, or while it
+    /// ran, carries a result of the old config, and the reload lints the document again.
+    epoch: AtomicU64,
+    /// Whether the client can register file watchers.
+    can_watch: bool,
+    /// The watcher registration the client holds.
+    watch: Mutex<Watch>,
+}
+
+/// The file watchers registered with the client.
+#[derive(Default)]
+struct Watch {
+    /// Counts registrations. It numbers the next registration id.
+    registrations: u64,
+    /// The globs of the current registration, once there is one.
+    globs: Option<Vec<String>>,
 }
 
 impl Shared {
@@ -239,27 +318,92 @@ impl Shared {
         }
     }
 
+    /// The current epoch (see [`Shared::epoch`]).
+    fn epoch(&self) -> u64 {
+        self.epoch.load(Ordering::SeqCst)
+    }
+
+    /// Whether work that began under `epoch` still belongs to the config on disk: no reload
+    /// ran or began since, and none was running when it began.
+    fn settled(&self, epoch: u64) -> bool {
+        epoch.is_multiple_of(2) && self.epoch() == epoch
+    }
+
+    /// The paths of the documents open now. A path that is not text is left out, as such a
+    /// document is not linted.
+    fn open_paths(&self) -> Vec<String> {
+        self.docs()
+            .keys()
+            .filter_map(|uri| document_path(uri))
+            .collect()
+    }
+
+    /// Mark a reload as running. Under the document lock, so a publication either happened
+    /// before this or sees the new epoch.
+    fn begin_reload(&self) {
+        let _docs = self.docs();
+        self.epoch.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Mark the reload as done, and drop every cached result and start a new generation for
+    /// each open document, in one step under the document lock. Returns their uris, to be
+    /// queued for linting.
+    fn end_reload(&self) -> Vec<String> {
+        let mut docs = self.docs();
+        let uris = docs
+            .iter_mut()
+            .map(|(uri, doc)| {
+                doc.generation = self.next_generation.fetch_add(1, Ordering::Relaxed);
+                doc.analysis = None;
+                uri.clone()
+            })
+            .collect();
+        self.epoch.fetch_add(1, Ordering::SeqCst);
+        uris
+    }
+
+    /// Whether `uri` is a config file: a `slopvac.toml`, or a file the linter read.
+    fn is_config(&self, uri: &str) -> bool {
+        let Some(path) = file_path(uri) else {
+            return false;
+        };
+        path.file_name() == Some(OsStr::new(CONFIG_NAME))
+            || path.to_str().is_some_and(|text| self.linter.watches(text))
+    }
+
     /// The analysis of the current version of `uri`, linting if none is cached. The lock is
     /// not held while linting.
     fn analysis(&self, uri: &str) -> Option<(Arc<str>, Arc<Analysis>)> {
-        let (generation, version, text) = {
+        let (generation, version, text, epoch) = {
             let docs = self.docs();
             let doc = docs.get(uri)?;
             if let Some(done) = &doc.analysis {
                 return Some((Arc::clone(&doc.text), Arc::clone(done)));
             }
-            (doc.generation, doc.version, Arc::clone(&doc.text))
+            (
+                doc.generation,
+                doc.version,
+                Arc::clone(&doc.text),
+                self.epoch(),
+            )
         };
-        let done = Arc::new(analyze(
-            self.linter.as_ref(),
-            &self.checks,
-            &path_of(uri),
-            generation,
-            version,
-            &text,
-        ));
+        // A path that is not text cannot go to the linter, which takes it as text, and a
+        // lossy copy would lint a different file.
+        let done = Arc::new(match document_path(uri) {
+            Some(path) => analyze(
+                self.linter.as_ref(),
+                &self.checks,
+                &path,
+                generation,
+                epoch,
+                version,
+                &text,
+            ),
+            None => unreadable_path(generation, epoch, version),
+        });
         if let Some(doc) = self.docs().get_mut(uri)
             && doc.generation == generation
+            && self.settled(epoch)
         {
             doc.analysis = Some(Arc::clone(&done));
         }
@@ -276,8 +420,184 @@ impl Shared {
     }
 }
 
-fn path_of(uri: &str) -> String {
-    uri.strip_prefix("file://").unwrap_or(uri).to_owned()
+/// The method the config watchers are registered for.
+const WATCH_METHOD: &str = "workspace/didChangeWatchedFiles";
+
+/// The file name of the project config.
+const CONFIG_NAME: &str = "slopvac.toml";
+
+/// Ask the client to tell us when a config file changes on disk: any `slopvac.toml`, and
+/// each file the linter read or tried to read, which can sit outside the project through
+/// `extends`. The list changes with the config and with the nested configs that linting
+/// finds, so the registration is replaced whenever the list differs from the one the client
+/// holds.
+fn sync_watch(shared: &Shared, out: &Sender<Message>) {
+    if !shared.can_watch {
+        return;
+    }
+    let globs: Vec<String> = std::iter::once(format!("**/{CONFIG_NAME}"))
+        .chain(
+            shared
+                .linter
+                .watched()
+                .iter()
+                .map(|path| literal_glob(path)),
+        )
+        .collect();
+    let mut watch = shared.watch.lock().unwrap_or_else(PoisonError::into_inner);
+    if watch.globs.as_ref() == Some(&globs) {
+        return;
+    }
+    let watchers = globs
+        .iter()
+        .map(|glob| FileSystemWatcher {
+            glob_pattern: GlobPattern::String(glob.clone()),
+            kind: None,
+        })
+        .collect();
+    // Strings only, so the conversion does not fail. Were it to, the client keeps the
+    // registration it holds, rather than one that watches nothing.
+    let Ok(register_options) =
+        serde_json::to_value(DidChangeWatchedFilesRegistrationOptions { watchers })
+    else {
+        return;
+    };
+    if watch.globs.take().is_some() {
+        let request = Request::new(
+            RequestId::from(format!("slopvac-unwatch-config-{}", watch.registrations)),
+            "client/unregisterCapability".to_owned(),
+            UnregistrationParams {
+                unregisterations: vec![Unregistration {
+                    id: watch_id(watch.registrations),
+                    method: WATCH_METHOD.to_owned(),
+                }],
+            },
+        );
+        let _ = out.send(Message::Request(request));
+    }
+    watch.registrations += 1;
+    let request = Request::new(
+        RequestId::from(watch_id(watch.registrations)),
+        "client/registerCapability".to_owned(),
+        RegistrationParams {
+            registrations: vec![Registration {
+                id: watch_id(watch.registrations),
+                method: WATCH_METHOD.to_owned(),
+                register_options: Some(register_options),
+            }],
+        },
+    );
+    let _ = out.send(Message::Request(request));
+    watch.globs = Some(globs);
+}
+
+/// `path` as a glob that matches that path only. The glob syntax of the protocol reads `*`,
+/// `?`, `{`, `}`, `[` and a `]` that no class holds, and has no escape, so each is written as a
+/// one-character class. A `]` comes first in its class (`[]]`), where it is a member.
+fn literal_glob(path: &str) -> String {
+    let mut glob = String::with_capacity(path.len());
+    for c in path.chars() {
+        if matches!(c, '*' | '?' | '{' | '}' | '[' | ']') {
+            glob.push('[');
+            glob.push(c);
+            glob.push(']');
+        } else {
+            glob.push(c);
+        }
+    }
+    glob
+}
+
+fn watch_id(n: u64) -> String {
+    format!("slopvac-watch-config-{n}")
+}
+
+/// Read the config again, show what that found, and lint every open document again.
+fn reload(shared: &Shared, jobs: &Sender<String>, out: &Sender<Message>) {
+    shared.begin_reload();
+    let open = shared.open_paths();
+    let reloaded = shared.linter.reload(&open);
+    // Every open document starts over before anything of the reload is shown.
+    let open = shared.end_reload();
+    for notice in &reloaded.notices {
+        show_warning(out, notice);
+    }
+    show_config_failure(shared, reloaded.failure.as_ref(), out);
+    sync_watch(shared, out);
+    for uri in open {
+        let _ = jobs.send(uri);
+    }
+}
+
+/// The path to lint the document at `uri` under: the path of a local file, else the uri as
+/// the client wrote it. `None` when a local file's path is not UTF-8.
+fn document_path(uri: &str) -> Option<String> {
+    match file_path(uri) {
+        Some(path) => path.into_os_string().into_string().ok(),
+        None => Some(uri.to_owned()),
+    }
+}
+
+/// Show `notice` to the client as a warning message.
+fn show_warning(out: &Sender<Message>, notice: &Notice) {
+    notify(
+        out,
+        "window/showMessage",
+        &ShowMessageParams {
+            typ: MessageType::WARNING,
+            message: notice.message.as_str().to_owned(),
+        },
+    );
+}
+
+/// Publish the config failure on the file that failed, and clear the one shown before.
+fn show_config_failure(shared: &Shared, failure: Option<&ConfigFailure>, out: &Sender<Message>) {
+    let mut shown = shared
+        .config_shown
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let uri = failure.map(|f| file_uri(&f.path));
+    if let Some(old) = shown.take()
+        && uri.as_ref() != Some(&old)
+    {
+        publish(out, &old, None, Vec::new());
+    }
+    let (Some(failure), Some(uri)) = (failure, uri) else {
+        return;
+    };
+    let at = failure_position(failure, shared.encoding);
+    publish(
+        out,
+        &uri,
+        None,
+        vec![Diagnostic {
+            range: Range::new(at, at),
+            severity: Some(DiagnosticSeverity::ERROR),
+            code: Some(NumberOrString::String(failure.code.clone())),
+            source: Some("slopvac".to_owned()),
+            message: failure.message.clone(),
+            ..Diagnostic::default()
+        }],
+    );
+    *shown = Some(uri);
+}
+
+/// Where the failure is in its file, in the unit the client negotiated. The file start when
+/// the failure has no position, or one the text cannot hold.
+fn failure_position(failure: &ConfigFailure, encoding: PositionEncoding) -> Position {
+    let Some((text, offset)) = &failure.position else {
+        return Position::new(0, 0);
+    };
+    SourceIndex::buffer(text)
+        .lsp_position(*offset, encoding)
+        .ok()
+        .and_then(|(line, character)| {
+            Some(Position::new(
+                u32::try_from(line).ok()?,
+                u32::try_from(character).ok()?,
+            ))
+        })
+        .unwrap_or_default()
 }
 
 fn notify<P: serde::Serialize>(out: &Sender<Message>, method: &str, params: &P) -> bool {
@@ -320,6 +640,7 @@ fn worker(shared: &Shared, jobs: &Receiver<String>, out: &Sender<Message>) {
             if docs
                 .get(&uri)
                 .is_some_and(|d| d.generation == analysis.generation)
+                && shared.settled(analysis.epoch)
             {
                 if let Some(hook) = &shared.hook {
                     hook(&uri);
@@ -327,6 +648,11 @@ fn worker(shared: &Shared, jobs: &Receiver<String>, out: &Sender<Message>) {
                 publish(out, &uri, Some(analysis.version), diagnostics);
             }
         }
+        // Linting finds the nested configs of the documents, their warnings and their files.
+        for notice in shared.linter.take_notices() {
+            show_warning(out, &notice);
+        }
+        sync_watch(shared, out);
     }
 }
 
@@ -339,7 +665,10 @@ fn main_loop(
     for message in &connection.receiver {
         match message {
             Message::Request(req) => {
-                if connection.handle_shutdown(&req)? {
+                if connection
+                    .handle_shutdown(&req)
+                    .map_err(ServerError::protocol)?
+                {
                     return Ok(Exit::AfterShutdown);
                 }
                 let response = handle_request(shared, req);
@@ -370,6 +699,10 @@ fn handle_notification(
         "textDocument/didOpen" => {
             if let Ok(p) = serde_json::from_value::<DidOpenTextDocumentParams>(note.params) {
                 let uri = p.text_document.uri.as_str().to_owned();
+                // A config file is not prose. Its diagnostics come from the reload.
+                if shared.is_config(&uri) {
+                    return;
+                }
                 shared.set(&uri, p.text_document.version, p.text_document.text);
                 let _ = jobs.send(uri);
             }
@@ -379,6 +712,9 @@ fn handle_notification(
                 // Full sync: the last change event holds the whole text.
                 if let Some(change) = p.content_changes.into_iter().next_back() {
                     let uri = p.text_document.uri.as_str().to_owned();
+                    if shared.is_config(&uri) {
+                        return;
+                    }
                     shared.set(&uri, p.text_document.version, change.text);
                     let _ = jobs.send(uri);
                 }
@@ -387,10 +723,21 @@ fn handle_notification(
         "textDocument/didSave" => {
             if let Ok(p) = serde_json::from_value::<DidSaveTextDocumentParams>(note.params) {
                 let uri = p.text_document.uri.as_str().to_owned();
+                if shared.is_config(&uri) {
+                    reload(shared, jobs, out);
+                    return;
+                }
                 // Saving relints even when the text did not change, so a changed config or
                 // rule set shows up.
                 shared.invalidate(&uri);
                 let _ = jobs.send(uri);
+            }
+        }
+        "workspace/didChangeWatchedFiles" => {
+            if let Ok(p) = serde_json::from_value::<DidChangeWatchedFilesParams>(note.params)
+                && p.changes.iter().any(|c| shared.is_config(c.uri.as_str()))
+            {
+                reload(shared, jobs, out);
             }
         }
         "textDocument/didClose" => {
@@ -410,16 +757,16 @@ fn handle_request(shared: &Shared, req: Request) -> Response {
     match method.as_str() {
         "textDocument/hover" => match serde_json::from_value::<HoverParams>(params) {
             Ok(p) => ok(id, &hover(shared, &p)),
-            Err(e) => invalid(id, &e),
+            Err(e) => invalid(id, "textDocument/hover", &e),
         },
         "textDocument/codeAction" => match serde_json::from_value::<CodeActionParams>(params) {
             Ok(p) => ok(id, &code_actions(shared, &p)),
-            Err(e) => invalid(id, &e),
+            Err(e) => invalid(id, "textDocument/codeAction", &e),
         },
         _ => Response::new_err(
             id,
             ErrorCode::MethodNotFound as i32,
-            format!("method not supported: {method}"),
+            render(&LspMessage::MethodUnsupported { method }),
         ),
     }
 }
@@ -428,8 +775,14 @@ fn ok<T: serde::Serialize>(id: RequestId, result: &T) -> Response {
     Response::new_ok(id, result)
 }
 
-fn invalid(id: RequestId, error: &serde_json::Error) -> Response {
-    Response::new_err(id, ErrorCode::InvalidParams as i32, error.to_string())
+/// An invalid-params response. The parser's text quotes the rejected value, so the message
+/// carries only its category and position.
+fn invalid(id: RequestId, method: &str, error: &serde_json::Error) -> Response {
+    Response::new_err(
+        id,
+        ErrorCode::InvalidParams as i32,
+        render(&LspMessage::params_invalid(method, error)),
+    )
 }
 
 fn hover(shared: &Shared, p: &HoverParams) -> Option<Hover> {
@@ -486,7 +839,9 @@ fn code_actions(shared: &Shared, p: &CodeActionParams) -> Vec<CodeActionOrComman
         let diagnostic = diagnostic(item, range);
         if let Some(edits) = fix_edits(&index, item, shared.encoding) {
             actions.push(action(
-                format!("Apply slopvac fix: {}", item.code),
+                render(&LspMessage::ActionFix {
+                    code: item.code.clone(),
+                }),
                 &p.text_document.uri,
                 edits,
                 &diagnostic,
@@ -497,16 +852,19 @@ fn code_actions(shared: &Shared, p: &CodeActionParams) -> Vec<CodeActionOrComman
             let line = range.start.line;
             let site = line_start_offset(&text, line);
             for reason in shared.linter.allow_reasons(
-                &path_of(p.text_document.uri.as_str()),
+                &document_path(p.text_document.uri.as_str()).unwrap_or_default(),
                 &text,
                 site,
                 rule,
             ) {
                 let at = Position::new(line, 0);
-                let directive =
-                    format!("<!-- slopvac-allow: rule={rule} reason={reason} -->{newline}");
+                let mut directive = allow_directive(rule.as_str(), &reason);
+                directive.push_str(newline);
                 actions.push(action(
-                    format!("Allow {rule} (reason: {reason})"),
+                    render(&LspMessage::ActionAllow {
+                        rule: rule.to_string(),
+                        reason,
+                    }),
                     &p.text_document.uri,
                     vec![TextEdit::new(Range::new(at, at), directive)],
                     &diagnostic,

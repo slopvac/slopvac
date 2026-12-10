@@ -1,19 +1,28 @@
 //! The term-casing rule beyond the basics: fixes, isolation, rule-contract controls and
 //! terms files. Expected spellings are worked out from the term lists, not the matcher.
-
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+#![allow(
+    clippy::allow_attributes_without_reason,
+    reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
+)]
 #![allow(missing_docs, clippy::assert_is_empty)]
 
 mod common;
 
 use common::{matched, settings};
 use serde_json::{Value, json};
-use slopvac_engine::{Engine, Input, TERMS_PACK, fix_document, terms_rule_set};
+use slopvac_engine::{CORE_PACK, Engine, Input, fix_document, terms_rule_set};
 use slopvac_model::PackId;
 
 const PROJECT_TERMS: &str = "schema_version = 3\n\n[[terms]]\nterm = \"AcmeCloud\"\n\n[[terms]]\nterm = \"Zorbix\"\nvariants = [\"Zx\"]\n";
 
 fn pack() -> PackId {
-    PackId::new(TERMS_PACK).unwrap()
+    PackId::new(CORE_PACK).unwrap()
 }
 
 fn base() -> Engine {
@@ -73,6 +82,20 @@ fn project_terms_files_come_before_the_built_in_list() {
 }
 
 #[test]
+fn entries_given_parsed_enforce_casing_and_come_before_the_built_in_list() {
+    // No file is read: the caller validated and parsed the entries already.
+    let entry = slopvac_terms::TermEntry {
+        term: "Github".to_owned(),
+        variants: Vec::new(),
+        kind: None,
+        ignore_case: false,
+        case_sensitive: false,
+    };
+    let engine = base().with_term_entries(vec![entry]);
+    assert_eq!(lint_text(&engine, "See Github and GitHub.\n"), ["GitHub"]);
+}
+
+#[test]
 fn a_missing_terms_file_is_an_error() {
     let missing = common::private_dir("terms").join("nope.toml");
     assert!(base().with_term_files(&[missing]).is_err());
@@ -99,7 +122,7 @@ fn a_heading_scoped_rule_does_not_read_the_body() {
             "# Using Github\n\nBody about Github.\n",
         ))
         .unwrap();
-    let lines: Vec<usize> = doc.findings.iter().map(|f| f.start.line()).collect();
+    let lines: Vec<usize> = doc.findings.iter().map(|f| f.start().line()).collect();
     assert_eq!(lines, [1]);
 }
 

@@ -3,7 +3,15 @@
 //! Every test builds a throwaway repository in a temp directory and drives the public API.
 //! Expected ranges are worked out from the file contents written below, not from the code.
 //! Tests return early when `git` is not on `PATH`.
-
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+#![allow(
+    clippy::allow_attributes_without_reason,
+    reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
+)]
 // Lists of exactly one range are the common case under test.
 #![allow(clippy::single_range_in_vec_init)]
 
@@ -17,7 +25,10 @@ use slopvac_engine::diff_scope::{
     ChangedLines, DiffError, DiffScope, Limits, Options, changed_lines, changed_lines_with,
     finding_fixable, finding_in_scope, retain_in_scope,
 };
-use slopvac_model::Finding;
+use slopvac_model::{
+    AiSignal, CategoryName, Edit, Extent, Finding, Fix, LineCol, NonEmptyString, PackId, RuleId,
+    Severity, Span,
+};
 use tempfile::TempDir;
 
 struct Repo {
@@ -589,28 +600,30 @@ mod hardening {
 
 /// Build a finding spanning `start_line..=end_line`; a fix is present when `fix` is true.
 fn finding(start_line: usize, end_line: usize, matched: &str, fix: bool) -> Finding {
-    let mut value = serde_json::json!({
-        "rule_id": "prose-test:rule",
-        "pack": "prose-test",
-        "category": "test",
-        "severity": "warning",
-        "message": "m",
-        "line": start_line,
-        "column": 1,
-        "contexts": [],
-        "ai_signal": "none",
-        "matched_text": matched,
+    let extent = (!matched.is_empty()).then(|| Extent {
+        span: Span::new(0, matched.len()).unwrap(),
+        end: LineCol::new(end_line, 2).unwrap(),
     });
-    if !matched.is_empty() {
-        value["span"] = serde_json::json!({"start": 0, "end": matched.len()});
-        value["end_line"] = serde_json::json!(end_line);
-        value["end_column"] = serde_json::json!(2);
-    }
-    if fix {
-        value["fix"] =
-            serde_json::json!({"edits": [{"span": {"start": 0, "end": 1}, "text": "x"}]});
-    }
-    serde_json::from_value(value).unwrap()
+    let fix = fix.then(|| {
+        Fix::new(vec![Edit {
+            span: Span::new(0, 1).unwrap(),
+            text: "x".into(),
+        }])
+        .unwrap()
+    });
+    Finding::new(
+        RuleId::new("prose-test:rule").unwrap(),
+        PackId::new("prose-test").unwrap(),
+        CategoryName::new("test").unwrap(),
+        Severity::Warning,
+        NonEmptyString::new("m").unwrap(),
+        LineCol::new(start_line, 1).unwrap(),
+        AiSignal::None,
+    )
+    .with_extent(extent)
+    .with_matched_text(matched)
+    .with_fix(fix)
+    .unwrap()
 }
 
 #[test]
@@ -650,9 +663,9 @@ fn retain_in_scope_drops_findings_outside_the_ranges() {
 
     retain_in_scope(&mut findings, &[2..=2]);
 
-    let lines: Vec<usize> = findings.iter().map(|f| f.start.line()).collect();
+    let lines: Vec<usize> = findings.iter().map(|f| f.start().line()).collect();
     assert_eq!(lines, vec![2]);
-    assert!(findings[0].extent.is_some());
+    assert!(findings[0].extent().is_some());
 }
 
 #[test]
@@ -768,7 +781,7 @@ fn a_lone_cr_shifts_source_lines_but_not_git_lines() {
     assert_eq!(ranges, vec![4..=4]);
     let mut findings = vec![finding(3, 3, "bad", false), finding(4, 4, "bad", false)];
     retain_in_scope(&mut findings, &ranges);
-    let lines: Vec<usize> = findings.iter().map(|f| f.start.line()).collect();
+    let lines: Vec<usize> = findings.iter().map(|f| f.start().line()).collect();
     assert_eq!(lines, vec![4]);
 }
 

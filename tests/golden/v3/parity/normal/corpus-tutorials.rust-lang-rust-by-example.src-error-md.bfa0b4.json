@@ -259,13 +259,13 @@
         "budget": 1.0,
         "category": "ste-procedural",
         "errors": 0,
-        "findings": 1,
-        "gating_per_100_words": 0.195,
+        "findings": 0,
+        "gating_per_100_words": 0.0,
         "over_budget": false,
-        "per_100_words": 0.389,
-        "score": 94.2,
+        "per_100_words": 0.0,
+        "score": 100.0,
         "suggestions": 0,
-        "warnings": 1
+        "warnings": 0
       },
       {
         "budget": 1.5,
@@ -330,23 +330,6 @@
     ],
     "errors": 0,
     "findings": [
-      {
-        "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 71,
-        "end_column": 41,
-        "end_line": 4,
-        "line": 3,
-        "matched_text": "For\nexample, failing to read a file and then",
-        "message": "This step carries more than one instruction (\"For example, failing to read a file and then\").",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-        "severity": "warning",
-        "span": {
-          "end": 132,
-          "start": 88
-        }
-      },
       {
         "ai_signal": "none",
         "category": "prose-inflation",
@@ -524,20 +507,20 @@
     },
     "paragraphs": 6,
     "path": "corpus-tutorials.rust-lang-rust-by-example.src-error-md.bfa0b4.md",
-    "per_100_words": 4.28,
+    "per_100_words": 3.891,
     "profile": "normal",
     "prose": {
       "errors": 0,
-      "findings": 11,
-      "per_100_words": 4.28,
-      "warnings": 3
+      "findings": 10,
+      "per_100_words": 3.891,
+      "warnings": 2
     },
-    "score": 86.4,
+    "score": 88.3,
     "sentences": 17,
     "suggestions": 8,
-    "total_findings": 11,
+    "total_findings": 10,
     "unchecked": [],
-    "warnings": 3,
+    "warnings": 2,
     "words": 257
   },
   "exit_code": 0

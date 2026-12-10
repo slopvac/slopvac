@@ -1,10 +1,27 @@
 //! `PlantUML` extraction, line by line.
 //!
 //! Handles `@startuml` diagrams: sequence, class, state, activity, and the
-//! component family. Other `@start` types (mindmap, gantt and so on) return no
-//! fragments. Usecase shorthand such as `(Login)` and `:Actor:` is not read.
+//! component family. Other `@start` types (mindmap, gantt and so on) are
+//! unsupported. Usecase shorthand such as `(Login)` and `:Actor:` is not read.
+//!
+//! A PNG that `PlantUML` wrote goes through the PNG chunk walker first (`png.rs`), which
+//! finds the `plantuml` chunk in `tEXt`, `zTXt` or `iTXt`. Its text is the raw source, not
+//! `PlantUML`'s text encoding: the source lines, then a trailer that names the version.
+//! The text is cut after the last `@end` line outside a `/' … '/` comment, so the trailer
+//! is never read, and the rest is read as a `.puml` file is. Markers match ASCII
+//! case-insensitively, in a PNG and in a `.puml` file. Every fragment reports the span of the
+//! whole chunk data and carries its text, so it is not fixable. A text with no `@start`
+//! line, or no `@end` line after it, is [`ExtractionStatus::Malformed`]. A valid PNG with
+//! no `plantuml` chunk, or with the source of another format, is
+//! [`ExtractionStatus::NoSource`]. A compressed chunk inflates against the 32 MiB
+//! `png-inflated` cap.
 
-use crate::{Extraction, Fragment, Role, lines};
+use std::ops::Range;
+
+use crate::messages::DiagramPhrase;
+use crate::png;
+use crate::sink::{MAX_INFLATED, Origin, Sink, clip};
+use crate::{Extraction, ExtractionStatus, Format, Fragment, Role, line_iter, line_iter_from};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -42,11 +59,18 @@ enum Block {
 
 struct Out {
     kind: Kind,
-    frags: Vec<Fragment>,
+    frags: Sink,
+    /// Where the source sits in the host file.
+    origin: Origin,
+    /// Work done, summed over the diagram: one per line read plus the bytes each label scan examines.
+    work: usize,
 }
 
 impl Out {
     fn push(&mut self, off: usize, s: &str, range: (usize, usize), role: Role, id: &str) {
+        if self.frags.is_full() {
+            return;
+        }
         let t = &s[range.0..range.1];
         let lead = t.len() - t.trim_start().len();
         let mut a = range.0 + lead;
@@ -58,11 +82,20 @@ impl Out {
         if a >= b {
             return;
         }
+        let (span, text) = match &self.origin {
+            Origin::Direct(_) => (off + a..off + b, None),
+            Origin::Whole(whole) => (whole.clone(), Some(s[a..b].to_owned())),
+        };
         self.frags.push(Fragment {
-            span: off + a..off + b,
-            text: None,
+            span,
+            text,
             role,
-            logical: format!("plantuml.{}/{}[{}]", self.kind.name(), role.as_str(), id),
+            logical: format!(
+                "plantuml.{}/{}[{}]",
+                self.kind.name(),
+                role.as_str(),
+                clip(id)
+            ),
         });
     }
 }
@@ -104,13 +137,13 @@ fn skipped(skip: &mut Skip, l: &str) -> bool {
     true
 }
 
-fn detect(lines: &[(usize, &str)]) -> Kind {
+fn detect<'a>(lines: impl Iterator<Item = &'a str>) -> Kind {
     let mut state = false;
     let mut class = false;
     let mut activity = false;
     let mut component = false;
     let mut skip = Skip::None;
-    for (_, l) in lines {
+    for l in lines {
         if skipped(&mut skip, l) {
             continue;
         }
@@ -164,7 +197,7 @@ fn detect(lines: &[(usize, &str)]) -> Kind {
         if BODY_DECLS.contains(&w.as_str()) && l.ends_with('{') {
             skip = Skip::Body;
         }
-        let head = colon_outside_quotes(l).map_or(*l, |k| &l[..k]);
+        let head = colon_outside_quotes(l).map_or(l, |k| &l[..k]);
         if head.contains("[*]") {
             state = true;
         }
@@ -292,38 +325,264 @@ const SKIPPED: &[&str] = &[
 ];
 
 pub(crate) fn extract(src: &str, base: usize) -> Extraction {
-    let mut body = Vec::new();
+    extract_counted(src, &Origin::Direct(base)).0
+}
+
+pub(crate) fn extract_png(bytes: &[u8], base: usize) -> Extraction {
+    let source = match png::walk(bytes) {
+        Ok(Some(source)) if source.format == Format::PlantUmlPng => source,
+        Ok(_) => return Extraction::failed(ExtractionStatus::NoSource),
+        Err(status) => return Extraction::failed(status),
+    };
+    let whole = Origin::Whole(base + source.span.start..base + source.span.end);
+    let mut inflated_left = MAX_INFLATED;
+    let text = match source.text(&mut inflated_left) {
+        Ok(text) => text,
+        Err(error) => return Extraction::failed(error.into()),
+    };
+    match without_trailer(&text) {
+        Ok(src) => extract_counted(src, &whole).0,
+        Err(phrase) => Extraction::failed(ExtractionStatus::Malformed(phrase.as_static())),
+    }
+}
+
+/// The text of a `PlantUML` PNG chunk up to the end of its last `@end` line after its first
+/// `@start` line, which drops the trailer `PlantUML` writes after the source. It walks the
+/// lines that `blocks` reads and classifies them with [`Markers`], in one pass that keeps no
+/// per-line state.
+fn without_trailer(text: &str) -> Result<&str, DiagramPhrase> {
+    let mut markers = Markers::default();
     let mut started = false;
-    for source_line in lines(src) {
-        let text = source_line.text;
-        let lead = text.len() - text.trim_start().len();
-        let t = text.trim();
-        let at = base + source_line.start + lead;
-        if !started && t.starts_with("@start") {
-            if !t.to_ascii_lowercase().starts_with("@startuml") {
-                return Extraction::default();
+    let mut cut = None;
+    for line in line_iter(text) {
+        match markers.classify(line.text.trim()) {
+            Marker::Start { .. } => started = true,
+            Marker::End { .. } if started => cut = Some(line.start + line.text.len()),
+            _ => {}
+        }
+    }
+    if !started {
+        return Err(DiagramPhrase::PlantUmlPngNoStart);
+    }
+    let end = cut.ok_or(DiagramPhrase::PlantUmlPngNoEnd)?;
+    Ok(&text[..end])
+}
+
+/// What one trimmed line is to the block structure of a source.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Marker {
+    /// A line of a `/' … '/` comment, which starts and ends nothing.
+    Comment,
+    /// An `@start` line. `uml` tells whether its type is `uml`.
+    Start { uml: bool },
+    /// An `@end` line. `uml` tells whether it is exactly `@enduml`.
+    End { uml: bool },
+    /// Any other line.
+    Other,
+}
+
+/// Classifies the lines of a source in order. Markers match ASCII case-insensitively, and a
+/// marker inside a `/' … '/` comment is a comment line. `blocks` and the PNG trailer cut
+/// both use it, so they agree on where a diagram starts and ends.
+#[derive(Default)]
+struct Markers {
+    in_comment: bool,
+}
+
+impl Markers {
+    /// Classify the next line, trimmed.
+    fn classify(&mut self, t: &str) -> Marker {
+        let was_comment = self.in_comment;
+        if self.in_comment {
+            self.in_comment = !t.ends_with("'/");
+        } else if t.starts_with("/'") && !t.ends_with("'/") {
+            self.in_comment = true;
+        }
+        if was_comment || self.in_comment || t.starts_with("/'") {
+            Marker::Comment
+        } else if starts_with_ignore_case(t, "@start") {
+            Marker::Start {
+                uml: starts_with_ignore_case(t, "@startuml"),
             }
-            started = true;
+        } else if starts_with_ignore_case(t, "@end") {
+            Marker::End {
+                uml: t.eq_ignore_ascii_case("@enduml"),
+            }
+        } else {
+            Marker::Other
+        }
+    }
+}
+
+fn starts_with_ignore_case(t: &str, prefix: &str) -> bool {
+    t.as_bytes()
+        .get(..prefix.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
+}
+
+/// The diagram bodies of a source, and whether blocks of other types were left out.
+///
+/// Each body is the range of the source holding the starts of its lines, so the table
+/// grows with the number of blocks, never with the number of lines.
+struct Blocks {
+    bodies: Vec<Range<usize>>,
+    /// The start of the one `@startuml` line inside a body: the marker after lines that had
+    /// no marker before them, which is not a body line.
+    opener: Option<usize>,
+    /// A block of an unsupported `@start` type was skipped.
+    skipped: bool,
+}
+
+impl Blocks {
+    /// The lines of `body`, each trimmed, with the host-file offset of its first byte.
+    fn lines<'a>(
+        &self,
+        src: &'a str,
+        base: usize,
+        body: &Range<usize>,
+    ) -> impl Iterator<Item = (usize, &'a str)> + use<'a> {
+        let (end, opener) = (body.end, self.opener);
+        line_iter_from(src, body.start)
+            .take_while(move |l| l.start < end)
+            .filter(move |l| Some(l.start) != opener)
+            .map(move |l| {
+                let lead = l.text.len() - l.text.trim_start().len();
+                (base + l.start + lead, l.text.trim())
+            })
+    }
+}
+
+/// Split the source into diagram bodies, one per `@startuml` to `@enduml` block.
+///
+/// A body without markers is read as one block. Lines before the first `@startuml` stay in
+/// the first block. Lines between blocks are ignored. A terminator must be `@enduml`, and an
+/// opened block must close, so a truncated or mismatched diagram is
+/// reported instead of read as far as it went. A block of another type (`@startmindmap`
+/// and so on) runs to its own `@end` marker and is skipped, so it does not hide the
+/// supported blocks around it. [`Markers`] finds the markers: ASCII case-insensitively, and
+/// a marker inside a `/' … '/` comment starts nothing.
+fn blocks(src: &str) -> Result<Blocks, ExtractionStatus> {
+    let mut done = Vec::new();
+    // The start of the open body. Its end is the start of the line that closes it.
+    let mut current = Some(0);
+    let mut opener = None;
+    let mut explicit = false;
+    let mut skipped = false;
+    let mut markers = Markers::default();
+    let mut iter = line_iter(src);
+    while let Some(source_line) = iter.next() {
+        let marker = markers.classify(source_line.text.trim());
+        if marker == Marker::Comment {
             continue;
         }
-        if t.starts_with("@end") {
+        let opens = matches!(marker, Marker::Start { .. });
+        if marker == (Marker::Start { uml: false }) {
+            if explicit && current.is_some() {
+                return Err(ExtractionStatus::Malformed(
+                    DiagramPhrase::MissingEnduml.as_static(),
+                ));
+            }
+            explicit = true;
+            skipped = true;
+            current = None;
+            continue;
+        }
+        let Some(start) = current else {
+            if opens {
+                current = Some(iter.next_start());
+            }
+            continue;
+        };
+        if opens && !explicit {
+            explicit = true;
+            opener = Some(source_line.start);
+            continue;
+        }
+        if opens {
+            return Err(ExtractionStatus::Malformed(
+                DiagramPhrase::MissingEnduml.as_static(),
+            ));
+        }
+        if let Marker::End { uml } = marker {
+            if !uml {
+                return Err(ExtractionStatus::Malformed(
+                    DiagramPhrase::MismatchedTerminator.as_static(),
+                ));
+            }
+            done.push(start..source_line.start);
+            current = None;
+        }
+    }
+    if explicit && current.is_some() {
+        return Err(ExtractionStatus::Malformed(
+            DiagramPhrase::MissingEnduml.as_static(),
+        ));
+    }
+    done.extend(current.map(|start| start..src.len()));
+    #[cfg(feature = "test-counters")]
+    crate::note_line_table::<Range<usize>>(done.capacity());
+    Ok(Blocks {
+        bodies: done,
+        opener,
+        skipped,
+    })
+}
+
+/// Extract and also return the work done: one per line read, one per body detected, and the
+/// bytes label scans examine.
+fn extract_counted(src: &str, origin: &Origin) -> (Extraction, usize) {
+    let base = match origin {
+        Origin::Direct(base) => *base,
+        Origin::Whole(_) => 0,
+    };
+    let blocks = match blocks(src) {
+        Ok(found) => found,
+        Err(status) => return (Extraction::failed(status), 0),
+    };
+    if blocks.bodies.is_empty() {
+        return (Extraction::failed(unsupported()), 0);
+    }
+    let mut out = Out {
+        kind: Kind::Sequence,
+        frags: Sink::default(),
+        origin: origin.clone(),
+        work: 0,
+    };
+    let mut first = None;
+    for body in &blocks.bodies {
+        if out.frags.is_full() {
             break;
         }
-        body.push((at, t));
+        out.work += 1;
+        out.kind = detect(blocks.lines(src, base, body).map(|(_, t)| t));
+        first.get_or_insert(out.kind);
+        let mut block = Block::None;
+        for (at, t) in blocks.lines(src, base, body) {
+            if out.frags.is_full() {
+                break;
+            }
+            line(&mut out, &mut block, at, t);
+        }
     }
-    let kind = detect(&body);
-    let mut out = Out {
-        kind,
-        frags: Vec::new(),
+    let work = out.work;
+    let (fragments, hit) = out.frags.finish();
+    let status = match hit {
+        Some(_) => crate::sink::status(hit),
+        None if blocks.skipped => unsupported(),
+        None => ExtractionStatus::Ok,
     };
-    let mut block = Block::None;
-    for (at, t) in body {
-        line(&mut out, &mut block, at, t);
-    }
-    Extraction {
-        diagram: Some(format!("plantuml.{}", kind.name())),
-        fragments: out.frags,
-    }
+    (
+        Extraction {
+            diagram: first.map(|kind| format!("plantuml.{}", kind.name())),
+            fragments,
+            status,
+        },
+        work,
+    )
+}
+
+fn unsupported() -> ExtractionStatus {
+    ExtractionStatus::Unsupported(DiagramPhrase::PlantUmlUnsupported.as_static())
 }
 
 fn lower_eq(t: &str, a: &str, b: &str) -> bool {
@@ -380,6 +639,7 @@ fn in_block(out: &mut Out, block: &mut Block, at: usize, t: &str) -> bool {
 }
 
 fn line(out: &mut Out, block: &mut Block, at: usize, t: &str) {
+    out.work += 1;
     if t.is_empty() || in_block(out, block, at, t) {
         return;
     }
@@ -492,11 +752,9 @@ fn note(out: &mut Out, block: &mut Block, at: usize, t: &str) {
 }
 
 fn declaration(out: &mut Out, block: &mut Block, at: usize, t: &str, word: &str) {
-    let name = t[word.len()..]
-        .split_whitespace()
-        .next()
-        .unwrap_or("")
-        .to_string();
+    let name = t[word.len()..].split_whitespace().next().unwrap_or("");
+    // Clip once, so a long name is not copied into every member of its body.
+    let name = clip(name).into_owned();
     let role = if CONTAINERS.contains(&word) {
         Role::Group
     } else {
@@ -519,9 +777,12 @@ fn declaration(out: &mut Out, block: &mut Block, at: usize, t: &str, word: &str)
 fn parens(out: &mut Out, at: usize, t: &str, cond: bool) {
     let mut rest = 0;
     let mut first = cond;
-    while let Some(a) = t[rest..].find('(') {
+    while !out.frags.is_full()
+        && let Some(a) = t[rest..].find('(')
+    {
         let open = rest + a;
         let Some(n) = t[open..].find(')') else { break };
+        out.work += a + n + 1;
         let role = if first { Role::Node } else { Role::Edge };
         out.push(at, t, (open + 1, open + n), role, "branch");
         first = false;
@@ -531,7 +792,67 @@ fn parens(out: &mut Out, at: usize, t: &str, cond: bool) {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Format, Role, extract};
+    use rstest::rstest;
+
+    use super::{extract_counted, without_trailer};
+    use crate::sink::Origin;
+    use crate::{ExtractionStatus, Format, MAX_FRAGMENTS, Role, extract};
+
+    /// The cut ends right after the last `@end` line, before its line end, for each line end
+    /// the block splitter reads: LF, CRLF and a lone CR.
+    #[rstest]
+    #[case::lf("\n")]
+    #[case::crlf("\r\n")]
+    #[case::cr("\r")]
+    fn the_trailer_cut_ends_where_the_last_end_line_ends(#[case] end: &str) {
+        let source = ["@startuml", "A -> B : kept", "@enduml"].join(end);
+        let value = [source.as_str(), "", "@startuml", "A -> B : trailer", ""].join(end);
+        assert_eq!(without_trailer(&value), Ok(source.as_str()));
+    }
+
+    #[test]
+    fn reading_stops_at_the_fragment_cap_instead_of_scanning_the_tail() {
+        let doc = |n: usize| format!("@startuml\n{}@enduml\n", "A -> B : m\n".repeat(n));
+        let head = doc(MAX_FRAGMENTS + 1);
+        let full = doc(MAX_FRAGMENTS + 1 + 50_000);
+        assert_eq!(
+            extract_counted(&full, &Origin::Direct(0)).1,
+            extract_counted(&head, &Origin::Direct(0)).1
+        );
+    }
+
+    #[test]
+    fn blocks_after_the_fragment_cap_are_not_detected() {
+        let full = "A -> B : m\n".repeat(MAX_FRAGMENTS + 1);
+        let doc = |extra: usize| {
+            format!(
+                "@startuml\n{full}@enduml\n{}",
+                "@startuml\nA -> B : x\n@enduml\n".repeat(extra)
+            )
+        };
+        assert_eq!(
+            extract_counted(&doc(50), &Origin::Direct(0)).1,
+            extract_counted(&doc(1), &Origin::Direct(0)).1
+        );
+    }
+
+    #[test]
+    fn parenthesised_labels_on_one_line_stop_at_the_fragment_cap() {
+        let doc = |n: usize| format!("@startuml\nif {}\n@enduml\n", "(x) ".repeat(n));
+        let head = doc(MAX_FRAGMENTS + 1);
+        let full = doc(MAX_FRAGMENTS + 1 + 50_000);
+        assert_eq!(
+            extract_counted(&full, &Origin::Direct(0)).1,
+            extract_counted(&head, &Origin::Direct(0)).1
+        );
+    }
+
+    #[test]
+    fn an_opened_diagram_without_an_end_marker_is_malformed() {
+        let ex = extract(Format::PlantUml, "@startuml\nA -> B : hi\n", 0);
+        assert_eq!(ex.status, ExtractionStatus::Malformed("missing @enduml"));
+        assert_eq!(ex.fragments, Vec::new());
+    }
 
     fn labels(src: &str) -> Vec<(Role, String)> {
         extract(Format::PlantUml, src, 0)
@@ -641,9 +962,13 @@ mod tests {
     }
 
     #[test]
-    fn other_diagram_types_yield_nothing() {
+    fn other_diagram_types_are_unsupported() {
         let ex = extract(Format::PlantUml, "@startmindmap\n* root\n@endmindmap\n", 0);
         assert_eq!(ex.diagram, None);
+        assert_eq!(
+            ex.status,
+            ExtractionStatus::Unsupported("unsupported PlantUML diagram type")
+        );
     }
 
     #[test]

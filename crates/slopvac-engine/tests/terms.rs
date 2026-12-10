@@ -2,18 +2,27 @@
 //!
 //! Expected spellings are worked out from the canonical terms (`GitHub`, `JavaScript`), not
 //! from the matcher: a term differs from the canonical spelling in case only.
-
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+#![allow(
+    clippy::allow_attributes_without_reason,
+    reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
+)]
 #![allow(missing_docs, clippy::assert_is_empty)]
 
 mod common;
 
 use common::{matched, places, settings};
-use slopvac_engine::{Engine, Input, TERMS_PACK, terms_rule_set};
+use slopvac_engine::{CORE_PACK, Engine, Input, terms_rule_set};
 use slopvac_model::{Document, PackId};
 use slopvac_terms::TermSet;
 
 fn engine_with(allowed: &[&str]) -> Engine {
-    let set = terms_rule_set(&PackId::new(TERMS_PACK).unwrap()).unwrap_or_else(|e| panic!("{e}"));
+    let set = terms_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap_or_else(|e| panic!("{e}"));
     let mut settings = settings();
     settings.allowed_words = allowed.iter().map(|w| (*w).to_owned()).collect();
     Engine::new(vec![set], settings).unwrap()
@@ -30,16 +39,16 @@ fn a_miscased_term_is_a_finding_with_the_canonical_fix() {
     let doc = lint("Open the repository on Github.\n");
     assert_eq!(
         places(&doc),
-        [("terms:terms.casing".to_owned(), 1, 24)],
+        [("core:terms.casing".to_owned(), 1, 24)],
         "{doc:?}"
     );
     let finding = &doc.findings[0];
-    assert_eq!(finding.matched_text, "Github");
+    assert_eq!(finding.matched_text(), "Github");
     assert_eq!(
-        finding.message.as_str(),
+        finding.message().as_str(),
         "\"Github\" is not the canonical spelling: write \"GitHub\"."
     );
-    let edits = finding.fix.as_ref().unwrap().edits();
+    let edits = finding.fix().unwrap().edits();
     assert_eq!(edits.len(), 1);
     // "Open the repository on " is 23 bytes.
     assert_eq!((edits[0].span.start(), edits[0].span.end()), (23, 29));
@@ -56,7 +65,7 @@ fn the_canonical_spelling_is_not_a_finding() {
 
 #[test]
 fn the_rule_examples_flag_bad_text_with_the_good_text_as_its_fix() {
-    let set = terms_rule_set(&PackId::new(TERMS_PACK).unwrap()).unwrap();
+    let set = terms_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
     let rule = set.rules().next().unwrap();
     assert!(!rule.rule().examples().is_empty());
     let engine = engine_with(&[]);
@@ -66,7 +75,7 @@ fn the_rule_examples_flag_bad_text_with_the_good_text_as_its_fix() {
         assert!(!doc.findings.is_empty(), "{}", example.bad);
         let mut fixed = bad.clone();
         for f in doc.findings.iter().rev() {
-            let e = &f.fix.as_ref().unwrap().edits()[0];
+            let e = &f.fix().unwrap().edits()[0];
             fixed.replace_range(e.span.start()..e.span.end(), &e.text);
         }
         let good = example.good.as_ref().unwrap();
@@ -102,7 +111,7 @@ fn prose_around_a_code_span_is_still_checked() {
     let doc = lint("Run `Github` on Github.\n");
     assert_eq!(matched(&doc), ["Github"]);
     // "Run `Github` on " is 16 bytes.
-    assert_eq!(doc.findings[0].start.column(), 17);
+    assert_eq!(doc.findings[0].start().column(), 17);
 }
 
 #[test]
@@ -142,14 +151,14 @@ fn the_finding_is_in_the_serialized_report() {
     let json = serde_json::to_value(&doc).unwrap();
     let findings = json["findings"].as_array().unwrap();
     assert_eq!(findings.len(), 1);
-    assert_eq!(findings[0]["rule_id"], "terms:terms.casing");
+    assert_eq!(findings[0]["rule_id"], "core:terms.casing");
     assert_eq!(findings[0]["matched_text"], "Github");
 }
 
 #[test]
 fn the_rule_is_executed_by_the_engine() {
     let engine = engine_with(&[]);
-    let set = terms_rule_set(&PackId::new(TERMS_PACK).unwrap()).unwrap();
+    let set = terms_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
     let rule = set.rules().next().unwrap();
     assert_eq!(engine.unexecuted(rule), None);
 }

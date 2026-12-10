@@ -991,3 +991,186 @@ mod target_forms {
         assert_eq!(run(&target, &root, &["/manuals/"]), Vec::<PathBuf>::new());
     }
 }
+
+// --- Binary containers (`Options::binary`) ---
+
+fn binary_run(target: &Path, binary: bool) -> Vec<(String, FileKind)> {
+    let options = Options::default()
+        .with_selection(Selection::Prose)
+        .with_binary(binary);
+    let found = discover(&[target.to_str().unwrap()], options).unwrap();
+    found
+        .files
+        .into_iter()
+        .map(|f| {
+            (
+                f.path.file_name().unwrap().to_string_lossy().into_owned(),
+                f.kind,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_walk_with_binary_selects_the_names_of_listed_formats_only() {
+    let dir = TempDir::new().unwrap();
+    for name in [
+        "a.drawio.png",
+        "b.excalidraw.png",
+        "c.docm",
+        "d.ots",
+        "e.PPTX",
+        "figure.png",
+        "book.epub",
+        "paper.pdf",
+        "book.zip",
+    ] {
+        write(dir.path(), name, "");
+    }
+    let got = binary_run(dir.path(), true);
+    let want: Vec<(String, FileKind)> = [
+        "a.drawio.png",
+        "b.excalidraw.png",
+        "c.docm",
+        "d.ots",
+        "e.PPTX",
+    ]
+    .into_iter()
+    .map(|n| (n.to_owned(), FileKind::Binary))
+    .collect();
+    assert_eq!(got, want);
+}
+
+#[test]
+fn a_walk_without_binary_selects_no_container() {
+    let dir = TempDir::new().unwrap();
+    write(dir.path(), "README.md", "");
+    write(dir.path(), "report.docx", "");
+    write(dir.path(), "flow.drawio.png", "");
+    assert_eq!(
+        binary_run(dir.path(), false),
+        [("README.md".to_owned(), FileKind::Markdown)]
+    );
+}
+
+#[rstest::rstest]
+#[case::bare_png("figure.png")]
+#[case::epub("book.epub")]
+#[case::pdf("paper.pdf")]
+#[case::office("report.docx")]
+fn a_named_file_with_binary_selects_every_name_of_the_format_table(#[case] name: &str) {
+    let dir = TempDir::new().unwrap();
+    let path = write(dir.path(), name, "");
+    assert_eq!(
+        binary_run(&path, true),
+        [(name.to_owned(), FileKind::Binary)]
+    );
+}
+
+#[test]
+fn a_named_file_outside_the_format_table_is_skipped_with_binary() {
+    let dir = TempDir::new().unwrap();
+    let path = write(dir.path(), "book.zip", "");
+    let options = Options::default().with_binary(true);
+    let found = discover(&[path.to_str().unwrap()], options).unwrap();
+    assert_eq!(found.files, []);
+    assert_eq!(found.skipped.len(), 1);
+}
+
+#[test]
+fn a_code_comment_walk_ignores_binary() {
+    let dir = TempDir::new().unwrap();
+    write(dir.path(), "report.docx", "");
+    write(dir.path(), "main.rs", "");
+    let options = Options::default()
+        .with_selection(Selection::CodeComments)
+        .with_binary(true);
+    let found = discover(&[dir.path().to_str().unwrap()], options).unwrap();
+    let kinds: Vec<FileKind> = found.files.into_iter().map(|f| f.kind).collect();
+    assert_eq!(kinds, [FileKind::Source("rust")]);
+}
+
+/// Whether each file `targets` reach was named, by file name.
+fn provenance(targets: &[&Path]) -> Vec<(String, bool)> {
+    let targets: Vec<&str> = targets.iter().map(|t| t.to_str().unwrap()).collect();
+    let found = discover(&targets, Options::default().with_binary(true)).unwrap();
+    found
+        .files
+        .into_iter()
+        .map(|f| {
+            (
+                f.path.file_name().unwrap().to_string_lossy().into_owned(),
+                f.named,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_walked_file_is_not_named() {
+    let dir = TempDir::new().unwrap();
+    write(dir.path(), "letter.ott", "");
+    assert_eq!(
+        provenance(&[dir.path()]),
+        [("letter.ott".to_owned(), false)]
+    );
+}
+
+#[test]
+fn a_file_named_as_a_target_is_named() {
+    let dir = TempDir::new().unwrap();
+    let path = write(dir.path(), "letter.ott", "");
+    assert_eq!(provenance(&[&path]), [("letter.ott".to_owned(), true)]);
+}
+
+#[test]
+fn a_file_matched_by_a_glob_is_named() {
+    let dir = TempDir::new().unwrap();
+    write(dir.path(), "letter.ott", "");
+    let glob = dir.path().join("*.ott");
+    assert_eq!(provenance(&[&glob]), [("letter.ott".to_owned(), true)]);
+}
+
+#[test]
+fn a_walked_file_also_named_later_is_named() {
+    let dir = TempDir::new().unwrap();
+    let path = write(dir.path(), "letter.ott", "");
+    assert_eq!(
+        provenance(&[dir.path(), &path]),
+        [("letter.ott".to_owned(), true)]
+    );
+}
+
+/// The kind, file name and provenance of each file that `targets` reach, in order.
+#[cfg(unix)]
+fn listings(root: &Path, targets: &[&str]) -> Vec<(String, FileKind, bool)> {
+    let targets: Vec<String> = targets
+        .iter()
+        .map(|t| root.join(t).to_string_lossy().into_owned())
+        .collect();
+    let found = discover(&targets, Options::default().with_binary(true)).unwrap();
+    found
+        .files
+        .into_iter()
+        .map(|f| {
+            let name = f.path.file_name().unwrap().to_string_lossy().into_owned();
+            (name, f.kind, f.named)
+        })
+        .collect()
+}
+
+/// A named `flow.drawio.png` link to a walked `blob.md` lists the file once, as the named
+/// diagram, whichever target comes first.
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::walk_first(&["docs", "flow.drawio.png"])]
+#[case::link_first(&["flow.drawio.png", "docs"])]
+fn a_named_binary_link_to_a_walked_file_takes_the_link_kind(#[case] targets: &[&str]) {
+    let dir = TempDir::new().unwrap();
+    write(dir.path(), "docs/blob.md", "");
+    std::os::unix::fs::symlink("docs/blob.md", dir.path().join("flow.drawio.png")).unwrap();
+    assert_eq!(
+        listings(dir.path(), targets),
+        [("flow.drawio.png".to_owned(), FileKind::Binary, true)]
+    );
+}

@@ -1,0 +1,10 @@
+{
+  "schema_version": 3,
+  "slopvac_version": "3.0.0",
+  "command": "list",
+  "notices": [],
+  "error": {
+    "code": "offline-network-needed",
+    "message": "plugins update needs the network"
+  }
+}

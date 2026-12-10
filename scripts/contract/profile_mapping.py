@@ -16,11 +16,13 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "docs" / "contract" / "compat" / "profiles"
 MAPPING_JSON = OUT / "mapping.json"
+REMOVED_RULES_FILE = ROOT / "docs" / "contract" / "compat" / "removed-rules.toml"
 PROFILES = ("strict", "normal", "relaxed")
 THRESHOLD_KEYS = (
     "max_total_per_100_words",
@@ -31,27 +33,46 @@ THRESHOLD_KEYS = (
 )
 
 
+def load_removed_rules(path: Path = REMOVED_RULES_FILE) -> dict[str, str]:
+    """Map each removed 3.0 rule id to its decision source; a missing file raises."""
+    entries = tomllib.loads(path.read_text(encoding="utf-8"))["rules"]
+    return {entry["id"]: entry["source"] for entry in entries}
+
+
 def style_name(profile: str) -> str:
     return f"legacy-{profile}"
 
 
 JUDGEMENT_LEVEL = {"enforced": "error", "advisory": "suggestion", "excluded": "off"}
+# Categories that 3.0 ships and 2.x lacked. 2.x reported nothing in them, so each legacy
+# style sets them off, and an off category weighs 0 in the score (slopvac-8l4.12.71). The
+# experimental `diagram` rules ship off, but their category keeps its pack weight unless a
+# layer sets it off (slopvac-24f4).
+ADDED_IN_3 = ("diagram", "terms")
 
 
-def engine_states(profile: str, config=None, path: str = "doc.md"):
+def engine_states(
+    profile: str, config=None, path: str = "doc.md", *, blocklist: bool = False
+):
     """Ground truth: the 2.x engine's state per rule, with the resolved config.
 
+    The catalogue includes the generated spelling rule for the default locale.
     Checked rules come from ``is_active`` and ``severity_for``. A judgement rule
     never fires, so its review level comes from its tier: enforced blocks the
     review verdict (``error``), advisory reports (``suggestion``), excluded skips
-    (``off``).
+    (``off``). Without a word blocklist (``blocklist=False``) a vocabulary rule is
+    ``off``: the engine has nothing to give it. With one, it keeps its 2.x state.
     """
     from slopvac.config import Config, resolve_for
     from slopvac.engine import Engine
     from slopvac.enums import Profile
-    from slopvac.rules import load_ruleset
+    from slopvac.locale import DEFAULT_LOCALE
+    from slopvac.rules import inject_locale_rule, load_ruleset
 
     ruleset = load_ruleset()
+    # `ste-words.spelling` is generated per run from the locale, not shipped as YAML,
+    # so `load_ruleset` alone leaves it out of the catalogue.
+    inject_locale_rule(ruleset, DEFAULT_LOCALE)
     config = config or Config(profile=Profile(profile))
     resolved = resolve_for(config, Path(path))
     engine = Engine(ruleset.rules, resolved)
@@ -59,6 +80,11 @@ def engine_states(profile: str, config=None, path: str = "doc.md"):
     for rule in ruleset.rules:
         active = engine.is_active(rule)
         severity = engine.severity_for(rule).value if active else "off"
+        if rule.kind.value == "vocabulary" and not blocklist:
+            # Vocabulary checking is opt-in: 2.x ran it only when `vocabulary.path`
+            # was set, and a style cannot set a blocklist. An enabled rule without
+            # one reports `vocabulary-no-blocklist` on every document in 3.0.
+            active, severity = False, "off"
         states[rule.qualified_id] = (active, severity)
     for rule in ruleset.judgement_rules:
         level = JUDGEMENT_LEVEL[rule.tier_for(resolved.profile.value).value]
@@ -76,8 +102,14 @@ def build_style(profile: str) -> dict:
     categories: dict[str, dict] = {}
     for rule in ruleset.all_rules:
         if rule.category not in resolved.categories:
-            raise SystemExit(f"{profile}: category {rule.category} has no profile entry")
-    for name in sorted(resolved.categories):
+            raise SystemExit(
+                f"{profile}: category {rule.category} has no profile entry"
+            )
+    # 2.x profile tables also name categories that no rule belongs to (`meta`,
+    # `orwell-voice`, `prose-density`, `ste-vocabulary`). Nothing in them can report,
+    # and 3.0 rejects a style category that no pack defines.
+    with_rules = {rule.category for rule in ruleset.all_rules}
+    for name in sorted(resolved.categories.keys() & with_rules):
         settings = resolved.categories[name]
         dials: dict = {"severity": settings.severity.value}
         if settings.max_per_100_words is not None:
@@ -85,18 +117,46 @@ def build_style(profile: str) -> dict:
         if settings.weight is not None:
             dials["weight"] = settings.weight
         categories[name] = dials
+    for name in ADDED_IN_3:
+        categories[name] = {"severity": "off"}
+    categories = dict(sorted(categories.items()))
     rules: dict[str, str] = {}
+    removed = load_removed_rules()
     for rule in ruleset.all_rules:
         qid = rule.qualified_id
+        if qid in removed:
+            # 3.0 has no such rule, and a style entry for it would be an unknown id.
+            continue
         want = states[qid][1]
         if rule.kind.value == "judgement":
             rules[qid] = want
             continue
         cat_level = categories[rule.category].get("severity")
         expected = shipped[qid] if cat_level is None else cat_level
-        if want != expected or rule.tier_for(profile).value == "excluded":
+        # A vocabulary rule always gets an entry, so it stays off whatever the category says.
+        if (
+            want != expected
+            or rule.tier_for(profile).value == "excluded"
+            or rule.kind.value == "vocabulary"
+        ):
             rules[qid] = want
     return {"id": style_name(profile), "categories": categories, "rules": rules}
+
+
+def vocabulary_levels(profile: str) -> dict[str, str]:
+    """The level of each vocabulary rule under the 2.x profile when a blocklist is set.
+
+    The legacy styles leave these rules off. The companion style `legacy-<profile>-vocabulary`
+    sets these levels, and `slopvac migrate --preserve-behavior` lists it for a config that
+    moved `vocabulary.path`.
+    """
+    ruleset, _, states = engine_states(profile, blocklist=True)
+    return {
+        rule.qualified_id: states[rule.qualified_id][1]
+        for rule in ruleset.all_rules
+        if rule.kind.value == "vocabulary"
+        and rule.qualified_id not in load_removed_rules()
+    }
 
 
 def rule_defaults(profile: str) -> dict[str, str]:
@@ -145,6 +205,8 @@ def render_style(style: dict, profile: str) -> str:
         "# Judgement rules always get an entry: their level is the review level of the tier.",
         "schema_version = 3",
         f'description = "Category and rule levels that the 2.x {profile} profile set. `slopvac migrate` selects it."',
+        # 2.x had no genres, so no genre file may change a 2.x level (config.md, section 1.1).
+        "genre_settings = false",
         "",
     ]
     for name, dials in style["categories"].items():
@@ -160,12 +222,49 @@ def render_style(style: dict, profile: str) -> str:
     return "\n".join(lines)
 
 
+def vocabulary_style_name(profile: str) -> str:
+    return f"legacy-{profile}-vocabulary"
+
+
+def render_vocabulary_style(profile: str) -> str:
+    """The companion style: the four vocabulary rules at their 2.x level for the profile."""
+    lines = [
+        "# Generated by scripts/contract/profile_mapping.py. Do not edit.",
+        f"# The 2.x `{profile}` level of each vocabulary rule. `core:legacy-{profile}` leaves",
+        "# these rules off, because 2.x ran them only when `vocabulary.path` was set.",
+        f"# `slopvac migrate --preserve-behavior` lists this style after `core:legacy-{profile}`",
+        "# when it moves a `vocabulary.path` into `terms.blocklists`.",
+        "schema_version = 3",
+        f'description = "The 2.x {profile} level of the vocabulary rules. Add it after `core:legacy-{profile}` when the project sets a word blocklist."',
+        "genre_settings = false",
+        "",
+        "[rules]",
+    ]
+    lines.extend(
+        f"{_toml_key(k)} = {_toml_value(v)}"
+        for k, v in vocabulary_levels(profile).items()
+    )
+    lines.append("")
+    return "\n".join(lines)
+
+
 def build() -> dict[str, str]:
     files: dict[str, str] = {}
-    mapping: dict = {"profiles": {}, "genres": genres()}
+    mapping: dict = {
+        "profiles": {},
+        "genres": genres(),
+        # 2.x rules that 3.0 removed: the styles carry no entry for them.
+        "removed_rules": {
+            "file": "docs/contract/compat/removed-rules.toml",
+            "ids": load_removed_rules(),
+        },
+    }
     for profile in PROFILES:
         style = build_style(profile)
         files[f"{style['id']}.toml"] = render_style(style, profile)
+        files[f"{vocabulary_style_name(profile)}.toml"] = render_vocabulary_style(
+            profile
+        )
         mapping["profiles"][profile] = {
             "style": f"core:{style['id']}",
             "severity_shift": 0,

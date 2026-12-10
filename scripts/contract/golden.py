@@ -12,7 +12,7 @@ inputs and one projection of the lint report:
 - ``policy``: the 3.0 default styles. The expectation is the parity output plus the
   reviewed deltas in ``tests/golden/v3/policy/deltas.toml``.
 
-    python scripts/contract/golden.py record --reference <command>
+    python scripts/contract/golden.py record                                          # runs scripts/contract/golden_reference.py
     python scripts/contract/golden.py check  --candidate <command> [--mode parity]
     python scripts/contract/golden.py diff   --a <command> --b <command> [--mode parity]
     python scripts/contract/golden.py inputs        # rewrite the generated rule-example inputs
@@ -47,10 +47,12 @@ GOLDEN = ROOT / "tests" / "golden" / "v3"
 INPUTS_TOML = GOLDEN / "inputs.toml"
 PIN_TOML = GOLDEN / "pin.toml"
 DELTAS_TOML = GOLDEN / "policy" / "deltas.toml"
+RESIDUE_TOML = GOLDEN / "policy" / "residue.toml"
 RULE_EXAMPLES = GOLDEN / "inputs" / "rule-examples"
 LEGACY_STYLES = ROOT / "docs" / "contract" / "compat" / "profiles"
 PROFILES = ("strict", "normal", "relaxed")
 MODES = ("parity", "preserve", "policy")
+BOM = "\ufeff".encode()
 LINE_BREAK = re.compile(r"\r\n|\r|\n")
 
 # Fixture inputs that live outside tests/golden. Each is pinned by sha256 in inputs.toml.
@@ -247,6 +249,10 @@ def derive_span(
     starts = line_starts(data)
     text = data.decode("utf-8")
     lines_text = LINE_BREAK.split(text)
+    if text.startswith("\ufeff"):
+        # A leading BOM counts in byte offsets but is no column (positions.md).
+        starts[0] = len(BOM)
+        lines_text[0] = lines_text[0][1:]
     try:
         start = starts[line - 1] + len(
             lines_text[line - 1][: column - 1].encode("utf-8")
@@ -288,7 +294,7 @@ def _finding_2x(f: dict, data: bytes) -> dict:
     }
 
 
-def _finding_3(f: dict) -> dict:
+def _finding_3(f: dict, data: bytes) -> dict:
     fix = f.get("fix")
     replacement = None
     if fix:
@@ -296,17 +302,23 @@ def _finding_3(f: dict) -> dict:
         if len(edits) != 1:
             raise ValueError(f"{f['rule_id']}: a multi-edit fix has no 2.x replacement")
         replacement = edits[0]["text"]
+    span = f.get("span")
+    end_line, end_column = f.get("end_line", f["line"]), f.get("end_column")
+    if span is None and end_column is None:
+        # A finding without a range (a metric) is a point: positions.md gives an empty
+        # span at the byte offset of its line and column.
+        span = derive_span(data, f["line"], f["column"], f["line"], f["column"])
+        if span is not None:
+            end_line, end_column = f["line"], f["column"]
     return {
         "rule_id": f["rule_id"],
         "category": f["category"],
         "severity": f["severity"],
         "line": f["line"],
         "column": f["column"],
-        "end_line": f.get("end_line", f["line"])
-        if f.get("end_column") is not None
-        else None,
-        "end_column": f.get("end_column"),
-        "span": f.get("span"),
+        "end_line": end_line if end_column is not None else None,
+        "end_column": end_column,
+        "span": span,
         "matched_text": f["matched_text"],
         "message": f["message"],
         "ai_signal": f["ai_signal"],
@@ -328,9 +340,19 @@ def _unchecked(items: list) -> list[str]:
     return [i if isinstance(i, str) else i["message"] for i in items]
 
 
+# Categories that only a 3.x report holds. The 2.x reference cannot ground them, so the
+# projection drops them from the document and summary category lists. Their goldens are
+# separate work (tests/golden/v3/README.md).
+V3_ONLY_CATEGORIES = frozenset({"terms", "diagram"})
+
+
+def _shared_categories(categories: list[dict]) -> list[dict]:
+    return [c for c in categories if c["category"] not in V3_ONLY_CATEGORIES]
+
+
 def project_document(doc: dict, data: bytes, schema_version: int) -> dict:
     if schema_version == 3:
-        findings = [_finding_3(f) for f in doc["findings"]]
+        findings = [_finding_3(f, data) for f in doc["findings"]]
         gate = {
             "passed": doc["gate"]["passed"],
             "reasons": list(doc["gate"]["reasons"]),
@@ -352,7 +374,9 @@ def project_document(doc: dict, data: bytes, schema_version: int) -> dict:
         "per_100_words": doc["per_100_words"],
         "score": doc["score"],
         "gate": gate,
-        "categories": sorted(doc["categories"], key=lambda c: c["category"]),
+        "categories": sorted(
+            _shared_categories(doc["categories"]), key=lambda c: c["category"]
+        ),
         "unchecked": _unchecked(doc["unchecked"]),
         "ai_register": doc["ai_register"],
         "prose": doc["prose"],
@@ -364,16 +388,20 @@ def project_report(report: dict, exit_code: int, files: dict[str, bytes]) -> dic
     """Reduce a 2.x or v3 report to the fields both can state.
 
     Keys that only 3.0 produces (genre, contexts, config sources, provenance, pack)
-    are outside the projection: the 2.x reference cannot ground them.
+    are outside the projection: the 2.x reference cannot ground them. So are the
+    categories in ``V3_ONLY_CATEGORIES``, in the documents and in the summary.
     """
     version = report["schema_version"]
     documents = sorted(
         (project_document(d, files[d["path"]], version) for d in report["documents"]),
         key=lambda d: d["path"],
     )
+    summary = report["summary"]
+    if "categories" in summary:
+        summary = {**summary, "categories": _shared_categories(summary["categories"])}
     return {
         "exit_code": exit_code,
-        "summary": report["summary"],
+        "summary": summary,
         "documents": documents,
     }
 
@@ -409,9 +437,24 @@ def config_for(mode: str, profile: str, flavor: str, scratch: Path) -> Path:
     return path
 
 
+def incomplete(entry: str | dict) -> bool:
+    """Whether an unchecked entry makes its document incomplete.
+
+    A 2.x entry is a plain string, and 2.x exits 2 on any of them. A 3.x entry is a
+    notice with a level, and it leaves the document complete only when the level is
+    exactly ``"info"``, as for ``comment-rules-not-run`` or ``vocabulary-no-blocklist``
+    (docs/contract/policies.md, section 3.5). A warning, a missing or null level, an
+    unknown string and a non-string all make it incomplete: an entry this harness
+    cannot read must not pass as complete.
+    """
+    if isinstance(entry, str):
+        return True
+    return entry.get("level") != "info"
+
+
 def exit_for(doc: dict) -> int:
     """Exit status of a document alone: 2 when a check did not run, else its gate."""
-    if doc["unchecked"]:
+    if any(incomplete(entry) for entry in doc["unchecked"]):
         return 2
     return 0 if doc["gate"]["passed"] else 1
 
@@ -469,12 +512,18 @@ def run_binary(
                 raise SystemExit(f"{command}: exit {proc.returncode}\n{proc.stderr}")
             report = json.loads(proc.stdout)
             projected = project_report(report, proc.returncode, files)
+            # The projection keeps only the message of an unchecked entry, so the exit
+            # status reads the report's own entries, where a 3.x notice has its level.
+            unchecked = {d["path"]: d["unchecked"] for d in report["documents"]}
             for doc in projected["documents"]:
                 results[names[doc["path"]]] = {
-                    "exit_code": exit_for(doc),
+                    "exit_code": exit_for({**doc, "unchecked": unchecked[doc["path"]]}),
                     "document": doc,
                 }
-            runs[key] = {"exit_code": proc.returncode, "summary": report["summary"]}
+            runs[key] = {
+                "exit_code": proc.returncode,
+                "summary": projected["summary"],
+            }
     return results, runs
 
 
@@ -500,30 +549,239 @@ def load_deltas() -> list[dict]:
 
 
 DEFAULT_DELTA_MODES = ["policy"]
+# The top-level keys each delta kind takes, besides the ones every kind takes.
+COMMON_DELTA_KEYS = ("input", "profile", "kind", "reason", "approved_by", "modes")
+COMMON_DELTA_KEYS += ("document", "run")
+DELTA_KEYS = {
+    "removed": ("rule_id", "line", "column"),
+    "changed": ("rule_id", "line", "column", "set", "clear"),
+    "added": ("finding", "clear"),
+    "document": ("exit_code",),
+}
+# The range keys mark an unverifiable 2.x range when null, so no delta clears them.
+RANGE_KEYS = ("span", "end_line", "end_column")
+# A rule delta names no input: it moves every finding of one rule or rule prefix.
+RULE_DELTA_KEYS = ("profile", "kind", "reason", "approved_by", "modes")
+RULE_DELTA_KEYS += ("rule_id", "rule_prefix", "removed", "set")
+SEVERITIES = ("error", "warning", "suggestion")
 
 
-def deltas_for(mode: str, flavor: str) -> list[dict]:
+def check_rule_delta(delta: dict) -> None:
+    """Refuse a rule delta without one profile, one selector and one action."""
+    for key in delta:
+        if key not in RULE_DELTA_KEYS:
+            raise ValueError(f"a rule delta does not take key `{key}`: {delta}")
+    if delta.get("profile") not in PROFILES:
+        raise ValueError(
+            f"delta names unknown profile {delta.get('profile')!r}: {delta}"
+        )
+    if ("rule_id" in delta) == ("rule_prefix" in delta):
+        raise ValueError(
+            f"a rule delta needs exactly one of `rule_id` and `rule_prefix`: {delta}"
+        )
+    selector = "rule_id" if "rule_id" in delta else "rule_prefix"
+    if not isinstance(delta[selector], str) or not delta[selector]:
+        raise ValueError(f"a rule delta `{selector}` is not a nonempty string: {delta}")
+    if ("removed" in delta) == ("set" in delta):
+        raise ValueError(
+            f"a rule delta needs exactly one of `removed` and `set`: {delta}"
+        )
+    if "removed" in delta and delta["removed"] is not True:
+        raise ValueError(f"a rule delta takes only `removed = true`: {delta}")
+    if "set" in delta and (
+        not isinstance(delta["set"], dict) or set(delta["set"]) != {"severity"}
+    ):
+        raise ValueError(f"a rule delta `set` takes only `severity`: {delta}")
+    if delta.get("set", {}).get("severity", "error") not in SEVERITIES:
+        raise ValueError(f"a rule delta sets an unknown severity: {delta}")
+
+
+def rule_matches(delta: dict, finding: dict) -> bool:
+    if "rule_id" in delta:
+        return finding["rule_id"] == delta["rule_id"]
+    return finding["rule_id"].startswith(delta["rule_prefix"])
+
+
+def check_delta(delta: dict, input_ids: set[str]) -> None:
+    """Refuse a delta whose shape or target this harness cannot apply as written."""
+    kind = delta.get("kind")
+    if kind == "rule":
+        return check_rule_delta(delta)
+    if kind not in DELTA_KEYS:
+        raise ValueError(f"delta has unknown kind {kind!r}: {delta}")
+    for key in delta:
+        if key not in COMMON_DELTA_KEYS + DELTA_KEYS[kind]:
+            raise ValueError(f"a {kind} delta does not take key `{key}`: {delta}")
+    if delta.get("input") not in input_ids:
+        raise ValueError(f"delta names unknown input {delta.get('input')!r}: {delta}")
+    if delta.get("profile") not in PROFILES:
+        raise ValueError(
+            f"delta names unknown profile {delta.get('profile')!r}: {delta}"
+        )
+    clear = delta.get("clear", [])
+    if not isinstance(clear, list) or not all(isinstance(k, str) for k in clear):
+        raise ValueError(f"delta key `clear` is not a list of strings: {delta}")
+    for key in RANGE_KEYS:
+        if key in clear:
+            raise ValueError(f"delta must not clear the range key `{key}`: {delta}")
+    if kind == "changed" and not (delta.get("set") or clear):
+        raise ValueError(f"a changed delta needs a nonempty `set` or `clear`: {delta}")
+    if "findings" in delta.get("document", {}):
+        raise ValueError(f"delta key `document` must not hold `findings`: {delta}")
+    # The payload tables may set only the facts the comparison reads.
+    for key, known in (("set", FINDING_KEYS), ("finding", FINDING_KEYS)) + (
+        ("document", DOCUMENT_KEYS),
+    ):
+        if key in delta and not isinstance(delta[key], dict):
+            raise ValueError(f"delta key `{key}` is not a table: {delta}")
+        if unknown := set(delta.get(key, {})) - known:
+            raise ValueError(
+                f"delta key `{key}` has unknown keys {sorted(unknown)}: {delta}"
+            )
+    if both := set(delta.get("set", {})) & set(clear):
+        raise ValueError(
+            f"delta lists {sorted(both)} both as a value and in clear: {delta}"
+        )
+    check_category_patches(delta.get("document", {}).get("categories"))
+    run = delta.get("run", {})
+    summary = run.get("summary", {}) if isinstance(run, dict) else {}
+    if isinstance(summary, dict):
+        check_category_patches(summary.get("categories"))
+
+
+# The keys a keyed category patch may set, besides ``clear``: every key of a
+# recorded category entry but its name.
+CATEGORY_KEYS = frozenset(
+    {"budget", "errors", "findings", "gating_per_100_words", "over_budget"}
+    | {"per_100_words", "score", "suggestions", "warnings"}
+)
+# The category keys a keyed patch may set to null with ``clear``: TOML has no null.
+CLEARABLE_CATEGORY_KEYS = ("budget",)
+
+
+def check_category_patches(table: object) -> None:
+    """Refuse a keyed ``categories`` table that ``merged`` cannot apply as written.
+
+    A list replaces the recorded entries and is not checked here. Each patch of a
+    table sets only ``CATEGORY_KEYS``, and its ``clear`` is a list of
+    ``CLEARABLE_CATEGORY_KEYS`` that the patch does not also set.
+    """
+    if not isinstance(table, dict):
+        return
+    for name, patch in table.items():
+        if not isinstance(patch, dict):
+            # A ValueError, like every other malformed delta, so callers catch one type.
+            msg = f"category patch of {name!r} is not a table: {patch!r}"
+            raise ValueError(msg)  # noqa: TRY004
+        clear = patch.get("clear", [])
+        if not isinstance(clear, list) or not all(isinstance(k, str) for k in clear):
+            raise ValueError(f"category patch of {name!r}: `clear` clears only a list")
+        if bad := set(clear) - set(CLEARABLE_CATEGORY_KEYS):
+            raise ValueError(
+                f"a category patch clears only {CLEARABLE_CATEGORY_KEYS}, "
+                f"not {sorted(bad)} of {name!r}"
+            )
+        if unknown := set(patch) - CATEGORY_KEYS - {"clear"}:
+            raise ValueError(f"delta sets unknown key {sorted(unknown)} of {name!r}")
+        if both := set(patch) & set(clear):
+            raise ValueError(
+                f"category patch of {name!r} lists {sorted(both)} both as a value "
+                "and in clear"
+            )
+
+
+# The document facts the comparison reads, which a ``document`` table may set.
+DOCUMENT_KEYS = frozenset(
+    {"words", "sentences", "paragraphs", "total_findings", "errors", "warnings"}
+    | {"suggestions", "per_100_words", "score", "gate", "categories"}
+    | {"unchecked", "ai_register", "prose"}
+)
+
+
+def deltas_for(
+    mode: str, flavor: str, reviewed: list[dict] | None = None
+) -> list[dict]:
     """The reviewed deltas that move the expectation for ``mode``.
 
     A delta lists the modes it applies to in ``modes`` (default ``["policy"]``).
     The 2.x reference never gets a delta: it produces the parity output by
-    definition, and a delta describes how a 3.0 binary differs from it.
+    definition, and a delta describes how a 3.0 binary differs from it. Every
+    delta is checked first, whatever its modes (``check_delta``). ``reviewed``
+    replaces the deltas of deltas.toml, as ``derive`` passes them.
     """
     if flavor == "2x":
         return []
-    return [
-        d for d in load_deltas() if mode in d.get("modes", DEFAULT_DELTA_MODES)
-    ]
+    deltas = load_deltas() if reviewed is None else reviewed
+    input_ids = {e["id"] for e in load_inputs()}
+    for d in deltas:
+        check_delta(d, input_ids)
+    return [d for d in deltas if mode in d.get("modes", DEFAULT_DELTA_MODES)]
 
 
-def expected(mode: str, profile: str, input_id: str, flavor: str = "3x") -> dict:
+def expected(
+    mode: str,
+    profile: str,
+    input_id: str,
+    flavor: str = "3x",
+    reviewed: list[dict] | None = None,
+) -> dict:
     base = json.loads(golden_path(profile, input_id).read_text(encoding="utf-8"))
-    return apply_deltas(base, profile, input_id, deltas_for(mode, flavor))
+    deltas = deltas_for(mode, flavor, reviewed)
+    result = apply_deltas(base, profile, input_id, deltas)
+    if flavor == "3x":
+        recase_replacements(result)
+    return result
 
 
-def expected_runs(mode: str, profile: str, flavor: str = "3x") -> dict:
+_ASCII_UPPER = str.maketrans("abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+
+
+def _ascii_upper(text: str) -> str:
+    """Upper-case the ASCII letters of ``text`` and leave every other character."""
+    return text.translate(_ASCII_UPPER)
+
+
+def recased(matched: str, replacement: str) -> str:
+    """The replacement in the case of its match, as 2.x cased it when it applied a fix.
+
+    A match with an ASCII upper-case letter and no ASCII lower-case one gives the
+    replacement with its ASCII letters upper-cased, a match that starts with an ASCII
+    upper-case letter gives one whose first character is ASCII upper-cased, and any
+    other match gives the replacement as it is. ``recase_replacements`` in
+    crates/slopvac-engine/tests/golden.rs applies the same rule.
+
+    The rule is ASCII-only on purpose. Python 3.14 ships Unicode 16 case data and the
+    pinned Rust ships Unicode 17, so Unicode-aware casing would make the two harnesses
+    disagree. The recorded goldens hold no non-ASCII match or replacement, so the
+    rule loses nothing today. A future golden with a non-ASCII match can make the
+    harness differ from the engine's own ``preserve_case``: a loud false fail, not a
+    false pass.
+    """
+    ascii_upper = any("A" <= c <= "Z" for c in matched)
+    ascii_lower = any("a" <= c <= "z" for c in matched)
+    if ascii_upper and not ascii_lower:
+        return _ascii_upper(replacement)
+    if matched[:1] and "A" <= matched[0] <= "Z":
+        return _ascii_upper(replacement[:1]) + replacement[1:]
+    return replacement
+
+
+def recase_replacements(result: dict) -> None:
+    """Case each recorded replacement like its match, for a 3.x candidate.
+
+    2.x recorded a substitution's replacement as the rule gives it, and a 3.x binary
+    reports it in its final case. The golden file stays as recorded.
+    """
+    for f in result["document"]["findings"]:
+        if f.get("replacement") is not None:
+            f["replacement"] = recased(f["matched_text"], f["replacement"])
+
+
+def expected_runs(
+    mode: str, profile: str, flavor: str = "3x", reviewed: list[dict] | None = None
+) -> dict:
     base = json.loads(runs_path(profile).read_text(encoding="utf-8"))
-    return apply_run_deltas(base, profile, deltas_for(mode, flavor))
+    return apply_run_deltas(base, profile, deltas_for(mode, flavor, reviewed))
 
 
 def apply_deltas(base: dict, profile: str, input_id: str, deltas: list[dict]) -> dict:
@@ -534,15 +792,26 @@ def apply_deltas(base: dict, profile: str, input_id: str, deltas: list[dict]) ->
     scores and gates are not patched here: a delta set that moves them records the
     new document-level values under ``document``. The expected exit status follows
     the resulting gate, so a delta that flips a gate flips the exit status too.
+
+    A ``document`` delta names no finding: it moves only the ``document`` values, and
+    its optional ``exit_code`` replaces the exit status. It records a change to the
+    counts, the unchecked notes or the exit that no single finding causes.
+
+    A ``rule`` delta names no input. After the other deltas, it removes, or sets the
+    severity of, every finding of its rule (or rule prefix) in its profile. It moves
+    no document value: ``golden.py derive`` writes those as ``document`` deltas.
     """
     result = json.loads(json.dumps(base))
     doc = result["document"]
+    exit_code = None
     for d in deltas:
-        if d["input"] != input_id or d["profile"] != profile:
+        if d["kind"] == "rule" or d["input"] != input_id or d["profile"] != profile:
             continue
         findings = doc["findings"]
-        if d["kind"] == "added":
-            findings.append(d["finding"])
+        if d["kind"] == "document":
+            exit_code = d.get("exit_code", exit_code)
+        elif d["kind"] == "added":
+            findings.append(patched({}, d["finding"], d))
         else:
             if "column" not in d:
                 raise ValueError(f"delta needs a column: {d}")
@@ -558,11 +827,84 @@ def apply_deltas(base: dict, profile: str, input_id: str, deltas: list[dict]) ->
             if d["kind"] == "removed":
                 findings.remove(hit[0])
             else:
-                hit[0].update(d["set"])
-        doc.update(d.get("document", {}))
+                hit[0].update(patched(hit[0], d.get("set", {}), d))
+        doc.update(merged(d.get("document", {}), doc))
         findings.sort(key=_sort_key)
-    result["exit_code"] = exit_for(doc)
+    for d in deltas:
+        if d["kind"] != "rule" or d["profile"] != profile:
+            continue
+        hits = [f for f in doc["findings"] if rule_matches(d, f)]
+        if d.get("removed"):
+            doc["findings"] = [f for f in doc["findings"] if f not in hits]
+        for f in hits:
+            f.update(d.get("set", {}))
+    result["exit_code"] = exit_for(doc) if exit_code is None else exit_code
     return result
+
+
+def merged(values: dict, recorded: dict) -> dict:
+    """``values`` with a keyed ``categories`` table merged into the recorded entries.
+
+    A ``categories`` list replaces the recorded one. A table keyed by category name
+    merges each entry into the recorded entry of that name, so the keys it leaves out
+    (a null ``budget`` among them) stay as recorded, and the keys its ``clear`` list
+    names become null. Every patch is checked before any applies
+    (``check_category_patches``); an unknown name or key is an error.
+    """
+    table = values.get("categories")
+    if not isinstance(table, dict):
+        return values
+    check_category_patches(table)
+    entries = {c["category"]: c for c in recorded["categories"]}
+    patches = {}
+    for name, patch in table.items():
+        if name not in entries:
+            raise ValueError(f"delta names unknown category {name!r}")
+        patch = dict(patch)
+        clear = patch.pop("clear", [])
+        if unknown := set(patch) - set(entries[name]):
+            raise ValueError(f"delta sets unknown key {sorted(unknown)} of {name!r}")
+        patches[name] = {**patch, **dict.fromkeys(clear)}
+    categories = [
+        {**c, **patches.get(c["category"], {})} for c in recorded["categories"]
+    ]
+    return {**values, "categories": categories}
+
+
+# The keys of a finding in the projection (``_finding_3``).
+FINDING_KEYS = frozenset(
+    {
+        "rule_id",
+        "category",
+        "severity",
+        "line",
+        "column",
+        "end_line",
+        "end_column",
+        "span",
+        "matched_text",
+        "message",
+        "ai_signal",
+        "replacement",
+    }
+)
+
+
+def patched(finding: dict, values: dict, delta: dict) -> dict:
+    """``finding`` with ``values`` merged in, then each key of ``clear`` set to null.
+
+    ``values`` is the ``set`` of a ``changed`` delta or the ``finding`` of an ``added``
+    one. TOML has no null, so ``clear`` lists the keys to null. A key in both, or one
+    outside the projection, is an error.
+    """
+    clear = delta.get("clear", [])
+    if both := set(values) & set(clear):
+        raise ValueError(
+            f"delta lists {sorted(both)} both as a value and in clear: {delta}"
+        )
+    if unknown := set(clear) - FINDING_KEYS:
+        raise ValueError(f"delta clears unknown finding key {sorted(unknown)}: {delta}")
+    return {**finding, **values, **dict.fromkeys(clear)}
 
 
 def apply_run_deltas(base: dict, profile: str, deltas: list[dict]) -> dict:
@@ -575,17 +917,29 @@ def apply_run_deltas(base: dict, profile: str, deltas: list[dict]) -> dict:
         group = result[patch["group"]]
         if "exit_code" in patch:
             group["exit_code"] = patch["exit_code"]
-        group["summary"].update(patch.get("summary", {}))
+        group["summary"].update(merged(patch.get("summary", {}), group["summary"]))
     return result
 
 
 # --- python source pin -----------------------------------------------------
 
 
+# A quoted version on a line that release-please rewrites; group 1 keeps the rest.
+_RELEASE_VERSION_LINE = re.compile(rb'"[^"\n]*"(\s*#\s*x-release-please-version)')
+
+
 def reference_tree_hash(src: Path) -> str:
-    """Hash of the Python reference: every source and rule data file, by path."""
+    """Hash of the Python reference: its source and rule data files, by content.
+
+    The file set is every ``.py``, ``.yml``, ``.yaml``, ``.toml`` and ``.json`` file
+    under ``src``, outside ``__pycache__``. Files are visited in order of their
+    path parts relative to ``src``. Each path enters the digest in POSIX form, so the
+    host separator does not matter. Git state, timestamps and file modes do not, and
+    neither does the version on a line marked ``x-release-please-version``: a release
+    PR sets it, and it changes no lint result.
+    """
     digest = hashlib.sha256()
-    for path in sorted(src.rglob("*")):
+    for path in sorted(src.rglob("*"), key=lambda p: p.relative_to(src).parts):
         if (
             path.is_file()
             and path.suffix in {".py", ".yml", ".yaml", ".toml", ".json"}
@@ -593,7 +947,7 @@ def reference_tree_hash(src: Path) -> str:
         ):
             digest.update(path.relative_to(src).as_posix().encode())
             digest.update(b"\0")
-            digest.update(path.read_bytes())
+            digest.update(_RELEASE_VERSION_LINE.sub(rb"\1", path.read_bytes()))
             digest.update(b"\0")
     return digest.hexdigest()
 
@@ -620,45 +974,36 @@ def vale_version() -> str:
     return proc.stdout.strip().removeprefix("vale version ")
 
 
-def git(*args: str) -> str:
-    proc = subprocess.run(
-        ["git", "-C", str(ROOT), *args], capture_output=True, text=True, check=False
-    )
-    return proc.stdout.strip() if proc.returncode == 0 else ""
-
-
-def reference_commit(src: Path) -> str:
-    """The last commit that changed the reference sources."""
-    return git("log", "-1", "--format=%H", "--", str(src))
+# The launcher sets the reference switch, so a change to it changes what `record` writes.
+REFERENCE_LAUNCHER = ROOT / "scripts" / "contract" / "golden_reference.py"
 
 
 def current_pin(src: Path) -> dict:
-    from importlib.metadata import version
-
+    # No package version: a release PR sets it, and the source hash already names the
+    # reference.
     return {
-        "slopvac_version": version("slopvac"),
-        "python_commit": reference_commit(src),
         "python_src_sha256": reference_tree_hash(src),
+        "launcher_sha256": hashlib.sha256(REFERENCE_LAUNCHER.read_bytes()).hexdigest(),
         "vale": vale_version(),
     }
 
 
 REFERENCE_SRC = ROOT / "packages" / "slopvac-lint" / "src" / "slopvac"
 
+# The reference `record` runs by default: the 2.x CLI with the metric and text-type
+# rules in the native engine, where Vale ignores their settings (slopvac-8l4.6.8).
+REFERENCE_COMMAND = shlex.join([sys.executable, str(REFERENCE_LAUNCHER)])
+
 
 def verify_pin(src: Path = REFERENCE_SRC) -> list[str]:
     """What differs between pin.toml and this checkout.
 
-    The commit is compared only in a full clone: a shallow clone does not hold the
-    commit that last changed the sources, and the source hash proves the same thing.
+    Every field is a version or a content hash, so the check reads no git state and
+    gives the same answer in a full clone, a shallow clone and an exported tree.
     """
     recorded = tomllib.loads(PIN_TOML.read_text(encoding="utf-8"))
-    now = current_pin(src)
-    shallow = git("rev-parse", "--is-shallow-repository") == "true"
     problems = []
-    for key, value in now.items():
-        if key == "python_commit" and (shallow or not value):
-            continue
+    for key, value in current_pin(src).items():
         if recorded.get(key) != value:
             problems.append(
                 f"{key}: pinned {recorded.get(key)!r}, checkout has {value!r}"
@@ -678,8 +1023,57 @@ def render_pin(pin: dict) -> str:
 # --- commands --------------------------------------------------------------
 
 
+# How long the reference may take to report its slopvac source.
+PROBE_TIMEOUT = 60
+
+
+def installed_reference_problems(command: str) -> list[str]:
+    """Why the slopvac package that the reference command runs is not the checkout.
+
+    `record` runs a separate reference command, so a stale virtualenv could record
+    goldens from other source than the checkout. The pin keeps no package version (a
+    release PR sets it), so this runs the reference command itself with
+    ``--print-slopvac-source`` and compares the source hash of the package it
+    imports with the checkout's.
+    """
+    with tempfile.TemporaryDirectory(prefix="golden-") as tmp:
+        try:
+            proc = subprocess.run(
+                [*shlex.split(command), "--print-slopvac-source"],
+                cwd=tmp,
+                capture_output=True,
+                text=True,
+                check=False,
+                env=execution_env(),
+                timeout=PROBE_TIMEOUT,
+            )
+        except subprocess.TimeoutExpired:
+            return [f"slopvac: {command} timed out after {PROBE_TIMEOUT} s"]
+        except OSError as error:
+            return [f"slopvac: {command} cannot report its slopvac source: {error}"]
+    if proc.returncode != 0 or not proc.stdout.strip():
+        exit_code = proc.returncode
+        return [
+            f"slopvac: {command} cannot report its slopvac source (exit {exit_code})"
+        ]
+    installed = Path(proc.stdout.strip())
+    if reference_tree_hash(installed) != reference_tree_hash(REFERENCE_SRC):
+        return [f"slopvac: installed source at {installed} differs from the checkout"]
+    return []
+
+
 def cmd_record(args: argparse.Namespace) -> int:
+    # Refuse a failed pin or another reference before the probe runs any program.
     problems = verify_pin()
+    if not problems:
+        if args.reference != REFERENCE_COMMAND:
+            print(
+                "the golden is recorded from the default hybrid reference, not a plain"
+                " 2.x CLI; omit --reference",
+                file=sys.stderr,
+            )
+            return 2
+        problems = installed_reference_problems(args.reference)
     if problems:
         print("the reference checkout does not match pin.toml:", file=sys.stderr)
         for line in problems:
@@ -701,11 +1095,24 @@ def cmd_record(args: argparse.Namespace) -> int:
     return 0
 
 
+def fingerprint(want: object, got: object) -> str:
+    """A sha256 over the canonical JSON of the expected and actual values of a line."""
+    text = json.dumps([want, got], sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
 def compare(
     mode: str, command: str, only_profile: str | None = None, flavor: str = "3x"
 ) -> list[str]:
+    return [line for line, _ in differences(mode, command, only_profile, flavor)]
+
+
+def differences(
+    mode: str, command: str, only_profile: str | None = None, flavor: str = "3x"
+) -> list[tuple[str, str]]:
+    """Each check line with the fingerprint of the full difference it describes."""
     inputs = load_inputs()
-    problems: list[str] = []
+    problems: list[tuple[str, str]] = []
     for profile in PROFILES:
         if only_profile and profile != only_profile:
             continue
@@ -715,26 +1122,40 @@ def compare(
             got = mask_unverified(want, results.get(entry["id"]))
             if got != want:
                 problems.append(
-                    f"{mode}/{profile}/{entry['id']}: {describe(want, got)}"
+                    (
+                        f"{mode}/{profile}/{entry['id']}: {describe(want, got)}",
+                        fingerprint(want, got),
+                    )
                 )
-        problems += describe_runs(
+        problems += run_differences(
             f"{mode}/{profile}", expected_runs(mode, profile, flavor), runs
         )
     return problems
 
 
 def describe_runs(where: str, want: dict, got: dict) -> list[str]:
+    return [line for line, _ in run_differences(where, want, got)]
+
+
+def run_differences(where: str, want: dict, got: dict) -> list[tuple[str, str]]:
     problems = []
     for key in sorted(set(want) | set(got)):
         w, g = want.get(key), got.get(key)
+        fp = fingerprint(w, g)
         if w is None or g is None:
             problems.append(
-                f"{where}: run {key} is {'missing' if g is None else 'unexpected'}"
+                (
+                    f"{where}: run {key} is {'missing' if g is None else 'unexpected'}",
+                    fp,
+                )
             )
             continue
         if w["exit_code"] != g["exit_code"]:
             problems.append(
-                f"{where}: run {key} exit status {g['exit_code']}, expected {w['exit_code']}"
+                (
+                    f"{where}: run {key} exit status {g['exit_code']}, expected {w['exit_code']}",
+                    fp,
+                )
             )
         if w["summary"] != g["summary"]:
             keys = sorted(
@@ -742,7 +1163,7 @@ def describe_runs(where: str, want: dict, got: dict) -> list[str]:
                 for k in set(w["summary"]) | set(g["summary"])
                 if w["summary"].get(k) != g["summary"].get(k)
             )
-            problems.append(f"{where}: run {key} summary differs in {keys}")
+            problems.append((f"{where}: run {key} summary differs in {keys}", fp))
     return problems
 
 
@@ -777,11 +1198,226 @@ def describe(want: dict, got: dict | None) -> str:
     return f"differs in {keys}"
 
 
+# --- residue ---------------------------------------------------------------
+
+RESIDUE_CLASSES = ("vale", "block-position")
+RESIDUE_KEYS = ("line", "fingerprint", "class", "reason", "modes")
+FINGERPRINT = re.compile(r"[0-9a-f]{64}")
+
+
+def load_residue() -> list[dict]:
+    """The ``[[residue]]`` entries; any other top-level key is refused."""
+    if not RESIDUE_TOML.is_file():
+        return []
+    data = tomllib.loads(RESIDUE_TOML.read_text(encoding="utf-8"))
+    if unknown := sorted(set(data) - {"residue"}):
+        raise ValueError(f"residue.toml has unknown top-level keys {unknown}")
+    entries = data.get("residue", [])
+    if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
+        raise ValueError("residue.toml key `residue` must be an array of tables")
+    return entries
+
+
+def check_residue(entry: dict) -> None:
+    """Refuse a residue entry that does not name one line, its class and its modes."""
+    for key in entry:
+        if key not in RESIDUE_KEYS:
+            raise ValueError(f"residue entry does not take key `{key}`: {entry}")
+    for key in ("line", "reason"):
+        if not isinstance(entry.get(key), str) or not entry[key].strip():
+            raise ValueError(f"residue key `{key}` must be a nonempty string: {entry}")
+    if not FINGERPRINT.fullmatch(str(entry.get("fingerprint", ""))):
+        raise ValueError(f"residue key `fingerprint` must be a sha256 hex: {entry}")
+    modes = entry.get("modes")
+    if (
+        not isinstance(modes, list)
+        or not modes
+        or not all(isinstance(m, str) and m in MODES for m in modes)
+    ):
+        raise ValueError(f"residue key `modes` must list modes of {MODES}: {entry}")
+    classes = entry.get("class")
+    classes = [classes] if isinstance(classes, str) else classes
+    if (
+        not isinstance(classes, list)
+        or not classes
+        or not all(isinstance(c, str) for c in classes)
+        or len(set(classes)) != len(classes)
+        or not set(classes) <= set(RESIDUE_CLASSES)
+    ):
+        raise ValueError(
+            f"residue key `class` must be one of {RESIDUE_CLASSES} or a list of "
+            f"distinct ones: {entry}"
+        )
+
+
+def residue_for(mode: str, flavor: str) -> list[dict]:
+    """The residue entries of ``mode``: diagnosed check lines that are not deltas.
+
+    An entry names a check line without its mode prefix, so one entry can cover
+    several modes. The 2.x reference gets none. Every entry is checked first.
+    """
+    if flavor == "2x":
+        return []
+    entries = load_residue()
+    for entry in entries:
+        check_residue(entry)
+    seen: set[tuple[str, str]] = set()
+    for entry in entries:
+        for m in entry["modes"]:
+            if (m, entry["line"]) in seen:
+                raise ValueError(f"duplicate residue line for {m}: {entry['line']}")
+            seen.add((m, entry["line"]))
+    return [e for e in entries if mode in e["modes"]]
+
+
+def classify(
+    mode: str, problems: list[tuple[str, str]], residue: list[dict]
+) -> list[str]:
+    """Label each check line as residue or unclassified, then name stale entries.
+
+    An entry matches a line only when its text and the fingerprint of the full
+    difference both agree, so a new change behind the same text is unclassified.
+    """
+    entries = {e["line"]: e for e in residue}
+    lines, matched = [], set()
+    for problem, fp in problems:
+        entry = entries.get(problem.removeprefix(f"{mode}/"))
+        if entry is None or entry["fingerprint"] != fp:
+            lines.append(f"unclassified: {problem} [fingerprint {fp}]")
+            continue
+        matched.add(entry["line"])
+        classes = entry["class"]
+        classes = [classes] if isinstance(classes, str) else classes
+        lines.append(f"residue [{', '.join(classes)}]: {problem}")
+    lines += [
+        f"stale residue entry for {mode}: {line}"
+        for line in entries
+        if line not in matched
+    ]
+    return lines
+
+
 def cmd_check(args: argparse.Namespace) -> int:
-    problems = compare(args.mode, args.candidate, flavor=args.flavor)
-    for p in problems:
-        print(p, file=sys.stderr)
-    return 1 if problems else 0
+    residue = residue_for(args.mode, args.flavor)
+    problems = differences(args.mode, args.candidate, flavor=args.flavor)
+    lines = classify(args.mode, problems, residue)
+    for line in lines:
+        print(line, file=sys.stderr)
+    listed = sum(line.startswith("residue ") for line in lines)
+    failing = len(lines) - listed
+    print(f"{args.mode}: {listed} residue lines, {failing} failing", file=sys.stderr)
+    return 1 if failing else 0
+
+
+# --- derived document deltas -----------------------------------------------
+
+DERIVED_MARKER = (
+    "# --- derived by `golden.py derive`: rewritten on each run, review before commit"
+)
+DERIVED_REASON = (
+    "Derived by `golden.py derive` from the candidate: the counts, scores, gates, "
+    "unchecked notes and exit status that the rule and finding deltas above move."
+)
+
+
+def toml_value(value: object) -> str:
+    """``value`` as an inline TOML value; TOML has no null, so None is an error."""
+    if isinstance(value, dict):
+        body = ", ".join(f"{k} = {toml_value(v)}" for k, v in value.items())
+        return f"{{ {body} }}" if body else "{}"
+    if isinstance(value, list):
+        return "[" + ", ".join(toml_value(v) for v in value) + "]"
+    if value is None:
+        raise ValueError("a derived value is null, which TOML cannot hold")
+    return json.dumps(value, ensure_ascii=False)
+
+
+def changed_values(want: dict, got: dict, keys: frozenset = DOCUMENT_KEYS) -> dict:
+    """The values of ``got`` that differ from ``want``, with categories keyed by name."""
+    out = {k: got[k] for k in sorted(keys & set(want)) if want[k] != got[k]}
+    named = {c["category"]: c for c in want.get("categories", [])}
+    if "categories" in out and set(named) == {c["category"] for c in got["categories"]}:
+        out["categories"] = {
+            c["category"]: category_patch(named[c["category"]], c)
+            for c in got["categories"]
+            if c != named[c["category"]]
+        }
+    return out
+
+
+def category_patch(want: dict, got: dict) -> dict:
+    """The keyed patch that moves category ``want`` to ``got``; a null goes in ``clear``."""
+    patch = changed_values(want, got, frozenset(got))
+    if cleared := sorted(k for k, v in patch.items() if v is None):
+        patch = {k: v for k, v in patch.items() if v is not None} | {"clear": cleared}
+    return patch
+
+
+def derived_deltas(candidate: str, reviewed: list[dict]) -> list[tuple[str, str, dict]]:
+    """Per document and run group, the policy values the candidate moves.
+
+    The expectation applies only the ``reviewed`` deltas, never the derived ones.
+    """
+    inputs = load_inputs()
+    out = []
+    for profile in PROFILES:
+        results, runs = run_binary(candidate, "policy", profile, inputs)
+        for entry in inputs:
+            want = expected("policy", profile, entry["id"], reviewed=reviewed)
+            got = results[entry["id"]]
+            delta = {"document": changed_values(want["document"], got["document"])}
+            if want["exit_code"] != got["exit_code"]:
+                delta["exit_code"] = got["exit_code"]
+            out.append((entry["id"], profile, delta))
+        first = {}
+        for entry in inputs:
+            first.setdefault(group_key(entry), entry["id"])
+        for key, want in expected_runs("policy", profile, reviewed=reviewed).items():
+            summary = want["summary"]
+            got = runs[key]["summary"]
+            run = {"summary": changed_values(summary, got, frozenset(summary))}
+            if want["exit_code"] != runs[key]["exit_code"]:
+                run["exit_code"] = runs[key]["exit_code"]
+            if run["summary"] or "exit_code" in run:
+                out.append((first[key], profile, {"run": {"group": key, **run}}))
+    return out
+
+
+def cmd_derive(args: argparse.Namespace) -> int:
+    """Rewrite the derived document deltas of ``policy`` from the candidate output.
+
+    Everything below ``DERIVED_MARKER`` in deltas.toml is replaced. The rest of the
+    file is the reviewed input, so a rerun after a rule delta changes starts over.
+    The replacement is rendered in memory and swapped in atomically, so a failed
+    candidate run leaves the file as it was.
+    """
+    head = DELTAS_TOML.read_text(encoding="utf-8").split(f"\n{DERIVED_MARKER}\n")[0]
+    reviewed = tomllib.loads(head).get("delta", [])
+    lines = [head.rstrip("\n"), "", DERIVED_MARKER]
+    for input_id, profile, delta in derived_deltas(args.candidate, reviewed):
+        delta = {k: v for k, v in delta.items() if v != {}}
+        if not delta:
+            continue
+        lines += ["", "[[delta]]", f'input = "{input_id}"', f'profile = "{profile}"']
+        lines += ['kind = "document"', f"reason = {toml_value(DERIVED_REASON)}"]
+        lines += ['approved_by = "lead"']
+        lines += [f"{k} = {toml_value(v)}" for k, v in delta.items()]
+    write_atomically(DELTAS_TOML, "\n".join(lines) + "\n")
+    return 0
+
+
+def write_atomically(path: Path, text: str) -> None:
+    """Replace ``path`` with ``text`` through a temporary file in the same directory."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        if path.exists():
+            os.chmod(tmp, path.stat().st_mode & 0o7777)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 def cmd_diff(args: argparse.Namespace) -> int:
@@ -817,13 +1453,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("record")
-    p.add_argument("--reference", required=True)
+    p.add_argument("--reference", default=REFERENCE_COMMAND)
     p.set_defaults(func=cmd_record)
     p = sub.add_parser("check")
     p.add_argument("--candidate", required=True)
     p.add_argument("--mode", choices=MODES, default="parity")
     p.add_argument("--flavor", choices=FLAVORS, default="3x")
     p.set_defaults(func=cmd_check)
+    p = sub.add_parser("derive")
+    p.add_argument("--candidate", required=True)
+    p.set_defaults(func=cmd_derive)
     p = sub.add_parser("diff")
     p.add_argument("--a", required=True)
     p.add_argument("--b", required=True)
