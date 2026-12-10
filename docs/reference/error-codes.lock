@@ -501,6 +501,7 @@ config-version-newer text
 config-version-unsupported text
 context-budget-exceeded error
 context-data-invalid text
+context-declared-genre-unknown text
 context-file-too-large text
 context-file-unreadable text
 context-genre-schema-definition-invalid error

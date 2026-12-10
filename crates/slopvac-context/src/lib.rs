@@ -31,7 +31,7 @@ pub use builtin::{
 pub use checklist::{
     ChecklistEntry, ChecklistRule, checklist, checklist_rules, effective_gates, rule_allows,
 };
-pub use cli::{DeclaredGenres, command, render, run};
+pub use cli::{assignments, command, read_document, render};
 pub use declarative::{DeclarativeTagger, Matcher, TaggerSpec, Unit};
 pub use declared::{DeclaredContextTagger, context_hint};
 pub use genre::{
@@ -104,6 +104,12 @@ pub enum Error {
     },
     /// A genre id that no definition provides.
     UnknownGenre(String),
+    /// The genre that a document's front matter declares is one no definition provides. The
+    /// value is document content, so the error names only the document.
+    UnknownDeclaredGenre {
+        /// The document path as given.
+        path: String,
+    },
     /// A YAML data file did not parse.
     Yaml(serde_saphyr::Error),
     /// A `files` pattern is not a valid gitignore-style glob.
@@ -201,6 +207,9 @@ impl Error {
             Self::TagLimit { limit } => ContextMessage::TagLimit { limit: *limit },
             Self::SentenceLimit { limit } => ContextMessage::SentenceLimit { limit: *limit },
             Self::UnknownGenre(id) => ContextMessage::GenreUnknown { id: escape(id) },
+            Self::UnknownDeclaredGenre { path } => {
+                ContextMessage::DeclaredGenreUnknown { path: escape(path) }
+            }
             Self::Yaml(source) => ContextMessage::YamlInvalid {
                 reason: escape(&source.to_string()),
             },
@@ -256,6 +265,7 @@ impl std::error::Error for Error {
             | Self::TagLimit { .. }
             | Self::SentenceLimit { .. }
             | Self::UnknownGenre(_)
+            | Self::UnknownDeclaredGenre { .. }
             | Self::TooLarge { .. }
             | Self::Unreadable { .. }
             | Self::Parse(_) => None,

@@ -6,10 +6,9 @@
 )]
 #![allow(clippy::assert_is_empty)]
 
-use std::path::PathBuf;
-
 use slopvac_context::{
-    GenreAssignment, PlainDocument, ResolveOptions, builtin_genres, command, run,
+    GenreAssignment, PlainDocument, ResolveOptions, assignments, builtin_genres, command,
+    read_document,
 };
 
 /// Whether a `[[genres]]` block with `patterns` assigns its genre to `path`.
@@ -97,74 +96,35 @@ fn an_excluded_file_falls_through_to_the_earlier_block() {
     assert_eq!(genre_of("docs/api/a.md"), "consumer");
 }
 
-fn scratch(name: &str, body: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("genre-run");
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join(name);
-    std::fs::write(&path, body).unwrap();
-    path
-}
-
-fn run_args(args: &[&str]) -> Result<String, slopvac_context::Error> {
-    let m = command()
-        .try_get_matches_from(std::iter::once("genre").chain(args.iter().copied()))
-        .unwrap();
-    run(&m, &mut |_, _| None)
-}
-
 #[test]
-fn run_prints_one_block_per_file() {
-    let a = scratch("CHANGELOG.md", "# Log\n\nText.\n");
-    let b = scratch("plain.md", "# T\n\nBody.\n");
-    let out = run_args(&[a.to_str().unwrap(), b.to_str().unwrap()]).unwrap();
-    let (first, second) = out.split_once("plain.md").expect("both files in output");
-    assert!(
-        first.contains("CHANGELOG.md: change-comms (detected)"),
-        "{out}"
-    );
-    assert!(second.starts_with(": consumer (default)"), "{out}");
-}
-
-#[test]
-fn run_applies_assignments_in_order() {
-    let a = scratch("assigned.md", "# T\n\nBody.\n");
-    let p = a.to_str().unwrap();
-    let out = run_args(&[
-        p,
-        "--assign",
-        "*.md=internal",
-        "--assign",
-        "assigned.md=reference",
-    ])
-    .unwrap();
-    assert!(out.contains(": reference (explicit)"), "{out}");
-    assert!(
-        out.contains("path-glob: `[[genres]]` block 1 matches"),
-        "{out}"
-    );
-}
-
-#[test]
-fn run_reports_unreadable_input_unknown_genre_and_bad_assignment() {
-    let missing = run_args(&["no/such/file.md"]).unwrap_err().to_string();
+fn a_missing_file_and_a_bad_assignment_are_errors() {
+    let missing = read_document("no/such/file.md").unwrap_err().to_string();
     assert!(missing.contains("no/such/file.md"), "{missing}");
-    let f = scratch("ok.md", "# T\n\nBody.\n");
-    let p = f.to_str().unwrap();
-    let unknown = run_args(&[p, "--assign", "*.md=nope"])
-        .unwrap_err()
-        .to_string();
-    assert!(unknown.contains("unknown genre `nope`"), "{unknown}");
-    let bad = run_args(&[p, "--assign", "no-equals-sign"])
-        .unwrap_err()
-        .to_string();
+    let m = command()
+        .try_get_matches_from(["genre", "a.md", "--assign", "no-equals-sign"])
+        .unwrap();
+    let bad = assignments(&m).unwrap_err().to_string();
     assert!(bad.contains("needs GLOB=GENRE"), "{bad}");
 }
 
 #[test]
-fn run_assignments_match_absolute_paths_without_panicking() {
-    let f = scratch("abs.md", "# T\n\nBody.\n");
-    let out = run_args(&[f.to_str().unwrap(), "--assign", "**/abs.md=informal"]).unwrap();
-    assert!(out.contains(": informal (explicit)"), "{out}");
+fn assignments_keep_the_order_given() {
+    let m = command()
+        .try_get_matches_from([
+            "genre",
+            "a.md",
+            "--assign",
+            "*.md=internal",
+            "--assign",
+            "a.md=reference",
+        ])
+        .unwrap();
+    let genres: Vec<String> = assignments(&m)
+        .unwrap()
+        .into_iter()
+        .map(|a| a.genre)
+        .collect();
+    assert_eq!(genres, ["internal", "reference"]);
 }
 
 #[test]

@@ -1027,6 +1027,13 @@ impl GenreRegistry {
         if let Some(id) = declared {
             // Front matter picks the genre, but a path or config assignment keeps its
             // contexts and stays on record as a reason.
+            // The value is document content (policies.md, section 1.7): the error names the
+            // key and the document, never the value.
+            if self.get(id).is_none() {
+                return Err(Error::UnknownDeclaredGenre {
+                    path: doc.path().to_string(),
+                });
+            }
             let mut result = explicit(id, "front-matter", format!("`genre: {id}`"))?;
             let key = |name: &str| self.key(name).map(str::to_owned);
             if let Some((i, a)) = assigned.filter(|(_, a)| key(&a.genre) != Some(result.id.clone()))

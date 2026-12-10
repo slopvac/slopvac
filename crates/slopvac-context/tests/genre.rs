@@ -7,8 +7,8 @@
 #![allow(clippy::assert_is_empty)]
 
 use slopvac_context::{
-    Budget, Error, GenreAssignment, GenreRegistry, GenreSource, NoBudget, PlainDocument, Profile,
-    ResolveOptions, RuleLevel, builtin_genres, parse_genres,
+    Budget, DeclaredGenre, GenreAssignment, GenreRegistry, GenreSource, NoBudget, PlainDocument,
+    Profile, ResolveOptions, RuleLevel, builtin_genres, parse_genres,
 };
 
 fn resolve(path: &str, src: &str) -> slopvac_context::GenreResult {
@@ -155,17 +155,31 @@ fn assignments_use_the_relative_path() {
     assert_eq!(r.id, "internal");
 }
 
-#[test]
-fn unknown_genre_is_an_error() {
+/// A genre that front matter declares is document content (policies.md, section 1.7): the
+/// error names the `genre` key and the document, never the value.
+#[rstest::rstest]
+#[case::from_front_matter(DeclaredGenre::FromFrontMatter)]
+#[case::given(DeclaredGenre::Given(Some("zz-secret-value")))]
+fn an_unknown_declared_genre_names_the_key_but_not_the_value(#[case] declared: DeclaredGenre<'_>) {
     let reg = builtin_genres().unwrap();
     let doc = PlainDocument::from_markdown(
         "a.md",
-        "---\nslopvac:\n  v: 3\n  genre: nope\n---\n# T\n\nBody.\n",
+        "---\nslopvac:\n  v: 3\n  genre: zz-secret-value\n---\n# T\n\nBody.\n",
     );
-    assert!(matches!(
-        reg.resolve(&doc, &ResolveOptions::default()),
-        Err(Error::UnknownGenre(id)) if id == "nope"
-    ));
+    let err = reg
+        .resolve(
+            &doc,
+            &ResolveOptions {
+                declared,
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+    let text = err.to_string();
+    assert!(!text.contains("zz-secret-value"), "{text}");
+    assert!(!err.raw_message().contains("zz-secret-value"), "{err:?}");
+    assert!(!format!("{err:?}").contains("zz-secret-value"), "{err:?}");
+    assert!(text.contains("a.md") && text.contains("`genre`"), "{text}");
 }
 
 const CHAIN: &str = "
@@ -540,10 +554,7 @@ fn render_escapes_control_and_bidi_characters() {
 
 #[test]
 fn a_read_error_escapes_the_path() {
-    let m = slopvac_context::command()
-        .try_get_matches_from(["genre", "no\u{1b}]8;;\u{202e}/such.md"])
-        .unwrap();
-    let msg = slopvac_context::run(&m, &mut |_, _| None)
+    let msg = slopvac_context::read_document("no\u{1b}]8;;\u{202e}/such.md")
         .unwrap_err()
         .to_string();
     assert!(msg.starts_with("no\\u{1b}]8;;\\u{202e}/such.md: "), "{msg}");
@@ -555,9 +566,7 @@ fn an_assign_error_escapes_the_argument() {
     let m = slopvac_context::command()
         .try_get_matches_from(["genre", "a.md", "--assign", "x\u{1b}\u{202e}"])
         .unwrap();
-    let msg = slopvac_context::run(&m, &mut |_, _| None)
-        .unwrap_err()
-        .to_string();
+    let msg = slopvac_context::assignments(&m).unwrap_err().to_string();
     assert!(!msg.contains(['\u{1b}', '\u{202e}']), "{msg:?}");
 }
 
@@ -640,10 +649,7 @@ mod error_sources {
 
     #[test]
     fn a_read_error_keeps_the_io_source() {
-        let m = slopvac_context::command()
-            .try_get_matches_from(["genre", "no-such-file.md"])
-            .unwrap();
-        let err = slopvac_context::run(&m, &mut |_, _| None).unwrap_err();
+        let err = slopvac_context::read_document("no-such-file.md").unwrap_err();
         assert!(has_source(&err), "{err:?}");
         assert!(err.to_string().starts_with("no-such-file.md: "), "{err}");
     }

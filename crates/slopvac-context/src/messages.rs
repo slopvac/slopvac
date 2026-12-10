@@ -50,6 +50,14 @@ pub(crate) enum ContextMessage {
     #[code("context-genre-unknown")]
     #[text("unknown genre `{id}`")]
     GenreUnknown { id: String },
+    /// The genre that a document's front matter declares is one no definition provides. The
+    /// value is document content and stays out of the text.
+    #[code("context-declared-genre-unknown")]
+    #[text("{path}: `genre` names no registered genre")]
+    DeclaredGenreUnknown {
+        #[display_path]
+        path: String,
+    },
     /// A YAML data file did not parse. The reason is the parser's own message.
     #[code("context-yaml-invalid")]
     #[text("{reason}")]
@@ -233,6 +241,7 @@ mod tests {
                 ("context-tag-limit", Kind::Text),
                 ("context-sentence-limit", Kind::Text),
                 ("context-genre-unknown", Kind::Text),
+                ("context-declared-genre-unknown", Kind::Text),
                 ("context-yaml-invalid", Kind::Text),
                 ("context-glob-invalid", Kind::Text),
                 ("context-glob-set-invalid", Kind::Text),
