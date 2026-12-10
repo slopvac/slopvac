@@ -128,6 +128,12 @@ def test_schema_rejects_bad_records(changes, fragment):
     assert any(fragment in e for e in _mutated(**changes))
 
 
+@pytest.mark.parametrize("licence", [42, None, ["MIT"]])
+def test_non_string_licence_is_a_validation_error_not_an_exception(licence):
+    errors = _mutated(committed=True, license=licence, path="corpus/x.corpus")
+    assert any("license" in e for e in errors)
+
+
 def test_seeded_defects_have_minimal_pair_controls():
     seeded = {d["id"]: d for d in DOCS if d["origin"] == "seeded-defect"}
     controls = [d for d in DOCS if d["origin"] == "clean-control"]
