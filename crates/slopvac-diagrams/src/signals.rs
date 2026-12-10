@@ -194,6 +194,18 @@ fn is_code_token(word: &str) -> bool {
         || inner('.')
 }
 
+/// The words of `label` on physical lines without a code token, and whether any line had one.
+fn prose_words(label: &str, literal_n: bool) -> (usize, bool) {
+    label.split('\n').fold((0, false), |(count, code), line| {
+        let list = words(line, literal_n);
+        if list.iter().any(|w| is_code_token(w)) {
+            (count, true)
+        } else {
+            (count + list.len(), code)
+        }
+    })
+}
+
 fn gloss_split(label: &str, literal_n: bool) -> Option<(&str, &str)> {
     let line = find_break(label, literal_n).map(|(at, len)| (at, len, true));
     let other = [":", " - ", " – ", " / ", "("]
@@ -236,17 +248,15 @@ pub fn check_labels(source: &str, fragments: &[Fragment], format: Format) -> Vec
     let mut out = Vec::new();
     for f in fragments {
         let label = label_text(source, f);
-        let count = word_count(label, literal_n);
+        // A code token exempts only its own physical line: a multi-line note or action joins
+        // its lines with `\n`, and a prose line beside a filename still counts.
+        let (count, has_code) = prose_words(label, literal_n);
         let finding = |signal, message: String| SignalHit {
             signal,
             span: f.span.clone(),
             message,
             matched: f.text.clone(),
         };
-        let has_code = words(label, literal_n).iter().any(|w| is_code_token(w));
-        if has_code && matches!(f.role, Role::Node | Role::Edge | Role::Group | Role::Note) {
-            continue;
-        }
         match f.role {
             Role::Note => {
                 if count >= NOTE_WORDS {
@@ -263,6 +273,7 @@ pub fn check_labels(source: &str, fragments: &[Fragment], format: Format) -> Vec
                         DiagramMessage::LabelRunOn { count }.to_string(),
                     ));
                 } else if f.role != Role::Edge
+                    && !has_code
                     && count >= GLOSS_MIN_WORDS
                     && let Some((head, gloss)) = gloss_split(label, literal_n)
                 {

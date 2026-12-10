@@ -69,3 +69,64 @@ fn a_long_note_written_over_several_lines_is_reported(
 ) {
     assert_eq!(signals(format, source), [Signal::NoteLong]);
 }
+
+fn hits(format: Format, source: &str) -> Vec<(Signal, std::ops::Range<usize>)> {
+    let found = extract(format, source, 0);
+    check_labels(source, &found.fragments, format)
+        .into_iter()
+        .map(|hit| (hit.signal, hit.span))
+        .collect()
+}
+
+// The first line holds six prose words, at the limit; the second is a filename. A code line
+// exempts only itself, so the prose line still makes the note long, and the one finding covers
+// the whole note.
+#[rstest::rstest]
+#[case::plantuml(
+    Format::PlantUml,
+    "@startuml\nparticipant A\nnote over A\n  Keys rotate every night at midnight\n  config.yaml\nend note\n@enduml\n",
+    Signal::NoteLong
+)]
+#[case::mermaid_state(
+    Format::Mermaid,
+    "stateDiagram-v2\n  [*] --> Wait\n  note left of Wait\n    Keys rotate every night at midnight\n    config.yaml\n  end note\n",
+    Signal::NoteLong
+)]
+// A multi-line action is one node label: the seven prose words of its first line run on,
+// whatever the code line under them holds.
+#[case::plantuml_action(
+    Format::PlantUml,
+    "@startuml\nstart\n:send the request to the remote service now\nsrc/api/handler.rs;\nstop\n@enduml\n",
+    Signal::LabelRunOn
+)]
+fn a_code_line_in_a_multi_line_label_exempts_only_itself(
+    #[case] format: Format,
+    #[case] source: &str,
+    #[case] signal: Signal,
+) {
+    let found = hits(format, source);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, signal);
+    let (first, last) = if signal == Signal::NoteLong {
+        ("Keys", "config.yaml")
+    } else {
+        ("send", "handler.rs")
+    };
+    let start = source.find(first).expect("first word in source");
+    let end = source.find(last).expect("last word in source") + last.len();
+    assert_eq!(found[0].1, start..end);
+}
+
+// Every line of the note is code, so nothing in it counts as prose.
+#[rstest::rstest]
+#[case::plantuml(
+    Format::PlantUml,
+    "@startuml\nparticipant A\nnote over A\n  run src/keys/rotate.rs nightly\n  then reload config.yaml for every node\nend note\n@enduml\n"
+)]
+#[case::mermaid_state(
+    Format::Mermaid,
+    "stateDiagram-v2\n  [*] --> Wait\n  note left of Wait\n    run src/keys/rotate.rs nightly\n    then reload config.yaml for every node\n  end note\n"
+)]
+fn a_multi_line_note_of_code_lines_is_exempt(#[case] format: Format, #[case] source: &str) {
+    assert_eq!(signals(format, source), Vec::<Signal>::new());
+}
