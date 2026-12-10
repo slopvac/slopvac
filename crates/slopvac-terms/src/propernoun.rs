@@ -330,6 +330,58 @@ pub(crate) fn other_shaped_words(text: &str) -> Vec<Range<usize>> {
         .collect()
 }
 
+/// A run of two or more capitalised words in a text, as [`capitalised_runs`] finds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CapitalisedRun {
+    /// Byte range of the run, from the start of its first word to the end of its last.
+    pub range: Range<usize>,
+    /// Whether the first word of the run opens a sentence, list item, quote or paragraph,
+    /// where a capital says nothing about a name.
+    pub starts_sentence: bool,
+}
+
+/// Whether `word` counts as a member of a capitalised run: at least two characters, the
+/// first an upper-case letter. This takes `Xxxx` words, acronyms such as `AWS` and mixed
+/// case such as `GitHub` or `Auth0`. A lone capital such as `I` or `A` does not count.
+fn is_capitalised(word: &str) -> bool {
+    let mut chars = word.chars();
+    chars.next().is_some_and(char::is_uppercase) && chars.next().is_some()
+}
+
+/// Runs of two or more capitalised words in `text`, joined by exactly one space or one
+/// hyphen, in order. `AWS Well-Architected Framework` is one run of four words and
+/// `Value-Added Tax` one of three. Code spans, link destinations and URLs break a run,
+/// as [`Inferred::mask`] reads them. The text is read as running prose: block markers
+/// and headings are not recognised, so pass the prose of one block.
+#[must_use]
+pub fn capitalised_runs(text: &str) -> Vec<CapitalisedRun> {
+    let toks = scan(text, false);
+    let word = |t: &Token| &text[t.range.clone()];
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < toks.len() {
+        if !is_capitalised(word(&toks[i])) {
+            i += 1;
+            continue;
+        }
+        let mut j = i;
+        while toks
+            .get(j + 1)
+            .is_some_and(|t| (t.joined || t.hyphened) && is_capitalised(word(t)))
+        {
+            j += 1;
+        }
+        if j > i {
+            out.push(CapitalisedRun {
+                range: toks[i].range.start..toks[j].range.end,
+                starts_sentence: toks[i].starts,
+            });
+        }
+        i = j + 1;
+    }
+    out
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Shape {
     /// `Xxxx`: one capital, then lower-case ASCII letters.
@@ -348,6 +400,8 @@ struct Token {
     starts: bool,
     /// Follows the previous token after exactly one space.
     joined: bool,
+    /// Follows the previous token after exactly one hyphen, as in `Well-Architected`.
+    hyphened: bool,
 }
 
 fn shape_of(word: &str) -> Shape {
@@ -615,14 +669,15 @@ fn scan_line(line: &str, from: usize, base: usize, start: &mut bool, out: &mut V
     }
     for (n, w) in words.iter().enumerate() {
         let word = &line[w.clone()];
-        let joined = n > 0 && &line[words[n - 1].end..w.start] == " ";
+        let before = (n > 0).then(|| &line[words[n - 1].end..w.start]);
         let shape = shape_of(word);
         out.push(Token {
             range: base + w.start..base + w.end,
             shape,
             key: word.to_ascii_lowercase(),
             starts: *start,
-            joined,
+            joined: before == Some(" "),
+            hyphened: before == Some("-"),
         });
         let last = n + 1 == words.len();
         let gap = if last {

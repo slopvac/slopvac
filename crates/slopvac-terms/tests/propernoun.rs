@@ -1,6 +1,6 @@
 //! Doc- and repo-level proper-noun inference (H4).
 
-use slopvac_terms::propernoun::{Counts, Dictionary, RepoCounts, infer};
+use slopvac_terms::propernoun::{Counts, Dictionary, RepoCounts, capitalised_runs, infer};
 
 fn counts(text: &str) -> Counts {
     let mut c = Counts::default();
@@ -282,4 +282,48 @@ fn residual_capitals_ignore_anchor_link_labels_without_inferred_names() {
     let found = infer(&Counts::default(), &Dictionary::default());
     // A table of contents echoes headings, so its labels are not capitals.
     assert_eq!(found.residual_capitals("Install [Desktop](#setup)"), 0);
+}
+
+/// Each capitalised run of `text` as its words and whether it opens a sentence.
+fn runs(text: &str) -> Vec<(&str, bool)> {
+    capitalised_runs(text)
+        .into_iter()
+        .map(|r| (&text[r.range], r.starts_sentence))
+        .collect()
+}
+
+#[test]
+fn a_capitalised_run_joins_words_across_one_space_or_one_hyphen() {
+    assert_eq!(
+        runs("Read the AWS Well-Architected Framework first."),
+        [("AWS Well-Architected Framework", false)]
+    );
+    assert_eq!(
+        runs("We pay Value-Added Tax and use GitHub Actions."),
+        [("Value-Added Tax", false), ("GitHub Actions", false)]
+    );
+}
+
+#[test]
+fn a_capitalised_run_needs_two_capitalised_words() {
+    assert_eq!(runs("Ask about the Premier tier."), []);
+    assert_eq!(runs("a well-architected value-added design"), []);
+    // A lone capital is not a member, and a lower-case word ends the run.
+    assert_eq!(runs("Then I Premier the plan."), []);
+    assert_eq!(runs("the Premier-level support"), []);
+}
+
+#[test]
+fn a_capitalised_run_breaks_at_two_spaces_punctuation_or_code() {
+    assert_eq!(runs("the Premier  Support tier"), []);
+    assert_eq!(runs("the Premier, Support tier"), []);
+    assert_eq!(runs("the Premier `Support` tier"), []);
+}
+
+#[test]
+fn a_capitalised_run_records_whether_it_opens_a_sentence() {
+    assert_eq!(
+        runs("Leverage Cloud Shell here. Then open Cloud Shell."),
+        [("Leverage Cloud Shell", true), ("Cloud Shell", false)]
+    );
 }
