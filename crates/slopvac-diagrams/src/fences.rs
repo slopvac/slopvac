@@ -341,21 +341,21 @@ mod tests {
         #[case] prefix: &str,
         #[case] eol: &str,
     ) {
-        let head = if prefix.starts_with('>') {
+        let mut md = if prefix.starts_with('>') {
             String::new()
         } else {
             format!("- item{eol}{eol}")
         };
-        let fence: String = [
+        for line in [
             "```mermaid",
             "sequenceDiagram",
             "participant A as Alice",
             "```",
-        ]
-        .iter()
-        .map(|line| format!("{prefix}{line}{eol}"))
-        .collect();
-        let md = head + &fence;
+        ] {
+            md.push_str(prefix);
+            md.push_str(line);
+            md.push_str(eol);
+        }
         let at = md.find("Alice").unwrap();
         assert_eq!(labels(&md), [("Alice", at..at + "Alice".len())]);
     }

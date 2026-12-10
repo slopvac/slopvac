@@ -708,7 +708,7 @@ fn line(out: &mut Out, block: &mut Block, at: usize, t: &str) {
     }
     if t.starts_with(':') && out.kind == Kind::Activity {
         if let Some(end) = t.find(';') {
-            out.push(at, t, (1, end), Role::Node, "action")
+            out.push(at, t, (1, end), Role::Node, "action");
         } else {
             out.gather(at, t, (1, t.len()));
             *block = Block::Action;
