@@ -149,12 +149,13 @@ impl<'a> Out<'a> {
         if self.frags.is_full() {
             return;
         }
+        let joined = gathered.several();
         let kept = match &self.origin {
             Origin::Direct(_) => gathered.direct(),
             Origin::Whole(whole) => gathered.whole(whole.clone()),
         };
         match kept {
-            Some((span, text)) => self.emit(span, text, role, id, true),
+            Some((span, text)) => self.emit(span, text, role, id, joined),
             None => self.frags.exhaust_retained(),
         }
     }

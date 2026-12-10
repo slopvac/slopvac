@@ -197,6 +197,11 @@ pub(crate) struct Gathered<'a> {
 }
 
 impl Gathered<'_> {
+    /// Whether the label joins more than one line.
+    pub(crate) fn several(&self) -> bool {
+        self.several
+    }
+
     /// The span and converted text of a label whose span addresses the source directly: the
     /// joined text only when the span holds more than one line. `None` when that joined text
     /// passes [`MAX_RETAINED_BYTES`].

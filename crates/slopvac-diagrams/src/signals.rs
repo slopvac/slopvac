@@ -163,8 +163,8 @@ fn find_break(label: &str, literal_n: bool) -> Option<(usize, usize)> {
         .find_map(|(at, _)| break_len(&label[at..], literal_n).map(|len| (at, len)))
 }
 
-/// The text between line breaks in `label`, each with its byte offset. Each break is found as
-/// the segments are read, so no entry is stored per break.
+/// The text between line breaks in `label`, each with its byte offset. The iterator finds each
+/// break only when the caller reads the next segment, so it stores no entry per break.
 fn segments(label: &str, literal_n: bool) -> impl Iterator<Item = (usize, &str)> {
     let mut next = Some(0);
     std::iter::from_fn(move || {
@@ -603,8 +603,8 @@ mod tests {
         rules_in(Format::Mermaid, source, parts)
     }
 
-    // The segments of a label are found as they are read, so a label of many breaks and no
-    // words stores no entry per break: reading the first segment searches for one break.
+    // The iterator finds each segment only when the caller reads it, so a label of many breaks
+    // and no words stores no entry per break: reading the first segment searches for one break.
     #[test]
     fn segments_search_for_a_break_only_when_read() {
         let label = "<br>".repeat(100_000);

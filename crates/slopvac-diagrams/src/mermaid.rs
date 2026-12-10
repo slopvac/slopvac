@@ -40,6 +40,7 @@ impl<'a> Emitter<'a> {
         if self.out.is_full() {
             return;
         }
+        let joined = gathered.several();
         let Some((span, text)) = gathered.direct() else {
             self.out.exhaust_retained();
             return;
@@ -49,7 +50,7 @@ impl<'a> Emitter<'a> {
             text,
             role,
             logical: format!("mermaid.{}/{}[{}]", self.diagram, role.as_str(), clip(id)),
-            joined: true,
+            joined,
         });
     }
 

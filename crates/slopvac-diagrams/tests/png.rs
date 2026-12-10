@@ -796,6 +796,9 @@ const CLASSES: &str = "@startuml\ntitle Orders\nclass Order {\n  +id : int\n}\nO
 /// A sequence diagram whose one note runs over two lines.
 const NOTE_LINES: &[u8] =
     b"@startuml\nparticipant A\nnote over A\n  keys rotate\n  every night\nend note\n@enduml\n";
+/// A sequence diagram with a block note of one line.
+const NOTE_LINE: &[u8] =
+    b"@startuml\nparticipant A\nnote over A\n  keys rotate\nend note\n@enduml\n";
 
 fn plantuml(bytes: &[u8]) -> slopvac_diagrams::Extraction {
     extract_bytes(Format::PlantUmlPng, bytes, 0)
@@ -860,6 +863,20 @@ fn a_multi_line_note_in_a_plantuml_png_reports_the_chunk_span(#[case] source: Ve
             span.start + 100..span.end + 100
         )]
     );
+}
+
+/// A block note decoded from a PNG chunk sets `joined` only when it holds more than one line.
+#[rstest]
+#[case::one_line(NOTE_LINE, false)]
+#[case::two_lines(NOTE_LINES, true)]
+fn a_block_note_in_a_plantuml_png_is_joined_only_over_several_lines(
+    #[case] source: &[u8],
+    #[case] want: bool,
+) {
+    let ex = plantuml(&png(&[text(PLANTUML, source)]));
+    assert_eq!(ex.status, ExtractionStatus::Ok);
+    let got: Vec<_> = ex.fragments.iter().map(|f| (f.role, f.joined)).collect();
+    assert_eq!(got, [(Role::Note, want)]);
 }
 
 #[test]
