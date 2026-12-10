@@ -2509,7 +2509,7 @@ pub(crate) mod tests {
             .expect_err("an empty profile name is refused");
         assert_eq!(
             error,
-            CliError::new("settings-invalid", "profile: invalid text: empty string")
+            CliError::escaping("settings-invalid", "profile: invalid text: empty string")
         );
     }
 }

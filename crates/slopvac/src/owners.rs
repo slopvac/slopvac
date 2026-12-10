@@ -57,7 +57,12 @@ fn exit_code(code: i32) -> u8 {
 }
 
 fn shown(path: &str) -> String {
-    slopvac_sanitize::line(&redact::shown_path(Path::new(path), &cwd()))
+    redact::shown_path(Path::new(path), &cwd())
+}
+
+/// [`shown`], escaped once for the terminal, for a message that is not escaped after it is built.
+fn shown_escaped(path: &str) -> String {
+    slopvac_sanitize::line(&shown(path))
 }
 
 fn terms_error(err: &TermsError) -> CliError {
@@ -69,7 +74,7 @@ fn terms_error(err: &TermsError) -> CliError {
     | TermsError::UnknownKey { path, .. }
     | TermsError::Entry { path, .. }) = err;
     // The owner's own wording, with its path (carried as data) replaced whole.
-    let message = err.to_string().replace(path.as_str(), &shown(path));
+    let message = err.to_string().replace(path.as_str(), &shown_escaped(path));
     let detail = redact::redact_root(&message, &cwd());
     match err {
         // The terms crate owns the code of an oversized file.
@@ -151,10 +156,10 @@ fn agents_message(err: &AgentsError, root: &Path) -> String {
             );
             let body = rendered.strip_prefix(&prefix).unwrap_or(&rendered);
             // Escape the text, keeping its layout newlines, then replace each path the owner
-            // named, whole, before any text inference. `shown` escapes its path once.
+            // named, whole, before any text inference. `shown_escaped` escapes its path once.
             let mut body = slopvac_sanitize::terminal(body);
             for named in source.paths() {
-                body = body.replace(&slopvac_sanitize::terminal(&named), &shown(&named));
+                body = body.replace(&slopvac_sanitize::terminal(&named), &shown_escaped(&named));
             }
             redact::redact_absolute(&body, &cwd)
         }
