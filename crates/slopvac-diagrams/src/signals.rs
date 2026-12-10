@@ -373,6 +373,15 @@ fn content_tokens(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// The content tokens of a label: its words as [`check_labels`] splits them, so a line break
+/// separates two words and is not a token, then tokenised and filtered as prose is.
+fn label_tokens(label: &str, literal_n: bool) -> Vec<String> {
+    words(label, literal_n)
+        .into_iter()
+        .flat_map(content_tokens)
+        .collect()
+}
+
 /// What the prose signals read from one paragraph, computed once and shared by every diagram
 /// that has the paragraph nearby.
 ///
@@ -420,6 +429,9 @@ impl<'a> ProseAnalysis<'a> {
 /// reference is reported per phrase. A restatement is reported once, on the
 /// first paragraph.
 ///
+/// Label text is split into words the way [`check_labels`] splits it, so a line break in a
+/// label written in `format` separates two words and is not a word itself.
+///
 /// This analyses each paragraph afresh. To check many diagrams that share a paragraph, build
 /// one [`ProseAnalysis`] per paragraph and call [`check_prose_analysed`].
 #[must_use]
@@ -427,10 +439,11 @@ pub fn check_prose(
     source: &str,
     fragments: &[Fragment],
     prose: &[ProseBlock<'_>],
+    format: Format,
 ) -> Vec<SignalHit> {
     let analyses: Vec<_> = prose.iter().map(|b| ProseAnalysis::new(b.text)).collect();
     let refs: Vec<_> = analyses.iter().collect();
-    check_prose_analysed(source, fragments, prose, &refs)
+    check_prose_analysed(source, fragments, prose, &refs, format)
 }
 
 /// [`check_prose`] with the analysis of each paragraph supplied by the caller.
@@ -443,7 +456,9 @@ pub fn check_prose_analysed(
     fragments: &[Fragment],
     prose: &[ProseBlock<'_>],
     analyses: &[&ProseAnalysis<'_>],
+    format: Format,
 ) -> Vec<SignalHit> {
+    let literal_n = format == Format::PlantUml;
     let mut out = Vec::new();
     for (block, analysis) in prose.iter().zip(analyses) {
         for span in &analysis.read().meta {
@@ -459,7 +474,7 @@ pub fn check_prose_analysed(
     let labels: Vec<Vec<String>> = fragments
         .iter()
         .filter(|f| matches!(f.role, Role::Node | Role::Group))
-        .map(|f| content_tokens(label_text(source, f)))
+        .map(|f| label_tokens(label_text(source, f), literal_n))
         .collect();
     if let Some(first) = prose.first()
         && labels.len() >= MIN_LABELS
@@ -691,7 +706,7 @@ mod tests {
             span: 100..100 + text.len(),
             text,
         };
-        check_prose(source, &fragments, &[block])
+        check_prose(source, &fragments, &[block], Format::Mermaid)
     }
 
     #[test]
@@ -802,6 +817,94 @@ mod tests {
             "User Database",
         ];
         assert_eq!(prose_rules(LABELS, &labels, text), Vec::new());
+    }
+
+    /// Three labels of three words, with a line break after the first word, written with
+    /// `brk`. The prose names the last two words of each label and never the first, so a
+    /// label is mentioned at 2 of 3 words (0.67, above the 0.6 share). A break read as a word
+    /// (`br`) adds a token the prose never names (2 of 4), and a break glued to the next word
+    /// (`nload`) hides a named word (1 of 3), so either drops the label below the share.
+    fn broken_labels(brk: &str) -> [String; 3] {
+        [
+            format!("Primary{brk}Load Balancer"),
+            format!("Public{brk}API Gateway"),
+            format!("Internal{brk}Auth Service"),
+        ]
+    }
+
+    const NAMES_TWO_WORDS: &str = "Requests reach the load balancer first. The balancer forwards each request to the API gateway, which asks the auth service to check the token before anything else happens. Responses travel back through the same path to the client over the network connection, and the gateway records the latency of every call it makes.";
+
+    fn restatements(format: Format, labels: &[String], text: &str) -> Vec<(Signal, Range<usize>)> {
+        let source = labels.join("\n");
+        let fragments: Vec<_> = labels
+            .iter()
+            .map(|l| frag(Role::Node, &source, l))
+            .collect();
+        let block = ProseBlock {
+            span: 100..100 + text.len(),
+            text,
+        };
+        check_prose(&source, &fragments, &[block], format)
+            .into_iter()
+            .map(|hit| (hit.signal, hit.span))
+            .collect()
+    }
+
+    // A label break written as `<br>`, `<br/>` or, in PlantUML, a literal backslash-n is the
+    // same break as a newline, for the prose check as for the label checks.
+    #[rstest::rstest]
+    #[case::br(Format::Mermaid, "<br>")]
+    #[case::br_self_closing(Format::Mermaid, "<br/>")]
+    #[case::br_spaced(Format::Drawio, "<br />")]
+    #[case::plantuml_literal_n(Format::PlantUml, r"\n")]
+    fn a_label_break_reads_as_a_newline_in_the_prose_check(
+        #[case] format: Format,
+        #[case] brk: &str,
+    ) {
+        let newline = restatements(format, &broken_labels("\n"), NAMES_TWO_WORDS);
+        assert_eq!(
+            newline,
+            [(
+                Signal::ProseRestatesLabels,
+                100..100 + NAMES_TWO_WORDS.len()
+            )]
+        );
+        assert_eq!(
+            restatements(format, &broken_labels(brk), NAMES_TWO_WORDS),
+            newline
+        );
+        let unrelated = "We cap each tenant at 200 requests per second because the shared cache saturates beyond that point. When the cache fails, reads fall back to the primary at a latency cost of roughly 40 milliseconds, so alerts fire on the hit ratio instead of errors.";
+        assert_eq!(restatements(format, &broken_labels(brk), unrelated), []);
+        assert_eq!(restatements(format, &broken_labels("\n"), unrelated), []);
+    }
+
+    #[rstest::rstest]
+    #[case::br(Format::Mermaid, "<br>")]
+    #[case::br_self_closing(Format::Mermaid, "<br/>")]
+    #[case::plantuml_literal_n(Format::PlantUml, r"\n")]
+    fn a_label_break_reads_as_a_newline_in_the_label_checks(
+        #[case] format: Format,
+        #[case] brk: &str,
+    ) {
+        let hits = |brk: &str| {
+            let note = format!("keys rotate{brk}every night at midnight");
+            let node = format!("Order Service{brk}handles checkout and refunds");
+            let source = format!("{note}\n{node}\n");
+            let fragments = [
+                frag(Role::Note, &source, &note),
+                frag(Role::Node, &source, &node),
+            ];
+            check_labels(&source, &fragments, format)
+                .into_iter()
+                .map(|hit| (hit.signal, hit.message))
+                .collect::<Vec<_>>()
+        };
+        let newline = hits("\n");
+        assert_eq!(
+            newline.iter().map(|(s, _)| *s).collect::<Vec<_>>(),
+            [Signal::NoteLong, Signal::LabelTitlePlusGloss]
+        );
+        assert_eq!(hits(brk), newline);
     }
 
     #[test]

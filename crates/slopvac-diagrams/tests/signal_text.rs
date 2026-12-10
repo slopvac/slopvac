@@ -31,7 +31,7 @@ fn prose_that_points_at_the_diagram_is_told_to_say_what_the_system_does() {
         span: 0..text.len(),
         text,
     }];
-    let hits = check_prose(source, &found.fragments, &prose);
+    let hits = check_prose(source, &found.fragments, &prose, Format::Mermaid);
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].signal, Signal::MetaReference);
     assert_eq!(
