@@ -24,6 +24,8 @@ use crate::plugin_loader::{LoadRefusal, RecordedTrust};
 pub(crate) struct RunPlugins {
     root: PathBuf,
     ids: Vec<PackId>,
+    /// The `[formats]` mappings of the root config.
+    formats: super::formats::FormatMap,
 }
 
 impl RunPlugins {
@@ -59,13 +61,18 @@ impl RunPlugins {
         Ok(Self {
             root: config.root.clone(),
             ids,
+            formats: super::formats::FormatMap::of(Some(config)),
         })
     }
 
     /// The plugins `ids`, pinned by the lock of the project at `root`, as a run whose root
     /// config listed them would load them. Doctor checks each locked plugin this way.
-    pub(crate) const fn listed(root: PathBuf, ids: Vec<PackId>) -> Self {
-        Self { root, ids }
+    pub(crate) fn listed(root: PathBuf, ids: Vec<PackId>) -> Self {
+        Self {
+            root,
+            ids,
+            formats: super::formats::FormatMap::default(),
+        }
     }
 
     /// Whether the run lists no plugin.
@@ -117,6 +124,8 @@ impl RunPlugins {
         purpose: Purpose,
     ) -> Result<Synced, Refused> {
         if self.ids.is_empty() {
+            // No plugin claims a format, so a mapping can name a built-in extractor only.
+            super::formats::Routing::new(None, &self.formats)?;
             return Ok(Synced::default());
         }
         let packs = self.checked(reserved, LoadFor::Run(built_in, purpose))?;
@@ -125,7 +134,7 @@ impl RunPlugins {
         let ignored = packs.ignored_settings();
         // The core pack comes first. The binary's core rules come from the catalogue itself.
         let sets = packs.shared_rule_sets().into_iter().skip(1).collect();
-        let context = RunContext::of(Arc::new(packs), &self.ids)?;
+        let context = RunContext::of(Arc::new(packs), &self.ids, &self.formats)?;
         Ok(Synced {
             sets,
             not_applied,

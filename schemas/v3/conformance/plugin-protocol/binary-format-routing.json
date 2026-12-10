@@ -1,5 +1,5 @@
 {
-  "description": "Routing of one format that two or more enabled hooks list (plugin-protocol.md section 5.5.1, host row H43). No hook wins by default. Without a mapping in the user's config, the host sends the file to no extractor, reports binary-format-ambiguous in the document's unchecked list, names every hook that claims the format and the config key that resolves it, and the run exits 2. With a mapping to one of the claiming hooks, only that hook gets the file. Each hook is a label: a plugin hook is <plugin>:<hook>, and the built-in extractor is built-in:<hook>. The config key is the format's key in the [formats] table. The CLI test crates/slopvac/tests/lint_synced_plugins.rs runs the plugin-and-built-in-unmapped case through slopvac lint. The mapped cases wait for the [formats] config key, which the config does not accept yet, so no runner executes them today.",
+  "description": "Routing of one format that two or more enabled hooks list (plugin-protocol.md section 5.5.1, host row H43). No hook wins by default. Without a mapping in the user's config, the host sends the file to no extractor, reports binary-format-ambiguous in the document's unchecked list, names every hook that claims the format and the config key that resolves it, and the run exits 2. With a mapping to one of the claiming hooks, only that hook gets the file. Each hook is a label: a plugin hook is <plugin>:<hook>, and the built-in extractor is core:<hook>, because core is the id of the built-in plugin. The config key is the format's key in the [formats] table, and its value is the label of the hook it picks. The CLI tests run the plugin-and-built-in cases through slopvac lint: crates/slopvac/tests/lint_synced_plugins.rs the unmapped one and crates/slopvac/tests/lint_formats_routing.rs the mapped one. The built-in extractor claims every 3.0 format, so the CLI cannot run the two-plugin cases as written.",
   "config_key_prefix": "formats.",
   "cases": [
     {
@@ -45,13 +45,13 @@
       "format": "docx",
       "hooks": [
         "alpha:office",
-        "built-in:office"
+        "core:office"
       ],
       "mapping": null,
       "sent_to": [],
       "named_hooks": [
         "alpha:office",
-        "built-in:office"
+        "core:office"
       ],
       "config_key": "formats.docx",
       "unchecked": [
@@ -65,7 +65,7 @@
       "format": "docx",
       "hooks": [
         "alpha:office",
-        "built-in:office"
+        "core:office"
       ],
       "mapping": "alpha:office",
       "sent_to": [

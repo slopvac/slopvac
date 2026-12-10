@@ -362,6 +362,7 @@ config-extends-loop text
 config-extends-missing error
 config-extends-no-pack text
 config-extends-no-plugin text
+config-format-unclaimed error
 config-frontmatter-denied text
 config-frontmatter-denied-help text
 config-frontmatter-field-denied error
