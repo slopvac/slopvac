@@ -239,9 +239,10 @@ struct GenreRun<'a> {
 /// before any file is read, as `lint` computes them: `root`, the directory of each resolved
 /// file, and the repository root above each.
 fn genre_roots(root: &Path, files: &[String]) -> Vec<PathBuf> {
-    // An input that does not resolve contributes no start, as in `lint`'s `project_roots`: a
-    // file that cannot be resolved is refused when it is read, so no document of it is
-    // linted from a directory that its path would have named.
+    // An input that does not resolve contributes no start. `lint` instead keeps the original
+    // path of such a file and takes its parent once the read succeeds; here a file that
+    // cannot be resolved is refused when it is read, so no document of it is ever read and
+    // no directory of its path needs excluding.
     let starts = files.iter().filter_map(|path| {
         std::fs::canonicalize(root.join(path))
             .ok()
@@ -378,7 +379,8 @@ fn genre_of(
     // The engine refuses a document it cannot take (a table over the tag build budget, say).
     // That refuses this file only, named by its shown path, and the run goes on, as `lint`
     // marks one file unchecked and reports the others.
-    let refuse = |e: &dyn std::fmt::Display| genre_failed(&format!("{shown}: {e}"));
+    let shown_text = slopvac_sanitize::line(&shown);
+    let refuse = |e: &dyn std::fmt::Display| genre_failed(&format!("{shown_text}: {e}"));
     let probe = match crate::rule_catalog::engine(rules.context(), rules.shared_sets(), settings) {
         Ok(probe) => probe.with_project_roots(roots.clone()),
         Err(e) => {
