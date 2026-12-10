@@ -551,6 +551,7 @@ Check the negated half of an appositive contrast
 - **strict / normal / relaxed.** enforced / advisory / excluded
 - **Scope.** prose
 - **Fix.** Delete the negated half unless it records a limit the reader needs.
+- **Suppressible with.** `negated-antecedent` — any other reason is reported rather than honoured
 - **AI register signal.** `weak` (measured)
 
 #### `ai-tells-structure.contrastive-inversion-frames`

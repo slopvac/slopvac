@@ -43,15 +43,15 @@ Rows add `genre`, `origin`, `contexts` and `kept_after_change`, in the same sens
 
 - Sample: every finding of the rule on the 514 committed corpus documents, human and `stated-llm`. Each document was linted as Markdown with `slopvac lint --category core:ai-tells-structure.contrastive-appositive`, as the accuracy test reads them. The rule fired twice, so no sampling applies and the sample needs no seed.
 - Rubric: `tp` when the negated half of `X does A, not B` names a foil that the reader has no reason to expect, so deleting it loses nothing. `fp` when the negation records a real limit, scope or distinction the reader needs.
-- Labels do not depend on the exceptions, so the same file scores any variant.
+- Labels do not depend on the skips, so the same file scores any variant.
 
 | Variant | Human findings | LLM findings | True | Precision |
 | --- | --- | --- | --- | --- |
 | Before: requirement-word and inline-code lookahead in the pattern | 2 | 0 | 0 | 0 of 2 |
 | Ungated: no lookahead, no exceptions | 2 | 0 | 0 | 0 of 2 |
-| After: `requirement` and `negated-antecedent` exceptions, inline-code lookahead | 2 | 0 | 0 | 0 of 2 |
+| After: `requirement` context skip, `negated-antecedent` exception, inline-code lookahead | 2 | 0 | 0 | 0 of 2 |
 
-| Side | Words | Findings | Per 100 words |
+| Side | Words (manifest) | Findings | Per 100 words |
 | --- | --- | --- | --- |
 | Human | 351,455 | 2 | 0.0006 |
 | Stated LLM | 24,680 | 0 | 0 |
@@ -69,6 +69,6 @@ Rows have the same fields as the `contrastive-appositive` rows.
 | Variant | Findings | True | Precision |
 | --- | --- | --- | --- |
 | Before | 3 | 0 | 0 of 3 |
-| After: `requirement` and `enforced-invariant` exceptions, no match on `never to` or `never` before a modal | 1 | 0 | 0 of 1 |
+| After: `requirement` and `enforced-invariant` context skips, no match on `never to` or `never` before a modal | 1 | 0 | 0 of 1 |
 
 The seven `bad` examples of the rule still fire. The remaining false positive explains the guarantee in the sentence before it. A sentence tag covers only its own sentence, so no existing tagger reaches it.
