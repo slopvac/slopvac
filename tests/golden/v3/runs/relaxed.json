@@ -816,13 +816,13 @@
         "strong": {
           "errors": 0,
           "findings": 8,
-          "per_100_words": 0.052,
+          "per_100_words": 0.051,
           "warnings": 0
         },
         "weak": {
           "errors": 0,
           "findings": 65,
-          "per_100_words": 0.419,
+          "per_100_words": 0.417,
           "warnings": 9
         }
       },
@@ -849,7 +849,7 @@
           "category": "ai-tells-content-shape",
           "errors": 0,
           "findings": 6,
-          "per_100_words": 0.039,
+          "per_100_words": 0.038,
           "score": 99.0,
           "suggestions": 1,
           "warnings": 5
@@ -885,7 +885,7 @@
           "category": "ai-tells-structure",
           "errors": 0,
           "findings": 53,
-          "per_100_words": 0.342,
+          "per_100_words": 0.34,
           "score": 99.6,
           "suggestions": 52,
           "warnings": 1
@@ -912,7 +912,7 @@
           "category": "prose-agency",
           "errors": 0,
           "findings": 17,
-          "per_100_words": 0.11,
+          "per_100_words": 0.109,
           "score": 99.7,
           "suggestions": 17,
           "warnings": 0
@@ -930,7 +930,7 @@
           "category": "prose-discipline",
           "errors": 0,
           "findings": 24,
-          "per_100_words": 0.155,
+          "per_100_words": 0.154,
           "score": 99.5,
           "suggestions": 24,
           "warnings": 0
@@ -939,7 +939,7 @@
           "category": "prose-format",
           "errors": 0,
           "findings": 6,
-          "per_100_words": 0.039,
+          "per_100_words": 0.038,
           "score": 99.8,
           "suggestions": 6,
           "warnings": 0
@@ -957,7 +957,7 @@
           "category": "prose-inflation",
           "errors": 0,
           "findings": 29,
-          "per_100_words": 0.187,
+          "per_100_words": 0.186,
           "score": 97.4,
           "suggestions": 11,
           "warnings": 18
@@ -966,7 +966,7 @@
           "category": "prose-promotion",
           "errors": 0,
           "findings": 6,
-          "per_100_words": 0.039,
+          "per_100_words": 0.038,
           "score": 98.9,
           "suggestions": 0,
           "warnings": 6
@@ -1038,7 +1038,7 @@
           "category": "ste-sentences",
           "errors": 0,
           "findings": 39,
-          "per_100_words": 0.251,
+          "per_100_words": 0.25,
           "score": 99.8,
           "suggestions": 39,
           "warnings": 0
@@ -1066,17 +1066,17 @@
       "errors": 3,
       "findings": 209,
       "passed": false,
-      "per_100_words": 1.347,
+      "per_100_words": 1.34,
       "prose": {
         "errors": 3,
         "findings": 136,
-        "per_100_words": 0.877,
+        "per_100_words": 0.872,
         "warnings": 26
       },
       "score": 96.9,
       "suggestions": 171,
       "warnings": 35,
-      "words": 15516
+      "words": 15593
     }
   },
   "prose:mdx": {
