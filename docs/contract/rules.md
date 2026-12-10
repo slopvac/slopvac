@@ -250,7 +250,7 @@ A match that starts in the sentence before, for example at its closing period, i
 - `requirement` tags a sentence that states a requirement. The sentence has one of these:
   - A normative marker: `must`, `must not`, `require`, `requires`, `required`, `cannot`, `can't`, `can not`, `shall`, `shall not` or `should not`. The word `only` counts too, and so does `never` at the start of the sentence or right after `:` or `;`.
   - A negated imperative at its start: `do not`, `don't`, `avoid` or `never`.
-  - A negated literal: `not`, `no`, `never`, `without`, `neither` or `nor`, followed within three words by a backticked span, a command-line flag such as `--force`, or a path that starts with `/`, `./` or `../`.
+  - A negated literal: `not`, `no`, `never`, `without`, `neither` or `nor`, then up to three words, then a backticked span, a command-line flag or a path. A flag is one or two dashes, a letter and at least one more letter, digit, `_` or `-`, so `--force` and `-vv` count and `-v` does not. A path starts with `/`, `./` or `../`.
 
   The tagger reads the sentence text of the projection, which masks inline code. In Markdown only the flag and path forms of a negated literal therefore match.
 - `enforced-invariant` tags a sentence that says how a guarantee is enforced. It has an enforcement verb that neither of the two words before it negates: a form of `reject`, `refuse`, `deny`, `block`, `validate`, `enforce`, `prevent`, `require`, `drop`, `ignore`, `fail` or `error`, or `returns an error`. The negating words are `never`, `not`, `no`, `without`, `cannot`, `neither`, `nor` and any word that ends in `n't`. Or it has a mechanism clause: `because`, `since`, `so that`, or `so` after a comma or a semicolon.
