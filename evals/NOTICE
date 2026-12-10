@@ -45,8 +45,8 @@ Evertras/go-wasm-rpc
 
 GoogleCloudPlatform/community
   Source:    https://github.com/GoogleCloudPlatform/community
-  Licence:   CC-BY-4.0
-  Copyright: copyright notice that is included in or attached to the work
+  Licence:   CC-BY-4.0 AND Apache-2.0
+  Copyright: The GoogleCloudPlatform/community authors (see its AUTHORS file)
   Files:     5 (vendor-docs)
   Commits:   bedae8a0835e
 
@@ -87,15 +87,15 @@ Malomalote/simple_group_kanban
 
 MicrosoftDocs/azure-docs
   Source:    https://github.com/MicrosoftDocs/azure-docs
-  Licence:   CC-BY-4.0
-  Copyright: copyright and certain other rights. Our licenses are
+  Licence:   CC-BY-4.0 AND MIT
+  Copyright: Copyright (c) Microsoft Corporation
   Files:     7 (vendor-docs)
   Commits:   3b80c9ca72f5
 
 MicrosoftDocs/dynamics365smb-docs
   Source:    https://github.com/MicrosoftDocs/dynamics365smb-docs
-  Licence:   CC-BY-4.0
-  Copyright: copyright and certain other rights. Our licenses are
+  Licence:   CC-BY-4.0 AND MIT
+  Copyright: Copyright (c) Microsoft Corporation
   Files:     9 (vendor-docs)
   Commits:   c88d3c7d01e0
 
@@ -213,15 +213,15 @@ auth0/docs
 
 aws/aws-eks-best-practices
   Source:    https://github.com/aws/aws-eks-best-practices
-  Licence:   CC-BY-SA-4.0
-  Copyright: The aws/aws-eks-best-practices authors
+  Licence:   CC-BY-SA-4.0 AND MIT-0
+  Copyright: Copyright 2019 Amazon.com, Inc. or its affiliates. All Rights Reserved.
   Files:     3 (vendor-docs)
   Commits:   2569b12ba685
 
 awsdocs/amazon-s3-developer-guide
   Source:    https://github.com/awsdocs/amazon-s3-developer-guide
-  Licence:   CC-BY-SA-4.0
-  Copyright: The awsdocs/amazon-s3-developer-guide authors
+  Licence:   CC-BY-SA-4.0 AND MIT-0
+  Copyright: Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
   Files:     3 (vendor-docs)
   Commits:   e5e6bbd2771d
 
@@ -262,8 +262,8 @@ cjrequena/spring-integration-gateway-kafka-sample
 
 cloudflare/cloudflare-docs
   Source:    https://github.com/cloudflare/cloudflare-docs
-  Licence:   CC-BY-4.0
-  Copyright: The cloudflare/cloudflare-docs authors
+  Licence:   CC-BY-4.0 AND MIT
+  Copyright: Copyright (c) 2021 Cloudflare, Inc.
   Files:     6 (vendor-docs)
   Commits:   019a32f673ea
 

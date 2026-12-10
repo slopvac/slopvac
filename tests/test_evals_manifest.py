@@ -54,9 +54,9 @@ def test_no_unlisted_files_under_corpus():
 def test_only_permissive_licences_are_committed():
     for doc in COMMITTED:
         assert lib.may_commit(doc["license"], doc["genre"]), doc["id"]
-    shared = {d["license"] for d in COMMITTED} - lib.PERMISSIVE
-    assert shared <= lib.SHARE_ALIKE
-    assert {d["genre"] for d in COMMITTED if d["license"] in shared} <= (
+    terms = {t for d in COMMITTED for t in lib.licence_terms(d["license"])}
+    assert terms - lib.PERMISSIVE <= lib.SHARE_ALIKE
+    assert {d["genre"] for d in COMMITTED if lib.is_share_alike(d["license"])} <= (
         lib.SHARE_ALIKE_GENRES
     )
     # Non-permissive upstream documents exist and stay in the cache.
