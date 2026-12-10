@@ -279,3 +279,14 @@ def test_only_keeps_unselected_records_files_and_repos(monkeypatch, tmp_path):
     assert len(ids) == 2
     new = next(d for d in written["documents"] if d["id"] != kept_doc["id"])
     assert (tmp_path / new["path"]).exists()
+
+
+def test_contains_keeps_only_files_whose_text_matches(monkeypatch):
+    fake = files_fixture(monkeypatch, {PIN: "Apache-2.0"})
+    fake.tree.append({"path": "docs/b.md", "type": "blob", "size": 5000})
+    fake.raw[lib.raw_url(REPO, PIN, "docs/b.md")] = (
+        WORDS + " Value-Added Reseller"
+    ).encode()
+    got = curate.curate_files({**SPEC_FILES, "contains": r"Value-Added"}, {})
+    assert [doc["source"]["path"] for doc, _ in got] == ["docs/b.md"]
+    assert len(curate.curate_files(SPEC_FILES, {})) == 2

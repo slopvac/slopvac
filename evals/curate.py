@@ -202,7 +202,11 @@ def curate_files(spec: dict[str, Any], repos: dict[str, Any]) -> Curated:
             and not (skip and skip.search(t["path"]))
         ]
     entries.sort(key=lambda t: t["path"])
-    rng = random.Random(f"{SEED}|{repo}|{spec.get('prefix', '')}|{spec['genre']}")
+    # `contains` keeps only files whose text matches it. It joins the seed, so a
+    # filtered source draws apart from an unfiltered one over the same tree.
+    contains = re.compile(spec["contains"]) if "contains" in spec else None
+    seed = f"{SEED}|{repo}|{spec.get('prefix', '')}|{spec['genre']}"
+    rng = random.Random(seed + (f"|{spec['contains']}" if contains else ""))
     rng.shuffle(entries)
     per_dir: dict[str, int] = {}
     out: Curated = []
@@ -235,6 +239,8 @@ def curate_files(spec: dict[str, Any], repos: dict[str, Any]) -> Curated:
         if lines_range:
             text = lib.extract_lines(text, lines_range)
         if len(text.split()) < spec.get("min_words", 150):
+            continue
+        if contains and not contains.search(text):
             continue
         per_dir[parent] = per_dir.get(parent, 0) + 1
         source: dict[str, Any] = {

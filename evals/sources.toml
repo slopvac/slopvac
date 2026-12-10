@@ -184,6 +184,9 @@ max_bytes = 30000
 #   cloudflare/cloudflare-docs: LICENSE is CC-BY-4.0, LICENSE-CODE is MIT.
 # - auth0/docs: LICENSE is MIT, which the licence API reports.
 #
+# Each source prefers overview and concept pages, where product names and
+# marketing-adjacent wording occur.
+#
 # The azure-docs tree is larger than one GitHub tree response, which ends in
 # articles/data-factory; the overview pages below come from that part.
 
@@ -194,6 +197,7 @@ repo = "awsdocs/amazon-s3-developer-guide"
 license = "CC-BY-SA-4.0"
 format = "markdown"
 prefix = "doc_source/"
+must = "(?i)welcome|overview|intro|what-is"
 count = 3
 max_bytes = 30000
 per_dir = 3
@@ -238,6 +242,7 @@ genre = "vendor-docs"
 repo = "auth0/docs"
 format = "markdown"
 prefix = "articles/"
+must = "(?i)overview|about|intro|what-is|concepts?"
 skip = "^articles/(quickstart|libraries|api|connections|extensions|appliance)/|/includes/"
 count = 5
 max_bytes = 30000
@@ -250,6 +255,7 @@ repo = "cloudflare/cloudflare-docs"
 license = "CC-BY-4.0"
 format = "markdown"
 prefix = "content/"
+must = "^content/[^/]+/_index\\.md$|/(about|overview)(\\.md|/)"
 skip = "change-log|_partials|/reference/"
 count = 5
 max_bytes = 30000
@@ -262,12 +268,75 @@ repo = "MicrosoftDocs/dynamics365smb-docs"
 license = "CC-BY-4.0"
 format = "markdown"
 prefix = "business-central/"
+must = "(?i)overview|about|intro|welcome"
 skip = "LocalFunctionality|includes/"
 count = 5
 max_bytes = 30000
 per_dir = 5
 
-# --- tutorials -----------------------------------------------------------
+# --- vendor docs: purposive stratum --------------------------------------
+#
+# Not a random sample. Each source below draws, in its own seeded order, only
+# files whose text matches NAME_RUN: a run of two or more capitalised tokens,
+# joined by a space or a hyphen, that holds a capitalised word from the
+# lexicons of business-jargon, slop-lexicon, unsupported-evaluative,
+# marketing-lexicon, promotional-verbs or strategy-buzzwords. The stratum
+# is biased toward proper-name false positives, so its precision is not a
+# population estimate. Every finding in a selected file is labelled, not only
+# the name hits. The pool is the same tree, pin and filters as the random
+# source of the same vendor above. The same criterion over the AWS S3 and
+# Google Cloud pools matched no file, so those vendors have no purposive source.
+
+[[source]]
+name = "vendor-docs purposive: azure"
+genre = "vendor-docs"
+repo = "MicrosoftDocs/azure-docs"
+license = "CC-BY-4.0"
+format = "markdown"
+prefix = "articles/"
+must = "^articles/[^/]+/[^/]*(overview|introduction|concepts?)[^/]*\\.md$"
+contains = "(?:\\b[A-Z][A-Za-z0-9]+[ -])+(?:Seamless(?:ly)?|Effortless(?:ly)?|Robust|Powerful|Comprehensive|Leverag(?:e|es|ed|ing)|Streamlin\\w+|Empower\\w*|Unleash\\w*|Supercharg\\w+|Delve|Premier|First-[Cc]lass|Top-[Tt]ier|Magical|Mission[- ][Cc]ritical|Value[- ][Aa]dd(?:ed)?|Architect(?:ed|ing)|Holistic|Synerg\\w+|Visionary|Next-[Gg]en(?:eration)?|Cutting-[Ee]dge|Best-in-[Cc]lass|World-[Cc]lass|Enterprise-[Gg]rade|Industry-[Ll]eading|State-of-the-[Aa]rt|Feature-[Rr]ich|Battle-[Tt]ested|Production-[Gg]rade|Turnkey|Revolutionary|Unmatched|Unparalleled|Bulletproof|Showcase|Foster|Spearhead|Elegant)\\b|\\b(?:Seamless(?:ly)?|Effortless(?:ly)?|Robust|Powerful|Comprehensive|Leverag(?:e|es|ed|ing)|Streamlin\\w+|Empower\\w*|Unleash\\w*|Supercharg\\w+|Delve|Premier|First-[Cc]lass|Top-[Tt]ier|Magical|Mission[- ][Cc]ritical|Value[- ][Aa]dd(?:ed)?|Architect(?:ed|ing)|Holistic|Synerg\\w+|Visionary|Next-[Gg]en(?:eration)?|Cutting-[Ee]dge|Best-in-[Cc]lass|World-[Cc]lass|Enterprise-[Gg]rade|Industry-[Ll]eading|State-of-the-[Aa]rt|Feature-[Rr]ich|Battle-[Tt]ested|Production-[Gg]rade|Turnkey|Revolutionary|Unmatched|Unparalleled|Bulletproof|Showcase|Foster|Spearhead|Elegant)(?:[ -][A-Z][A-Za-z0-9]+)+"
+count = 5
+max_bytes = 30000
+per_dir = 1
+
+[[source]]
+name = "vendor-docs purposive: dynamics 365 business central"
+genre = "vendor-docs"
+repo = "MicrosoftDocs/dynamics365smb-docs"
+license = "CC-BY-4.0"
+format = "markdown"
+prefix = "business-central/"
+skip = "LocalFunctionality|includes/"
+contains = "(?:\\b[A-Z][A-Za-z0-9]+[ -])+(?:Seamless(?:ly)?|Effortless(?:ly)?|Robust|Powerful|Comprehensive|Leverag(?:e|es|ed|ing)|Streamlin\\w+|Empower\\w*|Unleash\\w*|Supercharg\\w+|Delve|Premier|First-[Cc]lass|Top-[Tt]ier|Magical|Mission[- ][Cc]ritical|Value[- ][Aa]dd(?:ed)?|Architect(?:ed|ing)|Holistic|Synerg\\w+|Visionary|Next-[Gg]en(?:eration)?|Cutting-[Ee]dge|Best-in-[Cc]lass|World-[Cc]lass|Enterprise-[Gg]rade|Industry-[Ll]eading|State-of-the-[Aa]rt|Feature-[Rr]ich|Battle-[Tt]ested|Production-[Gg]rade|Turnkey|Revolutionary|Unmatched|Unparalleled|Bulletproof|Showcase|Foster|Spearhead|Elegant)\\b|\\b(?:Seamless(?:ly)?|Effortless(?:ly)?|Robust|Powerful|Comprehensive|Leverag(?:e|es|ed|ing)|Streamlin\\w+|Empower\\w*|Unleash\\w*|Supercharg\\w+|Delve|Premier|First-[Cc]lass|Top-[Tt]ier|Magical|Mission[- ][Cc]ritical|Value[- ][Aa]dd(?:ed)?|Architect(?:ed|ing)|Holistic|Synerg\\w+|Visionary|Next-[Gg]en(?:eration)?|Cutting-[Ee]dge|Best-in-[Cc]lass|World-[Cc]lass|Enterprise-[Gg]rade|Industry-[Ll]eading|State-of-the-[Aa]rt|Feature-[Rr]ich|Battle-[Tt]ested|Production-[Gg]rade|Turnkey|Revolutionary|Unmatched|Unparalleled|Bulletproof|Showcase|Foster|Spearhead|Elegant)(?:[ -][A-Z][A-Za-z0-9]+)+"
+count = 4
+max_bytes = 30000
+per_dir = 4
+
+[[source]]
+name = "vendor-docs purposive: cloudflare"
+genre = "vendor-docs"
+repo = "cloudflare/cloudflare-docs"
+license = "CC-BY-4.0"
+format = "markdown"
+prefix = "content/"
+skip = "change-log|_partials|/reference/"
+contains = "(?:\\b[A-Z][A-Za-z0-9]+[ -])+(?:Seamless(?:ly)?|Effortless(?:ly)?|Robust|Powerful|Comprehensive|Leverag(?:e|es|ed|ing)|Streamlin\\w+|Empower\\w*|Unleash\\w*|Supercharg\\w+|Delve|Premier|First-[Cc]lass|Top-[Tt]ier|Magical|Mission[- ][Cc]ritical|Value[- ][Aa]dd(?:ed)?|Architect(?:ed|ing)|Holistic|Synerg\\w+|Visionary|Next-[Gg]en(?:eration)?|Cutting-[Ee]dge|Best-in-[Cc]lass|World-[Cc]lass|Enterprise-[Gg]rade|Industry-[Ll]eading|State-of-the-[Aa]rt|Feature-[Rr]ich|Battle-[Tt]ested|Production-[Gg]rade|Turnkey|Revolutionary|Unmatched|Unparalleled|Bulletproof|Showcase|Foster|Spearhead|Elegant)\\b|\\b(?:Seamless(?:ly)?|Effortless(?:ly)?|Robust|Powerful|Comprehensive|Leverag(?:e|es|ed|ing)|Streamlin\\w+|Empower\\w*|Unleash\\w*|Supercharg\\w+|Delve|Premier|First-[Cc]lass|Top-[Tt]ier|Magical|Mission[- ][Cc]ritical|Value[- ][Aa]dd(?:ed)?|Architect(?:ed|ing)|Holistic|Synerg\\w+|Visionary|Next-[Gg]en(?:eration)?|Cutting-[Ee]dge|Best-in-[Cc]lass|World-[Cc]lass|Enterprise-[Gg]rade|Industry-[Ll]eading|State-of-the-[Aa]rt|Feature-[Rr]ich|Battle-[Tt]ested|Production-[Gg]rade|Turnkey|Revolutionary|Unmatched|Unparalleled|Bulletproof|Showcase|Foster|Spearhead|Elegant)(?:[ -][A-Z][A-Za-z0-9]+)+"
+count = 3
+max_bytes = 30000
+per_dir = 1
+
+[[source]]
+name = "vendor-docs purposive: auth0"
+genre = "vendor-docs"
+repo = "auth0/docs"
+format = "markdown"
+prefix = "articles/"
+skip = "^articles/(quickstart|libraries|api|connections|extensions|appliance)/|/includes/"
+contains = "(?:\\b[A-Z][A-Za-z0-9]+[ -])+(?:Seamless(?:ly)?|Effortless(?:ly)?|Robust|Powerful|Comprehensive|Leverag(?:e|es|ed|ing)|Streamlin\\w+|Empower\\w*|Unleash\\w*|Supercharg\\w+|Delve|Premier|First-[Cc]lass|Top-[Tt]ier|Magical|Mission[- ][Cc]ritical|Value[- ][Aa]dd(?:ed)?|Architect(?:ed|ing)|Holistic|Synerg\\w+|Visionary|Next-[Gg]en(?:eration)?|Cutting-[Ee]dge|Best-in-[Cc]lass|World-[Cc]lass|Enterprise-[Gg]rade|Industry-[Ll]eading|State-of-the-[Aa]rt|Feature-[Rr]ich|Battle-[Tt]ested|Production-[Gg]rade|Turnkey|Revolutionary|Unmatched|Unparalleled|Bulletproof|Showcase|Foster|Spearhead|Elegant)\\b|\\b(?:Seamless(?:ly)?|Effortless(?:ly)?|Robust|Powerful|Comprehensive|Leverag(?:e|es|ed|ing)|Streamlin\\w+|Empower\\w*|Unleash\\w*|Supercharg\\w+|Delve|Premier|First-[Cc]lass|Top-[Tt]ier|Magical|Mission[- ][Cc]ritical|Value[- ][Aa]dd(?:ed)?|Architect(?:ed|ing)|Holistic|Synerg\\w+|Visionary|Next-[Gg]en(?:eration)?|Cutting-[Ee]dge|Best-in-[Cc]lass|World-[Cc]lass|Enterprise-[Gg]rade|Industry-[Ll]eading|State-of-the-[Aa]rt|Feature-[Rr]ich|Battle-[Tt]ested|Production-[Gg]rade|Turnkey|Revolutionary|Unmatched|Unparalleled|Bulletproof|Showcase|Foster|Spearhead|Elegant)(?:[ -][A-Z][A-Za-z0-9]+)+"
+count = 3
+max_bytes = 30000
+per_dir = 1
 
 [[source]]
 name = "tutorials: kubernetes tutorials"

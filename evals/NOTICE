@@ -84,14 +84,14 @@ MicrosoftDocs/azure-docs
   Source:    https://github.com/MicrosoftDocs/azure-docs
   Licence:   CC-BY-4.0
   Copyright: copyright and certain other rights. Our licenses are
-  Files:     5 (vendor-docs)
+  Files:     7 (vendor-docs)
   Commits:   3b80c9ca72f5
 
 MicrosoftDocs/dynamics365smb-docs
   Source:    https://github.com/MicrosoftDocs/dynamics365smb-docs
   Licence:   CC-BY-4.0
   Copyright: copyright and certain other rights. Our licenses are
-  Files:     5 (vendor-docs)
+  Files:     9 (vendor-docs)
   Commits:   c88d3c7d01e0
 
 Misterio77/BSI-SCC0540-projeto
@@ -203,7 +203,7 @@ auth0/docs
   Source:    https://github.com/auth0/docs
   Licence:   MIT
   Copyright: Copyright (c) 2015-present Auth0, Inc. <support@auth0.com> (http://auth0.com)
-  Files:     5 (vendor-docs)
+  Files:     8 (vendor-docs)
   Commits:   32aae73cfe48
 
 aws/aws-eks-best-practices
@@ -259,7 +259,7 @@ cloudflare/cloudflare-docs
   Source:    https://github.com/cloudflare/cloudflare-docs
   Licence:   CC-BY-4.0
   Copyright: The cloudflare/cloudflare-docs authors
-  Files:     5 (vendor-docs)
+  Files:     6 (vendor-docs)
   Commits:   019a32f673ea
 
 darshanime/devkube

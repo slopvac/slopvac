@@ -20449,7 +20449,7 @@
    }
   },
   {
-   "id": "vendor-docs.auth0-docs.articles-cms-wordpress-configuration-md.1e70f3",
+   "id": "vendor-docs.auth0-docs.articles-flows-concepts-device-auth-md.35f90e",
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
@@ -20464,17 +20464,17 @@
     "type": "github-file",
     "repo": "auth0/docs",
     "commit": "32aae73cfe48a94baebca71a719235e5e2d6b6d4",
-    "path": "articles/cms/wordpress/configuration.md",
-    "url": "https://raw.githubusercontent.com/auth0/docs/32aae73cfe48a94baebca71a719235e5e2d6b6d4/articles/cms/wordpress/configuration.md"
+    "path": "articles/flows/concepts/device-auth.md",
+    "url": "https://raw.githubusercontent.com/auth0/docs/32aae73cfe48a94baebca71a719235e5e2d6b6d4/articles/flows/concepts/device-auth.md"
    },
-   "sha256": "91fc8b135c6dce8a0b5a2c1e0f1242eec6710a3b8c93c34ff2f7f6f85518169b",
-   "bytes": 17806,
-   "words": 2518,
+   "sha256": "2c9dbe2f5b6e4421045b78c0b4f41a4fe6a15edd5868bb70279dd90f8dc2912a",
+   "bytes": 4581,
+   "words": 664,
    "committed": true,
-   "path": "corpus/vendor-docs/vendor-docs.auth0-docs.articles-cms-wordpress-configuration-md.1e70f3.corpus"
+   "path": "corpus/vendor-docs/vendor-docs.auth0-docs.articles-flows-concepts-device-auth-md.35f90e.corpus"
   },
   {
-   "id": "vendor-docs.auth0-docs.articles-design-browser-based-vs-native-experien.ecd239",
+   "id": "vendor-docs.auth0-docs.articles-logs-concepts-logs-admins-devs-md.8dd8fe",
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
@@ -20489,17 +20489,17 @@
     "type": "github-file",
     "repo": "auth0/docs",
     "commit": "32aae73cfe48a94baebca71a719235e5e2d6b6d4",
-    "path": "articles/design/browser-based-vs-native-experience-on-mobile.md",
-    "url": "https://raw.githubusercontent.com/auth0/docs/32aae73cfe48a94baebca71a719235e5e2d6b6d4/articles/design/browser-based-vs-native-experience-on-mobile.md"
+    "path": "articles/logs/concepts/logs-admins-devs.md",
+    "url": "https://raw.githubusercontent.com/auth0/docs/32aae73cfe48a94baebca71a719235e5e2d6b6d4/articles/logs/concepts/logs-admins-devs.md"
    },
-   "sha256": "870b9c8bae0728b5bdf50ecb4ef740eb3ac85775b263b56fc680f6f188ae4aec",
-   "bytes": 5672,
-   "words": 774,
+   "sha256": "74fb24b6c641036d33a6358bf830568fa5cdb31140b1faf3ec7bca0967e82ed3",
+   "bytes": 2508,
+   "words": 343,
    "committed": true,
-   "path": "corpus/vendor-docs/vendor-docs.auth0-docs.articles-design-browser-based-vs-native-experien.ecd239.corpus"
+   "path": "corpus/vendor-docs/vendor-docs.auth0-docs.articles-logs-concepts-logs-admins-devs-md.8dd8fe.corpus"
   },
   {
-   "id": "vendor-docs.auth0-docs.articles-email-spa-redirect-md.19e0cb",
+   "id": "vendor-docs.auth0-docs.articles-logs-references-log-data-retention-md.a4332f",
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
@@ -20514,17 +20514,17 @@
     "type": "github-file",
     "repo": "auth0/docs",
     "commit": "32aae73cfe48a94baebca71a719235e5e2d6b6d4",
-    "path": "articles/email/spa-redirect.md",
-    "url": "https://raw.githubusercontent.com/auth0/docs/32aae73cfe48a94baebca71a719235e5e2d6b6d4/articles/email/spa-redirect.md"
+    "path": "articles/logs/references/log-data-retention.md",
+    "url": "https://raw.githubusercontent.com/auth0/docs/32aae73cfe48a94baebca71a719235e5e2d6b6d4/articles/logs/references/log-data-retention.md"
    },
-   "sha256": "9e992f8ac66d446c3f25865c726a7d8c3b47eff506390d900a3da2242f4b311b",
-   "bytes": 2644,
-   "words": 354,
+   "sha256": "8224dcb9f014f06964ca0aa0a9ab38ee713e16427711507ff0483335d6bd4110",
+   "bytes": 3247,
+   "words": 413,
    "committed": true,
-   "path": "corpus/vendor-docs/vendor-docs.auth0-docs.articles-email-spa-redirect-md.19e0cb.corpus"
+   "path": "corpus/vendor-docs/vendor-docs.auth0-docs.articles-logs-references-log-data-retention-md.a4332f.corpus"
   },
   {
-   "id": "vendor-docs.auth0-docs.articles-getting-started-dashboard-overview-md.95f1ff",
+   "id": "vendor-docs.auth0-docs.articles-mfa-concepts-step-up-authentication-md.85600f",
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
@@ -20539,17 +20539,17 @@
     "type": "github-file",
     "repo": "auth0/docs",
     "commit": "32aae73cfe48a94baebca71a719235e5e2d6b6d4",
-    "path": "articles/getting-started/dashboard-overview.md",
-    "url": "https://raw.githubusercontent.com/auth0/docs/32aae73cfe48a94baebca71a719235e5e2d6b6d4/articles/getting-started/dashboard-overview.md"
+    "path": "articles/mfa/concepts/step-up-authentication.md",
+    "url": "https://raw.githubusercontent.com/auth0/docs/32aae73cfe48a94baebca71a719235e5e2d6b6d4/articles/mfa/concepts/step-up-authentication.md"
    },
-   "sha256": "9419d6b29976449b71583a760db00ee304adf39bf4f9a85617dbf2cb145a0836",
-   "bytes": 5187,
-   "words": 468,
+   "sha256": "f66612c710feedb13cfb7d51602fd2a324f54483c0656613995d10bdb3928237",
+   "bytes": 4604,
+   "words": 668,
    "committed": true,
-   "path": "corpus/vendor-docs/vendor-docs.auth0-docs.articles-getting-started-dashboard-overview-md.95f1ff.corpus"
+   "path": "corpus/vendor-docs/vendor-docs.auth0-docs.articles-mfa-concepts-step-up-authentication-md.85600f.corpus"
   },
   {
-   "id": "vendor-docs.auth0-docs.articles-integrations-apigee-md.3d47e6",
+   "id": "vendor-docs.auth0-docs.articles-services-packages-md.752127",
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
@@ -20564,14 +20564,89 @@
     "type": "github-file",
     "repo": "auth0/docs",
     "commit": "32aae73cfe48a94baebca71a719235e5e2d6b6d4",
-    "path": "articles/integrations/apigee.md",
-    "url": "https://raw.githubusercontent.com/auth0/docs/32aae73cfe48a94baebca71a719235e5e2d6b6d4/articles/integrations/apigee.md"
+    "path": "articles/services/packages.md",
+    "url": "https://raw.githubusercontent.com/auth0/docs/32aae73cfe48a94baebca71a719235e5e2d6b6d4/articles/services/packages.md"
    },
-   "sha256": "e5cca3f3295fccca1a299d6e6264508991a06463acf6909d0139391f0bb3d3e0",
-   "bytes": 4300,
-   "words": 589,
+   "sha256": "1a9762deacb26895f4cf96058d6715c9e9b55e139909c3f95eb2edbef75adebe",
+   "bytes": 5607,
+   "words": 472,
    "committed": true,
-   "path": "corpus/vendor-docs/vendor-docs.auth0-docs.articles-integrations-apigee-md.3d47e6.corpus"
+   "path": "corpus/vendor-docs/vendor-docs.auth0-docs.articles-services-packages-md.752127.corpus"
+  },
+  {
+   "id": "vendor-docs.auth0-docs.articles-support-index-md.bd377e",
+   "genre": "vendor-docs",
+   "origin": "human",
+   "format": "markdown",
+   "license": "MIT",
+   "date": "2022-10-27",
+   "provenance": {
+    "date_source": "commit.committer.date",
+    "license_revision": "32aae73cfe48a94baebca71a719235e5e2d6b6d4",
+    "license_basis": "github license API at the revision"
+   },
+   "source": {
+    "type": "github-file",
+    "repo": "auth0/docs",
+    "commit": "32aae73cfe48a94baebca71a719235e5e2d6b6d4",
+    "path": "articles/support/index.md",
+    "url": "https://raw.githubusercontent.com/auth0/docs/32aae73cfe48a94baebca71a719235e5e2d6b6d4/articles/support/index.md"
+   },
+   "sha256": "400817720c352c74cc6a9bc64c8e769e1b248a04f0938bf0db8dc0189b90c2fa",
+   "bytes": 11758,
+   "words": 1662,
+   "committed": true,
+   "path": "corpus/vendor-docs/vendor-docs.auth0-docs.articles-support-index-md.bd377e.corpus"
+  },
+  {
+   "id": "vendor-docs.auth0-docs.articles-tokens-concepts-signing-algorithms-md.c64712",
+   "genre": "vendor-docs",
+   "origin": "human",
+   "format": "markdown",
+   "license": "MIT",
+   "date": "2022-10-27",
+   "provenance": {
+    "date_source": "commit.committer.date",
+    "license_revision": "32aae73cfe48a94baebca71a719235e5e2d6b6d4",
+    "license_basis": "github license API at the revision"
+   },
+   "source": {
+    "type": "github-file",
+    "repo": "auth0/docs",
+    "commit": "32aae73cfe48a94baebca71a719235e5e2d6b6d4",
+    "path": "articles/tokens/concepts/signing-algorithms.md",
+    "url": "https://raw.githubusercontent.com/auth0/docs/32aae73cfe48a94baebca71a719235e5e2d6b6d4/articles/tokens/concepts/signing-algorithms.md"
+   },
+   "sha256": "161453e5e99f0aa0a7417372bae495cbea964c14d30c32d8f05481731ce9e59c",
+   "bytes": 2667,
+   "words": 374,
+   "committed": true,
+   "path": "corpus/vendor-docs/vendor-docs.auth0-docs.articles-tokens-concepts-signing-algorithms-md.c64712.corpus"
+  },
+  {
+   "id": "vendor-docs.auth0-docs.articles-videos-learn-identity-01-introduction-t.48b78f",
+   "genre": "vendor-docs",
+   "origin": "human",
+   "format": "markdown",
+   "license": "MIT",
+   "date": "2022-10-27",
+   "provenance": {
+    "date_source": "commit.committer.date",
+    "license_revision": "32aae73cfe48a94baebca71a719235e5e2d6b6d4",
+    "license_basis": "github license API at the revision"
+   },
+   "source": {
+    "type": "github-file",
+    "repo": "auth0/docs",
+    "commit": "32aae73cfe48a94baebca71a719235e5e2d6b6d4",
+    "path": "articles/videos/learn-identity/01-introduction-to-identity.md",
+    "url": "https://raw.githubusercontent.com/auth0/docs/32aae73cfe48a94baebca71a719235e5e2d6b6d4/articles/videos/learn-identity/01-introduction-to-identity.md"
+   },
+   "sha256": "fcfa26354dd9d081e2c3e491611f46ac2a55ae2c6330dfb410eb959bda4cc208",
+   "bytes": 5760,
+   "words": 402,
+   "committed": true,
+   "path": "corpus/vendor-docs/vendor-docs.auth0-docs.articles-videos-learn-identity-01-introduction-t.48b78f.corpus"
   },
   {
    "id": "vendor-docs.aws-aws-eks-best-practices.content-reliability-docs-networkmanagement-md.475199",
@@ -20649,7 +20724,7 @@
    "path": "corpus/vendor-docs/vendor-docs.aws-aws-eks-best-practices.content-windows-docs-oom-md.1aa188.corpus"
   },
   {
-   "id": "vendor-docs.awsdocs-amazon-s3-developer-guide.doc-source-ipv6-access-md.2ac740",
+   "id": "vendor-docs.awsdocs-amazon-s3-developer-guide.doc-source-access-policy-language-overview-md.48e957",
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
@@ -20664,17 +20739,17 @@
     "type": "github-file",
     "repo": "awsdocs/amazon-s3-developer-guide",
     "commit": "e5e6bbd2771d39e8ce3736849548a94b98d5094b",
-    "path": "doc_source/ipv6-access.md",
-    "url": "https://raw.githubusercontent.com/awsdocs/amazon-s3-developer-guide/e5e6bbd2771d39e8ce3736849548a94b98d5094b/doc_source/ipv6-access.md"
+    "path": "doc_source/access-policy-language-overview.md",
+    "url": "https://raw.githubusercontent.com/awsdocs/amazon-s3-developer-guide/e5e6bbd2771d39e8ce3736849548a94b98d5094b/doc_source/access-policy-language-overview.md"
    },
-   "sha256": "fcc266c2fc0773033b3e1b9a7749439b9dc10286e9ca805b7d9eb9fa21f43585",
-   "bytes": 7703,
-   "words": 1025,
+   "sha256": "0f098752ca126554edf6998ca360b30f8e7ce2461c85937c0a4527d9c139a7b3",
+   "bytes": 3738,
+   "words": 416,
    "committed": true,
-   "path": "corpus/vendor-docs/vendor-docs.awsdocs-amazon-s3-developer-guide.doc-source-ipv6-access-md.2ac740.corpus"
+   "path": "corpus/vendor-docs/vendor-docs.awsdocs-amazon-s3-developer-guide.doc-source-access-policy-language-overview-md.48e957.corpus"
   },
   {
-   "id": "vendor-docs.awsdocs-amazon-s3-developer-guide.doc-source-kmsusingrestapi-md.f843bf",
+   "id": "vendor-docs.awsdocs-amazon-s3-developer-guide.doc-source-how-to-set-lifecycle-configuration-in.302e7b",
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
@@ -20689,17 +20764,17 @@
     "type": "github-file",
     "repo": "awsdocs/amazon-s3-developer-guide",
     "commit": "e5e6bbd2771d39e8ce3736849548a94b98d5094b",
-    "path": "doc_source/KMSUsingRESTAPI.md",
-    "url": "https://raw.githubusercontent.com/awsdocs/amazon-s3-developer-guide/e5e6bbd2771d39e8ce3736849548a94b98d5094b/doc_source/KMSUsingRESTAPI.md"
+    "path": "doc_source/how-to-set-lifecycle-configuration-intro.md",
+    "url": "https://raw.githubusercontent.com/awsdocs/amazon-s3-developer-guide/e5e6bbd2771d39e8ce3736849548a94b98d5094b/doc_source/how-to-set-lifecycle-configuration-intro.md"
    },
-   "sha256": "3ecb05afbb87bb53aacb884c60234003bc944f0fbc429fef490b253c96f9cd8e",
-   "bytes": 8189,
-   "words": 981,
+   "sha256": "51eeac0ef38937cc4848708557b6409fa0cc903e9d4852a38c8e26226ccbe95f",
+   "bytes": 2707,
+   "words": 401,
    "committed": true,
-   "path": "corpus/vendor-docs/vendor-docs.awsdocs-amazon-s3-developer-guide.doc-source-kmsusingrestapi-md.f843bf.corpus"
+   "path": "corpus/vendor-docs/vendor-docs.awsdocs-amazon-s3-developer-guide.doc-source-how-to-set-lifecycle-configuration-in.302e7b.corpus"
   },
   {
-   "id": "vendor-docs.awsdocs-amazon-s3-developer-guide.doc-source-storage-inventory-md.a5972d",
+   "id": "vendor-docs.awsdocs-amazon-s3-developer-guide.doc-source-storage-class-intro-md.fc7fde",
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
@@ -20714,17 +20789,17 @@
     "type": "github-file",
     "repo": "awsdocs/amazon-s3-developer-guide",
     "commit": "e5e6bbd2771d39e8ce3736849548a94b98d5094b",
-    "path": "doc_source/storage-inventory.md",
-    "url": "https://raw.githubusercontent.com/awsdocs/amazon-s3-developer-guide/e5e6bbd2771d39e8ce3736849548a94b98d5094b/doc_source/storage-inventory.md"
+    "path": "doc_source/storage-class-intro.md",
+    "url": "https://raw.githubusercontent.com/awsdocs/amazon-s3-developer-guide/e5e6bbd2771d39e8ce3736849548a94b98d5094b/doc_source/storage-class-intro.md"
    },
-   "sha256": "58242c66c2207aea224853e29c3bee19842ac2883d2c5616e23a9abe5782bd1a",
-   "bytes": 27544,
-   "words": 3458,
+   "sha256": "46c23c4780e652b7feb32609ab2359c3af8fc82e35921cfcb463edc94c0149ba",
+   "bytes": 17098,
+   "words": 2476,
    "committed": true,
-   "path": "corpus/vendor-docs/vendor-docs.awsdocs-amazon-s3-developer-guide.doc-source-storage-inventory-md.a5972d.corpus"
+   "path": "corpus/vendor-docs/vendor-docs.awsdocs-amazon-s3-developer-guide.doc-source-storage-class-intro-md.fc7fde.corpus"
   },
   {
-   "id": "vendor-docs.cloudflare-cloudflare-docs.content-cloudflare-one-identity-devices-crowdstr.42ec8b",
+   "id": "vendor-docs.cloudflare-cloudflare-docs.content-cache-about-early-hints-md.fc27c0",
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
@@ -20739,17 +20814,17 @@
     "type": "github-file",
     "repo": "cloudflare/cloudflare-docs",
     "commit": "019a32f673ea965b7eba3827796735a5bb22aa5f",
-    "path": "content/cloudflare-one/identity/devices/crowdstrike.md",
-    "url": "https://raw.githubusercontent.com/cloudflare/cloudflare-docs/019a32f673ea965b7eba3827796735a5bb22aa5f/content/cloudflare-one/identity/devices/crowdstrike.md"
+    "path": "content/cache/about/early-hints.md",
+    "url": "https://raw.githubusercontent.com/cloudflare/cloudflare-docs/019a32f673ea965b7eba3827796735a5bb22aa5f/content/cache/about/early-hints.md"
    },
-   "sha256": "989c7fa5d4559794551d7c73b5dd6a04f4ae15b4ad7ad799df2014761d981475",
-   "bytes": 3170,
-   "words": 443,
+   "sha256": "4b0152f213548479576b4d68d0c4f5a9d7b0bd03ff8fb36b289a5efbcb5c2b07",
+   "bytes": 4109,
+   "words": 589,
    "committed": true,
-   "path": "corpus/vendor-docs/vendor-docs.cloudflare-cloudflare-docs.content-cloudflare-one-identity-devices-crowdstr.42ec8b.corpus"
+   "path": "corpus/vendor-docs/vendor-docs.cloudflare-cloudflare-docs.content-cache-about-early-hints-md.fc27c0.corpus"
   },
   {
-   "id": "vendor-docs.cloudflare-cloudflare-docs.content-ddos-protection-managed-rulesets-adjust.d404c4",
+   "id": "vendor-docs.cloudflare-cloudflare-docs.content-ddos-protection-about-attack-coverage-md.5a9f1d",
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
@@ -20764,17 +20839,17 @@
     "type": "github-file",
     "repo": "cloudflare/cloudflare-docs",
     "commit": "019a32f673ea965b7eba3827796735a5bb22aa5f",
-    "path": "content/ddos-protection/managed-rulesets/adjust-rules/false-negative.md",
-    "url": "https://raw.githubusercontent.com/cloudflare/cloudflare-docs/019a32f673ea965b7eba3827796735a5bb22aa5f/content/ddos-protection/managed-rulesets/adjust-rules/false-negative.md"
+    "path": "content/ddos-protection/about/attack-coverage.md",
+    "url": "https://raw.githubusercontent.com/cloudflare/cloudflare-docs/019a32f673ea965b7eba3827796735a5bb22aa5f/content/ddos-protection/about/attack-coverage.md"
    },
-   "sha256": "e039de3a25385d6973332b1a02058e039a806eca167b50bf1d3f3b14e5b4f196",
-   "bytes": 3805,
-   "words": 548,
+   "sha256": "e0192730dc50e3e3848142e8f06b21efa136e3d499d19e9cf99333497f27bcf7",
+   "bytes": 3354,
+   "words": 229,
    "committed": true,
-   "path": "corpus/vendor-docs/vendor-docs.cloudflare-cloudflare-docs.content-ddos-protection-managed-rulesets-adjust.d404c4.corpus"
+   "path": "corpus/vendor-docs/vendor-docs.cloudflare-cloudflare-docs.content-ddos-protection-about-attack-coverage-md.5a9f1d.corpus"
   },
   {
-   "id": "vendor-docs.cloudflare-cloudflare-docs.content-rules-transform-response-header-modifica.cfcdab",
+   "id": "vendor-docs.cloudflare-cloudflare-docs.content-email-security-index-md.941cc0",
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
@@ -20789,17 +20864,17 @@
     "type": "github-file",
     "repo": "cloudflare/cloudflare-docs",
     "commit": "019a32f673ea965b7eba3827796735a5bb22aa5f",
-    "path": "content/rules/transform/response-header-modification/create-dashboard.md",
-    "url": "https://raw.githubusercontent.com/cloudflare/cloudflare-docs/019a32f673ea965b7eba3827796735a5bb22aa5f/content/rules/transform/response-header-modification/create-dashboard.md"
+    "path": "content/email-security/_index.md",
+    "url": "https://raw.githubusercontent.com/cloudflare/cloudflare-docs/019a32f673ea965b7eba3827796735a5bb22aa5f/content/email-security/_index.md"
    },
-   "sha256": "5cc99f3e6fa274c893ff21d321721d35c92e828967ace4a197c168743d87c2f0",
-   "bytes": 3026,
-   "words": 417,
+   "sha256": "f03d8ab4af1d04a7595d43997c6b9d6082cdf26f4c88ec9fbb5b7a7aa7403e9b",
+   "bytes": 2626,
+   "words": 300,
    "committed": true,
-   "path": "corpus/vendor-docs/vendor-docs.cloudflare-cloudflare-docs.content-rules-transform-response-header-modifica.cfcdab.corpus"
+   "path": "corpus/vendor-docs/vendor-docs.cloudflare-cloudflare-docs.content-email-security-index-md.941cc0.corpus"
   },
   {
-   "id": "vendor-docs.cloudflare-cloudflare-docs.content-ruleset-engine-rulesets-api-update-md.36cf36",
+   "id": "vendor-docs.cloudflare-cloudflare-docs.content-firewall-index-md.bf7bd5",
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
@@ -20814,17 +20889,17 @@
     "type": "github-file",
     "repo": "cloudflare/cloudflare-docs",
     "commit": "019a32f673ea965b7eba3827796735a5bb22aa5f",
-    "path": "content/ruleset-engine/rulesets-api/update.md",
-    "url": "https://raw.githubusercontent.com/cloudflare/cloudflare-docs/019a32f673ea965b7eba3827796735a5bb22aa5f/content/ruleset-engine/rulesets-api/update.md"
+    "path": "content/firewall/_index.md",
+    "url": "https://raw.githubusercontent.com/cloudflare/cloudflare-docs/019a32f673ea965b7eba3827796735a5bb22aa5f/content/firewall/_index.md"
    },
-   "sha256": "3925548fe98a152b0f631e4c7855b7a21d1203bd7ec1bfe6054452923b68002a",
-   "bytes": 5598,
-   "words": 574,
+   "sha256": "5e2173cf356dc5b433859a2926f8d44893addf3ed5fe8a172f7e817b6ff83f52",
+   "bytes": 2742,
+   "words": 298,
    "committed": true,
-   "path": "corpus/vendor-docs/vendor-docs.cloudflare-cloudflare-docs.content-ruleset-engine-rulesets-api-update-md.36cf36.corpus"
+   "path": "corpus/vendor-docs/vendor-docs.cloudflare-cloudflare-docs.content-firewall-index-md.bf7bd5.corpus"
   },
   {
-   "id": "vendor-docs.cloudflare-cloudflare-docs.content-terraform-tutorial-initialize-terraform.4ddf77",
+   "id": "vendor-docs.cloudflare-cloudflare-docs.content-images-cloudflare-images-tutorials-integ.83b8bb",
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
@@ -20839,14 +20914,39 @@
     "type": "github-file",
     "repo": "cloudflare/cloudflare-docs",
     "commit": "019a32f673ea965b7eba3827796735a5bb22aa5f",
-    "path": "content/terraform/tutorial/initialize-terraform.md",
-    "url": "https://raw.githubusercontent.com/cloudflare/cloudflare-docs/019a32f673ea965b7eba3827796735a5bb22aa5f/content/terraform/tutorial/initialize-terraform.md"
+    "path": "content/images/cloudflare-images/tutorials/integrate-cloudflare-images.md",
+    "url": "https://raw.githubusercontent.com/cloudflare/cloudflare-docs/019a32f673ea965b7eba3827796735a5bb22aa5f/content/images/cloudflare-images/tutorials/integrate-cloudflare-images.md"
    },
-   "sha256": "f0585dfab5aa5ad8d6da73a0e95693f92c0ed6d03eb64c09904f95ebc1144cb8",
-   "bytes": 6875,
-   "words": 891,
+   "sha256": "960531ed263c395bbaa635036930368b0597b93edfc3e9ae4579db3ad13c0b4b",
+   "bytes": 19888,
+   "words": 2446,
    "committed": true,
-   "path": "corpus/vendor-docs/vendor-docs.cloudflare-cloudflare-docs.content-terraform-tutorial-initialize-terraform.4ddf77.corpus"
+   "path": "corpus/vendor-docs/vendor-docs.cloudflare-cloudflare-docs.content-images-cloudflare-images-tutorials-integ.83b8bb.corpus"
+  },
+  {
+   "id": "vendor-docs.cloudflare-cloudflare-docs.content-magic-wan-about-traffic-steering-md.38b4c7",
+   "genre": "vendor-docs",
+   "origin": "human",
+   "format": "markdown",
+   "license": "CC-BY-4.0",
+   "date": "2022-10-31",
+   "provenance": {
+    "date_source": "commit.committer.date",
+    "license_revision": "019a32f673ea965b7eba3827796735a5bb22aa5f",
+    "license_basis": "sources.toml override"
+   },
+   "source": {
+    "type": "github-file",
+    "repo": "cloudflare/cloudflare-docs",
+    "commit": "019a32f673ea965b7eba3827796735a5bb22aa5f",
+    "path": "content/magic-wan/about/traffic-steering.md",
+    "url": "https://raw.githubusercontent.com/cloudflare/cloudflare-docs/019a32f673ea965b7eba3827796735a5bb22aa5f/content/magic-wan/about/traffic-steering.md"
+   },
+   "sha256": "e9548dd872db9edd429add0a3ef24ad602e6a23f56504d6174ca4b05cf8865ef",
+   "bytes": 4341,
+   "words": 608,
+   "committed": true,
+   "path": "corpus/vendor-docs/vendor-docs.cloudflare-cloudflare-docs.content-magic-wan-about-traffic-steering-md.38b4c7.corpus"
   },
   {
    "id": "vendor-docs.googlecloudplatform-community.tutorials-azure-mirroring-tutorial-index-md.a64354",
@@ -20999,6 +21099,31 @@
    "path": "corpus/vendor-docs/vendor-docs.microsoftdocs-azure-docs.articles-active-directory-b2c-overview-md.8a98b7.corpus"
   },
   {
+   "id": "vendor-docs.microsoftdocs-azure-docs.articles-aks-concepts-sustainable-software-engin.f78549",
+   "genre": "vendor-docs",
+   "origin": "human",
+   "format": "markdown",
+   "license": "CC-BY-4.0",
+   "date": "2022-10-31",
+   "provenance": {
+    "date_source": "commit.committer.date",
+    "license_revision": "3b80c9ca72f57838915dd8faf0d98b22e97c8fee",
+    "license_basis": "sources.toml override"
+   },
+   "source": {
+    "type": "github-file",
+    "repo": "MicrosoftDocs/azure-docs",
+    "commit": "3b80c9ca72f57838915dd8faf0d98b22e97c8fee",
+    "path": "articles/aks/concepts-sustainable-software-engineering.md",
+    "url": "https://raw.githubusercontent.com/MicrosoftDocs/azure-docs/3b80c9ca72f57838915dd8faf0d98b22e97c8fee/articles/aks/concepts-sustainable-software-engineering.md"
+   },
+   "sha256": "e27c8b2625b3ea1dfec03ade8e92828253af79ec97c0d072fbfafcb009e663e2",
+   "bytes": 19273,
+   "words": 2329,
+   "committed": true,
+   "path": "corpus/vendor-docs/vendor-docs.microsoftdocs-azure-docs.articles-aks-concepts-sustainable-software-engin.f78549.corpus"
+  },
+  {
    "id": "vendor-docs.microsoftdocs-azure-docs.articles-app-service-overview-md.9bcd6f",
    "genre": "vendor-docs",
    "origin": "human",
@@ -21047,6 +21172,31 @@
    "words": 474,
    "committed": true,
    "path": "corpus/vendor-docs/vendor-docs.microsoftdocs-azure-docs.articles-application-gateway-overview-md.98f53b.corpus"
+  },
+  {
+   "id": "vendor-docs.microsoftdocs-azure-docs.articles-availability-zones-overview-md.997575",
+   "genre": "vendor-docs",
+   "origin": "human",
+   "format": "markdown",
+   "license": "CC-BY-4.0",
+   "date": "2022-10-31",
+   "provenance": {
+    "date_source": "commit.committer.date",
+    "license_revision": "3b80c9ca72f57838915dd8faf0d98b22e97c8fee",
+    "license_basis": "sources.toml override"
+   },
+   "source": {
+    "type": "github-file",
+    "repo": "MicrosoftDocs/azure-docs",
+    "commit": "3b80c9ca72f57838915dd8faf0d98b22e97c8fee",
+    "path": "articles/availability-zones/overview.md",
+    "url": "https://raw.githubusercontent.com/MicrosoftDocs/azure-docs/3b80c9ca72f57838915dd8faf0d98b22e97c8fee/articles/availability-zones/overview.md"
+   },
+   "sha256": "18483f1fc1a98f9e3abd58a726ac45caf27b758fee85d9210d7e41ba9351c31a",
+   "bytes": 9557,
+   "words": 1261,
+   "committed": true,
+   "path": "corpus/vendor-docs/vendor-docs.microsoftdocs-azure-docs.articles-availability-zones-overview-md.997575.corpus"
   },
   {
    "id": "vendor-docs.microsoftdocs-azure-docs.articles-cloud-shell-overview-md.5aba06",
@@ -21099,6 +21249,81 @@
    "path": "corpus/vendor-docs/vendor-docs.microsoftdocs-azure-docs.articles-container-apps-overview-md.77bd3e.corpus"
   },
   {
+   "id": "vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-across-teams-overview-md.dba0fd",
+   "genre": "vendor-docs",
+   "origin": "human",
+   "format": "markdown",
+   "license": "CC-BY-4.0",
+   "date": "2022-10-31",
+   "provenance": {
+    "date_source": "commit.committer.date",
+    "license_revision": "c88d3c7d01e0b242fbcc94c12da7281694e3b9b4",
+    "license_basis": "sources.toml override"
+   },
+   "source": {
+    "type": "github-file",
+    "repo": "MicrosoftDocs/dynamics365smb-docs",
+    "commit": "c88d3c7d01e0b242fbcc94c12da7281694e3b9b4",
+    "path": "business-central/across-teams-overview.md",
+    "url": "https://raw.githubusercontent.com/MicrosoftDocs/dynamics365smb-docs/c88d3c7d01e0b242fbcc94c12da7281694e3b9b4/business-central/across-teams-overview.md"
+   },
+   "sha256": "70e6bb6581d573f754026ae56315cb9e538b1910b21e665cfa4977949b1811bc",
+   "bytes": 5151,
+   "words": 606,
+   "committed": true,
+   "path": "corpus/vendor-docs/vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-across-teams-overview-md.dba0fd.corpus"
+  },
+  {
+   "id": "vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-design-details-warehouse-overvi.08b696",
+   "genre": "vendor-docs",
+   "origin": "human",
+   "format": "markdown",
+   "license": "CC-BY-4.0",
+   "date": "2022-10-31",
+   "provenance": {
+    "date_source": "commit.committer.date",
+    "license_revision": "c88d3c7d01e0b242fbcc94c12da7281694e3b9b4",
+    "license_basis": "sources.toml override"
+   },
+   "source": {
+    "type": "github-file",
+    "repo": "MicrosoftDocs/dynamics365smb-docs",
+    "commit": "c88d3c7d01e0b242fbcc94c12da7281694e3b9b4",
+    "path": "business-central/design-details-warehouse-overview.md",
+    "url": "https://raw.githubusercontent.com/MicrosoftDocs/dynamics365smb-docs/c88d3c7d01e0b242fbcc94c12da7281694e3b9b4/business-central/design-details-warehouse-overview.md"
+   },
+   "sha256": "14db60499542b1c0809e065cf5f518ed34e62fc4f5e4e8a67b642ca1030520da",
+   "bytes": 4744,
+   "words": 595,
+   "committed": true,
+   "path": "corpus/vendor-docs/vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-design-details-warehouse-overvi.08b696.corpus"
+  },
+  {
+   "id": "vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-finance-how-setup-vat-statement.64b936",
+   "genre": "vendor-docs",
+   "origin": "human",
+   "format": "markdown",
+   "license": "CC-BY-4.0",
+   "date": "2022-10-31",
+   "provenance": {
+    "date_source": "commit.committer.date",
+    "license_revision": "c88d3c7d01e0b242fbcc94c12da7281694e3b9b4",
+    "license_basis": "sources.toml override"
+   },
+   "source": {
+    "type": "github-file",
+    "repo": "MicrosoftDocs/dynamics365smb-docs",
+    "commit": "c88d3c7d01e0b242fbcc94c12da7281694e3b9b4",
+    "path": "business-central/finance-how-setup-vat-statement.md",
+    "url": "https://raw.githubusercontent.com/MicrosoftDocs/dynamics365smb-docs/c88d3c7d01e0b242fbcc94c12da7281694e3b9b4/business-central/finance-how-setup-vat-statement.md"
+   },
+   "sha256": "126f486275c53a104fb88f267247f6d41362ca454218124e6a65c29ba0d1c08d",
+   "bytes": 4341,
+   "words": 653,
+   "committed": true,
+   "path": "corpus/vendor-docs/vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-finance-how-setup-vat-statement.64b936.corpus"
+  },
+  {
    "id": "vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-finance-how-validate-vat-regist.b620ec",
    "genre": "vendor-docs",
    "origin": "human",
@@ -21124,7 +21349,7 @@
    "path": "corpus/vendor-docs/vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-finance-how-validate-vat-regist.b620ec.corpus"
   },
   {
-   "id": "vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-intercompany-allocate-costs-md.9f6779",
+   "id": "vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-finance-learn-about-costing-md.dc5a35",
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
@@ -21139,17 +21364,17 @@
     "type": "github-file",
     "repo": "MicrosoftDocs/dynamics365smb-docs",
     "commit": "c88d3c7d01e0b242fbcc94c12da7281694e3b9b4",
-    "path": "business-central/intercompany-allocate-costs.md",
-    "url": "https://raw.githubusercontent.com/MicrosoftDocs/dynamics365smb-docs/c88d3c7d01e0b242fbcc94c12da7281694e3b9b4/business-central/intercompany-allocate-costs.md"
+    "path": "business-central/finance-learn-about-costing.md",
+    "url": "https://raw.githubusercontent.com/MicrosoftDocs/dynamics365smb-docs/c88d3c7d01e0b242fbcc94c12da7281694e3b9b4/business-central/finance-learn-about-costing.md"
    },
-   "sha256": "30dc2737985bda17f6edc380e5f8da4ed19c3cfeb0f83c01c69c560bdc2161c4",
-   "bytes": 7275,
-   "words": 1076,
+   "sha256": "97d6180c9a027d771795d34a1f1c65e79b9f32209842fe8b9209e37a67da258e",
+   "bytes": 3491,
+   "words": 395,
    "committed": true,
-   "path": "corpus/vendor-docs/vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-intercompany-allocate-costs-md.9f6779.corpus"
+   "path": "corpus/vendor-docs/vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-finance-learn-about-costing-md.dc5a35.corpus"
   },
   {
-   "id": "vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-inventory-how-adjust-item-costs.5080f5",
+   "id": "vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-finance-setup-vat-md.4a3e77",
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
@@ -21164,17 +21389,17 @@
     "type": "github-file",
     "repo": "MicrosoftDocs/dynamics365smb-docs",
     "commit": "c88d3c7d01e0b242fbcc94c12da7281694e3b9b4",
-    "path": "business-central/inventory-how-adjust-item-costs.md",
-    "url": "https://raw.githubusercontent.com/MicrosoftDocs/dynamics365smb-docs/c88d3c7d01e0b242fbcc94c12da7281694e3b9b4/business-central/inventory-how-adjust-item-costs.md"
+    "path": "business-central/finance-setup-vat.md",
+    "url": "https://raw.githubusercontent.com/MicrosoftDocs/dynamics365smb-docs/c88d3c7d01e0b242fbcc94c12da7281694e3b9b4/business-central/finance-setup-vat.md"
    },
-   "sha256": "e32b2ec62415d814bc4a1e56615497f59bf191722e307f0243c1a1216213a6f6",
-   "bytes": 7948,
-   "words": 1242,
+   "sha256": "430989092a5664c36d97d00dc24d5e0fddaaf2933f043ee55b59cdc91271cac9",
+   "bytes": 21051,
+   "words": 3221,
    "committed": true,
-   "path": "corpus/vendor-docs/vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-inventory-how-adjust-item-costs.5080f5.corpus"
+   "path": "corpus/vendor-docs/vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-finance-setup-vat-md.4a3e77.corpus"
   },
   {
-   "id": "vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-marketing-how-create-interactio.227cd5",
+   "id": "vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-production-about-planning-funct.fdd26b",
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
@@ -21189,17 +21414,17 @@
     "type": "github-file",
     "repo": "MicrosoftDocs/dynamics365smb-docs",
     "commit": "c88d3c7d01e0b242fbcc94c12da7281694e3b9b4",
-    "path": "business-central/marketing-how-create-interactions.md",
-    "url": "https://raw.githubusercontent.com/MicrosoftDocs/dynamics365smb-docs/c88d3c7d01e0b242fbcc94c12da7281694e3b9b4/business-central/marketing-how-create-interactions.md"
+    "path": "business-central/production-about-planning-functionality.md",
+    "url": "https://raw.githubusercontent.com/MicrosoftDocs/dynamics365smb-docs/c88d3c7d01e0b242fbcc94c12da7281694e3b9b4/business-central/production-about-planning-functionality.md"
    },
-   "sha256": "c67cfd95d10bf936b8ad3d85c2317f6c7b03f143f9b10f1fd24999b121e6c483",
-   "bytes": 3024,
-   "words": 422,
+   "sha256": "d7327dd3c770613b67ef89b2773fa3dac5e6b2a687785b5ad8a2709a6cf05efd",
+   "bytes": 11390,
+   "words": 1639,
    "committed": true,
-   "path": "corpus/vendor-docs/vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-marketing-how-create-interactio.227cd5.corpus"
+   "path": "corpus/vendor-docs/vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-production-about-planning-funct.fdd26b.corpus"
   },
   {
-   "id": "vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-marketing-processing-sales-oppo.7a441e",
+   "id": "vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-ui-customizing-overview-md.5cae06",
    "genre": "vendor-docs",
    "origin": "human",
    "format": "markdown",
@@ -21214,14 +21439,39 @@
     "type": "github-file",
     "repo": "MicrosoftDocs/dynamics365smb-docs",
     "commit": "c88d3c7d01e0b242fbcc94c12da7281694e3b9b4",
-    "path": "business-central/marketing-processing-sales-opportunities.md",
-    "url": "https://raw.githubusercontent.com/MicrosoftDocs/dynamics365smb-docs/c88d3c7d01e0b242fbcc94c12da7281694e3b9b4/business-central/marketing-processing-sales-opportunities.md"
+    "path": "business-central/ui-customizing-overview.md",
+    "url": "https://raw.githubusercontent.com/MicrosoftDocs/dynamics365smb-docs/c88d3c7d01e0b242fbcc94c12da7281694e3b9b4/business-central/ui-customizing-overview.md"
    },
-   "sha256": "82b4431f7b56d67edd80471d0d0bd62042c99e900560c3067bab89de4e2864f4",
-   "bytes": 6108,
-   "words": 919,
+   "sha256": "52548cea338c2153d6866a65b17c07d7b30854c4e3e9f7dc05848549a2aa56c7",
+   "bytes": 3085,
+   "words": 391,
    "committed": true,
-   "path": "corpus/vendor-docs/vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-marketing-processing-sales-oppo.7a441e.corpus"
+   "path": "corpus/vendor-docs/vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-ui-customizing-overview-md.5cae06.corpus"
+  },
+  {
+   "id": "vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-ui-extensions-vat-group-md.8f83fb",
+   "genre": "vendor-docs",
+   "origin": "human",
+   "format": "markdown",
+   "license": "CC-BY-4.0",
+   "date": "2022-10-31",
+   "provenance": {
+    "date_source": "commit.committer.date",
+    "license_revision": "c88d3c7d01e0b242fbcc94c12da7281694e3b9b4",
+    "license_basis": "sources.toml override"
+   },
+   "source": {
+    "type": "github-file",
+    "repo": "MicrosoftDocs/dynamics365smb-docs",
+    "commit": "c88d3c7d01e0b242fbcc94c12da7281694e3b9b4",
+    "path": "business-central/ui-extensions-vat-group.md",
+    "url": "https://raw.githubusercontent.com/MicrosoftDocs/dynamics365smb-docs/c88d3c7d01e0b242fbcc94c12da7281694e3b9b4/business-central/ui-extensions-vat-group.md"
+   },
+   "sha256": "95daf330b17f8463f572b403552d14d0ba9d33196b520d371df6f9cd1b8eac0d",
+   "bytes": 17160,
+   "words": 2313,
+   "committed": true,
+   "path": "corpus/vendor-docs/vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-ui-extensions-vat-group-md.8f83fb.corpus"
   }
  ],
  "derived": {
