@@ -327,10 +327,10 @@ fn an_unclaimed_mapping_escapes_the_config_file_name() {
         "schema_version = 3\n\n[formats]\ndocx = \"acme:office\"\n",
     )
     .unwrap();
-    world.write_config(&format!(
+    world.write_config(
         "schema_version = 3\nextends = [\"base\\u001b[31m.toml\"]\n\n[[plugins]]\n\
-         id = \"provider\"\nsource = \"plugins/provider\"\n"
-    ));
+         id = \"provider\"\nsource = \"plugins/provider\"\n",
+    );
 
     let (code, _, err) = lint(&world, &[("guide.docx", docx("Plain words."))]);
 

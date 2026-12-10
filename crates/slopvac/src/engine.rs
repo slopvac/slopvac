@@ -1657,7 +1657,7 @@ enum Probed {
     /// The probe's read ended the container without segments, as a failure of its extractor
     /// does. The lint reports this read without extracting again, so a later request cannot
     /// replace the failure.
-    Ended(Extraction, Fingerprint),
+    Ended(Box<Extraction>, Fingerprint),
     /// The probe could not read the file, which the run skips without linting it. The flag
     /// says whether the file is over the size cap.
     Unreadable { too_large: bool },
@@ -1825,7 +1825,7 @@ fn read_containers(
         }
         // A read without segments holds no extraction, so the probe keeps it for the lint.
         if extraction.as_ref().is_ok_and(BinaryRead::ended) {
-            reads.binary[i] = Some(Probed::Ended(extraction, fingerprint));
+            reads.binary[i] = Some(Probed::Ended(Box::new(extraction), fingerprint));
             continue;
         }
         let extraction = Held::new(extraction);
@@ -2287,7 +2287,7 @@ fn lint_container(
         Some(Probed::Ended(..) | Probed::Unreadable { .. }) | None => None,
     };
     let read = match &parsed.binary[i] {
-        Some(Probed::Ended(read, _)) => Some(read),
+        Some(Probed::Ended(read, _)) => Some(&**read),
         _ => extraction.as_ref().map(|held| &held.0),
     };
     lint_binary_item(engine, item, (container, &held.0), rel, read, clock, run)
