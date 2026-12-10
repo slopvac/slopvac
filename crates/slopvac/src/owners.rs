@@ -590,9 +590,10 @@ mod tests {
 
     /// The message of the error that `Guidance::load` gives for a refused config at `path`.
     fn refused_config_message(path: &Path) -> String {
-        let err = slopvac_agents::guidance::Guidance::load(path.parent().expect("a parent"), Some(path))
-            .map(drop)
-            .expect_err("the config is refused");
+        let err =
+            slopvac_agents::guidance::Guidance::load(path.parent().expect("a parent"), Some(path))
+                .map(drop)
+                .expect_err("the config is refused");
         agents_error(&err, Path::new(".")).message
     }
 
