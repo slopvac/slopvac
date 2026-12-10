@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "commit": "b1b7168f87d9fad60f695f6367c0df728ac0634e",
+  "commit": "30fd18a121830343c530f1a115b1895757d26ba9",
   "manifest_sha256": "df584d8b3fe42c23a9be9944e2c6baccb3f80895b8d351c9ce5f1b3b312388e1",
   "human_words": 395044,
   "rules": {
@@ -777,9 +777,9 @@
       },
       "precision": {
         "hits": 2,
-        "n": 10
+        "n": 8
       },
-      "human_findings": 14
+      "human_findings": 12
     },
     "core:prose-discipline.phrasal-verb": {
       "recall": {
@@ -873,9 +873,9 @@
       },
       "precision": {
         "hits": 3,
-        "n": 13
+        "n": 7
       },
-      "human_findings": 17
+      "human_findings": 11
     },
     "core:prose-inflation.document-preamble": {
       "recall": {
