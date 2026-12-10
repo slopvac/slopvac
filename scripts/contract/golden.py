@@ -85,6 +85,9 @@ FORMAT_FILES = {
 EVALS_MANIFEST = ROOT / "evals" / "manifest.json"
 CORPUS_MAX_BYTES = 4096
 CORPUS_STRIDE = 3
+# Genres that stay out of the tier. `vendor-docs` came after the goldens were
+# recorded and serves the rule-accuracy labels, so it must not shift the subset.
+CORPUS_EXCLUDED_GENRES = frozenset({"vendor-docs"})
 
 
 # --- inputs ----------------------------------------------------------------
@@ -126,7 +129,8 @@ def corpus_documents() -> list[dict]:
     """The manifest documents of the corpus tier.
 
     Human Markdown documents that the repository commits, at most 4096 bytes,
-    sorted by manifest id, taking every third one from the first.
+    outside CORPUS_EXCLUDED_GENRES, sorted by manifest id, taking every third
+    one from the first.
     """
     documents = json.loads(EVALS_MANIFEST.read_text(encoding="utf-8"))["documents"]
     eligible = sorted(
@@ -137,6 +141,7 @@ def corpus_documents() -> list[dict]:
             and d["format"] == "markdown"
             and d["committed"]
             and d["bytes"] <= CORPUS_MAX_BYTES
+            and d["genre"] not in CORPUS_EXCLUDED_GENRES
         ),
         key=lambda d: d["id"],
     )
