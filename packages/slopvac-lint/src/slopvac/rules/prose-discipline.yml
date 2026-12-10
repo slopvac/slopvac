@@ -376,6 +376,7 @@ rules:
       - identifier-fidelity
       - landing-page
       - api-name
+      - proper-noun
     examples:
       - bad: A turnkey, future-proof deployment story.
         good: Deploys with one command; supported on Kubernetes 1.28 and later.

@@ -1,0 +1,47 @@
+{
+  "schema_version": 3,
+  "id": "detector-proper-noun",
+  "name": "Built-in detector proper-noun",
+  "message": "found {match}",
+  "severity": "warning",
+  "scope": "prose",
+  "match": {
+    "kind": "tokens",
+    "tokens": ["premier", "delve", "value-added", "well-architected", "mission-critical", "leverage", "seamless"],
+    "ignore_case": true
+  },
+  "exceptions": [
+    {
+      "name": "proper-noun",
+      "description": "The match lies inside a multi-word proper name in running prose.",
+      "detector": "proper-noun"
+    }
+  ],
+  "cases": [
+    {"input": "Review the AWS Well-Architected Framework first.\n", "want": 0},
+    {"input": "Deploy it with Azure Mission-Critical guidance.\n", "want": 0},
+    {"input": "Search the files in Microsoft Delve today.\n", "want": 0},
+    {"input": "Join the Value-Added Reseller programme.\n", "want": 0},
+    {"input": "Customers that added the Premier Support option get a manager.\n", "want": 0},
+    {"input": "You subscribe to the **Standard** Support Program or the **Premier** Support Program.\n", "want": 0},
+    {"input": "1. Choose **Set up Value-Added Tax (VAT)** and complete the steps.\n", "want": 0},
+    {"input": "AWS Well-Architected Framework reviews help.\n", "want": 0},
+    {"input": "Try our Seamless Cloud Sync today.\n", "want": 0},
+    {"input": "Leverage Cloud Shell to work from a browser.\n", "want": 1, "contains": ["Leverage"]},
+    {"input": "It runs anywhere. Leverage Cloud Shell now.\n", "want": 1},
+    {"input": "Seamless Sync is on by default.\n", "want": 1},
+    {"input": "Ask about the Premier tier.\n", "want": 1},
+    {"input": "We delve into the logs.\n", "want": 1},
+    {"input": "Consumers pay value-added tax (VAT) on goods.\n", "want": 1},
+    {"input": "We run mission-critical applications here.\n", "want": 1},
+    {"input": "# Methods for Value-Added Tax\n\nBody text.\n", "want": 1},
+    {"input": "### Enterprise Support (with Premier Support)\n", "want": 1},
+    {"input": "[Set Up Value-Added Tax](setup.md)\n", "want": 1},
+    {"input": "| Level | Tier |\n| --- | --- |\n| High | Premier Target Response Time |\n", "want": 1},
+    {"input": "- Seamless Cloud Sync\n- Fast Builds\n", "want": 1},
+    {"input": "Use the Premier `Support` tier.\n", "want": 1}
+  ],
+  "citation": {
+    "source": "docs/contract/rules.md, section Exceptions"
+  }
+}

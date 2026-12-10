@@ -1,4 +1,4 @@
-//! The built-in exception detectors `code-span` and `negated-antecedent` behave as
+//! The built-in exception detectors `code-span`, `negated-antecedent` and `proper-noun` behave as
 //! docs/contract/rules.md, section Exceptions, states. The vectors are the `cases` of the
 //! rule corpus files `schemas/v3/conformance/rule/valid/detector-*.json`, so the schema
 //! checks them as rules and this test runs them through the engine.
@@ -17,6 +17,7 @@ use slopvac_engine::cases::{Outcome, run_cases};
 #[rstest]
 #[case::code_span("detector-code-span.json")]
 #[case::negated_antecedent("detector-negated-antecedent.json")]
+#[case::proper_noun("detector-proper-noun.json")]
 fn every_case_of_a_detector_vector_file_passes(#[case] file: &str) {
     let path = common::root()
         .join("schemas/v3/conformance/rule/valid")

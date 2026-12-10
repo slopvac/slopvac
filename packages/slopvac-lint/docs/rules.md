@@ -832,7 +832,7 @@ Back the adjective or cut it
 - **strict / normal / relaxed.** enforced / enforced / advisory
 - **Scope.** prose
 - **Fix.** Delete the adjective and state the fact that motivated it.
-- **Suppressible with.** `quantified`, `defined-term-of-art`, `quotation`, `identifier` — any other reason is reported rather than honoured
+- **Suppressible with.** `quantified`, `defined-term-of-art`, `quotation`, `identifier`, `proper-noun` — any other reason is reported rather than honoured
 - **Reference.** Orwell 1946, rule empty-evaluative-word
 - **AI register signal.** `none` (unmeasured)
 
@@ -1262,7 +1262,7 @@ Cut the marketing adjective
 - **strict / normal / relaxed.** enforced / enforced / advisory
 - **Scope.** prose
 - **Fix.** Delete the adjective and state what the reader can measure.
-- **Suppressible with.** `quotation`, `identifier-fidelity`, `landing-page`, `api-name` — any other reason is reported rather than honoured
+- **Suppressible with.** `quotation`, `identifier-fidelity`, `landing-page`, `api-name`, `proper-noun` — any other reason is reported rather than honoured
 - **AI register signal.** `none` (unmeasured)
 
 #### `prose-discipline.phrasal-verb`
@@ -1422,6 +1422,7 @@ Use the plain verb
 - **strict / normal / relaxed.** enforced / enforced / enforced
 - **Scope.** prose
 - **Fix.** Use the plain verb -- "double down" is "commit", "circle back" is "return to".
+- **Suppressible with.** `proper-noun` — any other reason is reported rather than honoured
 - **AI register signal.** `none` (unmeasured)
 
 #### `prose-inflation.document-preamble`
@@ -1478,7 +1479,7 @@ Replace a marketing adjective with a measurable claim
 - **strict / normal / relaxed.** enforced / enforced / enforced
 - **Scope.** prose
 - **Fix.** Delete the adjective, or replace it with the number, benchmark, or feature list that backs it.
-- **Suppressible with.** `quotation` — any other reason is reported rather than honoured
+- **Suppressible with.** `quotation`, `proper-noun` — any other reason is reported rather than honoured
 - **AI register signal.** `none` (unmeasured)
 
 #### `prose-inflation.uncomparables`
@@ -1556,7 +1557,7 @@ Use the direct verb
 - **strict / normal / relaxed.** enforced / enforced / excluded
 - **Scope.** prose
 - **Fix.** Use the plain verb: "showcase" is "show", "harness" is "use", "embark on" is "start", "foster" is "encourage" or "cause".
-- **Suppressible with.** `quotation`, `domain-term` — any other reason is reported rather than honoured
+- **Suppressible with.** `quotation`, `domain-term`, `proper-noun` — any other reason is reported rather than honoured
 - **AI register signal.** `none` (unmeasured)
 
 #### `prose-promotion.strategy-buzzwords`
@@ -1568,7 +1569,7 @@ Describe the mechanism
 - **strict / normal / relaxed.** enforced / enforced / enforced
 - **Scope.** prose
 - **Fix.** Name the loop or the barrier, and what makes it hold.
-- **Suppressible with.** `quotation`, `defined-term-of-art` — any other reason is reported rather than honoured
+- **Suppressible with.** `quotation`, `defined-term-of-art`, `proper-noun` — any other reason is reported rather than honoured
 - **AI register signal.** `none` (unmeasured)
 
 ### Prose scope (`prose-scope`)

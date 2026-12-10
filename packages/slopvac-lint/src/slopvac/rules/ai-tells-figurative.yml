@@ -390,7 +390,7 @@ rules:
       strict: enforced
       normal: enforced
       relaxed: enforced
-    exceptions: [quotation, defined-term-of-art]
+    exceptions: [quotation, defined-term-of-art, proper-noun]
     pattern: '\bflywheel effect\b|\b(?:growth|data|content|engagement|customer|revenue|sales|marketing|business|virtuous|self-?reinforcing) flywheels?\b|\b(?:build|building|built|create|creates|created|creating|spin|spins|spinning|start|starts|started|starting) (?:a |the |our |its |their )?flywheels?\b|\b(?:competitive|economic|defensible|durable|structural|wide|deep|business|data|regulatory|technological|distribution) moats?\b|\b(?:build|building|built|widen|widens|widening|widened|deepen|deepens|deepening|deepened|create|creates|created|creating) (?:a |the |our |its |their |wider |deeper )?moats?\b|\bmoats? (?:around|against) (?:the |our |its |their |your )?(?:business|company|product|platform|franchise|market|position|revenue|profits?|margins?|data|ecosystem|core)\b|\bnorth[- ]star metric\b|\bnorth-star\b|\b(?:our|your|their|its) north star\b|\bnetwork effects?\b|\bfirst[- ]mover advantage\b|\b(?:market|customer|data|talent|competitive|global|massive|enterprise) land[- ]grab\b|\bland[- ]grab for\b'
     fix: Name the loop or the barrier, and what makes it hold.
     examples:
@@ -451,7 +451,7 @@ rules:
       strict: enforced
       normal: enforced
       relaxed: excluded
-    exceptions: [quotation, domain-term]
+    exceptions: [quotation, domain-term, proper-noun]
     tokens:
       - showcase
       - showcases

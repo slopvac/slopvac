@@ -833,7 +833,7 @@ Back the adjective or cut it
 - **Ships as.** error
 - **Scope.** prose
 - **Fix.** Delete the adjective and state the fact that motivated it.
-- **Suppressible with.** `quantified`, `defined-term-of-art`, `quotation`, `identifier`. Any other reason is reported, not honoured.
+- **Suppressible with.** `quantified`, `defined-term-of-art`, `quotation`, `identifier`, `proper-noun`. Any other reason is reported, not honoured.
 - **Reference.** Orwell 1946, rule empty-evaluative-word
 - **AI register signal.** `none` (unmeasured)
 
@@ -1226,7 +1226,7 @@ Cut the marketing adjective
 - **Ships as.** warning
 - **Scope.** prose
 - **Fix.** Delete the adjective and state what the reader can measure.
-- **Suppressible with.** `quotation`, `identifier-fidelity`, `landing-page`, `api-name`. Any other reason is reported, not honoured.
+- **Suppressible with.** `quotation`, `identifier-fidelity`, `landing-page`, `api-name`, `proper-noun`. Any other reason is reported, not honoured.
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-discipline.phrasal-verb`
@@ -1371,6 +1371,7 @@ Use the plain verb
 - **Ships as.** error
 - **Scope.** prose
 - **Fix.** Use the plain verb -- "double down" is "commit", "circle back" is "return to".
+- **Suppressible with.** `proper-noun`. Any other reason is reported, not honoured.
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-inflation.document-preamble`
@@ -1422,7 +1423,7 @@ Replace a marketing adjective with a measurable claim
 - **Ships as.** error
 - **Scope.** prose
 - **Fix.** Delete the adjective, or replace it with the number, benchmark, or feature list that backs it.
-- **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
+- **Suppressible with.** `quotation`, `proper-noun`. Any other reason is reported, not honoured.
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-inflation.uncomparables`
@@ -1494,7 +1495,7 @@ Use the direct verb
 - **Ships as.** warning
 - **Scope.** prose
 - **Fix.** Use the plain verb: "showcase" is "show", "harness" is "use", "embark on" is "start", "foster" is "encourage" or "cause".
-- **Suppressible with.** `quotation`, `domain-term`. Any other reason is reported, not honoured.
+- **Suppressible with.** `quotation`, `domain-term`, `proper-noun`. Any other reason is reported, not honoured.
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-promotion.strategy-buzzwords`
@@ -1505,7 +1506,7 @@ Describe the mechanism
 - **Ships as.** error
 - **Scope.** prose
 - **Fix.** Name the loop or the barrier, and what makes it hold.
-- **Suppressible with.** `quotation`, `defined-term-of-art`. Any other reason is reported, not honoured.
+- **Suppressible with.** `quotation`, `defined-term-of-art`, `proper-noun`. Any other reason is reported, not honoured.
 - **AI register signal.** `none` (unmeasured)
 
 ### Prose scope (`core:prose-scope`)

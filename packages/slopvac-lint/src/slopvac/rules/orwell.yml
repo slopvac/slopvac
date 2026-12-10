@@ -120,7 +120,7 @@ rules:
       - industry-leading
       - cutting-edge
       - state-of-the-art
-    exceptions: [quantified, defined-term-of-art, quotation, identifier]
+    exceptions: [quantified, defined-term-of-art, quotation, identifier, proper-noun]
     allowlist:
       - robust preprocessor
       - robust and reliable

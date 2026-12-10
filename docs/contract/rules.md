@@ -179,11 +179,12 @@ With `detector`, the engine drops the finding when the named detector holds at t
 The detector is a built-in or a context tag of the same name.
 Without `detector`, the exception only legitimizes an annotation.
 The 2.x engine resolves one detector itself: `quotation`.
-The converter sets it for that name and leaves every other exception without a detector.
+The converter sets a detector for `quotation` and `proper-noun` and leaves every other exception without one.
+The 2.x engine does not run `proper-noun`, so there that name only legitimizes an annotation.
 
 ### Built-in detectors
 
-The engine has three built-in detectors: `quotation`, `code-span` and `negated-antecedent`.
+The engine has four built-in detectors: `quotation`, `code-span`, `negated-antecedent` and `proper-noun`.
 A built-in name takes precedence over a context tag of the same name.
 A detector only removes a finding. It never changes the span or the message of the finding it keeps.
 When a detector cannot reach a verdict, the finding stays.
@@ -223,7 +224,23 @@ A sentence three or more back is not read, and neither is any block before that 
 When the text the rule matched in is not projected prose, such as a `raw` line, the window comes only from that text before the match, and no earlier block is read.
 The detector holds when a word of a sentence in the window has the key of the term.
 
+`proper-noun` is for a lexicon word that is part of a product, feature or tier name, such as `Well-Architected` in `the AWS Well-Architected Framework`.
+A capital is evidence of a name only where style does not require one, so the detector reads running prose only:
+
+1. The text is the projection of the prose block that holds the match, or, when the rule's scope is `raw`, the line the rule matched in. For any other text, such as the joined text of the `document` scope, the detector does not hold.
+2. In a heading the detector does not hold.
+3. In a Title Case label the detector does not hold. The text is a label when every word of it that starts with a lower-case letter is a minor word: `a`, `an`, `and`, `as`, `at`, `but`, `by`, `for`, `from`, `in`, `into`, `nor`, `of`, `on`, `or`, `per`, `the`, `to`, `up`, `via`, `vs` or `with`. A word here is a run of Unicode alphanumeric characters. So a table cell, a list item or a link-only line such as `Set Up Value-Added Tax` is a label.
+4. A word of the text is a run of Unicode alphanumeric characters and combining marks. Inline code, link destinations, URLs and HTML tags separate words and are not words. A word is capitalised when it has at least two characters and the first is upper case, so `Premier`, `AWS`, `GitHub` and `Auth0` are capitalised and `I` is not.
+5. A run is two or more capitalised words in which each word follows the one before it after exactly one space or exactly one `-`. `AWS Well-Architected Framework` is one run of four words.
+6. A word opens a sentence when it is the first word of the text, or when the text between it and the word before holds `.`, `?`, `!` or `:` followed by whitespace, after any closing quote, bracket, `*` or `_`.
+7. When the first word of a run opens a sentence, that word is left out of the run. The detector holds when the words left still number two or more and the match lies wholly between the start of the first of them and the end of the last.
+
+So `Leverage Cloud Shell` at the start of a sentence keeps its finding, and so does a lone `Premier` or a lower-case `value-added tax`.
+Title Case puffery in the middle of a sentence, such as `our Seamless Sync Engine`, reads as a name and the finding is dropped.
+A declared term is the precise fix for a known name; this detector covers names that no terms file declares.
+
 The rule corpus files `detector-code-span.json` and `detector-negated-antecedent.json` in `schemas/v3/conformance/rule/valid` hold the conformance vectors as `cases`, and the engine test `builtin_detectors` runs them.
+The vectors of `proper-noun` are in `detector-proper-noun.json` in the same directory.
 
 ## Test cases
 
