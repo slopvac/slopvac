@@ -841,7 +841,7 @@ impl Report {
                 .ok()
                 .and_then(|v| v.as_str().map(str::to_owned))
                 .unwrap_or_default();
-            let (layer, path) = (s.layer.to_owned(), s.file.clone());
+            let (layer, path) = (s.layer.to_owned(), slopvac_sanitize::line(&s.file));
             let source = match &s.error {
                 Some(error) => Doctor::LineConfigSourceError {
                     layer,
@@ -862,7 +862,7 @@ impl Report {
     /// The lockfile line and one indented line for each locked plugin.
     fn text_plugins(&self, out: &mut String) {
         let lock = &self.plugins.lockfile;
-        let (path, status) = (lock.file.clone(), lock.status.to_owned());
+        let (path, status) = (slopvac_sanitize::line(&lock.file), lock.status.to_owned());
         let line = match &lock.error {
             Some(error) => Doctor::LinePluginsError {
                 path,
@@ -926,7 +926,7 @@ impl Report {
             ("data", &self.directories.data),
             ("state", &self.directories.state),
         ] {
-            let (name, path) = (name.to_owned(), d.path.clone());
+            let (name, path) = (name.to_owned(), slopvac_sanitize::line(&d.path));
             let line = match (d.exists, d.bytes) {
                 (false, _) => Doctor::DirAbsent { name, path },
                 (true, None) => Doctor::DirPresent { name, path },
