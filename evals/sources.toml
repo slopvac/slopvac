@@ -289,14 +289,28 @@ per_dir = 5
 #
 # Not a random sample. Each source below draws, in its own seeded order, only
 # files whose text matches NAME_RUN: a run of two or more capitalised tokens,
-# joined by a space or a hyphen, that holds a capitalised word from the
-# lexicons of business-jargon, slop-lexicon, unsupported-evaluative,
-# marketing-lexicon, promotional-verbs or strategy-buzzwords. The stratum
-# is biased toward proper-name false positives, so its precision is not a
-# population estimate. Every finding in a selected file is labelled, not only
-# the name hits. The pool is the same tree, pin and filters as the random
-# source of the same vendor above. The same criterion over the AWS S3 and
-# Google Cloud pools matched no file, so those vendors have no purposive source.
+# joined by a space or a hyphen, that holds a capitalised word from a selected
+# keyword list. The `contains` pattern spells out that list, drawn from the
+# business-jargon, slop-lexicon, unsupported-evaluative, marketing-lexicon,
+# promotional-verbs and strategy-buzzwords rules. It is a selection, not every
+# word of those six lexicons. The stratum is biased toward proper-name false
+# positives, so its precision is not a population estimate. Every finding in a
+# selected file is labelled, not only the name hits. Each source reads the same
+# repository, pin and prefix as the random source of its vendor, but the
+# filename filters differ per vendor:
+#
+#   - Azure: the random source keeps only `articles/<service>/overview.md`;
+#     the purposive source broadens `must` to overview, introduction or
+#     concept filenames, and has no `skip`.
+#   - Auth0: the random source sets `must` and `skip`; the purposive source
+#     keeps the same `skip` and drops `must`.
+#   - Cloudflare: the random source sets `must` and `skip`; the purposive
+#     source keeps the same `skip` and drops `must`.
+#   - Dynamics 365 Business Central: the random source sets `must` and `skip`;
+#     the purposive source keeps the same `skip` and drops `must`.
+#
+# The same criterion over the AWS S3 and Google Cloud pools matched no file, so
+# those vendors have no purposive source.
 
 [[source]]
 name = "vendor-docs purposive: azure"

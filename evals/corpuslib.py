@@ -289,7 +289,7 @@ def _validate_doc(
     fmt = _need(doc, "format", errors)
     if fmt is not None and fmt not in FORMATS:
         errors.append(f"{ident}: unknown format {fmt!r}")
-    _need(doc, "license", errors)
+    licence = _need(doc, "license", errors)
     pending = origin == "model-twin" and doc.get("status") == "pending"
     date = doc.get("date") if pending else _need(doc, "date", errors)
     if date is not None:
@@ -315,12 +315,12 @@ def _validate_doc(
         path = doc.get("path")
         if not isinstance(path, str) or ".." in path or path.startswith("/"):
             errors.append(f"{ident}: committed documents need a relative path")
-        if not may_commit(doc.get("license"), genre):
+        if not may_commit(licence, genre):
             errors.append(
                 f"{ident}: licence {doc.get('license')!r} may not be committed"
             )
         elif (
-            is_share_alike(doc.get("license"))
+            is_share_alike(licence)
             and isinstance(path, str)
             and not path.startswith(f"corpus/{genre}/")
         ):

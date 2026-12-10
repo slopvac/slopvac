@@ -66,7 +66,7 @@ The random stratum has 31 documents from the `vendor-docs:` sources in `evals/so
 | Cloudflare | 5 | 1 |
 | Dynamics 365 Business Central | 5 | 4 |
 
-The purposive stratum has 10 documents from the `vendor-docs purposive:` sources. Each source reads the tree and pin of the random source for its vendor. It keeps only files that match its `contains` pattern. The pattern finds a run of two or more capitalized tokens with a capitalized word from the lexicons of the six rules. A third Azure match was already in the random stratum, so it counts there. No file in the AWS S3 or Google Cloud pools matched.
+The purposive stratum has 10 documents from the `vendor-docs purposive:` sources. Each source reads the repository, pin and prefix of the random source for its vendor. Filename filters differ: Azure broadens its `must` filter to overview, introduction and concept files and drops `skip`; Auth0, Cloudflare and Dynamics keep the random source's `skip` and drop `must`. A source keeps only files that match its `contains` pattern. The pattern finds a run of two or more capitalized tokens with a capitalized word from a selected keyword list. The list covers words from the six rules but not every word of their lexicons. A third Azure match was already in the random stratum, so it counts there. No file in the AWS S3 or Google Cloud pools matched.
 
 The purposive stratum favors proper-name false positives by design. Its precision is not a population estimate. Every finding in its documents has a label, not only the name hits. So the table also shows that a name exemption could lose true positives.
 
