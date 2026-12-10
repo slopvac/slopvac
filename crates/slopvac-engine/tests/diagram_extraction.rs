@@ -338,7 +338,7 @@ fn a_start_marker_only_inside_a_comment_leaves_a_markerless_source_one_block(
         .lint_with_notices(&Input::diagram("d.puml", &source, Format::PlantUml))
         .unwrap();
     assert_eq!(doc.findings.len(), 1);
-    assert_eq!(doc.findings[0].matched_text, LONG_LABEL);
+    assert_eq!(doc.findings[0].matched_text(), LONG_LABEL);
     assert!(notices.is_empty(), "{notices:?}");
     assert!(doc.unchecked.is_empty(), "{:?}", codes(&doc));
     assert!(doc.gate.is_passed(), "{:?}", doc.gate.reasons());
