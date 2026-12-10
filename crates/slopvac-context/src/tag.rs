@@ -742,15 +742,12 @@ impl TagIndex {
 }
 
 /// A rule's `contexts` field.
-#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ContextGate {
     /// The rule runs only where one of these tags is present. `None` (absent) puts no
     /// restriction on the rule; `Some` of an empty list allows no text at all.
-    #[serde(default)]
     pub only: Option<Vec<String>>,
     /// The rule is silent where any of these tags is present.
-    #[serde(default)]
     pub skip: Vec<String>,
 }
 
