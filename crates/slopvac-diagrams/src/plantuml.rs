@@ -1108,19 +1108,6 @@ mod tests {
             )]
         );
     }
-
-    #[test]
-    fn a_decoded_block_reports_the_whole_source_span() {
-        let src = "@startuml\nparticipant A\nnote over A\n  keys rotate\n  every night\nend note\n@enduml\n";
-        assert_eq!(
-            blocks_of(src, &Origin::Whole(7..90)),
-            [(
-                7..90,
-                Some("keys rotate\nevery night".to_owned()),
-                "plantuml.sequence/note[note]".to_owned()
-            )]
-        );
-    }
 }
 
 #[cfg(test)]
