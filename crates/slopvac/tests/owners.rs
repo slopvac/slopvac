@@ -461,6 +461,29 @@ fn genre_reports_the_files_around_one_the_engine_refuses() {
     assert!(stderr.contains("b.md"), "{stderr}");
 }
 
+/// The refusal names the file by its shown path, escaped, so a file name holding a newline
+/// or a terminal control character cannot split or alter the stderr diagnostic.
+#[test]
+fn genre_escapes_the_name_of_a_file_the_engine_refuses() {
+    let dir = tempfile::tempdir().unwrap();
+    let row = format!("{}|\n", "|a".repeat(100));
+    let rule = format!("{}|\n", "|-".repeat(100));
+    fs::write(
+        dir.path().join("b\u{1b}[31mx\ny.md"),
+        format!("{row}{rule}{}", row.repeat(3_000)),
+    )
+    .unwrap();
+    let assert = slopvac(dir.path())
+        .args(["genre", "b\u{1b}[31mx\ny.md"])
+        .assert()
+        .code(2);
+    let stderr = String::from_utf8_lossy(&assert.get_output().stderr).into_owned();
+    assert!(!stderr.contains('\u{1b}'), "{stderr:?}");
+    let named: Vec<&str> = stderr.lines().filter(|l| l.contains("y.md")).collect();
+    assert_eq!(named.len(), 1, "{stderr:?}");
+    assert!(named[0].contains("b\\u{1b}[31mx\\u{a}y.md"), "{stderr:?}");
+}
+
 #[test]
 fn validate_passes_a_good_config_and_names_the_count() {
     let dir = tempfile::tempdir().unwrap();
