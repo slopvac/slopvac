@@ -196,6 +196,7 @@ fn scene(src: &str, root: &Json, origin: &Origin) -> Extraction {
             text,
             role,
             logical: format!("excalidraw/{}[{}]", role.as_str(), clip(id)),
+            joined: false,
         });
     }
     let (fragments, hit) = fragments.finish();
