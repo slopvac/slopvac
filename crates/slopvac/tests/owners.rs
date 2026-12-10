@@ -412,6 +412,46 @@ fn genre_assign_matches_an_external_file_by_its_name() {
         .stdout(predicate::str::contains("abs.md: informal (explicit)\n"));
 }
 
+/// Without a config, each `--assign` option keeps its own index in the reason, even when an
+/// earlier option does not select the file.
+#[test]
+fn genre_assign_reason_keeps_the_option_index() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("a.md"), "# Title\n").unwrap();
+    slopvac(dir.path())
+        .args(["genre", "--assign", "b.md=internal", "--assign", "a.md=informal", "a.md"])
+        .assert()
+        .code(0)
+        .stdout(predicate::str::contains("`[[genres]]` block 1 matches `a.md`"));
+}
+
+/// A file the engine refuses is reported and exits 2, while the files around it are still
+/// reported, as `lint` marks one file unchecked and goes on.
+#[test]
+fn genre_reports_the_files_around_one_the_engine_refuses() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("a.md"), "# First\n").unwrap();
+    fs::write(dir.path().join("c.md"), "# Third\n").unwrap();
+    // 300000 one-character cells: over the cell budget of the engine.
+    let row = format!("{}|\n", "|a".repeat(100));
+    let rule = format!("{}|\n", "|-".repeat(100));
+    fs::write(
+        dir.path().join("b.md"),
+        format!("{row}{rule}{}", row.repeat(3_000)),
+    )
+    .unwrap();
+    let assert = slopvac(dir.path())
+        .args(["genre", "a.md", "b.md", "c.md"])
+        .assert()
+        .code(2);
+    let stdout = String::from_utf8_lossy(&assert.get_output().stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&assert.get_output().stderr).into_owned();
+    assert!(stdout.contains("a.md: "), "{stdout}");
+    assert!(stdout.contains("c.md: "), "{stdout}");
+    assert!(!stdout.contains("b.md: "), "{stdout}");
+    assert!(stderr.contains("b.md"), "{stderr}");
+}
+
 #[test]
 fn validate_passes_a_good_config_and_names_the_count() {
     let dir = tempfile::tempdir().unwrap();
