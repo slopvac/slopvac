@@ -246,9 +246,11 @@ mod tests {
         );
     }
 
-    // A one-line block addresses its text by span, so gathering it copies nothing.
+    // A one-line block addresses its text by span, so gathering it leaves the joined-text
+    // buffer empty. The buffer is private, but it is where a copy would land: the public
+    // result looks the same whether or not the line was copied.
     #[test]
-    fn a_one_line_block_copies_nothing() {
+    fn a_one_line_block_leaves_the_joined_text_buffer_empty() {
         let mut gather = Gather::default();
         gather.add(0..11, "keys rotate");
         assert_eq!(gather.text, "");
