@@ -303,6 +303,98 @@ fn genre_refuses_a_block_that_lint_refuses() {
         ));
 }
 
+/// A config below the working directory matches its `[[genres]]` blocks against the path
+/// relative to its root, and `--assign` still matches the path as the command line gives it.
+#[rstest::rstest]
+#[case::assign_matches_the_command_line_path(&["--assign", "/sub/a.md=informal"][..], "informal")]
+#[case::config_block_matches_its_own_root(&[][..], "internal")]
+fn genre_matches_assign_and_config_blocks_against_their_own_paths(
+    #[case] args: &[&str],
+    #[case] genre: &str,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("sub")).unwrap();
+    fs::write(
+        dir.path().join("sub/slopvac.toml"),
+        "schema_version = 3\n\n[[genres]]\nfiles = [\"/a.md\"]\ngenre = \"internal\"\n",
+    )
+    .unwrap();
+    fs::write(dir.path().join("sub/a.md"), "# Title\n").unwrap();
+    slopvac(dir.path())
+        .args(["genre", "sub/a.md"])
+        .args(args)
+        .assert()
+        .code(0)
+        .stdout(predicate::str::starts_with(format!(
+            "sub/a.md: {genre} (explicit)\n"
+        )));
+}
+
+/// A link takes its kind from the name given, as `lint` does: a `.md` link to an `.html` file
+/// is read as Markdown, so `lint` and `genre` choose the same genre.
+#[cfg(unix)]
+#[test]
+fn genre_reads_a_link_as_the_kind_of_its_name() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("real.html"), "# How to deploy\n\nRun it.\n").unwrap();
+    std::os::unix::fs::symlink("real.html", dir.path().join("a.md")).unwrap();
+    let genre = slopvac(dir.path())
+        .args(["genre", "a.md"])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(genre.stdout).unwrap();
+    let lint = slopvac(dir.path())
+        .args(["lint", "a.md", "--format", "json"])
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&lint.stdout).unwrap();
+    assert_eq!(report["documents"][0]["genre"]["id"], "how-to", "{report}");
+    let first = stdout.lines().next().unwrap_or_default();
+    assert!(first.ends_with(": how-to (detected)"), "{stdout}");
+}
+
+/// A refused block refuses only its own file: the other files keep their results and their
+/// block errors, and the run exits 2, as `lint` does.
+#[test]
+fn genre_refuses_one_file_and_reports_the_others() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 3\n\n[frontmatter]\nallow = [\"genre\", \"categories\", \"locale\"]\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("a.md"),
+        "---\nslopvac:\n  v: 3\n  genre: tutorial\n  locale: PRIVATE_SENTINEL\n---\n# Title\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("b.md"),
+        "---\nslopvac:\n  v: 3\n  categories:\n    nope-cat: \"off\"\n---\n# Title\n",
+    )
+    .unwrap();
+    fs::write(dir.path().join("c.md"), "# Title\n").unwrap();
+    let out = slopvac(dir.path())
+        .args(["genre", "a.md", "b.md", "c.md"])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stdout}{stderr}");
+    assert!(stdout.starts_with("a.md: consumer (default)\n"), "{stdout}");
+    assert!(stdout.contains("\nc.md: consumer (default)\n"), "{stdout}");
+    assert!(!stdout.contains("b.md"), "{stdout}");
+    assert!(
+        stderr.contains("error[config-unknown-category]: front-matter b.md:5:5: "),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("error[config-invalid-value]: a.md:5:11: "),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("PRIVATE_SENTINEL"), "{stderr}");
+}
+
 /// Without a config, `--assign` matches an absolute file outside the working directory by its
 /// file name, so a root-anchored pattern still matches it.
 #[test]

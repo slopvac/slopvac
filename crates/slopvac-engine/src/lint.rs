@@ -1189,16 +1189,7 @@ impl Engine {
         ) else {
             return Ok(None);
         };
-        let front_matter = pre
-            .front
-            .clone()
-            .and_then(|b| FrontMatter::parse_block(input.source, b).ok());
-        // The same text that `detect_genre` reads.
-        let text = pre
-            .masked
-            .as_ref()
-            .map_or(input.source, |(_, lexical)| lexical.as_str());
-        let prepared = Prepared::new(text, &pre.parsed)?;
+        let (front_matter, prepared) = genre_read(input, pre)?;
         resolve_genre(
             registry,
             assignments,
@@ -1226,16 +1217,7 @@ impl Engine {
         if matches!(input.kind, Kind::Diagram(_)) {
             return Ok(None);
         }
-        let front_matter = pre
-            .front
-            .clone()
-            .and_then(|b| FrontMatter::parse_block(input.source, b).ok());
-        // The same text and sentences that the lint of the document detects its genre over.
-        let text = pre
-            .masked
-            .as_ref()
-            .map_or(input.source, |(_, lexical)| lexical.as_str());
-        let prepared = Prepared::new(text, &pre.parsed)?;
+        let (front_matter, prepared) = genre_read(input, pre)?;
         self.genre_of(input, &pre.parsed, &prepared, front_matter.as_ref())
             .map(|(genre, _)| Some(genre))
     }
@@ -2996,6 +2978,27 @@ fn choose_genre(
             .collect::<Result<_, EngineError>>()?,
     };
     Ok((result, assigned))
+}
+
+/// What [`Engine::detect_genre`] and [`Engine::explain_genre`] choose a genre over: the front
+/// matter of `pre`, and the text and sentences that the lint of the document detects its genre
+/// over.
+fn genre_read<'a>(
+    input: &Input<'a>,
+    pre: &'a Preparsed,
+) -> Result<(Option<FrontMatter<'a>>, Prepared<'a>), EngineError> {
+    // A block that does not parse declares nothing here, as in `Engine::lint`: the host reads
+    // and reports the `slopvac:` block's errors itself.
+    let front_matter = pre
+        .front
+        .clone()
+        .and_then(|b| FrontMatter::parse_block(input.source, b).ok());
+    let text = pre
+        .masked
+        .as_ref()
+        .map_or(input.source, |(_, lexical)| lexical.as_str());
+    let prepared = Prepared::new(text, &pre.parsed)?;
+    Ok((front_matter, prepared))
 }
 
 /// The genre registry's choice for a document under `assignments`, with its scores: what

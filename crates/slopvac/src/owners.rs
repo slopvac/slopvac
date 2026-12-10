@@ -174,7 +174,9 @@ pub fn terms(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
 pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Result<u8, CliError> {
     let root = cwd();
     let discovery = Discovery::new(crate::lint_settings::presets());
-    let extra = slopvac_context::assignments(m).map_err(|e| genre_error(m, e))?;
+    let extra: Vec<Assigned> = slopvac_context::assignments(m)
+        .and_then(|blocks| blocks.into_iter().map(Assigned::new).collect())
+        .map_err(|e| genre_error(m, e))?;
     // One plugin set for the run, from the nearest config of the working directory, as `lint`
     // takes it.
     let root_config = discovery
@@ -203,13 +205,16 @@ pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Re
     let mut failures = Vec::new();
     for path in &files {
         let src = slopvac_context::read_document(path).map_err(|e| genre_error(m, e))?;
-        let result = genre_of(&run, path, &src, &mut failures)?;
-        text.push_str(&slopvac_context::render(path, &result));
+        // A refused file has no result; the others are still reported, as `lint` does.
+        if let Some(result) = genre_of(&run, path, &src, &mut failures)? {
+            text.push_str(&slopvac_context::render(path, &result));
+        }
     }
     write(out, &text)?;
-    // A block that fails validation is an error every time, as in `lint`.
+    // A block that fails validation, or a file that is refused, is an error every time, as in
+    // `lint`.
     for failure in &failures {
-        let _ = writeln!(err_out, "{}", CliError::new(failure.code, &failure.escaped));
+        let _ = writeln!(err_out, "{failure}");
     }
     Ok(if failures.is_empty() {
         exit::PASS
@@ -224,8 +229,8 @@ struct GenreRun<'a> {
     discovery: &'a Discovery<'a>,
     /// The working directory.
     root: &'a Path,
-    /// The `--assign` blocks, after the config's `[[genres]]` blocks.
-    extra: &'a [slopvac_context::GenreAssignment],
+    /// The `--assign` blocks, which follow the config's `[[genres]]` blocks.
+    extra: &'a [Assigned],
     /// The directories no RST interpreter is taken from, for every input of the run.
     roots: Vec<PathBuf>,
 }
@@ -242,7 +247,44 @@ fn genre_roots(root: &Path, files: &[String]) -> Vec<PathBuf> {
     engine::rst_roots(root, starts)
 }
 
-/// The path that `--assign` patterns match when no config holds the file: relative to the
+/// One `--assign` block, compiled once for the run.
+struct Assigned {
+    files: slopvac_config::FilesMatcher,
+    genre: String,
+}
+
+impl Assigned {
+    fn new(block: slopvac_context::GenreAssignment) -> Result<Self, slopvac_context::Error> {
+        let files = slopvac_config::FilesMatcher::new(&block.files, Path::new("")).map_err(
+            |e| match e {
+                slopvac_config::FilesError::Pattern { pattern, source } => {
+                    slopvac_context::Error::Glob { pattern, source }
+                }
+                slopvac_config::FilesError::Set(source) => slopvac_context::Error::GlobSet(source),
+            },
+        )?;
+        Ok(Self {
+            files,
+            genre: block.genre,
+        })
+    }
+}
+
+/// The `--assign` blocks that select the file at `cli_path` (see [`assign_path`]), as blocks
+/// that select the one document the engine resolves. The `--assign` patterns match the path
+/// that the command line gives, apart from the path that the config's blocks match.
+fn assigned_for(extra: &[Assigned], cli_path: &str) -> Vec<slopvac_context::GenreAssignment> {
+    extra
+        .iter()
+        .filter(|a| a.files.is_match(Path::new(cli_path)))
+        .map(|a| slopvac_context::GenreAssignment {
+            files: vec!["**".to_owned()],
+            genre: a.genre.clone(),
+        })
+        .collect()
+}
+
+/// The path that `--assign` patterns match, as the command line gives the file: relative to the
 /// working directory, else the path as typed when it is relative, else the file name.
 fn assign_path(path: &str, root: &Path) -> String {
     let path = Path::new(path);
@@ -258,13 +300,14 @@ fn assign_path(path: &str, root: &Path) -> String {
 
 /// The genre of the document `src` at `path`, from the probe engine of its config, as `lint`
 /// chooses it. The front matter is read under the project's policy: the nearest config of the
-/// directory of the resolved file. Its block errors are added to `failures`.
+/// directory of the resolved file. Its block errors are added to `failures`, and so is the
+/// refusal of a block or a genre that `lint` refuses, which gives `None`.
 fn genre_of(
     run: &GenreRun<'_>,
     path: &str,
     src: &str,
-    failures: &mut Vec<engine::BlockError>,
-) -> Result<slopvac_context::GenreResult, CliError> {
+    failures: &mut Vec<CliError>,
+) -> Result<Option<slopvac_context::GenreResult>, CliError> {
     let GenreRun {
         rules,
         discovery,
@@ -274,15 +317,24 @@ fn genre_of(
     } = run;
     let (rules, root) = (*rules, *root);
     let absolute = root.join(path);
+    // The file was read, so it resolves. Should it stop resolving since, the path keeps its
+    // form, as `lint` keeps a path that does not resolve.
     let resolved = std::fs::canonicalize(&absolute).unwrap_or(absolute);
+    // A path has a parent once joined to the working directory; `root` is lint's fallback too.
     let dir = resolved.parent().unwrap_or(root);
+    // The config is the one of the resolved file, as `lint` finds it.
     let config = discovery
         .nearest(dir)
         .map_err(|err| engine::config_error(&err, root))?;
     let shown = shown(path);
-    let kind = slopvac_lsp::buffer_kind(&shown);
+    // The kind comes from the name given, not the file a link resolves to, as in `lint`.
+    let kind = slopvac_lsp::buffer_kind(path);
     let blocks = engine::read_block_under(src, &shown, kind, config.as_deref());
-    failures.extend(engine::block_errors(&shown, src, &blocks));
+    failures.extend(
+        engine::block_errors(&shown, src, &blocks)
+            .iter()
+            .map(|e| CliError::new(e.code, &e.escaped)),
+    );
     let none = LoadedConfig::without_files(root.to_path_buf());
     let (loaded, rel) = match &config {
         Some(config) => (
@@ -295,40 +347,47 @@ fn genre_of(
     };
     // A block that lint refuses is refused first, then a genre that no registry holds, at
     // its key, with lint's codes and wording and in its order.
-    crate::lint_settings::validate_front_matter(&blocks, rules, root)?;
+    // Either refuses this file only, and the run goes on.
+    if let Err(refused) = crate::lint_settings::validate_front_matter(&blocks, rules, root) {
+        failures.push(refused);
+        return Ok(None);
+    }
     let layers = DocumentLayers::from_blocks(&blocks);
-    crate::lint_settings::check_genre(
+    if let Err(refused) = crate::lint_settings::check_genre(
         &crate::lint_settings::resolve(loaded, &rel, &layers, rules.presets()),
         rules,
-    )?;
+    ) {
+        failures.push(refused);
+        return Ok(None);
+    }
     let declared = engine::declared_genre(&blocks);
     let mut settings = engine::probe_settings(rules, loaded, &rel, &Overrides::default())?;
     settings
         .genre_assignments
         .get_or_insert_default()
-        .extend_from_slice(extra);
+        .extend(assigned_for(extra, &assign_path(path, root)));
     let fixed = settings.genre.clone();
     let probe = crate::rule_catalog::engine(rules.context(), rules.shared_sets(), settings)
         .map_err(|e| genre_failed(&e))?
         .with_project_roots(roots.clone());
-    // The config's blocks match the config-relative path. Without a config only `--assign`
-    // blocks apply, and they match the path as `assign_path` gives it, never the shown path.
-    let relative = match &config {
-        Some(_) => engine::rel_text(&rel),
-        None => assign_path(path, root),
-    };
-    let mut input = Input::new(&shown, src)
-        .with_kind(kind)
-        .with_relative_path(&relative);
+    // The engine input is the one `lint` builds: the config's blocks match the path relative
+    // to the config root, and without a config the engine reads the shown path.
+    let relative = config.as_ref().map(|_| engine::rel_text(&rel));
+    let mut input = Input::new(&shown, src).with_kind(kind);
+    if let Some(relative) = &relative {
+        input = input.with_relative_path(relative);
+    }
     if let Some(genre) = &declared {
         input = input.with_declared_genre(genre);
     }
     let pre = probe.preparse(&input).map_err(|e| genre_failed(&e))?;
     // An engine that chooses no genre per document lints it with the genre of its settings.
-    Ok(probe
-        .explain_genre(&input, &pre)
-        .map_err(|e| genre_failed(&e))?
-        .unwrap_or_else(|| unscored(&fixed)))
+    Ok(Some(
+        probe
+            .explain_genre(&input, &pre)
+            .map_err(|e| genre_failed(&e))?
+            .unwrap_or_else(|| unscored(&fixed)),
+    ))
 }
 
 /// `genre` as the genre registry reports a choice, without scores.
