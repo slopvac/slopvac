@@ -36,3 +36,97 @@ Rows add `genre`, `contexts` (the context tags the engine reported on the findin
 | After: tagged `procedure` | 6 | 2 | 33.3% |
 
 Recall against the 32 labeled true positives is 22 of 32 (69%) after the change, and 10 true positives are lost. Gating on `only: [procedure]` instead would keep 2 of 32 (6%).
+
+## Vendor docs: proper-name false positives
+
+These rows judge every finding of six rules on the 41 documents of the `vendor-docs` genre. One agent judged each finding once. No second annotator and no model judge took part. The six rules:
+
+- `prose-inflation.business-jargon` and `prose-inflation.slop-lexicon`
+- `orwell.unsupported-evaluative` and `prose-discipline.marketing-lexicon`
+- `prose-promotion.promotional-verbs` and `prose-promotion.strategy-buzzwords`
+
+Rows add three fields:
+
+- `vendor`: the vendor whose docs hold the finding, for example `azure`.
+- `stratum`: `random` or `purposive`, as the sample below defines.
+- `fp_kind`: on `fp` rows only. The value `proper-name` marks a word inside a product or feature name, including a service tier. The value `other` marks any other false positive.
+
+### Sample
+
+The engine was the release build of slopvac 3.0.0-rc.5 from this branch. Its core rules match main at 6c16618fed. The runner in `evals.runner` staged the documents. The sample holds every finding, so it needs no seed.
+
+The random stratum has 31 documents from the `vendor-docs:` sources in `evals/sources.toml`. Those sources prefer overview and concept pages.
+
+| Vendor | Random | Purposive |
+| --- | --- | --- |
+| AWS (S3 and EKS Best Practices) | 6 | 0 |
+| Azure | 5 | 2 |
+| Google Cloud | 5 | 0 |
+| Auth0 | 5 | 3 |
+| Cloudflare | 5 | 1 |
+| Dynamics 365 Business Central | 5 | 4 |
+
+The purposive stratum has 10 documents from the `vendor-docs purposive:` sources. Each source reads the tree and pin of the random source for its vendor. It keeps only files that match its `contains` pattern. The pattern finds a run of two or more capitalized tokens with a capitalized word from the lexicons of the six rules. A third Azure match was already in the random stratum, so it counts there. No file in the AWS S3 or Google Cloud pools matched.
+
+The purposive stratum favors proper-name false positives by design. Its precision is not a population estimate. Every finding in its documents has a label, not only the name hits. So the table also shows that a name exemption could lose true positives.
+
+### Rubric
+
+A finding is `tp` when the matched word does what the rule targets in running prose. Examples are a promotional adjective in a product pitch, or `Leverage Cloud Shell` for "use". It is `fp` with `fp_kind: proper-name` when the word belongs to a name. A coined tier name that sells, such as the Auth0 support tier with that label, stays `proper-name`. Its note then says that the name itself sells. All `fp_kind: other` rows are the tax term `value-added tax`.
+
+Three calls were close:
+
+- `when architecting a VPC` is `tp`, as the jargon for "designing".
+- Lower-case `mission-critical applications` is `tp`. It is the listed jargon, not the Azure product name.
+- `first-class support for ASP.NET` is `tp`, as sales copy for native support.
+
+### Baseline
+
+A cell with no findings shows `n/a`. The rule `strategy-buzzwords` had no finding.
+
+Per rule:
+
+| Rule | Stratum | Findings | TP | FP proper-name | FP other | Precision |
+| --- | --- | --- | --- | --- | --- | --- |
+| `business-jargon` | random | 1 | 1 | 0 | 0 | 100% (1/1) |
+| `business-jargon` | purposive | 12 | 2 | 0 | 10 | 17% (2/12) |
+| `business-jargon` | combined | 13 | 3 | 0 | 10 | 23% (3/13) |
+| `slop-lexicon` | random | 7 | 7 | 0 | 0 | 100% (7/7) |
+| `slop-lexicon` | purposive | 4 | 4 | 0 | 0 | 100% (4/4) |
+| `slop-lexicon` | combined | 11 | 11 | 0 | 0 | 100% (11/11) |
+| `unsupported-evaluative` | random | 2 | 2 | 0 | 0 | 100% (2/2) |
+| `unsupported-evaluative` | purposive | 2 | 2 | 0 | 0 | 100% (2/2) |
+| `unsupported-evaluative` | combined | 4 | 4 | 0 | 0 | 100% (4/4) |
+| `marketing-lexicon` | random | 2 | 2 | 0 | 0 | 100% (2/2) |
+| `marketing-lexicon` | purposive | 8 | 0 | 8 | 0 | 0% (0/8) |
+| `marketing-lexicon` | combined | 10 | 2 | 8 | 0 | 20% (2/10) |
+| `promotional-verbs` | random | 0 | 0 | 0 | 0 | n/a |
+| `promotional-verbs` | purposive | 1 | 1 | 0 | 0 | 100% (1/1) |
+| `promotional-verbs` | combined | 1 | 1 | 0 | 0 | 100% (1/1) |
+| `strategy-buzzwords` | combined | 0 | 0 | 0 | 0 | n/a |
+
+Per vendor:
+
+| Vendor | Stratum | Findings | TP | FP proper-name | FP other | Precision |
+| --- | --- | --- | --- | --- | --- | --- |
+| `aws` | random | 1 | 1 | 0 | 0 | 100% (1/1) |
+| `aws` | purposive | 0 | 0 | 0 | 0 | n/a (no source) |
+| `azure` | random | 8 | 8 | 0 | 0 | 100% (8/8) |
+| `azure` | purposive | 2 | 2 | 0 | 0 | 100% (2/2) |
+| `azure` | combined | 10 | 10 | 0 | 0 | 100% (10/10) |
+| `google-cloud` | random | 0 | 0 | 0 | 0 | n/a |
+| `google-cloud` | purposive | 0 | 0 | 0 | 0 | n/a (no source) |
+| `auth0` | random | 0 | 0 | 0 | 0 | n/a |
+| `auth0` | purposive | 11 | 3 | 8 | 0 | 27% (3/11) |
+| `auth0` | combined | 11 | 3 | 8 | 0 | 27% (3/11) |
+| `cloudflare` | random | 2 | 2 | 0 | 0 | 100% (2/2) |
+| `cloudflare` | purposive | 4 | 4 | 0 | 0 | 100% (4/4) |
+| `cloudflare` | combined | 6 | 6 | 0 | 0 | 100% (6/6) |
+| `dynamics-365-business-central` | random | 1 | 1 | 0 | 0 | 100% (1/1) |
+| `dynamics-365-business-central` | purposive | 10 | 0 | 0 | 10 | 0% (0/10) |
+| `dynamics-365-business-central` | combined | 11 | 1 | 0 | 10 | 9% (1/11) |
+| all | random | 12 | 12 | 0 | 0 | 100% (12/12) |
+| all | purposive | 27 | 9 | 8 | 10 | 33% (9/27) |
+| all | combined | 39 | 21 | 8 | 10 | 54% (21/39) |
+
+The random stratum has no false positive. In the purposive stratum, `marketing-lexicon` gives every proper-name false positive, all on the Auth0 support tier. The `business-jargon` rule gives every other false positive, all on the tax term. The Azure `Well-Architected Framework` does not fire, because `business-jargon` skips that name. No cell holds more than 13 findings. Treat the numbers as a first baseline, not as rates.
