@@ -587,4 +587,42 @@ mod tests {
         assert!(error.to_string().contains(names), "{error}");
         Ok(())
     }
+
+    /// The message of the error that `Guidance::load` gives for a refused config at `path`.
+    fn refused_config_message(path: &Path) -> String {
+        let err = slopvac_agents::guidance::Guidance::load(path.parent().expect("a parent"), Some(path))
+            .map(drop)
+            .expect_err("the config is refused");
+        agents_error(&err, Path::new(".")).message
+    }
+
+    /// A refused config that quotes an absolute path shows it redacted first and escaped once
+    /// (a backslash in its name stays one escaped backslash, and the mislabel `<external>` is
+    /// the redaction's own), the file name escaped, and the diagnostic's layout newlines kept.
+    #[test]
+    fn a_refused_config_path_is_redacted_then_escaped_once() {
+        let dir = tempfile::tempdir().expect("dir");
+        let path = dir.path().join("a\\b\u{1b}.toml");
+        let quoted = dir.path().join("x\\y");
+        std::fs::write(
+            &path,
+            format!(
+                "schema_version = 3\n\n[categories]\n'{}' = \"off\"\n",
+                quoted.display()
+            ),
+        )
+        .expect("write");
+        let message = refused_config_message(&path);
+        assert!(
+            message.starts_with("`<external>/x\\\\y` is not a valid rule or category name\n"),
+            "{message}"
+        );
+        assert!(
+            message.contains("\n --> a\\\\b\\u{1b}.toml:4:1\n  |\n"),
+            "{message}"
+        );
+        let tmp = dir.path().to_string_lossy().into_owned();
+        assert!(!message.contains(&tmp), "{message}");
+        assert!(!message.contains('\u{1b}'), "{message:?}");
+    }
 }

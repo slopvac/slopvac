@@ -171,3 +171,21 @@ fn setup_status_lines_escape_the_root() {
         "{out}"
     );
 }
+
+#[test]
+fn setup_escapes_a_malformed_config_once_and_keeps_its_layout() {
+    let dir = tempfile::tempdir().expect("dir");
+    fs::create_dir(dir.path().join(ESC_RAW)).expect("mkdir");
+    fs::write(
+        dir.path().join(ESC_RAW).join("slopvac.toml"),
+        "schema_version = 3\n\n[categories]\n\"no\\u001bpe\" = \"off\"\n",
+    )
+    .expect("write");
+    let (_, err) = slopvac(dir.path(), &["setup", "agents", "--root", ESC_RAW]);
+    assert!(
+        err.starts_with("error[config-invalid-value]: `no\u{241b}pe` is not a valid rule"),
+        "{err}"
+    );
+    assert!(err.contains("\n --> slopvac.toml:4:1\n  |\n"), "{err}");
+    assert!(err.contains("4 | \"no\\\\u001bpe\" = \"off\"\n"), "{err}");
+}

@@ -272,8 +272,8 @@ mod tests {
     use crate::rule_catalog::catalog_of;
     use rstest::rstest;
 
-    /// A refused config shows its file name and quoted values escaped, keeps the real newlines
-    /// between its lines, and gives the report the raw text.
+    /// `Severities::load` over a refused config shows its file name and quoted values escaped,
+    /// keeps the real newlines between the diagnostic's lines, and gives the report the raw text.
     #[test]
     fn a_refused_config_is_shown_escaped_with_a_raw_report_message() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -283,10 +283,19 @@ mod tests {
             "schema_version = 3\n\n[categories]\n\"no\\u001bpe\" = \"off\"\n",
         )
         .expect("write");
-        let err = load_labeled(&path, "a\u{1b}b.toml", lint_settings::presets())
-            .map(drop)
-            .expect_err("the config is refused");
-        let shown = crate::engine::config_error(&err, dir.path());
+        let words = [
+            "slopvac".as_ref(),
+            "rules".as_ref(),
+            "--config".as_ref(),
+            path.as_os_str(),
+        ];
+        let matches = crate::cli::command()
+            .try_get_matches_from(words)
+            .expect("the arguments parse");
+        let (_, m) = matches.subcommand().expect("a subcommand");
+        let Err(shown) = Severities::load(m, &mut Vec::new()) else {
+            panic!("the config is refused");
+        };
         assert_eq!(shown.code, "config-invalid-value");
         assert!(!shown.message.contains('\u{1b}'), "{:?}", shown.message);
         assert!(
