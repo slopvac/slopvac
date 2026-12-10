@@ -161,6 +161,15 @@ impl Error {
         self.message(str::to_owned).code()
     }
 
+    /// The line and column (one-based) that a YAML error points at, when it has a position.
+    #[must_use]
+    pub fn yaml_position(&self) -> Option<(u64, u64)> {
+        match self {
+            Self::Yaml(source) => source.location().map(|at| (at.line(), at.column())),
+            _ => None,
+        }
+    }
+
     /// The budget this error reports as passed, with its limit: `("tags", n)` or
     /// `("sentences", n)`. `None` for any other error.
     #[must_use]

@@ -130,7 +130,7 @@
         },
         "front_matter": {
           "$ref": "#/$defs/FrontMatterCondition",
-          "description": "Front matter key and a pattern for its value."
+          "description": "A front matter key, and optionally a pattern for its value. The pattern is optional: a key alone is valid and matches when the key exists."
         },
         "heading_path": {
           "$ref": "rule.schema.json#/$defs/Pcre2Pattern",
@@ -232,7 +232,7 @@
     },
     "scope": {
       "default": "sentence",
-      "description": "How far a matching condition spreads its tag: `sentence` tags each matching sentence, `paragraph` the matching block, `section` the enclosing heading section (up to the next heading of the same or a shallower level) and `document` the whole document.",
+      "description": "How far a matching condition spreads its tag: `sentence` tags each matching sentence, `paragraph` the matching block, `section` the enclosing heading section (up to the next heading of the same or a shallower level) and `document` the whole document. Allowed only with `when`.",
       "enum": [
         "sentence",
         "paragraph",

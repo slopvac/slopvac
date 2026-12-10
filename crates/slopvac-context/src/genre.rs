@@ -25,6 +25,11 @@ use crate::{BlockKind, DocumentView, Error, Pattern, PatternBudget, normalize_pa
 /// The level a rule or category reports at (`RuleLevel` in `config.schema.json`). It is the
 /// level that `slopvac-config` declares, so the genre reader and the config and style readers
 /// share one list of names.
+///
+/// It deserializes from the plain name: `severity: error`. The genre reader also takes the
+/// one-entry map form `{"error": null}` (YAML `{error: ~}`) for now, which was never documented
+/// and which the config reader and both schemas refuse. Bead `slopvac-wrz4` makes the reader
+/// refuse it at enum fields.
 pub use slopvac_config::Level as RuleLevel;
 
 /// Strictness profile that the genre selects when no other layer sets one.
