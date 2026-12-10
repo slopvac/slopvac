@@ -142,3 +142,12 @@ fn plugins_new_names_an_existing_directory_escaped() {
         "{err}"
     );
 }
+
+#[test]
+fn doctor_names_a_config_file_escaped() {
+    let dir = tempfile::tempdir().expect("dir");
+    let file = format!("{ESC_RAW}.toml");
+    fs::write(dir.path().join(&file), "schema_version = 3\n").expect("write");
+    let (out, _) = slopvac(dir.path(), &["doctor", "--config", &file]);
+    assert!(out.contains(&format!("{ESC_SAFE}.toml")), "{out}");
+}
