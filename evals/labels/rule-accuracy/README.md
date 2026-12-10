@@ -130,3 +130,20 @@ Per vendor:
 | all | combined | 39 | 21 | 16 | 2 | 54% (21/39) |
 
 The random stratum has no false positive. In the purposive stratum, `marketing-lexicon` gives 8 proper-name false positives, all on the Auth0 support tier. The `business-jargon` rule gives the other 10 false positives, all on the tax term. Of those, 8 sit in Business Central page titles, link text and a setup guide name, so they are `proper-name`, and 2 sit in running prose. The Azure `Well-Architected Framework` does not fire, because `business-jargon` skips that name. No cell holds more than 13 findings. Treat the numbers as a first baseline, not as rates.
+
+### The proper-noun exception
+
+The six rules declare the `proper-noun` exception, which drops a match inside a multi-word name in running prose ([rules contract, Exceptions](../../../docs/contract/rules.md#built-in-detectors)). The same labels measure it. "Before" is the engine at the base of the change, and its 39 findings are the label rows. "After" is the engine with the exception. Both ran through `python -m evals run --available --skip-format rst`.
+
+| Rule | Stratum | Findings before | Findings after | TP lost | FP proper-name dropped | FP other dropped | Precision before | Precision after |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `business-jargon` | purposive | 12 | 6 | 0 | 6 | 0 | 17% (2/12) | 33% (2/6) |
+| `business-jargon` | combined | 13 | 7 | 0 | 6 | 0 | 23% (3/13) | 43% (3/7) |
+| `marketing-lexicon` | purposive | 8 | 6 | 0 | 2 | 0 | 0% (0/8) | 0% (0/6) |
+| `marketing-lexicon` | combined | 10 | 8 | 0 | 2 | 0 | 20% (2/10) | 25% (2/8) |
+| all | random | 12 | 12 | 0 | 0 | 0 | 100% (12/12) | 100% (12/12) |
+| all | combined | 39 | 31 | 0 | 8 | 0 | 54% (21/39) | 68% (21/31) |
+
+The other four rules keep every finding, and so does every random-stratum cell. The exception loses no true positive, so recall of the true positives in the labels stays at 100% (21/21). The only capitalized true positives are the sentence-initial `Leverage` and `Leveraging`, which the exception does not read as names.
+
+The exception drops 8 of the 16 proper-name false positives: 2 `Premier` uses in running prose, and 6 `Value-Added` uses in Business Central link lists and a setup guide name. It keeps the other 8. Six of those are in table cells or a heading, and one is in HTML heading markup. The last is a link list in which every title is in Title Case, so the block reads as a label. The 2 lower-case tax terms stay, as designed. Outside the vendor slice, no finding of the six rules changes on the rest of the corpus.

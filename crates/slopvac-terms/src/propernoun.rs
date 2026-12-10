@@ -353,7 +353,7 @@ fn is_capitalised(word: &str) -> bool {
 
 /// Runs of two or more capitalised words in `text`, joined by exactly one space or one
 /// hyphen, in order. `AWS Well-Architected Framework` is one run of four words and
-/// `Value-Added Tax` one of three. Code spans, link destinations and URLs break a run,
+/// `Open-Source Redis` one of three. Code spans, link destinations and URLs break a run,
 /// as [`Inferred::mask`] reads them. The text is read as running prose: block markers
 /// and headings are not recognised, so pass the prose of one block.
 #[must_use]

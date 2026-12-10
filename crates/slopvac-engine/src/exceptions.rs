@@ -282,13 +282,13 @@ fn is_title_case_label(text: &str) -> bool {
 ///
 /// - The first word of a sentence, list item or block does not count. When the run starts a
 ///   sentence, its first word is left out, and the rest must still hold two words and the
-///   whole match. `Leverage Cloud Shell` at the start of a sentence keeps its finding.
+///   whole match. So the opening `Use` of `Use Cloud Shell` is not part of a name.
 /// - A heading never holds.
 /// - A block that is a Title Case label never holds: a block in which every word that
 ///   starts with a lower-case letter is a minor word such as `of` or `the`. This covers a
-///   table cell, a list item and a link-only line such as `Set Up Value-Added Tax`.
+///   table cell, a list item and a link-only line such as `Set Up Sales Tax`.
 ///
-/// Title Case puffery in the middle of a sentence, such as `our Seamless Sync Engine`,
+/// Title Case puffery in the middle of a sentence, such as `our Instant Sync Engine`,
 /// reads as a name and is dropped. Declared terms are the precise fix for a known name;
 /// this detector catches names that no terms file declares.
 ///
