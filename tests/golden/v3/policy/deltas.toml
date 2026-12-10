@@ -6493,7 +6493,13 @@ column = 1
 reason = "The sentence carries the requirement context tag (\"only the deprecated --posture\"), which negative-guarantee-core skips. The 2.x reference has no context taggers."
 approved_by = "lead ruling 2026-12-10"
 modes = ["parity", "preserve", "policy"]
-document = { total_findings = 130, warnings = 50, per_100_words = 3.59, score = 50.6, gate = { passed = false, reasons = ["79 error(s), limit 0", "2.84 severity-weighted findings per 100 words, budget 1.5", "score 48.8, minimum 85.0", "ste-descriptive at 0.47 severity-weighted findings per 100 words, budget 0.4", "ste-verbs at 0.69 severity-weighted findings per 100 words, budget 0.4"] }, categories = { ai-tells-structure = { findings = 6, warnings = 4, per_100_words = 0.166, gating_per_100_words = 0.11, score = 89.0 } }, ai_register = { strong = { errors = 2, findings = 2, per_100_words = 0.055, warnings = 0 }, weak = { errors = 0, findings = 4, per_100_words = 0.11, warnings = 4 } } }
+document = { total_findings = 130, warnings = 50, per_100_words = 3.59, score = 50.6, gate = { passed = false, reasons = [
+  "79 error(s), limit 0",
+  "2.84 severity-weighted findings per 100 words, budget 1.5",
+  "score 48.8, minimum 85.0",
+  "ste-descriptive at 0.47 severity-weighted findings per 100 words, budget 0.4",
+  "ste-verbs at 0.69 severity-weighted findings per 100 words, budget 0.4",
+] }, categories = { ai-tells-structure = { findings = 6, warnings = 4, per_100_words = 0.166, gating_per_100_words = 0.11, score = 89.0 } }, ai_register = { strong = { errors = 2, findings = 2, per_100_words = 0.055, warnings = 0 }, weak = { errors = 0, findings = 4, per_100_words = 0.11, warnings = 4 } } }
 
 [[delta]]
 input = "stacklok-after"
@@ -6505,7 +6511,11 @@ column = 1
 reason = "The sentence carries the enforced-invariant context tag (\"never overrides a deny\"), which negative-guarantee-core skips. The 2.x reference has no context taggers."
 approved_by = "lead ruling 2026-12-10"
 modes = ["parity", "preserve", "policy"]
-document = { total_findings = 71, warnings = 28, per_100_words = 2.018, score = 68.1, gate = { passed = false, reasons = ["43 error(s), limit 0", "1.62 severity-weighted findings per 100 words, budget 1.5", "score 68.1, minimum 85.0"] }, categories = { ai-tells-structure = { findings = 3, warnings = 3, per_100_words = 0.085, gating_per_100_words = 0.043, score = 95.7 } }, ai_register = { strong = { errors = 0, findings = 0, per_100_words = 0.0, warnings = 0 }, weak = { errors = 0, findings = 3, per_100_words = 0.085, warnings = 3 } } }
+document = { total_findings = 71, warnings = 28, per_100_words = 2.018, score = 68.1, gate = { passed = false, reasons = [
+  "43 error(s), limit 0",
+  "1.62 severity-weighted findings per 100 words, budget 1.5",
+  "score 68.1, minimum 85.0",
+] }, categories = { ai-tells-structure = { findings = 3, warnings = 3, per_100_words = 0.085, gating_per_100_words = 0.043, score = 95.7 } }, ai_register = { strong = { errors = 0, findings = 0, per_100_words = 0.0, warnings = 0 }, weak = { errors = 0, findings = 3, per_100_words = 0.085, warnings = 3 } } }
 run = { group = "prose:markdown", summary = { findings = 970, warnings = 323, per_100_words = 6.258, score = 35.9, categories = { ai-tells-structure = { findings = 67, warnings = 32, per_100_words = 0.432, score = 92.0 } }, ai_register = { strong = { findings = 12, errors = 12, warnings = 0, per_100_words = 0.077 }, weak = { findings = 131, errors = 47, warnings = 61, per_100_words = 0.845 } } } }
 
 [[delta]]
@@ -7717,7 +7727,41 @@ profile = "strict"
 kind = "document"
 reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
-document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, per_100_words = 0.055 }, weak = { findings = 4, errors = 0, warnings = 4, per_100_words = 0.11 } }, categories = { ai-residue = { clear = ["budget"] }, ai-tells-agentic = { clear = ["budget"] }, ai-tells-content-shape = { clear = ["budget"] }, ai-tells-figurative = { clear = ["budget"] }, ai-tells-formatting = { clear = ["budget"] }, ai-tells-register = { clear = ["budget"] }, ai-tells-structure = { errors = 0, gating_per_100_words = 0.083, score = 99.2, warnings = 6, clear = ["budget"] }, docs-discipline = { errors = 2, findings = 2, gating_per_100_words = 0.055, per_100_words = 0.055, score = 99.4, clear = ["budget"] }, orwell = { clear = ["budget"] }, prose-agency = { score = 99.7, clear = ["budget"] }, prose-craft = { findings = 8, gating_per_100_words = 0.11, per_100_words = 0.221, score = 98.9, warnings = 8, clear = ["budget"] }, prose-format = { clear = ["budget"] }, prose-inclusive = { clear = ["budget"] }, prose-inflation = { clear = ["budget"] }, prose-promotion = { clear = ["budget"] }, prose-scope = { clear = ["budget"] }, ste-descriptive = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, over_budget = false, per_100_words = 0.0, score = 100.0 }, ste-nouns = { budget = 0.5, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-practices = { budget = 1.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-procedural = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-punctuation = { budget = 1.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-verbs = { budget = 0.5, errors = 0, findings = 0, gating_per_100_words = -0.0, over_budget = false, per_100_words = 0.0, score = 100.0 }, ste-words = { errors = 0, findings = 3, gating_per_100_words = 0.041, per_100_words = 0.083, score = 97.5, warnings = 3 } }, errors = 3, gate = { passed = false, reasons = ["3 error(s), limit 0"] }, per_100_words = 0.552, prose = { findings = 14, errors = 3, warnings = 11, per_100_words = 0.387 }, score = 94.5, sentences = 311, suggestions = 0, total_findings = 20, warnings = 17 }
+document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, per_100_words = 0.055 }, weak = { findings = 4, errors = 0, warnings = 4, per_100_words = 0.11 } }, categories = { ai-residue = { clear = [
+  "budget",
+] }, ai-tells-agentic = { clear = [
+  "budget",
+] }, ai-tells-content-shape = { clear = [
+  "budget",
+] }, ai-tells-figurative = { clear = [
+  "budget",
+] }, ai-tells-formatting = { clear = [
+  "budget",
+] }, ai-tells-register = { clear = [
+  "budget",
+] }, ai-tells-structure = { errors = 0, gating_per_100_words = 0.083, score = 99.2, warnings = 6, clear = [
+  "budget",
+] }, docs-discipline = { errors = 2, findings = 2, gating_per_100_words = 0.055, per_100_words = 0.055, score = 99.4, clear = [
+  "budget",
+] }, orwell = { clear = [
+  "budget",
+] }, prose-agency = { score = 99.7, clear = [
+  "budget",
+] }, prose-craft = { findings = 8, gating_per_100_words = 0.11, per_100_words = 0.221, score = 98.9, warnings = 8, clear = [
+  "budget",
+] }, prose-format = { clear = [
+  "budget",
+] }, prose-inclusive = { clear = [
+  "budget",
+] }, prose-inflation = { clear = [
+  "budget",
+] }, prose-promotion = { clear = [
+  "budget",
+] }, prose-scope = { clear = [
+  "budget",
+] }, ste-descriptive = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, over_budget = false, per_100_words = 0.0, score = 100.0 }, ste-nouns = { budget = 0.5, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-practices = { budget = 1.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-procedural = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-punctuation = { budget = 1.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-verbs = { budget = 0.5, errors = 0, findings = 0, gating_per_100_words = -0.0, over_budget = false, per_100_words = 0.0, score = 100.0 }, ste-words = { errors = 0, findings = 3, gating_per_100_words = 0.041, per_100_words = 0.083, score = 97.5, warnings = 3 } }, errors = 3, gate = { passed = false, reasons = [
+  "3 error(s), limit 0",
+] }, per_100_words = 0.552, prose = { findings = 14, errors = 3, warnings = 11, per_100_words = 0.387 }, score = 94.5, sentences = 311, suggestions = 0, total_findings = 20, warnings = 17 }
 
 [[delta]]
 input = "stacklok-after"
@@ -7725,7 +7769,41 @@ profile = "strict"
 kind = "document"
 reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
-document = { categories = { ai-residue = { clear = ["budget"] }, ai-tells-agentic = { clear = ["budget"] }, ai-tells-content-shape = { clear = ["budget"] }, ai-tells-figurative = { clear = ["budget"] }, ai-tells-formatting = { clear = ["budget"] }, ai-tells-register = { clear = ["budget"] }, ai-tells-structure = { score = 99.6, clear = ["budget"] }, docs-discipline = { errors = 1, findings = 1, gating_per_100_words = 0.028, per_100_words = 0.028, score = 99.7, clear = ["budget"] }, orwell = { clear = ["budget"] }, prose-agency = { score = 99.4, clear = ["budget"] }, prose-craft = { findings = 3, gating_per_100_words = 0.043, per_100_words = 0.085, score = 99.6, warnings = 3, clear = ["budget"] }, prose-format = { clear = ["budget"] }, prose-inclusive = { clear = ["budget"] }, prose-inflation = { clear = ["budget"] }, prose-promotion = { clear = ["budget"] }, prose-scope = { clear = ["budget"] }, ste-descriptive = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-nouns = { budget = 0.5, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-practices = { budget = 1.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-procedural = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-punctuation = { budget = 1.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-verbs = { budget = 0.5, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-words = { errors = 0, findings = 1, gating_per_100_words = 0.014, per_100_words = 0.028, score = 99.1, warnings = 1 } }, errors = 3, gate = { passed = false, reasons = ["3 error(s), limit 0"] }, per_100_words = 0.285, prose = { findings = 7, errors = 3, warnings = 4, per_100_words = 0.199 }, score = 96.6, sentences = 349, total_findings = 10, warnings = 7 }
+document = { categories = { ai-residue = { clear = [
+  "budget",
+] }, ai-tells-agentic = { clear = [
+  "budget",
+] }, ai-tells-content-shape = { clear = [
+  "budget",
+] }, ai-tells-figurative = { clear = [
+  "budget",
+] }, ai-tells-formatting = { clear = [
+  "budget",
+] }, ai-tells-register = { clear = [
+  "budget",
+] }, ai-tells-structure = { score = 99.6, clear = [
+  "budget",
+] }, docs-discipline = { errors = 1, findings = 1, gating_per_100_words = 0.028, per_100_words = 0.028, score = 99.7, clear = [
+  "budget",
+] }, orwell = { clear = [
+  "budget",
+] }, prose-agency = { score = 99.4, clear = [
+  "budget",
+] }, prose-craft = { findings = 3, gating_per_100_words = 0.043, per_100_words = 0.085, score = 99.6, warnings = 3, clear = [
+  "budget",
+] }, prose-format = { clear = [
+  "budget",
+] }, prose-inclusive = { clear = [
+  "budget",
+] }, prose-inflation = { clear = [
+  "budget",
+] }, prose-promotion = { clear = [
+  "budget",
+] }, prose-scope = { clear = [
+  "budget",
+] }, ste-descriptive = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-nouns = { budget = 0.5, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-practices = { budget = 1.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-procedural = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-punctuation = { budget = 1.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-verbs = { budget = 0.5, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-words = { errors = 0, findings = 1, gating_per_100_words = 0.014, per_100_words = 0.028, score = 99.1, warnings = 1 } }, errors = 3, gate = { passed = false, reasons = [
+  "3 error(s), limit 0",
+] }, per_100_words = 0.285, prose = { findings = 7, errors = 3, warnings = 4, per_100_words = 0.199 }, score = 96.6, sentences = 349, total_findings = 10, warnings = 7 }
 
 [[delta]]
 input = "issue-252"
@@ -9922,7 +10000,41 @@ profile = "normal"
 kind = "document"
 reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
-document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, per_100_words = 0.055 }, weak = { findings = 4, errors = 0, warnings = 4, per_100_words = 0.11 } }, categories = { ai-residue = { clear = ["budget"] }, ai-tells-agentic = { clear = ["budget"] }, ai-tells-content-shape = { clear = ["budget"] }, ai-tells-figurative = { clear = ["budget"] }, ai-tells-formatting = { clear = ["budget"] }, ai-tells-register = { clear = ["budget"] }, ai-tells-structure = { gating_per_100_words = 0.083, score = 99.2, suggestions = 0, warnings = 6, clear = ["budget"] }, docs-discipline = { errors = 2, findings = 2, gating_per_100_words = 0.055, per_100_words = 0.055, score = 99.4, warnings = 0, clear = ["budget"] }, orwell = { clear = ["budget"] }, prose-agency = { errors = 1, gating_per_100_words = 0.028, score = 99.7, warnings = 0, clear = ["budget"] }, prose-craft = { findings = 8, gating_per_100_words = 0.11, per_100_words = 0.221, score = 98.9, suggestions = 0, warnings = 8, clear = ["budget"] }, prose-format = { clear = ["budget"] }, prose-inclusive = { clear = ["budget"] }, prose-inflation = { clear = ["budget"] }, prose-promotion = { clear = ["budget"] }, prose-scope = { clear = ["budget"] }, ste-descriptive = { budget = 1.5, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-nouns = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-practices = { budget = 2.0, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-procedural = { budget = 2.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 }, ste-punctuation = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 2.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-verbs = { budget = 1.5, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-words = { findings = 3, gating_per_100_words = 0.041, per_100_words = 0.083, score = 99.2, suggestions = 0, warnings = 3 } }, errors = 3, gate = { passed = false, reasons = ["3 error(s), limit 0"] }, per_100_words = 0.552, prose = { findings = 14, errors = 3, warnings = 11, per_100_words = 0.387 }, score = 97.2, sentences = 311, suggestions = 0, total_findings = 20, warnings = 17 }
+document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, per_100_words = 0.055 }, weak = { findings = 4, errors = 0, warnings = 4, per_100_words = 0.11 } }, categories = { ai-residue = { clear = [
+  "budget",
+] }, ai-tells-agentic = { clear = [
+  "budget",
+] }, ai-tells-content-shape = { clear = [
+  "budget",
+] }, ai-tells-figurative = { clear = [
+  "budget",
+] }, ai-tells-formatting = { clear = [
+  "budget",
+] }, ai-tells-register = { clear = [
+  "budget",
+] }, ai-tells-structure = { gating_per_100_words = 0.083, score = 99.2, suggestions = 0, warnings = 6, clear = [
+  "budget",
+] }, docs-discipline = { errors = 2, findings = 2, gating_per_100_words = 0.055, per_100_words = 0.055, score = 99.4, warnings = 0, clear = [
+  "budget",
+] }, orwell = { clear = [
+  "budget",
+] }, prose-agency = { errors = 1, gating_per_100_words = 0.028, score = 99.7, warnings = 0, clear = [
+  "budget",
+] }, prose-craft = { findings = 8, gating_per_100_words = 0.11, per_100_words = 0.221, score = 98.9, suggestions = 0, warnings = 8, clear = [
+  "budget",
+] }, prose-format = { clear = [
+  "budget",
+] }, prose-inclusive = { clear = [
+  "budget",
+] }, prose-inflation = { clear = [
+  "budget",
+] }, prose-promotion = { clear = [
+  "budget",
+] }, prose-scope = { clear = [
+  "budget",
+] }, ste-descriptive = { budget = 1.5, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-nouns = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-practices = { budget = 2.0, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-procedural = { budget = 2.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 }, ste-punctuation = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 2.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-verbs = { budget = 1.5, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-words = { findings = 3, gating_per_100_words = 0.041, per_100_words = 0.083, score = 99.2, suggestions = 0, warnings = 3 } }, errors = 3, gate = { passed = false, reasons = [
+  "3 error(s), limit 0",
+] }, per_100_words = 0.552, prose = { findings = 14, errors = 3, warnings = 11, per_100_words = 0.387 }, score = 97.2, sentences = 311, suggestions = 0, total_findings = 20, warnings = 17 }
 exit_code = 1
 
 [[delta]]
@@ -9931,7 +10043,41 @@ profile = "normal"
 kind = "document"
 reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
-document = { categories = { ai-residue = { clear = ["budget"] }, ai-tells-agentic = { clear = ["budget"] }, ai-tells-content-shape = { clear = ["budget"] }, ai-tells-figurative = { clear = ["budget"] }, ai-tells-formatting = { clear = ["budget"] }, ai-tells-register = { clear = ["budget"] }, ai-tells-structure = { score = 99.6, clear = ["budget"] }, docs-discipline = { errors = 1, findings = 1, gating_per_100_words = 0.028, per_100_words = 0.028, score = 99.7, clear = ["budget"] }, orwell = { clear = ["budget"] }, prose-agency = { errors = 2, gating_per_100_words = 0.057, score = 99.4, warnings = 0, clear = ["budget"] }, prose-craft = { findings = 3, gating_per_100_words = 0.043, per_100_words = 0.085, score = 99.6, suggestions = 0, warnings = 3, clear = ["budget"] }, prose-format = { clear = ["budget"] }, prose-inclusive = { clear = ["budget"] }, prose-inflation = { clear = ["budget"] }, prose-promotion = { clear = ["budget"] }, prose-scope = { clear = ["budget"] }, ste-descriptive = { budget = 1.5, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-nouns = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-practices = { budget = 2.0, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-procedural = { budget = 2.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-punctuation = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 2.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-verbs = { budget = 1.5, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-words = { findings = 1, gating_per_100_words = 0.014, per_100_words = 0.028, score = 99.7, warnings = 1 } }, errors = 3, gate = { passed = false, reasons = ["3 error(s), limit 0"] }, per_100_words = 0.285, prose = { findings = 7, errors = 3, warnings = 4, per_100_words = 0.199 }, score = 98.3, sentences = 349, suggestions = 0, total_findings = 10, warnings = 7 }
+document = { categories = { ai-residue = { clear = [
+  "budget",
+] }, ai-tells-agentic = { clear = [
+  "budget",
+] }, ai-tells-content-shape = { clear = [
+  "budget",
+] }, ai-tells-figurative = { clear = [
+  "budget",
+] }, ai-tells-formatting = { clear = [
+  "budget",
+] }, ai-tells-register = { clear = [
+  "budget",
+] }, ai-tells-structure = { score = 99.6, clear = [
+  "budget",
+] }, docs-discipline = { errors = 1, findings = 1, gating_per_100_words = 0.028, per_100_words = 0.028, score = 99.7, clear = [
+  "budget",
+] }, orwell = { clear = [
+  "budget",
+] }, prose-agency = { errors = 2, gating_per_100_words = 0.057, score = 99.4, warnings = 0, clear = [
+  "budget",
+] }, prose-craft = { findings = 3, gating_per_100_words = 0.043, per_100_words = 0.085, score = 99.6, suggestions = 0, warnings = 3, clear = [
+  "budget",
+] }, prose-format = { clear = [
+  "budget",
+] }, prose-inclusive = { clear = [
+  "budget",
+] }, prose-inflation = { clear = [
+  "budget",
+] }, prose-promotion = { clear = [
+  "budget",
+] }, prose-scope = { clear = [
+  "budget",
+] }, ste-descriptive = { budget = 1.5, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-nouns = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-practices = { budget = 2.0, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-procedural = { budget = 2.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-punctuation = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 2.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-verbs = { budget = 1.5, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-words = { findings = 1, gating_per_100_words = 0.014, per_100_words = 0.028, score = 99.7, warnings = 1 } }, errors = 3, gate = { passed = false, reasons = [
+  "3 error(s), limit 0",
+] }, per_100_words = 0.285, prose = { findings = 7, errors = 3, warnings = 4, per_100_words = 0.199 }, score = 98.3, sentences = 349, suggestions = 0, total_findings = 10, warnings = 7 }
 exit_code = 1
 
 [[delta]]
@@ -11839,7 +11985,31 @@ profile = "relaxed"
 kind = "document"
 reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
-document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, per_100_words = 0.055 }, weak = { findings = 4, errors = 0, warnings = 4, per_100_words = 0.11 } }, categories = { ai-residue = { clear = ["budget"] }, ai-tells-content-shape = { clear = ["budget"] }, ai-tells-register = { clear = ["budget"] }, ai-tells-structure = { findings = 6, gating_per_100_words = 0.083, per_100_words = 0.166, score = 99.2, suggestions = 0, warnings = 6, clear = ["budget"] }, docs-discipline = { errors = 2, findings = 2, gating_per_100_words = 0.055, per_100_words = 0.055, score = 99.4 }, orwell = { clear = ["budget"] }, prose-agency = { errors = 1, gating_per_100_words = 0.028, score = 99.7, suggestions = 0, clear = ["budget"] }, prose-craft = { findings = 8, gating_per_100_words = 0.11, per_100_words = 0.221, score = 98.9, warnings = 8 }, prose-format = { clear = ["budget"] }, prose-inclusive = { clear = ["budget"] }, prose-inflation = { clear = ["budget"] }, prose-promotion = { clear = ["budget"] }, ste-safety = { clear = ["budget"] }, ste-sentences = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, clear = ["budget"] }, ste-words = { findings = 3, gating_per_100_words = 0.041, per_100_words = 0.083, score = 99.6, warnings = 3 } }, errors = 3, per_100_words = 0.552, prose = { findings = 14, errors = 3, warnings = 11, per_100_words = 0.387 }, score = 99.0, sentences = 311, suggestions = 0, total_findings = 20, warnings = 17 }
+document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, per_100_words = 0.055 }, weak = { findings = 4, errors = 0, warnings = 4, per_100_words = 0.11 } }, categories = { ai-residue = { clear = [
+  "budget",
+] }, ai-tells-content-shape = { clear = [
+  "budget",
+] }, ai-tells-register = { clear = [
+  "budget",
+] }, ai-tells-structure = { findings = 6, gating_per_100_words = 0.083, per_100_words = 0.166, score = 99.2, suggestions = 0, warnings = 6, clear = [
+  "budget",
+] }, docs-discipline = { errors = 2, findings = 2, gating_per_100_words = 0.055, per_100_words = 0.055, score = 99.4 }, orwell = { clear = [
+  "budget",
+] }, prose-agency = { errors = 1, gating_per_100_words = 0.028, score = 99.7, suggestions = 0, clear = [
+  "budget",
+] }, prose-craft = { findings = 8, gating_per_100_words = 0.11, per_100_words = 0.221, score = 98.9, warnings = 8 }, prose-format = { clear = [
+  "budget",
+] }, prose-inclusive = { clear = [
+  "budget",
+] }, prose-inflation = { clear = [
+  "budget",
+] }, prose-promotion = { clear = [
+  "budget",
+] }, ste-safety = { clear = [
+  "budget",
+] }, ste-sentences = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, clear = [
+  "budget",
+] }, ste-words = { findings = 3, gating_per_100_words = 0.041, per_100_words = 0.083, score = 99.6, warnings = 3 } }, errors = 3, per_100_words = 0.552, prose = { findings = 14, errors = 3, warnings = 11, per_100_words = 0.387 }, score = 99.0, sentences = 311, suggestions = 0, total_findings = 20, warnings = 17 }
 
 [[delta]]
 input = "stacklok-after"
@@ -11847,7 +12017,31 @@ profile = "relaxed"
 kind = "document"
 reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
-document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 3, errors = 0, warnings = 3, per_100_words = 0.085 } }, categories = { ai-residue = { clear = ["budget"] }, ai-tells-content-shape = { clear = ["budget"] }, ai-tells-register = { clear = ["budget"] }, ai-tells-structure = { gating_per_100_words = 0.043, score = 99.6, suggestions = 0, warnings = 3, clear = ["budget"] }, docs-discipline = { errors = 1, findings = 1, gating_per_100_words = 0.028, per_100_words = 0.028, score = 99.7 }, orwell = { clear = ["budget"] }, prose-agency = { errors = 2, gating_per_100_words = 0.057, score = 99.4, suggestions = 0, clear = ["budget"] }, prose-craft = { findings = 3, gating_per_100_words = 0.043, per_100_words = 0.085, score = 99.6, warnings = 3 }, prose-format = { clear = ["budget"] }, prose-inclusive = { clear = ["budget"] }, prose-inflation = { clear = ["budget"] }, prose-promotion = { clear = ["budget"] }, ste-safety = { clear = ["budget"] }, ste-sentences = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, clear = ["budget"] }, ste-words = { findings = 1, gating_per_100_words = 0.014, per_100_words = 0.028, score = 99.9, warnings = 1 } }, errors = 3, per_100_words = 0.285, prose = { findings = 7, errors = 3, warnings = 4, per_100_words = 0.199 }, score = 99.4, sentences = 349, suggestions = 0, total_findings = 10, warnings = 7 }
+document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 3, errors = 0, warnings = 3, per_100_words = 0.085 } }, categories = { ai-residue = { clear = [
+  "budget",
+] }, ai-tells-content-shape = { clear = [
+  "budget",
+] }, ai-tells-register = { clear = [
+  "budget",
+] }, ai-tells-structure = { gating_per_100_words = 0.043, score = 99.6, suggestions = 0, warnings = 3, clear = [
+  "budget",
+] }, docs-discipline = { errors = 1, findings = 1, gating_per_100_words = 0.028, per_100_words = 0.028, score = 99.7 }, orwell = { clear = [
+  "budget",
+] }, prose-agency = { errors = 2, gating_per_100_words = 0.057, score = 99.4, suggestions = 0, clear = [
+  "budget",
+] }, prose-craft = { findings = 3, gating_per_100_words = 0.043, per_100_words = 0.085, score = 99.6, warnings = 3 }, prose-format = { clear = [
+  "budget",
+] }, prose-inclusive = { clear = [
+  "budget",
+] }, prose-inflation = { clear = [
+  "budget",
+] }, prose-promotion = { clear = [
+  "budget",
+] }, ste-safety = { clear = [
+  "budget",
+] }, ste-sentences = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, clear = [
+  "budget",
+] }, ste-words = { findings = 1, gating_per_100_words = 0.014, per_100_words = 0.028, score = 99.9, warnings = 1 } }, errors = 3, per_100_words = 0.285, prose = { findings = 7, errors = 3, warnings = 4, per_100_words = 0.199 }, score = 99.4, sentences = 349, suggestions = 0, total_findings = 10, warnings = 7 }
 
 [[delta]]
 input = "issue-252"
