@@ -315,6 +315,31 @@ fn a_json_report_of_a_text_over_the_sentence_budget_is_a_refusal_notice_with_the
 }
 
 #[test]
+fn a_json_refusal_notice_names_the_file_as_it_is_and_stderr_escapes_it() {
+    let dir = project();
+    // A file name with an escape character. Stderr shows it escaped; the report notice holds
+    // the plain name, which each report format escapes for its own output.
+    let name = "new\u{1b}[31m.md";
+    fs::write(dir.path().join(name), over_budget()).expect("new");
+    let out = slopvac(dir.path())
+        .args(["claims", name, "--original", "old.md"])
+        .output()
+        .expect("run");
+    assert_eq!(out.status.code(), Some(2));
+    let report: Value = serde_json::from_slice(&out.stdout).expect("json on stdout");
+    let notice = &report["notices"][0];
+    assert_eq!(notice["data"]["path"], name, "{report}");
+    let message = notice["message"].as_str().expect("message");
+    let escaped = slopvac_sanitize::line(name);
+    assert_ne!(escaped, name);
+    assert!(message.contains(name), "{message:?}");
+    assert!(!message.contains(&escaped), "{message:?}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains(&escaped), "{stderr:?}");
+    assert!(!stderr.contains(name), "{stderr:?}");
+}
+
+#[test]
 fn a_refusal_of_the_original_names_the_original_file() {
     let dir = project();
     // The same 1,200,001 bytes of 4-byte sentences, now in the original: the budget is
