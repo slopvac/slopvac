@@ -108,10 +108,12 @@ pub enum Error {
     Yaml(serde_saphyr::Error),
     /// A name of a unit enum was written as a one-entry map, not as a plain string.
     UnitMap {
-        /// The plain name to write.
-        name: &'static str,
-        /// The parser's error, with the position of the map.
-        source: Box<serde_saphyr::Error>,
+        /// The key of the map, which is the name to write.
+        name: String,
+        /// One-based line of the map.
+        line: u64,
+        /// One-based column of the map.
+        column: u64,
     },
     /// A `files` pattern is not a valid gitignore-style glob.
     Glob {
@@ -165,12 +167,11 @@ impl Error {
     /// The line and column (one-based) that a YAML error points at, when it has a position.
     #[must_use]
     pub fn yaml_position(&self) -> Option<(u64, u64)> {
-        let source = match self {
-            Self::Yaml(source) => source,
-            Self::UnitMap { source, .. } => source.as_ref(),
-            _ => return None,
-        };
-        source.location().map(|at| (at.line(), at.column()))
+        match self {
+            Self::Yaml(source) => source.location().map(|at| (at.line(), at.column())),
+            Self::UnitMap { line, column, .. } => Some((*line, *column)),
+            _ => None,
+        }
     }
 
     /// The budget this error reports as passed, with its limit: `("tags", n)` or
@@ -219,9 +220,7 @@ impl Error {
             Self::TagLimit { limit } => ContextMessage::TagLimit { limit: *limit },
             Self::SentenceLimit { limit } => ContextMessage::SentenceLimit { limit: *limit },
             Self::UnknownGenre(id) => ContextMessage::GenreUnknown { id: escape(id) },
-            Self::UnitMap { name, .. } => ContextMessage::UnitMapForm {
-                name: (*name).to_owned(),
-            },
+            Self::UnitMap { name, .. } => ContextMessage::UnitMapForm { name: escape(name) },
             Self::Yaml(source) => ContextMessage::YamlInvalid {
                 reason: escape(&source.to_string()),
             },
@@ -269,7 +268,6 @@ impl std::error::Error for Error {
             Self::Pattern { source, .. } => Some(source),
             Self::Match { source, .. } => Some(source),
             Self::Yaml(source) => Some(source),
-            Self::UnitMap { source, .. } => Some(source.as_ref()),
             Self::Glob { source, .. } | Self::GlobSet(source) => Some(source),
             Self::SignalGlob { source, .. } => Some(source),
             Self::Read { source, .. } => Some(source),
@@ -280,6 +278,7 @@ impl std::error::Error for Error {
             | Self::UnknownGenre(_)
             | Self::TooLarge { .. }
             | Self::Unreadable { .. }
+            | Self::UnitMap { .. }
             | Self::Parse(_) => None,
         }
     }

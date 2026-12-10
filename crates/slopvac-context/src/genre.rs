@@ -63,7 +63,8 @@ impl Profile {
 }
 
 /// A density budget: a number, or `none` to clear a budget from a lower layer.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(untagged)]
 pub enum Budget {
     /// Findings per 100 words, at least 0.
     Limit(f64),

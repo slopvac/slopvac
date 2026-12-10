@@ -56,7 +56,7 @@ pub(crate) enum ContextMessage {
     YamlInvalid { reason: String },
     /// A name of a unit variant was written as a one-entry map, not as a plain string.
     #[code("context-unit-map-form")]
-    #[text("write a plain name such as `{name}`, not a map")]
+    #[text("write `{name}`, not a map")]
     UnitMapForm { name: String },
     /// A `files` pattern is not a valid gitignore-style glob.
     #[code("context-glob-invalid")]
@@ -186,7 +186,7 @@ mod tests {
     #[case::yaml_invalid(ContextMessage::YamlInvalid { reason: "bad key".to_owned() }, "bad key")]
     #[case::unit_map_form(
         ContextMessage::UnitMapForm { name: "error".to_owned() },
-        "write a plain name such as `error`, not a map"
+        "write `error`, not a map"
     )]
     #[case::glob_invalid(
         ContextMessage::GlobInvalid { glob: "[".to_owned(), reason: "unclosed".to_owned() },

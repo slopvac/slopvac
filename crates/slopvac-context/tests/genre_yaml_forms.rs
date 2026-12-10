@@ -40,7 +40,7 @@ fn a_map_form_is_refused_with_its_own_code_and_names_the_plain_form(
     assert!(
         error
             .to_string()
-            .contains(&format!("write a plain name such as `{name}`, not a map")),
+            .contains(&format!("write `{name}`, not a map")),
         "{error}"
     );
     assert_eq!(error.yaml_position(), Some(at), "{error}");
@@ -135,4 +135,9 @@ fn a_yes_in_front_matter_equals_is_still_a_boolean() {
 fn a_yes_in_case_sensitive_is_still_a_boolean() {
     let yaml = "schema_version: 3\nid: t\ntag: procedure\nmatch:\n  - pattern: a\n    case_sensitive: yes\n";
     assert!(slopvac_context::TaggerSpec::from_yaml(yaml).is_ok());
+}
+
+#[test]
+fn an_extension_may_hold_any_value() {
+    parse("x-note: {error: ~}\n");
 }
