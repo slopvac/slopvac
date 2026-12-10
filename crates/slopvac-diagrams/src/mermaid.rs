@@ -11,7 +11,7 @@ use crate::messages::DiagramPhrase;
 use crate::sink::{Gather, Sink, clip};
 use crate::{Extraction, ExtractionStatus, Fragment, Role, line_iter, line_iter_from};
 
-struct Emitter {
+struct Emitter<'a> {
     diagram: &'static str,
     out: Sink,
     /// Bytes examined by line searches, summed over the diagram.
@@ -19,13 +19,13 @@ struct Emitter {
     /// Statement lines dispatched by the outer loop, counted apart from label searches.
     statements: usize,
     /// The lines of the open multi-line block.
-    gather: Gather,
+    gather: Gather<'a>,
 }
 
-impl Emitter {
+impl<'a> Emitter<'a> {
     /// Add the trimmed, unquoted text of `s[a..b]` to the open block. `off` is the offset of
     /// `s` in the host file.
-    fn gather(&mut self, off: usize, s: &str, a: usize, b: usize) {
+    fn gather(&mut self, off: usize, s: &'a str, a: usize, b: usize) {
         let (a, b) = unwrap_label(s, a, b);
         if a < b {
             self.gather.add(off + a..off + b, &s[a..b]);
@@ -40,7 +40,10 @@ impl Emitter {
         if self.out.is_full() {
             return;
         }
-        let (span, text) = gathered.direct();
+        let Some((span, text)) = gathered.direct() else {
+            self.out.exhaust_retained();
+            return;
+        };
         self.out.push(Fragment {
             span,
             text,
@@ -233,7 +236,7 @@ fn extract_counted(src: &str, base: usize) -> (Extraction, Work) {
 }
 
 /// Dispatch one trimmed statement line to its diagram type.
-fn statement(em: &mut Emitter, state: &mut State, off: usize, t: &str) {
+fn statement<'a>(em: &mut Emitter<'a>, state: &mut State, off: usize, t: &'a str) {
     if t.is_empty() || t.starts_with("%%") || accessibility(em, state, off, t) {
         return;
     }
@@ -257,7 +260,7 @@ fn first_word(t: &str) -> &str {
     t.split(|c: char| c.is_whitespace()).next().unwrap_or("")
 }
 
-fn accessibility(em: &mut Emitter, st: &mut State, off: usize, t: &str) -> bool {
+fn accessibility<'a>(em: &mut Emitter<'a>, st: &mut State, off: usize, t: &'a str) -> bool {
     if st.acc_block {
         if t.starts_with('}') {
             st.acc_block = false;
@@ -410,7 +413,7 @@ fn attr_label(t: &str, start: usize, end: usize) -> Option<(usize, usize)> {
     None
 }
 
-fn flowchart(em: &mut Emitter, off: usize, t: &str) {
+fn flowchart(em: &mut Emitter<'_>, off: usize, t: &str) {
     let word = first_word(t);
     match word {
         "style" | "classDef" | "class" | "linkStyle" | "click" | "direction" | "end"
@@ -455,7 +458,7 @@ fn flowchart(em: &mut Emitter, off: usize, t: &str) {
 }
 
 /// Parse one node starting at `i`. Return the index after it.
-fn node(em: &mut Emitter, search: &mut Search<'_>, off: usize, i: usize, role: Role) -> usize {
+fn node(em: &mut Emitter<'_>, search: &mut Search<'_>, off: usize, i: usize, role: Role) -> usize {
     let t = search.t;
     let id_end = t[i..]
         .find(|c: char| !is_id_char(c))
@@ -500,7 +503,7 @@ fn node(em: &mut Emitter, search: &mut Search<'_>, off: usize, i: usize, role: R
     id_end.max(i + 1)
 }
 
-fn link(em: &mut Emitter, search: &mut Search<'_>, off: usize, at: usize) -> Option<usize> {
+fn link(em: &mut Emitter<'_>, search: &mut Search<'_>, off: usize, at: usize) -> Option<usize> {
     let t = search.t;
     let rest = &t[at..];
     for (marker, terminators) in [
@@ -548,7 +551,7 @@ fn link(em: &mut Emitter, search: &mut Search<'_>, off: usize, at: usize) -> Opt
     Some(end)
 }
 
-fn sequence(em: &mut Emitter, off: usize, t: &str) {
+fn sequence(em: &mut Emitter<'_>, off: usize, t: &str) {
     let word = first_word(t);
     let rest_at = word.len();
     let (word, t_off) = if word == "create" {
@@ -610,7 +613,7 @@ fn is_relation(t: &str) -> bool {
     t.contains("--") || t.contains("..") || t.contains("<|") || t.contains("|>")
 }
 
-fn class(em: &mut Emitter, st: &mut State, off: usize, t: &str) {
+fn class(em: &mut Emitter<'_>, st: &mut State, off: usize, t: &str) {
     if let Some(name) = st.body.clone() {
         if t.starts_with('}') {
             st.body = None;
@@ -655,7 +658,7 @@ fn class(em: &mut Emitter, st: &mut State, off: usize, t: &str) {
     }
 }
 
-fn state_diagram(em: &mut Emitter, st: &mut State, off: usize, t: &str) {
+fn state_diagram<'a>(em: &mut Emitter<'a>, st: &mut State, off: usize, t: &'a str) {
     let word = first_word(t);
     if st.note_block {
         if t.starts_with("end note") {
@@ -697,7 +700,7 @@ fn state_diagram(em: &mut Emitter, st: &mut State, off: usize, t: &str) {
     }
 }
 
-fn er(em: &mut Emitter, st: &mut State, off: usize, t: &str) {
+fn er(em: &mut Emitter<'_>, st: &mut State, off: usize, t: &str) {
     if let Some(name) = st.body.clone() {
         if t.starts_with('}') {
             st.body = None;

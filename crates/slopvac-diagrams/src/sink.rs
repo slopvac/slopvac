@@ -93,6 +93,12 @@ impl Sink {
         true
     }
 
+    /// Record that a label was over the retained-bytes cap without building it.
+    pub(crate) fn exhaust_retained(&mut self) {
+        self.hit
+            .get_or_insert_with(|| BudgetHit::new(CAP_RETAINED_BYTES, MAX_RETAINED_BYTES as u64));
+    }
+
     /// Whether a cap has been hit. Extractors stop reading when it is.
     pub(crate) fn is_full(&self) -> bool {
         self.hit.is_some()
@@ -108,61 +114,145 @@ impl Sink {
 ///
 /// The label runs from the first kept byte of the first line to the last kept byte of the
 /// last line. Between its lines lie indents and terminators that are not label text, so a
-/// label of more than one line carries its lines joined by newlines as converted text.
+/// label of more than one line carries its lines joined by newlines as converted text. The
+/// first line is held by reference, so a one-line block copies nothing.
 #[derive(Default)]
-pub(crate) struct Gather {
+pub(crate) struct Gather<'a> {
     span: Option<Range<usize>>,
+    /// The first line's kept text.
+    first: &'a str,
+    /// The kept lines joined by newlines, built once a second line arrives.
     text: String,
     lines: usize,
+    /// Whether the joined text would pass [`MAX_RETAINED_BYTES`].
+    over: bool,
 }
 
-impl Gather {
+impl<'a> Gather<'a> {
     /// Add one line: its kept text and where that text sits.
     ///
-    /// The joined text stops growing once it passes [`MAX_RETAINED_BYTES`], since no sink
-    /// can keep it then. Its span still grows, so the fragment is pushed and the sink records
-    /// the cap it hits.
-    pub(crate) fn add(&mut self, span: Range<usize>, line: &str) {
-        if self.text.len() <= MAX_RETAINED_BYTES {
-            if self.lines > 0 {
-                self.text.push('\n');
-            }
-            self.text.push_str(line);
-        }
+    /// A line that would carry the joined text past [`MAX_RETAINED_BYTES`] is not copied,
+    /// since no sink could keep the label. The gather drops the text it built and records
+    /// that the label is over the cap; its span still grows, so later lines stay part of it.
+    pub(crate) fn add(&mut self, span: Range<usize>, line: &'a str) {
         self.lines += 1;
         self.span = Some(match self.span.take() {
             Some(open) => open.start..span.end,
             None => span,
         });
+        if self.over {
+            return;
+        }
+        if self.lines == 1 {
+            self.first = line;
+            return;
+        }
+        let built = if self.lines == 2 {
+            self.first.len()
+        } else {
+            self.text.len()
+        };
+        if built.saturating_add(1).saturating_add(line.len()) > MAX_RETAINED_BYTES {
+            self.over = true;
+            self.text = String::new();
+            return;
+        }
+        if self.lines == 2 {
+            self.text.push_str(self.first);
+        }
+        self.text.push('\n');
+        self.text.push_str(line);
     }
 
     /// The gathered label, if any line was added. Empty the gather for the next block.
-    pub(crate) fn take(&mut self) -> Option<Gathered> {
+    pub(crate) fn take(&mut self) -> Option<Gathered<'a>> {
         let span = self.span.take()?;
+        let first = std::mem::take(&mut self.first);
+        let several = std::mem::replace(&mut self.lines, 0) > 1;
+        let over = std::mem::replace(&mut self.over, false)
+            || (!several && first.len() > MAX_RETAINED_BYTES);
         Some(Gathered {
             span,
+            first,
             text: std::mem::take(&mut self.text),
-            several: std::mem::replace(&mut self.lines, 0) > 1,
+            several,
+            over,
         })
     }
 }
 
 /// One gathered block label.
-pub(crate) struct Gathered {
+pub(crate) struct Gathered<'a> {
     /// From the first kept byte of the first line to the last kept byte of the last line.
-    pub(crate) span: Range<usize>,
-    /// The kept text of each line, joined by newlines.
-    pub(crate) text: String,
+    span: Range<usize>,
+    /// The first line's kept text.
+    first: &'a str,
+    /// The kept text of each line, joined by newlines, when there is more than one.
+    text: String,
     /// Whether the label spans more than one line, so `span` holds bytes that are not label
     /// text.
-    pub(crate) several: bool,
+    several: bool,
+    /// Whether the label's text passes [`MAX_RETAINED_BYTES`].
+    over: bool,
 }
 
-impl Gathered {
+impl Gathered<'_> {
     /// The span and converted text of a label whose span addresses the source directly: the
-    /// joined text only when the span holds more than one line.
-    pub(crate) fn direct(self) -> (Range<usize>, Option<String>) {
-        let text = self.several.then_some(self.text);
-        (self.span, text)
+    /// joined text only when the span holds more than one line. `None` when that joined text
+    /// passes [`MAX_RETAINED_BYTES`].
+    pub(crate) fn direct(self) -> Option<(Range<usize>, Option<String>)> {
+        if !self.several {
+            return Some((self.span, None));
+        }
+        (!self.over).then_some((self.span, Some(self.text)))
+    }
+
+    /// The span and text of a label decoded from `whole`: every label reports that range and
+    /// carries its text. `None` when that text passes [`MAX_RETAINED_BYTES`].
+    pub(crate) fn whole(self, whole: Range<usize>) -> Option<(Range<usize>, Option<String>)> {
+        if self.over {
+            return None;
+        }
+        let text = if self.several {
+            self.text
+        } else {
+            self.first.to_owned()
+        };
+        Some((whole, Some(text)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Gather, MAX_RETAINED_BYTES};
+
+    // A line that would carry the joined text past the cap is not copied: no sink could keep
+    // the label, so the gather records that and stops building it.
+    #[test]
+    fn an_oversized_final_line_is_not_copied() {
+        let big = "x".repeat(MAX_RETAINED_BYTES);
+        let mut gather = Gather::default();
+        gather.add(0..4, "keys");
+        gather.add(5..5 + big.len(), &big);
+        assert!(
+            gather.text.len() <= MAX_RETAINED_BYTES,
+            "copied {}",
+            gather.text.len()
+        );
+        let gathered = gather.take().map(super::Gathered::direct);
+        assert!(
+            matches!(gathered, Some(None)),
+            "the label must be reported over the cap"
+        );
+    }
+
+    // A one-line block addresses its text by span, so gathering it copies nothing.
+    #[test]
+    fn a_one_line_block_copies_nothing() {
+        let mut gather = Gather::default();
+        gather.add(0..11, "keys rotate");
+        assert_eq!(gather.text, "");
+        let gathered = gather.take().and_then(super::Gathered::direct);
+        assert_eq!(gathered, Some((0..11, None)));
     }
 }

@@ -70,7 +70,7 @@ impl Block {
     }
 }
 
-struct Out {
+struct Out<'a> {
     kind: Kind,
     frags: Sink,
     /// Where the source sits in the host file.
@@ -78,7 +78,7 @@ struct Out {
     /// Work done, summed over the diagram: one per line read plus the bytes each label scan examines.
     work: usize,
     /// The lines of the open multi-line block.
-    gather: Gather,
+    gather: Gather<'a>,
 }
 
 /// The trimmed, unquoted part of `s[range.0..range.1]`, or `None` when nothing is left.
@@ -94,7 +94,7 @@ fn kept(s: &str, range: (usize, usize)) -> Option<(usize, usize)> {
     (a < b).then_some((a, b))
 }
 
-impl Out {
+impl<'a> Out<'a> {
     fn push(&mut self, off: usize, s: &str, range: (usize, usize), role: Role, id: &str) {
         if self.frags.is_full() {
             return;
@@ -124,7 +124,7 @@ impl Out {
     }
 
     /// Add the kept part of `s[range.0..range.1]` to the open block. `off` is where `s` starts.
-    fn gather(&mut self, off: usize, s: &str, range: (usize, usize)) {
+    fn gather(&mut self, off: usize, s: &'a str, range: (usize, usize)) {
         if let Some((a, b)) = kept(s, range) {
             self.gather.add(off + a..off + b, &s[a..b]);
         }
@@ -140,11 +140,14 @@ impl Out {
         if self.frags.is_full() {
             return;
         }
-        let (span, text) = match &self.origin {
+        let kept = match &self.origin {
             Origin::Direct(_) => gathered.direct(),
-            Origin::Whole(whole) => (whole.clone(), Some(gathered.text)),
+            Origin::Whole(whole) => gathered.whole(whole.clone()),
         };
-        self.emit(span, text, role, id);
+        match kept {
+            Some((span, text)) => self.emit(span, text, role, id),
+            None => self.frags.exhaust_retained(),
+        }
     }
 }
 
@@ -641,7 +644,7 @@ fn lower_eq(t: &str, a: &str, b: &str) -> bool {
 }
 
 /// Consume `t` when a multi-line block is open. Return whether it did.
-fn in_block(out: &mut Out, block: &mut Block, at: usize, t: &str) -> bool {
+fn in_block<'a>(out: &mut Out<'a>, block: &mut Block, at: usize, t: &'a str) -> bool {
     match block {
         Block::Comment => {
             if t.ends_with("'/") {
@@ -689,7 +692,7 @@ fn in_block(out: &mut Out, block: &mut Block, at: usize, t: &str) -> bool {
     true
 }
 
-fn line(out: &mut Out, block: &mut Block, at: usize, t: &str) {
+fn line<'a>(out: &mut Out<'a>, block: &mut Block, at: usize, t: &'a str) {
     out.work += 1;
     if t.is_empty() || in_block(out, block, at, t) {
         return;
@@ -791,7 +794,7 @@ fn line(out: &mut Out, block: &mut Block, at: usize, t: &str) {
     }
 }
 
-fn note(out: &mut Out, block: &mut Block, at: usize, t: &str) {
+fn note(out: &mut Out<'_>, block: &mut Block, at: usize, t: &str) {
     if let Some(k) = colon_outside_quotes(t) {
         out.push(at, t, (k + 1, t.len()), Role::Note, "note");
     } else if let Some(a) = t.find('"') {
@@ -803,7 +806,7 @@ fn note(out: &mut Out, block: &mut Block, at: usize, t: &str) {
     }
 }
 
-fn declaration(out: &mut Out, block: &mut Block, at: usize, t: &str, word: &str) {
+fn declaration(out: &mut Out<'_>, block: &mut Block, at: usize, t: &str, word: &str) {
     let name = t[word.len()..].split_whitespace().next().unwrap_or("");
     // Clip once, so a long name is not copied into every member of its body.
     let name = clip(name).into_owned();
@@ -826,7 +829,7 @@ fn declaration(out: &mut Out, block: &mut Block, at: usize, t: &str, word: &str)
     }
 }
 
-fn parens(out: &mut Out, at: usize, t: &str, cond: bool) {
+fn parens(out: &mut Out<'_>, at: usize, t: &str, cond: bool) {
     let mut rest = 0;
     let mut first = cond;
     while !out.frags.is_full()
