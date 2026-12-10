@@ -498,6 +498,7 @@ fn a_code_span_after_a_sentence_end_keeps_its_word_in_the_document_count() {
         ("Run this command. `slopvac`\n", 4, 1),
         ("Run this command. `slopvac` `lint`\n", 5, 1),
         ("Run this command. `slopvac` lints it.\n", 6, 2),
+        ("`tool`. `lint` runs.\n", 3, 1),
     ] {
         let doc = engine
             .lint(&slopvac_engine::Input::markdown("a.md", text))

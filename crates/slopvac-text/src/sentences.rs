@@ -143,12 +143,40 @@ fn is_initialism_opener(text: &str) -> Result<bool, TextError> {
 struct Scan {
     protected: Protected,
     runs: Vec<usize>,
+    /// Whether a masked code span may open a sentence. Only a test turns it off.
+    code_span_opens: bool,
+}
+
+/// Whether the text since the last cut holds word-like text. Each byte is read once between
+/// two cuts, so the check adds no rescan of the prefix.
+struct LeftWords {
+    checked: usize,
+    found: bool,
+}
+
+impl LeftWords {
+    fn reset(&mut self, at: usize) {
+        *self = Self {
+            checked: at,
+            found: false,
+        };
+    }
+
+    fn up_to(&mut self, text: &str, index: usize, work: &mut Work) -> Result<bool, TextError> {
+        if !self.found && self.checked < index {
+            work.tick(index - self.checked);
+            self.found = WORDLIKE.is_match(&text[self.checked..index])?;
+            self.checked = index;
+        }
+        Ok(self.found)
+    }
 }
 
 fn terminal_cut(
     text: &str,
     index: usize,
     scan: &Scan,
+    left: &mut LeftWords,
     work: &mut Work,
 ) -> Result<Option<usize>, TextError> {
     let mut protected_end = None;
@@ -188,13 +216,20 @@ fn terminal_cut(
         return Ok(None);
     }
     // A masked code span opens a sentence too, a deliberate departure from the reference,
-    // but only when word-like text follows it before the next terminal mark, so the cut
-    // never leaves a piece without words that the split would drop.
+    // but only when word-like text lies on both sides: since the last cut, and after the
+    // span before the next terminal mark. So the cut never leaves a piece without words
+    // that the split would drop.
     let next = py_lstrip(&text[end..]);
     Ok(match next.chars().next() {
         None => Some(end),
         Some(c) if is_upper(c) || is_digit(c) => Some(end),
-        Some(SENTINEL) if words_before_terminal(next, work)? => Some(end),
+        Some(SENTINEL)
+            if scan.code_span_opens
+                && left.up_to(text, index, work)?
+                && words_before_terminal(next, work)? =>
+        {
+            Some(end)
+        }
         Some(_) => None,
     })
 }
@@ -498,6 +533,17 @@ fn sentence_in(
 fn each_sentence(
     text: &str,
     work: &mut Work,
+    visit: impl FnMut(Pending<'_>) -> Result<bool, TextError>,
+) -> Result<(), TextError> {
+    each_sentence_with(text, work, true, visit)
+}
+
+/// [`each_sentence`], with the code-span opener on or off. Only the property test turns it
+/// off, to compare the word totals of both splits.
+fn each_sentence_with(
+    text: &str,
+    work: &mut Work,
+    code_span_opens: bool,
     mut visit: impl FnMut(Pending<'_>) -> Result<bool, TextError>,
 ) -> Result<(), TextError> {
     counted::live(0);
@@ -509,6 +555,11 @@ fn each_sentence(
         let scan = Scan {
             protected: Protected::new(protected_ranges(chunk)?),
             runs: dotted_runs(chunk.as_bytes()),
+            code_span_opens,
+        };
+        let mut left = LeftWords {
+            checked: 0,
+            found: false,
         };
         let mut start = 0;
         let mut index = 0;
@@ -518,9 +569,10 @@ fn each_sentence(
                 .next()
                 .expect("index on a char boundary");
             if matches!(c, '.' | '!' | '?')
-                && let Some(end) = terminal_cut(chunk, index, &scan, work)?
+                && let Some(end) = terminal_cut(chunk, index, &scan, &mut left, work)?
             {
                 counted::cut();
+                left.reset(end);
                 if let Some(found) = sentence_in(chunk, chunk_offset, start, end)?
                     && !visit(found)?
                 {
@@ -685,7 +737,9 @@ mod tests {
 
     #[test]
     fn a_code_span_opens_a_sentence_only_when_words_follow_it() {
-        let cases: [(&str, &[&str]); 8] = [
+        let cases: [(&str, &[&str]); 10] = [
+            ("\0. \0 runs.", &["\0. \0 runs."]),
+            ("Run it! \0. \0 runs.", &["Run it! \0.", "\0 runs."]),
             ("Run this command. \0", &["Run this command. \0"]),
             ("Run it. \0 \0.", &["Run it. \0 \0."]),
             ("Run it. \0. Then stop.", &["Run it. \0.", "Then stop."]),
@@ -700,6 +754,61 @@ mod tests {
         ];
         for (text, want) in cases {
             assert_eq!(texts(text), want, "{text:?}");
+        }
+    }
+
+    /// The document word total of a split, with the code-span opener on or off: the sum of
+    /// the sentence word counts, as the engine reports it.
+    fn words(text: &str, code_span_opens: bool) -> usize {
+        let mut total = 0;
+        each_sentence_with(text, &mut Work::default(), code_span_opens, |found| {
+            total += count_words(found.part)?;
+            Ok(true)
+        })
+        .unwrap();
+        total
+    }
+
+    #[test]
+    fn a_quote_the_word_count_finds_across_a_code_span_cut_counts_one_word_more() {
+        // The count collapses `a1` before quoted spans, so it sees the quote `'a. \0'` that
+        // the splitter, reading the raw text, does not protect. The cut splits that quote.
+        assert_eq!(texts("'a. \0'a1"), ["'a.", "\0'a1"]);
+        assert_eq!(
+            (words("'a. \0'a1", true), words("'a. \0'a1", false)),
+            (3, 2)
+        );
+    }
+
+    /// Pieces biased toward what the code-span opener reads, without quote characters. `. \0`
+    /// is a piece of its own, so a cut before a code span is common.
+    const PIECES: &[&str] = &[
+        "\0", "\0", "\0", "\0", ".", ".", ".", "!", "?", " ", " ", " ", "  ", "\u{1f}", "\n",
+        "e.g.", ")", "(", "]", "a", "run", "Z", "7", "\u{e9}", ",", "a1", "x/y", "-", ". \0",
+        ". \0",
+    ];
+
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig::with_cases(512))]
+        #[test]
+        fn the_code_span_opener_keeps_the_document_word_total(
+            pieces in proptest::collection::vec(proptest::sample::select(PIECES), 0..12)
+        ) {
+            let text = pieces.concat();
+            proptest::prop_assert_eq!(words(&text, true), words(&text, false), "{:?}", text);
+        }
+
+        /// A quote can reach across a cut in the word count, which adds a word, but the
+        /// opener never drops one.
+        #[test]
+        fn the_code_span_opener_never_lowers_the_document_word_total(
+            pieces in proptest::collection::vec(
+                proptest::sample::select([PIECES, &["'", "\""]].concat()),
+                0..12,
+            )
+        ) {
+            let text = pieces.concat();
+            proptest::prop_assert!(words(&text, true) >= words(&text, false), "{:?}", text);
         }
     }
 
