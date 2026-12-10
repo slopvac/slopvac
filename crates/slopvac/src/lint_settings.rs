@@ -1575,6 +1575,12 @@ pub fn config_sources(files: &[(String, bool)]) -> Vec<ConfigSource> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+
+    #[test]
+    fn an_internal_error_is_shown_escaped() {
+        let err = internal("genre", "a\u{1b}b\\c");
+        assert_eq!(err.message, "genre: a\\u{1b}b\\\\c");
+    }
     use super::*;
     use crate::rule_catalog::{catalog_of, catalog_with_rules};
     use rstest::rstest;

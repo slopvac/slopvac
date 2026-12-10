@@ -379,6 +379,31 @@ mod tests {
         (level("alpha:style.hit"), level("beta:style.hit"))
     }
 
+    /// A refused config shows its file name and the value it quotes escaped, with the codes and
+    /// the layout newlines as they were.
+    #[test]
+    fn a_refused_config_is_shown_escaped() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a\u{1b}b.toml");
+        std::fs::write(
+            &path,
+            "schema_version = 3\n\n[categories]\n\"no\\u001bpe\" = \"off\"\n",
+        )
+        .expect("write");
+        let err = slopvac_config::load_labeled(&path, "a\u{1b}b.toml", lint_settings::presets())
+            .map(drop)
+            .expect_err("the config is refused");
+        let shown = config_error(&err, dir.path());
+        assert!(!shown.message.contains('\u{1b}'), "{:?}", shown.message);
+        assert!(
+            shown.message.contains("a\\u{1b}b.toml:"),
+            "{}",
+            shown.message
+        );
+        assert!(shown.message.contains("\n "), "{}", shown.message);
+        assert_eq!(shown.code, "config-unknown-category");
+    }
+
     #[rstest]
     #[case::bare_key_shared_by_two_plugins(
         "[categories.style]\nseverity = \"error\"\n",
