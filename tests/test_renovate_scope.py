@@ -1,6 +1,6 @@
 """Pins which Renovate updates automerge.
 
-Scope (lead ruling 2026-12-11): patch updates (not 0.x) and vulnerability alerts
+Scope (lead ruling 2026-12-11): patch updates (nonzero major only) and vulnerability alerts
 automerge through the merge queue; everything else stays manual.
 
 No JSON5 parser is in uv.lock, so the loader drops whole-line `//` comments and
@@ -31,6 +31,7 @@ REVIEWED_EXTENDS = ["config:recommended", "helpers:pinGitHubActionDigests"]
 
 CFG = load_json5_subset(CONFIG.read_text())
 AUTOMERGE_RULES = [r for r in CFG["packageRules"] if r.get("automerge") is True]
+PATCH_PATTERN = AUTOMERGE_RULES[0]["matchCurrentVersion"]
 
 
 def test_loader_drops_comment_lines_only() -> None:
@@ -44,17 +45,36 @@ def test_platform_automerge_is_on_and_default_stays_manual() -> None:
     assert CFG["automerge"] is False
 
 
-def test_only_patch_updates_outside_0x_automerge_via_package_rules() -> None:
+def test_only_one_patch_rule_automerges() -> None:
     assert len(AUTOMERGE_RULES) == 1
     (rule,) = AUTOMERGE_RULES
     assert rule["matchUpdateTypes"] == ["patch"]
-    pattern = rule["matchCurrentVersion"]
-    assert pattern.startswith("!/") and pattern.endswith("/")
-    zero_major = re.compile(pattern[2:-1])  # Renovate negates "!/re/"; same syntax in re
-    for excluded in ("0", "0.2.3", "00.2.3", "v0.2.3", "V0.2.3", "v00.1"):
-        assert zero_major.search(excluded), excluded
-    for included in ("1.2.3", "v1.2.3", "01.2.3", "10.0.1", "v10.0.1"):
-        assert not zero_major.search(included), included
+    assert PATCH_PATTERN.startswith("/") and PATCH_PATTERN.endswith("/")
+
+
+# Fail closed: only an explicit nonzero major matches. Renovate uses the same regex syntax.
+@pytest.mark.parametrize(
+    ("version", "automerges"),
+    [
+        ("0", False),
+        ("0.2.3", False),
+        ("v0.2.3", False),
+        ("V0.2.3", False),
+        ("00.2.3", False),
+        ("v00.1", False),
+        ("0-rc.1", False),
+        ("0+build", False),
+        ("1.2.3", True),
+        ("v1.2.3", True),
+        ("V1.2.3", True),
+        ("01.2.3", True),
+        ("10.0.1", True),
+        ("v10.0.1", True),
+        ("1-rc.1", True),
+    ],
+)
+def test_patch_rule_version_match(version: str, automerges: bool) -> None:
+    assert bool(re.search(PATCH_PATTERN[1:-1], version)) is automerges
 
 
 def test_vulnerability_alerts_automerge() -> None:
@@ -62,17 +82,31 @@ def test_vulnerability_alerts_automerge() -> None:
     assert CFG["vulnerabilityAlerts"]["automerge"] is True
 
 
-@pytest.mark.parametrize("key", ["lockFileMaintenance"])
-def test_lock_file_maintenance_does_not_automerge(key: str) -> None:
-    assert CFG[key].get("automerge") is not True
+def _automerge_paths(node: object, path: str = "") -> list[str]:
+    """Paths of every `automerge: true`, at any depth."""
+    found: list[str] = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            here = f"{path}.{key}" if path else key
+            if key == "automerge" and value is True:
+                found.append(here)
+            found.extend(_automerge_paths(value, here))
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            found.extend(_automerge_paths(value, f"{path}[{index}]"))
+    return found
 
 
-def test_no_top_level_section_besides_alerts_and_rules_automerges() -> None:
-    for key, value in CFG.items():
-        if key in {"packageRules", "vulnerabilityAlerts", "automerge"}:
-            continue
-        if isinstance(value, dict):
-            assert value.get("automerge") is not True, key
+def test_automerge_true_only_at_the_two_allowed_paths() -> None:
+    patch_index = CFG["packageRules"].index(AUTOMERGE_RULES[0])
+    assert sorted(_automerge_paths(CFG)) == sorted(
+        [f"packageRules[{patch_index}].automerge", "vulnerabilityAlerts.automerge"]
+    )
+
+
+def test_automerge_walk_finds_nested_keys() -> None:
+    sample = {"npm": {"minor": {"automerge": True}}, "rules": [{"automerge": True}]}
+    assert _automerge_paths(sample) == ["npm.minor.automerge", "rules[0].automerge"]
 
 
 def test_loader_keeps_unicode_line_separator_inside_strings() -> None:
