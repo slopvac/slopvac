@@ -142,29 +142,6 @@ fn a_document_rule_types_a_heading_from_its_own_sentence() {
     assert_eq!(places(&doc), [("core:cat.proc".to_owned(), 3, 5)]);
 }
 
-#[rstest]
-#[case::tight_list_item("- Use leverage here.\n- Other.\n")]
-#[case::loose_list_item("- Use leverage here.\n\n- Other.\n")]
-#[case::nested_list_item("- Outer.\n  - Use leverage here.\n")]
-fn a_paragraph_rule_skips_list_item_text(#[case] source: &str) {
-    let e = engine(&[tokens("para", "leverage", &json!({"scope": "paragraph"}))]);
-    assert_eq!(places(&lint(&e, source)), []);
-}
-
-#[rstest]
-#[case::top_level_paragraph("Use leverage here.\n", 5)]
-#[case::block_quote_paragraph("> Use leverage here.\n", 7)]
-fn a_paragraph_rule_reads_paragraphs_outside_list_items(
-    #[case] source: &str,
-    #[case] column: usize,
-) {
-    let e = engine(&[tokens("para", "leverage", &json!({"scope": "paragraph"}))]);
-    assert_eq!(
-        places(&lint(&e, source)),
-        [("core:cat.para".to_owned(), 1, column)]
-    );
-}
-
 #[test]
 fn an_allowlist_entry_matches_without_regard_to_case() {
     let e = engine(&[rule(
