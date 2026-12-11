@@ -5,6 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 
 use proptest::prelude::*;
+use rstest::rstest;
 
 use slopvac_context::{
     Tag, TagIndex, WantedKinds, take_group_checks, take_group_visits, take_lookup_steps,
@@ -342,29 +343,31 @@ fn lookups_within_the_budget_answer_as_without_one() {
 /// `groups` tags of one kind, each in the same two pieces. A lookup that the first cell holds
 /// and the second range misses meets every group, unless identical groups count as one: then
 /// it costs the same however many groups there are.
-#[test]
-fn identical_split_groups_cost_a_lookup_one_visit() {
-    for groups in [1_000, 2_000, 4_000, 8_000] {
-        let pieces: Vec<(Tag, usize)> = (0..groups)
-            .flat_map(|g| [(tag("cell", 0..10), g), (tag("cell", 20..30), g)])
-            .collect();
-        let index = TagIndex::from_pieces(pieces);
-        let _ = take_lookup_steps();
-        for _ in 0..groups {
-            assert_eq!(index.kinds_covering(&MISSES), Vec::<&str>::new());
-            assert_eq!(
-                index.kinds_covering_in(&MISSES, &index.wanted(["cell"])),
-                Vec::<&str>::new()
-            );
-        }
-        let used = take_lookup_steps();
-        let bound = 12 * probes(groups) * groups;
-        assert!(used > 0, "no work counted at {groups} groups");
-        assert!(
-            used <= bound,
-            "{used} steps for {groups} lookups, bound {bound}"
+#[rstest]
+#[case::thousand(1_000)]
+#[case::two_thousand(2_000)]
+#[case::four_thousand(4_000)]
+#[case::eight_thousand(8_000)]
+fn identical_split_groups_cost_a_lookup_one_visit(#[case] groups: usize) {
+    let pieces: Vec<(Tag, usize)> = (0..groups)
+        .flat_map(|g| [(tag("cell", 0..10), g), (tag("cell", 20..30), g)])
+        .collect();
+    let index = TagIndex::from_pieces(pieces);
+    let _ = take_lookup_steps();
+    for _ in 0..groups {
+        assert_eq!(index.kinds_covering(&MISSES), Vec::<&str>::new());
+        assert_eq!(
+            index.kinds_covering_in(&MISSES, &index.wanted(["cell"])),
+            Vec::<&str>::new()
         );
     }
+    let used = take_lookup_steps();
+    let bound = 12 * probes(groups) * groups;
+    assert!(used > 0, "no work counted at {groups} groups");
+    assert!(
+        used <= bound,
+        "{used} steps for {groups} lookups, bound {bound}"
+    );
 }
 
 /// Two groups with the same extents and the same first kind, whose second pieces differ in

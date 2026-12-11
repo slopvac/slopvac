@@ -27,6 +27,7 @@ slopvac-model = { workspace = true }
 slopvac-pcre2 = { workspace = true }
 slopvac-rules = { workspace = true }
 slopvac-sanitize = { workspace = true }
+slopvac-text = { workspace = true }
 
 [dev-dependencies]
 jsonschema = { workspace = true }

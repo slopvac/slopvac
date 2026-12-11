@@ -4,7 +4,9 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 use slopvac_config::tree::{LineIndex, Node};
-use slopvac_config::{ConfigLayer, Setting, foreign_path_key, located_source, qualify_path};
+use slopvac_config::{
+    BUDGET_NONE, ConfigLayer, Setting, foreign_path_key, located_source, qualify_path,
+};
 use slopvac_context::{Budget, CategorySettings, GenreSpec, RuleLevel};
 use slopvac_model::PackId;
 
@@ -153,7 +155,7 @@ fn qualified_settings(pack: &PackId, file: &str, genre: &GenreFile) -> Vec<Setti
                     ),
                     Some(Budget::None(_)) => push(
                         at("max_per_100_words"),
-                        json!("none"),
+                        json!(BUDGET_NONE),
                         &written("max_per_100_words"),
                     ),
                     None => {}
@@ -176,4 +178,32 @@ fn qualified_settings(pack: &PackId, file: &str, genre: &GenreFile) -> Vec<Setti
         setting.qualify_to(pack.as_str());
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+
+    use super::*;
+    use slopvac_config::tree::parse_yaml;
+    use slopvac_context::parse_genres;
+
+    /// The `none` budget leaves the layer as the value the genre reader accepts back.
+    #[test]
+    fn a_none_budget_resolves_to_the_value_the_genre_reader_accepts() {
+        let text = "- {schema_version: 3, id: g, categories: {c: {max_per_100_words: none}}}\n";
+        let spec = parse_genres(text).unwrap().remove(0);
+        let file = GenreFile::new(spec, text.to_owned(), parse_yaml(text).unwrap());
+        let pack = PackId::new("acme").unwrap();
+        let settings = qualified_settings(&pack, "genres/g.yaml", &file);
+        let budget = settings
+            .iter()
+            .find(|s| s.path.last().is_some_and(|k| k == "max_per_100_words"))
+            .unwrap();
+        assert_eq!(budget.value, json!(BUDGET_NONE));
+        assert!(matches!(
+            serde_json::from_value::<Budget>(budget.value.clone()),
+            Ok(Budget::None(_))
+        ));
+    }
 }
