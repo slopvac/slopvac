@@ -36,6 +36,7 @@ EXPORT = "Export prose findings"
 FILE_SET = (
     "README.md",
     "packages/slopvac-lint/README.md",
+    "docs",
     "packages/slopvac-lint/docs",
 )
 
@@ -232,6 +233,7 @@ def _run_export(
     tmp_path: Path,
     docs: tuple[int, str | None],
     config: tuple[int, str | None],
+    budget: int | None = None,
 ) -> subprocess.CompletedProcess:
     """Run the export step against a stub that exits with a code and writes a report.
 
@@ -241,6 +243,8 @@ def _run_export(
     stub.parent.mkdir(parents=True)
     stub.write_text(
         "#!/bin/sh\n"
+        'for arg in "$@"; do printf "%s\\n" "$arg" >> calls.log; done\n'
+        'echo "==" >> calls.log\n'
         "out=\n"
         "code=$DOCS_CODE\n"
         "set_body=${DOCS_SARIF+x}\n"
@@ -264,6 +268,8 @@ def _run_export(
         if body is not None:
             env[f"{prefix}_SARIF"] = body
     script = _step(_prose_job(), EXPORT)["run"]
+    if budget is not None:
+        script = re.sub(r"^(\s*budget=)\d+$", rf"\g<1>{budget}", script, flags=re.MULTILINE)
     return subprocess.run(
         ["bash", "-c", script], cwd=tmp_path, env=env, check=False, capture_output=True
     )
@@ -352,22 +358,66 @@ def test_a_missing_jq_fails_in_ci_and_skips_elsewhere(
         _require_jq()
 
 
-def _paths_after(script: str) -> tuple[str, ...]:
-    words = re.sub(r"\\\n", " ", script).split()
-    start = words.index("lint") + 1
-    paths = []
-    for word in words[start:]:
-        if word.startswith(("-", "|")):
-            break
-        paths.append(word)
-    return tuple(paths)
+REVIEWDOG = ROOT / ".github" / "workflows" / "reviewdog.yml"
 
 
-def test_the_gate_and_the_export_lint_the_same_files() -> None:
+def _consumer_cap() -> int:
+    """The expanded-size cap the prose consumer (`comment` / `Fetch findings`) enforces."""
+    job = yaml.safe_load(REVIEWDOG.read_text(encoding="utf-8"))["jobs"]["comment"]
+    return int(_step(job, "Fetch findings")["env"]["MAX_ARCHIVE_BYTES"])
+
+
+def _budget() -> int:
+    match = re.search(r"^\s*budget=(\d+)$", _step(_prose_job(), EXPORT)["run"], re.MULTILINE)
+    assert match is not None, "the export step must set a size budget"
+    return int(match.group(1))
+
+
+def test_the_export_budget_is_below_the_consumer_cap() -> None:
+    assert 0 < _budget() <= _consumer_cap()
+
+
+def test_the_export_merges_compactly() -> None:
+    assert re.search(r"\bjq\s+-c\s+-s\b", _step(_prose_job(), EXPORT)["run"])
+
+
+@pytest.mark.usefixtures("require_jq")
+@pytest.mark.parametrize(("budget", "ok"), [(10_000, True), (100, False)])
+def test_the_export_step_fails_loudly_over_the_budget(tmp_path, budget, ok) -> None:
+    result = _run_export(tmp_path, (1, SARIF_DOCS), (1, SARIF_CONFIG), budget=budget)
+    assert (result.returncode == 0) is ok
+    if not ok:
+        assert "budget" in result.stdout.decode() + result.stderr.decode()
+
+
+@pytest.mark.usefixtures("require_jq")
+def test_the_merged_report_is_one_line(tmp_path) -> None:
+    assert _run_export(tmp_path, (1, SARIF_DOCS), (1, SARIF_CONFIG)).returncode == 0
+    text = (tmp_path / "reviewdog-out" / "findings.sarif").read_text("utf-8")
+    assert text.count("\n") == 1
+
+
+def _targets(call: list[str]) -> tuple[str, ...]:
+    """The Markdown targets of a recorded `lint` call: the words before the first option."""
+    assert call[0] == "lint"
+    rest = call[1:]
+    end = next((i for i, word in enumerate(rest) if word.startswith("-")), len(rest))
+    return tuple(rest[:end])
+
+
+def test_the_gate_and_the_export_lint_the_same_files(tmp_path) -> None:
     job = _prose_job()
-    gate = _paths_after(_step(job, GATE)["run"])
-    assert gate == FILE_SET
-    assert _paths_after(_step(job, EXPORT)["run"]) == gate
+    gate_dir, export_dir = tmp_path / "gate", tmp_path / "export"
+    gate_dir.mkdir()
+    export_dir.mkdir()
+    assert _run_two(_step(job, GATE)["run"], gate_dir, 0, 0) == 0
+    exported = _run_export(export_dir, (2, None), (2, None))
+    assert exported.returncode == 0, exported.stderr.decode()
+    docs_calls = [
+        c for c in _recorded_calls(gate_dir) + _recorded_calls(export_dir) if "--mode" not in c
+    ]
+    assert len(docs_calls) == 2
+    assert [_targets(c) for c in docs_calls] == [FILE_SET, FILE_SET]
 
 
 # ---- the SARIF reviewdog reads ------------------------------------------------------

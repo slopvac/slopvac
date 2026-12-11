@@ -45,7 +45,7 @@ Run Slopvac's repository prose gate on the files you changed:
 cargo run -p slopvac -- lint <files>
 ```
 
-This builds the 3.x binary from your checkout and applies the root `slopvac.toml`. The `prose` job in `lint.yml` runs the same binary. Exit 1 means a finding failed the gate. Exit 2 means the run was incomplete or the invocation was invalid, for example a `slopvac.toml` with no `schema_version`. Exit 2 is not clean, and the `prose` job fails on it. Fix the cause and rerun. Fix findings before you open a pull request.
+This builds the 3.x binary from your checkout and applies the root `slopvac.toml`. The `prose` job in `lint.yml` runs the same binary on `README.md`, `packages/slopvac-lint/README.md`, and the supported files under `docs/` and `packages/slopvac-lint/docs/`, subject to the `slopvac.toml` exclusions, so a new doc is gated as soon as it is added. Exit 1 means a finding failed the gate. Exit 2 means the run was incomplete or the invocation was invalid, for example a `slopvac.toml` with no `schema_version`. Exit 2 is not clean, and the `prose` job fails on it. Fix the cause and rerun. Fix findings before you open a pull request.
 
 ### Review comments on pull requests
 
