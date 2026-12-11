@@ -810,10 +810,6 @@ mod tests {
 
     /// Whether `proper-noun` drops the first match of `needle` in the Markdown `source` when
     /// the rule's scope is `raw`: the site's text is the source line, with no projection.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "test: the document is a few lines"
-    )]
     fn proper_noun_raw(source: &str, needle: &str) -> bool {
         let document = parse_markdown(source, Span::new(0, source.len()).unwrap()).unwrap();
         let at = source.find(needle).expect("the source holds the needle");
