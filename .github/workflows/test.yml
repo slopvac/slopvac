@@ -717,11 +717,14 @@ jobs:
 
       - name: Install package and test dependencies
         if: github.event_name != 'push'
-        # docutils is pinned for the RST sample of the golden suite (tests/golden/v3). The
+        # docutils is pinned, with hashes, for the RST sample of the golden suite
+        # (tests/golden/v3); it is the file the Rust and release jobs install. The
         # generator pin matches the root dev extra: the SDK models drift test runs it.
-        run: >-
-          python3 -m pip install --quiet -e "./packages/slopvac-lint[dev]" "docutils==0.23"
-          "datamodel-code-generator==0.106.0"
+        run: |
+          python3 -m pip install --quiet -e "./packages/slopvac-lint[dev]" \
+            "datamodel-code-generator==0.106.0"
+          python3 -m pip install --quiet --require-hashes \
+            -r crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip
 
       - name: Install the hook runners
         if: github.event_name != 'push'
