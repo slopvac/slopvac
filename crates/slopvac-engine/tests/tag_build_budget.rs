@@ -279,16 +279,20 @@ fn the_antecedent_look_back_in_a_raw_scope_line_holds_only_the_sentences_it_need
 
 #[test]
 fn a_composite_text_draws_on_the_budget_the_prose_already_used() {
-    // 60000 sentences in a paragraph and 60000 in a table cell. The 120000 of the composite
-    // text a document rule reads fit the budget of 125,536 on their own, but the paragraph
-    // already holds 60000 of it, and 65,536 are left.
+    // 70000 sentences in a paragraph and 70000 in a table cell. The composite text a document
+    // rule reads takes the paragraph's sentences from its block and splits the cell as prose.
+    // The 70000 of the cell fit the budget of 135,538 on their own, but the paragraph already
+    // holds 70000 of it, and 65,538 are left.
     let source = format!(
         "{}\n\n| h |\n|---|\n| {} |\n",
-        "Go. ".repeat(60_000),
-        "Go. ".repeat(60_000)
+        "Go. ".repeat(70_000),
+        "Go. ".repeat(70_000)
     );
     let limit = source.len() / 8 + 65_536;
-    assert!(120_000 <= limit, "each split fits on its own");
+    assert!(
+        70_000 <= limit && limit < 140_000,
+        "each split fits on its own"
+    );
     let result = document_engine().lint(&Input::markdown("a.md", &source));
     assert_eq!(
         result.map(|d| d.findings.len()),
@@ -386,19 +390,21 @@ fn code_blocks_that_together_pass_the_budget_are_not_checked_when_a_tagger_reads
 #[test]
 fn a_tagger_split_and_a_document_rule_split_that_each_fit_are_refused_together()
 -> Result<(), Box<dyn std::error::Error>> {
-    // A paragraph of 40000 sentences, then a fenced code block of 40000 sentences that a tagger
-    // reads. The text is about 280,000 bytes, so the budget is 280,000 / 8 + 65,536, about
-    // 100,500. The paragraph, the code block and the composite text a document rule reads
-    // (the paragraph again) are 40000 sentences each. The paragraph with either of the others
-    // is 80000 and fits. All three are 120000 and do not.
+    // A paragraph of 50000 sentences, a fenced code block of 50000 sentences that a tagger
+    // reads, and a table cell of 50000 sentences that the composite text a document rule reads
+    // splits as prose. The text is about 550,000 bytes, so the budget is 550,000 / 8 + 65,536,
+    // about 134,300. The composite text takes the paragraph's sentences from its block and
+    // builds none for it, so each split is 50000 sentences. Any two are 100000 and fit. All
+    // three are 150000 and do not.
     let source = format!(
-        "{}\n\n```\n{}\n```\n",
-        "Go. ".repeat(40_000),
-        "a. ".repeat(40_000)
+        "{}\n\n```\n{}\n```\n\n| h |\n|---|\n| {} |\n",
+        "Go. ".repeat(50_000),
+        "a. ".repeat(50_000),
+        "Go. ".repeat(50_000)
     );
     let limit = source.len() / 8 + 65_536;
-    assert!(80_000 <= limit, "any two of the splits fit");
-    assert!(120_000 > limit, "the three together do not");
+    assert!(100_000 <= limit, "any two of the splits fit");
+    assert!(150_000 > limit, "the three together do not");
     let result = document_engine()
         .with_taggers(code_sentence_tagger()?)
         .lint(&Input::markdown("a.md", &source));
