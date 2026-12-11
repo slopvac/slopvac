@@ -103,11 +103,14 @@ class Engine:
     cwd: Path | None = None
     unsupported: frozenset[str] = frozenset()
     extra_args: tuple[str, ...] = field(default=())
+    reads_config: bool = True  # the Python reference cannot read a 3.x config
 
     @classmethod
     def parse(cls, spec: str, cwd: Path | None = None) -> Engine:
         if spec == "python":
-            return cls("python", python_reference(), cwd, PYTHON_UNSUPPORTED)
+            return cls(
+                "python", python_reference(), cwd, PYTHON_UNSUPPORTED, reads_config=False
+            )
         command = shlex.split(spec)
         return cls(
             Path(command[0]).name, (_resolve_executable(command[0]), *command[1:]), cwd
@@ -180,31 +183,48 @@ def _slim(finding: Mapping[str, Any]) -> dict[str, Any]:
 def _unchecked_entry(entry: Any) -> dict[str, Any]:
     """Keep an unchecked entry's code and `data.rules`, never its message."""
     if not isinstance(entry, Mapping):
-        return {"code": str(entry), "rules": []}
-    rules = (entry.get("data") or {}).get("rules") or []
-    return {"code": entry.get("code"), "rules": sorted(str(r) for r in rules)}
+        return {"code": None, "rules": []}
+    data = entry.get("data")
+    rules = data.get("rules") if isinstance(data, Mapping) else None
+    code = entry.get("code")
+    if not isinstance(code, str):
+        code = None
+    if not isinstance(rules, list) or not all(isinstance(r, str) for r in rules):
+        rules = []
+    return {"code": code, "rules": sorted(rules)}
 
 
-def _notice(
-    notice: Mapping[str, Any], cwd: Path | None, by_path: Mapping[str, Any]
-) -> dict[str, Any]:
+def _notice(notice: Any, cwd: Path | None, by_path: Mapping[str, Any]) -> dict[str, Any]:
     """Keep a root notice's code, level, document id and kind.
 
-    `data.document` is a path the engine printed, so it is mapped to the
-    manifest document id when it names a staged file, else dropped to null.
+    Only the documented fields are stored. `data.document` is a path the engine
+    printed, so it is mapped to the manifest document id when it names a staged
+    file, else stored as null. Malformed fields raise a path-free error.
     """
-    data = notice.get("data") or {}
-    document = data.get("document")
+    if not isinstance(notice, Mapping):
+        raise EngineError("report holds a notice that is not an object")
+    data = notice.get("data")
+    if data is None:
+        data = {}
+    if not isinstance(data, Mapping):
+        raise EngineError("report holds a notice whose data is not an object")
+    code, level = notice.get("code"), notice.get("level")
+    document, kind = data.get("document"), data.get("kind")
+    for value in (code, level, document, kind):
+        if value is not None and not isinstance(value, str):
+            raise EngineError("report holds a notice with a non-string field")
+    if not isinstance(code, str) or not isinstance(level, str):
+        raise EngineError("report holds a notice without a code and level")
     doc_id = None
-    if isinstance(document, str):
+    if document is not None:
         resolved = ((cwd or Path.cwd()) / document).resolve()
         found = by_path.get(str(resolved))
         doc_id = found["id"] if found else None
     return {
-        "code": notice.get("code"),
-        "level": notice.get("level"),
+        "code": code,
+        "level": level,
         "document": doc_id,
-        "kind": data.get("kind"),
+        "kind": kind,
     }
 
 
@@ -268,7 +288,7 @@ def run_engine(
     results: dict[str, Any] = {}
     version: str | None = None
     batches: list[dict[str, Any]] = []
-    if config is not None and engine.unsupported:
+    if config is not None and not engine.reads_config:
         raise EngineError(
             f"{engine.name} cannot read a 3.x config; run it without --config"
         )
@@ -307,22 +327,27 @@ def run_engine(
                 version = (
                     report.get("slopvac_version") or report.get("version") or version
                 )
-                batch_docs: list[str] = []
+                in_chunk = set(chunk)
+                batch_docs = sorted(by_path[p]["id"] for p in chunk)
+                seen: set[str] = set()
                 for entry in report.get("documents", []):
                     # Adapters may report paths relative to their working directory.
                     reported = (staged_engine.cwd or Path.cwd()) / entry["path"]
-                    doc = by_path.get(str(reported.resolve()))
-                    if doc is None:
+                    key = str(reported.resolve())
+                    doc = by_path.get(key)
+                    if doc is None or key not in in_chunk:
                         # The path is engine output and may name private
                         # directories, so the error does not repeat it.
                         raise EngineError(
                             "report names an unknown path that this run did not stage"
                         )
+                    if key in seen:
+                        raise EngineError("report lists one document twice")
+                    seen.add(key)
                     results[doc["id"]] = {
                         "words": entry.get("words", 0),
                         "findings": [_slim(f) for f in entry.get("findings", [])],
                     }
-                    batch_docs.append(doc["id"])
                     if entry.get("unchecked"):
                         results[doc["id"]]["unchecked"] = len(entry["unchecked"])
                         results[doc["id"]]["unchecked_entries"] = [
@@ -332,7 +357,7 @@ def run_engine(
                     {
                         "kind": kind,
                         "exit": status,
-                        "documents": sorted(batch_docs),
+                        "documents": batch_docs,
                         "notices": [
                             _notice(n, staged_engine.cwd, by_path)
                             for n in report.get("notices", [])

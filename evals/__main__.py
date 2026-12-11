@@ -72,9 +72,13 @@ def cmd_score(args: argparse.Namespace) -> int:
         print(f"evals score: {exc}", file=sys.stderr)
         return 2
     labels = scoring.load_verdicts(Path(args.labels)) if args.labels else None
-    card = scoring.score(
-        manifest, results, split=args.split, labels=labels, resamples=args.resamples
-    )
+    try:
+        card = scoring.score(
+            manifest, results, split=args.split, labels=labels, resamples=args.resamples
+        )
+    except scoring.LabelConflict as exc:
+        print(f"evals score: {exc}", file=sys.stderr)
+        return 2
     _emit(card, args.out)
     return 0
 
@@ -93,7 +97,7 @@ def cmd_baseline(args: argparse.Namespace) -> int:
     manifest = lib.load_manifest()
     try:
         cards = _split_cards(args, manifest)
-    except runner.EngineError as exc:
+    except (runner.EngineError, scoring.LabelConflict) as exc:
         print(f"evals baseline: {exc}", file=sys.stderr)
         return 2
     gate.dump_baseline(gate.make_baseline(cards), Path(args.out))
@@ -112,10 +116,14 @@ def cmd_gate(args: argparse.Namespace) -> int:
         baseline = gate.load_baseline(Path(args.baseline))
         runner.check_corpus({"corpus": baseline.get("corpus")}, manifest)
         cards = _split_cards(args, manifest)
+        verdicts = (
+            scoring.canonical_labels(scoring.load_verdicts(Path(args.labels)))
+            if args.labels
+            else {}
+        )
     except (OSError, ValueError, runner.EngineError) as exc:
         print(f"evals gate: {exc}", file=sys.stderr)
         return 2
-    verdicts = scoring.load_verdicts(Path(args.labels)) if args.labels else {}
     rows = [{"rule": key[1], "label": label} for key, label in verdicts.items()]
     result = gate.compare(baseline, cards, labels=rows)
     text = gate.markdown(result, mode)

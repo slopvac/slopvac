@@ -561,3 +561,106 @@ def test_the_committed_eval_config_turns_on_the_diagram_category():
     data = tomllib.loads((runner.lib.EVALS_DIR / "eval.toml").read_text("utf-8"))
     assert data["schema_version"] == 3
     assert data["categories"]["core:diagram"] != "off"
+
+
+def run_script(tmp_path, monkeypatch, body, docs=("a",), batch=50):
+    script = tmp_path / "eng.py"
+    script.write_text("import json, os, sys\nargv = sys.argv[1:]\n" + body)
+    engine = runner.Engine("eng", (sys.executable, str(script)))
+    cache = tmp_path / "cache"
+    manifest = {"documents": [make_doc(i, "markdown") for i in docs]}
+    for d in manifest["documents"]:
+        write_cache(cache, d)
+    return lambda **kw: runner.run_engine(engine, manifest, cache, batch=batch, **kw)
+
+
+ECHO_ALL = """\
+paths = [a for a in argv if a.endswith(".md")]
+rows = [{"path": p, "words": 1, "findings": []} for p in paths]
+"""
+
+
+def test_batch_membership_comes_from_the_submitted_chunk(tmp_path, monkeypatch):
+    body = ECHO_ALL + "print(json.dumps({'documents': rows}))\nsys.exit(2)\n"
+    out = run_script(tmp_path, monkeypatch, body, docs=("a", "b", "c"), batch=2)()
+    assert [b["documents"] for b in out["batches"]] == [["a", "b"], ["c"]]
+
+
+def test_a_row_outside_its_chunk_is_rejected_without_a_path(tmp_path, monkeypatch):
+    # Every batch reports the first file it ever saw, so batch 2 repeats batch 1.
+    body = (
+        "import pathlib\n"
+        "seen = pathlib.Path('first.txt')\n"
+        "if not seen.exists():\n"
+        "    seen.write_text([a for a in argv if a.endswith('.md')][0])\n"
+        "row = {'path': seen.read_text(), 'words': 1, 'findings': []}\n"
+        "print(json.dumps({'documents': [row]}))\n"
+    )
+    run = run_script(tmp_path, monkeypatch, body, docs=("a", "b"), batch=1)
+    with pytest.raises(runner.EngineError, match="unknown path") as err:
+        run()
+    assert str(tmp_path) not in str(err.value)
+
+
+def test_a_duplicate_row_is_rejected(tmp_path, monkeypatch):
+    body = (
+        "p = [a for a in argv if a.endswith('.md')][0]\n"
+        "r = {'path': p, 'words': 1, 'findings': []}\n"
+        "print(json.dumps({'documents': [r, r]}))\n"
+    )
+    run = run_script(tmp_path, monkeypatch, body)
+    with pytest.raises(runner.EngineError, match="twice") as err:
+        run()
+    assert str(tmp_path) not in str(err.value)
+
+
+NOTICE_BODY = (
+    "p = [a for a in argv if a.endswith('.md')][0]\n"
+    "r = {'path': p, 'words': 1, 'findings': []}\n"
+    "print(json.dumps({'documents': [r], 'notices': [%s]}))\n"
+)
+
+
+@pytest.mark.parametrize(
+    "notice",
+    [
+        "{'code': 'x', 'level': 'info', 'data': 'oops'}",
+        "{'code': 'x', 'level': 'info', 'data': ['/home/u/secret']}",
+        "{'code': 'x', 'level': 3}",
+        "{'code': {'p': '/home/u/secret'}, 'level': 'info'}",
+        "{'code': 'x', 'level': 'info', 'data': {'kind': ['/home/u/s']}}",
+        "{'code': 'x', 'level': 'info', 'data': {'document': 7}}",
+        "'/home/u/secret'",
+    ],
+)
+def test_a_malformed_notice_is_a_path_free_engine_error(tmp_path, monkeypatch, notice):
+    run = run_script(tmp_path, monkeypatch, NOTICE_BODY % notice)
+    with pytest.raises(runner.EngineError) as err:
+        run()
+    assert "/home/u" not in str(err.value)
+
+
+def test_only_documented_notice_fields_are_stored(tmp_path, monkeypatch):
+    body = NOTICE_BODY % (
+        "{'code': 'x', 'level': 'info', 'message': '/home/u/secret', 'path': '/home/u/p',"
+        " 'data': {'document': '/home/u/other.md', 'kind': 'mermaid', 'extra': '/home/u'}}"
+    )
+    out = run_script(tmp_path, monkeypatch, body)()
+    (batch,) = out["batches"]
+    assert batch["notices"] == [
+        {"code": "x", "level": "info", "document": None, "kind": "mermaid"}
+    ]
+    assert "/home/u" not in json.dumps(out)
+
+
+@pytest.mark.parametrize("flags", [[], ["--skip-format", "drawio"]])
+def test_config_support_follows_the_engine_not_skip_format(tmp_path, monkeypatch, flags):
+    config = tmp_path / "eval.toml"
+    config.write_text("schema_version = 3\n")
+    out = tmp_path / "o.json"
+    monkeypatch.setattr(cli.lib, "load_manifest", lambda: {"documents": []})
+    fake = tmp_path / "e.py"
+    fake.write_text("import json\nprint(json.dumps({'documents': []}))\n")
+    common = ["--config", str(config), "--out", str(out), *flags]
+    assert cli.main(["run", "--engine", "python", *common]) == 2
+    assert cli.main(["run", "--engine", f"{sys.executable} {fake}", *common]) == 0

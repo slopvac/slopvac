@@ -507,3 +507,64 @@ def test_another_pack_rule_is_held_to_a_zero_baseline(base):
     assert any(r["rule"] == "acme:" + R for r in out["regressions"]) or any(
         r["rule"] == R for r in out["regressions"]
     )
+
+
+def _core_prefix_files(res, *label_files):
+    data = json.loads(res.read_text())
+    res.write_text(json.dumps(prefixed(data, "core:")))
+    for path in label_files:
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        for row in rows:
+            row["rule"] = "core:" + row["rule"]
+        path.write_text("\n".join(json.dumps(r) for r in rows))
+
+
+def test_core_labelled_rust_results_keep_precision_through_score_and_gate(
+    tmp_path, monkeypatch, capsys
+):
+    res, good, worse = labelled_run(None, tmp_path, monkeypatch, bad_share=0.5)
+    baseline = tmp_path / "base.json"
+    assert (
+        cli.main(["baseline", str(res), "--labels", str(good), "--out", str(baseline)])
+        == 0
+    )
+    _core_prefix_files(res, good, worse)
+    card = tmp_path / "card.json"
+    assert cli.main(["score", str(res), "--labels", str(good), "--out", str(card)]) == 0
+    rule = json.loads(card.read_text())["rules"][R]
+    assert rule["precision"]["n"] >= gate.MIN_N
+    assert rule["adjudicated_recall"]["n"] >= gate.MIN_N
+    assert "core:" + R not in json.loads(card.read_text())["rules"]
+    code = cli.main(
+        ["gate", str(res), "--baseline", str(baseline), "--labels", str(worse)]
+        + ["--mode", "enforce"]
+    )
+    assert code == 1
+    assert "precision" in capsys.readouterr().out
+
+
+def test_conflicting_label_aliases_exit_2(tmp_path, monkeypatch, capsys):
+    res, good, _ = labelled_run(None, tmp_path, monkeypatch, bad_share=0.0)
+    rows = [json.loads(line) for line in good.read_text().splitlines()]
+    clash = dict(rows[0], rule="core:" + rows[0]["rule"], label="fp")
+    good.write_text("\n".join(json.dumps(r) for r in [*rows, clash]))
+    assert cli.main(["score", str(res), "--labels", str(good)]) == 2
+    assert "conflicting verdicts" in capsys.readouterr().err
+    baseline = tmp_path / "b.json"
+    assert (
+        cli.main(["baseline", str(res), "--labels", str(good), "--out", str(baseline)])
+        == 2
+    )
+    baseline.write_text("{}")
+    assert (
+        cli.main(["gate", str(res), "--baseline", str(baseline), "--labels", str(good)])
+        == 2
+    )
+
+
+def test_agreeing_label_aliases_are_merged():
+    labels = {("d", "core:a.b", 3): "tp", ("d", "a.b", 3): "tp", ("d", "x:a.b", 3): "fp"}
+    assert scoring.canonical_labels(labels) == {
+        ("d", "a.b", 3): "tp",
+        ("d", "x:a.b", 3): "fp",
+    }

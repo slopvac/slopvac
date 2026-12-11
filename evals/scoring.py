@@ -45,6 +45,23 @@ def canonical_rule(rule: str) -> str:
     return rule.removeprefix("core:")
 
 
+class LabelConflict(ValueError):
+    """One item is labelled under two spellings of a rule with different verdicts."""
+
+
+def canonical_labels(labels: Mapping[LabelKey, Label]) -> dict[LabelKey, Label]:
+    """Map the `core:` prefix away from label keys; reject conflicting aliases."""
+    out: dict[LabelKey, Label] = {}
+    for (doc, rule, line), verdict in labels.items():
+        key = (doc, canonical_rule(rule), line)
+        if out.setdefault(key, verdict) != verdict:
+            raise LabelConflict(
+                f"labels give {doc} line {line} rule {key[1]!r} conflicting verdicts "
+                "under its core: and unqualified ids"
+            )
+    return out
+
+
 def _canonical_findings(findings: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
     return [{**f, "rule": canonical_rule(f["rule"])} for f in findings]
 
@@ -88,6 +105,7 @@ def score(
     resamples: int = 1000,
 ) -> dict[str, Any]:
     """Return the scorecard for `split` ("all", "tuning" or "holdout")."""
+    labels = canonical_labels(labels) if labels else labels
     docs = {d["id"]: d for d in manifest["documents"]}
     found = results["documents"]
 
