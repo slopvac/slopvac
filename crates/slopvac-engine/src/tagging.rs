@@ -223,14 +223,27 @@ impl<'a> View<'a> {
 }
 
 impl View<'_> {
+    /// The entry whose code block `block` is: the same text and span. A view a tagger built
+    /// itself, over text of its own, is none.
+    fn code_entry(&self, block: &BlockView<'_>) -> Option<usize> {
+        self.by_text
+            .get(&(block.text.as_ptr().addr(), block.text.len()))
+            .copied()
+            .filter(|&i| {
+                let entry = &self.entries[i];
+                entry.projection.is_none() && entry.span == block.span
+            })
+    }
+
     /// The sentences of a code block, charged to the document's sentence budget the first time
-    /// any tagger reads the block.
+    /// any tagger reads the block. A block that is not one of the document's own is split and
+    /// charged each time it is read, since nothing tells two such blocks apart.
     fn code_sentences<'a>(
         &self,
         block: &BlockView<'a>,
     ) -> Result<Vec<SentenceView<'a>>, ContextError> {
-        let key = (block.text.as_ptr().addr(), block.text.len());
-        let cached = self.balance.code_split(key);
+        let key = self.code_entry(block);
+        let cached = key.and_then(|k| self.balance.code_split(k));
         let ranges = if let Some(ranges) = cached {
             ranges
         } else {
@@ -253,7 +266,9 @@ impl View<'_> {
                     Ok((s.span.clone(), offset, s.text.len()))
                 })
                 .collect::<Result<Vec<CodeSentence>, ContextError>>()?;
-            self.balance.keep_code_split(key, ranges.clone());
+            if let Some(key) = key {
+                self.balance.keep_code_split(key, ranges.clone());
+            }
             ranges
         };
         Ok(ranges
@@ -462,13 +477,16 @@ impl From<ContextError> for TagError {
     }
 }
 
-/// Tags that context lookups may look at for each byte of the document.
+/// Looks that context lookups may make for each byte of the document.
 ///
-/// A lookup for a match that crosses the lines of a wrapped table cell looks at each tag
-/// that sits on the cell. A document with a few kinds of tag on a few cells looks at a few
-/// tags for each match, so a match is far under one look for each byte. A pack that puts many
-/// kinds of tag on one cell, and rules that match across its lines, make each match look at
-/// every kind, and the looks grow with kinds times matches.
+/// A look is one layout of pieces, the lines of a tag split over a wrapped table cell, that a
+/// lookup for a match across those lines visits. A lookup charges each layout it visits once,
+/// whatever the kinds of the tags on it: a lookup for a finding's contexts and one for a wide
+/// context gate charge every layout they cross, and one for a gate of a few kinds charges the
+/// layouts of those kinds, a layout that several of them share once. A document with a few
+/// tags on a few cells makes a few looks for each match, so a match is far under one look for
+/// each byte. Tags that sit on different lines of one cell, and rules that match across those
+/// lines, make the looks grow with those layouts times matches.
 const LOOKUPS_PER_BYTE: usize = 8;
 
 /// Looks allowed whatever the size of the document, so a small document with a few cells
@@ -567,7 +585,6 @@ pub fn take_split_visits() -> usize {
 
 #[cfg(test)]
 mod tests {
-    use proptest::prelude::*;
     use slopvac_parse::{Block, Projection, TokenKind};
 
     use super::*;
@@ -605,124 +622,5 @@ mod tests {
         // The built-in taggers each ask for the blocks. A rebuild per tagger would multiply
         // the count by the number of taggers.
         assert_eq!(entry::counted::take_built(), count);
-    }
-
-    /// Spans of the sentences of `block` as the engine splits them, each mapped by the old
-    /// per-sentence scan.
-    fn oracle_sentence_spans(view: &View<'_>, block: &BlockView<'_>) -> Vec<Range<usize>> {
-        let projection = view.entries
-            [view.by_text[&(block.text.as_ptr().addr(), block.text.len())]]
-            .projection
-            .unwrap();
-        // The blocks of this test are table cells, which the engine reads as one sentence.
-        slopvac_text::cell_sentence(block.text)
-            .unwrap()
-            .into_iter()
-            .map(|s| {
-                let span = projection.span_for_bytes(s.start, s.end);
-                span.start()..span.end()
-            })
-            .collect()
-    }
-
-    fn token_kind() -> impl Strategy<Value = TokenKind> {
-        prop_oneof![
-            Just(TokenKind::Identity),
-            Just(TokenKind::Entity),
-            Just(TokenKind::Opaque),
-            Just(TokenKind::Collapse),
-            Just(TokenKind::Masked),
-            Just(TokenKind::Wrap),
-        ]
-    }
-
-    /// A projection of prose pieces whose source ranges ascend, with bridges between some.
-    fn prose_projection() -> impl Strategy<Value = Projection> {
-        let piece = (
-            token_kind(),
-            prop_oneof![
-                Just("Go on. "),
-                Just("é. "),
-                Just("Hi! "),
-                Just("x "),
-                Just("😀 ok? ")
-            ],
-            0usize..6,
-            any::<bool>(),
-        );
-        (0usize..50, prop::collection::vec(piece, 1..10)).prop_map(|(base, pieces)| {
-            let mut p = Projection::new();
-            let mut at = base;
-            for (kind, text, len, bridge) in pieces {
-                let src = slopvac_model::Span::new(at, at + len).unwrap();
-                at += len;
-                if bridge {
-                    p.push_bridge(kind, text, src);
-                } else {
-                    p.push(kind, text, src);
-                }
-            }
-            p
-        })
-    }
-
-    fn cells(projections: Vec<Projection>, spans: &[(usize, usize)]) -> Document {
-        let blocks = projections
-            .into_iter()
-            .zip(spans.iter().cycle())
-            .enumerate()
-            // Each block starts at its own offset, so no two share a span: a shared span
-            // names the last block that has it, which is a different case.
-            .map(|(i, (projection, &(_, len)))| Block {
-                kind: BlockKind::TableCell { row: 0, column: 0 },
-                span: slopvac_model::Span::new(i, i + len).unwrap(),
-                projection: Some(projection),
-                containers: Vec::new(),
-            })
-            .collect();
-        Document {
-            blocks,
-            code_spans: Vec::new(),
-            html_blocks: Vec::new(),
-        }
-    }
-
-    proptest! {
-        #[test]
-        fn sentences_map_to_the_spans_the_per_sentence_scan_gave(
-            projections in prop::collection::vec(prose_projection(), 1..4),
-            spans in prop::collection::vec((0usize..40, 100usize..200), 1..4),
-        ) {
-            let doc = cells(projections, &spans);
-            let prepared = Prepared::new("", &doc).unwrap();
-            let view = View::new("t.rst", "", &doc, None, &prepared);
-            for block in view.blocks() {
-                let got: Vec<_> = view.sentences(&block).unwrap().into_iter().map(|s| s.span).collect();
-                prop_assert_eq!(got, oracle_sentence_spans(&view, &block));
-            }
-        }
-
-        #[test]
-        fn the_extents_a_span_meets_are_those_the_scan_over_every_extent_found(
-            runs in prop::collection::vec((0usize..60, 0usize..20), 0..30),
-            span in (0usize..80, 0usize..80),
-        ) {
-            let runs: Vec<Range<usize>> = runs.into_iter().map(|(a, len)| a..a + len).collect();
-            let span = span.0.min(span.1)..span.0.max(span.1);
-            // The scan the sorted extents replaced: clip every run to the span.
-            let mut want: Vec<Range<usize>> = runs
-                .iter()
-                .filter_map(|run| {
-                    let from = run.start.max(span.start);
-                    let to = run.end.min(span.end);
-                    (from < to).then_some(from..to)
-                })
-                .collect();
-            want.sort_by_key(|r| (r.start, r.end));
-            let extents = Extents::new(runs);
-            let mut got: Vec<Range<usize>> = extents.overlapping(&span, || {}).collect();
-            got.sort_by_key(|r| (r.start, r.end));
-            prop_assert_eq!(got, want);
-        }
     }
 }

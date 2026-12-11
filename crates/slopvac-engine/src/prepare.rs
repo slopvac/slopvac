@@ -631,9 +631,10 @@ pub(crate) fn cell_budget(source_len: usize) -> usize {
 pub(crate) struct SentenceBalance {
     left: Cell<usize>,
     limit: usize,
-    /// The sentences of each code block a tagger read, by the address and length of its text.
-    /// A block is split and charged once, however many taggers or views read it.
-    code_splits: RefCell<HashMap<(usize, usize), Vec<CodeSentence>>>,
+    /// The sentences of each code block of the document a tagger read, by the index of the
+    /// block among the blocks taggers read. A block is split and charged once, however many
+    /// taggers read it.
+    code_splits: RefCell<HashMap<usize, Vec<CodeSentence>>>,
 }
 
 /// One sentence of a code block: its span, and the offset and length of its text inside the
@@ -659,13 +660,13 @@ impl SentenceBalance {
         self.limit
     }
 
-    /// The sentences of the code block whose text is at `key`, when a split already built them.
-    pub(crate) fn code_split(&self, key: (usize, usize)) -> Option<Vec<CodeSentence>> {
+    /// The sentences of the code block at index `key`, when a split already built them.
+    pub(crate) fn code_split(&self, key: usize) -> Option<Vec<CodeSentence>> {
         self.code_splits.borrow().get(&key).cloned()
     }
 
-    /// Keep the sentences a split built for the code block whose text is at `key`.
-    pub(crate) fn keep_code_split(&self, key: (usize, usize), sentences: Vec<CodeSentence>) {
+    /// Keep the sentences a split built for the code block at index `key`.
+    pub(crate) fn keep_code_split(&self, key: usize, sentences: Vec<CodeSentence>) {
         self.code_splits.borrow_mut().insert(key, sentences);
     }
 

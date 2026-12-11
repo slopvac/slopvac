@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "commit": "b1b7168f87d9fad60f695f6367c0df728ac0634e",
+  "commit": "034fe00b0c20aa1c72a999ea1c9d7ae1804097eb",
   "manifest_sha256": "df584d8b3fe42c23a9be9944e2c6baccb3f80895b8d351c9ce5f1b3b312388e1",
   "human_words": 395044,
   "rules": {
@@ -343,6 +343,10 @@
       "human_findings": 18
     },
     "core:ai-tells-structure.contrastive-appositive": {
+      "precision": {
+        "hits": 0,
+        "n": 2
+      },
       "human_findings": 2
     },
     "core:ai-tells-structure.contrastive-inversion-frames": {
@@ -385,7 +389,11 @@
       "human_findings": 2
     },
     "core:ai-tells-structure.negative-guarantee-core": {
-      "human_findings": 3
+      "precision": {
+        "hits": 0,
+        "n": 1
+      },
+      "human_findings": 1
     },
     "core:ai-tells-structure.negative-inventory-core": {
       "recall": {
@@ -777,9 +785,9 @@
       },
       "precision": {
         "hits": 2,
-        "n": 10
+        "n": 8
       },
-      "human_findings": 14
+      "human_findings": 12
     },
     "core:prose-discipline.phrasal-verb": {
       "recall": {
@@ -873,9 +881,9 @@
       },
       "precision": {
         "hits": 3,
-        "n": 13
+        "n": 7
       },
-      "human_findings": 17
+      "human_findings": 11
     },
     "core:prose-inflation.document-preamble": {
       "recall": {

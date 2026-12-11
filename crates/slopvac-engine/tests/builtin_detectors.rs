@@ -1,4 +1,4 @@
-//! The built-in exception detectors `code-span` and `negated-antecedent` behave as
+//! The built-in exception detectors `code-span`, `negated-antecedent` and `proper-noun` behave as
 //! docs/contract/rules.md, section Exceptions, states. The vectors are the `cases` of the
 //! rule corpus files `schemas/v3/conformance/rule/valid/detector-*.json`, so the schema
 //! checks them as rules and this test runs them through the engine.
@@ -17,6 +17,8 @@ use slopvac_engine::cases::{Outcome, run_cases};
 #[rstest]
 #[case::code_span("detector-code-span.json")]
 #[case::negated_antecedent("detector-negated-antecedent.json")]
+#[case::proper_noun("detector-proper-noun.json")]
+#[case::proper_noun_raw("detector-proper-noun-raw.json")]
 fn every_case_of_a_detector_vector_file_passes(#[case] file: &str) {
     let path = common::root()
         .join("schemas/v3/conformance/rule/valid")
@@ -35,4 +37,29 @@ fn every_case_of_a_detector_vector_file_passes(#[case] file: &str) {
         .map(|r| format!("{:?}: {:?}", r.origin, r.outcome))
         .collect();
     assert!(failed.is_empty(), "{file}:\n{}", failed.join("\n"));
+}
+
+/// With `n` matches inside names in one paragraph, `proper-noun` scans that paragraph (or,
+/// for a `raw` rule, its line) once, not once per match.
+#[rstest]
+#[case::prose("detector-proper-noun.json")]
+#[case::raw("detector-proper-noun-raw.json")]
+fn the_name_scan_runs_once_per_block_not_once_per_match(#[case] file: &str) {
+    let n: usize = 256;
+    let path = common::root()
+        .join("schemas/v3/conformance/rule/valid")
+        .join(file);
+    let mut rule = common::read_json(&path);
+    let object = rule.as_object_mut().unwrap();
+    object.remove("schema_version");
+    object.remove("cases");
+    let engine = common::engine(&[rule]);
+    let text = format!("{}\n", "We sell the Value-Added Reseller plan. ".repeat(n));
+    let before = slopvac_engine::proper_noun_scans();
+    let doc = engine
+        .lint(&slopvac_engine::Input::markdown("a.md", &text))
+        .unwrap();
+    let scans = slopvac_engine::proper_noun_scans() - before;
+    assert!(doc.findings.is_empty(), "{:?}", common::matched(&doc));
+    assert!(scans <= 1, "{scans} scans for {n} matches in one block");
 }

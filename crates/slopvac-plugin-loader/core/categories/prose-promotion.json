@@ -71,6 +71,10 @@
         },
         {
           "name": "defined-term-of-art"
+        },
+        {
+          "name": "proper-noun",
+          "detector": "proper-noun"
         }
       ],
       "examples": [
@@ -158,6 +162,10 @@
         },
         {
           "name": "domain-term"
+        },
+        {
+          "name": "proper-noun",
+          "detector": "proper-noun"
         }
       ],
       "examples": [

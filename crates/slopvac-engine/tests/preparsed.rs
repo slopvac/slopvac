@@ -175,3 +175,26 @@ fn choosing_a_genre_splits_no_sentence() {
         "sentences built, boundaries found and cell records built"
     );
 }
+
+/// A document over the sentence budget gets a genre, because choosing one reads no sentence,
+/// and the lint of the same document is refused at the budget.
+#[test]
+fn a_document_over_the_sentence_budget_gets_a_genre_and_is_refused_by_lint() {
+    let engine = engine()
+        .with_genres(plugin_registry())
+        .expect("assignments are set");
+    let body = "Go. ".repeat(300_000);
+    let limit = body.len() / 8 + 65_536;
+    let input = Input::new("plugin/a.md", &body);
+    let pre = engine.preparse(&input).expect("the document reads");
+
+    let genre = engine.detect_genre(&input, &pre).expect("detection works");
+    assert_eq!(
+        genre.map(|g| g.id.to_string()).as_deref(),
+        Some("plugin-notes")
+    );
+    assert_eq!(
+        engine.lint(&input).map(|d| d.findings.len()),
+        Err(EngineError::SentenceBudget { limit })
+    );
+}
