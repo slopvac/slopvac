@@ -217,6 +217,43 @@ fn invalid_as(shown: String, what: &TermsMessage, detail: &str) -> CliError {
     CliError::new(on_terminal.code(), say(&on_terminal)).with_report_message(&say(&invalid(shown)))
 }
 
+/// Read and check the terms file, or with `blocklist` the blocklist, at `path` as a run reads
+/// it, for `slopvac validate`. `cwd` is the directory the message shows the path relative to.
+///
+/// # Errors
+/// For a file that could not be read, the read refusal under the code that the contract and
+/// `slopvac terms` give it, `terms-io` or `terms-file-too-large`, with `true`. For a malformed
+/// file, the `terms-invalid` refusal that a run gives it, with `false`.
+pub(crate) fn check_file(path: &Path, blocklist: bool, cwd: &Path) -> Result<(), (CliError, bool)> {
+    let (what, loaded) = if blocklist {
+        (TermsMessage::LoadBlocklist, Blocklist::load(path).map(drop))
+    } else {
+        (TermsMessage::LoadTermsFile, TermsFile::load(path).map(drop))
+    };
+    loaded.map_err(|e| {
+        if read_refused(&e) {
+            (crate::owners::terms_error(&e), true)
+        } else {
+            (failed(path, &what, &e, cwd), false)
+        }
+    })
+}
+
+/// Whether `error` is a refusal of the read itself, not of the file's content. Every read
+/// refusal of a terms file exits 2 (policies.md, section 1.9): a file over the cap, and an I/O
+/// failure of any refusal kind, `not-utf8` and `symlink` included, which the terms crate
+/// reports as [`TermsError::Io`].
+const fn read_refused(error: &TermsError) -> bool {
+    match error {
+        TermsError::Io { .. } | TermsError::TooLarge { .. } => true,
+        TermsError::Parse { .. }
+        | TermsError::MissingSchemaVersion { .. }
+        | TermsError::SchemaVersion { .. }
+        | TermsError::UnknownKey { .. }
+        | TermsError::Entry { .. } => false,
+    }
+}
+
 /// Build the engine for `sets` and `settings` with the project's terms and blocklists, and the
 /// genres and taggers of `context`, or the built-in ones when it is `None`.
 ///

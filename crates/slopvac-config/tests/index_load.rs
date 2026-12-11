@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use common::NoPresets;
 use rstest::rstest;
 use slopvac_config::tree::parse_toml;
-use slopvac_config::validate::{command, run};
+use slopvac_config::validate::{NoContentChecks, command, run};
 use slopvac_config::{
     BudgetData, Code, ConfigBudget, ConfigError, MAX_INDEX_EXTRA, SourceFile, load, render,
     validate_config,
@@ -46,7 +46,14 @@ impl Project {
     fn validate(&self) -> (u8, String) {
         let matches = command().try_get_matches_from(["validate"]).unwrap();
         let mut out = Vec::new();
-        let code = run(&matches, &self.root(), &NoPresets, &mut out).unwrap();
+        let code = run(
+            &matches,
+            &self.root(),
+            &NoPresets,
+            &NoContentChecks,
+            &mut out,
+        )
+        .unwrap();
         (code, String::from_utf8(out).unwrap())
     }
 }

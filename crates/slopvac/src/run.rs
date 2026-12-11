@@ -681,6 +681,20 @@ pub(crate) fn project_root(
     config.map_or_else(|| cwd.to_path_buf(), |c| c.root.clone())
 }
 
+/// The directory that the path sources of `config`'s `plugins` list are relative to: that of
+/// the config file that declares the list (config.md, rule 9), whose provenance names it
+/// relative to `root`, the project root. `root` itself when no file declares it.
+pub(crate) fn plugins_dir(
+    config: Option<&slopvac_config::LoadedConfig>,
+    root: &std::path::Path,
+) -> std::path::PathBuf {
+    config
+        .and_then(|c| c.project_setting(&["plugins"]))
+        .and_then(|s| s.source.file.as_deref())
+        .and_then(|file| std::path::Path::new(file).parent())
+        .map_or_else(|| root.to_path_buf(), |dir| root.join(dir))
+}
+
 /// Build the plugins runner for the project around `cwd` and hand it to `f`, with the loader
 /// of installed code plugins. `slopvac plugins` and the model provider of `slopvac review`
 /// share it, so both read the same lock, store, trust store, revocations and keys. `config` is
@@ -702,14 +716,7 @@ pub(crate) fn with_plugin_runner<T>(
     let dirs_state = dirs.state_dir.clone();
     let store_dir = dirs.cache_dir.clone();
     let mut configured = Vec::new();
-    // A path source is relative to the config file that declares the `plugins` list
-    // (config.md, rule 9). Its provenance names that file relative to the project root.
-    let declaring_dir = config
-        .as_ref()
-        .and_then(|c| c.project_setting(&["plugins"]))
-        .and_then(|s| s.source.file.as_deref())
-        .and_then(|file| std::path::Path::new(file).parent())
-        .map_or_else(|| root.clone(), |dir| root.join(dir));
+    let declaring_dir = plugins_dir(config, &root);
     if let Some(serde_json::Value::Array(entries)) =
         config.and_then(|c| c.project_value(&["plugins"]))
     {

@@ -563,3 +563,15 @@ fn validate_rejects_a_dotfile_style() {
         ran.out
     );
 }
+
+/// More than the 2 MiB cap of a rule or category file (policies.md, 1.9).
+const OVER_CAP: usize = 2 * 1024 * 1024 + 1;
+
+#[test]
+fn validate_refuses_a_category_file_over_the_size_cap_and_exits_2() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    fs::write(category(&plugin), " ".repeat(OVER_CAP)).unwrap();
+    let ran = sandbox.plugins(&["validate", "acme"]).code(2);
+    assert!(ran.err.contains("rules-file-too-large"), "{}", ran.err);
+}

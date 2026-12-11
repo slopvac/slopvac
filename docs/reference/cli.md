@@ -330,7 +330,7 @@ Print the genre of each file, with scores and the reasons for the choice
 
 ### `slopvac validate`
 
-Check config, front matter and inline directives without linting
+Check config, front matter and inline directives, and the files a config names, without linting
 
 | Argument | Description |
 | --- | --- |

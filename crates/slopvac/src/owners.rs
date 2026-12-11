@@ -67,7 +67,9 @@ fn shown_escaped(path: &str) -> String {
     slopvac_sanitize::line(&shown(path))
 }
 
-fn terms_error(err: &TermsError) -> CliError {
+/// The refusal of `err` under the code that `slopvac terms` gives it, with its path shown
+/// relative to the working directory.
+pub(crate) fn terms_error(err: &TermsError) -> CliError {
     let (TermsError::Io { path, .. }
     | TermsError::TooLarge { path, .. }
     | TermsError::Parse { path, .. }
@@ -484,7 +486,9 @@ fn genre_error(m: &ArgMatches, e: slopvac_context::Error) -> CliError {
 /// `slopvac validate`.
 pub fn validate(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
     let presets = crate::lint_settings::presets();
-    slopvac_config::validate::run(m, &cwd(), presets, out).map_err(|err| output_failed(&err))
+    let checks = crate::validate_checks::RunLoaders;
+    slopvac_config::validate::run(m, &cwd(), presets, &checks, out)
+        .map_err(|err| output_failed(&err))
 }
 
 /// `slopvac setup`.

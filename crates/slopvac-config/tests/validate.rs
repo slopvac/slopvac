@@ -13,7 +13,7 @@ use std::path::PathBuf;
 
 use common::NoPresets;
 use slopvac_config::Code;
-use slopvac_config::validate::{CONFIG_SCHEMA, FRONTMATTER_SCHEMA, command, run};
+use slopvac_config::validate::{CONFIG_SCHEMA, FRONTMATTER_SCHEMA, NoContentChecks, command, run};
 use tempfile::TempDir;
 
 struct Project {
@@ -42,7 +42,14 @@ impl Project {
         line.extend_from_slice(args);
         let matches = command().try_get_matches_from(line).unwrap();
         let mut out = Vec::new();
-        let code = run(&matches, &self.root(), &NoPresets, &mut out).unwrap();
+        let code = run(
+            &matches,
+            &self.root(),
+            &NoPresets,
+            &NoContentChecks,
+            &mut out,
+        )
+        .unwrap();
         (code, String::from_utf8(out).unwrap())
     }
 }

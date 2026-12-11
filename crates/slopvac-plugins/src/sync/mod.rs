@@ -70,7 +70,7 @@ use cache::{Accepted, Download, Lookup};
 pub use cache::{Store, StoreLock, TreeState};
 pub use error::{CacheCause, FieldFault, NoKind, SyncError};
 use verified::Cached;
-pub use verified::VerifiedTree;
+pub use verified::{VerifiedTree, in_place_dir};
 
 use crate::extract::{
     ExtractError, Limits, StagedTree, TreeHash, extract_targz_accepting, tree_hash_capturing,
