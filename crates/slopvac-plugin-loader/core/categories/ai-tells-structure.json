@@ -49,9 +49,20 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "(?:^|[.!?][ \\t]+)(?:the|a|an|this|that|these|those|our|your|my|his|her|its|their)\\s+[\\w-]+(?:\\s+[\\w-]+){0,3}\\s+(?:is|are|was|were|does|do|did|has|have|had|can|cannot|will|would|should|must|[a-z][\\w-]*(?:s|ed))\\b(?:\\s+[\\w-]+){0,6}\\s*[,;]\\s+(?![^.!?\\n]{0,60}(?:\\b(?:need|needs|require|requires|required|must|should)\\b|[`\\x00]))(?:(?:it|this|that|they|these|those)\\s+(?:is|are|was|were|does|do|did|has|have|had|can|cannot|will|would|should|must)\\s+not|not)\\s+[^.!?\\n]{1,50}",
+        "pattern": "(?:^|(?<=[.!?][ \\t]{1,200}))(?:the|a|an|this|that|these|those|our|your|my|his|her|its|their)\\s+[\\w-]+(?:\\s+[\\w-]+){0,3}\\s+(?:is|are|was|were|does|do|did|has|have|had|can|cannot|will|would|should|must|[a-z][\\w-]*(?:s|ed))\\b(?:\\s+[\\w-]+){0,6}\\s*[,;]\\s+(?![^.!?\\n]{0,60}(?:\\b(?:need|needs|require|requires|required|must|should)\\b|[`\\x00]))(?:(?:it|this|that|they|these|those)\\s+(?:is|are|was|were|does|do|did|has|have|had|can|cannot|will|would|should|must)\\s+not|not)\\s+[^.!?\\n]{1,50}",
         "ignore_case": true
       },
+      "contexts": {
+        "skip": [
+          "requirement"
+        ]
+      },
+      "exceptions": [
+        {
+          "name": "negated-antecedent",
+          "detector": "negated-antecedent"
+        }
+      ],
       "examples": [
         {
           "bad": "The Harness Measures, It Does Not Judge",
@@ -75,7 +86,7 @@
       "ai_signal_source": "measured",
       "citation": {
         "source": "AI tells catalog — structure.md (\"Contrastive inversion\")",
-        "note": "Appositive half of the former contrastive-inversion-frames rule. On 92 public docs the former rule fired five times, all on this form, and none was slop: each stated a real scope or limit. The rule therefore reports a warning, and only at the strict tier. The pattern skips a negated clause that contains a requirement word (need, require, must, should) or a backticked literal. STUB(slopvac-8l4.6.6) -- the requirement and literal skips approximate the 3.0 requirement context in the regex."
+        "note": "Appositive half of the former contrastive-inversion-frames rule. On 92 public docs the former rule fired five times, all on this form, and none was slop: each stated a real scope or limit. The rule therefore reports a warning, and only at the strict tier. It skips a sentence that the requirement tagger tags, and a negation whose term one of the two sentences before already names (negated-antecedent). The pattern also skips a negated clause with a requirement word (need, needs, require, requires, required, must, should) or inline code that starts within the first 60 characters of the negated clause. The requirement words stay in the pattern because the requirement tagger does not tag need, needs or should, and because 2.x applies no context skips, so the pattern keeps both engines alike. A bounded lookbehind starts the match at the subject, because Vale accepts `\\K` but never fires it. The detectors do not cover inline code either: the projection masks inline code, so the requirement tagger cannot see a backticked literal in Markdown, and code-span holds only when the whole match is inside the code span. On the committed eval corpus (351,455 human words, 24,680 stated-LLM words) the rule fires twice on human text (0.0006 per 100 words) and never on LLM text, with or without these skips, and both findings are false positives. At the human rate the LLM side would show 0.14 findings, so its zero cannot tell the two sides apart."
       }
     },
     {
@@ -926,8 +937,14 @@
       "scope": "paragraph",
       "match": {
         "kind": "pattern",
-        "pattern": "(?:^|(?<=[.!?;:]\\s)|(?<=[.!?]\\s\\s)|(?<=—)|(?<=—\\s)|\\b(?=(?:It|They|The|This|These|Those|That|Each|Every|Its|Their)\\s))(?!(?:If|When|Whenever|Because|Although|Though|While|Unless|Since|As|There|Here|Please|Just|And|But|Or|So|Then|Note|Never|Once|After|Before|Until|Where|Why|How|What|Do|Don't|Instead|Otherwise|Thus|Hence|However|Also|Only|Even|Ensure|Make|Verify|Check|Confirm|Assert|Test|Remember|Keep|Use|Set|Configure|Run|Let|Require|Expect)\\b)(?!(?i:(?:must|should|shall|will|would|can|could|may|might|does|do|did|is|are|was|were|has|have|had|be|not|never|and|or|but|if|when|then|so)|you|we|i)\\b)[\\w`'\\x00](?:[\\w`'.-]*[\\w`'\\x00])?(?:\\s+(?!(?i:(?:must|should|shall|will|would|can|could|may|might|does|do|did|is|are|was|were|has|have|had|be|not|never|and|or|but|if|when|then|so)|(?:that|which|who|whom|whose|whether|where|what|how|why|because|than|unless|until|while|once))\\b)[\\w`'\\x00](?:[\\w`'.-]*[\\w`'\\x00])?){0,6}?\\s+(?:(?:itself|themselves|also|still|simply|currently|deliberately|by\\s+design|by\\s+default)\\s+)?(?:never\\s+(?!(?:be|been|before|again|once|ever|mind|[a-z]+(?<!e)ed|was|were|had|did|got|went|saw|made|ran|wrote|came|became|found|left|took|knew|thought|told|said|gave|lost|broke|held|kept|sent|built|caught|fell|grew|drew|threw|spoke|stood|bought|brought|fought|taught|meant|began|chose|drove|understood|ate|drank|slept|swam|sang|sank|sat|rose|rode|flew|forgot|forgave|hid|shook|stole|tore|wore|woke|won|withdrew|withstood|arose|awoke|blew|dealt|dug|fed|felt|fled|froze|heard|laid|led|lent|lit|met|paid|sold|sought|spent|struck|swept|wept|changes?|var(?:y|ies)|exceeds?|happens?|occurs?|exists?|matters?|equals?|says?|states?|mentions?|contains?|overlaps?|appears?|go(?:es)?)\\b)[a-z][\\w-]*|(?:runs|writes|makes|sends|creates|opens|performs|calls|touches|stores|modifies|deletes|issues|emits|spawns|starts|executes|pushes|fetches|contacts|commits|merges|closes|resolves|blocks|edits|uploads|downloads|installs|collects|logs|tracks|caches|retries|mutates|leaks|exposes|grants|deploys|publishes|overwrites|removes|claims|asks)\\s+no\\s+[a-z][\\w-]*|(?:does|do)\\s+not\\s+ever\\s+[a-z][\\w-]*)",
+        "pattern": "(?:^|(?<=[.!?;:]\\s)|(?<=[.!?]\\s\\s)|(?<=—)|(?<=—\\s)|\\b(?=(?:It|They|The|This|These|Those|That|Each|Every|Its|Their)\\s))(?!(?:If|When|Whenever|Because|Although|Though|While|Unless|Since|As|There|Here|Please|Just|And|But|Or|So|Then|Note|Never|Once|After|Before|Until|Where|Why|How|What|Do|Don't|Instead|Otherwise|Thus|Hence|However|Also|Only|Even|Ensure|Make|Verify|Check|Confirm|Assert|Test|Remember|Keep|Use|Set|Configure|Run|Let|Require|Expect)\\b)(?!(?i:(?:must|should|shall|will|would|can|could|may|might|does|do|did|is|are|was|were|has|have|had|be|not|never|and|or|but|if|when|then|so)|you|we|i)\\b)[\\w`'\\x00](?:[\\w`'.-]*[\\w`'\\x00])?(?:\\s+(?!(?i:(?:must|should|shall|will|would|can|could|may|might|does|do|did|is|are|was|were|has|have|had|be|not|never|and|or|but|if|when|then|so)|(?:that|which|who|whom|whose|whether|where|what|how|why|because|than|unless|until|while|once))\\b)[\\w`'\\x00](?:[\\w`'.-]*[\\w`'\\x00])?){0,6}?\\s+(?:(?:itself|themselves|also|still|simply|currently|deliberately|by\\s+design|by\\s+default)\\s+)?(?:never\\s+(?!(?:be|been|before|again|once|ever|mind|to|will|would|shall|should|can|could|may|might|must|[a-z]+(?<!e)ed|was|were|had|did|got|went|saw|made|ran|wrote|came|became|found|left|took|knew|thought|told|said|gave|lost|broke|held|kept|sent|built|caught|fell|grew|drew|threw|spoke|stood|bought|brought|fought|taught|meant|began|chose|drove|understood|ate|drank|slept|swam|sang|sank|sat|rose|rode|flew|forgot|forgave|hid|shook|stole|tore|wore|woke|won|withdrew|withstood|arose|awoke|blew|dealt|dug|fed|felt|fled|froze|heard|laid|led|lent|lit|met|paid|sold|sought|spent|struck|swept|wept|changes?|var(?:y|ies)|exceeds?|happens?|occurs?|exists?|matters?|equals?|says?|states?|mentions?|contains?|overlaps?|appears?|go(?:es)?)\\b)[a-z][\\w-]*|(?:runs|writes|makes|sends|creates|opens|performs|calls|touches|stores|modifies|deletes|issues|emits|spawns|starts|executes|pushes|fetches|contacts|commits|merges|closes|resolves|blocks|edits|uploads|downloads|installs|collects|logs|tracks|caches|retries|mutates|leaks|exposes|grants|deploys|publishes|overwrites|removes|claims|asks)\\s+no\\s+[a-z][\\w-]*|(?:does|do)\\s+not\\s+ever\\s+[a-z][\\w-]*)",
         "ignore_case": false
+      },
+      "contexts": {
+        "skip": [
+          "requirement",
+          "enforced-invariant"
+        ]
       },
       "exceptions": [
         {
@@ -976,7 +993,7 @@
       "ai_signal_source": "measured",
       "citation": {
         "source": "AI tells catalog - structure.md (\"Absolute assertion\")",
-        "note": "Matches descriptive \"X never acts\", listed side-effect verbs with \"no\", and \"does/do not ever\". Subjects have at most seven words and start at a sentence or clause boundary, or a capitalised pronoun or determiner. Paragraph scope includes list items, quotes, and table cells. Modal guarantees and passive constructions belong to prose-discipline.negative-guarantee-remainder. That question preserves explained guarantees and language, protocol, or data invariants. The core skips normative modals, imperatives, selected state verbs, and selected past-tense forms. Its active forms can still match a backed invariant; use the enforced-invariant exception when the passage names its enforcement. The rule reports a warning at normal and strict, and a suggestion at relaxed."
+        "note": "Matches descriptive \"X never acts\", listed side-effect verbs with \"no\", and \"does/do not ever\". Subjects have at most seven words and start at a sentence or clause boundary, or a capitalised pronoun or determiner. Paragraph scope includes list items, quotes, and table cells. Modal guarantees and passive constructions belong to prose-discipline.negative-guarantee-remainder. That question preserves explained guarantees and language, protocol, or data invariants. The core skips normative modals, imperatives, selected state verbs, and selected past-tense forms. It skips \"never to\", which reports an instruction, and \"never\" before a modal, which is a modal guarantee. Its active forms can still match a backed invariant. The rule is silent in a sentence that the requirement or enforced-invariant tagger tags; where the passage names its enforcement elsewhere, cite the enforced-invariant exception in an annotation. On the committed eval corpus the rule fired 3 times on human text and never on LLM text, all false positives; these skips remove 2. The third explains the guarantee in the sentence before, which a sentence tag does not reach. The rule reports a warning at normal and strict, and a suggestion at relaxed."
       }
     },
     {

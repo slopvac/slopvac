@@ -36,3 +36,41 @@ Rows add `genre`, `contexts` (the context tags the engine reported on the findin
 | After: tagged `procedure` | 6 | 2 | 33.3% |
 
 Recall against the 32 labeled true positives is 22 of 32 (69%) after the change, and 10 true positives are lost. Gating on `only: [procedure]` instead would keep 2 of 32 (6%).
+
+## ai-tells-structure.contrastive-appositive
+
+Rows add `genre`, `origin`, `contexts` and `kept_after_change`, in the same sense as above.
+
+- Sample: every finding of the rule on the 514 committed corpus documents, human and `stated-llm`. Each document was linted as Markdown with `slopvac lint --category core:ai-tells-structure.contrastive-appositive`, as the accuracy test reads them. The rule fired twice, so no sampling applies and the sample needs no seed.
+- Rubric: `tp` when the negated half of `X does A, not B` names a foil that the reader has no reason to expect, so deleting it loses nothing. `fp` when the negation records a real limit, scope or distinction the reader needs.
+- Labels do not depend on the skips, so the same file scores any variant.
+
+| Variant | Human findings | LLM findings | True | Precision |
+| --- | --- | --- | --- | --- |
+| Before: requirement-word and inline-code lookahead in the pattern | 2 | 0 | 0 | 0 of 2 |
+| Ungated: no lookahead, no exceptions | 2 | 0 | 0 | 0 of 2 |
+| After: `requirement` context skip, `negated-antecedent` exception, requirement-word and inline-code lookahead | 2 | 0 | 0 | 0 of 2 |
+
+| Side | Words (manifest) | Findings | Per 100 words |
+| --- | --- | --- | --- |
+| Human | 351,455 | 2 | 0.0006 |
+| Stated LLM | 24,680 | 0 | 0 |
+
+At the human rate the LLM side would show 0.14 findings, so its zero cannot tell the two apart. The rule stays a warning at the strict tier.
+
+The pattern keeps its requirement-word lookahead (`need`, `needs`, `require`, `requires`, `required`, `must`, `should`) next to the `requirement` skip. The requirement tagger does not tag `need`, `needs` or `should`, and the 2.x engine applies no context skips, so without the lookahead both engines would report a negated requirement such as `it does not need the network`.
+
+## ai-tells-structure.negative-guarantee-core
+
+Rows have the same fields as the `contrastive-appositive` rows.
+
+- Sample: every finding of the rule on the same 514 documents, linted the same way. The rule fired three times, all on human text.
+- Rubric: `tp` when the sentence asserts that a component never acts, in descriptive prose, and neither it nor its paragraph says what enforces the limit or why it holds. `fp` when the sentence reports an instruction, states an identity or a modal guarantee, or explains the guarantee.
+- An earlier measure on 420 documents found 0 true of 6, with a Wilson upper bound of 0.39. The baseline below is the measure on the corpus at the commit that added these files.
+
+| Variant | Findings | True | Precision |
+| --- | --- | --- | --- |
+| Before | 3 | 0 | 0 of 3 |
+| After: `requirement` and `enforced-invariant` context skips, no match on `never to` or `never` before a modal | 1 | 0 | 0 of 1 |
+
+The seven `bad` examples of the rule still fire. The remaining false positive explains the guarantee in the sentence before it. A sentence tag covers only its own sentence, so no existing tagger reaches it.

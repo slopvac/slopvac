@@ -269,15 +269,16 @@
             "warnings": 17
           }
         },
-        "per_100_words": 2.049,
+        "per_100_words": 2.02,
         "prose": {
           "errors": 0,
           "findings": 68,
           "per_100_words": 1.935,
           "warnings": 25
         },
+        "score": 93.0,
         "suggestions": 43,
-        "warnings": 29
+        "warnings": 28
       },
       "extra": [
         {
@@ -697,17 +698,17 @@
             "warnings": 1
           }
         },
-        "per_100_words": 3.563,
+        "per_100_words": 3.507,
         "prose": {
           "errors": 0,
           "findings": 121,
           "per_100_words": 3.342,
           "warnings": 44
         },
-        "score": 87.6,
+        "score": 87.9,
         "suggestions": 79,
-        "total_findings": 129,
-        "warnings": 50
+        "total_findings": 127,
+        "warnings": 48
       },
       "extra": [
         {
@@ -725,23 +726,6 @@
           "span": {
             "end": 16756,
             "start": 16726
-          }
-        },
-        {
-          "ai_signal": "weak",
-          "category": "ai-tells-structure",
-          "column": 73,
-          "end_column": 29,
-          "end_line": 452,
-          "line": 451,
-          "matched_text": "A permission mode never grants",
-          "message": "negative guarantee: A permission mode never grants -- state what the component does, or name the hook, test, gate, or permission that stops it",
-          "replacement": null,
-          "rule_id": "core:ai-tells-structure.negative-guarantee-core",
-          "severity": "warning",
-          "span": {
-            "end": 21832,
-            "start": 21802
           }
         },
         {
@@ -1160,14 +1144,6 @@
           "severity": "warning"
         },
         {
-          "category": "ai-tells-structure",
-          "column": 1,
-          "line": 456,
-          "matched_text": "A permission mode never grants",
-          "rule_id": "core:ai-tells-structure.negative-guarantee-core",
-          "severity": "warning"
-        },
-        {
           "category": "prose-craft",
           "column": 1,
           "line": 142,
@@ -1384,7 +1360,7 @@
             "warnings": 0
           }
         },
-        "per_100_words": 0.655,
+        "per_100_words": 0.626,
         "prose": {
           "errors": 0,
           "findings": 19,
@@ -1667,23 +1643,6 @@
           }
         },
         {
-          "ai_signal": "weak",
-          "category": "ai-tells-structure",
-          "column": 73,
-          "end_column": 29,
-          "end_line": 452,
-          "line": 451,
-          "matched_text": "A permission mode never grants",
-          "message": "negative guarantee: A permission mode never grants -- state what the component does, or name the hook, test, gate, or permission that stops it",
-          "replacement": null,
-          "rule_id": "core:ai-tells-structure.negative-guarantee-core",
-          "severity": "suggestion",
-          "span": {
-            "end": 21832,
-            "start": 21802
-          }
-        },
-        {
           "ai_signal": "none",
           "category": "ste-sentences",
           "column": 1,
@@ -1792,14 +1751,6 @@
           "column": 1,
           "line": 333,
           "matched_text": "Later chat assent never starts",
-          "rule_id": "core:ai-tells-structure.negative-guarantee-core",
-          "severity": "suggestion"
-        },
-        {
-          "category": "ai-tells-structure",
-          "column": 1,
-          "line": 456,
-          "matched_text": "A permission mode never grants",
           "rule_id": "core:ai-tells-structure.negative-guarantee-core",
           "severity": "suggestion"
         },
@@ -2144,19 +2095,19 @@
           "passed": false,
           "reasons": [
             "41 error(s), limit 0",
-            "1.61 severity-weighted findings per 100 words, budget 1.5",
-            "score 68.3, minimum 85.0"
+            "1.59 severity-weighted findings per 100 words, budget 1.5",
+            "score 68.5, minimum 85.0"
           ]
         },
-        "per_100_words": 2.049,
+        "per_100_words": 2.02,
         "prose": {
           "errors": 41,
           "findings": 68,
           "per_100_words": 1.935,
           "warnings": 27
         },
-        "score": 68.3,
-        "warnings": 31
+        "score": 68.5,
+        "warnings": 30
       },
       "extra": [
         {
@@ -2581,19 +2532,19 @@
           "passed": false,
           "reasons": [
             "74 error(s), limit 0",
-            "2.76 severity-weighted findings per 100 words, budget 1.5",
-            "score 50.2, minimum 85.0",
+            "2.73 severity-weighted findings per 100 words, budget 1.5",
+            "score 50.6, minimum 85.0",
             "ste-verbs at 0.69 severity-weighted findings per 100 words, budget 0.4"
           ]
         },
-        "per_100_words": 3.563,
+        "per_100_words": 3.507,
         "prose": {
           "errors": 72,
           "findings": 121,
           "per_100_words": 3.342,
           "warnings": 46
         },
-        "total_findings": 129
+        "total_findings": 127
       },
       "extra": [
         {
@@ -2611,23 +2562,6 @@
           "span": {
             "end": 16756,
             "start": 16726
-          }
-        },
-        {
-          "ai_signal": "weak",
-          "category": "ai-tells-structure",
-          "column": 73,
-          "end_column": 29,
-          "end_line": 452,
-          "line": 451,
-          "matched_text": "A permission mode never grants",
-          "message": "negative guarantee: A permission mode never grants -- state what the component does, or name the hook, test, gate, or permission that stops it",
-          "replacement": null,
-          "rule_id": "core:ai-tells-structure.negative-guarantee-core",
-          "severity": "warning",
-          "span": {
-            "end": 21832,
-            "start": 21802
           }
         },
         {
@@ -3042,14 +2976,6 @@
           "column": 1,
           "line": 333,
           "matched_text": "Later chat assent never starts",
-          "rule_id": "core:ai-tells-structure.negative-guarantee-core",
-          "severity": "warning"
-        },
-        {
-          "category": "ai-tells-structure",
-          "column": 1,
-          "line": 456,
-          "matched_text": "A permission mode never grants",
           "rule_id": "core:ai-tells-structure.negative-guarantee-core",
           "severity": "warning"
         },

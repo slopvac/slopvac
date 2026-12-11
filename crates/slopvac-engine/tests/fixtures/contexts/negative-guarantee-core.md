@@ -1,0 +1,25 @@
+<!-- rule: core:ai-tells-structure.negative-guarantee-core -->
+
+<!-- fires: tp, a bare guarantee with nothing that enforces it -->
+The agent never edits the lockfile.
+
+<!-- silent: fp, the sentence names the hook that enforces it (enforced-invariant skip) -->
+The agent never edits the lockfile because the hook rejects it.
+
+<!-- fires: tp, the enforcement verb is negated, so nothing enforces the guarantee -->
+The agent never edits the lockfile, and no hook rejects it.
+
+<!-- silent: fp, the sentence states who may act (requirement skip) -->
+The importer never deletes rows; only an admin role can.
+
+<!-- fires: tp, a requirement in the sentence before is outside the tag -->
+The agent must run in CI. It never edits the lockfile.
+
+<!-- silent: fp, never to reports an instruction (kubernetes corpus shape, pattern) -->
+The Pod anti-affinity rule tells the scheduler never to place two replicas on one node.
+
+<!-- silent: fp, never before a modal is a modal guarantee (pydantic corpus shape, pattern) -->
+The decorator is no type system; it never will be.
+
+<!-- fires: known gap fp, the explanation is in the sentence before (django corpus shape) -->
+SET handlers are always terminal. They never cascade to more deletes.
