@@ -214,3 +214,21 @@ fn a_pattern_from_disk_is_refused_for_an_unbounded_scan_even_as_core() {
         "{core_error}"
     );
 }
+
+/// A rule whose scope does not fit its check keeps the loader's stable code through the pack
+/// error, and the error repeats no authored text.
+#[test]
+fn a_rule_whose_scope_does_not_fit_its_check_keeps_its_refusal_code() {
+    let rule = format!(
+        "{{\"id\": \"long\", \"name\": \"{SENTINEL}\", \"message\": \"{SENTINEL}\", \"scope\": \"prose\", \"match\": {{\"kind\": \"structure\", \"check\": \"diagram-label-run-on\"}}, \"citation\": {{\"source\": \"s\"}}}}"
+    );
+    let dir = pack("categories = [\"c.json\"]", &[("c.json", category(&rule))]);
+
+    let error = load(dir.path());
+
+    assert!(matches!(error, PackError::Rules { .. }), "{error}");
+    assert_eq!(error.code(), Some("rules-label-check-scope"), "{error}");
+    for text in every_text(&error) {
+        assert!(!text.contains(SENTINEL), "{text}");
+    }
+}

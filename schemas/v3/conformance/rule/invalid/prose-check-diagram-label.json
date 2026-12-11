@@ -1,0 +1,14 @@
+{
+  "schema_version": 3,
+  "id": "meta-reference",
+  "name": "Keep a diagram label short",
+  "message": "label run-on: {match}",
+  "scope": "diagram-label",
+  "match": {
+    "kind": "structure",
+    "check": "diagram-meta-reference"
+  },
+  "citation": {
+    "source": "s"
+  }
+}

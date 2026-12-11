@@ -1,0 +1,16 @@
+{
+  "schema_version": 3,
+  "id": "label-words",
+  "name": "Keep a diagram label short",
+  "message": "label run-on: {match}",
+  "scope": "diagram-label",
+  "match": {
+    "kind": "tokens",
+    "tokens": [
+      "click here"
+    ]
+  },
+  "citation": {
+    "source": "s"
+  }
+}

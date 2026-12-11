@@ -7,8 +7,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
-from typing import NoReturn, Sequence
+from typing import NoReturn
 
 EXPECTED_VERSION = "agnix 0.52.2"
 

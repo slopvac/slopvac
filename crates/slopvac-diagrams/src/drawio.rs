@@ -229,20 +229,18 @@ fn document(
                 let page = diagram.attribute("name").unwrap_or("page");
                 if let Some(model) = diagram.children().find(|n| n.has_tag_name("mxGraphModel")) {
                     cells(model, page, origin, out);
-                } else if let Some(payload) = diagram.text() {
-                    let range = diagram.first_child().map(|c| c.range());
-                    let whole = match (origin, range) {
-                        (Origin::Direct(base), Some(r)) => {
-                            Origin::Whole(base + r.start..base + r.end)
-                        }
-                        _ => origin.clone(),
-                    };
-                    let xml = inflate_page(payload, budget)?;
-                    inflated_model(&xml, page, &whole, budget, out)?;
-                } else if diagram.children().any(|n| n.is_element()) {
+                } else if diagram.children().any(|n| n.is_element() || n.is_pi()) {
+                    // Only comments and whitespace may surround a compressed payload.
                     return Err(ExtractionStatus::Malformed(
                         DiagramPhrase::UnrecognisedPage.as_static(),
                     ));
+                } else if let Some((payload, range)) = payload_of(diagram) {
+                    let whole = match origin {
+                        Origin::Direct(base) => Origin::Whole(base + range.start..base + range.end),
+                        Origin::Whole(_) => origin.clone(),
+                    };
+                    let xml = inflate_page(&payload, budget)?;
+                    inflated_model(&xml, page, &whole, budget, out)?;
                 }
             }
             Ok(())
@@ -255,6 +253,21 @@ fn document(
             DiagramPhrase::NotDrawio.as_static(),
         )),
     }
+}
+
+/// The compressed payload of a `<diagram>` and the source range of its text, or `None` when
+/// the page holds no text besides whitespace. Comments are not text: a comment beside the
+/// payload, or inside it, neither hides the page nor splits it.
+fn payload_of(diagram: Node<'_, '_>) -> Option<(String, std::ops::Range<usize>)> {
+    let mut texts = diagram.children().filter(Node::is_text).peekable();
+    let start = texts.peek()?.range().start;
+    let mut end = start;
+    let mut payload = String::new();
+    for node in texts {
+        payload.push_str(node.text().unwrap_or(""));
+        end = node.range().end;
+    }
+    (!payload.trim().is_empty()).then_some((payload, start..end))
 }
 
 /// Walk an inflated page. Its root must be the graph model: a page does not nest another file.

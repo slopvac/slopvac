@@ -75,7 +75,7 @@ fn fixtures(kind: MatchKind) -> Vec<Fixture> {
         MatchKind::Structure => vec![fixture(
             "diagram",
             &json!({"kind": "structure", "check": "diagram-label-run-on"}),
-            &none,
+            &json!({"scope": "diagram-label"}),
             "```mermaid\nflowchart TD\n  A[This label has far too many words in it] --> B[End]\n```\n",
         )],
         MatchKind::Capitalization => vec![fixture(

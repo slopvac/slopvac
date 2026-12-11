@@ -91,7 +91,7 @@ fn security_run() -> Settings {
 }
 
 fn diagram_engine(settings: Settings) -> Engine {
-    let only = json!({"contexts": {"only": ["security"]}});
+    let only = json!({"scope": "diagram-label", "contexts": {"only": ["security"]}});
     let rule = common::rule(
         "label-run-on",
         &json!({"kind": "structure", "check": "diagram-label-run-on"}),

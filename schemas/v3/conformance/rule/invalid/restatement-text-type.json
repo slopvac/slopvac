@@ -1,0 +1,14 @@
+{
+  "schema_version": 3,
+  "id": "prose-restates-labels",
+  "name": "Do not restate the diagram labels in the prose",
+  "message": "prose restates the labels",
+  "match": {
+    "kind": "structure",
+    "check": "diagram-prose-restates-labels"
+  },
+  "text_type": "procedural",
+  "citation": {
+    "source": "s"
+  }
+}

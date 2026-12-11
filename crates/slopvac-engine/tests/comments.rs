@@ -277,7 +277,7 @@ fn diagram_rules_are_listed_with_the_rules_that_cannot_read_comments() {
     let label = rule(
         "label-run-on",
         &json!({"kind": "structure", "check": "diagram-label-run-on"}),
-        &json!({"scope": "prose"}),
+        &json!({"scope": "diagram-label"}),
     );
     let e = Engine::new(
         vec![ruleset(vec![category("cat", &[long_rule(), label])])],
@@ -826,7 +826,7 @@ fn reference_only_signal() -> Value {
     rule(
         "label-run-on",
         &json!({"kind": "structure", "check": "diagram-label-run-on"}),
-        &json!({"scope": "prose", "applies_to": {"genres": ["reference"]}}),
+        &json!({"scope": "diagram-label", "applies_to": {"genres": ["reference"]}}),
     )
 }
 

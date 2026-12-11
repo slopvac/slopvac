@@ -9,7 +9,7 @@ use std::cmp::Reverse;
 use std::ops::Range;
 
 use slopvac_model::NonEmptyString;
-use slopvac_text::{Pattern, TextError};
+use slopvac_text::{Pattern, TextError, escape};
 
 use crate::model::{
     Match, MatchKind, PatternMatch, PlaceholderSource, SubstitutionMatch, TokensMatch,
@@ -221,18 +221,6 @@ pub(crate) fn plan(m: &Match, options: &CompileOptions) -> Option<Planned> {
         ignore_case,
         match_all_caps,
     })
-}
-
-/// Escape every ASCII character that is not a letter, digit or underscore.
-fn escape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 8);
-    for c in text.chars() {
-        if c.is_ascii() && !c.is_ascii_alphanumeric() && c != '_' {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out
 }
 
 /// One word-edge pair around a group of alternatives.

@@ -124,10 +124,12 @@ Under 2.x the placeholder stayed in the pattern as literal text. The effect is t
 ## Scope, blocks and applicability
 
 `scope` selects the text unit the rule sees: `prose`, `heading`, `sentence`, `body-sentence`,
-`paragraph`, `document` or `raw`. The default is `prose`.
+`paragraph`, `document`, `raw` or `diagram-label`. The default is `prose`.
 `prose` leaves out code fences, inline code, URLs and front matter.
 `raw` reaches everything and is for formatting rules.
 A `raw` rule matches one line at a time, without the line terminator. A raw pattern therefore cannot match across lines, and `$` (or `(?![\s\S])`) anchors at the end of the line.
+`diagram-label` is the text of the labels and notes of a diagram, in a diagram file or in a fenced diagram block.
+Only a diagram structure rule may use it.
 
 A raw HTML block is checked as one plain paragraph. It has no containers and no element kinds, so the `heading`, `list`, `table` and `quote` exclusions do not reach inside it. Only its markup is excluded.
 
@@ -137,6 +139,51 @@ These parts of a Markdown or MDX file are markup, not prose:
 - MDX `import` and `export` blocks.
 - The `{#id}` attribute of a heading.
 - An image-only paragraph, because the text of an image is not read.
+
+### Scope of a diagram rule
+
+A diagram structure rule reads one of two texts, and its `scope` names that text.
+Each check reads one text:
+
+| Text | `match.check` | `scope` |
+| --- | --- | --- |
+| Labels and notes of a diagram | `diagram-label-run-on`, `diagram-label-title-plus-gloss`, `diagram-note-long` | `diagram-label`, written in the rule |
+| Prose next to a fenced diagram | `diagram-meta-reference`, `diagram-prose-restates-labels` | `prose`, written or by default |
+
+Loading fails for a rule whose scope does not fit its check, so the engine never runs a rule on the wrong text.
+
+The engine applies the rule's other fields to each hit, as it does for a lexical rule.
+A `diagram-meta-reference` rule drops a hit in three places:
+
+- a block that its `exclude_blocks` names
+- inline code
+- a sentence of another `text_type`
+
+Any rule drops a hit whose matched text is in its `allowlist`.
+
+A `diagram-prose-restates-labels` rule counts the words of both paragraphs next to a diagram and reports on a whole paragraph.
+A block or a sentence cannot limit that count.
+Loading therefore fails for such a rule that sets `exclude_blocks` or a `text_type` other than `any`, and of those filter fields only `allowlist` applies.
+Its `contexts`, its exception detectors and the directives still apply, as they do for any rule.
+
+A label is not in a prose block and is not a sentence.
+A `diagram-label` rule therefore sets neither `exclude_blocks` nor a `text_type` other than `any`.
+
+Each refusal has its own stable code, and the error names the rule:
+
+| Code | Refused rule |
+| --- | --- |
+| `rules-diagram-label-scope-kind` | The scope is `diagram-label`, but the rule is no diagram label check: a lexical or metric rule, or a structure rule of another check. |
+| `rules-label-check-scope` | A diagram label check with any scope but `diagram-label`, including the `prose` default. |
+| `rules-prose-check-scope` | A check of the prose next to a diagram with any scope but `prose`, such as `diagram-label`. |
+| `rules-diagram-label-field` | A `diagram-label` rule that sets a field a label cannot satisfy: `exclude_blocks`, or a `text_type` other than `any`. |
+| `rules-restatement-field` | A `diagram-prose-restates-labels` rule that sets `exclude_blocks`, or a `text_type` other than `any`. |
+
+The conditions in the `allOf` of `rule.schema.json` reject the same rules.
+The conformance vectors are in `schemas/v3/conformance/rule`.
+`valid/structure-diagram-label.json` is a label rule with the new scope.
+One invalid vector covers each refusal.
+The Rust test `conformance` checks that loading fails for each invalid vector with its code.
 
 ## Reference behavior
 

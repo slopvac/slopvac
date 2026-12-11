@@ -1,0 +1,15 @@
+{
+  "schema_version": 3,
+  "id": "label-run-on",
+  "name": "Keep a diagram label short",
+  "message": "label run-on: {match}",
+  "scope": "diagram-label",
+  "text_type": "procedural",
+  "match": {
+    "kind": "structure",
+    "check": "diagram-label-run-on"
+  },
+  "citation": {
+    "source": "s"
+  }
+}

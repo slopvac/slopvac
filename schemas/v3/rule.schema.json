@@ -459,6 +459,145 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "scope": {
+                "const": "diagram-label"
+              }
+            },
+            "required": [
+              "scope"
+            ]
+          },
+          "then": {
+            "properties": {
+              "exclude_blocks": false,
+              "match": {
+                "properties": {
+                  "check": {
+                    "enum": [
+                      "diagram-label-run-on",
+                      "diagram-label-title-plus-gloss",
+                      "diagram-note-long"
+                    ]
+                  },
+                  "kind": {
+                    "const": "structure"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "check"
+                ]
+              },
+              "text_type": {
+                "const": "any"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "match": {
+                "properties": {
+                  "check": {
+                    "enum": [
+                      "diagram-label-run-on",
+                      "diagram-label-title-plus-gloss",
+                      "diagram-note-long"
+                    ]
+                  },
+                  "kind": {
+                    "const": "structure"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "check"
+                ]
+              }
+            },
+            "required": [
+              "match"
+            ]
+          },
+          "then": {
+            "properties": {
+              "scope": {
+                "const": "diagram-label"
+              }
+            },
+            "required": [
+              "scope"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "match": {
+                "properties": {
+                  "check": {
+                    "enum": [
+                      "diagram-meta-reference",
+                      "diagram-prose-restates-labels"
+                    ]
+                  },
+                  "kind": {
+                    "const": "structure"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "check"
+                ]
+              }
+            },
+            "required": [
+              "match"
+            ]
+          },
+          "then": {
+            "properties": {
+              "scope": {
+                "const": "prose"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "match": {
+                "properties": {
+                  "check": {
+                    "const": "diagram-prose-restates-labels"
+                  },
+                  "kind": {
+                    "const": "structure"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "check"
+                ]
+              }
+            },
+            "required": [
+              "match"
+            ]
+          },
+          "then": {
+            "properties": {
+              "exclude_blocks": false,
+              "text_type": {
+                "const": "any"
+              }
+            }
+          }
         }
       ],
       "description": "One check, as a category file embeds it.",
@@ -574,7 +713,7 @@
     },
     "Scope": {
       "default": "prose",
-      "description": "Which text units a lexical rule sees. prose is every prose block without code, URLs and front matter. body-sentence is sentence minus heading and table blocks. raw is the unparsed source and is for formatting rules only.",
+      "description": "Which text units a rule sees. prose is every prose block without code, URLs and front matter. body-sentence is sentence minus heading and table blocks. raw is the unparsed source and is for formatting rules only. diagram-label is the labels and notes of a diagram, and only a diagram label check reads it.",
       "enum": [
         "prose",
         "heading",
@@ -582,7 +721,8 @@
         "body-sentence",
         "paragraph",
         "document",
-        "raw"
+        "raw",
+        "diagram-label"
       ]
     },
     "StructureMatch": {

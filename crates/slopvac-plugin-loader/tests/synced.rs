@@ -3913,3 +3913,27 @@ fn registration_under_a_zero_jit_budget_compiles_loaded_plugin_patterns_for_the_
         Ok(true)
     );
 }
+
+/// An installed data plugin whose rule names a scope its check does not read is refused with
+/// the loader's stable code, not with a code-less pack error that a caller reports as
+/// `plugin-not-loaded`.
+#[test]
+fn an_installed_rule_of_the_wrong_scope_keeps_the_refusal_code() {
+    let mut w = World::new();
+    let mut spec = Spec::new("acme");
+    spec.provides = "categories = [\"categories/c.json\"]".into();
+    spec.files.push((
+        "categories/c.json",
+        r#"{"schema_version":3,"id":"c","title":"T","description":"D","rules":[{"id":"r","name":"N","message":"m","scope":"diagram-label","match":{"kind":"structure","check":"diagram-meta-reference"},"citation":{"source":"s"}}]}"#
+            .to_owned(),
+    ));
+    w.install(&spec);
+
+    let err = w.load(&["acme"]).unwrap_err();
+
+    assert!(
+        matches!(err, SyncedError::Pack(PackError::Rules { .. })),
+        "{err}"
+    );
+    assert_eq!(err.code(), Some("rules-prose-check-scope"), "{err}");
+}

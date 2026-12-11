@@ -37,7 +37,7 @@ esac
 URL="https://github.com/oras-project/oras/releases/download/v${VERSION}/oras_${VERSION}_linux_${arch}.tar.gz"
 dest="${RUNNER_TEMP:?RUNNER_TEMP must be set}/oras-${VERSION}"
 mkdir -p "$dest/bin"
-curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$dest/oras.tar.gz" "$URL"
+curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-all-errors -o "$dest/oras.tar.gz" "$URL"
 echo "${SHA256}  ${dest}/oras.tar.gz" | sha256sum --check --strict -
 tar -xzf "$dest/oras.tar.gz" -C "$dest/bin" oras
 chmod 0755 "$dest/bin/oras"

@@ -1,0 +1,15 @@
+{
+  "schema_version": 3,
+  "id": "label-length",
+  "name": "Keep a diagram label short",
+  "message": "label run-on: {match}",
+  "scope": "diagram-label",
+  "match": {
+    "kind": "metric",
+    "metric": "sentence_words",
+    "threshold": 7
+  },
+  "citation": {
+    "source": "s"
+  }
+}
