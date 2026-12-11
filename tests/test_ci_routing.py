@@ -122,6 +122,24 @@ def test_precommit_class_covers_the_yamllint_hook_inputs(path):
 @pytest.mark.parametrize(
     "path",
     [
+        ".github/actionlint.yaml",
+        "mise.toml",
+        "mise.lock",
+        "scripts/actionlint-hook.sh",
+        "scripts/zizmor-hook.sh",
+        "scripts/zizmor-requirements.txt",
+    ],
+)
+def test_precommit_class_covers_the_workflow_linter_inputs(path):
+    # The actionlint and zizmor hooks read these pins, configs and wrappers.
+    assert in_class("precommit", path)
+    # The prek job runs only inside the reusable lint workflow, so the lint class must match too.
+    assert in_class("lint", path)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
         "tests/test_ci_routing.py",
         "tests/contract/preserve_expansion.py",
         "scripts/ci/check_no_hand_json.py",
@@ -1388,3 +1406,10 @@ def test_the_3x_job_runs_the_gate_with_the_binary_it_built():
     assert (ROOT / PRIME_GATE_SCRIPT).is_file()
     assert (ROOT / ".github/action-fixtures/slopvac-v3.toml").is_file()
     assert ".github/action-fixtures/slopvac-v3.toml" in run
+
+
+def test_zizmor_requirements_run_both_prek_and_workflow_lint():
+    # The prek zizmor hook and the workflow-lint job both install from this file.
+    path = "scripts/zizmor-requirements.txt"
+    assert in_class("precommit", path)
+    assert in_class("ci", path)

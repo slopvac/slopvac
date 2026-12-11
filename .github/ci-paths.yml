@@ -223,6 +223,7 @@ ci:
   - 'scripts/check-agnix-staged.py'
   - 'scripts/install-agnix-hooks.py'
   - 'scripts/test-agnix-hook.py'
+  - 'scripts/zizmor-requirements.txt'
 
 config:
   - '.github/workflows/**'
@@ -248,6 +249,12 @@ precommit:
   - 'evals/**/*.py'
   - 'pyproject.toml'
   - 'packages/slopvac-lint/pyproject.toml'
+  - '.github/actionlint.yaml'
+  - 'mise.toml'
+  - 'mise.lock'
+  - 'scripts/actionlint-hook.sh'
+  - 'scripts/zizmor-hook.sh'
+  - 'scripts/zizmor-requirements.txt'
 
 complexity:
   - '.github/workflows/**'
@@ -271,6 +278,7 @@ lint:
   - 'slopvac.toml'
   - 'pyproject.toml'
   - 'uv.lock'
+  - 'mise.lock'
   - 'packages/**'
   - 'tests/**'
   - 'scripts/**'
