@@ -218,15 +218,12 @@ fn a_restatement_rule_loads_only_without_block_and_text_type_filters(
         [category("diagram", &[rule])],
         &slopvac_rules::CompileOptions::default(),
     );
-    match refused {
-        Some(code) => {
-            let errors = loaded.expect_err("the rule is refused");
-            let codes: Vec<_> = errors.errors().iter().map(|e| e.kind.code()).collect();
-            assert_eq!(codes, [Some(code)], "{errors}");
-        }
-        None => {
-            let set = loaded.unwrap();
-            assert!(Engine::new(vec![set], settings()).is_ok());
-        }
+    if let Some(code) = refused {
+        let errors = loaded.expect_err("the rule is refused");
+        let codes: Vec<_> = errors.errors().iter().map(|e| e.kind.code()).collect();
+        assert_eq!(codes, [Some(code)], "{errors}");
+    } else {
+        let set = loaded.unwrap();
+        assert!(Engine::new(vec![set], settings()).is_ok());
     }
 }
