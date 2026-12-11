@@ -1004,6 +1004,22 @@ mod tests {
     }
 
     #[test]
+    fn a_heading_ends_a_sentence_of_the_document_text() {
+        let source = "# One\n\n### Open the file\n";
+        let doc =
+            slopvac_parse::parse_markdown(source, Span::new(0, source.len()).unwrap()).unwrap();
+        let prepared = Prepared::new(source, &doc).unwrap();
+        let units = prepared.units(Scope::Document).unwrap();
+        let texts: Vec<&str> = units[0]
+            .sentences
+            .unwrap()
+            .iter()
+            .map(|s| s.text.as_str())
+            .collect();
+        assert_eq!(texts, ["One", "Open the file"]);
+    }
+
+    #[test]
     fn a_match_over_interleaved_tokens_maps_to_the_hull_of_their_spans() {
         let doc = interleaved();
         let prepared = Prepared::new("", &doc).unwrap();
