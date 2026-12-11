@@ -10,10 +10,17 @@
 //! - A tag on a wrapped table cell is split into the pieces of the cell's own lines. A match in
 //!   the cell beside it, whose lines sit inside the extent of the first cell, does not inherit
 //!   the tag.
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
 #![cfg(unix)]
 
 mod common;
 
+use std::fmt::Write as _;
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
@@ -135,7 +142,7 @@ fn document(paragraphs: &[Vec<(Vec<Piece>, &'static str)>]) -> (String, Vec<Rang
                 source.push_str(gap);
             }
             let start = source.len();
-            source.push_str(&format!("Q{number}"));
+            write!(source, "Q{number}").unwrap();
             for piece in pieces {
                 source.push_str(piece.source());
             }
