@@ -214,12 +214,12 @@ pub struct TagIndex {
     shared: HashMap<usize, Vec<usize>>,
     /// The kind of each tag, as its rank among the kinds of `all`.
     ranks: Vec<usize>,
-    /// For each group of several pieces, a number that groups with the same pieces share,
-    /// whatever their kinds: a lookup charges one look for each it visits.
-    layout_of: HashMap<usize, usize>,
+    /// For a group left out of `multi` because it has the same pieces as another group of one
+    /// kind, that group, whose visit answers for it: a lookup charges them one look.
+    folded_into: HashMap<usize, usize>,
     /// The same structures kept apart per kind, built on the first lookup that names kinds.
     by_kind: OnceLock<HashMap<String, PerKind>>,
-    /// Caps the looks of covering lookups: one for each layout of pieces a lookup visits.
+    /// Caps the looks of covering lookups: one for each group of pieces a lookup visits.
     budget: Budget,
 }
 
@@ -236,8 +236,8 @@ struct PerKind {
 
 /// A cap on the looks that covering lookups make, shared by all of them.
 ///
-/// A lookup in a table whose cell wraps visits every layout of pieces on the cell that holds
-/// its first range, one look each, and many layouts can sit on one cell, so the looks of many
+/// A lookup in a table whose cell wraps visits every group of pieces on the cell that holds
+/// its first range, one look each, and many groups can sit on one cell, so the looks of many
 /// lookups can add up to more than the document is worth. Once the looks pass the cap,
 /// every lookup stops at once and answers nothing, and [`TagIndex::lookup_budget_exceeded`]
 /// tells the caller to discard the run.
@@ -557,7 +557,7 @@ impl TagIndex {
         // answers for the rest in the merged structure, whatever their kinds.
         let mut layouts: HashMap<Vec<(usize, usize)>, usize> = HashMap::new();
         let mut shared: HashMap<usize, Vec<usize>> = HashMap::new();
-        let mut sharing: HashSet<usize> = HashSet::new();
+        let mut folded_into: HashMap<usize, usize> = HashMap::new();
         for (g, m) in &multi_groups {
             let Some(&first) = m.first() else {
                 continue;
@@ -573,14 +573,13 @@ impl TagIndex {
             match layouts.entry(layout) {
                 std::collections::hash_map::Entry::Occupied(rep) => {
                     shared.entry(*rep.get()).or_default().push(ranks[first]);
-                    sharing.insert(*g);
+                    folded_into.insert(*g, *rep.get());
                 }
                 std::collections::hash_map::Entry::Vacant(slot) => {
                     slot.insert(*g);
                 }
             }
         }
-        let layout_of = layouts_of(&tags, &multi_groups);
         let members: HashMap<usize, Pieces> = multi_groups
             .into_iter()
             .map(|(g, m)| (g, Pieces::build(&tags, &m)))
@@ -600,7 +599,7 @@ impl TagIndex {
             .iter()
             .enumerate()
             .filter(|(_, g)| {
-                members.contains_key(g) && !repeated.contains(g) && !sharing.contains(g)
+                members.contains_key(g) && !repeated.contains(g) && !folded_into.contains_key(g)
             })
             .map(|(i, _)| i)
             .collect();
@@ -619,7 +618,7 @@ impl TagIndex {
             multi,
             shared,
             ranks,
-            layout_of,
+            folded_into,
             by_kind: OnceLock::new(),
             budget: Budget::default(),
         }
@@ -731,8 +730,8 @@ impl TagIndex {
     /// gate of up to eight kinds in the document asks each of them, and then costs the same
     /// whatever other kinds the document has. A wider gate walks the merged structures once
     /// and probes the gate for each kind found and each several-piece tag met. Against the
-    /// cap of [`Self::with_lookup_budget`], each lookup charges one look for each layout of
-    /// several pieces it visits, whatever its kinds: tags on the same pieces are one look.
+    /// cap of [`Self::with_lookup_budget`], each lookup charges one look for each group of
+    /// several pieces it visits, and groups of one kind on the same pieces are one look.
     #[must_use]
     pub fn kinds_covering_in<'w>(
         &self,
@@ -763,7 +762,7 @@ impl TagIndex {
         let (first, from, to) = bounds(ranges);
         let per = self.per_kind();
         let mut out = Vec::new();
-        // A layout that several of the kinds visit is one look.
+        // A group that several of the kinds visit is one look.
         let mut charged = HashSet::new();
         for &position in present {
             work::lookup(1);
@@ -775,7 +774,7 @@ impl TagIndex {
             if !hit && !p.multi.ids.is_empty() {
                 p.multi.containing(first.start, first.end, &mut |i| {
                     let group = self.groups[i];
-                    if !self.charge_layout(group, &mut charged) {
+                    if !self.charge_group(group, &mut charged) {
                         return false;
                     }
                     hit = self
@@ -818,8 +817,8 @@ impl TagIndex {
         let mut charged = HashSet::new();
         self.multi.containing(first.start, first.end, &mut |i| {
             let group = self.groups[i];
-            // Every layout visited is one look, whatever its kinds.
-            if !self.charge_layout(group, &mut charged) {
+            // Every group visited is one look, whatever its kinds.
+            if !self.charge_group(group, &mut charged) {
                 return false;
             }
             let own = probe(&self.ranks[i]);
@@ -849,7 +848,8 @@ impl TagIndex {
     /// Cap the looks that covering lookups ([`Self::kinds_covering`],
     /// [`Self::kinds_covering_in`]) make, over all their lookups on this index. A look is a
     /// visit to the pieces of a tag split over several ranges, and a lookup charges each
-    /// layout of pieces it visits once, whatever the kinds of the tags on it. Once the cap is
+    /// group of pieces it visits once. Groups of one kind each that have the same pieces are
+    /// one visit, whatever their kinds, so they are one look. Once the cap is
     /// passed, lookups answer nothing and [`Self::lookup_budget_exceeded`] is true, so a
     /// caller must discard what it built from them. A lookup that finds its answer among the
     /// tags of a single piece looks at no tag and costs nothing against the cap.
@@ -868,13 +868,11 @@ impl TagIndex {
         self.budget.exceeded()
     }
 
-    /// Charge one look for the layout of `group`, unless this lookup already charged it:
-    /// `charged` holds the layouts it did. False once the cap is passed.
-    fn charge_layout(&self, group: usize, charged: &mut HashSet<usize>) -> bool {
-        match self.layout_of.get(&group) {
-            Some(&layout) if !charged.insert(layout) => true,
-            _ => self.budget.charge(),
-        }
+    /// Charge one look for `group`, unless this lookup already charged it or the group whose
+    /// visit answers for it: `charged` holds the groups it did. False once the cap is passed.
+    fn charge_group(&self, group: usize, charged: &mut HashSet<usize>) -> bool {
+        let answering = self.folded_into.get(&group).copied().unwrap_or(group);
+        !charged.insert(answering) || self.budget.charge()
     }
 
     /// Kinds of the tags that cover every one of `ranges`, sorted and unique. A tag covers a
@@ -898,7 +896,7 @@ impl TagIndex {
             let mut charged = HashSet::new();
             self.multi.containing(first.start, first.end, &mut |i| {
                 let group = self.groups[i];
-                if !self.charge_layout(group, &mut charged) {
+                if !self.charge_group(group, &mut charged) {
                     return false;
                 }
                 let kind = self.tags[i].kind.as_str();
@@ -952,23 +950,6 @@ impl TagIndex {
 /// instead. Gates name a few kinds; a gate that names more costs at most this many per-kind
 /// lookups or one merged walk, whatever its width.
 const PER_KIND_LOOKUPS: usize = 8;
-
-/// For each group of several pieces, given by its pieces in `tags`, a number that the groups
-/// with the same pieces share, whatever their kinds.
-fn layouts_of(tags: &[Tag], groups: &[(usize, Vec<usize>)]) -> HashMap<usize, usize> {
-    let mut ids: HashMap<Vec<(usize, usize)>, usize> = HashMap::new();
-    groups
-        .iter()
-        .map(|(g, m)| {
-            let layout = m
-                .iter()
-                .map(|&i| (tags[i].span.start, tags[i].span.end))
-                .collect();
-            let next = ids.len();
-            (*g, *ids.entry(layout).or_insert(next))
-        })
-        .collect()
-}
 
 /// The first of `ranges`, which is not empty, and the least start and greatest end of them.
 fn bounds(ranges: &[Range<usize>]) -> (&Range<usize>, usize, usize) {

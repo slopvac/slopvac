@@ -706,3 +706,56 @@ fn a_narrow_gate_charges_one_look_for_pieces_that_its_kinds_share() {
     });
     assert_eq!(hits, 10);
 }
+
+/// Five groups on one layout whose pieces mix kinds: each starts with a kind of its own,
+/// `m0` to `m4`, and ends with `x`. No group answers for another, so a lookup visits each of
+/// them and charges each a look.
+fn mixed_on_one_layout() -> Vec<(Tag, usize)> {
+    (0..5)
+        .flat_map(|g| [(tag(&format!("m{g}"), 0..10), g), (tag("x", 20..30), g)])
+        .collect()
+}
+
+#[test]
+fn mixed_kind_groups_on_one_layout_charge_a_look_each() {
+    let pieces = mixed_on_one_layout();
+    let hit = [2..5, 22..25];
+    // Uncapped, a lookup that crosses the layout finds the five kinds, as the scan does.
+    let free = TagIndex::from_pieces(pieces.clone());
+    let oracle = Scan::from_pieces(pieces.clone());
+    assert_eq!(free.kinds_covering(&hit), oracle.kinds_covering(&hit));
+    assert_eq!(free.kinds_covering(&hit), ["m0", "m1", "m2", "m3", "m4"]);
+    for ranges in [&hit, &MISSES] {
+        let looks = looks_charged(&pieces, 1, |index| {
+            let _ = index.kinds_covering(ranges);
+        });
+        assert_eq!(looks, 5, "{ranges:?}");
+    }
+    // A cap of five looks keeps the answer. A smaller cap refuses the lookup, whose
+    // uncapped answer is not empty, and each look less stops the walk sooner.
+    let capped = TagIndex::from_pieces(pieces.clone()).with_lookup_budget(5);
+    assert_eq!(capped.kinds_covering(&hit), free.kinds_covering(&hit));
+    assert!(!capped.lookup_budget_exceeded());
+    let _ = take_lookup_steps();
+    let _ = TagIndex::from_pieces(pieces.clone()).kinds_covering(&hit);
+    let walked = take_lookup_steps();
+    let steps: Vec<usize> = (0..5)
+        .map(|limit| {
+            let stopped = TagIndex::from_pieces(pieces.clone()).with_lookup_budget(limit);
+            let _ = take_lookup_steps();
+            assert_eq!(
+                stopped.kinds_covering(&hit),
+                Vec::<&str>::new(),
+                "cap {limit}"
+            );
+            let cut = take_lookup_steps();
+            assert!(stopped.lookup_budget_exceeded(), "cap {limit}");
+            cut
+        })
+        .collect();
+    assert!(steps.windows(2).all(|w| w[0] < w[1]), "{steps:?}");
+    assert!(
+        steps[4] < walked,
+        "{steps:?} with caps of 0 to 4, {walked} without"
+    );
+}
