@@ -323,7 +323,7 @@ impl Inferred {
 /// shapes that need no inference.
 #[must_use]
 pub(crate) fn other_shaped_words(text: &str) -> Vec<Range<usize>> {
-    scan_with(text, false, true)
+    scan_with(text, false, true, false)
         .into_iter()
         .filter(|t| t.shape == Shape::Other)
         .map(|t| t.range)
@@ -373,10 +373,12 @@ pub fn capitalised_runs(text: &str) -> Vec<CapitalisedRun> {
 
 /// The words of `text` and its [`capitalised_runs`], from one scan. The words are those the
 /// runs take their members from, so a check over the words reads the same visible text as
-/// the runs.
+/// the runs. A list marker such as `1)`, `1.`, `-`, `*` or `+`, or a `>`, at the start of a
+/// line is not a word, and the word after it opens a sentence, as in a `raw` line
+/// `1) Leverage Cloud Shell`. Offsets stay those of `text`.
 #[must_use]
 pub fn scan_prose(text: &str) -> ProseScan {
-    let toks = scan(text, false);
+    let toks = scan_with(text, false, false, true);
     let word = |t: &Token| &text[t.range.clone()];
     let mut runs = Vec::new();
     let mut i = 0;
@@ -445,21 +447,73 @@ fn shape_of(word: &str) -> Shape {
     Shape::Other
 }
 
-/// Length of the code span that opens `rest`: a run of backticks up to the
-/// next run of the same length. `None` when the run never closes.
-fn code_span_len(rest: &str) -> Option<usize> {
-    let open = rest.bytes().take_while(|b| *b == b'`').count();
-    let mut at = open;
-    while let Some(found) = rest[at..].find('`') {
-        let start = at + found;
-        let run = rest[start..].bytes().take_while(|b| *b == b'`').count();
-        if run == open {
-            return Some(start + run);
-        }
-        at = start + run;
-    }
-    None
+/// The backtick runs of one line, read once, so finding the end of each code span costs a
+/// map lookup and a binary search instead of a scan of the rest of the line.
+struct TickRuns {
+    /// Start of each run, in order, per run length.
+    by_len: BTreeMap<usize, Vec<usize>>,
 }
+
+impl TickRuns {
+    fn new(line: &str) -> Self {
+        let bytes = line.as_bytes();
+        let mut by_len: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        let mut i = 0;
+        while i < bytes.len() {
+            count_blank_step();
+            if bytes[i] == b'`' {
+                let run = bytes[i..].iter().take_while(|b| **b == b'`').count();
+                by_len.entry(run).or_default().push(i);
+                i += run;
+            } else {
+                i += 1;
+            }
+        }
+        Self { by_len }
+    }
+
+    /// The end of the code span whose opening run of `len` backticks starts at `at`: the end
+    /// of the next run of the same length. `None` when no run closes it.
+    fn close(&self, at: usize, len: usize) -> Option<usize> {
+        count_blank_step();
+        let starts = self.by_len.get(&len)?;
+        let next = starts.partition_point(|s| *s <= at);
+        starts.get(next).map(|s| s + len)
+    }
+}
+
+/// The first position at or after `from` of byte `b` in `line`. `memo` holds the answer to
+/// the last such question: the positions asked for only rise along a line, so the answer
+/// stands until `from` passes it, and each byte of the line is read at most once per `b`.
+fn next_byte(line: &str, b: u8, from: usize, memo: &mut Option<Option<usize>>) -> Option<usize> {
+    if let Some(found) = *memo
+        && found.is_none_or(|at| at >= from)
+    {
+        return found;
+    }
+    let found = line.as_bytes().get(from..).and_then(|rest| {
+        rest.iter()
+            .inspect(|_| count_blank_step())
+            .position(|c| *c == b)
+            .map(|j| from + j)
+    });
+    *memo = Some(found);
+    found
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Bytes and lookups that [`blank_spans_with`] spent on this thread.
+    static BLANK_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn count_blank_step() {
+    BLANK_STEPS.set(BLANK_STEPS.get() + 1);
+}
+
+#[cfg(not(test))]
+const fn count_blank_step() {}
 
 /// Length of the bare URL that opens `rest`: up to the next whitespace, less the
 /// punctuation that ends it. A `.`, `,`, `:`, `;`, `!`, `?`, `*`, `_`, `~` or quote mark at
@@ -493,22 +547,37 @@ fn blank_spans(line: &str) -> String {
 /// [`blank_spans`], with the `<...>` tag heuristic optional. The suggest shape
 /// scan turns it off: a comparison such as `x<y, eWidget >` is not a tag, and
 /// real HTML is already in its skip ranges.
+///
+/// The blanking reads the line in time linear in its length, give or take a logarithm: a
+/// tag opener or a link destination with no close does not send a search through the rest
+/// of the line each time.
 fn blank_spans_with(line: &str, tags: bool) -> String {
     let mut out = String::with_capacity(line.len());
+    let ticks = TickRuns::new(line);
+    let (mut paren, mut angle) = (None, None);
     let mut i = 0;
     while i < line.len() {
         let rest = &line[i..];
         let end = if rest.starts_with('`') {
-            code_span_len(rest)
+            let run = rest.bytes().take_while(|b| *b == b'`').count();
+            match ticks.close(i, run) {
+                Some(close) => Some(close - i),
+                None => {
+                    // A run that never closes is literal text, all of it.
+                    out.push_str(&rest[..run]);
+                    i += run;
+                    continue;
+                }
+            }
         } else if rest.starts_with("](") {
-            rest.find(')').map(|j| j + 1)
+            next_byte(line, b')', i, &mut paren).map(|j| j + 1 - i)
         } else if rest.starts_with("http://") || rest.starts_with("https://") {
             Some(url_len(rest))
         } else if tags
             && rest.starts_with('<')
             && rest[1..].starts_with(|c: char| c.is_ascii_alphabetic() || c == '/')
         {
-            rest.find('>').map(|j| j + 1)
+            next_byte(line, b'>', i, &mut angle).map(|j| j + 1 - i)
         } else {
             None
         };
@@ -611,13 +680,14 @@ fn is_atx_heading(rest: &str) -> bool {
 }
 
 fn scan(text: &str, body: bool) -> Vec<Token> {
-    scan_with(text, body, false)
+    scan_with(text, body, false, false)
 }
 
 /// Tokenise `text`. A table of contents echoes the headings, so anchor-link
 /// labels are blanked unless `labels` keeps them visible, as the suggest
-/// shape scan does.
-fn scan_with(text: &str, body: bool, labels: bool) -> Vec<Token> {
+/// shape scan does. A `body` scan, or one with `markers`, skips the block
+/// marker at the start of each line, and the word after it opens a sentence.
+fn scan_with(text: &str, body: bool, labels: bool, markers: bool) -> Vec<Token> {
     let mut out = Vec::new();
     let mut start = true;
     let mut fence: Option<(char, usize)> = None;
@@ -642,7 +712,7 @@ fn scan_with(text: &str, body: bool, labels: bool) -> Vec<Token> {
                 continue;
             }
         }
-        let skip = if body { marker_len(line) } else { 0 };
+        let skip = if body || markers { marker_len(line) } else { 0 };
         let rest = &line[skip..];
         if body {
             if let Some((ch, len)) = fence {
@@ -734,5 +804,40 @@ fn scan_line(line: &str, from: usize, base: usize, start: &mut bool, out: &mut V
             &line[w.end..words[n + 1].start]
         };
         *start = ends_sentence(gap, last);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BLANK_STEPS, blank_spans};
+
+    /// The steps [`blank_spans`] spends on `line`.
+    fn steps(line: &str) -> usize {
+        let before = BLANK_STEPS.get();
+        let _ = blank_spans(line);
+        BLANK_STEPS.get() - before
+    }
+
+    #[test]
+    fn blanking_a_line_costs_linear_work() {
+        // Unclosed tag openers, link destinations and backtick runs, each repeated: a search
+        // through the rest of the line per opener would make the work quadratic.
+        for unit in ["<a ", "](x ", "`` ` "] {
+            let small = steps(&unit.repeat(1_000));
+            let large = steps(&unit.repeat(8_000));
+            assert!(
+                large <= 10 * small,
+                "{unit:?}: {small} steps for 1000 openers, {large} for 8000"
+            );
+        }
+    }
+
+    #[test]
+    fn a_closed_tag_still_blanks_after_unclosed_openers() {
+        let line = "a <b c <i>Name</i> d";
+        let blanked = blank_spans(line);
+        assert_eq!(blanked.len(), line.len());
+        assert!(!blanked.contains("<i>"), "{blanked:?}");
+        assert!(blanked.contains("Name"), "{blanked:?}");
     }
 }

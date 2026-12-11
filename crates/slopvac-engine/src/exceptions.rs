@@ -846,6 +846,35 @@ mod tests {
     }
 
     #[test]
+    fn a_raw_list_marker_opens_a_sentence() {
+        // The word after `1)` opens the list item, so its capital says nothing about a name.
+        for source in [
+            "1) Leverage Cloud Shell to deploy.\n",
+            "12) Leverage Cloud Shell to deploy.\n",
+            "  - 3) Leverage Cloud Shell to deploy.\n",
+            "> 1) Leverage Cloud Shell to deploy.\n",
+        ] {
+            assert!(!proper_noun_raw(source, "Leverage"), "{source}");
+        }
+        // A name later in the item still holds.
+        assert!(proper_noun_raw(
+            "1) Join the Value-Added Reseller programme.\n",
+            "Value-Added"
+        ));
+    }
+
+    #[test]
+    fn an_ordered_list_item_opens_a_sentence() {
+        for source in [
+            "1) Leverage Cloud Shell to deploy.\n",
+            "1. Leverage Cloud Shell to deploy.\n",
+            "Steps:\n\n2) Leverage Cloud Shell to deploy.\n",
+        ] {
+            assert!(!proper_noun(source, "Leverage"), "{source}");
+        }
+    }
+
+    #[test]
     fn a_raw_heading_line_is_not_read() {
         assert!(!proper_noun_raw(
             "Intro text.\n\n# Join the Value-Added Reseller programme\n",

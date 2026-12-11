@@ -22,6 +22,9 @@
     {"input": "[Set Up Value-Added Tax](https://example.com)\n", "want": 1, "contains": ["Value-Added"]},
     {"input": "[Set Up Value-Added Tax](setup.md)\n", "want": 1},
     {"input": "See https://example.com. Leverage Cloud Shell to deploy.\n", "want": 1, "contains": ["Leverage"]},
+    {"input": "1) Leverage Cloud Shell to deploy.\n", "want": 1, "contains": ["Leverage"]},
+    {"input": "  - 12) Leverage Cloud Shell to deploy.\n", "want": 1, "contains": ["Leverage"]},
+    {"input": "1) Join the Value-Added Reseller programme.\n", "want": 0},
     {"input": "# Join the Value-Added Reseller programme\n", "want": 1},
     {"input": "Consumers pay value-added tax (VAT) on goods.\n", "want": 1}
   ],
