@@ -66,11 +66,18 @@ A `files` source may set `contains`, a regular expression that each file's text 
 
 Three steps make a twin. No step calls a model on its own:
 
-1. `python -m evals.twins outline` derives an outline from the human parent. The outline has headings, word budgets, code spans, and numbers, with no human sentence. The manifest pins the outline hash.
-2. `python -m evals.twins generate --family anthropic --provider-cmd '<cmd>'` sends the prompt and outline to a command that reads stdin and writes the document to stdout.
+1. `python -m evals.twins outline` derives an outline from the human parent. The manifest pins the outline hash. The outline holds no human sentence, and its kind depends on the genre:
+   - Markdown and most genres: headings, word budgets, code spans and numbers. Commit messages, pull requests and reStructuredText without a Markdown heading form one section. A `mermaid-markdown` outline also names the type and line count of each Mermaid diagram, but none of its labels.
+   - `code-comments`: the language, the declared identifiers in order, and for each comment its kind, line count, word count, the code spans it mentions and the declaration that follows it.
+   - `ui-strings`: the file format, the string count, a histogram of words per string, the placeholders, and for each group its string count and the keys that are identifiers. A key that is itself English text is counted but not shown.
+2. `python -m evals.twins generate --family anthropic --provider-cmd '<cmd>' --max-invocations <N>` sends the prompt and outline to a command that reads stdin and writes the document to stdout. `--limit` caps the slots one run writes.
 3. `python -m evals.twins record --model <name>` hashes the results into the manifest and marks the slots `generated`.
 
-Twins stay in the cache, because model output licences differ. Three families have slots: `anthropic`, `openai`, and `google`.
+`twins generate` needs `--max-invocations`, a hard cap on provider calls that uses the same ledger as `label judge`. The harness writes each call to `twins/<family>.ledger.jsonl` in the cache before it runs the provider. A resume counts earlier calls as spent, failed calls included. When the cap is reached, the command exits 2 and keeps the twins it wrote. If twins of the family or the ledger lock exist without the ledger, the command refuses to run.
+
+Twin parents come from all 12 human genres, up to 8 for each genre, 96 in all. They are committed human documents of at most 4,000 words. The `diagrams` parents are Mermaid documents, because a model cannot write draw.io XML from an outline. Three families have slots for each parent: `anthropic`, `openai`, and `mistral`, so the manifest holds 288 slots. The 24 parents of the first twin draw keep their place and their `anthropic` and `openai` slot ids. The `google` slots of that draw were renamed to `mistral`. The twin draw has its own version, `twin_generator` in the manifest's `derived` block, so the seeded documents, controls and rewrite pairs stay byte-identical when the twin draw changes.
+
+Twins stay in the cache, because model output licences differ.
 
 ## Tests
 

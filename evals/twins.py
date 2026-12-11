@@ -5,7 +5,7 @@ provider. This module never calls one itself. You give it a command that reads
 a prompt on stdin and writes the document on stdout.
 
     python -m evals.twins outline                          # write outlines to the cache
-    python -m evals.twins generate --family anthropic \\
+    python -m evals.twins generate --family anthropic --max-invocations 100 \\
         --provider-cmd 'my-llm --model some-model' --model some-model
     python -m evals.twins record                           # hash twins into the manifest
 
@@ -15,6 +15,8 @@ Procedure
    manifest, so a change in the procedure shows as a mismatch.
 2. `generate` sends the prompt plus the outline to the provider command, once per
    pending slot of the chosen family. The provider sees no human sentence.
+   Each call is reserved in `twins/<family>.ledger.jsonl` before it starts, and
+   `--max-invocations` caps the reservations across resumes (`models.Budget`).
 3. `record` hashes each generated file into the manifest and marks the slot
    `generated`. Twins stay in the cache; model-output terms vary by provider.
 """
@@ -22,6 +24,7 @@ Procedure
 from __future__ import annotations
 
 import argparse
+import functools
 import os
 import shlex
 import subprocess
@@ -31,7 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from . import corpuslib as lib
-from . import procs
+from . import models, procs
 from .textops import outline_for
 
 PROMPT_VERSION = "1"
@@ -103,6 +106,31 @@ def cmd_outline(manifest: dict[str, Any], cache: Path) -> int:
     return 1 if bad else 0
 
 
+def ledger_path(cache: Path, family: str) -> Path:
+    return cache / "twins" / f"{family}.ledger.jsonl"
+
+
+def start_refusal(cache: Path, family: str) -> str | None:
+    """Why a generate run must not start, or None. The ledger holds the spent count.
+
+    A twin of the family or a ledger lock with no ledger means an earlier run
+    spent calls that a fresh ledger would not count, which would reset the cap.
+    """
+    ledger = ledger_path(cache, family)
+    if ledger.exists():
+        return None
+    lock = ledger.with_name(ledger.name + ".lock")
+    left = sorted((cache / "twins").glob(f"twin.{family}.*.txt"))[:1]
+    if lock.exists():
+        left.append(lock)
+    if left:
+        return (
+            f"{left[0].name} exists without {ledger.name}, so the spent invocations "
+            "are unknown; restore the ledger or start with a fresh --cache"
+        )
+    return None
+
+
 def cmd_generate(
     manifest: dict[str, Any],
     cache: Path,
@@ -110,7 +138,49 @@ def cmd_generate(
     provider: str,
     limit: int | None,
     timeout: int,
+    max_invocations: int,
+    model: str | None = None,
 ) -> int:
+    """Write one twin per pending slot, each call reserved in the family ledger.
+
+    Exits 2 at the invocation cap, keeping every twin already written, and
+    refuses to start when twins exist without their ledger.
+    """
+    refusal = start_refusal(cache, family)
+    if refusal:
+        print(f"evals.twins generate: {refusal}", file=sys.stderr)
+        return 2
+    try:
+        with models.Budget(max_invocations, ledger_path(cache, family)) as budget:
+            done = _generate(
+                manifest, cache, family, provider, limit, timeout, budget, model
+            )
+    except models.BudgetExceeded as exc:
+        print(
+            f"evals.twins generate: {exc}; {cache / 'twins'} keeps the finished twins",
+            file=sys.stderr,
+        )
+        return 2
+    except models.ModelEvalError as exc:
+        print(f"evals.twins generate: {exc}", file=sys.stderr)
+        return 2
+    if done is None:
+        return 1
+    print(f"{done} twins generated for family {family}")
+    return 0
+
+
+def _generate(
+    manifest: dict[str, Any],
+    cache: Path,
+    family: str,
+    provider: str,
+    limit: int | None,
+    timeout: int,
+    budget: models.Budget,
+    model: str | None,
+) -> int | None:
+    """The generate loop: the number of twins written, or None after a FAIL."""
     by_id = {d["id"]: d for d in manifest["documents"]}
     todo = [s for s in slots(manifest, family) if s["status"] == "pending"]
     done = 0
@@ -125,19 +195,21 @@ def cmd_generate(
                 f"FAIL {slot['id']}: outline hash differs from the manifest",
                 file=sys.stderr,
             )
-            return 1
+            return None
         prompt = PROMPT.format(
             genre=parent["genre"], format=parent["format"], outline=outline
         )
-        text = run_provider(provider, prompt, timeout).strip()
+        # Reserved on disk before the provider starts.
+        text = budget.charged(
+            functools.partial(run_provider, provider, prompt, timeout), model
+        ).strip()
         if not text:
             print(f"FAIL {slot['id']}: provider returned no text", file=sys.stderr)
-            return 1
+            return None
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(lib.normalise(text) + "\n", encoding="utf-8")
         done += 1
-    print(f"{done} twins generated for family {family}")
-    return 0
+    return done
 
 
 def cmd_record(
@@ -169,7 +241,7 @@ def cmd_record(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("action", choices=["outline", "generate", "record"])
     parser.add_argument(
         "--cache",
@@ -179,15 +251,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--family")
     parser.add_argument("--provider-cmd", help="command that reads a prompt on stdin")
     parser.add_argument("--model", help="model name to record in the manifest")
-    parser.add_argument("--limit", type=int)
+    parser.add_argument("--limit", type=int, help="generate at most this many slots")
+    parser.add_argument(
+        "--max-invocations",
+        type=int,
+        help="generate: hard cap on provider calls, counted in the family ledger across resumes",
+    )
     parser.add_argument("--timeout", type=int, default=300)
     args = parser.parse_args(argv)
     manifest = lib.load_manifest()
     if args.action == "outline":
         return cmd_outline(manifest, args.cache)
     if args.action == "generate":
-        if not (args.family and args.provider_cmd):
-            parser.error("generate needs --family and --provider-cmd")
+        if not (args.family and args.provider_cmd and args.max_invocations is not None):
+            parser.error("generate needs --family, --provider-cmd and --max-invocations")
         return cmd_generate(
             manifest,
             args.cache,
@@ -195,6 +272,8 @@ def main(argv: list[str] | None = None) -> int:
             args.provider_cmd,
             args.limit,
             args.timeout,
+            args.max_invocations,
+            args.model,
         )
     return cmd_record(manifest, args.cache, args.model)
 

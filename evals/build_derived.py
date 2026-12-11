@@ -15,7 +15,10 @@ regenerate everything.
   changed number, flipped modal, swapped identifier). The gold edits are in
   the manifest. This is the zero-paraphrase tier; a model paraphrase is applied
   on top by a later run.
-- model-twin: pending slots only; see `evals.twins`.
+- model-twin: pending slots only; see `evals.twins`. Twin parents come from
+  every human genre (`TWIN_GENRES`), drawn under their own generator version
+  (`TWIN_GENERATOR_VERSION`), so adding twin parents leaves the seeded, control
+  and rewrite documents byte-identical.
 """
 
 from __future__ import annotations
@@ -45,8 +48,17 @@ BANK_PATH = lib.EVALS_DIR / "defect-bank.json"
 PROSE_GENRES = ("product", "reference", "tutorials", "readmes", "adrs")
 SEEDED_PARENTS = 70
 REWRITE_PARENTS = 50
+# The twin parents of generator v1: 24 Markdown parents drawn from the prose
+# genres. They keep their slot ids, so v2 draws them first, unchanged.
 TWIN_PARENTS = 24
-TWIN_FAMILIES = ("anthropic", "openai", "google")
+TWIN_GENERATOR_VERSION = "2"
+# Every human genre gets twin parents. The seeding genres stay `PROSE_GENRES`.
+TWIN_GENRES = tuple(g for g in lib.GENRES if g != "assistant-answers")
+TWIN_PER_GENRE = 8
+TWIN_MAX_WORDS = 4000
+# Formats a model can write as text from an outline; draw.io XML is not one.
+TWIN_EXCLUDED_FORMATS = ("drawio",)
+TWIN_FAMILIES = ("anthropic", "openai", "mistral")
 DEFECTS_PER_DOC = 3
 EDITS_PER_DOC = 4
 DERIVED_ORIGINS = ("seeded-defect", "clean-control", "rewrite-pair", "model-twin")
@@ -62,6 +74,10 @@ MODALS = (
 
 def _rng(*parts: str) -> random.Random:
     return random.Random("|".join((SEED, GENERATOR_VERSION, *parts)))
+
+
+def _twin_rng(*parts: str) -> random.Random:
+    return random.Random("|".join((SEED, "twins", TWIN_GENERATOR_VERSION, *parts)))
 
 
 def bank_digest(bank: dict[str, Any]) -> str:
@@ -346,9 +362,36 @@ def generate_all(
         rewrite = plant_edits(parent, read(parent))
         if rewrite:
             outputs.append(rewrite)
-    twin_parents = [p for p in parents if p["format"] == "markdown"]
-    twin_pick = _rng("twins").sample(twin_parents, min(len(twin_parents), TWIN_PARENTS))
-    return outputs, twin_slots(sorted(twin_pick, key=lambda d: d["id"]), read)
+    return outputs, twin_slots(pick_twin_parents(manifest, parents), read)
+
+
+def pick_twin_parents(
+    manifest: dict[str, Any], parents: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Up to `TWIN_PER_GENRE` committed human parents for each of `TWIN_GENRES`.
+
+    The v1 draw comes first and is kept whole, so its slot ids do not change.
+    Each genre is then filled to `TWIN_PER_GENRE` by a draw seeded with the genre
+    and `TWIN_GENERATOR_VERSION`. A genre with too few candidates gets them all.
+    """
+    legacy = [p for p in parents if p["format"] == "markdown"]
+    chosen = _rng("twins").sample(legacy, min(len(legacy), TWIN_PARENTS))
+    taken = {p["id"] for p in chosen}
+    for genre in TWIN_GENRES:
+        have = sum(1 for p in chosen if p["genre"] == genre)
+        candidates = [
+            d
+            for d in sorted(manifest["documents"], key=lambda d: d["id"])
+            if d["origin"] == "human"
+            and d["committed"]
+            and d["genre"] == genre
+            and d["format"] not in TWIN_EXCLUDED_FORMATS
+            and d["words"] <= TWIN_MAX_WORDS
+            and d["id"] not in taken
+        ]
+        need = max(0, TWIN_PER_GENRE - have)
+        chosen += _twin_rng(genre).sample(candidates, min(need, len(candidates)))
+    return sorted(chosen, key=lambda d: d["id"])
 
 
 def committed_reader(doc: dict[str, Any]) -> str:
@@ -390,6 +433,7 @@ def main(argv: list[str] | None = None) -> int:
         "generator_version": GENERATOR_VERSION,
         "bank_sha256": bank_digest(bank),
         "twin_families": list(TWIN_FAMILIES),
+        "twin_generator": f"twins/v{TWIN_GENERATOR_VERSION}",
     }
     lib.dump_manifest(manifest)
     errors = lib.validate_manifest(manifest)

@@ -18665,6 +18665,23 @@
    }
   },
   {
+   "id": "twin.anthropic.adrs.adr-madr.docs-decisions-0010-support-categories-md.3047de",
+   "genre": "adrs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "adrs.adr-madr.docs-decisions-0010-support-categories-md.3047de",
+    "outline_sha256": "dc34cef723466a765767f6940b46e6520da23e745c8b0c2171cf0e47549adf10"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
    "id": "twin.anthropic.adrs.alphagov-content-publisher.docs-adr-0003-initial-domain-modelling-md.072214",
    "genre": "adrs",
    "origin": "model-twin",
@@ -18677,6 +18694,23 @@
     "family": "anthropic",
     "outline_of": "adrs.alphagov-content-publisher.docs-adr-0003-initial-domain-modelling-md.072214",
     "outline_sha256": "fbe9291345e25826019912675ff4247193fe9f3a2426b2574e3df04f2178eab7"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.adrs.alphagov-content-publisher.docs-adr-0004-editing-microcopy-md.e1acc6",
+   "genre": "adrs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "adrs.alphagov-content-publisher.docs-adr-0004-editing-microcopy-md.e1acc6",
+    "outline_sha256": "e6ac73e2b4fe8913067e04e4753085304b8a2714702973fd0099c186a5a60979"
    },
    "sha256": null,
    "committed": false
@@ -18711,6 +18745,601 @@
     "family": "anthropic",
     "outline_of": "adrs.backstage-backstage.docs-architecture-decisions-adr002-default-catal.edd43a",
     "outline_sha256": "59dc1b96b9d65c0b5f6f7e3144e8a25df01fa9021ce0b1c4ded463e671edbd3f"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.adrs.backstage-backstage.docs-architecture-decisions-adr006-avoid-react-f.755cca",
+   "genre": "adrs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "adrs.backstage-backstage.docs-architecture-decisions-adr006-avoid-react-f.755cca",
+    "outline_sha256": "049444868ca4aad03a276c4a66e8714b5be7879981bf8ea95aba2c24000d9015"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.adrs.thomvaill-log4brains.docs-adr-20200924-use-markdown-architectural-dec.e3c70f",
+   "genre": "adrs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "adrs.thomvaill-log4brains.docs-adr-20200924-use-markdown-architectural-dec.e3c70f",
+    "outline_sha256": "c3908c69ac40cf6a45da3f81c96859cecb9b17f5b29a1826b48339b5450d5b83"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.adrs.thomvaill-log4brains.docs-adr-20210113-distribute-log4brains-as-a-glo.513c09",
+   "genre": "adrs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "adrs.thomvaill-log4brains.docs-adr-20210113-distribute-log4brains-as-a-glo.513c09",
+    "outline_sha256": "6394cd1c91583726bf2d3cde7f1083f95b00d5b3c71e893ae8fa1abd233fafb4"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.changelogs.expressjs-express.history-md-1.837308",
+   "genre": "changelogs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "changelogs.expressjs-express.history-md-1.837308",
+    "outline_sha256": "556420dc3e02962e614b44c3376f3ac4affdf4b9a7332e4078ba0ab8ac95dbde"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.changelogs.kubernetes-kubernetes.changelog-changelog-1-22-md-1.3ec7f4",
+   "genre": "changelogs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "changelogs.kubernetes-kubernetes.changelog-changelog-1-22-md-1.3ec7f4",
+    "outline_sha256": "4c9156c36a72d1da57c5dd4adf700d7a79496aaa7617431b2e5c78629ba9349d"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.changelogs.numpy-numpy.doc-source-release-1-21-0-notes-rst.b0608f",
+   "genre": "changelogs",
+   "origin": "model-twin",
+   "format": "rst",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "changelogs.numpy-numpy.doc-source-release-1-21-0-notes-rst.b0608f",
+    "outline_sha256": "d6c4164cb5ae1a3bc58c4b8145b9e429fb4ecd9e9d2b6bea6a7ecf8f3a27ad8b"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.changelogs.numpy-numpy.doc-source-release-1-22-0-notes-rst.47a885",
+   "genre": "changelogs",
+   "origin": "model-twin",
+   "format": "rst",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "changelogs.numpy-numpy.doc-source-release-1-22-0-notes-rst.47a885",
+    "outline_sha256": "88fe8cfcb54064100d8fbcb219e1c38ec6fda3fd710703c2055be5456e91cfc4"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.changelogs.numpy-numpy.doc-source-release-1-23-0-notes-rst.2af689",
+   "genre": "changelogs",
+   "origin": "model-twin",
+   "format": "rst",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "changelogs.numpy-numpy.doc-source-release-1-23-0-notes-rst.2af689",
+    "outline_sha256": "53cddc8145b3a4eedddbe13a63777b05ece4f3e06226b9d6f37da9eca24ef789"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.changelogs.pallets-click.changes-rst-1.ef5245",
+   "genre": "changelogs",
+   "origin": "model-twin",
+   "format": "rst",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "changelogs.pallets-click.changes-rst-1.ef5245",
+    "outline_sha256": "f6a55cd269676aac97c14830fe371c89be7f32056686ca0555264204a0e4f66e"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.changelogs.psf-requests.history-md-1.964cfc",
+   "genre": "changelogs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "changelogs.psf-requests.history-md-1.964cfc",
+    "outline_sha256": "673d6e97f5d109e782e741b96a39d8ddb7fcffc06f3a8004e23e6d97d24b2a58"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.changelogs.tokio-rs-tokio.tokio-changelog-md-1.d695e4",
+   "genre": "changelogs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "changelogs.tokio-rs-tokio.tokio-changelog-md-1.d695e4",
+    "outline_sha256": "75fc452a9f71b1567e3117e9cad34576470a485570c4486eaf9138aad0f776d3"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.code-comments.burntsushi-ripgrep.crates-ignore-src-gitignore-rs-526.a76cc0",
+   "genre": "code-comments",
+   "origin": "model-twin",
+   "format": "rust",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "code-comments.burntsushi-ripgrep.crates-ignore-src-gitignore-rs-526.a76cc0",
+    "outline_sha256": "bd8f595813cea567ce6da785b122c0df23622b3bf6b54cadfd9015b407d8e94a"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.code-comments.burntsushi-ripgrep.crates-printer-src-util-rs-248.0a540e",
+   "genre": "code-comments",
+   "origin": "model-twin",
+   "format": "rust",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "code-comments.burntsushi-ripgrep.crates-printer-src-util-rs-248.0a540e",
+    "outline_sha256": "4a84b058ad2fb0692de621fb49f642f33935764e5718120f0e60fc85bfddc3e7"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.code-comments.golang-go.src-net-dial-go-190.26368e",
+   "genre": "code-comments",
+   "origin": "model-twin",
+   "format": "go",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "code-comments.golang-go.src-net-dial-go-190.26368e",
+    "outline_sha256": "296dfe8d066f583aebcf39cd89a3a07102244c23f0c87579e834ad3ea4a20e60"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.code-comments.golang-go.src-net-textproto-reader-go-423.c33b2e",
+   "genre": "code-comments",
+   "origin": "model-twin",
+   "format": "go",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "code-comments.golang-go.src-net-textproto-reader-go-423.c33b2e",
+    "outline_sha256": "c6916d76565637379257830e6a24c0112819cc90327da7e11e1a672245a1e5ed"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.code-comments.microsoft-typescript.src-services-codefixes-importfixes-ts-878.92f1a2",
+   "genre": "code-comments",
+   "origin": "model-twin",
+   "format": "typescript",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "code-comments.microsoft-typescript.src-services-codefixes-importfixes-ts-878.92f1a2",
+    "outline_sha256": "e47a2e4838e18338266b59fe3473d80b9412531beb77cfb9e2a826dcccacb09c"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.code-comments.pallets-flask.src-flask-json-init-py-15.1ac1fd",
+   "genre": "code-comments",
+   "origin": "model-twin",
+   "format": "python",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "code-comments.pallets-flask.src-flask-json-init-py-15.1ac1fd",
+    "outline_sha256": "07f23cf65030a927f1657d154293f699520885e0b214fd4361e4bed0e70a25a6"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.code-comments.psf-requests.requests-utils-py-803.9fdf10",
+   "genre": "code-comments",
+   "origin": "model-twin",
+   "format": "python",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "code-comments.psf-requests.requests-utils-py-803.9fdf10",
+    "outline_sha256": "18851b93560e8e72c5c4781648de035143b49d6347443efcf3e58006634eebd7"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.code-comments.tokio-rs-tokio.tokio-src-runtime-task-join-rs-97.5c83e7",
+   "genre": "code-comments",
+   "origin": "model-twin",
+   "format": "rust",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "code-comments.tokio-rs-tokio.tokio-src-runtime-task-join-rs-97.5c83e7",
+    "outline_sha256": "fe216780b791a3dc45eb8ff7387d953c4e23a54f4613698aff582657b1225a52"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.commits.burntsushi-ripgrep.0bc4f0447b05.80a1d6",
+   "genre": "commits",
+   "origin": "model-twin",
+   "format": "commit-message",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "commits.burntsushi-ripgrep.0bc4f0447b05.80a1d6",
+    "outline_sha256": "65819097c3d1258bec012861e9f1d15ef48fa58b5eb402cba4c83cf8655873c8"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.commits.burntsushi-ripgrep.ee21897ebd35.8601c9",
+   "genre": "commits",
+   "origin": "model-twin",
+   "format": "commit-message",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "commits.burntsushi-ripgrep.ee21897ebd35.8601c9",
+    "outline_sha256": "9550847857b3c19c4640455095fbc4275c5a80927cfcefedb4d1bba4f4822c89"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.commits.burntsushi-ripgrep.f8418c6a5271.2b1f7b",
+   "genre": "commits",
+   "origin": "model-twin",
+   "format": "commit-message",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "commits.burntsushi-ripgrep.f8418c6a5271.2b1f7b",
+    "outline_sha256": "577670242286475e574c5be605603509be9be76b6be51f1bc52d3fa816211c84"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.commits.golang-go.0ca355318f6c.d153cd",
+   "genre": "commits",
+   "origin": "model-twin",
+   "format": "commit-message",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "commits.golang-go.0ca355318f6c.d153cd",
+    "outline_sha256": "60a6f9c0dfa4018e8e7079c537134c9cf810425b82ec180373aebf357bc9f433"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.commits.kubernetes-kubernetes.023baa5e45dd.4bd221",
+   "genre": "commits",
+   "origin": "model-twin",
+   "format": "commit-message",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "commits.kubernetes-kubernetes.023baa5e45dd.4bd221",
+    "outline_sha256": "7e5e8f654fd3b10b81aaf5dae76f36276434e638a52dcc0352494e82497d8cde"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.commits.neovim-neovim.be0f284ae1c9.7e20de",
+   "genre": "commits",
+   "origin": "model-twin",
+   "format": "commit-message",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "commits.neovim-neovim.be0f284ae1c9.7e20de",
+    "outline_sha256": "1d0c24140bd6dea64f36dbcf97fe6be4648197fef95a5fbc9096236b06a862ce"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.commits.redis-redis.464aa04188c4.b9b187",
+   "genre": "commits",
+   "origin": "model-twin",
+   "format": "commit-message",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "commits.redis-redis.464aa04188c4.b9b187",
+    "outline_sha256": "6e18b208ec470e8247952f18b1f53954f26833a35789a981a9570fa532438847"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.commits.rust-lang-rust.5a1c8e8e5c8b.18dc97",
+   "genre": "commits",
+   "origin": "model-twin",
+   "format": "commit-message",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "commits.rust-lang-rust.5a1c8e8e5c8b.18dc97",
+    "outline_sha256": "68186c3ccd2428a7a8151b032ad404d01526545abcffaed5bb2067b6c98ae00e"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.diagrams.apache-incubator-resilientdb-blog.docs-posts-2017-06-06-mermaid-md-f616cd5.e429f8",
+   "genre": "diagrams",
+   "origin": "model-twin",
+   "format": "mermaid-markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "diagrams.apache-incubator-resilientdb-blog.docs-posts-2017-06-06-mermaid-md-f616cd5.e429f8",
+    "outline_sha256": "90d23e6aed90a169823b03d57e8fef3586b3ae9c2ee2520bb97f1a02a3052e17"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.diagrams.apache-tinkerpop.gremlin-go-design-md-f65023a.6284ff",
+   "genre": "diagrams",
+   "origin": "model-twin",
+   "format": "mermaid-markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "diagrams.apache-tinkerpop.gremlin-go-design-md-f65023a.6284ff",
+    "outline_sha256": "87d93b670de5fba46074273f2ea365984b7826ca694bfd76224a941e04615cf3"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.diagrams.emersonbottero-vitepress-plugin-mermaid.docs-guide-getting-started-md-4ebf1c9.c343f9",
+   "genre": "diagrams",
+   "origin": "model-twin",
+   "format": "mermaid-markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "diagrams.emersonbottero-vitepress-plugin-mermaid.docs-guide-getting-started-md-4ebf1c9.c343f9",
+    "outline_sha256": "64b78cb8ae2afda283879935ec3ee4d741256afe85293573724ba767df74f78c"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.diagrams.emersonbottero-vitepress-plugin-mermaid.docs-guide-styles-md-71dd9f9.9d7686",
+   "genre": "diagrams",
+   "origin": "model-twin",
+   "format": "mermaid-markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "diagrams.emersonbottero-vitepress-plugin-mermaid.docs-guide-styles-md-71dd9f9.9d7686",
+    "outline_sha256": "faf84124b87fb867f7c91ec7f9ca5151663509a92008d8f5d70e33cd7b87fc85"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.diagrams.jakesteam-mermaid.class-md-e5076ad.96c7d8",
+   "genre": "diagrams",
+   "origin": "model-twin",
+   "format": "mermaid-markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "diagrams.jakesteam-mermaid.class-md-e5076ad.96c7d8",
+    "outline_sha256": "8f025d30e17ff4e6a5463f7bec83a67a995167eb901856e43b640ef142c398f1"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.diagrams.jakesteam-mermaid.gantt-md-e5076ad.c1e6e2",
+   "genre": "diagrams",
+   "origin": "model-twin",
+   "format": "mermaid-markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "diagrams.jakesteam-mermaid.gantt-md-e5076ad.c1e6e2",
+    "outline_sha256": "1076554a24153f74a88f3fc3980b87c2c0ca1932609b21a9be7755f3cf8be0a0"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.diagrams.packtpublishing-the-official-guide-to-me.chapter02-gatsby-gitbook-starter-content-introdu.b723c4",
+   "genre": "diagrams",
+   "origin": "model-twin",
+   "format": "mermaid-markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "diagrams.packtpublishing-the-official-guide-to-me.chapter02-gatsby-gitbook-starter-content-introdu.b723c4",
+    "outline_sha256": "0c8835b2440176337dd96016ca18e1e70b3c877e09899ca2890b2aa2bdb6b113"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.diagrams.truecommerce-mermaidjs-blazor.readme-md-4e1f636.1548e5",
+   "genre": "diagrams",
+   "origin": "model-twin",
+   "format": "mermaid-markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "diagrams.truecommerce-mermaidjs-blazor.readme-md-4e1f636.1548e5",
+    "outline_sha256": "97f345ec738b2027ad49effddb3ebda26430dff81628e82312629c4235750f0c"
    },
    "sha256": null,
    "committed": false
@@ -18852,6 +19481,142 @@
    "committed": false
   },
   {
+   "id": "twin.anthropic.prs.astral-sh-ruff.pr-137.4bfc5d",
+   "genre": "prs",
+   "origin": "model-twin",
+   "format": "pull-request",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "prs.astral-sh-ruff.pr-137.4bfc5d",
+    "outline_sha256": "827d96c09dee2fa4b771abe7d274a55d52e62faf694a666f39e74b2655db9426"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.prs.denoland-deno.pr-13725.68c059",
+   "genre": "prs",
+   "origin": "model-twin",
+   "format": "pull-request",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "prs.denoland-deno.pr-13725.68c059",
+    "outline_sha256": "ec6b2b567ea7f3d19907c2ade1ccec410d056f014c4cec57b5d21a729ea166d0"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.prs.fastapi-fastapi.pr-3144.c548fe",
+   "genre": "prs",
+   "origin": "model-twin",
+   "format": "pull-request",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "prs.fastapi-fastapi.pr-3144.c548fe",
+    "outline_sha256": "57f925ea06e57ddd6749685f984bf312767f1ab33ec60bffec575bf214bd82ce"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.prs.fastapi-fastapi.pr-5077.9931a8",
+   "genre": "prs",
+   "origin": "model-twin",
+   "format": "pull-request",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "prs.fastapi-fastapi.pr-5077.9931a8",
+    "outline_sha256": "28c1258cfa80f96ba49dca8e7ca349c296d66fd092fef427b0b83c796a1a8100"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.prs.kubernetes-kubernetes.pr-103379.5ee744",
+   "genre": "prs",
+   "origin": "model-twin",
+   "format": "pull-request",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "prs.kubernetes-kubernetes.pr-103379.5ee744",
+    "outline_sha256": "33b37bd58bad40693fd7a5f2f589e9f74444e3a8a64993f6eb896c7853040e35"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.prs.pydantic-pydantic.pr-3473.9cd886",
+   "genre": "prs",
+   "origin": "model-twin",
+   "format": "pull-request",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "prs.pydantic-pydantic.pr-3473.9cd886",
+    "outline_sha256": "6e6ca5b8dad760948d3bb5962139912f43aede843cfbc2f0d021c3d3f710cf7f"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.prs.tokio-rs-tokio.pr-4675.f386fc",
+   "genre": "prs",
+   "origin": "model-twin",
+   "format": "pull-request",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "prs.tokio-rs-tokio.pr-4675.f386fc",
+    "outline_sha256": "a2fed38df8c5f01fc50237cffc6c1963d94685b7065735b8990261e9c76f08c5"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.prs.vercel-next-js.pr-32601.6e98f9",
+   "genre": "prs",
+   "origin": "model-twin",
+   "format": "pull-request",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "prs.vercel-next-js.pr-32601.6e98f9",
+    "outline_sha256": "bc7cef543374b6a238df41571eee95babaefcb1cd9e66467714f0097403a2d19"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
    "id": "twin.anthropic.readmes.jesseduffield-lazygit.readme-md.e2d28f",
    "genre": "readmes",
    "origin": "model-twin",
@@ -18886,6 +19651,23 @@
    "committed": false
   },
   {
+   "id": "twin.anthropic.readmes.neovim-neovim.readme-md.8fa2e0",
+   "genre": "readmes",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "readmes.neovim-neovim.readme-md.8fa2e0",
+    "outline_sha256": "bfafe501edab28768285f3e580b52f89fd2b7c121e74fb2f9674556ae7530c7e"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
    "id": "twin.anthropic.readmes.redis-redis.readme-md.15e5f2",
    "genre": "readmes",
    "origin": "model-twin",
@@ -18898,6 +19680,40 @@
     "family": "anthropic",
     "outline_of": "readmes.redis-redis.readme-md.15e5f2",
     "outline_sha256": "3a5f097be78ca3945422c669f22d4cc8c3c87d74105e98017e9a75bb843dcb90"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.readmes.sharkdp-bat.readme-md.bb663f",
+   "genre": "readmes",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "readmes.sharkdp-bat.readme-md.bb663f",
+    "outline_sha256": "7e02988c39625364bc6596dbc01afd36ab91e2a62139b6c4a5de27b2488014e1"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.readmes.starship-starship.readme-md.3af52d",
+   "genre": "readmes",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "readmes.starship-starship.readme-md.3af52d",
+    "outline_sha256": "1f847f0e7440f02bdae6d6f9b8a75cb539c56e82d5e9d64f07907a68133382ee"
    },
    "sha256": null,
    "committed": false
@@ -18937,6 +19753,57 @@
    "committed": false
   },
   {
+   "id": "twin.anthropic.reference.django-django.docs-ref-contrib-gis-layermapping-txt.752470",
+   "genre": "reference",
+   "origin": "model-twin",
+   "format": "rst",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "reference.django-django.docs-ref-contrib-gis-layermapping-txt.752470",
+    "outline_sha256": "658b29aafa196cb44e160306a904f81abd765d83f99a4a5681ac4e56963e7522"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.reference.django-django.docs-ref-contrib-gis-model-api-txt.5fea7c",
+   "genre": "reference",
+   "origin": "model-twin",
+   "format": "rst",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "reference.django-django.docs-ref-contrib-gis-model-api-txt.5fea7c",
+    "outline_sha256": "8d65c1d56187348b51aeec1452b6afbee750d9b7baa07bab85f982b577a173e6"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.reference.kubernetes-website.content-en-docs-reference-kubernetes-api-authori.0b620a",
+   "genre": "reference",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "reference.kubernetes-website.content-en-docs-reference-kubernetes-api-authori.0b620a",
+    "outline_sha256": "e91de29fa35cd28e3b83fd60a95cf8e976739b3ed954d135e64a6ec16655f994"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
    "id": "twin.anthropic.reference.kubernetes-website.content-en-docs-reference-setup-tools-kubeadm-ku.0cbbcf",
    "genre": "reference",
    "origin": "model-twin",
@@ -18949,6 +19816,40 @@
     "family": "anthropic",
     "outline_of": "reference.kubernetes-website.content-en-docs-reference-setup-tools-kubeadm-ku.0cbbcf",
     "outline_sha256": "bd019d0075bc414248ab6c15a5f18a748bd9cf671ec9e7e109ec313d0032cc54"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.reference.nodejs-node.doc-api-wasi-md.adc9a7",
+   "genre": "reference",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "reference.nodejs-node.doc-api-wasi-md.adc9a7",
+    "outline_sha256": "92b01fe8532befb0050f15dabfdaf1bc7477699ac962a42c7be1a5da32169956"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.reference.numpy-numpy.doc-source-reference-c-api-config-rst.515693",
+   "genre": "reference",
+   "origin": "model-twin",
+   "format": "rst",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "reference.numpy-numpy.doc-source-reference-c-api-config-rst.515693",
+    "outline_sha256": "7c1206d62eba1b0ad896a3b7e63e5d857a605d27f17b0f7a6ebbc4504be60caa"
    },
    "sha256": null,
    "committed": false
@@ -18983,6 +19884,23 @@
     "family": "anthropic",
     "outline_of": "reference.rust-lang-reference.src-trait-bounds-md.5218db",
     "outline_sha256": "5d6c180c238ba8c60a61378dcd00d788351bca9550cecbc853cf88e4fdca8362"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.tutorials.django-django.docs-intro-tutorial02-txt.9fc751",
+   "genre": "tutorials",
+   "origin": "model-twin",
+   "format": "rst",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "tutorials.django-django.docs-intro-tutorial02-txt.9fc751",
+    "outline_sha256": "ceffa80fd4118e55a9f1b6460a68561fd10b99a8a94215de9a7d792cf5240e93"
    },
    "sha256": null,
    "committed": false
@@ -19073,7 +19991,313 @@
    "committed": false
   },
   {
-   "id": "twin.google.adrs.alphagov-content-publisher.docs-adr-0003-initial-domain-modelling-md.072214",
+   "id": "twin.anthropic.tutorials.microsoft-web-dev-for-beginners.2-js-basics-3-making-decisions-readme-md.61cc50",
+   "genre": "tutorials",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "tutorials.microsoft-web-dev-for-beginners.2-js-basics-3-making-decisions-readme-md.61cc50",
+    "outline_sha256": "f85dbc98532c5ed6bf2c009ee734dd18575f5e60d66ae5c629aff7735c0cac67"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.tutorials.microsoft-web-dev-for-beginners.6-space-game-6-end-condition-readme-md.91fc33",
+   "genre": "tutorials",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "tutorials.microsoft-web-dev-for-beginners.6-space-game-6-end-condition-readme-md.91fc33",
+    "outline_sha256": "1e3567deaae7ea261740cc25eaf97389e775034c087054e4a519e121de8a7769"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.ui-strings.element-hq-element-web.src-i18n-strings-en-en-json-1.afacca",
+   "genre": "ui-strings",
+   "origin": "model-twin",
+   "format": "json",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "ui-strings.element-hq-element-web.src-i18n-strings-en-en-json-1.afacca",
+    "outline_sha256": "a2f31f94a86df67791df78d3079e0c98d7da8defa2611887601cb04125f7faca"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.ui-strings.home-assistant-core.homeassistant-components-awair-strings-json.741735",
+   "genre": "ui-strings",
+   "origin": "model-twin",
+   "format": "json",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "ui-strings.home-assistant-core.homeassistant-components-awair-strings-json.741735",
+    "outline_sha256": "7a8f798620d3a74aac202601f3af1c95085780230d6f33471ce607b7115f0401"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.ui-strings.home-assistant-core.homeassistant-components-fritzbox-strings-json.228a52",
+   "genre": "ui-strings",
+   "origin": "model-twin",
+   "format": "json",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "ui-strings.home-assistant-core.homeassistant-components-fritzbox-strings-json.228a52",
+    "outline_sha256": "5d68c80d01807658fe10b126dad70b41b6ea748a0d07dcc220e5c7874cf64f25"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.ui-strings.home-assistant-core.homeassistant-components-here-travel-time-string.ace54a",
+   "genre": "ui-strings",
+   "origin": "model-twin",
+   "format": "json",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "ui-strings.home-assistant-core.homeassistant-components-here-travel-time-string.ace54a",
+    "outline_sha256": "ba2ec2390056e1fb737d987dcef1176a7a92044753b9fc52ee60f35da48fb504"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.ui-strings.home-assistant-core.homeassistant-components-nam-strings-json.29f919",
+   "genre": "ui-strings",
+   "origin": "model-twin",
+   "format": "json",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "ui-strings.home-assistant-core.homeassistant-components-nam-strings-json.29f919",
+    "outline_sha256": "9393345dd47561c083866493195764f9be46d855677f87a826bb760c7f5cc0c3"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.ui-strings.microsoft-vscode.extensions-emmet-package-nls-json.d070c2",
+   "genre": "ui-strings",
+   "origin": "model-twin",
+   "format": "json",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "ui-strings.microsoft-vscode.extensions-emmet-package-nls-json.d070c2",
+    "outline_sha256": "48c334ac44930c9199b85fda8a7e861f740f20ff2d585d4ea9d5570a7a1e04df"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.ui-strings.microsoft-vscode.extensions-npm-package-nls-json.66f216",
+   "genre": "ui-strings",
+   "origin": "model-twin",
+   "format": "json",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "ui-strings.microsoft-vscode.extensions-npm-package-nls-json.66f216",
+    "outline_sha256": "8ecf08dad0bf0077229f8dc1342cdbcb5cb7ca39cd74462983c1a9152e21f13e"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.ui-strings.microsoft-vscode.extensions-references-view-package-nls-json.f67965",
+   "genre": "ui-strings",
+   "origin": "model-twin",
+   "format": "json",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "ui-strings.microsoft-vscode.extensions-references-view-package-nls-json.f67965",
+    "outline_sha256": "0ca510066782788115767bce09ca89e32dd7858d93a12aabe0cc1e0655cf94d1"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.vendor-docs.auth0-docs.articles-tokens-concepts-signing-algorithms-md.c64712",
+   "genre": "vendor-docs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "vendor-docs.auth0-docs.articles-tokens-concepts-signing-algorithms-md.c64712",
+    "outline_sha256": "f357f4e40a243269ecfae0aea0afeef11b69f47da65e037f95478a9411990543"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.vendor-docs.awsdocs-amazon-s3-developer-guide.doc-source-how-to-set-lifecycle-configuration-in.302e7b",
+   "genre": "vendor-docs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "vendor-docs.awsdocs-amazon-s3-developer-guide.doc-source-how-to-set-lifecycle-configuration-in.302e7b",
+    "outline_sha256": "ae84134e54ba0d3311d2f6000986dbe64c1f5c31908c56f7d8a78dd31e9ecad3"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.vendor-docs.cloudflare-cloudflare-docs.content-cache-about-early-hints-md.fc27c0",
+   "genre": "vendor-docs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "vendor-docs.cloudflare-cloudflare-docs.content-cache-about-early-hints-md.fc27c0",
+    "outline_sha256": "2b8e7c957e5f720d58ba21185b9d05e7a985c8c01797a2ec448fbdec33a8dfd6"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.vendor-docs.microsoftdocs-azure-docs.articles-application-gateway-overview-md.98f53b",
+   "genre": "vendor-docs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "vendor-docs.microsoftdocs-azure-docs.articles-application-gateway-overview-md.98f53b",
+    "outline_sha256": "37b4efb494fa6543225e6e33a63460bc5cbb1727320793bb7d65c8b81d18a0de"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.vendor-docs.microsoftdocs-azure-docs.articles-availability-zones-overview-md.997575",
+   "genre": "vendor-docs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "vendor-docs.microsoftdocs-azure-docs.articles-availability-zones-overview-md.997575",
+    "outline_sha256": "6f03fe7a4c91a7cbcd62c3a06e932c6be52d5177c1cbc044d5e33db27308288b"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-across-teams-overview-md.dba0fd",
+   "genre": "vendor-docs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-across-teams-overview-md.dba0fd",
+    "outline_sha256": "9f8bbd40bb92f86e45bdb7405914781a2297e85bff91e518376ea0d1cb277090"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-design-details-warehouse-overvi.08b696",
+   "genre": "vendor-docs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-design-details-warehouse-overvi.08b696",
+    "outline_sha256": "762e9efe267af744326b4f03d2882a82b84a5b922c1ca2165fe8874dfb52277f"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.anthropic.vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-production-about-planning-funct.fdd26b",
+   "genre": "vendor-docs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "anthropic",
+    "outline_of": "vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-production-about-planning-funct.fdd26b",
+    "outline_sha256": "1df85dff92c472491331352c18b74d185512dd8d3537e220fcdd405b052bb2b0"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.adrs.adr-madr.docs-decisions-0010-support-categories-md.3047de",
    "genre": "adrs",
    "origin": "model-twin",
    "format": "markdown",
@@ -19082,7 +20306,24 @@
    "status": "pending",
    "source": {
     "type": "model-output",
-    "family": "google",
+    "family": "mistral",
+    "outline_of": "adrs.adr-madr.docs-decisions-0010-support-categories-md.3047de",
+    "outline_sha256": "dc34cef723466a765767f6940b46e6520da23e745c8b0c2171cf0e47549adf10"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.adrs.alphagov-content-publisher.docs-adr-0003-initial-domain-modelling-md.072214",
+   "genre": "adrs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
     "outline_of": "adrs.alphagov-content-publisher.docs-adr-0003-initial-domain-modelling-md.072214",
     "outline_sha256": "fbe9291345e25826019912675ff4247193fe9f3a2426b2574e3df04f2178eab7"
    },
@@ -19090,7 +20331,7 @@
    "committed": false
   },
   {
-   "id": "twin.google.adrs.alphagov-govuk-infrastructure.docs-architecture-decisions-0005-use-eks-managed.fdded5",
+   "id": "twin.mistral.adrs.alphagov-content-publisher.docs-adr-0004-editing-microcopy-md.e1acc6",
    "genre": "adrs",
    "origin": "model-twin",
    "format": "markdown",
@@ -19099,7 +20340,24 @@
    "status": "pending",
    "source": {
     "type": "model-output",
-    "family": "google",
+    "family": "mistral",
+    "outline_of": "adrs.alphagov-content-publisher.docs-adr-0004-editing-microcopy-md.e1acc6",
+    "outline_sha256": "e6ac73e2b4fe8913067e04e4753085304b8a2714702973fd0099c186a5a60979"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.adrs.alphagov-govuk-infrastructure.docs-architecture-decisions-0005-use-eks-managed.fdded5",
+   "genre": "adrs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
     "outline_of": "adrs.alphagov-govuk-infrastructure.docs-architecture-decisions-0005-use-eks-managed.fdded5",
     "outline_sha256": "d6e45e5eb7ffb62639e8f24cd1d2df9960ec792450378bf1917aaacd6d092b8f"
    },
@@ -19107,7 +20365,7 @@
    "committed": false
   },
   {
-   "id": "twin.google.adrs.backstage-backstage.docs-architecture-decisions-adr002-default-catal.edd43a",
+   "id": "twin.mistral.adrs.backstage-backstage.docs-architecture-decisions-adr002-default-catal.edd43a",
    "genre": "adrs",
    "origin": "model-twin",
    "format": "markdown",
@@ -19116,7 +20374,7 @@
    "status": "pending",
    "source": {
     "type": "model-output",
-    "family": "google",
+    "family": "mistral",
     "outline_of": "adrs.backstage-backstage.docs-architecture-decisions-adr002-default-catal.edd43a",
     "outline_sha256": "59dc1b96b9d65c0b5f6f7e3144e8a25df01fa9021ce0b1c4ded463e671edbd3f"
    },
@@ -19124,7 +20382,602 @@
    "committed": false
   },
   {
-   "id": "twin.google.product.docker-docs.engine-release-notes-18-09-md.7429a1",
+   "id": "twin.mistral.adrs.backstage-backstage.docs-architecture-decisions-adr006-avoid-react-f.755cca",
+   "genre": "adrs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "adrs.backstage-backstage.docs-architecture-decisions-adr006-avoid-react-f.755cca",
+    "outline_sha256": "049444868ca4aad03a276c4a66e8714b5be7879981bf8ea95aba2c24000d9015"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.adrs.thomvaill-log4brains.docs-adr-20200924-use-markdown-architectural-dec.e3c70f",
+   "genre": "adrs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "adrs.thomvaill-log4brains.docs-adr-20200924-use-markdown-architectural-dec.e3c70f",
+    "outline_sha256": "c3908c69ac40cf6a45da3f81c96859cecb9b17f5b29a1826b48339b5450d5b83"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.adrs.thomvaill-log4brains.docs-adr-20210113-distribute-log4brains-as-a-glo.513c09",
+   "genre": "adrs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "adrs.thomvaill-log4brains.docs-adr-20210113-distribute-log4brains-as-a-glo.513c09",
+    "outline_sha256": "6394cd1c91583726bf2d3cde7f1083f95b00d5b3c71e893ae8fa1abd233fafb4"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.changelogs.expressjs-express.history-md-1.837308",
+   "genre": "changelogs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "changelogs.expressjs-express.history-md-1.837308",
+    "outline_sha256": "556420dc3e02962e614b44c3376f3ac4affdf4b9a7332e4078ba0ab8ac95dbde"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.changelogs.kubernetes-kubernetes.changelog-changelog-1-22-md-1.3ec7f4",
+   "genre": "changelogs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "changelogs.kubernetes-kubernetes.changelog-changelog-1-22-md-1.3ec7f4",
+    "outline_sha256": "4c9156c36a72d1da57c5dd4adf700d7a79496aaa7617431b2e5c78629ba9349d"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.changelogs.numpy-numpy.doc-source-release-1-21-0-notes-rst.b0608f",
+   "genre": "changelogs",
+   "origin": "model-twin",
+   "format": "rst",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "changelogs.numpy-numpy.doc-source-release-1-21-0-notes-rst.b0608f",
+    "outline_sha256": "d6c4164cb5ae1a3bc58c4b8145b9e429fb4ecd9e9d2b6bea6a7ecf8f3a27ad8b"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.changelogs.numpy-numpy.doc-source-release-1-22-0-notes-rst.47a885",
+   "genre": "changelogs",
+   "origin": "model-twin",
+   "format": "rst",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "changelogs.numpy-numpy.doc-source-release-1-22-0-notes-rst.47a885",
+    "outline_sha256": "88fe8cfcb54064100d8fbcb219e1c38ec6fda3fd710703c2055be5456e91cfc4"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.changelogs.numpy-numpy.doc-source-release-1-23-0-notes-rst.2af689",
+   "genre": "changelogs",
+   "origin": "model-twin",
+   "format": "rst",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "changelogs.numpy-numpy.doc-source-release-1-23-0-notes-rst.2af689",
+    "outline_sha256": "53cddc8145b3a4eedddbe13a63777b05ece4f3e06226b9d6f37da9eca24ef789"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.changelogs.pallets-click.changes-rst-1.ef5245",
+   "genre": "changelogs",
+   "origin": "model-twin",
+   "format": "rst",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "changelogs.pallets-click.changes-rst-1.ef5245",
+    "outline_sha256": "f6a55cd269676aac97c14830fe371c89be7f32056686ca0555264204a0e4f66e"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.changelogs.psf-requests.history-md-1.964cfc",
+   "genre": "changelogs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "changelogs.psf-requests.history-md-1.964cfc",
+    "outline_sha256": "673d6e97f5d109e782e741b96a39d8ddb7fcffc06f3a8004e23e6d97d24b2a58"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.changelogs.tokio-rs-tokio.tokio-changelog-md-1.d695e4",
+   "genre": "changelogs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "changelogs.tokio-rs-tokio.tokio-changelog-md-1.d695e4",
+    "outline_sha256": "75fc452a9f71b1567e3117e9cad34576470a485570c4486eaf9138aad0f776d3"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.code-comments.burntsushi-ripgrep.crates-ignore-src-gitignore-rs-526.a76cc0",
+   "genre": "code-comments",
+   "origin": "model-twin",
+   "format": "rust",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "code-comments.burntsushi-ripgrep.crates-ignore-src-gitignore-rs-526.a76cc0",
+    "outline_sha256": "bd8f595813cea567ce6da785b122c0df23622b3bf6b54cadfd9015b407d8e94a"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.code-comments.burntsushi-ripgrep.crates-printer-src-util-rs-248.0a540e",
+   "genre": "code-comments",
+   "origin": "model-twin",
+   "format": "rust",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "code-comments.burntsushi-ripgrep.crates-printer-src-util-rs-248.0a540e",
+    "outline_sha256": "4a84b058ad2fb0692de621fb49f642f33935764e5718120f0e60fc85bfddc3e7"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.code-comments.golang-go.src-net-dial-go-190.26368e",
+   "genre": "code-comments",
+   "origin": "model-twin",
+   "format": "go",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "code-comments.golang-go.src-net-dial-go-190.26368e",
+    "outline_sha256": "296dfe8d066f583aebcf39cd89a3a07102244c23f0c87579e834ad3ea4a20e60"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.code-comments.golang-go.src-net-textproto-reader-go-423.c33b2e",
+   "genre": "code-comments",
+   "origin": "model-twin",
+   "format": "go",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "code-comments.golang-go.src-net-textproto-reader-go-423.c33b2e",
+    "outline_sha256": "c6916d76565637379257830e6a24c0112819cc90327da7e11e1a672245a1e5ed"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.code-comments.microsoft-typescript.src-services-codefixes-importfixes-ts-878.92f1a2",
+   "genre": "code-comments",
+   "origin": "model-twin",
+   "format": "typescript",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "code-comments.microsoft-typescript.src-services-codefixes-importfixes-ts-878.92f1a2",
+    "outline_sha256": "e47a2e4838e18338266b59fe3473d80b9412531beb77cfb9e2a826dcccacb09c"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.code-comments.pallets-flask.src-flask-json-init-py-15.1ac1fd",
+   "genre": "code-comments",
+   "origin": "model-twin",
+   "format": "python",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "code-comments.pallets-flask.src-flask-json-init-py-15.1ac1fd",
+    "outline_sha256": "07f23cf65030a927f1657d154293f699520885e0b214fd4361e4bed0e70a25a6"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.code-comments.psf-requests.requests-utils-py-803.9fdf10",
+   "genre": "code-comments",
+   "origin": "model-twin",
+   "format": "python",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "code-comments.psf-requests.requests-utils-py-803.9fdf10",
+    "outline_sha256": "18851b93560e8e72c5c4781648de035143b49d6347443efcf3e58006634eebd7"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.code-comments.tokio-rs-tokio.tokio-src-runtime-task-join-rs-97.5c83e7",
+   "genre": "code-comments",
+   "origin": "model-twin",
+   "format": "rust",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "code-comments.tokio-rs-tokio.tokio-src-runtime-task-join-rs-97.5c83e7",
+    "outline_sha256": "fe216780b791a3dc45eb8ff7387d953c4e23a54f4613698aff582657b1225a52"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.commits.burntsushi-ripgrep.0bc4f0447b05.80a1d6",
+   "genre": "commits",
+   "origin": "model-twin",
+   "format": "commit-message",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "commits.burntsushi-ripgrep.0bc4f0447b05.80a1d6",
+    "outline_sha256": "65819097c3d1258bec012861e9f1d15ef48fa58b5eb402cba4c83cf8655873c8"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.commits.burntsushi-ripgrep.ee21897ebd35.8601c9",
+   "genre": "commits",
+   "origin": "model-twin",
+   "format": "commit-message",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "commits.burntsushi-ripgrep.ee21897ebd35.8601c9",
+    "outline_sha256": "9550847857b3c19c4640455095fbc4275c5a80927cfcefedb4d1bba4f4822c89"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.commits.burntsushi-ripgrep.f8418c6a5271.2b1f7b",
+   "genre": "commits",
+   "origin": "model-twin",
+   "format": "commit-message",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "commits.burntsushi-ripgrep.f8418c6a5271.2b1f7b",
+    "outline_sha256": "577670242286475e574c5be605603509be9be76b6be51f1bc52d3fa816211c84"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.commits.golang-go.0ca355318f6c.d153cd",
+   "genre": "commits",
+   "origin": "model-twin",
+   "format": "commit-message",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "commits.golang-go.0ca355318f6c.d153cd",
+    "outline_sha256": "60a6f9c0dfa4018e8e7079c537134c9cf810425b82ec180373aebf357bc9f433"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.commits.kubernetes-kubernetes.023baa5e45dd.4bd221",
+   "genre": "commits",
+   "origin": "model-twin",
+   "format": "commit-message",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "commits.kubernetes-kubernetes.023baa5e45dd.4bd221",
+    "outline_sha256": "7e5e8f654fd3b10b81aaf5dae76f36276434e638a52dcc0352494e82497d8cde"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.commits.neovim-neovim.be0f284ae1c9.7e20de",
+   "genre": "commits",
+   "origin": "model-twin",
+   "format": "commit-message",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "commits.neovim-neovim.be0f284ae1c9.7e20de",
+    "outline_sha256": "1d0c24140bd6dea64f36dbcf97fe6be4648197fef95a5fbc9096236b06a862ce"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.commits.redis-redis.464aa04188c4.b9b187",
+   "genre": "commits",
+   "origin": "model-twin",
+   "format": "commit-message",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "commits.redis-redis.464aa04188c4.b9b187",
+    "outline_sha256": "6e18b208ec470e8247952f18b1f53954f26833a35789a981a9570fa532438847"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.commits.rust-lang-rust.5a1c8e8e5c8b.18dc97",
+   "genre": "commits",
+   "origin": "model-twin",
+   "format": "commit-message",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "commits.rust-lang-rust.5a1c8e8e5c8b.18dc97",
+    "outline_sha256": "68186c3ccd2428a7a8151b032ad404d01526545abcffaed5bb2067b6c98ae00e"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.diagrams.apache-incubator-resilientdb-blog.docs-posts-2017-06-06-mermaid-md-f616cd5.e429f8",
+   "genre": "diagrams",
+   "origin": "model-twin",
+   "format": "mermaid-markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "diagrams.apache-incubator-resilientdb-blog.docs-posts-2017-06-06-mermaid-md-f616cd5.e429f8",
+    "outline_sha256": "90d23e6aed90a169823b03d57e8fef3586b3ae9c2ee2520bb97f1a02a3052e17"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.diagrams.apache-tinkerpop.gremlin-go-design-md-f65023a.6284ff",
+   "genre": "diagrams",
+   "origin": "model-twin",
+   "format": "mermaid-markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "diagrams.apache-tinkerpop.gremlin-go-design-md-f65023a.6284ff",
+    "outline_sha256": "87d93b670de5fba46074273f2ea365984b7826ca694bfd76224a941e04615cf3"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.diagrams.emersonbottero-vitepress-plugin-mermaid.docs-guide-getting-started-md-4ebf1c9.c343f9",
+   "genre": "diagrams",
+   "origin": "model-twin",
+   "format": "mermaid-markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "diagrams.emersonbottero-vitepress-plugin-mermaid.docs-guide-getting-started-md-4ebf1c9.c343f9",
+    "outline_sha256": "64b78cb8ae2afda283879935ec3ee4d741256afe85293573724ba767df74f78c"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.diagrams.emersonbottero-vitepress-plugin-mermaid.docs-guide-styles-md-71dd9f9.9d7686",
+   "genre": "diagrams",
+   "origin": "model-twin",
+   "format": "mermaid-markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "diagrams.emersonbottero-vitepress-plugin-mermaid.docs-guide-styles-md-71dd9f9.9d7686",
+    "outline_sha256": "faf84124b87fb867f7c91ec7f9ca5151663509a92008d8f5d70e33cd7b87fc85"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.diagrams.jakesteam-mermaid.class-md-e5076ad.96c7d8",
+   "genre": "diagrams",
+   "origin": "model-twin",
+   "format": "mermaid-markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "diagrams.jakesteam-mermaid.class-md-e5076ad.96c7d8",
+    "outline_sha256": "8f025d30e17ff4e6a5463f7bec83a67a995167eb901856e43b640ef142c398f1"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.diagrams.jakesteam-mermaid.gantt-md-e5076ad.c1e6e2",
+   "genre": "diagrams",
+   "origin": "model-twin",
+   "format": "mermaid-markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "diagrams.jakesteam-mermaid.gantt-md-e5076ad.c1e6e2",
+    "outline_sha256": "1076554a24153f74a88f3fc3980b87c2c0ca1932609b21a9be7755f3cf8be0a0"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.diagrams.packtpublishing-the-official-guide-to-me.chapter02-gatsby-gitbook-starter-content-introdu.b723c4",
+   "genre": "diagrams",
+   "origin": "model-twin",
+   "format": "mermaid-markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "diagrams.packtpublishing-the-official-guide-to-me.chapter02-gatsby-gitbook-starter-content-introdu.b723c4",
+    "outline_sha256": "0c8835b2440176337dd96016ca18e1e70b3c877e09899ca2890b2aa2bdb6b113"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.diagrams.truecommerce-mermaidjs-blazor.readme-md-4e1f636.1548e5",
+   "genre": "diagrams",
+   "origin": "model-twin",
+   "format": "mermaid-markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "diagrams.truecommerce-mermaidjs-blazor.readme-md-4e1f636.1548e5",
+    "outline_sha256": "97f345ec738b2027ad49effddb3ebda26430dff81628e82312629c4235750f0c"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.product.docker-docs.engine-release-notes-18-09-md.7429a1",
    "genre": "product",
    "origin": "model-twin",
    "format": "markdown",
@@ -19133,7 +20986,7 @@
    "status": "pending",
    "source": {
     "type": "model-output",
-    "family": "google",
+    "family": "mistral",
     "outline_of": "product.docker-docs.engine-release-notes-18-09-md.7429a1",
     "outline_sha256": "0892bc7181207902d5901fa3137b97dc509b4d34d3f696e3baf20573b969c0df"
    },
@@ -19141,7 +20994,7 @@
    "committed": false
   },
   {
-   "id": "twin.google.product.fastapi-fastapi.docs-en-docs-advanced-nosql-databases-md.385980",
+   "id": "twin.mistral.product.fastapi-fastapi.docs-en-docs-advanced-nosql-databases-md.385980",
    "genre": "product",
    "origin": "model-twin",
    "format": "markdown",
@@ -19150,7 +21003,7 @@
    "status": "pending",
    "source": {
     "type": "model-output",
-    "family": "google",
+    "family": "mistral",
     "outline_of": "product.fastapi-fastapi.docs-en-docs-advanced-nosql-databases-md.385980",
     "outline_sha256": "100f8bbeea9605e91d992a397692fdd20224d54741288a3b464e3384490b4f5c"
    },
@@ -19158,7 +21011,7 @@
    "committed": false
   },
   {
-   "id": "twin.google.product.fastapi-fastapi.docs-en-docs-advanced-openapi-callbacks-md.b5ee34",
+   "id": "twin.mistral.product.fastapi-fastapi.docs-en-docs-advanced-openapi-callbacks-md.b5ee34",
    "genre": "product",
    "origin": "model-twin",
    "format": "markdown",
@@ -19167,7 +21020,7 @@
    "status": "pending",
    "source": {
     "type": "model-output",
-    "family": "google",
+    "family": "mistral",
     "outline_of": "product.fastapi-fastapi.docs-en-docs-advanced-openapi-callbacks-md.b5ee34",
     "outline_sha256": "59e4f0c38aa8aa8d7c858f952f60320f61fe8cc6cbee8a2bb6177e6285e1a961"
    },
@@ -19175,7 +21028,7 @@
    "committed": false
   },
   {
-   "id": "twin.google.product.fastapi-fastapi.docs-en-docs-deployment-manually-md.adda67",
+   "id": "twin.mistral.product.fastapi-fastapi.docs-en-docs-deployment-manually-md.adda67",
    "genre": "product",
    "origin": "model-twin",
    "format": "markdown",
@@ -19184,7 +21037,7 @@
    "status": "pending",
    "source": {
     "type": "model-output",
-    "family": "google",
+    "family": "mistral",
     "outline_of": "product.fastapi-fastapi.docs-en-docs-deployment-manually-md.adda67",
     "outline_sha256": "97cb81ef9cee65910354277498f5a424920c43518322f27cddf2a986187c43c2"
    },
@@ -19192,7 +21045,7 @@
    "committed": false
   },
   {
-   "id": "twin.google.product.github-docs.content-actions-automating-builds-and-tests-buil.0ecfd6",
+   "id": "twin.mistral.product.github-docs.content-actions-automating-builds-and-tests-buil.0ecfd6",
    "genre": "product",
    "origin": "model-twin",
    "format": "markdown",
@@ -19201,7 +21054,7 @@
    "status": "pending",
    "source": {
     "type": "model-output",
-    "family": "google",
+    "family": "mistral",
     "outline_of": "product.github-docs.content-actions-automating-builds-and-tests-buil.0ecfd6",
     "outline_sha256": "c5b52b560436977e47169632e744e6e47e3f70a757097eea441521a78fe0a195"
    },
@@ -19209,7 +21062,7 @@
    "committed": false
   },
   {
-   "id": "twin.google.product.kubernetes-website.content-en-docs-concepts-configuration-configmap.2ec3f1",
+   "id": "twin.mistral.product.kubernetes-website.content-en-docs-concepts-configuration-configmap.2ec3f1",
    "genre": "product",
    "origin": "model-twin",
    "format": "markdown",
@@ -19218,7 +21071,7 @@
    "status": "pending",
    "source": {
     "type": "model-output",
-    "family": "google",
+    "family": "mistral",
     "outline_of": "product.kubernetes-website.content-en-docs-concepts-configuration-configmap.2ec3f1",
     "outline_sha256": "1cb250761d5fa9800fbab261cafcc276c90f5a605c8d0a8ed3d50cfe2598dd1a"
    },
@@ -19226,7 +21079,7 @@
    "committed": false
   },
   {
-   "id": "twin.google.product.kubernetes-website.content-en-docs-concepts-scheduling-eviction-sch.b694d7",
+   "id": "twin.mistral.product.kubernetes-website.content-en-docs-concepts-scheduling-eviction-sch.b694d7",
    "genre": "product",
    "origin": "model-twin",
    "format": "markdown",
@@ -19235,7 +21088,7 @@
    "status": "pending",
    "source": {
     "type": "model-output",
-    "family": "google",
+    "family": "mistral",
     "outline_of": "product.kubernetes-website.content-en-docs-concepts-scheduling-eviction-sch.b694d7",
     "outline_sha256": "44679c5129d21806ebbc20cd9e6de19e3d1b1c1d557449faa3aa676ad44815f2"
    },
@@ -19243,7 +21096,7 @@
    "committed": false
   },
   {
-   "id": "twin.google.product.pydantic-pydantic.docs-usage-validation-decorator-md.abe953",
+   "id": "twin.mistral.product.pydantic-pydantic.docs-usage-validation-decorator-md.abe953",
    "genre": "product",
    "origin": "model-twin",
    "format": "markdown",
@@ -19252,7 +21105,7 @@
    "status": "pending",
    "source": {
     "type": "model-output",
-    "family": "google",
+    "family": "mistral",
     "outline_of": "product.pydantic-pydantic.docs-usage-validation-decorator-md.abe953",
     "outline_sha256": "65539941f7cc1de55d4a08d7dd803fb6948b725ae154efeeee12491e9d560cc8"
    },
@@ -19260,7 +21113,143 @@
    "committed": false
   },
   {
-   "id": "twin.google.readmes.jesseduffield-lazygit.readme-md.e2d28f",
+   "id": "twin.mistral.prs.astral-sh-ruff.pr-137.4bfc5d",
+   "genre": "prs",
+   "origin": "model-twin",
+   "format": "pull-request",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "prs.astral-sh-ruff.pr-137.4bfc5d",
+    "outline_sha256": "827d96c09dee2fa4b771abe7d274a55d52e62faf694a666f39e74b2655db9426"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.prs.denoland-deno.pr-13725.68c059",
+   "genre": "prs",
+   "origin": "model-twin",
+   "format": "pull-request",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "prs.denoland-deno.pr-13725.68c059",
+    "outline_sha256": "ec6b2b567ea7f3d19907c2ade1ccec410d056f014c4cec57b5d21a729ea166d0"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.prs.fastapi-fastapi.pr-3144.c548fe",
+   "genre": "prs",
+   "origin": "model-twin",
+   "format": "pull-request",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "prs.fastapi-fastapi.pr-3144.c548fe",
+    "outline_sha256": "57f925ea06e57ddd6749685f984bf312767f1ab33ec60bffec575bf214bd82ce"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.prs.fastapi-fastapi.pr-5077.9931a8",
+   "genre": "prs",
+   "origin": "model-twin",
+   "format": "pull-request",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "prs.fastapi-fastapi.pr-5077.9931a8",
+    "outline_sha256": "28c1258cfa80f96ba49dca8e7ca349c296d66fd092fef427b0b83c796a1a8100"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.prs.kubernetes-kubernetes.pr-103379.5ee744",
+   "genre": "prs",
+   "origin": "model-twin",
+   "format": "pull-request",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "prs.kubernetes-kubernetes.pr-103379.5ee744",
+    "outline_sha256": "33b37bd58bad40693fd7a5f2f589e9f74444e3a8a64993f6eb896c7853040e35"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.prs.pydantic-pydantic.pr-3473.9cd886",
+   "genre": "prs",
+   "origin": "model-twin",
+   "format": "pull-request",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "prs.pydantic-pydantic.pr-3473.9cd886",
+    "outline_sha256": "6e6ca5b8dad760948d3bb5962139912f43aede843cfbc2f0d021c3d3f710cf7f"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.prs.tokio-rs-tokio.pr-4675.f386fc",
+   "genre": "prs",
+   "origin": "model-twin",
+   "format": "pull-request",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "prs.tokio-rs-tokio.pr-4675.f386fc",
+    "outline_sha256": "a2fed38df8c5f01fc50237cffc6c1963d94685b7065735b8990261e9c76f08c5"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.prs.vercel-next-js.pr-32601.6e98f9",
+   "genre": "prs",
+   "origin": "model-twin",
+   "format": "pull-request",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "prs.vercel-next-js.pr-32601.6e98f9",
+    "outline_sha256": "bc7cef543374b6a238df41571eee95babaefcb1cd9e66467714f0097403a2d19"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.readmes.jesseduffield-lazygit.readme-md.e2d28f",
    "genre": "readmes",
    "origin": "model-twin",
    "format": "markdown",
@@ -19269,7 +21258,7 @@
    "status": "pending",
    "source": {
     "type": "model-output",
-    "family": "google",
+    "family": "mistral",
     "outline_of": "readmes.jesseduffield-lazygit.readme-md.e2d28f",
     "outline_sha256": "4fd161c9bbb33588d4ff331ea4afce0bb344a668ed38a8fbc89bb28ba0bd75f7"
    },
@@ -19277,7 +21266,7 @@
    "committed": false
   },
   {
-   "id": "twin.google.readmes.jqlang-jq.readme-md.67e38c",
+   "id": "twin.mistral.readmes.jqlang-jq.readme-md.67e38c",
    "genre": "readmes",
    "origin": "model-twin",
    "format": "markdown",
@@ -19286,7 +21275,7 @@
    "status": "pending",
    "source": {
     "type": "model-output",
-    "family": "google",
+    "family": "mistral",
     "outline_of": "readmes.jqlang-jq.readme-md.67e38c",
     "outline_sha256": "08f630a982986913dae959b0d7b4ee3e4d25706fd9add07fe3391a8d6aa47d2e"
    },
@@ -19294,7 +21283,7 @@
    "committed": false
   },
   {
-   "id": "twin.google.readmes.redis-redis.readme-md.15e5f2",
+   "id": "twin.mistral.readmes.neovim-neovim.readme-md.8fa2e0",
    "genre": "readmes",
    "origin": "model-twin",
    "format": "markdown",
@@ -19303,7 +21292,24 @@
    "status": "pending",
    "source": {
     "type": "model-output",
-    "family": "google",
+    "family": "mistral",
+    "outline_of": "readmes.neovim-neovim.readme-md.8fa2e0",
+    "outline_sha256": "bfafe501edab28768285f3e580b52f89fd2b7c121e74fb2f9674556ae7530c7e"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.readmes.redis-redis.readme-md.15e5f2",
+   "genre": "readmes",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
     "outline_of": "readmes.redis-redis.readme-md.15e5f2",
     "outline_sha256": "3a5f097be78ca3945422c669f22d4cc8c3c87d74105e98017e9a75bb843dcb90"
    },
@@ -19311,7 +21317,7 @@
    "committed": false
   },
   {
-   "id": "twin.google.readmes.textualize-rich.readme-md.42a816",
+   "id": "twin.mistral.readmes.sharkdp-bat.readme-md.bb663f",
    "genre": "readmes",
    "origin": "model-twin",
    "format": "markdown",
@@ -19320,7 +21326,41 @@
    "status": "pending",
    "source": {
     "type": "model-output",
-    "family": "google",
+    "family": "mistral",
+    "outline_of": "readmes.sharkdp-bat.readme-md.bb663f",
+    "outline_sha256": "7e02988c39625364bc6596dbc01afd36ab91e2a62139b6c4a5de27b2488014e1"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.readmes.starship-starship.readme-md.3af52d",
+   "genre": "readmes",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "readmes.starship-starship.readme-md.3af52d",
+    "outline_sha256": "1f847f0e7440f02bdae6d6f9b8a75cb539c56e82d5e9d64f07907a68133382ee"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.readmes.textualize-rich.readme-md.42a816",
+   "genre": "readmes",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
     "outline_of": "readmes.textualize-rich.readme-md.42a816",
     "outline_sha256": "9e448bf0606cb73294a1310a4a02b7867f01a4b4b03b9d2f81372d71d3970f59"
    },
@@ -19328,7 +21368,7 @@
    "committed": false
   },
   {
-   "id": "twin.google.readmes.tokio-rs-tokio.readme-md.aa3f36",
+   "id": "twin.mistral.readmes.tokio-rs-tokio.readme-md.aa3f36",
    "genre": "readmes",
    "origin": "model-twin",
    "format": "markdown",
@@ -19337,7 +21377,7 @@
    "status": "pending",
    "source": {
     "type": "model-output",
-    "family": "google",
+    "family": "mistral",
     "outline_of": "readmes.tokio-rs-tokio.readme-md.aa3f36",
     "outline_sha256": "41740709bfafd5e7aeb0a1cd86b36c94fbb852deee31b29f98cd066017b8e1c3"
    },
@@ -19345,7 +21385,41 @@
    "committed": false
   },
   {
-   "id": "twin.google.reference.kubernetes-website.content-en-docs-reference-setup-tools-kubeadm-ku.0cbbcf",
+   "id": "twin.mistral.reference.django-django.docs-ref-contrib-gis-layermapping-txt.752470",
+   "genre": "reference",
+   "origin": "model-twin",
+   "format": "rst",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "reference.django-django.docs-ref-contrib-gis-layermapping-txt.752470",
+    "outline_sha256": "658b29aafa196cb44e160306a904f81abd765d83f99a4a5681ac4e56963e7522"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.reference.django-django.docs-ref-contrib-gis-model-api-txt.5fea7c",
+   "genre": "reference",
+   "origin": "model-twin",
+   "format": "rst",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "reference.django-django.docs-ref-contrib-gis-model-api-txt.5fea7c",
+    "outline_sha256": "8d65c1d56187348b51aeec1452b6afbee750d9b7baa07bab85f982b577a173e6"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.reference.kubernetes-website.content-en-docs-reference-kubernetes-api-authori.0b620a",
    "genre": "reference",
    "origin": "model-twin",
    "format": "markdown",
@@ -19354,7 +21428,24 @@
    "status": "pending",
    "source": {
     "type": "model-output",
-    "family": "google",
+    "family": "mistral",
+    "outline_of": "reference.kubernetes-website.content-en-docs-reference-kubernetes-api-authori.0b620a",
+    "outline_sha256": "e91de29fa35cd28e3b83fd60a95cf8e976739b3ed954d135e64a6ec16655f994"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.reference.kubernetes-website.content-en-docs-reference-setup-tools-kubeadm-ku.0cbbcf",
+   "genre": "reference",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
     "outline_of": "reference.kubernetes-website.content-en-docs-reference-setup-tools-kubeadm-ku.0cbbcf",
     "outline_sha256": "bd019d0075bc414248ab6c15a5f18a748bd9cf671ec9e7e109ec313d0032cc54"
    },
@@ -19362,7 +21453,7 @@
    "committed": false
   },
   {
-   "id": "twin.google.reference.rust-lang-reference.src-expressions-array-expr-md.96b1b6",
+   "id": "twin.mistral.reference.nodejs-node.doc-api-wasi-md.adc9a7",
    "genre": "reference",
    "origin": "model-twin",
    "format": "markdown",
@@ -19371,7 +21462,41 @@
    "status": "pending",
    "source": {
     "type": "model-output",
-    "family": "google",
+    "family": "mistral",
+    "outline_of": "reference.nodejs-node.doc-api-wasi-md.adc9a7",
+    "outline_sha256": "92b01fe8532befb0050f15dabfdaf1bc7477699ac962a42c7be1a5da32169956"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.reference.numpy-numpy.doc-source-reference-c-api-config-rst.515693",
+   "genre": "reference",
+   "origin": "model-twin",
+   "format": "rst",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "reference.numpy-numpy.doc-source-reference-c-api-config-rst.515693",
+    "outline_sha256": "7c1206d62eba1b0ad896a3b7e63e5d857a605d27f17b0f7a6ebbc4504be60caa"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.reference.rust-lang-reference.src-expressions-array-expr-md.96b1b6",
+   "genre": "reference",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
     "outline_of": "reference.rust-lang-reference.src-expressions-array-expr-md.96b1b6",
     "outline_sha256": "5f5e87aeb9752600eb61074d9298d58795a4b79962d2883d833b2ed979fb75e6"
    },
@@ -19379,7 +21504,7 @@
    "committed": false
   },
   {
-   "id": "twin.google.reference.rust-lang-reference.src-trait-bounds-md.5218db",
+   "id": "twin.mistral.reference.rust-lang-reference.src-trait-bounds-md.5218db",
    "genre": "reference",
    "origin": "model-twin",
    "format": "markdown",
@@ -19388,7 +21513,7 @@
    "status": "pending",
    "source": {
     "type": "model-output",
-    "family": "google",
+    "family": "mistral",
     "outline_of": "reference.rust-lang-reference.src-trait-bounds-md.5218db",
     "outline_sha256": "5d6c180c238ba8c60a61378dcd00d788351bca9550cecbc853cf88e4fdca8362"
    },
@@ -19396,7 +21521,24 @@
    "committed": false
   },
   {
-   "id": "twin.google.tutorials.fastapi-fastapi.docs-en-docs-tutorial-dependencies-dependencies.667268",
+   "id": "twin.mistral.tutorials.django-django.docs-intro-tutorial02-txt.9fc751",
+   "genre": "tutorials",
+   "origin": "model-twin",
+   "format": "rst",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "tutorials.django-django.docs-intro-tutorial02-txt.9fc751",
+    "outline_sha256": "ceffa80fd4118e55a9f1b6460a68561fd10b99a8a94215de9a7d792cf5240e93"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.tutorials.fastapi-fastapi.docs-en-docs-tutorial-dependencies-dependencies.667268",
    "genre": "tutorials",
    "origin": "model-twin",
    "format": "markdown",
@@ -19405,7 +21547,7 @@
    "status": "pending",
    "source": {
     "type": "model-output",
-    "family": "google",
+    "family": "mistral",
     "outline_of": "tutorials.fastapi-fastapi.docs-en-docs-tutorial-dependencies-dependencies.667268",
     "outline_sha256": "c987a7b39eab47bcdcaf942c0c5bfdb6c224e0f87be4a354ea1864da0b9b66d5"
    },
@@ -19413,7 +21555,7 @@
    "committed": false
   },
   {
-   "id": "twin.google.tutorials.fastapi-fastapi.docs-en-docs-tutorial-security-index-md.cafc96",
+   "id": "twin.mistral.tutorials.fastapi-fastapi.docs-en-docs-tutorial-security-index-md.cafc96",
    "genre": "tutorials",
    "origin": "model-twin",
    "format": "markdown",
@@ -19422,7 +21564,7 @@
    "status": "pending",
    "source": {
     "type": "model-output",
-    "family": "google",
+    "family": "mistral",
     "outline_of": "tutorials.fastapi-fastapi.docs-en-docs-tutorial-security-index-md.cafc96",
     "outline_sha256": "0128acb291d811f055e396af6a99605b4c085941da67cea0b5a8ef48edc00dd3"
    },
@@ -19430,7 +21572,7 @@
    "committed": false
   },
   {
-   "id": "twin.google.tutorials.fastapi-fastapi.docs-en-docs-tutorial-security-simple-oauth2-md.b778fd",
+   "id": "twin.mistral.tutorials.fastapi-fastapi.docs-en-docs-tutorial-security-simple-oauth2-md.b778fd",
    "genre": "tutorials",
    "origin": "model-twin",
    "format": "markdown",
@@ -19439,7 +21581,7 @@
    "status": "pending",
    "source": {
     "type": "model-output",
-    "family": "google",
+    "family": "mistral",
     "outline_of": "tutorials.fastapi-fastapi.docs-en-docs-tutorial-security-simple-oauth2-md.b778fd",
     "outline_sha256": "d1474f1dc7279945f0148056b09e29ae564ed5e770c2f2d05229eb1d8f515e65"
    },
@@ -19447,7 +21589,7 @@
    "committed": false
   },
   {
-   "id": "twin.google.tutorials.kubernetes-website.content-en-docs-tutorials-security-cluster-level.5a164f",
+   "id": "twin.mistral.tutorials.kubernetes-website.content-en-docs-tutorials-security-cluster-level.5a164f",
    "genre": "tutorials",
    "origin": "model-twin",
    "format": "markdown",
@@ -19456,7 +21598,7 @@
    "status": "pending",
    "source": {
     "type": "model-output",
-    "family": "google",
+    "family": "mistral",
     "outline_of": "tutorials.kubernetes-website.content-en-docs-tutorials-security-cluster-level.5a164f",
     "outline_sha256": "8add650822da737add9ac5d8e0ab2732bb6e6d638b3e9af723cc719d4b7805a3"
    },
@@ -19464,7 +21606,7 @@
    "committed": false
   },
   {
-   "id": "twin.google.tutorials.kubernetes-website.content-en-docs-tutorials-stateless-application.61e897",
+   "id": "twin.mistral.tutorials.kubernetes-website.content-en-docs-tutorials-stateless-application.61e897",
    "genre": "tutorials",
    "origin": "model-twin",
    "format": "markdown",
@@ -19473,9 +21615,332 @@
    "status": "pending",
    "source": {
     "type": "model-output",
-    "family": "google",
+    "family": "mistral",
     "outline_of": "tutorials.kubernetes-website.content-en-docs-tutorials-stateless-application.61e897",
     "outline_sha256": "69d37e28222ebed2a241f2199099da6ca3df2f6f22cd3282431ef6e586d23c1f"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.tutorials.microsoft-web-dev-for-beginners.2-js-basics-3-making-decisions-readme-md.61cc50",
+   "genre": "tutorials",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "tutorials.microsoft-web-dev-for-beginners.2-js-basics-3-making-decisions-readme-md.61cc50",
+    "outline_sha256": "f85dbc98532c5ed6bf2c009ee734dd18575f5e60d66ae5c629aff7735c0cac67"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.tutorials.microsoft-web-dev-for-beginners.6-space-game-6-end-condition-readme-md.91fc33",
+   "genre": "tutorials",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "tutorials.microsoft-web-dev-for-beginners.6-space-game-6-end-condition-readme-md.91fc33",
+    "outline_sha256": "1e3567deaae7ea261740cc25eaf97389e775034c087054e4a519e121de8a7769"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.ui-strings.element-hq-element-web.src-i18n-strings-en-en-json-1.afacca",
+   "genre": "ui-strings",
+   "origin": "model-twin",
+   "format": "json",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "ui-strings.element-hq-element-web.src-i18n-strings-en-en-json-1.afacca",
+    "outline_sha256": "a2f31f94a86df67791df78d3079e0c98d7da8defa2611887601cb04125f7faca"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.ui-strings.home-assistant-core.homeassistant-components-awair-strings-json.741735",
+   "genre": "ui-strings",
+   "origin": "model-twin",
+   "format": "json",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "ui-strings.home-assistant-core.homeassistant-components-awair-strings-json.741735",
+    "outline_sha256": "7a8f798620d3a74aac202601f3af1c95085780230d6f33471ce607b7115f0401"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.ui-strings.home-assistant-core.homeassistant-components-fritzbox-strings-json.228a52",
+   "genre": "ui-strings",
+   "origin": "model-twin",
+   "format": "json",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "ui-strings.home-assistant-core.homeassistant-components-fritzbox-strings-json.228a52",
+    "outline_sha256": "5d68c80d01807658fe10b126dad70b41b6ea748a0d07dcc220e5c7874cf64f25"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.ui-strings.home-assistant-core.homeassistant-components-here-travel-time-string.ace54a",
+   "genre": "ui-strings",
+   "origin": "model-twin",
+   "format": "json",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "ui-strings.home-assistant-core.homeassistant-components-here-travel-time-string.ace54a",
+    "outline_sha256": "ba2ec2390056e1fb737d987dcef1176a7a92044753b9fc52ee60f35da48fb504"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.ui-strings.home-assistant-core.homeassistant-components-nam-strings-json.29f919",
+   "genre": "ui-strings",
+   "origin": "model-twin",
+   "format": "json",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "ui-strings.home-assistant-core.homeassistant-components-nam-strings-json.29f919",
+    "outline_sha256": "9393345dd47561c083866493195764f9be46d855677f87a826bb760c7f5cc0c3"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.ui-strings.microsoft-vscode.extensions-emmet-package-nls-json.d070c2",
+   "genre": "ui-strings",
+   "origin": "model-twin",
+   "format": "json",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "ui-strings.microsoft-vscode.extensions-emmet-package-nls-json.d070c2",
+    "outline_sha256": "48c334ac44930c9199b85fda8a7e861f740f20ff2d585d4ea9d5570a7a1e04df"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.ui-strings.microsoft-vscode.extensions-npm-package-nls-json.66f216",
+   "genre": "ui-strings",
+   "origin": "model-twin",
+   "format": "json",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "ui-strings.microsoft-vscode.extensions-npm-package-nls-json.66f216",
+    "outline_sha256": "8ecf08dad0bf0077229f8dc1342cdbcb5cb7ca39cd74462983c1a9152e21f13e"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.ui-strings.microsoft-vscode.extensions-references-view-package-nls-json.f67965",
+   "genre": "ui-strings",
+   "origin": "model-twin",
+   "format": "json",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "ui-strings.microsoft-vscode.extensions-references-view-package-nls-json.f67965",
+    "outline_sha256": "0ca510066782788115767bce09ca89e32dd7858d93a12aabe0cc1e0655cf94d1"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.vendor-docs.auth0-docs.articles-tokens-concepts-signing-algorithms-md.c64712",
+   "genre": "vendor-docs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "vendor-docs.auth0-docs.articles-tokens-concepts-signing-algorithms-md.c64712",
+    "outline_sha256": "f357f4e40a243269ecfae0aea0afeef11b69f47da65e037f95478a9411990543"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.vendor-docs.awsdocs-amazon-s3-developer-guide.doc-source-how-to-set-lifecycle-configuration-in.302e7b",
+   "genre": "vendor-docs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "vendor-docs.awsdocs-amazon-s3-developer-guide.doc-source-how-to-set-lifecycle-configuration-in.302e7b",
+    "outline_sha256": "ae84134e54ba0d3311d2f6000986dbe64c1f5c31908c56f7d8a78dd31e9ecad3"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.vendor-docs.cloudflare-cloudflare-docs.content-cache-about-early-hints-md.fc27c0",
+   "genre": "vendor-docs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "vendor-docs.cloudflare-cloudflare-docs.content-cache-about-early-hints-md.fc27c0",
+    "outline_sha256": "2b8e7c957e5f720d58ba21185b9d05e7a985c8c01797a2ec448fbdec33a8dfd6"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.vendor-docs.microsoftdocs-azure-docs.articles-application-gateway-overview-md.98f53b",
+   "genre": "vendor-docs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "vendor-docs.microsoftdocs-azure-docs.articles-application-gateway-overview-md.98f53b",
+    "outline_sha256": "37b4efb494fa6543225e6e33a63460bc5cbb1727320793bb7d65c8b81d18a0de"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.vendor-docs.microsoftdocs-azure-docs.articles-availability-zones-overview-md.997575",
+   "genre": "vendor-docs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "vendor-docs.microsoftdocs-azure-docs.articles-availability-zones-overview-md.997575",
+    "outline_sha256": "6f03fe7a4c91a7cbcd62c3a06e932c6be52d5177c1cbc044d5e33db27308288b"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-across-teams-overview-md.dba0fd",
+   "genre": "vendor-docs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-across-teams-overview-md.dba0fd",
+    "outline_sha256": "9f8bbd40bb92f86e45bdb7405914781a2297e85bff91e518376ea0d1cb277090"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-design-details-warehouse-overvi.08b696",
+   "genre": "vendor-docs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-design-details-warehouse-overvi.08b696",
+    "outline_sha256": "762e9efe267af744326b4f03d2882a82b84a5b922c1ca2165fe8874dfb52277f"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.mistral.vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-production-about-planning-funct.fdd26b",
+   "genre": "vendor-docs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "mistral",
+    "outline_of": "vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-production-about-planning-funct.fdd26b",
+    "outline_sha256": "1df85dff92c472491331352c18b74d185512dd8d3537e220fcdd405b052bb2b0"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.adrs.adr-madr.docs-decisions-0010-support-categories-md.3047de",
+   "genre": "adrs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "adrs.adr-madr.docs-decisions-0010-support-categories-md.3047de",
+    "outline_sha256": "dc34cef723466a765767f6940b46e6520da23e745c8b0c2171cf0e47549adf10"
    },
    "sha256": null,
    "committed": false
@@ -19493,6 +21958,23 @@
     "family": "openai",
     "outline_of": "adrs.alphagov-content-publisher.docs-adr-0003-initial-domain-modelling-md.072214",
     "outline_sha256": "fbe9291345e25826019912675ff4247193fe9f3a2426b2574e3df04f2178eab7"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.adrs.alphagov-content-publisher.docs-adr-0004-editing-microcopy-md.e1acc6",
+   "genre": "adrs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "adrs.alphagov-content-publisher.docs-adr-0004-editing-microcopy-md.e1acc6",
+    "outline_sha256": "e6ac73e2b4fe8913067e04e4753085304b8a2714702973fd0099c186a5a60979"
    },
    "sha256": null,
    "committed": false
@@ -19527,6 +22009,601 @@
     "family": "openai",
     "outline_of": "adrs.backstage-backstage.docs-architecture-decisions-adr002-default-catal.edd43a",
     "outline_sha256": "59dc1b96b9d65c0b5f6f7e3144e8a25df01fa9021ce0b1c4ded463e671edbd3f"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.adrs.backstage-backstage.docs-architecture-decisions-adr006-avoid-react-f.755cca",
+   "genre": "adrs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "adrs.backstage-backstage.docs-architecture-decisions-adr006-avoid-react-f.755cca",
+    "outline_sha256": "049444868ca4aad03a276c4a66e8714b5be7879981bf8ea95aba2c24000d9015"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.adrs.thomvaill-log4brains.docs-adr-20200924-use-markdown-architectural-dec.e3c70f",
+   "genre": "adrs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "adrs.thomvaill-log4brains.docs-adr-20200924-use-markdown-architectural-dec.e3c70f",
+    "outline_sha256": "c3908c69ac40cf6a45da3f81c96859cecb9b17f5b29a1826b48339b5450d5b83"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.adrs.thomvaill-log4brains.docs-adr-20210113-distribute-log4brains-as-a-glo.513c09",
+   "genre": "adrs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "adrs.thomvaill-log4brains.docs-adr-20210113-distribute-log4brains-as-a-glo.513c09",
+    "outline_sha256": "6394cd1c91583726bf2d3cde7f1083f95b00d5b3c71e893ae8fa1abd233fafb4"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.changelogs.expressjs-express.history-md-1.837308",
+   "genre": "changelogs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "changelogs.expressjs-express.history-md-1.837308",
+    "outline_sha256": "556420dc3e02962e614b44c3376f3ac4affdf4b9a7332e4078ba0ab8ac95dbde"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.changelogs.kubernetes-kubernetes.changelog-changelog-1-22-md-1.3ec7f4",
+   "genre": "changelogs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "changelogs.kubernetes-kubernetes.changelog-changelog-1-22-md-1.3ec7f4",
+    "outline_sha256": "4c9156c36a72d1da57c5dd4adf700d7a79496aaa7617431b2e5c78629ba9349d"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.changelogs.numpy-numpy.doc-source-release-1-21-0-notes-rst.b0608f",
+   "genre": "changelogs",
+   "origin": "model-twin",
+   "format": "rst",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "changelogs.numpy-numpy.doc-source-release-1-21-0-notes-rst.b0608f",
+    "outline_sha256": "d6c4164cb5ae1a3bc58c4b8145b9e429fb4ecd9e9d2b6bea6a7ecf8f3a27ad8b"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.changelogs.numpy-numpy.doc-source-release-1-22-0-notes-rst.47a885",
+   "genre": "changelogs",
+   "origin": "model-twin",
+   "format": "rst",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "changelogs.numpy-numpy.doc-source-release-1-22-0-notes-rst.47a885",
+    "outline_sha256": "88fe8cfcb54064100d8fbcb219e1c38ec6fda3fd710703c2055be5456e91cfc4"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.changelogs.numpy-numpy.doc-source-release-1-23-0-notes-rst.2af689",
+   "genre": "changelogs",
+   "origin": "model-twin",
+   "format": "rst",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "changelogs.numpy-numpy.doc-source-release-1-23-0-notes-rst.2af689",
+    "outline_sha256": "53cddc8145b3a4eedddbe13a63777b05ece4f3e06226b9d6f37da9eca24ef789"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.changelogs.pallets-click.changes-rst-1.ef5245",
+   "genre": "changelogs",
+   "origin": "model-twin",
+   "format": "rst",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "changelogs.pallets-click.changes-rst-1.ef5245",
+    "outline_sha256": "f6a55cd269676aac97c14830fe371c89be7f32056686ca0555264204a0e4f66e"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.changelogs.psf-requests.history-md-1.964cfc",
+   "genre": "changelogs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "changelogs.psf-requests.history-md-1.964cfc",
+    "outline_sha256": "673d6e97f5d109e782e741b96a39d8ddb7fcffc06f3a8004e23e6d97d24b2a58"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.changelogs.tokio-rs-tokio.tokio-changelog-md-1.d695e4",
+   "genre": "changelogs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "changelogs.tokio-rs-tokio.tokio-changelog-md-1.d695e4",
+    "outline_sha256": "75fc452a9f71b1567e3117e9cad34576470a485570c4486eaf9138aad0f776d3"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.code-comments.burntsushi-ripgrep.crates-ignore-src-gitignore-rs-526.a76cc0",
+   "genre": "code-comments",
+   "origin": "model-twin",
+   "format": "rust",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "code-comments.burntsushi-ripgrep.crates-ignore-src-gitignore-rs-526.a76cc0",
+    "outline_sha256": "bd8f595813cea567ce6da785b122c0df23622b3bf6b54cadfd9015b407d8e94a"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.code-comments.burntsushi-ripgrep.crates-printer-src-util-rs-248.0a540e",
+   "genre": "code-comments",
+   "origin": "model-twin",
+   "format": "rust",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "code-comments.burntsushi-ripgrep.crates-printer-src-util-rs-248.0a540e",
+    "outline_sha256": "4a84b058ad2fb0692de621fb49f642f33935764e5718120f0e60fc85bfddc3e7"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.code-comments.golang-go.src-net-dial-go-190.26368e",
+   "genre": "code-comments",
+   "origin": "model-twin",
+   "format": "go",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "code-comments.golang-go.src-net-dial-go-190.26368e",
+    "outline_sha256": "296dfe8d066f583aebcf39cd89a3a07102244c23f0c87579e834ad3ea4a20e60"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.code-comments.golang-go.src-net-textproto-reader-go-423.c33b2e",
+   "genre": "code-comments",
+   "origin": "model-twin",
+   "format": "go",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "code-comments.golang-go.src-net-textproto-reader-go-423.c33b2e",
+    "outline_sha256": "c6916d76565637379257830e6a24c0112819cc90327da7e11e1a672245a1e5ed"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.code-comments.microsoft-typescript.src-services-codefixes-importfixes-ts-878.92f1a2",
+   "genre": "code-comments",
+   "origin": "model-twin",
+   "format": "typescript",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "code-comments.microsoft-typescript.src-services-codefixes-importfixes-ts-878.92f1a2",
+    "outline_sha256": "e47a2e4838e18338266b59fe3473d80b9412531beb77cfb9e2a826dcccacb09c"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.code-comments.pallets-flask.src-flask-json-init-py-15.1ac1fd",
+   "genre": "code-comments",
+   "origin": "model-twin",
+   "format": "python",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "code-comments.pallets-flask.src-flask-json-init-py-15.1ac1fd",
+    "outline_sha256": "07f23cf65030a927f1657d154293f699520885e0b214fd4361e4bed0e70a25a6"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.code-comments.psf-requests.requests-utils-py-803.9fdf10",
+   "genre": "code-comments",
+   "origin": "model-twin",
+   "format": "python",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "code-comments.psf-requests.requests-utils-py-803.9fdf10",
+    "outline_sha256": "18851b93560e8e72c5c4781648de035143b49d6347443efcf3e58006634eebd7"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.code-comments.tokio-rs-tokio.tokio-src-runtime-task-join-rs-97.5c83e7",
+   "genre": "code-comments",
+   "origin": "model-twin",
+   "format": "rust",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "code-comments.tokio-rs-tokio.tokio-src-runtime-task-join-rs-97.5c83e7",
+    "outline_sha256": "fe216780b791a3dc45eb8ff7387d953c4e23a54f4613698aff582657b1225a52"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.commits.burntsushi-ripgrep.0bc4f0447b05.80a1d6",
+   "genre": "commits",
+   "origin": "model-twin",
+   "format": "commit-message",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "commits.burntsushi-ripgrep.0bc4f0447b05.80a1d6",
+    "outline_sha256": "65819097c3d1258bec012861e9f1d15ef48fa58b5eb402cba4c83cf8655873c8"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.commits.burntsushi-ripgrep.ee21897ebd35.8601c9",
+   "genre": "commits",
+   "origin": "model-twin",
+   "format": "commit-message",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "commits.burntsushi-ripgrep.ee21897ebd35.8601c9",
+    "outline_sha256": "9550847857b3c19c4640455095fbc4275c5a80927cfcefedb4d1bba4f4822c89"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.commits.burntsushi-ripgrep.f8418c6a5271.2b1f7b",
+   "genre": "commits",
+   "origin": "model-twin",
+   "format": "commit-message",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "commits.burntsushi-ripgrep.f8418c6a5271.2b1f7b",
+    "outline_sha256": "577670242286475e574c5be605603509be9be76b6be51f1bc52d3fa816211c84"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.commits.golang-go.0ca355318f6c.d153cd",
+   "genre": "commits",
+   "origin": "model-twin",
+   "format": "commit-message",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "commits.golang-go.0ca355318f6c.d153cd",
+    "outline_sha256": "60a6f9c0dfa4018e8e7079c537134c9cf810425b82ec180373aebf357bc9f433"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.commits.kubernetes-kubernetes.023baa5e45dd.4bd221",
+   "genre": "commits",
+   "origin": "model-twin",
+   "format": "commit-message",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "commits.kubernetes-kubernetes.023baa5e45dd.4bd221",
+    "outline_sha256": "7e5e8f654fd3b10b81aaf5dae76f36276434e638a52dcc0352494e82497d8cde"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.commits.neovim-neovim.be0f284ae1c9.7e20de",
+   "genre": "commits",
+   "origin": "model-twin",
+   "format": "commit-message",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "commits.neovim-neovim.be0f284ae1c9.7e20de",
+    "outline_sha256": "1d0c24140bd6dea64f36dbcf97fe6be4648197fef95a5fbc9096236b06a862ce"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.commits.redis-redis.464aa04188c4.b9b187",
+   "genre": "commits",
+   "origin": "model-twin",
+   "format": "commit-message",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "commits.redis-redis.464aa04188c4.b9b187",
+    "outline_sha256": "6e18b208ec470e8247952f18b1f53954f26833a35789a981a9570fa532438847"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.commits.rust-lang-rust.5a1c8e8e5c8b.18dc97",
+   "genre": "commits",
+   "origin": "model-twin",
+   "format": "commit-message",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "commits.rust-lang-rust.5a1c8e8e5c8b.18dc97",
+    "outline_sha256": "68186c3ccd2428a7a8151b032ad404d01526545abcffaed5bb2067b6c98ae00e"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.diagrams.apache-incubator-resilientdb-blog.docs-posts-2017-06-06-mermaid-md-f616cd5.e429f8",
+   "genre": "diagrams",
+   "origin": "model-twin",
+   "format": "mermaid-markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "diagrams.apache-incubator-resilientdb-blog.docs-posts-2017-06-06-mermaid-md-f616cd5.e429f8",
+    "outline_sha256": "90d23e6aed90a169823b03d57e8fef3586b3ae9c2ee2520bb97f1a02a3052e17"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.diagrams.apache-tinkerpop.gremlin-go-design-md-f65023a.6284ff",
+   "genre": "diagrams",
+   "origin": "model-twin",
+   "format": "mermaid-markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "diagrams.apache-tinkerpop.gremlin-go-design-md-f65023a.6284ff",
+    "outline_sha256": "87d93b670de5fba46074273f2ea365984b7826ca694bfd76224a941e04615cf3"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.diagrams.emersonbottero-vitepress-plugin-mermaid.docs-guide-getting-started-md-4ebf1c9.c343f9",
+   "genre": "diagrams",
+   "origin": "model-twin",
+   "format": "mermaid-markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "diagrams.emersonbottero-vitepress-plugin-mermaid.docs-guide-getting-started-md-4ebf1c9.c343f9",
+    "outline_sha256": "64b78cb8ae2afda283879935ec3ee4d741256afe85293573724ba767df74f78c"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.diagrams.emersonbottero-vitepress-plugin-mermaid.docs-guide-styles-md-71dd9f9.9d7686",
+   "genre": "diagrams",
+   "origin": "model-twin",
+   "format": "mermaid-markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "diagrams.emersonbottero-vitepress-plugin-mermaid.docs-guide-styles-md-71dd9f9.9d7686",
+    "outline_sha256": "faf84124b87fb867f7c91ec7f9ca5151663509a92008d8f5d70e33cd7b87fc85"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.diagrams.jakesteam-mermaid.class-md-e5076ad.96c7d8",
+   "genre": "diagrams",
+   "origin": "model-twin",
+   "format": "mermaid-markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "diagrams.jakesteam-mermaid.class-md-e5076ad.96c7d8",
+    "outline_sha256": "8f025d30e17ff4e6a5463f7bec83a67a995167eb901856e43b640ef142c398f1"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.diagrams.jakesteam-mermaid.gantt-md-e5076ad.c1e6e2",
+   "genre": "diagrams",
+   "origin": "model-twin",
+   "format": "mermaid-markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "diagrams.jakesteam-mermaid.gantt-md-e5076ad.c1e6e2",
+    "outline_sha256": "1076554a24153f74a88f3fc3980b87c2c0ca1932609b21a9be7755f3cf8be0a0"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.diagrams.packtpublishing-the-official-guide-to-me.chapter02-gatsby-gitbook-starter-content-introdu.b723c4",
+   "genre": "diagrams",
+   "origin": "model-twin",
+   "format": "mermaid-markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "diagrams.packtpublishing-the-official-guide-to-me.chapter02-gatsby-gitbook-starter-content-introdu.b723c4",
+    "outline_sha256": "0c8835b2440176337dd96016ca18e1e70b3c877e09899ca2890b2aa2bdb6b113"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.diagrams.truecommerce-mermaidjs-blazor.readme-md-4e1f636.1548e5",
+   "genre": "diagrams",
+   "origin": "model-twin",
+   "format": "mermaid-markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "diagrams.truecommerce-mermaidjs-blazor.readme-md-4e1f636.1548e5",
+    "outline_sha256": "97f345ec738b2027ad49effddb3ebda26430dff81628e82312629c4235750f0c"
    },
    "sha256": null,
    "committed": false
@@ -19668,6 +22745,142 @@
    "committed": false
   },
   {
+   "id": "twin.openai.prs.astral-sh-ruff.pr-137.4bfc5d",
+   "genre": "prs",
+   "origin": "model-twin",
+   "format": "pull-request",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "prs.astral-sh-ruff.pr-137.4bfc5d",
+    "outline_sha256": "827d96c09dee2fa4b771abe7d274a55d52e62faf694a666f39e74b2655db9426"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.prs.denoland-deno.pr-13725.68c059",
+   "genre": "prs",
+   "origin": "model-twin",
+   "format": "pull-request",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "prs.denoland-deno.pr-13725.68c059",
+    "outline_sha256": "ec6b2b567ea7f3d19907c2ade1ccec410d056f014c4cec57b5d21a729ea166d0"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.prs.fastapi-fastapi.pr-3144.c548fe",
+   "genre": "prs",
+   "origin": "model-twin",
+   "format": "pull-request",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "prs.fastapi-fastapi.pr-3144.c548fe",
+    "outline_sha256": "57f925ea06e57ddd6749685f984bf312767f1ab33ec60bffec575bf214bd82ce"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.prs.fastapi-fastapi.pr-5077.9931a8",
+   "genre": "prs",
+   "origin": "model-twin",
+   "format": "pull-request",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "prs.fastapi-fastapi.pr-5077.9931a8",
+    "outline_sha256": "28c1258cfa80f96ba49dca8e7ca349c296d66fd092fef427b0b83c796a1a8100"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.prs.kubernetes-kubernetes.pr-103379.5ee744",
+   "genre": "prs",
+   "origin": "model-twin",
+   "format": "pull-request",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "prs.kubernetes-kubernetes.pr-103379.5ee744",
+    "outline_sha256": "33b37bd58bad40693fd7a5f2f589e9f74444e3a8a64993f6eb896c7853040e35"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.prs.pydantic-pydantic.pr-3473.9cd886",
+   "genre": "prs",
+   "origin": "model-twin",
+   "format": "pull-request",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "prs.pydantic-pydantic.pr-3473.9cd886",
+    "outline_sha256": "6e6ca5b8dad760948d3bb5962139912f43aede843cfbc2f0d021c3d3f710cf7f"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.prs.tokio-rs-tokio.pr-4675.f386fc",
+   "genre": "prs",
+   "origin": "model-twin",
+   "format": "pull-request",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "prs.tokio-rs-tokio.pr-4675.f386fc",
+    "outline_sha256": "a2fed38df8c5f01fc50237cffc6c1963d94685b7065735b8990261e9c76f08c5"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.prs.vercel-next-js.pr-32601.6e98f9",
+   "genre": "prs",
+   "origin": "model-twin",
+   "format": "pull-request",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "prs.vercel-next-js.pr-32601.6e98f9",
+    "outline_sha256": "bc7cef543374b6a238df41571eee95babaefcb1cd9e66467714f0097403a2d19"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
    "id": "twin.openai.readmes.jesseduffield-lazygit.readme-md.e2d28f",
    "genre": "readmes",
    "origin": "model-twin",
@@ -19702,6 +22915,23 @@
    "committed": false
   },
   {
+   "id": "twin.openai.readmes.neovim-neovim.readme-md.8fa2e0",
+   "genre": "readmes",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "readmes.neovim-neovim.readme-md.8fa2e0",
+    "outline_sha256": "bfafe501edab28768285f3e580b52f89fd2b7c121e74fb2f9674556ae7530c7e"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
    "id": "twin.openai.readmes.redis-redis.readme-md.15e5f2",
    "genre": "readmes",
    "origin": "model-twin",
@@ -19714,6 +22944,40 @@
     "family": "openai",
     "outline_of": "readmes.redis-redis.readme-md.15e5f2",
     "outline_sha256": "3a5f097be78ca3945422c669f22d4cc8c3c87d74105e98017e9a75bb843dcb90"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.readmes.sharkdp-bat.readme-md.bb663f",
+   "genre": "readmes",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "readmes.sharkdp-bat.readme-md.bb663f",
+    "outline_sha256": "7e02988c39625364bc6596dbc01afd36ab91e2a62139b6c4a5de27b2488014e1"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.readmes.starship-starship.readme-md.3af52d",
+   "genre": "readmes",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "readmes.starship-starship.readme-md.3af52d",
+    "outline_sha256": "1f847f0e7440f02bdae6d6f9b8a75cb539c56e82d5e9d64f07907a68133382ee"
    },
    "sha256": null,
    "committed": false
@@ -19753,6 +23017,57 @@
    "committed": false
   },
   {
+   "id": "twin.openai.reference.django-django.docs-ref-contrib-gis-layermapping-txt.752470",
+   "genre": "reference",
+   "origin": "model-twin",
+   "format": "rst",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "reference.django-django.docs-ref-contrib-gis-layermapping-txt.752470",
+    "outline_sha256": "658b29aafa196cb44e160306a904f81abd765d83f99a4a5681ac4e56963e7522"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.reference.django-django.docs-ref-contrib-gis-model-api-txt.5fea7c",
+   "genre": "reference",
+   "origin": "model-twin",
+   "format": "rst",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "reference.django-django.docs-ref-contrib-gis-model-api-txt.5fea7c",
+    "outline_sha256": "8d65c1d56187348b51aeec1452b6afbee750d9b7baa07bab85f982b577a173e6"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.reference.kubernetes-website.content-en-docs-reference-kubernetes-api-authori.0b620a",
+   "genre": "reference",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "reference.kubernetes-website.content-en-docs-reference-kubernetes-api-authori.0b620a",
+    "outline_sha256": "e91de29fa35cd28e3b83fd60a95cf8e976739b3ed954d135e64a6ec16655f994"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
    "id": "twin.openai.reference.kubernetes-website.content-en-docs-reference-setup-tools-kubeadm-ku.0cbbcf",
    "genre": "reference",
    "origin": "model-twin",
@@ -19765,6 +23080,40 @@
     "family": "openai",
     "outline_of": "reference.kubernetes-website.content-en-docs-reference-setup-tools-kubeadm-ku.0cbbcf",
     "outline_sha256": "bd019d0075bc414248ab6c15a5f18a748bd9cf671ec9e7e109ec313d0032cc54"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.reference.nodejs-node.doc-api-wasi-md.adc9a7",
+   "genre": "reference",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "reference.nodejs-node.doc-api-wasi-md.adc9a7",
+    "outline_sha256": "92b01fe8532befb0050f15dabfdaf1bc7477699ac962a42c7be1a5da32169956"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.reference.numpy-numpy.doc-source-reference-c-api-config-rst.515693",
+   "genre": "reference",
+   "origin": "model-twin",
+   "format": "rst",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "reference.numpy-numpy.doc-source-reference-c-api-config-rst.515693",
+    "outline_sha256": "7c1206d62eba1b0ad896a3b7e63e5d857a605d27f17b0f7a6ebbc4504be60caa"
    },
    "sha256": null,
    "committed": false
@@ -19799,6 +23148,23 @@
     "family": "openai",
     "outline_of": "reference.rust-lang-reference.src-trait-bounds-md.5218db",
     "outline_sha256": "5d6c180c238ba8c60a61378dcd00d788351bca9550cecbc853cf88e4fdca8362"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.tutorials.django-django.docs-intro-tutorial02-txt.9fc751",
+   "genre": "tutorials",
+   "origin": "model-twin",
+   "format": "rst",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "tutorials.django-django.docs-intro-tutorial02-txt.9fc751",
+    "outline_sha256": "ceffa80fd4118e55a9f1b6460a68561fd10b99a8a94215de9a7d792cf5240e93"
    },
    "sha256": null,
    "committed": false
@@ -19884,6 +23250,312 @@
     "family": "openai",
     "outline_of": "tutorials.kubernetes-website.content-en-docs-tutorials-stateless-application.61e897",
     "outline_sha256": "69d37e28222ebed2a241f2199099da6ca3df2f6f22cd3282431ef6e586d23c1f"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.tutorials.microsoft-web-dev-for-beginners.2-js-basics-3-making-decisions-readme-md.61cc50",
+   "genre": "tutorials",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "tutorials.microsoft-web-dev-for-beginners.2-js-basics-3-making-decisions-readme-md.61cc50",
+    "outline_sha256": "f85dbc98532c5ed6bf2c009ee734dd18575f5e60d66ae5c629aff7735c0cac67"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.tutorials.microsoft-web-dev-for-beginners.6-space-game-6-end-condition-readme-md.91fc33",
+   "genre": "tutorials",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "tutorials.microsoft-web-dev-for-beginners.6-space-game-6-end-condition-readme-md.91fc33",
+    "outline_sha256": "1e3567deaae7ea261740cc25eaf97389e775034c087054e4a519e121de8a7769"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.ui-strings.element-hq-element-web.src-i18n-strings-en-en-json-1.afacca",
+   "genre": "ui-strings",
+   "origin": "model-twin",
+   "format": "json",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "ui-strings.element-hq-element-web.src-i18n-strings-en-en-json-1.afacca",
+    "outline_sha256": "a2f31f94a86df67791df78d3079e0c98d7da8defa2611887601cb04125f7faca"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.ui-strings.home-assistant-core.homeassistant-components-awair-strings-json.741735",
+   "genre": "ui-strings",
+   "origin": "model-twin",
+   "format": "json",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "ui-strings.home-assistant-core.homeassistant-components-awair-strings-json.741735",
+    "outline_sha256": "7a8f798620d3a74aac202601f3af1c95085780230d6f33471ce607b7115f0401"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.ui-strings.home-assistant-core.homeassistant-components-fritzbox-strings-json.228a52",
+   "genre": "ui-strings",
+   "origin": "model-twin",
+   "format": "json",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "ui-strings.home-assistant-core.homeassistant-components-fritzbox-strings-json.228a52",
+    "outline_sha256": "5d68c80d01807658fe10b126dad70b41b6ea748a0d07dcc220e5c7874cf64f25"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.ui-strings.home-assistant-core.homeassistant-components-here-travel-time-string.ace54a",
+   "genre": "ui-strings",
+   "origin": "model-twin",
+   "format": "json",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "ui-strings.home-assistant-core.homeassistant-components-here-travel-time-string.ace54a",
+    "outline_sha256": "ba2ec2390056e1fb737d987dcef1176a7a92044753b9fc52ee60f35da48fb504"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.ui-strings.home-assistant-core.homeassistant-components-nam-strings-json.29f919",
+   "genre": "ui-strings",
+   "origin": "model-twin",
+   "format": "json",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "ui-strings.home-assistant-core.homeassistant-components-nam-strings-json.29f919",
+    "outline_sha256": "9393345dd47561c083866493195764f9be46d855677f87a826bb760c7f5cc0c3"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.ui-strings.microsoft-vscode.extensions-emmet-package-nls-json.d070c2",
+   "genre": "ui-strings",
+   "origin": "model-twin",
+   "format": "json",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "ui-strings.microsoft-vscode.extensions-emmet-package-nls-json.d070c2",
+    "outline_sha256": "48c334ac44930c9199b85fda8a7e861f740f20ff2d585d4ea9d5570a7a1e04df"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.ui-strings.microsoft-vscode.extensions-npm-package-nls-json.66f216",
+   "genre": "ui-strings",
+   "origin": "model-twin",
+   "format": "json",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "ui-strings.microsoft-vscode.extensions-npm-package-nls-json.66f216",
+    "outline_sha256": "8ecf08dad0bf0077229f8dc1342cdbcb5cb7ca39cd74462983c1a9152e21f13e"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.ui-strings.microsoft-vscode.extensions-references-view-package-nls-json.f67965",
+   "genre": "ui-strings",
+   "origin": "model-twin",
+   "format": "json",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "ui-strings.microsoft-vscode.extensions-references-view-package-nls-json.f67965",
+    "outline_sha256": "0ca510066782788115767bce09ca89e32dd7858d93a12aabe0cc1e0655cf94d1"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.vendor-docs.auth0-docs.articles-tokens-concepts-signing-algorithms-md.c64712",
+   "genre": "vendor-docs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "vendor-docs.auth0-docs.articles-tokens-concepts-signing-algorithms-md.c64712",
+    "outline_sha256": "f357f4e40a243269ecfae0aea0afeef11b69f47da65e037f95478a9411990543"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.vendor-docs.awsdocs-amazon-s3-developer-guide.doc-source-how-to-set-lifecycle-configuration-in.302e7b",
+   "genre": "vendor-docs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "vendor-docs.awsdocs-amazon-s3-developer-guide.doc-source-how-to-set-lifecycle-configuration-in.302e7b",
+    "outline_sha256": "ae84134e54ba0d3311d2f6000986dbe64c1f5c31908c56f7d8a78dd31e9ecad3"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.vendor-docs.cloudflare-cloudflare-docs.content-cache-about-early-hints-md.fc27c0",
+   "genre": "vendor-docs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "vendor-docs.cloudflare-cloudflare-docs.content-cache-about-early-hints-md.fc27c0",
+    "outline_sha256": "2b8e7c957e5f720d58ba21185b9d05e7a985c8c01797a2ec448fbdec33a8dfd6"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.vendor-docs.microsoftdocs-azure-docs.articles-application-gateway-overview-md.98f53b",
+   "genre": "vendor-docs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "vendor-docs.microsoftdocs-azure-docs.articles-application-gateway-overview-md.98f53b",
+    "outline_sha256": "37b4efb494fa6543225e6e33a63460bc5cbb1727320793bb7d65c8b81d18a0de"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.vendor-docs.microsoftdocs-azure-docs.articles-availability-zones-overview-md.997575",
+   "genre": "vendor-docs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "vendor-docs.microsoftdocs-azure-docs.articles-availability-zones-overview-md.997575",
+    "outline_sha256": "6f03fe7a4c91a7cbcd62c3a06e932c6be52d5177c1cbc044d5e33db27308288b"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-across-teams-overview-md.dba0fd",
+   "genre": "vendor-docs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-across-teams-overview-md.dba0fd",
+    "outline_sha256": "9f8bbd40bb92f86e45bdb7405914781a2297e85bff91e518376ea0d1cb277090"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-design-details-warehouse-overvi.08b696",
+   "genre": "vendor-docs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-design-details-warehouse-overvi.08b696",
+    "outline_sha256": "762e9efe267af744326b4f03d2882a82b84a5b922c1ca2165fe8874dfb52277f"
+   },
+   "sha256": null,
+   "committed": false
+  },
+  {
+   "id": "twin.openai.vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-production-about-planning-funct.fdd26b",
+   "genre": "vendor-docs",
+   "origin": "model-twin",
+   "format": "markdown",
+   "license": "LicenseRef-model-output",
+   "date": null,
+   "status": "pending",
+   "source": {
+    "type": "model-output",
+    "family": "openai",
+    "outline_of": "vendor-docs.microsoftdocs-dynamics365smb-docs.business-central-production-about-planning-funct.fdd26b",
+    "outline_sha256": "1df85dff92c472491331352c18b74d185512dd8d3537e220fcdd405b052bb2b0"
    },
    "sha256": null,
    "committed": false
@@ -21481,7 +25153,8 @@
   "twin_families": [
    "anthropic",
    "openai",
-   "google"
-  ]
+   "mistral"
+  ],
+  "twin_generator": "twins/v2"
  }
 }

@@ -45,7 +45,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
-from typing import Any, NamedTuple, Self
+from typing import Any, NamedTuple, Self, TypeVar
 
 from . import build_derived, facts, metrics, procs, runner
 from . import corpuslib as lib
@@ -878,6 +878,9 @@ class Reply(NamedTuple):
     usage: dict[str, int] | None = None
 
 
+_T = TypeVar("_T")
+
+
 class Budget:
     """A ceiling on model-command invocations, retries included, kept on disk.
 
@@ -952,6 +955,20 @@ class Budget:
             self._append(
                 {"event": "finish", "n": number, "status": status, "model": model}
             )
+
+    def charged(self, call: Callable[[], _T], model: str | None = None) -> _T:
+        """Reserve one invocation, run `call`, and record how it finished.
+
+        Raises `BudgetExceeded` at the ceiling before `call` starts.
+        """
+        number = self.reserve(model)
+        try:
+            result = call()
+        except BaseException:
+            self.finish(number, "failed", model)
+            raise
+        self.finish(number, "ok", model)
+        return result
 
     def close(self) -> None:
         with self._lock:
