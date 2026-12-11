@@ -217,6 +217,24 @@ fn invalid_as(shown: String, what: &TermsMessage, detail: &str) -> CliError {
     CliError::new(on_terminal.code(), say(&on_terminal)).with_report_message(&say(&invalid(shown)))
 }
 
+/// Read and check the terms file, or with `blocklist` the blocklist, at `path` as a run reads
+/// it, for `slopvac validate`. `cwd` is the directory the message shows the path relative to.
+///
+/// # Errors
+/// The `terms-invalid` refusal that a run gives for the file, and whether the file could not be
+/// read, as opposed to being malformed.
+pub(crate) fn check_file(path: &Path, blocklist: bool, cwd: &Path) -> Result<(), (CliError, bool)> {
+    let (what, loaded) = if blocklist {
+        (TermsMessage::LoadBlocklist, Blocklist::load(path).map(drop))
+    } else {
+        (TermsMessage::LoadTermsFile, TermsFile::load(path).map(drop))
+    };
+    loaded.map_err(|e| {
+        let unreadable = matches!(e, TermsError::Io { .. } | TermsError::TooLarge { .. });
+        (failed(path, &what, &e, cwd), unreadable)
+    })
+}
+
 /// Build the engine for `sets` and `settings` with the project's terms and blocklists, and the
 /// genres and taggers of `context`, or the built-in ones when it is `None`.
 ///

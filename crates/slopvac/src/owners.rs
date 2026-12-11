@@ -484,7 +484,9 @@ fn genre_error(m: &ArgMatches, e: slopvac_context::Error) -> CliError {
 /// `slopvac validate`.
 pub fn validate(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
     let presets = crate::lint_settings::presets();
-    slopvac_config::validate::run(m, &cwd(), presets, out).map_err(|err| output_failed(&err))
+    let checks = crate::validate_checks::RunLoaders;
+    slopvac_config::validate::run(m, &cwd(), presets, &checks, out)
+        .map_err(|err| output_failed(&err))
 }
 
 /// `slopvac setup`.

@@ -37,10 +37,69 @@ const DOCUMENT_EXTENSIONS: &[&str] = &["md", "markdown", "mdx", "rst", "txt", "h
 pub struct Problem {
     /// The file it was found in.
     pub file: String,
-    /// The error class.
+    /// The error class. `None` for a [`Finding`] of a [`ContentChecks`] hook, whose code is
+    /// not a config code and is part of `rendered`.
     pub code: Option<Code>,
     /// Plain-text output with the source line and a pointer.
     pub rendered: String,
+}
+
+/// Which `[terms]` list names a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TermList {
+    /// `terms.files`.
+    Files,
+    /// `terms.blocklists`.
+    Blocklists,
+}
+
+impl TermList {
+    /// The key in the `[terms]` table.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Files => "files",
+            Self::Blocklists => "blocklists",
+        }
+    }
+}
+
+/// What a [`ContentChecks`] hook found wrong with one file a config names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finding {
+    /// The file, as the report names it: never an absolute path outside the project.
+    pub file: String,
+    /// The rendered error, code included.
+    pub rendered: String,
+    /// The file could not be read, so the check is incomplete. Otherwise its content is
+    /// invalid.
+    pub unreadable: bool,
+}
+
+/// Checks of the files a config names whose loaders live outside this crate: the contents of
+/// terms files and blocklists, and the plugins with a path source. The CLI crate implements
+/// it; this crate cannot depend on those loaders, because they depend on it.
+pub trait ContentChecks {
+    /// Check the terms file or blocklist at `path`, an existing file that `list` names. `cwd`
+    /// is the directory the run shows paths relative to.
+    fn terms_file(&self, list: TermList, path: &Path, cwd: &Path) -> Option<Finding>;
+
+    /// Check the plugins that `config` lists with a path source.
+    fn plugins(&self, config: &LoadedConfig, cwd: &Path) -> Vec<Finding>;
+}
+
+/// A [`ContentChecks`] that checks nothing, for a caller with no loaders.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoContentChecks;
+
+impl ContentChecks for NoContentChecks {
+    fn terms_file(&self, _: TermList, _: &Path, _: &Path) -> Option<Finding> {
+        None
+    }
+
+    fn plugins(&self, _: &LoadedConfig, _: &Path) -> Vec<Finding> {
+        Vec::new()
+    }
 }
 
 /// What a validation run found.
@@ -54,9 +113,10 @@ pub struct Report {
 }
 
 impl Report {
-    /// Process exit code: 0 when clean, 1 for problems in documents, and 2 when the check is
-    /// incomplete: a config did not load, a path did not exist, or a file or directory could not
-    /// be read. A run that skipped something never reports clean.
+    /// Process exit code: 0 when clean, 1 for problems in documents and in the files a config
+    /// names, and 2 when the check is incomplete: a config did not load, a path did not exist,
+    /// or a file or directory could not be read. A run that skipped something never reports
+    /// clean.
     #[must_use]
     pub fn exit_code(&self) -> u8 {
         if self.incomplete {
@@ -68,7 +128,8 @@ impl Report {
 }
 
 /// Validate the config that applies to `cwd` (or `explicit`, relative to `cwd` as the user typed
-/// it) and every document under `paths`.
+/// it) and every document under `paths`. `checks` checks the contents of the terms files,
+/// blocklists and path-source plugins that each config names.
 ///
 /// A path that is a directory is walked for documents. With no paths the run checks the
 /// config alone.
@@ -77,6 +138,7 @@ pub fn validate(
     explicit: Option<&Path>,
     paths: &[PathBuf],
     presets: &dyn Presets,
+    checks: &dyn ContentChecks,
 ) -> Report {
     let mut report = Report::default();
     let discovery = Discovery::new(presets);
@@ -93,8 +155,11 @@ pub fn validate(
         }
     };
     let mut seen: Vec<*const LoadedConfig> = Vec::new();
+    let mut once = |c: &Arc<LoadedConfig>, report: &mut Report| {
+        check_config_once(c, &mut seen, cwd, checks, report);
+    };
     if let Some(c) = &config {
-        check_config_once(c, &mut seen, &mut report);
+        once(c, &mut report);
     }
     let files = collect(paths, cwd, &mut report);
     for file in files {
@@ -111,7 +176,7 @@ pub fn validate(
             },
         };
         if let Some(c) = &config {
-            check_config_once(c, &mut seen, &mut report);
+            once(c, &mut report);
         }
         check_document(&file, cwd, config.as_deref(), &mut report);
     }
@@ -122,6 +187,8 @@ pub fn validate(
 fn check_config_once(
     config: &Arc<LoadedConfig>,
     seen: &mut Vec<*const LoadedConfig>,
+    cwd: &Path,
+    checks: &dyn ContentChecks,
     report: &mut Report,
 ) {
     let id = Arc::as_ptr(config);
@@ -130,7 +197,26 @@ fn check_config_once(
     }
     seen.push(id);
     report.checked += config.files.len();
-    report.problems.extend(missing_term_files(config));
+    for entry in term_entries(config) {
+        if !entry.path.is_file() {
+            report.problems.push(entry.missing());
+        } else if let Some(finding) = checks.terms_file(entry.list, &entry.path, cwd) {
+            add_finding(report, finding);
+        }
+    }
+    for finding in checks.plugins(config, cwd) {
+        add_finding(report, finding);
+    }
+}
+
+/// Record what a [`ContentChecks`] hook found. An unreadable file makes the check incomplete.
+fn add_finding(report: &mut Report, finding: Finding) {
+    report.incomplete |= finding.unreadable;
+    report.problems.push(Problem {
+        file: finding.file,
+        code: None,
+        rendered: finding.rendered,
+    });
 }
 
 fn config_problem(e: &ConfigError) -> Problem {
@@ -273,15 +359,50 @@ fn check_document(file: &Path, cwd: &Path, config: Option<&LoadedConfig>, report
     }
 }
 
-/// `terms.files` and `terms.blocklists` entries that name no file, in the config chain.
-fn missing_term_files(config: &LoadedConfig) -> Vec<Problem> {
+/// One `terms.files` or `terms.blocklists` entry of a file in the config chain.
+struct TermEntry {
+    list: TermList,
+    /// The entry as written.
+    name: String,
+    /// The entry resolved against the directory of the config file that holds it.
+    path: PathBuf,
+    /// The config file, as the report names it.
+    file: String,
+    line: usize,
+    column: usize,
+}
+
+impl TermEntry {
+    /// The problem of an entry that names no file.
+    fn missing(&self) -> Problem {
+        let message = ConfigText::TermFileMissing {
+            key: self.list.key().to_owned(),
+            name: self.name.clone(),
+            file: self.file.clone(),
+            line: self.line,
+            column: self.column,
+        };
+        Problem {
+            file: self.file.clone(),
+            code: Some(Code::InvalidValue),
+            rendered: error_line(Code::InvalidValue, &message),
+        }
+    }
+}
+
+/// Every `terms.files` and `terms.blocklists` entry in the config chain, in file order.
+fn term_entries(config: &LoadedConfig) -> Vec<TermEntry> {
     let mut out = Vec::new();
     for file in &config.files {
         let dir = Path::new(&file.display)
             .parent()
             .map_or_else(|| config.root.clone(), |p| config.root.join(p));
-        for key in ["files", "blocklists"] {
-            let Some(s) = file.settings.iter().find(|s| s.path == ["terms", key]) else {
+        for list in [TermList::Files, TermList::Blocklists] {
+            let Some(s) = file
+                .settings
+                .iter()
+                .find(|s| s.path == ["terms", list.key()])
+            else {
                 continue;
             };
             for name in s
@@ -291,20 +412,14 @@ fn missing_term_files(config: &LoadedConfig) -> Vec<Problem> {
                 .flatten()
                 .filter_map(|v| v.as_str())
             {
-                if !crate::load::normalise_join(&dir, name).is_file() {
-                    let message = ConfigText::TermFileMissing {
-                        key: key.to_owned(),
-                        name: name.to_owned(),
-                        file: file.display.clone(),
-                        line: s.source.line.map_or(1, NonZeroUsize::get),
-                        column: s.source.column.map_or(1, NonZeroUsize::get),
-                    };
-                    out.push(Problem {
-                        file: file.display.clone(),
-                        code: Some(Code::InvalidValue),
-                        rendered: error_line(Code::InvalidValue, &message),
-                    });
-                }
+                out.push(TermEntry {
+                    list,
+                    name: name.to_owned(),
+                    path: crate::load::normalise_join(&dir, name),
+                    file: file.display.clone(),
+                    line: s.source.line.map_or(1, NonZeroUsize::get),
+                    column: s.source.column.map_or(1, NonZeroUsize::get),
+                });
             }
         }
     }
@@ -343,11 +458,13 @@ pub fn command() -> Command {
         )
 }
 
-/// Run the subcommand, writing to `out`. Returns the exit code.
+/// Run the subcommand, writing to `out`. `checks` is passed to [`validate`]. Returns the exit
+/// code.
 pub fn run(
     matches: &ArgMatches,
     cwd: &Path,
     presets: &dyn Presets,
+    checks: &dyn ContentChecks,
     out: &mut dyn Write,
 ) -> std::io::Result<u8> {
     if let Some(which) = matches.get_one::<String>("schema") {
@@ -364,7 +481,7 @@ pub fn run(
         .map(|v| v.cloned().collect())
         .unwrap_or_default();
     let config = matches.get_one::<PathBuf>("config");
-    let report = validate(cwd, config.map(PathBuf::as_path), &paths, presets);
+    let report = validate(cwd, config.map(PathBuf::as_path), &paths, presets, checks);
     for p in &report.problems {
         writeln!(out, "{}\n", p.rendered)?;
     }

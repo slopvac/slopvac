@@ -34,6 +34,29 @@ pub struct VerifiedTree {
     pub hash: TreeHash,
 }
 
+/// The project directory that the path source `rel` of plugin `id` names, which a load reads in
+/// place: `rel` under `project_root`, when it is a directory. A path that does not exist, or
+/// that names something other than a directory, gives `None`: the plugin is not used in place.
+///
+/// # Errors
+/// [`SyncError::Source`] when the path cannot be read, has a link or leaves the root, naming it
+/// relative to the root.
+pub fn in_place_dir(
+    project_root: &Path,
+    id: &crate::lock::PackId,
+    rel: &str,
+) -> Result<Option<PathBuf>, SyncError> {
+    match fs::metadata(project_root.join(rel)) {
+        Ok(meta) if meta.is_dir() => confined_path(project_root, id, rel).map(Some),
+        Ok(_) => Ok(None),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(SyncError::Source {
+            id: id.clone(),
+            why: messages::path_io(rel, &e),
+        }),
+    }
+}
+
 /// A reader that hashes what passes through it, so a file is hashed and used in one read, and
 /// counts the bytes that it passed.
 struct Hashing<R> {
@@ -91,18 +114,8 @@ impl Store {
         limits: Limits,
     ) -> Result<Option<VerifiedTree>, SyncError> {
         if let SourceKind::Path(rel) = pack.source.kind()
-            && match fs::metadata(project_root.join(rel)) {
-                Ok(meta) => meta.is_dir(),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => false,
-                Err(e) => {
-                    return Err(SyncError::Source {
-                        id: pack.id.clone(),
-                        why: crate::messages::sync::path_io(rel, &e),
-                    });
-                }
-            }
+            && let Some(dir) = in_place_dir(project_root, &pack.id, rel)?
         {
-            let dir = confined_path(project_root, &pack.id, rel)?;
             let hash =
                 TreeHash::parse(pack.digest.as_str()).map_err(|_| SyncError::DigestMismatch {
                     id: pack.id.clone(),

@@ -255,14 +255,14 @@ fn absent(parent: &cap_std::fs::Dir, file: &std::ffi::OsStr) -> std::io::Result<
 
 /// What loading a plugin directory gave: the plugin, a problem in its files, or a refusal
 /// because the directory cannot be read.
-enum Loaded {
+pub(crate) enum Loaded {
     Plugin(Box<Packs>),
     Invalid(CliError),
 }
 
 /// Load the plugin in `dir` together with the core and the other built-in rules, under the
 /// checks of a lint run.
-fn load(dir: &Path, cwd: &Path) -> Result<Loaded, CliError> {
+pub(crate) fn load(dir: &Path, cwd: &Path) -> Result<Loaded, CliError> {
     let unreadable = |kind: String| {
         refusal(&AuthorText::DirUnreadable {
             path: shown_escaped(dir, cwd),
