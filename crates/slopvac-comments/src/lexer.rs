@@ -69,6 +69,14 @@ enum State {
     },
 }
 
+/// The heredocs opened on the current line, whose bodies start on the next, and whether the
+/// line has shown a `((`, after which a shell `<<` is a shift.
+#[derive(Default)]
+struct Pending {
+    docs: VecDeque<Heredoc>,
+    arithmetic: bool,
+}
+
 /// A heredoc whose body has not ended: its delimiter, and whether its closer may be indented.
 struct Heredoc {
     form: Heredocs,
@@ -98,7 +106,7 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
     let mut state = State::Code;
     let mut templates: Vec<Interpolation> = Vec::new();
     // Heredocs opened on the current line, whose bodies start on the next.
-    let mut heredocs: VecDeque<Heredoc> = VecDeque::new();
+    let mut heredocs = Pending::default();
     let mut at = 0;
     let mut steps = 0;
     while at < bytes.len() {
@@ -498,7 +506,7 @@ fn special_string(bytes: &[u8], at: usize, syntax: &Syntax) -> Option<(usize, St
         RawStrings::None => None,
         RawStrings::Rust => raw_string(bytes, at),
         RawStrings::Cpp => cpp_raw_string(bytes, at),
-        RawStrings::Swift => swift_raw_string(here),
+        RawStrings::Swift => swift_raw_string(bytes, at),
     };
     if let Some((len, close)) = raw {
         return Some((at + len, State::Long { close }));
@@ -585,19 +593,30 @@ fn heredoc_step(
     bytes: &[u8],
     at: usize,
     syntax: &Syntax,
-    pending: &mut VecDeque<Heredoc>,
+    pending: &mut Pending,
 ) -> Option<(usize, State)> {
-    if matches!(bytes.get(at), Some(b'\n' | b'\r')) {
-        let doc = pending.pop_front()?;
-        return Some((after_line_end(bytes, at), State::Heredoc(doc)));
+    match bytes.get(at..)? {
+        [b'\n' | b'\r', ..] => {
+            pending.arithmetic = false;
+            let doc = pending.docs.pop_front()?;
+            return Some((after_line_end(bytes, at), State::Heredoc(doc)));
+        }
+        [b'(', b'(', ..] => pending.arithmetic = true,
+        _ => {}
     }
-    let (len, doc) = heredoc_open(bytes, at, syntax.heredocs)?;
-    pending.push_back(doc);
+    let (len, doc) = heredoc_open(bytes, at, syntax.heredocs, pending.arithmetic)?;
+    pending.docs.push_back(doc);
     Some((at + len, State::Code))
 }
 
-/// A heredoc opener at `at` and its length, through the delimiter word.
-fn heredoc_open(bytes: &[u8], at: usize, form: Heredocs) -> Option<(usize, Heredoc)> {
+/// A heredoc opener at `at` and its length, through the delimiter word. `arithmetic` says a
+/// `((` came before it on its line.
+fn heredoc_open(
+    bytes: &[u8],
+    at: usize,
+    form: Heredocs,
+    arithmetic: bool,
+) -> Option<(usize, Heredoc)> {
     let here = bytes.get(at..)?;
     let before = at
         .checked_sub(1)
@@ -625,7 +644,7 @@ fn heredoc_open(bytes: &[u8], at: usize, form: Heredocs) -> Option<(usize, Hered
             .count();
     }
     let (delim, len, quoted) = heredoc_word(here.get(word..)?, form)?;
-    if !quoted && !heredoc_bare_ok(bytes, at, form, indented, before) {
+    if !quoted && !heredoc_bare_ok(form, indented, before, arithmetic) {
         return None;
     }
     let doc = Heredoc {
@@ -636,27 +655,12 @@ fn heredoc_open(bytes: &[u8], at: usize, form: Heredocs) -> Option<(usize, Hered
     Some((word + len, doc))
 }
 
-/// Whether an unquoted heredoc opener at `at` is not an operator. In shell, `<<` inside
-/// `((`, such as `$((x << y))`, is a shift. In Ruby, `a<<b` after an operand is a shift
-/// unless `-` or `~` marks the heredoc.
-fn heredoc_bare_ok(
-    bytes: &[u8],
-    at: usize,
-    form: Heredocs,
-    indented: bool,
-    before: Option<u8>,
-) -> bool {
+/// Whether an unquoted heredoc opener after the byte `before` is not an operator. In shell,
+/// `<<` after a `((` on its line, such as `$((x << y))`, is a shift. In Ruby, `a<<b` after an
+/// operand is a shift unless `-` or `~` marks the heredoc.
+fn heredoc_bare_ok(form: Heredocs, indented: bool, before: Option<u8>, arithmetic: bool) -> bool {
     match form {
-        Heredocs::Shell => {
-            let line = bytes.get(..at).map_or(&[][..], |head| {
-                let start = head
-                    .iter()
-                    .rposition(|&byte| matches!(byte, b'\n' | b'\r'))
-                    .map_or(0, |end| end + 1);
-                head.get(start..).unwrap_or_default()
-            });
-            !line.windows(2).any(|pair| pair == b"((")
-        }
+        Heredocs::Shell => !arithmetic,
         Heredocs::Ruby => {
             indented
                 || !before
@@ -836,9 +840,13 @@ fn cpp_raw_string(bytes: &[u8], at: usize) -> Option<(usize, String)> {
     Some((prefix + delim + 1, format!("){name}\"")))
 }
 
-/// A Swift raw string opener at the start of `here` and its closer: `#"` and `"#`, `##"` and
-/// `"##`, or `#"""` and `"""#`.
-fn swift_raw_string(here: &[u8]) -> Option<(usize, String)> {
+/// A Swift raw string opener at `at` and its closer: `#"` and `"#`, `##"` and `"##`, or
+/// `#"""` and `"""#`. Only the start of a `#` run opens one, so each run is counted once.
+fn swift_raw_string(bytes: &[u8], at: usize) -> Option<(usize, String)> {
+    if at.checked_sub(1).and_then(|before| bytes.get(before)) == Some(&b'#') {
+        return None;
+    }
+    let here = bytes.get(at..)?;
     let hashes = here.iter().take_while(|&&byte| byte == b'#').count();
     let rest = here.get(hashes..).filter(|_| hashes > 0)?;
     let quotes = if rest.starts_with(b"\"\"\"") {
@@ -950,6 +958,8 @@ mod tests {
             comments("echo $((x << y))\n# c\n", Language::Shell),
             ["# c"]
         );
+        let next_line = "echo $((1))\ncat <<EOF\n# body\nEOF\n";
+        assert_eq!(comments(next_line, Language::Shell), NONE);
     }
 
     #[test]
