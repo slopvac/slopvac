@@ -379,6 +379,11 @@ use slopvac_messages::Kind;
     "Also report the rules that match nothing in these Markdown files"
 )]
 #[case::case_bad_empty("engine-case-bad-empty", Kind::Text, "the bad text has no finding")]
+#[case::case_no_diagram(
+    "engine-case-no-diagram",
+    Kind::Text,
+    "the text holds no fenced diagram, so the diagram rule did not run"
+)]
 #[case::case_no_examples(
     "engine-case-no-examples",
     Kind::Text,

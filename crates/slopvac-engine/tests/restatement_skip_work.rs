@@ -57,6 +57,8 @@ fn each_restatement_compares_a_logarithmic_number_of_code_spans() {
         let spans = paragraphs * CODE_SPANS;
         let per_hit = spans.bit_width() + 1;
         let limit = paragraphs * per_hit as usize;
+        // Every finding passes through `hides`, so a bypass of it would compare nothing.
+        assert!(probes > 0, "{paragraphs} paragraphs: no span was compared");
         assert!(
             probes <= limit,
             "{paragraphs} paragraphs, {spans} code spans: {probes} spans compared, limit {limit}"

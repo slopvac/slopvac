@@ -150,6 +150,34 @@ fn a_failing_example_pair_fails_and_exits_1(#[case] kind: usize) {
     assert_eq!(report.exit_code(), 1, "{report}");
 }
 
+/// A diagram rule with one zero-count case on `input` and no example.
+fn zero_case_diagram_rule(input: &str) -> Value {
+    rule(
+        "z",
+        &json!({"kind": "structure", "check": "diagram-label-run-on"}),
+        &json!({"scope": "diagram-label", "cases": [{"input": input, "want": 0}]}),
+    )
+}
+
+#[test]
+fn a_diagram_case_with_no_fenced_diagram_is_incomplete_not_passed() {
+    // No fence: no checker ran, so zero findings proves nothing.
+    let report = run(&[zero_case_diagram_rule("Just a paragraph, no diagram.")]);
+    assert!(
+        matches!(report.results[..], [ref r] if matches!(r.outcome, Outcome::Incomplete(_))),
+        "{report}"
+    );
+    assert_eq!(report.exit_code(), 2, "{report}");
+}
+
+#[test]
+fn a_diagram_case_with_a_fenced_diagram_and_no_finding_passes() {
+    let report = run(&[zero_case_diagram_rule(
+        "```mermaid\nflowchart LR\n  A[Retry queue]\n```\n",
+    )]);
+    assert_eq!(flags(&report), [(Origin::Case(0), true)], "{report}");
+}
+
 fn failing_foo() -> Value {
     tokens("r", "foo", &json!({"cases": [{"input": "foo", "want": 2}]}))
 }

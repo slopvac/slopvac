@@ -262,6 +262,8 @@ struct Seen {
     count: usize,
     /// The matched text and the message of each finding.
     texts: Vec<String>,
+    /// Whether the input held a fenced diagram, which is when the diagram dispatch reads it.
+    diagram: bool,
 }
 
 impl Seen {
@@ -272,7 +274,14 @@ impl Seen {
 
 fn findings_of(engine: &Engine, rule: &RuleId, text: &str) -> Result<Seen, EngineError> {
     let doc = engine.lint(&Input::markdown("case.md", text))?;
-    let mut seen = Seen::default();
+    let mut seen = Seen {
+        diagram: doc
+            .contexts_seen
+            .as_slice()
+            .iter()
+            .any(|t| t.as_str() == slopvac_diagrams::CONTEXT),
+        ..Seen::default()
+    };
     for f in doc.findings.iter().filter(|f| f.rule_id() == rule) {
         seen.count += 1;
         seen.texts.push(f.matched_text().to_owned());
@@ -436,6 +445,10 @@ fn run_rule(
             Outcome::Incomplete(reason.to_owned())
         } else {
             match findings_of(&isolated, rule.id(), &check.text) {
+                // A diagram rule runs only on a diagram, so a text without one proves nothing.
+                Ok(seen) if !seen.diagram && isolated.runs_diagram_rule(rule.id()) => {
+                    Outcome::Incomplete(crate::messages::EnginePhrase::CaseNoDiagram.text())
+                }
                 Ok(seen) => verdict((check.judge)(&seen)),
                 Err(e) => Outcome::Failed(vec![
                     crate::messages::EngineDetails::CaseEngineFailed {

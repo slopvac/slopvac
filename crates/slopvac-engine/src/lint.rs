@@ -1130,6 +1130,11 @@ impl Engine {
         }
     }
 
+    /// Whether `id` is a rule of the diagram dispatch.
+    pub(crate) fn runs_diagram_rule(&self, id: &RuleId) -> bool {
+        self.diagram_rules.contains_key(id)
+    }
+
     /// The loaded rule for a qualified id.
     fn loaded(&self, id: &str) -> Option<&LoadedRule> {
         let Catalog::Loaded(set) = self.catalog.get(id)? else {
