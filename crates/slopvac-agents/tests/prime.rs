@@ -887,18 +887,19 @@ fn prime_migrate_prints_the_migration_guide_from_its_one_source() {
 }
 
 #[test]
-fn diagrams_topic_is_indexed_and_names_every_supported_format() {
+fn diagrams_topic_states_that_the_rules_ship_off_and_how_to_turn_them_on() {
     assert!(render(None, Level::Default).contains("- `diagrams`: "));
     let text = render(Some("diagrams"), Level::Default);
     assert!(text.starts_with("# Prime: diagrams"));
     for needle in [
         "experimental",
-        "slopvac lint <paths>",
-        ".mmd",
-        ".puml",
-        ".drawio",
-        ".drawio.svg",
-        ".excalidraw",
+        "off by default",
+        "diagram-unchecked",
+        "exits 2",
+        "[categories]\ndiagram = \"warning\"",
+        "`mermaid`",
+        "`plantuml`",
+        "input-unsupported",
     ] {
         assert!(text.contains(needle), "{needle}");
     }
