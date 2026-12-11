@@ -1829,16 +1829,23 @@ struct NearbyProse<'a> {
     analysis: &'a slopvac_diagrams::ProseAnalysis<'a>,
 }
 
+/// The sentence of `sentences` that holds the offset `at`. The sentences are in order and do
+/// not overlap, so a binary search finds it in the log of their number.
+fn sentence_at(sentences: &[Sentence], at: usize) -> Option<&Sentence> {
+    let index = sentences.partition_point(|s| {
+        count_sentence_probe();
+        s.end <= at
+    });
+    sentences.get(index).filter(|s| s.start <= at)
+}
+
 /// Whether the sentence at `at` is of the `wanted` text type. `any` limits nothing; any
-/// other type needs a sentence there, and the same type. Lexical and structure rules share it.
-fn has_text_type(wanted: TextType, sentences: Option<&[Sentence]>, at: usize) -> bool {
+/// other type needs a sentence there, and the same type. Lexical, term-casing and structure
+/// rules share it.
+pub(crate) fn has_text_type(wanted: TextType, sentences: Option<&[Sentence]>, at: usize) -> bool {
     wanted == TextType::Any
         || sentences
-            .and_then(|all| {
-                all.iter()
-                    .inspect(|_| count_sentence_probe())
-                    .find(|s| s.start <= at && at < s.end)
-            })
+            .and_then(|all| sentence_at(all, at))
             .is_some_and(|s| s.text_type == wanted)
 }
 
