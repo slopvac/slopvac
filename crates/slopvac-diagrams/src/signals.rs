@@ -197,15 +197,14 @@ fn segment_words(segment: &str) -> impl Iterator<Item = &str> {
         .filter(|w| w.chars().any(char::is_alphanumeric))
 }
 
-/// Split a label into words. Line breaks separate words, and tokens without a letter or digit are dropped.
-fn words(label: &str, literal_n: bool) -> Vec<&str> {
-    segments(label, literal_n)
-        .flat_map(|(_, segment)| segment_words(segment))
-        .collect()
+/// The words of a label. Line breaks separate words, and tokens without a letter or digit are
+/// dropped. The words are found as the caller reads them, so none are stored.
+fn words(label: &str, literal_n: bool) -> impl Iterator<Item = &str> {
+    segments(label, literal_n).flat_map(|(_, segment)| segment_words(segment))
 }
 
 fn word_count(label: &str, literal_n: bool) -> usize {
-    words(label, literal_n).len()
+    words(label, literal_n).count()
 }
 
 fn is_code_token(word: &str) -> bool {
@@ -223,49 +222,26 @@ fn is_code_token(word: &str) -> bool {
         || inner('.')
 }
 
-/// The words of `label` on physical lines without a code token, and whether any line had one.
+/// The counted words of `label` and whether it holds a code token, in one pass.
 ///
-/// Breaks and tags are recognised first, so a `<br/>` tag split over two lines is one break.
-/// Each segment between breaks then belongs to the physical line its first byte is on.
-fn prose_words(label: &str, literal_n: bool) -> (usize, bool) {
-    // A physical line's words count unless the line holds a code token.
-    let close = |(count, code): (usize, bool), words: usize, has_code: bool| {
-        if has_code {
-            (count, true)
-        } else {
-            (count + words, code)
-        }
-    };
-    let mut total = (0, false);
-    // The open physical line: its number, its word count and whether it holds a code token.
-    let (mut line, mut words, mut has_code) = (0, 0, false);
-    let mut seen = 0;
-    for (at, segment) in segments(label, literal_n) {
-        let number = line + label[seen..at].matches('\n').count();
-        seen = at;
-        if number != line {
-            total = close(total, words, has_code);
-            (line, words, has_code) = (number, 0, false);
-        }
-        for word in segment_words(segment) {
-            words += 1;
-            has_code |= is_code_token(word);
-        }
-    }
-    close(total, words, has_code)
-}
-
-/// The counted words of `label` and whether it holds a code token.
-///
-/// A code token in a gathered multi-line block (`joined`) exempts only its own physical line, so
-/// a prose line beside a filename still counts. In any other label, the caller skips the whole
-/// label on a code token, so every word counts here.
+/// A code token in a gathered multi-line block (`joined`) exempts only the words between its
+/// two nearest breaks, so a prose line beside a filename still counts. A `<br>` tag breaks
+/// a line as a newline does, so a label reads the same in either form. In any other label, the
+/// caller skips the whole label on a code token, so every word counts here.
 fn label_words(label: &str, joined: bool, literal_n: bool) -> (usize, bool) {
-    if joined {
-        return prose_words(label, literal_n);
+    let (mut counted, mut any_code) = (0, false);
+    for (_, segment) in segments(label, literal_n) {
+        let (mut n, mut code) = (0, false);
+        for word in segment_words(segment) {
+            n += 1;
+            code |= is_code_token(word);
+        }
+        any_code |= code;
+        if !(joined && code) {
+            counted += n;
+        }
     }
-    let list = words(label, literal_n);
-    (list.len(), list.iter().any(|w| is_code_token(w)))
+    (counted, any_code)
 }
 
 fn gloss_split(label: &str, literal_n: bool) -> Option<(&str, &str)> {
@@ -292,9 +268,9 @@ fn gloss_split(label: &str, literal_n: bool) -> Option<(&str, &str)> {
 
 /// Every word starts with a capital letter, so the text reads as a name.
 fn all_capitalised(text: &str, literal_n: bool) -> bool {
-    let list = words(text, literal_n);
-    !list.is_empty()
-        && list.iter().all(|w| {
+    let mut list = words(text, literal_n).peekable();
+    list.peek().is_some()
+        && list.all(|w| {
             w.chars()
                 .find(|c| c.is_alphanumeric())
                 .is_some_and(char::is_uppercase)
@@ -453,10 +429,7 @@ fn content_tokens(text: &str) -> Vec<String> {
 /// The content tokens of a label: its words as [`check_labels`] splits them, so a line break
 /// separates two words and is not a token, then tokenised and filtered as prose is.
 fn label_tokens(label: &str, literal_n: bool) -> Vec<String> {
-    words(label, literal_n)
-        .into_iter()
-        .flat_map(content_tokens)
-        .collect()
+    words(label, literal_n).flat_map(content_tokens).collect()
 }
 
 /// What the prose signals read from one paragraph, computed once and shared by every diagram
