@@ -929,10 +929,56 @@ mod tests {
     }
 
     #[test]
-    fn an_unterminated_heredoc_runs_to_the_end_of_the_file() {
-        assert_eq!(comments("cat <<EOF\n# a\n# b\n", Language::Shell), NONE);
-        assert_eq!(comments("x = <<~TXT\n# a\n", Language::Ruby), NONE);
-        assert_eq!(comments("$s = <<<EOT\n// a\n", Language::Php), NONE);
+    fn a_heredoc_whose_closer_never_follows_reads_as_code() {
+        assert_eq!(
+            comments("cat <<EOF\n# a\n# b\n", Language::Shell),
+            ["# a", "# b"]
+        );
+        assert_eq!(comments("x = <<~TXT\n# a\n", Language::Ruby), ["# a"]);
+        assert_eq!(comments("$s = <<<EOT\n// a\n", Language::Php), ["// a"]);
+        assert_eq!(comments("EOF\ncat <<EOF\n# a\n", Language::Shell), ["# a"]);
+    }
+
+    #[test]
+    fn a_php_heredoc_closer_line_goes_on_as_code() {
+        let source = "$s = <<<EOT\nx\nEOT; $t = \"\n// in\n\";\n// after\n";
+        assert_eq!(comments(source, Language::Php), ["// after"]);
+    }
+
+    #[test]
+    fn shell_arithmetic_holds_no_heredoc_until_its_parentheses_close() {
+        let split = "x=$((1\n<< y))\n# c\n";
+        assert_eq!(comments(split, Language::Shell), ["# c"]);
+        let after = "cat $((1)) <<EOF\n# body\nEOF\n# after\n";
+        assert_eq!(comments(after, Language::Shell), ["# after"]);
+    }
+
+    #[test]
+    fn a_ruby_push_or_shift_of_locals_is_not_a_heredoc() {
+        assert_eq!(comments("a<<'item'\n# c\n", Language::Ruby), ["# c"]);
+        assert_eq!(comments("a <<-b\n# c\nb\n", Language::Ruby), ["# c"]);
+        let call = "puts <<~EOS\n# body\nEOS\n# after\n";
+        assert_eq!(comments(call, Language::Ruby), ["# after"]);
+    }
+
+    #[test]
+    fn a_ruby_modulo_after_an_operand_opens_no_percent_string() {
+        assert_eq!(comments("x = a %(b # c\n)\n", Language::Ruby), ["# c"]);
+        assert_eq!(comments("puts %w(a #b) # c\n", Language::Ruby), ["# c"]);
+    }
+
+    #[test]
+    fn a_division_after_a_non_null_assertion_opens_no_regex() {
+        let source = "const ratio = n! / 2 // after\n";
+        assert_eq!(comments(source, Language::TypeScript), ["// after"]);
+        let negation = "x = !/a/.test(s) // c\n";
+        assert_eq!(comments(negation, Language::TypeScript), ["// c"]);
+    }
+
+    #[test]
+    fn a_swift_raw_string_skips_its_hash_escapes() {
+        let source = "#\"a\"b\\#\"# // inside\"# // after\n";
+        assert_eq!(comments(source, Language::Swift), ["// after"]);
     }
 
     #[test]
