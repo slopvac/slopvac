@@ -103,7 +103,7 @@ Each rule gives a source. A repository source is a link. A source written as ski
 | Concern | Home |
 |---|---|
 | Filesystem and path primitives: normalize, display under the root, redact (policies section 1.7), cache and config directories (XDG rules, UTF-8 only; see approved departures), atomic write with fsync, capped read, program lookup in trusted `PATH` directories | `slopvac-fs`. Target: after `slopvac-8l4.21.2`. Until then, do not add another copy. |
-| Regex escaping | `slopvac-text`. Target: after `slopvac-8l4.3.50`, because `slopvac-rules` and `slopvac-context` each keep a local escaper. |
+| Regex escaping | `slopvac-text::escape`. `slopvac-rules` and `slopvac-context` both call it, which adds a direct `slopvac-context` to `slopvac-text` dependency. |
 | Output escaping | `slopvac-sanitize`. Target: after `slopvac-8l4.2.32`, see Logging and output. |
 | Line and column | `frontmatter_spans::LineIndex`. `frontmatter-spans` is a workspace crate in `crates/frontmatter-spans` that is also published to crates.io. Target: a crates.io dependency maintained at `srobroek/frontmatter-spans`, after `slopvac-8l4.13.29.1`. Index lines and columns only through its public `LineIndex` API and add no slopvac-specific code to it. Target: after `slopvac-8l4.2.32`, because `slopvac-config` copies it and `slopvac-terms` has its own. |
 | Content digests | One digest type in `slopvac-plugins`. Target: after `slopvac-8l4.2.32`, because the crate has two digest types. |
