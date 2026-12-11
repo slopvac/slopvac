@@ -127,7 +127,20 @@ impl<'a> Closers<'a> {
             if let Some((delim, _)) = closer(line, form, true) {
                 closers.indented.insert(delim, start);
             }
-            start = after_line_end(bytes, end).max(end + 1);
+            // Reading the byte after a `\r` costs a step: a CRLF takes it, and with no budget
+            // left the next line could not be read anyway.
+            start = end + 1;
+            if rest.get(len) == Some(&b'\r') && start < bytes.len() {
+                if *steps >= max_steps {
+                    return Err(OverBudget {
+                        steps: max_steps + 1,
+                    });
+                }
+                if bytes.get(start) == Some(&b'\n') {
+                    *steps += 1;
+                    start += 1;
+                }
+            }
         }
         Ok(closers)
     }
