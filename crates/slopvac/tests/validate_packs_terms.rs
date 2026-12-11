@@ -145,3 +145,158 @@ fn an_unreadable_terms_file_makes_the_check_incomplete() {
     assert!(out.contains("terms.toml"), "{out}");
     assert_no_project_dir(&dir, &out);
 }
+
+/// Run `slopvac <args>` in `root` with a fresh home, data, state and cache directory; the
+/// exit code, stdout and stderr.
+fn run_isolated(root: &Path, args: &[&str]) -> (i32, String, String) {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path();
+    let out = Command::cargo_bin("slopvac")
+        .expect("binary builds")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .env("NO_COLOR", "1")
+        .env("HOME", h)
+        .env("XDG_CACHE_HOME", h.join("cache"))
+        .env("XDG_CONFIG_HOME", h.join("config"))
+        .env("XDG_DATA_HOME", h.join("data"))
+        .env("XDG_STATE_HOME", h.join("state"))
+        .env_remove("SLOPVAC_OFFLINE")
+        .env_remove("SLOPVAC_TRUST")
+        .env_remove("CI")
+        .current_dir(root)
+        .args(args)
+        .output()
+        .expect("run");
+    (
+        out.status.code().expect("exit code"),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+/// A terms file whose bytes are not UTF-8 is a read refusal of kind `not-utf8`, which exits 2
+/// (policies.md, section 1.9, the refusal table): the check is incomplete, as for a document.
+#[test]
+fn a_terms_file_that_is_not_utf8_makes_the_check_incomplete() {
+    let dir = project();
+    fs::write(
+        dir.path().join("terms.toml"),
+        b"schema_version = 3\n\xff\xfe\n",
+    )
+    .unwrap();
+    let (code, out) = validate(dir.path());
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("error[terms-invalid]"), "{out}");
+    assert!(out.contains("terms.toml"), "{out}");
+}
+
+/// A blocklist over the terms file cap is refused whole and exits 2 (policies.md, section 1.9).
+#[test]
+fn a_blocklist_over_the_cap_makes_the_check_incomplete() {
+    let dir = project();
+    let cap = usize::try_from(slopvac_terms::MAX_TERMS_FILE_BYTES).unwrap();
+    let mut text = BLOCKLIST.to_owned();
+    text.push_str(&"#".repeat(cap + 1 - text.len()));
+    fs::write(dir.path().join("block.toml"), text).unwrap();
+    let (code, out) = validate(dir.path());
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("error[terms-invalid]"), "{out}");
+    assert!(out.contains("block.toml"), "{out}");
+}
+
+/// A path source that goes through a link is refused as lint refuses it: the same code, and
+/// exit 2, because a link is a read refusal (policies.md, section 1.9, the refusal kinds).
+#[cfg(unix)]
+#[test]
+fn a_path_source_through_a_link_is_refused_as_lint_refuses_it() {
+    let dir = project();
+    let root = dir.path();
+    fs::rename(root.join("plugins/acme"), root.join("vendor-acme")).unwrap();
+    std::os::unix::fs::symlink("../vendor-acme", root.join("plugins/acme")).unwrap();
+    let digest = slopvac_plugins::extract::tree_hash(&root.join("vendor-acme")).unwrap();
+    fs::create_dir_all(root.join(".slopvac")).unwrap();
+    fs::write(
+        root.join(".slopvac/plugins.lock"),
+        format!(
+            "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"data\"\n\
+             version = \"0.1.0\"\nslopvac_api = 1\nsource = \"plugins/acme\"\n\
+             digest = \"{digest}\"\n"
+        ),
+    )
+    .unwrap();
+    fs::write(root.join("doc.md"), "# Title\n\nText.\n").unwrap();
+    let (lint, _, lint_err) = run_isolated(root, &["--offline", "lint", "doc.md"]);
+    assert_eq!(lint, 2, "{lint_err}");
+    assert!(
+        lint_err.contains("error[plugin-store-unreadable]"),
+        "{lint_err}"
+    );
+    let (code, out, _) = run_isolated(root, &["validate"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("error[plugin-store-unreadable]"), "{out}");
+    assert!(out.contains("1 problem(s)"), "{out}");
+    assert_no_project_dir(&dir, &out);
+}
+
+/// A terms path whose `..` follows a link names the file that lint reads, not the file that a
+/// lexical fold of the path would name.
+#[cfg(unix)]
+#[test]
+fn a_terms_path_with_dot_dot_through_a_link_checks_the_file_lint_reads() {
+    let dir = project();
+    let root = dir.path();
+    fs::create_dir_all(root.join("sub/deep")).unwrap();
+    std::os::unix::fs::symlink("sub/deep", root.join("link")).unwrap();
+    // `link/../terms.toml` is `sub/terms.toml` on disk, and `terms.toml` when folded.
+    fs::write(
+        root.join("sub/terms.toml"),
+        "schema_version = 3\n\n[[terms]]\nkind = \"product\"\n",
+    )
+    .unwrap();
+    let config = CONFIG.replace("[\"terms.toml\"]", "[\"link/../terms.toml\"]");
+    fs::write(root.join("slopvac.toml"), config).unwrap();
+    fs::write(root.join("doc.md"), "# Title\n\nText.\n").unwrap();
+    // Lint reads `sub/terms.toml` and refuses it.
+    let lint_config = "schema_version = 3\n\n[terms]\nfiles = [\"link/../terms.toml\"]\n";
+    let lint_root = tempfile::tempdir().unwrap();
+    let lr = lint_root.path();
+    fs::create_dir_all(lr.join("sub/deep")).unwrap();
+    std::os::unix::fs::symlink("sub/deep", lr.join("link")).unwrap();
+    fs::copy(root.join("sub/terms.toml"), lr.join("sub/terms.toml")).unwrap();
+    fs::write(lr.join("terms.toml"), TERMS_FILE).unwrap();
+    fs::write(lr.join("slopvac.toml"), lint_config).unwrap();
+    fs::write(lr.join("doc.md"), "# Title\n\nText.\n").unwrap();
+    let (lint, _, lint_err) = run_isolated(lr, &["lint", "doc.md"]);
+    assert_eq!(lint, 2, "{lint_err}");
+    assert!(lint_err.contains("error[terms-invalid]"), "{lint_err}");
+    // Validate checks that same file, and reports it as invalid content.
+    let (code, out) = validate(root);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("error[terms-invalid]"), "{out}");
+    assert!(out.contains("link/../terms.toml"), "{out}");
+    assert!(out.contains("1 problem(s)"), "{out}");
+}
+
+/// A missing terms file named by an absolute path outside the project is shown as
+/// `<external>/<name>`, never with the directories above it (policies.md, 1.7).
+#[test]
+fn a_missing_absolute_terms_path_outside_the_project_is_not_printed() {
+    let dir = project();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let missing = elsewhere.path().join("nope.toml");
+    let config = CONFIG.replace(
+        "[\"terms.toml\"]",
+        &format!("[{}]", toml_string(&missing.to_string_lossy())),
+    );
+    fs::write(dir.path().join("slopvac.toml"), config).unwrap();
+    let (code, out) = validate(dir.path());
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("<external>/nope.toml"), "{out}");
+    let parent = elsewhere.path().file_name().unwrap().to_string_lossy();
+    assert!(!out.contains(parent.as_ref()), "{out}");
+}
+
+/// `s` as a TOML basic string.
+fn toml_string(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
