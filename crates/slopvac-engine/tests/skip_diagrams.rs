@@ -86,7 +86,10 @@ fn every_signal_rule_of_the_diagram_pack_is_executed() {
         .map(|r| (r.id().to_string(), engine.unexecuted(r)))
         .collect();
     assert_eq!(unexecuted.len(), 5);
-    assert!(unexecuted.iter().all(|(_, why)| why.is_none()), "{unexecuted:?}");
+    assert!(
+        unexecuted.iter().all(|(_, why)| why.is_none()),
+        "{unexecuted:?}"
+    );
 }
 
 #[test]

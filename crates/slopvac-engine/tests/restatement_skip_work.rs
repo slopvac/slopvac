@@ -55,7 +55,7 @@ fn each_restatement_compares_a_logarithmic_number_of_code_spans() {
         // A binary search over the spans takes at most one more comparison than the bits of
         // their count. A scan of every span would take thousands per paragraph here.
         let spans = paragraphs * CODE_SPANS;
-        let per_hit = usize::BITS - spans.leading_zeros() + 1;
+        let per_hit = spans.bit_width() + 1;
         let limit = paragraphs * per_hit as usize;
         assert!(
             probes <= limit,
