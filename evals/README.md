@@ -15,9 +15,15 @@ Origin classes:
 - `rewrite-pair`: a human document with planted fact edits (dropped sentence, changed number, flipped modal, swapped identifier). The source lists each edit.
 - `model-twin`: slots for text that a model writes from a human outline. All slots are `pending`.
 
-Human genres: product, reference, tutorials, changelogs, readmes, decision records (`adrs`), prs, commits, ui-strings, code-comments, diagrams. Stated-LLM text uses the genre `assistant-answers`.
+Human genres: product, reference, tutorials, changelogs, readmes, decision records (`adrs`), prs, commits, ui-strings, code-comments, diagrams, vendor-docs. Stated-LLM text uses the genre `assistant-answers`.
+
+`vendor-docs` holds product documentation from cloud and software vendors, such as AWS, Azure and Auth0. It measures false positives on product names, and `labels/rule-accuracy/README.md` reports them. It is not one of the genres that `build_derived` seeds from, so adding vendor documents leaves the derived documents unchanged.
 
 The repository commits each document with a permissive licence and at most 32 KiB under `corpus/` with the suffix `.corpus`, so prose gates skip them. `NOTICE` credits each repository. Other documents, such as GPL and AGPL text, stay out of the repository and are downloaded to a cache.
+
+The repository also commits CC-BY-SA-4.0 text, but only in `vendor-docs` files (`corpuslib.may_commit`). AWS publishes its guides under that licence. Each such file stays under CC-BY-SA-4.0 as a whole. The ShareAlike term binds only those files, as `NOTICE` states.
+
+Vendor documentation puts its prose under one licence and the code samples in it under another. Its records carry an SPDX expression such as `CC-BY-4.0 AND MIT`, and each term must be committable on its own. `NOTICE` ends with the licence texts and notices that the committed licences require.
 
 ## Provenance
 
@@ -46,12 +52,15 @@ Maintainers run these steps in order. The first needs the network and a GitHub t
 
 ```sh
 python -m evals.curate                         # sources.toml -> manifest.json and corpus/
+python -m evals.curate --only 'vendor-docs'    # only sources whose name holds the text
 uv run python -m evals.build_defect_bank       # rule examples -> defect-bank.json
 python -m evals.build_derived --materialise    # defects, controls, rewrite pairs, twin slots
 python -m evals.notice                         # NOTICE
 ```
 
-`curate` pins each repository to its last commit before 2022-11-01 and seeds each choice from the source. `build_derived` is a pure function of the committed documents, the defect bank, and a fixed seed. The test suite regenerates it and compares hashes.
+`curate` pins each repository to its last commit before 2022-11-01 and seeds each choice from the source. With `--only`, it merges the selected sources into the existing manifest. Other records, their files and their repositories stay as they are. A new record replaces an old one with the same id. A record that the selected sources no longer produce stays until a full run.
+
+A `files` source may set `contains`, a regular expression that each file's text must match. The pattern joins the seed, so a filtered source draws in its own order. `build_derived` is a pure function of the committed documents, the defect bank, and a fixed seed. The test suite regenerates it and compares hashes.
 
 ## Model twins
 

@@ -227,3 +227,102 @@ def test_a_diagram_from_a_private_repository_is_denied(monkeypatch, tmp_path):
     assert curate.curate_diagrams(SPEC_DIAGRAMS, repos) == []
     assert repos == {}
     assert f"repos/{REPO}/commits" not in fake.calls
+
+
+# --- --only merges into the existing manifest ------------------------------
+
+
+def test_only_keeps_unselected_records_files_and_repos(monkeypatch, tmp_path):
+    files_fixture(monkeypatch, {PIN: "Apache-2.0"})
+    corpus = tmp_path / "corpus"
+    kept_file = corpus / "readmes" / "kept.corpus"
+    kept_file.parent.mkdir(parents=True)
+    kept_file.write_text("kept\n")
+    kept_doc = {
+        "id": "readmes.x.kept.000000",
+        "origin": "human",
+        "committed": True,
+        "path": "corpus/readmes/kept.corpus",
+        "source": {"repo": "x/y"},
+    }
+    old = {
+        "schema": 1,
+        "derived": {"bank_sha256": "d"},
+        "repos": {"x/y": {"url": "https://github.com/x/y"}},
+        "documents": [kept_doc],
+    }
+    sources = tmp_path / "sources.toml"
+    sources.write_text(
+        '[[source]]\nname = "new one"\nrepo = "o/r"\ngenre = "readmes"\n'
+        'format = "markdown"\nmin_bytes = 1\n'
+        '[[source]]\nname = "other"\nrepo = "x/y"\ngenre = "readmes"\nformat = "markdown"\n'
+    )
+    written: dict = {}
+    monkeypatch.setattr(curate, "SOURCES", sources)
+    monkeypatch.setattr(curate, "CORPUS", corpus)
+    monkeypatch.setattr(lib, "EVALS_DIR", tmp_path)
+    monkeypatch.setattr(lib, "MANIFEST_PATH", tmp_path / "manifest.json")
+    (tmp_path / "manifest.json").write_text("{}")
+    monkeypatch.setattr(lib, "load_manifest", lambda *a: json.loads(json.dumps(old)))
+    monkeypatch.setattr(lib, "dump_manifest", lambda m, *a: written.update(m))
+    monkeypatch.setattr(lib, "validate_manifest", lambda m: [])
+    monkeypatch.setattr(lib, "github_token", lambda **k: "t")
+
+    assert curate.main(["--only", "new one"]) == 0
+
+    assert kept_file.read_text() == "kept\n"
+    assert written["derived"] == old["derived"]
+    assert written["repos"]["x/y"] == old["repos"]["x/y"]
+    assert REPO in written["repos"]
+    ids = [d["id"] for d in written["documents"]]
+    assert kept_doc in written["documents"]
+    assert len(ids) == 2
+    new = next(d for d in written["documents"] if d["id"] != kept_doc["id"])
+    assert (tmp_path / new["path"]).exists()
+
+
+def test_contains_keeps_only_files_whose_text_matches(monkeypatch):
+    fake = files_fixture(monkeypatch, {PIN: "Apache-2.0"})
+    fake.tree.append({"path": "docs/b.md", "type": "blob", "size": 5000})
+    fake.raw[lib.raw_url(REPO, PIN, "docs/b.md")] = (
+        WORDS + " Value-Added Reseller"
+    ).encode()
+    got = curate.curate_files({**SPEC_FILES, "contains": r"Value-Added"}, {})
+    assert [doc["source"]["path"] for doc, _ in got] == ["docs/b.md"]
+    assert len(curate.curate_files(SPEC_FILES, {})) == 2
+
+
+def test_a_source_copyright_replaces_the_line_from_the_licence_file(monkeypatch):
+    files_fixture(monkeypatch, {PIN: "Apache-2.0"})
+    repos: dict = {}
+    curate.curate_files(
+        {**SPEC_FILES, "copyright": "Copyright (c) Example Inc."}, repos
+    )
+    assert repos[REPO]["copyright"] == "Copyright (c) Example Inc."
+
+
+def test_only_refuses_without_a_manifest_and_writes_nothing(monkeypatch, tmp_path):
+    files_fixture(monkeypatch, {PIN: "Apache-2.0"})
+    monkeypatch.setattr(lib, "MANIFEST_PATH", tmp_path / "manifest.json")
+    monkeypatch.setattr(curate, "CORPUS", tmp_path / "corpus")
+    monkeypatch.setattr(lib, "github_token", lambda **k: "t")
+    assert curate.main(["--only", "x"]) == 2
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_an_invalid_manifest_is_not_written(monkeypatch, tmp_path):
+    # Real validation: a document with no SPDX licence fails, so nothing is written.
+    fake = files_fixture(monkeypatch, {PIN: "Apache-2.0"})
+    sources = tmp_path / "sources.toml"
+    sources.write_text(
+        '[[source]]\nname = "s"\nrepo = "o/r"\ngenre = "poetry"\n'
+        'format = "markdown"\nmin_bytes = 1\n'
+    )
+    monkeypatch.setattr(curate, "SOURCES", sources)
+    monkeypatch.setattr(curate, "CORPUS", tmp_path / "corpus")
+    monkeypatch.setattr(lib, "EVALS_DIR", tmp_path)
+    monkeypatch.setattr(lib, "MANIFEST_PATH", tmp_path / "manifest.json")
+    monkeypatch.setattr(lib, "github_token", lambda **k: "t")
+    assert fake.tree
+    assert curate.main([]) == 1
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["sources.toml"]

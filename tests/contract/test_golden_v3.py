@@ -70,9 +70,24 @@ def test_corpus_tier_is_every_third_small_human_markdown_document_by_id():
         and d["format"] == "markdown"
         and d["committed"]
         and d["bytes"] <= 4096
+        and d["genre"] != "vendor-docs"
     )
     assert [i["id"] for i in CORPUS] == [f"corpus-{d}" for d in small[::3]]
     assert 10 <= len(CORPUS) <= 20
+
+
+def test_corpus_tier_leaves_out_vendor_docs():
+    manifest = json.loads((ROOT / "evals" / "manifest.json").read_text("utf-8"))
+    vendor = {
+        f"corpus-{d['id']}"
+        for d in manifest["documents"]
+        if d["genre"] == "vendor-docs"
+        and d["format"] == "markdown"
+        and d["bytes"] <= 4096
+    }
+    # The slice has small Markdown documents, so the exclusion is exercised.
+    assert vendor
+    assert not vendor & {i["id"] for i in CORPUS}
 
 
 def test_corpus_inputs_keep_the_sha256_that_the_eval_manifest_pins():
