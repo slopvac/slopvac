@@ -45,7 +45,7 @@ use crate::matching::{
 };
 use crate::messages::EngineNotice;
 use crate::metrics::{self, Subject};
-use crate::prepare::{Frame, Prepared, ProseBlock, Unit, html_file, with_html_prose};
+use crate::prepare::{Frame, Prepared, ProseBlock, Sentences, Unit, html_file, with_html_prose};
 use crate::rst::{RstAdapter, RstError, RstOptions};
 use crate::score::{CategoryInfo, score_document};
 use crate::settings::{Level, Settings};
@@ -1834,11 +1834,12 @@ struct NearbyProse<'a> {
 }
 
 /// Whether the sentence at `at` is of the `wanted` text type. `any` limits nothing; any
-/// other type needs a sentence there, and the same type. Lexical and structure rules share it.
-fn has_text_type(wanted: TextType, sentences: Option<&[Sentence]>, at: usize) -> bool {
+/// other type needs a sentence there, and the same type. Lexical, term-casing and structure
+/// rules share it.
+pub(crate) fn has_text_type(wanted: TextType, sentences: Option<Sentences<'_>>, at: usize) -> bool {
     wanted == TextType::Any
         || sentences
-            .and_then(|all| all.iter().find(|s| s.start <= at && at < s.end))
+            .and_then(|all| all.at(at))
             .is_some_and(|s| s.text_type == wanted)
 }
 
@@ -1900,7 +1901,7 @@ fn heading_has_text_type(
         .filter(|&&(start, _, _)| line.contains(&start));
     has_text_type(
         wanted,
-        opening.map(|&(_, sentences, _)| sentences),
+        opening.map(|&(_, sentences, _)| Sentences::Block(sentences)),
         opening.map_or(line.start, |&(_, _, at)| at),
     )
 }
@@ -1991,6 +1992,30 @@ fn count_block_visit() {
 
 #[cfg(not(feature = "test-counters"))]
 fn count_block_visit() {}
+
+#[cfg(feature = "test-counters")]
+thread_local! {
+    /// Sentences compared on this thread to find the sentence a match starts in.
+    static SENTENCE_PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The sentences compared so far on this thread to find the sentence a match starts in, for
+/// a rule limited to a text type. A test that lints many matches and reads the difference
+/// shows whether each lookup costs the log of the sentences or a scan of them.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn sentence_probes() -> usize {
+    SENTENCE_PROBES.get()
+}
+
+#[cfg(feature = "test-counters")]
+pub(crate) fn count_sentence_probe() {
+    SENTENCE_PROBES.set(SENTENCE_PROBES.get() + 1);
+}
+
+#[cfg(not(feature = "test-counters"))]
+pub(crate) const fn count_sentence_probe() {}
 
 #[cfg(feature = "test-counters")]
 thread_local! {
@@ -2954,7 +2979,11 @@ impl Run<'_> {
         if let Some(rule) = rule
             && rule.text_type != TextType::Any
             && !prose_at(&hit.span, nearby).is_some_and(|(prose, from)| {
-                has_text_type(rule.text_type, Some(prose.sentences), from)
+                has_text_type(
+                    rule.text_type,
+                    Some(Sentences::Block(prose.sentences)),
+                    from,
+                )
             })
         {
             return Ok(None);
