@@ -1,5 +1,6 @@
-// Renovate config. Automerge (minor, patch, digest, lock file maintenance) waits for the CI check: Tests gate (workflow "CI").
-// Majors and 0.x versions never automerge.
+// Renovate config. Automerge covers patch updates (only with an explicit nonzero major) and vulnerability alert updates only.
+// Renovate arms GitHub auto-merge, so each of those PRs enters the merge queue once its required checks pass.
+// Minor, digest, pin, pinDigest, lock file maintenance and major updates stay manual.
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
@@ -21,7 +22,7 @@
   "prConcurrentLimit": 5,
   "prHourlyLimit": 2,
   "automerge": false,
-  "platformAutomerge": false,
+  "platformAutomerge": true,
   "automergeType": "pr",
   "ignoreTests": false,
   "internalChecksFilter": "strict",
@@ -34,33 +35,23 @@
     "enabled": true,
     "labels": [
       "security"
-    ]
+    ],
+    "automerge": true
   },
   "lockFileMaintenance": {
     "enabled": true,
     "schedule": [
       "before 6am on the first day of the month"
     ],
-    "automerge": true,
     "minimumReleaseAge": null
   },
   "packageRules": [
     {
-      "description": "Automerge minor and patch updates (not 0.x) once CI passes",
+      "description": "Automerge patch updates (nonzero major only) once the required checks pass",
       "matchUpdateTypes": [
-        "minor",
         "patch"
       ],
-      "matchCurrentVersion": "!/^0/",
-      "automerge": true
-    },
-    {
-      "description": "Automerge digest and pin updates once CI passes",
-      "matchUpdateTypes": [
-        "digest",
-        "pin",
-        "pinDigest"
-      ],
+      "matchCurrentVersion": "/^[vV]?0*[1-9]/",
       "automerge": true
     },
     {
