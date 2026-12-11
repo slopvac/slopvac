@@ -14,4 +14,4 @@ rust = { version = "1.99.1", components = "clippy,rustfmt", profile = "minimal" 
 "cargo:cargo-nextest" = "0.9.152"
 "aqua:EmbarkStudios/cargo-deny" = "0.20.2"
 "github:Boshen/cargo-shear" = "1.14.1"
-"github:DevinR528/cargo-sort" = "2.1.4"
+"cargo:cargo-sort" = "2.1.4"            # built from crates.io: the GitHub release has no linux-arm64 asset; keep in step with lint.yml
