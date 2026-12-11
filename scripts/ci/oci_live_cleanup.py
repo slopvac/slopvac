@@ -85,8 +85,8 @@ def select_stale(
 def gh(args: Sequence[str]) -> str:
     """Run `gh api` and return stdout. A failure raises with a fixed message and no output."""
     try:
-        done = subprocess.run(  # noqa: S603
-            ["gh", "api", *args],  # noqa: S607
+        done = subprocess.run(
+            ["gh", "api", *args],
             capture_output=True,
             text=True,
             timeout=GH_TIMEOUT_SECONDS,

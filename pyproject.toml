@@ -48,3 +48,33 @@ profile = [
   "tuna>=0.5.15",
   "viztracer>=1.1.1",
 ]
+
+# Ruff for the repo-root Python: tests/, scripts/ and evals/. packages/slopvac-lint has
+# its own [tool.ruff] and ruff uses the nearest config, so that package is unaffected.
+# CI, the prek hook and the quick lint all pin the same ruff version.
+[tool.ruff]
+line-length = 90
+target-version = "py311"
+extend-exclude = [
+  # Sample inputs for the golden corpus. They are data the linter output is compared
+  # against, so they must keep their exact bytes, including style defects.
+  "tests/golden/**/inputs/**",
+  # Sample files that other tests read as text; same reason.
+  "**/fixtures/**",
+]
+
+[tool.ruff.lint]
+# The package's floor (E, F, I, B, UP) plus W for invalid escape sequences, RUF100 for
+# stale noqa comments, and PLW1510 for subprocess calls that ignore their exit status.
+# The wider RUF set is left off: its style rules would rewrite working test code.
+select = ["E", "F", "W", "I", "B", "UP", "RUF100", "PLW1510"]
+# E501: comment prose is documentation; wrapping it mid-sentence makes it worse.
+ignore = [
+  "E501",
+  # B905: adding strict= to zip changes behavior on unequal inputs; decide per call, not by lint.
+  "B905",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# These tests put the repo's scripts directory on sys.path before importing from it.
+"tests/docs/*" = ["E402"]

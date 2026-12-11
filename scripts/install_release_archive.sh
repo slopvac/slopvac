@@ -48,7 +48,7 @@ install_release_archive() {
 	# shellcheck disable=SC2064 # expand $work now: the trap must outlive this function's locals
 	trap "rm -rf '$work'" RETURN
 	archive="$work/archive"
-	curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$archive" "$url"
+	curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-all-errors -o "$archive" "$url"
 
 	if command -v sha256sum >/dev/null 2>&1; then
 		actual="$(sha256sum "$archive" | cut -d' ' -f1)"

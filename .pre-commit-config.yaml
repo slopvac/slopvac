@@ -3,10 +3,10 @@ repos:
     hooks:
       - id: ruff
         name: ruff
-        entry: uvx ruff@0.16.3 check packages/slopvac-lint
+        entry: uvx ruff@0.16.3 check packages/slopvac-lint tests scripts evals
         language: system
         pass_filenames: false
-        files: ^packages/slopvac-lint/.*\.py$
+        files: ^(packages/slopvac-lint|tests|scripts|evals)/.*\.py$|^(packages/slopvac-lint/)?pyproject\.toml$
       # The yamllint pin lives only here. The hook is `language: system` through uvx, so prek builds
       # no environment and never downloads uv. CI's prek job gets uv from setup-uv. Prek passes
       # tracked files only, so the scope is the tracked workflow files plus .github/ci-paths.yml.

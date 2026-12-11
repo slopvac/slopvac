@@ -53,12 +53,14 @@ jobs:
         run: |
           set -euo pipefail
           version=1.7.7
-          curl -sSfL -o actionlint.tar.gz \
+          sha256=023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757
+          curl -sSfL --retry 3 --retry-all-errors -o actionlint.tar.gz \
             "https://github.com/rhysd/actionlint/releases/download/v${version}/actionlint_${version}_linux_amd64.tar.gz"
+          echo "${sha256}  actionlint.tar.gz" | sha256sum --check --strict -
           tar -xzf actionlint.tar.gz actionlint
           sudo install -m 0755 actionlint /usr/local/bin/actionlint
       - name: Install cargo-binstall
-        uses: cargo-bins/cargo-binstall@5885714d0a40a14b2535c6ffc051fd8e49aa9665 # v1.27.0
+        run: bash scripts/install_cargo_binstall.sh
         env:
           BINSTALL_DISABLE_TELEMETRY: "true"
       - name: Install agnix
@@ -106,7 +108,7 @@ jobs:
         run: bash scripts/ci/install-rust-toolchain.sh
 
       - name: Install cargo-binstall
-        uses: cargo-bins/cargo-binstall@5885714d0a40a14b2535c6ffc051fd8e49aa9665 # v1.27.0
+        run: bash scripts/install_cargo_binstall.sh
       - name: Install typos
         run: cargo binstall typos-cli@1.51.1 --no-confirm
       - name: typos
@@ -126,7 +128,7 @@ jobs:
         run: bash scripts/ci/install-rust-toolchain.sh
 
       - name: Install cargo-binstall
-        uses: cargo-bins/cargo-binstall@5885714d0a40a14b2535c6ffc051fd8e49aa9665 # v1.27.0
+        run: bash scripts/install_cargo_binstall.sh
       - name: Install lychee
         run: cargo binstall lychee@0.24.2 --no-confirm
       - name: lychee
@@ -215,6 +217,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
+          version: "0.13.4"
           enable-cache: true
       # The Rust hooks run the pinned tools; install-action verifies checksums.
       - name: Install the pinned toolchain
@@ -280,6 +283,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
+          version: "0.13.4"
           enable-cache: true
       - name: Measure target complexity
         run: |
@@ -354,6 +358,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
+          version: "0.13.4"
           enable-cache: true
       # `check` only, not `format`. The rule provenance comments in this package are
       # its documentation, and the formatter rewraps them; the selected rule set is
@@ -365,8 +370,7 @@ jobs:
       # The version is pinned. An unpinned linter turns a new release into a red
       # build on an untouched branch.
       - name: ruff
-        working-directory: packages/slopvac-lint
-        run: uvx ruff@0.16.3 check .
+        run: uvx ruff@0.16.3 check packages/slopvac-lint tests scripts evals
   prose:
     if: ${{ inputs.docs }}
     runs-on: ubuntu-24.04-arm

@@ -2,7 +2,7 @@
 
 `crates/slopvac-text/tests/fixtures/word_class_differential.json` stores generated patterns,
 Unicode edge-case texts and the spans Python finds. If the `regex` module changes how it
-reads `\w`, `\W`, `\b` or `\B`, this test fails until the fixture is regenerated and the Rust
+reads `\\w`, `\\W`, `\\b` or `\\B`, this test fails until the fixture is regenerated and the Rust
 rewrite is brought in line.
 """
 

@@ -440,7 +440,8 @@ def test_update_tasks_carry_the_stated_change_and_it_is_in_the_passage(corpus):
 
 # --- scoring ---------------------------------------------------------------------------
 
-NO_FINDINGS = lambda text: []
+def NO_FINDINGS(text):
+    return []
 
 
 def test_update_succeeds_only_when_the_change_is_applied_and_nothing_else_moves():
@@ -814,16 +815,18 @@ PROMPTS = {"update": "Update the passage: ", "rewrite": "Rewrite the passage: "}
 
 
 def tiny_tasks():
-    author = lambda i, kind: {
-        "id": f"a{i}",
-        "type": kind,
-        "role": "author",
-        "doc": "d",
-        "genre": "g",
-        "prompt": PROMPTS[kind] + "x" * 400,
-        "source": "Cache 40 items.",
-        "rule": "r",
-    }
+    def author(i, kind):
+        return {
+            "id": f"a{i}",
+            "type": kind,
+            "role": "author",
+            "doc": "d",
+            "genre": "g",
+            "prompt": PROMPTS[kind] + "x" * 400,
+            "source": "Cache 40 items.",
+            "rule": "r",
+        }
+
     reviewer = {
         "id": "p1",
         "type": "rewrite",

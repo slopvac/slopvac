@@ -111,7 +111,9 @@ def test_evals_class_includes(path):
     assert in_class("evals", path)
 
 
-@pytest.mark.parametrize("path", [".yamllint.yml", ".github/ci-paths.yml", ".pre-commit-config.yaml"])
+@pytest.mark.parametrize(
+    "path", [".yamllint.yml", ".github/ci-paths.yml", ".pre-commit-config.yaml"]
+)
 def test_precommit_class_covers_the_yamllint_hook_inputs(path):
     # The yamllint hook reads .yamllint.yml and ci-paths.yml, so a change to either must run prek.
     assert in_class("precommit", path)
@@ -131,6 +133,25 @@ def test_precommit_class_covers_the_yamllint_hook_inputs(path):
 def test_precommit_class_covers_the_workflow_linter_inputs(path):
     # The actionlint and zizmor hooks read these pins, configs and wrappers.
     assert in_class("precommit", path)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "tests/test_ci_routing.py",
+        "tests/contract/preserve_expansion.py",
+        "scripts/ci/check_no_hand_json.py",
+        "evals/models.py",
+        "packages/slopvac-lint/src/slopvac/cli.py",
+        "pyproject.toml",
+        "packages/slopvac-lint/pyproject.toml",
+    ],
+)
+def test_precommit_class_runs_prek_for_every_python_tree_ruff_lints(path):
+    # The ruff hook lints packages/slopvac-lint, tests, scripts and evals, and reads pyproject.toml.
+    # test.yml only opens prek inside the reusable lint workflow, so the lint class must match too.
+    assert in_class("precommit", path)
+    assert in_class("lint", path)
 
 
 @pytest.mark.parametrize("path", ["CLA.md", "tests/test_cla_text.py"])
@@ -407,6 +428,13 @@ def test_schema_changes_route_to_rust(path):
 )
 def test_fixtures_read_by_contract_tests_run_the_full_suite(path):
     outputs = classes_of([path])
+    assert "code" in outputs
+    assert evaluate(JOBS["test"]["if"], outputs) is True
+
+
+def test_a_download_script_change_runs_the_full_suite():
+    # tests/test_ci_tool_downloads.py reads scripts/*.sh.
+    outputs = classes_of(["scripts/install_release_archive.sh"])
     assert "code" in outputs
     assert evaluate(JOBS["test"]["if"], outputs) is True
 
@@ -965,7 +993,9 @@ def test_a_push_to_main_keeps_the_other_cache_warming_builds(job, step_name):
     assert step_runs_on(warm_up_step(job, step_name), "push") is True
 
 
-@pytest.mark.parametrize("event", ["merge_group", "push", "schedule", "workflow_dispatch"])
+@pytest.mark.parametrize(
+    "event", ["merge_group", "push", "schedule", "workflow_dispatch"]
+)
 def test_gate_expects_every_suite_to_succeed_on_the_queue_and_main(event, tmp_path):
     forced = force_all_for(event, False, tmp_path) == "force_all=true"
     flags = {"force_all"} if forced else set()
@@ -1236,7 +1266,9 @@ def builds_the_binary(step: dict) -> bool:
     for words in commands(step.get("run", "")):
         if words[:2] != ["cargo", "build"] or "--release" in words:
             continue
-        packages = [words[i + 1] for i, w in enumerate(words[:-1]) if w in {"-p", "--package"}]
+        packages = [
+            words[i + 1] for i, w in enumerate(words[:-1]) if w in {"-p", "--package"}
+        ]
         if "slopvac" in packages:
             return True
     return False
@@ -1372,3 +1404,10 @@ def test_the_3x_job_runs_the_gate_with_the_binary_it_built():
     assert (ROOT / PRIME_GATE_SCRIPT).is_file()
     assert (ROOT / ".github/action-fixtures/slopvac-v3.toml").is_file()
     assert ".github/action-fixtures/slopvac-v3.toml" in run
+
+
+def test_zizmor_requirements_run_both_prek_and_workflow_lint():
+    # The prek zizmor hook and the workflow-lint job both install from this file.
+    path = "scripts/zizmor-requirements.txt"
+    assert in_class("precommit", path)
+    assert in_class("ci", path)

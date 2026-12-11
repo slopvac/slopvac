@@ -97,7 +97,11 @@ def test_the_authored_report_holds_exactly_the_authored_documents(reported, prob
 
 # ---- the audit step's real script, against a stub linter ---------------------------
 
-from markdown_audit_harness import assert_output_contract, audit_script, run_audit  # noqa: E402
+from markdown_audit_harness import (  # noqa: E402
+    assert_output_contract,
+    audit_script,
+    run_audit,
+)
 
 HOSTILE_PATH = "::error::pwned\n::add-mask::x"
 
@@ -305,7 +309,7 @@ def test_an_unexpected_exception_prints_one_fixed_line(tmp_path) -> None:
 def test_path_problems(report, problems) -> None:
     found = audit.path_problems("scan", report)
     assert len(found) == problems
-    for i, message in enumerate(found):
+    for message in found:
         assert message.startswith("scan: document ") and message.endswith(" has no path")
 
 
@@ -489,7 +493,7 @@ def _document_class():
     start = script.index("def document_class(path):")
     end = script.index('return "authored"\n', start) + len('return "authored"\n')
     namespace: dict = {}
-    exec(textwrap.dedent(script[start:end]), namespace)  # noqa: S102 - the repository's own step
+    exec(textwrap.dedent(script[start:end]), namespace)
     return namespace["document_class"]
 
 

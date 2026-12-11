@@ -591,7 +591,7 @@ def main(argv: list[str] | None = None) -> int:
             continue
         try:
             got = HANDLERS[item.get("type", "files")](item, repos)
-        except Exception as exc:  # noqa: BLE001 - one bad source must not hide the others
+        except Exception as exc:
             print(f"SKIP {name}: {exc}", file=sys.stderr)
             continue
         print(f"{name:60s} {len(got)}")

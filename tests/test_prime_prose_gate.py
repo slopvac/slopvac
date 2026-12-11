@@ -19,7 +19,6 @@ import subprocess
 from pathlib import Path
 
 import pytest
-
 from real_binary import FIXTURES, ROOT, slopvac_binary  # noqa: F401
 
 SCRIPT = ROOT / "scripts" / "ci" / "gate_prime_prose.sh"

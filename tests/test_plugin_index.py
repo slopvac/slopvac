@@ -862,7 +862,7 @@ def test_a_tag_listing_that_follows_pages_forever_is_stopped_at_the_time_limit(
     def listing() -> None:
         try:
             outcome.append(pi.Oras().tags(INDEX))
-        except BaseException as err:  # noqa: BLE001 - the thread hands it to the test
+        except BaseException as err:
             outcome.append(err)
 
     start = time.monotonic()

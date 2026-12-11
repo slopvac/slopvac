@@ -33,6 +33,8 @@ code:
   - 'docs/site.toml'
   - 'scripts/ci/install-rust-toolchain.sh'
   - 'scripts/ci/gate_prime_prose.sh'
+  # tests/test_ci_tool_downloads.py reads these installers for curl retry flags.
+  - 'scripts/*.sh'
   - 'scripts/**/*.py'
   - 'scripts/install_vale.py'
   - 'mise.toml'
@@ -221,6 +223,7 @@ ci:
   - 'scripts/check-agnix-staged.py'
   - 'scripts/install-agnix-hooks.py'
   - 'scripts/test-agnix-hook.py'
+  - 'scripts/zizmor-requirements.txt'
 
 config:
   - '.github/workflows/**'
@@ -239,6 +242,13 @@ precommit:
   - '.pre-commit-config.yaml'
   - '.yamllint.yml'
   - '.github/ci-paths.yml'
+  # The ruff hook lints these Python trees and reads the root ruff config.
+  - 'packages/slopvac-lint/**/*.py'
+  - 'tests/**/*.py'
+  - 'scripts/**/*.py'
+  - 'evals/**/*.py'
+  - 'pyproject.toml'
+  - 'packages/slopvac-lint/pyproject.toml'
   - '.github/actionlint.yaml'
   - 'mise.toml'
   - 'mise.lock'
@@ -271,6 +281,7 @@ lint:
   - 'packages/**'
   - 'tests/**'
   - 'scripts/**'
+  - 'evals/**'
   - 'schemas/**'
   - 'docs/contract/**'
   - '**/*.md'

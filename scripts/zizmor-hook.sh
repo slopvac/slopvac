@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Run zizmor from scripts/zizmor-requirements.txt, which pins the version and the sha256 of
-# every wheel, and wheels only, so a failed hash match cannot fall back to a source build. The install goes into a virtual environment keyed by that file's digest, and
-# `uv pip install --require-hashes` refuses any download that does not match.
+# every wheel. Each run installs into its own temporary virtual environment, so parallel hook
+# batches and separate prek runs never share state. uv's download cache keeps the wheel from
+# being fetched again. Wheels only, and `--require-hashes`, so a hash mismatch cannot fall back
+# to a source build.
 # Usage: zizmor-hook.sh <zizmor args...>
 set -euo pipefail
 
@@ -13,12 +15,8 @@ if ! command -v uv >/dev/null 2>&1; then
   exit 1
 fi
 
-key="$(shasum -a 256 "$req" | cut -c1-16)"
-venv="${XDG_CACHE_HOME:-$HOME/.cache}/slopvac/zizmor-$key"
-if [[ ! -x "$venv/bin/zizmor" ]]; then
-  rm -rf "$venv"
-  uv venv --clear --quiet "$venv"
-  uv pip install --quiet --only-binary :all: --python "$venv/bin/python" --require-hashes -r "$req" \
-    || { rm -rf "$venv"; exit 1; }
-fi
-exec "$venv/bin/zizmor" "$@"
+venv="$(mktemp -d)"
+trap 'rm -rf "$venv"' EXIT
+uv venv --quiet "$venv/env"
+uv pip install --quiet --only-binary :all: --python "$venv/env/bin/python" --require-hashes -r "$req"
+"$venv/env/bin/zizmor" "$@"
