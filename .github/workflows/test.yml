@@ -176,8 +176,7 @@ jobs:
           enable-cache: true
 
       - name: Ruff
-        working-directory: packages/slopvac-lint
-        run: uvx ruff@0.16.3 check .
+        run: uvx ruff@0.16.3 check packages/slopvac-lint tests scripts evals
 
       - name: Release-please crate entries
         run: python3 scripts/sync_release_please_crates.py --check

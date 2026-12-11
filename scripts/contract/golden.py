@@ -677,7 +677,7 @@ def check_category_patches(table: object) -> None:
         if not isinstance(patch, dict):
             # A ValueError, like every other malformed delta, so callers catch one type.
             msg = f"category patch of {name!r} is not a table: {patch!r}"
-            raise ValueError(msg)  # noqa: TRY004
+            raise ValueError(msg)
         clear = patch.get("clear", [])
         if not isinstance(clear, list) or not all(isinstance(k, str) for k in clear):
             raise ValueError(f"category patch of {name!r}: `clear` clears only a list")

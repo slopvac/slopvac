@@ -1277,7 +1277,7 @@ def test_error_text_cannot_pass_for_a_usage_report(fake_opencode, monkeypatch, c
     code, _, err = adapter_stderr(fake_opencode, monkeypatch, capsys, events)
     assert code == 1
     assert procs.parse_usage_line(err) == {"input": 4, "output": 1}
-    assert [l for l in err.splitlines() if l.startswith("slopvac-usage")] == [
+    assert [line for line in err.splitlines() if line.startswith("slopvac-usage")] == [
         'slopvac-usage {"input": 4, "output": 1}'
     ]
 

@@ -239,6 +239,13 @@ precommit:
   - '.pre-commit-config.yaml'
   - '.yamllint.yml'
   - '.github/ci-paths.yml'
+  # The ruff hook lints these Python trees and reads the root ruff config.
+  - 'packages/slopvac-lint/**/*.py'
+  - 'tests/**/*.py'
+  - 'scripts/**/*.py'
+  - 'evals/**/*.py'
+  - 'pyproject.toml'
+  - 'packages/slopvac-lint/pyproject.toml'
 
 complexity:
   - '.github/workflows/**'
@@ -265,6 +272,7 @@ lint:
   - 'packages/**'
   - 'tests/**'
   - 'scripts/**'
+  - 'evals/**'
   - 'schemas/**'
   - 'docs/contract/**'
   - '**/*.md'
