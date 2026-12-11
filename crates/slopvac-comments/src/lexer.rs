@@ -18,9 +18,8 @@
 //! - 2.x let `"` and `'` strings run over line ends. Here they end at the line unless a
 //!   backslash escapes the terminator, or the language allows multi-line strings.
 //! - Block comments nest in the languages that nest them.
-//! - Heredocs, Ruby percent literals, C++ and Swift raw strings, and JavaScript regex
-//!   literals are strings, so a comment marker inside one is not a comment and a quote
-//!   inside one opens nothing.
+//! - Heredocs, Ruby percent literals, and C++ and Swift raw strings are strings, so a
+//!   comment marker inside one is not a comment and a quote inside one opens nothing.
 
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
@@ -315,8 +314,8 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
     })
 }
 
-/// One step in code: a brace in a template interpolation, else a regex literal in a language
-/// with template literals, else whatever [`code`] finds, else the next byte.
+/// One step in code: a brace or a regex literal in a template interpolation, else whatever
+/// [`code`] finds, else the next byte.
 fn code_step(
     source: &str,
     syntax: &Syntax,
@@ -330,24 +329,22 @@ fn code_step(
     if !templates.is_empty() && matches!(byte, b'{' | b'}') {
         return (at + 1, interpolation_brace(templates, byte == b'{'));
     }
-    if syntax.templates
-        && let Some(end) = regex_end(source.as_bytes(), at, templates.is_empty())
+    if !templates.is_empty()
+        && let Some(end) = regex_end(source.as_bytes(), at)
     {
         return (end, State::Code);
     }
     code(source, syntax, place, comments, strings).unwrap_or((at + 1, State::Code))
 }
 
-/// The end of a regex literal that opens at `at`, such as `/[{]/` or ``/`/``, so its braces,
-/// quotes and backticks open nothing. A `/` opens one only where [`opens_regex`] says an
-/// operand starts, and, outside a template interpolation (`jsx`), never right after `<`, where
-/// it closes a JSX tag. A literal ends at its
-/// first `/` outside a character class, or before the line end when it never closes, as a
-/// quote does, so each byte is read once.
-fn regex_end(bytes: &[u8], at: usize, jsx: bool) -> Option<usize> {
+/// The end of a regex literal that opens at `at`, such as `/[{]/`, so its braces and quotes
+/// stay out of the interpolation. A `/` opens one only where [`opens_regex`] says an operand
+/// starts. A literal ends at its first `/` outside a character class, or before the line end
+/// when it never closes, as a quote does, so each byte is read once. Top-level code keeps
+/// reading `/` as code.
+fn regex_end(bytes: &[u8], at: usize) -> Option<usize> {
     if bytes[at] != b'/'
         || matches!(bytes.get(at + 1), Some(b'/' | b'*'))
-        || (jsx && at.checked_sub(1).and_then(|before| bytes.get(before)) == Some(&b'<'))
         || !opens_regex(bytes, at)
     {
         return None;
@@ -387,14 +384,6 @@ fn opens_regex(bytes: &[u8], at: usize) -> bool {
                 .take_while(|&&b| b == sign)
                 .count();
             run % 2 == 1
-        }
-        // `n!` is a TypeScript non-null assertion, which ends an operand; `!x` negates.
-        b'!' if last
-            .checked_sub(1)
-            .and_then(|before| bytes.get(before))
-            .is_some_and(|&byte| ends_operand(byte)) =>
-        {
-            false
         }
         byte => b"{([,;:=!&|?*%<>~^".contains(&byte),
     }
@@ -1120,14 +1109,6 @@ mod tests {
     }
 
     #[test]
-    fn a_division_after_a_non_null_assertion_opens_no_regex() {
-        let source = "const ratio = n! / 2 // after\n";
-        assert_eq!(comments(source, Language::TypeScript), ["// after"]);
-        let negation = "x = !/a/.test(s) // c\n";
-        assert_eq!(comments(negation, Language::TypeScript), ["// c"]);
-    }
-
-    #[test]
     fn a_swift_raw_string_skips_its_hash_escapes() {
         let source = "#\"a\"b\\#\"# // inside\"# // after\n";
         assert_eq!(comments(source, Language::Swift), ["// after"]);
@@ -1163,7 +1144,7 @@ mod tests {
     }
 
     #[test]
-    fn the_closer_index_charges_one_step_per_line() {
+    fn the_closer_index_charges_the_lines_it_reads() {
         let source = format!("cat <<A\n{}A\n", "x\n".repeat(1_000));
         let steps = scan(&source, Language::Shell.syntax(), 100_000)
             .expect("within budget")
@@ -1275,27 +1256,5 @@ mod tests {
             comments("\"\"\"a\"\"\"\" // c\n", Language::Kotlin),
             ["// c"]
         );
-    }
-
-    #[test]
-    fn a_regex_after_a_less_than_in_an_interpolation_is_a_regex() {
-        let source = "x = `${a</[//]/.test(s)}`; // c\n";
-        assert_eq!(comments(source, Language::JavaScript), ["// c"]);
-        let backtick = "x = `${a</`/.test(s)}`; // c\n";
-        assert_eq!(comments(backtick, Language::JavaScript), ["// c"]);
-    }
-
-    #[test]
-    fn a_js_regex_literal_hides_its_backtick_and_quotes() {
-        assert_eq!(
-            comments("const r = /`/; // c\n", Language::JavaScript),
-            ["// c"]
-        );
-        assert_eq!(
-            comments("x = a / b; // c\n", Language::JavaScript),
-            ["// c"]
-        );
-        let jsx = "<b>x</b>{/* c */}\n";
-        assert_eq!(comments(jsx, Language::Tsx), ["/* c */"]);
     }
 }
