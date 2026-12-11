@@ -449,6 +449,11 @@ fn shape_of(word: &str) -> Shape {
 
 /// The backtick runs of one line, read once, so finding the end of each code span costs a
 /// map lookup and a binary search instead of a scan of the rest of the line.
+///
+/// A run that follows a backslash is recorded whole: a backslash escape does not work inside
+/// a code span, so such a run still closes a span opened before it. Only an opener drops
+/// its escaped first backtick, and [`blank_spans_with`] does that before it asks for the
+/// close.
 struct TickRuns {
     /// Start of each run, in order, per run length.
     by_len: BTreeMap<usize, Vec<usize>>,
@@ -575,6 +580,14 @@ fn blank_spans_with(line: &str, tags: bool) -> String {
     let mut i = 0;
     while i < line.len() {
         let rest = &line[i..];
+        if rest.starts_with('\\') && rest[1..].starts_with(['\\', '`']) {
+            // A backslash escape outside a code span: the escaped backtick is literal, so
+            // the backticks after it start their own run. An escaped backslash escapes
+            // nothing after it.
+            out.push_str(&rest[..2]);
+            i += 2;
+            continue;
+        }
         let end = if rest.starts_with('`') {
             let run = rest.bytes().take_while(|b| *b == b'`').count();
             let Some(close) = ticks.close(i, run) else {
@@ -845,6 +858,40 @@ mod tests {
                 "{unit:?}: {small} steps for 1000 openers, {large} for 8000"
             );
         }
+    }
+
+    #[test]
+    fn an_escaped_backtick_leaves_the_rest_of_its_run_to_open_a_code_span() {
+        // The backslash escapes the first backtick, so the second opens a span that the
+        // last backtick closes.
+        let line = "Use \\``Value-Added Reseller` today.";
+        let blanked = blank_spans(line);
+        assert_eq!(blanked.len(), line.len());
+        assert!(!blanked.contains("Value-Added"), "{blanked:?}");
+        assert!(
+            blanked.starts_with("Use \\`") && blanked.ends_with(" today."),
+            "{blanked:?}"
+        );
+    }
+
+    #[test]
+    fn an_escaped_backslash_leaves_the_backtick_after_it_to_open_a_code_span() {
+        let line = "Use \\\\`Value-Added Reseller` today.";
+        let blanked = blank_spans(line);
+        assert!(!blanked.contains("Value-Added"), "{blanked:?}");
+        assert!(
+            blanked.starts_with("Use \\\\") && blanked.ends_with(" today."),
+            "{blanked:?}"
+        );
+    }
+
+    #[test]
+    fn a_run_after_a_backslash_still_closes_a_code_span() {
+        // A backslash escape does not work inside a code span, so `\``` closes the span.
+        let line = "``a \\`` Value-Added Reseller";
+        let blanked = blank_spans(line);
+        assert!(blanked.ends_with(" Value-Added Reseller"), "{blanked:?}");
+        assert!(blanked.starts_with(&"\u{1}".repeat(7)), "{blanked:?}");
     }
 
     #[test]

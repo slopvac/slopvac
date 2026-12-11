@@ -495,6 +495,7 @@ impl Detectors {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
     use slopvac_parse::{parse_markdown, parse_mdx};
 
     use super::*;
@@ -699,28 +700,25 @@ mod tests {
         detector_holds("proper-noun", &document, needle, 0)
     }
 
-    #[test]
-    fn a_word_inside_a_multi_word_name_in_running_prose_is_detected() {
-        for (source, needle) in [
-            (
-                "Review the AWS Well-Architected Framework first.\n",
-                "Well-Architected",
-            ),
-            (
-                "Deploy it with Azure Mission-Critical guidance.\n",
-                "Mission-Critical",
-            ),
-            ("The servers run on HPE Synergy hardware.\n", "Synergy"),
-            ("Search the files in Microsoft Delve today.\n", "Delve"),
-            ("Join the Value-Added Reseller programme.\n", "Value-Added"),
-            (
-                "Customers that added the Premier Support option.\n",
-                "Premier",
-            ),
-            ("Use Microsoft Delve to find files.\n", "Delve"),
-        ] {
-            assert!(proper_noun(source, needle), "{source}");
-        }
+    #[rstest]
+    #[case::well_architected(
+        "Review the AWS Well-Architected Framework first.\n",
+        "Well-Architected"
+    )]
+    #[case::mission_critical(
+        "Deploy it with Azure Mission-Critical guidance.\n",
+        "Mission-Critical"
+    )]
+    #[case::synergy("The servers run on HPE Synergy hardware.\n", "Synergy")]
+    #[case::delve_mid_sentence("Search the files in Microsoft Delve today.\n", "Delve")]
+    #[case::value_added_reseller("Join the Value-Added Reseller programme.\n", "Value-Added")]
+    #[case::premier_support("Customers that added the Premier Support option.\n", "Premier")]
+    #[case::delve_after_the_opener("Use Microsoft Delve to find files.\n", "Delve")]
+    fn a_word_inside_a_multi_word_name_in_running_prose_is_detected(
+        #[case] source: &str,
+        #[case] needle: &str,
+    ) {
+        assert!(proper_noun(source, needle));
     }
 
     #[test]
@@ -845,18 +843,18 @@ mod tests {
         ));
     }
 
+    // The word after `1)` opens the list item, so its capital says nothing about a name.
+    #[rstest]
+    #[case::paren_marker("1) Leverage Cloud Shell to deploy.\n")]
+    #[case::two_digit_marker("12) Leverage Cloud Shell to deploy.\n")]
+    #[case::nested_in_a_bullet("  - 3) Leverage Cloud Shell to deploy.\n")]
+    #[case::inside_a_quote("> 1) Leverage Cloud Shell to deploy.\n")]
+    fn a_raw_list_marker_opens_a_sentence(#[case] source: &str) {
+        assert!(!proper_noun_raw(source, "Leverage"));
+    }
+
     #[test]
-    fn a_raw_list_marker_opens_a_sentence() {
-        // The word after `1)` opens the list item, so its capital says nothing about a name.
-        for source in [
-            "1) Leverage Cloud Shell to deploy.\n",
-            "12) Leverage Cloud Shell to deploy.\n",
-            "  - 3) Leverage Cloud Shell to deploy.\n",
-            "> 1) Leverage Cloud Shell to deploy.\n",
-        ] {
-            assert!(!proper_noun_raw(source, "Leverage"), "{source}");
-        }
-        // A name later in the item still holds.
+    fn a_name_later_in_a_raw_list_item_is_detected() {
         assert!(proper_noun_raw(
             "1) Join the Value-Added Reseller programme.\n",
             "Value-Added"
@@ -864,14 +862,21 @@ mod tests {
     }
 
     #[test]
-    fn an_ordered_list_item_opens_a_sentence() {
-        for source in [
-            "1) Leverage Cloud Shell to deploy.\n",
-            "1. Leverage Cloud Shell to deploy.\n",
-            "Steps:\n\n2) Leverage Cloud Shell to deploy.\n",
-        ] {
-            assert!(!proper_noun(source, "Leverage"), "{source}");
-        }
+    fn a_no_break_space_after_a_raw_number_is_not_a_list_marker() {
+        // A marker ends in an ASCII space or tab, so `1)` is text here, the word after it
+        // does not open the sentence, and the three capitalised words read as a name.
+        assert!(proper_noun_raw(
+            "1)\u{a0}Leverage Cloud Shell to deploy.\n",
+            "Leverage"
+        ));
+    }
+
+    #[rstest]
+    #[case::paren_marker("1) Leverage Cloud Shell to deploy.\n")]
+    #[case::dot_marker("1. Leverage Cloud Shell to deploy.\n")]
+    #[case::after_a_paragraph("Steps:\n\n2) Leverage Cloud Shell to deploy.\n")]
+    fn an_ordered_list_item_opens_a_sentence(#[case] source: &str) {
+        assert!(!proper_noun(source, "Leverage"));
     }
 
     #[test]
