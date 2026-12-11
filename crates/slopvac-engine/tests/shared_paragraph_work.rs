@@ -117,3 +117,26 @@ fn a_repeated_paragraph_finding_is_not_built_for_every_fence() {
         "{FENCES} fences share one paragraph"
     );
 }
+
+/// One paragraph between two fences is the prose after the first and the prose before the
+/// second. Each finding in it is reported once.
+#[test]
+fn a_paragraph_between_two_fences_is_reported_once() {
+    let _guard = SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let source = format!("```mermaid\n{LABELS}```\n\n{PARAGRAPH}\n\n```mermaid\n{LABELS}```\n");
+    let findings = engine()
+        .lint(&Input::markdown("a.md", &source))
+        .unwrap()
+        .findings;
+    let matched = |rule: &str| -> Vec<&str> {
+        findings
+            .iter()
+            .filter(|f| f.rule_id().as_str() == rule)
+            .map(Finding::matched_text)
+            .collect()
+    };
+    assert_eq!(matched("core:diagram.prose-restates-labels"), [PARAGRAPH]);
+    assert_eq!(matched("core:diagram.meta-reference"), [META]);
+}

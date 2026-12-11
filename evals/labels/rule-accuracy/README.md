@@ -147,3 +147,41 @@ The six rules declare the `proper-noun` exception, which drops a match inside a 
 The other four rules keep every finding, and so does every random-stratum cell. The exception loses no true positive, so recall of the true positives in the labels stays at 100% (21/21). The only capitalized true positives are the sentence-initial `Leverage` and `Leveraging`, which the exception does not read as names.
 
 The exception drops 8 of the 16 proper-name false positives: 2 `Premier` uses in running prose, and 6 `Value-Added` uses in Business Central link lists and a setup guide name. It keeps the other 8. Six of those are in table cells or a heading, and one is in HTML heading markup. The last is a link list in which every title is in Title Case, so the block reads as a label. The 2 lower-case tax terms stay, as designed. Outside the vendor slice, no finding of the six rules changes on the rest of the corpus.
+
+## ai-tells-structure.contrastive-appositive
+
+Rows add `genre`, `origin`, `contexts` and `kept_after_change`, in the same sense as above.
+
+- Sample: every finding of the rule on the 514 committed corpus documents, human and `stated-llm`. Each document was linted as Markdown with `slopvac lint --category core:ai-tells-structure.contrastive-appositive`, as the accuracy test reads them. The rule fired twice, so no sampling applies and the sample needs no seed.
+- Rubric: `tp` when the negated half of `X does A, not B` names a foil that the reader has no reason to expect, so deleting it loses nothing. `fp` when the negation records a real limit, scope or distinction the reader needs.
+- Labels do not depend on the skips, so the same file scores any variant.
+
+| Variant | Human findings | LLM findings | True | Precision |
+| --- | --- | --- | --- | --- |
+| Before: requirement-word and inline-code lookahead in the pattern | 2 | 0 | 0 | 0 of 2 |
+| Ungated: no lookahead, no exceptions | 2 | 0 | 0 | 0 of 2 |
+| After: `requirement` context skip, `negated-antecedent` exception, requirement-word and inline-code lookahead | 2 | 0 | 0 | 0 of 2 |
+
+| Side | Words (manifest) | Findings | Per 100 words |
+| --- | --- | --- | --- |
+| Human | 351,455 | 2 | 0.0006 |
+| Stated LLM | 24,680 | 0 | 0 |
+
+At the human rate the LLM side would show 0.14 findings, so its zero cannot tell the two apart. The rule stays a warning at the strict tier.
+
+The pattern keeps its requirement-word lookahead (`need`, `needs`, `require`, `requires`, `required`, `must`, `should`) next to the `requirement` skip. The requirement tagger does not tag `need`, `needs` or `should`, and the 2.x engine applies no context skips, so without the lookahead both engines would report a negated requirement such as `it does not need the network`.
+
+## ai-tells-structure.negative-guarantee-core
+
+Rows have the same fields as the `contrastive-appositive` rows.
+
+- Sample: every finding of the rule on the same 514 documents, linted the same way. The rule fired three times, all on human text.
+- Rubric: `tp` when the sentence asserts that a component never acts, in descriptive prose, and neither it nor its paragraph says what enforces the limit or why it holds. `fp` when the sentence reports an instruction, states an identity or a modal guarantee, or explains the guarantee.
+- An earlier measure on 420 documents found 0 true of 6, with a Wilson upper bound of 0.39. The baseline below is the measure on the corpus at the commit that added these files.
+
+| Variant | Findings | True | Precision |
+| --- | --- | --- | --- |
+| Before | 3 | 0 | 0 of 3 |
+| After: `requirement` and `enforced-invariant` context skips, no match on `never to` or `never` before a modal | 1 | 0 | 0 of 1 |
+
+The seven `bad` examples of the rule still fire. The remaining false positive explains the guarantee in the sentence before it. A sentence tag covers only its own sentence, so no existing tagger reaches it.

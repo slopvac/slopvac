@@ -327,6 +327,11 @@ def test_packaged_cache_identity_ignores_cwd_collisions(tmp_path, monkeypatch):
             "contrastive-appositive",
             False,
         ),
+        (
+            "The tool loads files.         The parser reads JSON; it does not read YAML.",
+            "contrastive-appositive",
+            True,
+        ),
     ],
 )
 def test_contrastive_forms_report_under_their_own_rule(text, rule, expected):
