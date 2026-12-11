@@ -85,7 +85,7 @@ def build_launcher(directory: Path) -> Path | None:
         return None
     launcher = directory / "maxrss"
     try:
-        subprocess.run(  # noqa: S603 - fixed compiler argv over a repository file
+        subprocess.run(
             ["cc", "-O2", "-o", str(launcher), str(LAUNCHER_SOURCE)],
             capture_output=True,
             text=True,
@@ -112,7 +112,7 @@ def run_once(
     if launcher is not None:
         return run_launched(launcher, command, env, cwd)
     start = time.perf_counter()
-    process = subprocess.Popen(  # noqa: S603 - command is built from the scenario file
+    process = subprocess.Popen(
         command,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -130,7 +130,7 @@ def run_launched(
 ) -> tuple[float, int, int]:
     """Run once through the shim, which times the command from fork to wait4."""
     try:
-        out = subprocess.run(  # noqa: S603 - command is built from the scenario file
+        out = subprocess.run(
             [str(launcher), *command],
             capture_output=True,
             env=env,
@@ -176,7 +176,7 @@ def run_setup(
 ) -> int:
     """Run each setup step once, unmeasured; return the first nonzero exit code, else 0."""
     for step in steps:
-        code = subprocess.run(  # noqa: S603 - argv is built from the scenario file
+        code = subprocess.run(
             [str(binary), *step],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

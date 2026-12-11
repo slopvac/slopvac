@@ -271,7 +271,7 @@ def _error_tables(
     try:
         data = json.loads(path.read_text())
     except (OSError, ValueError) as err:
-        raise SystemExit(f"{path}: plugin-protocol-codes data file is not JSON: {err}")
+        raise SystemExit(f"{path}: plugin-protocol-codes data file is not JSON: {err}") from err
     _check_codes(path, data, schemas)
     codes = [(str(r["code"]), r["slopvac_code"], r["meaning"]) for r in data["rpc"]]
     diagnostics = [(r["slopvac_code"], r["cause"]) for r in data["host"]]

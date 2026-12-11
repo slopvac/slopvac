@@ -117,6 +117,22 @@ def test_precommit_class_covers_the_yamllint_hook_inputs(path):
     assert in_class("precommit", path)
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "tests/test_ci_routing.py",
+        "tests/contract/preserve_expansion.py",
+        "scripts/ci/check_no_hand_json.py",
+        "evals/models.py",
+        "packages/slopvac-lint/src/slopvac/cli.py",
+        "pyproject.toml",
+    ],
+)
+def test_precommit_class_runs_prek_for_every_python_tree_ruff_lints(path):
+    # The ruff hook lints packages/slopvac-lint, tests, scripts and evals, and reads pyproject.toml.
+    assert in_class("precommit", path)
+
+
 @pytest.mark.parametrize("path", ["CLA.md", "tests/test_cla_text.py"])
 def test_code_class_runs_the_cla_text_test(path):
     # tests/test_cla_text.py hashes CLA.md, so a change to the agreement text must run the tests.

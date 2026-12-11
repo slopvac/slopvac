@@ -1260,7 +1260,7 @@ def _refuse(**inputs):
         (var,) = [k for k, v in step["env"].items() if v == marker]
         env[var] = value
     return subprocess.run(
-        ["bash", "-c", step["run"]], env=env, capture_output=True, text=True
+        ["bash", "-c", step["run"]], env=env, capture_output=True, text=True, check=False
     )
 
 

@@ -10,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-
 ROOT = Path(__file__).resolve().parents[2]
 REMOVED_FILE = ROOT / "docs" / "contract" / "compat" / "removed-rules.toml"
 

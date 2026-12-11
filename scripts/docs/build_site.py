@@ -26,12 +26,12 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import os
 import posixpath
 import re
 import shutil
 import subprocess
 import sys
-import os
 import tempfile
 import tomllib
 from collections.abc import Sequence
