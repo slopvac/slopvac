@@ -290,7 +290,7 @@ fn a_composite_text_draws_on_the_budget_the_prose_already_used() {
     );
     let limit = source.len() / 8 + 65_536;
     assert!(
-        70_000 <= limit && limit < 140_000,
+        (70_000..140_000).contains(&limit),
         "each split fits on its own"
     );
     let result = document_engine().lint(&Input::markdown("a.md", &source));
