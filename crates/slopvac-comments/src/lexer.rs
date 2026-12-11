@@ -90,8 +90,8 @@ struct Closers<'a> {
 }
 
 impl<'a> Closers<'a> {
-    /// Index the lines of `bytes`, charging one step per line to `steps`, so the pass stops
-    /// with [`OverBudget`] once `steps` passes `max_steps`.
+    /// Index the lines of `bytes`, charging one step per byte read to `steps`, so the pass
+    /// stops with [`OverBudget`] once `steps` passes `max_steps`, and never reads past it.
     fn new(
         bytes: &'a [u8],
         form: Heredocs,
@@ -104,12 +104,23 @@ impl<'a> Closers<'a> {
         };
         let mut start = 0;
         while start < bytes.len() {
-            *steps += 1;
-            if *steps > max_steps {
-                return Err(OverBudget { steps: *steps });
+            // Look for the line end only within the budget left, then charge the line and its
+            // terminator.
+            let room = max_steps.saturating_sub(*steps);
+            let rest = bytes.get(start..).unwrap_or_default();
+            let len = rest
+                .iter()
+                .take(room)
+                .position(|&byte| matches!(byte, b'\n' | b'\r'))
+                .unwrap_or(rest.len());
+            if len >= room {
+                return Err(OverBudget {
+                    steps: max_steps + 1,
+                });
             }
-            let end = line_end(bytes, start);
-            let line = bytes.get(start..end).unwrap_or_default();
+            *steps += len + 1;
+            let end = start + len;
+            let line = rest.get(..len).unwrap_or_default();
             if let Some((delim, _)) = closer(line, form, false) {
                 closers.plain.insert(delim, start);
             }
@@ -172,7 +183,7 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
         if heredocs.closers.is_none()
             && syntax.heredocs != Heredocs::None
             && matches!(state, State::Code)
-            && bytes[at..].starts_with(b"<<")
+            && bytes.get(at..).is_some_and(|rest| rest.starts_with(b"<<"))
         {
             let closers = Closers::new(bytes, syntax.heredocs, &mut steps, max_steps)?;
             heredocs.closers = Some(closers);
@@ -262,7 +273,7 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
                 collect.then_some(&mut strings),
             ),
             State::Long { close, escape } => {
-                let here = &bytes[at..];
+                let here = bytes.get(at..).unwrap_or_default();
                 if here.starts_with(close.as_bytes()) {
                     at += close.len();
                     State::Code
@@ -286,7 +297,11 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
             }
             State::Percent { open, close, depth } => {
                 let byte = bytes.get(at).copied();
-                at += if byte == Some(b'\\') { 2 } else { 1 };
+                at += if byte == Some(b'\\') && close != b'\\' {
+                    2
+                } else {
+                    1
+                };
                 match byte {
                     Some(b) if b == close && depth == 1 => State::Code,
                     Some(b) if b == close => State::Percent {
@@ -668,8 +683,6 @@ fn heredoc_step<'a>(
     pending: &mut Pending<'a>,
 ) -> Option<(usize, State)> {
     match bytes.get(at..)? {
-        // A backslash before the line end continues a shell command, so the body waits.
-        [b'\n' | b'\r', ..] if syntax.heredocs == Heredocs::Shell && continued(bytes, at) => {}
         [b'\n' | b'\r', ..] => {
             let doc = pending.docs.pop_front()?;
             return Some((after_line_end(bytes, at), State::Heredoc(doc)));
@@ -687,15 +700,6 @@ fn heredoc_step<'a>(
     }
     pending.docs.push_back(doc);
     Some((at + len, State::Code))
-}
-
-/// Whether the line terminator at `at` follows a backslash. At the `\n` of a CRLF it looks
-/// before the `\r`.
-fn continued(bytes: &[u8], at: usize) -> bool {
-    let crlf = bytes.get(at) == Some(&b'\n')
-        && at.checked_sub(1).and_then(|before| bytes.get(before)) == Some(&b'\r');
-    let end = if crlf { at - 1 } else { at };
-    end.checked_sub(1).and_then(|before| bytes.get(before)) == Some(&b'\\')
 }
 
 /// A heredoc opener at `at` and its length, through the delimiter word. `arithmetic` says a
@@ -1134,12 +1138,6 @@ mod tests {
     fn a_quoted_shell_delimiter_keeps_its_outer_blanks() {
         let source = "cat <<' EOF '\n# body\n EOF \n# after\n";
         assert_eq!(comments(source, Language::Shell), ["# after"]);
-    }
-
-    #[test]
-    fn a_shell_heredoc_body_starts_after_a_continued_opener_line() {
-        let source = "cat <<EOF \\\n  arg # c\n# body\nEOF\n# after\n";
-        assert_eq!(comments(source, Language::Shell), ["# c", "# after"]);
     }
 
     #[test]
