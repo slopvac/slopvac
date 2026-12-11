@@ -1,0 +1,72 @@
+//! The heading constructions that open a contract section in the shared `doc_blocks` reader.
+//! Only a one-line top-level ATX heading whose raw title is the exact title may open a section.
+//! Any markup that the parser folds into the same inline text, such as an entity, an escape,
+//! emphasis, a link, a code span, inline HTML or a Setext underline, must not.
+
+#[path = "doc_blocks/mod.rs"]
+mod doc_blocks;
+
+use doc_blocks::{Section, scan, section_text};
+use rstest::rstest;
+
+const SECTION: Section = Section {
+    level: 2,
+    title: "Error codes",
+    prefix: "generated",
+    label: "the section",
+    indents: &[""],
+};
+
+/// A document whose only open question is the heading under test.
+fn doc(heading: &str) -> String {
+    format!("# P\n\n{heading}\n<!-- generated:x begin -->\na\n<!-- generated:x end -->\n## Next\n")
+}
+
+/// Whether `heading` opens the section, by both readers, which must agree.
+fn opens(heading: &str) -> bool {
+    let doc = doc(heading);
+    let by_scan = scan(&doc, &SECTION).is_ok();
+    let by_text = section_text(&doc, &SECTION).is_some();
+    assert_eq!(by_scan, by_text, "the readers disagree on {heading:?}");
+    by_scan
+}
+
+#[rstest]
+#[case::plain("## Error codes")]
+#[case::one_leading_space(" ## Error codes")]
+#[case::three_leading_spaces("   ## Error codes")]
+#[case::closing_run("## Error codes ##")]
+#[case::closing_run_after_a_tab("## Error codes\t##")]
+#[case::tab_after_the_marker("##\tError codes")]
+#[case::trailing_tab("## Error codes\t")]
+#[case::extra_spaces("##   Error codes   ")]
+fn a_canonical_atx_heading_opens_the_section(#[case] heading: &str) {
+    assert!(opens(heading), "{heading:?}");
+}
+
+#[rstest]
+#[case::inline_html("## <span>Error codes</span>")]
+#[case::entity_for_a_character("## Error&#32;codes")]
+#[case::entity_for_a_letter("## Er&#114;or codes")]
+#[case::backslash_escape("## Error\\ codes")]
+#[case::backslash_before_a_letter("## \\Error codes")]
+#[case::escaped_trailing_hash("## Error codes\\#")]
+#[case::emphasis_around("## *Error codes*")]
+#[case::strong_around("## **Error codes**")]
+#[case::emphasis_inside("## Er**ror** codes")]
+#[case::link("## [Error codes](x)")]
+#[case::link_reference("## [Error codes]")]
+#[case::inline_code("## `Error codes`")]
+#[case::code_span_inside("## `Error` codes")]
+#[case::setext_one_line("Error codes\n---")]
+#[case::setext_two_lines("Error\ncodes\n---")]
+#[case::non_breaking_space("## Error codes\u{a0}")]
+#[case::inner_non_breaking_space("## Error\u{a0}codes")]
+#[case::unicode_look_alike("## Error code\u{455}")]
+#[case::closing_run_without_a_blank("## Error codes#")]
+#[case::four_leading_spaces("    ## Error codes")]
+#[case::block_quote("> ## Error codes")]
+#[case::list_item("- ## Error codes")]
+fn a_heading_that_is_not_the_raw_title_does_not_open_the_section(#[case] heading: &str) {
+    assert!(!opens(heading), "{heading:?}");
+}
