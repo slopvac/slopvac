@@ -126,11 +126,14 @@ def test_precommit_class_covers_the_yamllint_hook_inputs(path):
         "evals/models.py",
         "packages/slopvac-lint/src/slopvac/cli.py",
         "pyproject.toml",
+        "packages/slopvac-lint/pyproject.toml",
     ],
 )
 def test_precommit_class_runs_prek_for_every_python_tree_ruff_lints(path):
     # The ruff hook lints packages/slopvac-lint, tests, scripts and evals, and reads pyproject.toml.
+    # test.yml only opens prek inside the reusable lint workflow, so the lint class must match too.
     assert in_class("precommit", path)
+    assert in_class("lint", path)
 
 
 @pytest.mark.parametrize("path", ["CLA.md", "tests/test_cla_text.py"])

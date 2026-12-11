@@ -112,6 +112,7 @@ def run_once(
     if launcher is not None:
         return run_launched(launcher, command, env, cwd)
     start = time.perf_counter()
+    # The command is built from the scenario file, not from untrusted input.
     process = subprocess.Popen(
         command,
         stdout=subprocess.DEVNULL,

@@ -272,6 +272,7 @@ lint:
   - 'packages/**'
   - 'tests/**'
   - 'scripts/**'
+  - 'evals/**'
   - 'schemas/**'
   - 'docs/contract/**'
   - '**/*.md'
