@@ -54,9 +54,11 @@ impl Run<'_> {
                 for hit in engine.terms.check_casing(unit.text, &[]) {
                     if rule.text_type != TextType::Any {
                         let at = unit.base() + hit.span.start;
-                        let typed = unit
-                            .sentences
-                            .and_then(|s| s.iter().find(|s| s.start <= at && at < s.end));
+                        let typed = unit.sentences.and_then(|s| {
+                            s.iter()
+                                .inspect(|_| crate::lint::count_sentence_probe())
+                                .find(|s| s.start <= at && at < s.end)
+                        });
                         if typed.is_none_or(|s| s.text_type != rule.text_type) {
                             continue;
                         }

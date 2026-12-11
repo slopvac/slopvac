@@ -1834,7 +1834,11 @@ struct NearbyProse<'a> {
 fn has_text_type(wanted: TextType, sentences: Option<&[Sentence]>, at: usize) -> bool {
     wanted == TextType::Any
         || sentences
-            .and_then(|all| all.iter().find(|s| s.start <= at && at < s.end))
+            .and_then(|all| {
+                all.iter()
+                    .inspect(|_| count_sentence_probe())
+                    .find(|s| s.start <= at && at < s.end)
+            })
             .is_some_and(|s| s.text_type == wanted)
 }
 
@@ -1974,6 +1978,30 @@ fn count_block_visit() {
 
 #[cfg(not(feature = "test-counters"))]
 fn count_block_visit() {}
+
+#[cfg(feature = "test-counters")]
+thread_local! {
+    /// Sentences compared on this thread to find the sentence a match starts in.
+    static SENTENCE_PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The sentences compared so far on this thread to find the sentence a match starts in, for
+/// a rule limited to a text type. A test that lints many matches and reads the difference
+/// shows whether each lookup costs the log of the sentences or a scan of them.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn sentence_probes() -> usize {
+    SENTENCE_PROBES.get()
+}
+
+#[cfg(feature = "test-counters")]
+pub(crate) fn count_sentence_probe() {
+    SENTENCE_PROBES.set(SENTENCE_PROBES.get() + 1);
+}
+
+#[cfg(not(feature = "test-counters"))]
+pub(crate) const fn count_sentence_probe() {}
 
 #[cfg(feature = "test-counters")]
 thread_local! {

@@ -100,7 +100,9 @@ pub use fix::{FixError, FixReport, SkipReason, Skipped, fix_document, unified_di
 pub use lint::{Engine, EngineError, Input, Kind, LintOutcome, Preparsed, extract_code};
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
-pub use lint::{heading_type_visits, nearby_block_visits, prose_finding_bytes, term_probes};
+pub use lint::{
+    heading_type_visits, nearby_block_visits, prose_finding_bytes, sentence_probes, term_probes,
+};
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
 pub use matcher_work::matcher_entries;
