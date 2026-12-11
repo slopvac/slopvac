@@ -239,6 +239,12 @@ precommit:
   - '.pre-commit-config.yaml'
   - '.yamllint.yml'
   - '.github/ci-paths.yml'
+  - '.github/actionlint.yaml'
+  - 'mise.toml'
+  - 'mise.lock'
+  - 'scripts/actionlint-hook.sh'
+  - 'scripts/zizmor-hook.sh'
+  - 'scripts/zizmor-requirements.txt'
 
 complexity:
   - '.github/workflows/**'

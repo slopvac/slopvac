@@ -117,6 +117,22 @@ def test_precommit_class_covers_the_yamllint_hook_inputs(path):
     assert in_class("precommit", path)
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".github/actionlint.yaml",
+        "mise.toml",
+        "mise.lock",
+        "scripts/actionlint-hook.sh",
+        "scripts/zizmor-hook.sh",
+        "scripts/zizmor-requirements.txt",
+    ],
+)
+def test_precommit_class_covers_the_workflow_linter_inputs(path):
+    # The actionlint and zizmor hooks read these pins, configs and wrappers.
+    assert in_class("precommit", path)
+
+
 @pytest.mark.parametrize("path", ["CLA.md", "tests/test_cla_text.py"])
 def test_code_class_runs_the_cla_text_test(path):
     # tests/test_cla_text.py hashes CLA.md, so a change to the agreement text must run the tests.
