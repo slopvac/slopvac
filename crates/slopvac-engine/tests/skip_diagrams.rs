@@ -542,6 +542,7 @@ fn a_checker_range_that_is_reversed_or_out_of_bounds_is_an_error_with_no_finding
         assert!(result.is_err(), "{name}: {result:?}");
     }
 }
+
 /// A rule of the diagram signal `check`, with the scope that check reads unless `extra` sets
 /// one.
 fn signal_rule(id: &str, check: &str, extra: &serde_json::Value) -> serde_json::Value {
