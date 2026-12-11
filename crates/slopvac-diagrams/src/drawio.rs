@@ -229,6 +229,11 @@ fn document(
                 let page = diagram.attribute("name").unwrap_or("page");
                 if let Some(model) = diagram.children().find(|n| n.has_tag_name("mxGraphModel")) {
                     cells(model, page, origin, out);
+                } else if diagram.children().any(|n| n.is_element() || n.is_pi()) {
+                    // Only comments and whitespace may surround a compressed payload.
+                    return Err(ExtractionStatus::Malformed(
+                        DiagramPhrase::UnrecognisedPage.as_static(),
+                    ));
                 } else if let Some((payload, range)) = payload_of(diagram) {
                     let whole = match origin {
                         Origin::Direct(base) => Origin::Whole(base + range.start..base + range.end),
@@ -236,10 +241,6 @@ fn document(
                     };
                     let xml = inflate_page(&payload, budget)?;
                     inflated_model(&xml, page, &whole, budget, out)?;
-                } else if diagram.children().any(|n| n.is_element()) {
-                    return Err(ExtractionStatus::Malformed(
-                        DiagramPhrase::UnrecognisedPage.as_static(),
-                    ));
                 }
             }
             Ok(())

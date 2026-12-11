@@ -1,9 +1,9 @@
 <!-- summary: Lint diagrams -->
 # Prime: diagrams
 
-Diagram linting is experimental, and its rules are off by default. `slopvac lint` reads a diagram only as a fence inside a Markdown file. It does not read a standalone diagram file.
+Diagram linting is experimental, and its rules are off by default. `slopvac lint` reads a diagram only as a fence inside Markdown or MDX text: a Markdown file, an MDX file, or Markdown on stdin. It does not read a standalone diagram file.
 
-- Fences: a fence is a diagram when its info string starts with `mermaid`, `plantuml` or `puml`. Any other fence, `drawio` included, is a code block.
+- Fences: a fence is a diagram when the first word of its info string is exactly `mermaid`, `plantuml` or `puml`, in any ASCII case. A word such as `mermaid-preview` is not a match. Any other fence, `drawio` included, is a code block that gets neither a lint nor a `diagram-unchecked` entry.
 - Rules off: each diagram fence adds a `diagram-unchecked` entry to `unchecked`, no label is checked, and the run exits 2. Exit 2 is incomplete, never clean.
 - Rules on: add a `categories` entry to `slopvac.toml`. Slopvac then lints each label as a label, not as a sentence, and the fence adds no `diagram-unchecked`.
 

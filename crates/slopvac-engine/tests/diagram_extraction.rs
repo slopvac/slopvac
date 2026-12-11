@@ -483,6 +483,25 @@ fn comments_inside_an_inflated_draw_io_page_change_nothing() {
     assert_page_read("inflated", &source);
 }
 
+/// An element or processing instruction beside a compressed payload is not a page this run
+/// reads: the page is Malformed, however valid the payload decodes.
+#[rstest]
+#[case::element_before("<unknown/>", "")]
+#[case::element_after("", "<unknown/>")]
+#[case::processing_instruction_before("<?note x?>", "")]
+#[case::processing_instruction_after("", "<?note x?>")]
+fn an_unexpected_node_beside_a_compressed_draw_io_payload_is_malformed(
+    #[case] before: &str,
+    #[case] after: &str,
+) {
+    let source =
+        format!("<mxfile><diagram name=\"P\">{before}{DRAWIO_PAGE}{after}</diagram></mxfile>");
+    let doc = engine()
+        .lint(&Input::diagram("d.drawio", &source, Format::Drawio))
+        .unwrap();
+    assert_incomplete(&doc, "extract-malformed", "unrecognised page content");
+}
+
 /// A `<diagram>` that holds only comments and whitespace holds no page: it is not Malformed.
 #[rstest]
 #[case::comment("<mxfile><diagram name=\"P\"><!-- empty --></diagram></mxfile>")]
