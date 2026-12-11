@@ -1,50 +1,121 @@
-"""Every CI job installs the one hash-pinned docutils.
+"""One docutils version, with hashes, in every place that runs it.
 
 The Rust and release jobs once used 0.21.2 from a hashed file while the pytest job
-installed 0.23 unhashed, so the RST goldens and fixtures could pass in one job and
-fail in another.
+installed 0.23 unhashed, and the locked dev environment resolved 0.23, so the RST
+goldens and fixtures could pass in one job and fail in another.
 """
 
 from __future__ import annotations
 
+import copy
 import re
+import tomllib
 
-from tests.test_ci_routing import ROOT, WORKFLOWS
+from tests.test_ci_routing import ROOT, load
 
 RST = ROOT / "crates/slopvac-engine/tests/fixtures/rst"
 PIN_FILE = "crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip"
-PIN = re.search(r"^docutils==(\S+)", (RST / "requirements-docutils.pip").read_text(), re.M)
-WORKFLOW_TEXT = {p.name: p.read_text() for p in sorted(WORKFLOWS.glob("*.y*ml"))}
+# Each job that runs docutils must install the hashed pin file.
+JOBS_WITH_DOCUTILS = {
+    "test.yml": ["rust", "test", "golden"],
+    "release-gate.yml": ["release-gate"],
+}
+
+
+def pin_file_version(text: str) -> str | None:
+    match = re.search(r"^docutils==(\S+)", text, re.M)
+    return match.group(1) if match else None
+
+
+def pyproject_version(data: dict) -> str | None:
+    for requirement in data["project"]["optional-dependencies"]["dev"]:
+        match = re.fullmatch(r"docutils==(\S+)", requirement.strip())
+        if match:
+            return match.group(1)
+    return None
+
+
+def lock_version(data: dict) -> str | None:
+    for package in data["package"]:
+        if package["name"] == "docutils":
+            return package["version"]
+    return None
+
+
+def disagreements(pin_text: str, pyproject: dict, lock: dict) -> set[str]:
+    """The sources whose docutils version differs from the pin file's."""
+    wanted = pin_file_version(pin_text)
+    found = {"pyproject": pyproject_version(pyproject), "uv.lock": lock_version(lock)}
+    return {name for name, version in found.items() if version != wanted or not wanted}
+
+
+def jobs_without_hashed_install(workflow: dict, jobs: list[str]) -> list[str]:
+    missing = []
+    for job in jobs:
+        runs = [str(s.get("run", "")) for s in workflow["jobs"][job].get("steps", [])]
+        if not any(
+            f"-r {PIN_FILE}" in run and "--require-hashes" in run for run in runs
+        ):
+            missing.append(job)
+    return missing
+
+
+PIN_TEXT = (RST / "requirements-docutils.pip").read_text()
+PYPROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text())
+LOCK = tomllib.loads((ROOT / "uv.lock").read_text())
 
 
 def test_the_pin_file_names_one_version_with_hashes():
-    text = (RST / "requirements-docutils.pip").read_text()
-    assert PIN is not None
-    assert len(re.findall(r"^docutils==", text, re.M)) == 1
-    assert len(re.findall(r"--hash=sha256:[0-9a-f]{64}", text)) >= 1
+    assert pin_file_version(PIN_TEXT) is not None
+    assert len(re.findall(r"^docutils==", PIN_TEXT, re.M)) == 1
+    assert re.search(r"--hash=sha256:[0-9a-f]{64}", PIN_TEXT)
 
 
 def test_the_generator_requires_the_pinned_version():
-    assert PIN is not None
+    version = pin_file_version(PIN_TEXT)
     source = (RST / "generate.py").read_text()
-    assert f'DOCUTILS_VERSION = "{PIN.group(1)}"' in source
-    assert source.count(f"docutils=={PIN.group(1)}") >= 2
+    assert f'DOCUTILS_VERSION = "{version}"' in source
+    assert source.count(f"docutils=={version}") >= 2
 
 
-def test_no_workflow_installs_docutils_outside_the_pin_file():
-    for name, text in WORKFLOW_TEXT.items():
-        assert not re.search(r"docutils\s*[=<>~]=?", text.replace(PIN_FILE, "")), name
+def test_the_pin_file_the_pyproject_pin_and_the_lock_agree():
+    assert disagreements(PIN_TEXT, PYPROJECT, LOCK) == set()
 
 
-def test_every_docutils_install_step_uses_the_hashed_pin_file():
-    users = [n for n, t in WORKFLOW_TEXT.items() if PIN_FILE in t]
-    assert {"test.yml", "release-gate.yml"} <= set(users)
-    for name in users:
-        text = WORKFLOW_TEXT[name]
-        for match in re.finditer(re.escape(PIN_FILE), text):
-            line_start = text.rfind("\n", 0, match.start())
-            context = text[max(0, line_start - 200) : match.end()]
-            assert "--require-hashes" in context, name
-    # The pytest job (RST sample of the golden suite) is one of them.
-    pytest_job = WORKFLOW_TEXT["test.yml"].split("Install package and test dependencies")[1]
-    assert PIN_FILE in pytest_job.split("Install the hook runners")[0]
+def test_a_drifting_pyproject_or_lock_is_reported():
+    pin = "docutils==0.21.2 \\\n    --hash=sha256:aa\n"
+    pyproject = {"project": {"optional-dependencies": {"dev": ["docutils==0.21.2"]}}}
+    lock = {"package": [{"name": "docutils", "version": "0.21.2"}]}
+    assert disagreements(pin, pyproject, lock) == set()
+    assert disagreements(pin.replace("0.21.2", "0.23"), pyproject, lock) == {
+        "pyproject",
+        "uv.lock",
+    }
+    lock_023 = {"package": [{"name": "docutils", "version": "0.23"}]}
+    assert disagreements(pin, pyproject, lock_023) == {"uv.lock"}
+    loose = {"project": {"optional-dependencies": {"dev": ["docutils>=0.21"]}}}
+    assert disagreements(pin, loose, lock) == {"pyproject"}
+
+
+def test_each_job_that_runs_docutils_installs_the_hashed_pin_file():
+    for name, jobs in JOBS_WITH_DOCUTILS.items():
+        assert jobs_without_hashed_install(load(name), jobs) == [], name
+
+
+def test_a_job_without_the_install_step_is_reported():
+    workflow = copy.deepcopy(load("test.yml"))
+    steps = workflow["jobs"]["rust"]["steps"]
+    workflow["jobs"]["rust"]["steps"] = [
+        s for s in steps if PIN_FILE not in str(s.get("run", ""))
+    ]
+    assert jobs_without_hashed_install(workflow, ["rust", "test"]) == ["rust"]
+    unhashed = copy.deepcopy(load("test.yml"))
+    for step in unhashed["jobs"]["test"]["steps"]:
+        step["run"] = str(step.get("run", "")).replace("--require-hashes", "")
+    assert jobs_without_hashed_install(unhashed, ["test"]) == ["test"]
+
+
+def test_no_workflow_pins_docutils_inline():
+    for name in ("test.yml", "release-gate.yml"):
+        text = (ROOT / ".github/workflows" / name).read_text().replace(PIN_FILE, "")
+        assert not re.search(r"docutils\s*[=<>~]=?", text), name

@@ -94,6 +94,8 @@ python scripts/contract/golden.py check  --candidate "<3.0 slopvac>" --mode poli
 python scripts/contract/golden.py diff   --a "<binary>" --b "<binary>" --mode parity
 ```
 
+Record with docutils 0.21.2, the version in `crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip`, the root `pyproject.toml` dev extra and `uv.lock`. The RST sample renders the same under 0.21.2 and 0.23, but CI installs 0.21.2, and `tests/test_docutils_pin.py` keeps the three pins in step.
+
 `record` always runs the hybrid golden reference, `scripts/contract/golden_reference.py`: the 2.x CLI with the metric and text-type rules in the native engine. The plain 2.x CLI is not the golden reference, and `record` refuses any other `--reference`.
 
 `diff` compares two binaries with each other, with no golden file. A command is a program prefix. The runner appends `lint <files> --config <config> --profile <profile> --format json`.
