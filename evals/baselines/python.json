@@ -1,6 +1,6 @@
 {
  "corpus": {
-  "manifest_sha256": "7b808150d86a306f1c801b95a166e5e19836fd53990257630a0b83dc79379830"
+  "manifest_sha256": "cd5f915d1483009d861a6b45a03e5b31b079d5744f26ec5ef2599b516ee681ad"
  },
  "engine": {
   "name": "python",
@@ -756,7 +756,7 @@
      }
     },
     "ai-tells-structure.negative-guarantee-core": {
-     "human_findings": 4
+     "human_findings": 2
     },
     "ai-tells-structure.negative-inventory-core": {
      "control_fpr": {
