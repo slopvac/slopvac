@@ -221,8 +221,9 @@ fn invalid_as(shown: String, what: &TermsMessage, detail: &str) -> CliError {
 /// it, for `slopvac validate`. `cwd` is the directory the message shows the path relative to.
 ///
 /// # Errors
-/// The `terms-invalid` refusal that a run gives for the file, and whether the file could not be
-/// read, as opposed to being malformed.
+/// For a file that could not be read, the read refusal under the code that the contract and
+/// `slopvac terms` give it, `terms-io` or `terms-file-too-large`, with `true`. For a malformed
+/// file, the `terms-invalid` refusal that a run gives it, with `false`.
 pub(crate) fn check_file(path: &Path, blocklist: bool, cwd: &Path) -> Result<(), (CliError, bool)> {
     let (what, loaded) = if blocklist {
         (TermsMessage::LoadBlocklist, Blocklist::load(path).map(drop))
@@ -230,8 +231,11 @@ pub(crate) fn check_file(path: &Path, blocklist: bool, cwd: &Path) -> Result<(),
         (TermsMessage::LoadTermsFile, TermsFile::load(path).map(drop))
     };
     loaded.map_err(|e| {
-        let unreadable = read_refused(&e);
-        (failed(path, &what, &e, cwd), unreadable)
+        if read_refused(&e) {
+            (crate::owners::terms_error(&e), true)
+        } else {
+            (failed(path, &what, &e, cwd), false)
+        }
     })
 }
 

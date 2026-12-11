@@ -67,7 +67,9 @@ fn shown_escaped(path: &str) -> String {
     slopvac_sanitize::line(&shown(path))
 }
 
-fn terms_error(err: &TermsError) -> CliError {
+/// The refusal of `err` under the code that `slopvac terms` gives it, with its path shown
+/// relative to the working directory.
+pub(crate) fn terms_error(err: &TermsError) -> CliError {
     let (TermsError::Io { path, .. }
     | TermsError::TooLarge { path, .. }
     | TermsError::Parse { path, .. }

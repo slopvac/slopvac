@@ -82,8 +82,9 @@ pub struct Finding {
 /// terms files and blocklists, and the plugins with a path source. The CLI crate implements
 /// it; this crate cannot depend on those loaders, because they depend on it.
 pub trait ContentChecks {
-    /// Check the terms file or blocklist at `path`, an existing file that `list` names. `cwd`
-    /// is the directory the run shows paths relative to.
+    /// Check the terms file or blocklist at `path`, which `list` names. The path exists, or it
+    /// could not be inspected: the check refuses a path that is not a readable regular file.
+    /// `cwd` is the directory the run shows paths relative to.
     fn terms_file(&self, list: TermList, path: &Path, cwd: &Path) -> Option<Finding>;
 
     /// Check the plugins that `config` lists with a path source.
@@ -200,7 +201,9 @@ fn check_config_once(
     seen.push(id);
     report.checked += config.files.len();
     for entry in term_entries(config, cwd) {
-        if !entry.path.is_file() {
+        // Only a path that does not exist is missing. Any other failure to stat it, and a path
+        // that is not a regular file, goes to the capped loader, which refuses it.
+        if fs::metadata(&entry.path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
             report.problems.push(entry.missing());
         } else if let Some(finding) = checks.terms_file(entry.list, &entry.path, cwd) {
             add_finding(report, finding);
@@ -364,8 +367,9 @@ fn check_document(file: &Path, cwd: &Path, config: Option<&LoadedConfig>, report
 /// One `terms.files` or `terms.blocklists` entry of a file in the config chain.
 struct TermEntry {
     list: TermList,
-    /// The entry as the report names it: as written, or by [`shown_path`] when it is absolute,
-    /// so no message prints the directories outside the project (policies.md, 1.7).
+    /// The entry as the report names it: as written when it is relative and stays under the
+    /// working directory, else by `slopvac_fs::display_physical`, so no message prints the
+    /// directories outside the project (policies.md, 1.7).
     name: String,
     /// The entry joined to the directory of the config file that holds it, as lint joins it:
     /// `..` is left for the file system to resolve after any link.
@@ -394,6 +398,18 @@ impl TermEntry {
     }
 }
 
+/// Whether `path` resolves, after links, to a place under `root`. A path that cannot be placed
+/// with certainty does not.
+fn resolves_under(path: &Path, root: &Path) -> bool {
+    match (
+        slopvac_fs::resolve_physical(path),
+        slopvac_fs::resolve_physical(root),
+    ) {
+        (Some(path), Some(root)) => path.starts_with(root),
+        _ => false,
+    }
+}
+
 /// Every `terms.files` and `terms.blocklists` entry in the config chain, in file order.
 fn term_entries(config: &LoadedConfig, cwd: &Path) -> Vec<TermEntry> {
     let mut out = Vec::new();
@@ -417,10 +433,10 @@ fn term_entries(config: &LoadedConfig, cwd: &Path) -> Vec<TermEntry> {
                 .filter_map(|v| v.as_str())
             {
                 let path = dir.join(name);
-                let name = if Path::new(name).is_absolute() {
-                    shown_path(&path, cwd)
-                } else {
+                let name = if Path::new(name).is_relative() && resolves_under(&path, cwd) {
                     name.to_owned()
+                } else {
+                    slopvac_fs::display_physical(&path, cwd)
                 };
                 out.push(TermEntry {
                     list,
