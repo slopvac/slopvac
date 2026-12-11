@@ -416,6 +416,13 @@ def test_fixtures_read_by_contract_tests_run_the_full_suite(path):
     assert evaluate(JOBS["test"]["if"], outputs) is True
 
 
+def test_a_cli_only_change_runs_the_full_suite():
+    # The CLI crates hold behaviour that the Python suites drive through the binary.
+    outputs = classes_of(["crates/slopvac/src/main.rs", "crates/slopvac-config/src/lib.rs"])
+    assert "code" in outputs
+    assert evaluate(JOBS["test"]["if"], outputs) is True
+
+
 def test_a_download_script_change_runs_the_full_suite():
     # tests/test_ci_tool_downloads.py reads scripts/*.sh.
     outputs = classes_of(["scripts/install_release_archive.sh"])
