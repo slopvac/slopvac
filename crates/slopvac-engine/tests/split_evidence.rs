@@ -51,7 +51,10 @@ fn the_pieces_of_a_split_tag_share_its_long_evidence() -> Result<(), Box<dyn std
     use std::os::unix::fs::PermissionsExt as _;
     let source = source();
     let last = CONTINUATIONS + 2;
-    let dir = common::private_dir("rst-split-evidence");
+    let guard = tempfile::Builder::new()
+        .prefix("rst-split-evidence-")
+        .tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    let dir = guard.path().to_path_buf();
     let json_path = dir.join("out.json");
     std::fs::write(&json_path, driver_output(last))?;
     let python = dir.join("python");

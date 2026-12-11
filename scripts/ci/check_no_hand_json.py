@@ -146,7 +146,7 @@ def effective_ignores_problems(text: str, annotated: list[str]) -> list[str]:
     list must equal the annotated entries, in order, so no entry escapes its annotation.
     """
     try:
-        data = yaml.load(text, Loader=_UniqueKeyLoader)  # noqa: S506 - a safe loader subclass
+        data = yaml.load(text, Loader=_UniqueKeyLoader)
     except yaml.YAMLError as error:
         return [f"the rule file is not valid YAML: {error}"]
     effective = data.get("ignores") if isinstance(data, dict) else None
@@ -413,7 +413,7 @@ def has_label(labels_json: str | None) -> bool:
 # written, and the file names stay the same.
 MARKER = re.compile(rb"ast-grep-ignore", re.IGNORECASE)
 INERT = b"ast-grep-inert_"
-assert len(INERT) == len(b"ast-grep-ignore")  # noqa: S101 - a constant check at import
+assert len(INERT) == len(b"ast-grep-ignore")
 
 
 def neutralise(data: bytes) -> bytes:

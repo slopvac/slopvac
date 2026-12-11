@@ -14,6 +14,7 @@ use serde::Deserialize;
 use slopvac_model::is_slug;
 use slopvac_model::{ContextTag, NonEmptyString, SLUG, SchemaVersion, x_extensions};
 use slopvac_rules::UniqueVec;
+use slopvac_text::escape;
 
 use crate::pattern::Unlimited;
 use crate::schema::{Extensions, TAGGER_SCHEMA_VERSION, check_schema_version, present};
@@ -292,17 +293,6 @@ fn words_pattern(words: &[String]) -> Option<String> {
         r"(*UCP)(?<![\w\p{{M}}])(?:{})(?![\w\p{{M}}])",
         alternatives.join("|")
     ))
-}
-
-fn escape(word: &str) -> String {
-    let mut out = String::with_capacity(word.len());
-    for c in word.chars() {
-        if !c.is_alphanumeric() && c != '_' && c.is_ascii() {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out
 }
 
 /// A compiled declarative tagger.

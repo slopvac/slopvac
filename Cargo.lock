@@ -2728,6 +2728,7 @@ dependencies = [
  "slopvac-pcre2",
  "slopvac-rules",
  "slopvac-sanitize",
+ "slopvac-text",
  "tempfile",
  "toml",
 ]

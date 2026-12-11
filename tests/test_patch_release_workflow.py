@@ -1115,7 +1115,7 @@ def tap(tmp_path, workflow):
         @staticmethod
         def subjects() -> list[str]:
             done = subprocess.run(
-                [*git, "log", "--format=%s"], capture_output=True, text=True
+                [*git, "log", "--format=%s"], capture_output=True, text=True, check=False
             )
             return done.stdout.split("\n")[:-1] if done.returncode == 0 else []
 
@@ -1597,12 +1597,12 @@ GOOD = "a" * 64
         "[]",
         "not json",
         '{"jobs": {}, "workflow": {}, "extra": 1}',
-        '{"jobs": {"a": "%s", "a": "%s"}, "workflow": {}}' % (GOOD, GOOD),
+        f'{{"jobs": {{"a": "{GOOD}", "a": "{GOOD}"}}, "workflow": {{}}}}',
         '{"jobs": {"a": "short"}, "workflow": {}}',
-        '{"jobs": {"a": "%s"}, "workflow": {"b": 1}}' % GOOD,
-        '{"jobs": {"a": "%s"}}' % GOOD,
+        f'{{"jobs": {{"a": "{GOOD}"}}, "workflow": {{"b": 1}}}}',
+        f'{{"jobs": {{"a": "{GOOD}"}}}}',
         '{"_comment": 1, "jobs": {}, "workflow": {}}',
-        '{"jobs": {"a": "%s"}, "workflow": {}, "jobs": {}}' % GOOD,
+        f'{{"jobs": {{"a": "{GOOD}"}}, "workflow": {{}}, "jobs": {{}}}}',
     ],
     ids=[
         "not-an-object",

@@ -7,8 +7,8 @@ REQUIRE_AST_GREP=1, so there a missing binary fails the test instead of skipping
 from __future__ import annotations
 
 import json
-import re
 import os
+import re
 import shutil
 import subprocess
 import sys

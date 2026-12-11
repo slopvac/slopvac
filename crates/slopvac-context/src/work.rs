@@ -197,10 +197,6 @@ pub(crate) fn negation(_n: usize) {}
 
 #[cfg(not(feature = "work-counters"))]
 #[inline(always)]
-pub(crate) fn evidence(_n: usize) {}
-
-#[cfg(not(feature = "work-counters"))]
-#[inline(always)]
 pub(crate) fn sentence(_n: usize) {}
 
 #[cfg(not(feature = "work-counters"))]

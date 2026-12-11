@@ -1155,7 +1155,7 @@ def _stop_message(action) -> str:
         action()
     except SystemExit as stop:
         return str(stop)
-    except Exception as err:  # noqa: BLE001 - the test reports the wrong kind
+    except Exception as err:
         pytest.fail(f"raised {type(err).__name__}: {err}, not a build stop")
     pytest.fail("no build stop")
 

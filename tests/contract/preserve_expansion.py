@@ -128,7 +128,7 @@ def _holds(a: tuple[tuple[str, ...], bool], b: tuple[tuple[str, ...], bool]) -> 
     A tree ``docs/**`` matches the proper descendants of ``docs``. A literal path
     ``docs/api`` matches that path and, under gitignore rules, everything below it.
     """
-    (sa, ta), (sb, tb) = a, b
+    (sa, ta), (sb, _) = a, b
     if a == b or sb[: len(sa)] != sa:
         return False
     if ta:
@@ -209,7 +209,6 @@ def expand(config2: dict, ruleset) -> dict:
     """
     top = config2.get("profile", "normal")
     overrides = config2.get("overrides", [])
-    n = len(overrides)
     styles = {p: style_layer(p) for p in mapping.PROFILES}
     states = {p: mapping.engine_states(p)[2] for p in mapping.PROFILES}
     defaults = {p: mapping.rule_defaults(p) for p in mapping.PROFILES}

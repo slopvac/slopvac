@@ -19,11 +19,11 @@ from position_reference import (
     apply_edits,
     binary_host_edit,
     binary_host_location,
-    parse_binary_host,
     check_tokens,
     formats,
     lsp_range,
     negotiate_encoding,
+    parse_binary_host,
     position,
     project_range,
 )

@@ -154,6 +154,7 @@ class Lab:
             env=self.env,
             capture_output=True,
             text=True,
+            check=False,
         ).stdout.strip()
         self.serial = getattr(self, "serial", 0)
         stream = []
@@ -216,6 +217,7 @@ class Lab:
             env=env,
             capture_output=True,
             text=True,
+            check=False,
         )
         outputs = dict(line.split("=", 1) for line in out.read_text().split())
         return done, outputs
