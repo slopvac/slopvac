@@ -77,6 +77,19 @@ fn diagram_engine(settings: slopvac_engine::Settings) -> Engine {
 }
 
 #[test]
+fn every_signal_rule_of_the_diagram_pack_is_executed() {
+    let pack = diagram_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
+    let engine = diagram_engine(settings());
+    let unexecuted: Vec<_> = pack
+        .rules()
+        .filter(|r| r.kind() != slopvac_rules::MatchKind::Judgement)
+        .map(|r| (r.id().to_string(), engine.unexecuted(r)))
+        .collect();
+    assert_eq!(unexecuted.len(), 5);
+    assert!(unexecuted.iter().all(|(_, why)| why.is_none()), "{unexecuted:?}");
+}
+
+#[test]
 fn a_fenced_diagram_is_checked_and_positioned_in_the_host_file() {
     let doc = diagram_engine(settings())
         .lint(&Input::markdown("a.md", MERMAID))

@@ -1102,7 +1102,8 @@ impl Engine {
     ///
     /// A rule that is switched off, limited by `applies_to` to another genre or mode, of a
     /// kind the engine does not implement, or of a capitalization style or metric it does
-    /// not run is not executed. A vocabulary rule runs only with a blocklist it can use.
+    /// not run is not executed. A vocabulary rule runs only with a blocklist it can use. A
+    /// diagram rule runs in the diagram dispatch, on each diagram of a document.
     #[must_use]
     pub fn unexecuted(&self, rule: &LoadedRule) -> Option<&'static str> {
         let id = rule.id();
@@ -1118,6 +1119,7 @@ impl Engine {
             || self.structure.iter().any(|(a, _)| at(&a))
             || self.metrics.iter().any(|a| at(&a))
             || self.casing_rules.iter().any(|a| at(&a))
+            || self.diagram_rules.contains_key(id)
             || self.vocabulary.plans().any(owns);
         if executes {
             None

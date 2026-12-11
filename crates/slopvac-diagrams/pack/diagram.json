@@ -15,12 +15,12 @@
       "match": {"kind": "structure", "check": "diagram-label-run-on"},
       "examples": [
         {
-          "bad": "A[This label has far too many words in it]",
-          "good": "A[Retry queue]"
+          "bad": "```mermaid\nflowchart LR\n  A[This label has far too many words in it]\n```\n",
+          "good": "```mermaid\nflowchart LR\n  A[Retry queue]\n```\n"
         },
         {
-          "bad": "B[send the request to the remote service now]",
-          "good": "B[Request sender]",
+          "bad": "```mermaid\nflowchart LR\n  B[send the request to the remote service now]\n```\n",
+          "good": "```mermaid\nflowchart LR\n  B[Request sender]\n```\n",
           "note": "the threshold is seven words"
         }
       ],
@@ -41,8 +41,8 @@
       "match": {"kind": "structure", "check": "diagram-label-title-plus-gloss"},
       "examples": [
         {
-          "bad": "A[Clean Data: remove duplicates, nulls]",
-          "good": "A[Clean Data]"
+          "bad": "```mermaid\nflowchart LR\n  A[Clean Data: remove duplicates, nulls]\n```\n",
+          "good": "```mermaid\nflowchart LR\n  A[Clean Data]\n```\n"
         }
       ],
       "fix": "Keep the component name and move the description to the text.",
@@ -62,8 +62,8 @@
       "match": {"kind": "structure", "check": "diagram-note-long"},
       "examples": [
         {
-          "bad": "note right of A: keys rotate every night at midnight",
-          "good": "note right of A: nightly key rotation"
+          "bad": "```mermaid\nsequenceDiagram\n  participant A\n  note right of A: keys rotate every night at midnight\n```\n",
+          "good": "```mermaid\nsequenceDiagram\n  participant A\n  note right of A: nightly key rotation\n```\n"
         }
       ],
       "fix": "Name the component, or cut the note to a few words.",
@@ -83,8 +83,8 @@
       "match": {"kind": "structure", "check": "diagram-meta-reference"},
       "examples": [
         {
-          "bad": "As shown in the diagram, requests fan out.",
-          "good": "Requests fan out to three workers."
+          "bad": "As shown in the diagram, requests fan out.\n\n```mermaid\nflowchart LR\n  A[Router] --> B[Worker]\n```\n",
+          "good": "Requests fan out to three workers.\n\n```mermaid\nflowchart LR\n  A[Router] --> B[Worker]\n```\n"
         }
       ],
       "fix": "Say what the system does and let the diagram show the shape.",
@@ -104,8 +104,8 @@
       "match": {"kind": "structure", "check": "diagram-prose-restates-labels"},
       "examples": [
         {
-          "bad": "Requests reach the load balancer first. The balancer forwards each request to the API gateway, which asks the auth service to check the token.",
-          "good": "Each tenant is capped at 200 requests per second because the shared cache saturates beyond that.",
+          "bad": "Requests reach the load balancer first. The balancer forwards each request to the API gateway, which asks the auth service to check the token.\n\n```mermaid\nflowchart LR\n  A[Browser] --> B[Load balancer] --> C[API gateway] --> D[Auth service]\n```\n\nThe browser receives the response once the auth service and the API gateway agree on the token.\n",
+          "good": "Each tenant is capped at 200 requests per second because the shared cache saturates beyond that.\n\n```mermaid\nflowchart LR\n  A[Browser] --> B[Load balancer] --> C[API gateway] --> D[Auth service]\n```\n\nWhen the cache fails, reads fall back to the primary database at a latency cost of about 40 milliseconds, so alerts fire on the hit ratio instead of on errors.\n",
           "note": "applies to the paragraphs next to a diagram with three or more labels and 40 or more prose words"
         }
       ],

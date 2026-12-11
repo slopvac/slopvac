@@ -21,6 +21,9 @@
 //! A mechanically checkable rule is any rule that is not a judgement rule. An example of a
 //! heading-scoped rule holds the heading text, so the runner lints it as a
 //! Markdown heading (`# text`), as the Python reference does. Case inputs run as written.
+//! A diagram rule runs where it runs in a lint, in the diagram dispatch over each fenced
+//! diagram block, so its case and example texts hold the diagram as a fenced `mermaid` or
+//! `plantuml` block, and a rule that reads the prose beside a diagram holds that prose too.
 //! [`CaseReport::unchecked_notice`] names the incomplete rules in a warning notice.
 //!
 //! [`coverage`] lints a corpus once and lists the mechanically checkable rules that matched
