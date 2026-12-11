@@ -220,6 +220,9 @@ runs:
         CHANGED_ONLY: ${{ inputs.changed-files-only }}
         INPUT_PATHS: ${{ inputs.paths }}
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        BASE_REF: ${{ github.base_ref }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        GITHUB_SHA: ${{ github.sha }}
       run: python3 "$ACTION_PATH/scripts/action_v3.py" resolve-targets
 
     # policies.md 1.4: plugins come from the lockfile in a named step of their
