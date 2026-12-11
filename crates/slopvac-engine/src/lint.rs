@@ -1821,6 +1821,7 @@ impl PreparedGate {
 }
 
 /// A paragraph next to a fenced diagram, and where a checker sees it.
+#[derive(Clone, Copy)]
 struct NearbyProse<'a> {
     /// Where the paragraph's text starts in the coordinates the checker gets.
     base: usize,
@@ -2177,6 +2178,90 @@ impl Run<'_> {
             }
         }
         Ok(out)
+    }
+
+    /// What the checkers report for one diagram and the paragraphs `nearby` it.
+    ///
+    /// A rule whose `exclude_blocks` or `text_type` drops a neighbour reads its evidence from
+    /// the other neighbours only, so a paragraph it may not read never counts towards a hit on
+    /// one it may. The checkers run again on each such set of neighbours, and each run gives
+    /// the prose hits of the rules that read that set. The first run gives every other hit.
+    fn diagram_hits(
+        &self,
+        checkers: &[&dyn DiagramChecker],
+        format: DiagramFormat,
+        extraction: &Extraction,
+        nearby: &[NearbyProse<'_>],
+        skips: &HashMap<&RuleId, Cow<'_, SkipRanges>>,
+    ) -> Vec<DiagramHit> {
+        let readable = self.readable_neighbours(nearby, skips);
+        let mut runs: Vec<Option<&[usize]>> = vec![None];
+        for kept in readable.values() {
+            if !runs.contains(&Some(kept.as_slice())) {
+                runs.push(Some(kept.as_slice()));
+            }
+        }
+        let mut hits = Vec::new();
+        for run in runs {
+            let seen: Vec<NearbyProse<'_>> = match run {
+                None => nearby.to_vec(),
+                Some(kept) => kept.iter().map(|&i| nearby[i]).collect(),
+            };
+            let (prose, prose_analysis) = prose_inputs(&seen);
+            let input = DiagramInput {
+                format,
+                source: self.input.source,
+                extraction,
+                prose: &prose,
+                prose_analysis: &prose_analysis,
+            };
+            for checker in checkers {
+                matcher_work::entered(MatchKind::Structure);
+                hits.extend(checker.check(&input).into_iter().filter(|hit| {
+                    let on_prose = hit.span.start > self.input.source.len();
+                    let reads = readable.get(&hit.rule).map(Vec::as_slice);
+                    match run {
+                        None => !on_prose || reads.is_none(),
+                        Some(kept) => on_prose && reads == Some(kept),
+                    }
+                }));
+            }
+        }
+        hits
+    }
+
+    /// For each diagram rule whose `exclude_blocks` or `text_type` drops one of the paragraphs
+    /// of `nearby`, the indices of the paragraphs it may read. A paragraph is readable when a
+    /// hit on the whole paragraph would pass the rule's skip and text type. A rule that may
+    /// read every paragraph has no entry.
+    fn readable_neighbours<'r>(
+        &'r self,
+        nearby: &[NearbyProse<'_>],
+        skips: &HashMap<&'r RuleId, Cow<'_, SkipRanges>>,
+    ) -> HashMap<&'r RuleId, Vec<usize>> {
+        let engine = self.engine;
+        engine
+            .diagram_rules
+            .iter()
+            .filter_map(|(id, active)| {
+                let (s, c, r) = active.at?;
+                let rule = engine.sets[s].categories()[c].rules()[r].rule();
+                if rule.exclude_blocks.is_none() && rule.text_type == TextType::Any {
+                    return None;
+                }
+                let skip = skips.get(id)?;
+                let kept: Vec<usize> = nearby
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, n)| {
+                        !skip.hides(n.block.span)
+                            && has_text_type(rule.text_type, Some(n.sentences), 0)
+                    })
+                    .map(|(i, _)| i)
+                    .collect();
+                (kept.len() < nearby.len()).then_some((id, kept))
+            })
+            .collect()
     }
 
     /// What each active diagram rule must not report in, as [`Self::rule_skip`] builds it for
@@ -2693,32 +2778,21 @@ impl Run<'_> {
                 Some(n) => unchecked.push(n),
                 None => {}
             }
-            let (prose, prose_analysis) = prose_inputs(nearby);
-            let input = DiagramInput {
-                format: *format,
-                source: self.input.source,
-                extraction,
-                prose: &prose,
-                prose_analysis: &prose_analysis,
-            };
-            for checker in &checkers {
-                matcher_work::entered(MatchKind::Structure);
-                for hit in checker.check(&input) {
-                    // A hit on a paragraph belongs to the paragraph, not to the diagram that
-                    // found it, so the paragraphs shared by adjacent diagrams report once.
-                    // Decide that from the rule and the mapped span, before any finding with
-                    // the paragraph's text is built.
-                    if hit.span.start > self.input.source.len()
-                        && !reported
-                            .insert((hit.rule.to_string(), self.source_span(&hit.span, nearby)?))
-                    {
-                        continue;
-                    }
-                    let Some(finding) = self.diagram_finding(&hit, nearby, &skips)? else {
-                        continue;
-                    };
-                    out.push(finding);
+            for hit in self.diagram_hits(&checkers, *format, extraction, nearby, &skips) {
+                // A hit on a paragraph belongs to the paragraph, not to the diagram that
+                // found it, so the paragraphs shared by adjacent diagrams report once.
+                // Decide that from the rule and the mapped span, before any finding with
+                // the paragraph's text is built.
+                if hit.span.start > self.input.source.len()
+                    && !reported
+                        .insert((hit.rule.to_string(), self.source_span(&hit.span, nearby)?))
+                {
+                    continue;
                 }
+                let Some(finding) = self.diagram_finding(&hit, nearby, &skips)? else {
+                    continue;
+                };
+                out.push(finding);
             }
         }
         Ok(DiagramResult {
@@ -2952,9 +3026,16 @@ impl Run<'_> {
         {
             return Ok(None);
         }
-        if loaded.is_some_and(|l| allowlisted(l, &matched, &(0..matched.len())))
-            || skips.get(&hit.rule).is_some_and(|skip| skip.hides(span))
-        {
+        // A prose hit is matched against the allowlist in the projected paragraph, as a
+        // lexical match is: a longer allowlisted phrase around it holds, and markup does not
+        // break a phrase. A label hit is matched against its own text.
+        let allowed = loaded.is_some_and(|l| match prose_at(&hit.span, nearby) {
+            Some((prose, from)) if hit.span.start > self.input.source.len() => {
+                allowlisted(l, prose.text(), &(from..hit.span.end - prose.base))
+            }
+            _ => allowlisted(l, &matched, &(0..matched.len())),
+        });
+        if allowed || skips.get(&hit.rule).is_some_and(|skip| skip.hides(span)) {
             return Ok(None);
         }
         if let Some(rule) = rule

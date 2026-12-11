@@ -91,6 +91,18 @@ pub enum RuleFault {
     Match,
 }
 
+impl RuleFault {
+    /// The stable code of a fault that has one of its own: a rule whose scope does not fit its
+    /// check (`rules-label-check-scope` and the like). `None` for every other fault.
+    #[must_use]
+    pub fn code(&self) -> Option<&'static str> {
+        match self {
+            Self::Scope { refusal } => Some(refusal.code()),
+            _ => None,
+        }
+    }
+}
+
 impl From<&slopvac_rules::LoadErrorKind> for RuleFault {
     fn from(kind: &slopvac_rules::LoadErrorKind) -> Self {
         use slopvac_rules::LoadErrorKind as K;
