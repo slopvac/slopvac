@@ -160,7 +160,15 @@ A `prose` rule drops a hit in three places:
 - a sentence of another `text_type`.
 
 Any rule drops a hit whose matched text is in its `allowlist`.
-A label is not in a prose block and is not a sentence, so a `diagram-label` rule sets neither `exclude_blocks` nor a `text_type` other than `any`.
+
+A `diagram-prose-restates-labels` hit covers a whole paragraph.
+It counts the words of both neighbor paragraphs, so its filters apply to that evidence before the count:
+
+- It reads no paragraph that a block of its `exclude_blocks` holds. Inline code is not in the paragraph text, so a `code-span` exclusion drops no paragraph.
+- With a `text_type` other than `any`, it reads only the sentences of that type. It reports on the first paragraph with such a sentence.
+
+A label is not in a prose block and is not a sentence.
+A `diagram-label` rule therefore sets neither `exclude_blocks` nor a `text_type` other than `any`.
 
 Each refusal has its own stable code, and the error names the rule:
 
