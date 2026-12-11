@@ -281,6 +281,7 @@ def test_every_rust_cache_step_is_checked():
         ("test.yml", "rust-static"),
         ("test.yml", "rust"),
         ("test.yml", "rust-msrv"),
+        ("test.yml", "rust-macos-check"),
         ("test.yml", "test"),
         ("test.yml", "plugins"),
         ("docs-site.yml", "build"),
