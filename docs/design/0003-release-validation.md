@@ -30,7 +30,8 @@ On 2026-12-11 the corpus and the rule set have these counts, from `evals/manifes
 - 791 documents. 496 are human text from before 2022-11-01 (`human_cutoff`), in 12 genres. 72 are stated-LLM answers.
 - 70 seeded-defect documents with 209 inserted defects, 70 clean controls, and 11 rewrite pairs with 39 planted edits (11 drop, 11 number, 9 negation, 8 entity).
 - 72 model-twin slots from 24 human parents, one slot for each of `anthropic`, `openai` and `google`. All 72 are `pending`.
-- 233 core rules in 26 categories. 69 are judgement rules, which produce no finding. The 164 finding rules ship at three severities: 50 `error`, 107 `warning` and 7 `suggestion`. Their `ai_signal` is `strong` for 4, `weak` for 48 and `none` for 112. The diagram pack (`crates/slopvac-diagrams/pack/diagram.json`) adds 8 finding rules: 4 `warning` and 4 `suggestion`.
+- 233 core rules in 26 categories. 69 are judgement rules, which produce no finding. The 164 finding rules ship at three severities: 50 `error`, 107 `warning` and 7 `suggestion`. Their `ai_signal` is `strong` for 4, `weak` for 48 and `none` for 112. The diagram pack (`crates/slopvac-diagrams/pack/diagram.json`) adds 8 rules: 5 finding rules (4 `warning`, 1 `suggestion`) and 3 judgement rules.
+- 2 built-in finding rules outside the category files, `core:terms.casing` and `core:ste-words.spelling`, both `warning`. `slopvac rules` lists 243 rules, and 171 of them are finding rules.
 
 ## Decision
 
@@ -89,11 +90,14 @@ The campaign adds the paired human-versus-twin delta. For a rule `r`, a family `
 
 Precision needs labels. The judge workflow in the evals README makes them:
 
-1. Run the candidate's engine on the corpus.
-2. `python -m evals label sample` picks up to 40 unlabelled findings for each rule, balanced across documents. Sampling reads only `human` and `stated-llm` text. The campaign adds an `--origins` option and samples `model-twin` findings too.
-3. `label judge` runs once for each family, `anthropic` and `openai`, at the frontier tier. Each judge answers every item twice, with the options in swapped order.
-4. `label merge` writes automatic labels where both families are stable and agree, puts the rest in `disputes.jsonl`, and draws a 10% spot check of automatic labels.
-5. A maintainer resolves every dispute and every spot-check item with `label worksheet` and `label import-worksheet --reviewer <maintainer>`. No model and no agent does this step. A human verdict always wins.
+1. Run the candidate's engine on the corpus, as [Coverage](#coverage) requires.
+2. `python -m evals label sample <results> --dry-run` prints the count of new items for each rule and in total. It writes nothing (`evals/__main__.py:283-288`). The count sets the judge ceilings in [Spend](#spend).
+3. `python -m evals label sample <results>` writes the new items to `items.jsonl`. It picks up to 40 unlabelled findings for each rule, balanced across documents. Sampling reads only `human` and `stated-llm` text. The campaign adds an `--origins` option and samples `model-twin` findings too.
+4. `label judge` runs once for each family, `anthropic` and `openai`, at the frontier tier, on the items in `items.jsonl`. Each judge answers every item twice, with the options in swapped order.
+5. `label merge` writes the spot-check list first. It writes automatic labels where both families are stable and agree, and puts the rest in `disputes.jsonl`. While a spot-check item has no human verdict, it exits 2 and writes no labels.
+6. A maintainer resolves every dispute and every spot-check item with `label worksheet` and `label import-worksheet --reviewer <maintainer>`. No model and no agent does this step. A human verdict always wins.
+7. `label merge` runs again and writes `labels.jsonl`.
+8. Only then do `score`, `gate` and `evals check` run, each with `--labels evals/labels/labels.jsonl`. Without labels, `gate` reports precision as not measured, and `evals check` exits 2.
 
 Items keep their ids across rounds, so a later round labels only findings that the earlier rounds did not sample.
 
@@ -102,6 +106,23 @@ Items keep their ids across rounds, so a later round labels only findings that t
 - Against 2.x: `python -m evals gate <results> --baseline evals/baselines/python.json --mode enforce`. The Python baseline uses unqualified rule ids such as `ai-residue.chat-leakage`, and the Rust engine reports `core:ai-residue.chat-leakage`. The gate maps the `core:` prefix away before it compares. A rule that exists only in 3.0 is held to the thresholds below and to zero clean-control false positives, as `gate.py` does for a rule the baseline lacks.
 - Against the previous candidate: `python -m evals ab <rc.N-1 results> <rc.N results>` on the same manifest and documents. Both arms run the published wheels.
 - The Rust ratchet (`accuracy::` tests against `evals/baselines/rust.json`) keeps running in the `evals` job of `publish-pypi.yml`.
+
+#### Coverage
+
+A threshold holds only on a complete scan. `score` counts the documents that carry unchecked rules in `incomplete_documents`, but it still scores their findings (`evals/scoring.py:112`, `evals/scoring.py:195`). A partial scan has fewer findings, so it can look cleaner than a full one.
+
+- `python -m evals fetch` downloads the documents that are not committed, and `build_derived --materialise` and the twin cache supply the derived documents and twins. The round runs `evals run` with docutils installed, without `--available` and without `--skip-format`.
+- The runner stores only the number of unchecked entries for each document (`evals/runner.py:266-267`). The campaign changes it to store the code of each entry.
+- The runner gains a `--config` option that passes a committed `evals/eval.toml` to `lint`. The file turns on the `diagram` category, which ships off. Without it, each diagram fence adds a `diagram-unchecked` entry and the document is incomplete ([lint report](../contract/lint-report.md)).
+- `evals/thresholds.json` holds two allow-sets: the unchecked codes that a document may carry, and the skip reasons that a document may have. The unchecked set holds `comment-rules-not-run`, the `info` entry for active rules that cannot run on code comments. The skip set is empty for the Rust engine.
+
+The required documents are every manifest document of the origins `human`, `stated-llm`, `seeded-defect`, `clean-control` and `rewrite-pair`, and every generated `model-twin`. `evals check` exits 2, and the round is incomplete, when one of these holds:
+
+- A required document has no entry in the results.
+- A required document carries an unchecked code outside the allow-set.
+- A required document is in `skipped` for a reason outside the allow-set.
+
+An incomplete run gets no threshold verdict.
 
 #### Thresholds
 
@@ -124,7 +145,7 @@ The thresholds depend on the shipped severity of the rule ([rules contract, Seve
 These rules apply to every threshold:
 
 - A rate on fewer than 10 cases is uncertain. It is listed and never fails, as in the README.
-- Precision needs 20 adjudicated true positives to count. A rule with 40 labels and fewer than 20 true positives has precision under 0.50, so it fails the floor. A rule stays uncertain only when the corpus gives it fewer than 40 findings to label.
+- `gate` trusts precision only for a rule with 20 adjudicated true positives, and lists any other rule as uncertain. `evals check` also gates a rule that has at least 40 labels. Such a rule with fewer than 20 true positives has precision under 0.50, so it fails the floor. A rule stays uncertain only when the corpus gives it fewer than 40 findings to label.
 - Seeded recall and the control rate are pooled over the rules of a severity class.
 - A single rule with 10 or more cases also fails on its own numbers:
   - when the Wilson upper bound of its recall is below the class threshold;
@@ -133,7 +154,7 @@ These rules apply to every threshold:
 - For each family, the severity-weighted findings density is higher on the twin than on its parent for at least 70% of pairs.
 - `slopvac claims` lists at least 90% of the planted edits (36 of the 39 edits in the manifest). An edit kind with 10 or more edits needs at least 0.80.
 
-A file `evals/thresholds.json` holds these numbers, and a `python -m evals check` command applies them to a scorecard. The command exits 0 when every gated rule passes, 1 when a rule fails and 2 when an input is missing.
+A file `evals/thresholds.json` holds these numbers, and a `python -m evals check` command applies them to a scorecard. The command exits 0 when every gated rule passes, 1 when a rule fails, and 2 when an input is missing or the run is incomplete.
 
 #### Spend
 
@@ -149,24 +170,29 @@ Twin generation, first round:
 
 Judging, first round:
 
-- Items: `label sample --dry-run` over a run of the `3.0.0-rc.5` tree on the committed human and stated-LLM documents selects 1,986 items from 105 rules. Twin findings add more. The estimate uses 3,000 items. The hard limit is 172 finding rules × 40 = 6,880 items.
+- Items: `label sample --dry-run` over a run of the `3.0.0-rc.5` tree on the committed human and stated-LLM documents selects 1,986 items from 105 rules. Twin findings add more. The estimate uses 3,000 items. The hard limit is 171 finding rules × 40 = 6,840 items.
 - Calls: 3,000 items × 2 option orders × 2 families = 12,000.
 - Tokens per call: 1,500 input (prompt, rule and seven lines of context), 400 output.
 - Cost per call: 1,500 × $2 / 10^6 + 400 × $10 / 10^6 = $0.003 + $0.004 = $0.007.
-- Round cost: 12,000 × $0.007 = $84. At the hard limit: 27,520 × $0.007 = $192.64.
+- Round cost: 12,000 × $0.007 = $84. At the hard limit: 27,360 × $0.007 = $191.52.
 - Later rounds: only findings that no earlier round sampled. The estimate is 25% of the first round, 750 items: 3,000 calls and $21.
 
 Per round: about $94 for the first round ($9.79 + $84) and about $21 for each later round. Three rounds cost about $136.
 
-Every paid run carries a `--max-invocations` ceiling of its estimated calls plus 10%, rounded up:
+The ledgers are cumulative. `label judge` counts every `reserve` event in `judgments/<family>.ledger.jsonl` as spent, across resumes (`evals/__main__.py:325-339`, `evals/models.py:928-947`). It refuses to start when a judgments file exists without its ledger. The campaign keeps one labels directory and one ledger for each family for the whole campaign, so the items and judgments of every round stay together.
 
-| Run | Calls in the estimate | `--max-invocations` |
-| --- | --- | --- |
-| `twins generate`, one family, first round | 96 | 106 |
-| `label judge`, one family, first round | 6,000 | 6,600 |
-| `label judge`, one family, later round | 1,500 | 1,650 |
+So the `--max-invocations` ceiling of a run is the `reserve` events already in that family's ledger, plus the run's estimated calls, plus 10% of those calls, rounded up:
 
-`label judge` already requires `--max-invocations`. `twins generate` has only `--limit`. The campaign adds the same ledger and `--max-invocations` ceiling to it. Before each judge run, `label sample --dry-run` gives the exact item count, and the ceiling is recomputed from it. The ceiling with all three runs at their maximum is $103.21 for a first round.
+| Run | Reservations before the run, estimated | New calls in the estimate | `--max-invocations` |
+| --- | --- | --- | --- |
+| `twins generate`, one family, first round | 0 | 96 | 106 |
+| `label judge`, one family, round 1 | 0 | 6,000 | 6,600 |
+| `label judge`, one family, round 2 | 6,000 | 1,500 | 7,650 |
+| `label judge`, one family, round 3 | 7,500 | 1,500 | 9,150 |
+
+Before each judge run, the lead counts the `reserve` events in the family's ledger and takes the new item count from `label sample --dry-run`. The ceiling comes from those two numbers. The table only estimates them. Retries spend reservations too, so the real count can be above the estimate.
+
+`label judge` already requires `--max-invocations`. `twins generate` has only `--limit`. The campaign adds the same cumulative ledger and `--max-invocations` ceiling to it. With every run at its ceiling, the new calls cost at most $103.21 in a first round and $23.10 (3,300 × $0.007) in a later round.
 
 ### 2. Scenario validation
 
@@ -235,11 +261,14 @@ Each untrusted-input boundary maps to the crate and the public entry point that 
 | Terms files and imports | `slopvac-terms` | `import::parse`, `Blocklist::parse` | Needs `terms_import` |
 | 2.x migration inputs | `slopvac-migrate` | `migrate_config`, `rewrite_directives` | Needs `migrate_inputs` |
 | Claims of two texts | `slopvac-agents` | `claims::compare` | Needs `claims_compare` |
-| Language server JSON-RPC | `slopvac-lsp` | `Server::serve` over `lsp_server::Connection::memory` | Needs `lsp_session` |
+| Language server wire framing | `lsp-server` 0.10, the transport of `slopvac lsp` | `lsp_server::Message::read` on the fuzzed bytes, then `Server::serve` with each decoded message | Needs `lsp_wire` |
+| Language server session | `slopvac-lsp` | `Server::serve` over `lsp_server::Connection::memory` | Needs `lsp_session` |
 | `--stdin` | `slopvac` | `lint --stdin --language <name>` | CLI proptest, and `lint_document` for the engine |
 | CLI arguments | `slopvac` | the clap command | Needs the `cli_args` proptest |
 
 `host::check_envelope` in `slopvac-plugins` is crate-private. The `plugin_frame` target calls the public parsers, or the crate exports the function under a `fuzzing` feature. The diagram PNG walker already has property tests in `crates/slopvac-diagrams/tests/png_props.rs`.
+
+`run` in `crates/slopvac-lsp/src/lib.rs` serves `Connection::stdio()`. Its reader thread calls `Message::read` on standard input, which parses the headers and `Content-Length` and reads the body. `Connection::memory` passes messages that are already decoded, so `lsp_session` never reaches that parser, and `lsp_wire` covers it. `lsp_wire` asserts that a `Content-Length` above the 64 MiB document cap never allocates its size, and `-malloc_limit_mb=2048` reports a larger allocation as OOM. Each round also pipes every input of the minimised `lsp_wire` corpus into the installed `slopvac lsp` binary. The binary must exit 0 or 1 within 10 seconds for each input, with no panic.
 
 #### Properties and differential checks
 
@@ -258,11 +287,16 @@ A no-panic target is not a full oracle. These checks run in the targets and over
   Office extraction holds `INPUT_BYTES` of 256 MiB, `ZIP_ENTRIES` of 10,000, a `ZIP_RATIO` of 100, `XML_DEPTH` of 256 and `XML_NODES` of 1,000,000 (`crates/slopvac-office/src/limits.rs`). Extraction stops at `EXTRACT_DEADLINE`, 30 seconds, and at `MAX_TEXT_BYTES` (32 MiB) and `MAX_SEGMENTS` (1,000,000) in `slopvac-extract`. The diagram sink stops at `MAX_FRAGMENTS` (100,000) and `MAX_RETAINED_BYTES` (16 MiB). Plugin frames stop at 16 MiB. An input under its cap finishes or refuses within 60 seconds and 2 GiB of peak RSS on the hosted runner.
 - No panic. A panic, an abort or exit code 101 anywhere is a crash finding.
 
-The `cli_args` proptest lives in `crates/slopvac/tests/`. It carries `#[ignore]`, so normal test runs skip it, and the campaign runs it with `--run-ignored only` and `PROPTEST_CASES=2000`.
+The `cli_args` proptest lives in `crates/slopvac/tests/`. It carries `#[ignore]`, so normal test runs skip it. The campaign runs it with `--run-ignored only` and `PROPTEST_CASES=2000`, in a `cli-args` job of the round's `rust-fuzz.yml` run on a hosted Linux runner. The laptop does not run it.
 
-It builds argument lists from the subcommands, flags and value sets of the clap command. Each case runs the binary in an empty temporary directory, with `HOME`, the XDG directories and every cache path inside it. The generator drops any argument that starts with `/` or contains `..`, so no case reads or writes outside that directory.
+It builds argument lists from the subcommands, flags and value sets of the clap command. Each case runs the binary in an empty temporary directory, with `HOME`, the XDG directories and every cache path inside it. The generator drops any argument that starts with `/` or contains `..`.
 
-The property: the process exits 0, 1 or 2, writes no file outside the directory, and prints no panic message. Failing cases go to the committed `.proptest-regressions` file, as [testing](../testing-rust.md#property-tests) requires.
+A temporary working directory and filtered arguments do not confine a process, so each case also runs in a sandbox:
+
+- Network: the case sets `SLOPVAC_OFFLINE=1` and runs the binary as `unshare --user --map-root-user --net -- slopvac ...`. The new network namespace has no route out. It is the namespace of the N1 conformance test (`crates/slopvac/tests/network_sandbox.rs`). The job first lifts the AppArmor restriction on user namespaces and proves that one can be built, as the network-sandbox step of `release-gate.yml` does. A case fails when `unshare` cannot build the namespace.
+- Files: a sentinel tree sits beside the case directory. It holds files, a directory and a symlink that points into the case directory. The test records the path, size, mode and SHA-256 of every sentinel entry before and after each case. The job also records the checkout, except `target/`, and the runner's real home directory before and after the whole run. An added, removed or changed entry fails the case or the run. The check detects a stray write after the fact. The runner is a throwaway virtual machine, so such a write reaches no person's files.
+
+The property: the process exits 0, 1 or 2, changes no sentinel entry, and prints no panic message. Failing cases go to the committed `.proptest-regressions` file, as [testing](../testing-rust.md#property-tests) requires.
 
 #### Seeds
 
@@ -283,19 +317,22 @@ The repository is public (`gh repo view slopvac/slopvac --json visibility`), so 
 `rust-fuzz.yml` changes for the campaign:
 
 - The matrix adds the new targets and the two crate-local fuzz directories.
-- A `targets` input selects the matrix entries of one dispatch.
+- A `profile` input takes `nightly`, `round` or `final`. A first job reads the seconds for each target and profile from a committed `fuzz/budgets.toml` and emits the matrix, so one dispatch runs every target with its own seconds.
+- A `cli-args` job runs the `cli_args` proptest in the same run.
 - A `fork` input passes `-fork=<n>` to libFuzzer, and the campaign uses 4.
-- `timeout-minutes` rises from 30 to 360, the hosted-runner limit. The `seconds` input stays.
+- `timeout-minutes` rises from 30 to 360, the hosted-runner limit. The `seconds` input stays for a manual run of the old form.
 - The fuzz step passes `-rss_limit_mb=2048`, `-malloc_limit_mb=2048` and `-timeout=10`, or `-timeout=40` for the extraction targets, whose deadline is 30 seconds. At 2 GiB for each fork, a job with `-fork=4` uses at most 8 GiB of the runner's 16 GB.
 - The nightly schedule keeps its default `seconds` value and sets no `fork` input.
 
 | Targets | CPU-hours per target, each round | Wall time with 4 forks | CPU-hours per target, final round |
 | --- | --- | --- | --- |
-| `lint_document`, `fix_document`, `lsp_session`, `office_extract`, `diagram_extract`, `config_extends`, `plugin_frame` | 8 | 2 hours | 16 |
+| `lint_document`, `fix_document`, `lsp_wire`, `lsp_session`, `office_extract`, `diagram_extract`, `config_extends`, `plugin_frame` | 8 | 2 hours | 16 |
 | The other 13 targets | 4 | 1 hour | 8 |
 | `cli_args` proptest | 2,000 cases | at most 1 hour | 2,000 cases |
 
-A round spends 7 × 8 + 13 × 4 = 108 CPU-hours, and the final round spends 216. The longest final job runs 4 hours plus the build, under the 6-hour limit. The lead starts one `workflow_dispatch` for each row of the table on the candidate tag, with `targets` set to the row's targets and `seconds` set to its wall time.
+A round spends 8 × 8 + 13 × 4 = 116 CPU-hours, and the final round spends 232. The longest final job runs 4 hours plus the build, under the 6-hour limit, which counts for each job. Jobs past the account's limit on concurrent jobs wait in the queue.
+
+The workflow's concurrency group is `rust-fuzz-${{ github.ref }}` with `cancel-in-progress: true` (`.github/workflows/rust-fuzz.yml:21-23`). A second dispatch on the same tag cancels the first. So the lead starts exactly one `workflow_dispatch` on the candidate tag for each round, with `profile` set to `round`, or `final` on the last candidate. A failed job is rerun inside that run with "Re-run failed jobs". The fuzz part of a round passes only when every job of that run concluded `success`. A `failure`, `cancelled` or `skipped` job fails the part.
 
 #### Triage
 
@@ -315,14 +352,17 @@ A round spends 7 × 8 + 13 × 4 = 108 CPU-hours, and the final round spends 216.
 One round:
 
 1. The lead picks the candidate, starting with the `rc.14` candidate.
-2. The eval runs on the candidate's wheel:
-   - `evals run` and `score`.
-   - `gate` against the 2.x baseline, and `ab` against the previous candidate.
-   - `label sample --dry-run`, `label judge` and `label merge`, then the maintainer's dispute and spot-check pass.
-   - `evals check` against the thresholds.
+2. The eval runs on the candidate's wheel, in this order:
+   - `evals fetch`, then `evals run` under the rules of [Coverage](#coverage).
+   - `label sample --dry-run` to size the ceilings, then `label sample`, `label judge` for each family and `label merge`.
+   - The maintainer's dispute and spot-check pass, then `label merge` again.
+   - `score`, `gate` against the 2.x baseline and `evals check`, each with `--labels evals/labels/labels.jsonl`, and `ab --fail-on-regression` against the previous candidate's results.
 3. `journey-campaign` runs every journey in `docs/journeys/` against the same wheel.
-4. `rust-fuzz.yml` runs every target for its budget at the candidate tag, and the `cli_args` proptest runs beside it.
-5. The lead triages every result into findings. Each finding has an id (`RV<round>-<seq>`), the area (eval, scenario or fuzz), a severity, the repro and the evidence. The round writes them to `docs/release/validation/rc.N.md`, with the scorecard summary in `rc.N.scorecard.json` next to it. Results files stay in the evals cache, because they quote corpus text.
+4. One `rust-fuzz.yml` dispatch at the candidate tag runs every target for its budget and the `cli_args` proptest.
+5. The lead triages every result into findings. Each finding has an id (`RV<round>-<seq>`), the area (eval, scenario or fuzz), a severity, the repro and the evidence. A finding cites document ids and line numbers and quotes no corpus text. Results files stay in the evals cache, because they quote corpus text.
+   - The round's records are the findings file and the scorecard summary, and they stay outside the release tree. The lead attaches both to a GitHub issue titled `Release validation: 3.0.0-rc.N <candidate SHA>`. The issue body and the round's bead record the SHA-256 of each file. A correction is a new attachment with a new hash.
+   - The fuzz evidence is the round's `rust-fuzz.yml` run, named by its run id in the issue.
+   - An earlier round may also commit a summary as `docs/release/validation/rc.N.md`, and its labels in `evals/labels/`, to `main` before the next candidate is cut. The final round commits nothing, because the stable tag must keep the final candidate's tree ([release candidates, Promote to stable](../release/candidates.md#promote-to-stable)).
 6. The lead files each P1 and P2 finding as a bead in the next slice (`rc.15` after the `rc.14` round, then `rc.16`, and so on), with the finding id in the bead. P3 findings become beads too and may go to a later slice.
 7. Fix lanes land the beads. The lead cuts the next candidate, and the next round runs on it.
 
@@ -335,19 +375,25 @@ Severities:
 The campaign ends when all of these hold on one candidate:
 
 - No P1 or P2 finding from the last round is open.
-- Every fuzz target ran its final-round budget on that candidate with no new crash, hang or OOM.
+- Every fuzz target ran its final-round budget on that candidate, in one `rust-fuzz.yml` run whose jobs all concluded `success`, with no new crash, hang or OOM.
+- The eval scan is complete: `evals check` finds every required document with no unchecked code and no skip outside the allow-sets.
 - `evals check` exits 0, `gate` against the 2.x baseline and `ab` against the previous candidate list no regression, and the `accuracy::` ratchet passes.
 - Every journey passes on that candidate's wheel.
 
 The last round runs on the candidate that becomes 3.0.0. In the promotion steps of [release candidates](../release/candidates.md#promote-to-stable), that is the candidate tagged from the head of the stable release PR, whose tree the stable tag keeps. If `main` moves and the promotion needs a new candidate number, the last round runs again on that candidate.
 
-The readiness gate gets one recorded approval, `release-validation`, in `MANDATORY_EVIDENCE` in `scripts/release_gate.py` and in the table of [Recorded approvals](../release/readiness-gate.md#recorded-approvals). Its evidence links point at the final round's findings file and at the `rust-fuzz.yml` runs on the final candidate. A maintainer gives the approval. The campaign needs paid model runs and hours of fuzzing, so it cannot be a command item in the release jobs.
+The readiness gate gets one recorded approval, `release-validation`, in `MANDATORY_EVIDENCE` in `scripts/release_gate.py` and in the table of [Recorded approvals](../release/readiness-gate.md#recorded-approvals). A maintainer gives the approval.
+
+- Its evidence links point at the final round's issue and at its `rust-fuzz.yml` run.
+- Its record carries one more key, `candidate`, the full commit SHA of the final candidate. `release_gate.py` accepts that key for this item only.
+- On a stable tag, the gate requires `candidate` to be the commit of an `rc/vX.Y.Z-rc.N` tag of the same version. That candidate's tree must pass the tree comparison of `check_stable` in `scripts/release_provenance.py` against the stable tag. So the approval covers the candidate that the promotion verifies. The campaign needs paid model runs and hours of fuzzing, so it cannot be a command item in the release jobs.
 
 ### 5. Schedule
 
 Harness work starts now against `main`, in parallel:
 
 - Eval harness, with tests for each change in `tests/test_evals_*.py`:
+  - unchecked codes in the results, the `--config` option and `evals/eval.toml`;
   - the `core:` id mapping in `gate`;
   - the `--origins` option of `label sample`;
   - twin parents for every genre, the third family and a generator version bump;
@@ -355,9 +401,9 @@ Harness work starts now against `main`, in parallel:
   - at least 10 seeded cases for each rule;
   - the `claims` scorer and the paired-delta scorer;
   - `evals/thresholds.json` with `evals check`.
-- Fuzz harness: the 15 new targets, `fuzz/seeds/`, the `rust-fuzz.yml` changes and the `cli_args` proptest.
+- Fuzz harness: the 16 new targets, `fuzz/seeds/`, `fuzz/budgets.toml`, the `rust-fuzz.yml` changes and the `cli_args` proptest with its sandbox.
 - Scenario inventory: `journey-init` for `docs/journeys/`, then the journeys for the inventory, written with `journey-write`.
-- Readiness gate: the `release-validation` approval.
+- Readiness gate: the `release-validation` approval with its `candidate` key.
 
 Dependencies:
 
@@ -381,10 +427,10 @@ Dependencies:
 
 - The twin change rebuilds `evals/baselines/python.json` and `evals/baselines/rust.json` in the same pull request, because the manifest digest changes.
 - `evals/labels/` gains the judged and human labels, and `evals/baselines/rust.json` can then gate precision for more rules.
-- Each round adds a findings file under `docs/release/validation/` and run files under `docs/journeys/`.
+- Each round adds a GitHub issue with its records, and run files under `docs/journeys/`. An earlier round may add a summary under `docs/release/validation/`.
 - The readiness gate gains the `release-validation` approval, so a stable tag passes the gate only after a finished campaign.
 - The labelling needs a maintainer's time for each round's disputes and spot checks.
-- A round needs 108 CPU-hours of hosted runners, and the final round needs 216.
+- A round needs 116 CPU-hours of hosted runners, and the final round needs 232.
 
 ## Open questions
 
