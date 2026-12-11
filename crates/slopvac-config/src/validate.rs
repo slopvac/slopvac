@@ -199,7 +199,7 @@ fn check_config_once(
     }
     seen.push(id);
     report.checked += config.files.len();
-    for entry in term_entries(config) {
+    for entry in term_entries(config, cwd) {
         if !entry.path.is_file() {
             report.problems.push(entry.missing());
         } else if let Some(finding) = checks.terms_file(entry.list, &entry.path, cwd) {
@@ -364,9 +364,11 @@ fn check_document(file: &Path, cwd: &Path, config: Option<&LoadedConfig>, report
 /// One `terms.files` or `terms.blocklists` entry of a file in the config chain.
 struct TermEntry {
     list: TermList,
-    /// The entry as written.
+    /// The entry as the report names it: as written, or by [`shown_path`] when it is absolute,
+    /// so no message prints the directories outside the project (policies.md, 1.7).
     name: String,
-    /// The entry resolved against the directory of the config file that holds it.
+    /// The entry joined to the directory of the config file that holds it, as lint joins it:
+    /// `..` is left for the file system to resolve after any link.
     path: PathBuf,
     /// The config file, as the report names it.
     file: String,
@@ -393,7 +395,7 @@ impl TermEntry {
 }
 
 /// Every `terms.files` and `terms.blocklists` entry in the config chain, in file order.
-fn term_entries(config: &LoadedConfig) -> Vec<TermEntry> {
+fn term_entries(config: &LoadedConfig, cwd: &Path) -> Vec<TermEntry> {
     let mut out = Vec::new();
     for file in &config.files {
         let dir = Path::new(&file.display)
@@ -414,10 +416,16 @@ fn term_entries(config: &LoadedConfig) -> Vec<TermEntry> {
                 .flatten()
                 .filter_map(|v| v.as_str())
             {
+                let path = dir.join(name);
+                let name = if Path::new(name).is_absolute() {
+                    shown_path(&path, cwd)
+                } else {
+                    name.to_owned()
+                };
                 out.push(TermEntry {
                     list,
-                    name: name.to_owned(),
-                    path: crate::load::normalise_join(&dir, name),
+                    name,
+                    path,
                     file: file.display.clone(),
                     line: s.source.line.map_or(1, NonZeroUsize::get),
                     column: s.source.column.map_or(1, NonZeroUsize::get),

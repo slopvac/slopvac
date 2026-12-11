@@ -338,11 +338,6 @@ fn build_exclude(files: &[Applied], root: &Path) -> Gitignore {
     builder.build().unwrap_or_else(|_| Gitignore::empty())
 }
 
-/// `name` joined to `dir` and lexically normalised.
-pub(crate) fn normalise_join(dir: &Path, name: &str) -> PathBuf {
-    normalise(&dir.join(name))
-}
-
 /// Lexically normalise `path`, as every other part of slopvac does, so a path that a watcher
 /// compares is spelled the one way.
 fn normalise(path: &Path) -> PathBuf {

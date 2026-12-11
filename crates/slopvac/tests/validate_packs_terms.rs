@@ -269,11 +269,13 @@ fn a_terms_path_with_dot_dot_through_a_link_checks_the_file_lint_reads() {
     let (lint, _, lint_err) = run_isolated(lr, &["lint", "doc.md"]);
     assert_eq!(lint, 2, "{lint_err}");
     assert!(lint_err.contains("error[terms-invalid]"), "{lint_err}");
+    assert!(lint_err.contains("sub/terms.toml"), "{lint_err}");
     // Validate checks that same file, and reports it as invalid content.
     let (code, out) = validate(root);
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("error[terms-invalid]"), "{out}");
-    assert!(out.contains("link/../terms.toml"), "{out}");
+    // Both name the file by where it resolves.
+    assert!(out.contains("sub/terms.toml"), "{out}");
     assert!(out.contains("1 problem(s)"), "{out}");
 }
 

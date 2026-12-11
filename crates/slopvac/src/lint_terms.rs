@@ -230,9 +230,24 @@ pub(crate) fn check_file(path: &Path, blocklist: bool, cwd: &Path) -> Result<(),
         (TermsMessage::LoadTermsFile, TermsFile::load(path).map(drop))
     };
     loaded.map_err(|e| {
-        let unreadable = matches!(e, TermsError::Io { .. } | TermsError::TooLarge { .. });
+        let unreadable = read_refused(&e);
         (failed(path, &what, &e, cwd), unreadable)
     })
+}
+
+/// Whether `error` is a refusal of the read itself, not of the file's content. Every read
+/// refusal of a terms file exits 2 (policies.md, section 1.9): a file over the cap, and an I/O
+/// failure of any refusal kind, `not-utf8` and `symlink` included, which the terms crate
+/// reports as [`TermsError::Io`].
+const fn read_refused(error: &TermsError) -> bool {
+    match error {
+        TermsError::Io { .. } | TermsError::TooLarge { .. } => true,
+        TermsError::Parse { .. }
+        | TermsError::MissingSchemaVersion { .. }
+        | TermsError::SchemaVersion { .. }
+        | TermsError::UnknownKey { .. }
+        | TermsError::Entry { .. } => false,
+    }
 }
 
 /// Build the engine for `sets` and `settings` with the project's terms and blocklists, and the

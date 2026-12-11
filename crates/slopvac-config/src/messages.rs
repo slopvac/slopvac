@@ -702,7 +702,9 @@ pub(crate) enum ConfigPhrase {
     HelpBreakLoop,
     /// Command help for `validate`.
     #[code("config-validate-about")]
-    #[text("Check config, front matter and inline directives without linting")]
+    #[text(
+        "Check config, front matter and inline directives, and the files a config names, without linting"
+    )]
     ValidateAbout,
     /// Help for the `paths` argument.
     #[code("config-validate-paths")]

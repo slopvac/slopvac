@@ -11,8 +11,11 @@ use slopvac_config::LoadedConfig;
 use slopvac_config::validate::{ContentChecks, Finding, TermList};
 use slopvac_plugins::lock::{ConfiguredSource, SourceKind};
 
+use slopvac_plugin_loader::SyncedError;
+
 use crate::errors::CliError;
 use crate::plugin_author::Loaded;
+use crate::plugin_loader::LoadRefusal;
 
 /// The loaders of a lint run, as `slopvac validate` checks the files a config names.
 pub(crate) struct RunLoaders;
@@ -80,8 +83,15 @@ impl ContentChecks for RunLoaders {
                 Ok(Some(dir)) => dir,
                 // Not a directory: an archive in the project, or nothing yet.
                 Ok(None) => continue,
+                // A path that cannot be read, has a link or leaves the root is refused with the
+                // code and text that lint gives it, and exits 2 as lint does: each is a read
+                // refusal (policies.md, section 1.9).
                 Err(e) => {
-                    let error = CliError::escaping(e.code(), &e.to_string());
+                    let refusal = LoadRefusal::Synced(SyncedError::StoreUnreadable {
+                        id: pack.to_string(),
+                        source: Box::new(e),
+                    });
+                    let error = CliError::escaping(refusal.code(), &refusal.to_string());
                     out.push(finding(declaring_file.clone(), &error, true));
                     continue;
                 }
